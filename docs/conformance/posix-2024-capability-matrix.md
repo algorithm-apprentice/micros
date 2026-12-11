@@ -154,6 +154,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-UT-08` | `/bin/lyutils` | `SOM-19` | ADR-0216 | `lex`, `yacc` | `posix-lex-yacc` | `test-qemu-os-full` |
 | `POSIX-UT-09` | `/bin/nutils` | `SOM-19` | ADR-0218 | `ping`, `host`, `nc`, `httpget` | `posix-net-utils` | `test-qemu-os-full` |
 | `POSIX-UT-10` | `/bin/tutils` | `SOM-19` | ADR-0221 | `ar`, `nm`, `strings`, `strip` | `posix-tool-utils` | `test-qemu-os-full` |
+| `POSIX-UT-11` | `/bin/autils` | `SOM-19` | ADR-0222 | `login`, `passwd`, `su`, `useradd`, `userdel`, `groupadd` | `posix-auth-utils` | `test-qemu-os-full` |
 
 ## Not-Yet-Implemented Base, Unclaimed Optional, XSI, Conditional, and Future Surfaces
 
@@ -183,6 +184,7 @@ zero project-private `#include` directives and zero `__micros__` target branches
 - `user/posix_lex_yacc`
 - `user/posix_net_utils`
 - `user/posix_tool_utils`
+- `user/posix_auth_utils`
 - `tests/qemu/posix_conformance_workload.c`
 - `tests/qemu/posix_libc_probe.c`
 - `tests/qemu/posix_sysdb_probe.c`
@@ -225,7 +227,7 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-16` | `complete` | ADR-0178, ADR-0202, ADR-0203, ADR-0206 | `vfs-core`, `vfs-net`, `net-control`, `net-core`, `net-model`, `posix-libc`, `posix-conformance-workload` | `test-qemu-sockets`, `test-qemu-net`, `test-qemu-rt-signals`, `test-qemu-posix-lang-utils`, `test-qemu-posix-conformance` |
 | `SOM-17` | `complete` | ADR-0164, ADR-0167, ADR-0174, ADR-0175, ADR-0176, ADR-0177, ADR-0178, ADR-0183, ADR-0184, ADR-0185, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201, ADR-0202, ADR-0203, ADR-0211, ADR-0212, ADR-0217 | `posix-libc`, `posix-sysdb`, `posix-dlfcn`, `posix-math`, `posix-time`, `posix-wchar-iconv`, `posix-wstdio`, `posix-libintl`, `posix-wordexp`, `posix-scanf`, `posix-issue8`, `posix-spawn`, `posix-xsi`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-dlfcn`, `test-qemu-math`, `test-qemu-rt-signals`, `test-qemu-aio`, `test-qemu-posix-lang-utils`, `test-qemu-posix-conformance`, `test-qemu-os-full` |
 | `SOM-18` | `complete` | ADR-0165, ADR-0186, ADR-0196 | `posix-shell` | `test-qemu-posix-shell` |
-| `SOM-19` | `complete` | ADR-0166, ADR-0185, ADR-0187, ADR-0196, ADR-0197, ADR-0203, ADR-0213, ADR-0215, ADR-0216, ADR-0218, ADR-0221 | `posix-utils`, `posix-ext-utils`, `posix-lang-utils`, `posix-base-utils`, `posix-dev-utils`, `posix-c17`, `posix-tool-utils`, `posix-lex-yacc`, `posix-net-utils` | `test-qemu-posix-utils`, `test-qemu-posix-ext-utils`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-posix-dev-utils`, `test-qemu-sysinfo`, `test-qemu-os-full` |
+| `SOM-19` | `complete` | ADR-0166, ADR-0185, ADR-0187, ADR-0196, ADR-0197, ADR-0203, ADR-0213, ADR-0215, ADR-0216, ADR-0218, ADR-0221, ADR-0222 | `posix-utils`, `posix-ext-utils`, `posix-lang-utils`, `posix-base-utils`, `posix-dev-utils`, `posix-c17`, `posix-tool-utils`, `posix-auth-utils`, `posix-lex-yacc`, `posix-net-utils` | `test-qemu-posix-utils`, `test-qemu-posix-ext-utils`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-posix-dev-utils`, `test-qemu-sysinfo`, `test-qemu-os-full` |
 | `SOM-20` | `complete` | ADR-0167, ADR-0195, ADR-0203 | `posix-sysdb`, `posix-wchar-iconv`, `posix-libintl` | `test-qemu-posix-libc`, `test-qemu-posix-lang-utils`, `test-qemu-posix-conformance` |
 | `SOM-21` | `complete` | ADR-0185 | `load-accounting`, `sched-control`, `sched-core`, `pm-service-requests`, `posix-libc`, `posix-utils` | `test-qemu-sysinfo` |
 | `SOM-22` | `complete` | ADR-0185 | `pm-lifecycle`, `pm-service-requests`, `rs-core`, `init-shell-user` | `test-qemu-sysinfo` |
@@ -234,4 +236,4 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-25` | `complete` | ADR-0182 | `grant-ext`, `user-runtime` | `test-qemu-grant-ext` |
 | `SOM-26` | `complete` | ADR-0183 | `kernel-objects`, `scheduler-core`, `vfs-core`, `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-ptrace-coredump` |
 | `SOM-27` | `complete` | ADR-0184 | `pm-lifecycle`, `pm-coordinator`, `vfs-core`, `vfs-service-core`, `vfs-mfs`, `rs-core`, `posix-libc` | `test-qemu-shutdown` |
-| `SOM-28` | `complete` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201, ADR-0202, ADR-0203, ADR-0211, ADR-0212, ADR-0213, ADR-0215, ADR-0216, ADR-0217, ADR-0218, ADR-0221 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils`, `posix-dev-utils`, `posix-c17`, `posix-tool-utils`, `posix-lex-yacc`, `posix-net-utils`, `posix-wordexp`, `posix-scanf`, `posix-wstdio`, `posix-libintl`, `posix-issue8`, `posix-spawn`, `posix-xsi`, `posix-dlfcn` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-posix-dev-utils`, `test-qemu-os-full`, `test-qemu-mfs-root`, `test-qemu-rt-signals`, `test-qemu-dlfcn`, `test-qemu-aio`, `test-qemu-posix-libc`, `test-qemu-math` |
+| `SOM-28` | `complete` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201, ADR-0202, ADR-0203, ADR-0211, ADR-0212, ADR-0213, ADR-0215, ADR-0216, ADR-0217, ADR-0218, ADR-0221, ADR-0222 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils`, `posix-dev-utils`, `posix-c17`, `posix-tool-utils`, `posix-auth-utils`, `posix-lex-yacc`, `posix-net-utils`, `posix-wordexp`, `posix-scanf`, `posix-wstdio`, `posix-libintl`, `posix-issue8`, `posix-spawn`, `posix-xsi`, `posix-dlfcn` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-posix-dev-utils`, `test-qemu-os-full`, `test-qemu-mfs-root`, `test-qemu-rt-signals`, `test-qemu-dlfcn`, `test-qemu-aio`, `test-qemu-posix-libc`, `test-qemu-math` |

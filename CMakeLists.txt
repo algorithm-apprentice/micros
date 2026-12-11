@@ -3625,6 +3625,20 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
     add_executable(
+        posix_auth_utils_test
+        tests/host/posix_auth_utils_test.c
+        user/posix_auth_utils/au_main.c
+        user/posix_auth_utils/au_db.c
+        user/posix_auth_utils/au_auth.c
+        user/posix_auth_utils/au_admin.c
+    )
+    target_compile_definitions(posix_auth_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
+    include(CheckLibraryExists)
+    check_library_exists(crypt crypt "" MICROS_HOST_HAVE_LIBCRYPT)
+    if(MICROS_HOST_HAVE_LIBCRYPT)
+        target_link_libraries(posix_auth_utils_test PRIVATE crypt)
+    endif()
+    add_executable(
         posix_lex_yacc_test
         tests/host/posix_lex_yacc_test.c
         user/posix_lex_yacc/ly_main.c
@@ -3915,6 +3929,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_dev_utils_test
             posix_c17_test
             posix_tool_utils_test
+            posix_auth_utils_test
             posix_lex_yacc_test
             posix_net_utils_test
             posix_conformance_workload_test
@@ -3995,6 +4010,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-dev-utils COMMAND posix_dev_utils_test)
     add_test(NAME posix-c17 COMMAND posix_c17_test)
     add_test(NAME posix-tool-utils COMMAND posix_tool_utils_test)
+    add_test(NAME posix-auth-utils COMMAND posix_auth_utils_test)
     add_test(NAME posix-lex-yacc COMMAND posix_lex_yacc_test)
     add_test(NAME posix-net-utils COMMAND posix_net_utils_test)
     add_test(NAME posix-conformance-workload COMMAND posix_conformance_workload_test)
@@ -4055,6 +4071,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_dev_utils_test
         posix_c17_test
         posix_tool_utils_test
+        posix_auth_utils_test
         posix_lex_yacc_test
         posix_net_utils_test
         posix_conformance_workload_test
@@ -4114,6 +4131,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_dev_utils_test
         posix_c17_test
         posix_tool_utils_test
+        posix_auth_utils_test
         posix_lex_yacc_test
         posix_net_utils_test
         posix_conformance_workload_test
@@ -4819,6 +4837,15 @@ if(
                 user/posix_tool_utils/tu_nm_str_strip.c
             )
             target_compile_options(micros_posix_tool_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_posix_auth_utils
+                autils
+                user/posix_auth_utils/au_main.c
+                user/posix_auth_utils/au_db.c
+                user/posix_auth_utils/au_auth.c
+                user/posix_auth_utils/au_admin.c
+            )
+            target_compile_options(micros_posix_auth_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
         endif()
         if(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
@@ -5042,6 +5069,7 @@ if(
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
                     --disk-blocks 2048
                     --add-dir /dev
+                    --add-dir /home
                     --add-dir /proc
                     --add-dir /persist
                     --add-dir /tmp
@@ -5050,6 +5078,7 @@ if(
                     --add-tree "/usr/include=${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
                     --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
                     --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
+                    --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"
                     --add-text "/etc/group=root:x:0:root\\n"
                     --add-text "/etc/hostname=micros\\n"
                     --add-text "/etc/profile=export PATH=/bin:/sbin:/usr/bin\\nexport HOME=/\\nexport TERM=vt100\\n"
@@ -5061,12 +5090,18 @@ if(
                     --add-elf "/bin/lyutils=$<TARGET_FILE:micros_posix_lex_yacc>"
                     --add-elf "/bin/nutils=$<TARGET_FILE:micros_posix_net_utils>"
                     --add-elf "/bin/tutils=$<TARGET_FILE:micros_posix_tool_utils>"
+                    --add-elf "/bin/autils=$<TARGET_FILE:micros_posix_auth_utils>"
                     --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip"
+                    --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
+                    --set-mode "/tmp=1777"
+                    --set-mode "/var/tmp=1777"
+                    --set-mode "/etc/shadow=0600"
+                    --set-mode "/bin/autils=4755"
                     --add-hardlinks "/bin/putils=/bin/mkdir,/bin/rmdir,/bin/rm,/bin/cp,/bin/mv,/bin/ln,/bin/touch,/bin/chmod,/bin/ls,/bin/cat,/bin/wc,/bin/head,/bin/tail,/bin/grep,/bin/sort,/bin/uniq,/bin/cut,/bin/tr,/bin/tee,/bin/cmp,/bin/basename,/bin/dirname,/bin/id,/bin/env,/bin/sleep,/bin/echo,/bin/pwd,/bin/true,/bin/false,/bin/uptime"
                     --add-hardlinks "/bin/xutils=/bin/sed,/bin/awk,/bin/find,/bin/xargs,/bin/diff,/bin/pax"
                     --add-hardlinks "/bin/butils=/bin/comm,/bin/join,/bin/paste,/bin/fold,/bin/split,/bin/expand,/bin/unexpand,/bin/pr,/bin/tsort,/bin/patch,/bin/cksum,/bin/od,/bin/dd,/bin/iconv,/bin/printf,/bin/expr,/bin/date,/bin/test,/bin/chown,/bin/chgrp,/bin/uname,/bin/tty,/bin/stty,/bin/nohup,/bin/nice,/bin/renice,/bin/timeout,/bin/kill,/bin/df,/bin/du,/bin/getconf,/bin/realpath,/bin/readlink,/bin/file,/bin/locale,/bin/localedef,/bin/logname,/bin/logger,/bin/mkfifo,/bin/pathchk,/bin/tabs,/bin/tput,/bin/time,/bin/who,/bin/newgrp,/bin/lp,/bin/mailx"
@@ -5082,6 +5117,7 @@ if(
                     micros_posix_lex_yacc
                     micros_posix_net_utils
                     micros_posix_tool_utils
+                    micros_posix_auth_utils
                     micros_posix_c17
                     micros_c17_crt0
                 )

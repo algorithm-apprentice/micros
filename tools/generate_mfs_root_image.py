@@ -96,7 +96,7 @@ def seed_nodes(seed):
     return nodes
 
 
-def _merge_extra_nodes(nodes, extra_entries, extra_hardlinks=()):
+def _merge_extra_nodes(nodes, extra_entries, extra_hardlinks=(), mode_overrides=()):
     nodes = list(nodes)
     paths = [""] * len(nodes)
     path_to_index = {"": 0}
@@ -198,15 +198,45 @@ def _merge_extra_nodes(nodes, extra_entries, extra_hardlinks=()):
         occupied_paths.add(link_path)
         hardlinks.append((parent_idx, name_bytes, target_idx))
 
+    for guest_path, perm in mode_overrides:
+        if (
+            not guest_path.startswith("/")
+            or "//" in guest_path
+            or "\0" in guest_path
+            or (guest_path != "/" and guest_path.endswith("/"))
+        ):
+            raise ValueError(f"invalid mode target path: {guest_path}")
+        if not isinstance(perm, int) or isinstance(perm, bool) or perm < 0 or perm > 0o7777:
+            raise ValueError(f"invalid mode value for {guest_path}: {perm!r}")
+        key = "" if guest_path == "/" else guest_path
+        if key not in path_to_index:
+            if key in occupied_paths:
+                raise ValueError(
+                    f"cannot --set-mode on hardlink path; set mode on canonical target instead: {guest_path}"
+                )
+            raise ValueError(f"mode target does not exist: {guest_path}")
+        idx = path_to_index[key]
+        parent_idx, name_bytes, old_mode, data, is_dir = nodes[idx]
+        nodes[idx] = (parent_idx, name_bytes, (old_mode & ~0o7777) | perm, data, is_dir)
+
     if len(nodes) >= INODE_COUNT:
         raise ValueError("MFS root image exceeds inode capacity")
     return nodes, hardlinks
 
 
-def build_image(seed, *, extra_entries=(), extra_hardlinks=(), disk_blocks=DISK_BLOCKS):
+def build_image(
+    seed,
+    *,
+    extra_entries=(),
+    extra_hardlinks=(),
+    mode_overrides=(),
+    disk_blocks=DISK_BLOCKS,
+):
     if not MIN_DISK_BLOCKS <= disk_blocks <= MAX_DISK_BLOCKS:
         raise ValueError("MFS disk blocks outside valid range")
-    nodes, hardlinks = _merge_extra_nodes(seed_nodes(seed), extra_entries, extra_hardlinks)
+    nodes, hardlinks = _merge_extra_nodes(
+        seed_nodes(seed), extra_entries, extra_hardlinks, mode_overrides
+    )
     disk = bytearray(disk_blocks * BLOCK_SIZE)
     next_block = FIRST_DATA
     children = [[] for _ in nodes]
@@ -333,6 +363,21 @@ def _parse_extra_hardlinks(args):
     return hardlinks
 
 
+def _parse_mode_overrides(args):
+    overrides = []
+    for spec in args.set_mode:
+        guest_path, sep, oct_str = spec.partition("=")
+        if not sep or not guest_path or not oct_str:
+            raise ValueError(f"invalid --set-mode specification: {spec}")
+        if any(ch not in "01234567" for ch in oct_str) or len(oct_str) > 4:
+            raise ValueError(f"invalid octal mode in --set-mode: {spec}")
+        perm = int(oct_str, 8)
+        if perm > 0o7777:
+            raise ValueError(f"mode out of range in --set-mode: {spec}")
+        overrides.append((guest_path, perm))
+    return overrides
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=Path, required=True)
@@ -344,14 +389,17 @@ def main():
     parser.add_argument("--add-tree", action="append", default=[])
     parser.add_argument("--add-hardlink", action="append", default=[])
     parser.add_argument("--add-hardlinks", action="append", default=[])
+    parser.add_argument("--set-mode", action="append", default=[])
     args = parser.parse_args()
     try:
         extra_entries = _parse_extra_entries(args)
         extra_hardlinks = _parse_extra_hardlinks(args)
+        mode_overrides = _parse_mode_overrides(args)
         disk = build_image(
             args.seed.read_bytes(),
             extra_entries=extra_entries,
             extra_hardlinks=extra_hardlinks,
+            mode_overrides=mode_overrides,
             disk_blocks=args.disk_blocks,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
