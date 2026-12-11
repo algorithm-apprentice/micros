@@ -263,6 +263,53 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate_mfs_root_image._parse_extra_hardlinks(_Args())
 
+    def test_set_mode_overrides_preserve_file_type_and_validate_inputs(self):
+        seed = self._minimal_seed()
+        disk = generate_mfs_root_image.build_image(
+            seed,
+            extra_entries=(
+                ("/tmp", 0o40755, b"", True),
+                ("/etc/shadow", 0o100644, b"root:!:::::::\n", False),
+                ("/bin/autils", 0o100755, b"elf", False),
+            ),
+            mode_overrides=(
+                ("/tmp", 0o1777),
+                ("/etc/shadow", 0o600),
+                ("/bin/autils", 0o4755),
+            ),
+            disk_blocks=128,
+        )
+        inode_table = generate_mfs_root_image.INODE_TABLE * 4096
+        # inodes: 1=/, 2=/etc, 3=/tmp, 4=/etc/shadow, 5=/bin, 6=/bin/autils
+        tmp_mode = generate_mfs_root_image.INODE.unpack_from(
+            disk, inode_table + 3 * generate_mfs_root_image.INODE.size
+        )[0]
+        shadow_mode = generate_mfs_root_image.INODE.unpack_from(
+            disk, inode_table + 4 * generate_mfs_root_image.INODE.size
+        )[0]
+        autils_mode = generate_mfs_root_image.INODE.unpack_from(
+            disk, inode_table + 6 * generate_mfs_root_image.INODE.size
+        )[0]
+        self.assertEqual(0o41777, tmp_mode)
+        self.assertEqual(0o100600, shadow_mode)
+        self.assertEqual(0o104755, autils_mode)
+
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed, mode_overrides=(("/missing", 0o600),), disk_blocks=128
+            )
+
+        class _ModeArgs:
+            set_mode = ["/etc/shadow=0600", "/bin/autils=4755"]
+
+        self.assertEqual(
+            [("/etc/shadow", 0o600), ("/bin/autils", 0o4755)],
+            generate_mfs_root_image._parse_mode_overrides(_ModeArgs()),
+        )
+        _ModeArgs.set_mode = ["/etc/shadow=0888"]
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image._parse_mode_overrides(_ModeArgs())
+
 
 if __name__ == "__main__":
     unittest.main()
