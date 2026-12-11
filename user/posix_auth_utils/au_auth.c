@@ -28,12 +28,7 @@ static int passwd_ensure_shadow_marker(struct au_pw_tab *pw, struct au_pw_rec *p
     return 0;
 }
 
-static int passwd_change_secret(
-    struct au_pw_tab *pw,
-    struct au_sp_tab *sp,
-    struct au_pw_rec *pr,
-    uid_t ruid
-)
+static int passwd_change_secret(const char *uname, uid_t ruid)
 {
     char old_pw[AU_PASS_MAX];
     char new_pw1[AU_PASS_MAX];
@@ -46,13 +41,13 @@ static int passwd_change_secret(
     memset(new_pw2, 0, sizeof(new_pw2));
     memset(new_hash, 0, sizeof(new_hash));
 
+    /* Collect all interactive prompts BEFORE acquiring the database lock. */
     if (ruid != 0U) {
         if (au_read_line(STDIN_FILENO, old_pw, sizeof(old_pw), true, "Current password: ") < 0
-            || !au_verify_password(pr->name, old_pw)) {
+            || !au_verify_password(uname, old_pw)) {
             (void)fprintf(stderr, "passwd: authentication failure\n");
             rc = 1;
         }
-        au_zero_mem(old_pw, sizeof(old_pw));
     }
     if (rc == 0) {
         int n1 = au_read_line(STDIN_FILENO, new_pw1, sizeof(new_pw1), true, "New password: ");
@@ -69,16 +64,112 @@ static int passwd_change_secret(
         } else if (!au_hash_password(new_pw1, new_hash, sizeof(new_hash))) {
             (void)fprintf(stderr, "passwd: password hashing failed\n");
             rc = 1;
-        } else if (!au_sp_set(sp, pr->name, new_hash) || !au_sp_save(sp)) {
-            (void)fprintf(stderr, "passwd: failed updating shadow database\n");
-            rc = 1;
-        } else {
-            rc = passwd_ensure_shadow_marker(pw, pr);
         }
     }
     au_zero_mem(new_pw1, sizeof(new_pw1));
     au_zero_mem(new_pw2, sizeof(new_pw2));
+
+    if (rc == 0) {
+        int lfd = au_db_lock();
+        if (lfd < 0) {
+            (void)fprintf(stderr, "passwd: cannot lock account database\n");
+            rc = 1;
+        } else {
+            /* Reload fresh databases under lock and re-verify caller credentials to prevent TOCTOU. */
+            struct au_pw_tab pw = {0};
+            struct au_sp_tab sp = {0};
+
+            if (!au_pw_load(&pw) || !au_sp_load(&sp, true)) {
+                (void)fprintf(stderr, "passwd: cannot read account databases\n");
+                rc = 1;
+            } else {
+                struct au_pw_rec *pr = au_pw_find_name(&pw, uname);
+                if (pr == NULL || (ruid != 0U && pr->uid != (uint32_t)ruid)) {
+                    (void)fprintf(stderr, "passwd: account changed or removed\n");
+                    rc = 1;
+                } else if (ruid != 0U && !au_verify_password(pr->name, old_pw)) {
+                    (void)fprintf(stderr, "passwd: authentication failure\n");
+                    rc = 1;
+                } else if (!au_sp_set(&sp, pr->name, new_hash) || !au_sp_save(&sp)) {
+                    (void)fprintf(stderr, "passwd: failed updating shadow database\n");
+                    rc = 1;
+                } else {
+                    rc = passwd_ensure_shadow_marker(&pw, pr);
+                }
+            }
+            au_sp_free(&sp);
+            au_pw_free(&pw);
+            au_db_unlock(lfd);
+        }
+    }
+    au_zero_mem(old_pw, sizeof(old_pw));
     au_zero_mem(new_hash, sizeof(new_hash));
+    return rc;
+}
+
+static int passwd_lock_unlock(const char *uname, bool do_lock)
+{
+    int lfd = au_db_lock();
+
+    if (lfd < 0) {
+        (void)fprintf(stderr, "passwd: cannot lock account database\n");
+        return 1;
+    }
+    struct au_pw_tab pw = {0};
+    struct au_sp_tab sp = {0};
+    int rc = 1;
+
+    if (!au_pw_load(&pw) || !au_sp_load(&sp, true)) {
+        (void)fprintf(stderr, "passwd: cannot read account databases\n");
+        goto done;
+    }
+    struct au_pw_rec *pr = au_pw_find_name(&pw, uname);
+
+    if (pr == NULL) {
+        (void)fprintf(stderr, "passwd: unknown user '%s'\n", uname);
+        goto done;
+    }
+    struct au_sp_rec *sr = au_sp_find_name(&sp, pr->name);
+    const char *cur_hash = sr != NULL ? sr->hash : (strcmp(pr->passwd, "x") == 0 ? "!" : pr->passwd);
+
+    if (do_lock) {
+        char locked[AU_HASH_MAX];
+        int n = 0;
+
+        if (cur_hash != NULL && (cur_hash[0] == '!' || cur_hash[0] == '*')) {
+            n = snprintf(locked, sizeof(locked), "%s", cur_hash);
+        } else {
+            n = snprintf(locked, sizeof(locked), "!%s", cur_hash != NULL ? cur_hash : "");
+        }
+        if (n < 0 || (size_t)n >= sizeof(locked)) {
+            (void)fprintf(stderr, "passwd: hash too long to lock safely\n");
+            au_zero_mem(locked, sizeof(locked));
+            goto done;
+        }
+        if (!au_sp_set(&sp, pr->name, locked) || !au_sp_save(&sp)) {
+            (void)fprintf(stderr, "passwd: failed updating shadow database\n");
+            au_zero_mem(locked, sizeof(locked));
+            goto done;
+        }
+        au_zero_mem(locked, sizeof(locked));
+        rc = passwd_ensure_shadow_marker(&pw, pr);
+    } else {
+        if (cur_hash == NULL || cur_hash[0] != '!'
+            || cur_hash[1] == '\0' || cur_hash[1] == '!' || cur_hash[1] == '*') {
+            (void)fprintf(stderr, "passwd: cannot unlock account without a password hash\n");
+            goto done;
+        }
+        if (!au_sp_set(&sp, pr->name, cur_hash + 1) || !au_sp_save(&sp)) {
+            (void)fprintf(stderr, "passwd: failed updating shadow database\n");
+            goto done;
+        }
+        rc = passwd_ensure_shadow_marker(&pw, pr);
+    }
+
+done:
+    au_sp_free(&sp);
+    au_pw_free(&pw);
+    au_db_unlock(lfd);
     return rc;
 }
 
@@ -114,31 +205,23 @@ int au_cmd_passwd(int argc, char **argv)
         return 1;
     }
 
-    struct au_pw_rec *pr = NULL;
+    struct au_pw_rec *pr = target_user == NULL
+        ? au_pw_find_uid(&pw, (uint32_t)ruid)
+        : au_pw_find_name(&pw, target_user);
 
-    if (target_user == NULL) {
-        pr = au_pw_find_uid(&pw, (uint32_t)ruid);
-        if (pr == NULL) {
+    if (pr == NULL) {
+        if (target_user == NULL) {
             (void)fprintf(stderr, "passwd: unknown uid %u\n", (unsigned)ruid);
-            au_pw_free(&pw);
-            return 1;
-        }
-        target_user = pr->name;
-    } else {
-        pr = au_pw_find_name(&pw, target_user);
-        if (pr == NULL) {
+        } else {
             (void)fprintf(stderr, "passwd: unknown user '%s'\n", target_user);
-            au_pw_free(&pw);
-            return 1;
         }
+        au_pw_free(&pw);
+        return 1;
     }
-
-    if (ruid != 0U) {
-        if (opt_l || opt_u || opt_S || pr->uid != (uint32_t)ruid) {
-            (void)fprintf(stderr, "passwd: permission denied\n");
-            au_pw_free(&pw);
-            return 1;
-        }
+    if (ruid != 0U && (opt_l || opt_u || opt_S || pr->uid != (uint32_t)ruid)) {
+        (void)fprintf(stderr, "passwd: permission denied\n");
+        au_pw_free(&pw);
+        return 1;
     }
     if (au_eff_uid() != 0U) {
         (void)fprintf(stderr, "passwd: root privilege required\n");
@@ -146,65 +229,48 @@ int au_cmd_passwd(int argc, char **argv)
         return 1;
     }
 
-    struct au_sp_tab sp = {0};
-
-    if (!au_sp_load(&sp, true)) {
-        (void)fprintf(stderr, "passwd: cannot read shadow database\n");
-        au_pw_free(&pw);
-        return 1;
-    }
-
-    struct au_sp_rec *sr = au_sp_find_name(&sp, pr->name);
-    const char *cur_hash = sr != NULL ? sr->hash : (strcmp(pr->passwd, "x") == 0 ? "!" : pr->passwd);
-    int rc = 0;
+    char uname[AU_NAME_MAX + 1];
+    (void)snprintf(uname, sizeof(uname), "%s", pr->name);
 
     if (opt_S) {
+        struct au_sp_tab sp = {0};
+        if (!au_sp_load(&sp, true)) {
+            (void)fprintf(stderr, "passwd: cannot read shadow database\n");
+            au_pw_free(&pw);
+            return 1;
+        }
+        struct au_sp_rec *sr = au_sp_find_name(&sp, pr->name);
+        const char *cur_hash = sr != NULL ? sr->hash : (strcmp(pr->passwd, "x") == 0 ? "!" : pr->passwd);
         const char *st = "P";
         if (cur_hash == NULL || cur_hash[0] == '\0') st = "NP";
         else if (cur_hash[0] == '!' || cur_hash[0] == '*') st = "L";
         (void)printf("%s %s\n", pr->name, st);
-    } else if (opt_l) {
-        char locked[AU_HASH_MAX];
-        if (cur_hash != NULL && cur_hash[0] == '!') {
-            (void)snprintf(locked, sizeof(locked), "%s", cur_hash);
-        } else {
-            (void)snprintf(locked, sizeof(locked), "!%s", cur_hash != NULL ? cur_hash : "");
-        }
-        if (!au_sp_set(&sp, pr->name, locked) || !au_sp_save(&sp)) {
-            (void)fprintf(stderr, "passwd: failed updating shadow database\n");
-            rc = 1;
-        } else {
-            rc = passwd_ensure_shadow_marker(&pw, pr);
-        }
-        au_zero_mem(locked, sizeof(locked));
-    } else if (opt_u) {
-        if (cur_hash == NULL || cur_hash[0] != '!' || cur_hash[1] == '\0' || cur_hash[1] == '!') {
-            (void)fprintf(stderr, "passwd: cannot unlock account without a password hash\n");
-            rc = 1;
-        } else if (!au_sp_set(&sp, pr->name, cur_hash + 1) || !au_sp_save(&sp)) {
-            (void)fprintf(stderr, "passwd: failed updating shadow database\n");
-            rc = 1;
-        } else {
-            rc = passwd_ensure_shadow_marker(&pw, pr);
-        }
-    } else {
-        rc = passwd_change_secret(&pw, &sp, pr, ruid);
+        au_sp_free(&sp);
+        au_pw_free(&pw);
+        return 0;
     }
 
-    au_sp_free(&sp);
     au_pw_free(&pw);
-    return rc;
+    if (opt_l || opt_u) {
+        return passwd_lock_unlock(uname, opt_l);
+    }
+    return passwd_change_secret(uname, ruid);
 }
 
 /* ---------- shared env + shell exec helper ---------- */
 
 #ifndef MICROS_HOST_TEST
-static void apply_session_env(
+static bool apply_session_env(
     const struct au_pw_rec *pr,
     bool reset_env,
     const char *shell
 )
 {
+    static char *empty_env[1] = {NULL};
+    static const char *const dangerous_vars[] = {
+        "LD_LIBRARY_PATH", "LD_PRELOAD", "IFS", "ENV", "NLSPATH",
+        "DATEMSK", "MICROS_SYSLOG_PATH", "MICROS_UTMPX_PATH",
+    };
     char saved_term[64];
     const char *term = getenv("TERM");
 
@@ -212,27 +278,25 @@ static void apply_session_env(
     if (term != NULL && term[0] != '\0') {
         (void)snprintf(saved_term, sizeof(saved_term), "%s", term);
     }
-    if (reset_env && environ != NULL) {
-        /* Unset all inherited variables before setting clean session defaults. */
-        while (environ[0] != NULL) {
-            const char *eq = strchr(environ[0], '=');
-            if (eq == NULL) break;
-            size_t klen = (size_t)(eq - environ[0]);
-            char *k = (char *)malloc(klen + 1U);
-            if (k == NULL) break;
-            memcpy(k, environ[0], klen);
-            k[klen] = '\0';
-            int ur = unsetenv(k);
-            free(k);
-            if (ur != 0) break;
+    if (reset_env) {
+        environ = empty_env;
+        if (setenv("PATH", "/bin:/sbin:/usr/bin", 1) != 0
+            || setenv("TERM", saved_term[0] != '\0' ? saved_term : "vt100", 1) != 0) {
+            return false;
         }
-        (void)setenv("PATH", "/bin:/sbin:/usr/bin", 1);
-        (void)setenv("TERM", saved_term[0] != '\0' ? saved_term : "vt100", 1);
+    } else {
+        for (size_t i = 0U; i < sizeof(dangerous_vars) / sizeof(dangerous_vars[0]); ++i) {
+            if (unsetenv(dangerous_vars[i]) != 0) return false;
+        }
+        if (setenv("PATH", "/bin:/sbin:/usr/bin", 1) != 0) return false;
     }
-    (void)setenv("USER", pr->name, 1);
-    (void)setenv("LOGNAME", pr->name, 1);
-    (void)setenv("HOME", pr->dir[0] != '\0' ? pr->dir : "/", 1);
-    (void)setenv("SHELL", shell, 1);
+    if (setenv("USER", pr->name, 1) != 0
+        || setenv("LOGNAME", pr->name, 1) != 0
+        || setenv("HOME", pr->dir[0] != '\0' ? pr->dir : "/", 1) != 0
+        || setenv("SHELL", shell, 1) != 0) {
+        return false;
+    }
+    return true;
 }
 #endif
 
@@ -324,7 +388,11 @@ int au_cmd_su(int argc, char **argv)
         au_pw_free(&pw);
         return 1;
     }
-    apply_session_env(pr, login_shell, shell);
+    if (!apply_session_env(pr, login_shell, shell)) {
+        (void)fprintf(stderr, "su: failed initializing environment\n");
+        au_pw_free(&pw);
+        return 1;
+    }
     if (login_shell) {
         const char *home = pr->dir[0] != '\0' ? pr->dir : "/";
         if (chdir(home) != 0) {
@@ -428,7 +496,11 @@ int au_cmd_login(int argc, char **argv)
         au_pw_free(&pw);
         return 1;
     }
-    apply_session_env(pr, !opt_p, shell);
+    if (!apply_session_env(pr, !opt_p, shell)) {
+        (void)fprintf(stderr, "login: failed initializing environment\n");
+        au_pw_free(&pw);
+        return 1;
+    }
     const char *home = pr->dir[0] != '\0' ? pr->dir : "/";
     if (chdir(home) != 0) {
         (void)chdir("/");

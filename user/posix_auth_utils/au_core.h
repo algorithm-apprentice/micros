@@ -73,6 +73,8 @@ bool au_valid_abs_path(const char *s);
 bool au_parse_u32(const char *s, uint32_t *out);
 
 bool au_write_atomic(const char *path, const uint8_t *data, size_t len, mode_t mode);
+int au_db_lock(void);
+void au_db_unlock(int lock_fd);
 
 void au_pw_free(struct au_pw_tab *t);
 bool au_pw_load(struct au_pw_tab *t);
@@ -109,6 +111,7 @@ bool au_gr_has_member(const struct au_gr_rec *gr, const char *user);
 bool au_hash_password(const char *plain, char *out, size_t out_cap);
 bool au_verify_password(const char *user, const char *plain);
 int au_read_line(int fd, char *buf, size_t cap, bool noecho, const char *prompt);
+size_t au_collect_user_gids(gid_t primary, const char *username, gid_t *out, size_t cap);
 bool au_drop_credentials(uid_t uid, gid_t gid, const char *username);
 
 int au_cmd_passwd(int argc, char **argv);

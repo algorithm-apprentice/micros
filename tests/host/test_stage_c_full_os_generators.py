@@ -298,6 +298,21 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
             generate_mfs_root_image.build_image(
                 seed, mode_overrides=(("/missing", 0o600),), disk_blocks=128
             )
+        with self.assertRaisesRegex(ValueError, "hardlink"):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/bin/autils", 0o100755, b"elf", False),),
+                extra_hardlinks=(("/bin/su", "/bin/autils"),),
+                mode_overrides=(("/bin/su", 0o4755),),
+                disk_blocks=128,
+            )
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/bin/autils", 0o100755, b"elf", False),),
+                mode_overrides=(("/bin/autils", True),),
+                disk_blocks=128,
+            )
 
         class _ModeArgs:
             set_mode = ["/etc/shadow=0600", "/bin/autils=4755"]

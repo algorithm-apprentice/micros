@@ -206,10 +206,14 @@ def _merge_extra_nodes(nodes, extra_entries, extra_hardlinks=(), mode_overrides=
             or (guest_path != "/" and guest_path.endswith("/"))
         ):
             raise ValueError(f"invalid mode target path: {guest_path}")
-        if not isinstance(perm, int) or perm < 0 or perm > 0o7777:
+        if not isinstance(perm, int) or isinstance(perm, bool) or perm < 0 or perm > 0o7777:
             raise ValueError(f"invalid mode value for {guest_path}: {perm!r}")
         key = "" if guest_path == "/" else guest_path
         if key not in path_to_index:
+            if key in occupied_paths:
+                raise ValueError(
+                    f"cannot --set-mode on hardlink path; set mode on canonical target instead: {guest_path}"
+                )
             raise ValueError(f"mode target does not exist: {guest_path}")
         idx = path_to_index[key]
         parent_idx, name_bytes, old_mode, data, is_dir = nodes[idx]

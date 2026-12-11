@@ -224,6 +224,82 @@ static int test_account_lifecycle_and_auth(const char *dir)
     CHECK(wg != NULL && !au_gr_has_member(wg, "alice"));
     au_gr_free(&gr);
 
+    /* 6. Security & correctness regression tests (Findings 1-9). */
+    /* 6a. passwd -l / -u on '*'-locked accounts must NOT produce '!*' or unlock them. */
+    {
+        struct au_sp_tab sp = {0};
+        CHECK(au_sp_load(&sp, true));
+        CHECK(au_sp_set(&sp, "root", "*") && au_sp_save(&sp));
+        au_sp_free(&sp);
+    }
+    char *av_pw_lr[] = {"passwd", "-l", "root", NULL};
+    char *av_pw_ur[] = {"passwd", "-u", "root", NULL};
+    char *av_pw_sr[] = {"passwd", "-S", "root", NULL};
+    CHECK(run_with_io(au_cmd_passwd, 3, av_pw_lr, NULL, out, sizeof(out)) == 0);
+    CHECK(run_with_io(au_cmd_passwd, 3, av_pw_ur, NULL, out, sizeof(out)) != 0);
+    CHECK(run_with_io(au_cmd_passwd, 3, av_pw_sr, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "root L\n") == 0);
+
+    /* 6b. Reject trailing slash, '.', UINT32_MAX uid/gid, and protected/shared homes. */
+    char *av_bad_tr[] = {"useradd", "-d", "/etc/", "badtr", NULL};
+    CHECK(run_with_io(au_cmd_useradd, 4, av_bad_tr, NULL, out, sizeof(out)) != 0);
+    char *av_bad_dot[] = {"useradd", "-d", "/etc/.", "baddot", NULL};
+    CHECK(run_with_io(au_cmd_useradd, 4, av_bad_dot, NULL, out, sizeof(out)) != 0);
+    char *av_bad_uid[] = {"useradd", "-u", "4294967295", "baduid", NULL};
+    CHECK(run_with_io(au_cmd_useradd, 4, av_bad_uid, NULL, out, sizeof(out)) != 0);
+    char *av_bad_gid[] = {"groupadd", "-g", "4294967295", "badgid", NULL};
+    CHECK(run_with_io(au_cmd_groupadd, 4, av_bad_gid, NULL, out, sizeof(out)) != 0);
+
+    /* Shared home directory must NOT be removed by userdel -r. */
+    char shared_h[256];
+    snprintf(shared_h, sizeof(shared_h), "%s/shared_home", dir);
+    char *av_sh1[] = {"useradd", "-m", "-d", shared_h, "sh1", NULL};
+    char *av_sh2[] = {"useradd", "-d", shared_h, "sh2", NULL};
+    CHECK(run_with_io(au_cmd_useradd, 5, av_sh1, NULL, out, sizeof(out)) == 0);
+    CHECK(run_with_io(au_cmd_useradd, 4, av_sh2, NULL, out, sizeof(out)) == 0);
+    char *av_del_sh1[] = {"userdel", "-r", "sh1", NULL};
+    CHECK(run_with_io(au_cmd_userdel, 3, av_del_sh1, NULL, out, sizeof(out)) != 0);
+    CHECK(stat(shared_h, &st) == 0 && S_ISDIR(st.st_mode));
+    char *av_del_sh2[] = {"userdel", "-r", "sh2", NULL};
+    CHECK(run_with_io(au_cmd_userdel, 3, av_del_sh2, NULL, out, sizeof(out)) == 0);
+    CHECK(stat(shared_h, &st) != 0);
+
+    /* Protected system subpath home (e.g. /etc/foo) must NOT be removed by userdel -r. */
+    char *av_prot[] = {"useradd", "-d", "/etc/nonexistent_sub", "protu", NULL};
+    CHECK(run_with_io(au_cmd_useradd, 4, av_prot, NULL, out, sizeof(out)) == 0);
+    char *av_del_prot[] = {"userdel", "-r", "protu", NULL};
+    CHECK(run_with_io(au_cmd_userdel, 3, av_del_prot, NULL, out, sizeof(out)) != 0);
+
+    /* 6c. au_collect_user_gids respects NGROUPS cap without overflowing or duplicating. */
+    {
+        gid_t gids[8];
+        for (int g = 0; g < 10; ++g) {
+            char gn[16];
+            snprintf(gn, sizeof(gn), "grp%d", g);
+            char *av_ga[] = {"groupadd", gn, NULL};
+            CHECK(run_with_io(au_cmd_groupadd, 2, av_ga, NULL, out, sizeof(out)) == 0);
+        }
+        char *av_ug[] = {"useradd", "-G", "grp0,grp1,grp2,grp3,grp4,grp5,grp6,grp7,grp8,grp9", "manyg", NULL};
+        CHECK(run_with_io(au_cmd_useradd, 4, av_ug, NULL, out, sizeof(out)) == 0);
+        size_t ng = au_collect_user_gids(1000U, "manyg", gids, 8U);
+        CHECK(ng == 8U && gids[0] == 1000U);
+        char *av_del_mg[] = {"userdel", "manyg", NULL};
+        CHECK(run_with_io(au_cmd_userdel, 2, av_del_mg, NULL, out, sizeof(out)) == 0);
+    }
+
+    /* 6d. Malformed /etc/passwd line must cause au_pw_load() to fail closed (never drop/truncate). */
+    char bad_pw[256];
+    snprintf(bad_pw, sizeof(bad_pw), "%s/bad_passwd", dir);
+    CHECK(write_text(bad_pw, "root:x:0:0:root:/:/bin/sh\ncorrupt_line_without_colons\n", 0644));
+    au_test_set_paths(bad_pw, spath, gpath);
+    struct au_pw_tab bad_tab = {0};
+    CHECK(!au_pw_load(&bad_tab));
+    au_test_set_paths(ppath, spath, gpath);
+    (void)unlink(bad_pw);
+
+    char lpath[256];
+    snprintf(lpath, sizeof(lpath), "%s/.pwd.lock", dir);
+    (void)unlink(lpath);
     (void)unlink(ppath);
     (void)unlink(spath);
     (void)unlink(gpath);

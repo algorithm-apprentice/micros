@@ -155,6 +155,8 @@ bool au_valid_field(const char *s)
 bool au_valid_abs_path(const char *s)
 {
     if (s == NULL || s[0] != '/' || !au_valid_field(s)) return false;
+    size_t slen = strlen(s);
+    if (slen > 1U && s[slen - 1U] == '/') return false;
     if (strstr(s, "//") != NULL) return false;
     const char *p = s;
 
@@ -163,7 +165,8 @@ bool au_valid_abs_path(const char *s)
         const char *start = p;
         while (*p != '\0' && *p != '/') ++p;
         size_t clen = (size_t)(p - start);
-        if (clen == 2U && start[0] == '.' && start[1] == '.') {
+        if ((clen == 1U && start[0] == '.')
+            || (clen == 2U && start[0] == '.' && start[1] == '.')) {
             return false;
         }
     }
@@ -210,13 +213,24 @@ static char *read_text_file(const char *path, bool allow_missing, bool *found_ou
             return NULL;
         }
         if (n == 0) break;
-        if (!sbuf_append(&b, tmp, (size_t)n)) {
+        if (memchr(tmp, '\0', (size_t)n) != NULL) {
+            au_zero_mem(tmp, sizeof(tmp));
             (void)close(fd);
+            if (b.data != NULL) au_zero_mem(b.data, b.len);
+            free(b.data);
+            errno = EINVAL;
+            return NULL;
+        }
+        if (!sbuf_append(&b, tmp, (size_t)n)) {
+            au_zero_mem(tmp, sizeof(tmp));
+            (void)close(fd);
+            if (b.data != NULL) au_zero_mem(b.data, b.len);
             free(b.data);
             errno = ENOMEM;
             return NULL;
         }
     }
+    au_zero_mem(tmp, sizeof(tmp));
     (void)close(fd);
     if (b.data == NULL) {
         return au_strndup("", 0U);
@@ -254,7 +268,7 @@ bool au_write_atomic(const char *path, const uint8_t *data, size_t len, mode_t m
 
     for (unsigned seq = 0U; seq < 32U; ++seq) {
         (void)snprintf(tmp + dlen, 36U, ".au.%lu.%u", (unsigned long)getpid(), seq);
-        fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, perms);
+        fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, perms);
         if (fd >= 0 || errno != EEXIST) break;
     }
     if (fd < 0) {
@@ -264,8 +278,17 @@ bool au_write_atomic(const char *path, const uint8_t *data, size_t len, mode_t m
         return false;
     }
 
-    /* Enforce exact mode independent of caller umask before writing sensitive bytes. */
-    bool ok = (fchmod(fd, perms) == 0) && write_all_fd(fd, data, len);
+    /* Enforce root:root ownership (when effective root) and exact mode before writing sensitive bytes. */
+    bool ok = true;
+    if (geteuid() == 0U && fchown(fd, 0, 0) != 0) {
+        ok = false;
+    }
+    if (ok && (fchmod(fd, perms) != 0 || !write_all_fd(fd, data, len))) {
+        ok = false;
+    }
+    if (ok && fsync(fd) != 0 && errno != EINVAL && errno != ENOSYS) {
+        ok = false;
+    }
     int saved_err = ok ? 0 : errno;
 
     if (close(fd) != 0 && ok) {
@@ -282,6 +305,51 @@ bool au_write_atomic(const char *path, const uint8_t *data, size_t len, mode_t m
     }
     free(tmp);
     return ok;
+}
+
+int au_db_lock(void)
+{
+    const char *pp = au_passwd_path();
+    const char *sl = strrchr(pp, '/');
+    size_t dlen = sl != NULL ? (size_t)(sl - pp + 1) : 0U;
+    char *lpath = (char *)malloc(dlen + 16U);
+
+    if (lpath == NULL) return -1;
+    if (dlen > 0U) memcpy(lpath, pp, dlen);
+    memcpy(lpath + dlen, ".pwd.lock", 10U);
+
+    int fd = open(lpath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, (mode_t)0600U);
+    free(lpath);
+    if (fd < 0) return -1;
+
+    if (geteuid() == 0U && fchown(fd, 0, 0) != 0) {
+        (void)close(fd);
+        return -1;
+    }
+    if (fchmod(fd, (mode_t)0600U) != 0) {
+        (void)close(fd);
+        return -1;
+    }
+    struct flock fl;
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    fl.l_start = 0;
+    fl.l_len = 0;
+    for (;;) {
+        if (fcntl(fd, F_SETLKW, &fl) == 0) break;
+        if (errno == EINTR) continue;
+        (void)close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+void au_db_unlock(int lock_fd)
+{
+    if (lock_fd >= 0) {
+        (void)close(lock_fd);
+    }
 }
 
 /* ---------- /etc/passwd ---------- */
@@ -370,28 +438,34 @@ bool au_pw_load(struct au_pw_tab *t)
         if (llen > 0U && p[0] != '#') {
             const char *fs[7];
             size_t fl[7];
-            if (split_colon_line(p, llen, 7, fs, fl)) {
-                char ubuf[16], gbuf[16];
-                uint32_t uid = 0U, gid = 0U;
-                if (fl[0] > 0U && fl[2] < sizeof(ubuf) && fl[3] < sizeof(gbuf)) {
-                    memcpy(ubuf, fs[2], fl[2]); ubuf[fl[2]] = '\0';
-                    memcpy(gbuf, fs[3], fl[3]); gbuf[fl[3]] = '\0';
-                    if (au_parse_u32(ubuf, &uid) && au_parse_u32(gbuf, &gid)) {
-                        char *nm = au_strndup(fs[0], fl[0]);
-                        char *pw = au_strndup(fs[1], fl[1]);
-                        char *gc = au_strndup(fs[4], fl[4]);
-                        char *dr = au_strndup(fs[5], fl[5]);
-                        char *sh = au_strndup(fs[6], fl[6]);
-                        bool ok = nm && pw && gc && dr && sh
-                            && au_pw_add(t, nm, pw, uid, gid, gc, dr, sh);
-                        free(nm); free(pw); free(gc); free(dr); free(sh);
-                        if (!ok) {
-                            free(raw);
-                            au_pw_free(t);
-                            return false;
-                        }
-                    }
-                }
+            char ubuf[16], gbuf[16];
+            uint32_t uid = 0U, gid = 0U;
+
+            if (!split_colon_line(p, llen, 7, fs, fl)
+                || fl[0] == 0U || fl[2] >= sizeof(ubuf) || fl[3] >= sizeof(gbuf)) {
+                free(raw);
+                au_pw_free(t);
+                return false;
+            }
+            memcpy(ubuf, fs[2], fl[2]); ubuf[fl[2]] = '\0';
+            memcpy(gbuf, fs[3], fl[3]); gbuf[fl[3]] = '\0';
+            if (!au_parse_u32(ubuf, &uid) || !au_parse_u32(gbuf, &gid)) {
+                free(raw);
+                au_pw_free(t);
+                return false;
+            }
+            char *nm = au_strndup(fs[0], fl[0]);
+            char *pw = au_strndup(fs[1], fl[1]);
+            char *gc = au_strndup(fs[4], fl[4]);
+            char *dr = au_strndup(fs[5], fl[5]);
+            char *sh = au_strndup(fs[6], fl[6]);
+            bool ok = nm && pw && gc && dr && sh
+                && au_pw_add(t, nm, pw, uid, gid, gc, dr, sh);
+            free(nm); free(pw); free(gc); free(dr); free(sh);
+            if (!ok) {
+                free(raw);
+                au_pw_free(t);
+                return false;
             }
         }
         p = nl != NULL ? (nl + 1) : (p + strlen(p));
@@ -475,6 +549,7 @@ static bool sp_push(struct au_sp_tab *t, const char *name, const char *hash, con
         .rest = strdup(rest),
     };
     if (!r.name || !r.hash || !r.rest) {
+        if (r.hash != NULL) au_zero_mem(r.hash, strlen(r.hash));
         free(r.name); free(r.hash); free(r.rest);
         return false;
     }
@@ -497,26 +572,31 @@ bool au_sp_load(struct au_sp_tab *t, bool allow_missing)
 
         if (llen > 0U && p[0] != '#') {
             const char *c1 = (const char *)memchr(p, ':', llen);
-            if (c1 != NULL && c1 > p) {
-                size_t nlen = (size_t)(c1 - p);
-                const char *hstart = c1 + 1;
-                size_t rem = llen - nlen - 1U;
-                const char *c2 = (const char *)memchr(hstart, ':', rem);
-                size_t hlen = c2 != NULL ? (size_t)(c2 - hstart) : rem;
-                const char *rstart = c2 != NULL ? (c2 + 1) : "0:0:99999:7:::";
-                size_t rlen = c2 != NULL ? (llen - (size_t)(rstart - p)) : strlen(rstart);
+            if (c1 == NULL || c1 == p) {
+                au_zero_mem(raw, strlen(raw));
+                free(raw);
+                au_sp_free(t);
+                return false;
+            }
+            size_t nlen = (size_t)(c1 - p);
+            const char *hstart = c1 + 1;
+            size_t rem = llen - nlen - 1U;
+            const char *c2 = (const char *)memchr(hstart, ':', rem);
+            size_t hlen = c2 != NULL ? (size_t)(c2 - hstart) : rem;
+            const char *rstart = c2 != NULL ? (c2 + 1) : "0:0:99999:7:::";
+            size_t rlen = c2 != NULL ? (llen - (size_t)(rstart - p)) : strlen(rstart);
 
-                char *nm = au_strndup(p, nlen);
-                char *hs = au_strndup(hstart, hlen);
-                char *rs = au_strndup(rstart, rlen);
-                bool ok = nm && hs && rs && sp_push(t, nm, hs, rs);
-                free(nm); free(hs); free(rs);
-                if (!ok) {
-                    au_zero_mem(raw, strlen(raw));
-                    free(raw);
-                    au_sp_free(t);
-                    return false;
-                }
+            char *nm = au_strndup(p, nlen);
+            char *hs = au_strndup(hstart, hlen);
+            char *rs = au_strndup(rstart, rlen);
+            bool ok = nm && hs && rs && sp_push(t, nm, hs, rs);
+            if (hs != NULL) au_zero_mem(hs, hlen);
+            free(nm); free(hs); free(rs);
+            if (!ok) {
+                au_zero_mem(raw, strlen(raw));
+                free(raw);
+                au_sp_free(t);
+                return false;
             }
         }
         p = nl != NULL ? (nl + 1) : (p + strlen(p));
@@ -626,27 +706,33 @@ bool au_gr_load(struct au_gr_tab *t)
         if (llen > 0U && p[0] != '#') {
             const char *fs[4];
             size_t fl[4];
-            if (split_colon_line(p, llen, 4, fs, fl) && fl[0] > 0U && fl[2] < 16U) {
-                char gbuf[16];
-                uint32_t gid = 0U;
-                memcpy(gbuf, fs[2], fl[2]); gbuf[fl[2]] = '\0';
-                if (au_parse_u32(gbuf, &gid)) {
-                    char *nm = au_strndup(fs[0], fl[0]);
-                    char *mm = au_strndup(fs[3], fl[3]);
-                    bool ok = nm && mm && au_gr_add(t, nm, gid, mm);
-                    free(nm); free(mm);
-                    if (!ok) {
-                        free(raw);
-                        au_gr_free(t);
-                        return false;
-                    }
-                    char *pw = au_strndup(fs[1], fl[1]);
-                    if (pw != NULL) {
-                        free(t->items[t->count - 1U].passwd);
-                        t->items[t->count - 1U].passwd = pw;
-                    }
-                }
+            char gbuf[16];
+            uint32_t gid = 0U;
+
+            if (!split_colon_line(p, llen, 4, fs, fl) || fl[0] == 0U || fl[2] >= sizeof(gbuf)) {
+                free(raw);
+                au_gr_free(t);
+                return false;
             }
+            memcpy(gbuf, fs[2], fl[2]); gbuf[fl[2]] = '\0';
+            if (!au_parse_u32(gbuf, &gid)) {
+                free(raw);
+                au_gr_free(t);
+                return false;
+            }
+            char *nm = au_strndup(fs[0], fl[0]);
+            char *pw = au_strndup(fs[1], fl[1]);
+            char *mm = au_strndup(fs[3], fl[3]);
+            bool ok = nm && pw && mm && au_gr_add(t, nm, gid, mm);
+            free(nm); free(mm);
+            if (!ok) {
+                free(pw);
+                free(raw);
+                au_gr_free(t);
+                return false;
+            }
+            free(t->items[t->count - 1U].passwd);
+            t->items[t->count - 1U].passwd = pw;
         }
         p = nl != NULL ? (nl + 1) : (p + strlen(p));
     }
@@ -873,6 +959,10 @@ int au_read_line(int fd, char *buf, size_t cap, bool noecho, const char *prompt)
         saw_any = true;
         if (ch == '\n') break;
         if (ch == '\r') continue;
+        if (ch == '\0') {
+            overflow = true;
+            continue;
+        }
         if (len + 1U < cap) {
             buf[len++] = ch;
         } else {
@@ -896,26 +986,40 @@ int au_read_line(int fd, char *buf, size_t cap, bool noecho, const char *prompt)
     return (int)len;
 }
 
-bool au_drop_credentials(uid_t uid, gid_t gid, const char *username)
+size_t au_collect_user_gids(gid_t primary, const char *username, gid_t *out, size_t cap)
 {
-    gid_t gids[AU_MAX_GROUPS];
+    if (out == NULL || cap == 0U) return 0U;
     size_t ng = 0U;
 
-    gids[ng++] = gid;
+    out[ng++] = primary;
     struct au_gr_tab gr = {0};
 
-    if (au_gr_load(&gr)) {
-        for (size_t i = 0U; i < gr.count && ng < AU_MAX_GROUPS; ++i) {
+    if (username != NULL && au_gr_load(&gr)) {
+        for (size_t i = 0U; i < gr.count && ng < cap; ++i) {
             if (!au_gr_has_member(&gr.items[i], username)) continue;
             gid_t g = (gid_t)gr.items[i].gid;
             bool dup = false;
             for (size_t k = 0U; k < ng; ++k) {
-                if (gids[k] == g) { dup = true; break; }
+                if (out[k] == g) { dup = true; break; }
             }
-            if (!dup) gids[ng++] = g;
+            if (!dup) out[ng++] = g;
         }
         au_gr_free(&gr);
     }
+    return ng;
+}
+
+bool au_drop_credentials(uid_t uid, gid_t gid, const char *username)
+{
+    long ng_max = sysconf(_SC_NGROUPS_MAX);
+    size_t cap = 8U;
+
+    if (ng_max >= 1L) {
+        cap = ng_max > (long)AU_MAX_GROUPS ? (size_t)AU_MAX_GROUPS : (size_t)ng_max;
+    }
+    gid_t gids[AU_MAX_GROUPS];
+    size_t ng = au_collect_user_gids(gid, username, gids, cap);
+
     if (setgroups(ng, gids) != 0) return false;
     if (setgid(gid) != 0) return false;
     if (setuid(uid) != 0) return false;

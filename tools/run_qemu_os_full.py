@@ -211,6 +211,7 @@ def run_boot(args, disk, *, boot_number):
             (
                 "find /etc -type f | sort",
                 (
+                    "/etc/.pwd.lock",
                     "/etc/group",
                     "/etc/hostname",
                     "/etc/motd",

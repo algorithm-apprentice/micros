@@ -34,7 +34,7 @@ user identities across privilege boundaries.
        `root:!:0:0:99999:7:::`), keeping `/etc/passwd` world-readable (`0644`)
        with `"x"` in the password field;
      - `/home` (mode `0755`);
-     - `/tmp` (mode `1777`, world-writable sticky directory);
+     - `/tmp` and `/var/tmp` (mode `1777`, world-writable sticky directories);
      - `/bin/autils` (mode `4755`, setuid-root) with hardlinks `/bin/login`,
        `/bin/passwd`, `/bin/su`, `/bin/useradd`, `/bin/userdel`, and
        `/bin/groupadd`.

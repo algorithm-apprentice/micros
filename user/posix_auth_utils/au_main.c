@@ -1,9 +1,30 @@
 #include "user/posix_auth_utils/au_core.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifndef MICROS_HOST_TEST
+static bool ensure_stdio_fds(void)
+{
+    for (int fd = 0; fd <= 2; ++fd) {
+        if (fcntl(fd, F_GETFD) >= 0) continue;
+        if (errno != EBADF) return false;
+        int nfd = open("/dev/null", O_RDWR);
+        if (nfd < 0) return false;
+        if (nfd != fd) {
+            if (dup2(nfd, fd) < 0) {
+                (void)close(nfd);
+                return false;
+            }
+            (void)close(nfd);
+        }
+    }
+    return true;
+}
+
 static const char *au_basename(const char *path)
 {
     const char *sl = strrchr(path, '/');
@@ -13,6 +34,9 @@ static const char *au_basename(const char *path)
 
 int main(int argc, char **argv)
 {
+    if (!ensure_stdio_fds()) {
+        return 1;
+    }
     const char *prog = (argc > 0 && argv[0] != NULL) ? au_basename(argv[0]) : "autils";
 
     if (strcmp(prog, "autils") == 0) {
