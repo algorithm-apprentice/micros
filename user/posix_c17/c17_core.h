@@ -90,6 +90,8 @@ enum c17_type_kind {
     TY_SHORT,
     TY_INT,
     TY_LONG,
+    TY_FLOAT,
+    TY_DOUBLE,
     TY_PTR,
     TY_ARRAY,
     TY_FUNC,

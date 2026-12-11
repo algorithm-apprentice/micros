@@ -3615,7 +3615,13 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_tool_utils/tu_ar.c
         user/posix_tool_utils/tu_nm_str_strip.c
     )
-    target_compile_definitions(posix_c17_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
+    target_compile_definitions(
+        posix_c17_test
+        PRIVATE
+            MICROS_HOST_TEST=1
+            _XOPEN_SOURCE=700
+            "MICROS_TEST_INCLUDE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/include/posix\""
+    )
     add_executable(
         posix_tool_utils_test
         tests/host/posix_tool_utils_test.c
@@ -3680,6 +3686,7 @@ if(MICROS_BUILD_HOST_TESTS)
     check_library_exists(m fegetround "" MICROS_HOST_HAVE_LIBM)
     if(MICROS_HOST_HAVE_LIBM)
         target_link_libraries(posix_conformance_workload_test PRIVATE m)
+        target_link_libraries(posix_c17_test PRIVATE m)
     endif()
     add_executable(
         pm_service_request_test

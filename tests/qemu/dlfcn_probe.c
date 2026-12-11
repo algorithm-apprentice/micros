@@ -162,7 +162,7 @@ static int check_deps_ctors_dtors_and_promotion(void)
             return 273;
         }
         if (dladdr(NULL, &info) != 0 || dladdr(&local_var, &info) != 0
-            || dladdr((void *)(uintptr_t)0x4001e000ULL, &info) != 0) {
+            || dladdr((void *)(uintptr_t)0x401fe000ULL, &info) != 0) {
             return 274;
         }
         /* dladdr() must NOT clear or overwrite pending dlerror(). */

@@ -141,6 +141,30 @@ def run_boot(args, disk, *, boot_number):
                 ("DL_SO=66",),
             ),
             (
+                'echo "#include <math.h>" > /persist/fplug.c; echo "double fplug(float x,double y){return sqrt((double)x*y)+0.5;}" >> /persist/fplug.c; c17 -shared -fPIC /persist/fplug.c -o /persist/libfplug.so && echo FSO_OK',
+                ("FSO_OK",),
+            ),
+            (
+                '{ echo "#include <math.h>"; echo "#include <stdio.h>"; echo "#include <dlfcn.h>"; } > /persist/fpcalc.c && echo FP1_OK',
+                ("FP1_OK",),
+            ),
+            (
+                'echo \'int main(void){double nz=-0.0,n=NAN,inf=INFINITY;float f=4.0f;void *h=dlopen("/persist/libfplug.so",RTLD_NOW);\' >> /persist/fpcalc.c && echo FP2_OK',
+                ("FP2_OK",),
+            ),
+            (
+                'echo \'double (*fp)(float,double)=dlsym(h,"fplug");int ok=(nz==0.0)&&(!nz)&&(n!=n)&&isnan(n)&&isinf(inf)&&signbit(nz);\' >> /persist/fpcalc.c && echo FP3_OK',
+                ("FP3_OK",),
+            ),
+            (
+                'echo \'double t=sin(0.5)*sin(0.5)+cos(0.5)*cos(0.5);printf("FP_OK=%.4f %.4f %.1f %.2f %d\\n",sqrt(2.0),t,pow(2.0,5.0),fp(f,9.0),ok);dlclose(h);return 0;}\' >> /persist/fpcalc.c && echo FP4_OK',
+                ("FP4_OK",),
+            ),
+            (
+                "c17 -I/usr/include /persist/fpcalc.c -lm -o /persist/fpcalc && /persist/fpcalc",
+                ("FP_OK=1.4142 1.0000 32.0 6.50 1",),
+            ),
+            (
                 'groupadd dev && useradd -m -g dev -s /bin/sh alice && printf "secret1\\nsecret1\\n" | passwd alice && echo U1_OK',
                 ("U1_OK",),
             ),
@@ -185,7 +209,7 @@ def run_boot(args, disk, *, boot_number):
             ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("126",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "98 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "101 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -194,6 +218,8 @@ def run_boot(args, disk, *, boot_number):
             (probe_cmd, (probe_pass,)),
             ("/persist/hello", ("C17_SELFHOST=37",)),
             ("/persist/dlhost", ("DL_SO=66",)),
+            ("/persist/fpcalc", ("FP_OK=1.4142 1.0000 32.0 6.50 1",)),
+            ("c17 -I/usr/include -c /persist/fplug.c -o /tmp/fplug.o && rm /tmp/fplug.o && echo FOBJ_OK", ("FOBJ_OK",)),
             ("su - alice -c 'id -u && cat $HOME/note'", ("1000", "hi")),
             ('printf "secret2\\nid -un\\nexit\\n" | login alice', ("alice",)),
             ('su alice -c \'printf "badpw\\n" | su root -c id 2>/dev/null || echo BAD_SU_OK\'', ("BAD_SU_OK",)),
@@ -270,7 +296,7 @@ def run_boot(args, disk, *, boot_number):
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("126",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "98 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "101 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
