@@ -3622,6 +3622,7 @@ if(MICROS_BUILD_HOST_TESTS)
             MICROS_HOST_TEST=1
             _XOPEN_SOURCE=700
             "MICROS_TEST_INCLUDE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/include/posix\""
+            "MICROS_TEST_ROOT_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     )
     add_executable(
         posix_tool_utils_test
@@ -5096,6 +5097,8 @@ if(
                     --add-dir /usr/bin
                     --add-dir /var/tmp
                     --add-tree "/usr/include=${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
+                    --add-dir /usr/include/micros
+                    --add-file "/usr/include/micros/load_info.h=${CMAKE_CURRENT_SOURCE_DIR}/include/micros/load_info.h"
                     --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
                     --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
                     --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"
@@ -5159,6 +5162,7 @@ if(
                         "${MICROS_USERLAND_SEED_IMAGE}"
                         ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
                         ${MICROS_POSIX_SDK_HEADERS}
+                        "${CMAKE_CURRENT_SOURCE_DIR}/include/micros/load_info.h"
                         ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"

@@ -683,6 +683,20 @@ static void cg_addr(struct cg_state *cg, const struct c17_node *n)
         cg_expr(cg, n->lhs);
         cg_addr(cg, n->rhs);
         return;
+    case ND_STMT_EXPR:
+        if (!n->is_lvalue) {
+            cg_err(cg, "expression is not an lvalue");
+            return;
+        }
+        for (const struct c17_node *s = n->body; s != NULL; s = s->next) {
+            if (s->next == NULL && s->kind == ND_EXPR_STMT) {
+                cg_addr(cg, s->lhs);
+                return;
+            }
+            cg_stmt(cg, s);
+        }
+        cg_err(cg, "expression is not an lvalue");
+        return;
     default:
         cg_err(cg, "expression is not an lvalue");
         return;
@@ -829,12 +843,12 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         return;
     }
     case ND_CALL: {
-        const struct c17_node *arg_arr[16];
+        const struct c17_node *arg_arr[32];
         size_t argc = 0U;
 
         for (const struct c17_node *a = n->args; a != NULL; a = a->next) {
-            if (argc >= 16U) {
-                cg_err(cg, "too many call arguments (max 16)");
+            if (argc >= 32U) {
+                cg_err(cg, "too many call arguments (max 32)");
                 return;
             }
             arg_arr[argc++] = a;

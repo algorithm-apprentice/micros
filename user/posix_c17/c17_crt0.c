@@ -1,4 +1,5 @@
 #include <arpa/inet.h>
+#include <assert.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -10,6 +11,8 @@
 #include <poll.h>
 #include <pthread.h>
 #include <regex.h>
+#include <sched.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -17,11 +20,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -101,11 +108,26 @@ struct c17_sym_entry {
 };
 
 static const struct c17_sym_entry c17_exports[] = {
-    /* stdio */
+    /* stdio & real /usr/include data/runtime ABI symbols */
     {"__c17_stdin", (uintptr_t)c17_rt_stdin},
     {"__c17_stdout", (uintptr_t)c17_rt_stdout},
     {"__c17_stderr", (uintptr_t)c17_rt_stderr},
     {"__c17_errno", (uintptr_t)c17_rt_errno},
+    {"stdin", (uintptr_t)&stdin},
+    {"stdout", (uintptr_t)&stdout},
+    {"stderr", (uintptr_t)&stderr},
+    {"environ", (uintptr_t)&environ},
+    {"optarg", (uintptr_t)&optarg},
+    {"optind", (uintptr_t)&optind},
+    {"opterr", (uintptr_t)&opterr},
+    {"optopt", (uintptr_t)&optopt},
+    {"__micros_errno_location", (uintptr_t)__micros_errno_location},
+    {"__micros_assert_fail", (uintptr_t)__micros_assert_fail},
+    {"dprintf", (uintptr_t)dprintf},
+    {"fdopen", (uintptr_t)fdopen},
+    {"freopen", (uintptr_t)freopen},
+    {"setvbuf", (uintptr_t)setvbuf},
+    {"getline", (uintptr_t)getline},
     {"printf", (uintptr_t)printf},
     {"fprintf", (uintptr_t)fprintf},
     {"sprintf", (uintptr_t)sprintf},
@@ -195,6 +217,8 @@ static const struct c17_sym_entry c17_exports[] = {
     {"strdup", (uintptr_t)strdup},
     {"strndup", (uintptr_t)strndup},
     {"strerror", (uintptr_t)strerror},
+    {"strcasecmp", (uintptr_t)strcasecmp},
+    {"strncasecmp", (uintptr_t)strncasecmp},
 
     /* ctype */
     {"isalpha", (uintptr_t)isalpha},
@@ -253,14 +277,62 @@ static const struct c17_sym_entry c17_exports[] = {
     {"mmap", (uintptr_t)mmap},
     {"munmap", (uintptr_t)munmap},
     {"mprotect", (uintptr_t)mprotect},
+    {"fcntl", (uintptr_t)fcntl},
+    {"ioctl", (uintptr_t)ioctl},
+    {"tcgetattr", (uintptr_t)tcgetattr},
+    {"tcsetattr", (uintptr_t)tcsetattr},
+    {"sigaction", (uintptr_t)sigaction},
+    {"sigemptyset", (uintptr_t)sigemptyset},
+    {"sigaddset", (uintptr_t)sigaddset},
+    {"sigprocmask", (uintptr_t)sigprocmask},
+    {"getopt", (uintptr_t)getopt},
+    {"usleep", (uintptr_t)usleep},
+    {"nanosleep", (uintptr_t)nanosleep},
+    {"gmtime_r", (uintptr_t)gmtime_r},
+    {"localtime_r", (uintptr_t)localtime_r},
+    {"strftime", (uintptr_t)strftime},
+    {"ftruncate", (uintptr_t)ftruncate},
+    {"truncate", (uintptr_t)truncate},
+    {"symlink", (uintptr_t)symlink},
+    {"readlink", (uintptr_t)readlink},
+    {"realpath", (uintptr_t)realpath},
+    {"chown", (uintptr_t)chown},
+    {"fchown", (uintptr_t)fchown},
+    {"fchmod", (uintptr_t)fchmod},
+    {"umask", (uintptr_t)umask},
+    {"geteuid", (uintptr_t)geteuid},
+    {"getegid", (uintptr_t)getegid},
+    {"gethostname", (uintptr_t)gethostname},
+    {"mkstemp", (uintptr_t)mkstemp},
+    {"mkdtemp", (uintptr_t)mkdtemp},
+    {"sysinfo", (uintptr_t)sysinfo},
+    {"getloadinfo", (uintptr_t)getloadinfo},
+    {"setjmp", (uintptr_t)(setjmp)},
+    {"longjmp", (uintptr_t)longjmp},
 
     /* pthread / sockets / regex */
     {"pthread_create", (uintptr_t)pthread_create},
     {"pthread_join", (uintptr_t)pthread_join},
+    {"pthread_self", (uintptr_t)pthread_self},
+    {"pthread_exit", (uintptr_t)pthread_exit},
+    {"sched_yield", (uintptr_t)sched_yield},
     {"pthread_mutex_init", (uintptr_t)pthread_mutex_init},
     {"pthread_mutex_lock", (uintptr_t)pthread_mutex_lock},
     {"pthread_mutex_unlock", (uintptr_t)pthread_mutex_unlock},
     {"pthread_mutex_destroy", (uintptr_t)pthread_mutex_destroy},
+    {"pthread_cond_init", (uintptr_t)pthread_cond_init},
+    {"pthread_cond_wait", (uintptr_t)pthread_cond_wait},
+    {"pthread_cond_signal", (uintptr_t)pthread_cond_signal},
+    {"pthread_cond_broadcast", (uintptr_t)pthread_cond_broadcast},
+    {"pthread_cond_destroy", (uintptr_t)pthread_cond_destroy},
+    {"pthread_barrier_init", (uintptr_t)pthread_barrier_init},
+    {"pthread_barrier_wait", (uintptr_t)pthread_barrier_wait},
+    {"pthread_barrier_destroy", (uintptr_t)pthread_barrier_destroy},
+    {"pthread_rwlock_init", (uintptr_t)pthread_rwlock_init},
+    {"pthread_rwlock_rdlock", (uintptr_t)pthread_rwlock_rdlock},
+    {"pthread_rwlock_wrlock", (uintptr_t)pthread_rwlock_wrlock},
+    {"pthread_rwlock_unlock", (uintptr_t)pthread_rwlock_unlock},
+    {"pthread_rwlock_destroy", (uintptr_t)pthread_rwlock_destroy},
     {"socket", (uintptr_t)socket},
     {"bind", (uintptr_t)bind},
     {"listen", (uintptr_t)listen},
@@ -270,7 +342,17 @@ static const struct c17_sym_entry c17_exports[] = {
     {"recv", (uintptr_t)recv},
     {"sendto", (uintptr_t)sendto},
     {"recvfrom", (uintptr_t)recvfrom},
+    {"shutdown", (uintptr_t)shutdown},
+    {"getsockname", (uintptr_t)getsockname},
+    {"getpeername", (uintptr_t)getpeername},
+    {"getsockopt", (uintptr_t)getsockopt},
     {"setsockopt", (uintptr_t)setsockopt},
+    {"htons", (uintptr_t)htons},
+    {"htonl", (uintptr_t)htonl},
+    {"ntohs", (uintptr_t)ntohs},
+    {"ntohl", (uintptr_t)ntohl},
+    {"inet_pton", (uintptr_t)inet_pton},
+    {"inet_ntop", (uintptr_t)inet_ntop},
     {"poll", (uintptr_t)poll},
     {"getaddrinfo", (uintptr_t)getaddrinfo},
     {"freeaddrinfo", (uintptr_t)freeaddrinfo},

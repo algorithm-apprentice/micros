@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static bool ends_with(const char *s, const char *suf)
 {
@@ -135,7 +136,7 @@ int c17_cmd_main(int argc, char **argv)
 
     size_t arg_cap = (size_t)(argc > 0 ? argc : 1);
     inputs = (struct c17_in_item *)calloc(arg_cap, sizeof(*inputs));
-    inc_dirs = (const char **)calloc(arg_cap, sizeof(char *));
+    inc_dirs = (const char **)calloc(arg_cap + 1U, sizeof(char *));
     lib_dirs = (const char **)calloc(arg_cap, sizeof(char *));
     pp_ops = (struct c17_pp_defop *)calloc(arg_cap, sizeof(*pp_ops));
     if (inputs == NULL || inc_dirs == NULL || lib_dirs == NULL || pp_ops == NULL) {
@@ -225,6 +226,21 @@ int c17_cmd_main(int argc, char **argv)
         (void)fprintf(stderr, "c17: no input files\n");
         rc = 1;
         goto done;
+    }
+
+    /* On micros target (identified by /lib/crt0.elf), search /usr/include by default. */
+    if (access("/lib/crt0.elf", R_OK) == 0 && access("/usr/include/stdio.h", R_OK) == 0) {
+        bool has_sys_inc = false;
+
+        for (size_t i = 0U; i < inc_count; ++i) {
+            if (strcmp(inc_dirs[i], "/usr/include") == 0) {
+                has_sys_inc = true;
+                break;
+            }
+        }
+        if (!has_sys_inc) {
+            inc_dirs[inc_count++] = "/usr/include";
+        }
     }
 
     struct c17_pp_opt pp_opt = {
