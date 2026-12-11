@@ -89,6 +89,10 @@ void micros_service_main(void)
             || message.type == MICROS_VM_MESSAGE_POPULATE_PAGE
             || message.type == MICROS_VM_MESSAGE_MSYNC_CHECK
             || message.type == MICROS_VM_MESSAGE_AUTHORIZE_SHARED
+            || message.type == MICROS_VM_MESSAGE_MLOCK
+            || message.type == MICROS_VM_MESSAGE_MUNLOCK
+            || message.type == MICROS_VM_MESSAGE_MLOCKALL
+            || message.type == MICROS_VM_MESSAGE_MUNLOCKALL
         ) {
             if (
                 context->control_mode != VM_SERVER_CONTROL_READY

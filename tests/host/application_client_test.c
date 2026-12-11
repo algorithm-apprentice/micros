@@ -1754,6 +1754,22 @@ static bool test_vm_clients(void)
         && res.result == MICROS_VM_USER_RESULT_OK
     );
     EXPECT_TRUE(
+        micros_application_vm_mlock(
+            MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_PAGE_SIZE, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+        && micros_application_vm_munlock(
+            MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_PAGE_SIZE, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+        && micros_application_vm_mlockall(
+            MICROS_VM_MCL_CURRENT | MICROS_VM_MCL_FUTURE, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+        && micros_application_vm_munlockall(&res) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+    );
+    EXPECT_TRUE(
         micros_application_mprotect(
             MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ, &res
         ) == MICROS_APPLICATION_CLIENT_OK

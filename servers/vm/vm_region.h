@@ -99,7 +99,8 @@ struct micros_vm_process_dynamic {
     uint64_t shared_auth_key;
     uint8_t shared_auth_max_prot;
     uint8_t shared_auth_active;
-    uint8_t shared_auth_reserved[6];
+    uint8_t mcl_flags;
+    uint8_t shared_auth_reserved[5];
 };
 
 struct micros_vm_region_store {

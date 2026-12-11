@@ -587,7 +587,11 @@ static enum micros_vm_user_result handle_mmap(
         return MICROS_VM_USER_RESULT_NO_SPACE;
     }
 
-    if ((req->flags & MICROS_VM_MAP_POPULATE) != 0 && req->prot != MICROS_VM_PROT_NONE) {
+    if (
+        ((req->flags & MICROS_VM_MAP_POPULATE) != 0
+            || (store->processes[slot].mcl_flags & MICROS_VM_MCL_FUTURE) != 0)
+        && req->prot != MICROS_VM_PROT_NONE
+    ) {
         for (uint32_t i = 0; i < pages; ++i) {
             uint64_t page_va = base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE;
             if (!materialize_page(store, backend, context, endpoint, slot, reg, page_va, req->prot, false)) {
@@ -1147,6 +1151,148 @@ static enum micros_vm_user_result handle_msync_check(
         ? MICROS_VM_USER_RESULT_OK : MICROS_VM_USER_RESULT_NOT_MAPPED;
 }
 
+static enum micros_vm_user_result lock_dynamic_range(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t slot,
+    uint64_t start,
+    uint64_t end
+)
+{
+    for (uint64_t va = start; va < end; va += MICROS_VM_DYNAMIC_PAGE_SIZE) {
+        uint16_t reg = micros_vm_region_find_containing(store, slot, va);
+        uint32_t prot;
+        uint16_t existing;
+        bool need_materialize;
+        bool write_split = false;
+
+        if (reg == MICROS_VM_NODE_NONE) {
+            return MICROS_VM_USER_RESULT_NOT_MAPPED;
+        }
+        prot = store->regions[reg].prot;
+        if (prot == MICROS_VM_PROT_NONE) {
+            continue;
+        }
+        existing = micros_vm_page_find(store, slot, va);
+        if (existing == MICROS_VM_NODE_NONE) {
+            need_materialize = true;
+        } else if (store->pages[existing].mapped == 0) {
+            need_materialize = true;
+            write_split = page_block_is_cow(store, existing)
+                && (prot & MICROS_VM_PROT_WRITE) != 0;
+        } else if (page_block_is_cow(store, existing) && (prot & MICROS_VM_PROT_WRITE) != 0) {
+            need_materialize = true;
+            write_split = true;
+        } else {
+            need_materialize = false;
+        }
+        if (
+            need_materialize
+            && !materialize_page(
+                store, backend, context, endpoint, slot, reg, va, prot, write_split
+            )
+        ) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+    }
+    return MICROS_VM_USER_RESULT_OK;
+}
+
+static enum micros_vm_user_result handle_mlock_or_munlock(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t slot,
+    const struct micros_vm_user_request *req,
+    bool do_lock
+)
+{
+    uint64_t end;
+
+    if (
+        req->length == 0
+        || (req->address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+        || (req->length & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+        || req->address > UINT64_MAX - req->length
+    ) {
+        return MICROS_VM_USER_RESULT_RANGE;
+    }
+    end = req->address + req->length;
+    if (req->address >= MICROS_VM_DYNAMIC_BASE && end <= MICROS_VM_DYNAMIC_LIMIT) {
+        if (!micros_vm_region_range_is_covered(store, slot, req->address, end)) {
+            return MICROS_VM_USER_RESULT_NOT_MAPPED;
+        }
+        return do_lock
+            ? lock_dynamic_range(store, backend, context, endpoint, slot, req->address, end)
+            : MICROS_VM_USER_RESULT_OK;
+    }
+    if (end <= MICROS_VM_DYNAMIC_BASE) {
+        if (
+            backend->static_range_is_mapped != NULL
+            && backend->static_range_is_mapped(context, slot, req->address, end)
+        ) {
+            return MICROS_VM_USER_RESULT_OK;
+        }
+        return MICROS_VM_USER_RESULT_NOT_MAPPED;
+    }
+    return MICROS_VM_USER_RESULT_NOT_MAPPED;
+}
+
+static enum micros_vm_user_result handle_mlockall(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t slot,
+    const struct micros_vm_user_request *req
+)
+{
+    if (
+        req->address != 0
+        || req->length != 0
+        || req->flags == 0
+        || (req->flags & ~MICROS_VM_MCL_DEFINED_MASK) != 0
+    ) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if ((req->flags & MICROS_VM_MCL_CURRENT) != 0) {
+        uint16_t cur = micros_vm_region_first_overlapping(
+            store, slot, MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_LIMIT
+        );
+
+        while (cur != MICROS_VM_NODE_NONE) {
+            uint64_t reg_base = store->regions[cur].base;
+            uint64_t reg_end =
+                reg_base + (uint64_t)store->regions[cur].page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
+            enum micros_vm_user_result lr =
+                lock_dynamic_range(store, backend, context, endpoint, slot, reg_base, reg_end);
+
+            if (lr != MICROS_VM_USER_RESULT_OK) {
+                return lr;
+            }
+            cur = micros_vm_region_next(store, cur);
+        }
+    }
+    store->processes[slot].mcl_flags = (uint8_t)req->flags;
+    return MICROS_VM_USER_RESULT_OK;
+}
+
+static enum micros_vm_user_result handle_munlockall(
+    struct micros_vm_region_store *store,
+    uint16_t slot,
+    const struct micros_vm_user_request *req
+)
+{
+    if (req->address != 0 || req->length != 0 || req->flags != 0) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    store->processes[slot].mcl_flags = 0;
+    return MICROS_VM_USER_RESULT_OK;
+}
+
 static enum micros_vm_user_result handle_authorize_shared(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
@@ -1216,6 +1362,14 @@ void micros_vm_dynamic_handle_user_message(
         result = handle_munmap(store, backend, context, request->source, slot, &decoded);
     } else if (decoded.type == MICROS_VM_MESSAGE_MPROTECT) {
         result = handle_mprotect(store, backend, context, request->source, slot, &decoded);
+    } else if (decoded.type == MICROS_VM_MESSAGE_MLOCK) {
+        result = handle_mlock_or_munlock(store, backend, context, request->source, slot, &decoded, true);
+    } else if (decoded.type == MICROS_VM_MESSAGE_MUNLOCK) {
+        result = handle_mlock_or_munlock(store, backend, context, request->source, slot, &decoded, false);
+    } else if (decoded.type == MICROS_VM_MESSAGE_MLOCKALL) {
+        result = handle_mlockall(store, backend, context, request->source, slot, &decoded);
+    } else if (decoded.type == MICROS_VM_MESSAGE_MUNLOCKALL) {
+        result = handle_munlockall(store, slot, &decoded);
     } else {
         result = handle_msync_check(store, slot, &decoded);
     }
@@ -1348,6 +1502,7 @@ static bool release_process_dynamic_state(
     store->processes[process_slot].shared_auth_active = 0;
     store->processes[process_slot].shared_auth_key = 0;
     store->processes[process_slot].shared_auth_max_prot = 0;
+    store->processes[process_slot].mcl_flags = 0;
     return true;
 }
 
@@ -1627,6 +1782,7 @@ bool micros_vm_dynamic_clone_fork(
         cur = next;
     }
     store->processes[child_slot].next_hint = parent->next_hint;
+    store->processes[child_slot].mcl_flags = 0;
     *result_out = MICROS_VM_CONTROL_RESULT_OK;
     return true;
 }

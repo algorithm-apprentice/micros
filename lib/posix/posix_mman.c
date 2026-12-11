@@ -651,6 +651,91 @@ int msync(void *addr, size_t length, int flags)
     return 0;
 }
 
+static int mmn_lock_range_common(const void *addr, size_t len, bool do_lock)
+{
+    struct micros_application_vm_result res = {0};
+    enum micros_application_client_error err;
+    uintptr_t raw;
+    uintptr_t start;
+    uintptr_t end_raw;
+    uintptr_t end;
+
+    if (len == 0U) {
+        return 0;
+    }
+    raw = (uintptr_t)addr;
+    if (raw > UINTPTR_MAX - len) {
+        return micros_posix_set_errno(ENOMEM);
+    }
+    start = raw & ~(uintptr_t)4095U;
+    end_raw = raw + len;
+    if (end_raw > UINTPTR_MAX - 4095U) {
+        return micros_posix_set_errno(ENOMEM);
+    }
+    end = (end_raw + 4095U) & ~(uintptr_t)4095U;
+    err = do_lock
+        ? micros_application_vm_mlock((uint64_t)start, (uint64_t)(end - start), &res)
+        : micros_application_vm_munlock((uint64_t)start, (uint64_t)(end - start), &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+        if (
+            err == MICROS_APPLICATION_CLIENT_OK
+            && (res.result == MICROS_VM_USER_RESULT_NOT_MAPPED
+                || res.result == MICROS_VM_USER_RESULT_NO_SPACE
+                || res.result == MICROS_VM_USER_RESULT_RANGE)
+        ) {
+            return micros_posix_set_errno(ENOMEM);
+        }
+        return micros_posix_fail_vm(err, res.result);
+    }
+    return 0;
+}
+
+int mlock(const void *addr, size_t len)
+{
+    return mmn_lock_range_common(addr, len, true);
+}
+
+int munlock(const void *addr, size_t len)
+{
+    return mmn_lock_range_common(addr, len, false);
+}
+
+int mlockall(int flags)
+{
+    struct micros_application_vm_result res = {0};
+    enum micros_application_client_error err;
+    uint32_t vm_flags = 0U;
+
+    if (flags == 0 || (flags & ~(MCL_CURRENT | MCL_FUTURE)) != 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if ((flags & MCL_CURRENT) != 0) {
+        vm_flags |= MICROS_VM_MCL_CURRENT;
+    }
+    if ((flags & MCL_FUTURE) != 0) {
+        vm_flags |= MICROS_VM_MCL_FUTURE;
+    }
+    err = micros_application_vm_mlockall(vm_flags, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VM_USER_RESULT_NO_SPACE) {
+            return micros_posix_set_errno(ENOMEM);
+        }
+        return micros_posix_fail_vm(err, res.result);
+    }
+    return 0;
+}
+
+int munlockall(void)
+{
+    struct micros_application_vm_result res = {0};
+    enum micros_application_client_error err = micros_application_vm_munlockall(&res);
+
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+        return micros_posix_fail_vm(err, res.result);
+    }
+    return 0;
+}
+
 int shm_open(const char *name, int oflag, mode_t mode)
 {
     char path[64];

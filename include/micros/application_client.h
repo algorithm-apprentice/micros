@@ -791,6 +791,27 @@ enum micros_application_client_error micros_application_vm_msync_check(
     struct micros_application_vm_result *result
 );
 
+enum micros_application_client_error micros_application_vm_mlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_munlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_mlockall(
+    uint32_t flags,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_munlockall(
+    struct micros_application_vm_result *result
+);
+
 enum micros_application_client_error micros_application_map_auth_pin(
     uint32_t descriptor,
     uint32_t flags,
