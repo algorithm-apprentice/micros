@@ -140,9 +140,33 @@ def run_boot(args, disk, *, boot_number):
                 "c17 /persist/dlhost.c -L/persist -lcalc -o /persist/dlhost && /persist/dlhost",
                 ("DL_SO=66",),
             ),
+            (
+                'groupadd dev && useradd -m -g dev -s /bin/sh alice && printf "secret1\\nsecret1\\n" | passwd alice && echo U1_OK',
+                ("U1_OK",),
+            ),
+            (
+                "su - alice -c 'id -un && pwd && echo hi > $HOME/note && cat $HOME/note'",
+                ("alice", "/home/alice", "hi"),
+            ),
+            (
+                "su alice -c 'cat /etc/shadow 2>/dev/null || echo SHADOW_OK'",
+                ("SHADOW_OK",),
+            ),
+            (
+                "su alice -c 'useradd x 2>/dev/null || echo ADMIN_OK'",
+                ("ADMIN_OK",),
+            ),
+            (
+                'su alice -c \'printf "secret1\\nsecret2\\nsecret2\\n" | passwd\' && echo SPW_OK',
+                ("SPW_OK",),
+            ),
+            (
+                'printf "rootpw\\nrootpw\\n" | passwd root && su alice -c \'printf "rootpw\\n" | su root -c "id -un"\'',
+                ("root",),
+            ),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("117",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "54 2 RUN ps")),
+            ("ls /bin | wc -l", ("124",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "74 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -151,6 +175,13 @@ def run_boot(args, disk, *, boot_number):
             (probe_cmd, (probe_pass,)),
             ("/persist/hello", ("C17_SELFHOST=37",)),
             ("/persist/dlhost", ("DL_SO=66",)),
+            ("su - alice -c 'id -u && cat $HOME/note'", ("1000", "hi")),
+            ('printf "secret2\\nid -un\\nexit\\n" | login alice', ("alice",)),
+            ('su alice -c \'printf "badpw\\n" | su root -c id 2>/dev/null || echo BAD_SU_OK\'', ("BAD_SU_OK",)),
+            ("touch /tmp/rootf && su alice -c 'rm /tmp/rootf 2>/dev/null || echo STICKY_OK' && rm /tmp/rootf", ("STICKY_OK",)),
+            ("passwd -l alice && passwd -S alice && passwd -u alice && passwd -S alice", ("alice L", "alice P")),
+            ("useradd -m tmpusr && test -d /home/tmpusr && userdel -r tmpusr && echo UDEL_OK", ("UDEL_OK",)),
+            ('grep -q "^alice:" /etc/passwd && echo PWDB_OK', ("PWDB_OK",)),
             ("ar t /persist/libcalc.a", ("calc.o",)),
             ("strip -o /tmp/tutils /bin/tutils && /tmp/tutils strings /persist/libplug.so | grep -q SO_V1 && echo STRIP_OK", ("STRIP_OK",)),
             ('nm /bin/tutils | grep -q " T _start" && echo NM_ELF_OK', ("NM_ELF_OK",)),
@@ -186,6 +217,7 @@ def run_boot(args, disk, *, boot_number):
                     "/etc/passwd",
                     "/etc/profile",
                     "/etc/resolv.conf",
+                    "/etc/shadow",
                 ),
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
@@ -195,11 +227,11 @@ def run_boot(args, disk, *, boot_number):
                 ("CC_OK=99",),
             ),
             ("/bin/[ -x /persist/hello ] && echo EXEC_OK", ("EXEC_OK",)),
-            ("wc -l /etc/passwd", ("1 /etc/passwd",)),
+            ("wc -l /etc/passwd", ("2 /etc/passwd",)),
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("117",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "54 2 RUN ps")),
+            ("ls /bin | wc -l", ("124",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "74 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

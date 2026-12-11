@@ -10,7 +10,7 @@ libc foundations required for multi-user operation:
 
 - Process credentials (`ruid`, `euid`, `suid`, `rgid`, `egid`, `sgid`,
   supplementary groups `setgroups()`/`getgroups()`) and `S_ISUID`/`S_ISGID`
-  execution in `PM` and `VFS` ([ADR-0162](0162-posix-credentials-permissions-and-ownership.md)).
+  execution in `PM` and `VFS` ([ADR-0162](0162-posix-credentials-permissions-and-access-control.md)).
 - VFS discretionary access control (`vfs_cred_check_permission`, sticky-bit
   deletion checks `vfs_cred_sticky_allows_delete`), persistent `07777` permission
   bits on MFS v2 ([ADR-0219](0219-scaled-mfs-v2-block-cache-and-sdk.md)), and
