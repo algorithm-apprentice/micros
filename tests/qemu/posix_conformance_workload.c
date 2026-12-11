@@ -2397,6 +2397,13 @@ static void spn_dummy_handler(int sig)
     (void)sig;
 }
 
+static void spn_dummy_siginfo_handler(int sig, siginfo_t *info, void *ucontext)
+{
+    (void)sig;
+    (void)info;
+    (void)ucontext;
+}
+
 static int run_spawn_child_helper(int argc, char **argv)
 {
     static char cwd[256];
@@ -2428,8 +2435,13 @@ static int run_spawn_child_helper(int argc, char **argv)
         if (sigaction(SIGUSR1, NULL, &sa) != 0 || sa.sa_handler != SIG_DFL) {
             return 14;
         }
-        if (sigaction(SIGALRM, NULL, &sa) != 0 || sa.sa_handler != SIG_DFL) {
+        if (sigaction(SIGALRM, NULL, &sa) != 0 || sa.sa_handler != SIG_DFL
+            || (sa.sa_flags & SA_SIGINFO) != 0) {
             return 18;
+        }
+        if (sigaction(SIGPIPE, NULL, &sa) != 0 || sa.sa_handler != SIG_DFL
+            || (sa.sa_flags & SA_SIGINFO) != 0) {
+            return 19;
         }
         if (sigprocmask(SIG_SETMASK, NULL, &mask) != 0 || sigismember(&mask, SIGUSR2) != 1) {
             return 15;
@@ -2478,6 +2490,8 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
     struct sigaction old_usr1;
     struct sigaction caught;
     struct sigaction old_alrm;
+    struct sigaction caught_si;
+    struct sigaction old_pipe;
     char *child_env[2] = {"SPAWN_ENV_KEY=spn_ok", NULL};
 
     if (self_path == NULL || self_path[0] != '/') {
@@ -2529,7 +2543,15 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
     memset(&caught, 0, sizeof(caught));
     caught.sa_handler = spn_dummy_handler;
     (void)sigemptyset(&caught.sa_mask);
-    if (sigaction(SIGUSR1, &ign, &old_usr1) != 0 || sigaction(SIGALRM, &caught, &old_alrm) != 0) {
+    memset(&caught_si, 0, sizeof(caught_si));
+    caught_si.sa_sigaction = spn_dummy_siginfo_handler;
+    caught_si.sa_flags = SA_SIGINFO;
+    (void)sigemptyset(&caught_si.sa_mask);
+    if (
+        sigaction(SIGUSR1, &ign, &old_usr1) != 0
+        || sigaction(SIGALRM, &caught, &old_alrm) != 0
+        || sigaction(SIGPIPE, &caught_si, &old_pipe) != 0
+    ) {
         (void)close(close_fd);
         (void)close(outpipe[0]);
         (void)close(outpipe[1]);
@@ -2555,6 +2577,7 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
     ) {
         (void)sigaction(SIGUSR1, &old_usr1, NULL);
         (void)sigaction(SIGALRM, &old_alrm, NULL);
+        (void)sigaction(SIGPIPE, &old_pipe, NULL);
         (void)close(close_fd);
         (void)close(outpipe[0]);
         (void)close(outpipe[1]);
@@ -2578,6 +2601,7 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
         (void)posix_spawnattr_destroy(&attr);
         (void)sigaction(SIGUSR1, &old_usr1, NULL);
         (void)sigaction(SIGALRM, &old_alrm, NULL);
+        (void)sigaction(SIGPIPE, &old_pipe, NULL);
         (void)close(close_fd);
         (void)close(outpipe[0]);
         (void)close(outpipe[1]);
@@ -2597,6 +2621,7 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
         (void)posix_spawnattr_destroy(&attr);
         (void)sigaction(SIGUSR1, &old_usr1, NULL);
         (void)sigaction(SIGALRM, &old_alrm, NULL);
+        (void)sigaction(SIGPIPE, &old_pipe, NULL);
         (void)close(close_fd);
         (void)close(outpipe[1]);
         if (rc != 0 || child <= 0) {

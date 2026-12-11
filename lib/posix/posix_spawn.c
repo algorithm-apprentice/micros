@@ -380,7 +380,10 @@ static void spn_child_run(
                 if (sigaction(sig, NULL, &old_sa) != 0) {
                     spn_child_fail(err_wfd, errno);
                 }
-                if (old_sa.sa_handler == SIG_DFL || old_sa.sa_handler == SIG_IGN) {
+                if (
+                    (old_sa.sa_flags & SA_SIGINFO) == 0
+                    && (old_sa.sa_handler == SIG_DFL || old_sa.sa_handler == SIG_IGN)
+                ) {
                     continue;
                 }
             }
