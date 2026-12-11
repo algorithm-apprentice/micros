@@ -485,6 +485,15 @@
       }
     },
     {
+      "name": "riscv64-posix-dev-utils-test",
+      "displayName": "RISC-V 64 optional POSIX make/vi/ex utilities integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-posix-dev-utils-test",
+      "cacheVariables": {
+        "MICROS_BUILD_POSIX_DEV_UTILS_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-conformance-test",
       "displayName": "RISC-V 64 unchanged POSIX.1-2024 conformance workload integration test",
       "inherits": "riscv64-shell-test",
@@ -1233,6 +1242,11 @@
       "name": "test-qemu-posix-base-utils",
       "configurePreset": "riscv64-posix-base-utils-test",
       "targets": ["test-qemu-posix-base-utils"]
+    },
+    {
+      "name": "test-qemu-posix-dev-utils",
+      "configurePreset": "riscv64-posix-dev-utils-test",
+      "targets": ["test-qemu-posix-dev-utils"]
     },
     {
       "name": "test-qemu-posix-conformance",
@@ -2189,6 +2203,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-posix-base-utils-test" },
         { "type": "build", "name": "test-qemu-posix-base-utils" }
+      ]
+    },
+    {
+      "name": "test-qemu-posix-dev-utils",
+      "steps": [
+        { "type": "configure", "name": "riscv64-posix-dev-utils-test" },
+        { "type": "build", "name": "test-qemu-posix-dev-utils" }
       ]
     },
     {

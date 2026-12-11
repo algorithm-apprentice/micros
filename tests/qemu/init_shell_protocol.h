@@ -68,6 +68,8 @@ enum {
     MICROS_INIT_SHELL_FINAL_PID = 18,
 #elif defined(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 44,
+#elif defined(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
+    MICROS_INIT_SHELL_FINAL_PID = 25,
 #else
     MICROS_INIT_SHELL_FINAL_PID = 6,
 #endif
@@ -165,6 +167,9 @@ enum {
 #elif defined(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_POSIX_BASE_UTILS_TEST_PASS init=production shell=foreground resources=baseline\n"
+#elif defined(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_POSIX_DEV_UTILS_TEST_PASS init=production shell=foreground resources=baseline\n"
 #else
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_SHELL_TEST_PASS init=production shell=foreground " \

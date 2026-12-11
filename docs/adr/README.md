@@ -228,3 +228,4 @@ to make the project appear more consistent than it was.
 | [0210](0210-lifecycle-plan-reuse-and-streaming-elf-loader.md) | Cross-owner lifecycle plan reuse and streaming VM ELF loader (`LIFE01`, `LIFE02`) | Accepted |
 | [0211](0211-posix-2024-optional-system-option-groups.md) | POSIX.1-2024 optional system option groups (`CPT`, `TCT`, `SIO`, `ML`, `MLR`, `SPN`) | Accepted |
 | [0212](0212-xsi-core-system-interfaces.md) | XSI core system interfaces (SysV IPC, `<ftw.h>`, `<syslog.h>`, `<utmpx.h>`) | Accepted |
+| [0213](0213-posix-optional-dev-and-editor-utilities.md) | Optional POSIX development and user-portability utilities (`make`, `vi`, `ex`) | Accepted |

@@ -377,6 +377,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-posix-ext-utils",
                         "test-qemu-posix-lang-utils",
                         "test-qemu-posix-base-utils",
+                        "test-qemu-posix-dev-utils",
                         "test-qemu-posix-conformance",
                         "test-qemu-dlfcn",
                         "test-qemu-math",
@@ -1185,6 +1186,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-posix-ext-utils": "user/posix_ext_utils/xu_main.c",
             "test-qemu-posix-lang-utils": "user/posix_lang_utils/lu_main.c",
             "test-qemu-posix-base-utils": "user/posix_base_utils/bu_main.c",
+            "test-qemu-posix-dev-utils": "user/posix_dev_utils/du_main.c",
             "test-qemu-posix-conformance": "tests/qemu/posix_conformance_workload.c",
             "test-qemu-dlfcn": "tests/qemu/dlfcn_probe.c",
             "test-qemu-math": "tests/qemu/math_fenv_probe.c",
@@ -1204,6 +1206,12 @@ class ValidationPlanTests(unittest.TestCase):
                     )
                 )
                 self.assert_workflow_selected(path, expected)
+        self.assertNotIn("user/posix_dev_utils/", validation_plan.GATE_INPUTS["test-qemu-net"])
+        self.assertIn("user/posix_dev_utils/", validation_plan.GATE_INPUTS["test-qemu-os-full"])
+        self.assertIn(
+            "user/posix_dev_utils/",
+            validation_plan.GATE_INPUTS["test-qemu-posix-dev-utils"],
+        )
 
     def test_mfs_production_and_block_backend_select_recovery_gate(self):
         self.assertEqual(

@@ -86,6 +86,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-posix-ext-utils",
     "test-qemu-posix-lang-utils",
     "test-qemu-posix-base-utils",
+    "test-qemu-posix-dev-utils",
     "test-qemu-posix-conformance",
     "test-qemu-dlfcn",
     "test-qemu-math",
@@ -1717,6 +1718,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-posix-ext-utils",
     "test-qemu-posix-lang-utils",
     "test-qemu-posix-base-utils",
+    "test-qemu-posix-dev-utils",
     "test-qemu-posix-conformance",
     "test-qemu-dlfcn",
     "test-qemu-math",
@@ -2772,6 +2774,7 @@ GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INP
     "servers/vfs/vfs_net.c",
     "include/posix/",
     "lib/posix/",
+    "user/posix_dev_utils/",
     "tools/qemu_smoke_net_peer.py",
     "tools/run_qemu_blk_reboot.py",
     "tools/run_qemu_os_full.py",
@@ -2811,6 +2814,13 @@ GATE_INPUTS["test-qemu-posix-base-utils"] = GATE_INPUTS["test-qemu-shell"] + (
     "include/posix/",
     "lib/posix/",
     "user/posix_base_utils/",
+)
+GATE_INPUTS["test-qemu-posix-dev-utils"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/posix_shell_unlink.c",
+    "include/posix/",
+    "lib/posix/",
+    "user/posix_sh/",
+    "user/posix_dev_utils/",
 )
 GATE_INPUTS["test-qemu-posix-conformance"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_conformance_workload.c",
