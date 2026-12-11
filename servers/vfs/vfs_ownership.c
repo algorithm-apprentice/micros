@@ -324,6 +324,8 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
     case MICROS_VFS_OBJECT_SOCKET:
         return vfs_socket_release(state, (size_t)(closing.socket - 1U), io);
     case MICROS_VFS_OBJECT_CONSOLE:
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
         return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_NONE:
         break;

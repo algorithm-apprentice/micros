@@ -828,6 +828,7 @@ set(
     servers/vfs/vfs_net.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
+    servers/vfs/vfs_virtual.c
     servers/vfs/vfs_tty_ioctl.c
     servers/vfs/vfs_pty.c
     servers/vfs/vfs_pty_io.c
@@ -5016,6 +5017,8 @@ if(
                 )
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
                     --disk-blocks 2048
+                    --add-dir /dev
+                    --add-dir /proc
                     --add-dir /persist
                     --add-dir /tmp
                     --add-dir /usr/bin

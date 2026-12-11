@@ -59,6 +59,8 @@ static bool poll_evaluate_process(
 
         switch ((enum micros_vfs_object_kind)file->kind) {
         case MICROS_VFS_OBJECT_RAMFS:
+        case MICROS_VFS_OBJECT_CHARDEV:
+        case MICROS_VFS_OBJECT_VIRTUAL:
             if ((want_in & bit) != 0) {
                 out->got_in |= bit;
             }

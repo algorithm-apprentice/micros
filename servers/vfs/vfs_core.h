@@ -75,6 +75,32 @@ enum micros_vfs_object_kind {
     MICROS_VFS_OBJECT_PTY_MASTER,
     MICROS_VFS_OBJECT_PTY_SLAVE,
     MICROS_VFS_OBJECT_SOCKET,
+    MICROS_VFS_OBJECT_CHARDEV,
+    MICROS_VFS_OBJECT_VIRTUAL,
+};
+
+enum micros_vfs_virtual_id {
+    MICROS_VFS_DEV_NULL = 1,
+    MICROS_VFS_DEV_ZERO = 2,
+    MICROS_VFS_DEV_FULL = 3,
+    MICROS_VFS_DEV_URANDOM = 4,
+    MICROS_VFS_DEV_RANDOM = 5,
+
+    MICROS_VFS_VIRT_DEV_DIR = 0x0001,
+    MICROS_VFS_VIRT_DEV_PTS_DIR = 0x0002,
+    MICROS_VFS_VIRT_PROC_DIR = 0x0010,
+    MICROS_VFS_VIRT_PROC_VERSION = 0x0011,
+    MICROS_VFS_VIRT_PROC_MOUNTS = 0x0012,
+    MICROS_VFS_VIRT_PROC_UPTIME = 0x0013,
+    MICROS_VFS_VIRT_PROC_CPUINFO = 0x0014,
+    MICROS_VFS_VIRT_PROC_MEMINFO = 0x0015,
+    MICROS_VFS_VIRT_PROC_SELF = 0x0016,
+};
+
+enum micros_vfs_virt_subkind {
+    MICROS_VFS_VIRT_SUB_NONE = 0,
+    MICROS_VFS_VIRT_SUB_PID_DIR = 1,
+    MICROS_VFS_VIRT_SUB_PID_STATUS = 2,
 };
 
 enum micros_vfs_pending_state {
@@ -222,17 +248,24 @@ _Static_assert(
 struct micros_vfs_open_file {
     uint64_t position;
     uint32_t reference_count;
-    uint16_t open_flags;
-    uint16_t vnode;
     union {
-        uint16_t pipe;
-        uint16_t pty;
-        uint16_t socket;
+        struct {
+            uint16_t vnode;
+            union {
+                uint16_t pipe;
+                uint16_t pty;
+                uint16_t socket;
+                uint16_t special;
+            };
+        };
+        micros_endpoint_t proc_endpoint;
     };
+    uint16_t open_flags;
     uint16_t access;
     uint8_t state;
     uint8_t kind;
-    uint8_t reserved[2];
+    uint8_t virt_subkind;
+    uint8_t reserved[1];
 };
 
 _Static_assert(
@@ -566,6 +599,7 @@ struct micros_vfs_state {
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
     int64_t realtime_offset_ns;
+    uint64_t prng_state;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t socket_reserved0;

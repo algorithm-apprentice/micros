@@ -235,3 +235,4 @@ to make the project appear more consistent than it was.
 | [0217](0217-full-xsi-xopen-unix-closure.md) | Complete X/Open System Interfaces (`_XOPEN_UNIX`) closure (`XSI-01`) | Accepted |
 | [0218](0218-posix-networking-utilities-suite.md) | Pure-POSIX networking utilities suite (`/bin/nutils`: `ping`, `host`, `nc`, `httpget`) | Accepted |
 | [0219](0219-scaled-mfs-v2-block-cache-and-sdk.md) | Scaled journaled MFS v2 (`1024` inodes, double-indirect, LRU block cache), lifted VFS vnode index (`256`), and on-disk `/usr/include` SDK | Accepted |
+| [0220](0220-vfs-character-devices-and-procfs.md) | First-class VFS character devices (`/dev/null`, `/dev/zero`, `/dev/full`, `/dev/urandom`) and virtual `/proc` filesystem (`procfs`) | Accepted |

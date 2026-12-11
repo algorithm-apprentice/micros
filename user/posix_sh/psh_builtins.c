@@ -84,17 +84,34 @@ static int blt_test_primary(int argc, char **argv, int *pos)
         const char *arg = argv[*pos + 1];
         char f = tok[1];
 
-        if (f == 'z' || f == 'n' || f == 'e' || f == 'f' || f == 'd' || f == 's' || f == 'r' || f == 'w' || f == 'x') {
+        if (f == 'z' || f == 'n' || f == 'e' || f == 'f' || f == 'd' || f == 's'
+            || f == 'r' || f == 'w' || f == 'x' || f == 'c' || f == 'b' || f == 'p'
+            || f == 'S' || f == 'L' || f == 'h' || f == 'u' || f == 'g' || f == 't') {
             *pos += 2;
             if (f == 'z') return arg[0] == '\0' ? 0 : 1;
             if (f == 'n') return arg[0] != '\0' ? 0 : 1;
+            if (f == 't') {
+                long fd_num = 0;
+
+                if (!blt_parse_long(arg, &fd_num) || fd_num < 0 || fd_num > 1024) return 1;
+                return isatty((int)fd_num) ? 0 : 1;
+            }
             if (f == 'r') return access(arg, R_OK) == 0 ? 0 : 1;
             if (f == 'w') return access(arg, W_OK) == 0 ? 0 : 1;
             if (f == 'x') return access(arg, X_OK) == 0 ? 0 : 1;
+            if (f == 'L' || f == 'h') {
+                return (lstat(arg, &st) == 0 && S_ISLNK(st.st_mode)) ? 0 : 1;
+            }
             if (stat(arg, &st) != 0) return 1;
             if (f == 'e') return 0;
             if (f == 'f') return S_ISREG(st.st_mode) ? 0 : 1;
             if (f == 'd') return S_ISDIR(st.st_mode) ? 0 : 1;
+            if (f == 'c') return S_ISCHR(st.st_mode) ? 0 : 1;
+            if (f == 'b') return S_ISBLK(st.st_mode) ? 0 : 1;
+            if (f == 'p') return S_ISFIFO(st.st_mode) ? 0 : 1;
+            if (f == 'S') return S_ISSOCK(st.st_mode) ? 0 : 1;
+            if (f == 'u') return (st.st_mode & S_ISUID) != 0 ? 0 : 1;
+            if (f == 'g') return (st.st_mode & S_ISGID) != 0 ? 0 : 1;
             if (f == 's') return st.st_size > 0 ? 0 : 1;
         }
     }

@@ -202,6 +202,65 @@ bool vfs_console_path_is_selected(const uint8_t *path, uint32_t length);
 
 bool vfs_pty_path_is_selected(const uint8_t *path, uint32_t length);
 bool vfs_ctty_path_is_selected(const uint8_t *path, uint32_t length);
+bool vfs_virtual_path_is_selected(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const uint8_t *path,
+    uint32_t length
+);
+bool vfs_virtual_path_is_dir(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const uint8_t *path,
+    uint32_t length
+);
+bool vfs_virtual_open_file_is_dir(const struct micros_vfs_open_file *file);
+bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file);
+void vfs_virtual_open(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    size_t descriptor,
+    size_t open_file_slot,
+    const struct micros_vfs_request *request,
+    struct micros_vfs_result_action *action
+);
+void vfs_virtual_path_metadata(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+void vfs_virtual_fstat(
+    const struct micros_vfs_state *state,
+    const struct micros_vfs_open_file *file,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_virtual_readlink(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_result vfs_virtual_seek(
+    const struct micros_vfs_state *state,
+    struct micros_vfs_open_file *file,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_virtual_transfer(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    struct micros_vfs_open_file *open_file,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
 uint16_t vfs_pty_for_session(const struct micros_vfs_state *state, uint64_t session);
 bool vfs_has_console(const struct micros_vfs_state *state, const struct micros_vfs_process_record *process);
 bool vfs_is_background_tty(

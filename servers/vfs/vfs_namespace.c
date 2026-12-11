@@ -442,6 +442,12 @@ static enum micros_vfs_core_error lookup_path_walk(
     size_t pos = 0;
     enum micros_vfs_core_error error;
 
+    size_t pslot = (size_t)(process - state->processes);
+    struct micros_vfs_request vreq = {
+        .flags = has_dirfd ? MICROS_VFS_PATH_AT_DIRFD : 0U,
+        .dirfd = dirfd,
+    };
+
     if (resolved_path_length != NULL) {
         *resolved_path_length = path_length;
     }
@@ -453,7 +459,8 @@ static enum micros_vfs_core_error lookup_path_walk(
         return MICROS_VFS_CORE_OK;
     }
     if (vfs_console_path_is_selected(path, path_length) || vfs_pty_path_is_selected(path, path_length)
-        || vfs_ctty_path_is_selected(path, path_length)) {
+        || vfs_ctty_path_is_selected(path, path_length)
+        || vfs_virtual_path_is_selected(state, pslot, &vreq, path, path_length)) {
         /* Backend-only resolution must never return an inode hidden by the device. */
         *result = MICROS_VFS_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
@@ -651,7 +658,10 @@ static enum micros_vfs_core_error lookup_path_walk(
             trailing_slash = (end > 0 && work_path[end - 1] == '/');
             if (vfs_console_path_is_selected(work_path, (uint32_t)(end + 1))
                 || vfs_pty_path_is_selected(work_path, (uint32_t)(end + 1))
-                || vfs_ctty_path_is_selected(work_path, (uint32_t)(end + 1))) {
+                || vfs_ctty_path_is_selected(work_path, (uint32_t)(end + 1))
+                || vfs_virtual_path_is_selected(
+                    state, pslot, &vreq, work_path, (uint32_t)(end + 1)
+                )) {
                 *result = MICROS_VFS_RESULT_ACCESS;
                 goto walk_fail;
             }
@@ -1555,6 +1565,11 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
     }
+    if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
+        vfs_virtual_open(state, process_slot, descriptor, open_file_slot, request, action);
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        return MICROS_VFS_CORE_OK;
+    }
     if (state->pending.state != MICROS_VFS_PENDING_NONE || !vfs_find_free_vnode(state, &vnode_scratch)) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, state->pending.state != MICROS_VFS_PENDING_NONE
@@ -2223,6 +2238,14 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
             }
             return MICROS_VFS_CORE_OK;
         }
+        if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
+            vfs_virtual_path_metadata(state, process_slot, request, io, action);
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            if (want_info && action->result == MICROS_VFS_RESULT_OK) {
+                return vfs_namespace_write_stat_info(request, io, action, 1U, 0, 0, 0);
+            }
+            return MICROS_VFS_CORE_OK;
+        }
         if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
@@ -2375,6 +2398,8 @@ static enum micros_vfs_core_error copy_path_slice(
     micros_grant_t grant,
     uint64_t offset,
     uint32_t length,
+    bool has_dirfd,
+    uint32_t dirfd,
     const struct micros_vfs_io *io,
     enum micros_vfs_result *result
 )
@@ -2384,6 +2409,8 @@ static enum micros_vfs_core_error copy_path_slice(
         .grant = grant,
         .grant_offset = offset,
         .path_length = length,
+        .flags = has_dirfd ? MICROS_VFS_PATH_AT_DIRFD : 0U,
+        .dirfd = has_dirfd ? dirfd : 0U,
     };
 
     return vfs_copy_application_path(state, &slice, io, result);
@@ -2456,7 +2483,10 @@ static enum micros_vfs_core_error resolve_parent_and_name(
     enum micros_vfs_core_error error;
 
     if (vfs_pty_path_is_selected(state->client_page, request->path_length)
-        || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
+        || vfs_ctty_path_is_selected(state->client_page, request->path_length)
+        || vfs_virtual_path_is_selected(
+            state, (size_t)(process - state->processes), request, state->client_page, request->path_length
+        )) {
         *result = MICROS_VFS_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
     }
@@ -2724,7 +2754,9 @@ enum micros_vfs_core_error vfs_namespace_handle_rename(
     }
     error = copy_path_slice(
         state, request->source, request->grant, request->grant_offset,
-        request->path_length, io, &result
+        request->path_length,
+        (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
+        io, &result
     );
     if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
         if (error == MICROS_VFS_CORE_OK) {
@@ -2749,7 +2781,9 @@ enum micros_vfs_core_error vfs_namespace_handle_rename(
     old_parent = old_parent_resp.node;
     error = copy_path_slice(
         state, request->source, request->grant, request->grant_offset + request->path_length,
-        request->count, io, &result
+        request->count,
+        (request->flags & MICROS_VFS_PATH_AT_DIRFD2) != 0, request->dirfd2,
+        io, &result
     );
     if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
         if (vfs_putnode(io, old_parent, 1) != MICROS_VFS_CORE_OK) {
@@ -2928,7 +2962,9 @@ enum micros_vfs_core_error vfs_namespace_handle_link(
     }
     error = copy_path_slice(
         state, request->source, request->grant, request->grant_offset,
-        request->path_length, io, &result
+        request->path_length,
+        (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
+        io, &result
     );
     if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
         if (error == MICROS_VFS_CORE_OK) {
@@ -2959,7 +2995,9 @@ enum micros_vfs_core_error vfs_namespace_handle_link(
     }
     error = copy_path_slice(
         state, request->source, request->grant, request->grant_offset + request->path_length,
-        request->count, io, &result
+        request->count,
+        (request->flags & MICROS_VFS_PATH_AT_DIRFD2) != 0, request->dirfd2,
+        io, &result
     );
     if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
         if (vfs_putnode(io, target_response.node, 1) != MICROS_VFS_CORE_OK) {
@@ -3181,7 +3219,9 @@ enum micros_vfs_core_error vfs_namespace_handle_symlink(
     }
     error = copy_path_slice(
         state, request->source, request->grant,
-        request->grant_offset + request->path_length, request->count, io, &result
+        request->grant_offset + request->path_length, request->count,
+        (request->flags & MICROS_VFS_PATH_AT_DIRFD2) != 0, request->dirfd2,
+        io, &result
     );
     if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
         if (error == MICROS_VFS_CORE_OK) {
@@ -3313,6 +3353,11 @@ enum micros_vfs_core_error vfs_namespace_handle_readlink(
         }
         return error;
     }
+    if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
+        error = vfs_virtual_readlink(state, process_slot, request, io, action);
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        return error;
+    }
     if (vfs_console_path_is_selected(state->client_page, request->path_length)
         || vfs_pty_path_is_selected(state->client_page, request->path_length)
         || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
@@ -3425,7 +3470,10 @@ enum micros_vfs_core_error vfs_namespace_create_socket_node(
     req.path_length = path_len + 1;
     if (vfs_console_path_is_selected(state->client_page, req.path_length)
         || vfs_pty_path_is_selected(state->client_page, req.path_length)
-        || vfs_ctty_path_is_selected(state->client_page, req.path_length)) {
+        || vfs_ctty_path_is_selected(state->client_page, req.path_length)
+        || vfs_virtual_path_is_selected(
+            state, process_slot, &req, state->client_page, req.path_length
+        )) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         *result = MICROS_VFS_RESULT_ADDR_IN_USE;
         return MICROS_VFS_CORE_OK;
@@ -3545,7 +3593,10 @@ enum micros_vfs_core_error vfs_namespace_lookup_socket_node(
     req.path_length = path_len + 1;
     if (vfs_console_path_is_selected(state->client_page, req.path_length)
         || vfs_pty_path_is_selected(state->client_page, req.path_length)
-        || vfs_ctty_path_is_selected(state->client_page, req.path_length)) {
+        || vfs_ctty_path_is_selected(state->client_page, req.path_length)
+        || vfs_virtual_path_is_selected(
+            state, process_slot, &req, state->client_page, req.path_length
+        )) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         *result = MICROS_VFS_RESULT_CONN_REFUSED;
         return MICROS_VFS_CORE_OK;
@@ -3987,6 +4038,18 @@ enum micros_vfs_core_error vfs_namespace_handle_statvfs(
         synthetic_dev = true;
     } else if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        synthetic_dev = true;
+    } else if (vfs_virtual_path_is_selected(
+                   state, process_slot, request, state->client_page, request->path_length
+               )) {
+        struct micros_vfs_result_action probe_action = {0};
+
+        vfs_virtual_path_metadata(state, process_slot, request, io, &probe_action);
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (probe_action.result != MICROS_VFS_RESULT_OK) {
+            vfs_prepare_result(request, probe_action.result, action);
+            return MICROS_VFS_CORE_OK;
+        }
         synthetic_dev = true;
     } else {
         if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {

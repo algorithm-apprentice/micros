@@ -144,6 +144,8 @@ enum micros_vfs_core_error vfs_io_handle_close(
     }
     if (open_file->kind != MICROS_VFS_OBJECT_PIPE && !vfs_kind_is_pty(open_file->kind)
         && open_file->kind != MICROS_VFS_OBJECT_SOCKET
+        && open_file->kind != MICROS_VFS_OBJECT_CHARDEV
+        && open_file->kind != MICROS_VFS_OBJECT_VIRTUAL
         && state->pending.state != MICROS_VFS_PENDING_NONE) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
         return MICROS_VFS_CORE_OK;
@@ -1112,12 +1114,13 @@ static enum micros_vfs_core_error resolve_transfer_target(
                && (*open_file)->kind != MICROS_VFS_OBJECT_PTY_SLAVE) {
         *result = MICROS_VFS_RESULT_NOT_TTY;
     } else if (request->type == MICROS_VFS_MESSAGE_GETDENTS) {
-        if (
-            (*open_file)->kind != MICROS_VFS_OBJECT_RAMFS
-            || !vfs_mode_is_directory(
-                state->vnodes[(*open_file)->vnode - 1].mode
-            )
-        ) {
+        bool valid_dir =
+            ((*open_file)->kind == MICROS_VFS_OBJECT_RAMFS
+             && vfs_mode_is_directory(state->vnodes[(*open_file)->vnode - 1].mode))
+            || ((*open_file)->kind == MICROS_VFS_OBJECT_VIRTUAL
+                && vfs_virtual_open_file_is_dir(*open_file));
+
+        if (!valid_dir) {
             *result = MICROS_VFS_RESULT_NOT_DIRECTORY;
         }
     } else if ((*open_file)->kind == MICROS_VFS_OBJECT_RAMFS) {
@@ -1127,6 +1130,11 @@ static enum micros_vfs_core_error resolve_transfer_target(
         if (vfs_mode_is_directory(vnode->mode)) {
             *result = MICROS_VFS_RESULT_IS_DIRECTORY;
         }
+    } else if (
+        (*open_file)->kind == MICROS_VFS_OBJECT_VIRTUAL
+        && vfs_virtual_open_file_is_dir(*open_file)
+    ) {
+        *result = MICROS_VFS_RESULT_IS_DIRECTORY;
     }
     if (
         *result == MICROS_VFS_RESULT_OK
@@ -1137,6 +1145,8 @@ static enum micros_vfs_core_error resolve_transfer_target(
                 (*open_file)->kind != MICROS_VFS_OBJECT_PIPE
                 && !vfs_kind_is_pty((*open_file)->kind)
                 && (*open_file)->kind != MICROS_VFS_OBJECT_SOCKET
+                && (*open_file)->kind != MICROS_VFS_OBJECT_CHARDEV
+                && (*open_file)->kind != MICROS_VFS_OBJECT_VIRTUAL
                 && !(
                     (*open_file)->kind == MICROS_VFS_OBJECT_CONSOLE
                     && (request->type == MICROS_VFS_MESSAGE_READ
@@ -1312,6 +1322,9 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
         return vfs_pty_transfer(state, process_slot, open_file, request, io, false, action);
     case MICROS_VFS_OBJECT_SOCKET:
         return vfs_socket_handle_rw(state, process_slot, open_file, request, io, action);
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
+        return vfs_virtual_transfer(state, process_slot, open_file, request, io, action);
     case MICROS_VFS_OBJECT_NONE:
         break;
     }
