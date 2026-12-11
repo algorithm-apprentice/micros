@@ -10,6 +10,7 @@
 #include <iconv.h>
 #include <inttypes.h>
 #include <langinfo.h>
+#include <libgen.h>
 #include <limits.h>
 #include <locale.h>
 #include <netinet/in.h>
@@ -25,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/ipc.h>
 #include <sys/mman.h>
 #include <sys/msg.h>
@@ -3350,6 +3352,41 @@ ftw_fail:
     return false;
 }
 
+static __attribute__((noinline)) bool workload_xsi_full_sub(const char *scratch_dir)
+{
+    char b1[] = "/usr/local/bin/";
+    char d1[] = "/usr/local/bin/";
+    char sw_out[4];
+    char lck_path[128];
+    int fd;
+
+    if (sysconf(_SC_XOPEN_UNIX) <= 0L || sysconf(_SC_XOPEN_VERSION) < 700L) {
+        return false;
+    }
+    long hid = gethostid();
+    if (strcmp(basename(b1), "bin") != 0 || strcmp(dirname(d1), "/usr/local") != 0
+        || a64l(l64a(987654L)) != 987654L || ffs(0x10) != 5 || hid != gethostid()) {
+        return false;
+    }
+    swab("ABCD", sw_out, 4);
+    if (memcmp(sw_out, "BADC", 4U) != 0) {
+        return false;
+    }
+    if (snprintf(lck_path, sizeof(lck_path), "%s/xsi_lockf.dat", scratch_dir) <= 0) {
+        return false;
+    }
+    fd = open(lck_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0 || write_full_fd(fd, "lockdata", 8U) != 0 || lseek(fd, 0, SEEK_SET) != 0) {
+        if (fd >= 0) (void)close(fd);
+        (void)unlink(lck_path);
+        return false;
+    }
+    bool lck_ok = (lockf(fd, F_TLOCK, 8) == 0 && lockf(fd, F_TEST, 8) == 0 && lockf(fd, F_ULOCK, 8) == 0);
+    (void)close(fd);
+    (void)unlink(lck_path);
+    return lck_ok;
+}
+
 int main(int argc, char **argv)
 {
     const char *scratch_dir = getenv("TMPDIR");
@@ -3424,6 +3461,10 @@ int main(int argc, char **argv)
     }
     if (!workload_xsi_ftw_syslog_utmpx_sub(scratch_dir)) {
         (void)fprintf(stderr, "workload_xsi_ftw_syslog_utmpx_sub failed\n");
+        return 1;
+    }
+    if (!workload_xsi_full_sub(scratch_dir)) {
+        (void)fprintf(stderr, "workload_xsi_full_sub failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");

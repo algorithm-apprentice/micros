@@ -232,3 +232,4 @@ to make the project appear more consistent than it was.
 | [0214](0214-unified-full-posix-os-userland.md) | Unified full-POSIX persistent-MFS OS userland (`/bin/sh` and all 95 POSIX utilities via MFS hardlinks) | Accepted |
 | [0215](0215-native-riscv64-c17-compiler-and-self-hosting.md) | Native RISC-V64 C17 compiler (`/bin/c17`) and self-hosting runtime (`/lib/crt0.elf`) | Accepted |
 | [0216](0216-posix-lex-and-yacc-utilities.md) | Pure-POSIX `lex` and `yacc` utilities (`/bin/lyutils`) and Software Development (`SD`) closure | Accepted |
+| [0217](0217-full-xsi-xopen-unix-closure.md) | Complete X/Open System Interfaces (`_XOPEN_UNIX`) closure (`XSI-01`) | Accepted |

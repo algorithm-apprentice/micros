@@ -13,5 +13,7 @@ int strcasecmp_l(const char *a, const char *b, locale_t locale);
 int strncasecmp(const char *a, const char *b, size_t n);
 int strncasecmp_l(const char *a, const char *b, size_t n, locale_t locale);
 int ffs(int value);
+int ffsl(long value);
+int ffsll(long long value);
 
 #endif

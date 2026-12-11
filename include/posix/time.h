@@ -108,4 +108,8 @@ size_t strftime_l(
     locale_t locale
 );
 
+extern int getdate_err;
+char *strptime(const char *restrict buf, const char *restrict format, struct tm *restrict tm);
+struct tm *getdate(const char *string);
+
 #endif

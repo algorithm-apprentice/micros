@@ -1,20 +1,26 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fmtmsg.h>
+#include <libgen.h>
+#include <ndbm.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
+#include <search.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CHECK(cond, code) \
@@ -404,6 +410,110 @@ static void *worker_net_dual_stack(void *arg)
     return (void *)(intptr_t)0;
 }
 
+static int osfull_int_cmp(const void *a, const void *b)
+{
+    int x = *(const int *)a;
+    int y = *(const int *)b;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static int g_osfull_twalk;
+
+static void osfull_twalk_cb(const void *node, VISIT v, int depth)
+{
+    (void)node;
+    (void)depth;
+    if (v == leaf || v == postorder) ++g_osfull_twalk;
+}
+
+static int run_xsi_full_checks(void)
+{
+    /* *rand48, random/initstate/setstate, a64l/l64a */
+    unsigned short xs[3] = {0x330eU, 7U, 0U};
+    double dv = erand48(xs);
+    long nv = nrand48(xs);
+    long jv = jrand48(xs);
+    char st1[64], st2[64];
+    char *prev;
+
+    srand48(42L);
+    CHECK(dv >= 0.0 && dv < 1.0 && nv >= 0L && drand48() >= 0.0 && lrand48() >= 0L, 140);
+    (void)jv;
+    (void)mrand48();
+    prev = initstate(77U, st1, sizeof(st1));
+    CHECK(prev != NULL, 141);
+    long r1 = random();
+    CHECK(initstate(88U, st2, sizeof(st2)) == st1, 142);
+    (void)random();
+    CHECK(setstate(st1) == st2, 143);
+    srandom(77U);
+    CHECK(random() == r1, 144);
+    (void)setstate(prev);
+    CHECK(a64l(l64a(987654L)) == 987654L, 145);
+
+    /* <search.h>: hsearch, tsearch/twalk/tdelete, lsearch/lfind, insque/remque */
+    int d_val = 42;
+    ENTRY e = {.key = (char *)"xsi_key", .data = &d_val};
+    CHECK(hcreate(16U) != 0, 146);
+    CHECK(hsearch(e, ENTER) != NULL, 147);
+    ENTRY *found = hsearch(e, FIND);
+    CHECK(found != NULL && *(int *)found->data == 42, 148);
+    hdestroy();
+
+    void *root = NULL;
+    int keys[3] = {20, 10, 30};
+    for (int i = 0; i < 3; ++i) {
+        CHECK(tsearch(&keys[i], &root, osfull_int_cmp) != NULL, 149);
+    }
+    g_osfull_twalk = 0;
+    twalk(root, osfull_twalk_cb);
+    CHECK(g_osfull_twalk == 3 && tfind(&keys[1], &root, osfull_int_cmp) != NULL, 150);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(tdelete(&keys[i], &root, osfull_int_cmp) != NULL, 151);
+    }
+    int larr[4] = {1, 2};
+    size_t lnel = 2U;
+    int lnew = 3;
+    CHECK(lsearch(&lnew, larr, &lnel, sizeof(int), osfull_int_cmp) != NULL && lnel == 3U, 152);
+    CHECK(lfind(&lnew, larr, &lnel, sizeof(int), osfull_int_cmp) == &larr[2], 153);
+    struct { void *f; void *b; } q1 = {0, 0}, q2 = {0, 0};
+    insque(&q1, NULL);
+    insque(&q2, &q1);
+    CHECK(q1.f == &q2 && q2.b == &q1, 154);
+    remque(&q2);
+    CHECK(q1.f == NULL, 155);
+
+    /* <fmtmsg.h>, <libgen.h>, strptime/getdate (including validation & wday/yday), swab */
+    CHECK(fmtmsg(MM_SOFT, "UX:osfull", MM_INFO, "quiet", MM_NULLACT, MM_NULLTAG) == MM_OK, 156);
+    CHECK(fmtmsg(MM_PRINT, "UX:osfull", -1, "badsev", MM_NULLACT, MM_NULLTAG) == MM_NOTOK, 156);
+    char b1[] = "/usr/bin/";
+    char d1[] = "/usr/bin/";
+    CHECK(strcmp(basename(b1), "bin") == 0 && strcmp(dirname(d1), "/usr") == 0, 157);
+    struct tm tm;
+    memset(&tm, 0, sizeof(tm));
+    CHECK(strptime("2026-12-11 10:20:30", "%F %T", &tm) != NULL
+        && tm.tm_year == 126 && tm.tm_mon == 11 && tm.tm_mday == 11 && tm.tm_sec == 30, 158);
+
+    int mfd = open("/tmp/xsi_datemsk", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    CHECK(mfd >= 0 && write(mfd, "%Y-%m-%d\n", 9U) == 9, 159);
+    CHECK(close(mfd) == 0, 160);
+    (void)setenv("DATEMSK", "/tmp/xsi_datemsk", 1);
+    struct tm *gd = getdate("  2026-12-12");
+    CHECK(gd != NULL && gd->tm_year == 126 && gd->tm_mon == 11 && gd->tm_mday == 12
+        && gd->tm_wday == 6 && gd->tm_yday == 345, 161);
+    CHECK(getdate("2026-02-31") == NULL && getdate_err == 8, 161);
+    (void)unsetenv("DATEMSK");
+    (void)unlink("/tmp/xsi_datemsk");
+
+    char sw_out[4];
+    swab("ABCD", sw_out, 4);
+    CHECK(memcmp(sw_out, "BADC", 4U) == 0 && gethostid() == gethostid(), 162);
+    CHECK(sysconf(_SC_XOPEN_SHM) == 1L, 163);
+    posix_tnode *tn_chk = NULL;
+    (void)tn_chk;
+    return 0;
+}
+
 static int run_boot1(void)
 {
     pthread_t threads[3];
@@ -437,6 +547,30 @@ static int run_boot1(void)
     CHECK(atomic_load_explicit(&smp_ready_count, memory_order_acquire) == 4U, 116);
     CHECK(smp_accum == UINT64_C(400020000), 117);
 
+    /* XSI _XOPEN_UNIX, crypt(), ffsl/ffsll, and persistent MFS <ndbm.h> database write (Boot 1). */
+    CHECK(sysconf(_SC_XOPEN_UNIX) == 1L && sysconf(_SC_XOPEN_VERSION) == 800L && sysconf(_SC_XOPEN_CRYPT) == 1L, 118);
+    CHECK(ffsl(0x10L) == 5 && ffsll(1LL << 40) == 41, 118);
+    CHECK(run_xsi_full_checks() == 0, 118);
+    {
+        const char *h1 = crypt("micros-pass", "xy");
+        CHECK(h1 != NULL && strlen(h1) == 13U && h1[0] == 'x' && h1[1] == 'y', 119);
+        const char *h2 = crypt("micros-pass", "$5$salt1$");
+        CHECK(h2 != NULL && strncmp(h2, "$5$salt1$", 9U) == 0 && strlen(h2) == 52U, 119);
+
+        DBM *db = dbm_open("/persist/osfull_db", O_RDWR | O_CREAT | O_TRUNC, 0644);
+        CHECK(db != NULL, 118);
+        datum k1 = {.dptr = (void *)"os", .dsize = 2U};
+        datum v1 = {.dptr = (void *)"micros-xsi", .dsize = 10U};
+        datum k2 = {.dptr = (void *)"drop", .dsize = 4U};
+        datum v2 = {.dptr = (void *)"temp", .dsize = 4U};
+        CHECK(dbm_store(db, k1, v1, DBM_INSERT) == 0, 118);
+        CHECK(dbm_store(db, k1, v2, DBM_INSERT) == 1, 118);
+        CHECK(dbm_store(db, k2, v2, DBM_INSERT) == 0, 118);
+        CHECK(dbm_delete(db, k2) == 0, 118);
+        CHECK(dbm_error(db) == 0, 118);
+        dbm_close(db);
+    }
+
     printf("MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts mfs=written net=v4v6dns\n");
     return 0;
 }
@@ -464,6 +598,23 @@ static int run_boot2(void)
     CHECK(close(fd) == 0, 129);
 
     CHECK(run_tcp4_echo("micros-full-os-boot2", "MICROS-FULL-OS-BOOT2") == 0, 130);
+
+    /* Verify persistent MFS <ndbm.h> database survived cold reboot intact! */
+    {
+        DBM *db = dbm_open("/persist/osfull_db", O_RDONLY, 0644);
+        CHECK(db != NULL, 131);
+        datum k1 = {.dptr = (void *)"os", .dsize = 2U};
+        datum k2 = {.dptr = (void *)"drop", .dsize = 4U};
+        datum v1 = dbm_fetch(db, k1);
+        CHECK(v1.dptr != NULL && v1.dsize == 10U && memcmp(v1.dptr, "micros-xsi", 10U) == 0, 132);
+        datum v2 = dbm_fetch(db, k2);
+        CHECK(v2.dptr == NULL, 133);
+        datum fk = dbm_firstkey(db);
+        CHECK(fk.dptr != NULL && fk.dsize == 2U && memcmp(fk.dptr, "os", 2U) == 0, 134);
+        CHECK(dbm_nextkey(db).dptr == NULL, 135);
+        dbm_close(db);
+    }
+
     printf("MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok\n");
     return 0;
 }
