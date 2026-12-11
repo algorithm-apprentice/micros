@@ -912,10 +912,11 @@ static bool test_builtins_and_aliases(void)
     EXPECT_TRUE(strcmp(psh_var_get(&sh, "o"), ":") == 0 && strcmp(psh_var_get(&sh, "OPTARG"), "b") == 0);
     EXPECT_TRUE(psh_eval_string(&sh, "readonly RO_OPT=x; getopts 'a' RO_OPT -a") == 2);
 
-    /* times, type, hash */
+    /* times, type, hash, and test unary device/symlink primaries */
     EXPECT_TRUE(psh_eval_string(&sh, "times >/dev/null") == 0);
     EXPECT_TRUE(psh_eval_string(&sh, "type -- times getopts >/dev/null") == 0);
     EXPECT_TRUE(psh_eval_string(&sh, "hash -r; hash sh") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "test -c /dev/null && ! test -b /dev/null && ! test -L /dev/null") == 0);
 
     /* alias, unalias, embedded quote escaping, command -v, prefix assignment preservation, mutual recursion */
     EXPECT_TRUE(psh_eval_string(&sh, "alias -- hi=\"echo it's\"") == 0);
