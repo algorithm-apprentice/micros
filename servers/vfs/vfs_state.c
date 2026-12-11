@@ -478,8 +478,9 @@ static enum micros_vfs_core_error validate_open_file_shape(
     }
     if (
         open_file->state != MICROS_VFS_OPEN_FILE_ACTIVE
-        || !vfs_bytes_are_zero(open_file->reserved, sizeof(open_file->reserved))
-        || (open_file->kind != MICROS_VFS_OBJECT_VIRTUAL && open_file->virt_subkind != 0)
+        || (open_file->kind != MICROS_VFS_OBJECT_VIRTUAL
+            && (open_file->virt_subkind != 0 || open_file->virt_flags != 0))
+        || (open_file->virt_flags & (uint8_t)~MICROS_VFS_VIRT_FLAG_EOF) != 0
         || open_file->access == 0
         || (
             open_file->access

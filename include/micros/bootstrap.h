@@ -10,7 +10,7 @@
 
 enum {
     MICROS_BOOTSTRAP_MANIFEST_VERSION = 1,
-    MICROS_BOOTSTRAP_SERVICE_CAPACITY = 8,
+    MICROS_BOOTSTRAP_SERVICE_CAPACITY = 12,
     MICROS_BOOTSTRAP_SERVICE_ID_LIMIT = 63,
     MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE = 64,
     MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE = 192,
@@ -472,7 +472,7 @@ _Static_assert(
     "bootstrap service endpoint ABI changed"
 );
 _Static_assert(
-    sizeof(struct micros_bootstrap_service_config) == 128,
+    sizeof(struct micros_bootstrap_service_config) == 160,
     "bootstrap service configuration ABI changed"
 );
 _Static_assert(
@@ -504,11 +504,11 @@ _Static_assert(
         && offsetof(
             struct micros_bootstrap_service_config,
             manifest_view_address
-        ) == 88
+        ) == 120
         && offsetof(
             struct micros_bootstrap_service_config,
             reserved
-        ) == 96,
+        ) == 128,
     "bootstrap service configuration offsets changed"
 );
 

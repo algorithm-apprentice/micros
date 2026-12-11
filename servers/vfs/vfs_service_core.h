@@ -39,6 +39,8 @@ struct micros_vfs_service_endpoints {
     micros_endpoint_t ramfs;
     micros_endpoint_t self;
     micros_endpoint_t net;
+    micros_endpoint_t ds;
+    micros_endpoint_t rs;
 };
 
 struct micros_vfs_service_reply_action {

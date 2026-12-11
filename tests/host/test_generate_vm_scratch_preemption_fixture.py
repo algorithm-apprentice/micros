@@ -47,7 +47,7 @@ class VmScratchPreemptionFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "43436a84286c76711fb5442cde7ff3e041affd075764e3e4cadd95d9f6fdabc8",
+            "bb93927c9a18f0d37fe76a86f0bd70737be917477b3b0dc1b8df934c65edfd8c",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
         self.assertIn(

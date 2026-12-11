@@ -238,3 +238,4 @@ to make the project appear more consistent than it was.
 | [0220](0220-vfs-character-devices-and-procfs.md) | First-class VFS character devices (`/dev/null`, `/dev/zero`, `/dev/full`, `/dev/urandom`) and virtual `/proc` filesystem (`procfs`) | Accepted |
 | [0221](0221-binary-toolchain-archives-and-shared-libraries.md) | Pure-POSIX binary/archive utilities (`/bin/tutils`: `ar`, `nm`, `strings`, `strip`), static `.a` linking, and native `c17 -shared` ELF64 `.so` libraries | Accepted |
 | [0222](0222-multi-user-authentication-and-account-admin-utilities.md) | Multi-user authentication, `/etc/shadow` separation, and account administration utilities (`/bin/autils`: `login`, `passwd`, `su`, `useradd`, `userdel`, `groupadd`) | Accepted |
+| [0223](0223-unified-11-service-resilient-control-plane.md) | Unified 11-service resilient microkernel OS (`DS` + `SCHED` + `RS` integrated into production OS and live `/proc/services`) | Accepted |

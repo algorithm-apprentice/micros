@@ -95,6 +95,7 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_CPUINFO = 0x0014,
     MICROS_VFS_VIRT_PROC_MEMINFO = 0x0015,
     MICROS_VFS_VIRT_PROC_SELF = 0x0016,
+    MICROS_VFS_VIRT_PROC_SERVICES = 0x0017,
 };
 
 enum micros_vfs_virt_subkind {
@@ -265,8 +266,10 @@ struct micros_vfs_open_file {
     uint8_t state;
     uint8_t kind;
     uint8_t virt_subkind;
-    uint8_t reserved[1];
+    uint8_t virt_flags;
 };
+
+#define MICROS_VFS_VIRT_FLAG_EOF UINT8_C(0x01)
 
 _Static_assert(
     sizeof(struct micros_vfs_open_file) == 24,
@@ -805,6 +808,17 @@ typedef enum micros_vfs_backend_status
     struct micros_vfs_tty_response *response
 );
 
+struct micros_vfs_control_plane_status {
+    bool ds_online;
+    bool sched_online;
+    bool rs_online;
+    micros_endpoint_t sched_endpoint;
+    micros_endpoint_t rs_endpoint;
+    uint64_t sched_load_samples;
+    uint64_t sched_load_runnable;
+    uint32_t rs_managed_count;
+};
+
 struct micros_vfs_io {
     micros_vfs_client_validate_fn client_validate;
     micros_vfs_client_copy_fn client_copy;
@@ -827,6 +841,9 @@ struct micros_vfs_io {
         uint64_t file_page_index, int32_t *vm_result
     );
     bool (*net_call)(void *context, struct micros_ipc_message *message);
+    bool (*query_control_plane)(
+        void *context, struct micros_vfs_control_plane_status *out
+    );
     void *context;
 };
 

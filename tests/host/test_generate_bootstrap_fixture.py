@@ -17,7 +17,7 @@ def bootstrap_image():
         symbol_type=1,
         section_index=4,
         value=check_user_elf.USER_BASE + 0x2080,
-        size=128,
+        size=160,
     )
     report = check_user_elf.ElfSymbol(
         name="micros_bootstrap_probe_report",

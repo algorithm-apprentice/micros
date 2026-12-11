@@ -1,6 +1,6 @@
 #!/usr/bin/env -S python3.15 -E -S -B
 
-"""Drive the unified 8-service self-hosting full-POSIX OS (4-hart SMP + MFS + VirtIO-Net) across two boots."""
+"""Drive the unified 11-service self-hosting full-POSIX OS (4-hart SMP + MFS + VirtIO-Net + DS/SCHED/RS) across two boots."""
 
 import argparse
 import os
@@ -164,9 +164,17 @@ def run_boot(args, disk, *, boot_number):
                 'printf "rootpw\\nrootpw\\n" | passwd root && su alice -c \'printf "rootpw\\n" | su root -c "id -un"\'',
                 ("root",),
             ),
+            (
+                "ps -e | awk '/\\[(ds|sched|rs)\\]/{c++} END{print \"SVC_CP=\" c}'",
+                ("SVC_CP=3",),
+            ),
+            (
+                "awk '/^(ds|sched|rs) online/{c++} END{print \"CP_LIVE=\" c}' /proc/services",
+                ("CP_LIVE=3",),
+            ),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("124",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "74 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "77 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -207,6 +215,14 @@ def run_boot(args, disk, *, boot_number):
             ("grep -q riscv64 /proc/cpuinfo && echo CPU_OK", ("CPU_OK",)),
             ("grep -q 'VfsVnodesTotal:' /proc/meminfo && echo PROC_MEM_OK", ("PROC_MEM_OK",)),
             ("grep -q 'Pid:' /proc/self/status && echo PROC_SELF_OK", ("PROC_SELF_OK",)),
+            (
+                "ps -e | awk '/\\[(vm|pm|tty|blk|vfs|mfs|net|ds|sched|rs)\\]/{c++} END{print \"ALL_SVC=\" c}'",
+                ("ALL_SVC=10",),
+            ),
+            (
+                "awk '/^sched online .*load_samples=[1-9]/ || /^rs online endpoint=0x/ || /^ds online$/ {c++} END{print \"CP_TEL=\" c}' /proc/services",
+                ("CP_TEL=3",),
+            ),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
@@ -232,7 +248,7 @@ def run_boot(args, disk, *, boot_number):
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("124",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "74 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "77 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

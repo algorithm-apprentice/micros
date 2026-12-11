@@ -20,7 +20,7 @@ bool test_manifest_contract(void)
         MICROS_BOOTSTRAP_MANIFEST_VERSION == 1
         && MICROS_BOOTSTRAP_MANIFEST_MAGIC
             == UINT32_C(0x3153424d)
-        && MICROS_BOOTSTRAP_SERVICE_CAPACITY == 8
+        && MICROS_BOOTSTRAP_SERVICE_CAPACITY == 12
         && MICROS_BOOTSTRAP_ROLE_PM == UINT32_C(0x8)
         && MICROS_BOOTSTRAP_ROLE_DEFINED_MASK == UINT32_C(0xf)
         && MICROS_KERNEL_OPERATION_PM_CONTROL == UINT64_C(0x4)
@@ -40,9 +40,9 @@ bool test_manifest_contract(void)
         && MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED == UINT64_C(0x1)
         && sizeof(struct micros_bootstrap_manifest_header) == 64
         && sizeof(struct micros_bootstrap_manifest_entry) == 192
-        && sizeof(struct micros_bootstrap_manifest) == 1600
-        && sizeof(struct micros_bootstrap_manifest_plan) == 72
-        && sizeof(struct micros_bootstrap_service_config) == 128
+        && sizeof(struct micros_bootstrap_manifest) == 2368
+        && sizeof(struct micros_bootstrap_manifest_plan) == 96
+        && sizeof(struct micros_bootstrap_service_config) == 160
         && offsetof(
             struct micros_bootstrap_manifest_entry,
             prerequisites
@@ -54,11 +54,11 @@ bool test_manifest_contract(void)
         && offsetof(
             struct micros_bootstrap_service_config,
             manifest_view_address
-        ) == 88
+        ) == 120
         && offsetof(
             struct micros_bootstrap_service_config,
             reserved
-        ) == 96
+        ) == 128
         && sizeof(
             ((struct micros_bootstrap_service_config *)0)->reserved
         ) == 32

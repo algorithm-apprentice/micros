@@ -798,7 +798,7 @@ bool micros_vfs_service_validate_full_os_configuration(
     if (
         !validate_configuration_shape(
             config,
-            MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID,
+            MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID,
             MICROS_INIT_SHELL_MFS_SERVICE_ID,
             endpoints
         )
@@ -807,7 +807,11 @@ bool micros_vfs_service_validate_full_os_configuration(
     }
     endpoints->net =
         config->services[MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID - 1U].endpoint;
-    return endpoints->net != 0U;
+    endpoints->ds =
+        config->services[MICROS_INIT_SHELL_FULL_OS_DS_SERVICE_ID - 1U].endpoint;
+    endpoints->rs =
+        config->services[MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID - 1U].endpoint;
+    return endpoints->net != 0U && endpoints->ds != 0U && endpoints->rs != 0U;
 }
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)

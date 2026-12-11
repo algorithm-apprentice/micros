@@ -88,7 +88,8 @@ static bool net_svc_validate_config(micros_endpoint_t *vfs_ep_out)
         || micros_bootstrap_service_config.service_id != MICROS_NET_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.launcher_endpoint == 0U
         || micros_bootstrap_service_config.self_endpoint == 0U
-        || micros_bootstrap_service_config.service_count != MICROS_NET_CONFIGURED_SERVICE_ID
+        || micros_bootstrap_service_config.service_count < MICROS_NET_CONFIGURED_SERVICE_ID
+        || micros_bootstrap_service_config.service_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return false;
     }
@@ -96,6 +97,14 @@ static bool net_svc_validate_config(micros_endpoint_t *vfs_ep_out)
         if (
             micros_bootstrap_service_config.services[i].service_id != i + 1U
             || micros_bootstrap_service_config.services[i].endpoint == 0U
+        ) {
+            return false;
+        }
+    }
+    for (size_t i = micros_bootstrap_service_config.service_count; i < MICROS_BOOTSTRAP_SERVICE_CAPACITY; ++i) {
+        if (
+            micros_bootstrap_service_config.services[i].service_id != 0U
+            || micros_bootstrap_service_config.services[i].endpoint != 0U
         ) {
             return false;
         }

@@ -67,7 +67,7 @@ struct micros_bootstrap_complete_plan {
     struct micros_ipc_kernel_notification_plan pm_notification;
 };
 
-_Static_assert(sizeof(struct micros_bootstrap_control_state) <= 2752,
+_Static_assert(sizeof(struct micros_bootstrap_control_state) <= 4096,
                "Bootstrap control state exceeds its storage bound");
 _Static_assert(sizeof(struct micros_bootstrap_ready_plan) <= 136,
                "Bootstrap ready plan exceeds its storage bound");

@@ -7,6 +7,8 @@
 #include "lib/runtime/memory.h"
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
+#include "micros/ds.h"
+#include "micros/rs.h"
 #include "micros/vm_dynamic.h"
 #include "servers/vfs/vfs_service_core.h"
 #ifdef MICROS_VFS_MFS_ROOT
@@ -518,6 +520,185 @@ static bool net_call(void *context, struct micros_ipc_message *message)
         && message->reply_token == 0U;
 }
 
+static _Alignas(2048) uint8_t vfs_cp_scratch[
+    MICROS_RS_SERVICE_CAPACITY * MICROS_RS_SERVICE_INFO_SIZE
+];
+
+static uint32_t cp_read_u32_le(const uint8_t *b)
+{
+    return (uint32_t)b[0]
+        | ((uint32_t)b[1] << 8)
+        | ((uint32_t)b[2] << 16)
+        | ((uint32_t)b[3] << 24);
+}
+
+static uint64_t cp_read_u64_le(const uint8_t *b)
+{
+    return (uint64_t)cp_read_u32_le(b)
+        | ((uint64_t)cp_read_u32_le(b + 4) << 32);
+}
+
+static void cp_write_u32_le(uint8_t *b, uint32_t v)
+{
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+    b[2] = (uint8_t)(v >> 16);
+    b[3] = (uint8_t)(v >> 24);
+}
+
+static bool cp_ds_retrieve_scalar(
+    micros_endpoint_t ds_endpoint,
+    const char *key,
+    size_t key_len,
+    uint32_t expected_type,
+    uint64_t *value_out,
+    bool *responded_out
+)
+{
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct micros_ipc_message msg;
+    bool responded;
+    bool ok;
+
+    if (ds_endpoint == 0U || key_len == 0U || key_len > MICROS_DS_KEY_MAX || key_len > sizeof(vfs_cp_scratch)) {
+        return false;
+    }
+    runtime_clear_bytes(vfs_cp_scratch, key_len);
+    for (size_t i = 0; i < key_len; ++i) {
+        vfs_cp_scratch[i] = (uint8_t)key[i];
+    }
+    if (
+        micros_runtime_grant_create(
+            ds_endpoint,
+            (uintptr_t)vfs_cp_scratch,
+            key_len,
+            MICROS_GRANT_PERMISSION_READ,
+            &grant
+        ) != MICROS_SYSCALL_ABI_OK
+    ) {
+        return false;
+    }
+    runtime_clear_bytes(&msg, sizeof(msg));
+    msg.type = MICROS_DS_MESSAGE_RETRIEVE;
+    cp_write_u32_le(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    cp_write_u32_le(&msg.payload[4], 0U);
+    cp_write_u32_le(&msg.payload[8], grant);
+    cp_write_u32_le(&msg.payload[12], (uint32_t)key_len);
+    cp_write_u32_le(&msg.payload[16], MICROS_GRANT_NONE);
+    cp_write_u32_le(&msg.payload[20], 0U);
+
+    responded = micros_runtime_call(ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+        && msg.source == ds_endpoint
+        && msg.type == MICROS_DS_MESSAGE_RESULT
+        && msg.reply_token == 0U
+        && cp_read_u32_le(&msg.payload[0]) == MICROS_DS_PROTOCOL_VERSION
+        && cp_read_u32_le(&msg.payload[4]) == MICROS_DS_MESSAGE_RETRIEVE;
+    if (responded && responded_out != NULL) {
+        *responded_out = true;
+    }
+    ok = responded
+        && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_DS_RESULT_OK
+        && cp_read_u32_le(&msg.payload[12]) == expected_type;
+    if (ok && value_out != NULL) {
+        *value_out = cp_read_u64_le(&msg.payload[40]);
+    }
+    (void)micros_runtime_grant_revoke(grant);
+    return ok;
+}
+
+static bool cp_rs_query_list_count(micros_endpoint_t rs_endpoint, uint32_t *count_out)
+{
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct micros_ipc_message msg;
+    bool ok;
+
+    if (rs_endpoint == 0U) {
+        return false;
+    }
+    runtime_clear_bytes(vfs_cp_scratch, sizeof(vfs_cp_scratch));
+    if (
+        micros_runtime_grant_create(
+            rs_endpoint,
+            (uintptr_t)vfs_cp_scratch,
+            sizeof(vfs_cp_scratch),
+            MICROS_GRANT_PERMISSION_WRITE,
+            &grant
+        ) != MICROS_SYSCALL_ABI_OK
+    ) {
+        return false;
+    }
+    runtime_clear_bytes(&msg, sizeof(msg));
+    msg.type = MICROS_RS_MESSAGE_LIST;
+    cp_write_u32_le(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    cp_write_u32_le(&msg.payload[4], 0U);
+    cp_write_u32_le(&msg.payload[8], grant);
+    cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(vfs_cp_scratch));
+
+    ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+        && msg.source == rs_endpoint
+        && msg.type == MICROS_RS_MESSAGE_RESULT
+        && msg.reply_token == 0U
+        && cp_read_u32_le(&msg.payload[0]) == MICROS_RS_PROTOCOL_VERSION
+        && cp_read_u32_le(&msg.payload[4]) == MICROS_RS_MESSAGE_LIST
+        && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+    if (ok && count_out != NULL) {
+        *count_out = cp_read_u32_le(&msg.payload[32]);
+    }
+    (void)micros_runtime_grant_revoke(grant);
+    return ok;
+}
+
+static bool query_control_plane(
+    void *context,
+    struct micros_vfs_control_plane_status *out
+)
+{
+    const struct vfs_service_runtime *runtime = context;
+    uint64_t val = 0;
+
+    if (runtime == NULL || out == NULL) {
+        return false;
+    }
+    runtime_clear_bytes(out, sizeof(*out));
+    if (runtime->endpoints.ds != 0U) {
+        bool ds_responded = false;
+
+        if (cp_ds_retrieve_scalar(
+                runtime->endpoints.ds, "service.sched", 13U, MICROS_DS_TYPE_ENDPOINT,
+                &val, &ds_responded
+            )) {
+            out->sched_online = true;
+            out->sched_endpoint = (micros_endpoint_t)val;
+        }
+        (void)cp_ds_retrieve_scalar(
+            runtime->endpoints.ds, "sched.load.samples", 18U, MICROS_DS_TYPE_U64,
+            &out->sched_load_samples, &ds_responded
+        );
+        (void)cp_ds_retrieve_scalar(
+            runtime->endpoints.ds, "sched.load.runnable", 19U, MICROS_DS_TYPE_U64,
+            &out->sched_load_runnable, &ds_responded
+        );
+        if (cp_ds_retrieve_scalar(
+                runtime->endpoints.ds, "service.rs", 10U, MICROS_DS_TYPE_ENDPOINT,
+                &val, &ds_responded
+            )) {
+            out->rs_endpoint = (micros_endpoint_t)val;
+        }
+        out->ds_online = ds_responded;
+    }
+    if (runtime->endpoints.rs != 0U) {
+        uint32_t managed = 0U;
+
+        if (cp_rs_query_list_count(runtime->endpoints.rs, &managed)
+            && (out->rs_endpoint == 0U || out->rs_endpoint == runtime->endpoints.rs)) {
+            out->rs_online = true;
+            out->rs_endpoint = runtime->endpoints.rs;
+            out->rs_managed_count = managed;
+        }
+    }
+    return true;
+}
+
 void micros_service_main(void)
 {
     struct vfs_service_runtime runtime;
@@ -537,6 +718,7 @@ void micros_service_main(void)
         .vm_authorize_shared = vm_authorize_shared,
         .vm_populate_shared = vm_populate_shared,
         .net_call = net_call,
+        .query_control_plane = query_control_plane,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,

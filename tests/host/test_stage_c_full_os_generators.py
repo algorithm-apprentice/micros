@@ -32,19 +32,31 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
             "vfs": _with_writable_objects(bootstrap_image(), ("vfs_state",)),
             "mfs": _with_writable_objects(bootstrap_image(), ("service_state",)),
             "net": bootstrap_image(),
+            "ds": bootstrap_image(),
+            "sched": bootstrap_image(),
+            "rs": bootstrap_image(),
         }
 
-    def test_renders_eight_service_full_os_topology(self):
+    def test_renders_eleven_service_full_os_topology(self):
         output = generate_init_shell_fixture.render_fixture(self._full_os_images())
-        self.assertIn(".entry_count = 8,", output)
+        self.assertIn(".entry_count = 11,", output)
         self.assertIn(".service_id = 7,", output)
         self.assertIn('.service_name = "mfs",', output)
         self.assertIn(".service_id = 8,", output)
         self.assertIn(".image_id = 108,", output)
         self.assertIn(".process_slot = 7,", output)
         self.assertIn('.service_name = "net",', output)
+        self.assertIn(".service_id = 9,", output)
+        self.assertIn('.service_name = "ds",', output)
+        self.assertIn(".service_id = 10,", output)
+        self.assertIn('.service_name = "sched",', output)
+        self.assertIn(".service_id = 11,", output)
+        self.assertIn('.service_name = "rs",', output)
         self.assertIn(".prerequisites = UINT64_C(32),", output)
         self.assertIn(".prerequisites = UINT64_C(64),", output)
+        self.assertIn(".prerequisites = UINT64_C(128),", output)
+        self.assertIn(".prerequisites = UINT64_C(256),", output)
+        self.assertIn(".prerequisites = UINT64_C(768),", output)
 
     def test_rejects_mixed_ramfs_and_mfs_topology(self):
         images = self._full_os_images()
