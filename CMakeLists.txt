@@ -3599,6 +3599,16 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_dev_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
     add_executable(
+        posix_c17_test
+        tests/host/posix_c17_test.c
+        user/posix_c17/c17_pp.c
+        user/posix_c17/c17_lex_parse.c
+        user/posix_c17/c17_codegen.c
+        user/posix_c17/c17_link.c
+        user/posix_c17/c17_main.c
+    )
+    target_compile_definitions(posix_c17_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
+    add_executable(
         posix_conformance_workload_test
         tests/qemu/posix_conformance_workload.c
     )
@@ -3864,6 +3874,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_lang_utils_test
             posix_base_utils_test
             posix_dev_utils_test
+            posix_c17_test
             posix_conformance_workload_test
             pm_service_request_test
             init_shell_user_test
@@ -3940,6 +3951,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-lang-utils COMMAND posix_lang_utils_test)
     add_test(NAME posix-base-utils COMMAND posix_base_utils_test)
     add_test(NAME posix-dev-utils COMMAND posix_dev_utils_test)
+    add_test(NAME posix-c17 COMMAND posix_c17_test)
     add_test(NAME posix-conformance-workload COMMAND posix_conformance_workload_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
     add_test(NAME init-shell-user COMMAND init_shell_user_test)
@@ -3996,6 +4008,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_lang_utils_test
         posix_base_utils_test
         posix_dev_utils_test
+        posix_c17_test
         posix_conformance_workload_test
         pm_service_request_test
         init_shell_user_test
@@ -4051,6 +4064,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_lang_utils_test
         posix_base_utils_test
         posix_dev_utils_test
+        posix_c17_test
         posix_conformance_workload_test
         pm_service_request_test
         init_shell_user_test
@@ -4709,6 +4723,24 @@ if(
             )
             target_compile_options(micros_posix_dev_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
         endif()
+        if(MICROS_BUILD_FULL_OS)
+            micros_add_posix_application(
+                micros_posix_c17
+                c17
+                user/posix_c17/c17_pp.c
+                user/posix_c17/c17_lex_parse.c
+                user/posix_c17/c17_codegen.c
+                user/posix_c17/c17_link.c
+                user/posix_c17/c17_main.c
+            )
+            target_compile_options(micros_posix_c17 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_c17_crt0
+                crt0
+                user/posix_c17/c17_crt0.c
+            )
+            target_compile_options(micros_c17_crt0 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+        endif()
         if(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
                 --posix-dev-utils-elf "$<TARGET_FILE:micros_posix_dev_utils>"
@@ -4940,6 +4972,9 @@ if(
                     --add-elf "/bin/butils=$<TARGET_FILE:micros_posix_base_utils>"
                     --add-elf "/bin/lutils=$<TARGET_FILE:micros_posix_lang_utils>"
                     --add-elf "/bin/dutils=$<TARGET_FILE:micros_posix_dev_utils>"
+                    --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
+                    --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
+                    --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/putils=/bin/mkdir,/bin/rmdir,/bin/rm,/bin/cp,/bin/mv,/bin/ln,/bin/touch,/bin/chmod,/bin/ls,/bin/cat,/bin/wc,/bin/head,/bin/tail,/bin/grep,/bin/sort,/bin/uniq,/bin/cut,/bin/tr,/bin/tee,/bin/cmp,/bin/basename,/bin/dirname,/bin/id,/bin/env,/bin/sleep,/bin/echo,/bin/pwd,/bin/true,/bin/false,/bin/uptime"
                     --add-hardlinks "/bin/xutils=/bin/sed,/bin/awk,/bin/find,/bin/xargs,/bin/diff,/bin/pax"
                     --add-hardlinks "/bin/butils=/bin/comm,/bin/join,/bin/paste,/bin/fold,/bin/split,/bin/expand,/bin/unexpand,/bin/pr,/bin/tsort,/bin/patch,/bin/cksum,/bin/od,/bin/dd,/bin/iconv,/bin/printf,/bin/expr,/bin/date,/bin/test,/bin/chown,/bin/chgrp,/bin/uname,/bin/tty,/bin/stty,/bin/nohup,/bin/nice,/bin/renice,/bin/timeout,/bin/kill,/bin/df,/bin/du,/bin/getconf,/bin/realpath,/bin/readlink,/bin/file,/bin/locale,/bin/localedef,/bin/logname,/bin/logger,/bin/mkfifo,/bin/pathchk,/bin/tabs,/bin/tput,/bin/time,/bin/who,/bin/newgrp,/bin/lp,/bin/mailx"
@@ -4952,6 +4987,8 @@ if(
                     micros_posix_base_utils
                     micros_posix_lang_utils
                     micros_posix_dev_utils
+                    micros_posix_c17
+                    micros_c17_crt0
                 )
                 if(MICROS_BUILD_SHELL_TEST)
                     list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS

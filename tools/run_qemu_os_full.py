@@ -1,6 +1,6 @@
 #!/usr/bin/env -S python3.15 -E -S -B
 
-"""Drive the unified 8-service full-POSIX OS (4-hart SMP + MFS + VirtIO-Net) across two boots."""
+"""Drive the unified 8-service self-hosting full-POSIX OS (4-hart SMP + MFS + VirtIO-Net) across two boots."""
 
 import argparse
 import os
@@ -47,19 +47,31 @@ def run_boot(args, disk, *, boot_number):
                 ("MF_OK",),
             ),
             (
-                'make -C /persist out.txt && ex -s -c "%s/bar/PERSISTED/" -c wq /persist/out.txt && cat /persist/out.txt',
-                ("ALPHA PERSISTED",),
+                '{ echo "hello: hello.o calc.o"; echo "\t@c17 hello.o calc.o -o hello"; } >> /persist/Makefile; '
+                'echo "int g_k=7; int calc(int x){return x*6+g_k;}" > /persist/calc.c && echo SRC1_OK',
+                ("SRC1_OK",),
+            ),
+            (
+                '{ echo "#include <stdio.h>"; echo "extern int calc(int);"; '
+                'echo "int main(void){printf(\\"C17_SELFHOST=%d\\\\n\\",calc(5));return 0;}"; '
+                '} > /persist/hello.c && echo SRC2_OK',
+                ("SRC2_OK",),
+            ),
+            (
+                'make -C /persist -s out.txt hello && ex -s -c "%s/bar/PERSISTED/" -c wq /persist/out.txt && /persist/hello && cat /persist/out.txt',
+                ("C17_SELFHOST=37", "ALPHA PERSISTED"),
             ),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("102",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "16 2 RUN ps")),
+            ("ls /bin | wc -l", ("104",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "23 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
         commands = (
             ("uname -s", ("micros",)),
             (probe_cmd, (probe_pass,)),
-            ("make -C /persist -q out.txt && cat /persist/out.txt", ("ALPHA PERSISTED",)),
+            ("/persist/hello", ("C17_SELFHOST=37",)),
+            ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
                 (
@@ -72,9 +84,17 @@ def run_boot(args, disk, *, boot_number):
                 ),
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
+            (
+                '{ echo "#include <stdio.h>"; echo "int main(void){printf(\\"CC_OK=%d\\\\n\\",VAL);return 0;}"; } > /tmp/t.c; '
+                'cc -DVAL=99 /tmp/t.c -o /tmp/t && /tmp/t && rm /tmp/t.c /tmp/t',
+                ("CC_OK=99",),
+            ),
+            ("/bin/[ -x /persist/hello ] && echo EXEC_OK", ("EXEC_OK",)),
+            ("wc -l /etc/passwd", ("1 /etc/passwd",)),
+            ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("102",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "16 2 RUN ps")),
+            ("ls /bin | wc -l", ("104",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "23 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
