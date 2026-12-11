@@ -26,7 +26,7 @@ bool vfs_core_state_constants_and_initialization_run(
         MICROS_VFS_PROCESS_CAPACITY == 64
         && MICROS_VFS_DESCRIPTOR_CAPACITY == 32
         && MICROS_VFS_OPEN_FILE_CAPACITY == 2048
-        && MICROS_VFS_VNODE_CAPACITY == 64
+        && MICROS_VFS_VNODE_CAPACITY == 256
         && MICROS_VFS_TRANSFER_MAX == 4096
         && MICROS_VFS_PATH_MAX == 4096
         && MICROS_VFS_NAME_MAX == 60

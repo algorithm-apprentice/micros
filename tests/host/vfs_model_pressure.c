@@ -55,43 +55,78 @@ static bool pressure_open(struct micros_vfs_state *state, struct vfs_test_fixtur
             vfs_test_fixture_revoke_application_grant(fixture, request.grant));
 }
 
+enum {
+    VNODE_PRESSURE_PROCS = 10,
+    VNODE_PRESSURE_FILES = MICROS_VFS_VNODE_CAPACITY - 1,
+};
+
 struct vnode_pressure_scenario {
-    micros_endpoint_t endpoints[5];
-    char names[61][4];
-    char paths[61][5];
-    size_t used_descriptors[5];
+    micros_endpoint_t endpoints[VNODE_PRESSURE_PROCS];
+    size_t used_descriptors[VNODE_PRESSURE_PROCS];
     size_t active_vnodes;
 };
+
+static enum micros_vfs_backend_status pressure_mfs_ramfs_call(
+    void *context,
+    const struct micros_vfs_ramfs_request *request,
+    struct micros_vfs_ramfs_response *response
+)
+{
+    (void)context;
+    memset(response, 0, sizeof(*response));
+    switch (request->operation) {
+    case MICROS_VFS_RAMFS_MOUNT:
+        response->result = MICROS_RAMFS_RESULT_OK;
+        response->node = (UINT64_C(1) << 32) | UINT64_C(0);
+        response->mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+        return MICROS_VFS_BACKEND_OK;
+    case MICROS_VFS_RAMFS_LOOKUP: {
+        const char *p = (const char *)request->path;
+
+        if (request->length >= 5U && p[0] == '/' && p[1] == 'f') {
+            unsigned num = 0;
+
+            for (size_t i = 2U; i < request->length && p[i] != '\0'; ++i) {
+                if (p[i] < '0' || p[i] > '9') {
+                    response->result = MICROS_RAMFS_RESULT_NOT_FOUND;
+                    return MICROS_VFS_BACKEND_OK;
+                }
+                num = num * 10U + (unsigned)(p[i] - '0');
+            }
+            if (num <= VNODE_PRESSURE_FILES) {
+                response->result = MICROS_RAMFS_RESULT_OK;
+                response->node = (UINT64_C(1) << 32) | (uint64_t)(num + 1U);
+                response->mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644);
+                response->file_size = 1;
+                return MICROS_VFS_BACKEND_OK;
+            }
+        }
+        response->result = MICROS_RAMFS_RESULT_NOT_FOUND;
+        return MICROS_VFS_BACKEND_OK;
+    }
+    case MICROS_VFS_RAMFS_PUTNODE:
+        response->result = MICROS_RAMFS_RESULT_OK;
+        return MICROS_VFS_BACKEND_OK;
+    default:
+        response->result = MICROS_RAMFS_RESULT_BAD_TYPE;
+        return MICROS_VFS_BACKEND_OK;
+    }
+}
 
 static bool initialize_vnode_pressure(struct vfs_model *selected) {
     vfs_test_fixture_initialize(&selected->pressure_fixture, VFS_MODEL_VFS_ENDPOINT,
                                 VFS_MODEL_VM_ENDPOINT, VFS_MODEL_PM_ENDPOINT,
                                 VFS_MODEL_RAMFS_ENDPOINT, VFS_MODEL_TTY_ENDPOINT);
+    selected->pressure_fixture.io.ramfs_call = pressure_mfs_ramfs_call;
     MODEL_EXPECT(selected,
                  micros_vfs_state_initialize(&selected->pressure_state, VFS_MODEL_VFS_ENDPOINT,
                                              VFS_MODEL_VM_ENDPOINT, VFS_MODEL_PM_ENDPOINT,
                                              VFS_MODEL_RAMFS_ENDPOINT,
-                                             VFS_MODEL_TTY_ENDPOINT) == MICROS_VFS_CORE_OK &&
-                     micros_vfs_mount(&selected->pressure_state, &selected->pressure_fixture.io) ==
-                         MICROS_VFS_CORE_OK);
-    return true;
-}
-
-static bool seed_vnode_pressure_files(struct vfs_model *selected,
-                                      struct vnode_pressure_scenario *scenario) {
-    size_t index;
-
-    for (index = 0; index < 61; ++index) {
-        int written =
-            snprintf(scenario->names[index], sizeof(scenario->names[index]), "f%02zu", index);
-
-        MODEL_EXPECT(selected,
-                     written == 3 && vfs_test_fixture_add_root_file(&selected->pressure_fixture,
-                                                                    scenario->names[index],
-                                                                    (const uint8_t *)"x", 1));
-        scenario->paths[index][0] = '/';
-        memcpy(&scenario->paths[index][1], scenario->names[index], 4);
-    }
+                                             VFS_MODEL_TTY_ENDPOINT) == MICROS_VFS_CORE_OK);
+    selected->pressure_state.mfs_root = true;
+    MODEL_EXPECT(selected,
+                 micros_vfs_mount(&selected->pressure_state, &selected->pressure_fixture.io) ==
+                     MICROS_VFS_CORE_OK);
     return true;
 }
 
@@ -100,7 +135,7 @@ static bool attach_vnode_pressure_processes(struct vfs_model *selected,
     enum micros_vfs_trusted_result result;
     size_t index;
 
-    for (index = 0; index < 5; ++index) {
+    for (index = 0; index < VNODE_PRESSURE_PROCS; ++index) {
         scenario->endpoints[index] =
             (micros_endpoint_t)(((uint32_t)index + 3) << MICROS_ENDPOINT_SLOT_BITS |
                                 ((uint32_t)index + 10));
@@ -112,32 +147,22 @@ static bool attach_vnode_pressure_processes(struct vfs_model *selected,
     return true;
 }
 
-static bool reserve_baseline_pressure_vnodes(struct vfs_model *selected,
-                                             const struct vnode_pressure_scenario *scenario) {
-    MODEL_EXPECT(selected, pressure_open(&selected->pressure_state, &selected->pressure_fixture,
-                                         scenario->endpoints[0], "/etc",
-                                         MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY,
-                                         MICROS_VFS_RESULT_OK) &&
-                               pressure_open(&selected->pressure_state, &selected->pressure_fixture,
-                                             scenario->endpoints[1], "/etc/motd",
-                                             MICROS_VFS_OPEN_READ, MICROS_VFS_RESULT_OK));
-    return true;
-}
-
 static bool fill_vnode_pressure_capacity(struct vfs_model *selected,
                                          struct vnode_pressure_scenario *scenario) {
     size_t index;
 
-    for (index = 0; index < 61; ++index) {
+    for (index = 0; index < VNODE_PRESSURE_FILES; ++index) {
+        char path[16];
         size_t process = 0;
 
-        while (process < 5 && scenario->used_descriptors[process] == 13) {
+        while (process < VNODE_PRESSURE_PROCS && scenario->used_descriptors[process] == 28) {
             ++process;
         }
+        (void)snprintf(path, sizeof(path), "/f%03zu", index);
         MODEL_EXPECT(selected,
-                     process < 5 &&
+                     process < VNODE_PRESSURE_PROCS &&
                          pressure_open(&selected->pressure_state, &selected->pressure_fixture,
-                                       scenario->endpoints[process], scenario->paths[index],
+                                       scenario->endpoints[process], path,
                                        MICROS_VFS_OPEN_READ, MICROS_VFS_RESULT_OK));
         ++scenario->used_descriptors[process];
     }
@@ -157,24 +182,24 @@ static void count_active_pressure_vnodes(struct vfs_model *selected,
 
 static bool verify_vnode_pressure_limit(struct vfs_model *selected,
                                         const struct vnode_pressure_scenario *scenario) {
+    char overflow_path[16];
+
+    (void)snprintf(overflow_path, sizeof(overflow_path), "/f%03u", (unsigned)VNODE_PRESSURE_FILES);
     MODEL_EXPECT(selected,
                  scenario->active_vnodes == MICROS_VFS_VNODE_CAPACITY &&
                      pressure_open(&selected->pressure_state, &selected->pressure_fixture,
-                                   scenario->endpoints[4], "/etc/motd", MICROS_VFS_OPEN_READ,
-                                   MICROS_VFS_RESULT_NO_SPACE) &&
+                                   scenario->endpoints[VNODE_PRESSURE_PROCS - 1], overflow_path,
+                                   MICROS_VFS_OPEN_READ, MICROS_VFS_RESULT_NO_SPACE) &&
                      micros_vfs_state_validate(&selected->pressure_state) == MICROS_VFS_CORE_OK);
     ++selected->coverage.vnode_pressure;
     return true;
 }
 
 static bool run_vnode_pressure(struct vfs_model *selected) {
-    struct vnode_pressure_scenario scenario = {
-        .used_descriptors = {1, 1, 0, 0, 0},
-    };
+    struct vnode_pressure_scenario scenario = {0};
 
-    if (!initialize_vnode_pressure(selected) || !seed_vnode_pressure_files(selected, &scenario) ||
+    if (!initialize_vnode_pressure(selected) ||
         !attach_vnode_pressure_processes(selected, &scenario) ||
-        !reserve_baseline_pressure_vnodes(selected, &scenario) ||
         !fill_vnode_pressure_capacity(selected, &scenario)) {
         return false;
     }

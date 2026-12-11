@@ -67,12 +67,67 @@ static union micros_mfs_block *find_edit(struct micros_mfs_state *state, uint32_
     return NULL;
 }
 
+void micros_mfs_invalidate_cache(struct micros_mfs_state *state)
+{
+    if (state == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < MICROS_MFS_DATA_CACHE_SLOTS; ++i) {
+        state->data_cache[i].valid = false;
+        state->data_cache[i].block = 0;
+        state->data_cache[i].stamp = 0;
+    }
+}
+
+static struct micros_mfs_cache_slot *cache_lookup(struct micros_mfs_state *state, uint32_t block)
+{
+    for (size_t i = 0; i < MICROS_MFS_DATA_CACHE_SLOTS; ++i) {
+        if (state->data_cache[i].valid && state->data_cache[i].block == block) {
+            state->data_cache[i].stamp = ++state->cache_clock;
+            return &state->data_cache[i];
+        }
+    }
+    return NULL;
+}
+
+static void cache_store(
+    struct micros_mfs_state *state, uint32_t block, const union micros_mfs_block *data
+)
+{
+    size_t victim = 0;
+    uint64_t oldest = UINT64_MAX;
+
+    if (!mfs_data_block_valid(state, block)) {
+        return;
+    }
+    for (size_t i = 0; i < MICROS_MFS_DATA_CACHE_SLOTS; ++i) {
+        if (state->data_cache[i].valid && state->data_cache[i].block == block) {
+            victim = i;
+            break;
+        }
+        if (!state->data_cache[i].valid) {
+            victim = i;
+            oldest = 0;
+            continue;
+        }
+        if (state->data_cache[i].stamp < oldest) {
+            oldest = state->data_cache[i].stamp;
+            victim = i;
+        }
+    }
+    state->data_cache[victim].valid = true;
+    state->data_cache[victim].block = block;
+    state->data_cache[victim].stamp = ++state->cache_clock;
+    micros_runtime_memcpy(state->data_cache[victim].data.bytes, data->bytes, MICROS_MFS_BLOCK_SIZE);
+}
+
 const union micros_mfs_block *mfs_read_block(
     struct mfs_request *request, uint32_t block, union micros_mfs_block *scratch
 )
 {
     struct micros_mfs_state *state = request->state;
     const union micros_mfs_block *edit = find_edit(state, block);
+    struct micros_mfs_cache_slot *cached;
 
     if (edit != NULL) {
         return edit;
@@ -80,10 +135,20 @@ const union micros_mfs_block *mfs_read_block(
     if (block > 0 && block < MICROS_MFS_FIRST_DATA_BLOCK) {
         return &state->metadata[block - 1];
     }
-    if (!mfs_data_block_valid(state, block) || scratch == NULL
-        || !request->backend->read_block(request->backend->context, block, scratch->bytes)) {
+    if (!mfs_data_block_valid(state, block) || scratch == NULL) {
         return NULL;
     }
+    cached = cache_lookup(state, block);
+    if (cached != NULL) {
+        ++state->cache_hits;
+        micros_runtime_memcpy(scratch->bytes, cached->data.bytes, MICROS_MFS_BLOCK_SIZE);
+        return scratch;
+    }
+    ++state->cache_misses;
+    if (!request->backend->read_block(request->backend->context, block, scratch->bytes)) {
+        return NULL;
+    }
+    cache_store(state, block, scratch);
     return scratch;
 }
 
@@ -155,6 +220,8 @@ static bool install_edits(struct mfs_request *request)
             if (edit->target >= MICROS_MFS_INODE_TABLE_BLOCK) {
                 state->pending_atime &= ~(UINT32_C(1) << (edit->target - MICROS_MFS_INODE_TABLE_BLOCK));
             }
+        } else {
+            cache_store(state, edit->target, &edit->image);
         }
     }
     state->edit_count = 0;

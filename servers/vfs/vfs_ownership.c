@@ -280,6 +280,7 @@ enum micros_vfs_core_error vfs_release_vnode_reference(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    vfs_vnode_hash_remove(state, vnode_slot);
     vfs_zero_bytes(vnode, sizeof(*vnode));
     return MICROS_VFS_CORE_OK;
 }
@@ -415,27 +416,65 @@ size_t vfs_free_vnode_count(
     return count;
 }
 
+size_t vfs_vnode_hash_bucket(uint64_t node)
+{
+    uint64_t mixed = node ^ (node >> 16) ^ (node >> 32) ^ (node >> 48);
+
+    return (size_t)(mixed & (uint64_t)(MICROS_VFS_VNODE_HASH_BUCKETS - 1U));
+}
+
+void vfs_vnode_hash_insert(struct micros_vfs_state *state, size_t vnode_slot)
+{
+    size_t bucket = vfs_vnode_hash_bucket(state->vnodes[vnode_slot].node);
+
+    state->vnode_hash_next[vnode_slot] = state->vnode_hash_head[bucket];
+    state->vnode_hash_head[bucket] = (uint16_t)(vnode_slot + 1U);
+}
+
+void vfs_vnode_hash_remove(struct micros_vfs_state *state, size_t vnode_slot)
+{
+    size_t bucket = vfs_vnode_hash_bucket(state->vnodes[vnode_slot].node);
+    uint16_t target = (uint16_t)(vnode_slot + 1U);
+    uint16_t *link = &state->vnode_hash_head[bucket];
+    size_t steps = 0;
+
+    while (*link != 0 && steps < MICROS_VFS_VNODE_CAPACITY) {
+        if (*link == target) {
+            *link = state->vnode_hash_next[vnode_slot];
+            state->vnode_hash_next[vnode_slot] = 0;
+            return;
+        }
+        link = &state->vnode_hash_next[*link - 1U];
+        ++steps;
+    }
+    state->vnode_hash_next[vnode_slot] = 0;
+}
+
 bool vfs_find_vnode_by_node(
     const struct micros_vfs_state *state,
     uint64_t node,
     size_t *vnode_slot
 )
 {
-    size_t index;
+    size_t bucket = vfs_vnode_hash_bucket(node);
+    uint16_t ref = state->vnode_hash_head[bucket];
+    size_t steps = 0;
 
-    for (
-        index = 0;
-        index < MICROS_VFS_VNODE_CAPACITY;
-        ++index
-    ) {
+    while (ref != 0 && steps < MICROS_VFS_VNODE_CAPACITY) {
+        size_t index = (size_t)ref - 1U;
+
+        if (index >= MICROS_VFS_VNODE_CAPACITY) {
+            return false;
+        }
         if (
-            state->vnodes[index].state
-                == MICROS_VFS_VNODE_ACTIVE
+            state->vnodes[index].state == MICROS_VFS_VNODE_ACTIVE
             && state->vnodes[index].node == node
         ) {
             *vnode_slot = index;
             return true;
         }
+        ref = state->vnode_hash_next[index];
+        ++steps;
     }
     return false;
 }

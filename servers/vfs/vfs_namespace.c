@@ -36,6 +36,7 @@ enum micros_vfs_core_error vfs_namespace_mount(
     root->gid = (uint32_t)(response.position >> 32);
     root->local_reference_count = 1;
     root->backend_reference_count = 1;
+    vfs_vnode_hash_insert(state, 0);
     state->phase = MICROS_VFS_PHASE_MOUNTED;
     return MICROS_VFS_CORE_OK;
 }
@@ -892,6 +893,7 @@ enum micros_vfs_core_error vfs_namespace_integrate_vnode(
             .backend_reference_count = 1,
             .size = response->file_size,
         };
+    vfs_vnode_hash_insert(state, reserved_vnode_slot);
     return MICROS_VFS_CORE_OK;
 }
 

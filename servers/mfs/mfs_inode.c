@@ -45,9 +45,17 @@ void mfs_note_access(struct micros_mfs_state *state, uint32_t ino, uint64_t time
 enum micros_mfs_result mfs_sync_access(struct mfs_request *request)
 {
     for (uint32_t i = 0; i < MICROS_MFS_INODE_TABLE_BLOCKS; ++i) {
-        if ((request->state->pending_atime & (UINT32_C(1) << i)) != 0
-            && mfs_edit_block(request, MICROS_MFS_INODE_TABLE_BLOCK + i) == NULL) {
-            return MICROS_MFS_RESULT_IO;
+        if ((request->state->pending_atime & (UINT32_C(1) << i)) != 0) {
+            if (request->state->edit_count == MICROS_MFS_JOURNAL_SLOTS) {
+                enum micros_mfs_result result = mfs_commit(request);
+
+                if (result != MICROS_MFS_RESULT_OK) {
+                    return result;
+                }
+            }
+            if (mfs_edit_block(request, MICROS_MFS_INODE_TABLE_BLOCK + i) == NULL) {
+                return MICROS_MFS_RESULT_IO;
+            }
         }
     }
     return mfs_commit(request);
@@ -139,22 +147,57 @@ enum micros_mfs_result mfs_get_file_block(
         return *physical == 0 || data_block_allocated(request, *physical)
             ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_CORRUPT;
     }
-    if (logical >= MICROS_MFS_DIRECT_BLOCKS + MICROS_MFS_INDIRECT_ENTRIES) {
+    if (logical < MICROS_MFS_SINGLE_INDIRECT_END) {
+        if (inode->indirect == 0) {
+            *physical = 0;
+            return MICROS_MFS_RESULT_OK;
+        }
+        if (!data_block_allocated(request, inode->indirect)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+        indirect = mfs_read_block(request, inode->indirect, &request->state->indirect_scratch);
+        if (indirect == NULL) {
+            return MICROS_MFS_RESULT_IO;
+        }
+        *physical = indirect->indirect[logical - MICROS_MFS_DIRECT_BLOCKS];
+        return *physical == 0 || (*physical != inode->indirect && data_block_allocated(request, *physical))
+            ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_CORRUPT;
+    }
+    if (logical >= MICROS_MFS_FILE_BLOCKS_MAX) {
         return MICROS_MFS_RESULT_RANGE;
     }
-    if (inode->indirect == 0) {
+    if (inode->dindirect == 0) {
         *physical = 0;
         return MICROS_MFS_RESULT_OK;
     }
-    if (!data_block_allocated(request, inode->indirect)) {
+    if (inode->dindirect == inode->indirect || !data_block_allocated(request, inode->dindirect)) {
         return MICROS_MFS_RESULT_CORRUPT;
     }
-    indirect = mfs_read_block(request, inode->indirect, &request->state->indirect_scratch);
+    const union micros_mfs_block *dind = mfs_read_block(
+        request, inode->dindirect, &request->state->dindirect_scratch
+    );
+    if (dind == NULL) {
+        return MICROS_MFS_RESULT_IO;
+    }
+    uint32_t drel = logical - MICROS_MFS_SINGLE_INDIRECT_END;
+    uint32_t l1 = drel / MICROS_MFS_INDIRECT_ENTRIES;
+    uint32_t l2 = drel % MICROS_MFS_INDIRECT_ENTRIES;
+    uint32_t l2_blk = dind->indirect[l1];
+    if (l2_blk == 0) {
+        *physical = 0;
+        return MICROS_MFS_RESULT_OK;
+    }
+    if (l2_blk == inode->dindirect || l2_blk == inode->indirect || !data_block_allocated(request, l2_blk)) {
+        return MICROS_MFS_RESULT_CORRUPT;
+    }
+    indirect = mfs_read_block(request, l2_blk, &request->state->indirect_scratch);
     if (indirect == NULL) {
         return MICROS_MFS_RESULT_IO;
     }
-    *physical = indirect->indirect[logical - MICROS_MFS_DIRECT_BLOCKS];
-    return *physical == 0 || (*physical != inode->indirect && data_block_allocated(request, *physical))
+    *physical = indirect->indirect[l2];
+    return *physical == 0
+        || (*physical != l2_blk && *physical != inode->dindirect && *physical != inode->indirect
+            && data_block_allocated(request, *physical))
         ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_CORRUPT;
 }
 
@@ -178,17 +221,46 @@ enum micros_mfs_result mfs_ensure_file_block(
         *physical = inode->direct[logical];
         return result;
     }
-    if (inode->indirect == 0) {
-        result = allocate_block(request, &inode->indirect);
+    if (logical < MICROS_MFS_SINGLE_INDIRECT_END) {
+        if (inode->indirect == 0) {
+            result = allocate_block(request, &inode->indirect);
+            if (result != MICROS_MFS_RESULT_OK) {
+                return result;
+            }
+        }
+        indirect = mfs_edit_block(request, inode->indirect);
+        if (indirect == NULL) {
+            return MICROS_MFS_RESULT_IO;
+        }
+        uint32_t *entry = &indirect->indirect[logical - MICROS_MFS_DIRECT_BLOCKS];
+        result = allocate_block(request, entry);
+        *physical = *entry;
+        return result;
+    }
+    if (inode->dindirect == 0) {
+        result = allocate_block(request, &inode->dindirect);
         if (result != MICROS_MFS_RESULT_OK) {
             return result;
         }
     }
-    indirect = mfs_edit_block(request, inode->indirect);
+    union micros_mfs_block *dind = mfs_edit_block(request, inode->dindirect);
+    if (dind == NULL) {
+        return MICROS_MFS_RESULT_IO;
+    }
+    uint32_t drel = logical - MICROS_MFS_SINGLE_INDIRECT_END;
+    uint32_t l1 = drel / MICROS_MFS_INDIRECT_ENTRIES;
+    uint32_t l2 = drel % MICROS_MFS_INDIRECT_ENTRIES;
+    if (dind->indirect[l1] == 0) {
+        result = allocate_block(request, &dind->indirect[l1]);
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
+        }
+    }
+    indirect = mfs_edit_block(request, dind->indirect[l1]);
     if (indirect == NULL) {
         return MICROS_MFS_RESULT_IO;
     }
-    uint32_t *entry = &indirect->indirect[logical - MICROS_MFS_DIRECT_BLOCKS];
+    uint32_t *entry = &indirect->indirect[l2];
     result = allocate_block(request, entry);
     *physical = *entry;
     return result;
@@ -214,12 +286,36 @@ static enum micros_mfs_result trim_indirect(
 )
 {
     union micros_mfs_block *indirect;
-    const uint32_t end = old_blocks - MICROS_MFS_DIRECT_BLOCKS;
+    const uint32_t old_single = old_blocks > MICROS_MFS_SINGLE_INDIRECT_END
+        ? MICROS_MFS_SINGLE_INDIRECT_END : old_blocks;
+    const uint32_t end = old_single - MICROS_MFS_DIRECT_BLOCKS;
     const uint32_t start = keep > MICROS_MFS_DIRECT_BLOCKS ? keep - MICROS_MFS_DIRECT_BLOCKS : 0;
     bool retained = false;
 
+    if (start >= end) {
+        return MICROS_MFS_RESULT_OK;
+    }
     if (!data_block_allocated(request, inode->indirect)) {
         return MICROS_MFS_RESULT_CORRUPT;
+    }
+    if (start == 0) {
+        const union micros_mfs_block *ro = mfs_read_block(
+            request, inode->indirect, &request->state->indirect_scratch
+        );
+
+        if (ro == NULL) {
+            return MICROS_MFS_RESULT_IO;
+        }
+        for (uint32_t i = 0; i < end; ++i) {
+            if (ro->indirect[i] == inode->indirect || !release_block(request, map, ro->indirect[i])) {
+                return MICROS_MFS_RESULT_CORRUPT;
+            }
+        }
+        if (!release_block(request, map, inode->indirect)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+        inode->indirect = 0;
+        return MICROS_MFS_RESULT_OK;
     }
     indirect = mfs_edit_block(request, inode->indirect);
     if (indirect == NULL) {
@@ -245,6 +341,149 @@ static enum micros_mfs_result trim_indirect(
         inode->indirect = 0;
     } else {
         micros_runtime_memset(&indirect->indirect[start], 0, (end - start) * sizeof(uint32_t));
+    }
+    return MICROS_MFS_RESULT_OK;
+}
+
+static enum micros_mfs_result release_l2_indirect(
+    struct mfs_request *request, uint8_t *map, uint32_t dind_blk, uint32_t ind_blk,
+    uint32_t l2_blk, uint32_t count
+)
+{
+    const union micros_mfs_block *l2;
+
+    if (l2_blk == 0) {
+        return MICROS_MFS_RESULT_OK;
+    }
+    if (l2_blk == dind_blk || l2_blk == ind_blk || !data_block_allocated(request, l2_blk)) {
+        return MICROS_MFS_RESULT_CORRUPT;
+    }
+    l2 = mfs_read_block(request, l2_blk, &request->state->indirect_scratch);
+    if (l2 == NULL) {
+        return MICROS_MFS_RESULT_IO;
+    }
+    for (uint32_t j = 0; j < count; ++j) {
+        uint32_t blk = l2->indirect[j];
+
+        if (blk == l2_blk || blk == dind_blk || blk == ind_blk || !release_block(request, map, blk)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+    }
+    return release_block(request, map, l2_blk) ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_CORRUPT;
+}
+
+static enum micros_mfs_result trim_dindirect(
+    struct mfs_request *request, uint8_t *map, struct micros_mfs_disk_inode *inode,
+    uint32_t keep, uint32_t old_blocks
+)
+{
+    const uint32_t old_d = old_blocks - MICROS_MFS_SINGLE_INDIRECT_END;
+    const uint32_t keep_d = keep > MICROS_MFS_SINGLE_INDIRECT_END
+        ? keep - MICROS_MFS_SINGLE_INDIRECT_END : 0;
+    const uint32_t old_l1 = (old_d + MICROS_MFS_INDIRECT_ENTRIES - 1U) / MICROS_MFS_INDIRECT_ENTRIES;
+    const uint32_t dind_blk = inode->dindirect;
+    const uint32_t ind_blk = inode->indirect;
+    enum micros_mfs_result result;
+
+    if (dind_blk == ind_blk || !data_block_allocated(request, dind_blk)) {
+        return MICROS_MFS_RESULT_CORRUPT;
+    }
+    if (keep_d == 0) {
+        const union micros_mfs_block *ro = mfs_read_block(
+            request, dind_blk, &request->state->dindirect_scratch
+        );
+
+        if (ro == NULL) {
+            return MICROS_MFS_RESULT_IO;
+        }
+        for (uint32_t l1 = 0; l1 < old_l1; ++l1) {
+            uint32_t rem = old_d - l1 * MICROS_MFS_INDIRECT_ENTRIES;
+            uint32_t cnt = rem > MICROS_MFS_INDIRECT_ENTRIES ? MICROS_MFS_INDIRECT_ENTRIES : rem;
+
+            result = release_l2_indirect(request, map, dind_blk, ind_blk, ro->indirect[l1], cnt);
+            if (result != MICROS_MFS_RESULT_OK) {
+                return result;
+            }
+        }
+        if (!release_block(request, map, dind_blk)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+        inode->dindirect = 0;
+        return MICROS_MFS_RESULT_OK;
+    }
+
+    union micros_mfs_block *dind = mfs_edit_block(request, dind_blk);
+    if (dind == NULL) {
+        return MICROS_MFS_RESULT_IO;
+    }
+    uint32_t keep_l1 = keep_d / MICROS_MFS_INDIRECT_ENTRIES;
+    uint32_t keep_l2 = keep_d % MICROS_MFS_INDIRECT_ENTRIES;
+
+    for (uint32_t l1 = keep_l1 + (keep_l2 != 0 ? 1U : 0U); l1 < old_l1; ++l1) {
+        uint32_t rem = old_d - l1 * MICROS_MFS_INDIRECT_ENTRIES;
+        uint32_t cnt = rem > MICROS_MFS_INDIRECT_ENTRIES ? MICROS_MFS_INDIRECT_ENTRIES : rem;
+
+        result = release_l2_indirect(request, map, dind_blk, ind_blk, dind->indirect[l1], cnt);
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
+        }
+        dind->indirect[l1] = 0;
+    }
+    if (keep_l2 != 0 && keep_l1 < old_l1 && dind->indirect[keep_l1] != 0) {
+        uint32_t l2_blk = dind->indirect[keep_l1];
+        uint32_t rem = old_d - keep_l1 * MICROS_MFS_INDIRECT_ENTRIES;
+        uint32_t end_l2 = rem > MICROS_MFS_INDIRECT_ENTRIES ? MICROS_MFS_INDIRECT_ENTRIES : rem;
+        bool l2_retained = false;
+        union micros_mfs_block *l2;
+
+        if (l2_blk == dind_blk || l2_blk == ind_blk || !data_block_allocated(request, l2_blk)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+        l2 = mfs_edit_block(request, l2_blk);
+        if (l2 == NULL) {
+            return MICROS_MFS_RESULT_IO;
+        }
+        for (uint32_t j = keep_l2; j < end_l2; ++j) {
+            uint32_t blk = l2->indirect[j];
+
+            if (blk == l2_blk || blk == dind_blk || blk == ind_blk || !release_block(request, map, blk)) {
+                return MICROS_MFS_RESULT_CORRUPT;
+            }
+        }
+        for (uint32_t j = 0; j < keep_l2; ++j) {
+            uint32_t blk = l2->indirect[j];
+
+            if (blk != 0 && (blk == l2_blk || blk == dind_blk || blk == ind_blk
+                             || !data_block_allocated(request, blk))) {
+                return MICROS_MFS_RESULT_CORRUPT;
+            }
+            l2_retained |= blk != 0;
+        }
+        if (!l2_retained) {
+            if (!release_block(request, map, l2_blk)) {
+                return MICROS_MFS_RESULT_CORRUPT;
+            }
+            dind->indirect[keep_l1] = 0;
+        } else {
+            micros_runtime_memset(&l2->indirect[keep_l2], 0, (end_l2 - keep_l2) * sizeof(uint32_t));
+        }
+    }
+    bool dind_retained = false;
+    uint32_t check_l1 = keep_l1 + (keep_l2 != 0 ? 1U : 0U);
+    for (uint32_t l1 = 0; l1 < check_l1; ++l1) {
+        uint32_t l2_blk = dind->indirect[l1];
+
+        if (l2_blk != 0 && (l2_blk == dind_blk || l2_blk == ind_blk
+                            || !data_block_allocated(request, l2_blk))) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+        dind_retained |= l2_blk != 0;
+    }
+    if (!dind_retained) {
+        if (!release_block(request, map, dind_blk)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+        inode->dindirect = 0;
     }
     return MICROS_MFS_RESULT_OK;
 }
@@ -298,8 +537,15 @@ enum micros_mfs_result mfs_trim_file(struct mfs_request *request, uint32_t ino, 
         }
         inode->direct[i] = 0;
     }
-    if (inode->indirect != 0 && keep < old_blocks) {
+    if (inode->indirect != 0 && keep < MICROS_MFS_SINGLE_INDIRECT_END
+        && old_blocks > MICROS_MFS_DIRECT_BLOCKS) {
         result = trim_indirect(request, map->bytes, inode, keep, old_blocks);
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
+        }
+    }
+    if (inode->dindirect != 0 && old_blocks > MICROS_MFS_SINGLE_INDIRECT_END) {
+        result = trim_dindirect(request, map->bytes, inode, keep, old_blocks);
         if (result != MICROS_MFS_RESULT_OK) {
             return result;
         }
@@ -340,28 +586,79 @@ enum micros_mfs_result mfs_count_inode_blocks(
 )
 {
     const struct micros_mfs_disk_inode *inode = mfs_inode(request, ino);
+    uint64_t extent = (inode->size + MICROS_MFS_BLOCK_SIZE - 1) / MICROS_MFS_BLOCK_SIZE;
     uint64_t blocks = 0;
 
     for (size_t i = 0; i < MICROS_MFS_DIRECT_BLOCKS; ++i) {
         blocks += inode->direct[i] != 0;
     }
     if (inode->indirect != 0) {
+        if (!data_block_allocated(request, inode->indirect)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
         const union micros_mfs_block *indirect = mfs_read_block(
             request, inode->indirect, &request->state->indirect_scratch
         );
-        uint64_t extent = (inode->size + MICROS_MFS_BLOCK_SIZE - 1) / MICROS_MFS_BLOCK_SIZE;
+        uint64_t single_end = extent < MICROS_MFS_SINGLE_INDIRECT_END
+            ? extent : MICROS_MFS_SINGLE_INDIRECT_END;
 
         if (indirect == NULL) {
             return MICROS_MFS_RESULT_IO;
         }
         ++blocks;
-        for (uint64_t i = MICROS_MFS_DIRECT_BLOCKS; i < extent; ++i) {
+        for (uint64_t i = MICROS_MFS_DIRECT_BLOCKS; i < single_end; ++i) {
             uint32_t physical = indirect->indirect[i - MICROS_MFS_DIRECT_BLOCKS];
 
             if (physical != 0 && (physical == inode->indirect || !data_block_allocated(request, physical))) {
                 return MICROS_MFS_RESULT_CORRUPT;
             }
             blocks += physical != 0;
+        }
+    }
+    if (inode->dindirect != 0) {
+        if (inode->dindirect == inode->indirect || !data_block_allocated(request, inode->dindirect)) {
+            return MICROS_MFS_RESULT_CORRUPT;
+        }
+        const union micros_mfs_block *dind = mfs_read_block(
+            request, inode->dindirect, &request->state->dindirect_scratch
+        );
+
+        if (dind == NULL) {
+            return MICROS_MFS_RESULT_IO;
+        }
+        ++blocks;
+        uint64_t d_ext = extent > MICROS_MFS_SINGLE_INDIRECT_END
+            ? extent - MICROS_MFS_SINGLE_INDIRECT_END : 0;
+        uint64_t l1_count = (d_ext + MICROS_MFS_INDIRECT_ENTRIES - 1U) / MICROS_MFS_INDIRECT_ENTRIES;
+        for (uint64_t l1 = 0; l1 < l1_count; ++l1) {
+            uint32_t l2_blk = dind->indirect[l1];
+
+            if (l2_blk == 0) {
+                continue;
+            }
+            if (l2_blk == inode->dindirect || l2_blk == inode->indirect
+                || !data_block_allocated(request, l2_blk)) {
+                return MICROS_MFS_RESULT_CORRUPT;
+            }
+            const union micros_mfs_block *l2 = mfs_read_block(
+                request, l2_blk, &request->state->indirect_scratch
+            );
+            if (l2 == NULL) {
+                return MICROS_MFS_RESULT_IO;
+            }
+            ++blocks;
+            uint64_t rem = d_ext - l1 * MICROS_MFS_INDIRECT_ENTRIES;
+            uint64_t l2_cnt = rem > MICROS_MFS_INDIRECT_ENTRIES ? MICROS_MFS_INDIRECT_ENTRIES : rem;
+            for (uint64_t j = 0; j < l2_cnt; ++j) {
+                uint32_t physical = l2->indirect[j];
+
+                if (physical != 0 && (physical == l2_blk || physical == inode->dindirect
+                                      || physical == inode->indirect
+                                      || !data_block_allocated(request, physical))) {
+                    return MICROS_MFS_RESULT_CORRUPT;
+                }
+                blocks += physical != 0;
+            }
         }
     }
     *count = blocks;

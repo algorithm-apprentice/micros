@@ -5838,7 +5838,7 @@ if(
             TARGET micros_mfs_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 64 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 128 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
