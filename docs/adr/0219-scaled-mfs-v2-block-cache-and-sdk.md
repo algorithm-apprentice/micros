@@ -45,7 +45,7 @@ general-purpose on-disk development operating system:
    - Support full sparse and dense read, write, truncate, block counting, and
      dirty-mount/fsck verification across direct, single-indirect, and
      double-indirect trees while staying strictly within `MICROS_MFS_JOURNAL_SLOTS = 12`
-     (worst-case allocate/truncate/reclaim touches at most 7 blocks; completely
+     (worst-case allocate/truncate/reclaim touches at most 8 blocks; completely
      freed L2 indirect blocks are read and released in `zmap` without taking
      journal slots).
    - Move `struct volume_walk` from the 4 KiB service stack into

@@ -314,7 +314,7 @@ static enum micros_mfs_result reconcile(
             if (orphan == NULL) {
                 return MICROS_MFS_RESULT_IO;
             }
-            *orphan = (struct micros_mfs_disk_inode){.generation = inode->generation};
+            *orphan = (struct micros_mfs_disk_inode){.generation = orphan->generation};
             request->reply.value[0] += ino != 0;
         }
     }

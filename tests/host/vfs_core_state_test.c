@@ -115,6 +115,22 @@ bool vfs_core_state_corruption_run(
             == MICROS_VFS_CORE_ERROR_INVARIANT
     );
     context->state = context->snapshot;
+    /* Corrupted downstream vnode hash-chain cycle (slot 0 -> slot 1 -> slot 1) must terminate and fail. */
+    context->state.vnodes[1] = (struct micros_vfs_vnode){
+        .state = MICROS_VFS_VNODE_ACTIVE,
+        .node = context->state.vnodes[0].node ^ (UINT64_C(1) << 16),
+        .mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+        .local_reference_count = 1,
+        .backend_reference_count = 1,
+    };
+    context->state.vnode_hash_next[0] = 2;
+    context->state.vnode_hash_next[1] = 2;
+    EXPECT_TRUE(
+        micros_vfs_state_validate(&context->state)
+            == MICROS_VFS_CORE_ERROR_INVARIANT
+    );
+
+    context->state = context->snapshot;
     context->state.open_files[0].open_flags =
         MICROS_VFS_OPEN_WRITE;
     EXPECT_TRUE(

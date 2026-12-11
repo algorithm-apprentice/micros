@@ -544,7 +544,7 @@ enum micros_mfs_result mfs_trim_file(struct mfs_request *request, uint32_t ino, 
             return result;
         }
     }
-    if (inode->dindirect != 0 && old_blocks > MICROS_MFS_SINGLE_INDIRECT_END) {
+    if (inode->dindirect != 0 && keep < old_blocks && old_blocks > MICROS_MFS_SINGLE_INDIRECT_END) {
         result = trim_dindirect(request, map->bytes, inode, keep, old_blocks);
         if (result != MICROS_MFS_RESULT_OK) {
             return result;

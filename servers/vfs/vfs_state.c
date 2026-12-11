@@ -774,7 +774,7 @@ static enum micros_vfs_core_error validate_vnodes(
 
         while (ref != 0) {
             size_t slot = (size_t)ref - 1U;
-            uint16_t peer;
+            uint16_t prev;
 
             if (
                 slot >= MICROS_VFS_VNODE_CAPACITY
@@ -785,19 +785,14 @@ static enum micros_vfs_core_error validate_vnodes(
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             seen_hash[slot / 8U] |= (uint8_t)(UINT8_C(1) << (slot % 8U));
-            peer = state->vnode_hash_next[slot];
-            while (peer != 0) {
-                size_t peer_slot = (size_t)peer - 1U;
-
-                if (
-                    peer_slot >= MICROS_VFS_VNODE_CAPACITY
-                    || peer_slot == slot
-                    || state->vnodes[peer_slot].state != MICROS_VFS_VNODE_ACTIVE
-                    || state->vnodes[peer_slot].node == state->vnodes[slot].node
-                ) {
+            for (
+                prev = state->vnode_hash_head[bucket];
+                prev != ref;
+                prev = state->vnode_hash_next[prev - 1U]
+            ) {
+                if (state->vnodes[prev - 1U].node == state->vnodes[slot].node) {
                     return MICROS_VFS_CORE_ERROR_INVARIANT;
                 }
-                peer = state->vnode_hash_next[peer_slot];
             }
             ref = state->vnode_hash_next[slot];
         }
