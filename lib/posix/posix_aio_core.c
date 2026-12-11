@@ -19,7 +19,8 @@ static bool aio_op_is_valid(uint8_t op)
 {
     return op == MICROS_AIO_OP_READ
         || op == MICROS_AIO_OP_WRITE
-        || op == MICROS_AIO_OP_FSYNC;
+        || op == MICROS_AIO_OP_FSYNC
+        || op == MICROS_AIO_OP_FDATASYNC;
 }
 
 void micros_aio_queue_init(struct micros_aio_queue *q)

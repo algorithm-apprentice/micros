@@ -420,7 +420,7 @@ int pipe(int pipefd[2])
     return pipe2(pipefd, 0);
 }
 
-int fsync(int fd)
+static int uni_sync_fd(int fd)
 {
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
@@ -430,9 +430,22 @@ int fsync(int fd)
     }
     err = micros_application_fsync((uint32_t)fd, &res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_NOT_SEEKABLE) {
+            return micros_posix_set_errno(EINVAL);
+        }
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
+}
+
+int fsync(int fd)
+{
+    return uni_sync_fd(fd);
+}
+
+int fdatasync(int fd)
+{
+    return uni_sync_fd(fd);
 }
 
 int unlinkat(int fd, const char *path, int flag)

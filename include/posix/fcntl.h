@@ -16,6 +16,8 @@
 #define O_TRUNC 0x0200
 #define O_APPEND 0x0400
 #define O_NONBLOCK 0x0800
+#define O_DSYNC 0x001000
+#define O_RSYNC 0x002000
 #define O_DIRECTORY 0x10000
 #define O_NOFOLLOW 0x20000
 #define O_CLOFORK 0x40000

@@ -40,6 +40,7 @@ int dup3(int oldfd, int newfd, int flags);
 int pipe(int pipefd[2]);
 int pipe2(int pipefd[2], int flags);
 int fsync(int fd);
+int fdatasync(int fd);
 void sync(void);
 
 int unlink(const char *pathname);

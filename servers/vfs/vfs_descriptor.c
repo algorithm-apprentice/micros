@@ -119,7 +119,7 @@ static bool fcntl_argument_is_valid(uint32_t command, uint32_t argument)
     case MICROS_VFS_FCNTL_SETFD:
         return (argument & ~MICROS_VFS_FD_DEFINED_MASK) == 0;
     case MICROS_VFS_FCNTL_SETFL:
-        return (argument & ~(MICROS_VFS_ACCESS_DEFINED_MASK | MICROS_VFS_STATUS_SETTABLE_MASK)) == 0;
+        return (argument & ~(MICROS_VFS_ACCESS_DEFINED_MASK | MICROS_VFS_STATUS_FLAGS_MASK)) == 0;
     }
     return false;
 }
@@ -217,7 +217,7 @@ static enum micros_vfs_result fcntl_descriptor(
         process->descriptor_flags[request->descriptor] = (uint8_t)request->argument;
         return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_FCNTL_GETFL:
-        action->descriptor = file->access | (file->open_flags & MICROS_VFS_STATUS_SETTABLE_MASK);
+        action->descriptor = file->access | (file->open_flags & MICROS_VFS_STATUS_FLAGS_MASK);
         return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_FCNTL_SETFL:
         file->open_flags = (file->open_flags & ~MICROS_VFS_STATUS_SETTABLE_MASK)

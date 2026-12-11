@@ -13,10 +13,14 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     if (
         (oflag & ~(
             O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND
-            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_CLOFORK
+            | O_NONBLOCK | O_DSYNC | O_RSYNC | O_SYNC
+            | O_DIRECTORY | O_CLOEXEC | O_CLOFORK
             | O_NOCTTY | O_NOFOLLOW | O_TTY_INIT
         )) != 0
     ) {
+        return false;
+    }
+    if ((oflag & (O_SYNC & ~O_DSYNC)) != 0 && (oflag & O_DSYNC) == 0) {
         return false;
     }
     static const uint8_t acc_map[3] = {
@@ -62,6 +66,14 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
             out |= UINT32_C(1) << flag_bits[i][1];
         }
     }
+    if ((oflag & O_SYNC) == O_SYNC) {
+        out |= MICROS_VFS_OPEN_SYNC | MICROS_VFS_OPEN_DSYNC;
+    } else if ((oflag & O_DSYNC) != 0) {
+        out |= MICROS_VFS_OPEN_DSYNC;
+    }
+    if ((oflag & O_RSYNC) != 0) {
+        out |= MICROS_VFS_OPEN_RSYNC;
+    }
     *vfs_flags_out = out;
     return true;
 }
@@ -82,7 +94,16 @@ static int fcn_reverse_fl(uint32_t vfs_flags)
     } else {
         out = O_RDONLY;
     }
-    return out | (int)((vfs_flags & (MICROS_VFS_OPEN_APPEND | MICROS_VFS_OPEN_NONBLOCK)) << 3);
+    out |= (int)((vfs_flags & (MICROS_VFS_OPEN_APPEND | MICROS_VFS_OPEN_NONBLOCK)) << 3);
+    if ((vfs_flags & MICROS_VFS_OPEN_SYNC) != 0) {
+        out |= O_SYNC;
+    } else if ((vfs_flags & MICROS_VFS_OPEN_DSYNC) != 0) {
+        out |= O_DSYNC;
+    }
+    if ((vfs_flags & MICROS_VFS_OPEN_RSYNC) != 0) {
+        out |= O_RSYNC;
+    }
+    return out;
 }
 
 static int fcn_open_impl(int dirfd_arg, const char *path, int oflag, mode_t mode)

@@ -1434,6 +1434,161 @@ static void test_mfs_posix_getdents_generation(void)
     }
 }
 
+static unsigned sio_fsync_calls;
+
+static enum micros_vfs_backend_status sio_counting_ramfs(
+    void *ctx,
+    const struct micros_vfs_ramfs_request *request,
+    struct micros_vfs_ramfs_response *response
+)
+{
+    if (request->operation == MICROS_VFS_RAMFS_FSYNC) {
+        ++sio_fsync_calls;
+    }
+    return quiesce_mfs_ramfs(ctx, request, response);
+}
+
+static void test_mfs_synchronized_io(void)
+{
+    static struct micros_vfs_state vstate;
+    const micros_endpoint_t pm_ep = 0x20001U;
+    const micros_endpoint_t app = 0x50001U;
+    enum micros_vfs_trusted_result attached;
+    struct micros_vfs_result_action action;
+    struct micros_vfs_io sio_io = {
+        .context = NULL,
+        .backend_grant_create = real_grant_create,
+        .backend_grant_revoke = real_grant_revoke,
+        .client_validate = real_client_validate,
+        .client_copy = real_client_copy,
+        .ramfs_call = sio_counting_ramfs,
+        .tty_call = real_tty_call,
+        .reply_application = real_async_reply,
+    };
+    struct micros_vfs_mfs real_mount = {
+        .endpoint = endpoint,
+        .io = &sio_io,
+        .exchange = real_mfs_exchange,
+    };
+    uint32_t fd_sync = 0;
+    uint32_t fd_plain = 0;
+
+    memset(&real_mfs_disk, 0, sizeof(real_mfs_disk));
+    real_mfs_backend = mfs_test_backend(&real_mfs_disk);
+    CHECK(micros_mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    {
+        struct micros_ipc_message req =
+            mfs_test_request(MICROS_MFS_MESSAGE_MKFS, (struct mfs_test_node){0});
+        struct micros_ipc_message rep;
+
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+    }
+    sio_io.context = &real_mount;
+    sio_fsync_calls = 0;
+    CHECK(micros_vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
+          == MICROS_VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(micros_vfs_mount(&vstate, &sio_io) == MICROS_VFS_CORE_OK);
+    CHECK(micros_vfs_attach_console(&vstate, app, 0, &attached) == MICROS_VFS_CORE_OK
+          && attached == MICROS_VFS_TRUSTED_OK);
+
+    /* Open /sio with DSYNC | RSYNC. */
+    memcpy(real_client_buf, "/sio", 5);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 200,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE
+                | MICROS_VFS_OPEN_DSYNC | MICROS_VFS_OPEN_RSYNC,
+            .mode = 0644, .grant = 1, .path_length = 5,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+        fd_sync = action.descriptor;
+    }
+    /* F_GETFL reports DSYNC | RSYNC, and F_SETFL(NONBLOCK) preserves them. */
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_FCNTL, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 201, .descriptor = fd_sync,
+            .command = MICROS_VFS_FCNTL_GETFL,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK
+              && action.descriptor == (MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE
+                  | MICROS_VFS_OPEN_DSYNC | MICROS_VFS_OPEN_RSYNC));
+        req.reply_token = 202;
+        req.command = MICROS_VFS_FCNTL_SETFL;
+        req.argument = MICROS_VFS_OPEN_NONBLOCK | MICROS_VFS_OPEN_DSYNC;
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+        req.reply_token = 203;
+        req.command = MICROS_VFS_FCNTL_GETFL;
+        req.argument = 0;
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK
+              && action.descriptor == (MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE
+                  | MICROS_VFS_OPEN_NONBLOCK | MICROS_VFS_OPEN_DSYNC | MICROS_VFS_OPEN_RSYNC));
+    }
+    /* Write to DSYNC file automatically issues 1 MFS FSYNC. */
+    memcpy(real_client_buf, "syncdata", 8);
+    sio_fsync_calls = 0;
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_WRITE, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 204, .descriptor = fd_sync, .grant = 1, .count = 8,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 8);
+        CHECK(sio_fsync_calls == 1U);
+    }
+    /* Seek back to 0 and read from RSYNC | DSYNC file -> automatically issues 1 MFS FSYNC. */
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_LSEEK, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 205, .descriptor = fd_sync,
+            .command = MICROS_VFS_SEEK_SET, .seek_offset = 0,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+    }
+    memset(real_client_buf, 0, 16);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_READ, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 206, .descriptor = fd_sync, .grant = 1, .count = 8,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 8
+              && memcmp(real_client_buf, "syncdata", 8) == 0);
+        CHECK(sio_fsync_calls == 2U);
+    }
+    /* Plain open/write/read without SYNC/DSYNC/RSYNC performs 0 automatic FSYNCs. */
+    memcpy(real_client_buf, "/plain", 7);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 207,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            .mode = 0644, .grant = 1, .path_length = 7,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+        fd_plain = action.descriptor;
+    }
+    memcpy(real_client_buf, "abcd", 4);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_WRITE, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 208, .descriptor = fd_plain, .grant = 1, .count = 4,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &sio_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 4);
+        CHECK(sio_fsync_calls == 2U);
+    }
+    CHECK(micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
+}
+
 int main(void)
 {
     test_lookup();
@@ -1443,5 +1598,6 @@ int main(void)
     test_fsync_errors_and_map_file_truncate();
     test_mfs_sync_and_quiesce_unmount();
     test_mfs_posix_getdents_generation();
+    test_mfs_synchronized_io();
     return EXIT_SUCCESS;
 }
