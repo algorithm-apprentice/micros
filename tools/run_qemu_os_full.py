@@ -172,9 +172,20 @@ def run_boot(args, disk, *, boot_number):
                 "awk '/^(ds|sched|rs) online/{c++} END{print \"CP_LIVE=\" c}' /proc/services",
                 ("CP_LIVE=3",),
             ),
+            (
+                "httpd -p 8080 -d /persist -q -P /tmp/httpd.pid & while [ ! -f /tmp/httpd.pid ]; do :; done && httpget http://127.0.0.1:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            ('echo "PROBE_HTTP 8080" | nc -w 20 10.0.2.2 8082', ("EXT_HTTP_OK",)),
+            (
+                'rlogind -p 2323 -q -P /tmp/rlogind.pid & while [ ! -f /tmp/rlogind.pid ]; do :; done && printf "alice\\nsecret2\\nid -un; tty; pwd; exit\\n" | nc -w 20 127.0.0.1 2323 | awk \'/alice/{a=1} /\\/dev\\/pts\\/0/{t=1} /\\/home\\/alice/{h=1} END{print "RL_LOOP=" a t h}\'',
+                ("RL_LOOP=111",),
+            ),
+            ('echo "PROBE_RLOGIN 2323 alice secret2" | nc -w 20 10.0.2.2 8082', ("EXT_RLOGIN_OK",)),
+            ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("124",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "77 2 RUN ps")),
+            ("ls /bin | wc -l", ("126",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "98 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -223,6 +234,17 @@ def run_boot(args, disk, *, boot_number):
                 "awk '/^sched online .*load_samples=[1-9]/ || /^rs online endpoint=0x/ || /^ds online$/ {c++} END{print \"CP_TEL=\" c}' /proc/services",
                 ("CP_TEL=3",),
             ),
+            (
+                "httpd -p 8080 -d /persist -q -P /tmp/httpd.pid & while [ ! -f /tmp/httpd.pid ]; do :; done && httpget http://127.0.0.1:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            ('echo "PROBE_HTTP 8080" | nc -w 20 10.0.2.2 8082', ("EXT_HTTP_OK",)),
+            (
+                'rlogind -p 2323 -q -P /tmp/rlogind.pid & while [ ! -f /tmp/rlogind.pid ]; do :; done && printf "alice\\nsecret2\\nid -un; tty; pwd; exit\\n" | nc -w 20 127.0.0.1 2323 | awk \'/alice/{a=1} /\\/dev\\/pts\\/0/{t=1} /\\/home\\/alice/{h=1} END{print "RL_LOOP=" a t h}\'',
+                ("RL_LOOP=111",),
+            ),
+            ('echo "PROBE_RLOGIN 2323 alice secret2" | nc -w 20 10.0.2.2 8082', ("EXT_RLOGIN_OK",)),
+            ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
@@ -247,8 +269,8 @@ def run_boot(args, disk, *, boot_number):
             ("wc -l /etc/passwd", ("2 /etc/passwd",)),
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("124",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "77 2 RUN ps")),
+            ("ls /bin | wc -l", ("126",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "98 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
