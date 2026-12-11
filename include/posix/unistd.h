@@ -143,18 +143,19 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _POSIX_REALTIME_SIGNALS 202405L
 #define _POSIX_ASYNCHRONOUS_IO 202405L
 #define _POSIX_THREAD_SAFE_FUNCTIONS 202405L
+#define _POSIX_CPUTIME 202405L
+#define _POSIX_THREAD_CPUTIME 202405L
+#define _POSIX_SYNCHRONIZED_IO 202405L
+#define _POSIX_SPAWN 202405L
+#define _POSIX_MEMLOCK 202405L
+#define _POSIX_MEMLOCK_RANGE 202405L
 #define _POSIX_V8_LP64_OFF64 1
 #define _POSIX_V8_LPBIG_OFFBIG 1
 
-/* Explicitly unclaimed or partial optional groups (ADR-0188). */
-#define _POSIX_CPUTIME (-1)
-#define _POSIX_THREAD_CPUTIME (-1)
+/* Explicitly unclaimed optional groups (ADR-0188, ADR-0211). */
 #define _POSIX_PRIORITIZED_IO (-1)
-#define _POSIX_SYNCHRONIZED_IO (-1)
 #define _POSIX_RAW_SOCKETS (-1)
 #define _POSIX_IPV6 (-1)
-#define _POSIX_SPAWN (-1)
-#define _POSIX_MEMLOCK (-1)
 #define _POSIX_TYPED_MEMORY_OBJECTS (-1)
 #define _POSIX_V8_ILP32_OFF32 (-1)
 #define _POSIX_V8_ILP32_OFFBIG (-1)
@@ -232,6 +233,7 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_V8_ILP32_OFFBIG 70
 #define _SC_V8_LP64_OFF64 71
 #define _SC_V8_LPBIG_OFFBIG 72
+#define _SC_MEMLOCK_RANGE 73
 
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2

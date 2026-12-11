@@ -151,6 +151,14 @@ static int check_regular_file_and_notifications(void)
         return 20;
     }
 
+    /* 2a. aio_fsync(O_DSYNC) (SIO option group, ADR-0211) */
+    memset(&fcb, 0, sizeof(fcb));
+    fcb.aio_fildes = fd;
+    fcb.aio_sigevent.sigev_notify = SIGEV_NONE;
+    if (aio_fsync(O_DSYNC, &fcb) != 0) return 206;
+    if (aio_suspend(flist, 1, &wait_ts) != 0) return 207;
+    if (aio_error(&fcb) != 0 || aio_return(&fcb) != 0) return 208;
+
     /* 2b. Async-signal-safe aio_error() + aio_return() inside SA_SIGINFO handler */
     {
         struct sigaction sa;

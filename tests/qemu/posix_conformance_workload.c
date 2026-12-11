@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 
+#include <aio.h>
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -17,6 +18,7 @@
 #include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -753,6 +755,9 @@ static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
             {_SC_IPV6, _POSIX_IPV6},
             {_SC_SPAWN, _POSIX_SPAWN},
             {_SC_MEMLOCK, _POSIX_MEMLOCK},
+#ifdef _POSIX_MEMLOCK_RANGE
+            {_SC_MEMLOCK_RANGE, _POSIX_MEMLOCK_RANGE},
+#endif
             {_SC_TYPED_MEMORY_OBJECTS, _POSIX_TYPED_MEMORY_OBJECTS},
 #ifdef _POSIX_V8_LP64_OFF64
             {_SC_V8_LP64_OFF64, _POSIX_V8_LP64_OFF64},
@@ -1923,10 +1928,729 @@ static __attribute__((noinline)) bool workload_statvfs_and_priority_sub(const ch
     return ok;
 }
 
-int main(void)
+/* ---------- Workload 11: Optional System Option Groups (SIO, ML/MLR, CPT/TCT, SPN) ---------- */
+
+struct tct_worker_ctx {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    int ready;
+    int stop;
+};
+
+static void *tct_worker_entry(void *arg)
+{
+    struct tct_worker_ctx *ctx = (struct tct_worker_ctx *)arg;
+    volatile uint64_t spin = 0;
+
+    for (uint64_t i = 0; i < 200000U; ++i) {
+        spin += i;
+    }
+    (void)spin;
+    (void)pthread_mutex_lock(&ctx->mu);
+    ctx->ready = 1;
+    (void)pthread_cond_signal(&ctx->cv);
+    while (!ctx->stop) {
+        (void)pthread_cond_wait(&ctx->cv, &ctx->mu);
+    }
+    (void)pthread_mutex_unlock(&ctx->mu);
+    return NULL;
+}
+
+static bool workload_sio_sub(const char *scratch_dir)
+{
+    char path[128];
+    int fd;
+    int fl;
+    int pfd[2];
+    char rbuf[16];
+    struct aiocb cb;
+    const struct aiocb *list[1];
+    struct timespec ts = {.tv_sec = 2, .tv_nsec = 0};
+
+    if (snprintf(path, sizeof(path), "%s/conformance_sio.dat", scratch_dir) <= 0) {
+        return false;
+    }
+    (void)unlink(path);
+
+    /* 1. O_DSYNC | O_RSYNC roundtrip + fdatasync() + F_GETFL preservation across F_SETFL. */
+    fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_DSYNC | O_RSYNC, 0644);
+    if (fd < 0) {
+        return false;
+    }
+    fl = fcntl(fd, F_GETFL);
+    if (fl < 0 || (fl & O_DSYNC) == 0) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    if (fcntl(fd, F_SETFL, fl | O_NONBLOCK) != 0) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    fl = fcntl(fd, F_GETFL);
+    if (fl < 0 || (fl & (O_DSYNC | O_NONBLOCK)) != (O_DSYNC | O_NONBLOCK)) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    if (write_full_fd(fd, "sio-data", 8) != 0 || fdatasync(fd) != 0) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    if (lseek(fd, 0, SEEK_SET) != 0 || read_full_fd(fd, rbuf, 8) != 0
+        || memcmp(rbuf, "sio-data", 8) != 0) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    /* aio_fsync(O_DSYNC) */
+    memset(&cb, 0, sizeof(cb));
+    cb.aio_fildes = fd;
+    cb.aio_sigevent.sigev_notify = SIGEV_NONE;
+    list[0] = &cb;
+    if (aio_fsync(O_DSYNC, &cb) != 0 || aio_suspend(list, 1, &ts) != 0
+        || aio_error(&cb) != 0 || aio_return(&cb) != 0) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    (void)close(fd);
+
+    /* 2. O_SYNC open + F_GETFL check + fdatasync on pipe (EINVAL) and bad fd (EBADF). */
+    fd = open(path, O_RDWR | O_SYNC);
+    if (fd < 0) {
+        (void)unlink(path);
+        return false;
+    }
+    fl = fcntl(fd, F_GETFL);
+    if (fl < 0 || (fl & O_SYNC) != O_SYNC || fdatasync(fd) != 0) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    (void)close(fd);
+    (void)unlink(path);
+
+    if (pipe(pfd) != 0) {
+        return false;
+    }
+    errno = 0;
+    if (fdatasync(pfd[0]) != -1 || errno != EINVAL) {
+        (void)close(pfd[0]);
+        (void)close(pfd[1]);
+        return false;
+    }
+    (void)close(pfd[0]);
+    (void)close(pfd[1]);
+    errno = 0;
+    if (fdatasync(999) != -1 || errno != EBADF) {
+        return false;
+    }
+    return true;
+}
+
+static bool workload_mlock_sub(void)
+{
+    unsigned char *buf;
+    unsigned char stack_buf[64];
+    struct rusage ru0;
+    struct rusage ru1;
+
+    buf = (unsigned char *)mmap(
+        NULL, 2U * 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
+    );
+    if (buf == MAP_FAILED) {
+        return false;
+    }
+    /* Lock lazy anonymous mmap (including unaligned subrange) -> pages are resident immediately! */
+    if (mlock(buf, 2U * 4096U) != 0 || mlock(buf + 17, 64U) != 0) {
+        (void)munmap(buf, 2U * 4096U);
+        return false;
+    }
+    if (getrusage(RUSAGE_SELF, &ru0) != 0) {
+        (void)munmap(buf, 2U * 4096U);
+        return false;
+    }
+    buf[0] = 0x5a;
+    buf[4096] = 0xa5;
+    if (getrusage(RUSAGE_SELF, &ru1) != 0) {
+        (void)munmap(buf, 2U * 4096U);
+        return false;
+    }
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+    if (ru1.ru_minflt != ru0.ru_minflt) {
+        (void)munmap(buf, 2U * 4096U);
+        return false;
+    }
+#endif
+    if (munlock(buf, 2U * 4096U) != 0 || munmap(buf, 2U * 4096U) != 0) {
+        return false;
+    }
+
+    /* Stack range mlock/munlock + zero-length no-op + unmapped NULL ENOMEM + invalid mlockall. */
+    memset(stack_buf, 0x33, sizeof(stack_buf));
+    if (mlock(stack_buf, sizeof(stack_buf)) != 0 || munlock(stack_buf, sizeof(stack_buf)) != 0) {
+        return false;
+    }
+    if (mlock(stack_buf, 0U) != 0 || munlock(stack_buf, 0U) != 0) {
+        return false;
+    }
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+    errno = 0;
+    if (mlock(NULL, 4096U) != -1 || errno != ENOMEM) {
+        return false;
+    }
+    errno = 0;
+    if (mlockall(0) != -1 || errno != EINVAL) {
+        return false;
+    }
+    errno = 0;
+    if (mlockall(0x100) != -1 || errno != EINVAL) {
+        return false;
+    }
+#endif
+
+    /* mlockall(MCL_CURRENT | MCL_FUTURE) + future mmap auto-residency + munlockall(). */
+    if (mlockall(MCL_CURRENT | MCL_FUTURE) == 0) {
+        unsigned char *fut = (unsigned char *)mmap(
+            NULL, 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
+        );
+
+        if (fut == MAP_FAILED) {
+            (void)munlockall();
+            return false;
+        }
+        (void)getrusage(RUSAGE_SELF, &ru0);
+        fut[0] = 0x77;
+        (void)getrusage(RUSAGE_SELF, &ru1);
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+        if (ru1.ru_minflt != ru0.ru_minflt) {
+            (void)munmap(fut, 4096U);
+            (void)munlockall();
+            return false;
+        }
+#endif
+        if (munmap(fut, 4096U) != 0 || munlockall() != 0) {
+            return false;
+        }
+    } else {
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+        return false;
+#else
+        if (errno != ENOMEM && errno != EPERM) {
+            return false;
+        }
+#endif
+    }
+    return true;
+}
+
+static bool workload_cpt_tct_sub(void)
+{
+    clockid_t c0 = 0;
+    clockid_t c1 = 0;
+    clockid_t cc = 0;
+    clockid_t tc_self = 0;
+    clockid_t tc_w = 0;
+    struct timespec res = {0, 0};
+    struct timespec t0 = {0, 0};
+    struct timespec t1 = {0, 0};
+    volatile uint64_t spin = 0;
+    int pfd[2];
+    pid_t child;
+    struct tct_worker_ctx wctx;
+    pthread_t wtid;
+
+    /* 1. Process CPU-time clock (CPT): self (pid=0 and pid=getpid()), resolution, monotonicity. */
+    if (clock_getcpuclockid(0, &c0) != 0 || clock_getcpuclockid(getpid(), &c1) != 0) {
+        return false;
+    }
+    if (clock_getres(c0, &res) != 0 || res.tv_sec < 0 || res.tv_nsec <= 0) {
+        return false;
+    }
+    if (clock_gettime(c0, &t0) != 0) {
+        return false;
+    }
+    for (uint64_t i = 0; i < 100000U; ++i) {
+        spin += i;
+    }
+    (void)spin;
+    if (clock_gettime(c1, &t1) != 0) {
+        return false;
+    }
+    if (t1.tv_sec < t0.tv_sec || (t1.tv_sec == t0.tv_sec && t1.tv_nsec < t0.tv_nsec)) {
+        return false;
+    }
+    if (clock_getcpuclockid(999999, &cc) != ESRCH) {
+        return false;
+    }
+
+    /* 2. Live child process CPU clock, then invalidation after child exits and is waited. */
+    if (pipe(pfd) != 0) {
+        return false;
+    }
+    child = fork();
+    if (child < 0) {
+        (void)close(pfd[0]);
+        (void)close(pfd[1]);
+        return false;
+    }
+    if (child == 0) {
+        char go = 0;
+
+        (void)close(pfd[1]);
+        (void)read(pfd[0], &go, 1);
+        (void)close(pfd[0]);
+        _exit(0);
+    }
+    (void)close(pfd[0]);
+    if (clock_getcpuclockid(child, &cc) != 0 || clock_gettime(cc, &t0) != 0) {
+        char go = 'G';
+        (void)write(pfd[1], &go, 1);
+        (void)close(pfd[1]);
+        (void)waitpid(child, NULL, 0);
+        return false;
+    }
+    {
+        char go = 'G';
+        int st = 0;
+
+        (void)write(pfd[1], &go, 1);
+        (void)close(pfd[1]);
+        while (waitpid(child, &st, 0) < 0 && errno == EINTR) {
+        }
+    }
+    if (clock_getcpuclockid(child, &cc) != ESRCH) {
+        return false;
+    }
+    errno = 0;
+    if (clock_gettime(cc, &t0) != -1 || errno != EINVAL) {
+        return false;
+    }
+
+    /* 3. Thread CPU-time clock (TCT): self + live worker thread + timer_create on CPU clock. */
+    if (pthread_getcpuclockid(pthread_self(), &tc_self) != 0
+        || clock_getres(tc_self, &res) != 0
+        || clock_gettime(tc_self, &t0) != 0) {
+        return false;
+    }
+    memset(&wctx, 0, sizeof(wctx));
+    (void)pthread_mutex_init(&wctx.mu, NULL);
+    (void)pthread_cond_init(&wctx.cv, NULL);
+    if (pthread_create(&wtid, NULL, tct_worker_entry, &wctx) != 0) {
+        (void)pthread_cond_destroy(&wctx.cv);
+        (void)pthread_mutex_destroy(&wctx.mu);
+        return false;
+    }
+    (void)pthread_mutex_lock(&wctx.mu);
+    while (!wctx.ready) {
+        (void)pthread_cond_wait(&wctx.cv, &wctx.mu);
+    }
+    (void)pthread_mutex_unlock(&wctx.mu);
+    if (pthread_getcpuclockid(wtid, &tc_w) != 0 || clock_gettime(tc_w, &t1) != 0) {
+        (void)pthread_mutex_lock(&wctx.mu);
+        wctx.stop = 1;
+        (void)pthread_cond_signal(&wctx.cv);
+        (void)pthread_mutex_unlock(&wctx.mu);
+        (void)pthread_join(wtid, NULL);
+        (void)pthread_cond_destroy(&wctx.cv);
+        (void)pthread_mutex_destroy(&wctx.mu);
+        return false;
+    }
+    (void)pthread_mutex_lock(&wctx.mu);
+    wctx.stop = 1;
+    (void)pthread_cond_signal(&wctx.cv);
+    (void)pthread_mutex_unlock(&wctx.mu);
+    if (pthread_join(wtid, NULL) != 0) {
+        return false;
+    }
+    (void)pthread_cond_destroy(&wctx.cv);
+    (void)pthread_mutex_destroy(&wctx.mu);
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+    errno = 0;
+    if (clock_gettime(tc_w, &t1) != -1 || errno != EINVAL) {
+        return false;
+    }
+#endif
+    {
+        struct sigevent sev;
+        timer_t tid;
+        struct itimerspec its = {
+            .it_interval = {0, 0},
+            .it_value = {.tv_sec = 10, .tv_nsec = 0},
+        };
+        struct itimerspec cur = {{0, 0}, {0, 0}};
+
+        memset(&sev, 0, sizeof(sev));
+        sev.sigev_notify = SIGEV_NONE;
+        if (timer_create(CLOCK_PROCESS_CPUTIME_ID, &sev, &tid) != 0) {
+            return false;
+        }
+        if (timer_settime(tid, 0, &its, NULL) != 0 || timer_gettime(tid, &cur) != 0
+            || cur.it_value.tv_sec == 0) {
+            (void)timer_delete(tid);
+            return false;
+        }
+        if (timer_delete(tid) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int run_spawn_child_helper(int argc, char **argv)
+{
+    static char cwd[256];
+    const char *mode = argv[2];
+
+    if (strcmp(mode, "basic") == 0) {
+        int close_fd = argc > 3 ? atoi(argv[3]) : -1;
+        int keep_fd = argc > 4 ? atoi(argv[4]) : -1;
+        char inbuf[16];
+        struct sigaction sa;
+        sigset_t mask;
+        const char *env_val = getenv("SPAWN_ENV_KEY");
+        int keep_flags;
+
+        memset(inbuf, 0, sizeof(inbuf));
+        if (read_full_fd(STDIN_FILENO, inbuf, 8) != 0 || memcmp(inbuf, "spawn-in", 8) != 0) {
+            return 10;
+        }
+        if (close_fd >= 0 && (fcntl(close_fd, F_GETFD) != -1 || errno != EBADF)) {
+            return 11;
+        }
+        keep_flags = keep_fd >= 0 ? fcntl(keep_fd, F_GETFD) : -1;
+        if (keep_flags < 0 || (keep_flags & FD_CLOEXEC) != 0) {
+            return 12;
+        }
+        if (getpgrp() != getpid()) {
+            return 13;
+        }
+        if (sigaction(SIGUSR1, NULL, &sa) != 0 || sa.sa_handler != SIG_DFL) {
+            return 14;
+        }
+        if (sigprocmask(SIG_SETMASK, NULL, &mask) != 0 || sigismember(&mask, SIGUSR2) != 1) {
+            return 15;
+        }
+        if (env_val == NULL || strcmp(env_val, "spn_ok") != 0) {
+            return 16;
+        }
+        if (getcwd(cwd, sizeof(cwd)) == NULL) {
+            return 17;
+        }
+        (void)printf("BASIC_OK cwd=%s\n", cwd);
+        (void)fflush(stdout);
+        return 0;
+    }
+    if (strcmp(mode, "setsid") == 0) {
+        if (getsid(0) != getpid()) {
+            return 20;
+        }
+        if (getcwd(cwd, sizeof(cwd)) == NULL) {
+            return 21;
+        }
+        (void)printf("SETSID_OK cwd=%s\n", cwd);
+        (void)fflush(stdout);
+        return 0;
+    }
+    return 99;
+}
+
+static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
+{
+    static char in_path[128];
+    static char sub_dir[128];
+    static char outbuf[256];
+    char close_fd_str[16];
+    char keep_fd_str[16];
+    int outpipe[2];
+    int close_fd;
+    int in_fd;
+    int st = 0;
+    pid_t child = -1;
+    posix_spawnattr_t attr;
+    posix_spawn_file_actions_t fa;
+    sigset_t sd;
+    sigset_t sm;
+    struct sigaction ign;
+    struct sigaction old_usr1;
+    char *child_env[2] = {"SPAWN_ENV_KEY=spn_ok", NULL};
+
+    if (self_path == NULL || self_path[0] != '/') {
+        return true;
+    }
+    if (snprintf(in_path, sizeof(in_path), "%s/conformance_spn_in.txt", scratch_dir) <= 0
+        || snprintf(sub_dir, sizeof(sub_dir), "%s/conformance_spn_dir", scratch_dir) <= 0) {
+        return false;
+    }
+    (void)unlink(in_path);
+    (void)rmdir(sub_dir);
+    if (mkdir(sub_dir, 0755) != 0) {
+        return false;
+    }
+    in_fd = open(in_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (in_fd < 0 || write_full_fd(in_fd, "spawn-in", 8) != 0) {
+        if (in_fd >= 0) (void)close(in_fd);
+        (void)unlink(in_path);
+        (void)rmdir(sub_dir);
+        return false;
+    }
+    (void)close(in_fd);
+
+    if (pipe(outpipe) != 0) {
+        (void)unlink(in_path);
+        (void)rmdir(sub_dir);
+        return false;
+    }
+    /* Set FD_CLOEXEC on outpipe[1] so adddup2(outpipe[1], outpipe[1]) proves FD_CLOEXEC clearing! */
+    if (fcntl(outpipe[1], F_SETFD, FD_CLOEXEC) != 0) {
+        (void)close(outpipe[0]);
+        (void)close(outpipe[1]);
+        (void)unlink(in_path);
+        (void)rmdir(sub_dir);
+        return false;
+    }
+    close_fd = open(in_path, O_RDONLY);
+    if (close_fd < 0) {
+        (void)close(outpipe[0]);
+        (void)close(outpipe[1]);
+        (void)unlink(in_path);
+        (void)rmdir(sub_dir);
+        return false;
+    }
+
+    memset(&ign, 0, sizeof(ign));
+    ign.sa_handler = SIG_IGN;
+    (void)sigemptyset(&ign.sa_mask);
+    if (sigaction(SIGUSR1, &ign, &old_usr1) != 0) {
+        (void)close(close_fd);
+        (void)close(outpipe[0]);
+        (void)close(outpipe[1]);
+        (void)unlink(in_path);
+        (void)rmdir(sub_dir);
+        return false;
+    }
+
+    (void)sigemptyset(&sd);
+    (void)sigaddset(&sd, SIGUSR1);
+    (void)sigemptyset(&sm);
+    (void)sigaddset(&sm, SIGUSR2);
+    if (
+        posix_spawnattr_init(&attr) != 0
+        || posix_spawnattr_setflags(
+            &attr,
+            (short)(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF
+                | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_RESETIDS)
+        ) != 0
+        || posix_spawnattr_setpgroup(&attr, 0) != 0
+        || posix_spawnattr_setsigdefault(&attr, &sd) != 0
+        || posix_spawnattr_setsigmask(&attr, &sm) != 0
+    ) {
+        (void)sigaction(SIGUSR1, &old_usr1, NULL);
+        (void)close(close_fd);
+        (void)close(outpipe[0]);
+        (void)close(outpipe[1]);
+        (void)unlink(in_path);
+        (void)rmdir(sub_dir);
+        return false;
+    }
+
+    if (
+        posix_spawn_file_actions_init(&fa) != 0
+        || posix_spawn_file_actions_adddup2(&fa, outpipe[1], outpipe[1]) != 0
+        || posix_spawn_file_actions_adddup2(&fa, outpipe[1], STDOUT_FILENO) != 0
+        || posix_spawn_file_actions_addclose(&fa, outpipe[0]) != 0
+        || posix_spawn_file_actions_addclose(&fa, close_fd) != 0
+        || posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, in_path, O_RDONLY, 0) != 0
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+        || posix_spawn_file_actions_addchdir(&fa, sub_dir) != 0
+#endif
+    ) {
+        (void)posix_spawn_file_actions_destroy(&fa);
+        (void)posix_spawnattr_destroy(&attr);
+        (void)sigaction(SIGUSR1, &old_usr1, NULL);
+        (void)close(close_fd);
+        (void)close(outpipe[0]);
+        (void)close(outpipe[1]);
+        (void)unlink(in_path);
+        (void)rmdir(sub_dir);
+        return false;
+    }
+    (void)snprintf(close_fd_str, sizeof(close_fd_str), "%d", close_fd);
+    (void)snprintf(keep_fd_str, sizeof(keep_fd_str), "%d", outpipe[1]);
+    {
+        char *child_argv[6] = {
+            (char *)self_path, "--spawn-child", "basic", close_fd_str, keep_fd_str, NULL
+        };
+        int rc = posix_spawn(&child, self_path, &fa, &attr, child_argv, child_env);
+
+        (void)posix_spawn_file_actions_destroy(&fa);
+        (void)posix_spawnattr_destroy(&attr);
+        (void)sigaction(SIGUSR1, &old_usr1, NULL);
+        (void)close(close_fd);
+        (void)close(outpipe[1]);
+        if (rc != 0 || child <= 0) {
+            (void)close(outpipe[0]);
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+        memset(outbuf, 0, sizeof(outbuf));
+        size_t got = 0;
+
+        while (got + 1U < sizeof(outbuf)) {
+            ssize_t n = read(outpipe[0], outbuf + got, sizeof(outbuf) - 1U - got);
+
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (n == 0) break;
+            got += (size_t)n;
+        }
+        (void)close(outpipe[0]);
+        while (waitpid(child, &st, 0) < 0 && errno == EINTR) {
+        }
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0 || strncmp(outbuf, "BASIC_OK cwd=", 13) != 0) {
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+        if (strstr(outbuf, "conformance_spn_dir") == NULL) {
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+#endif
+    }
+
+    /* Test 2: posix_spawnp via PATH + Issue 8 POSIX_SPAWN_SETSID + addfchdir. */
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+    {
+        static char self_dir[128];
+        static char saved_path[128];
+        const char *slash = strrchr(self_path, '/');
+        const char *self_base = slash + 1;
+        const char *old_path = getenv("PATH");
+        int dfd = open(sub_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        int sp_pipe[2];
+
+        saved_path[0] = '\0';
+        if (old_path != NULL) {
+            (void)snprintf(saved_path, sizeof(saved_path), "%s", old_path);
+        }
+        if (slash == NULL || (size_t)(slash - self_path) >= sizeof(self_dir)
+            || dfd < 0 || pipe(sp_pipe) != 0) {
+            if (dfd >= 0) (void)close(dfd);
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+        size_t dlen = (size_t)(slash - self_path);
+
+        if (dlen == 0U) {
+            self_dir[0] = '/';
+            self_dir[1] = '\0';
+        } else {
+            memcpy(self_dir, self_path, dlen);
+            self_dir[dlen] = '\0';
+        }
+        (void)setenv("PATH", self_dir, 1);
+        if (
+            posix_spawnattr_init(&attr) != 0
+            || posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID) != 0
+            || posix_spawn_file_actions_init(&fa) != 0
+            || posix_spawn_file_actions_adddup2(&fa, sp_pipe[1], STDOUT_FILENO) != 0
+            || posix_spawn_file_actions_addclose(&fa, sp_pipe[0]) != 0
+            || posix_spawn_file_actions_addclose(&fa, sp_pipe[1]) != 0
+            || posix_spawn_file_actions_addfchdir(&fa, dfd) != 0
+        ) {
+            (void)posix_spawn_file_actions_destroy(&fa);
+            (void)posix_spawnattr_destroy(&attr);
+            (void)close(dfd);
+            (void)close(sp_pipe[0]);
+            (void)close(sp_pipe[1]);
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+        char *sp_argv[4] = {(char *)self_base, "--spawn-child", "setsid", NULL};
+        int rc = posix_spawnp(&child, self_base, &fa, &attr, sp_argv, child_env);
+
+        if (saved_path[0] != '\0') {
+            (void)setenv("PATH", saved_path, 1);
+        } else {
+            (void)unsetenv("PATH");
+        }
+        (void)posix_spawn_file_actions_destroy(&fa);
+        (void)posix_spawnattr_destroy(&attr);
+        (void)close(dfd);
+        (void)close(sp_pipe[1]);
+        if (rc != 0 || child <= 0) {
+            (void)close(sp_pipe[0]);
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+        memset(outbuf, 0, sizeof(outbuf));
+        size_t got = 0;
+
+        while (got + 1U < sizeof(outbuf)) {
+            ssize_t n = read(sp_pipe[0], outbuf + got, sizeof(outbuf) - 1U - got);
+
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (n == 0) break;
+            got += (size_t)n;
+        }
+        (void)close(sp_pipe[0]);
+        while (waitpid(child, &st, 0) < 0 && errno == EINTR) {
+        }
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0
+            || strstr(outbuf, "SETSID_OK cwd=") == NULL
+            || strstr(outbuf, "conformance_spn_dir") == NULL) {
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+    }
+#endif
+
+    /* Test 3: Synchronous error propagation for missing binary (no leaked zombie). */
+    {
+        char *bad_argv[2] = {"/nonexistent/micros_spawn_missing", NULL};
+        int rc = posix_spawn(&child, "/nonexistent/micros_spawn_missing", NULL, NULL, bad_argv, NULL);
+
+        if (rc != ENOENT) {
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+        if (waitpid(-1, &st, WNOHANG) > 0) {
+            (void)unlink(in_path);
+            (void)rmdir(sub_dir);
+            return false;
+        }
+    }
+
+    (void)unlink(in_path);
+    (void)rmdir(sub_dir);
+    return true;
+}
+
+int main(int argc, char **argv)
 {
     const char *scratch_dir = getenv("TMPDIR");
+    const char *self_path = (argc > 0 && argv != NULL) ? argv[0] : NULL;
 
+    if (argc >= 3 && argv != NULL && strcmp(argv[1], "--spawn-child") == 0) {
+        return run_spawn_child_helper(argc, argv);
+    }
     if (scratch_dir == NULL || scratch_dir[0] == '\0' || access(scratch_dir, W_OK) != 0) {
         scratch_dir = (access("/tmp", W_OK) == 0) ? "/tmp" : "/etc";
     }
@@ -1968,6 +2692,22 @@ int main(void)
     }
     if (!workload_statvfs_and_priority_sub(scratch_dir)) {
         (void)fprintf(stderr, "workload_statvfs_and_priority_sub failed\n");
+        return 1;
+    }
+    if (!workload_sio_sub(scratch_dir)) {
+        (void)fprintf(stderr, "workload_sio_sub failed\n");
+        return 1;
+    }
+    if (!workload_mlock_sub()) {
+        (void)fprintf(stderr, "workload_mlock_sub failed\n");
+        return 1;
+    }
+    if (!workload_cpt_tct_sub()) {
+        (void)fprintf(stderr, "workload_cpt_tct_sub failed\n");
+        return 1;
+    }
+    if (!workload_spawn_sub(self_path, scratch_dir)) {
+        (void)fprintf(stderr, "workload_spawn_sub failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");
