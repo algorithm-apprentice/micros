@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <unistd.h>
 
 char *psh_read_fd_all(int fd)
@@ -63,9 +64,94 @@ char *psh_read_fd_all(int fd)
 }
 
 #ifndef MICROS_HOST_TEST
-static int psh_read_interactive_line(char *buf, size_t cap)
+static int psh_tty_read_chunk(void *ctx, uint8_t *buf, size_t cap)
 {
+    (void)ctx;
+    ssize_t n = read(STDIN_FILENO, buf, cap);
+
+    if (n < 0) {
+        if (errno == EINTR) {
+            return -2;
+        }
+        return -1;
+    }
+    return (int)n;
+}
+
+static int psh_tty_write_bytes(void *ctx, const void *buf, size_t len)
+{
+    (void)ctx;
+    const uint8_t *p = (const uint8_t *)buf;
+    size_t off = 0U;
+
+    while (off < len) {
+        ssize_t w = write(STDOUT_FILENO, p + off, len - off);
+
+        if (w < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (w == 0) {
+            break;
+        }
+        off += (size_t)w;
+    }
+    return 0;
+}
+
+static int psh_read_interactive_line(struct psh_shell *sh, const char *prompt, char *buf, size_t cap)
+{
+    struct termios orig;
+    const char *term = psh_var_get(sh, "TERM");
+    bool use_editor = (term == NULL || strcmp(term, "dumb") != 0)
+        && tcgetattr(STDIN_FILENO, &orig) == 0
+        && (orig.c_lflag & ICANON) != 0
+        && (orig.c_lflag & ECHO) != 0;
+
+    if (use_editor) {
+        struct termios raw = orig;
+        struct psh_edit_io io = {
+            .ctx = NULL,
+            .read_byte = NULL,
+            .read_chunk = psh_tty_read_chunk,
+            .write_bytes = psh_tty_write_bytes,
+        };
+
+        raw.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ECHOE | ECHOK | ECHONL);
+        if (sh->traps[SIGINT] == NULL) {
+            raw.c_lflag &= ~(tcflag_t)ISIG;
+        }
+        raw.c_iflag &= ~(tcflag_t)(ICRNL | INLCR | IXON);
+        raw.c_cc[VMIN] = 1U;
+        raw.c_cc[VTIME] = 0U;
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0) {
+            (void)fflush(stdout);
+            (void)psh_tty_write_bytes(NULL, prompt, strlen(prompt));
+            int n = psh_edit_line(sh, prompt, buf, cap, &io);
+
+            (void)tcsetattr(STDIN_FILENO, TCSANOW, &orig);
+            return n;
+        }
+    }
+
+    (void)fputs(prompt, stdout);
+    (void)fflush(stdout);
     size_t len = 0;
+
+    while (sh->tty_rx_pos < sh->tty_rx_len && len + 1U < cap) {
+        uint8_t b = sh->tty_rx_buf[sh->tty_rx_pos++];
+
+        if (b == '\r') {
+            b = '\n';
+        }
+        buf[len++] = (char)b;
+        if (b == '\n') {
+            buf[len] = '\0';
+            return (int)len;
+        }
+    }
 
     for (;;) {
         ssize_t n = read(STDIN_FILENO, buf + len, cap - 1U - len);
@@ -167,6 +253,7 @@ int main(int argc, char *argv[])
     /* Mode 3: Interactive TTY shell or non-interactive stdin */
     sh->interactive = isatty(STDIN_FILENO) != 0;
     psh_jobs_init(sh);
+    psh_hist_init(sh);
     if (!sh->interactive) {
         char *script = psh_read_fd_all(STDIN_FILENO);
 
@@ -183,6 +270,7 @@ int main(int argc, char *argv[])
         (void)fflush(stdout);
         while (!sh->exit_requested && line != NULL) {
             const char *ps1 = psh_var_get(sh, "PS1");
+            const char *prompt = ps1 != NULL ? ps1 : "micros$ ";
             int n;
 
             psh_jobs_reap_nonblocking(sh, true);
@@ -190,16 +278,19 @@ int main(int argc, char *argv[])
             if (sh->exit_requested) {
                 break;
             }
-            (void)fputs(ps1 != NULL ? ps1 : "micros$ ", stdout);
-            (void)fflush(stdout);
-            n = psh_read_interactive_line(line, 512);
+            n = psh_read_interactive_line(sh, prompt, line, 512);
             if (n == -2) {
                 psh_trap_run_pending(sh);
+                continue;
+            }
+            if (n == -3) {
+                sh->last_status = 130;
                 continue;
             }
             if (n <= 0) {
                 break;
             }
+            psh_hist_add(sh, line, true);
             (void)psh_eval_string(sh, line);
         }
         free(line);

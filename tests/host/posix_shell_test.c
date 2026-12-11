@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "user/posix_sh/psh_core.h"
@@ -938,6 +939,229 @@ static bool test_builtins_and_aliases(void)
     return true;
 }
 
+struct mock_ed_io {
+    const uint8_t *in;
+    size_t in_len;
+    size_t in_pos;
+    char out[2048];
+    size_t out_len;
+};
+
+static int mock_read_byte(void *ctx, uint8_t *out)
+{
+    struct mock_ed_io *m = (struct mock_ed_io *)ctx;
+
+    if (m->in_pos >= m->in_len) {
+        return 0;
+    }
+    *out = m->in[m->in_pos++];
+    return 1;
+}
+
+static int mock_write_bytes(void *ctx, const void *buf, size_t len)
+{
+    struct mock_ed_io *m = (struct mock_ed_io *)ctx;
+    size_t take = len;
+
+    if (m->out_len + take >= sizeof(m->out)) {
+        take = sizeof(m->out) - 1U - m->out_len;
+    }
+    if (take > 0U) {
+        memcpy(m->out + m->out_len, buf, take);
+        m->out_len += take;
+        m->out[m->out_len] = '\0';
+    }
+    return 0;
+}
+
+static int run_mock_edit(
+    struct psh_shell *sh,
+    const char *input,
+    size_t in_len,
+    char *line_out,
+    size_t line_cap,
+    char *term_out,
+    size_t term_cap
+)
+{
+    struct mock_ed_io m = {.in = (const uint8_t *)input, .in_len = in_len, .in_pos = 0U, .out = {0}, .out_len = 0U};
+    struct psh_edit_io io = {.ctx = &m, .read_byte = mock_read_byte, .write_bytes = mock_write_bytes};
+    int rc = psh_edit_line(sh, "$ ", line_out, line_cap, &io);
+
+    if (term_out != NULL && term_cap > 0U) {
+        size_t cp = m.out_len < term_cap - 1U ? m.out_len : (term_cap - 1U);
+        memcpy(term_out, m.out, cp);
+        term_out[cp] = '\0';
+    }
+    return rc;
+}
+
+static bool test_line_editing_history_and_completion(void)
+{
+    struct psh_shell sh = {0};
+    char line[256] = {0};
+    char term[1024] = {0};
+
+    psh_vars_init(&sh);
+    psh_jobs_init(&sh);
+    sh.root_pid = getpid();
+    sh.interactive = true;
+    psh_hist_init(&sh);
+
+    /* 1. Pure left-to-right append emits ZERO ANSI escape sequences (exact transcript compat),
+     *    and literal tabs inside quotes are preserved verbatim (e.g. Makefile rules / <<- heredocs). */
+    EXPECT_TRUE(run_mock_edit(&sh, "echo hi\r", 8U, line, sizeof(line), term, sizeof(term)) == 8);
+    EXPECT_TRUE(strcmp(line, "echo hi\n") == 0);
+    EXPECT_TRUE(strcmp(term, "echo hi\n") == 0);
+    EXPECT_TRUE(run_mock_edit(&sh, "echo '\t@cmd'\r", 13U, line, sizeof(line), term, sizeof(term)) == 13);
+    EXPECT_TRUE(strcmp(line, "echo '\t@cmd'\n") == 0 && strcmp(term, "echo '\t@cmd'\n") == 0);
+
+    /* 2. Mid-line cursor movement (Left/Home/End/Ctrl-A/Ctrl-E), Backspace, Delete, Ctrl-K/U/W/Y. */
+    /* Type "abXYef", Left x2, Backspace x2 -> "abef", insert "cd" -> "abcdef", Ctrl-A, Delete -> "bcdef",
+     * insert "a" -> "abcdef", Ctrl-E, "\r" */
+    {
+        const char seq[] = "abXYef\x1b[D\x1b[D\x7f\x08" "cd\x01\x1b[3~a\x05\r";
+        EXPECT_TRUE(run_mock_edit(&sh, seq, sizeof(seq) - 1U, line, sizeof(line), term, sizeof(term)) == 7);
+        EXPECT_TRUE(strcmp(line, "abcdef\n") == 0);
+    }
+    /* Ctrl-W kills previous word, Ctrl-U kills to start, Ctrl-Y yanks last kill, Ctrl-K kills to end. */
+    {
+        const char seq[] = "one two three\x17" "FOUR\x01\x06\x06\x06\x06\x0b\x19\r";
+        /* "one two three" -> Ctrl-W -> "one two " -> "FOUR" -> "one two FOUR" ->
+         * Ctrl-A + 4x Ctrl-F (at 't') -> Ctrl-K kills "two FOUR" -> "one " -> Ctrl-Y -> "one two FOUR" */
+        EXPECT_TRUE(run_mock_edit(&sh, seq, sizeof(seq) - 1U, line, sizeof(line), term, sizeof(term)) == 13);
+        EXPECT_TRUE(strcmp(line, "one two FOUR\n") == 0);
+    }
+    /* Ctrl-C cancels line, returns -3, and flushes queued tty_rx_buf bytes; Ctrl-D on empty returns 0 (EOF). */
+    sh.tty_rx_buf[0] = 'X';
+    sh.tty_rx_buf[1] = '\r';
+    sh.tty_rx_pos = 0U;
+    sh.tty_rx_len = 2U;
+    EXPECT_TRUE(run_mock_edit(&sh, "abort\x03", 6U, line, sizeof(line), term, sizeof(term)) == 2);
+    EXPECT_TRUE(strcmp(line, "X\n") == 0);
+    /* Queued bytes following Ctrl-C in the same rx buffer must be discarded cleanly. */
+    memcpy(sh.tty_rx_buf, "ab\x03" "cd\r", 6U);
+    sh.tty_rx_pos = 0U;
+    sh.tty_rx_len = 6U;
+    EXPECT_TRUE(run_mock_edit(&sh, "", 0U, line, sizeof(line), term, sizeof(term)) == -3);
+    EXPECT_TRUE(strstr(term, "^C\n") != NULL && sh.tty_rx_pos == 0U && sh.tty_rx_len == 0U);
+    EXPECT_TRUE(run_mock_edit(&sh, "\x04", 1U, line, sizeof(line), term, sizeof(term)) == 0);
+
+    /* Multi-digit CSI '~' keys (e.g. ESC[15~ F5, ESC[31~) must be ignored (not Home/Delete). */
+    {
+        const char seq[] = "abc\x1b[15~d\x1b[D\x1b[31~e\r";
+        EXPECT_TRUE(run_mock_edit(&sh, seq, sizeof(seq) - 1U, line, sizeof(line), term, sizeof(term)) == 6);
+        EXPECT_TRUE(strcmp(line, "abced\n") == 0);
+    }
+
+    /* Tab completion when buffer is too small must not append a stray trailing space. */
+    {
+        char tiny[8] = {0};
+        const char seq[] = "hist\t\r";
+        EXPECT_TRUE(run_mock_edit(&sh, seq, sizeof(seq) - 1U, tiny, sizeof(tiny), term, sizeof(term)) == 5);
+        EXPECT_TRUE(strcmp(tiny, "hist\n") == 0);
+    }
+    /* Ctrl-L clears screen and redraws current buffer. */
+    EXPECT_TRUE(run_mock_edit(&sh, "hi\x0c\r", 4U, line, sizeof(line), term, sizeof(term)) == 3);
+    EXPECT_TRUE(strcmp(line, "hi\n") == 0 && strstr(term, "\x1b[2J\x1b[H") != NULL);
+
+    /* 3. History ring, deduplication, Up/Down with draft restoration. */
+    psh_hist_add(&sh, "echo first\n", false);
+    psh_hist_add(&sh, "echo first\n", false); /* consecutive duplicate ignored */
+    psh_hist_add(&sh, "   \n", false);         /* blank ignored */
+    psh_hist_add(&sh, "fc -l\n", false);       /* fc itself ignored */
+    psh_hist_add(&sh, "echo second\n", false);
+    EXPECT_TRUE(sh.hist_count == 2U);
+
+    /* Type draft "my_", Up -> "echo second", Up -> "echo first", Down -> "echo second", Down -> "my_", finish "cmd" */
+    {
+        const char seq[] = "my_\x1b[A\x1b[A\x1b[B\x1b[Bcmd\r";
+        EXPECT_TRUE(run_mock_edit(&sh, seq, sizeof(seq) - 1U, line, sizeof(line), term, sizeof(term)) == 7);
+        EXPECT_TRUE(strcmp(line, "my_cmd\n") == 0);
+    }
+    /* Recall history #1 via Ctrl-P x2 and edit end! */
+    {
+        const char seq[] = "\x10\x10!\r";
+        EXPECT_TRUE(run_mock_edit(&sh, seq, sizeof(seq) - 1U, line, sizeof(line), term, sizeof(term)) == 12);
+        EXPECT_TRUE(strcmp(line, "echo first!\n") == 0);
+    }
+
+    /* 4. Tab completion: builtin command, filesystem unique dir/file, and longest common prefix. */
+    {
+        const char seq[] = "hist\t\r";
+        EXPECT_TRUE(run_mock_edit(&sh, seq, sizeof(seq) - 1U, line, sizeof(line), term, sizeof(term)) == 9);
+        EXPECT_TRUE(strcmp(line, "history \n") == 0);
+    }
+    char tmpl[] = "/tmp/micros_sh_comp_XXXXXX";
+    char *tdir = mkdtemp(tmpl);
+    EXPECT_TRUE(tdir != NULL);
+    char p_sub[256], p_a[256], p_b[256], p_u[256], p_hf[256];
+    snprintf(p_sub, sizeof(p_sub), "%s/subdir", tdir);
+    snprintf(p_a, sizeof(p_a), "%s/prefix_alpha", tdir);
+    snprintf(p_b, sizeof(p_b), "%s/prefix_beta", tdir);
+    snprintf(p_u, sizeof(p_u), "%s/unique_file", tdir);
+    snprintf(p_hf, sizeof(p_hf), "%s/sh_history", tdir);
+    EXPECT_TRUE(mkdir(p_sub, 0755) == 0);
+    FILE *fp = fopen(p_a, "w"); EXPECT_TRUE(fp != NULL); fclose(fp);
+    fp = fopen(p_b, "w"); EXPECT_TRUE(fp != NULL); fclose(fp);
+    fp = fopen(p_u, "w"); EXPECT_TRUE(fp != NULL); fclose(fp);
+
+    /* Unique directory completion appends '/' */
+    char tab_in[320];
+    snprintf(tab_in, sizeof(tab_in), "cd %s/sub\t\r", tdir);
+    EXPECT_TRUE(run_mock_edit(&sh, tab_in, strlen(tab_in), line, sizeof(line), term, sizeof(term)) > 0);
+    char want_dir[320];
+    snprintf(want_dir, sizeof(want_dir), "cd %s/subdir/\n", tdir);
+    EXPECT_TRUE(strcmp(line, want_dir) == 0);
+
+    /* Unique file completion appends ' ' */
+    snprintf(tab_in, sizeof(tab_in), "cat %s/uniq\t\r", tdir);
+    EXPECT_TRUE(run_mock_edit(&sh, tab_in, strlen(tab_in), line, sizeof(line), term, sizeof(term)) > 0);
+    char want_file[320];
+    snprintf(want_file, sizeof(want_file), "cat %s/unique_file \n", tdir);
+    EXPECT_TRUE(strcmp(line, want_file) == 0);
+
+    /* Multiple matches extend to longest common prefix ("prefix_") */
+    snprintf(tab_in, sizeof(tab_in), "cat %s/pre\t\r", tdir);
+    EXPECT_TRUE(run_mock_edit(&sh, tab_in, strlen(tab_in), line, sizeof(line), term, sizeof(term)) > 0);
+    char want_lcp[320];
+    snprintf(want_lcp, sizeof(want_lcp), "cat %s/prefix_\n", tdir);
+    EXPECT_TRUE(strcmp(line, want_lcp) == 0);
+
+    /* 5. history, fc -l, fc -s old=new, and HISTFILE persistence across shell restart. */
+    EXPECT_TRUE(psh_var_set(&sh, "HISTFILE", p_hf, false));
+    psh_hist_add(&sh, "FCVAR=alpha\n", true);
+    EXPECT_TRUE(psh_eval_string(&sh, "history >/dev/null && history 1 >/dev/null") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "fc -l -n -r -2 -1 >/dev/null") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "fc -s alpha=beta FCVAR 2>/dev/null") == 0);
+    EXPECT_TRUE(psh_var_get(&sh, "FCVAR") != NULL && strcmp(psh_var_get(&sh, "FCVAR"), "beta") == 0);
+
+    /* Reload HISTFILE in a fresh shell instance */
+    struct psh_shell sh2 = {0};
+    psh_vars_init(&sh2);
+    psh_jobs_init(&sh2);
+    sh2.root_pid = getpid();
+    sh2.interactive = true;
+    EXPECT_TRUE(psh_var_set(&sh2, "HISTFILE", p_hf, false));
+    psh_hist_init(&sh2);
+    EXPECT_TRUE(sh2.hist_count >= 2U);
+    EXPECT_TRUE(strcmp(sh2.history[sh2.hist_count - 1U].line, "FCVAR=beta") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh2, "history -c") == 0 && sh2.hist_count == 0U);
+    psh_jobs_free(&sh2);
+    psh_vars_free(&sh2);
+
+    (void)unlink(p_a);
+    (void)unlink(p_b);
+    (void)unlink(p_u);
+    (void)unlink(p_hf);
+    (void)rmdir(p_sub);
+    (void)rmdir(tdir);
+
+    psh_jobs_free(&sh);
+    psh_vars_free(&sh);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -949,6 +1173,7 @@ int main(void)
         || !test_arith_and_advanced_expansions()
         || !test_review_regressions()
         || !test_builtins_and_aliases()
+        || !test_line_editing_history_and_completion()
         || !test_randomized_arith_fuzz()
         || !test_randomized_parser_fuzz()
     ) {

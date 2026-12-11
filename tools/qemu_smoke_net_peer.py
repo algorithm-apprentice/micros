@@ -457,6 +457,7 @@ class VirtioNetPeer:
             self._client_send(cli_key, c, b"")
 
         rx_bytes = bytes(c["rx"])
+        norm_rx = rx_bytes.replace(b"\r\n", b"\n")
         if c["mode"] == "http":
             if c["step"] == 0 and b"HTTP/1.1 200 OK" in rx_bytes and b"ALPHA PERSISTED" in rx_bytes:
                 c["rx"].clear()
@@ -491,7 +492,34 @@ class VirtioNetPeer:
             elif c["step"] == 4 and b"$ " in rx_bytes:
                 c["rx"].clear()
                 c["step"] = 5
-                self._client_send(cli_key, c, b"id -un; tty; uname -s; exit\r\n")
+                # Interactive VT100 line edit: Left x2, mid-line insert "D_", Ctrl-E, Enter -> "echo ED_OK"
+                self._client_send(cli_key, c, b"echo EOK\x1b[D\x1b[DD_\x05\r")
+            elif (
+                c["step"] == 5
+                and b"\nED_OK\n" in norm_rx
+                and b"$ " in norm_rx.split(b"\nED_OK\n", 1)[1]
+            ):
+                c["rx"].clear()
+                c["step"] = 6
+                # Up arrow recalls "echo ED_OK", Backspace deletes 'K', type '2', Enter -> "echo ED_O2"
+                self._client_send(cli_key, c, b"\x1b[A\x7f2\r")
+            elif (
+                c["step"] == 6
+                and b"\nED_O2\n" in norm_rx
+                and b"$ " in norm_rx.split(b"\nED_O2\n", 1)[1]
+            ):
+                c["rx"].clear()
+                c["step"] = 7
+                # Tab completes "hist" -> "history ", Enter lists recalled history
+                self._client_send(cli_key, c, b"hist\t\r")
+            elif (
+                c["step"] == 7
+                and b"2  echo ED_O2\n" in norm_rx
+                and b"$ " in norm_rx.split(b"2  echo ED_O2\n", 1)[1]
+            ):
+                c["rx"].clear()
+                c["step"] = 8
+                self._client_send(cli_key, c, b"id -un; tty; uname -s; exit\r")
 
         if (flags & 0x01) != 0:
             c["rcv_nxt"] = (c["rcv_nxt"] + 1) & 0xFFFFFFFF
@@ -501,7 +529,7 @@ class VirtioNetPeer:
                 self._finish_ctrl_probe(c["ctrl_key"], b"EXT_HTTP_OK\n")
             elif (
                 c["mode"] == "rlogin"
-                and c["step"] == 5
+                and c["step"] == 8
                 and c["user"].encode("ascii") in rx_bytes
                 and b"/dev/pts/" in rx_bytes
                 and b"micros" in rx_bytes

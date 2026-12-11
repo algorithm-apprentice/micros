@@ -514,6 +514,361 @@ static int test_review_regressions(const char *dir)
     return 0;
 }
 
+static int test_gzip_deflate_and_cli(const char *dir)
+{
+    /* 1. IEEE 802.3 CRC-32 check value ("123456789" -> 0xcbf43926). */
+    CHECK(tu_crc32((const uint8_t *)"123456789", 9U) == UINT32_C(0xcbf43926));
+    CHECK(tu_crc32((const uint8_t *)"", 0U) == UINT32_C(0x00000000));
+
+    /* 2. DEFLATE/gzip round-trips: empty, small, RLE overlapping LZ77, structured text,
+     *    incompressible PRNG (triggers stored fallback), and multi-block (>90 KiB) at levels 0, 1, 6, 9. */
+    const uint8_t empty_in[1] = {0};
+    struct tu_buf gz = {0};
+    struct tu_buf dec = {0};
+    char err[96] = {0};
+
+    CHECK(tu_gzip_compress(empty_in, 0U, 6, "empty.txt", 12345U, &gz));
+    CHECK(tu_gzip_decompress(gz.data, gz.len, &dec, 1024U * 1024U, err, sizeof(err)));
+    CHECK(dec.len == 0U);
+    tu_buf_free(&gz);
+    tu_buf_free(&dec);
+
+    /* Overlapping LZ77 RLE (dist=1, len>258) */
+    size_t rle_len = 8192U;
+    uint8_t *rle_in = (uint8_t *)malloc(rle_len);
+    CHECK(rle_in != NULL);
+    memset(rle_in, 'A', rle_len);
+    for (int lvl = 0; lvl <= 9; lvl = (lvl == 0 ? 1 : (lvl == 1 ? 6 : (lvl == 6 ? 9 : 10)))) {
+        CHECK(tu_gzip_compress(rle_in, rle_len, lvl, "rle.bin", 0U, &gz));
+        if (lvl >= 1) {
+            CHECK(gz.len < 200U); /* massive compression ratio on RLE */
+        }
+        CHECK(tu_gzip_decompress(gz.data, gz.len, &dec, 1024U * 1024U, err, sizeof(err)));
+        CHECK(dec.len == rle_len && memcmp(dec.data, rle_in, rle_len) == 0);
+        tu_buf_free(&gz);
+        tu_buf_free(&dec);
+    }
+    free(rle_in);
+
+    /* Multi-block (>90 KiB) mixed repetitive + pseudo-random payload exercising stored, fixed, dynamic blocks */
+    size_t big_len = 96000U;
+    uint8_t *big_in = (uint8_t *)malloc(big_len);
+    CHECK(big_in != NULL);
+    uint32_t rng = UINT32_C(0x12345678);
+    for (size_t i = 0U; i < big_len; ++i) {
+        if (i < 40000U) {
+            static const char sample[] = "micros RISC-V64 POSIX.1-2024 microkernel DEFLATE test line 0123456789!\n";
+            big_in[i] = (uint8_t)sample[i % (sizeof(sample) - 1U)];
+        } else if (i < 65000U) {
+            rng = rng * UINT32_C(1664525) + UINT32_C(1013904223);
+            big_in[i] = (uint8_t)(rng >> 24);
+        } else {
+            big_in[i] = (uint8_t)((i * 7U) % 23U + 'a');
+        }
+    }
+    CHECK(tu_gzip_compress(big_in, big_len, 6, "mixed.dat", 99U, &gz));
+    CHECK(gz.len < big_len / 2U); /* must achieve real compression */
+    CHECK(tu_gzip_decompress(gz.data, gz.len, &dec, 1024U * 1024U, err, sizeof(err)));
+    CHECK(dec.len == big_len && memcmp(dec.data, big_in, big_len) == 0);
+    tu_buf_free(&gz);
+    tu_buf_free(&dec);
+    free(big_in);
+
+    /* 3. Multi-member concatenated gzip stream + optional RFC 1952 headers (FEXTRA, FNAME, FCOMMENT, FHCRC). */
+    struct tu_buf m1 = {0}, m2 = {0}, combo = {0};
+    const char *p1 = "first-member-payload-";
+    const char *p2 = "second-member-payload!";
+    /* Build m1 manually with FTEXT|FHCRC|FEXTRA|FNAME|FCOMMENT flags */
+    uint8_t m1_hdr[10] = {0x1f, 0x8b, 8, 0x1f, 0, 0, 0, 0, 0, 3};
+    CHECK(tu_buf_append(&m1, m1_hdr, 10U));
+    uint8_t xtra[6] = {4, 0, 'M', 'C', 1, 2};
+    CHECK(tu_buf_append(&m1, xtra, sizeof(xtra)));
+    CHECK(tu_buf_append(&m1, "m1.txt", 7U));
+    CHECK(tu_buf_append(&m1, "hdr-comment", 12U));
+    uint16_t hcrc = (uint16_t)(tu_crc32(m1.data, m1.len) & 0xffffU);
+    uint8_t hc_bytes[2];
+    tu_w16(hc_bytes, hcrc);
+    CHECK(tu_buf_append(&m1, hc_bytes, 2U));
+    CHECK(tu_deflate_compress((const uint8_t *)p1, strlen(p1), 6, &m1));
+    uint8_t trl[8];
+    tu_w32(trl, tu_crc32((const uint8_t *)p1, strlen(p1)));
+    tu_w32(trl + 4U, (uint32_t)strlen(p1));
+    CHECK(tu_buf_append(&m1, trl, 8U));
+
+    CHECK(tu_gzip_compress((const uint8_t *)p2, strlen(p2), 9, NULL, 0U, &m2));
+    CHECK(tu_buf_append(&combo, m1.data, m1.len));
+    CHECK(tu_buf_append(&combo, m2.data, m2.len));
+    CHECK(tu_gzip_decompress(combo.data, combo.len, &dec, 1024U * 1024U, err, sizeof(err)));
+    CHECK(dec.len == strlen(p1) + strlen(p2));
+    CHECK(memcmp(dec.data, "first-member-payload-second-member-payload!", dec.len) == 0);
+
+    /* Corrupt header CRC, trailer CRC, trailer ISIZE, reserved flag, and truncated stream must fail. */
+    combo.data[10 + 6 + 7 + 12] ^= 0x01U; /* corrupt FHCRC */
+    tu_buf_free(&dec);
+    CHECK(!tu_gzip_decompress(combo.data, combo.len, &dec, 1024U * 1024U, err, sizeof(err)));
+    combo.data[10 + 6 + 7 + 12] ^= 0x01U;
+
+    combo.data[combo.len - 6U] ^= 0x80U; /* corrupt member-2 CRC */
+    tu_buf_free(&dec);
+    CHECK(!tu_gzip_decompress(combo.data, combo.len, &dec, 1024U * 1024U, err, sizeof(err)));
+    combo.data[combo.len - 6U] ^= 0x80U;
+
+    combo.data[combo.len - 1U] ^= 0x01U; /* corrupt member-2 ISIZE */
+    tu_buf_free(&dec);
+    CHECK(!tu_gzip_decompress(combo.data, combo.len, &dec, 1024U * 1024U, err, sizeof(err)));
+    combo.data[combo.len - 1U] ^= 0x01U;
+
+    combo.data[3] |= 0x20U; /* reserved flag bit */
+    tu_buf_free(&dec);
+    CHECK(!tu_gzip_decompress(combo.data, combo.len, &dec, 1024U * 1024U, err, sizeof(err)));
+    combo.data[3] &= (uint8_t)~0x20U;
+
+    tu_buf_free(&dec);
+    CHECK(!tu_gzip_decompress(combo.data, combo.len - 10U, &dec, 1024U * 1024U, err, sizeof(err)));
+
+    /* Max output cap must fail cleanly on zip-bomb style expansion. */
+    tu_buf_free(&dec);
+    CHECK(!tu_gzip_decompress(combo.data, combo.len, &dec, 10U, err, sizeof(err)));
+
+    tu_buf_free(&m1);
+    tu_buf_free(&m2);
+    tu_buf_free(&combo);
+    tu_buf_free(&dec);
+
+    /* 4. Real externally produced RFC 1952 fixed-Huffman (BTYPE=1) and dynamic-Huffman (BTYPE=2) streams. */
+    const uint8_t ext_gz_fixed[] = {
+        0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
+        0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0xcd, 0x4c, 0x2e,
+        0xca, 0x2f, 0x56, 0x48, 0xaf, 0xca, 0x2c, 0xe0, 0xca, 0x20,
+        0x4b, 0x04, 0x00, 0xa6, 0x12, 0xd2, 0x4b, 0x48, 0x00, 0x00, 0x00
+    };
+    CHECK(tu_gzip_decompress(ext_gz_fixed, sizeof(ext_gz_fixed), &dec, 1024U, err, sizeof(err)));
+    CHECK(dec.len == 72U && memcmp(dec.data, "hello micros gzip\nhello micros gzip\nhello micros gzip\nhello micros gzip\n", 72U) == 0);
+    tu_buf_free(&dec);
+
+    const uint8_t ext_gz_dyn[] = {
+        0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x03,
+        0x05, 0xc1, 0xcb, 0xae, 0x82, 0x30, 0x14, 0x05, 0xd0, 0x5f,
+        0xd9, 0xce, 0x41, 0x85, 0x10, 0x1d, 0x1b, 0x84, 0xd8, 0x44,
+        0x85, 0xdc, 0x12, 0xe3, 0xb4, 0x29, 0x25, 0x1c, 0xed, 0x83,
+        0x9c, 0x16, 0x8d, 0x7f, 0x7f, 0xd7, 0x72, 0xa4, 0x39, 0x44,
+        0x50, 0x84, 0x82, 0xb6, 0x46, 0x79, 0xf4, 0x9d, 0x14, 0xcf,
+        0x6d, 0x91, 0x97, 0xfb, 0xb2, 0xc2, 0x9f, 0x90, 0x75, 0xfe,
+        0x38, 0x54, 0x70, 0xa4, 0x39, 0xbc, 0x0d, 0x7b, 0x63, 0xd1,
+        0x49, 0x7c, 0x29, 0xcd, 0x98, 0xc2, 0xca, 0x98, 0x15, 0xa7,
+        0x98, 0xe1, 0x41, 0x9c, 0x44, 0x97, 0xdf, 0x4d, 0xc2, 0x50,
+        0xf7, 0x3b, 0xd1, 0x67, 0x78, 0x85, 0x95, 0xbd, 0xb2, 0x66,
+        0xc4, 0xad, 0x95, 0x19, 0xbc, 0x4a, 0xf4, 0x31, 0xa8, 0x8b,
+        0x23, 0x74, 0x70, 0x0b, 0x59, 0xc3, 0x19, 0x94, 0x1f, 0x31,
+        0xfe, 0xbc, 0x72, 0xa4, 0x71, 0x59, 0xa7, 0xc9, 0x29, 0x8f,
+        0x73, 0xd3, 0x5e, 0x4f, 0x43, 0x03, 0x1d, 0xdc, 0xc2, 0x26,
+        0x46, 0x0a, 0x7e, 0x03, 0x47, 0x9a, 0x43, 0x04, 0x45, 0x28,
+        0x68, 0x6b, 0x94, 0x47, 0xdf, 0x49, 0xf1, 0xdc, 0x16, 0x79,
+        0xb9, 0x2f, 0x2b, 0xfc, 0x09, 0x59, 0xe7, 0x8f, 0x43, 0x05,
+        0x47, 0x9a, 0xc3, 0xdb, 0xb0, 0x37, 0x16, 0x9d, 0xc4, 0x97,
+        0xd2, 0x8c, 0x29, 0xac, 0x8c, 0x59, 0x71, 0x8a, 0x19, 0x1e,
+        0xc4, 0x49, 0x74, 0xf9, 0xdd, 0x24, 0x0c, 0x75, 0xbf, 0x13,
+        0x7d, 0x86, 0x57, 0x58, 0xd9, 0x2b, 0x6b, 0x46, 0xdc, 0x5a,
+        0x99, 0xc1, 0xab, 0x44, 0x1f, 0x83, 0xba, 0x38, 0x42, 0x07,
+        0xb7, 0x90, 0x35, 0x9c, 0x41, 0xf9, 0x11, 0xe3, 0xcf, 0x2b,
+        0x47, 0x1a, 0x97, 0x75, 0x9a, 0x9c, 0xf2, 0x38, 0x37, 0xed,
+        0xf5, 0x34, 0x34, 0xd0, 0xc1, 0x2d, 0x6c, 0x62, 0xa4, 0xe0,
+        0x37, 0xf8, 0x07, 0x21, 0x3e, 0xd6, 0xd6, 0x50, 0x01, 0x00, 0x00
+    };
+    const char *dyn_want =
+        "micros is a clean POSIX.1-2024 RISC-V64 microkernel OS with four harts, "
+        "VirtIO-Net TCP/IP, journaled MFS, native C17 compiler, and dynamic Huffman DEFLATE compression! "
+        "micros is a clean POSIX.1-2024 RISC-V64 microkernel OS with four harts, "
+        "VirtIO-Net TCP/IP, journaled MFS, native C17 compiler, and dynamic Huffman DEFLATE compression! ";
+    CHECK(tu_gzip_decompress(ext_gz_dyn, sizeof(ext_gz_dyn), &dec, 1024U, err, sizeof(err)));
+    CHECK(dec.len == strlen(dyn_want) && memcmp(dec.data, dyn_want, dec.len) == 0);
+    tu_buf_free(&dec);
+
+    /* 5. CLI tests: gzip -k, -t, -l, zcat, gunzip, stdin/stdout pipe, and overwrite protection. */
+    char fraw[256], fgz[256], out[2048];
+    snprintf(fraw, sizeof(fraw), "%s/sample.txt", dir);
+    snprintf(fgz, sizeof(fgz), "%s/sample.txt.gz", dir);
+    const char *txt = "gzip cli verification line! gzip cli verification line! gzip cli verification line!\n";
+    CHECK(write_bytes(fraw, (const uint8_t *)txt, strlen(txt)));
+
+    char *av_gz[] = {"gzip", "-k", "-9", fraw, NULL};
+    CHECK(run_capture(tu_cmd_gzip, 4, av_gz, NULL, out, sizeof(out)) == 0);
+    CHECK(access(fraw, F_OK) == 0 && access(fgz, F_OK) == 0);
+
+    /* Without -f, re-compressing over existing .gz must fail. */
+    char *av_gz_dup[] = {"gzip", "-k", fraw, NULL};
+    CHECK(run_capture(tu_cmd_gzip, 3, av_gz_dup, NULL, out, sizeof(out)) != 0);
+
+    /* gzip -t verifies integrity. */
+    char *av_t[] = {"gzip", "-t", fgz, NULL};
+    CHECK(run_capture(tu_cmd_gzip, 3, av_t, NULL, out, sizeof(out)) == 0);
+
+    /* gzip -l lists compressed/uncompressed sizes and filename. */
+    char *av_l[] = {"gzip", "-l", fgz, NULL};
+    CHECK(run_capture(tu_cmd_gzip, 3, av_l, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "sample.txt") != NULL && strstr(out, "ratio") != NULL);
+
+    /* zcat prints decompressed content to stdout without removing .gz. */
+    char *av_zc[] = {"zcat", fgz, NULL};
+    CHECK(run_capture(tu_cmd_zcat, 2, av_zc, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, txt) == 0 && access(fgz, F_OK) == 0);
+
+    /* gunzip -f overwrites sample.txt and unlinks sample.txt.gz. */
+    char *av_gu[] = {"gunzip", "-f", fgz, NULL};
+    CHECK(run_capture(tu_cmd_gunzip, 3, av_gu, NULL, out, sizeof(out)) == 0);
+    CHECK(access(fgz, F_OK) != 0 && access(fraw, F_OK) == 0);
+    size_t rsz = 0U;
+    uint8_t *rdata = tu_read_file(fraw, &rsz);
+    CHECK(rdata != NULL && rsz == strlen(txt) && memcmp(rdata, txt, rsz) == 0);
+    free(rdata);
+
+    /* Stdin -> stdout gzip -c | gunzip -c via temp file */
+    char fpipe[256];
+    snprintf(fpipe, sizeof(fpipe), "%s/pipe.gz", dir);
+    char *av_p1[] = {"gzip", "-c", fraw, NULL};
+    int saved_out = dup(STDOUT_FILENO);
+    CHECK(saved_out >= 0);
+    int pfd = open(fpipe, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    CHECK(pfd >= 0);
+    CHECK(dup2(pfd, STDOUT_FILENO) >= 0);
+    (void)close(pfd);
+    CHECK(tu_cmd_gzip(3, av_p1) == 0);
+    (void)fflush(stdout);
+    CHECK(dup2(saved_out, STDOUT_FILENO) >= 0);
+    (void)close(saved_out);
+
+    char *av_p2[] = {"gunzip", "-c", NULL};
+    CHECK(run_capture(tu_cmd_gunzip, 2, av_p2, fpipe, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, txt) == 0);
+
+    (void)unlink(fraw);
+    (void)unlink(fgz);
+    (void)unlink(fpipe);
+
+    /* 6. Review regressions:
+     *    - Cross-member LZ77 back-reference isolation (member 2 cannot copy from member 1).
+     *    - out->len > max_out underflow guard in tu_deflate_decompress.
+     *    - Invalid RFC 1951 blocks/trees: BTYPE=3, mismatched stored NLEN, oversubscribed/incomplete
+     *      dynamic trees, missing EOB (sym 256), sym=16 at idx=0.
+     *    - Skewed Fibonacci-weighted frequencies exercising Kraft length-limiting (max_bits=15).
+     *    - gzip -l negative ratio in (-1.0%, 0.0%) preserves minus sign.
+     *    - gunzip rejects basename-only suffix "/.../.gz" instead of stripping to directory path. */
+    {
+        /* Member 1: valid "HELLO". Member 2: fixed-Huffman block emitting length=3, dist=1 at pos 0
+         * (bitstream LSB-first: BFINAL=1(1), BTYPE=01(2), sym 257=0000001(7 bits MSB->LSB: 1000000),
+         * dist 0=00000(5), EOB 256=0000000(7)). */
+        struct tu_buf xmem = {0};
+        CHECK(tu_gzip_compress((const uint8_t *)"HELLO", 5U, 6, NULL, 0U, &xmem));
+        const uint8_t bad_m2_hdr[10] = {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3};
+        /* bits: 1(bfinal) 1,0(btype=1) 0,0,0,0,0,0,1(sym257 MSB-first) 0,0,0,0,0(dist0) 0,0,0,0,0,0,0(eob) */
+        const uint8_t bad_m2_def[3] = {0x03, 0x02, 0x00};
+        uint8_t bad_m2_trl[8];
+        tu_w32(bad_m2_trl, tu_crc32((const uint8_t *)"OOO", 3U));
+        tu_w32(bad_m2_trl + 4U, 3U);
+        CHECK(tu_buf_append(&xmem, bad_m2_hdr, sizeof(bad_m2_hdr)));
+        CHECK(tu_buf_append(&xmem, bad_m2_def, sizeof(bad_m2_def)));
+        CHECK(tu_buf_append(&xmem, bad_m2_trl, sizeof(bad_m2_trl)));
+        CHECK(!tu_gzip_decompress(xmem.data, xmem.len, &dec, 1024U, err, sizeof(err)));
+        tu_buf_free(&xmem);
+        tu_buf_free(&dec);
+
+        /* out->len > max_out must fail cleanly without size_t underflow. */
+        CHECK(tu_buf_append(&dec, "already-too-long", 16U));
+        const uint8_t empty_fixed[2] = {0x03, 0x00};
+        CHECK(!tu_deflate_decompress(empty_fixed, sizeof(empty_fixed), NULL, &dec, 4U));
+        tu_buf_free(&dec);
+
+        /* Invalid RFC 1951 blocks/trees: */
+        const uint8_t bad_btype3[2] = {0x07, 0x00}; /* BFINAL=1, BTYPE=11 */
+        CHECK(!tu_deflate_decompress(bad_btype3, sizeof(bad_btype3), NULL, &dec, 1024U));
+        tu_buf_free(&dec);
+
+        const uint8_t bad_nlen[6] = {0x01, 0x01, 0x00, 0x00, 0x00, 'x'}; /* stored LEN=1, bad NLEN=0 */
+        CHECK(!tu_deflate_decompress(bad_nlen, sizeof(bad_nlen), NULL, &dec, 1024U));
+        tu_buf_free(&dec);
+
+        /* Exact 17-bit dynamic header (BFINAL=1, BTYPE=2, HLIT=0(257), HDIST=0(1), HCLEN=0(4)):
+         * cl_lens for {16, 17, 18, 0} begin at bit 17 (byte[2] bit 1). */
+        /* 1. Oversubscribed cl_h: cl = {16:1, 17:1, 18:1, 0:1} -> 4 * 2^-1 = 2 > 1. */
+        const uint8_t bad_dyn_over[4] = {0x05, 0x00, 0x92, 0x04};
+        CHECK(!tu_deflate_decompress(bad_dyn_over, sizeof(bad_dyn_over), NULL, &dec, 1024U));
+        tu_buf_free(&dec);
+
+        /* 2. Incomplete cl_h: cl = {16:2, 17:0, 18:0, 0:0}. */
+        const uint8_t bad_dyn_inc[4] = {0x05, 0x00, 0x04, 0x00};
+        CHECK(!tu_deflate_decompress(bad_dyn_inc, sizeof(bad_dyn_inc), NULL, &dec, 1024U));
+        tu_buf_free(&dec);
+
+        /* 3. sym=16 at idx=0: cl = {16:1, 0:1} (sym 0='0', sym 16='1'), then bit '1' + 2-bit rep 00. */
+        const uint8_t bad_dyn_rle16[4] = {0x05, 0x00, 0x02, 0x24};
+        CHECK(!tu_deflate_decompress(bad_dyn_rle16, sizeof(bad_dyn_rle16), NULL, &dec, 1024U));
+        tu_buf_free(&dec);
+
+        /* 4. Missing EOB (st->lens[256] == 0): cl = {18:1, 0:1}, then sym 18(138) + sym 18(120) = 258 zeros. */
+        const uint8_t bad_dyn_no_eob[6] = {0x05, 0x00, 0x80, 0xe4, 0x7f, 0x1b};
+        CHECK(!tu_deflate_decompress(bad_dyn_no_eob, sizeof(bad_dyn_no_eob), NULL, &dec, 1024U));
+        tu_buf_free(&dec);
+
+        /* Skewed Fibonacci-weighted byte frequencies (F_1..F_17 = 4180 bytes, non-repeating Fisher-Yates
+         * shuffle) so LZ77 cannot collapse literals, genuinely forcing raw Huffman depth > 15 and
+         * exercising Kraft length-limiting in build_huff_lengths(). */
+        static const uint16_t fib_counts[17] = {
+            1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597
+        };
+        struct tu_buf skew = {0};
+        for (size_t sym = 0U; sym < 17U; ++sym) {
+            for (uint16_t k = 0U; k < fib_counts[sym]; ++k) {
+                CHECK(tu_buf_putc(&skew, (uint8_t)(0x41U + sym)));
+            }
+        }
+        uint32_t shuf_rng = UINT32_C(0x5a17c3d1);
+        for (size_t i = skew.len; i > 1U; --i) {
+            shuf_rng = shuf_rng * UINT32_C(1664525) + UINT32_C(1013904223);
+            size_t j = (size_t)(shuf_rng % (uint32_t)i);
+            uint8_t tmp = skew.data[i - 1U];
+            skew.data[i - 1U] = skew.data[j];
+            skew.data[j] = tmp;
+        }
+        CHECK(tu_gzip_compress(skew.data, skew.len, 1, "skew.bin", 0U, &gz));
+        CHECK(tu_gzip_decompress(gz.data, gz.len, &dec, 1024U * 1024U, err, sizeof(err)));
+        CHECK(dec.len == skew.len && memcmp(dec.data, skew.data, skew.len) == 0);
+        tu_buf_free(&skew);
+        tu_buf_free(&gz);
+        tu_buf_free(&dec);
+
+        /* gzip -l ratio in (-1.0%, 0.0%) must display a minus sign (e.g. "-0.8%"). */
+        char finc[256], finc_gz[256];
+        snprintf(finc, sizeof(finc), "%s/incomp.bin", dir);
+        snprintf(finc_gz, sizeof(finc_gz), "%s/incomp.bin.gz", dir);
+        uint8_t incomp[4096];
+        uint32_t st_rng = UINT32_C(0x9e3779b9);
+        for (size_t i = 0U; i < sizeof(incomp); ++i) {
+            st_rng = st_rng * UINT32_C(1664525) + UINT32_C(1013904223);
+            incomp[i] = (uint8_t)(st_rng >> 24);
+        }
+        CHECK(write_bytes(finc, incomp, sizeof(incomp)));
+        char *av_inc_gz[] = {"gzip", "-k", finc, NULL};
+        CHECK(run_capture(tu_cmd_gzip, 3, av_inc_gz, NULL, out, sizeof(out)) == 0);
+        char *av_inc_l[] = {"gzip", "-l", finc_gz, NULL};
+        CHECK(run_capture(tu_cmd_gzip, 3, av_inc_l, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "-0.") != NULL);
+        (void)unlink(finc);
+        (void)unlink(finc_gz);
+
+        /* Basename-only ".gz" file must be rejected by gunzip (unknown suffix) instead of writing directory path. */
+        char fdotgz[256];
+        snprintf(fdotgz, sizeof(fdotgz), "%s/.gz", dir);
+        CHECK(tu_gzip_compress((const uint8_t *)"hi", 2U, 6, NULL, 0U, &gz));
+        CHECK(write_bytes(fdotgz, gz.data, gz.len));
+        tu_buf_free(&gz);
+        char *av_dotgz[] = {"gunzip", fdotgz, NULL};
+        CHECK(run_capture(tu_cmd_gunzip, 2, av_dotgz, NULL, out, sizeof(out)) != 0);
+        CHECK(access(fdotgz, F_OK) == 0);
+        (void)unlink(fdotgz);
+    }
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_tu_XXXXXX";
@@ -524,6 +879,7 @@ int main(void)
     if (test_ar_and_nm(dir) != 0) rc = 1;
     else if (test_strings_and_strip(dir) != 0) rc = 1;
     else if (test_review_regressions(dir) != 0) rc = 1;
+    else if (test_gzip_deflate_and_cli(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

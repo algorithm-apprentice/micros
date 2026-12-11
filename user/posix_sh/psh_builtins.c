@@ -345,8 +345,14 @@ static __attribute__((noinline)) int blt_set(struct psh_shell *sh, int argc, cha
     return 0;
 }
 
-static ssize_t blt_read_char_eintr(char *ch_out)
+static ssize_t blt_read_char_eintr(struct psh_shell *sh, char *ch_out)
 {
+    if (sh != NULL && sh->interactive && sh->tty_rx_pos < sh->tty_rx_len && isatty(STDIN_FILENO)) {
+        uint8_t b = sh->tty_rx_buf[sh->tty_rx_pos++];
+
+        *ch_out = (char)(b == '\r' ? '\n' : b);
+        return 1;
+    }
     for (;;) {
         ssize_t n = read(STDIN_FILENO, ch_out, 1);
 
@@ -377,7 +383,7 @@ static __attribute__((noinline)) int blt_read(struct psh_shell *sh, int argc, ch
     }
     for (;;) {
         char ch = 0;
-        ssize_t n = blt_read_char_eintr(&ch);
+        ssize_t n = blt_read_char_eintr(sh, &ch);
 
         if (n <= 0) {
             eof_hit = true;
@@ -388,7 +394,7 @@ static __attribute__((noinline)) int blt_read(struct psh_shell *sh, int argc, ch
         }
         if (!raw_mode && ch == '\\') {
             char next = 0;
-            ssize_t n2 = blt_read_char_eintr(&next);
+            ssize_t n2 = blt_read_char_eintr(sh, &next);
 
             if (n2 <= 0) {
                 eof_hit = true;
@@ -1164,7 +1170,7 @@ bool psh_is_builtin(const char *name)
         "readonly", "unset", "set", "shift", "break", "continue", "umask",
         "eval", ".", "exec", "command", "test", "[", "read", "kill", "jobs",
         "fg", "bg", "wait", "trap", "getopts", "times", "type", "hash",
-        "alias", "unalias",
+        "alias", "unalias", "history", "fc",
     };
 
     if (name == NULL) {
@@ -1372,6 +1378,8 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
     }
     if (strcmp(cmd, "fg") == 0) return blt_fg_bg(sh, argc, argv, true);
     if (strcmp(cmd, "bg") == 0) return blt_fg_bg(sh, argc, argv, false);
+    if (strcmp(cmd, "history") == 0) return psh_blt_history(sh, argc, argv);
+    if (strcmp(cmd, "fc") == 0) return psh_blt_fc(sh, argc, argv);
     if (strcmp(cmd, "wait") == 0) return blt_wait(sh, argc, argv);
     if (strcmp(cmd, "trap") == 0) return blt_trap(sh, argc, argv);
     if (strcmp(cmd, "alias") == 0) return blt_alias(sh, argc, argv);
