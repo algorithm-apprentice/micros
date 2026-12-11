@@ -135,7 +135,7 @@ static bool utx_matches_id(const struct utmpx *cand, const struct utmpx *query)
     }
     if (utx_is_process_type(query->ut_type)) {
         return utx_is_process_type(cand->ut_type)
-            && memcmp(cand->ut_id, query->ut_id, sizeof(cand->ut_id)) == 0;
+            && strncmp(cand->ut_id, query->ut_id, sizeof(cand->ut_id)) == 0;
     }
     return false;
 }
@@ -164,11 +164,13 @@ struct utmpx *getutxent(void)
     int fd = utx_ensure_open(false);
 
     if (fd < 0) {
+        utx_has_last = false;
         return NULL;
     }
     utx_lock(fd, false);
     if (!utx_read_at(fd, utx_pos, &rec)) {
         utx_unlock(fd);
+        utx_has_last = false;
         return NULL;
     }
     utx_unlock(fd);
@@ -185,6 +187,7 @@ struct utmpx *getutxid(const struct utmpx *id)
     int fd;
 
     if (id == NULL) {
+        utx_has_last = false;
         errno = EINVAL;
         return NULL;
     }
@@ -194,16 +197,19 @@ struct utmpx *getutxid(const struct utmpx *id)
         && id->ut_type != NEW_TIME
         && !utx_is_process_type(id->ut_type)
     ) {
+        utx_has_last = false;
         return NULL;
     }
     fd = utx_ensure_open(false);
     if (fd < 0) {
+        utx_has_last = false;
         return NULL;
     }
     utx_lock(fd, false);
     for (;;) {
         if (!utx_read_at(fd, utx_pos, &rec)) {
             utx_unlock(fd);
+            utx_has_last = false;
             return NULL;
         }
         off_t cur_off = utx_pos;
@@ -224,17 +230,20 @@ struct utmpx *getutxline(const struct utmpx *line)
     int fd;
 
     if (line == NULL) {
+        utx_has_last = false;
         errno = EINVAL;
         return NULL;
     }
     fd = utx_ensure_open(false);
     if (fd < 0) {
+        utx_has_last = false;
         return NULL;
     }
     utx_lock(fd, false);
     for (;;) {
         if (!utx_read_at(fd, utx_pos, &rec)) {
             utx_unlock(fd);
+            utx_has_last = false;
             return NULL;
         }
         off_t cur_off = utx_pos;
@@ -283,7 +292,16 @@ struct utmpx *pututxline(const struct utmpx *utmpx)
             scan += (off_t)sizeof(rec);
         }
         if (!found) {
-            target_off = scan;
+            off_t end = lseek(fd, 0, SEEK_END);
+
+            if (end < 0) {
+                int save = errno;
+
+                utx_unlock(fd);
+                errno = save;
+                return NULL;
+            }
+            target_off = end - (end % (off_t)sizeof(rec));
         }
     }
     if (!utx_write_at(fd, target_off, utmpx)) {

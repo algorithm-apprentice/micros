@@ -110,6 +110,7 @@ static int test_sem_core(void)
     struct micros_sysv_cred cred = {.euid = 1000, .egid = 1000, .pid = 30, .now_sec = 600};
     int32_t sid = 0;
     int32_t undos[MICROS_SYSV_SEM_SET_MAX];
+    struct micros_sysv_semop_block blk;
     bool woke = false;
 
     CHECK(reg != NULL);
@@ -123,32 +124,73 @@ static int test_sem_core(void)
         {.sem_num = 0, .sem_op = 5, .sem_flg = MICROS_SYSV_SEM_UNDO},
         {.sem_num = 1, .sem_op = -1, .sem_flg = 0},
     };
-    CHECK(micros_sysv_semop_try(reg, sid, fail_ops, 2, &cred, undos, &woke) == MICROS_POSIX_EAGAIN);
+    CHECK(micros_sysv_semop_try(reg, sid, fail_ops, 2, &cred, NULL, undos, &blk, &woke)
+        == MICROS_POSIX_EAGAIN);
+    CHECK(blk.sem_num == 1U && !blk.is_zero && !blk.nowait);
     struct micros_sysv_sem_entry *s = micros_sysv_sem_find(reg, sid);
 
     CHECK(s != NULL && s->elems[0].val == 0 && s->elems[1].val == 0 && !woke);
 
+    /* Regression 1.2a: val==0, [{0,+1,0}, {0,0,IPC_NOWAIT}] -> fails on zero-wait with nowait=true! */
+    struct micros_sysv_semop_spec same_sem_zero[2] = {
+        {.sem_num = 0, .sem_op = 1, .sem_flg = 0},
+        {.sem_num = 0, .sem_op = 0, .sem_flg = MICROS_SYSV_IPC_NOWAIT},
+    };
+    CHECK(micros_sysv_semop_try(reg, sid, same_sem_zero, 2, &cred, NULL, undos, &blk, &woke)
+        == MICROS_POSIX_EAGAIN);
+    CHECK(blk.sem_num == 0U && blk.is_zero && blk.nowait);
+
+    /* Regression 1.2b: val={0,0}, [{0,+2,0}, {0,-1,IPC_NOWAIT}, {1,-1,0}] -> op1 passes, op2 blocks (!nowait)! */
+    struct micros_sysv_semop_spec same_sem_pass_then_block[3] = {
+        {.sem_num = 0, .sem_op = 2, .sem_flg = 0},
+        {.sem_num = 0, .sem_op = -1, .sem_flg = MICROS_SYSV_IPC_NOWAIT},
+        {.sem_num = 1, .sem_op = -1, .sem_flg = 0},
+    };
+    CHECK(micros_sysv_semop_try(reg, sid, same_sem_pass_then_block, 3, &cred, NULL, undos, &blk, &woke)
+        == MICROS_POSIX_EAGAIN);
+    CHECK(blk.sem_num == 1U && !blk.is_zero && !blk.nowait);
+
     /* Out-of-range sem_num -> EFBIG; overflow past SEMVMX -> ERANGE. */
     struct micros_sysv_semop_spec bad_num = {.sem_num = 3, .sem_op = 1, .sem_flg = 0};
-    CHECK(micros_sysv_semop_try(reg, sid, &bad_num, 1, &cred, undos, &woke) == MICROS_POSIX_EFBIG);
+    CHECK(micros_sysv_semop_try(reg, sid, &bad_num, 1, &cred, NULL, undos, &blk, &woke)
+        == MICROS_POSIX_EFBIG);
 
     struct micros_sysv_semop_spec add_ops[2] = {
         {.sem_num = 0, .sem_op = 3, .sem_flg = MICROS_SYSV_SEM_UNDO},
         {.sem_num = 1, .sem_op = 2, .sem_flg = MICROS_SYSV_SEM_UNDO},
     };
-    CHECK(micros_sysv_semop_try(reg, sid, add_ops, 2, &cred, undos, &woke) == 0 && woke);
+    CHECK(micros_sysv_semop_try(reg, sid, add_ops, 2, &cred, NULL, undos, &blk, &woke) == 0 && woke);
     CHECK(s->elems[0].val == 3 && s->elems[1].val == 2);
     CHECK(undos[0] == -3 && undos[1] == -2);
+
+    /* Regression 1.2c: val[0]==3, [{0,-2,0}, {0,-2,IPC_NOWAIT}] -> op1 fails with nowait=true! */
+    struct micros_sysv_semop_spec double_dec[2] = {
+        {.sem_num = 0, .sem_op = -2, .sem_flg = 0},
+        {.sem_num = 0, .sem_op = -2, .sem_flg = MICROS_SYSV_IPC_NOWAIT},
+    };
+    CHECK(micros_sysv_semop_try(reg, sid, double_dec, 2, &cred, NULL, undos, &blk, &woke)
+        == MICROS_POSIX_EAGAIN);
+    CHECK(blk.sem_num == 0U && !blk.is_zero && blk.nowait && s->elems[0].val == 3);
+
+    /* Regression 1.7: SEM_UNDO overflow past [-SEMVMX, SEMVMX] rejects with ERANGE without mutating! */
+    int32_t existing_undo[MICROS_SYSV_SEM_SET_MAX] = {-MICROS_SYSV_SEMVMX, 0};
+    struct micros_sysv_semop_spec undo_ovf = {.sem_num = 0, .sem_op = 1, .sem_flg = MICROS_SYSV_SEM_UNDO};
+    CHECK(micros_sysv_semop_try(reg, sid, &undo_ovf, 1, &cred, existing_undo, undos, &blk, &woke)
+        == MICROS_POSIX_ERANGE);
+    CHECK(s->elems[0].val == 3);
 
     /* Zero-wait on non-zero sem 0 -> EAGAIN; zero-wait on sem 2 (0) -> 0. */
     struct micros_sysv_semop_spec z0 = {.sem_num = 0, .sem_op = 0, .sem_flg = 0};
     struct micros_sysv_semop_spec z2 = {.sem_num = 2, .sem_op = 0, .sem_flg = 0};
-    CHECK(micros_sysv_semop_try(reg, sid, &z0, 1, &cred, undos, &woke) == MICROS_POSIX_EAGAIN);
-    CHECK(micros_sysv_semop_try(reg, sid, &z2, 1, &cred, undos, &woke) == 0);
+    CHECK(micros_sysv_semop_try(reg, sid, &z0, 1, &cred, NULL, undos, &blk, &woke)
+        == MICROS_POSIX_EAGAIN);
+    CHECK(blk.sem_num == 0U && blk.is_zero && !blk.nowait);
+    CHECK(micros_sysv_semop_try(reg, sid, &z2, 1, &cred, NULL, undos, &blk, &woke) == 0);
 
     /* Overflow check. */
     struct micros_sysv_semop_spec big = {.sem_num = 0, .sem_op = 32766, .sem_flg = 0};
-    CHECK(micros_sysv_semop_try(reg, sid, &big, 1, &cred, undos, &woke) == MICROS_POSIX_ERANGE);
+    CHECK(micros_sysv_semop_try(reg, sid, &big, 1, &cred, NULL, undos, &blk, &woke)
+        == MICROS_POSIX_ERANGE);
 
     CHECK(micros_sysv_sem_mark_rmid(reg, sid, &cred) == 0);
     CHECK(reg->active_sem == 0U && micros_sysv_sem_find(reg, sid) == NULL);
@@ -204,6 +246,21 @@ static int test_msg_core(void)
     CHECK(ring->used_bytes == 0U && ring->msg_count == 0U);
     CHECK(micros_sysv_msgrcv_try(reg, ring, qid, 0, 0, buf, sizeof(buf), &cred, &mtype, &len)
         == MICROS_POSIX_ENOMSG);
+
+    /* Regression 1.1: mixed 0-byte and non-zero messages must compact without looping! */
+    CHECK(micros_sysv_msgsnd_try(reg, ring, qid, 1, NULL, 0, &cred) == 0);
+    CHECK(micros_sysv_msgsnd_try(reg, ring, qid, 2, "abc", 3, &cred) == 0);
+    CHECK(micros_sysv_msgsnd_try(reg, ring, qid, 3, NULL, 0, &cred) == 0);
+    CHECK(micros_sysv_msgsnd_try(reg, ring, qid, 4, "defg", 4, &cred) == 0);
+    CHECK(micros_sysv_msgrcv_try(reg, ring, qid, 2, 0, buf, sizeof(buf), &cred, &mtype, &len) == 0
+        && mtype == 2 && len == 3 && memcmp(buf, "abc", 3) == 0);
+    CHECK(micros_sysv_msgrcv_try(reg, ring, qid, 1, 0, NULL, 0, &cred, &mtype, &len) == 0
+        && mtype == 1 && len == 0);
+    CHECK(micros_sysv_msgrcv_try(reg, ring, qid, 4, 0, buf, sizeof(buf), &cred, &mtype, &len) == 0
+        && mtype == 4 && len == 4 && memcmp(buf, "defg", 4) == 0);
+    CHECK(micros_sysv_msgrcv_try(reg, ring, qid, 3, 0, NULL, 0, &cred, &mtype, &len) == 0
+        && mtype == 3 && len == 0);
+    CHECK(ring->used_bytes == 0U && ring->msg_count == 0U);
 
     CHECK(micros_sysv_msg_mark_rmid(reg, qid, &cred) == 0);
     CHECK(reg->active_msg == 0U && micros_sysv_msg_find(reg, qid) == NULL);

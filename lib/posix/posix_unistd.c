@@ -1013,6 +1013,9 @@ pid_t _Fork(void)
         if (micros_posix_sysv_atfork_child_hook != NULL) {
             micros_posix_sysv_atfork_child_hook();
         }
+        if (micros_posix_syslog_atfork_child_hook != NULL) {
+            micros_posix_syslog_atfork_child_hook();
+        }
         if (micros_posix_time_atfork_child_hook != NULL) {
             micros_posix_time_atfork_child_hook();
         }
@@ -1043,10 +1046,22 @@ pid_t fork(void)
             micros_posix_pthread_hooks->atfork_lock_internal();
         }
     }
+    if (micros_posix_sysv_atfork_prepare_hook != NULL) {
+        micros_posix_sysv_atfork_prepare_hook();
+    }
+    if (micros_posix_syslog_atfork_prepare_hook != NULL) {
+        micros_posix_syslog_atfork_prepare_hook();
+    }
     micros_posix_crt_atfork_prepare();
     err = micros_posix_fork_call(&res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
         micros_posix_crt_atfork_parent();
+        if (micros_posix_syslog_atfork_parent_hook != NULL) {
+            micros_posix_syslog_atfork_parent_hook();
+        }
+        if (micros_posix_sysv_atfork_parent_hook != NULL) {
+            micros_posix_sysv_atfork_parent_hook();
+        }
         if (micros_posix_pthread_hooks != NULL
             && micros_posix_pthread_hooks->atfork_unlock_internal != NULL) {
             micros_posix_pthread_hooks->atfork_unlock_internal();
@@ -1068,6 +1083,9 @@ pid_t fork(void)
         if (micros_posix_sysv_atfork_child_hook != NULL) {
             micros_posix_sysv_atfork_child_hook();
         }
+        if (micros_posix_syslog_atfork_child_hook != NULL) {
+            micros_posix_syslog_atfork_child_hook();
+        }
         if (micros_posix_time_atfork_child_hook != NULL) {
             micros_posix_time_atfork_child_hook();
         }
@@ -1085,6 +1103,12 @@ pid_t fork(void)
         }
     } else {
         micros_posix_crt_atfork_parent();
+        if (micros_posix_syslog_atfork_parent_hook != NULL) {
+            micros_posix_syslog_atfork_parent_hook();
+        }
+        if (micros_posix_sysv_atfork_parent_hook != NULL) {
+            micros_posix_sysv_atfork_parent_hook();
+        }
         if (micros_posix_pthread_hooks != NULL) {
             if (micros_posix_pthread_hooks->atfork_unlock_internal != NULL) {
                 micros_posix_pthread_hooks->atfork_unlock_internal();
@@ -1103,6 +1127,7 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
     enum micros_application_client_error err;
     struct micros_application_client *client;
     int slot = -1;
+    bool prepared_sysv = false;
     static const char *const empty_vec[1] = {NULL};
     const char *const *av = argv != NULL ? (const char *const *)argv : empty_vec;
     const char *const *ev = envp != NULL ? (const char *const *)envp : empty_vec;
@@ -1122,12 +1147,25 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
         }
         ++envc;
     }
+    if (micros_posix_sysv_pre_exec_hook != NULL && access(pathname, X_OK) == 0) {
+        micros_posix_sysv_pre_exec_hook();
+        prepared_sysv = true;
+    }
     client = micros_posix_acquire_client(&slot);
     if (client == NULL) {
+        if (prepared_sysv && micros_posix_sysv_exec_failed_hook != NULL) {
+            int save = errno;
+
+            micros_posix_sysv_exec_failed_hook();
+            errno = save;
+        }
         return -1;
     }
     err = micros_application_exec(client, pathname, av, argc, ev, envc, &res);
     micros_posix_release_client(slot);
+    if (prepared_sysv && micros_posix_sysv_exec_failed_hook != NULL) {
+        micros_posix_sysv_exec_failed_hook();
+    }
     if (err == MICROS_APPLICATION_CLIENT_OK) {
         if (res.result == MICROS_PM_RESULT_NOT_FOUND) {
             return micros_posix_set_errno(ENOENT);
@@ -1147,6 +1185,7 @@ int fexecve(int fd, char *const argv[], char *const envp[])
     enum micros_application_client_error err;
     struct micros_application_client *client;
     int slot = -1;
+    bool prepared_sysv = false;
     static const char *const empty_vec[1] = {NULL};
     const char *const *av = argv != NULL ? (const char *const *)argv : empty_vec;
     const char *const *ev = envp != NULL ? (const char *const *)envp : empty_vec;
@@ -1166,12 +1205,29 @@ int fexecve(int fd, char *const argv[], char *const envp[])
         }
         ++envc;
     }
+    if (micros_posix_sysv_pre_exec_hook != NULL) {
+        struct stat st;
+
+        if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+            micros_posix_sysv_pre_exec_hook();
+            prepared_sysv = true;
+        }
+    }
     client = micros_posix_acquire_client(&slot);
     if (client == NULL) {
+        if (prepared_sysv && micros_posix_sysv_exec_failed_hook != NULL) {
+            int save = errno;
+
+            micros_posix_sysv_exec_failed_hook();
+            errno = save;
+        }
         return -1;
     }
     err = micros_application_fexec(client, (uint32_t)fd, av, argc, ev, envc, &res);
     micros_posix_release_client(slot);
+    if (prepared_sysv && micros_posix_sysv_exec_failed_hook != NULL) {
+        micros_posix_sysv_exec_failed_hook();
+    }
     if (err == MICROS_APPLICATION_CLIENT_OK) {
         if (res.result == MICROS_PM_RESULT_ACCESS) {
             return micros_posix_set_errno(EACCES);

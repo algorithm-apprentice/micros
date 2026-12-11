@@ -40,7 +40,14 @@ void (*micros_posix_dlfcn_exit_hook)(void);
 void (*micros_posix_mman_exit_hook)(void);
 void (*micros_posix_mman_atfork_child_hook)(void);
 void (*micros_posix_sysv_exit_hook)(void);
+void (*micros_posix_sysv_atfork_prepare_hook)(void);
+void (*micros_posix_sysv_atfork_parent_hook)(void);
 void (*micros_posix_sysv_atfork_child_hook)(void);
+void (*micros_posix_sysv_pre_exec_hook)(void);
+void (*micros_posix_sysv_exec_failed_hook)(void);
+void (*micros_posix_syslog_atfork_prepare_hook)(void);
+void (*micros_posix_syslog_atfork_parent_hook)(void);
+void (*micros_posix_syslog_atfork_child_hook)(void);
 void (*micros_posix_time_atfork_child_hook)(void);
 void (*micros_posix_mq_atfork_child_hook)(void);
 void (*micros_posix_aio_atfork_child_hook)(void);
@@ -328,9 +335,6 @@ _Noreturn void exit(int status)
     }
     if (micros_posix_mman_exit_hook != NULL) {
         micros_posix_mman_exit_hook();
-    }
-    if (micros_posix_sysv_exit_hook != NULL) {
-        micros_posix_sysv_exit_hook();
     }
     micros_posix_stdio_flush_all();
     _exit(status);

@@ -26,6 +26,10 @@ static int slog_facility = LOG_USER;
 static int slog_mask = LOG_UPTO(LOG_DEBUG);
 static int slog_fd = -1;
 
+static void slog_atfork_prepare(void);
+static void slog_atfork_parent(void);
+static void slog_atfork_child(void);
+
 static void slog_acquire(void)
 {
     for (uint32_t spins = 0U;;) {
@@ -34,6 +38,11 @@ static void slog_acquire(void)
         if (__atomic_compare_exchange_n(
                 &slog_lock, &expected, 1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
             )) {
+            if (micros_posix_syslog_atfork_child_hook == NULL) {
+                micros_posix_syslog_atfork_prepare_hook = slog_atfork_prepare;
+                micros_posix_syslog_atfork_parent_hook = slog_atfork_parent;
+                micros_posix_syslog_atfork_child_hook = slog_atfork_child;
+            }
             return;
         }
         if (++spins >= 64U) {
@@ -46,6 +55,21 @@ static void slog_acquire(void)
 static void slog_release(void)
 {
     __atomic_store_n(&slog_lock, 0U, __ATOMIC_RELEASE);
+}
+
+static void slog_atfork_prepare(void)
+{
+    slog_acquire();
+}
+
+static void slog_atfork_parent(void)
+{
+    slog_release();
+}
+
+static void slog_atfork_child(void)
+{
+    __atomic_store_n(&slog_lock, 0U, __ATOMIC_RELAXED);
 }
 
 static int slog_open_backing_locked(void)

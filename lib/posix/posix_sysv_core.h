@@ -70,6 +70,8 @@ struct micros_sysv_sem_elem {
     int32_t pid;
     uint16_t ncnt;
     uint16_t zcnt;
+    uint16_t undo_gen;
+    uint16_t reserved;
 };
 
 struct micros_sysv_sem_entry {
@@ -205,14 +207,22 @@ struct micros_sysv_sem_entry *micros_sysv_sem_find(
     struct micros_sysv_registry *reg,
     int32_t semid
 );
-/* Returns 0 on atomic apply, MICROS_POSIX_EAGAIN if would block (even when !IPC_NOWAIT), or errno. */
+struct micros_sysv_semop_block {
+    uint16_t sem_num;
+    bool is_zero;
+    bool nowait;
+};
+
+/* Returns 0 on atomic apply, MICROS_POSIX_EAGAIN if would block (populating block_out), or errno. */
 int micros_sysv_semop_try(
     struct micros_sysv_registry *reg,
     int32_t semid,
     const struct micros_sysv_semop_spec *sops,
     size_t nsops,
     const struct micros_sysv_cred *cred,
+    const int32_t existing_undo[MICROS_SYSV_SEM_SET_MAX],
     int32_t undo_deltas_out[MICROS_SYSV_SEM_SET_MAX],
+    struct micros_sysv_semop_block *block_out,
     bool *woke_out
 );
 int micros_sysv_sem_mark_rmid(

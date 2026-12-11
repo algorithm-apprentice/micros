@@ -23,6 +23,7 @@ struct ftw_walk_ctx {
     int flags;
     int max_fds;
     int open_fds;
+    int orig_cwd;
     bool is_nftw;
     bool has_root_dev;
     dev_t root_dev;
@@ -120,6 +121,12 @@ static int ftw_invoke(
     return ctx->ftw_fn(path, st, typeflag);
 }
 
+/*
+ * Returns:
+ *   0  on success,
+ *  -1  if opendir() failed with EACCES (caller should emit FTW_DNR),
+ *  -2  on fatal opendir()/readdir()/ENOMEM error (errno preserved; caller fails with -1).
+ */
 static int ftw_collect_names(const char *dir_path, char ***names_out, size_t *count_out)
 {
     DIR *dp = opendir(dir_path);
@@ -130,7 +137,7 @@ static int ftw_collect_names(const char *dir_path, char ***names_out, size_t *co
     *names_out = NULL;
     *count_out = 0U;
     if (dp == NULL) {
-        return -1;
+        return errno == EACCES ? -1 : -2;
     }
     for (;;) {
         struct dirent *de;
@@ -138,6 +145,17 @@ static int ftw_collect_names(const char *dir_path, char ***names_out, size_t *co
         errno = 0;
         de = readdir(dp);
         if (de == NULL) {
+            if (errno != 0) {
+                int save = errno;
+
+                for (size_t i = 0; i < count; ++i) {
+                    free(names[i]);
+                }
+                free(names);
+                (void)closedir(dp);
+                errno = save;
+                return -2;
+            }
             break;
         }
         if (
@@ -191,7 +209,44 @@ static void ftw_free_names(char **names, size_t count)
     free(names);
 }
 
-static int ftw_walk(struct ftw_walk_ctx *ctx, size_t path_len, const char *rel_name, int level)
+static int ftw_restore_parent_dir(
+    struct ftw_walk_ctx *ctx,
+    int saved_dir_fd,
+    size_t parent_len,
+    int level
+)
+{
+    if (saved_dir_fd >= 0) {
+        int rc = fchdir(saved_dir_fd);
+
+        (void)close(saved_dir_fd);
+        if (ctx->open_fds > 0) {
+            --ctx->open_fds;
+        }
+        return rc;
+    }
+    if (fchdir(ctx->orig_cwd) != 0) {
+        return -1;
+    }
+    if (level > 0 && parent_len > 0U) {
+        char saved = ctx->path_buf[parent_len];
+        int rc;
+
+        ctx->path_buf[parent_len] = '\0';
+        rc = chdir(ctx->path_buf);
+        ctx->path_buf[parent_len] = saved;
+        return rc;
+    }
+    return 0;
+}
+
+static int ftw_walk(
+    struct ftw_walk_ctx *ctx,
+    size_t path_len,
+    size_t parent_len,
+    const char *rel_name,
+    int level
+)
 {
     struct stat st;
     int typeflag;
@@ -205,6 +260,8 @@ static int ftw_walk(struct ftw_walk_ctx *ctx, size_t path_len, const char *rel_n
     memset(&st, 0, sizeof(st));
     stat_rc = phys ? lstat(target, &st) : stat(target, &st);
     if (stat_rc != 0) {
+        int stat_err = errno;
+
         if (!phys && ctx->is_nftw) {
             struct stat lst;
 
@@ -212,9 +269,14 @@ static int ftw_walk(struct ftw_walk_ctx *ctx, size_t path_len, const char *rel_n
                 return ftw_invoke(ctx, ctx->path_buf, path_len, &lst, FTW_SLN, level);
             }
         }
-        if (errno == EACCES || errno == ENOENT) {
+        if (level == 0) {
+            errno = stat_err;
+            return -1;
+        }
+        if (stat_err == EACCES || stat_err == ENOENT) {
             return ftw_invoke(ctx, ctx->path_buf, path_len, &st, FTW_NS, level);
         }
+        errno = stat_err;
         return -1;
     }
     if (level == 0) {
@@ -261,13 +323,25 @@ static int ftw_walk(struct ftw_walk_ctx *ctx, size_t path_len, const char *rel_n
     int saved_dir_fd = -1;
 
     if (do_chdir) {
-        saved_dir_fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        /* Respect fd_limit: keep at least one descriptor slot free for child opendir(). */
+        if (ctx->open_fds + 1 < ctx->max_fds) {
+            saved_dir_fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            if (saved_dir_fd >= 0) {
+                ++ctx->open_fds;
+            }
+        }
         if (chdir(target) != 0) {
+            int save = errno;
+
             if (saved_dir_fd >= 0) {
                 (void)close(saved_dir_fd);
+                if (ctx->open_fds > 0) {
+                    --ctx->open_fds;
+                }
             }
             --ctx->anc_count;
             ftw_free_names(names, count);
+            errno = save;
             return -1;
         }
     }
@@ -289,15 +363,21 @@ static int ftw_walk(struct ftw_walk_ctx *ctx, size_t path_len, const char *rel_n
             ctx->path_buf[pos++] = '/';
         }
         memcpy(ctx->path_buf + pos, names[i], nlen + 1U);
-        child_rc = ftw_walk(ctx, next_len, names[i], level + 1);
+        child_rc = ftw_walk(ctx, next_len, path_len, names[i], level + 1);
         ctx->path_buf[path_len] = '\0';
         if (child_rc != 0) {
             break;
         }
     }
-    if (do_chdir && saved_dir_fd >= 0) {
-        (void)fchdir(saved_dir_fd);
-        (void)close(saved_dir_fd);
+    if (do_chdir) {
+        int save_err = errno;
+        int restore_rc = ftw_restore_parent_dir(ctx, saved_dir_fd, parent_len, level);
+
+        if (child_rc != 0) {
+            errno = save_err;
+        } else if (restore_rc != 0) {
+            child_rc = -1;
+        }
     }
     --ctx->anc_count;
     ftw_free_names(names, count);
@@ -321,7 +401,6 @@ static int ftw_common(
 {
     struct ftw_walk_ctx ctx;
     size_t len;
-    int orig_cwd = -1;
     int rc;
 
     if (
@@ -340,6 +419,7 @@ static int ftw_common(
     ctx.ftw_fn = ftw_fn;
     ctx.flags = flags;
     ctx.max_fds = fd_limit;
+    ctx.orig_cwd = -1;
     ctx.is_nftw = is_nftw;
     len = strlen(path);
     if (!ftw_ensure_path(&ctx, len + 1U)) {
@@ -347,14 +427,22 @@ static int ftw_common(
     }
     memcpy(ctx.path_buf, path, len + 1U);
     if ((flags & FTW_CHDIR) != 0) {
-        orig_cwd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        ctx.orig_cwd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (ctx.orig_cwd < 0) {
+            int save = errno;
+
+            free(ctx.path_buf);
+            errno = save;
+            return -1;
+        }
+        ctx.open_fds = 1;
     }
-    rc = ftw_walk(&ctx, len, ctx.path_buf, 0);
-    if (orig_cwd >= 0) {
+    rc = ftw_walk(&ctx, len, 0U, ctx.path_buf, 0);
+    if (ctx.orig_cwd >= 0) {
         int saved_err = errno;
 
-        (void)fchdir(orig_cwd);
-        (void)close(orig_cwd);
+        (void)fchdir(ctx.orig_cwd);
+        (void)close(ctx.orig_cwd);
         errno = saved_err;
     }
     free(ctx.ancestors);

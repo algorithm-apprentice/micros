@@ -354,7 +354,9 @@ int micros_sysv_semop_try(
     const struct micros_sysv_semop_spec *sops,
     size_t nsops,
     const struct micros_sysv_cred *cred,
+    const int32_t existing_undo[MICROS_SYSV_SEM_SET_MAX],
     int32_t undo_deltas_out[MICROS_SYSV_SEM_SET_MAX],
+    struct micros_sysv_semop_block *block_out,
     bool *woke_out
 )
 {
@@ -367,6 +369,9 @@ int micros_sysv_semop_try(
 
     if (woke_out != NULL) {
         *woke_out = false;
+    }
+    if (block_out != NULL) {
+        memset(block_out, 0, sizeof(*block_out));
     }
     if (reg == NULL || sops == NULL || cred == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -412,6 +417,11 @@ int micros_sysv_semop_try(
             int32_t need = -op;
 
             if (sim[num] < need) {
+                if (block_out != NULL) {
+                    block_out->sem_num = num;
+                    block_out->is_zero = false;
+                    block_out->nowait = (sops[i].sem_flg & MICROS_SYSV_IPC_NOWAIT) != 0;
+                }
                 return MICROS_POSIX_EAGAIN;
             }
             sim[num] -= need;
@@ -421,7 +431,23 @@ int micros_sysv_semop_try(
             }
         } else {
             if (sim[num] != 0) {
+                if (block_out != NULL) {
+                    block_out->sem_num = num;
+                    block_out->is_zero = true;
+                    block_out->nowait = (sops[i].sem_flg & MICROS_SYSV_IPC_NOWAIT) != 0;
+                }
                 return MICROS_POSIX_EAGAIN;
+            }
+        }
+    }
+    /* Validate SEM_UNDO range atomically before mutating semaphore values. */
+    for (uint32_t j = 0; j < e->nsems; ++j) {
+        if (undos[j] != 0) {
+            int64_t base = existing_undo != NULL ? (int64_t)existing_undo[j] : 0;
+            int64_t next_adj = base + (int64_t)undos[j];
+
+            if (next_adj < -(int64_t)MICROS_SYSV_SEMVMX || next_adj > (int64_t)MICROS_SYSV_SEMVMX) {
+                return MICROS_POSIX_ERANGE;
             }
         }
     }
@@ -561,15 +587,20 @@ int micros_sysv_msgget_core(
 static void sysv_msg_ring_compact(struct micros_sysv_msg_ring *ring)
 {
     uint32_t cursor = 0U;
+    uint32_t done = 0U;
 
+    _Static_assert(MICROS_SYSV_MSG_SLOT_MAX <= 32, "done bitmask width");
     /* Compact remaining slots in ascending offset order so memmove never overwrites live data. */
     for (;;) {
         int best = -1;
         uint32_t best_off = UINT32_MAX;
 
         for (uint32_t i = 0; i < MICROS_SYSV_MSG_SLOT_MAX; ++i) {
-            if (ring->slots[i].in_use && ring->slots[i].offset >= cursor
-                && ring->slots[i].offset < best_off) {
+            if (
+                (done & (1U << i)) == 0U
+                && ring->slots[i].in_use
+                && ring->slots[i].offset < best_off
+            ) {
                 best_off = ring->slots[i].offset;
                 best = (int)i;
             }
@@ -577,6 +608,7 @@ static void sysv_msg_ring_compact(struct micros_sysv_msg_ring *ring)
         if (best < 0) {
             break;
         }
+        done |= (1U << (uint32_t)best);
         {
             struct micros_sysv_msg_slot *s = &ring->slots[best];
 
