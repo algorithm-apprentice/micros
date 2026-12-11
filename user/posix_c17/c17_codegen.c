@@ -1,0 +1,1229 @@
+#include "user/posix_c17/c17_core.h"
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* RISC-V64 register numbers */
+enum {
+    R_ZERO = 0,
+    R_RA = 1,
+    R_SP = 2,
+    R_T0 = 5,
+    R_T1 = 6,
+    R_T2 = 7,
+    R_S0 = 8,
+    R_A0 = 10,
+    R_A1 = 11,
+    R_A2 = 12,
+    R_A3 = 13,
+    R_A4 = 14,
+    R_A5 = 15,
+    R_A6 = 16,
+    R_A7 = 17,
+    R_T3 = 28,
+    R_T4 = 29,
+};
+
+static const char *const rv_rname[32] = {
+    "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2",
+    "s0", "s1", "a0", "a1", "a2", "a3", "a4", "a5",
+    "a6", "a7", "s2", "s3", "s4", "s5", "s6", "s7",
+    "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6",
+};
+
+struct cg_label {
+    char *name;
+    bool defined;
+    size_t offset; /* byte offset in .text */
+};
+
+struct cg_jfix {
+    size_t insn_off; /* byte offset of jal instruction in .text */
+    size_t label_idx;
+};
+
+struct cg_loop {
+    size_t break_lbl;
+    size_t cont_lbl;
+    bool has_cont;
+};
+
+struct cg_state {
+    struct c17_obj *obj;
+    struct c17_buf *asm_out;
+    const struct c17_func *cur_func;
+    size_t ret_lbl;
+
+    struct cg_label *labels;
+    size_t lbl_count;
+    size_t lbl_cap;
+
+    struct cg_jfix *jfixes;
+    size_t jfix_count;
+    size_t jfix_cap;
+
+    struct cg_loop loops[64];
+    size_t loop_depth;
+
+    int next_lbl_id;
+    char *err_buf;
+    size_t err_cap;
+    bool failed;
+};
+
+static void cg_err(struct cg_state *cg, const char *msg)
+{
+    if (!cg->failed && cg->err_buf != NULL && cg->err_cap > 0U) {
+        (void)snprintf(cg->err_buf, cg->err_cap, "codegen error: %s", msg);
+    }
+    cg->failed = true;
+}
+
+static void cg_asm(struct cg_state *cg, const char *fmt, ...)
+{
+    if (cg->asm_out == NULL) return;
+    char line[160];
+    va_list ap;
+
+    va_start(ap, fmt);
+    int n = vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        size_t take = (size_t)n < sizeof(line) ? (size_t)n : (sizeof(line) - 1U);
+        (void)c17_buf_append(cg->asm_out, line, take);
+    }
+}
+
+/* ---------- Object Symbol & Relocation Helpers ---------- */
+
+static uint32_t cg_get_or_add_sym(
+    struct cg_state *cg,
+    const char *name,
+    uint8_t section,
+    uint8_t binding,
+    uint64_t value,
+    bool define
+)
+{
+    struct c17_obj *o = cg->obj;
+
+    for (size_t i = 0U; i < o->sym_count; ++i) {
+        if (strcmp(o->syms[i].name, name) == 0) {
+            if (define) {
+                o->syms[i].section = section;
+                o->syms[i].binding = binding;
+                o->syms[i].value = value;
+            }
+            return (uint32_t)i;
+        }
+    }
+    if (o->sym_count >= o->sym_cap) {
+        size_t nc = o->sym_cap == 0U ? 64U : o->sym_cap * 2U;
+        struct c17_obj_sym *ns = (struct c17_obj_sym *)realloc(o->syms, nc * sizeof(*ns));
+        if (ns == NULL) {
+            cg_err(cg, "out of memory");
+            return 0U;
+        }
+        o->syms = ns;
+        o->sym_cap = nc;
+    }
+    uint32_t idx = (uint32_t)o->sym_count++;
+    o->syms[idx] = (struct c17_obj_sym){
+        .name = c17_strdup(name),
+        .section = section,
+        .binding = binding,
+        .value = value,
+    };
+    return idx;
+}
+
+static void cg_add_reloc(
+    struct cg_state *cg,
+    uint8_t section,
+    uint8_t kind,
+    const char *sym_name,
+    uint64_t offset,
+    int64_t addend
+)
+{
+    struct c17_obj *o = cg->obj;
+    uint32_t sidx = cg_get_or_add_sym(cg, sym_name, C17_SEC_UNDEF, C17_BIND_GLOBAL, 0U, false);
+
+    if (o->reloc_count >= o->reloc_cap) {
+        size_t nc = o->reloc_cap == 0U ? 64U : o->reloc_cap * 2U;
+        struct c17_obj_reloc *nr = (struct c17_obj_reloc *)realloc(o->relocs, nc * sizeof(*nr));
+        if (nr == NULL) {
+            cg_err(cg, "out of memory");
+            return;
+        }
+        o->relocs = nr;
+        o->reloc_cap = nc;
+    }
+    o->relocs[o->reloc_count++] = (struct c17_obj_reloc){
+        .section = section,
+        .kind = kind,
+        .sym_idx = sidx,
+        .offset = offset,
+        .addend = addend,
+    };
+}
+
+/* ---------- Local Branch Labels & Backpatching ---------- */
+
+static size_t cg_new_label(struct cg_state *cg, const char *name_opt)
+{
+    char nb[64];
+
+    if (name_opt == NULL) {
+        (void)snprintf(nb, sizeof(nb), ".L%d", cg->next_lbl_id++);
+        name_opt = nb;
+    } else {
+        for (size_t i = 0U; i < cg->lbl_count; ++i) {
+            if (strcmp(cg->labels[i].name, name_opt) == 0) {
+                return i;
+            }
+        }
+    }
+    if (cg->lbl_count >= cg->lbl_cap) {
+        size_t nc = cg->lbl_cap == 0U ? 64U : cg->lbl_cap * 2U;
+        struct cg_label *nl = (struct cg_label *)realloc(cg->labels, nc * sizeof(*nl));
+        if (nl == NULL) {
+            cg_err(cg, "out of memory");
+            return 0U;
+        }
+        cg->labels = nl;
+        cg->lbl_cap = nc;
+    }
+    size_t idx = cg->lbl_count++;
+    cg->labels[idx] = (struct cg_label){.name = c17_strdup(name_opt), .defined = false, .offset = 0U};
+    return idx;
+}
+
+static size_t cg_user_label(struct cg_state *cg, const char *user_lbl)
+{
+    char full[128];
+    (void)snprintf(full, sizeof(full), ".Lu_%s_%s", cg->cur_func->name, user_lbl);
+    return cg_new_label(cg, full);
+}
+
+static size_t cg_case_label(struct cg_state *cg, int case_id)
+{
+    char full[64];
+    (void)snprintf(full, sizeof(full), ".Lc_%d", case_id);
+    return cg_new_label(cg, full);
+}
+
+static void cg_define_label(struct cg_state *cg, size_t idx)
+{
+    if (idx < cg->lbl_count) {
+        cg->labels[idx].defined = true;
+        cg->labels[idx].offset = cg->obj->text.len;
+        cg_asm(cg, "%s:\n", cg->labels[idx].name);
+    }
+}
+
+static void cg_emit_u32(struct cg_state *cg, uint32_t insn)
+{
+    if (!c17_buf_put_u32(&cg->obj->text, insn)) {
+        cg_err(cg, "out of memory");
+    }
+}
+
+/* ---------- RV64IM Instruction Emitters ---------- */
+
+static uint32_t enc_r(uint32_t op, uint32_t rd, uint32_t f3, uint32_t rs1, uint32_t rs2, uint32_t f7)
+{
+    return ((f7 & 0x7fU) << 25) | ((rs2 & 31U) << 20) | ((rs1 & 31U) << 15)
+        | ((f3 & 7U) << 12) | ((rd & 31U) << 7) | (op & 0x7fU);
+}
+
+static uint32_t enc_i(uint32_t op, uint32_t rd, uint32_t f3, uint32_t rs1, int32_t imm)
+{
+    return (((uint32_t)imm & 0xfffU) << 20) | ((rs1 & 31U) << 15)
+        | ((f3 & 7U) << 12) | ((rd & 31U) << 7) | (op & 0x7fU);
+}
+
+static uint32_t enc_s(uint32_t f3, uint32_t rs1, uint32_t rs2, int32_t imm)
+{
+    uint32_t u = (uint32_t)imm;
+    return (((u >> 5) & 0x7fU) << 25) | ((rs2 & 31U) << 20) | ((rs1 & 31U) << 15)
+        | ((f3 & 7U) << 12) | ((u & 0x1fU) << 7) | 0x23U;
+}
+
+static uint32_t enc_b(uint32_t f3, uint32_t rs1, uint32_t rs2, int32_t imm)
+{
+    uint32_t u = (uint32_t)imm;
+    return (((u >> 12) & 1U) << 31) | (((u >> 5) & 0x3fU) << 25)
+        | ((rs2 & 31U) << 20) | ((rs1 & 31U) << 15) | ((f3 & 7U) << 12)
+        | (((u >> 1) & 0xfU) << 8) | (((u >> 11) & 1U) << 7) | 0x63U;
+}
+
+static uint32_t enc_u(uint32_t op, uint32_t rd, int32_t imm_hi)
+{
+    return ((uint32_t)imm_hi & 0xfffff000U) | ((rd & 31U) << 7) | (op & 0x7fU);
+}
+
+static uint32_t enc_j(uint32_t rd, int32_t imm)
+{
+    uint32_t u = (uint32_t)imm;
+    return (((u >> 20) & 1U) << 31) | (((u >> 1) & 0x3ffU) << 21)
+        | (((u >> 11) & 1U) << 20) | (((u >> 12) & 0xffU) << 12)
+        | ((rd & 31U) << 7) | 0x6fU;
+}
+
+static void emit_addi(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t imm)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 0U, rs1, imm));
+    cg_asm(cg, "  addi %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], imm);
+}
+
+static void emit_addiw(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t imm)
+{
+    cg_emit_u32(cg, enc_i(0x1bU, rd, 0U, rs1, imm));
+    cg_asm(cg, "  addiw %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], imm);
+}
+
+static void emit_ori(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t imm)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 6U, rs1, imm));
+    cg_asm(cg, "  ori %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], imm);
+}
+
+static void emit_andi(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t imm)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 7U, rs1, imm));
+    cg_asm(cg, "  andi %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], imm);
+}
+
+static void emit_xori(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t imm)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 4U, rs1, imm));
+    cg_asm(cg, "  xori %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], imm);
+}
+
+static void emit_sltiu(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t imm)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 3U, rs1, imm));
+    cg_asm(cg, "  sltiu %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], imm);
+}
+
+static void emit_slli(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t sh)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 1U, rs1, sh & 63));
+    cg_asm(cg, "  slli %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], sh & 63);
+}
+
+static void emit_srli(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t sh)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 5U, rs1, sh & 63));
+    cg_asm(cg, "  srli %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], sh & 63);
+}
+
+static void emit_srai(struct cg_state *cg, uint32_t rd, uint32_t rs1, int32_t sh)
+{
+    cg_emit_u32(cg, enc_i(0x13U, rd, 5U, rs1, 0x400 | (sh & 63)));
+    cg_asm(cg, "  srai %s, %s, %d\n", rv_rname[rd], rv_rname[rs1], sh & 63);
+}
+
+static void emit_lui(struct cg_state *cg, uint32_t rd, int32_t hi20)
+{
+    cg_emit_u32(cg, enc_u(0x37U, rd, hi20));
+    cg_asm(cg, "  lui %s, 0x%x\n", rv_rname[rd], ((uint32_t)hi20 >> 12) & 0xfffffU);
+}
+
+static void emit_op(
+    struct cg_state *cg, const char *mnem, uint32_t op, uint32_t rd,
+    uint32_t f3, uint32_t rs1, uint32_t rs2, uint32_t f7
+)
+{
+    cg_emit_u32(cg, enc_r(op, rd, f3, rs1, rs2, f7));
+    cg_asm(cg, "  %s %s, %s, %s\n", mnem, rv_rname[rd], rv_rname[rs1], rv_rname[rs2]);
+}
+
+static void emit_ld_off(struct cg_state *cg, uint32_t rd, uint32_t f3, uint32_t rs1, int32_t off)
+{
+    static const char *const mnems[8] = {"lb", "lh", "lw", "ld", "lbu", "lhu", "lwu", "ld"};
+    cg_emit_u32(cg, enc_i(0x03U, rd, f3, rs1, off));
+    cg_asm(cg, "  %s %s, %d(%s)\n", mnems[f3 & 7U], rv_rname[rd], off, rv_rname[rs1]);
+}
+
+static void emit_st_off(struct cg_state *cg, uint32_t f3, uint32_t rs1, uint32_t rs2, int32_t off)
+{
+    static const char *const mnems[4] = {"sb", "sh", "sw", "sd"};
+    cg_emit_u32(cg, enc_s(f3, rs1, rs2, off));
+    cg_asm(cg, "  %s %s, %d(%s)\n", mnems[f3 & 3U], rv_rname[rs2], off, rv_rname[rs1]);
+}
+
+static void emit_li(struct cg_state *cg, uint32_t rd, int64_t val)
+{
+    if (val >= -2048LL && val <= 2047LL) {
+        emit_addi(cg, rd, R_ZERO, (int32_t)val);
+        return;
+    }
+    if (val >= -2147483648LL && val <= 2147481599LL) {
+        int32_t hi = (int32_t)((val + 0x800LL) & ~0xfffLL);
+        int32_t lo = (int32_t)(val - (int64_t)hi);
+        emit_lui(cg, rd, hi);
+        if (lo != 0) {
+            emit_addiw(cg, rd, rd, lo);
+        }
+        return;
+    }
+    /* Universal 64-bit constant builder: top 20 bits + 4 x 11-bit chunks. */
+    uint64_t u = (uint64_t)val;
+    int32_t top20 = (int32_t)((int64_t)u >> 44);
+    int32_t hi = (int32_t)(((int64_t)top20 + 0x800LL) & ~0xfffLL);
+    int32_t lo = top20 - hi;
+
+    if (hi != 0) {
+        emit_lui(cg, rd, hi);
+        if (lo != 0) emit_addiw(cg, rd, rd, lo);
+    } else {
+        emit_addi(cg, rd, R_ZERO, lo);
+    }
+    for (int shift = 33; shift >= 0; shift -= 11) {
+        int32_t chunk = (int32_t)((u >> (unsigned)shift) & 0x7ffU);
+        emit_slli(cg, rd, rd, 11);
+        if (chunk != 0) {
+            emit_ori(cg, rd, rd, chunk);
+        }
+    }
+}
+
+static void emit_add_imm(struct cg_state *cg, uint32_t rd, uint32_t rs1, int64_t imm, uint32_t scratch)
+{
+    if (imm == 0) {
+        if (rd != rs1) emit_addi(cg, rd, rs1, 0);
+        return;
+    }
+    if (imm >= -2048LL && imm <= 2047LL) {
+        emit_addi(cg, rd, rs1, (int32_t)imm);
+        return;
+    }
+    emit_li(cg, scratch, imm);
+    emit_op(cg, "add", 0x33U, rd, 0U, rs1, scratch, 0x00U);
+}
+
+static void emit_j(struct cg_state *cg, size_t label_idx)
+{
+    if (cg->jfix_count >= cg->jfix_cap) {
+        size_t nc = cg->jfix_cap == 0U ? 64U : cg->jfix_cap * 2U;
+        struct cg_jfix *nj = (struct cg_jfix *)realloc(cg->jfixes, nc * sizeof(*nj));
+        if (nj == NULL) { cg_err(cg, "out of memory"); return; }
+        cg->jfixes = nj;
+        cg->jfix_cap = nc;
+    }
+    cg->jfixes[cg->jfix_count++] = (struct cg_jfix){
+        .insn_off = cg->obj->text.len,
+        .label_idx = label_idx,
+    };
+    cg_emit_u32(cg, enc_j(R_ZERO, 0));
+    cg_asm(cg, "  j %s\n", cg->labels[label_idx].name);
+}
+
+/* Long-range conditional jumps (invert 1-insn branch over jal -> always +/- 1 MiB range). */
+static void emit_jz(struct cg_state *cg, uint32_t reg, size_t label_idx)
+{
+    cg_emit_u32(cg, enc_b(1U, reg, R_ZERO, 8)); /* bne reg, zero, +8 */
+    cg_asm(cg, "  bne %s, zero, .+8\n", rv_rname[reg]);
+    emit_j(cg, label_idx);
+}
+
+static void emit_jnz(struct cg_state *cg, uint32_t reg, size_t label_idx)
+{
+    cg_emit_u32(cg, enc_b(0U, reg, R_ZERO, 8)); /* beq reg, zero, +8 */
+    cg_asm(cg, "  beq %s, zero, .+8\n", rv_rname[reg]);
+    emit_j(cg, label_idx);
+}
+
+static void emit_jeq(struct cg_state *cg, uint32_t r1, uint32_t r2, size_t label_idx)
+{
+    cg_emit_u32(cg, enc_b(1U, r1, r2, 8)); /* bne r1, r2, +8 */
+    cg_asm(cg, "  bne %s, %s, .+8\n", rv_rname[r1], rv_rname[r2]);
+    emit_j(cg, label_idx);
+}
+
+static void emit_push(struct cg_state *cg, uint32_t reg)
+{
+    emit_addi(cg, R_SP, R_SP, -16);
+    emit_st_off(cg, 3U, R_SP, reg, 0);
+}
+
+static void emit_pop(struct cg_state *cg, uint32_t reg)
+{
+    emit_ld_off(cg, reg, 3U, R_SP, 0);
+    emit_addi(cg, R_SP, R_SP, 16);
+}
+
+static void emit_sym_addr(struct cg_state *cg, uint32_t rd, const char *sym_name, int64_t addend)
+{
+    cg_add_reloc(cg, C17_SEC_TEXT, C17_REL_ADDR_PAIR, sym_name, cg->obj->text.len, addend);
+    cg_emit_u32(cg, enc_u(0x17U, rd, 0)); /* auipc rd, 0 */
+    cg_emit_u32(cg, enc_i(0x13U, rd, 0U, rd, 0)); /* addi rd, rd, 0 (or patched to ld for extern) */
+    cg_asm(cg, "  la %s, %s\n", rv_rname[rd], sym_name);
+}
+
+static void emit_direct_call(struct cg_state *cg, const char *sym_name)
+{
+    cg_add_reloc(cg, C17_SEC_TEXT, C17_REL_CALL_PAIR, sym_name, cg->obj->text.len, 0);
+    cg_emit_u32(cg, enc_u(0x17U, R_T1, 0)); /* auipc t1, 0 */
+    cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0)); /* jalr ra, 0(t1) */
+    cg_asm(cg, "  call %s\n", sym_name);
+}
+
+/* ---------- Load / Store / Cast Helpers ---------- */
+
+static void cg_load_from_a0(struct cg_state *cg, const struct c17_type *ty)
+{
+    if (ty == NULL || ty->kind == TY_ARRAY || ty->kind == TY_FUNC
+        || ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_VOID) {
+        return; /* Address stays in a0 */
+    }
+    if (ty->kind == TY_BOOL || (ty->kind == TY_CHAR && ty->is_unsigned)) {
+        emit_ld_off(cg, R_A0, 4U, R_A0, 0); /* lbu */
+    } else if (ty->kind == TY_CHAR) {
+        emit_ld_off(cg, R_A0, 0U, R_A0, 0); /* lb */
+    } else if (ty->kind == TY_SHORT && ty->is_unsigned) {
+        emit_ld_off(cg, R_A0, 5U, R_A0, 0); /* lhu */
+    } else if (ty->kind == TY_SHORT) {
+        emit_ld_off(cg, R_A0, 1U, R_A0, 0); /* lh */
+    } else if (ty->kind == TY_INT && ty->is_unsigned) {
+        emit_ld_off(cg, R_A0, 6U, R_A0, 0); /* lwu */
+    } else if (ty->kind == TY_INT) {
+        emit_ld_off(cg, R_A0, 2U, R_A0, 0); /* lw */
+    } else {
+        emit_ld_off(cg, R_A0, 3U, R_A0, 0); /* ld */
+    }
+}
+
+/* Store value in a0 to address in t0. */
+static void cg_store_a0_to_t0(struct cg_state *cg, const struct c17_type *ty)
+{
+    if (ty == NULL || ty->kind == TY_VOID) return;
+    if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
+        /* Copy ty->size bytes from src(a0) to dst(t0). */
+        if (ty->size == 0U) return;
+        size_t l_loop = cg_new_label(cg, NULL);
+        size_t l_done = cg_new_label(cg, NULL);
+        emit_li(cg, R_T1, (int64_t)ty->size);
+        emit_addi(cg, R_T2, R_T0, 0); /* dst cursor */
+        emit_addi(cg, R_T3, R_A0, 0); /* src cursor */
+        cg_define_label(cg, l_loop);
+        emit_jz(cg, R_T1, l_done);
+        emit_ld_off(cg, R_T4, 4U, R_T3, 0); /* lbu t4, 0(t3) */
+        emit_st_off(cg, 0U, R_T2, R_T4, 0); /* sb t4, 0(t2) */
+        emit_addi(cg, R_T2, R_T2, 1);
+        emit_addi(cg, R_T3, R_T3, 1);
+        emit_addi(cg, R_T1, R_T1, -1);
+        emit_j(cg, l_loop);
+        cg_define_label(cg, l_done);
+        emit_addi(cg, R_A0, R_T0, 0);
+        return;
+    }
+    if (ty->kind == TY_BOOL) {
+        emit_sltiu(cg, R_A0, R_A0, 1);
+        emit_xori(cg, R_A0, R_A0, 1);
+        emit_st_off(cg, 0U, R_T0, R_A0, 0);
+    } else if (ty->size == 1U) {
+        emit_st_off(cg, 0U, R_T0, R_A0, 0); /* sb */
+    } else if (ty->size == 2U) {
+        emit_st_off(cg, 1U, R_T0, R_A0, 0); /* sh */
+    } else if (ty->size == 4U) {
+        emit_st_off(cg, 2U, R_T0, R_A0, 0); /* sw */
+    } else {
+        emit_st_off(cg, 3U, R_T0, R_A0, 0); /* sd */
+    }
+}
+
+static void cg_cast_a0(struct cg_state *cg, const struct c17_type *to)
+{
+    if (to == NULL || to->kind == TY_VOID) return;
+    if (to->kind == TY_BOOL) {
+        emit_sltiu(cg, R_A0, R_A0, 1);
+        emit_xori(cg, R_A0, R_A0, 1);
+    } else if (to->kind == TY_CHAR) {
+        if (to->is_unsigned) {
+            emit_andi(cg, R_A0, R_A0, 0xff);
+        } else {
+            emit_slli(cg, R_A0, R_A0, 56);
+            emit_srai(cg, R_A0, R_A0, 56);
+        }
+    } else if (to->kind == TY_SHORT) {
+        emit_slli(cg, R_A0, R_A0, 48);
+        if (to->is_unsigned) emit_srli(cg, R_A0, R_A0, 48);
+        else emit_srai(cg, R_A0, R_A0, 48);
+    } else if (to->kind == TY_INT) {
+        if (to->is_unsigned) {
+            emit_slli(cg, R_A0, R_A0, 32);
+            emit_srli(cg, R_A0, R_A0, 32);
+        } else {
+            emit_addiw(cg, R_A0, R_A0, 0); /* sext.w */
+        }
+    }
+}
+
+/* ---------- Expression & Statement Code Generation ---------- */
+
+static void cg_expr(struct cg_state *cg, const struct c17_node *n);
+static void cg_stmt(struct cg_state *cg, const struct c17_node *n);
+
+static void cg_addr(struct cg_state *cg, const struct c17_node *n)
+{
+    if (n == NULL) return;
+    switch (n->kind) {
+    case ND_VAR:
+        if (n->var->is_local) {
+            emit_add_imm(cg, R_A0, R_S0, (int64_t)n->var->stack_off, R_T0);
+        } else {
+            emit_sym_addr(cg, R_A0, n->var->name, 0);
+        }
+        return;
+    case ND_STR:
+        emit_sym_addr(cg, R_A0, n->str_label, 0);
+        return;
+    case ND_DEREF:
+        cg_expr(cg, n->lhs);
+        return;
+    case ND_MEMBER:
+        cg_addr(cg, n->lhs);
+        if (n->member != NULL && n->member->offset > 0U) {
+            emit_add_imm(cg, R_A0, R_A0, (int64_t)n->member->offset, R_T0);
+        }
+        return;
+    case ND_COMMA:
+        cg_expr(cg, n->lhs);
+        cg_addr(cg, n->rhs);
+        return;
+    default:
+        cg_err(cg, "expression is not an lvalue");
+        return;
+    }
+}
+
+static void cg_expr(struct cg_state *cg, const struct c17_node *n)
+{
+    if (n == NULL || cg->failed) return;
+
+    switch (n->kind) {
+    case ND_NUM:
+        emit_li(cg, R_A0, n->val);
+        return;
+    case ND_STR:
+        emit_sym_addr(cg, R_A0, n->str_label, 0);
+        return;
+    case ND_VAR:
+        cg_addr(cg, n);
+        cg_load_from_a0(cg, n->type);
+        return;
+    case ND_MEMBER:
+        cg_addr(cg, n);
+        cg_load_from_a0(cg, n->type);
+        return;
+    case ND_ADDR:
+        cg_addr(cg, n->lhs);
+        return;
+    case ND_DEREF:
+        cg_expr(cg, n->lhs);
+        cg_load_from_a0(cg, n->type);
+        return;
+    case ND_CAST:
+        cg_expr(cg, n->lhs);
+        cg_cast_a0(cg, n->type);
+        return;
+    case ND_NEG:
+        cg_expr(cg, n->lhs);
+        if (n->type->size == 4U) {
+            emit_op(cg, "subw", 0x3bU, R_A0, 0U, R_ZERO, R_A0, 0x20U);
+            if (n->type->is_unsigned) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, "sub", 0x33U, R_A0, 0U, R_ZERO, R_A0, 0x20U);
+        }
+        return;
+    case ND_BITNOT:
+        cg_expr(cg, n->lhs);
+        emit_xori(cg, R_A0, R_A0, -1);
+        if (n->type->size <= 4U) cg_cast_a0(cg, n->type);
+        return;
+    case ND_LOGNOT:
+        cg_expr(cg, n->lhs);
+        emit_sltiu(cg, R_A0, R_A0, 1);
+        return;
+    case ND_ASSIGN:
+        cg_addr(cg, n->lhs);
+        emit_push(cg, R_A0);
+        cg_expr(cg, n->rhs);
+        emit_pop(cg, R_T0);
+        cg_store_a0_to_t0(cg, n->lhs->type);
+        if (n->lhs->type->kind != TY_STRUCT && n->lhs->type->kind != TY_UNION) {
+            cg_cast_a0(cg, n->lhs->type);
+        }
+        return;
+    case ND_COMMA:
+        cg_expr(cg, n->lhs);
+        cg_expr(cg, n->rhs);
+        return;
+    case ND_LOGAND: {
+        size_t l_false = cg_new_label(cg, NULL);
+        size_t l_end = cg_new_label(cg, NULL);
+        cg_expr(cg, n->lhs);
+        emit_jz(cg, R_A0, l_false);
+        cg_expr(cg, n->rhs);
+        emit_jz(cg, R_A0, l_false);
+        emit_addi(cg, R_A0, R_ZERO, 1);
+        emit_j(cg, l_end);
+        cg_define_label(cg, l_false);
+        emit_addi(cg, R_A0, R_ZERO, 0);
+        cg_define_label(cg, l_end);
+        return;
+    }
+    case ND_LOGOR: {
+        size_t l_true = cg_new_label(cg, NULL);
+        size_t l_end = cg_new_label(cg, NULL);
+        cg_expr(cg, n->lhs);
+        emit_jnz(cg, R_A0, l_true);
+        cg_expr(cg, n->rhs);
+        emit_jnz(cg, R_A0, l_true);
+        emit_addi(cg, R_A0, R_ZERO, 0);
+        emit_j(cg, l_end);
+        cg_define_label(cg, l_true);
+        emit_addi(cg, R_A0, R_ZERO, 1);
+        cg_define_label(cg, l_end);
+        return;
+    }
+    case ND_TERNARY: {
+        size_t l_else = cg_new_label(cg, NULL);
+        size_t l_end = cg_new_label(cg, NULL);
+        cg_expr(cg, n->cond);
+        emit_jz(cg, R_A0, l_else);
+        cg_expr(cg, n->then_b);
+        emit_j(cg, l_end);
+        cg_define_label(cg, l_else);
+        cg_expr(cg, n->else_b);
+        cg_define_label(cg, l_end);
+        return;
+    }
+    case ND_STMT_EXPR:
+        for (const struct c17_node *s = n->body; s != NULL; s = s->next) {
+            cg_stmt(cg, s);
+        }
+        return;
+    case ND_VA_START: {
+        /* Set ap = s0 + va_area_off + cur_func->param_count * 8. */
+        cg_addr(cg, n->lhs);
+        emit_push(cg, R_A0);
+        int64_t off = (int64_t)cg->cur_func->va_area_off + (int64_t)(cg->cur_func->param_count * 8U);
+        emit_add_imm(cg, R_A0, R_S0, off, R_T0);
+        emit_pop(cg, R_T0);
+        emit_st_off(cg, 3U, R_T0, R_A0, 0);
+        return;
+    }
+    case ND_VA_ARG: {
+        /* Load current ap ptr, advance *ap += 8, then dereference old ptr as n->type. */
+        cg_addr(cg, n->lhs);
+        emit_addi(cg, R_T0, R_A0, 0);      /* t0 = &ap */
+        emit_ld_off(cg, R_A0, 3U, R_T0, 0); /* a0 = ap */
+        emit_addi(cg, R_T1, R_A0, 8);       /* t1 = ap + 8 */
+        emit_st_off(cg, 3U, R_T0, R_T1, 0); /* ap = t1 */
+        cg_load_from_a0(cg, n->type);
+        return;
+    }
+    case ND_CALL: {
+        const struct c17_node *arg_arr[16];
+        size_t argc = 0U;
+
+        for (const struct c17_node *a = n->args; a != NULL; a = a->next) {
+            if (argc >= 16U) {
+                cg_err(cg, "too many call arguments (max 16)");
+                return;
+            }
+            arg_arr[argc++] = a;
+        }
+        bool is_direct = (n->lhs->kind == ND_VAR && n->lhs->var != NULL && n->lhs->var->is_func);
+
+        /* Evaluate indirect callee pointer first if needed and push on stack. */
+        if (!is_direct) {
+            cg_expr(cg, n->lhs);
+            emit_push(cg, R_A0);
+        }
+        /* Evaluate all arguments and push each as a 16-byte stack slot. */
+        for (size_t i = 0U; i < argc; ++i) {
+            cg_expr(cg, arg_arr[i]);
+            emit_push(cg, R_A0);
+        }
+        /* Allocate aligned outgoing stack-arg block if argc > 8. */
+        size_t stack_args = argc > 8U ? (argc - 8U) : 0U;
+        size_t reg_args = argc < 8U ? argc : 8U;
+        int32_t out_bytes = (int32_t)(((stack_args * 8U) + 15U) & ~15U);
+
+        /* Pop evaluated args from our temp stack (in reverse order) into a0..a7 / temp buffer. */
+        /* Note: temp push layout from sp: arg[argc-1] at 0(sp), arg[argc-2] at 16(sp), ... */
+        /* Copy stack args (>8) into a newly reserved area below sp if needed, or pack in-place. */
+        if (stack_args == 0U) {
+            for (size_t i = reg_args; i > 0U; --i) {
+                emit_pop(cg, (uint32_t)(R_A0 + (i - 1U)));
+            }
+            if (!is_direct) {
+                emit_pop(cg, R_T1);
+            }
+            if (is_direct) {
+                emit_direct_call(cg, n->lhs->var->name);
+            } else {
+                cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
+                cg_asm(cg, "  jalr ra, 0(t1)\n");
+            }
+        } else {
+            /* Reserve out_bytes below current temp pushes, copy args[8..argc-1], load a0..a7. */
+            /* Move temp-pushed args into final frame: sp -= out_bytes, copy stack args, etc. */
+            /* Even cleaner: sp currently has argc * 16 bytes (+16 if indirect).
+             * Compute t2 = sp (start of pushed slots), allocate out_bytes below sp,
+             * copy arg[8+j] from t2 + (argc - 1 - (8+j))*16 to sp + 8*j,
+             * load a0..a7 from t2 + (argc - 1 - i)*16, load t1 if indirect, call, then restore sp! */
+            emit_addi(cg, R_T2, R_SP, 0);
+            emit_addi(cg, R_SP, R_SP, -out_bytes);
+            for (size_t j = 0U; j < stack_args; ++j) {
+                int32_t src_off = (int32_t)((argc - 1U - (8U + j)) * 16U);
+                emit_ld_off(cg, R_T0, 3U, R_T2, src_off);
+                emit_st_off(cg, 3U, R_SP, R_T0, (int32_t)(j * 8U));
+            }
+            for (size_t i = 0U; i < 8U; ++i) {
+                int32_t src_off = (int32_t)((argc - 1U - i) * 16U);
+                emit_ld_off(cg, (uint32_t)(R_A0 + i), 3U, R_T2, src_off);
+            }
+            if (!is_direct) {
+                emit_ld_off(cg, R_T1, 3U, R_T2, (int32_t)(argc * 16U));
+            }
+            if (is_direct) {
+                emit_direct_call(cg, n->lhs->var->name);
+            } else {
+                cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
+                cg_asm(cg, "  jalr ra, 0(t1)\n");
+            }
+            int32_t total_pop = out_bytes + (int32_t)((argc + (is_direct ? 0U : 1U)) * 16U);
+            emit_add_imm(cg, R_SP, R_SP, (int64_t)total_pop, R_T0);
+        }
+        return;
+    }
+    default:
+        break;
+    }
+
+    /* Binary arithmetic / bitwise / comparison operators: eval lhs -> push, eval rhs -> t1, pop -> t0. */
+    cg_expr(cg, n->lhs);
+    emit_push(cg, R_A0);
+    cg_expr(cg, n->rhs);
+    emit_addi(cg, R_T1, R_A0, 0);
+    emit_pop(cg, R_T0);
+
+    bool is32 = (n->type != NULL && n->type->size == 4U);
+    bool is_u = (n->type != NULL && n->type->is_unsigned);
+    bool cmp_u = (n->lhs->type != NULL && n->rhs->type != NULL)
+        && ((n->lhs->type->kind == TY_PTR || n->lhs->type->kind == TY_ARRAY)
+            || (n->rhs->type->kind == TY_PTR || n->rhs->type->kind == TY_ARRAY)
+            || (n->lhs->type->size >= 4U && n->lhs->type->is_unsigned)
+            || (n->rhs->type->size >= 4U && n->rhs->type->is_unsigned));
+    bool cmp_u32 = cmp_u
+        && n->lhs->type != NULL && n->rhs->type != NULL
+        && n->lhs->type->size <= 4U && n->rhs->type->size <= 4U
+        && n->lhs->type->kind != TY_PTR && n->lhs->type->kind != TY_ARRAY
+        && n->rhs->type->kind != TY_PTR && n->rhs->type->kind != TY_ARRAY;
+
+    if (cmp_u32 && (n->kind == ND_EQ || n->kind == ND_NE || n->kind == ND_LT || n->kind == ND_LE)) {
+        emit_slli(cg, R_T0, R_T0, 32);
+        emit_srli(cg, R_T0, R_T0, 32);
+        emit_slli(cg, R_T1, R_T1, 32);
+        emit_srli(cg, R_T1, R_T1, 32);
+    }
+
+    switch (n->kind) {
+    case ND_ADD:
+        if (is32) {
+            emit_op(cg, "addw", 0x3bU, R_A0, 0U, R_T0, R_T1, 0x00U);
+            if (is_u) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, "add", 0x33U, R_A0, 0U, R_T0, R_T1, 0x00U);
+        }
+        return;
+    case ND_SUB:
+        if (is32) {
+            emit_op(cg, "subw", 0x3bU, R_A0, 0U, R_T0, R_T1, 0x20U);
+            if (is_u) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, "sub", 0x33U, R_A0, 0U, R_T0, R_T1, 0x20U);
+        }
+        return;
+    case ND_MUL:
+        if (is32) {
+            emit_op(cg, "mulw", 0x3bU, R_A0, 0U, R_T0, R_T1, 0x01U);
+            if (is_u) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, "mul", 0x33U, R_A0, 0U, R_T0, R_T1, 0x01U);
+        }
+        return;
+    case ND_DIV:
+        if (is32) {
+            emit_op(cg, is_u ? "divuw" : "divw", 0x3bU, R_A0, is_u ? 5U : 4U, R_T0, R_T1, 0x01U);
+            if (is_u) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, is_u ? "divu" : "div", 0x33U, R_A0, is_u ? 5U : 4U, R_T0, R_T1, 0x01U);
+        }
+        return;
+    case ND_MOD:
+        if (is32) {
+            emit_op(cg, is_u ? "remuw" : "remw", 0x3bU, R_A0, is_u ? 7U : 6U, R_T0, R_T1, 0x01U);
+            if (is_u) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, is_u ? "remu" : "rem", 0x33U, R_A0, is_u ? 7U : 6U, R_T0, R_T1, 0x01U);
+        }
+        return;
+    case ND_SHL:
+        if (is32) {
+            emit_op(cg, "sllw", 0x3bU, R_A0, 1U, R_T0, R_T1, 0x00U);
+            if (is_u) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, "sll", 0x33U, R_A0, 1U, R_T0, R_T1, 0x00U);
+        }
+        return;
+    case ND_SHR:
+        if (is32) {
+            emit_op(cg, is_u ? "srlw" : "sraw", 0x3bU, R_A0, 5U, R_T0, R_T1, is_u ? 0x00U : 0x20U);
+            if (is_u) cg_cast_a0(cg, n->type);
+        } else {
+            emit_op(cg, is_u ? "srl" : "sra", 0x33U, R_A0, 5U, R_T0, R_T1, is_u ? 0x00U : 0x20U);
+        }
+        return;
+    case ND_BITAND:
+        emit_op(cg, "and", 0x33U, R_A0, 7U, R_T0, R_T1, 0x00U);
+        return;
+    case ND_BITXOR:
+        emit_op(cg, "xor", 0x33U, R_A0, 4U, R_T0, R_T1, 0x00U);
+        return;
+    case ND_BITOR:
+        emit_op(cg, "or", 0x33U, R_A0, 6U, R_T0, R_T1, 0x00U);
+        return;
+    case ND_EQ:
+        emit_op(cg, "xor", 0x33U, R_A0, 4U, R_T0, R_T1, 0x00U);
+        emit_sltiu(cg, R_A0, R_A0, 1);
+        return;
+    case ND_NE:
+        emit_op(cg, "xor", 0x33U, R_A0, 4U, R_T0, R_T1, 0x00U);
+        emit_op(cg, "sltu", 0x33U, R_A0, 3U, R_ZERO, R_A0, 0x00U);
+        return;
+    case ND_LT:
+        emit_op(cg, cmp_u ? "sltu" : "slt", 0x33U, R_A0, cmp_u ? 3U : 2U, R_T0, R_T1, 0x00U);
+        return;
+    case ND_LE:
+        emit_op(cg, cmp_u ? "sltu" : "slt", 0x33U, R_A0, cmp_u ? 3U : 2U, R_T1, R_T0, 0x00U);
+        emit_xori(cg, R_A0, R_A0, 1);
+        return;
+    default:
+        cg_err(cg, "unsupported expression node");
+        return;
+    }
+}
+
+static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
+{
+    if (n == NULL || cg->failed) return;
+
+    switch (n->kind) {
+    case ND_BLOCK:
+        for (const struct c17_node *s = n->body; s != NULL; s = s->next) {
+            cg_stmt(cg, s);
+        }
+        return;
+    case ND_EXPR_STMT:
+        cg_expr(cg, n->lhs);
+        return;
+    case ND_INIT_ZERO: {
+        size_t sz = n->type != NULL ? n->type->size : 0U;
+        if (sz == 0U || n->var == NULL) return;
+        size_t l_loop = cg_new_label(cg, NULL);
+        size_t l_done = cg_new_label(cg, NULL);
+        emit_add_imm(cg, R_T0, R_S0, (int64_t)n->var->stack_off, R_T2);
+        emit_li(cg, R_T1, (int64_t)sz);
+        cg_define_label(cg, l_loop);
+        emit_jz(cg, R_T1, l_done);
+        emit_st_off(cg, 0U, R_T0, R_ZERO, 0);
+        emit_addi(cg, R_T0, R_T0, 1);
+        emit_addi(cg, R_T1, R_T1, -1);
+        emit_j(cg, l_loop);
+        cg_define_label(cg, l_done);
+        return;
+    }
+    case ND_RETURN:
+        if (n->lhs != NULL) {
+            cg_expr(cg, n->lhs);
+            if (cg->cur_func->type != NULL && cg->cur_func->type->base != NULL) {
+                cg_cast_a0(cg, cg->cur_func->type->base);
+            }
+        }
+        emit_j(cg, cg->ret_lbl);
+        return;
+    case ND_IF: {
+        size_t l_else = cg_new_label(cg, NULL);
+        size_t l_end = cg_new_label(cg, NULL);
+        cg_expr(cg, n->cond);
+        emit_jz(cg, R_A0, l_else);
+        cg_stmt(cg, n->then_b);
+        emit_j(cg, l_end);
+        cg_define_label(cg, l_else);
+        if (n->else_b != NULL) {
+            cg_stmt(cg, n->else_b);
+        }
+        cg_define_label(cg, l_end);
+        return;
+    }
+    case ND_WHILE: {
+        size_t l_cond = cg_new_label(cg, NULL);
+        size_t l_end = cg_new_label(cg, NULL);
+        if (cg->loop_depth >= 64U) { cg_err(cg, "loop nesting too deep"); return; }
+        cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = l_cond, .has_cont = true};
+        cg_define_label(cg, l_cond);
+        cg_expr(cg, n->cond);
+        emit_jz(cg, R_A0, l_end);
+        cg_stmt(cg, n->body);
+        emit_j(cg, l_cond);
+        cg_define_label(cg, l_end);
+        --cg->loop_depth;
+        return;
+    }
+    case ND_DO_WHILE: {
+        size_t l_body = cg_new_label(cg, NULL);
+        size_t l_cond = cg_new_label(cg, NULL);
+        size_t l_end = cg_new_label(cg, NULL);
+        if (cg->loop_depth >= 64U) { cg_err(cg, "loop nesting too deep"); return; }
+        cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = l_cond, .has_cont = true};
+        cg_define_label(cg, l_body);
+        cg_stmt(cg, n->body);
+        cg_define_label(cg, l_cond);
+        cg_expr(cg, n->cond);
+        emit_jnz(cg, R_A0, l_body);
+        cg_define_label(cg, l_end);
+        --cg->loop_depth;
+        return;
+    }
+    case ND_FOR: {
+        size_t l_cond = cg_new_label(cg, NULL);
+        size_t l_cont = cg_new_label(cg, NULL);
+        size_t l_end = cg_new_label(cg, NULL);
+        if (cg->loop_depth >= 64U) { cg_err(cg, "loop nesting too deep"); return; }
+        if (n->init_b != NULL) cg_stmt(cg, n->init_b);
+        cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = l_cont, .has_cont = true};
+        cg_define_label(cg, l_cond);
+        if (n->cond != NULL) {
+            cg_expr(cg, n->cond);
+            emit_jz(cg, R_A0, l_end);
+        }
+        cg_stmt(cg, n->body);
+        cg_define_label(cg, l_cont);
+        if (n->inc_b != NULL) cg_expr(cg, n->inc_b);
+        emit_j(cg, l_cond);
+        cg_define_label(cg, l_end);
+        --cg->loop_depth;
+        return;
+    }
+    case ND_SWITCH: {
+        size_t l_end = cg_new_label(cg, NULL);
+        if (cg->loop_depth >= 64U) { cg_err(cg, "switch nesting too deep"); return; }
+        cg_expr(cg, n->cond);
+        for (const struct c17_node *c = n->cases; c != NULL; c = c->case_next) {
+            emit_li(cg, R_T0, c->val);
+            emit_jeq(cg, R_A0, R_T0, cg_case_label(cg, c->case_label_id));
+        }
+        if (n->default_case != NULL) {
+            emit_j(cg, cg_case_label(cg, n->default_case->case_label_id));
+        } else {
+            emit_j(cg, l_end);
+        }
+        cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = 0U, .has_cont = false};
+        cg_stmt(cg, n->body);
+        cg_define_label(cg, l_end);
+        --cg->loop_depth;
+        return;
+    }
+    case ND_CASE:
+    case ND_DEFAULT:
+        cg_define_label(cg, cg_case_label(cg, n->case_label_id));
+        cg_stmt(cg, n->body);
+        return;
+    case ND_BREAK:
+        if (cg->loop_depth == 0U) { cg_err(cg, "break outside loop/switch"); return; }
+        emit_j(cg, cg->loops[cg->loop_depth - 1U].break_lbl);
+        return;
+    case ND_CONTINUE:
+        for (size_t i = cg->loop_depth; i > 0U; --i) {
+            if (cg->loops[i - 1U].has_cont) {
+                emit_j(cg, cg->loops[i - 1U].cont_lbl);
+                return;
+            }
+        }
+        cg_err(cg, "continue outside loop");
+        return;
+    case ND_GOTO:
+        emit_j(cg, cg_user_label(cg, n->label_name));
+        return;
+    case ND_LABEL:
+        cg_define_label(cg, cg_user_label(cg, n->label_name));
+        cg_stmt(cg, n->body);
+        return;
+    default:
+        cg_err(cg, "unsupported statement node");
+        return;
+    }
+}
+
+/* ---------- Translation Unit Codegen ---------- */
+
+bool c17_codegen(
+    const struct c17_tu *tu,
+    struct c17_obj *obj_out,
+    struct c17_buf *asm_out,
+    char *err_buf,
+    size_t err_cap
+)
+{
+    memset(obj_out, 0, sizeof(*obj_out));
+    struct cg_state *cg = (struct cg_state *)calloc(1U, sizeof(*cg));
+
+    if (cg == NULL) {
+        return false;
+    }
+    cg->obj = obj_out;
+    cg->asm_out = asm_out;
+    cg->err_buf = err_buf;
+    cg->err_cap = err_cap;
+
+    /* 1. Emit .rodata string literals. */
+    if (tu->rodata != NULL) {
+        cg_asm(cg, ".section .rodata\n");
+    }
+    for (const struct c17_rodata_item *r = tu->rodata; r != NULL && !cg->failed; r = r->next) {
+        uint64_t off = obj_out->rodata.len;
+        (void)cg_get_or_add_sym(cg, r->label, C17_SEC_RODATA, C17_BIND_LOCAL, off, true);
+        if (!c17_buf_append(&obj_out->rodata, r->bytes, r->len)) {
+            cg_err(cg, "out of memory");
+        }
+        cg_asm(cg, "%s:\n  .asciz \"...\" # %zu bytes\n", r->label, r->len);
+    }
+
+    /* 2. Emit .data and .bss globals. */
+    for (const struct c17_var *g = tu->globals; g != NULL && !cg->failed; g = g->next) {
+        if (g->is_func || !g->is_defined) continue;
+        size_t sz = g->type->size > 0U ? g->type->size : 1U;
+        size_t al = g->type->align > 0U ? g->type->align : 1U;
+        uint8_t bind = g->is_static ? C17_BIND_LOCAL : C17_BIND_GLOBAL;
+
+        if (g->has_init) {
+            (void)c17_buf_align(&obj_out->data, al);
+            uint64_t off = obj_out->data.len;
+            (void)cg_get_or_add_sym(cg, g->name, C17_SEC_DATA, bind, off, true);
+            size_t copy_n = g->init_size < sz ? g->init_size : sz;
+            if (copy_n > 0U && !c17_buf_append(&obj_out->data, g->init_data, copy_n)) {
+                cg_err(cg, "out of memory");
+            }
+            if (sz > copy_n) {
+                for (size_t z = copy_n; z < sz; ++z) (void)c17_buf_putc(&obj_out->data, 0U);
+            }
+            for (const struct c17_grel *gr = g->init_relocs; gr != NULL; gr = gr->next) {
+                cg_add_reloc(cg, C17_SEC_DATA, C17_REL_ABS64, gr->sym_name, off + gr->offset, gr->addend);
+            }
+        } else {
+            uint64_t bss_al = al > 1U ? al : 1U;
+            uint64_t aligned = ((uint64_t)obj_out->bss_size + bss_al - 1U) & ~(bss_al - 1U);
+            (void)cg_get_or_add_sym(cg, g->name, C17_SEC_BSS, bind, aligned, true);
+            obj_out->bss_size = (uint32_t)(aligned + sz);
+        }
+    }
+
+    /* 3. Emit .text functions. */
+    cg_asm(cg, ".section .text\n");
+    for (const struct c17_func *fn = tu->funcs; fn != NULL && !cg->failed; fn = fn->next) {
+        (void)c17_buf_align(&obj_out->text, 4U);
+        uint64_t fn_off = obj_out->text.len;
+        uint8_t bind = fn->is_static ? C17_BIND_LOCAL : C17_BIND_GLOBAL;
+        (void)cg_get_or_add_sym(cg, fn->name, C17_SEC_TEXT, bind, fn_off, true);
+        if (!fn->is_static) cg_asm(cg, ".globl %s\n", fn->name);
+        cg_asm(cg, "%s:\n", fn->name);
+
+        cg->cur_func = fn;
+        cg->ret_lbl = cg_new_label(cg, NULL);
+
+        /* Prologue: save ra & s0, set s0 = caller sp, allocate frame. */
+        emit_addi(cg, R_SP, R_SP, -16);
+        emit_st_off(cg, 3U, R_SP, R_RA, 8);
+        emit_st_off(cg, 3U, R_SP, R_S0, 0);
+        emit_addi(cg, R_S0, R_SP, 16);
+        int extra_frame = fn->stack_size - 16;
+        if (extra_frame > 0) {
+            emit_add_imm(cg, R_SP, R_SP, -(int64_t)extra_frame, R_T0);
+        }
+        /* Variadic register save area: spill a0..a7 at [s0-80 .. s0-24]. */
+        if (fn->is_variadic) {
+            for (int r = 0; r < 8; ++r) {
+                emit_st_off(cg, 3U, R_S0, (uint32_t)(R_A0 + r), fn->va_area_off + r * 8);
+            }
+        }
+        /* Copy parameters into their local stack slots. */
+        for (size_t i = 0U; i < fn->param_count; ++i) {
+            struct c17_var *pv = fn->params[i];
+            emit_add_imm(cg, R_T0, R_S0, (int64_t)pv->stack_off, R_T2);
+            if (i < 8U) {
+                if (pv->type->size == 1U) emit_st_off(cg, 0U, R_T0, (uint32_t)(R_A0 + i), 0);
+                else if (pv->type->size == 2U) emit_st_off(cg, 1U, R_T0, (uint32_t)(R_A0 + i), 0);
+                else if (pv->type->size == 4U) emit_st_off(cg, 2U, R_T0, (uint32_t)(R_A0 + i), 0);
+                else emit_st_off(cg, 3U, R_T0, (uint32_t)(R_A0 + i), 0);
+            } else {
+                emit_ld_off(cg, R_T1, 3U, R_S0, (int32_t)((i - 8U) * 8U));
+                if (pv->type->size == 1U) emit_st_off(cg, 0U, R_T0, R_T1, 0);
+                else if (pv->type->size == 2U) emit_st_off(cg, 1U, R_T0, R_T1, 0);
+                else if (pv->type->size == 4U) emit_st_off(cg, 2U, R_T0, R_T1, 0);
+                else emit_st_off(cg, 3U, R_T0, R_T1, 0);
+            }
+        }
+
+        cg_stmt(cg, fn->body);
+
+        /* Default return 0 for main() per C17 5.1.2.2.3. */
+        if (strcmp(fn->name, "main") == 0) {
+            emit_addi(cg, R_A0, R_ZERO, 0);
+        }
+        cg_define_label(cg, cg->ret_lbl);
+        emit_addi(cg, R_SP, R_S0, -16);
+        emit_ld_off(cg, R_RA, 3U, R_SP, 8);
+        emit_ld_off(cg, R_S0, 3U, R_SP, 0);
+        emit_addi(cg, R_SP, R_SP, 16);
+        cg_emit_u32(cg, enc_i(0x67U, R_ZERO, 0U, R_RA, 0)); /* ret */
+        cg_asm(cg, "  ret\n");
+    }
+
+    /* 4. Patch all local jump targets in .text. */
+    for (size_t i = 0U; i < cg->jfix_count && !cg->failed; ++i) {
+        size_t lidx = cg->jfixes[i].label_idx;
+
+        if (lidx >= cg->lbl_count || !cg->labels[lidx].defined) {
+            char msg[128];
+            (void)snprintf(msg, sizeof(msg), "undefined label '%s'",
+                           lidx < cg->lbl_count ? cg->labels[lidx].name : "?");
+            cg_err(cg, msg);
+            break;
+        }
+        int64_t delta = (int64_t)cg->labels[lidx].offset - (int64_t)cg->jfixes[i].insn_off;
+
+        if (delta < -1048576LL || delta > 1048574LL) {
+            cg_err(cg, "branch target out of jal range");
+            break;
+        }
+        c17_write_u32(obj_out->text.data + cg->jfixes[i].insn_off, enc_j(R_ZERO, (int32_t)delta));
+    }
+
+    bool ok = !cg->failed;
+    for (size_t i = 0U; i < cg->lbl_count; ++i) free(cg->labels[i].name);
+    free(cg->labels);
+    free(cg->jfixes);
+    free(cg);
+    if (!ok) {
+        c17_obj_free(obj_out);
+    }
+    return ok;
+}

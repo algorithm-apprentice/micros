@@ -1,0 +1,2414 @@
+#include "user/posix_c17/c17_core.h"
+
+#include <ctype.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---------- Lexer Tokens ---------- */
+
+enum c17_tok_kind {
+    TK_EOF = 0,
+    TK_IDENT,
+    TK_NUM,
+    TK_STR,
+    TK_PUNCT,
+    /* Keywords */
+    KW_VOID,
+    KW_BOOL,
+    KW_CHAR,
+    KW_SHORT,
+    KW_INT,
+    KW_LONG,
+    KW_SIGNED,
+    KW_UNSIGNED,
+    KW_STRUCT,
+    KW_UNION,
+    KW_ENUM,
+    KW_TYPEDEF,
+    KW_STATIC,
+    KW_EXTERN,
+    KW_CONST,
+    KW_VOLATILE,
+    KW_RESTRICT,
+    KW_INLINE,
+    KW_REGISTER,
+    KW_AUTO,
+    KW_SIZEOF,
+    KW_ALIGNOF,
+    KW_IF,
+    KW_ELSE,
+    KW_WHILE,
+    KW_DO,
+    KW_FOR,
+    KW_SWITCH,
+    KW_CASE,
+    KW_DEFAULT,
+    KW_BREAK,
+    KW_CONTINUE,
+    KW_GOTO,
+    KW_RETURN,
+    KW_VA_START,
+    KW_VA_ARG,
+};
+
+struct c17_tok {
+    enum c17_tok_kind kind;
+    const char *pos;
+    size_t len;
+    int line;
+    int64_t ival;
+    bool is_unsigned;
+    bool is_long;
+    char *str_val;
+    size_t str_len;
+    struct c17_tok *next;
+};
+
+/* ---------- Parser Scopes & State ---------- */
+
+struct c17_sym_bind {
+    char *name;
+    struct c17_var *var;
+    struct c17_type *typedef_ty;
+    bool is_enum_const;
+    int64_t enum_val;
+    struct c17_sym_bind *next;
+};
+
+struct c17_tag_bind {
+    char *name;
+    struct c17_type *ty;
+    struct c17_tag_bind *next;
+};
+
+struct c17_scope {
+    struct c17_sym_bind *syms;
+    struct c17_tag_bind *tags;
+    struct c17_scope *parent;
+};
+
+struct c17_parser {
+    struct c17_tu *tu;
+    struct c17_tok *tok;
+    struct c17_tok *tok_head;
+    struct c17_scope *scope;
+    struct c17_func *cur_func;
+    struct c17_node *cur_switch;
+    int next_str_id;
+    int next_tmp_id;
+    int next_case_id;
+    char *err_buf;
+    size_t err_cap;
+    bool failed;
+
+    struct c17_type *ty_void;
+    struct c17_type *ty_bool;
+    struct c17_type *ty_char;
+    struct c17_type *ty_uchar;
+    struct c17_type *ty_short;
+    struct c17_type *ty_ushort;
+    struct c17_type *ty_int;
+    struct c17_type *ty_uint;
+    struct c17_type *ty_long;
+    struct c17_type *ty_ulong;
+};
+
+static void p_err(struct c17_parser *ps, const char *msg)
+{
+    if (!ps->failed && ps->err_buf != NULL && ps->err_cap > 0U) {
+        int ln = ps->tok != NULL ? ps->tok->line : 1;
+        (void)snprintf(ps->err_buf, ps->err_cap, "line %d: %s", ln, msg);
+    }
+    ps->failed = true;
+}
+
+static size_t align_sz(size_t v, size_t a)
+{
+    return a <= 1U ? v : ((v + a - 1U) & ~(a - 1U));
+}
+
+/* ---------- Type Constructors ---------- */
+
+static struct c17_type *new_type(
+    struct c17_parser *ps,
+    enum c17_type_kind kind,
+    size_t size,
+    size_t align,
+    bool is_unsigned
+)
+{
+    struct c17_type *t = (struct c17_type *)calloc(1U, sizeof(*t));
+
+    if (t == NULL) {
+        p_err(ps, "out of memory");
+        return ps->ty_int;
+    }
+    t->kind = kind;
+    t->size = size;
+    t->align = align;
+    t->is_unsigned = is_unsigned;
+    t->is_complete = (kind != TY_VOID);
+    t->arena_next = ps->tu->type_arena;
+    ps->tu->type_arena = t;
+    return t;
+}
+
+static struct c17_type *ptr_to(struct c17_parser *ps, struct c17_type *base)
+{
+    struct c17_type *t = new_type(ps, TY_PTR, 8U, 8U, true);
+    t->base = base;
+    return t;
+}
+
+static struct c17_type *array_of(struct c17_parser *ps, struct c17_type *base, size_t len, bool incomplete)
+{
+    struct c17_type *t = new_type(ps, TY_ARRAY, base->size * len, base->align, false);
+    t->base = base;
+    t->array_len = len;
+    t->array_incomplete = incomplete;
+    t->is_complete = !incomplete;
+    return t;
+}
+
+static struct c17_type *func_type(struct c17_parser *ps, struct c17_type *ret)
+{
+    struct c17_type *t = new_type(ps, TY_FUNC, 8U, 8U, false);
+    t->base = ret;
+    return t;
+}
+
+static bool ty_is_int(const struct c17_type *t)
+{
+    return t != NULL && (t->kind == TY_BOOL || t->kind == TY_CHAR || t->kind == TY_SHORT
+                         || t->kind == TY_INT || t->kind == TY_LONG);
+}
+
+static bool ty_is_ptr_like(const struct c17_type *t)
+{
+    return t != NULL && (t->kind == TY_PTR || t->kind == TY_ARRAY || t->kind == TY_FUNC);
+}
+
+static struct c17_type *ty_common(struct c17_parser *ps, struct c17_type *a, struct c17_type *b)
+{
+    if (a == NULL) return b;
+    if (b == NULL) return a;
+    if (a->kind == TY_PTR || a->kind == TY_ARRAY) return a;
+    if (b->kind == TY_PTR || b->kind == TY_ARRAY) return b;
+    if (a->size < 4U) a = ps->ty_int;
+    if (b->size < 4U) b = ps->ty_int;
+    if (a->size == 8U || b->size == 8U) {
+        if ((a->size == 8U && a->is_unsigned) || (b->size == 8U && b->is_unsigned)) {
+            return ps->ty_ulong;
+        }
+        return ps->ty_long;
+    }
+    if (a->is_unsigned || b->is_unsigned) {
+        return ps->ty_uint;
+    }
+    return ps->ty_int;
+}
+
+/* ---------- AST & Var Constructors ---------- */
+
+static struct c17_node *new_node(struct c17_parser *ps, enum c17_node_kind kind, struct c17_type *ty)
+{
+    struct c17_node *n = (struct c17_node *)calloc(1U, sizeof(*n));
+
+    if (n == NULL) {
+        p_err(ps, "out of memory");
+        return NULL;
+    }
+    n->kind = kind;
+    n->type = ty;
+    n->line = ps->tok != NULL ? ps->tok->line : 1;
+    n->arena_next = ps->tu->node_arena;
+    ps->tu->node_arena = n;
+    return n;
+}
+
+static struct c17_node *new_num(struct c17_parser *ps, int64_t val, struct c17_type *ty)
+{
+    struct c17_node *n = new_node(ps, ND_NUM, ty != NULL ? ty : ps->ty_int);
+    if (n != NULL) n->val = val;
+    return n;
+}
+
+static struct c17_node *new_cast(struct c17_parser *ps, struct c17_node *expr, struct c17_type *ty)
+{
+    struct c17_node *n = new_node(ps, ND_CAST, ty);
+    if (n != NULL) n->lhs = expr;
+    return n;
+}
+
+static struct c17_node *new_unary(
+    struct c17_parser *ps, enum c17_node_kind kind, struct c17_node *lhs, struct c17_type *ty
+)
+{
+    struct c17_node *n = new_node(ps, kind, ty);
+    if (n != NULL) n->lhs = lhs;
+    return n;
+}
+
+static struct c17_node *new_bin(
+    struct c17_parser *ps,
+    enum c17_node_kind kind,
+    struct c17_node *lhs,
+    struct c17_node *rhs,
+    struct c17_type *ty
+)
+{
+    struct c17_node *n = new_node(ps, kind, ty);
+    if (n != NULL) {
+        n->lhs = lhs;
+        n->rhs = rhs;
+    }
+    return n;
+}
+
+static struct c17_var *new_var(struct c17_parser *ps, const char *name, struct c17_type *ty)
+{
+    struct c17_var *v = (struct c17_var *)calloc(1U, sizeof(*v));
+
+    if (v == NULL) {
+        p_err(ps, "out of memory");
+        return NULL;
+    }
+    v->name = c17_strdup(name);
+    v->type = ty;
+    v->all_next = ps->tu->var_arena;
+    ps->tu->var_arena = v;
+    return v;
+}
+
+/* ---------- Scope Management ---------- */
+
+static void enter_scope(struct c17_parser *ps)
+{
+    struct c17_scope *sc = (struct c17_scope *)calloc(1U, sizeof(*sc));
+    if (sc == NULL) {
+        p_err(ps, "out of memory");
+        return;
+    }
+    sc->parent = ps->scope;
+    ps->scope = sc;
+}
+
+static void leave_scope(struct c17_parser *ps)
+{
+    struct c17_scope *sc = ps->scope;
+    if (sc == NULL) return;
+    ps->scope = sc->parent;
+    struct c17_sym_bind *sb = sc->syms;
+    while (sb != NULL) {
+        struct c17_sym_bind *nx = sb->next;
+        free(sb->name);
+        free(sb);
+        sb = nx;
+    }
+    struct c17_tag_bind *tb = sc->tags;
+    while (tb != NULL) {
+        struct c17_tag_bind *nx = tb->next;
+        free(tb->name);
+        free(tb);
+        tb = nx;
+    }
+    free(sc);
+}
+
+static struct c17_sym_bind *scope_find_sym(struct c17_parser *ps, const char *name, bool current_only)
+{
+    for (struct c17_scope *sc = ps->scope; sc != NULL; sc = current_only ? NULL : sc->parent) {
+        for (struct c17_sym_bind *sb = sc->syms; sb != NULL; sb = sb->next) {
+            if (strcmp(sb->name, name) == 0) {
+                return sb;
+            }
+        }
+    }
+    return NULL;
+}
+
+static struct c17_sym_bind *scope_add_sym(struct c17_parser *ps, const char *name)
+{
+    struct c17_sym_bind *sb = (struct c17_sym_bind *)calloc(1U, sizeof(*sb));
+    if (sb == NULL) {
+        p_err(ps, "out of memory");
+        return NULL;
+    }
+    sb->name = c17_strdup(name);
+    sb->next = ps->scope->syms;
+    ps->scope->syms = sb;
+    return sb;
+}
+
+static struct c17_type *scope_find_tag(struct c17_parser *ps, const char *name, bool current_only)
+{
+    for (struct c17_scope *sc = ps->scope; sc != NULL; sc = current_only ? NULL : sc->parent) {
+        for (struct c17_tag_bind *tb = sc->tags; tb != NULL; tb = tb->next) {
+            if (strcmp(tb->name, name) == 0) {
+                return tb->ty;
+            }
+        }
+    }
+    return NULL;
+}
+
+static void scope_add_tag(struct c17_parser *ps, const char *name, struct c17_type *ty)
+{
+    struct c17_tag_bind *tb = (struct c17_tag_bind *)calloc(1U, sizeof(*tb));
+    if (tb == NULL) {
+        p_err(ps, "out of memory");
+        return;
+    }
+    tb->name = c17_strdup(name);
+    tb->ty = ty;
+    tb->next = ps->scope->tags;
+    ps->scope->tags = tb;
+}
+
+/* ---------- Lexer ---------- */
+
+static enum c17_tok_kind keyword_kind(const char *s, size_t len)
+{
+    struct { const char *w; enum c17_tok_kind k; } kws[] = {
+        {"void", KW_VOID}, {"_Bool", KW_BOOL}, {"char", KW_CHAR},
+        {"short", KW_SHORT}, {"int", KW_INT}, {"long", KW_LONG},
+        {"signed", KW_SIGNED}, {"unsigned", KW_UNSIGNED},
+        {"struct", KW_STRUCT}, {"union", KW_UNION}, {"enum", KW_ENUM},
+        {"typedef", KW_TYPEDEF}, {"static", KW_STATIC}, {"extern", KW_EXTERN},
+        {"const", KW_CONST}, {"volatile", KW_VOLATILE}, {"restrict", KW_RESTRICT},
+        {"inline", KW_INLINE}, {"register", KW_REGISTER}, {"auto", KW_AUTO},
+        {"sizeof", KW_SIZEOF}, {"_Alignof", KW_ALIGNOF},
+        {"if", KW_IF}, {"else", KW_ELSE}, {"while", KW_WHILE}, {"do", KW_DO},
+        {"for", KW_FOR}, {"switch", KW_SWITCH}, {"case", KW_CASE},
+        {"default", KW_DEFAULT}, {"break", KW_BREAK}, {"continue", KW_CONTINUE},
+        {"goto", KW_GOTO}, {"return", KW_RETURN},
+        {"__builtin_va_start", KW_VA_START}, {"__builtin_va_arg", KW_VA_ARG},
+    };
+    for (size_t i = 0U; i < sizeof(kws) / sizeof(kws[0]); ++i) {
+        if (strlen(kws[i].w) == len && memcmp(kws[i].w, s, len) == 0) {
+            return kws[i].k;
+        }
+    }
+    return TK_IDENT;
+}
+
+static int lex_escape(const char **pp)
+{
+    const char *p = *pp;
+    int ch = (unsigned char)*p++;
+
+    if (ch == 'n') ch = '\n';
+    else if (ch == 't') ch = '\t';
+    else if (ch == 'r') ch = '\r';
+    else if (ch == 'a') ch = '\a';
+    else if (ch == 'b') ch = '\b';
+    else if (ch == 'f') ch = '\f';
+    else if (ch == 'v') ch = '\v';
+    else if (ch == '\\') ch = '\\';
+    else if (ch == '\'') ch = '\'';
+    else if (ch == '"') ch = '"';
+    else if (ch == 'x') {
+        int v = 0;
+        while (isxdigit((unsigned char)*p)) {
+            int d = isdigit((unsigned char)*p) ? (*p - '0') : (tolower((unsigned char)*p) - 'a' + 10);
+            v = (v << 4) | d;
+            ++p;
+        }
+        ch = v & 0xff;
+    } else if (ch >= '0' && ch <= '7') {
+        int v = ch - '0';
+        for (int i = 0; i < 2 && *p >= '0' && *p <= '7'; ++i) {
+            v = (v << 3) | (*p++ - '0');
+        }
+        ch = v & 0xff;
+    }
+    *pp = p;
+    return ch;
+}
+
+static struct c17_tok *tokenize(const char *src, char *err_buf, size_t err_cap)
+{
+    struct c17_tok head = {0};
+    struct c17_tok *cur = &head;
+    const char *p = src;
+    int line = 1;
+
+    while (*p != '\0') {
+        if (*p == '\n') { ++line; ++p; continue; }
+        if (isspace((unsigned char)*p)) { ++p; continue; }
+
+        struct c17_tok *t = (struct c17_tok *)calloc(1U, sizeof(*t));
+        if (t == NULL) goto fail;
+        t->pos = p;
+        t->line = line;
+
+        if (*p == '\'') {
+            ++p;
+            int ch = 0;
+            if (*p == '\\' && p[1] != '\0') {
+                ++p;
+                ch = lex_escape(&p);
+            } else if (*p != '\0') {
+                ch = (unsigned char)*p++;
+            }
+            if (*p != '\'') {
+                free(t);
+                if (err_buf != NULL && err_cap > 0U) (void)snprintf(err_buf, err_cap, "line %d: unterminated char literal", line);
+                goto fail;
+            }
+            ++p;
+            t->kind = TK_NUM;
+            t->ival = ch;
+            t->len = (size_t)(p - t->pos);
+            cur->next = t;
+            cur = t;
+            continue;
+        }
+        if (*p == '"') {
+            struct c17_buf sb = {0};
+            for (;;) {
+                ++p; /* skip opening '"' */
+                while (*p != '\0' && *p != '"') {
+                    if (*p == '\\' && p[1] != '\0') {
+                        ++p;
+                        int ch = lex_escape(&p);
+                        if (!c17_buf_putc(&sb, (uint8_t)ch)) { c17_buf_free(&sb); free(t); goto fail; }
+                    } else {
+                        if (*p == '\n') ++line;
+                        if (!c17_buf_putc(&sb, (uint8_t)*p++)) { c17_buf_free(&sb); free(t); goto fail; }
+                    }
+                }
+                if (*p != '"') {
+                    c17_buf_free(&sb);
+                    free(t);
+                    if (err_buf != NULL && err_cap > 0U) (void)snprintf(err_buf, err_cap, "line %d: unterminated string literal", line);
+                    goto fail;
+                }
+                ++p; /* skip closing '"' */
+                /* C17 adjacent string literal concatenation. */
+                const char *q = p;
+                int ql = line;
+                while (*q != '\0' && isspace((unsigned char)*q)) {
+                    if (*q == '\n') ++ql;
+                    ++q;
+                }
+                if (*q == '"') {
+                    p = q;
+                    line = ql;
+                    continue;
+                }
+                break;
+            }
+            if (!c17_buf_putc(&sb, 0U)) { c17_buf_free(&sb); free(t); goto fail; }
+            t->kind = TK_STR;
+            t->str_val = (char *)sb.data;
+            t->str_len = sb.len; /* includes NUL terminator */
+            t->len = (size_t)(p - t->pos);
+            cur->next = t;
+            cur = t;
+            continue;
+        }
+        if (isdigit((unsigned char)*p)) {
+            char *end = NULL;
+            unsigned long long uv = 0ULL;
+            if (p[0] == '0' && (p[1] == 'b' || p[1] == 'B')) {
+                p += 2;
+                while (*p == '0' || *p == '1') {
+                    uv = (uv << 1) | (unsigned long long)(*p++ - '0');
+                }
+            } else {
+                uv = strtoull(p, &end, 0);
+                p = end;
+            }
+            bool is_u = false;
+            bool is_l = false;
+            while (*p == 'u' || *p == 'U' || *p == 'l' || *p == 'L') {
+                if (*p == 'u' || *p == 'U') is_u = true;
+                else is_l = true;
+                ++p;
+            }
+            if (!is_l && !is_u && uv > 0x7fffffffULL) is_l = true;
+            if (!is_l && is_u && uv > 0xffffffffULL) is_l = true;
+            t->kind = TK_NUM;
+            t->ival = (int64_t)uv;
+            t->is_unsigned = is_u;
+            t->is_long = is_l;
+            t->len = (size_t)(p - t->pos);
+            cur->next = t;
+            cur = t;
+            continue;
+        }
+        if (isalpha((unsigned char)*p) || *p == '_') {
+            while (isalnum((unsigned char)*p) || *p == '_') ++p;
+            t->len = (size_t)(p - t->pos);
+            t->kind = keyword_kind(t->pos, t->len);
+            cur->next = t;
+            cur = t;
+            continue;
+        }
+        /* Multi-character punctuators */
+        static const char *const mults[] = {
+            "...", "<<=", ">>=",
+            "==", "!=", "<=", ">=", "&&", "||", "++", "--", "->", "<<", ">>",
+            "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=",
+        };
+        size_t plen = 1U;
+        for (size_t i = 0U; i < sizeof(mults) / sizeof(mults[0]); ++i) {
+            size_t ml = strlen(mults[i]);
+            if (strncmp(p, mults[i], ml) == 0) {
+                plen = ml;
+                break;
+            }
+        }
+        t->kind = TK_PUNCT;
+        t->len = plen;
+        p += plen;
+        cur->next = t;
+        cur = t;
+    }
+
+    struct c17_tok *eof = (struct c17_tok *)calloc(1U, sizeof(*eof));
+    if (eof == NULL) goto fail;
+    eof->kind = TK_EOF;
+    eof->line = line;
+    cur->next = eof;
+    return head.next;
+
+fail:
+    for (struct c17_tok *t = head.next; t != NULL; ) {
+        struct c17_tok *nx = t->next;
+        free(t->str_val);
+        free(t);
+        t = nx;
+    }
+    return NULL;
+}
+
+/* ---------- Token Helpers ---------- */
+
+static bool tok_eq(const struct c17_tok *t, const char *s)
+{
+    return t != NULL && t->kind == TK_PUNCT && strlen(s) == t->len && memcmp(t->pos, s, t->len) == 0;
+}
+
+static bool consume(struct c17_parser *ps, const char *s)
+{
+    if (tok_eq(ps->tok, s)) {
+        ps->tok = ps->tok->next;
+        return true;
+    }
+    return false;
+}
+
+static void expect(struct c17_parser *ps, const char *s)
+{
+    if (!consume(ps, s)) {
+        char msg[96];
+        (void)snprintf(msg, sizeof(msg), "expected '%s'", s);
+        p_err(ps, msg);
+    }
+}
+
+static char *tok_ident_dup(const struct c17_tok *t)
+{
+    return c17_strndup(t->pos, t->len);
+}
+
+static bool is_typename_tok(struct c17_parser *ps, const struct c17_tok *t)
+{
+    if (t == NULL) return false;
+    switch (t->kind) {
+    case KW_VOID: case KW_BOOL: case KW_CHAR: case KW_SHORT: case KW_INT:
+    case KW_LONG: case KW_SIGNED: case KW_UNSIGNED: case KW_STRUCT: case KW_UNION:
+    case KW_ENUM: case KW_TYPEDEF: case KW_STATIC: case KW_EXTERN:
+    case KW_CONST: case KW_VOLATILE: case KW_RESTRICT: case KW_INLINE:
+    case KW_REGISTER: case KW_AUTO:
+        return true;
+    case TK_IDENT: {
+        char *nm = tok_ident_dup(t);
+        struct c17_sym_bind *sb = nm != NULL ? scope_find_sym(ps, nm, false) : NULL;
+        free(nm);
+        return sb != NULL && sb->typedef_ty != NULL;
+    }
+    default:
+        return false;
+    }
+}
+
+/* ---------- Forward Declarations ---------- */
+
+static struct c17_node *parse_expr(struct c17_parser *ps);
+static struct c17_node *parse_assign(struct c17_parser *ps);
+static struct c17_node *parse_ternary(struct c17_parser *ps);
+static struct c17_node *parse_unary(struct c17_parser *ps);
+static struct c17_node *parse_stmt(struct c17_parser *ps);
+static struct c17_node *parse_compound_stmt(struct c17_parser *ps, bool create_scope);
+static struct c17_type *parse_declspec(struct c17_parser *ps, bool *is_typedef, bool *is_static, bool *is_extern);
+static struct c17_type *parse_declarator(struct c17_parser *ps, struct c17_type *base, char **name_out);
+static struct c17_type *parse_typename(struct c17_parser *ps);
+
+/* ---------- Constant Expression Evaluator ---------- */
+
+static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **sym_out)
+{
+    if (n == NULL) return false;
+    if (sym_out != NULL) *sym_out = NULL;
+
+    switch (n->kind) {
+    case ND_NUM:
+        *val_out = n->val;
+        return true;
+    case ND_STR:
+        if (sym_out != NULL) {
+            *sym_out = n->str_label;
+            *val_out = 0;
+            return true;
+        }
+        return false;
+    case ND_VAR:
+        if (sym_out != NULL && n->var != NULL && n->var->is_global
+            && (n->type->kind == TY_ARRAY || n->type->kind == TY_FUNC)) {
+            *sym_out = n->var->name;
+            *val_out = 0;
+            return true;
+        }
+        return false;
+    case ND_ADDR:
+        if (sym_out != NULL && n->lhs != NULL && n->lhs->kind == ND_VAR
+            && n->lhs->var != NULL && n->lhs->var->is_global) {
+            *sym_out = n->lhs->var->name;
+            *val_out = 0;
+            return true;
+        }
+        if (sym_out != NULL && n->lhs != NULL && n->lhs->kind == ND_MEMBER
+            && n->lhs->member != NULL) {
+            int64_t bv = 0;
+            if (eval_const_expr(n->lhs->lhs, &bv, sym_out)) {
+                *val_out = bv + (int64_t)n->lhs->member->offset;
+                return true;
+            }
+        }
+        return false;
+    case ND_CAST: {
+        int64_t v = 0;
+        const char *s = NULL;
+        if (!eval_const_expr(n->lhs, &v, &s)) return false;
+        if (s != NULL) {
+            if (sym_out != NULL && n->type->size == 8U) {
+                *sym_out = s;
+                *val_out = v;
+                return true;
+            }
+            return false;
+        }
+        if (n->type->kind == TY_BOOL) v = (v != 0) ? 1 : 0;
+        else if (n->type->kind == TY_CHAR) v = n->type->is_unsigned ? (int64_t)(uint8_t)v : (int64_t)(int8_t)v;
+        else if (n->type->kind == TY_SHORT) v = n->type->is_unsigned ? (int64_t)(uint16_t)v : (int64_t)(int16_t)v;
+        else if (n->type->kind == TY_INT) v = n->type->is_unsigned ? (int64_t)(uint32_t)v : (int64_t)(int32_t)v;
+        *val_out = v;
+        return true;
+    }
+    case ND_NEG: {
+        int64_t v = 0;
+        if (!eval_const_expr(n->lhs, &v, NULL)) return false;
+        *val_out = -(int64_t)(uint64_t)v;
+        return true;
+    }
+    case ND_BITNOT: {
+        int64_t v = 0;
+        if (!eval_const_expr(n->lhs, &v, NULL)) return false;
+        *val_out = ~(int64_t)(uint64_t)v;
+        return true;
+    }
+    case ND_LOGNOT: {
+        int64_t v = 0;
+        if (!eval_const_expr(n->lhs, &v, NULL)) return false;
+        *val_out = v == 0 ? 1 : 0;
+        return true;
+    }
+    case ND_ADD:
+    case ND_SUB: {
+        int64_t l = 0, r = 0;
+        const char *ls = NULL, *rs = NULL;
+        if (!eval_const_expr(n->lhs, &l, sym_out != NULL ? &ls : NULL)) return false;
+        if (!eval_const_expr(n->rhs, &r, NULL)) return false;
+        if (ls != NULL && sym_out != NULL) {
+            *sym_out = ls;
+            *val_out = n->kind == ND_ADD ? (l + r) : (l - r);
+            return true;
+        }
+        (void)rs;
+        *val_out = n->kind == ND_ADD ? (int64_t)((uint64_t)l + (uint64_t)r)
+                                     : (int64_t)((uint64_t)l - (uint64_t)r);
+        return true;
+    }
+    case ND_MUL: case ND_DIV: case ND_MOD: case ND_SHL: case ND_SHR:
+    case ND_LT: case ND_LE: case ND_EQ: case ND_NE:
+    case ND_BITAND: case ND_BITXOR: case ND_BITOR: case ND_LOGAND: case ND_LOGOR: {
+        int64_t l = 0, r = 0;
+        if (!eval_const_expr(n->lhs, &l, NULL) || !eval_const_expr(n->rhs, &r, NULL)) return false;
+        switch (n->kind) {
+        case ND_MUL: *val_out = (int64_t)((uint64_t)l * (uint64_t)r); return true;
+        case ND_DIV: if (r == 0) return false; *val_out = n->type->is_unsigned ? (int64_t)((uint64_t)l / (uint64_t)r) : (l / r); return true;
+        case ND_MOD: if (r == 0) return false; *val_out = n->type->is_unsigned ? (int64_t)((uint64_t)l % (uint64_t)r) : (l % r); return true;
+        case ND_SHL: *val_out = (int64_t)((uint64_t)l << ((uint64_t)r & 63U)); return true;
+        case ND_SHR: *val_out = n->type->is_unsigned ? (int64_t)((uint64_t)l >> ((uint64_t)r & 63U)) : (l >> ((uint64_t)r & 63U)); return true;
+        case ND_LT: *val_out = n->lhs->type->is_unsigned ? ((uint64_t)l < (uint64_t)r) : (l < r); return true;
+        case ND_LE: *val_out = n->lhs->type->is_unsigned ? ((uint64_t)l <= (uint64_t)r) : (l <= r); return true;
+        case ND_EQ: *val_out = (l == r); return true;
+        case ND_NE: *val_out = (l != r); return true;
+        case ND_BITAND: *val_out = l & r; return true;
+        case ND_BITXOR: *val_out = l ^ r; return true;
+        case ND_BITOR: *val_out = l | r; return true;
+        case ND_LOGAND: *val_out = (l && r) ? 1 : 0; return true;
+        case ND_LOGOR: *val_out = (l || r) ? 1 : 0; return true;
+        default: return false;
+        }
+    }
+    case ND_TERNARY: {
+        int64_t c = 0;
+        if (!eval_const_expr(n->cond, &c, NULL)) return false;
+        return eval_const_expr(c ? n->then_b : n->else_b, val_out, sym_out);
+    }
+    default:
+        return false;
+    }
+}
+
+static int64_t parse_const_int(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_ternary(ps);
+    int64_t v = 0;
+
+    if (!eval_const_expr(n, &v, NULL)) {
+        p_err(ps, "expected integer constant expression");
+        return 0;
+    }
+    return v;
+}
+
+/* ---------- String Literal Pool ---------- */
+
+static char *add_rodata_string(struct c17_parser *ps, const uint8_t *bytes, size_t len)
+{
+    char lbl[32];
+    (void)snprintf(lbl, sizeof(lbl), ".Lstr_%d", ps->next_str_id++);
+    struct c17_rodata_item *it = (struct c17_rodata_item *)calloc(1U, sizeof(*it));
+
+    if (it == NULL) {
+        p_err(ps, "out of memory");
+        return NULL;
+    }
+    it->label = c17_strdup(lbl);
+    it->bytes = (uint8_t *)malloc(len);
+    if (it->label == NULL || it->bytes == NULL) {
+        free(it->label);
+        free(it->bytes);
+        free(it);
+        p_err(ps, "out of memory");
+        return NULL;
+    }
+    memcpy(it->bytes, bytes, len);
+    it->len = len;
+    it->next = ps->tu->rodata;
+    ps->tu->rodata = it;
+    return it->label;
+}
+
+/* ---------- Struct / Union / Enum Parsing ---------- */
+
+static struct c17_type *parse_struct_union(struct c17_parser *ps, bool is_union)
+{
+    ps->tok = ps->tok->next; /* consume struct/union */
+    char *tag = NULL;
+
+    if (ps->tok->kind == TK_IDENT) {
+        tag = tok_ident_dup(ps->tok);
+        ps->tok = ps->tok->next;
+    }
+    if (!tok_eq(ps->tok, "{")) {
+        if (tag == NULL) {
+            p_err(ps, "anonymous struct/union missing body");
+            return ps->ty_int;
+        }
+        struct c17_type *found = scope_find_tag(ps, tag, false);
+        if (found != NULL) {
+            free(tag);
+            return found;
+        }
+        /* Forward declaration of incomplete tag in current scope. */
+        struct c17_type *ty = new_type(ps, is_union ? TY_UNION : TY_STRUCT, 0U, 1U, false);
+        ty->tag = tag;
+        ty->is_complete = false;
+        scope_add_tag(ps, tag, ty);
+        return ty;
+    }
+
+    struct c17_type *ty = NULL;
+    if (tag != NULL) {
+        ty = scope_find_tag(ps, tag, true);
+        if (ty == NULL) {
+            ty = new_type(ps, is_union ? TY_UNION : TY_STRUCT, 0U, 1U, false);
+            ty->tag = tag;
+            ty->is_complete = false;
+            scope_add_tag(ps, tag, ty);
+        } else {
+            free(tag);
+        }
+    } else {
+        ty = new_type(ps, is_union ? TY_UNION : TY_STRUCT, 0U, 1U, false);
+        ty->is_complete = false;
+    }
+
+    expect(ps, "{");
+    struct c17_member mhead = {0};
+    struct c17_member *mcur = &mhead;
+    size_t offset = 0U;
+    size_t max_align = 1U;
+    size_t max_size = 0U;
+
+    while (!ps->failed && ps->tok->kind != TK_EOF && !tok_eq(ps->tok, "}")) {
+        struct c17_type *base = parse_declspec(ps, NULL, NULL, NULL);
+        bool first = true;
+
+        while (!ps->failed && !consume(ps, ";")) {
+            if (!first) expect(ps, ",");
+            first = false;
+            char *mname = NULL;
+            struct c17_type *mty = parse_declarator(ps, base, &mname);
+            struct c17_member *m = (struct c17_member *)calloc(1U, sizeof(*m));
+
+            if (m == NULL) {
+                free(mname);
+                p_err(ps, "out of memory");
+                break;
+            }
+            m->name = mname;
+            m->type = mty;
+            size_t ma = mty->align > 0U ? mty->align : 1U;
+            if (ma > max_align) max_align = ma;
+            if (is_union) {
+                m->offset = 0U;
+                if (mty->size > max_size) max_size = mty->size;
+            } else {
+                offset = align_sz(offset, ma);
+                m->offset = offset;
+                offset += mty->size;
+            }
+            mcur->next = m;
+            mcur = m;
+        }
+    }
+    expect(ps, "}");
+    ty->members = mhead.next;
+    ty->align = max_align;
+    ty->size = align_sz(is_union ? max_size : offset, max_align);
+    ty->is_complete = true;
+    return ty;
+}
+
+static struct c17_type *parse_enum(struct c17_parser *ps)
+{
+    ps->tok = ps->tok->next; /* consume enum */
+    if (ps->tok->kind == TK_IDENT) {
+        ps->tok = ps->tok->next;
+    }
+    if (consume(ps, "{")) {
+        int64_t val = 0;
+
+        while (!ps->failed && ps->tok->kind != TK_EOF && !tok_eq(ps->tok, "}")) {
+            if (ps->tok->kind != TK_IDENT) {
+                p_err(ps, "expected enumerator name");
+                break;
+            }
+            char *ename = tok_ident_dup(ps->tok);
+            ps->tok = ps->tok->next;
+            if (consume(ps, "=")) {
+                val = parse_const_int(ps);
+            }
+            struct c17_sym_bind *sb = scope_add_sym(ps, ename);
+            if (sb != NULL) {
+                sb->is_enum_const = true;
+                sb->enum_val = val;
+            }
+            free(ename);
+            ++val;
+            if (!consume(ps, ",")) break;
+        }
+        expect(ps, "}");
+    }
+    return ps->ty_int;
+}
+
+/* ---------- Declaration Specifiers & Declarators ---------- */
+
+static struct c17_type *parse_declspec(
+    struct c17_parser *ps,
+    bool *is_typedef,
+    bool *is_static,
+    bool *is_extern
+)
+{
+    enum {
+        SPEC_VOID = 1 << 0,
+        SPEC_BOOL = 1 << 2,
+        SPEC_CHAR = 1 << 4,
+        SPEC_SHORT = 1 << 6,
+        SPEC_INT = 1 << 8,
+        SPEC_LONG = 1 << 10,
+        SPEC_SIGNED = 1 << 14,
+        SPEC_UNSIGNED = 1 << 16,
+    };
+    int counter = 0;
+    struct c17_type *ty = ps->ty_int;
+    bool got_user_ty = false;
+
+    if (is_typedef != NULL) *is_typedef = false;
+    if (is_static != NULL) *is_static = false;
+    if (is_extern != NULL) *is_extern = false;
+
+    while (!ps->failed && is_typename_tok(ps, ps->tok)) {
+        enum c17_tok_kind k = ps->tok->kind;
+
+        if (k == KW_TYPEDEF) { if (is_typedef != NULL) *is_typedef = true; ps->tok = ps->tok->next; continue; }
+        if (k == KW_STATIC) { if (is_static != NULL) *is_static = true; ps->tok = ps->tok->next; continue; }
+        if (k == KW_EXTERN) { if (is_extern != NULL) *is_extern = true; ps->tok = ps->tok->next; continue; }
+        if (k == KW_CONST || k == KW_VOLATILE || k == KW_RESTRICT || k == KW_INLINE
+            || k == KW_REGISTER || k == KW_AUTO) {
+            ps->tok = ps->tok->next;
+            continue;
+        }
+        if (got_user_ty || (counter != 0 && k == TK_IDENT)) {
+            break;
+        }
+        if (k == KW_STRUCT) { ty = parse_struct_union(ps, false); got_user_ty = true; continue; }
+        if (k == KW_UNION) { ty = parse_struct_union(ps, true); got_user_ty = true; continue; }
+        if (k == KW_ENUM) { ty = parse_enum(ps); got_user_ty = true; continue; }
+        if (k == TK_IDENT) {
+            char *nm = tok_ident_dup(ps->tok);
+            struct c17_sym_bind *sb = scope_find_sym(ps, nm, false);
+            free(nm);
+            if (sb != NULL && sb->typedef_ty != NULL) {
+                ty = sb->typedef_ty;
+                got_user_ty = true;
+                ps->tok = ps->tok->next;
+                continue;
+            }
+            break;
+        }
+        if (k == KW_VOID) counter += SPEC_VOID;
+        else if (k == KW_BOOL) counter += SPEC_BOOL;
+        else if (k == KW_CHAR) counter += SPEC_CHAR;
+        else if (k == KW_SHORT) counter += SPEC_SHORT;
+        else if (k == KW_INT) counter += SPEC_INT;
+        else if (k == KW_LONG) counter += SPEC_LONG;
+        else if (k == KW_SIGNED) counter += SPEC_SIGNED;
+        else if (k == KW_UNSIGNED) counter += SPEC_UNSIGNED;
+        ps->tok = ps->tok->next;
+    }
+
+    if (!got_user_ty) {
+        if (counter == SPEC_VOID) ty = ps->ty_void;
+        else if (counter == SPEC_BOOL) ty = ps->ty_bool;
+        else if (counter == SPEC_CHAR || counter == (SPEC_SIGNED + SPEC_CHAR)) ty = ps->ty_char;
+        else if (counter == (SPEC_UNSIGNED + SPEC_CHAR)) ty = ps->ty_uchar;
+        else if (counter == SPEC_SHORT || counter == (SPEC_SHORT + SPEC_INT)
+                 || counter == (SPEC_SIGNED + SPEC_SHORT) || counter == (SPEC_SIGNED + SPEC_SHORT + SPEC_INT))
+            ty = ps->ty_short;
+        else if (counter == (SPEC_UNSIGNED + SPEC_SHORT) || counter == (SPEC_UNSIGNED + SPEC_SHORT + SPEC_INT))
+            ty = ps->ty_ushort;
+        else if (counter == 0 || counter == SPEC_INT || counter == SPEC_SIGNED || counter == (SPEC_SIGNED + SPEC_INT))
+            ty = ps->ty_int;
+        else if (counter == SPEC_UNSIGNED || counter == (SPEC_UNSIGNED + SPEC_INT))
+            ty = ps->ty_uint;
+        else if (counter == SPEC_LONG || counter == (SPEC_LONG + SPEC_INT)
+                 || counter == (2 * SPEC_LONG) || counter == (2 * SPEC_LONG + SPEC_INT)
+                 || counter == (SPEC_SIGNED + SPEC_LONG) || counter == (SPEC_SIGNED + SPEC_LONG + SPEC_INT)
+                 || counter == (SPEC_SIGNED + 2 * SPEC_LONG) || counter == (SPEC_SIGNED + 2 * SPEC_LONG + SPEC_INT))
+            ty = ps->ty_long;
+        else if (counter == (SPEC_UNSIGNED + SPEC_LONG) || counter == (SPEC_UNSIGNED + SPEC_LONG + SPEC_INT)
+                 || counter == (SPEC_UNSIGNED + 2 * SPEC_LONG) || counter == (SPEC_UNSIGNED + 2 * SPEC_LONG + SPEC_INT))
+            ty = ps->ty_ulong;
+        else {
+            p_err(ps, "invalid type specifier combination");
+            ty = ps->ty_int;
+        }
+    }
+    return ty;
+}
+
+static struct c17_type *parse_type_suffix(struct c17_parser *ps, struct c17_type *base)
+{
+    if (consume(ps, "(")) {
+        struct c17_type *ft = func_type(ps, base);
+        struct c17_param head = {0};
+        struct c17_param *cur = &head;
+
+        if (!consume(ps, ")")) {
+            if (ps->tok->kind == KW_VOID && tok_eq(ps->tok->next, ")")) {
+                ps->tok = ps->tok->next->next;
+            } else {
+                for (;;) {
+                    if (consume(ps, "...")) {
+                        ft->is_variadic = true;
+                        expect(ps, ")");
+                        break;
+                    }
+                    struct c17_type *pb = parse_declspec(ps, NULL, NULL, NULL);
+                    char *pname = NULL;
+                    struct c17_type *pty = parse_declarator(ps, pb, &pname);
+
+                    if (pty->kind == TY_ARRAY) {
+                        pty = ptr_to(ps, pty->base);
+                    } else if (pty->kind == TY_FUNC) {
+                        pty = ptr_to(ps, pty);
+                    }
+                    struct c17_param *pm = (struct c17_param *)calloc(1U, sizeof(*pm));
+                    if (pm != NULL) {
+                        pm->name = pname;
+                        pm->type = pty;
+                        cur->next = pm;
+                        cur = pm;
+                    } else {
+                        free(pname);
+                    }
+                    if (consume(ps, ")")) break;
+                    expect(ps, ",");
+                    if (ps->failed) break;
+                }
+            }
+        }
+        ft->params = head.next;
+        return ft;
+    }
+    if (consume(ps, "[")) {
+        bool inc = false;
+        size_t len = 0U;
+
+        if (consume(ps, "]")) {
+            inc = true;
+        } else {
+            int64_t n = parse_const_int(ps);
+            if (n < 0) {
+                p_err(ps, "negative array size");
+                n = 0;
+            }
+            len = (size_t)n;
+            expect(ps, "]");
+        }
+        struct c17_type *inner = parse_type_suffix(ps, base);
+        return array_of(ps, inner, len, inc);
+    }
+    return base;
+}
+
+static struct c17_type *parse_pointers(struct c17_parser *ps, struct c17_type *base)
+{
+    while (consume(ps, "*")) {
+        base = ptr_to(ps, base);
+        while (ps->tok->kind == KW_CONST || ps->tok->kind == KW_VOLATILE || ps->tok->kind == KW_RESTRICT) {
+            ps->tok = ps->tok->next;
+        }
+    }
+    return base;
+}
+
+/* Supports nested declarators like int (*fp)(int, int) and int (*a)[4]! */
+static struct c17_type *parse_declarator(struct c17_parser *ps, struct c17_type *base, char **name_out)
+{
+    base = parse_pointers(ps, base);
+    if (consume(ps, "(")) {
+        struct c17_tok *start = ps->tok;
+        struct c17_type dummy = {0};
+        char *ignored = NULL;
+        (void)parse_declarator(ps, &dummy, &ignored);
+        free(ignored);
+        expect(ps, ")");
+        struct c17_type *outer = parse_type_suffix(ps, base);
+        struct c17_tok *after = ps->tok;
+        ps->tok = start;
+        struct c17_type *full = parse_declarator(ps, outer, name_out);
+        ps->tok = after;
+        return full;
+    }
+    if (name_out != NULL) {
+        if (ps->tok->kind == TK_IDENT) {
+            *name_out = tok_ident_dup(ps->tok);
+            ps->tok = ps->tok->next;
+        } else {
+            *name_out = NULL;
+        }
+    } else if (ps->tok->kind == TK_IDENT) {
+        ps->tok = ps->tok->next;
+    }
+    return parse_type_suffix(ps, base);
+}
+
+static struct c17_type *parse_typename(struct c17_parser *ps)
+{
+    struct c17_type *base = parse_declspec(ps, NULL, NULL, NULL);
+    return parse_declarator(ps, base, NULL);
+}
+
+/* ---------- Expression Construction Helpers ---------- */
+
+static struct c17_node *make_add(struct c17_parser *ps, struct c17_node *l, struct c17_node *r)
+{
+    if (ty_is_int(l->type) && ty_is_int(r->type)) {
+        struct c17_type *ct = ty_common(ps, l->type, r->type);
+        return new_bin(ps, ND_ADD, l, r, ct);
+    }
+    if (ty_is_int(l->type) && (r->type->kind == TY_PTR || r->type->kind == TY_ARRAY)) {
+        struct c17_node *tmp = l;
+        l = r;
+        r = tmp;
+    }
+    if (l->type->kind == TY_PTR || l->type->kind == TY_ARRAY) {
+        struct c17_type *pt = ptr_to(ps, l->type->base);
+        size_t sz = l->type->base->size > 0U ? l->type->base->size : 1U;
+        struct c17_node *idx = new_cast(ps, r, ps->ty_long);
+        if (sz > 1U) {
+            idx = new_bin(ps, ND_MUL, idx, new_num(ps, (int64_t)sz, ps->ty_long), ps->ty_long);
+        }
+        return new_bin(ps, ND_ADD, l, idx, pt);
+    }
+    p_err(ps, "invalid operands to '+'");
+    return new_num(ps, 0, ps->ty_int);
+}
+
+static struct c17_node *make_sub(struct c17_parser *ps, struct c17_node *l, struct c17_node *r)
+{
+    if (ty_is_int(l->type) && ty_is_int(r->type)) {
+        struct c17_type *ct = ty_common(ps, l->type, r->type);
+        return new_bin(ps, ND_SUB, l, r, ct);
+    }
+    if ((l->type->kind == TY_PTR || l->type->kind == TY_ARRAY) && ty_is_int(r->type)) {
+        struct c17_type *pt = ptr_to(ps, l->type->base);
+        size_t sz = l->type->base->size > 0U ? l->type->base->size : 1U;
+        struct c17_node *idx = new_cast(ps, r, ps->ty_long);
+        if (sz > 1U) {
+            idx = new_bin(ps, ND_MUL, idx, new_num(ps, (int64_t)sz, ps->ty_long), ps->ty_long);
+        }
+        return new_bin(ps, ND_SUB, l, idx, pt);
+    }
+    if ((l->type->kind == TY_PTR || l->type->kind == TY_ARRAY)
+        && (r->type->kind == TY_PTR || r->type->kind == TY_ARRAY)) {
+        size_t sz = l->type->base->size > 0U ? l->type->base->size : 1U;
+        struct c17_node *diff = new_bin(ps, ND_SUB, l, r, ps->ty_long);
+        if (sz > 1U) {
+            diff = new_bin(ps, ND_DIV, diff, new_num(ps, (int64_t)sz, ps->ty_long), ps->ty_long);
+        }
+        return diff;
+    }
+    p_err(ps, "invalid operands to '-'");
+    return new_num(ps, 0, ps->ty_int);
+}
+
+static struct c17_var *add_local_var(struct c17_parser *ps, const char *name, struct c17_type *ty)
+{
+    struct c17_var *v = new_var(ps, name, ty);
+    if (v == NULL) return NULL;
+    v->is_local = true;
+    v->next = ps->cur_func->locals;
+    ps->cur_func->locals = v;
+    return v;
+}
+
+static struct c17_var *new_temp_local(struct c17_parser *ps, struct c17_type *ty)
+{
+    char nb[32];
+    (void)snprintf(nb, sizeof(nb), ".Ltmp_%d", ps->next_tmp_id++);
+    return add_local_var(ps, nb, ty);
+}
+
+/* Lower lhs op= rhs via a single-evaluation temp pointer statement expression. */
+static struct c17_node *make_compound_assign(
+    struct c17_parser *ps,
+    enum c17_node_kind op,
+    struct c17_node *lhs,
+    struct c17_node *rhs
+)
+{
+    struct c17_type *pt = ptr_to(ps, lhs->type);
+    struct c17_var *tv = new_temp_local(ps, pt);
+    struct c17_node *tvar1 = new_node(ps, ND_VAR, pt);
+    struct c17_node *tvar2 = new_node(ps, ND_VAR, pt);
+    struct c17_node *tvar3 = new_node(ps, ND_VAR, pt);
+
+    tvar1->var = tv;
+    tvar2->var = tv;
+    tvar3->var = tv;
+    struct c17_node *s1 = new_unary(
+        ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, tvar1, new_unary(ps, ND_ADDR, lhs, pt), pt), ps->ty_void
+    );
+    struct c17_node *cur_val = new_unary(ps, ND_DEREF, tvar2, lhs->type);
+    struct c17_node *calc = NULL;
+
+    if (op == ND_ADD) calc = make_add(ps, cur_val, rhs);
+    else if (op == ND_SUB) calc = make_sub(ps, cur_val, rhs);
+    else {
+        struct c17_type *ct = ty_common(ps, cur_val->type, rhs->type);
+        calc = new_bin(ps, op, cur_val, rhs, ct);
+    }
+    struct c17_node *dst = new_unary(ps, ND_DEREF, tvar3, lhs->type);
+    struct c17_node *s2 = new_unary(
+        ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, dst, calc, lhs->type), lhs->type
+    );
+    s1->next = s2;
+    struct c17_node *se = new_node(ps, ND_STMT_EXPR, lhs->type);
+    se->body = s1;
+    return se;
+}
+
+static struct c17_node *make_post_incdec(struct c17_parser *ps, struct c17_node *lhs, bool is_inc)
+{
+    struct c17_type *pt = ptr_to(ps, lhs->type);
+    struct c17_var *pv = new_temp_local(ps, pt);
+    struct c17_var *ov = new_temp_local(ps, lhs->type);
+
+    struct c17_node *p1 = new_node(ps, ND_VAR, pt); p1->var = pv;
+    struct c17_node *p2 = new_node(ps, ND_VAR, pt); p2->var = pv;
+    struct c17_node *p3 = new_node(ps, ND_VAR, pt); p3->var = pv;
+    struct c17_node *o1 = new_node(ps, ND_VAR, lhs->type); o1->var = ov;
+    struct c17_node *o2 = new_node(ps, ND_VAR, lhs->type); o2->var = ov;
+    struct c17_node *o3 = new_node(ps, ND_VAR, lhs->type); o3->var = ov;
+
+    struct c17_node *s1 = new_unary(
+        ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, p1, new_unary(ps, ND_ADDR, lhs, pt), pt), ps->ty_void
+    );
+    struct c17_node *s2 = new_unary(
+        ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, o1, new_unary(ps, ND_DEREF, p2, lhs->type), lhs->type), ps->ty_void
+    );
+    struct c17_node *step = is_inc
+        ? make_add(ps, o2, new_num(ps, 1, ps->ty_int))
+        : make_sub(ps, o2, new_num(ps, 1, ps->ty_int));
+    struct c17_node *s3 = new_unary(
+        ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, new_unary(ps, ND_DEREF, p3, lhs->type), step, lhs->type), ps->ty_void
+    );
+    struct c17_node *s4 = new_unary(ps, ND_EXPR_STMT, o3, lhs->type);
+    s1->next = s2;
+    s2->next = s3;
+    s3->next = s4;
+    struct c17_node *se = new_node(ps, ND_STMT_EXPR, lhs->type);
+    se->body = s1;
+    return se;
+}
+
+static struct c17_member *find_member(struct c17_type *ty, const char *name)
+{
+    for (struct c17_member *m = ty->members; m != NULL; m = m->next) {
+        if (m->name != NULL && strcmp(m->name, name) == 0) {
+            return m;
+        }
+    }
+    return NULL;
+}
+
+/* ---------- Expression Parser ---------- */
+
+static struct c17_node *parse_primary(struct c17_parser *ps)
+{
+    if (consume(ps, "(")) {
+        struct c17_node *n = parse_expr(ps);
+        expect(ps, ")");
+        return n;
+    }
+    if (ps->tok->kind == KW_VA_START) {
+        ps->tok = ps->tok->next;
+        expect(ps, "(");
+        struct c17_node *ap = parse_assign(ps);
+        expect(ps, ",");
+        struct c17_node *last = parse_assign(ps);
+        expect(ps, ")");
+        struct c17_node *n = new_node(ps, ND_VA_START, ps->ty_void);
+        n->lhs = ap;
+        n->rhs = last;
+        return n;
+    }
+    if (ps->tok->kind == KW_VA_ARG) {
+        ps->tok = ps->tok->next;
+        expect(ps, "(");
+        struct c17_node *ap = parse_assign(ps);
+        expect(ps, ",");
+        struct c17_type *ty = parse_typename(ps);
+        expect(ps, ")");
+        struct c17_node *n = new_node(ps, ND_VA_ARG, ty);
+        n->lhs = ap;
+        return n;
+    }
+    if (ps->tok->kind == TK_NUM) {
+        struct c17_type *ty = ps->tok->is_long
+            ? (ps->tok->is_unsigned ? ps->ty_ulong : ps->ty_long)
+            : (ps->tok->is_unsigned ? ps->ty_uint : ps->ty_int);
+        struct c17_node *n = new_num(ps, ps->tok->ival, ty);
+        ps->tok = ps->tok->next;
+        return n;
+    }
+    if (ps->tok->kind == TK_STR) {
+        char *lbl = add_rodata_string(ps, (const uint8_t *)ps->tok->str_val, ps->tok->str_len);
+        struct c17_type *ty = array_of(ps, ps->ty_char, ps->tok->str_len, false);
+        struct c17_node *n = new_node(ps, ND_STR, ty);
+        n->str_label = lbl;
+        n->val = (int64_t)ps->tok->str_len;
+        ps->tok = ps->tok->next;
+        return n;
+    }
+    if (ps->tok->kind == TK_IDENT) {
+        char *nm = tok_ident_dup(ps->tok);
+        ps->tok = ps->tok->next;
+        struct c17_sym_bind *sb = scope_find_sym(ps, nm, false);
+
+        if (sb != NULL && sb->is_enum_const) {
+            free(nm);
+            return new_num(ps, sb->enum_val, ps->ty_int);
+        }
+        if (sb == NULL || sb->var == NULL) {
+            char msg[128];
+            (void)snprintf(msg, sizeof(msg), "undeclared identifier '%s'", nm);
+            free(nm);
+            p_err(ps, msg);
+            return new_num(ps, 0, ps->ty_int);
+        }
+        free(nm);
+        struct c17_node *n = new_node(ps, ND_VAR, sb->var->type);
+        n->var = sb->var;
+        return n;
+    }
+    p_err(ps, "expected expression");
+    if (ps->tok->kind != TK_EOF) ps->tok = ps->tok->next;
+    return new_num(ps, 0, ps->ty_int);
+}
+
+static struct c17_node *parse_postfix(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_primary(ps);
+
+    while (!ps->failed) {
+        if (consume(ps, "(")) {
+            struct c17_type *ft = n->type;
+            if (ft->kind == TY_PTR && ft->base != NULL && ft->base->kind == TY_FUNC) {
+                ft = ft->base;
+            }
+            struct c17_type *ret_ty = (ft->kind == TY_FUNC && ft->base != NULL) ? ft->base : ps->ty_int;
+            struct c17_node ahead = {0};
+            struct c17_node *acur = &ahead;
+
+            if (!consume(ps, ")")) {
+                for (;;) {
+                    struct c17_node *arg = parse_assign(ps);
+                    acur->next = arg;
+                    acur = arg;
+                    if (consume(ps, ")")) break;
+                    expect(ps, ",");
+                    if (ps->failed) break;
+                }
+            }
+            struct c17_node *call = new_node(ps, ND_CALL, ret_ty);
+            call->lhs = n;
+            call->args = ahead.next;
+            n = call;
+            continue;
+        }
+        if (consume(ps, "[")) {
+            struct c17_node *idx = parse_expr(ps);
+            expect(ps, "]");
+            struct c17_node *sum = make_add(ps, n, idx);
+            struct c17_type *bt = (sum->type->kind == TY_PTR || sum->type->kind == TY_ARRAY)
+                ? sum->type->base : ps->ty_int;
+            n = new_unary(ps, ND_DEREF, sum, bt);
+            continue;
+        }
+        if (tok_eq(ps->tok, ".") || tok_eq(ps->tok, "->")) {
+            bool is_arrow = tok_eq(ps->tok, "->");
+            ps->tok = ps->tok->next;
+            struct c17_node *base = n;
+
+            if (is_arrow) {
+                if (base->type->kind != TY_PTR) {
+                    p_err(ps, "'->' requires pointer operand");
+                    return n;
+                }
+                base = new_unary(ps, ND_DEREF, base, base->type->base);
+            }
+            if (base->type->kind != TY_STRUCT && base->type->kind != TY_UNION) {
+                p_err(ps, "member access on non-struct/union");
+                return n;
+            }
+            if (ps->tok->kind != TK_IDENT) {
+                p_err(ps, "expected member name");
+                return n;
+            }
+            char *mn = tok_ident_dup(ps->tok);
+            ps->tok = ps->tok->next;
+            struct c17_member *m = find_member(base->type, mn);
+            if (m == NULL) {
+                char msg[128];
+                (void)snprintf(msg, sizeof(msg), "no member named '%s'", mn);
+                free(mn);
+                p_err(ps, msg);
+                return n;
+            }
+            free(mn);
+            struct c17_node *mnod = new_unary(ps, ND_MEMBER, base, m->type);
+            mnod->member = m;
+            n = mnod;
+            continue;
+        }
+        if (consume(ps, "++")) {
+            n = make_post_incdec(ps, n, true);
+            continue;
+        }
+        if (consume(ps, "--")) {
+            n = make_post_incdec(ps, n, false);
+            continue;
+        }
+        break;
+    }
+    return n;
+}
+
+static struct c17_node *parse_cast(struct c17_parser *ps);
+
+static struct c17_node *parse_unary(struct c17_parser *ps)
+{
+    if (consume(ps, "+")) return parse_cast(ps);
+    if (consume(ps, "-")) {
+        struct c17_node *x = parse_cast(ps);
+        struct c17_type *t = x->type->size < 4U ? ps->ty_int : x->type;
+        return new_unary(ps, ND_NEG, x, t);
+    }
+    if (consume(ps, "~")) {
+        struct c17_node *x = parse_cast(ps);
+        struct c17_type *t = x->type->size < 4U ? ps->ty_int : x->type;
+        return new_unary(ps, ND_BITNOT, x, t);
+    }
+    if (consume(ps, "!")) {
+        return new_unary(ps, ND_LOGNOT, parse_cast(ps), ps->ty_int);
+    }
+    if (consume(ps, "&")) {
+        struct c17_node *x = parse_cast(ps);
+        if (x->type->kind == TY_ARRAY) {
+            return new_unary(ps, ND_ADDR, x, ptr_to(ps, x->type));
+        }
+        return new_unary(ps, ND_ADDR, x, ptr_to(ps, x->type));
+    }
+    if (consume(ps, "*")) {
+        struct c17_node *x = parse_cast(ps);
+        if (x->type->kind != TY_PTR && x->type->kind != TY_ARRAY) {
+            p_err(ps, "invalid pointer dereference");
+            return new_num(ps, 0, ps->ty_int);
+        }
+        return new_unary(ps, ND_DEREF, x, x->type->base);
+    }
+    if (consume(ps, "++")) {
+        return make_compound_assign(ps, ND_ADD, parse_unary(ps), new_num(ps, 1, ps->ty_int));
+    }
+    if (consume(ps, "--")) {
+        return make_compound_assign(ps, ND_SUB, parse_unary(ps), new_num(ps, 1, ps->ty_int));
+    }
+    if (ps->tok->kind == KW_SIZEOF) {
+        ps->tok = ps->tok->next;
+        if (tok_eq(ps->tok, "(") && is_typename_tok(ps, ps->tok->next)) {
+            ps->tok = ps->tok->next;
+            struct c17_type *ty = parse_typename(ps);
+            expect(ps, ")");
+            return new_num(ps, (int64_t)ty->size, ps->ty_ulong);
+        }
+        struct c17_node *x = parse_unary(ps);
+        return new_num(ps, (int64_t)x->type->size, ps->ty_ulong);
+    }
+    if (ps->tok->kind == KW_ALIGNOF) {
+        ps->tok = ps->tok->next;
+        expect(ps, "(");
+        struct c17_type *ty = parse_typename(ps);
+        expect(ps, ")");
+        return new_num(ps, (int64_t)ty->align, ps->ty_ulong);
+    }
+    return parse_postfix(ps);
+}
+
+static struct c17_node *parse_cast(struct c17_parser *ps)
+{
+    if (tok_eq(ps->tok, "(") && is_typename_tok(ps, ps->tok->next)) {
+        ps->tok = ps->tok->next;
+        struct c17_type *ty = parse_typename(ps);
+        expect(ps, ")");
+        return new_cast(ps, parse_cast(ps), ty);
+    }
+    return parse_unary(ps);
+}
+
+static struct c17_node *parse_mul(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_cast(ps);
+    for (;;) {
+        if (consume(ps, "*")) {
+            struct c17_node *r = parse_cast(ps);
+            n = new_bin(ps, ND_MUL, n, r, ty_common(ps, n->type, r->type));
+        } else if (consume(ps, "/")) {
+            struct c17_node *r = parse_cast(ps);
+            n = new_bin(ps, ND_DIV, n, r, ty_common(ps, n->type, r->type));
+        } else if (consume(ps, "%")) {
+            struct c17_node *r = parse_cast(ps);
+            n = new_bin(ps, ND_MOD, n, r, ty_common(ps, n->type, r->type));
+        } else {
+            break;
+        }
+    }
+    return n;
+}
+
+static struct c17_node *parse_add(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_mul(ps);
+    for (;;) {
+        if (consume(ps, "+")) n = make_add(ps, n, parse_mul(ps));
+        else if (consume(ps, "-")) n = make_sub(ps, n, parse_mul(ps));
+        else break;
+    }
+    return n;
+}
+
+static struct c17_node *parse_shift(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_add(ps);
+    for (;;) {
+        if (consume(ps, "<<")) {
+            struct c17_type *lt = n->type->size < 4U ? ps->ty_int : n->type;
+            n = new_bin(ps, ND_SHL, n, parse_add(ps), lt);
+        } else if (consume(ps, ">>")) {
+            struct c17_type *lt = n->type->size < 4U ? ps->ty_int : n->type;
+            n = new_bin(ps, ND_SHR, n, parse_add(ps), lt);
+        } else break;
+    }
+    return n;
+}
+
+static struct c17_node *parse_rel(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_shift(ps);
+    for (;;) {
+        if (consume(ps, "<")) n = new_bin(ps, ND_LT, n, parse_shift(ps), ps->ty_int);
+        else if (consume(ps, "<=")) n = new_bin(ps, ND_LE, n, parse_shift(ps), ps->ty_int);
+        else if (consume(ps, ">")) n = new_bin(ps, ND_LT, parse_shift(ps), n, ps->ty_int);
+        else if (consume(ps, ">=")) n = new_bin(ps, ND_LE, parse_shift(ps), n, ps->ty_int);
+        else break;
+    }
+    return n;
+}
+
+static struct c17_node *parse_eq(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_rel(ps);
+    for (;;) {
+        if (consume(ps, "==")) n = new_bin(ps, ND_EQ, n, parse_rel(ps), ps->ty_int);
+        else if (consume(ps, "!=")) n = new_bin(ps, ND_NE, n, parse_rel(ps), ps->ty_int);
+        else break;
+    }
+    return n;
+}
+
+static struct c17_node *parse_bitand(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_eq(ps);
+    while (consume(ps, "&")) {
+        struct c17_node *r = parse_eq(ps);
+        n = new_bin(ps, ND_BITAND, n, r, ty_common(ps, n->type, r->type));
+    }
+    return n;
+}
+
+static struct c17_node *parse_bitxor(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_bitand(ps);
+    while (consume(ps, "^")) {
+        struct c17_node *r = parse_bitand(ps);
+        n = new_bin(ps, ND_BITXOR, n, r, ty_common(ps, n->type, r->type));
+    }
+    return n;
+}
+
+static struct c17_node *parse_bitor(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_bitxor(ps);
+    while (consume(ps, "|")) {
+        struct c17_node *r = parse_bitxor(ps);
+        n = new_bin(ps, ND_BITOR, n, r, ty_common(ps, n->type, r->type));
+    }
+    return n;
+}
+
+static struct c17_node *parse_logand(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_bitor(ps);
+    while (consume(ps, "&&")) {
+        n = new_bin(ps, ND_LOGAND, n, parse_bitor(ps), ps->ty_int);
+    }
+    return n;
+}
+
+static struct c17_node *parse_logor(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_logand(ps);
+    while (consume(ps, "||")) {
+        n = new_bin(ps, ND_LOGOR, n, parse_logand(ps), ps->ty_int);
+    }
+    return n;
+}
+
+static struct c17_node *parse_ternary(struct c17_parser *ps)
+{
+    struct c17_node *c = parse_logor(ps);
+    if (consume(ps, "?")) {
+        struct c17_node *t = parse_expr(ps);
+        expect(ps, ":");
+        struct c17_node *f = parse_ternary(ps);
+        struct c17_type *rt = (t->type->kind == TY_VOID || f->type->kind == TY_VOID)
+            ? ps->ty_void
+            : (ty_is_ptr_like(t->type) ? t->type : (ty_is_ptr_like(f->type) ? f->type : ty_common(ps, t->type, f->type)));
+        struct c17_node *n = new_node(ps, ND_TERNARY, rt);
+        n->cond = c;
+        n->then_b = t;
+        n->else_b = f;
+        return n;
+    }
+    return c;
+}
+
+static struct c17_node *parse_assign(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_ternary(ps);
+    if (consume(ps, "=")) return new_bin(ps, ND_ASSIGN, n, parse_assign(ps), n->type);
+    if (consume(ps, "+=")) return make_compound_assign(ps, ND_ADD, n, parse_assign(ps));
+    if (consume(ps, "-=")) return make_compound_assign(ps, ND_SUB, n, parse_assign(ps));
+    if (consume(ps, "*=")) return make_compound_assign(ps, ND_MUL, n, parse_assign(ps));
+    if (consume(ps, "/=")) return make_compound_assign(ps, ND_DIV, n, parse_assign(ps));
+    if (consume(ps, "%=")) return make_compound_assign(ps, ND_MOD, n, parse_assign(ps));
+    if (consume(ps, "<<=")) return make_compound_assign(ps, ND_SHL, n, parse_assign(ps));
+    if (consume(ps, ">>=")) return make_compound_assign(ps, ND_SHR, n, parse_assign(ps));
+    if (consume(ps, "&=")) return make_compound_assign(ps, ND_BITAND, n, parse_assign(ps));
+    if (consume(ps, "^=")) return make_compound_assign(ps, ND_BITXOR, n, parse_assign(ps));
+    if (consume(ps, "|=")) return make_compound_assign(ps, ND_BITOR, n, parse_assign(ps));
+    return n;
+}
+
+static struct c17_node *parse_expr(struct c17_parser *ps)
+{
+    struct c17_node *n = parse_assign(ps);
+    while (consume(ps, ",")) {
+        struct c17_node *r = parse_assign(ps);
+        n = new_bin(ps, ND_COMMA, n, r, r->type);
+    }
+    return n;
+}
+
+/* ---------- Local & Global Initializer Parsing ---------- */
+
+static void append_stmt(struct c17_node **head, struct c17_node **tail, struct c17_node *st)
+{
+    if (st == NULL) return;
+    if (*head == NULL) *head = st;
+    else (*tail)->next = st;
+    *tail = st;
+    while ((*tail)->next != NULL) *tail = (*tail)->next;
+}
+
+static void parse_local_init_rec(
+    struct c17_parser *ps,
+    struct c17_node *target_expr,
+    struct c17_type *ty,
+    struct c17_node **head,
+    struct c17_node **tail
+)
+{
+    if (ty->kind == TY_ARRAY && ty->base->kind == TY_CHAR && ps->tok->kind == TK_STR) {
+        size_t slen = ps->tok->str_len;
+        const char *sdata = ps->tok->str_val;
+        if (ty->array_incomplete) {
+            ty->array_len = slen;
+            ty->size = slen;
+            ty->array_incomplete = false;
+            ty->is_complete = true;
+        }
+        size_t copy_n = slen < ty->array_len ? slen : ty->array_len;
+        for (size_t i = 0U; i < copy_n; ++i) {
+            struct c17_node *elem = new_unary(
+                ps, ND_DEREF, make_add(ps, target_expr, new_num(ps, (int64_t)i, ps->ty_long)), ps->ty_char
+            );
+            append_stmt(
+                head, tail,
+                new_unary(ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, elem, new_num(ps, (unsigned char)sdata[i], ps->ty_char), ps->ty_char), ps->ty_void)
+            );
+        }
+        ps->tok = ps->tok->next;
+        return;
+    }
+    if (ty->kind == TY_ARRAY && consume(ps, "{")) {
+        size_t idx = 0U;
+        while (!ps->failed && !tok_eq(ps->tok, "}") && ps->tok->kind != TK_EOF) {
+            if (ty->array_incomplete || idx < ty->array_len) {
+                struct c17_node *elem = new_unary(
+                    ps, ND_DEREF, make_add(ps, target_expr, new_num(ps, (int64_t)idx, ps->ty_long)), ty->base
+                );
+                parse_local_init_rec(ps, elem, ty->base, head, tail);
+            } else {
+                (void)parse_assign(ps);
+            }
+            ++idx;
+            if (!consume(ps, ",")) break;
+        }
+        expect(ps, "}");
+        if (ty->array_incomplete) {
+            ty->array_len = idx;
+            ty->size = idx * ty->base->size;
+            ty->array_incomplete = false;
+            ty->is_complete = true;
+        }
+        return;
+    }
+    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && consume(ps, "{")) {
+        struct c17_member *m = ty->members;
+        while (!ps->failed && !tok_eq(ps->tok, "}") && ps->tok->kind != TK_EOF) {
+            if (m != NULL) {
+                struct c17_node *me = new_unary(ps, ND_MEMBER, target_expr, m->type);
+                me->member = m;
+                parse_local_init_rec(ps, me, m->type, head, tail);
+                m = ty->kind == TY_UNION ? NULL : m->next;
+            } else {
+                (void)parse_assign(ps);
+            }
+            if (!consume(ps, ",")) break;
+        }
+        expect(ps, "}");
+        return;
+    }
+    struct c17_node *val = parse_assign(ps);
+    append_stmt(head, tail, new_unary(ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, target_expr, val, ty), ps->ty_void));
+}
+
+static void write_ginit_scalar(
+    struct c17_parser *ps,
+    struct c17_var *gvar,
+    size_t off,
+    struct c17_type *ty,
+    struct c17_node *expr
+)
+{
+    int64_t v = 0;
+    const char *sym = NULL;
+
+    if (!eval_const_expr(expr, &v, &sym)) {
+        p_err(ps, "non-constant global initializer");
+        return;
+    }
+    if (off + ty->size > gvar->init_size) return;
+    if (sym != NULL) {
+        if (ty->size != 8U) {
+            p_err(ps, "pointer relocation in non-64-bit global");
+            return;
+        }
+        struct c17_grel *gr = (struct c17_grel *)calloc(1U, sizeof(*gr));
+        if (gr != NULL) {
+            gr->offset = off;
+            gr->sym_name = c17_strdup(sym);
+            gr->addend = v;
+            gr->next = gvar->init_relocs;
+            gvar->init_relocs = gr;
+        }
+        c17_write_u64(gvar->init_data + off, 0U);
+        return;
+    }
+    if (ty->size == 1U) gvar->init_data[off] = (uint8_t)v;
+    else if (ty->size == 2U) c17_write_u16(gvar->init_data + off, (uint16_t)v);
+    else if (ty->size == 4U) c17_write_u32(gvar->init_data + off, (uint32_t)v);
+    else if (ty->size == 8U) c17_write_u64(gvar->init_data + off, (uint64_t)v);
+}
+
+static void ensure_ginit_cap(struct c17_var *gvar, size_t need)
+{
+    if (need <= gvar->init_size) return;
+    uint8_t *nb = (uint8_t *)realloc(gvar->init_data, need);
+    if (nb == NULL) return;
+    memset(nb + gvar->init_size, 0, need - gvar->init_size);
+    gvar->init_data = nb;
+    gvar->init_size = need;
+}
+
+static void parse_global_init_rec(
+    struct c17_parser *ps,
+    struct c17_var *gvar,
+    size_t off,
+    struct c17_type *ty
+)
+{
+    if (ty->kind == TY_ARRAY && ty->base->kind == TY_CHAR && ps->tok->kind == TK_STR) {
+        size_t slen = ps->tok->str_len;
+        if (ty->array_incomplete) {
+            ty->array_len = slen;
+            ty->size = slen;
+            ty->array_incomplete = false;
+            ty->is_complete = true;
+            ensure_ginit_cap(gvar, off + slen);
+        }
+        size_t cn = slen < ty->array_len ? slen : ty->array_len;
+        if (off + cn <= gvar->init_size) {
+            memcpy(gvar->init_data + off, ps->tok->str_val, cn);
+        }
+        ps->tok = ps->tok->next;
+        return;
+    }
+    if (ty->kind == TY_ARRAY && consume(ps, "{")) {
+        size_t idx = 0U;
+        while (!ps->failed && !tok_eq(ps->tok, "}") && ps->tok->kind != TK_EOF) {
+            if (ty->array_incomplete) {
+                ensure_ginit_cap(gvar, off + (idx + 1U) * ty->base->size);
+            }
+            if (ty->array_incomplete || idx < ty->array_len) {
+                parse_global_init_rec(ps, gvar, off + idx * ty->base->size, ty->base);
+            } else {
+                (void)parse_assign(ps);
+            }
+            ++idx;
+            if (!consume(ps, ",")) break;
+        }
+        expect(ps, "}");
+        if (ty->array_incomplete) {
+            ty->array_len = idx;
+            ty->size = idx * ty->base->size;
+            ty->array_incomplete = false;
+            ty->is_complete = true;
+        }
+        return;
+    }
+    if ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && consume(ps, "{")) {
+        struct c17_member *m = ty->members;
+        while (!ps->failed && !tok_eq(ps->tok, "}") && ps->tok->kind != TK_EOF) {
+            if (m != NULL) {
+                parse_global_init_rec(ps, gvar, off + m->offset, m->type);
+                m = ty->kind == TY_UNION ? NULL : m->next;
+            } else {
+                (void)parse_assign(ps);
+            }
+            if (!consume(ps, ",")) break;
+        }
+        expect(ps, "}");
+        return;
+    }
+    struct c17_node *e = parse_assign(ps);
+    write_ginit_scalar(ps, gvar, off, ty, e);
+}
+
+/* ---------- Declaration & Statement Parser ---------- */
+
+static struct c17_node *parse_local_decl(struct c17_parser *ps)
+{
+    bool is_typedef = false, is_static = false, is_extern = false;
+    struct c17_type *base = parse_declspec(ps, &is_typedef, &is_static, &is_extern);
+    struct c17_node *head = NULL;
+    struct c17_node *tail = NULL;
+    bool first = true;
+
+    while (!ps->failed && !consume(ps, ";")) {
+        if (!first) expect(ps, ",");
+        first = false;
+        char *nm = NULL;
+        struct c17_type *ty = parse_declarator(ps, base, &nm);
+
+        if (nm == NULL) {
+            continue;
+        }
+        if (is_typedef) {
+            struct c17_sym_bind *sb = scope_add_sym(ps, nm);
+            if (sb != NULL) sb->typedef_ty = ty;
+            free(nm);
+            continue;
+        }
+        if (is_extern || ty->kind == TY_FUNC) {
+            struct c17_sym_bind *sb = scope_find_sym(ps, nm, false);
+            if (sb == NULL) {
+                struct c17_var *gv = new_var(ps, nm, ty);
+                gv->is_global = true;
+                gv->is_extern = true;
+                gv->is_func = (ty->kind == TY_FUNC);
+                gv->next = ps->tu->globals;
+                ps->tu->globals = gv;
+                sb = scope_add_sym(ps, nm);
+                if (sb != NULL) sb->var = gv;
+            }
+            free(nm);
+            continue;
+        }
+        if (is_static) {
+            /* Function-local static lives in .data/.bss with unique internal name. */
+            char snm[96];
+            (void)snprintf(snm, sizeof(snm), ".Lstat_%s_%d", nm, ps->next_tmp_id++);
+            struct c17_var *sv = new_var(ps, snm, ty);
+            sv->is_global = true;
+            sv->is_static = true;
+            sv->is_defined = true;
+            sv->next = ps->tu->globals;
+            ps->tu->globals = sv;
+            struct c17_sym_bind *sb = scope_add_sym(ps, nm);
+            if (sb != NULL) sb->var = sv;
+            free(nm);
+            if (consume(ps, "=")) {
+                sv->has_init = true;
+                if (ty->size > 0U) ensure_ginit_cap(sv, ty->size);
+                parse_global_init_rec(ps, sv, 0U, ty);
+            }
+            continue;
+        }
+        struct c17_var *lv = add_local_var(ps, nm, ty);
+        struct c17_sym_bind *sb = scope_add_sym(ps, nm);
+        if (sb != NULL) sb->var = lv;
+        free(nm);
+
+        if (consume(ps, "=")) {
+            struct c17_node *vn = new_node(ps, ND_VAR, ty);
+            struct c17_node *z = NULL;
+            vn->var = lv;
+            if (ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
+                /* Zero-fill aggregate first so omitted elements are 0 per C17. */
+                z = new_node(ps, ND_INIT_ZERO, ty);
+                z->var = lv;
+                append_stmt(&head, &tail, z);
+            }
+            parse_local_init_rec(ps, vn, ty, &head, &tail);
+            if (z != NULL) {
+                z->type = lv->type;
+            }
+        }
+    }
+    return head;
+}
+
+static struct c17_node *parse_compound_stmt(struct c17_parser *ps, bool create_scope)
+{
+    expect(ps, "{");
+    if (create_scope) enter_scope(ps);
+    struct c17_node *head = NULL;
+    struct c17_node *tail = NULL;
+
+    while (!ps->failed && ps->tok->kind != TK_EOF && !tok_eq(ps->tok, "}")) {
+        if (is_typename_tok(ps, ps->tok) && !tok_eq(ps->tok->next, ":")) {
+            append_stmt(&head, &tail, parse_local_decl(ps));
+        } else {
+            append_stmt(&head, &tail, parse_stmt(ps));
+        }
+    }
+    expect(ps, "}");
+    if (create_scope) leave_scope(ps);
+    struct c17_node *blk = new_node(ps, ND_BLOCK, ps->ty_void);
+    blk->body = head;
+    return blk;
+}
+
+static struct c17_node *parse_stmt(struct c17_parser *ps)
+{
+    if (tok_eq(ps->tok, "{")) {
+        return parse_compound_stmt(ps, true);
+    }
+    if (consume(ps, ";")) {
+        return new_node(ps, ND_BLOCK, ps->ty_void);
+    }
+    if (ps->tok->kind == KW_RETURN) {
+        ps->tok = ps->tok->next;
+        struct c17_node *n = new_node(ps, ND_RETURN, ps->ty_void);
+        if (!consume(ps, ";")) {
+            n->lhs = parse_expr(ps);
+            expect(ps, ";");
+        }
+        return n;
+    }
+    if (ps->tok->kind == KW_IF) {
+        ps->tok = ps->tok->next;
+        struct c17_node *n = new_node(ps, ND_IF, ps->ty_void);
+        expect(ps, "(");
+        n->cond = parse_expr(ps);
+        expect(ps, ")");
+        n->then_b = parse_stmt(ps);
+        if (ps->tok->kind == KW_ELSE) {
+            ps->tok = ps->tok->next;
+            n->else_b = parse_stmt(ps);
+        }
+        return n;
+    }
+    if (ps->tok->kind == KW_WHILE) {
+        ps->tok = ps->tok->next;
+        struct c17_node *n = new_node(ps, ND_WHILE, ps->ty_void);
+        expect(ps, "(");
+        n->cond = parse_expr(ps);
+        expect(ps, ")");
+        n->body = parse_stmt(ps);
+        return n;
+    }
+    if (ps->tok->kind == KW_DO) {
+        ps->tok = ps->tok->next;
+        struct c17_node *n = new_node(ps, ND_DO_WHILE, ps->ty_void);
+        n->body = parse_stmt(ps);
+        if (ps->tok->kind == KW_WHILE) ps->tok = ps->tok->next;
+        else p_err(ps, "expected 'while' after do body");
+        expect(ps, "(");
+        n->cond = parse_expr(ps);
+        expect(ps, ")");
+        expect(ps, ";");
+        return n;
+    }
+    if (ps->tok->kind == KW_FOR) {
+        ps->tok = ps->tok->next;
+        enter_scope(ps);
+        struct c17_node *n = new_node(ps, ND_FOR, ps->ty_void);
+        expect(ps, "(");
+        if (!consume(ps, ";")) {
+            if (is_typename_tok(ps, ps->tok)) {
+                struct c17_node *blk = new_node(ps, ND_BLOCK, ps->ty_void);
+                blk->body = parse_local_decl(ps);
+                n->init_b = blk;
+            } else {
+                n->init_b = new_unary(ps, ND_EXPR_STMT, parse_expr(ps), ps->ty_void);
+                expect(ps, ";");
+            }
+        }
+        if (!consume(ps, ";")) {
+            n->cond = parse_expr(ps);
+            expect(ps, ";");
+        }
+        if (!consume(ps, ")")) {
+            n->inc_b = parse_expr(ps);
+            expect(ps, ")");
+        }
+        n->body = parse_stmt(ps);
+        leave_scope(ps);
+        return n;
+    }
+    if (ps->tok->kind == KW_SWITCH) {
+        ps->tok = ps->tok->next;
+        struct c17_node *n = new_node(ps, ND_SWITCH, ps->ty_void);
+        expect(ps, "(");
+        n->cond = parse_expr(ps);
+        expect(ps, ")");
+        struct c17_node *prev_sw = ps->cur_switch;
+        ps->cur_switch = n;
+        n->body = parse_stmt(ps);
+        ps->cur_switch = prev_sw;
+        return n;
+    }
+    if (ps->tok->kind == KW_CASE) {
+        ps->tok = ps->tok->next;
+        int64_t val = parse_const_int(ps);
+        expect(ps, ":");
+        struct c17_node *n = new_node(ps, ND_CASE, ps->ty_void);
+        n->val = val;
+        n->case_label_id = ps->next_case_id++;
+        if (ps->cur_switch == NULL) {
+            p_err(ps, "case outside switch");
+        } else {
+            n->case_next = ps->cur_switch->cases;
+            ps->cur_switch->cases = n;
+        }
+        n->body = parse_stmt(ps);
+        return n;
+    }
+    if (ps->tok->kind == KW_DEFAULT) {
+        ps->tok = ps->tok->next;
+        expect(ps, ":");
+        struct c17_node *n = new_node(ps, ND_DEFAULT, ps->ty_void);
+        n->case_label_id = ps->next_case_id++;
+        if (ps->cur_switch == NULL) {
+            p_err(ps, "default outside switch");
+        } else {
+            ps->cur_switch->default_case = n;
+        }
+        n->body = parse_stmt(ps);
+        return n;
+    }
+    if (ps->tok->kind == KW_BREAK) {
+        ps->tok = ps->tok->next;
+        expect(ps, ";");
+        return new_node(ps, ND_BREAK, ps->ty_void);
+    }
+    if (ps->tok->kind == KW_CONTINUE) {
+        ps->tok = ps->tok->next;
+        expect(ps, ";");
+        return new_node(ps, ND_CONTINUE, ps->ty_void);
+    }
+    if (ps->tok->kind == KW_GOTO) {
+        ps->tok = ps->tok->next;
+        struct c17_node *n = new_node(ps, ND_GOTO, ps->ty_void);
+        if (ps->tok->kind != TK_IDENT) {
+            p_err(ps, "expected label name after goto");
+        } else {
+            n->label_name = tok_ident_dup(ps->tok);
+            ps->tok = ps->tok->next;
+        }
+        expect(ps, ";");
+        return n;
+    }
+    if (ps->tok->kind == TK_IDENT && tok_eq(ps->tok->next, ":")) {
+        struct c17_node *n = new_node(ps, ND_LABEL, ps->ty_void);
+        n->label_name = tok_ident_dup(ps->tok);
+        ps->tok = ps->tok->next->next;
+        n->body = parse_stmt(ps);
+        return n;
+    }
+    struct c17_node *e = parse_expr(ps);
+    expect(ps, ";");
+    return new_unary(ps, ND_EXPR_STMT, e, ps->ty_void);
+}
+
+/* ---------- Top-Level Translation Unit Parser ---------- */
+
+static void parse_top_level(struct c17_parser *ps)
+{
+    bool is_typedef = false, is_static = false, is_extern = false;
+    struct c17_type *base = parse_declspec(ps, &is_typedef, &is_static, &is_extern);
+
+    if (consume(ps, ";")) {
+        return;
+    }
+    bool first = true;
+
+    while (!ps->failed && ps->tok->kind != TK_EOF) {
+        if (!first) {
+            if (consume(ps, ";")) return;
+            expect(ps, ",");
+        }
+        first = false;
+        char *nm = NULL;
+        struct c17_type *ty = parse_declarator(ps, base, &nm);
+
+        if (nm == NULL) {
+            (void)consume(ps, ";");
+            return;
+        }
+        if (is_typedef) {
+            struct c17_sym_bind *sb = scope_add_sym(ps, nm);
+            if (sb != NULL) sb->typedef_ty = ty;
+            free(nm);
+            if (consume(ps, ";")) return;
+            continue;
+        }
+        if (ty->kind == TY_FUNC) {
+            struct c17_sym_bind *sb = scope_find_sym(ps, nm, true);
+            struct c17_var *fv = (sb != NULL && sb->var != NULL) ? sb->var : NULL;
+
+            if (fv == NULL) {
+                fv = new_var(ps, nm, ty);
+                fv->is_global = true;
+                fv->is_static = is_static;
+                fv->is_func = true;
+                fv->next = ps->tu->globals;
+                ps->tu->globals = fv;
+                sb = scope_add_sym(ps, nm);
+                if (sb != NULL) sb->var = fv;
+            } else {
+                fv->type = ty;
+            }
+            if (tok_eq(ps->tok, "{")) {
+                fv->is_defined = true;
+                struct c17_func *fn = (struct c17_func *)calloc(1U, sizeof(*fn));
+                if (fn == NULL) {
+                    free(nm);
+                    p_err(ps, "out of memory");
+                    return;
+                }
+                fn->name = nm;
+                fn->type = ty;
+                fn->is_static = is_static;
+                fn->is_variadic = ty->is_variadic;
+                ps->cur_func = fn;
+                enter_scope(ps);
+                size_t pi = 0U;
+                for (struct c17_param *pm = ty->params; pm != NULL; pm = pm->next) {
+                    if (pi >= 16U) {
+                        p_err(ps, "too many function parameters (max 16)");
+                        break;
+                    }
+                    const char *pnm = pm->name != NULL ? pm->name : ".Lanon_param";
+                    struct c17_var *pv = add_local_var(ps, pnm, pm->type);
+                    fn->params[pi++] = pv;
+                    if (pm->name != NULL) {
+                        struct c17_sym_bind *psb = scope_add_sym(ps, pm->name);
+                        if (psb != NULL) psb->var = pv;
+                    }
+                }
+                fn->param_count = pi;
+                fn->body = parse_compound_stmt(ps, false);
+                leave_scope(ps);
+                ps->cur_func = NULL;
+
+                /* Compute stack offsets for locals (below ra/s0 and optional 64-byte va save area). */
+                int off = fn->is_variadic ? 80 : 16; /* 16 for saved ra/s0, +64 for a0..a7 */
+                fn->va_area_off = -80;
+                for (struct c17_var *lv = fn->locals; lv != NULL; lv = lv->next) {
+                    size_t sz = lv->type->size > 0U ? lv->type->size : 8U;
+                    size_t al = lv->type->align > 0U ? lv->type->align : 8U;
+                    if (al < 8U) al = 8U;
+                    off += (int)sz;
+                    off = (int)align_sz((size_t)off, al);
+                    lv->stack_off = -off;
+                }
+                fn->stack_size = (int)align_sz((size_t)off, 16U);
+
+                /* Append function in source order. */
+                struct c17_func **tail = &ps->tu->funcs;
+                while (*tail != NULL) tail = &(*tail)->next;
+                *tail = fn;
+                return;
+            }
+            free(nm);
+            if (consume(ps, ";")) return;
+            continue;
+        }
+
+        /* Global variable declaration/definition. */
+        struct c17_sym_bind *sb = scope_find_sym(ps, nm, true);
+        struct c17_var *gv = (sb != NULL && sb->var != NULL) ? sb->var : NULL;
+
+        if (gv == NULL) {
+            gv = new_var(ps, nm, ty);
+            gv->is_global = true;
+            gv->is_static = is_static;
+            gv->is_extern = is_extern;
+            gv->is_defined = !is_extern;
+            gv->next = ps->tu->globals;
+            ps->tu->globals = gv;
+            sb = scope_add_sym(ps, nm);
+            if (sb != NULL) sb->var = gv;
+        } else {
+            if (!is_extern) {
+                gv->is_extern = false;
+                gv->is_defined = true;
+                if (gv->type->array_incomplete && !ty->array_incomplete) {
+                    gv->type = ty;
+                }
+            }
+        }
+        free(nm);
+        if (consume(ps, "=")) {
+            gv->is_defined = true;
+            gv->is_extern = false;
+            gv->has_init = true;
+            if (gv->type->size > 0U) ensure_ginit_cap(gv, gv->type->size);
+            parse_global_init_rec(ps, gv, 0U, gv->type);
+        }
+        if (consume(ps, ";")) return;
+    }
+}
+
+struct c17_tu *c17_parse(const char *pp_text, char *err_buf, size_t err_cap)
+{
+    struct c17_tok *toks = tokenize(pp_text, err_buf, err_cap);
+    if (toks == NULL) {
+        return NULL;
+    }
+    struct c17_parser *ps = (struct c17_parser *)calloc(1U, sizeof(*ps));
+    struct c17_tu *tu = (struct c17_tu *)calloc(1U, sizeof(*tu));
+
+    if (ps == NULL || tu == NULL) {
+        free(ps);
+        free(tu);
+        for (struct c17_tok *t = toks; t != NULL; ) {
+            struct c17_tok *nx = t->next;
+            free(t->str_val);
+            free(t);
+            t = nx;
+        }
+        return NULL;
+    }
+    ps->tu = tu;
+    ps->tok = toks;
+    ps->tok_head = toks;
+    ps->err_buf = err_buf;
+    ps->err_cap = err_cap;
+
+    ps->ty_void = new_type(ps, TY_VOID, 0U, 1U, false);
+    ps->ty_bool = new_type(ps, TY_BOOL, 1U, 1U, true);
+    ps->ty_char = new_type(ps, TY_CHAR, 1U, 1U, false);
+    ps->ty_uchar = new_type(ps, TY_CHAR, 1U, 1U, true);
+    ps->ty_short = new_type(ps, TY_SHORT, 2U, 2U, false);
+    ps->ty_ushort = new_type(ps, TY_SHORT, 2U, 2U, true);
+    ps->ty_int = new_type(ps, TY_INT, 4U, 4U, false);
+    ps->ty_uint = new_type(ps, TY_INT, 4U, 4U, true);
+    ps->ty_long = new_type(ps, TY_LONG, 8U, 8U, false);
+    ps->ty_ulong = new_type(ps, TY_LONG, 8U, 8U, true);
+
+    enter_scope(ps);
+    while (!ps->failed && ps->tok->kind != TK_EOF) {
+        parse_top_level(ps);
+    }
+    while (ps->scope != NULL) {
+        leave_scope(ps);
+    }
+
+    for (struct c17_tok *t = ps->tok_head; t != NULL; ) {
+        struct c17_tok *nx = t->next;
+        free(t->str_val);
+        free(t);
+        t = nx;
+    }
+    bool failed = ps->failed;
+    free(ps);
+    if (failed) {
+        c17_tu_free(tu);
+        return NULL;
+    }
+    return tu;
+}
+
+void c17_tu_free(struct c17_tu *tu)
+{
+    if (tu == NULL) return;
+    for (struct c17_func *f = tu->funcs; f != NULL; ) {
+        struct c17_func *nx = f->next;
+        free(f->name);
+        free(f);
+        f = nx;
+    }
+    for (struct c17_rodata_item *r = tu->rodata; r != NULL; ) {
+        struct c17_rodata_item *nx = r->next;
+        free(r->label);
+        free(r->bytes);
+        free(r);
+        r = nx;
+    }
+    for (struct c17_var *v = tu->var_arena; v != NULL; ) {
+        struct c17_var *nx = v->all_next;
+        free(v->name);
+        free(v->init_data);
+        for (struct c17_grel *g = v->init_relocs; g != NULL; ) {
+            struct c17_grel *gn = g->next;
+            free(g->sym_name);
+            free(g);
+            g = gn;
+        }
+        free(v);
+        v = nx;
+    }
+    for (struct c17_node *n = tu->node_arena; n != NULL; ) {
+        struct c17_node *nx = n->arena_next;
+        free(n->label_name);
+        free(n);
+        n = nx;
+    }
+    for (struct c17_type *t = tu->type_arena; t != NULL; ) {
+        struct c17_type *nx = t->arena_next;
+        free(t->tag);
+        for (struct c17_member *m = t->members; m != NULL; ) {
+            struct c17_member *mn = m->next;
+            free(m->name);
+            free(m);
+            m = mn;
+        }
+        for (struct c17_param *p = t->params; p != NULL; ) {
+            struct c17_param *pn = p->next;
+            free(p->name);
+            free(p);
+            p = pn;
+        }
+        free(t);
+        t = nx;
+    }
+    free(tu);
+}

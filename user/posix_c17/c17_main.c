@@ -1,0 +1,302 @@
+#include "user/posix_c17/c17_core.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static bool ends_with(const char *s, const char *suf)
+{
+    size_t sl = strlen(s);
+    size_t fl = strlen(suf);
+    return sl >= fl && strcmp(s + sl - fl, suf) == 0;
+}
+
+static char *replace_ext(const char *path, const char *new_ext)
+{
+    const char *sl = strrchr(path, '/');
+    const char *base = sl != NULL ? (sl + 1) : path;
+    const char *dot = strrchr(base, '.');
+    size_t stem_len = dot != NULL ? (size_t)(dot - base) : strlen(base);
+    size_t el = strlen(new_ext);
+    char *out = (char *)malloc(stem_len + el + 1U);
+
+    if (out == NULL) return NULL;
+    memcpy(out, base, stem_len);
+    memcpy(out + stem_len, new_ext, el + 1U);
+    return out;
+}
+
+int c17_cmd_main(int argc, char **argv)
+{
+    bool mode_E = false;
+    bool mode_S = false;
+    bool mode_c = false;
+    const char *out_path = NULL;
+    const char *crt0_path = getenv("MICROS_CRT0");
+    const char **inputs = NULL;
+    size_t in_count = 0U;
+    const char **inc_dirs = NULL;
+    size_t inc_count = 0U;
+    const char **defines = NULL;
+    size_t def_count = 0U;
+    const char **undefs = NULL;
+    size_t undef_count = 0U;
+    int rc = 0;
+    char err[256];
+
+    if (crt0_path == NULL || crt0_path[0] == '\0') {
+        crt0_path = "/lib/crt0.elf";
+    }
+
+    inputs = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
+    inc_dirs = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
+    defines = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
+    undefs = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
+    if (inputs == NULL || inc_dirs == NULL || defines == NULL || undefs == NULL) {
+        (void)fprintf(stderr, "c17: out of memory\n");
+        free(inputs); free(inc_dirs); free(defines); free(undefs);
+        return 1;
+    }
+
+    for (int i = 1; i < argc; ++i) {
+        const char *a = argv[i];
+
+        if (strcmp(a, "-E") == 0) { mode_E = true; continue; }
+        if (strcmp(a, "-S") == 0) { mode_S = true; continue; }
+        if (strcmp(a, "-c") == 0) { mode_c = true; continue; }
+        if (strcmp(a, "-o") == 0) {
+            if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -o requires argument\n"); rc = 1; goto done; }
+            out_path = argv[++i];
+            continue;
+        }
+        if (strncmp(a, "-o", 2) == 0 && a[2] != '\0') { out_path = a + 2; continue; }
+        if (strcmp(a, "-I") == 0) {
+            if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -I requires argument\n"); rc = 1; goto done; }
+            inc_dirs[inc_count++] = argv[++i];
+            continue;
+        }
+        if (strncmp(a, "-I", 2) == 0 && a[2] != '\0') { inc_dirs[inc_count++] = a + 2; continue; }
+        if (strcmp(a, "-D") == 0) {
+            if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -D requires argument\n"); rc = 1; goto done; }
+            defines[def_count++] = argv[++i];
+            continue;
+        }
+        if (strncmp(a, "-D", 2) == 0 && a[2] != '\0') { defines[def_count++] = a + 2; continue; }
+        if (strcmp(a, "-U") == 0) {
+            if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -U requires argument\n"); rc = 1; goto done; }
+            undefs[undef_count++] = argv[++i];
+            continue;
+        }
+        if (strncmp(a, "-U", 2) == 0 && a[2] != '\0') { undefs[undef_count++] = a + 2; continue; }
+        if (strcmp(a, "--crt0") == 0) {
+            if (i + 1 >= argc) { (void)fprintf(stderr, "c17: --crt0 requires argument\n"); rc = 1; goto done; }
+            crt0_path = argv[++i];
+            continue;
+        }
+        if (strcmp(a, "-L") == 0 || strcmp(a, "-l") == 0) {
+            if (i + 1 < argc) ++i; /* Standard POSIX libraries are pre-linked in crt0.elf. */
+            continue;
+        }
+        if (strncmp(a, "-O", 2) == 0 || strcmp(a, "-g") == 0 || strncmp(a, "-W", 2) == 0
+            || strncmp(a, "-std=", 5) == 0 || strncmp(a, "-l", 2) == 0 || strncmp(a, "-L", 2) == 0
+            || strcmp(a, "-s") == 0 || strcmp(a, "-pthread") == 0) {
+            continue;
+        }
+        if (a[0] == '-' && a[1] != '\0') {
+            (void)fprintf(stderr, "c17: unknown option '%s'\n", a);
+            rc = 1;
+            goto done;
+        }
+        inputs[in_count++] = a;
+    }
+
+    if (in_count == 0U) {
+        (void)fprintf(stderr, "c17: no input files\n");
+        rc = 1;
+        goto done;
+    }
+
+    struct c17_pp_opt pp_opt = {
+        .inc_dirs = inc_dirs, .inc_count = inc_count,
+        .defines = defines, .def_count = def_count,
+        .undefs = undefs, .undef_count = undef_count,
+    };
+
+    if (mode_E) {
+        struct c17_buf all_out = {0};
+
+        for (size_t i = 0U; i < in_count; ++i) {
+            size_t sz = 0U;
+            uint8_t *raw = c17_read_file(inputs[i], &sz);
+
+            if (raw == NULL) {
+                (void)fprintf(stderr, "c17: cannot read '%s'\n", inputs[i]);
+                c17_buf_free(&all_out);
+                rc = 1;
+                goto done;
+            }
+            err[0] = '\0';
+            char *pp = c17_preprocess(inputs[i], (const char *)raw, &pp_opt, err, sizeof(err));
+            free(raw);
+            if (pp == NULL) {
+                (void)fprintf(stderr, "c17: %s\n", err[0] != '\0' ? err : "preprocess failed");
+                c17_buf_free(&all_out);
+                rc = 1;
+                goto done;
+            }
+            (void)c17_buf_puts(&all_out, pp);
+            free(pp);
+        }
+        if (out_path != NULL && strcmp(out_path, "-") != 0) {
+            if (!c17_write_file(out_path, all_out.data, all_out.len, 0644)) {
+                (void)fprintf(stderr, "c17: cannot write '%s'\n", out_path);
+                rc = 1;
+            }
+        } else if (all_out.len > 0U) {
+            (void)fwrite(all_out.data, 1U, all_out.len, stdout);
+        }
+        c17_buf_free(&all_out);
+        goto done;
+    }
+
+    struct c17_obj *objs = (struct c17_obj *)calloc(in_count, sizeof(*objs));
+
+    if (objs == NULL) {
+        (void)fprintf(stderr, "c17: out of memory\n");
+        rc = 1;
+        goto done;
+    }
+
+    for (size_t i = 0U; i < in_count; ++i) {
+        size_t sz = 0U;
+        uint8_t *raw = c17_read_file(inputs[i], &sz);
+
+        if (raw == NULL) {
+            (void)fprintf(stderr, "c17: cannot read '%s'\n", inputs[i]);
+            rc = 1;
+            break;
+        }
+        if (!mode_S && !mode_c && ends_with(inputs[i], ".o")) {
+            err[0] = '\0';
+            bool ok = c17_obj_deserialize(raw, sz, &objs[i], err, sizeof(err));
+            free(raw);
+            if (!ok) {
+                (void)fprintf(stderr, "c17: %s: %s\n", inputs[i], err);
+                rc = 1;
+                break;
+            }
+            continue;
+        }
+
+        err[0] = '\0';
+        char *pp = c17_preprocess(inputs[i], (const char *)raw, &pp_opt, err, sizeof(err));
+        free(raw);
+        if (pp == NULL) {
+            (void)fprintf(stderr, "c17: %s\n", err[0] != '\0' ? err : "preprocess failed");
+            rc = 1;
+            break;
+        }
+        struct c17_tu *tu = c17_parse(pp, err, sizeof(err));
+        free(pp);
+        if (tu == NULL) {
+            (void)fprintf(stderr, "c17: %s: %s\n", inputs[i], err[0] != '\0' ? err : "parse failed");
+            rc = 1;
+            break;
+        }
+        struct c17_buf asm_buf = {0};
+        bool ok = c17_codegen(tu, &objs[i], mode_S ? &asm_buf : NULL, err, sizeof(err));
+        c17_tu_free(tu);
+        if (!ok) {
+            c17_buf_free(&asm_buf);
+            (void)fprintf(stderr, "c17: %s: %s\n", inputs[i], err[0] != '\0' ? err : "codegen failed");
+            rc = 1;
+            break;
+        }
+        if (mode_S) {
+            char *auto_out = (out_path != NULL && in_count == 1U) ? NULL : replace_ext(inputs[i], ".s");
+            const char *dest = auto_out != NULL ? auto_out : out_path;
+            if (dest == NULL || !c17_write_file(dest, asm_buf.data, asm_buf.len, 0644)) {
+                (void)fprintf(stderr, "c17: cannot write '%s'\n", dest != NULL ? dest : "?");
+                rc = 1;
+            }
+            free(auto_out);
+            c17_buf_free(&asm_buf);
+            if (rc != 0) break;
+        } else if (mode_c) {
+            struct c17_buf ob = {0};
+            if (!c17_obj_serialize(&objs[i], &ob)) {
+                (void)fprintf(stderr, "c17: object serialization failed\n");
+                c17_buf_free(&ob);
+                rc = 1;
+                break;
+            }
+            char *auto_out = (out_path != NULL && in_count == 1U) ? NULL : replace_ext(inputs[i], ".o");
+            const char *dest = auto_out != NULL ? auto_out : out_path;
+            if (dest == NULL || !c17_write_file(dest, ob.data, ob.len, 0644)) {
+                (void)fprintf(stderr, "c17: cannot write '%s'\n", dest != NULL ? dest : "?");
+                rc = 1;
+            }
+            free(auto_out);
+            c17_buf_free(&ob);
+            if (rc != 0) break;
+        }
+    }
+
+    if (rc == 0 && !mode_S && !mode_c) {
+        struct c17_buf payload = {0};
+
+        err[0] = '\0';
+        if (!c17_link_payload(objs, in_count, &payload, err, sizeof(err))) {
+            (void)fprintf(stderr, "c17: link error: %s\n", err[0] != '\0' ? err : "link failed");
+            rc = 1;
+        } else {
+            const char *dest = out_path != NULL ? out_path : "a.out";
+
+            if (strcmp(crt0_path, "none") == 0) {
+                if (!c17_write_file(dest, payload.data, payload.len, 0755)) {
+                    (void)fprintf(stderr, "c17: cannot write '%s'\n", dest);
+                    rc = 1;
+                }
+            } else {
+                size_t crt_sz = 0U;
+                uint8_t *crt = c17_read_file(crt0_path, &crt_sz);
+
+                if (crt == NULL) {
+                    (void)fprintf(stderr, "c17: cannot read runtime '%s'\n", crt0_path);
+                    rc = 1;
+                } else {
+                    struct c17_buf elf = {0};
+
+                    if (!c17_package_elf(crt, crt_sz, payload.data, payload.len, &elf, err, sizeof(err))) {
+                        (void)fprintf(stderr, "c17: %s\n", err);
+                        rc = 1;
+                    } else if (!c17_write_file(dest, elf.data, elf.len, 0755)) {
+                        (void)fprintf(stderr, "c17: cannot write '%s'\n", dest);
+                        rc = 1;
+                    }
+                    c17_buf_free(&elf);
+                    free(crt);
+                }
+            }
+        }
+        c17_buf_free(&payload);
+    }
+
+    for (size_t i = 0U; i < in_count; ++i) {
+        c17_obj_free(&objs[i]);
+    }
+    free(objs);
+
+done:
+    free(inputs);
+    free(inc_dirs);
+    free(defines);
+    free(undefs);
+    return rc;
+}
+
+#ifndef MICROS_HOST_TEST
+int main(int argc, char **argv)
+{
+    return c17_cmd_main(argc, argv);
+}
+#endif
