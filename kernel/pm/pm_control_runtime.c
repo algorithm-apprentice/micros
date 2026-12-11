@@ -329,20 +329,51 @@ enum micros_syscall_abi_result micros_pm_control_runtime_clock_read(
     if (endpoint != 0) {
         const struct micros_endpoint_record *ep_rec;
         const struct micros_process *process;
-        const struct micros_thread *thread;
+        struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+        size_t count = 0U;
+        uint64_t total_ticks = 0U;
 
         if (
             micros_endpoint_resolve_active(registry, objects, endpoint, &ep_rec)
                 != MICROS_ENDPOINT_OK
             || micros_process_resolve(objects, ep_rec->owner, &process)
                 != MICROS_KERNEL_OBJECT_OK
-            || process->live_thread_count != 1
-            || micros_thread_resolve(objects, process->sole_thread, &thread)
-                != MICROS_KERNEL_OBJECT_OK
+            || process->live_thread_count == 0U
+            || !micros_process_collect_live_threads(
+                objects, ep_rec->owner, threads, MICROS_PROCESS_MAX_THREADS, &count
+            )
+            || count == 0U
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        process_cpu_ns = pm_ticks_to_ns(thread->cpu_counter_ticks);
+        total_ticks = process->exited_thread_cpu_ticks;
+        for (size_t i = 0; i < count; ++i) {
+            const struct micros_thread *thread = &objects->threads[threads[i].slot];
+            uint64_t t_ticks = thread->cpu_counter_ticks;
+
+            if (
+                thread->scheduler_assigned
+                && thread->scheduler_hart.slot < MICROS_HART_CAPACITY
+            ) {
+                const struct micros_hart *h = &objects->harts[thread->scheduler_hart.slot];
+
+                if (
+                    h->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                    && h->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
+                    && h->accounted_thread.slot == threads[i].slot
+                    && h->accounted_thread.generation == threads[i].generation
+                    && now_counter > h->accounting_started_at
+                ) {
+                    uint64_t live_delta = now_counter - h->accounting_started_at;
+
+                    t_ticks = UINT64_MAX - t_ticks < live_delta
+                        ? UINT64_MAX : t_ticks + live_delta;
+                }
+            }
+            total_ticks = UINT64_MAX - total_ticks < t_ticks
+                ? UINT64_MAX : total_ticks + t_ticks;
+        }
+        process_cpu_ns = pm_ticks_to_ns(total_ticks);
     }
     *info_out = (struct micros_pm_clock_info){
         .version = MICROS_PM_CLOCK_INFO_VERSION,

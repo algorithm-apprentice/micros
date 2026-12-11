@@ -122,6 +122,30 @@ static int test_decode_all_commands(void)
     args.a1 = 0ULL;
     CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
 
+    /* CPUTIME */
+    memset(&args, 0, sizeof(args));
+    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = MICROS_THREAD_CONTROL_CPUTIME;
+    args.a1 = 0ULL; /* self */
+    args.a2 = 0x50004000ULL;
+    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    CHECK(req.command == MICROS_THREAD_CONTROL_CPUTIME);
+    CHECK(req.target_thread_token == 0ULL && req.output_address == 0x50004000ULL);
+    args.a1 = micros_thread_token_encode(4U, 9U);
+    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_thread_token_slot(req.target_thread_token) == 4U);
+    CHECK(micros_thread_token_generation(req.target_thread_token) == 9U);
+    args.a2 = 0x50004004ULL; /* unaligned */
+    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    args.a2 = 0ULL; /* null output */
+    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    args.a2 = 0x50004000ULL;
+    args.a1 = (UINT64_C(1) << 48) | micros_thread_token_encode(4U, 9U);
+    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    args.a1 = 0ULL;
+    args.a3 = 1ULL;
+    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+
     args.a0 = 99ULL;
     CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
     return 0;

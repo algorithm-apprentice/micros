@@ -238,6 +238,7 @@ static bool kernel_object_validation_process_slots_match(
                     != MICROS_PROCESS_ENDPOINT_NONE
                 || process->privilege_profile != 0
                 || process->endpoint_lifecycle_consumed
+                || process->exited_thread_cpu_ticks != 0
                 || micros_process_next_generation(
                     (uint16_t)index,
                     process->generation,
@@ -268,6 +269,7 @@ static bool kernel_object_validation_process_slots_match(
                     != MICROS_PROCESS_ENDPOINT_NONE
                 || process->privilege_profile != 0
                 || process->endpoint_lifecycle_consumed
+                || process->exited_thread_cpu_ticks != 0
                 || micros_process_next_generation(
                     (uint16_t)index,
                     process->generation,

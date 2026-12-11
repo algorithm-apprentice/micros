@@ -13,6 +13,7 @@ enum micros_thread_control_command {
     MICROS_THREAD_CONTROL_SELF = 6,
     MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS = 7,
     MICROS_THREAD_CONTROL_INTERRUPT = 8,
+    MICROS_THREAD_CONTROL_CPUTIME = 9,
 };
 
 enum micros_futex_flags {

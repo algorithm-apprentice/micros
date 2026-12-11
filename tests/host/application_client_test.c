@@ -1079,6 +1079,8 @@ micros_runtime_result_t micros_runtime_call(
                 } else if (op == MICROS_PM_CLOCK_GETTIME) {
                     write_u64(message->payload + 16, 42);
                     write_u64(message->payload + 24, 500);
+                } else if (op == MICROS_PM_CLOCK_GETCPUCLOCKID) {
+                    write_u32(message->payload + 12, MICROS_CLOCK_PID_TAG | 5U);
                 }
             } else if (mtype == MICROS_PM_MESSAGE_NANOSLEEP) {
                 write_u32(message->payload + 8, (uint32_t)(int32_t)MICROS_PM_RESULT_INTERRUPTED);
@@ -1447,6 +1449,18 @@ static bool test_pm_clients(void)
                 && micros_application_clock_gettime(MICROS_CLOCK_REALTIME, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && tr.sec == 42 && tr.nsec == 500
+                && micros_application_clock_getcpuclockid(5U, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.result == MICROS_PM_RESULT_OK
+                && tr.value_u32 == (MICROS_CLOCK_PID_TAG | 5U)
+                && micros_application_clock_gettime(MICROS_CLOCK_PID_TAG | 5U, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.sec == 42 && tr.nsec == 500
+                && micros_application_clock_getres(MICROS_CLOCK_PID_TAG | 5U, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.nsec == MICROS_CLOCK_RESOLUTION_NS
+                && micros_application_clock_getcpuclockid(MICROS_CLOCK_PID_TAG, &tr)
+                    == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
                 && micros_application_clock_settime(MICROS_CLOCK_REALTIME, 100, 0, &tr)
                     == MICROS_APPLICATION_CLIENT_OK
                 && micros_application_nanosleep(2, 0, &tr) == MICROS_APPLICATION_CLIENT_OK

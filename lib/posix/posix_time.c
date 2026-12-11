@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
+#include <unistd.h>
 
 static bool tim_ts_to_ns(const struct timespec *ts, uint64_t *ns_out)
 {
@@ -61,15 +62,68 @@ static void tim_ns_to_tv(uint64_t ns, struct timeval *tv)
     tv->tv_usec = (suseconds_t)((ns % MICROS_CLOCK_NS_PER_SEC) / UINT64_C(1000));
 }
 
+static bool tim_clock_is_thread_tag(clockid_t clockid)
+{
+    uint32_t raw = (uint32_t)clockid;
+
+    return (raw & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_THREAD_TAG;
+}
+
+static bool tim_clock_is_pid_tag(clockid_t clockid)
+{
+    uint32_t raw = (uint32_t)clockid;
+
+    return (raw & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG
+        && (raw & MICROS_CLOCK_ID_MASK) != 0U;
+}
+
+static bool tim_clock_is_cpu_clock(clockid_t clockid)
+{
+    return clockid == CLOCK_PROCESS_CPUTIME_ID
+        || clockid == CLOCK_THREAD_CPUTIME_ID
+        || tim_clock_is_pid_tag(clockid)
+        || tim_clock_is_thread_tag(clockid);
+}
+
 int clock_gettime(clockid_t clockid, struct timespec *tp)
 {
     struct micros_application_time_result tr = {0};
     enum micros_application_client_error err;
+    uint32_t raw = (uint32_t)clockid;
 
-    if (tp == NULL || clockid < 0 || clockid > CLOCK_THREAD_CPUTIME_ID) {
+    if (tp == NULL) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_clock_gettime((uint32_t)clockid, &tr);
+    if (clockid == CLOCK_THREAD_CPUTIME_ID) {
+        uint64_t cpu_ns = 0U;
+
+        if (micros_runtime_thread_cputime(0U, &cpu_ns) != MICROS_SYSCALL_ABI_OK) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        tim_ns_to_ts(cpu_ns, tp);
+        return 0;
+    }
+    if (tim_clock_is_thread_tag(clockid)) {
+        uint64_t cpu_ns = 0U;
+        int rc;
+
+        if (
+            micros_posix_pthread_hooks == NULL
+            || micros_posix_pthread_hooks->thread_cputime_hook == NULL
+        ) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        rc = micros_posix_pthread_hooks->thread_cputime_hook(clockid, true, &cpu_ns);
+        if (rc != 0) {
+            return micros_posix_set_errno(rc);
+        }
+        tim_ns_to_ts(cpu_ns, tp);
+        return 0;
+    }
+    if ((clockid < 0 || clockid > CLOCK_PROCESS_CPUTIME_ID) && !tim_clock_is_pid_tag(clockid)) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_clock_gettime(raw, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != MICROS_PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
@@ -100,11 +154,38 @@ int clock_getres(clockid_t clockid, struct timespec *res)
 {
     struct micros_application_time_result tr = {0};
     enum micros_application_client_error err;
+    uint32_t raw = (uint32_t)clockid;
 
-    if (clockid < 0 || clockid > CLOCK_THREAD_CPUTIME_ID) {
+    if (clockid == CLOCK_THREAD_CPUTIME_ID) {
+        if (res != NULL) {
+            res->tv_sec = 0;
+            res->tv_nsec = (long)MICROS_CLOCK_RESOLUTION_NS;
+        }
+        return 0;
+    }
+    if (tim_clock_is_thread_tag(clockid)) {
+        int rc;
+
+        if (
+            micros_posix_pthread_hooks == NULL
+            || micros_posix_pthread_hooks->thread_cputime_hook == NULL
+        ) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        rc = micros_posix_pthread_hooks->thread_cputime_hook(clockid, false, NULL);
+        if (rc != 0) {
+            return micros_posix_set_errno(rc);
+        }
+        if (res != NULL) {
+            res->tv_sec = 0;
+            res->tv_nsec = (long)MICROS_CLOCK_RESOLUTION_NS;
+        }
+        return 0;
+    }
+    if ((clockid < 0 || clockid > CLOCK_PROCESS_CPUTIME_ID) && !tim_clock_is_pid_tag(clockid)) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_clock_getres((uint32_t)clockid, &tr);
+    err = micros_application_clock_getres(raw, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != MICROS_PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
@@ -112,6 +193,28 @@ int clock_getres(clockid_t clockid, struct timespec *res)
         res->tv_sec = (time_t)tr.sec;
         res->tv_nsec = (long)tr.nsec;
     }
+    return 0;
+}
+
+int clock_getcpuclockid(pid_t pid, clockid_t *clock_id)
+{
+    struct micros_application_time_result tr = {0};
+    enum micros_application_client_error err;
+
+    if (clock_id == NULL) {
+        return EINVAL;
+    }
+    if (pid < 0 || (uint64_t)pid > (uint64_t)MICROS_CLOCK_ID_MASK) {
+        return ESRCH;
+    }
+    err = micros_application_clock_getcpuclockid((uint32_t)pid, &tr);
+    if (err != MICROS_APPLICATION_CLIENT_OK) {
+        return micros_posix_errno_from_client(err);
+    }
+    if (tr.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_errno_from_pm(tr.result);
+    }
+    *clock_id = (clockid_t)tr.value_u32;
     return 0;
 }
 
@@ -272,6 +375,8 @@ struct tim_thread_slot {
     uint64_t deadline_ns;
     uint64_t interval_ns;
     int overruns;
+    int notify_kind;
+    int notify_signo;
     void (*notify_fn)(union sigval);
     union sigval notify_val;
     pthread_attr_t notify_attr;
@@ -348,12 +453,32 @@ static struct tim_thread_slot *tim_thread_lookup(timer_t timerid)
     return s->in_use ? s : NULL;
 }
 
-static uint64_t tim_now_ns(clockid_t clk)
+static clockid_t tim_slot_effective_clock(const struct tim_thread_slot *s)
+{
+    if (tim_clock_is_cpu_clock(s->clockid)) {
+        return s->clockid;
+    }
+    return (s->clockid == CLOCK_REALTIME && s->abstime)
+        ? CLOCK_REALTIME : CLOCK_MONOTONIC;
+}
+
+static bool tim_now_ns_checked(clockid_t clk, uint64_t *ns_out)
 {
     struct timespec ts = {0, 0};
 
-    (void)clock_gettime(clk, &ts);
-    return (uint64_t)ts.tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)ts.tv_nsec;
+    if (clock_gettime(clk, &ts) != 0) {
+        return false;
+    }
+    *ns_out = (uint64_t)ts.tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)ts.tv_nsec;
+    return true;
+}
+
+static uint64_t tim_now_ns(clockid_t clk)
+{
+    uint64_t ns = 0U;
+
+    (void)tim_now_ns_checked(clk, &ns);
+    return ns;
 }
 
 static void *tim_notify_trampoline(void *arg)
@@ -416,12 +541,15 @@ static void *tim_thread_watcher(void *arg)
     pthread_cleanup_push(tim_watcher_cleanup, wa);
     for (;;) {
         uint64_t step_ns = 0;
+        int cb_kind = SIGEV_NONE;
+        int cb_signo = 0;
         void (*cb_fn)(union sigval) = NULL;
         union sigval cb_val = {0};
         bool cb_has_attr = false;
         pthread_attr_t cb_attr;
         uint32_t gen;
         bool stop = false;
+        bool expired_now = false;
 
         pthread_testcancel();
         tim_slots_acquire();
@@ -435,13 +563,22 @@ static void *tim_thread_watcher(void *arg)
             break;
         }
         gen = s->generation;
-        clockid_t eff_clk = (s->clockid == CLOCK_REALTIME && s->abstime)
-            ? CLOCK_REALTIME : CLOCK_MONOTONIC;
-        uint64_t now = tim_now_ns(eff_clk);
+        clockid_t eff_clk = tim_slot_effective_clock(s);
+        uint64_t now = 0U;
+
+        if (!tim_now_ns_checked(eff_clk, &now)) {
+            s->armed = false;
+            s->deadline_ns = 0;
+            tim_slots_release();
+            break;
+        }
 
         if (now >= s->deadline_ns) {
             uint64_t overdue = now - s->deadline_ns;
 
+            expired_now = true;
+            cb_kind = s->notify_kind;
+            cb_signo = s->notify_signo;
             cb_fn = s->notify_fn;
             cb_val = s->notify_val;
             cb_has_attr = s->has_attr;
@@ -475,8 +612,12 @@ static void *tim_thread_watcher(void *arg)
             step_ns = rem < UINT64_C(2000000) ? rem : UINT64_C(2000000);
         }
         tim_slots_release();
-        if (cb_fn != NULL) {
-            tim_dispatch_callback(cb_fn, cb_val, cb_has_attr, &cb_attr);
+        if (expired_now) {
+            if (cb_kind == SIGEV_THREAD && cb_fn != NULL) {
+                tim_dispatch_callback(cb_fn, cb_val, cb_has_attr, &cb_attr);
+            } else if (cb_kind == SIGEV_SIGNAL && cb_signo > 0) {
+                (void)sigqueue(getpid(), cb_signo, cb_val);
+            }
             if (stop) {
                 break;
             }
@@ -509,82 +650,120 @@ int timer_create(
 {
     uint32_t signo = 0;
     uint64_t sival = 0;
+    bool is_cpu_clk = tim_clock_is_cpu_clock(clockid);
+    bool use_watcher = is_cpu_clk;
+    clockid_t bound_clk = clockid;
+    int notify_kind = SIGEV_SIGNAL;
+    int notify_signo = SIGALRM;
+    union sigval notify_val = {0};
     struct micros_application_time_result tr = {0};
     enum micros_application_client_error err;
 
-    if (timerid == NULL || (clockid != CLOCK_REALTIME && clockid != CLOCK_MONOTONIC)) {
+    if (timerid == NULL) {
         return micros_posix_set_errno(EINVAL);
+    }
+    if (!is_cpu_clk && clockid != CLOCK_REALTIME && clockid != CLOCK_MONOTONIC) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (is_cpu_clk) {
+        struct timespec probe = {0, 0};
+
+        if (clockid == CLOCK_THREAD_CPUTIME_ID) {
+            int rc = pthread_getcpuclockid(pthread_self(), &bound_clk);
+
+            if (rc != 0) {
+                return micros_posix_set_errno(EINVAL);
+            }
+        }
+        if (clock_gettime(bound_clk, &probe) != 0) {
+            return micros_posix_set_errno(EINVAL);
+        }
     }
     if (sevp != NULL) {
         if (sevp->sigev_notify == SIGEV_NONE) {
             signo = MICROS_TIMER_SIGEV_NONE;
+            notify_kind = SIGEV_NONE;
+            notify_signo = 0;
         } else if (sevp->sigev_notify == SIGEV_SIGNAL) {
             if (sevp->sigev_signo < 1 || sevp->sigev_signo >= NSIG) {
                 return micros_posix_set_errno(EINVAL);
             }
             signo = (uint32_t)sevp->sigev_signo;
             sival = (uint64_t)(uintptr_t)sevp->sigev_value.sival_ptr;
+            notify_kind = SIGEV_SIGNAL;
+            notify_signo = sevp->sigev_signo;
+            notify_val = sevp->sigev_value;
         } else if (sevp->sigev_notify == SIGEV_THREAD) {
-            int slot_idx = -1;
-
             if (sevp->sigev_notify_function == NULL) {
                 return micros_posix_set_errno(EINVAL);
             }
+            notify_kind = SIGEV_THREAD;
+            notify_signo = 0;
+            notify_val = sevp->sigev_value;
+            use_watcher = true;
+        } else {
+            return micros_posix_set_errno(EINVAL);
+        }
+    }
+    if (use_watcher) {
+        int slot_idx = -1;
+
+        tim_slots_acquire();
+        if (tim_thread_slots == NULL) {
+            tim_slots_release();
+            struct tim_thread_slot *fresh = (struct tim_thread_slot *)calloc(
+                TIM_THREAD_MAX, sizeof(*fresh)
+            );
+            if (fresh == NULL) {
+                return micros_posix_set_errno(ENOMEM);
+            }
             tim_slots_acquire();
             if (tim_thread_slots == NULL) {
-                tim_slots_release();
-                struct tim_thread_slot *fresh = (struct tim_thread_slot *)calloc(
-                    TIM_THREAD_MAX, sizeof(*fresh)
-                );
-                if (fresh == NULL) {
-                    return micros_posix_set_errno(ENOMEM);
-                }
-                tim_slots_acquire();
-                if (tim_thread_slots == NULL) {
-                    tim_thread_slots = fresh;
-                    micros_posix_time_atfork_child_hook = tim_atfork_child;
-                } else {
-                    free(fresh);
-                }
+                tim_thread_slots = fresh;
+                micros_posix_time_atfork_child_hook = tim_atfork_child;
+            } else {
+                free(fresh);
             }
-            for (int tries = 0; tries < 64 && slot_idx < 0; ++tries) {
-                for (int i = 0; i < TIM_THREAD_MAX; ++i) {
-                    if (!tim_thread_slots[i].in_use && !tim_thread_slots[i].watcher_running) {
-                        slot_idx = i;
-                        break;
-                    }
-                }
-                if (slot_idx < 0) {
-                    tim_slots_release();
-                    (void)sched_yield();
-                    tim_slots_acquire();
+        }
+        for (int tries = 0; tries < 64 && slot_idx < 0; ++tries) {
+            for (int i = 0; i < TIM_THREAD_MAX; ++i) {
+                if (!tim_thread_slots[i].in_use && !tim_thread_slots[i].watcher_running) {
+                    slot_idx = i;
+                    break;
                 }
             }
             if (slot_idx < 0) {
                 tim_slots_release();
-                return micros_posix_set_errno(EAGAIN);
+                (void)sched_yield();
+                tim_slots_acquire();
             }
-            struct tim_thread_slot *s = &tim_thread_slots[slot_idx];
-            uint32_t next_slot_gen = s->slot_gen + 1U;
-            uint32_t next_watcher_gen = s->watcher_gen + 1U;
+        }
+        if (slot_idx < 0) {
+            tim_slots_release();
+            return micros_posix_set_errno(EAGAIN);
+        }
+        struct tim_thread_slot *s = &tim_thread_slots[slot_idx];
+        uint32_t next_slot_gen = s->slot_gen + 1U;
+        uint32_t next_watcher_gen = s->watcher_gen + 1U;
 
-            memset(s, 0, sizeof(*s));
-            s->in_use = true;
-            s->slot_gen = next_slot_gen;
-            s->watcher_gen = next_watcher_gen;
-            s->clockid = clockid;
+        memset(s, 0, sizeof(*s));
+        s->in_use = true;
+        s->slot_gen = next_slot_gen;
+        s->watcher_gen = next_watcher_gen;
+        s->clockid = bound_clk;
+        s->notify_kind = notify_kind;
+        s->notify_signo = notify_signo;
+        s->notify_val = notify_val;
+        if (notify_kind == SIGEV_THREAD && sevp != NULL) {
             s->notify_fn = sevp->sigev_notify_function;
-            s->notify_val = sevp->sigev_value;
             if (sevp->sigev_notify_attributes != NULL) {
                 s->has_attr = true;
                 s->notify_attr = *sevp->sigev_notify_attributes;
             }
-            tim_slots_release();
-            *timerid = (timer_t)(TIM_THREAD_ID_BASE + slot_idx);
-            return 0;
-        } else {
-            return micros_posix_set_errno(EINVAL);
         }
+        tim_slots_release();
+        *timerid = (timer_t)(TIM_THREAD_ID_BASE + slot_idx);
+        return 0;
     }
     err = micros_application_timer_create_sival((uint32_t)clockid, signo, sival, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != MICROS_PM_RESULT_OK) {
@@ -625,8 +804,7 @@ int timer_settime(
         }
         if (old_value != NULL) {
             if (s->armed) {
-                clockid_t eff = (s->clockid == CLOCK_REALTIME && s->abstime)
-                    ? CLOCK_REALTIME : CLOCK_MONOTONIC;
+                clockid_t eff = tim_slot_effective_clock(s);
                 uint64_t now = tim_now_ns(eff);
                 uint64_t rem = s->deadline_ns > now ? s->deadline_ns - now : 0;
 
@@ -651,8 +829,13 @@ int timer_settime(
         if (s->abstime) {
             s->deadline_ns = val_ns;
         } else {
-            uint64_t now = tim_now_ns(CLOCK_MONOTONIC);
+            uint64_t now = 0U;
 
+            if (!tim_now_ns_checked(tim_slot_effective_clock(s), &now)) {
+                s->armed = false;
+                tim_slots_release();
+                return micros_posix_set_errno(EINVAL);
+            }
             s->deadline_ns = UINT64_MAX - now < val_ns ? UINT64_MAX : now + val_ns;
         }
         s->armed = true;
@@ -723,8 +906,7 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
             return micros_posix_set_errno(EINVAL);
         }
         if (s->armed) {
-            clockid_t eff = (s->clockid == CLOCK_REALTIME && s->abstime)
-                ? CLOCK_REALTIME : CLOCK_MONOTONIC;
+            clockid_t eff = tim_slot_effective_clock(s);
             uint64_t now = tim_now_ns(eff);
             uint64_t rem = s->deadline_ns > now ? s->deadline_ns - now : 0;
 

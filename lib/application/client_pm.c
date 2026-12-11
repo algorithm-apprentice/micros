@@ -1609,6 +1609,13 @@ static enum micros_application_client_error application_client_pm_time_call(
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
+static bool application_clock_id_is_valid(uint32_t clock_id)
+{
+    return clock_id <= MICROS_CLOCK_THREAD_CPUTIME_ID
+        || ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG
+            && (clock_id & MICROS_CLOCK_ID_MASK) != 0U);
+}
+
 enum micros_application_client_error micros_application_clock_gettime(
     uint32_t clock_id,
     struct micros_application_time_result *result
@@ -1616,7 +1623,7 @@ enum micros_application_client_error micros_application_clock_gettime(
 {
     struct micros_ipc_message message;
 
-    if (result == NULL || clock_id > MICROS_CLOCK_THREAD_CPUTIME_ID) {
+    if (result == NULL || !application_clock_id_is_valid(clock_id)) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1662,7 +1669,7 @@ enum micros_application_client_error micros_application_clock_getres(
 {
     struct micros_ipc_message message;
 
-    if (result == NULL || clock_id > MICROS_CLOCK_THREAD_CPUTIME_ID) {
+    if (result == NULL || !application_clock_id_is_valid(clock_id)) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1670,6 +1677,24 @@ enum micros_application_client_error micros_application_clock_getres(
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
     application_client_write_u32(&message.payload[4], MICROS_PM_CLOCK_GETRES);
     application_client_write_u32(&message.payload[8], clock_id);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_clock_getcpuclockid(
+    uint32_t pid,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || pid > MICROS_CLOCK_ID_MASK) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_CLOCK;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_CLOCK_GETCPUCLOCKID);
+    application_client_write_u32(&message.payload[8], pid);
     return application_client_pm_time_call(&message, result);
 }
 

@@ -160,6 +160,22 @@ enum micros_syscall_abi_result micros_thread_control_decode(
         req.command = MICROS_THREAD_CONTROL_INTERRUPT;
         req.target_thread_token = arguments->a1;
         break;
+    case MICROS_THREAD_CONTROL_CPUTIME:
+        if (
+            (arguments->a1 >> 48) != 0U
+            || arguments->a2 == 0U
+            || (arguments->a2 & 7U) != 0U
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+            || arguments->a5 != 0U
+            || arguments->a6 != 0U
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        req.command = MICROS_THREAD_CONTROL_CPUTIME;
+        req.target_thread_token = arguments->a1;
+        req.output_address = arguments->a2;
+        break;
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

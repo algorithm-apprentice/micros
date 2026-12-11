@@ -1098,6 +1098,63 @@ enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
+    case MICROS_THREAD_CONTROL_CPUTIME: {
+        const struct micros_process *process;
+        const struct micros_thread *caller_thread;
+        const struct micros_thread *target_thread;
+        struct micros_thread_handle target;
+        uint64_t ticks;
+        uint64_t cpu_ns;
+
+        if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        if (req.target_thread_token == 0U) {
+            target = context->current;
+            target_thread = caller_thread;
+        } else {
+            target = (struct micros_thread_handle){
+                .slot = micros_thread_token_slot(req.target_thread_token),
+                .generation = micros_thread_token_generation(req.target_thread_token),
+            };
+            if (
+                micros_thread_resolve(context->objects, target, &target_thread)
+                    != MICROS_KERNEL_OBJECT_OK
+                || !process_handles_equal(target_thread->owner, context->process)
+            ) {
+                frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+                return MICROS_SYSCALL_RETURN_NORMAL;
+            }
+        }
+        ticks = target_thread->cpu_counter_ticks;
+        if (
+            target_thread->scheduler_assigned
+            && target_thread->scheduler_hart.slot < MICROS_HART_CAPACITY
+        ) {
+            const struct micros_hart *h =
+                &context->objects->harts[target_thread->scheduler_hart.slot];
+            uint64_t now_counter = riscv_read_time();
+
+            if (
+                h->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                && h->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
+                && thread_handles_equal(h->accounted_thread, target)
+                && now_counter > h->accounting_started_at
+            ) {
+                uint64_t live_delta = now_counter - h->accounting_started_at;
+
+                ticks = UINT64_MAX - ticks < live_delta ? UINT64_MAX : ticks + live_delta;
+            }
+        }
+        cpu_ns = ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
+            ? UINT64_MAX : ticks * MICROS_CLOCK_NS_PER_TICK;
+        result = copy_to_user_small(
+            context->objects, context->process, req.output_address, &cpu_ns, sizeof(cpu_ns)
+        );
+        frame->a0 = (uint64_t)(int64_t)result;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
     default:
         frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
         return MICROS_SYSCALL_RETURN_NORMAL;

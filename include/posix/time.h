@@ -49,6 +49,7 @@ extern int daylight;
 int clock_gettime(clockid_t clockid, struct timespec *tp);
 int clock_settime(clockid_t clockid, const struct timespec *tp);
 int clock_getres(clockid_t clockid, struct timespec *res);
+int clock_getcpuclockid(pid_t pid, clockid_t *clock_id);
 
 int nanosleep(const struct timespec *rqtp, struct timespec *rmtp);
 int clock_nanosleep(

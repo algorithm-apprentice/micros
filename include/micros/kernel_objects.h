@@ -99,6 +99,7 @@ struct micros_process {
     uint32_t privilege_profile;
     bool endpoint_lifecycle_consumed;
     struct micros_thread_handle sole_thread;
+    uint64_t exited_thread_cpu_ticks;
 };
 
 struct micros_thread {

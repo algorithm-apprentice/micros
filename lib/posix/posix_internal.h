@@ -56,6 +56,7 @@ struct micros_posix_pthread_hooks {
         void *arg
     );
     void (*cleanup_pop)(struct __micros_pthread_cleanup_node *node, int execute);
+    int (*thread_cputime_hook)(clockid_t clockid, bool query_time, uint64_t *ns_out);
 };
 
 extern struct micros_posix_allocator micros_posix_heap;

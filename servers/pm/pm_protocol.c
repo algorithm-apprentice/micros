@@ -361,14 +361,22 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         uint32_t pad = read_u32_le(&message->payload[12]);
         uint64_t sec = pm_common_read_u64_le(&message->payload[16]);
         uint64_t nsec = pm_common_read_u64_le(&message->payload[24]);
+        bool pid_clock_id =
+            (clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG
+            && (clock_id & MICROS_CLOCK_ID_MASK) != 0U;
+        bool valid_clock_id =
+            clock_id <= MICROS_CLOCK_THREAD_CPUTIME_ID || pid_clock_id;
 
         if (
             pad != 0
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
-            || clock_id > MICROS_CLOCK_THREAD_CPUTIME_ID
             || (flags != MICROS_PM_CLOCK_GETTIME
                 && flags != MICROS_PM_CLOCK_SETTIME
-                && flags != MICROS_PM_CLOCK_GETRES)
+                && flags != MICROS_PM_CLOCK_GETRES
+                && flags != MICROS_PM_CLOCK_GETCPUCLOCKID)
+            || (flags == MICROS_PM_CLOCK_GETCPUCLOCKID
+                && (clock_id > MICROS_CLOCK_ID_MASK || sec != 0 || nsec != 0))
+            || (flags != MICROS_PM_CLOCK_GETCPUCLOCKID && !valid_clock_id)
             || (flags != MICROS_PM_CLOCK_SETTIME && (sec != 0 || nsec != 0))
             || (flags == MICROS_PM_CLOCK_SETTIME
                 && (clock_id != MICROS_CLOCK_REALTIME

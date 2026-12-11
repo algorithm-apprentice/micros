@@ -927,6 +927,41 @@ static int pt_sigwait_hook(
     }
 }
 
+static int pt_thread_cputime_hook(clockid_t clockid, bool query_time, uint64_t *ns_out)
+{
+    uint32_t raw = (uint32_t)clockid;
+    uint32_t slot = raw & 0xffU;
+    uint32_t gen = (raw >> 8) & 0x3fffffU;
+    uint64_t ktok = 0U;
+    uint64_t cpu_ns = 0U;
+
+    if ((raw & MICROS_CLOCK_TAG_MASK) != MICROS_CLOCK_THREAD_TAG || gen == 0U) {
+        return EINVAL;
+    }
+    if (pthread_slots == NULL || slot >= PTHREAD_THREADS_MAX) {
+        return EINVAL;
+    }
+    pt_spin_lock(&pthread_table_lock);
+    {
+        struct micros_pthread_tcb *t = &pthread_slots[slot];
+
+        if (t->state == PT_RUNNABLE && (t->generation & 0x3fffffU) == gen) {
+            ktok = __atomic_load_n(&t->kernel_token, __ATOMIC_ACQUIRE);
+        }
+    }
+    pt_spin_unlock(&pthread_table_lock);
+    if (ktok == 0U) {
+        return EINVAL;
+    }
+    if (micros_runtime_thread_cputime(ktok, &cpu_ns) != MICROS_SYSCALL_ABI_OK) {
+        return EINVAL;
+    }
+    if (query_time && ns_out != NULL) {
+        *ns_out = cpu_ns;
+    }
+    return 0;
+}
+
 static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .errno_location = pt_errno_hook,
     .signal_epoch_location = pt_signal_epoch_hook,
@@ -950,6 +985,7 @@ static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .thread_key_hook = pt_thread_key_hook,
     .cleanup_push = __micros_pthread_cleanup_push,
     .cleanup_pop = __micros_pthread_cleanup_pop,
+    .thread_cputime_hook = pt_thread_cputime_hook,
 };
 
 static bool pt_ensure_init(void)
@@ -1971,5 +2007,35 @@ int pthread_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(vo
         .child = child,
     };
     pt_spin_unlock(&pthread_table_lock);
+    return 0;
+}
+
+int pthread_getcpuclockid(pthread_t thread_id, clockid_t *clock_id)
+{
+    uint32_t slot;
+    uint32_t gen = 0U;
+    uint64_t ktok = 0U;
+
+    if (clock_id == NULL) {
+        return EINVAL;
+    }
+    if (!pt_ensure_init()) {
+        return ESRCH;
+    }
+    pt_spin_lock(&pthread_table_lock);
+    {
+        struct micros_pthread_tcb *t = pt_lookup_locked(thread_id);
+
+        if (t != NULL && t->state == PT_RUNNABLE) {
+            slot = (uint32_t)(thread_id & 0xffUL);
+            gen = t->generation & 0x3fffffU;
+            ktok = __atomic_load_n(&t->kernel_token, __ATOMIC_ACQUIRE);
+        }
+    }
+    pt_spin_unlock(&pthread_table_lock);
+    if (gen == 0U || ktok == 0U) {
+        return ESRCH;
+    }
+    *clock_id = (clockid_t)(MICROS_CLOCK_THREAD_TAG | (gen << 8) | (slot & 0xffU));
     return 0;
 }

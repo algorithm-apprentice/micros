@@ -250,7 +250,7 @@ enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
     {
         struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
         size_t count = 0U;
-        uint64_t total_cpu = 0U;
+        uint64_t total_cpu = objects->processes[process_handle.slot].exited_thread_cpu_ticks;
         uint64_t total_sys = 0U;
         uint32_t max_rss = live_rss_kib;
         uint64_t total_flt = 0U;
