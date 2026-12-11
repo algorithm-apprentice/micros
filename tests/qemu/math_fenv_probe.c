@@ -213,6 +213,10 @@ static int check_math_functions(void)
         || !near_d(yn(2, 2.0), -0.6174081041906827, 1e-10)) {
         return 44;
     }
+    errno = 0;
+    if (!isinf(y1(1e-309)) || errno != ERANGE) {
+        return 44;
+    }
     if (!near_d(frexp(12.0, &exp_i), 0.75, 1e-15) || exp_i != 4 || ldexp(0.75, 4) != 12.0) return 45;
     if (!near_d(modf(-3.25, &ip), -0.25, 1e-15) || ip != -3.0) return 46;
     if (!near_d(fmod(5.5, 2.0), 1.5, 1e-15) || !near_d(remquo(10.5, 3.0, &quo), -1.5, 1e-15)

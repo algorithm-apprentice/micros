@@ -127,12 +127,13 @@ static bool rnd_load_hdr(struct micros_random_state *rs, uint8_t *buf)
     int sep = (int)((hdr >> 16) & 0xffU);
     int fptr = (int)((hdr >> 8) & 0xffU);
     int rptr = (int)(hdr & 0xffU);
-    bool valid = (deg == 0 && sep == 0)
+    bool valid = (deg == 0 && sep == 0 && fptr == 0 && rptr == 0)
         || (deg == 7 && sep == 3)
         || (deg == 15 && sep == 1)
         || (deg == 31 && sep == 3)
         || (deg == 63 && sep == 1);
-    if (!valid || (deg > 0 && (fptr < 0 || fptr >= deg || rptr < 0 || rptr >= deg))) {
+    if (!valid || (deg > 0 && (fptr < 0 || fptr >= deg || rptr < 0 || rptr >= deg
+                               || ((fptr - rptr + deg) % deg) != sep))) {
         return false;
     }
     rs->buf = buf;
@@ -144,10 +145,31 @@ static bool rnd_load_hdr(struct micros_random_state *rs, uint8_t *buf)
     return true;
 }
 
+static void rnd_init_buf(struct micros_random_state *rs, unsigned int seed, char *state, size_t size)
+{
+    if (size < 32U) {
+        rs->deg = 0; rs->sep = 0;
+    } else if (size < 64U) {
+        rs->deg = 7; rs->sep = 3;
+    } else if (size < 128U) {
+        rs->deg = 15; rs->sep = 1;
+    } else if (size < 256U) {
+        rs->deg = 31; rs->sep = 3;
+    } else {
+        rs->deg = 63; rs->sep = 1;
+    }
+    rs->buf = (uint8_t *)state;
+    rs->size = size;
+    rs->fptr = rs->sep;
+    rs->rptr = 0;
+    rs->initialized = true;
+    micros_srandom_core(rs, seed);
+}
+
 static void rnd_ensure_init(struct micros_random_state *rs)
 {
     if (!rs->initialized) {
-        (void)micros_initstate_core(rs, 1U, (char *)rs->default_buf, sizeof(rs->default_buf));
+        rnd_init_buf(rs, 1U, (char *)rs->default_buf, sizeof(rs->default_buf));
     }
 }
 
@@ -201,27 +223,10 @@ char *micros_initstate_core(struct micros_random_state *rs, unsigned int seed, c
     if (state == NULL || size < 8U) {
         return NULL;
     }
-    char *old = rs->initialized ? (char *)rs->buf : (char *)rs->default_buf;
-    if (rs->initialized) {
-        rnd_save_hdr(rs);
-    }
-    if (size < 32U) {
-        rs->deg = 0; rs->sep = 0;
-    } else if (size < 64U) {
-        rs->deg = 7; rs->sep = 3;
-    } else if (size < 128U) {
-        rs->deg = 15; rs->sep = 1;
-    } else if (size < 256U) {
-        rs->deg = 31; rs->sep = 3;
-    } else {
-        rs->deg = 63; rs->sep = 1;
-    }
-    rs->buf = (uint8_t *)state;
-    rs->size = size;
-    rs->fptr = rs->sep;
-    rs->rptr = 0;
-    rs->initialized = true;
-    micros_srandom_core(rs, seed);
+    rnd_ensure_init(rs);
+    char *old = (char *)rs->buf;
+    rnd_save_hdr(rs);
+    rnd_init_buf(rs, seed, state, size);
     return old;
 }
 
@@ -760,24 +765,33 @@ void *micros_tdelete_core(
     return parent != NULL ? (void *)parent : (void *)rootp;
 }
 
-static void twalk_rec(const struct xsi_tnode *n, void (*action)(const void *, int, int), int depth)
+static void twalk_rec(
+    const struct xsi_tnode *n,
+    void (*action)(const void *, int, int, void *),
+    void *ctx,
+    int depth
+)
 {
     if (n == NULL) return;
     if (n->left == NULL && n->right == NULL) {
-        action(n, 3 /* leaf */, depth);
+        action(n, 3 /* leaf */, depth, ctx);
         return;
     }
-    action(n, 0 /* preorder */, depth);
-    twalk_rec(n->left, action, depth + 1);
-    action(n, 1 /* postorder */, depth);
-    twalk_rec(n->right, action, depth + 1);
-    action(n, 2 /* endorder */, depth);
+    action(n, 0 /* preorder */, depth, ctx);
+    twalk_rec(n->left, action, ctx, depth + 1);
+    action(n, 1 /* postorder */, depth, ctx);
+    twalk_rec(n->right, action, ctx, depth + 1);
+    action(n, 2 /* endorder */, depth, ctx);
 }
 
-void micros_twalk_core(const void *root, void (*action)(const void *, int, int))
+void micros_twalk_core(
+    const void *root,
+    void (*action)(const void *, int, int, void *),
+    void *ctx
+)
 {
     if (root == NULL || action == NULL) return;
-    twalk_rec((const struct xsi_tnode *)root, action, 0);
+    twalk_rec((const struct xsi_tnode *)root, action, ctx, 0);
 }
 
 /* =========================================================================
@@ -864,6 +878,7 @@ int micros_fmtmsg_format(
             else if (n == 3U && memcmp(p, "tag", 3U) == 0) v_tag = true;
             else { valid = false; break; }
             if (colon == NULL) break;
+            if (colon[1] == '\0') { valid = false; break; }
             p = colon + 1;
         }
         if (valid && (v_lbl || v_sev || v_txt || v_act || v_tag)) {
@@ -874,6 +889,9 @@ int micros_fmtmsg_format(
 
     char custom_sev[32];
     const char *sev_str = lookup_severity_str(severity, sev_level_env, custom_sev);
+    if (severity != 0 && sev_str == NULL) {
+        return -1;
+    }
     size_t len = 0U;
     bool need_sep = false;
 
@@ -946,7 +964,16 @@ static bool parse_uint_range(const char **p_io, int max_digits, int min_v, int m
     return true;
 }
 
-static char *strptime_rec(const char *buf, const char *fmt, struct tm *tm, int *century, int *ampm)
+struct strptime_state {
+    int century;
+    int y_val;
+    bool have_y;
+    bool have_Y;
+    bool have_I;
+    int ampm;
+};
+
+static char *strptime_rec(const char *buf, const char *fmt, struct tm *tm, struct strptime_state *st)
 {
     static const char *const wdays_full[7] = {
         "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
@@ -1022,7 +1049,7 @@ static char *strptime_rec(const char *buf, const char *fmt, struct tm *tm, int *
         }
         case 'C':
             if (!parse_uint_range(&b, 2, 0, 99, &v)) return NULL;
-            *century = v;
+            st->century = v;
             break;
         case 'd':
         case 'e':
@@ -1032,10 +1059,12 @@ static char *strptime_rec(const char *buf, const char *fmt, struct tm *tm, int *
         case 'H':
             if (!parse_uint_range(&b, 2, 0, 23, &v)) return NULL;
             tm->tm_hour = v;
+            st->have_I = false;
             break;
         case 'I':
             if (!parse_uint_range(&b, 2, 1, 12, &v)) return NULL;
             tm->tm_hour = (v == 12) ? 0 : v;
+            st->have_I = true;
             break;
         case 'j':
             if (!parse_uint_range(&b, 3, 1, 366, &v)) return NULL;
@@ -1063,54 +1092,53 @@ static char *strptime_rec(const char *buf, const char *fmt, struct tm *tm, int *
             break;
         case 'y':
             if (!parse_uint_range(&b, 2, 0, 99, &v)) return NULL;
-            if (*century >= 0) {
-                tm->tm_year = (*century) * 100 + v - 1900;
-            } else {
-                tm->tm_year = (v >= 69) ? v : (v + 100);
-            }
+            st->y_val = v;
+            st->have_y = true;
+            st->have_Y = false;
             break;
         case 'Y':
             if (!parse_uint_range(&b, 4, 0, 9999, &v)) return NULL;
             tm->tm_year = v - 1900;
+            st->have_Y = true;
             break;
         case 'p':
             if (match_ci_prefix(b, "AM", &ml)) {
-                *ampm = 1;
+                st->ampm = 1;
                 b += ml;
             } else if (match_ci_prefix(b, "PM", &ml)) {
-                *ampm = 2;
+                st->ampm = 2;
                 b += ml;
             } else {
                 return NULL;
             }
             break;
         case 'D':
-            b = strptime_rec(b, "%m/%d/%y", tm, century, ampm);
+            b = strptime_rec(b, "%m/%d/%y", tm, st);
             if (b == NULL) return NULL;
             break;
         case 'F':
-            b = strptime_rec(b, "%Y-%m-%d", tm, century, ampm);
+            b = strptime_rec(b, "%Y-%m-%d", tm, st);
             if (b == NULL) return NULL;
             break;
         case 'R':
-            b = strptime_rec(b, "%H:%M", tm, century, ampm);
+            b = strptime_rec(b, "%H:%M", tm, st);
             if (b == NULL) return NULL;
             break;
         case 'T':
         case 'X':
-            b = strptime_rec(b, "%H:%M:%S", tm, century, ampm);
+            b = strptime_rec(b, "%H:%M:%S", tm, st);
             if (b == NULL) return NULL;
             break;
         case 'r':
-            b = strptime_rec(b, "%I:%M:%S %p", tm, century, ampm);
+            b = strptime_rec(b, "%I:%M:%S %p", tm, st);
             if (b == NULL) return NULL;
             break;
         case 'x':
-            b = strptime_rec(b, "%m/%d/%y", tm, century, ampm);
+            b = strptime_rec(b, "%m/%d/%y", tm, st);
             if (b == NULL) return NULL;
             break;
         case 'c':
-            b = strptime_rec(b, "%a %b %e %H:%M:%S %Y", tm, century, ampm);
+            b = strptime_rec(b, "%a %b %e %H:%M:%S %Y", tm, st);
             if (b == NULL) return NULL;
             break;
         default:
@@ -1125,14 +1153,26 @@ char *micros_strptime_core(const char *buf, const char *format, struct tm *tm)
     if (buf == NULL || format == NULL || tm == NULL) {
         return NULL;
     }
-    int century = -1;
-    int ampm = 0;
-    char *res = strptime_rec(buf, format, tm, &century, &ampm);
+    struct strptime_state st = {
+        .century = -1, .y_val = 0, .have_y = false, .have_Y = false, .have_I = false, .ampm = 0
+    };
+    char *res = strptime_rec(buf, format, tm, &st);
     if (res != NULL) {
-        if (ampm == 2 && tm->tm_hour >= 0 && tm->tm_hour < 12) {
-            tm->tm_hour += 12;
-        } else if (ampm == 1 && tm->tm_hour == 12) {
-            tm->tm_hour = 0;
+        if (!st.have_Y && (st.century >= 0 || st.have_y)) {
+            if (st.century >= 0 && st.have_y) {
+                tm->tm_year = st.century * 100 + st.y_val - 1900;
+            } else if (st.century >= 0) {
+                tm->tm_year = st.century * 100 - 1900;
+            } else {
+                tm->tm_year = (st.y_val >= 69) ? st.y_val : (st.y_val + 100);
+            }
+        }
+        if (st.have_I) {
+            if (st.ampm == 2 && tm->tm_hour >= 0 && tm->tm_hour < 12) {
+                tm->tm_hour += 12;
+            } else if (st.ampm == 1 && tm->tm_hour == 12) {
+                tm->tm_hour = 0;
+            }
         }
     }
     return res;
@@ -1217,52 +1257,62 @@ double micros_jn_core(int n, double x)
 {
     if (isnan(x)) return x;
     int sign = 1;
-    if (n < 0) {
-        n = -n;
-        if ((n & 1) != 0) sign = -sign;
+    uint32_t un = (n < 0) ? (0U - (uint32_t)n) : (uint32_t)n;
+    if (n < 0 && (un & 1U) != 0U) {
+        sign = -sign;
     }
-    if (n == 0) return micros_j0_core(x);
-    if (n == 1) return sign * micros_j1_core(x);
-    if (x == 0.0) return 0.0;
-    if (isinf(x)) return 0.0;
+    if (un == 0U) return micros_j0_core(x);
+    if (un == 1U) return sign * micros_j1_core(x);
+    if (x == 0.0 || isinf(x)) return 0.0;
 
     if (x < 0.0) {
         x = -x;
-        if ((n & 1) != 0) sign = -sign;
+        if ((un & 1U) != 0U) sign = -sign;
     }
-    if ((double)n < x) {
-        /* Upward recurrence is stable when n < x. */
+    if ((double)un < x) {
+        /* Upward recurrence is stable when un < x. */
         double bjm = micros_j0_core(x);
         double bj = micros_j1_core(x);
-        for (int k = 1; k < n; ++k) {
+        for (uint32_t k = 1U; k < un; ++k) {
             double bjp = (2.0 * (double)k / x) * bj - bjm;
             bjm = bj;
             bj = bjp;
         }
         return sign * bj;
     }
-    /* Miller's downward recurrence for n >= x. */
-    int m = n + 40 + (int)(2.0 * sqrt((double)n));
-    if ((m & 1) != 0) ++m;
+    /* For un >= x, bound via leading term (x/2)^un / un! to handle tiny x and huge un in O(1). */
+    double dn = (double)un;
+    double lterm = dn * log(0.5 * x) - lgamma(dn + 1.0);
+    if (lterm < -750.0) {
+        return 0.0;
+    }
+    if (x * x <= 1e-15 * dn) {
+        return sign * exp(lterm);
+    }
+    /* Miller's downward recurrence with dynamic rescaling so bj never overflows. */
+    uint64_t m = (uint64_t)un + 40U + (uint64_t)(2.0 * sqrt(dn));
+    if ((m & 1U) != 0U) ++m;
     double bjp = 0.0;
     double bj = 1.0;
     double sum = 0.0;
     double ans = 0.0;
-    for (int k = m; k >= 1; --k) {
+    for (uint64_t k = m; k >= 1U; --k) {
         double bjm = (2.0 * (double)k / x) * bj - bjp;
         bjp = bj;
         bj = bjm;
-        if (fabs(bj) > 1e100) {
-            bj *= 1e-100;
-            bjp *= 1e-100;
-            ans *= 1e-100;
-            sum *= 1e-100;
+        double abj = fabs(bj);
+        if (abj > 1e100) {
+            double scale = 1.0 / abj;
+            bj *= scale;
+            bjp *= scale;
+            ans *= scale;
+            sum *= scale;
         }
-        if ((k & 1) == 1) {
+        if ((k & 1U) == 1U) {
             /* k-1 is even */
             sum += bj;
         }
-        if (k - 1 == n) {
+        if (k - 1U == (uint64_t)un) {
             ans = bj;
         }
     }
@@ -1337,16 +1387,16 @@ double micros_yn_core(int n, double x)
     if (isinf(x)) return 0.0;
 
     int sign = 1;
-    if (n < 0) {
-        n = -n;
-        if ((n & 1) != 0) sign = -sign;
+    uint32_t un = (n < 0) ? (0U - (uint32_t)n) : (uint32_t)n;
+    if (n < 0 && (un & 1U) != 0U) {
+        sign = -sign;
     }
-    if (n == 0) return micros_y0_core(x);
-    if (n == 1) return sign * micros_y1_core(x);
+    if (un == 0U) return micros_y0_core(x);
+    if (un == 1U) return sign * micros_y1_core(x);
 
     double bym = micros_y0_core(x);
     double by = micros_y1_core(x);
-    for (int k = 1; k < n; ++k) {
+    for (uint32_t k = 1U; k < un; ++k) {
         double byp = (2.0 * (double)k / x) * by - bym;
         bym = by;
         by = byp;

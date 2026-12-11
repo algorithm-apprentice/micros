@@ -188,21 +188,22 @@ void *tdelete(const void *restrict key, void **restrict rootp, int (*compar)(con
     return micros_tdelete_core(key, rootp, compar);
 }
 
-static void (*g_twalk_user_fn)(const void *, VISIT, int);
+struct twalk_ctx {
+    void (*fn)(const void *, VISIT, int);
+};
 
-static void twalk_bridge(const void *node, int v, int depth)
+static void twalk_bridge(const void *node, int v, int depth, void *ctx)
 {
-    if (g_twalk_user_fn != NULL) {
-        g_twalk_user_fn(node, (VISIT)v, depth);
+    struct twalk_ctx *tc = (struct twalk_ctx *)ctx;
+    if (tc != NULL && tc->fn != NULL) {
+        tc->fn(node, (VISIT)v, depth);
     }
 }
 
 void twalk(const void *root, void (*action)(const void *, VISIT, int))
 {
-    void (*prev)(const void *, VISIT, int) = g_twalk_user_fn;
-    g_twalk_user_fn = action;
-    micros_twalk_core(root, twalk_bridge);
-    g_twalk_user_fn = prev;
+    struct twalk_ctx tc = {.fn = action};
+    micros_twalk_core(root, twalk_bridge, &tc);
 }
 
 /* ---- <fmtmsg.h> ---- */
@@ -240,10 +241,8 @@ int fmtmsg(
                 rc |= MM_NOCON;
             }
             (void)close(cfd);
-        } else if ((classification & MM_PRINT) == 0L) {
-            if (len > 0U && fwrite(buf, 1U, len, stderr) != len) {
-                rc |= MM_NOCON;
-            }
+        } else {
+            rc |= MM_NOCON;
         }
     }
     if ((rc & (MM_NOMSG | MM_NOCON)) == (MM_NOMSG | MM_NOCON)) {
@@ -268,20 +267,18 @@ struct tm *getdate(const char *string)
         getdate_err = 1;
         return NULL;
     }
-    FILE *fp = fopen(mask_path, "r");
-    if (fp == NULL) {
-        getdate_err = 2;
-        return NULL;
-    }
     struct stat st;
-    if (fstat(fileno(fp), &st) != 0) {
-        (void)fclose(fp);
-        getdate_err = 3;
+    if (stat(mask_path, &st) != 0) {
+        getdate_err = (errno == ENOENT || errno == EACCES) ? 2 : 3;
         return NULL;
     }
     if (!S_ISREG(st.st_mode)) {
-        (void)fclose(fp);
         getdate_err = 4;
+        return NULL;
+    }
+    FILE *fp = fopen(mask_path, "r");
+    if (fp == NULL) {
+        getdate_err = 2;
         return NULL;
     }
     time_t now = time(NULL);
@@ -289,8 +286,14 @@ struct tm *getdate(const char *string)
     memset(&base_tm, 0, sizeof(base_tm));
     (void)localtime_r(&now, &base_tm);
 
+    const char *in = string != NULL ? string : "";
+    while (*in != '\0' && isspace((unsigned char)*in)) {
+        ++in;
+    }
+
     char line[256];
     bool matched = false;
+    bool invalid_date = false;
     while (fgets(line, (int)sizeof(line), fp) != NULL) {
         size_t ll = strlen(line);
         while (ll > 0U && (line[ll - 1U] == '\n' || line[ll - 1U] == '\r')) {
@@ -301,10 +304,21 @@ struct tm *getdate(const char *string)
         cand.tm_sec = 0;
         cand.tm_min = 0;
         cand.tm_hour = 0;
-        char *endp = strptime(string != NULL ? string : "", line, &cand);
+        char *endp = strptime(in, line, &cand);
         if (endp != NULL) {
             while (*endp != '\0' && isspace((unsigned char)*endp)) ++endp;
             if (*endp == '\0') {
+                int want_y = cand.tm_year;
+                int want_m = cand.tm_mon;
+                int want_d = cand.tm_mday;
+                cand.tm_isdst = -1;
+                if (mktime(&cand) == (time_t)-1
+                    || cand.tm_year != want_y
+                    || cand.tm_mon != want_m
+                    || cand.tm_mday != want_d) {
+                    invalid_date = true;
+                    break;
+                }
                 result = cand;
                 matched = true;
                 break;
@@ -315,6 +329,10 @@ struct tm *getdate(const char *string)
     (void)fclose(fp);
     if (io_err) {
         getdate_err = 5;
+        return NULL;
+    }
+    if (invalid_date) {
+        getdate_err = 8;
         return NULL;
     }
     if (!matched) {
@@ -331,18 +349,24 @@ double j1(double x) { return micros_j1_core(x); }
 double jn(int n, double x) { return micros_jn_core(n, x); }
 double y0(double x)
 {
-    if (x <= 0.0) errno = (x < 0.0) ? EDOM : ERANGE;
-    return micros_y0_core(x);
+    double res = micros_y0_core(x);
+    if (x < 0.0) errno = EDOM;
+    else if (x == 0.0 || isinf(res)) errno = ERANGE;
+    return res;
 }
 double y1(double x)
 {
-    if (x <= 0.0) errno = (x < 0.0) ? EDOM : ERANGE;
-    return micros_y1_core(x);
+    double res = micros_y1_core(x);
+    if (x < 0.0) errno = EDOM;
+    else if (x == 0.0 || isinf(res)) errno = ERANGE;
+    return res;
 }
 double yn(int n, double x)
 {
-    if (x <= 0.0) errno = (x < 0.0) ? EDOM : ERANGE;
-    return micros_yn_core(n, x);
+    double res = micros_yn_core(n, x);
+    if (x < 0.0) errno = EDOM;
+    else if (x == 0.0 || isinf(res)) errno = ERANGE;
+    return res;
 }
 
 /* ---- <unistd.h> / <strings.h> XSI ---- */

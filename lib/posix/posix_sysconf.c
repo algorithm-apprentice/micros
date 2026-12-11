@@ -210,6 +210,8 @@ long sysconf(int name)
         return _XOPEN_UNIX;
     case _SC_XOPEN_CRYPT:
         return _XOPEN_CRYPT;
+    case _SC_XOPEN_SHM:
+        return _XOPEN_SHM;
     case _SC_PRIORITIZED_IO:
     case _SC_RAW_SOCKETS:
     case _SC_IPV6:

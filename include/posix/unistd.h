@@ -156,6 +156,7 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _XOPEN_VERSION 800
 #define _XOPEN_UNIX 1
 #define _XOPEN_CRYPT 1
+#define _XOPEN_SHM 1
 
 /* Explicitly unclaimed optional groups (ADR-0188, ADR-0211). */
 #define _POSIX_PRIORITIZED_IO (-1)
@@ -242,6 +243,7 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_XOPEN_VERSION 74
 #define _SC_XOPEN_UNIX 75
 #define _SC_XOPEN_CRYPT 76
+#define _SC_XOPEN_SHM 77
 
 #define F_ULOCK 0
 #define F_LOCK  1

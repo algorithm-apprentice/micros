@@ -483,8 +483,9 @@ static int run_xsi_full_checks(void)
     remque(&q2);
     CHECK(q1.f == NULL, 155);
 
-    /* <fmtmsg.h>, <libgen.h>, strptime/getdate, swab */
+    /* <fmtmsg.h>, <libgen.h>, strptime/getdate (including validation & wday/yday), swab */
     CHECK(fmtmsg(MM_SOFT, "UX:osfull", MM_INFO, "quiet", MM_NULLACT, MM_NULLTAG) == MM_OK, 156);
+    CHECK(fmtmsg(MM_PRINT, "UX:osfull", -1, "badsev", MM_NULLACT, MM_NULLTAG) == MM_NOTOK, 156);
     char b1[] = "/usr/bin/";
     char d1[] = "/usr/bin/";
     CHECK(strcmp(basename(b1), "bin") == 0 && strcmp(dirname(d1), "/usr") == 0, 157);
@@ -497,14 +498,19 @@ static int run_xsi_full_checks(void)
     CHECK(mfd >= 0 && write(mfd, "%Y-%m-%d\n", 9U) == 9, 159);
     CHECK(close(mfd) == 0, 160);
     (void)setenv("DATEMSK", "/tmp/xsi_datemsk", 1);
-    struct tm *gd = getdate("2026-12-11");
-    CHECK(gd != NULL && gd->tm_year == 126 && gd->tm_mon == 11 && gd->tm_mday == 11, 161);
+    struct tm *gd = getdate("  2026-12-12");
+    CHECK(gd != NULL && gd->tm_year == 126 && gd->tm_mon == 11 && gd->tm_mday == 12
+        && gd->tm_wday == 6 && gd->tm_yday == 345, 161);
+    CHECK(getdate("2026-02-31") == NULL && getdate_err == 8, 161);
     (void)unsetenv("DATEMSK");
     (void)unlink("/tmp/xsi_datemsk");
 
     char sw_out[4];
     swab("ABCD", sw_out, 4);
-    CHECK(memcmp(sw_out, "BADC", 4U) == 0 && gethostid() >= 0L, 162);
+    CHECK(memcmp(sw_out, "BADC", 4U) == 0 && gethostid() == gethostid(), 162);
+    CHECK(sysconf(_SC_XOPEN_SHM) == 1L, 163);
+    posix_tnode *tn_chk = NULL;
+    (void)tn_chk;
     return 0;
 }
 

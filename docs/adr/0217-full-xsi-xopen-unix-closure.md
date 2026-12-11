@@ -48,9 +48,10 @@ user-space `lib/posix/` with zero kernel ABI changes, promote `micros` to claim
    - `include/posix/libgen.h`: `basename`, `dirname`.
    - Extend existing headers:
      - `include/posix/unistd.h`: `_XOPEN_VERSION` (`800`), `_XOPEN_UNIX` (`1`),
-       `_XOPEN_CRYPT` (`1`), `_SC_XOPEN_VERSION`, `_SC_XOPEN_UNIX`,
-       `_SC_XOPEN_CRYPT`, `F_ULOCK`, `F_LOCK`, `F_TLOCK`, `F_TEST`, `lockf`,
-       `swab`, `crypt`, `gethostid`, `setpgrp`.
+       `_XOPEN_CRYPT` (`1`), `_XOPEN_SHM` (`1`), `_SC_XOPEN_VERSION`,
+       `_SC_XOPEN_UNIX`, `_SC_XOPEN_CRYPT`, `_SC_XOPEN_SHM`, `F_ULOCK`,
+       `F_LOCK`, `F_TLOCK`, `F_TEST`, `lockf`, `swab`, `crypt`, `gethostid`,
+       `setpgrp`.
      - `include/posix/stdlib.h`: `drand48`, `erand48`, `lrand48`, `nrand48`,
        `mrand48`, `jrand48`, `srand48`, `seed48`, `lcong48`, `random`,
        `srandom`, `initstate`, `setstate`, `a64l`, `l64a`.
@@ -91,9 +92,10 @@ user-space `lib/posix/` with zero kernel ABI changes, promote `micros` to claim
 
 3. **Conformance Matrix and Verification**:
    - Promote `profile.xopen_unix_claimed` to `true`, add `_XOPEN_VERSION`,
-     `_XOPEN_UNIX`, and `_XOPEN_CRYPT` to `profile.claimed_macros`, register
-     option groups `XSI` and `XSI_CRYPT`, add `POSIX-SI-27`, and remove
-     `XSI-01` from `unclaimed_and_conditional`.
+     `_XOPEN_UNIX`, `_XOPEN_CRYPT`, and `_XOPEN_SHM` to
+     `profile.claimed_macros`, register option groups `XSI`, `XSI_CRYPT`, and
+     `XSI_SHM`, add `POSIX-SI-27`, and remove `XSI-01` from
+     `unclaimed_and_conditional`.
    - Strengthen `tools/check_posix_conformance.py` to verify `_XOPEN_UNIX`
      symmetrically when `xopen_unix_claimed` is `true` and handle
      `_XOPEN_VERSION` alongside `_POSIX_VERSION` / `_POSIX2_VERSION`.

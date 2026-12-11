@@ -3,6 +3,7 @@
 #include "lib/posix/posix_sysv_core.h"
 #include "lib/posix/posix_xsi_ext_core.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -280,18 +281,21 @@ static int cmp_ints(const void *a, const void *b)
     return x < y ? -1 : (x > y ? 1 : 0);
 }
 
-static int g_twalk_sum;
-static int g_twalk_leaves;
+struct twalk_acc {
+    int sum;
+    int leaves;
+};
 
-static void twalk_cb(const void *node, int visit, int depth)
+static void twalk_cb(const void *node, int visit, int depth, void *ctx)
 {
     const int *vp = *(const int *const *)node;
+    struct twalk_acc *acc = (struct twalk_acc *)ctx;
     (void)depth;
     if (visit == 3) {
-        ++g_twalk_leaves;
-        g_twalk_sum += *vp;
+        ++acc->leaves;
+        acc->sum += *vp;
     } else if (visit == 1) {
-        g_twalk_sum += *vp;
+        acc->sum += *vp;
     }
 }
 
@@ -343,11 +347,19 @@ static int test_ndbm_core(void)
     struct micros_ndbm_db bad;
     micros_ndbm_init(&bad, false);
     pag_b[0] ^= 0xffU;
-    CHECK(micros_ndbm_deserialize(&bad, dir_b, dir_l, pag_b, pag_l) == -1);
+    CHECK(micros_ndbm_deserialize(&bad, dir_b, dir_l, pag_b, pag_l) == -1 && bad.count == 0U);
     pag_b[0] ^= 0xffU;
     dir_b[0] = 'X';
-    CHECK(micros_ndbm_deserialize(&bad, dir_b, dir_l, pag_b, pag_l) == -1);
+    CHECK(micros_ndbm_deserialize(&bad, dir_b, dir_l, pag_b, pag_l) == -1 && bad.count == 0U);
     micros_ndbm_destroy(&bad);
+
+    /* Finding 6: oversized record exceeding cumulative 16 MiB must fail BEFORE mutating db! */
+    size_t before_cnt = db.count;
+    size_t before_bytes = db.total_pag_bytes;
+    CHECK(micros_ndbm_store(&db, (const uint8_t *)"big", 3U, (const uint8_t *)"v",
+        MICROS_NDBM_MAX_BYTES, MICROS_NDBM_INSERT) == -1);
+    CHECK(db.count == before_cnt && db.total_pag_bytes == before_bytes
+        && micros_ndbm_fetch(&db, (const uint8_t *)"big", 3U, &vlen) == NULL);
 
     free(dir_b);
     free(pag_b);
@@ -377,13 +389,21 @@ static int test_xsi_prng_crypt_libgen_search_fmtmsg_time_bessel(void)
     micros_lcong48_core(&r48, lc);
     CHECK(r48.x[0] == 1U && r48.x[1] == 2U && r48.x[2] == 3U);
 
-    /* 2. random/srandom/initstate/setstate */
+    /* 2. random/srandom/initstate/setstate (including cold initstate -> setstate restore!) */
     struct micros_random_state rs;
     memset(&rs, 0, sizeof(rs));
     char st_a[64], st_b[128], st_small[8];
     CHECK(micros_initstate_core(&rs, 123U, st_a, 4U) == NULL);
-    CHECK(micros_initstate_core(&rs, 123U, st_small, sizeof(st_small)) != NULL);
+    /* Cold initstate must initialize default_buf as Type-3 (deg=31) before returning it! */
+    char *cold_old = micros_initstate_core(&rs, 123U, st_small, sizeof(st_small));
+    CHECK(cold_old == (char *)rs.default_buf);
     CHECK(micros_random_core(&rs) >= 0L);
+    CHECK(micros_setstate_core(&rs, cold_old) == st_small && rs.deg == 31 && rs.sep == 3);
+    /* Invalid fptr/rptr header must be rejected by setstate! */
+    char bad_st[16];
+    memset(bad_st, 0, sizeof(bad_st));
+    bad_st[0] = 5; /* rptr=5 with deg=0 */
+    CHECK(micros_setstate_core(&rs, bad_st) == NULL);
     CHECK(micros_initstate_core(&rs, 999U, st_a, sizeof(st_a)) != NULL);
     long ra1 = micros_random_core(&rs);
     char *old_a = micros_initstate_core(&rs, 555U, st_b, sizeof(st_b));
@@ -447,10 +467,9 @@ static int test_xsi_prng_crypt_libgen_search_fmtmsg_time_bessel(void)
         CHECK(n != NULL && *(int **)n == &vals[i]);
     }
     CHECK(micros_tfind_core(&vals[3], &root, cmp_ints) != NULL);
-    g_twalk_sum = 0;
-    g_twalk_leaves = 0;
-    micros_twalk_core(root, twalk_cb);
-    CHECK(g_twalk_sum == 150 && g_twalk_leaves == 2);
+    struct twalk_acc acc = {0, 0};
+    micros_twalk_core(root, twalk_cb, &acc);
+    CHECK(acc.sum == 150 && acc.leaves == 2);
     for (int i = 0; i < 5; ++i) {
         CHECK(micros_tdelete_core(&vals[i], &root, cmp_ints) != NULL);
     }
@@ -480,17 +499,29 @@ static int test_xsi_prng_crypt_libgen_search_fmtmsg_time_bessel(void)
     CHECK(micros_fmtmsg_format("UX:app", 5, "custom msg", "act", "tag",
         "severity:text", "CRIT,5,CRITICAL", fbuf, sizeof(fbuf)) == 0);
     CHECK(strcmp(fbuf, "CRITICAL: custom msg\n") == 0);
+    /* Finding 4: trailing ':' in MSGVERB falls back to all components; invalid severity fails! */
+    CHECK(micros_fmtmsg_format("UX:app", 2, "msg", "fix", "tag",
+        "label:", NULL, fbuf, sizeof(fbuf)) == 0);
+    CHECK(strstr(fbuf, "UX:app: ERROR: msg\nTO FIX: fix  tag\n") != NULL);
+    CHECK(micros_fmtmsg_format("UX:app", -1, "msg", NULL, NULL, NULL, NULL, fbuf, sizeof(fbuf)) == -1);
+    CHECK(micros_fmtmsg_format("UX:app", 99, "msg", NULL, NULL, NULL, NULL, fbuf, sizeof(fbuf)) == -1);
 
-    /* 8. strptime */
+    /* 8. strptime (including Finding 5: standalone %C, %y before %C, and %H + %p!) */
     struct tm tm;
     memset(&tm, 0, sizeof(tm));
     char *ep = micros_strptime_core("Fri Dec 11 2026 02:35:45 PM", "%a %b %d %Y %r", &tm);
     CHECK(ep != NULL && *ep == '\0');
     CHECK(tm.tm_wday == 5 && tm.tm_mon == 11 && tm.tm_mday == 11 && tm.tm_year == 126
         && tm.tm_hour == 14 && tm.tm_min == 35 && tm.tm_sec == 45);
+    memset(&tm, 0, sizeof(tm));
+    CHECK(micros_strptime_core("20", "%C", &tm) != NULL && tm.tm_year == 100);
+    memset(&tm, 0, sizeof(tm));
+    CHECK(micros_strptime_core("95 20", "%y %C", &tm) != NULL && tm.tm_year == 195);
+    memset(&tm, 0, sizeof(tm));
+    CHECK(micros_strptime_core("09 PM", "%H %p", &tm) != NULL && tm.tm_hour == 9);
     CHECK(micros_strptime_core("bad", "%Y-%m-%d", &tm) == NULL);
 
-    /* 9. Bessel functions compared directly against host libm across small/medium/large x */
+    /* 9. Bessel functions compared directly against host libm + Finding 1 edge regressions! */
     const double xs[] = {0.5, 2.5, 8.0, 15.0, 25.0};
     for (size_t i = 0U; i < sizeof(xs) / sizeof(xs[0]); ++i) {
         double x = xs[i];
@@ -502,6 +533,14 @@ static int test_xsi_prng_crypt_libgen_search_fmtmsg_time_bessel(void)
         CHECK(fabs(micros_y1_core(x) - y1(x)) < 1e-11);
         CHECK(fabs(micros_yn_core(3, x) - yn(3, x)) < 1e-11);
     }
+    /* Finding 1: INT_MIN / INT_MAX (zero UB, fast O(1) for jn) and tiny x (no NaN!). */
+    CHECK(micros_jn_core(INT_MIN, 1.0) == 0.0);
+    CHECK(micros_jn_core(INT_MAX, 1.0) == 0.0);
+    CHECK(isinf(micros_yn_core(INT_MIN, 1.0)) && micros_yn_core(INT_MIN, 1.0) < 0.0);
+    CHECK(isinf(micros_yn_core(INT_MAX, 1.0)) && micros_yn_core(INT_MAX, 1.0) < 0.0);
+    CHECK(fabs(micros_jn_core(2, 1e-105) - 1.25e-211) < 1e-224);
+    CHECK(fabs(micros_jn_core(2, 1e-150) - 1.25e-301) < 1e-314);
+    CHECK(!isnan(micros_jn_core(2, 1e-200)) && micros_jn_core(2, 1e-200) == 0.0);
     CHECK(isinf(micros_y0_core(0.0)) && micros_y0_core(0.0) < 0.0);
     CHECK(isnan(micros_y0_core(-1.0)));
 

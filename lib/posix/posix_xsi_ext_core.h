@@ -103,7 +103,8 @@ void *micros_tdelete_core(
 );
 void micros_twalk_core(
     const void *root,
-    void (*action)(const void *, int, int)
+    void (*action)(const void *, int, int, void *),
+    void *ctx
 );
 
 /* ---- <fmtmsg.h> ---- */

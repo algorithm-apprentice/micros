@@ -110,6 +110,11 @@ int micros_ndbm_store(
         if (mode == MICROS_NDBM_INSERT) {
             return 1;
         }
+        size_t base_bytes = db->total_pag_bytes - db->entries[idx].vlen;
+        if (vlen > MICROS_NDBM_MAX_BYTES - base_bytes) {
+            db->err_flag = 1;
+            return -1;
+        }
         uint8_t *nv = ndbm_dup_bytes(val, vlen);
         if (nv == NULL) {
             db->err_flag = 1;
@@ -118,10 +123,14 @@ int micros_ndbm_store(
         free(db->entries[idx].val);
         db->entries[idx].val = nv;
         db->entries[idx].vlen = vlen;
+        db->total_pag_bytes = base_bytes + vlen;
         db->dirty = true;
         return 0;
     }
-    if (db->count >= MICROS_NDBM_MAX_RECORDS) {
+    if (db->count >= MICROS_NDBM_MAX_RECORDS
+        || klen > MICROS_NDBM_MAX_BYTES - 8U
+        || vlen > MICROS_NDBM_MAX_BYTES - 8U - klen
+        || 8U + klen + vlen > MICROS_NDBM_MAX_BYTES - db->total_pag_bytes) {
         db->err_flag = 1;
         return -1;
     }
@@ -152,6 +161,7 @@ int micros_ndbm_store(
         .vlen = vlen,
         .hash = h,
     };
+    db->total_pag_bytes += 8U + klen + vlen;
     db->dirty = true;
     return 0;
 }
@@ -187,6 +197,7 @@ int micros_ndbm_delete(struct micros_ndbm_db *db, const uint8_t *key, size_t kle
     if (idx < 0) {
         return -1;
     }
+    db->total_pag_bytes -= 8U + db->entries[idx].klen + db->entries[idx].vlen;
     free(db->entries[idx].key);
     free(db->entries[idx].val);
     size_t ui = (size_t)idx;
@@ -264,14 +275,16 @@ int micros_ndbm_deserialize(
     size_t off = 0U;
     for (uint32_t i = 0U; i < cnt; ++i) {
         if (pag_len - off < 8U) {
-            db->read_only = saved_ro;
+            micros_ndbm_destroy(db);
+            micros_ndbm_init(db, saved_ro);
             return -1;
         }
         uint32_t klen = ndbm_rd32(pag_bytes + off);
         uint32_t vlen = ndbm_rd32(pag_bytes + off + 4U);
         off += 8U;
         if ((size_t)klen > pag_len - off || (size_t)vlen > pag_len - off - (size_t)klen) {
-            db->read_only = saved_ro;
+            micros_ndbm_destroy(db);
+            micros_ndbm_init(db, saved_ro);
             return -1;
         }
         const uint8_t *kp = pag_bytes + off;
@@ -279,13 +292,19 @@ int micros_ndbm_deserialize(
         const uint8_t *vp = pag_bytes + off;
         off += (size_t)vlen;
         if (micros_ndbm_store(db, kp, (size_t)klen, vp, (size_t)vlen, MICROS_NDBM_REPLACE) < 0) {
-            db->read_only = saved_ro;
+            micros_ndbm_destroy(db);
+            micros_ndbm_init(db, saved_ro);
             return -1;
         }
     }
+    if (off != pag_len) {
+        micros_ndbm_destroy(db);
+        micros_ndbm_init(db, saved_ro);
+        return -1;
+    }
     db->read_only = saved_ro;
     db->dirty = false;
-    return off == pag_len ? 0 : -1;
+    return 0;
 }
 
 int micros_ndbm_serialize(

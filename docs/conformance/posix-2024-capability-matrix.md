@@ -12,7 +12,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
 - `_XOPEN_UNIX` claimed: `yes`
 - System interface families verified: `28`
-- Claimed POSIX option groups verified: `34` (`34` complete, `0` subprofile)
+- Claimed POSIX option groups verified: `35` (`35` complete, `0` subprofile)
 - Mandatory Base rows marked `not_yet_implemented`: `0`
 - Optional / XSI / conditional / future rows documented: `8`
 - Staged-omission manifest (`SOM-01`..`SOM-28`): `28/28` complete (`SOM-28`: `complete`)
@@ -55,9 +55,10 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `_POSIX_MEMLOCK_RANGE` | `202405L` | `_SC_MEMLOCK_RANGE` | Claimed |
 | `_POSIX_V8_LP64_OFF64` | `1` | `_SC_V8_LP64_OFF64` | Claimed |
 | `_POSIX_V8_LPBIG_OFFBIG` | `1` | `_SC_V8_LPBIG_OFFBIG` | Claimed |
-| `_XOPEN_VERSION` | `800L` | `_SC_XOPEN_VERSION` | Claimed |
+| `_XOPEN_VERSION` | `800` | `_SC_XOPEN_VERSION` | Claimed |
 | `_XOPEN_UNIX` | `1` | `_SC_XOPEN_UNIX` | Claimed |
 | `_XOPEN_CRYPT` | `1` | `_SC_XOPEN_CRYPT` | Claimed |
+| `_XOPEN_SHM` | `1` | `_SC_XOPEN_SHM` | Claimed |
 | `_POSIX_PRIORITIZED_IO` | `(-1)` | `_SC_PRIORITIZED_IO` | Explicitly unclaimed (`-1`) |
 | `_POSIX_RAW_SOCKETS` | `(-1)` | `_SC_RAW_SOCKETS` | Explicitly unclaimed (`-1`) |
 | `_POSIX_IPV6` | `(-1)` | `_SC_IPV6` | Explicitly unclaimed (`-1`) |
@@ -136,6 +137,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `MLR` | `_POSIX_MEMLOCK_RANGE` | `_SC_MEMLOCK_RANGE` | `complete` | none | ADR-0211 | `mlock`, `munlock` | `test-qemu-posix-conformance` |
 | `XSI` | `_XOPEN_UNIX` | `_SC_XOPEN_UNIX` | `complete` | none | ADR-0212, ADR-0217 | `_XOPEN_UNIX`, `_XOPEN_VERSION`, `dbm_open`, `hsearch`, `tsearch`, `fmtmsg`, `basename`, `dirname`, `lockf`, `swab` | `test-qemu-posix-conformance`, `test-qemu-math`, `test-qemu-os-full` |
 | `XSI_CRYPT` | `_XOPEN_CRYPT` | `_SC_XOPEN_CRYPT` | `complete` | none | ADR-0217 | `_XOPEN_CRYPT`, `crypt` | `test-qemu-os-full` |
+| `XSI_SHM` | `_XOPEN_SHM` | `_SC_XOPEN_SHM` | `complete` | none | ADR-0212, ADR-0217 | `_XOPEN_SHM`, `shmget`, `shmat`, `shmdt`, `shmctl` | `test-qemu-posix-conformance` |
 
 ## Shell and Utilities Surface
 

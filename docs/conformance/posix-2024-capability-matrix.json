@@ -45,7 +45,8 @@
       "_POSIX_V8_LPBIG_OFFBIG": { "value": 1, "sysconf": "_SC_V8_LPBIG_OFFBIG" },
       "_XOPEN_VERSION": { "value": 800, "sysconf": "_SC_XOPEN_VERSION" },
       "_XOPEN_UNIX": { "value": 1, "sysconf": "_SC_XOPEN_UNIX" },
-      "_XOPEN_CRYPT": { "value": 1, "sysconf": "_SC_XOPEN_CRYPT" }
+      "_XOPEN_CRYPT": { "value": 1, "sysconf": "_SC_XOPEN_CRYPT" },
+      "_XOPEN_SHM": { "value": 1, "sysconf": "_SC_XOPEN_SHM" }
     },
     "unclaimed_macros": {
       "_POSIX_PRIORITIZED_IO": { "value": -1, "sysconf": "_SC_PRIORITIZED_IO" },
@@ -1699,6 +1700,7 @@
         "ENTRY",
         "ACTION",
         "VISIT",
+        "posix_tnode",
         "hcreate",
         "hdestroy",
         "hsearch",
@@ -1843,7 +1845,8 @@
     { "code": "ML", "macro": "_POSIX_MEMLOCK", "sysconf": "_SC_MEMLOCK", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/sys/mman.h", "include/posix/unistd.h"], "required_symbols": ["MCL_CURRENT", "MCL_FUTURE", "mlockall", "munlockall"], "qemu_workflows": ["test-qemu-posix-conformance"] },
     { "code": "MLR", "macro": "_POSIX_MEMLOCK_RANGE", "sysconf": "_SC_MEMLOCK_RANGE", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/sys/mman.h", "include/posix/unistd.h"], "required_symbols": ["mlock", "munlock"], "qemu_workflows": ["test-qemu-posix-conformance"] },
     { "code": "XSI", "macro": "_XOPEN_UNIX", "sysconf": "_SC_XOPEN_UNIX", "conformance": "complete", "adrs": ["0212", "0217"], "headers": ["include/posix/unistd.h", "include/posix/ndbm.h", "include/posix/search.h", "include/posix/fmtmsg.h", "include/posix/libgen.h"], "required_symbols": ["_XOPEN_UNIX", "_XOPEN_VERSION", "dbm_open", "hsearch", "tsearch", "fmtmsg", "basename", "dirname", "lockf", "swab"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-math", "test-qemu-os-full"] },
-    { "code": "XSI_CRYPT", "macro": "_XOPEN_CRYPT", "sysconf": "_SC_XOPEN_CRYPT", "conformance": "complete", "adrs": ["0217"], "headers": ["include/posix/unistd.h"], "required_symbols": ["_XOPEN_CRYPT", "crypt"], "qemu_workflows": ["test-qemu-os-full"] }
+    { "code": "XSI_CRYPT", "macro": "_XOPEN_CRYPT", "sysconf": "_SC_XOPEN_CRYPT", "conformance": "complete", "adrs": ["0217"], "headers": ["include/posix/unistd.h"], "required_symbols": ["_XOPEN_CRYPT", "crypt"], "qemu_workflows": ["test-qemu-os-full"] },
+    { "code": "XSI_SHM", "macro": "_XOPEN_SHM", "sysconf": "_SC_XOPEN_SHM", "conformance": "complete", "adrs": ["0212", "0217"], "headers": ["include/posix/unistd.h", "include/posix/sys/shm.h"], "required_symbols": ["_XOPEN_SHM", "shmget", "shmat", "shmdt", "shmctl"], "qemu_workflows": ["test-qemu-posix-conformance"] }
   ],
   "shell_and_utilities": [
     {

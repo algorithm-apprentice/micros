@@ -20,6 +20,8 @@ typedef enum {
     leaf
 } VISIT;
 
+typedef void posix_tnode;
+
 int hcreate(size_t nel);
 void hdestroy(void);
 ENTRY *hsearch(ENTRY item, ACTION action);

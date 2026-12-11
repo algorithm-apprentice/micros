@@ -3363,8 +3363,9 @@ static __attribute__((noinline)) bool workload_xsi_full_sub(const char *scratch_
     if (sysconf(_SC_XOPEN_UNIX) <= 0L || sysconf(_SC_XOPEN_VERSION) < 700L) {
         return false;
     }
+    long hid = gethostid();
     if (strcmp(basename(b1), "bin") != 0 || strcmp(dirname(d1), "/usr/local") != 0
-        || a64l(l64a(987654L)) != 987654L || ffs(0x10) != 5 || gethostid() < 0L) {
+        || a64l(l64a(987654L)) != 987654L || ffs(0x10) != 5 || hid != gethostid()) {
         return false;
     }
     swab("ABCD", sw_out, 4);

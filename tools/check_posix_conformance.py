@@ -234,7 +234,7 @@ def render_markdown(matrix: dict, adr_index: dict[str, tuple[str, str]] | None =
         "| --- | --- | --- | --- |",
     ]
     for macro, info in claimed.items():
-        val = f"{info['value']}L" if info["value"] > 1 else str(info["value"])
+        val = f"{info['value']}L" if info["value"] >= 100000 else str(info["value"])
         lines.append(f"| `{macro}` | `{val}` | `{info['sysconf']}` | Claimed |")
     for macro, info in unclaimed.items():
         lines.append(

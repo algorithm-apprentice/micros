@@ -25,6 +25,7 @@ struct micros_ndbm_db {
     struct micros_ndbm_entry *entries;
     size_t count;
     size_t cap;
+    size_t total_pag_bytes;
     size_t iter_pos;
     bool dirty;
     bool read_only;
