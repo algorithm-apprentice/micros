@@ -284,22 +284,28 @@ int atexit(void (*func)(void))
 
 _Noreturn void _exit(int status)
 {
+    void (*sysv_exit)(void);
+
     while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
     }
-    if (micros_posix_sysv_exit_hook != NULL) {
-        micros_posix_sysv_exit_hook();
+    sysv_exit = __atomic_load_n(&micros_posix_sysv_exit_hook, __ATOMIC_ACQUIRE);
+    if (sysv_exit != NULL) {
+        sysv_exit();
     }
     micros_application_exit((int32_t)status);
 }
 
 _Noreturn void _Exit(int status)
 {
+    void (*sysv_exit)(void);
+
     while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
     }
-    if (micros_posix_sysv_exit_hook != NULL) {
-        micros_posix_sysv_exit_hook();
+    sysv_exit = __atomic_load_n(&micros_posix_sysv_exit_hook, __ATOMIC_ACQUIRE);
+    if (sysv_exit != NULL) {
+        sysv_exit();
     }
     micros_application_exit((int32_t)status);
 }

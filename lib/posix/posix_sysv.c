@@ -217,11 +217,15 @@ static void sysv_atfork_child(void)
         if (sysv_reg->magic == MICROS_SYSV_REG_MAGIC) {
             sysv_reg_add_pid_locked(sysv_reg, (int32_t)getpid());
             for (size_t i = 0; i < SYSV_ATTACH_MAX; ++i) {
-                if (sysv_attaches[i].in_use && sysv_attaches[i].addr != NULL) {
-                    struct micros_sysv_shm_entry *e =
-                        micros_sysv_shm_find(sysv_reg, sysv_attaches[i].shmid);
-                    if (e != NULL) {
-                        ++e->nattch;
+                if (sysv_attaches[i].in_use) {
+                    if (sysv_attaches[i].addr != NULL) {
+                        struct micros_sysv_shm_entry *e =
+                            micros_sysv_shm_find(sysv_reg, sysv_attaches[i].shmid);
+                        if (e != NULL) {
+                            ++e->nattch;
+                        }
+                    } else {
+                        sysv_attaches[i].in_use = false;
                     }
                 }
             }
@@ -234,53 +238,79 @@ static void sysv_pre_exec_prepare(void)
 {
     struct micros_sysv_cred cred;
     char path[48];
-    struct micros_sysv_registry *reg;
+    void *flush_addrs[SYSV_ATTACH_MAX];
+    size_t flush_lens[SYSV_ATTACH_MAX];
+    size_t flush_count = 0U;
+    struct micros_sysv_registry *reg_to_sync = NULL;
+    bool unlinked_reg = false;
 
+    sysv_spin_lock(&sysv_local_lock);
     if (sysv_reg == NULL) {
+        sysv_spin_unlock(&sysv_local_lock);
         return;
     }
-    memset(sysv_exec_saved, 0, sizeof(sysv_exec_saved));
-    sysv_exec_detached_reg = false;
-    /* Flush dirty pages on attached SHM segments before exec tears down mappings. */
     for (size_t i = 0; i < SYSV_ATTACH_MAX; ++i) {
         if (sysv_attaches[i].in_use && sysv_attaches[i].addr != NULL) {
-            (void)msync(sysv_attaches[i].addr, sysv_attaches[i].len, MS_SYNC);
+            flush_addrs[flush_count] = sysv_attaches[i].addr;
+            flush_lens[flush_count] = sysv_attaches[i].len;
+            ++flush_count;
         }
     }
-    sysv_cred_now(&cred);
-    reg = sysv_reg;
-    sysv_spin_lock(&reg->lock);
-    if (reg->magic == MICROS_SYSV_REG_MAGIC) {
-        for (size_t i = 0; i < SYSV_ATTACH_MAX; ++i) {
-            if (!sysv_attaches[i].in_use || sysv_attaches[i].addr == NULL) {
-                continue;
-            }
-            bool unlink_now = false;
-            int32_t id = sysv_attaches[i].shmid;
+    sysv_spin_unlock(&sysv_local_lock);
 
-            (void)micros_sysv_shm_detach_core(reg, id, &cred, &unlink_now);
-            if (unlink_now) {
-                sysv_attaches[i].in_use = false;
-                sysv_attaches[i].addr = NULL;
-                sysv_format_obj_path("/.sysv_shm_", id, path);
-                (void)unlink(path);
-            } else {
-                sysv_exec_saved[i].detached = true;
-                sysv_exec_saved[i].shmid = id;
-            }
-        }
-        if (
-            sysv_reg_remove_pid_and_prune_locked(reg, cred.pid) == 0U
-            && reg->active_shm == 0U
-            && reg->active_sem == 0U
-            && reg->active_msg == 0U
-        ) {
-            reg->magic = 0U;
-            (void)unlink(SYSV_REG_PATH);
-        }
-        sysv_exec_detached_reg = true;
+    /* Flush dirty pages on attached SHM segments before exec tears down mappings. */
+    for (size_t i = 0; i < flush_count; ++i) {
+        (void)msync(flush_addrs[i], flush_lens[i], MS_SYNC);
     }
-    sysv_spin_unlock(&reg->lock);
+
+    sysv_cred_now(&cred);
+    sysv_spin_lock(&sysv_local_lock);
+    if (sysv_reg != NULL) {
+        struct micros_sysv_registry *reg = sysv_reg;
+
+        memset(sysv_exec_saved, 0, sizeof(sysv_exec_saved));
+        sysv_exec_detached_reg = false;
+        sysv_spin_lock(&reg->lock);
+        if (reg->magic == MICROS_SYSV_REG_MAGIC) {
+            for (size_t i = 0; i < SYSV_ATTACH_MAX; ++i) {
+                if (!sysv_attaches[i].in_use || sysv_attaches[i].addr == NULL) {
+                    continue;
+                }
+                bool unlink_now = false;
+                int32_t id = sysv_attaches[i].shmid;
+
+                (void)micros_sysv_shm_detach_core(reg, id, &cred, &unlink_now);
+                if (unlink_now) {
+                    sysv_attaches[i].in_use = false;
+                    sysv_attaches[i].addr = NULL;
+                    sysv_format_obj_path("/.sysv_shm_", id, path);
+                    (void)unlink(path);
+                } else {
+                    sysv_exec_saved[i].detached = true;
+                    sysv_exec_saved[i].shmid = id;
+                }
+            }
+            if (
+                sysv_reg_remove_pid_and_prune_locked(reg, cred.pid) == 0U
+                && reg->active_shm == 0U
+                && reg->active_sem == 0U
+                && reg->active_msg == 0U
+            ) {
+                reg->magic = 0U;
+                (void)unlink(SYSV_REG_PATH);
+                unlinked_reg = true;
+            }
+            sysv_exec_detached_reg = true;
+            reg_to_sync = reg;
+        }
+        sysv_spin_unlock(&reg->lock);
+    }
+    sysv_spin_unlock(&sysv_local_lock);
+
+    /* Flush live shared registry to VFS after unlock so sole-attacher exec preserves IPC state. */
+    if (reg_to_sync != NULL && !unlinked_reg) {
+        (void)msync(reg_to_sync, MICROS_SYSV_REG_BYTES, MS_SYNC);
+    }
 }
 
 static void sysv_exec_failed_restore(void)
@@ -288,11 +318,16 @@ static void sysv_exec_failed_restore(void)
     int saved_err = errno;
     struct micros_sysv_registry *reg;
 
+    sysv_spin_lock(&sysv_local_lock);
     if (!sysv_exec_detached_reg) {
+        sysv_spin_unlock(&sysv_local_lock);
+        errno = saved_err;
         return;
     }
     sysv_exec_detached_reg = false;
-    reg = sysv_acquire_reg_locked();
+    sysv_spin_unlock(&sysv_local_lock);
+
+    reg = sysv_acquire_reg_both_locked();
     if (reg != NULL) {
         sysv_reg_add_pid_locked(reg, (int32_t)getpid());
         for (size_t i = 0; i < SYSV_ATTACH_MAX; ++i) {
@@ -307,6 +342,7 @@ static void sysv_exec_failed_restore(void)
             }
         }
         sysv_spin_unlock(&reg->lock);
+        sysv_spin_unlock(&sysv_local_lock);
     }
     errno = saved_err;
 }
@@ -330,8 +366,8 @@ static void sysv_exit_cleanup(void)
             sysv_attaches[i].addr = NULL;
             if (addr != NULL) {
                 (void)munmap(addr, len);
-                detach_ids[detach_count++] = id;
             }
+            detach_ids[detach_count++] = id;
         }
     }
     if (sysv_reg == NULL) {
@@ -408,6 +444,15 @@ static void sysv_exit_cleanup(void)
 
 static struct micros_sysv_registry *sysv_acquire_reg_both_locked(void)
 {
+    if (__atomic_load_n(&micros_posix_sysv_atfork_prepare_hook, __ATOMIC_ACQUIRE) == NULL) {
+        __atomic_store_n(&micros_posix_sysv_atfork_child_hook, sysv_atfork_child, __ATOMIC_RELEASE);
+        __atomic_store_n(
+            &micros_posix_sysv_atfork_parent_hook, sysv_atfork_parent, __ATOMIC_RELEASE
+        );
+        __atomic_store_n(
+            &micros_posix_sysv_atfork_prepare_hook, sysv_atfork_prepare, __ATOMIC_RELEASE
+        );
+    }
     for (int attempt = 0; attempt < 32; ++attempt) {
         sysv_spin_lock(&sysv_local_lock);
         if (sysv_reg != NULL) {
@@ -529,12 +574,13 @@ static struct micros_sysv_registry *sysv_acquire_reg_both_locked(void)
             sysv_reg_add_pid_locked(r, (int32_t)getpid());
             sysv_reg = r;
             sysv_reg_ino = (uint64_t)st.st_ino;
-            micros_posix_sysv_exit_hook = sysv_exit_cleanup;
-            micros_posix_sysv_atfork_prepare_hook = sysv_atfork_prepare;
-            micros_posix_sysv_atfork_parent_hook = sysv_atfork_parent;
-            micros_posix_sysv_atfork_child_hook = sysv_atfork_child;
-            micros_posix_sysv_pre_exec_hook = sysv_pre_exec_prepare;
-            micros_posix_sysv_exec_failed_hook = sysv_exec_failed_restore;
+            __atomic_store_n(&micros_posix_sysv_exit_hook, sysv_exit_cleanup, __ATOMIC_RELEASE);
+            __atomic_store_n(
+                &micros_posix_sysv_exec_failed_hook, sysv_exec_failed_restore, __ATOMIC_RELEASE
+            );
+            __atomic_store_n(
+                &micros_posix_sysv_pre_exec_hook, sysv_pre_exec_prepare, __ATOMIC_RELEASE
+            );
             return r;
         }
     }
@@ -551,9 +597,8 @@ static struct micros_sysv_registry *sysv_acquire_reg_locked(void)
     return r;
 }
 
-static void sysv_clear_undo_for_semid(int32_t semid, int semnum)
+static void sysv_clear_undo_for_semid_locked(int32_t semid, int semnum)
 {
-    sysv_spin_lock(&sysv_local_lock);
     for (size_t i = 0; i < SYSV_UNDO_MAX; ++i) {
         if (sysv_undos[i].in_use && sysv_undos[i].semid == semid) {
             if (semnum < 0) {
@@ -563,7 +608,6 @@ static void sysv_clear_undo_for_semid(int32_t semid, int semnum)
             }
         }
     }
-    sysv_spin_unlock(&sysv_local_lock);
 }
 
 /* ==================== ftok ==================== */
@@ -1072,10 +1116,11 @@ int semctl(int semid, int semnum, int cmd, ...)
     struct micros_sysv_registry *reg;
     struct micros_sysv_sem_entry *e;
     struct micros_sysv_cred cred;
+    bool hold_local = (cmd == IPC_RMID || cmd == SETVAL || cmd == SETALL);
     va_list ap;
 
     sysv_cred_now(&cred);
-    reg = sysv_acquire_reg_locked();
+    reg = hold_local ? sysv_acquire_reg_both_locked() : sysv_acquire_reg_locked();
     if (reg == NULL) {
         return micros_posix_set_errno(ENOMEM);
     }
@@ -1085,11 +1130,14 @@ int semctl(int semid, int semnum, int cmd, ...)
         const uint32_t *wptr = (rc == 0 && slot < MICROS_SYSV_SEM_MAX)
             ? &reg->sem[slot].wait_seq : NULL;
 
+        if (rc == 0) {
+            sysv_clear_undo_for_semid_locked((int32_t)semid, -1);
+        }
         sysv_spin_unlock(&reg->lock);
+        sysv_spin_unlock(&sysv_local_lock);
         if (rc != 0) {
             return micros_posix_set_errno(rc);
         }
-        sysv_clear_undo_for_semid((int32_t)semid, -1);
         if (wptr != NULL) {
             (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
         }
@@ -1098,6 +1146,9 @@ int semctl(int semid, int semnum, int cmd, ...)
     e = micros_sysv_sem_find(reg, (int32_t)semid);
     if (e == NULL) {
         sysv_spin_unlock(&reg->lock);
+        if (hold_local) {
+            sysv_spin_unlock(&sysv_local_lock);
+        }
         return micros_posix_set_errno(EINVAL);
     }
     switch (cmd) {
@@ -1178,14 +1229,17 @@ int semctl(int semid, int semnum, int cmd, ...)
         va_end(ap);
         if (semnum < 0 || (uint32_t)semnum >= e->nsems) {
             sysv_spin_unlock(&reg->lock);
+            sysv_spin_unlock(&sysv_local_lock);
             return micros_posix_set_errno(EINVAL);
         }
         if (arg.val < 0 || arg.val > MICROS_SYSV_SEMVMX) {
             sysv_spin_unlock(&reg->lock);
+            sysv_spin_unlock(&sysv_local_lock);
             return micros_posix_set_errno(ERANGE);
         }
         if (!micros_sysv_perm_check(&e->perm, &cred, 2U)) {
             sysv_spin_unlock(&reg->lock);
+            sysv_spin_unlock(&sysv_local_lock);
             return micros_posix_set_errno(EACCES);
         }
         e->elems[semnum].val = (int32_t)arg.val;
@@ -1194,8 +1248,9 @@ int semctl(int semid, int semnum, int cmd, ...)
         e->ctime = cred.now_sec;
         __atomic_fetch_add(&e->wait_seq, 1U, __ATOMIC_RELEASE);
         const uint32_t *wptr = &e->wait_seq;
+        sysv_clear_undo_for_semid_locked((int32_t)semid, semnum);
         sysv_spin_unlock(&reg->lock);
-        sysv_clear_undo_for_semid((int32_t)semid, semnum);
+        sysv_spin_unlock(&sysv_local_lock);
         (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
         return 0;
     }
@@ -1227,15 +1282,18 @@ int semctl(int semid, int semnum, int cmd, ...)
         va_end(ap);
         if (arg.array == NULL) {
             sysv_spin_unlock(&reg->lock);
+            sysv_spin_unlock(&sysv_local_lock);
             return micros_posix_set_errno(EFAULT);
         }
         if (!micros_sysv_perm_check(&e->perm, &cred, 2U)) {
             sysv_spin_unlock(&reg->lock);
+            sysv_spin_unlock(&sysv_local_lock);
             return micros_posix_set_errno(EACCES);
         }
         for (uint32_t j = 0; j < e->nsems; ++j) {
             if (arg.array[j] > MICROS_SYSV_SEMVMX) {
                 sysv_spin_unlock(&reg->lock);
+                sysv_spin_unlock(&sysv_local_lock);
                 return micros_posix_set_errno(ERANGE);
             }
         }
@@ -1247,8 +1305,9 @@ int semctl(int semid, int semnum, int cmd, ...)
         e->ctime = cred.now_sec;
         __atomic_fetch_add(&e->wait_seq, 1U, __ATOMIC_RELEASE);
         const uint32_t *wptr = &e->wait_seq;
+        sysv_clear_undo_for_semid_locked((int32_t)semid, -1);
         sysv_spin_unlock(&reg->lock);
-        sysv_clear_undo_for_semid((int32_t)semid, -1);
+        sysv_spin_unlock(&sysv_local_lock);
         (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
         return 0;
     }
