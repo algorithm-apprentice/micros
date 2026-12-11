@@ -5930,6 +5930,75 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pts_fd, MICROS_VFS_RESULT_OK));
     }
 
+    /*    (h) Pass 2 regression: *at(sub_fd, "dev") renameat/symlinkat/openat-symlink work from CWD / */
+    {
+        uint32_t sub_fd;
+        uint32_t ffd;
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/sub", 0, 0755);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/sub", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        sub_fd = act.descriptor;
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "src",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644
+        );
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = sub_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+        /* renameat(sub_fd, "src", sub_fd, "dev") must succeed even though CWD is "/"! */
+        req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 7250, "src", "dev");
+        req.flags = MICROS_VFS_PATH_AT_DIRFD | MICROS_VFS_PATH_AT_DIRFD2;
+        req.dirfd = sub_fd;
+        req.dirfd2 = sub_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* symlinkat("dev", sub_fd, "lnk") and openat(sub_fd, "lnk") must open real /sub/dev! */
+        req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 7251, "dev", "lnk");
+        req.flags = MICROS_VFS_PATH_AT_DIRFD2;
+        req.dirfd2 = sub_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "lnk", MICROS_VFS_OPEN_READ, 0);
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = sub_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0644U));
+        ffd = act.descriptor;
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, ffd, MICROS_VFS_RESULT_OK));
+
+        /* Symmetric check: from CWD /sub, openat(root_fd, "rlnk") where /rlnk -> "dev" must NOT escape! */
+        {
+            uint32_t root_fd;
+
+            req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 7252, "dev", "/rlnk");
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            req = vfs_core_test_path_request(
+                context, MICROS_VFS_MESSAGE_OPEN, "/", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+            );
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            root_fd = act.descriptor;
+            req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHDIR, "/sub", 0, 0);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+            req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "rlnk", MICROS_VFS_OPEN_READ, 0);
+            req.flags = MICROS_VFS_PATH_AT_DIRFD;
+            req.dirfd = root_fd;
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+            req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHDIR, "/", 0, 0);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, root_fd, MICROS_VFS_RESULT_OK));
+        }
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, sub_fd, MICROS_VFS_RESULT_OK));
+    }
+
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
