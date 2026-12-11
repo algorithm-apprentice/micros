@@ -105,7 +105,7 @@ def run_boot(args, disk, *, boot_number):
                 "httpget http://peer.micros.test/hello",
                 ("hello from micros",),
             ),
-            ("find /usr/include -type f | wc -l", ("79",)),
+            ("find /usr/include -type f | wc -l", ("80",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -165,6 +165,30 @@ def run_boot(args, disk, *, boot_number):
                 ("FP_OK=1.4142 1.0000 32.0 6.50 1",),
             ),
             (
+                '{ echo "#include <assert.h>"; echo "#include <errno.h>"; echo "#include <pthread.h>"; echo "#include <stdio.h>"; } > /persist/sdkapp.c && echo SA1_OK',
+                ("SA1_OK",),
+            ),
+            (
+                '{ echo "#include <arpa/inet.h>"; echo "#include <sys/sysinfo.h>"; echo "struct arg{int base;int out;};"; echo "static void *wrk(void *p){struct arg *a=p;a->out=a->base*3+1;return 0;}"; } >> /persist/sdkapp.c && echo SA2_OK',
+                ("SA2_OK",),
+            ),
+            (
+                'echo \'int main(void){_Static_assert(sizeof(long)==8,"lp64");struct arg a=(struct arg){.base=14};pthread_t th;assert(pthread_create(&th,0,wrk,&a)==0&&pthread_join(th,0)==0);\' >> /persist/sdkapp.c && echo SA3_OK',
+                ("SA3_OK",),
+            ),
+            (
+                'echo \'struct micros_load_info li={0};struct in_addr ia;assert(getloadinfo(&li)==0&&li.online_harts==4&&inet_pton(AF_INET,"10.0.2.16",&ia)==1&&htons(80)==0x5000);errno=ENOENT;\' >> /persist/sdkapp.c && echo SA4_OK',
+                ("SA4_OK",),
+            ),
+            (
+                'echo \'fprintf(stderr,"SDK_ERR=%d\\n",errno);printf("SDK_SELF=%d %u %s\\n",a.out,li.online_harts,__func__);return 0;}\' >> /persist/sdkapp.c && echo SA5_OK',
+                ("SA5_OK",),
+            ),
+            (
+                "c17 /persist/sdkapp.c -lpthread -o /persist/sdkapp && /persist/sdkapp",
+                ("SDK_ERR=2", "SDK_SELF=43 4 main"),
+            ),
+            (
                 'groupadd dev && useradd -m -g dev -s /bin/sh alice && printf "secret1\\nsecret1\\n" | passwd alice && echo U1_OK',
                 ("U1_OK",),
             ),
@@ -220,7 +244,7 @@ def run_boot(args, disk, *, boot_number):
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("129",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "111 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "113 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -230,6 +254,7 @@ def run_boot(args, disk, *, boot_number):
             ("/persist/hello", ("C17_SELFHOST=37",)),
             ("/persist/dlhost", ("DL_SO=66",)),
             ("/persist/fpcalc", ("FP_OK=1.4142 1.0000 32.0 6.50 1",)),
+            ("/persist/sdkapp && c17 -E /persist/sdkapp.c >/dev/null && echo SDK2_C17_OK", ("SDK_ERR=2", "SDK_SELF=43 4 main", "SDK2_C17_OK")),
             ("c17 -I/usr/include -c /persist/fplug.c -o /tmp/fplug.o && rm /tmp/fplug.o && echo FOBJ_OK", ("FOBJ_OK",)),
             ("su - alice -c 'id -u && cat $HOME/note'", ("1000", "hi")),
             ('printf "secret2\\nid -un\\nexit\\n" | login alice', ("alice",)),
@@ -318,7 +343,7 @@ def run_boot(args, disk, *, boot_number):
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("129",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "111 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "113 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

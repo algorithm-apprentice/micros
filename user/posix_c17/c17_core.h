@@ -241,6 +241,7 @@ struct c17_node {
     struct c17_node *case_next;
     struct c17_node *default_case;
     int case_label_id;
+    bool is_lvalue;
     struct c17_node *arena_next;
 };
 
@@ -249,7 +250,7 @@ struct c17_func {
     struct c17_type *type;
     bool is_static;
     bool is_variadic;
-    struct c17_var *params[16];
+    struct c17_var *params[32];
     size_t param_count;
     struct c17_var *locals;
     int stack_size;

@@ -1,6 +1,7 @@
 #include "lib/posix/posix_dlfcn_core.h"
 #include "lib/posix/posix_internal.h"
 
+#include <assert.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -166,6 +167,11 @@ static const struct dl_export_entry dl_libc_exports[] = {
     {"__micros_errno_location", (uintptr_t)__micros_errno_location},
     {"dlopen", (uintptr_t)dlopen},
     {"dlsym", (uintptr_t)dlsym},
+    {"stdin", (uintptr_t)&stdin},
+    {"stdout", (uintptr_t)&stdout},
+    {"stderr", (uintptr_t)&stderr},
+    {"environ", (uintptr_t)&environ},
+    {"__micros_assert_fail", (uintptr_t)__micros_assert_fail},
     {"dlclose", (uintptr_t)dlclose},
     {"dlerror", (uintptr_t)dlerror},
     {"dladdr", (uintptr_t)dladdr},

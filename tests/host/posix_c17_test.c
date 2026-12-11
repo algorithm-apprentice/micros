@@ -4,6 +4,7 @@
 #include "user/posix_c17/c17_core.h"
 #include "user/posix_tool_utils/tu_core.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <math.h>
 #include <stdbool.h>
@@ -26,7 +27,7 @@
 
 enum {
     EMU_BASE = 0x100000U,
-    EMU_MEM_SIZE = 256U * 1024U,
+    EMU_MEM_SIZE = 2U * 1024U * 1024U,
     EMU_TRAP_BASE = 0x70000000U,
     EMU_HALT_RA = 0x7fff0000U,
 };
@@ -62,6 +63,7 @@ static uint64_t emu_f_to_u64(float f) { uint32_t w = 0U; memcpy(&w, &f, sizeof(w
 
 static const char *const emu_traps[] = {
     "strlen", "strcmp", "printf", "malloc", "free", "memcpy",
+    "calloc", "realloc", "memset", "memcmp",
     "__adddf3", "__subdf3", "__muldf3", "__divdf3", "__negdf2",
     "__eqdf2", "__nedf2", "__ltdf2", "__ledf2", "__gtdf2", "__gedf2", "__unorddf2",
     "__fixdfsi", "__fixdfdi", "__fixunsdfsi", "__fixunsdfdi",
@@ -170,6 +172,44 @@ static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
         uint8_t *s = emu_ptr(e, e->x[11], (size_t)e->x[12]);
         if (d == NULL || s == NULL) return false;
         memcpy(d, s, (size_t)e->x[12]);
+    } else if (strcmp(tn, "calloc") == 0) {
+        size_t req = (size_t)(e->x[10] * e->x[11]);
+        size_t sz = (req + 15U) & ~15U;
+        if (sz == 0U) sz = 16U;
+        if (e->heap_bump + sz > EMU_MEM_SIZE - 65536U) {
+            e->x[10] = 0U;
+        } else {
+            e->x[10] = EMU_BASE + e->heap_bump;
+            memset(e->mem + e->heap_bump, 0, sz);
+            e->heap_bump += sz;
+        }
+    } else if (strcmp(tn, "realloc") == 0) {
+        uint64_t oldp = e->x[10];
+        size_t req = (size_t)e->x[11];
+        size_t sz = (req + 15U) & ~15U;
+        if (sz == 0U) sz = 16U;
+        if (e->heap_bump + sz > EMU_MEM_SIZE - 65536U) {
+            e->x[10] = 0U;
+        } else {
+            uint64_t np = EMU_BASE + e->heap_bump;
+            memset(e->mem + e->heap_bump, 0, sz);
+            if (oldp != 0U && oldp >= EMU_BASE && oldp < EMU_BASE + e->heap_bump) {
+                size_t avail = (size_t)((EMU_BASE + e->heap_bump) - oldp);
+                size_t cp = req < avail ? req : avail;
+                memcpy(e->mem + e->heap_bump, e->mem + (oldp - EMU_BASE), cp);
+            }
+            e->heap_bump += sz;
+            e->x[10] = np;
+        }
+    } else if (strcmp(tn, "memset") == 0) {
+        uint8_t *d = emu_ptr(e, e->x[10], (size_t)e->x[12]);
+        if (d == NULL) return false;
+        memset(d, (int)(e->x[11] & 0xffU), (size_t)e->x[12]);
+    } else if (strcmp(tn, "memcmp") == 0) {
+        uint8_t *a = emu_ptr(e, e->x[10], (size_t)e->x[12]);
+        uint8_t *b = emu_ptr(e, e->x[11], (size_t)e->x[12]);
+        if (a == NULL || b == NULL) return false;
+        e->x[10] = (uint64_t)(int64_t)memcmp(a, b, (size_t)e->x[12]);
     } else if (strcmp(tn, "__adddf3") == 0) {
         e->x[10] = emu_d_to_u64(emu_u64_to_d(e->x[10]) + emu_u64_to_d(e->x[11]));
     } else if (strcmp(tn, "__subdf3") == 0) {
@@ -283,7 +323,7 @@ static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
 
 static int emu_exec(struct emu_state *e, int64_t *ret_out, char *stdout_out, size_t stdout_cap)
 {
-    for (size_t steps = 0U; steps < 2000000U; ++steps) {
+    for (size_t steps = 0U; steps < 10000000U; ++steps) {
         e->x[0] = 0U;
         if (e->pc == EMU_HALT_RA) {
             *ret_out = (int64_t)e->x[10];
@@ -1255,6 +1295,269 @@ static int test_c17_floating_point_and_math(const char *dir)
     return 0;
 }
 
+static int check_sdk_headers_rec(const char *root, const char *rel, const char *tmp_dir, size_t *count_out)
+{
+    char dpath[512];
+    if (rel[0] != '\0') snprintf(dpath, sizeof(dpath), "%s/%s", root, rel);
+    else snprintf(dpath, sizeof(dpath), "%s", root);
+
+    DIR *dp = opendir(dpath);
+    CHECK(dp != NULL);
+    struct dirent *de;
+    while ((de = readdir(dp)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        char subrel[512];
+        if (rel[0] != '\0') snprintf(subrel, sizeof(subrel), "%s/%s", rel, de->d_name);
+        else snprintf(subrel, sizeof(subrel), "%s", de->d_name);
+        char full[512];
+        snprintf(full, sizeof(full), "%s/%s", root, subrel);
+        struct stat st;
+        if (stat(full, &st) != 0) {
+            (void)closedir(dp);
+            return 1;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            if (check_sdk_headers_rec(root, subrel, tmp_dir, count_out) != 0) {
+                (void)closedir(dp);
+                return 1;
+            }
+        } else {
+            size_t sl = strlen(subrel);
+            if (sl > 2U && strcmp(subrel + sl - 2U, ".h") == 0) {
+                char cpath[256], opath[256], src[512];
+                snprintf(cpath, sizeof(cpath), "%s/hdr_chk.c", tmp_dir);
+                snprintf(opath, sizeof(opath), "%s/hdr_chk.o", tmp_dir);
+                snprintf(src, sizeof(src), "#include <%s>\nint main(void) { return 0; }\n", subrel);
+                if (!c17_write_file(cpath, (const uint8_t *)src, strlen(src), 0644)) {
+                    (void)closedir(dp);
+                    return 1;
+                }
+                char inc_root[512];
+                snprintf(inc_root, sizeof(inc_root), "%s/include", MICROS_TEST_ROOT_DIR);
+                char *av[] = {"c17", "-c", "-I", MICROS_TEST_INCLUDE_DIR, "-I", inc_root, cpath, "-o", opath, NULL};
+                if (c17_cmd_main(9, av) != 0) {
+                    fprintf(stderr, "FAIL header <%s> did not compile cleanly\n", subrel);
+                    (void)unlink(cpath); (void)unlink(opath);
+                    (void)closedir(dp);
+                    return 1;
+                }
+                (void)unlink(cpath);
+                (void)unlink(opath);
+                ++(*count_out);
+            }
+        }
+    }
+    (void)closedir(dp);
+    return 0;
+}
+
+static int test_c17_full_sdk_and_self_hosting(const char *dir)
+{
+    int64_t rv = 0;
+    char out[256] = {0};
+
+    /* 1. C17 designated initializers, compound literals, _Static_assert, _Noreturn, __attribute__,
+     *    [restrict]/[static] array params, anonymous nested struct/union, and __func__. */
+    CHECK(compile_and_run(
+        "#include <stdio.h>\n"
+        "#include <string.h>\n"
+        "_Static_assert(sizeof(long) == 8, \"rv64 lp64\");\n"
+        "struct inner { int a; int b[3]; };\n"
+        "struct rec { int tag; union { int iv; long lv; }; struct inner in; };\n"
+        "struct rec g_rec = { .in.b[1] = 17, .tag = 3, .lv = 40 };\n"
+        "int g_arr[5] = { [2] = 9, [4] = 11 };\n"
+        "int *g_clit = (int[]){ 10, 20, 30 };\n"
+        "_Noreturn void dummy_die(void);\n"
+        "__attribute__((unused)) static int sum_arr(const int a[static 3], int b[restrict]) {\n"
+        "  _Static_assert(sizeof(int) == 4, \"int32\");\n"
+        "  return a[0] + a[1] + a[2] + b[0];\n"
+        "}\n"
+        "static int check_func_name(void) { return strcmp(__func__, \"check_func_name\") == 0 ? 1 : 0; }\n"
+        "int main(void) {\n"
+        "  struct rec loc = (struct rec){ .tag = 5, .in.a = 7, .in.b[2] = 13, .iv = 19 };\n"
+        "  int x = (struct inner){ .a = 4, .b = { [1] = 6 } }.b[1];\n"
+        "  int arr[3] = { [0] = 1, [2] = 3 };\n"
+        "  int s = sum_arr(arr, &(int){ 2 }); /* 1 + 0 + 3 + 2 = 6 */\n"
+        "  printf(\"%d %d %d %d\", loc.tag + loc.iv, loc.in.a + loc.in.b[2], g_rec.in.b[1] + g_arr[4], g_clit[1]);\n"
+        "  return (x == 6 && s == 6 && check_func_name() && g_rec.lv == 40) ? 91 : 1;\n"
+        "}\n",
+        &rv, out, sizeof(out)
+    ) == 0);
+    CHECK(rv == 91 && strcmp(out, "24 20 28 20") == 0);
+
+    /* Failing _Static_assert and Stage I1 review regressions (Findings 1-9). */
+    {
+        char err[128] = {0};
+        struct c17_tu *bad = c17_parse("_Static_assert(0, \"boom\");\n", err, sizeof(err));
+        CHECK(bad == NULL && strstr(err, "boom") != NULL);
+    }
+    memset(out, 0, sizeof(out));
+    CHECK(compile_and_run(
+        "#include <stdint.h>\n"
+        "#include <stdio.h>\n"
+        "#include <string.h>\n"
+        "#define MY_TAG 7\n"
+        "const char *g_over[2] = { \"old\", [0] = \"new\" };\n"
+        "const char *g_null[2] = { \"old\", [0] = 0 };\n"
+        "union u_rel { const char *p; long x; } g_urel = { .p = \"old\", .x = 42 };\n"
+        "char *g_bstr = (char[]){ \"hello\" };\n"
+        "struct outer_tag { struct helper_tag { int x; int y; }; struct helper_tag h; };\n"
+        "struct anon_u { union { int a; int b; }; int c; };\n"
+        "struct anon_u g_au1 = { 1, 2 };\n"
+        "struct anon_u g_au2 = { .a = 10, 20 };\n"
+        "struct anon_s { struct { int x; int y; }; int z; };\n"
+        "struct anon_s g_as = { 1, 2, 3 };\n"
+        "struct anon_s g_as_p = { 4, 5 };\n"
+        "struct str_wrap { char s[8]; } g_sw = { .s = { \"hi\" } };\n"
+        "int main(void) {\n"
+        "  int ok = 1;\n"
+        "  if (strcmp(g_over[0], \"new\") != 0 || g_null[0] != 0 || g_urel.x != 42) ok = 0;\n"
+        "  if (strcmp(g_bstr, \"hello\") != 0 || strcmp(g_sw.s, \"hi\") != 0) ok = 0;\n"
+        "  if (sizeof(struct outer_tag) != 8U) ok = 0;\n"
+        "  if (g_au1.a != 1 || g_au1.c != 2 || g_au2.a != 10 || g_au2.c != 20) ok = 0;\n"
+        "  if (g_as.x != 1 || g_as.y != 2 || g_as.z != 3 || g_as_p.x != 4 || g_as_p.y != 5 || g_as_p.z != 0) ok = 0;\n"
+        "  struct anon_u l_au1 = { 3, 4 };\n"
+        "  struct anon_u l_au2 = { .b = 30, 40 };\n"
+        "  struct anon_s l_as = { 7, 8, 9 };\n"
+        "  if (l_au1.a != 3 || l_au1.c != 4 || l_au2.b != 30 || l_au2.c != 40) ok = 0;\n"
+        "  if (l_as.x != 7 || l_as.y != 8 || l_as.z != 9) ok = 0;\n"
+        "  if (sizeof (int[]){ 1, 2, 3 } != 12U || sizeof (struct anon_u){ .c = 1 } != 8U) ok = 0;\n"
+        "  char *l_bstr = (char[]){ \"world\" };\n"
+        "  char l_csub[2] = { \"ab\"[0], \"ab\"[1] };\n"
+        "  struct str_wrap l_sw = { .s = { \"ok\" } };\n"
+        "  if (strcmp(l_bstr, \"world\") != 0 || strcmp(l_sw.s, \"ok\") != 0) ok = 0;\n"
+        "  if (l_csub[0] != 'a' || l_csub[1] != 'b') ok = 0;\n"
+        "  if (UINT64_C(MY_TAG) != 7UL) ok = 0;\n"
+        "  return ok ? 93 : 1;\n"
+        "}\n",
+        &rv, out, sizeof(out)
+    ) == 0);
+    CHECK(rv == 93);
+
+    /* Negative diagnostics: OOB array designators, &(x++), nested-desig positional, unterminated attr. */
+    {
+        const char *bad_i1[] = {
+            "int a[2] = { [5] = 1 };\n",
+            "struct s { int b[3]; int after; } g = { .b[3] = 99 };\n",
+            "int main(void) { int a[2] = { [2] = 1 }; return a[0]; }\n",
+            "int main(void) { struct s { int b[3]; } l = { .b[3] = 1 }; return l.b[0]; }\n",
+            "int main(void) { struct s { int x; } a[2] = { [0].x = 1, 2 }; return a[0].x; }\n",
+            "struct s { int x; } g_a[2] = { [0].x = 1, 2 };\n",
+            "struct anon_s { struct { int x; int y; }; int z; } g_bad = { .x = 1, 2 };\n",
+            "int main(void) { struct anon_s { struct { int x; int y; }; int z; } l = { .x = 1, 2 }; return l.z; }\n",
+            "int main(void) { struct a { int x; } va = { 1 }; struct b { int x; } vb = va; return vb.x; }\n",
+            "__attribute__((unused\n",
+            "_Alignas(8\n",
+        };
+        for (size_t i = 0U; i < sizeof(bad_i1) / sizeof(bad_i1[0]); ++i) {
+            char err[128] = {0};
+            struct c17_tu *tu = c17_parse(bad_i1[i], err, sizeof(err));
+            CHECK(tu == NULL);
+        }
+        /* &(x++) and (x++) = 5 must be rejected at codegen as non-lvalues. */
+        const char *bad_lval[] = {
+            "int main(void) { int x = 1; int *p = &(x++); return *p; }\n",
+            "int main(void) { int x = 1; (x++) = 5; return x; }\n",
+        };
+        for (size_t i = 0U; i < sizeof(bad_lval) / sizeof(bad_lval[0]); ++i) {
+            char err[128] = {0};
+            struct c17_tu *tu = c17_parse(bad_lval[i], err, sizeof(err));
+            CHECK(tu != NULL);
+            struct c17_obj obj = {0};
+            bool cg_ok = c17_codegen(tu, &obj, NULL, err, sizeof(err));
+            CHECK(!cg_ok);
+            c17_obj_free(&obj);
+            c17_tu_free(tu);
+        }
+    }
+
+    /* 2. Compile EVERY SINGLE ONE of the 79 real include/posix headers cleanly! */
+    size_t hdr_cnt = 0U;
+    CHECK(check_sdk_headers_rec(MICROS_TEST_INCLUDE_DIR, "", dir, &hdr_cnt) == 0);
+    CHECK(hdr_cnt == 79U);
+
+    /* 3. Self-compile real production tu_deflate.c (1,120+ lines of RFC 1951 DEFLATE & CRC-32)
+     *    against real include/posix headers and EXECUTE the c17-emitted RV64IM code in the emulator! */
+    {
+        char drv_c[256], def_c[512], bin_p[256], inc_i[512];
+        snprintf(drv_c, sizeof(drv_c), "%s/def_drv.c", dir);
+        snprintf(def_c, sizeof(def_c), "%s/user/posix_tool_utils/tu_deflate.c", MICROS_TEST_ROOT_DIR);
+        snprintf(bin_p, sizeof(bin_p), "%s/def_s2.bin", dir);
+        snprintf(inc_i, sizeof(inc_i), "%s/include", MICROS_TEST_ROOT_DIR);
+        const char *drv_src =
+            "#include \"user/posix_tool_utils/tu_core.h\"\n"
+            "#include <stdlib.h>\n"
+            "#include <string.h>\n"
+            "void tu_w16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }\n"
+            "bool tu_buf_reserve(struct tu_buf *b, size_t extra) {\n"
+            "  size_t need = b->len + extra;\n"
+            "  if (need <= b->cap) return true;\n"
+            "  size_t nc = b->cap == 0U ? 256U : b->cap * 2U;\n"
+            "  while (nc < need) nc *= 2U;\n"
+            "  uint8_t *nd = (uint8_t *)realloc(b->data, nc);\n"
+            "  if (nd == NULL) return false;\n"
+            "  b->data = nd; b->cap = nc; return true;\n"
+            "}\n"
+            "bool tu_buf_append(struct tu_buf *b, const void *s, size_t n) {\n"
+            "  if (n == 0U) return true;\n"
+            "  if (!tu_buf_reserve(b, n)) return false;\n"
+            "  memcpy(b->data + b->len, s, n); b->len += n; return true;\n"
+            "}\n"
+            "bool tu_buf_putc(struct tu_buf *b, uint8_t ch) { return tu_buf_append(b, &ch, 1U); }\n"
+            "void tu_buf_free(struct tu_buf *b) { free(b->data); b->data = NULL; b->len = 0U; b->cap = 0U; }\n"
+            "int main(void) {\n"
+            "  if (tu_crc32((const uint8_t *)\"123456789\", 9U) != UINT32_C(0xcbf43926)) return 1;\n"
+            "  const char *msg = \"self-hosted c17 compiled RFC1951 DEFLATE running on RV64IM! self-hosted c17 compiled RFC1951 DEFLATE running on RV64IM!\";\n"
+            "  size_t mlen = strlen(msg);\n"
+            "  struct tu_buf comp = {0}, dec = {0};\n"
+            "  if (!tu_deflate_compress((const uint8_t *)msg, mlen, 6, &comp)) return 2;\n"
+            "  if (comp.len >= mlen) return 3;\n"
+            "  if (!tu_deflate_decompress(comp.data, comp.len, NULL, &dec, 4096U)) return 4;\n"
+            "  int ok = (dec.len == mlen && memcmp(dec.data, msg, mlen) == 0);\n"
+            "  tu_buf_free(&comp); tu_buf_free(&dec);\n"
+            "  return ok ? 95 : 5;\n"
+            "}\n";
+        CHECK(c17_write_file(drv_c, (const uint8_t *)drv_src, strlen(drv_src), 0644));
+        char *av_def[] = {
+            "c17", "--crt0", "none",
+            "-I", MICROS_TEST_ROOT_DIR, "-I", MICROS_TEST_INCLUDE_DIR, "-I", inc_i,
+            drv_c, def_c, "-o", bin_p, NULL
+        };
+        CHECK(c17_cmd_main(13, av_def) == 0);
+        size_t bsz = 0U;
+        uint8_t *braw = c17_read_file(bin_p, &bsz);
+        CHECK(braw != NULL);
+        CHECK(run_c17b_in_emu(braw, bsz, &rv, NULL, 0U) == 0 && rv == 95);
+        free(braw);
+        (void)unlink(drv_c);
+        (void)unlink(bin_p);
+    }
+
+    /* 4. Stage-2 self-compilation: compile and link ALL 5 source files of /bin/c17 itself! */
+    {
+        char f1[512], f2[512], f3[512], f4[512], f5[512], inc_i[512], s2_bin[256];
+        snprintf(f1, sizeof(f1), "%s/user/posix_c17/c17_pp.c", MICROS_TEST_ROOT_DIR);
+        snprintf(f2, sizeof(f2), "%s/user/posix_c17/c17_lex_parse.c", MICROS_TEST_ROOT_DIR);
+        snprintf(f3, sizeof(f3), "%s/user/posix_c17/c17_codegen.c", MICROS_TEST_ROOT_DIR);
+        snprintf(f4, sizeof(f4), "%s/user/posix_c17/c17_link.c", MICROS_TEST_ROOT_DIR);
+        snprintf(f5, sizeof(f5), "%s/user/posix_c17/c17_main.c", MICROS_TEST_ROOT_DIR);
+        snprintf(inc_i, sizeof(inc_i), "%s/include", MICROS_TEST_ROOT_DIR);
+        snprintf(s2_bin, sizeof(s2_bin), "%s/c17_stage2.bin", dir);
+        char *av_s2[] = {
+            "c17", "--crt0", "none",
+            "-I", MICROS_TEST_ROOT_DIR, "-I", MICROS_TEST_INCLUDE_DIR, "-I", inc_i,
+            f1, f2, f3, f4, f5, "-o", s2_bin, NULL
+        };
+        CHECK(c17_cmd_main(16, av_s2) == 0);
+        size_t s2_sz = 0U;
+        uint8_t *s2_raw = c17_read_file(s2_bin, &s2_sz);
+        CHECK(s2_raw != NULL && s2_sz > 100000U && memcmp(s2_raw, C17_BIN_MAGIC, 16U) == 0);
+        free(s2_raw);
+        (void)unlink(s2_bin);
+    }
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -1270,6 +1573,7 @@ int main(void)
     else if (test_c17_review_regressions(dir) != 0) rc = 1;
     else if (test_c17_archive_linking_and_shared_elf(dir) != 0) rc = 1;
     else if (test_c17_floating_point_and_math(dir) != 0) rc = 1;
+    else if (test_c17_full_sdk_and_self_hosting(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

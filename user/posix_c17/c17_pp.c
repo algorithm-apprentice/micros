@@ -283,12 +283,32 @@ static const struct c17_builtin_hdr c17_builtin_headers[] = {
      "typedef unsigned long uintptr_t;\n"
      "typedef long intmax_t;\n"
      "typedef unsigned long uintmax_t;\n"
+     "typedef int8_t int_least8_t; typedef uint8_t uint_least8_t;\n"
+     "typedef int16_t int_least16_t; typedef uint16_t uint_least16_t;\n"
+     "typedef int32_t int_least32_t; typedef uint32_t uint_least32_t;\n"
+     "typedef int64_t int_least64_t; typedef uint64_t uint_least64_t;\n"
+     "typedef int8_t int_fast8_t; typedef uint8_t uint_fast8_t;\n"
+     "typedef int64_t int_fast16_t; typedef uint64_t uint_fast16_t;\n"
+     "typedef int64_t int_fast32_t; typedef uint64_t uint_fast32_t;\n"
+     "typedef int64_t int_fast64_t; typedef uint64_t uint_fast64_t;\n"
      "#define INT8_MIN (-128)\n#define INT8_MAX 127\n#define UINT8_MAX 255\n"
      "#define INT16_MIN (-32768)\n#define INT16_MAX 32767\n#define UINT16_MAX 65535\n"
      "#define INT32_MIN (-2147483647-1)\n#define INT32_MAX 2147483647\n#define UINT32_MAX 4294967295U\n"
      "#define INT64_MIN (-9223372036854775807L-1)\n#define INT64_MAX 9223372036854775807L\n"
      "#define UINT64_MAX 18446744073709551615UL\n"
+     "#define INTPTR_MIN INT64_MIN\n#define INTPTR_MAX INT64_MAX\n#define UINTPTR_MAX UINT64_MAX\n"
+     "#define INTMAX_MIN INT64_MIN\n#define INTMAX_MAX INT64_MAX\n#define UINTMAX_MAX UINT64_MAX\n"
+     "#define PTRDIFF_MIN INT64_MIN\n#define PTRDIFF_MAX INT64_MAX\n"
+     "#define WCHAR_MIN INT32_MIN\n#define WCHAR_MAX INT32_MAX\n"
+     "#define WINT_MIN 0U\n#define WINT_MAX UINT32_MAX\n"
      "#define SIZE_MAX UINT64_MAX\n"
+     "#define _C17_CAT2(a, b) a ## b\n"
+     "#define _C17_CAT(a, b) _C17_CAT2(a, b)\n"
+     "#define INT8_C(x) (x)\n#define UINT8_C(x) (x)\n"
+     "#define INT16_C(x) (x)\n#define UINT16_C(x) (x)\n"
+     "#define INT32_C(x) (x)\n#define UINT32_C(x) _C17_CAT(x, U)\n"
+     "#define INT64_C(x) _C17_CAT(x, L)\n#define UINT64_C(x) _C17_CAT(x, UL)\n"
+     "#define INTMAX_C(x) _C17_CAT(x, L)\n#define UINTMAX_C(x) _C17_CAT(x, UL)\n"
      "#endif\n"},
     {"limits.h",
      "#ifndef _C17_LIMITS_H\n#define _C17_LIMITS_H\n"
@@ -1863,12 +1883,48 @@ char *c17_preprocess(
     pp->err_cap = err_cap;
 
     /* Predefined standard C17 + RV64 LP64 macros. */
-    (void)pp_define_macro(pp, "__STDC__", 8U, false, false, NULL, 0U, "1");
-    (void)pp_define_macro(pp, "__STDC_VERSION__", 16U, false, false, NULL, 0U, "201710L");
-    (void)pp_define_macro(pp, "__STDC_HOSTED__", 15U, false, false, NULL, 0U, "1");
-    (void)pp_define_macro(pp, "__riscv", 7U, false, false, NULL, 0U, "1");
-    (void)pp_define_macro(pp, "__riscv_xlen", 12U, false, false, NULL, 0U, "64");
-    (void)pp_define_macro(pp, "__LP64__", 8U, false, false, NULL, 0U, "1");
+    static const struct { const char *name; const char *val; } predefs[] = {
+        {"__STDC__", "1"},
+        {"__STDC_VERSION__", "201710L"},
+        {"__STDC_HOSTED__", "1"},
+        {"__riscv", "1"},
+        {"__riscv_xlen", "64"},
+        {"__LP64__", "1"},
+        {"_LP64", "1"},
+        {"__CHAR_BIT__", "8"},
+        {"__SIZEOF_POINTER__", "8"},
+        {"__SIZEOF_LONG__", "8"},
+        {"__SIZEOF_INT__", "4"},
+        {"__SIZEOF_SHORT__", "2"},
+        {"__SIZEOF_LONG_LONG__", "8"},
+        {"__BYTE_ORDER__", "1234"},
+        {"__ORDER_LITTLE_ENDIAN__", "1234"},
+        {"__ORDER_BIG_ENDIAN__", "4321"},
+        {"__INT8_TYPE__", "signed char"},
+        {"__UINT8_TYPE__", "unsigned char"},
+        {"__INT16_TYPE__", "short"},
+        {"__UINT16_TYPE__", "unsigned short"},
+        {"__INT32_TYPE__", "int"},
+        {"__UINT32_TYPE__", "unsigned int"},
+        {"__INT64_TYPE__", "long"},
+        {"__UINT64_TYPE__", "unsigned long"},
+        {"__SIZE_TYPE__", "unsigned long"},
+        {"__PTRDIFF_TYPE__", "long"},
+        {"__INTPTR_TYPE__", "long"},
+        {"__UINTPTR_TYPE__", "unsigned long"},
+        {"__INTMAX_TYPE__", "long"},
+        {"__UINTMAX_TYPE__", "unsigned long"},
+        {"__WCHAR_TYPE__", "int"},
+        {"__WINT_TYPE__", "unsigned int"},
+        {"__CHAR16_TYPE__", "unsigned short"},
+        {"__CHAR32_TYPE__", "unsigned int"},
+        {"__SIG_ATOMIC_TYPE__", "int"},
+    };
+    for (size_t pi = 0U; pi < sizeof(predefs) / sizeof(predefs[0]); ++pi) {
+        (void)pp_define_macro(
+            pp, predefs[pi].name, strlen(predefs[pi].name), false, false, NULL, 0U, predefs[pi].val
+        );
+    }
 
     if (opt != NULL) {
         for (size_t i = 0U; i < opt->op_count; ++i) {

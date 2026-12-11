@@ -320,6 +320,14 @@ def _parse_extra_entries(args):
             raise ValueError(f"invalid --add-text specification: {spec}")
         data = text.replace("\\n", "\n").encode("ascii")
         entries.append((guest_path, 0o100644, data, False))
+    for spec in args.add_file:
+        guest_path, sep, host_str = spec.partition("=")
+        if not sep or not guest_path or not host_str or not guest_path.startswith("/"):
+            raise ValueError(f"invalid --add-file specification: {spec}")
+        host_file = Path(host_str)
+        if host_file.is_symlink() or not host_file.is_file():
+            raise ValueError(f"--add-file host path must be a regular file: {host_str}")
+        entries.append((guest_path, 0o100644, host_file.read_bytes(), False))
     for spec in args.add_tree:
         guest_root, sep, host_str = spec.partition("=")
         if not sep or not guest_root or not host_str or not guest_root.startswith("/"):
@@ -386,6 +394,7 @@ def main():
     parser.add_argument("--add-dir", action="append", default=[])
     parser.add_argument("--add-elf", action="append", default=[])
     parser.add_argument("--add-text", action="append", default=[])
+    parser.add_argument("--add-file", action="append", default=[])
     parser.add_argument("--add-tree", action="append", default=[])
     parser.add_argument("--add-hardlink", action="append", default=[])
     parser.add_argument("--add-hardlinks", action="append", default=[])
