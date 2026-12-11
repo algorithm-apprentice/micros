@@ -362,7 +362,7 @@ class VirtioNetPeer:
         listen_port = 8080 if version == 4 else 8081
         key = (version, src_ip, sport, dst_ip, dport)
 
-        if dport != listen_port:
+        if dport not in (listen_port, 80):
             if (flags & 0x04) == 0:
                 rst_ack = (seq + len(data) + (1 if (flags & 0x03) else 0)) & 0xFFFFFFFF
                 self._send_tcp(
@@ -378,7 +378,12 @@ class VirtioNetPeer:
             iss = self._next_iss
             self._next_iss = (self._next_iss + 0x10000) & 0xFFFFFFFF
             rcv_nxt = (seq + 1) & 0xFFFFFFFF
-            self._tcp[key] = {"snd_nxt": (iss + 1) & 0xFFFFFFFF, "rcv_nxt": rcv_nxt}
+            self._tcp[key] = {
+                "snd_nxt": (iss + 1) & 0xFFFFFFFF,
+                "rcv_nxt": rcv_nxt,
+                "http_buf": bytearray(),
+                "http_sent": False,
+            }
             self._send_tcp(
                 version, src_mac, dst_ip, src_ip, dport, sport, iss, rcv_nxt, 0x12
             )
@@ -391,20 +396,75 @@ class VirtioNetPeer:
         if data:
             if seq == conn["rcv_nxt"]:
                 conn["rcv_nxt"] = (conn["rcv_nxt"] + len(data)) & 0xFFFFFFFF
-                echo = data.upper()
-                self._send_tcp(
-                    version,
-                    src_mac,
-                    dst_ip,
-                    src_ip,
-                    dport,
-                    sport,
-                    conn["snd_nxt"],
-                    conn["rcv_nxt"],
-                    0x18,
-                    echo,
-                )
-                conn["snd_nxt"] = (conn["snd_nxt"] + len(echo)) & 0xFFFFFFFF
+                if dport == 80:
+                    conn["http_buf"].extend(data)
+                    if not conn["http_sent"] and (
+                        b"\r\n\r\n" in conn["http_buf"] or b"\n\n" in conn["http_buf"]
+                    ):
+                        conn["http_sent"] = True
+                        req_bytes = bytes(conn["http_buf"])
+                        if req_bytes.startswith(b"GET /hello "):
+                            body = b"hello from micros\n"
+                            resp = (
+                                b"HTTP/1.1 200 OK\r\n"
+                                b"Content-Type: text/plain\r\n"
+                                b"Content-Length: " + str(len(body)).encode("ascii") + b"\r\n"
+                                b"Connection: close\r\n\r\n" + body
+                            )
+                        elif req_bytes.startswith(b"GET /chunked "):
+                            resp = (
+                                b"HTTP/1.1 200 OK\r\n"
+                                b"Transfer-Encoding: chunked\r\n"
+                                b"Connection: close\r\n\r\n"
+                                b"6\r\nchunk-\r\n3\r\nok\n\r\n0\r\n\r\n"
+                            )
+                        else:
+                            resp = (
+                                b"HTTP/1.1 404 Not Found\r\n"
+                                b"Content-Length: 9\r\n"
+                                b"Connection: close\r\n\r\n"
+                                b"not found"
+                            )
+                        self._send_tcp(
+                            version,
+                            src_mac,
+                            dst_ip,
+                            src_ip,
+                            dport,
+                            sport,
+                            conn["snd_nxt"],
+                            conn["rcv_nxt"],
+                            0x19,  # PSH | ACK | FIN
+                            resp,
+                        )
+                        conn["snd_nxt"] = (conn["snd_nxt"] + len(resp) + 1) & 0xFFFFFFFF
+                    else:
+                        self._send_tcp(
+                            version,
+                            src_mac,
+                            dst_ip,
+                            src_ip,
+                            dport,
+                            sport,
+                            conn["snd_nxt"],
+                            conn["rcv_nxt"],
+                            0x10,
+                        )
+                else:
+                    echo = data.upper()
+                    self._send_tcp(
+                        version,
+                        src_mac,
+                        dst_ip,
+                        src_ip,
+                        dport,
+                        sport,
+                        conn["snd_nxt"],
+                        conn["rcv_nxt"],
+                        0x18,
+                        echo,
+                    )
+                    conn["snd_nxt"] = (conn["snd_nxt"] + len(echo)) & 0xFFFFFFFF
             else:
                 self._send_tcp(
                     version,
@@ -419,6 +479,7 @@ class VirtioNetPeer:
                 )
         if (flags & 0x01) != 0:
             conn["rcv_nxt"] = (conn["rcv_nxt"] + 1) & 0xFFFFFFFF
+            fin_flags = 0x10 if conn.get("http_sent") else 0x11
             self._send_tcp(
                 version,
                 src_mac,
@@ -428,9 +489,10 @@ class VirtioNetPeer:
                 sport,
                 conn["snd_nxt"],
                 conn["rcv_nxt"],
-                0x11,
+                fin_flags,
             )
-            conn["snd_nxt"] = (conn["snd_nxt"] + 1) & 0xFFFFFFFF
+            if (fin_flags & 0x01) != 0:
+                conn["snd_nxt"] = (conn["snd_nxt"] + 1) & 0xFFFFFFFF
             self._tcp.pop(key, None)
 
     def _handle_ipv4(self, src_mac: bytes, packet: bytes) -> None:
