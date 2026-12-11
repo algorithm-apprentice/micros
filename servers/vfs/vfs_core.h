@@ -95,8 +95,12 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_CPUINFO = 0x0014,
     MICROS_VFS_VIRT_PROC_MEMINFO = 0x0015,
     MICROS_VFS_VIRT_PROC_SELF = 0x0016,
-    MICROS_VFS_VIRT_PROC_PID_DIR_BASE = 0x0100,
-    MICROS_VFS_VIRT_PROC_PID_STATUS_BASE = 0x0200,
+};
+
+enum micros_vfs_virt_subkind {
+    MICROS_VFS_VIRT_SUB_NONE = 0,
+    MICROS_VFS_VIRT_SUB_PID_DIR = 1,
+    MICROS_VFS_VIRT_SUB_PID_STATUS = 2,
 };
 
 enum micros_vfs_pending_state {
@@ -244,18 +248,24 @@ _Static_assert(
 struct micros_vfs_open_file {
     uint64_t position;
     uint32_t reference_count;
-    uint16_t open_flags;
-    uint16_t vnode;
     union {
-        uint16_t pipe;
-        uint16_t pty;
-        uint16_t socket;
-        uint16_t special;
+        struct {
+            uint16_t vnode;
+            union {
+                uint16_t pipe;
+                uint16_t pty;
+                uint16_t socket;
+                uint16_t special;
+            };
+        };
+        micros_endpoint_t proc_endpoint;
     };
+    uint16_t open_flags;
     uint16_t access;
     uint8_t state;
     uint8_t kind;
-    uint8_t reserved[2];
+    uint8_t virt_subkind;
+    uint8_t reserved[1];
 };
 
 _Static_assert(

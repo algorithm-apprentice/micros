@@ -1118,7 +1118,7 @@ static enum micros_vfs_core_error resolve_transfer_target(
             ((*open_file)->kind == MICROS_VFS_OBJECT_RAMFS
              && vfs_mode_is_directory(state->vnodes[(*open_file)->vnode - 1].mode))
             || ((*open_file)->kind == MICROS_VFS_OBJECT_VIRTUAL
-                && vfs_virtual_is_dir((*open_file)->special));
+                && vfs_virtual_open_file_is_dir(*open_file));
 
         if (!valid_dir) {
             *result = MICROS_VFS_RESULT_NOT_DIRECTORY;
@@ -1132,7 +1132,7 @@ static enum micros_vfs_core_error resolve_transfer_target(
         }
     } else if (
         (*open_file)->kind == MICROS_VFS_OBJECT_VIRTUAL
-        && vfs_virtual_is_dir((*open_file)->special)
+        && vfs_virtual_open_file_is_dir(*open_file)
     ) {
         *result = MICROS_VFS_RESULT_IS_DIRECTORY;
     }

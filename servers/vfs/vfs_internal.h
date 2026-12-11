@@ -202,8 +202,21 @@ bool vfs_console_path_is_selected(const uint8_t *path, uint32_t length);
 
 bool vfs_pty_path_is_selected(const uint8_t *path, uint32_t length);
 bool vfs_ctty_path_is_selected(const uint8_t *path, uint32_t length);
-bool vfs_virtual_path_is_selected(const uint8_t *path, uint32_t length);
-bool vfs_virtual_is_dir(uint16_t special);
+bool vfs_virtual_path_is_selected(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const uint8_t *path,
+    uint32_t length
+);
+bool vfs_virtual_path_is_dir(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const uint8_t *path,
+    uint32_t length
+);
+bool vfs_virtual_open_file_is_dir(const struct micros_vfs_open_file *file);
 bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file);
 void vfs_virtual_open(
     struct micros_vfs_state *state,

@@ -59,6 +59,8 @@ static bool poll_evaluate_process(
 
         switch ((enum micros_vfs_object_kind)file->kind) {
         case MICROS_VFS_OBJECT_RAMFS:
+        case MICROS_VFS_OBJECT_CHARDEV:
+        case MICROS_VFS_OBJECT_VIRTUAL:
             if ((want_in & bit) != 0) {
                 out->got_in |= bit;
             }
@@ -168,19 +170,6 @@ static bool poll_evaluate_process(
             }
             break;
         }
-        case MICROS_VFS_OBJECT_CHARDEV:
-            if ((file->access & MICROS_VFS_ACCESS_READ) != 0 && (want_in & bit) != 0) {
-                out->got_in |= bit;
-            }
-            if ((file->access & MICROS_VFS_ACCESS_WRITE) != 0 && (want_out & bit) != 0) {
-                out->got_out |= bit;
-            }
-            break;
-        case MICROS_VFS_OBJECT_VIRTUAL:
-            if ((want_in & bit) != 0) {
-                out->got_in |= bit;
-            }
-            break;
         case MICROS_VFS_OBJECT_NONE:
             return false;
         }

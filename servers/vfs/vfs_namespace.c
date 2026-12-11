@@ -452,12 +452,20 @@ static enum micros_vfs_core_error lookup_path_walk(
         *result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
-    if (vfs_console_path_is_selected(path, path_length) || vfs_pty_path_is_selected(path, path_length)
-        || vfs_ctty_path_is_selected(path, path_length)
-        || vfs_virtual_path_is_selected(path, path_length)) {
-        /* Backend-only resolution must never return an inode hidden by the device. */
-        *result = MICROS_VFS_RESULT_ACCESS;
-        return MICROS_VFS_CORE_OK;
+    {
+        size_t pslot = (size_t)(process - state->processes);
+        struct micros_vfs_request vreq = {
+            .flags = has_dirfd ? MICROS_VFS_PATH_AT_DIRFD : 0U,
+            .dirfd = dirfd,
+        };
+
+        if (vfs_console_path_is_selected(path, path_length) || vfs_pty_path_is_selected(path, path_length)
+            || vfs_ctty_path_is_selected(path, path_length)
+            || vfs_virtual_path_is_selected(state, pslot, &vreq, path, path_length)) {
+            /* Backend-only resolution must never return an inode hidden by the device. */
+            *result = MICROS_VFS_RESULT_ACCESS;
+            return MICROS_VFS_CORE_OK;
+        }
     }
     if (use_backend_page && state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -653,7 +661,9 @@ static enum micros_vfs_core_error lookup_path_walk(
             if (vfs_console_path_is_selected(work_path, (uint32_t)(end + 1))
                 || vfs_pty_path_is_selected(work_path, (uint32_t)(end + 1))
                 || vfs_ctty_path_is_selected(work_path, (uint32_t)(end + 1))
-                || vfs_virtual_path_is_selected(work_path, (uint32_t)(end + 1))) {
+                || vfs_virtual_path_is_selected(
+                    state, (size_t)(process - state->processes), NULL, work_path, (uint32_t)(end + 1)
+                )) {
                 *result = MICROS_VFS_RESULT_ACCESS;
                 goto walk_fail;
             }
@@ -1557,7 +1567,7 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
     }
-    if (vfs_virtual_path_is_selected(state->client_page, request->path_length)) {
+    if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
         vfs_virtual_open(state, process_slot, descriptor, open_file_slot, request, action);
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
@@ -2230,7 +2240,7 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
             }
             return MICROS_VFS_CORE_OK;
         }
-        if (vfs_virtual_path_is_selected(state->client_page, request->path_length)) {
+        if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
             vfs_virtual_path_metadata(state, process_slot, request, io, action);
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (want_info && action->result == MICROS_VFS_RESULT_OK) {
@@ -2472,7 +2482,9 @@ static enum micros_vfs_core_error resolve_parent_and_name(
 
     if (vfs_pty_path_is_selected(state->client_page, request->path_length)
         || vfs_ctty_path_is_selected(state->client_page, request->path_length)
-        || vfs_virtual_path_is_selected(state->client_page, request->path_length)) {
+        || vfs_virtual_path_is_selected(
+            state, (size_t)(process - state->processes), request, state->client_page, request->path_length
+        )) {
         *result = MICROS_VFS_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
     }
@@ -3329,7 +3341,7 @@ enum micros_vfs_core_error vfs_namespace_handle_readlink(
         }
         return error;
     }
-    if (vfs_virtual_path_is_selected(state->client_page, request->path_length)) {
+    if (vfs_virtual_path_is_selected(state, process_slot, request, state->client_page, request->path_length)) {
         error = vfs_virtual_readlink(state, process_slot, request, io, action);
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return error;
@@ -3447,7 +3459,9 @@ enum micros_vfs_core_error vfs_namespace_create_socket_node(
     if (vfs_console_path_is_selected(state->client_page, req.path_length)
         || vfs_pty_path_is_selected(state->client_page, req.path_length)
         || vfs_ctty_path_is_selected(state->client_page, req.path_length)
-        || vfs_virtual_path_is_selected(state->client_page, req.path_length)) {
+        || vfs_virtual_path_is_selected(
+            state, process_slot, &req, state->client_page, req.path_length
+        )) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         *result = MICROS_VFS_RESULT_ADDR_IN_USE;
         return MICROS_VFS_CORE_OK;
@@ -3568,7 +3582,9 @@ enum micros_vfs_core_error vfs_namespace_lookup_socket_node(
     if (vfs_console_path_is_selected(state->client_page, req.path_length)
         || vfs_pty_path_is_selected(state->client_page, req.path_length)
         || vfs_ctty_path_is_selected(state->client_page, req.path_length)
-        || vfs_virtual_path_is_selected(state->client_page, req.path_length)) {
+        || vfs_virtual_path_is_selected(
+            state, process_slot, &req, state->client_page, req.path_length
+        )) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         *result = MICROS_VFS_RESULT_CONN_REFUSED;
         return MICROS_VFS_CORE_OK;
@@ -4011,7 +4027,9 @@ enum micros_vfs_core_error vfs_namespace_handle_statvfs(
     } else if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         synthetic_dev = true;
-    } else if (vfs_virtual_path_is_selected(state->client_page, request->path_length)) {
+    } else if (vfs_virtual_path_is_selected(
+                   state, process_slot, request, state->client_page, request->path_length
+               )) {
         struct micros_vfs_result_action probe_action = {0};
 
         vfs_virtual_path_metadata(state, process_slot, request, io, &probe_action);

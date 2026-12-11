@@ -5678,6 +5678,258 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     req.mode = MICROS_VFS_W_OK;
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
 
+    /* 7. Regression tests for Pass 1 independent review findings:
+     *    (a) Generation-safe /proc/<pid>/status across process exit + same-slot reuse */
+    {
+        enum micros_vfs_trusted_result att = MICROS_VFS_TRUSTED_BUSY;
+        uint32_t slot2 = 24U;
+        micros_endpoint_t ep_old = (UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | slot2;
+        micros_endpoint_t ep_new = (UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | slot2;
+        uint32_t st_fd;
+
+        CHECK(micros_vfs_attach_console(&context->state, ep_old, 0, &att) == MICROS_VFS_CORE_OK
+              && att == MICROS_VFS_TRUSTED_OK);
+        context->state.processes[slot2].semantic_pid = 99;
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/99/status", MICROS_VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        st_fd = act.descriptor;
+        CHECK(virtual_read_all(context, p1, st_fd, text, sizeof(text), &text_len));
+        CHECK(strstr(text, "Pid:\t99\n") != NULL);
+
+        /* Detach old process and spawn a new process into the EXACT same slot with new generation! */
+        CHECK(micros_vfs_detach(&context->state, ep_old, &context->fixture.io, &att) == MICROS_VFS_CORE_OK
+              && att == MICROS_VFS_TRUSTED_OK);
+        CHECK(micros_vfs_attach_console(&context->state, ep_new, 0, &att) == MICROS_VFS_CORE_OK
+              && att == MICROS_VFS_TRUSTED_OK);
+        context->state.processes[slot2].semantic_pid = 100;
+
+        /* Rewind stale FD: must return 0 bytes EOF, NEVER leaking new process Pid 100! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+        req.descriptor = st_fd;
+        req.command = MICROS_VFS_SEEK_SET;
+        req.seek_offset = 0;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(virtual_read_all(context, p1, st_fd, text, sizeof(text), &text_len));
+        CHECK(text_len == 0U);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, st_fd, MICROS_VFS_RESULT_OK));
+        CHECK(micros_vfs_detach(&context->state, ep_new, &context->fixture.io, &att) == MICROS_VFS_CORE_OK
+              && att == MICROS_VFS_TRUSTED_OK);
+    }
+
+    /*    (b) Relative paths from / and *at(dirfd, ...) on virtual /dev and /proc dirs */
+    {
+        uint32_t dev_fd;
+        uint32_t proc_fd;
+        uint32_t rel_fd;
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "dev/null",
+            MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_TRUNC, 0666
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == (MICROS_VFS_MODE_CHAR | 0666U));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_RMDIR, "dev", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_RMDIR, "proc", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/dev", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        dev_fd = act.descriptor;
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "null", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0
+        );
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = dev_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == (MICROS_VFS_MODE_CHAR | 0666U));
+        rel_fd = act.descriptor;
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, rel_fd, MICROS_VFS_RESULT_OK));
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/proc", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        proc_fd = act.descriptor;
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "version", 0, 0);
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = proc_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0444U));
+
+        req = readlink_request(context, p1, 7208, "self", 32);
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = proc_fd;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 2U
+              && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "42", 2) == 0);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, dev_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, proc_fd, MICROS_VFS_RESULT_OK));
+    }
+
+    /*    (c) Strict left-to-right POSIX path traversal (no lexical .. popping past files/missing dirs) */
+    {
+        static const char *const enotdir_paths[] = {
+            "/dev/null/..", "/dev/null/.", "/dev/null/foo",
+            "/proc/version/..", "/proc/version/.", "/proc/version/foo",
+            "/proc/self/status/..",
+        };
+        for (size_t i = 0; i < sizeof(enotdir_paths) / sizeof(enotdir_paths[0]); ++i) {
+            req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, enotdir_paths[i], 0, 0);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
+        }
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/nonexistent/..", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/nonexistent/../dev/null", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+
+        /* /proc/self/. follows self symlink even under NOFOLLOW */
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/self/.", 0, 0);
+        req.flags = MICROS_VFS_STAT_NOFOLLOW;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0555U));
+        req = readlink_request(context, p1, 7209, "/proc/self/.", 32);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/proc/self/.", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_NOFOLLOW, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    }
+
+    /*    (d) O_CREAT|O_EXCL on /proc/self -> EXISTS; O_CREAT on virtual dirs -> IS_DIRECTORY */
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/proc/self",
+        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_EXISTS);
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/dev", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CREATE, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_IS_DIRECTORY);
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/proc", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CREATE, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_IS_DIRECTORY);
+
+    /*    (e) Blocking poll(POLLOUT) on O_RDONLY /proc/version & /dev/null never deadlocks */
+    {
+        uint32_t vfd;
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/version", MICROS_VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        vfd = act.descriptor;
+        req = poll_request(p1, 7210, 0, UINT32_C(1) << vfd, UINT32_C(1) << vfd, MICROS_VFS_POLL_BLOCK);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && ((act.position >> 32) & (UINT64_C(1) << vfd)) != 0);
+
+        /* (f) futimens / utimensat on read-only /proc fails READ_ONLY even as root */
+        {
+            struct micros_vfs_utimens ut = {.flags = MICROS_VFS_UTIME_ATIME_NOW};
+
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FUTIMENS);
+            req.descriptor = vfd;
+            req.open_flags = MICROS_VFS_UTIME_ATIME_NOW;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+
+            uint8_t ubuf[sizeof(ut) + 16];
+            memcpy(ubuf, &ut, sizeof(ut));
+            memcpy(ubuf + sizeof(ut), "/proc/version", 14);
+            g = vfs_test_fixture_add_application_grant(
+                &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, ubuf, sizeof(ut) + 14
+            );
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_UTIMENS);
+            req.grant = g;
+            req.path_length = 14;
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        }
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, vfd, MICROS_VFS_RESULT_OK));
+    }
+
+    /*    (g) /dev/pts omits ungranted PTY slave; /dev d_ino matches stat st_ino */
+    {
+        uint32_t ptmx_fd;
+        uint32_t pts_fd;
+        uint64_t ptmx_stat_ino = 0;
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/dev/ptmx", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        ptmx_stat_ino = act.position;
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/dev/ptmx", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        ptmx_fd = act.descriptor;
+
+        /* PTY 0 is not granted yet -> /dev/pts must NOT list "0" */
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/dev/pts", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        pts_fd = act.descriptor;
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.flags = MICROS_VFS_GETDENTS_POSIX;
+        req.descriptor = pts_fd;
+        req.grant = g;
+        req.count = sizeof(buf);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(buf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        {
+            size_t off = 0;
+            while (off < (size_t)act.transferred_count) {
+                uint16_t reclen;
+                memcpy(&reclen, buf + off + 8, 2);
+                const char *nm = (const char *)(buf + off + 11);
+                CHECK(strcmp(nm, "0") != 0);
+                off += reclen;
+            }
+        }
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pts_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, ptmx_fd, MICROS_VFS_RESULT_OK));
+
+        /* Check /dev d_ino parity for ".." and "ptmx" */
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/dev", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        pts_fd = act.descriptor;
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.flags = MICROS_VFS_GETDENTS_POSIX;
+        req.descriptor = pts_fd;
+        req.grant = g;
+        req.count = sizeof(buf);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(buf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        {
+            size_t off = 0;
+            bool checked_dotdot = false, checked_ptmx = false;
+            while (off < (size_t)act.transferred_count) {
+                uint64_t dino;
+                uint16_t reclen;
+                memcpy(&dino, buf + off, 8);
+                memcpy(&reclen, buf + off + 8, 2);
+                const char *nm = (const char *)(buf + off + 11);
+                if (strcmp(nm, "..") == 0) { CHECK(dino == context->state.vnodes[0].node); checked_dotdot = true; }
+                if (strcmp(nm, "ptmx") == 0) { CHECK(dino == ptmx_stat_ino); checked_ptmx = true; }
+                off += reclen;
+            }
+            CHECK(checked_dotdot && checked_ptmx);
+        }
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pts_fd, MICROS_VFS_RESULT_OK));
+    }
+
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 

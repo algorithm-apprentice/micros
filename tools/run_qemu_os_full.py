@@ -109,11 +109,13 @@ def run_boot(args, disk, *, boot_number):
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
+            ("ls /dev | grep -q urandom && echo DEV_LS_OK", ("DEV_LS_OK",)),
+            ("readlink /proc/self >/dev/null && echo RL_OK", ("RL_OK",)),
             ("cat /proc/version", ("micros 0.1.0 riscv64 (POSIX.1-2024 + XSI)",)),
             ("grep -q 'mfs / mfs' /proc/mounts && echo PROC_MNT_OK", ("PROC_MNT_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("112",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "40 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "43 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -138,6 +140,8 @@ def run_boot(args, disk, *, boot_number):
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("test -c /dev/zero && test -c /dev/full && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
+            ("cat /proc/uptime | grep -q '\\.' && echo UPTIME_OK", ("UPTIME_OK",)),
+            ("grep -q riscv64 /proc/cpuinfo && echo CPU_OK", ("CPU_OK",)),
             ("grep -q 'VfsVnodesTotal:' /proc/meminfo && echo PROC_MEM_OK", ("PROC_MEM_OK",)),
             ("grep -q 'Pid:' /proc/self/status && echo PROC_SELF_OK", ("PROC_SELF_OK",)),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
@@ -163,7 +167,7 @@ def run_boot(args, disk, *, boot_number):
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("112",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "40 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "43 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
