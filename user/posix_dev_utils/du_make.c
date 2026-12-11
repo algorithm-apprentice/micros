@@ -2294,6 +2294,8 @@ static void mk_init_builtins(struct mk_state *mk, const char *argv0)
     );
     (void)mk_set_macro(mk, "SHELL", 5U, "/bin/sh", MK_ORIG_DEFAULT, true);
     (void)mk_set_macro(mk, "CC", 2U, "c17", MK_ORIG_DEFAULT, false);
+    (void)mk_set_macro(mk, "LEX", 3U, "lex", MK_ORIG_DEFAULT, false);
+    (void)mk_set_macro(mk, "YACC", 4U, "yacc", MK_ORIG_DEFAULT, false);
     (void)mk_set_macro(mk, "AR", 2U, "ar", MK_ORIG_DEFAULT, false);
 
     if (mk->opt_no_builtin) {
@@ -2301,6 +2303,8 @@ static void mk_init_builtins(struct mk_state *mk, const char *argv0)
     }
     (void)mk_add_suffix(mk, ".o", 2U);
     (void)mk_add_suffix(mk, ".c", 2U);
+    (void)mk_add_suffix(mk, ".y", 2U);
+    (void)mk_add_suffix(mk, ".l", 2U);
     (void)mk_add_suffix(mk, ".s", 2U);
     (void)mk_add_suffix(mk, ".sh", 3U);
     (void)mk_add_suffix(mk, ".out", 4U);
@@ -2314,6 +2318,66 @@ static void mk_init_builtins(struct mk_state *mk, const char *argv0)
             blk->has_recipe = true;
             const char *cmd = "$(CC) $(CFLAGS) -c $<";
             (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, cmd, strlen(cmd));
+        }
+    }
+    struct mk_target *yc = mk_get_or_create_target(mk, ".y.c");
+
+    if (yc != NULL) {
+        struct mk_rule_block *blk = mk_target_add_block(yc);
+
+        if (blk != NULL) {
+            blk->has_recipe = true;
+            const char *c1 = "$(YACC) $(YFLAGS) $<";
+            const char *c2 = "mv -f y.tab.c $@";
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c1, strlen(c1));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c2, strlen(c2));
+        }
+    }
+    struct mk_target *yo = mk_get_or_create_target(mk, ".y.o");
+
+    if (yo != NULL) {
+        struct mk_rule_block *blk = mk_target_add_block(yo);
+
+        if (blk != NULL) {
+            blk->has_recipe = true;
+            const char *c1 = "$(YACC) $(YFLAGS) $<";
+            const char *c2 = "$(CC) $(CFLAGS) -c y.tab.c";
+            const char *c3 = "rm -f y.tab.c";
+            const char *c4 = "mv -f y.tab.o $@";
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c1, strlen(c1));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c2, strlen(c2));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c3, strlen(c3));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c4, strlen(c4));
+        }
+    }
+    struct mk_target *lc = mk_get_or_create_target(mk, ".l.c");
+
+    if (lc != NULL) {
+        struct mk_rule_block *blk = mk_target_add_block(lc);
+
+        if (blk != NULL) {
+            blk->has_recipe = true;
+            const char *c1 = "$(LEX) $(LFLAGS) $<";
+            const char *c2 = "mv -f lex.yy.c $@";
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c1, strlen(c1));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c2, strlen(c2));
+        }
+    }
+    struct mk_target *lo = mk_get_or_create_target(mk, ".l.o");
+
+    if (lo != NULL) {
+        struct mk_rule_block *blk = mk_target_add_block(lo);
+
+        if (blk != NULL) {
+            blk->has_recipe = true;
+            const char *c1 = "$(LEX) $(LFLAGS) $<";
+            const char *c2 = "$(CC) $(CFLAGS) -c lex.yy.c";
+            const char *c3 = "rm -f lex.yy.c";
+            const char *c4 = "mv -f lex.yy.o $@";
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c1, strlen(c1));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c2, strlen(c2));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c3, strlen(c3));
+            (void)mk_strlist_push(&blk->recipes, &blk->recipe_count, &blk->recipe_cap, c4, strlen(c4));
         }
     }
     struct mk_target *sh = mk_get_or_create_target(mk, ".sh");
