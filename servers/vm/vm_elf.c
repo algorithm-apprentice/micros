@@ -25,47 +25,52 @@ enum {
     ELF_PROGRAM_FLAG_READ = 4,
 };
 
+_Static_assert(
+    ELF_PROGRAM_HEADER_OFFSET
+        + MICROS_APPLICATION_ELF_SEGMENT_COUNT * ELF_PROGRAM_HEADER_SIZE
+        == MICROS_VM_ELF_HEADER_BYTES,
+    "ELF header+phdr span must match MICROS_VM_ELF_HEADER_BYTES"
+);
+
 static bool elf_header_is_valid(
-    const uint8_t *file_bytes,
+    const uint8_t *header_bytes,
+    size_t header_size,
     size_t file_size
 )
 {
     return (
-        file_size >= ELF_HEADER_SIZE
-        && file_bytes[0] == 0x7f
-        && file_bytes[1] == 'E'
-        && file_bytes[2] == 'L'
-        && file_bytes[3] == 'F'
-        && file_bytes[4] == ELF_CLASS_64
-        && file_bytes[5] == ELF_DATA_LITTLE_ENDIAN
-        && file_bytes[6] == ELF_VERSION_CURRENT
-        && file_bytes[7] == ELF_OS_ABI_SYSV
-        && file_bytes[8] == 0
-        && vm_image_bytes_are_zero(&file_bytes[9], 7)
-        && vm_image_read_u16_le(&file_bytes[16])
+        header_size >= MICROS_VM_ELF_HEADER_BYTES
+        && file_size >= header_size
+        && header_bytes[0] == 0x7f
+        && header_bytes[1] == 'E'
+        && header_bytes[2] == 'L'
+        && header_bytes[3] == 'F'
+        && header_bytes[4] == ELF_CLASS_64
+        && header_bytes[5] == ELF_DATA_LITTLE_ENDIAN
+        && header_bytes[6] == ELF_VERSION_CURRENT
+        && header_bytes[7] == ELF_OS_ABI_SYSV
+        && header_bytes[8] == 0
+        && vm_image_bytes_are_zero(&header_bytes[9], 7)
+        && vm_image_read_u16_le(&header_bytes[16])
             == ELF_TYPE_EXECUTABLE
-        && vm_image_read_u16_le(&file_bytes[18])
+        && vm_image_read_u16_le(&header_bytes[18])
             == ELF_MACHINE_RISCV
-        && vm_image_read_u32_le(&file_bytes[20])
+        && vm_image_read_u32_le(&header_bytes[20])
             == ELF_VERSION_CURRENT
-        && vm_image_read_u64_le(&file_bytes[24])
+        && vm_image_read_u64_le(&header_bytes[24])
             == MICROS_APPLICATION_ENTRY
-        && vm_image_read_u64_le(&file_bytes[32])
+        && vm_image_read_u64_le(&header_bytes[32])
             == ELF_PROGRAM_HEADER_OFFSET
         && (
-            vm_image_read_u32_le(&file_bytes[48])
+            vm_image_read_u32_le(&header_bytes[48])
             & ~(uint32_t)ELF_FLAG_RISCV_RVC
         ) == 0
-        && vm_image_read_u16_le(&file_bytes[52])
+        && vm_image_read_u16_le(&header_bytes[52])
             == ELF_HEADER_SIZE
-        && vm_image_read_u16_le(&file_bytes[54])
+        && vm_image_read_u16_le(&header_bytes[54])
             == ELF_PROGRAM_HEADER_SIZE
-        && vm_image_read_u16_le(&file_bytes[56])
+        && vm_image_read_u16_le(&header_bytes[56])
             == MICROS_APPLICATION_ELF_SEGMENT_COUNT
-        && file_size
-            >= ELF_PROGRAM_HEADER_OFFSET
-                + MICROS_APPLICATION_ELF_SEGMENT_COUNT
-                    * ELF_PROGRAM_HEADER_SIZE
     );
 }
 
@@ -198,7 +203,8 @@ static struct micros_vm_image_page make_image_page(
 }
 
 static enum micros_vm_elf_error decode_elf_segments(
-    const uint8_t *file_bytes,
+    const uint8_t *header_bytes,
+    size_t header_size,
     size_t file_size,
     struct micros_vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT],
     uint32_t *page_count_out
@@ -212,7 +218,7 @@ static enum micros_vm_elf_error decode_elf_segments(
     if (file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
         return MICROS_VM_ELF_ERROR_TOO_BIG;
     }
-    if (!elf_header_is_valid(file_bytes, file_size)) {
+    if (!elf_header_is_valid(header_bytes, header_size, file_size)) {
         return MICROS_VM_ELF_ERROR_EXECUTABLE;
     }
     for (index = 0; index < MICROS_APPLICATION_ELF_SEGMENT_COUNT; ++index) {
@@ -220,7 +226,7 @@ static enum micros_vm_elf_error decode_elf_segments(
         uint64_t file_end;
 
         if (!decode_segment(
-            file_bytes,
+            header_bytes,
             file_size,
             index,
             previous_virtual_end,
@@ -289,8 +295,9 @@ static bool bytes_are_zero(const void *storage, size_t size)
     return true;
 }
 
-enum micros_vm_elf_error micros_vm_elf_plan(
-    const uint8_t *file_bytes,
+enum micros_vm_elf_error micros_vm_elf_plan_header(
+    const uint8_t *header_bytes,
+    size_t header_size,
     size_t file_size,
     struct micros_vm_elf_plan *plan
 )
@@ -303,10 +310,12 @@ enum micros_vm_elf_error micros_vm_elf_plan(
     size_t page_index = 0;
     size_t index;
 
-    if (file_bytes == NULL || plan == NULL) {
+    if (header_bytes == NULL || plan == NULL || header_size > file_size) {
         return MICROS_VM_ELF_ERROR_ARGUMENT;
     }
-    error = decode_elf_segments(file_bytes, file_size, segments, &page_count);
+    error = decode_elf_segments(
+        header_bytes, header_size, file_size, segments, &page_count
+    );
     if (error != MICROS_VM_ELF_OK) {
         return error;
     }
@@ -329,8 +338,18 @@ enum micros_vm_elf_error micros_vm_elf_plan(
     return MICROS_VM_ELF_OK;
 }
 
-bool micros_vm_elf_plan_matches(
+enum micros_vm_elf_error micros_vm_elf_plan(
     const uint8_t *file_bytes,
+    size_t file_size,
+    struct micros_vm_elf_plan *plan
+)
+{
+    return micros_vm_elf_plan_header(file_bytes, file_size, file_size, plan);
+}
+
+bool micros_vm_elf_plan_matches_header(
+    const uint8_t *header_bytes,
+    size_t header_size,
     size_t file_size,
     const struct micros_vm_elf_plan *expected
 )
@@ -341,10 +360,12 @@ bool micros_vm_elf_plan_matches(
     size_t index;
 
     if (
-        file_bytes == NULL
+        header_bytes == NULL
         || expected == NULL
-        || decode_elf_segments(file_bytes, file_size, segments, &page_count)
-            != MICROS_VM_ELF_OK
+        || header_size > file_size
+        || decode_elf_segments(
+            header_bytes, header_size, file_size, segments, &page_count
+        ) != MICROS_VM_ELF_OK
         || expected->entry != MICROS_APPLICATION_ENTRY
         || expected->segment_count != MICROS_APPLICATION_ELF_SEGMENT_COUNT
         || expected->page_count != page_count
@@ -370,5 +391,16 @@ bool micros_vm_elf_plan_matches(
     return bytes_are_zero(
         &expected->pages[page_index],
         sizeof(expected->pages) - page_index * sizeof(expected->pages[0])
+    );
+}
+
+bool micros_vm_elf_plan_matches(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    const struct micros_vm_elf_plan *expected
+)
+{
+    return micros_vm_elf_plan_matches_header(
+        file_bytes, file_size, file_size, expected
     );
 }

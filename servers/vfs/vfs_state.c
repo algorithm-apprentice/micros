@@ -141,7 +141,8 @@ bool vfs_state_header_is_valid(const struct micros_vfs_state *state)
         }
         if (state->spawn.phase == MICROS_VFS_SPAWN_IDLE) {
             if (
-                state->spawn.request_size != 0
+                state->spawn.descriptor_action_count != 0
+                || state->spawn.request_size != 0
                 || state->spawn.executable_size != 0
                 || state->spawn.executable_vnode != 0
                 || state->spawn.reserved1 != 0
@@ -149,7 +150,11 @@ bool vfs_state_header_is_valid(const struct micros_vfs_state *state)
                 return false;
             }
         } else if (
-            state->spawn.request_size < MICROS_SPAWN_REQUEST_SIZE_MIN
+            state->spawn.descriptor_action_count
+                > MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY
+            || (state->spawn.trusted_init
+                && state->spawn.descriptor_action_count != 0)
+            || state->spawn.request_size < MICROS_SPAWN_REQUEST_SIZE_MIN
             || state->spawn.request_size > MICROS_SPAWN_REQUEST_SIZE_MAX
             || state->spawn.executable_size == 0
             || state->spawn.executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
@@ -1290,12 +1295,39 @@ static enum micros_vfs_core_error validate_spawn_stage_metadata(
             decoded,
             &stack_layout
         ) != MICROS_SPAWN_STACK_LAYOUT_OK
+        || spawn->descriptor_action_count
+            != decoded->descriptor_action_count
         || (
             !*descriptors_reserved
             && !spawn_descriptor_metadata_is_zero(spawn)
         )
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    for (
+        size_t index = 0;
+        index < MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY;
+        ++index
+    ) {
+        if (index < decoded->descriptor_action_count) {
+            if (
+                spawn->descriptor_actions[index].source
+                    != decoded->descriptor_actions[index].source
+                || spawn->descriptor_actions[index].destination
+                    != decoded->descriptor_actions[index].destination
+                || spawn->descriptor_actions[index].operation
+                    != decoded->descriptor_actions[index].operation
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        } else if (
+            !vfs_bytes_are_zero(
+                &spawn->descriptor_actions[index],
+                sizeof(spawn->descriptor_actions[index])
+            )
+        ) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
     }
     return MICROS_VFS_CORE_OK;
 }

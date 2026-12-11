@@ -44,6 +44,7 @@ struct vm_service_test_fixture {
     size_t exits;
     enum vm_service_test_failure_point failure;
     size_t failure_page;
+    size_t failure_copy;
     unsigned int corrupt_begin;
     unsigned int corrupt_freeze;
     bool mapped;

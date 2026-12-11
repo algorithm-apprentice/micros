@@ -133,6 +133,8 @@ static bool fill_and_commit_pages(
             && micros_vm_load_fill_scratch(
                 &context->state,
                 page_index,
+                action.file_size != 0 ? &context->executable[action.file_offset] : NULL,
+                action.file_size,
                 context->scratch_page,
                 sizeof(context->scratch_page)
             ) == MICROS_VM_CORE_OK
@@ -240,8 +242,12 @@ static bool commit_and_preserve_active_load(
             sizeof(context->state.transaction)
         )
         && vm_core_test_bytes_are_zero(
-            context->state.executable_bytes,
-            sizeof(context->state.executable_bytes)
+            context->state.executable_header,
+            sizeof(context->state.executable_header)
+        )
+        && vm_core_test_bytes_are_zero(
+            context->state.executable_page,
+            sizeof(context->state.executable_page)
         )
         && vm_core_test_bytes_are_zero(
             context->state.request_bytes,
@@ -261,6 +267,7 @@ static bool commit_and_preserve_active_load(
                 UINT64_C(0x4444),
                 values.pid,
                 context->executable,
+                MICROS_VM_ELF_HEADER_BYTES,
                 executable_size,
                 context->request,
                 request_size,
@@ -365,7 +372,8 @@ static bool test_exec_load_rollback_and_commit(
     EXPECT_TRUE(
         micros_vm_exec_load_prepare(
             &context->state, UINT64_C(0x5001), 7, UINT64_C(0x2203),
-            context->executable, executable_size, context->request, request_size, &values
+            context->executable, MICROS_VM_ELF_HEADER_BYTES, executable_size,
+            context->request, request_size, &values
         ) == MICROS_VM_CORE_ERROR_STATE
     );
 
@@ -373,7 +381,8 @@ static bool test_exec_load_rollback_and_commit(
     EXPECT_TRUE(
         micros_vm_exec_load_prepare(
             &context->state, UINT64_C(0x5002), 7, UINT64_C(0x2202),
-            context->executable, executable_size, context->request, request_size, &values
+            context->executable, MICROS_VM_ELF_HEADER_BYTES, executable_size,
+            context->request, request_size, &values
         ) == MICROS_VM_CORE_OK
         && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 11}, UINT64_C(0x6603))
             == MICROS_VM_CORE_OK
@@ -384,8 +393,11 @@ static bool test_exec_load_rollback_and_commit(
         EXPECT_TRUE(
             micros_vm_load_next_page(&context->state, &page) == MICROS_VM_CORE_OK
             && micros_vm_load_scratch_mapped(&context->state, page.page_index) == MICROS_VM_CORE_OK
-            && micros_vm_load_fill_scratch(&context->state, page.page_index, scratch, sizeof(scratch))
-                == MICROS_VM_CORE_OK
+            && micros_vm_load_fill_scratch(
+                &context->state, page.page_index,
+                page.file_size != 0 ? &context->executable[page.file_offset] : NULL,
+                page.file_size, scratch, sizeof(scratch)
+            ) == MICROS_VM_CORE_OK
             && micros_vm_load_scratch_committed(&context->state, page.page_index) == MICROS_VM_CORE_OK
         );
     }
@@ -406,7 +418,8 @@ static bool test_exec_load_rollback_and_commit(
     EXPECT_TRUE(
         micros_vm_exec_load_prepare(
             &context->state, UINT64_C(0x5003), 7, UINT64_C(0x2202),
-            context->executable, executable_size, context->request, request_size, &values
+            context->executable, MICROS_VM_ELF_HEADER_BYTES, executable_size,
+            context->request, request_size, &values
         ) == MICROS_VM_CORE_OK
         && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 12}, UINT64_C(0x6703))
             == MICROS_VM_CORE_OK
@@ -416,8 +429,11 @@ static bool test_exec_load_rollback_and_commit(
         EXPECT_TRUE(
             micros_vm_load_next_page(&context->state, &page) == MICROS_VM_CORE_OK
             && micros_vm_load_scratch_mapped(&context->state, page.page_index) == MICROS_VM_CORE_OK
-            && micros_vm_load_fill_scratch(&context->state, page.page_index, scratch, sizeof(scratch))
-                == MICROS_VM_CORE_OK
+            && micros_vm_load_fill_scratch(
+                &context->state, page.page_index,
+                page.file_size != 0 ? &context->executable[page.file_offset] : NULL,
+                page.file_size, scratch, sizeof(scratch)
+            ) == MICROS_VM_CORE_OK
             && micros_vm_load_scratch_committed(&context->state, page.page_index) == MICROS_VM_CORE_OK
         );
     }

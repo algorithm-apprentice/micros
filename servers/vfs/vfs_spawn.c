@@ -576,6 +576,7 @@ static enum micros_vfs_core_error transfer_spawn_executable(
 static enum micros_vfs_core_error commit_spawn_image(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,
+    const struct micros_spawn_request *decoded,
     const struct micros_vfs_ramfs_response *lookup,
     const struct micros_vfs_io *io,
     bool by_fd,
@@ -610,6 +611,7 @@ static enum micros_vfs_core_error commit_spawn_image(
     state->spawn = (struct micros_vfs_spawn_transaction){
         .phase = MICROS_VFS_SPAWN_IMAGE_PREPARED,
         .trusted_init = request->trusted_init,
+        .descriptor_action_count = (uint8_t)decoded->descriptor_action_count,
         .parent_endpoint = request->parent_endpoint,
         .pm_spawn_token = request->lifecycle_token,
         .image_token = state->last_image_token,
@@ -621,6 +623,14 @@ static enum micros_vfs_core_error commit_spawn_image(
         .executable_grant = executable_grant,
         .request_grant = request_grant,
     };
+    if (decoded->descriptor_action_count != 0) {
+        vfs_copy_bytes(
+            state->spawn.descriptor_actions,
+            decoded->descriptor_actions,
+            decoded->descriptor_action_count
+                * sizeof(state->spawn.descriptor_actions[0])
+        );
+    }
     vfs_prepare_control_result(
         request,
         MICROS_VFS_CONTROL_RESULT_OK,
@@ -819,6 +829,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
     return commit_spawn_image(
         state,
         request,
+        &decoded,
         &lookup,
         io,
         by_fd,
@@ -831,7 +842,6 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
 }
 
 struct spawn_descriptor_preparation {
-    struct micros_spawn_request decoded;
     uint16_t child_descriptors[MICROS_VFS_DESCRIPTOR_CAPACITY];
     size_t open_file_slots[3];
     uint16_t root_vnode;
@@ -875,7 +885,7 @@ reserve_trusted_spawn_descriptors(
 {
     preparation->root_vnode = 1;
     preparation->working_directory_vnode = 1;
-    if (preparation->decoded.descriptor_action_count != 0) {
+    if (state->spawn.descriptor_action_count != 0) {
         *result = MICROS_VFS_CONTROL_RESULT_STATE;
         return MICROS_VFS_CORE_OK;
     }
@@ -928,12 +938,11 @@ reserve_public_spawn_descriptors(
         parent->working_directory_vnode;
     for (
         descriptor = 0;
-        descriptor
-            < preparation->decoded.descriptor_action_count;
+        descriptor < state->spawn.descriptor_action_count;
         ++descriptor
     ) {
         const struct micros_spawn_descriptor_action *item =
-            &preparation->decoded.descriptor_actions[descriptor];
+            &state->spawn.descriptor_actions[descriptor];
         uint16_t reference;
 
         if (
@@ -1076,14 +1085,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_descriptors(
         );
         return MICROS_VFS_CORE_OK;
     }
-    if (
-        state->last_descriptor_token == UINT64_MAX
-        || micros_spawn_request_decode(
-            state->spawn_request_bytes,
-            state->spawn.request_size,
-            &preparation.decoded
-        ) != MICROS_SPAWN_REQUEST_OK
-    ) {
+    if (state->last_descriptor_token == UINT64_MAX) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     error = reserve_spawn_descriptor_state(
@@ -1115,7 +1117,6 @@ enum micros_vfs_core_error vfs_spawn_abort_descriptors(
     struct micros_vfs_control_result_action *action
 )
 {
-    struct micros_spawn_request decoded;
     size_t descriptor;
 
     if (
@@ -1150,18 +1151,9 @@ enum micros_vfs_core_error vfs_spawn_abort_descriptors(
     if (io == NULL || io->ramfs_call == NULL) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (
-        micros_spawn_request_decode(
-            state->spawn_request_bytes,
-            state->spawn.request_size,
-            &decoded
-        ) != MICROS_SPAWN_REQUEST_OK
-    ) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
-    }
     descriptor = state->spawn.trusted_init
         ? 3
-        : decoded.descriptor_action_count;
+        : state->spawn.descriptor_action_count;
     while (descriptor != 0) {
         uint16_t reference;
 
@@ -1170,9 +1162,13 @@ enum micros_vfs_core_error vfs_spawn_abort_descriptors(
             reference =
                 state->spawn.child_descriptors[descriptor];
         } else {
-            reference = state->spawn.child_descriptors[
-                decoded.descriptor_actions[descriptor].destination
-            ];
+            uint16_t destination =
+                state->spawn.descriptor_actions[descriptor].destination;
+
+            if (destination >= MICROS_VFS_DESCRIPTOR_CAPACITY) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            reference = state->spawn.child_descriptors[destination];
         }
         if (
             !vfs_reference_is_valid(

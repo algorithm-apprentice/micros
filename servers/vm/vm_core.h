@@ -127,7 +127,8 @@ struct micros_vm_load_page_action {
     uint32_t permissions;
     uint32_t page_index;
     uint32_t kind;
-    uint32_t reserved;
+    uint32_t file_size;
+    uint64_t file_offset;
 };
 
 struct micros_vm_freeze_plan {
@@ -166,7 +167,8 @@ struct micros_vm_state {
     uint32_t allocation_origin;
     uint32_t free_page_cache_count;
     uint32_t free_page_cache[MICROS_VM_FREE_PAGE_CACHE_CAPACITY];
-    uint8_t executable_bytes[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX];
+    uint8_t executable_header[MICROS_VM_ELF_HEADER_STORAGE_SIZE];
+    uint8_t executable_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
     uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
     struct micros_vm_elf_plan scratch_elf_plan;
     uint64_t scratch_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
@@ -188,7 +190,8 @@ enum micros_vm_core_error micros_vm_load_prepare(
     struct micros_vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
-    const uint8_t *executable_bytes,
+    const uint8_t *executable_header,
+    size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
@@ -200,7 +203,8 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t old_load_token,
-    const uint8_t *executable_bytes,
+    const uint8_t *executable_header,
+    size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
@@ -249,6 +253,8 @@ enum micros_vm_core_error micros_vm_load_scratch_mapped(
 enum micros_vm_core_error micros_vm_load_fill_scratch(
     struct micros_vm_state *state,
     uint32_t page_index,
+    const uint8_t *image_bytes,
+    size_t image_bytes_size,
     uint8_t *page,
     size_t page_size
 );
@@ -351,14 +357,14 @@ _Static_assert(
     "VM current free-frame bitmap must remain exactly eight pages"
 );
 _Static_assert(
-    offsetof(struct micros_vm_state, executable_bytes)
+    offsetof(struct micros_vm_state, executable_header)
         - offsetof(struct micros_vm_state, allocation_origin) <= 128,
     "VM allocator metadata exceeds its existing-image allowance"
 );
 _Static_assert(
     sizeof(struct micros_vm_state)
-        <= 192 * MICROS_APPLICATION_STACK_PAGE_SIZE,
-    "VM portable state exceeds its resident-memory budget"
+        <= 68 * MICROS_APPLICATION_STACK_PAGE_SIZE,
+    "VM portable state exceeds its streaming resident-memory budget"
 );
 
 #endif

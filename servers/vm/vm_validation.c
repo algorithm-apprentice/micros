@@ -196,17 +196,34 @@ static bool vm_core_transaction_buffers_are_canonical(
     const struct micros_vm_state *state
 )
 {
+    if (state->transaction.fork_parent_load_token != 0) {
+        return (
+            state->transaction.executable_size == 0
+            && state->transaction.request_size == 0
+            && vm_core_bytes_are_zero(
+                state->executable_header, sizeof(state->executable_header)
+            )
+            && vm_core_bytes_are_zero(
+                state->executable_page, sizeof(state->executable_page)
+            )
+            && vm_core_bytes_are_zero(
+                state->request_bytes, sizeof(state->request_bytes)
+            )
+        );
+    }
     return (
-        state->transaction.executable_size
-            <= sizeof(state->executable_bytes)
+        state->transaction.executable_size >= MICROS_VM_ELF_HEADER_BYTES
+        && state->transaction.executable_size
+            <= MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
         && state->transaction.request_size
             <= sizeof(state->request_bytes)
         && vm_core_bytes_are_zero(
-            &state->executable_bytes[
-                state->transaction.executable_size
-            ],
-            sizeof(state->executable_bytes)
-                - state->transaction.executable_size
+            &state->executable_header[MICROS_VM_ELF_HEADER_BYTES],
+            sizeof(state->executable_header) - MICROS_VM_ELF_HEADER_BYTES
+        )
+        && vm_core_bytes_are_zero(
+            state->executable_page,
+            sizeof(state->executable_page)
         )
         && vm_core_bytes_are_zero(
             &state->request_bytes[
@@ -236,7 +253,10 @@ static bool vm_core_transaction_plans_are_canonical(
                 &state->transaction.stack_values, sizeof(state->transaction.stack_values)
             )
             && vm_core_bytes_are_zero(
-                state->executable_bytes, sizeof(state->executable_bytes)
+                state->executable_header, sizeof(state->executable_header)
+            )
+            && vm_core_bytes_are_zero(
+                state->executable_page, sizeof(state->executable_page)
             )
             && vm_core_bytes_are_zero(
                 state->request_bytes, sizeof(state->request_bytes)
@@ -244,8 +264,9 @@ static bool vm_core_transaction_plans_are_canonical(
         );
     }
     if (
-        !micros_vm_elf_plan_matches(
-            state->executable_bytes,
+        !micros_vm_elf_plan_matches_header(
+            state->executable_header,
+            MICROS_VM_ELF_HEADER_BYTES,
             state->transaction.executable_size,
             &state->transaction.elf_plan
         )
@@ -860,7 +881,10 @@ static bool validate_idle_phase(
             allow_staged_inputs
             || (
                 vm_core_bytes_are_zero(
-                    state->executable_bytes, sizeof(state->executable_bytes)
+                    state->executable_header, sizeof(state->executable_header)
+                )
+                && vm_core_bytes_are_zero(
+                    state->executable_page, sizeof(state->executable_page)
                 )
                 && vm_core_bytes_are_zero(
                     state->request_bytes, sizeof(state->request_bytes)
@@ -953,7 +977,10 @@ static bool validate_exit_releasing_phase(
         && counts->local_transferable == 0
         && vm_core_bytes_are_zero(&state->transaction, sizeof(state->transaction))
         && vm_core_bytes_are_zero(
-            state->executable_bytes, sizeof(state->executable_bytes)
+            state->executable_header, sizeof(state->executable_header)
+        )
+        && vm_core_bytes_are_zero(
+            state->executable_page, sizeof(state->executable_page)
         )
         && vm_core_bytes_are_zero(state->request_bytes, sizeof(state->request_bytes))
     );

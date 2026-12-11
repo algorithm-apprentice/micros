@@ -24,26 +24,50 @@ static micros_runtime_result_t service_test_copy(
     size_t limit;
 
     if (grant == 11) {
+        size_t expected_header = fixture->executable_size < MICROS_VM_ELF_HEADER_BYTES
+            ? fixture->executable_size : MICROS_VM_ELF_HEADER_BYTES;
+
         source = fixture->context->executable;
-        expected = fixture->context->state.executable_bytes;
         limit = fixture->executable_size;
+        if (fixture->context->state.phase == MICROS_VM_LOADER_IDLE) {
+            expected = fixture->context->state.executable_header;
+            if (offset != 0 || size != expected_header || destination != (uintptr_t)expected) {
+                fixture->violation = true;
+                return MICROS_SYSCALL_ABI_ARGUMENT;
+            }
+        } else if (fixture->context->state.phase == MICROS_VM_LOADER_LOADING) {
+            expected = fixture->context->state.executable_page;
+            if (destination != (uintptr_t)expected) {
+                fixture->violation = true;
+                return MICROS_SYSCALL_ABI_ARGUMENT;
+            }
+        } else {
+            fixture->violation = true;
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
     } else if (grant == 12) {
+        size_t expected_header = fixture->executable_size < MICROS_VM_ELF_HEADER_BYTES
+            ? fixture->executable_size : MICROS_VM_ELF_HEADER_BYTES;
+
         source = fixture->context->request;
         expected = fixture->context->state.request_bytes;
         limit = fixture->request_size;
+        if (offset != 0 || destination != (uintptr_t)expected
+            || fixture->copied_executable != expected_header) {
+            fixture->violation = true;
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
     } else {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
-    if (grantor != UINT32_C(0x1005) || size > 4096 || offset > limit || size > limit - offset
-        || destination != (uintptr_t)&expected[offset]
-        || (grant == 11 && offset != fixture->copied_executable)
-        || (grant == 12 && (offset != 0 || fixture->copied_executable != fixture->executable_size))) {
+    if (grantor != UINT32_C(0x1005) || size > 4096 || offset > limit || size > limit - offset) {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     ++fixture->copies;
-    if (fixture->failure == VM_SERVICE_TEST_FAIL_COPY) {
+    if (fixture->failure == VM_SERVICE_TEST_FAIL_COPY
+        && (fixture->failure_copy == 0 || fixture->copies == fixture->failure_copy)) {
         return MICROS_SYSCALL_ABI_MEMORY_FAULT;
     }
     memcpy((void *)destination, &source[offset], size);
@@ -61,8 +85,10 @@ static micros_runtime_result_t service_test_begin(
 
     if (reservation != 101 || fixture->context->state.phase != MICROS_VM_LOADER_INPUT_COPIED
         || fixture->context->state.transaction.semantic_pid != 2
-        || memcmp(fixture->context->state.executable_bytes, fixture->context->executable,
-                  fixture->executable_size) != 0
+        || memcmp(fixture->context->state.executable_header, fixture->context->executable,
+                  MICROS_VM_ELF_HEADER_BYTES) != 0
+        || !vm_core_test_bytes_are_zero(fixture->context->state.executable_page,
+                                        sizeof(fixture->context->state.executable_page))
         || memcmp(fixture->context->state.request_bytes, fixture->context->request,
                   fixture->request_size) != 0) {
         fixture->violation = true;
@@ -96,7 +122,8 @@ static micros_runtime_result_t service_test_map(
 )
 {
     struct vm_service_test_fixture *fixture = opaque;
-    uint64_t expected_va = fixture->maps < 3
+    size_t image_pages = fixture->context->state.transaction.elf_plan.page_count;
+    uint64_t expected_va = fixture->maps < image_pages
         ? MICROS_APPLICATION_ENTRY + fixture->maps * 4096 : MICROS_APPLICATION_STACK_BASE;
     uint32_t expected_permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ;
 
@@ -108,8 +135,11 @@ static micros_runtime_result_t service_test_map(
     if (token != 195 || fixture->mapped || page->page_index != fixture->maps
         || fixture->context->state.phase != MICROS_VM_LOADER_LOADING
         || page->virtual_address != expected_va || page->permissions != expected_permissions
-        || page->physical_address != vm_core_test_frame_address(TEST_FIRST_LOAD_FRAME + 4 + fixture->maps)
-        || page->reserved != 0) {
+        || page->physical_address != (image_pages == 3
+            ? vm_core_test_frame_address(TEST_FIRST_LOAD_FRAME + 4 + fixture->maps)
+            : fixture->context->state.transaction.data_frames[fixture->maps])
+        || (page->kind == MICROS_VM_LOAD_PAGE_STACK && (page->file_size != 0 || page->file_offset != 0))
+        || page->file_size > MICROS_APPLICATION_STACK_PAGE_SIZE) {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -139,13 +169,17 @@ static uint8_t *service_test_scratch(void *opaque)
 static bool service_test_page_is_correct(const struct vm_service_test_fixture *fixture)
 {
     const uint8_t *page = fixture->context->scratch_page;
+    size_t image_pages = fixture->context->state.transaction.elf_plan.page_count;
     size_t index = fixture->commits;
-    size_t size;
     const uint8_t *frame = &page[4096 - 160];
 
-    if (index < 3) {
-        size = index == 2 ? 1024 : 4096;
-        return memcmp(page, &fixture->context->executable[index * 4096], size) == 0
+    if (index < image_pages) {
+        const struct micros_vm_image_page *plan_page =
+            &fixture->context->state.transaction.elf_plan.pages[index];
+        size_t size = plan_page->file_size;
+
+        return (size == 0
+                || memcmp(page, &fixture->context->executable[plan_page->file_offset], size) == 0)
             && vm_core_test_bytes_are_zero(&page[size], 4096 - size);
     }
     return vm_core_test_bytes_are_zero(page, 4096 - 160)
@@ -201,8 +235,12 @@ static micros_runtime_result_t service_test_freeze(
 {
     struct vm_service_test_fixture *fixture = opaque;
 
-    if (fixture->mapped || fixture->commits != 4 || plan->version != 1 || plan->size != 96
-        || plan->load_token != 195 || plan->image_page_count != 3 || plan->data_page_count != 4
+    size_t image_pages = fixture->context->state.transaction.elf_plan.page_count;
+    size_t total_pages = image_pages + 1;
+
+    if (fixture->mapped || fixture->commits != total_pages || plan->version != 1 || plan->size != 96
+        || plan->load_token != 195 || plan->image_page_count != image_pages
+        || plan->data_page_count != total_pages
         || plan->entry != MICROS_APPLICATION_ENTRY
         || plan->stack_pointer != UINT64_C(0x7fffff60)
         || plan->reserved[0] != 0 || plan->reserved[1] != 0
@@ -211,7 +249,11 @@ static micros_runtime_result_t service_test_freeze(
         return MICROS_SYSCALL_ABI_STATE;
     }
     for (size_t index = 0; index < 4; ++index) {
-        if (plan->table_frames[index] != vm_core_test_frame_address(TEST_FIRST_LOAD_FRAME + index)) {
+        uint64_t expected_table = image_pages == 3
+            ? vm_core_test_frame_address(TEST_FIRST_LOAD_FRAME + index)
+            : fixture->context->state.transaction.table_frames[index];
+
+        if (plan->table_frames[index] != expected_table) {
             fixture->violation = true;
             return MICROS_SYSCALL_ABI_STATE;
         }
@@ -360,7 +402,7 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
                                          &request, &reply) == MICROS_VM_SERVICE_OK
         && !fixture->violation && reply.type == MICROS_VM_MESSAGE_PM_CONTROL_RESULT
         && reply.source == MICROS_ENDPOINT_NONE && reply.reply_token == 0
-        && fixture->maps == 4 && fixture->commits == 4 && fixture->copies == 4
+        && fixture->maps == 4 && fixture->commits == 4 && fixture->copies == 5
         && !fixture->mapped && fixture->frozen
         && fixture->context->state.phase == MICROS_VM_LOADER_FROZEN
     );
