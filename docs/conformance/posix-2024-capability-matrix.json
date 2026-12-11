@@ -1829,7 +1829,7 @@
       "applets": ["make", "vi", "ex"],
       "implementations": ["user/posix_dev_utils/"],
       "native_tests": ["posix-dev-utils"],
-      "qemu_workflows": ["test-qemu-posix-dev-utils", "test-qemu-os-full"]
+      "qemu_workflows": ["test-qemu-posix-dev-utils"]
     }
   ],
   "unclaimed_and_conditional": [

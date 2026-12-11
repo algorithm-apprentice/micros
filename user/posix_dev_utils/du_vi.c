@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <regex.h>
 #include <stdbool.h>
@@ -26,6 +27,7 @@ enum {
     VI_KEY_END = 1006,
     VI_KEY_DEL = 1007,
     VI_KEY_EOF = -1,
+    VI_MAX_COUNT = 1000000,
 };
 
 struct vi_sbuf {
@@ -34,8 +36,13 @@ struct vi_sbuf {
     size_t cap;
 };
 
+struct vi_line {
+    char *text;
+    bool gmark;
+};
+
 struct vi_state {
-    char **lines;
+    struct vi_line *lines;
     size_t count;
     size_t cap;
 
@@ -48,6 +55,8 @@ struct vi_state {
     size_t undo_line;
     size_t undo_col;
     bool has_undo;
+    bool in_global;
+    size_t gmark_scan_from;
 
     char **yank_lines;
     size_t yank_count;
@@ -164,7 +173,7 @@ static void vi_sb_free(struct vi_sbuf *sb)
 
 /* ---------- Line buffer helpers ---------- */
 
-static void vi_free_line_array(char **arr, size_t n)
+static void vi_free_str_array(char **arr, size_t n)
 {
     for (size_t i = 0; i < n; ++i) {
         free(arr[i]);
@@ -172,9 +181,17 @@ static void vi_free_line_array(char **arr, size_t n)
     free(arr);
 }
 
+static void vi_free_line_vec(struct vi_line *arr, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) {
+        free(arr[i].text);
+    }
+    free(arr);
+}
+
 static void vi_clear_buffer(struct vi_state *v)
 {
-    vi_free_line_array(v->lines, v->count);
+    vi_free_line_vec(v->lines, v->count);
     v->lines = NULL;
     v->count = 0U;
     v->cap = 0U;
@@ -183,14 +200,20 @@ static void vi_clear_buffer(struct vi_state *v)
     v->top_line = 0U;
 }
 
-static bool vi_insert_line(struct vi_state *v, size_t idx, const char *text, size_t len)
+static bool vi_insert_line_marked(
+    struct vi_state *v,
+    size_t idx,
+    const char *text,
+    size_t len,
+    bool gmark
+)
 {
     if (idx > v->count) {
         idx = v->count;
     }
     if (v->count >= v->cap) {
         size_t ncap = v->cap == 0U ? 16U : v->cap * 2U;
-        char **nl = (char **)realloc(v->lines, ncap * sizeof(*nl));
+        struct vi_line *nl = (struct vi_line *)realloc(v->lines, ncap * sizeof(*nl));
 
         if (nl == NULL) {
             return false;
@@ -206,9 +229,17 @@ static bool vi_insert_line(struct vi_state *v, size_t idx, const char *text, siz
     if (idx < v->count) {
         memmove(&v->lines[idx + 1U], &v->lines[idx], (v->count - idx) * sizeof(*v->lines));
     }
-    v->lines[idx] = copy;
+    v->lines[idx] = (struct vi_line){.text = copy, .gmark = gmark};
     ++v->count;
+    if (gmark && idx < v->gmark_scan_from) {
+        v->gmark_scan_from = idx;
+    }
     return true;
+}
+
+static bool vi_insert_line(struct vi_state *v, size_t idx, const char *text, size_t len)
+{
+    return vi_insert_line_marked(v, idx, text, len, false);
 }
 
 static void vi_delete_lines(struct vi_state *v, size_t start, size_t count)
@@ -220,7 +251,7 @@ static void vi_delete_lines(struct vi_state *v, size_t start, size_t count)
         count = v->count - start;
     }
     for (size_t i = 0; i < count; ++i) {
-        free(v->lines[start + i]);
+        free(v->lines[start + i].text);
     }
     if (start + count < v->count) {
         memmove(
@@ -230,6 +261,9 @@ static void vi_delete_lines(struct vi_state *v, size_t start, size_t count)
         );
     }
     v->count -= count;
+    if (start < v->gmark_scan_from) {
+        v->gmark_scan_from = start;
+    }
 }
 
 static void vi_clamp_cursor(struct vi_state *v, bool insert_mode)
@@ -242,7 +276,7 @@ static void vi_clamp_cursor(struct vi_state *v, bool insert_mode)
     if (v->cur_line >= v->count) {
         v->cur_line = v->count - 1U;
     }
-    size_t llen = strlen(v->lines[v->cur_line]);
+    size_t llen = strlen(v->lines[v->cur_line].text);
 
     if (insert_mode) {
         if (v->cur_col > llen) {
@@ -269,20 +303,23 @@ static void vi_save_undo(struct vi_state *v)
 {
     char **snap = NULL;
 
+    if (v->in_global) {
+        return;
+    }
     if (v->count > 0U) {
         snap = (char **)calloc(v->count, sizeof(*snap));
         if (snap == NULL) {
             return;
         }
         for (size_t i = 0; i < v->count; ++i) {
-            snap[i] = du_strdup(v->lines[i]);
+            snap[i] = du_strdup(v->lines[i].text);
             if (snap[i] == NULL) {
-                vi_free_line_array(snap, i);
+                vi_free_str_array(snap, i);
                 return;
             }
         }
     }
-    vi_free_line_array(v->undo_lines, v->undo_count);
+    vi_free_str_array(v->undo_lines, v->undo_count);
     v->undo_lines = snap;
     v->undo_count = v->count;
     v->undo_line = v->cur_line;
@@ -296,27 +333,53 @@ static bool vi_do_undo(struct vi_state *v)
         (void)snprintf(v->status_msg, sizeof(v->status_msg), "Already at oldest change");
         return false;
     }
-    char **tmp_lines = v->lines;
-    size_t tmp_count = v->count;
-    size_t tmp_line = v->cur_line;
-    size_t tmp_col = v->cur_col;
+    struct vi_line *new_lines = NULL;
 
-    v->lines = v->undo_lines;
+    if (v->undo_count > 0U) {
+        new_lines = (struct vi_line *)calloc(v->undo_count, sizeof(*new_lines));
+        if (new_lines == NULL) {
+            return false;
+        }
+    }
+    char **new_undo = NULL;
+
+    if (v->count > 0U) {
+        new_undo = (char **)calloc(v->count, sizeof(*new_undo));
+        if (new_undo == NULL) {
+            free(new_lines);
+            return false;
+        }
+    }
+    for (size_t i = 0; i < v->undo_count; ++i) {
+        new_lines[i].text = v->undo_lines[i];
+        new_lines[i].gmark = false;
+    }
+    for (size_t i = 0; i < v->count; ++i) {
+        new_undo[i] = v->lines[i].text;
+    }
+    free(v->lines);
+    free(v->undo_lines);
+
+    size_t old_count = v->count;
+    size_t old_line = v->cur_line;
+    size_t old_col = v->cur_col;
+
+    v->lines = new_lines;
     v->count = v->undo_count;
     v->cap = v->undo_count;
     v->cur_line = v->undo_line;
     v->cur_col = v->undo_col;
 
-    v->undo_lines = tmp_lines;
-    v->undo_count = tmp_count;
-    v->undo_line = tmp_line;
-    v->undo_col = tmp_col;
+    v->undo_lines = new_undo;
+    v->undo_count = old_count;
+    v->undo_line = old_line;
+    v->undo_col = old_col;
     v->dirty = true;
     vi_clamp_cursor(v, false);
     return true;
 }
 
-static void vi_set_yank(struct vi_state *v, char **src, size_t n, bool linewise)
+static void vi_set_yank_lines(struct vi_state *v, const struct vi_line *src, size_t n, bool linewise)
 {
     char **copy = NULL;
 
@@ -326,14 +389,14 @@ static void vi_set_yank(struct vi_state *v, char **src, size_t n, bool linewise)
             return;
         }
         for (size_t i = 0; i < n; ++i) {
-            copy[i] = du_strdup(src[i]);
+            copy[i] = du_strdup(src[i].text);
             if (copy[i] == NULL) {
-                vi_free_line_array(copy, i);
+                vi_free_str_array(copy, i);
                 return;
             }
         }
     }
-    vi_free_line_array(v->yank_lines, v->yank_count);
+    vi_free_str_array(v->yank_lines, v->yank_count);
     v->yank_lines = copy;
     v->yank_count = n;
     v->yank_linewise = linewise;
@@ -346,14 +409,15 @@ static void vi_set_yank_str(struct vi_state *v, const char *s, size_t len, bool 
     if (one == NULL) {
         return;
     }
-    vi_free_line_array(v->yank_lines, v->yank_count);
-    v->yank_lines = (char **)malloc(sizeof(char *));
-    if (v->yank_lines == NULL) {
+    char **arr = (char **)malloc(sizeof(char *));
+
+    if (arr == NULL) {
         free(one);
-        v->yank_count = 0U;
         return;
     }
-    v->yank_lines[0] = one;
+    arr[0] = one;
+    vi_free_str_array(v->yank_lines, v->yank_count);
+    v->yank_lines = arr;
     v->yank_count = 1U;
     v->yank_linewise = linewise;
 }
@@ -368,6 +432,7 @@ static bool vi_load_file(struct vi_state *v, const char *path)
     size_t len = 0U;
 
     vi_clear_buffer(v);
+    memset(v->mark_set, 0, sizeof(v->mark_set));
     if (path != NULL && path[0] != '\0') {
         (void)snprintf(v->filename, sizeof(v->filename), "%s", path);
     } else {
@@ -444,9 +509,9 @@ static bool vi_write_range(
             end_idx = v->count - 1U;
         }
         for (size_t i = start_idx; i <= end_idx; ++i) {
-            size_t len = strlen(v->lines[i]);
+            size_t len = strlen(v->lines[i].text);
 
-            if (len > 0U && fwrite(v->lines[i], 1U, len, fp) != len) {
+            if (len > 0U && fwrite(v->lines[i].text, 1U, len, fp) != len) {
                 (void)fclose(fp);
                 (void)snprintf(v->status_msg, sizeof(v->status_msg), "Write error");
                 return false;
@@ -513,7 +578,7 @@ static bool vi_search_regex(
             : ((start_line + v->count - (step % v->count)) % v->count);
         regmatch_t m;
 
-        if (regexec(&rx, v->lines[idx], 1U, &m, 0) == 0) {
+        if (regexec(&rx, v->lines[idx].text, 1U, &m, 0) == 0) {
             regfree(&rx);
             if (found_line != NULL) {
                 *found_line = idx;
@@ -718,7 +783,7 @@ static void vi_render(struct vi_state *v, const char *cmdline)
                 (void)snprintf(esc, sizeof(esc), "%5zu ", idx + 1U);
                 (void)vi_sb_append(&sb, esc);
             }
-            const char *line = v->lines[idx];
+            const char *line = v->lines[idx].text;
             size_t llen = strlen(line);
             int max_chars = v->cols - num_w;
 
@@ -843,6 +908,7 @@ static int vi_read_key(struct vi_state *v)
     int b2 = vi_read_byte(v, 50);
 
     if (b2 == VI_KEY_EOF) {
+        vi_key_push(v, (unsigned char)'[');
         return VI_KEY_ESC;
     }
     switch (b2) {
@@ -858,16 +924,30 @@ static int vi_read_key(struct vi_state *v)
         return VI_KEY_HOME;
     case 'F':
         return VI_KEY_END;
-    case '3': {
-        int b3 = vi_read_byte(v, 50);
-
-        if (b3 == '~') {
-            return VI_KEY_DEL;
-        }
-        return VI_KEY_ESC;
-    }
     default:
-        return VI_KEY_ESC;
+        if (b2 >= 0x20 && b2 <= 0x3F) {
+            int code = (b2 >= '0' && b2 <= '9') ? (b2 - '0') : -1;
+            bool simple_num = (b2 >= '0' && b2 <= '9');
+            int bnext = vi_read_byte(v, 50);
+
+            while (bnext >= 0x20 && bnext <= 0x3F) {
+                if (simple_num && bnext >= '0' && bnext <= '9') {
+                    if (code < 1000) {
+                        code = code * 10 + (bnext - '0');
+                    }
+                } else {
+                    simple_num = false;
+                }
+                bnext = vi_read_byte(v, 50);
+            }
+            if (simple_num && bnext == '~') {
+                if (code == 3) return VI_KEY_DEL;
+                if (code == 1 || code == 7) return VI_KEY_HOME;
+                if (code == 4 || code == 8) return VI_KEY_END;
+            }
+            return 0; /* Consume remaining CSI sequence cleanly without mutating text. */
+        }
+        return 0;
     }
 }
 
@@ -903,7 +983,13 @@ static bool vi_parse_single_addr(
     } else if (isdigit((unsigned char)*p)) {
         base = 0;
         while (isdigit((unsigned char)*p)) {
-            base = base * 10 + (*p - '0');
+            long digit = (long)(*p - '0');
+
+            if (base > (LONG_MAX - digit) / 10L) {
+                (void)snprintf(v->status_msg, sizeof(v->status_msg), "Address overflow");
+                return false;
+            }
+            base = base * 10L + digit;
             ++p;
         }
         has = true;
@@ -954,13 +1040,31 @@ static bool vi_parse_single_addr(
         ++p;
         if (isdigit((unsigned char)*p)) {
             while (isdigit((unsigned char)*p)) {
-                delta = delta * 10 + (*p - '0');
+                long digit = (long)(*p - '0');
+
+                if (delta > (LONG_MAX - digit) / 10L) {
+                    (void)snprintf(v->status_msg, sizeof(v->status_msg), "Address overflow");
+                    return false;
+                }
+                delta = delta * 10L + digit;
                 ++p;
             }
         } else {
             delta = 1;
         }
-        base += sign * delta;
+        if (sign > 0) {
+            if (base > LONG_MAX - delta) {
+                (void)snprintf(v->status_msg, sizeof(v->status_msg), "Address overflow");
+                return false;
+            }
+            base += delta;
+        } else {
+            if (base < LONG_MIN + delta) {
+                (void)snprintf(v->status_msg, sizeof(v->status_msg), "Address overflow");
+                return false;
+            }
+            base -= delta;
+        }
     }
 
     *pp = p;
@@ -1034,7 +1138,7 @@ static bool vi_ex_shell(struct vi_state *v, const char *cmd)
 
 static void vi_ex_print_line(const struct vi_state *v, size_t idx, bool show_num, bool list_mode)
 {
-    const char *s = v->lines[idx];
+    const char *s = v->lines[idx].text;
 
     if (show_num) {
         (void)printf("%6zu\t", idx + 1U);
@@ -1060,8 +1164,8 @@ static void vi_ex_print_line(const struct vi_state *v, size_t idx, bool show_num
 static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
 {
     const char *p = vi_skip_ws(cmdline);
-    long addr1 = 0;
-    long addr2 = 0;
+    long raw_addr1 = 0;
+    long raw_addr2 = 0;
     int addr_count = 0;
 
     while (*p == ':') {
@@ -1073,29 +1177,33 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
     }
 
     if (*p == '%') {
-        addr1 = v->count > 0U ? 1 : 0;
-        addr2 = (long)v->count;
+        raw_addr1 = v->count > 0U ? 1 : 0;
+        raw_addr2 = (long)v->count;
         addr_count = 2;
         ++p;
     } else {
         bool has1 = false;
 
-        if (!vi_parse_single_addr(v, &p, &addr1, &has1)) {
+        if (!vi_parse_single_addr(v, &p, &raw_addr1, &has1)) {
             return false;
         }
         if (has1) {
             addr_count = 1;
-            addr2 = addr1;
+            raw_addr2 = raw_addr1;
             p = vi_skip_ws(p);
             if (*p == ',' || *p == ';') {
                 char sep = *p++;
 
-                if (sep == ';' && addr1 >= 1 && (size_t)addr1 <= v->count) {
-                    v->cur_line = (size_t)(addr1 - 1);
+                if (sep == ';') {
+                    if (raw_addr1 < 1 || (size_t)raw_addr1 > v->count) {
+                        (void)snprintf(v->status_msg, sizeof(v->status_msg), "Invalid address");
+                        return false;
+                    }
+                    v->cur_line = (size_t)(raw_addr1 - 1);
                 }
                 bool has2 = false;
 
-                if (!vi_parse_single_addr(v, &p, &addr2, &has2)) {
+                if (!vi_parse_single_addr(v, &p, &raw_addr2, &has2)) {
                     return false;
                 }
                 if (has2) {
@@ -1107,17 +1215,19 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
 
     p = vi_skip_ws(p);
 
-    /* Bare address: move cursor to line. */
+    /* Bare address: validate and move cursor to line. */
     if (*p == '\0') {
-        if (addr_count > 0 && v->count > 0U) {
-            long target = addr2;
-
-            if (target < 1) target = 1;
-            if ((size_t)target > v->count) target = (long)v->count;
-            v->cur_line = (size_t)(target - 1);
-            vi_clamp_cursor(v, false);
-            if (!v->visual_mode && !v->silent_mode) {
-                vi_ex_print_line(v, v->cur_line, v->opt_number, false);
+        if (addr_count > 0) {
+            if (raw_addr2 < 0 || (size_t)raw_addr2 > v->count) {
+                (void)snprintf(v->status_msg, sizeof(v->status_msg), "Invalid address");
+                return false;
+            }
+            if (v->count > 0U) {
+                v->cur_line = raw_addr2 > 0 ? (size_t)(raw_addr2 - 1) : 0U;
+                vi_clamp_cursor(v, false);
+                if (!v->visual_mode && !v->silent_mode) {
+                    vi_ex_print_line(v, v->cur_line, v->opt_number, false);
+                }
             }
         }
         return true;
@@ -1127,7 +1237,11 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
         return vi_ex_shell(v, p + 1);
     }
     if (*p == '=') {
-        long val = addr_count > 0 ? addr2 : (long)v->count;
+        if (addr_count > 0 && (raw_addr2 < 0 || (size_t)raw_addr2 > v->count)) {
+            (void)snprintf(v->status_msg, sizeof(v->status_msg), "Invalid address");
+            return false;
+        }
+        long val = addr_count > 0 ? raw_addr2 : (long)v->count;
 
         if (!v->visual_mode) {
             (void)printf("%ld\n", val);
@@ -1154,21 +1268,30 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
         ++p;
     }
 
-    /* Default range resolution for commands. */
+    bool allows_zero = strcmp(cmd, "a") == 0 || strcmp(cmd, "append") == 0
+        || strcmp(cmd, "i") == 0 || strcmp(cmd, "insert") == 0
+        || strcmp(cmd, "pu") == 0 || strcmp(cmd, "put") == 0
+        || strcmp(cmd, "r") == 0 || strcmp(cmd, "read") == 0;
+
+    /* Strict range validation (preserve raw_addr1/raw_addr2 for 0a, 0pu, 0r!). */
     size_t r1 = v->count > 0U ? v->cur_line : 0U;
     size_t r2 = r1;
 
-    if (addr_count > 0 && v->count > 0U) {
-        if (addr1 < 1) addr1 = 1;
-        if (addr2 < 1) addr2 = 1;
-        if ((size_t)addr1 > v->count) addr1 = (long)v->count;
-        if ((size_t)addr2 > v->count) addr2 = (long)v->count;
-        if (addr1 > addr2) {
+    if (addr_count > 0) {
+        if (
+            raw_addr1 < 0 || raw_addr2 < 0
+            || (size_t)raw_addr1 > v->count || (size_t)raw_addr2 > v->count
+            || raw_addr1 > raw_addr2
+        ) {
             (void)snprintf(v->status_msg, sizeof(v->status_msg), "Invalid address range");
             return false;
         }
-        r1 = (size_t)(addr1 - 1);
-        r2 = (size_t)(addr2 - 1);
+        if (!allows_zero && v->count > 0U && (raw_addr1 == 0 || raw_addr2 == 0)) {
+            (void)snprintf(v->status_msg, sizeof(v->status_msg), "Invalid address");
+            return false;
+        }
+        r1 = raw_addr1 > 0 ? (size_t)(raw_addr1 - 1) : 0U;
+        r2 = raw_addr2 > 0 ? (size_t)(raw_addr2 - 1) : 0U;
     }
 
     if (strcmp(cmd, "q") == 0 || strcmp(cmd, "quit") == 0) {
@@ -1233,7 +1356,8 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
         }
         return true;
     }
-    if (strcmp(cmd, "next") == 0 || (strcmp(cmd, "n") == 0 && addr_count == 0 && v->file_count > 1U && v->visual_mode)) {
+    if (strcmp(cmd, "next") == 0
+        || (strcmp(cmd, "n") == 0 && addr_count == 0 && v->file_count > 1U && v->visual_mode)) {
         if (v->dirty && !force) {
             (void)snprintf(v->status_msg, sizeof(v->status_msg), "No write since last change");
             return false;
@@ -1290,13 +1414,13 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
         return true;
     }
     if (strcmp(cmd, "a") == 0 || strcmp(cmd, "append") == 0) {
-        size_t pos = v->count == 0U ? 0U : ((addr_count > 0 && addr2 == 0) ? 0U : r2 + 1U);
+        size_t pos = (v->count == 0U || (addr_count > 0 && raw_addr2 == 0)) ? 0U : (r2 + 1U);
 
         vi_save_undo(v);
         return vi_ex_read_insert_block(v, pos, in_fp);
     }
     if (strcmp(cmd, "i") == 0 || strcmp(cmd, "insert") == 0) {
-        size_t pos = v->count == 0U ? 0U : r1;
+        size_t pos = (v->count == 0U || (addr_count > 0 && raw_addr1 == 0)) ? 0U : r1;
 
         vi_save_undo(v);
         return vi_ex_read_insert_block(v, pos, in_fp);
@@ -1304,7 +1428,7 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
     if (strcmp(cmd, "c") == 0 || strcmp(cmd, "change") == 0) {
         vi_save_undo(v);
         if (v->count > 0U) {
-            vi_set_yank(v, &v->lines[r1], r2 - r1 + 1U, true);
+            vi_set_yank_lines(v, &v->lines[r1], r2 - r1 + 1U, true);
             vi_delete_lines(v, r1, r2 - r1 + 1U);
             v->dirty = true;
         }
@@ -1315,7 +1439,7 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             return true;
         }
         vi_save_undo(v);
-        vi_set_yank(v, &v->lines[r1], r2 - r1 + 1U, true);
+        vi_set_yank_lines(v, &v->lines[r1], r2 - r1 + 1U, true);
         vi_delete_lines(v, r1, r2 - r1 + 1U);
         v->cur_line = r1;
         vi_clamp_cursor(v, false);
@@ -1326,14 +1450,14 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
         if (v->count == 0U) {
             return true;
         }
-        vi_set_yank(v, &v->lines[r1], r2 - r1 + 1U, true);
+        vi_set_yank_lines(v, &v->lines[r1], r2 - r1 + 1U, true);
         return true;
     }
     if (strcmp(cmd, "pu") == 0 || strcmp(cmd, "put") == 0) {
         if (v->yank_count == 0U) {
             return true;
         }
-        size_t pos = v->count == 0U ? 0U : ((addr_count > 0 && addr2 == 0) ? 0U : r2 + 1U);
+        size_t pos = (v->count == 0U || (addr_count > 0 && raw_addr2 == 0)) ? 0U : (r2 + 1U);
 
         vi_save_undo(v);
         for (size_t i = 0; i < v->yank_count; ++i) {
@@ -1364,15 +1488,16 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             return false;
         }
         size_t n = r2 - r1 + 1U;
-        char **tmp = (char **)calloc(n, sizeof(*tmp));
+        struct vi_line *tmp = (struct vi_line *)calloc(n, sizeof(*tmp));
 
         if (tmp == NULL) {
             return false;
         }
         for (size_t i = 0; i < n; ++i) {
-            tmp[i] = du_strdup(v->lines[r1 + i]);
-            if (tmp[i] == NULL) {
-                vi_free_line_array(tmp, i);
+            tmp[i].text = du_strdup(v->lines[r1 + i].text);
+            tmp[i].gmark = is_move ? v->lines[r1 + i].gmark : false;
+            if (tmp[i].text == NULL) {
+                vi_free_line_vec(tmp, i);
                 return false;
             }
         }
@@ -1386,13 +1511,15 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             }
         }
         for (size_t i = 0; i < n; ++i) {
-            if (!vi_insert_line(v, insert_at + i, tmp[i], strlen(tmp[i]))) {
-                vi_free_line_array(tmp, n);
+            if (!vi_insert_line_marked(
+                    v, insert_at + i, tmp[i].text, strlen(tmp[i].text), tmp[i].gmark
+                )) {
+                vi_free_line_vec(tmp, n);
                 return false;
             }
             v->cur_line = insert_at + i;
         }
-        vi_free_line_array(tmp, n);
+        vi_free_line_vec(tmp, n);
         v->dirty = true;
         return true;
     }
@@ -1406,20 +1533,34 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
         if (j2 <= j1) {
             return true;
         }
-        vi_save_undo(v);
         struct vi_sbuf sb = {0};
 
-        (void)vi_sb_append(&sb, v->lines[j1]);
+        if (!vi_sb_append(&sb, v->lines[j1].text)) {
+            vi_sb_free(&sb);
+            return false;
+        }
         for (size_t i = j1 + 1U; i <= j2; ++i) {
-            const char *s = force ? v->lines[i] : vi_skip_ws(v->lines[i]);
+            const char *s = force ? v->lines[i].text : vi_skip_ws(v->lines[i].text);
 
             if (!force && sb.len > 0U && s[0] != '\0' && sb.data[sb.len - 1U] != ' ') {
-                (void)vi_sb_putc(&sb, ' ');
+                if (!vi_sb_putc(&sb, ' ')) {
+                    vi_sb_free(&sb);
+                    return false;
+                }
             }
-            (void)vi_sb_append(&sb, s);
+            if (!vi_sb_append(&sb, s)) {
+                vi_sb_free(&sb);
+                return false;
+            }
         }
-        free(v->lines[j1]);
-        v->lines[j1] = sb.data != NULL ? sb.data : du_strdup("");
+        char *joined = sb.data != NULL ? sb.data : du_strdup("");
+
+        if (joined == NULL) {
+            return false;
+        }
+        vi_save_undo(v);
+        free(v->lines[j1].text);
+        v->lines[j1].text = joined;
         vi_delete_lines(v, j1 + 1U, j2 - j1);
         v->cur_line = j1;
         v->dirty = true;
@@ -1427,7 +1568,7 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
     }
     if (strcmp(cmd, "r") == 0 || strcmp(cmd, "read") == 0) {
         const char *arg = vi_skip_ws(p);
-        size_t pos = v->count == 0U ? 0U : ((addr_count > 0 && addr2 == 0) ? 0U : r2 + 1U);
+        size_t pos = (v->count == 0U || (addr_count > 0 && raw_addr2 == 0)) ? 0U : (r2 + 1U);
         FILE *fp = NULL;
         bool is_pipe = false;
 
@@ -1520,8 +1661,8 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             (void)snprintf(v->search_pat, sizeof(v->search_pat), "%s", pat);
             v->has_search = true;
         }
-        vi_save_undo(v);
         bool any_match = false;
+        bool saved_undo = false;
         size_t i = r1;
         size_t end = r2;
 
@@ -1529,18 +1670,24 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             char *replaced = NULL;
             bool matched = false;
 
-            if (!vi_subst_line(&rx, v->lines[i], rep != NULL ? rep : "", flag_g, &replaced, &matched)) {
+            if (!vi_subst_line(
+                    &rx, v->lines[i].text, rep != NULL ? rep : "", flag_g, &replaced, &matched
+                )) {
                 regfree(&rx);
                 free(pat);
                 free(rep);
                 return false;
             }
             if (matched) {
+                if (!saved_undo) {
+                    vi_save_undo(v);
+                    saved_undo = true;
+                }
                 any_match = true;
                 v->dirty = true;
                 if (strchr(replaced, '\n') == NULL) {
-                    free(v->lines[i]);
-                    v->lines[i] = replaced;
+                    free(v->lines[i].text);
+                    v->lines[i].text = replaced;
                     v->cur_line = i;
                 } else {
                     const char *seg = replaced;
@@ -1552,12 +1699,27 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
                         size_t slen = nl != NULL ? (size_t)(nl - seg) : strlen(seg);
 
                         if (first) {
-                            free(v->lines[ins]);
-                            v->lines[ins] = du_strndup(seg, slen);
+                            char *first_copy = du_strndup(seg, slen);
+
+                            if (first_copy == NULL) {
+                                free(replaced);
+                                regfree(&rx);
+                                free(pat);
+                                free(rep);
+                                return false;
+                            }
+                            free(v->lines[ins].text);
+                            v->lines[ins].text = first_copy;
                             first = false;
                         } else {
                             ++ins;
-                            (void)vi_insert_line(v, ins, seg, slen);
+                            if (!vi_insert_line(v, ins, seg, slen)) {
+                                free(replaced);
+                                regfree(&rx);
+                                free(pat);
+                                free(rep);
+                                return false;
+                            }
                             ++end;
                         }
                         v->cur_line = ins;
@@ -1587,6 +1749,10 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
     }
     if (strcmp(cmd, "g") == 0 || strcmp(cmd, "global") == 0
         || strcmp(cmd, "v") == 0 || strcmp(cmd, "vglobal") == 0) {
+        if (v->in_global) {
+            (void)snprintf(v->status_msg, sizeof(v->status_msg), "Cannot nest global commands");
+            return false;
+        }
         bool invert = (strcmp(cmd, "v") == 0 || strcmp(cmd, "vglobal") == 0);
 
         if (*p == '!') {
@@ -1616,36 +1782,47 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             return false;
         }
         free(pat);
-        /* Snapshot matching line pointers so deletions/insertions don't corrupt iteration. */
-        size_t mark_cap = g2 - g1 + 1U;
-        char **marked = (char **)calloc(mark_cap, sizeof(*marked));
-        size_t mcount = 0U;
-
-        if (marked == NULL) {
-            regfree(&rx);
-            return false;
+        for (size_t i = 0; i < v->count; ++i) {
+            v->lines[i].gmark = false;
         }
+        bool any_marked = false;
+
         for (size_t i = g1; i <= g2 && i < v->count; ++i) {
-            bool m = (regexec(&rx, v->lines[i], 0U, NULL, 0) == 0);
+            bool m = (regexec(&rx, v->lines[i].text, 0U, NULL, 0) == 0);
 
             if (m != invert) {
-                marked[mcount++] = v->lines[i];
+                v->lines[i].gmark = true;
+                any_marked = true;
             }
         }
         regfree(&rx);
-        for (size_t mi = 0; mi < mcount; ++mi) {
-            for (size_t i = 0; i < v->count; ++i) {
-                if (v->lines[i] == marked[mi]) {
-                    v->cur_line = i;
-                    (void)vi_exec_ex_cmd(v, subcmd, in_fp);
+        if (!any_marked) {
+            return true;
+        }
+        vi_save_undo(v);
+        v->in_global = true;
+        v->gmark_scan_from = g1;
+        for (;;) {
+            size_t next_idx = v->count;
+
+            for (size_t i = v->gmark_scan_from; i < v->count; ++i) {
+                if (v->lines[i].gmark) {
+                    next_idx = i;
                     break;
                 }
             }
+            if (next_idx >= v->count) {
+                break;
+            }
+            v->lines[next_idx].gmark = false;
+            v->gmark_scan_from = next_idx + 1U;
+            v->cur_line = next_idx;
+            (void)vi_exec_ex_cmd(v, subcmd, in_fp);
             if (v->quit) {
                 break;
             }
         }
-        free(marked);
+        v->in_global = false;
         return true;
     }
     if (strcmp(cmd, "u") == 0 || strcmp(cmd, "undo") == 0) {
@@ -1694,11 +1871,13 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             else if (tok_len == 10 && strncmp(start, "noreadonly", 10) == 0) v->opt_readonly = false;
             else if (tok_len == 4 && strncmp(start, "noro", 4) == 0) v->opt_readonly = false;
             else if (tok_len > 8 && strncmp(start, "tabstop=", 8) == 0) {
-                int ts = atoi(start + 8);
-                if (ts >= 1 && ts <= 32) v->opt_tabstop = ts;
+                char *endp = NULL;
+                long ts = strtol(start + 8, &endp, 10);
+                if (endp == start + tok_len && ts >= 1L && ts <= 32L) v->opt_tabstop = (int)ts;
             } else if (tok_len > 3 && strncmp(start, "ts=", 3) == 0) {
-                int ts = atoi(start + 3);
-                if (ts >= 1 && ts <= 32) v->opt_tabstop = ts;
+                char *endp = NULL;
+                long ts = strtol(start + 3, &endp, 10);
+                if (endp == start + tok_len && ts >= 1L && ts <= 32L) v->opt_tabstop = (int)ts;
             }
         }
         return true;
@@ -1723,7 +1902,7 @@ static int vi_char_class(unsigned char c)
 static void vi_move_word_next(struct vi_state *v)
 {
     if (v->count == 0U) return;
-    const char *s = v->lines[v->cur_line];
+    const char *s = v->lines[v->cur_line].text;
     size_t len = strlen(s);
     size_t c = v->cur_col;
 
@@ -1743,7 +1922,7 @@ static void vi_move_word_next(struct vi_state *v)
     }
     if (v->cur_line + 1U < v->count) {
         ++v->cur_line;
-        s = v->lines[v->cur_line];
+        s = v->lines[v->cur_line].text;
         c = 0U;
         while (s[c] != '\0' && isspace((unsigned char)s[c])) {
             ++c;
@@ -1756,13 +1935,13 @@ static void vi_move_word_next(struct vi_state *v)
 static void vi_move_word_prev(struct vi_state *v)
 {
     if (v->count == 0U) return;
-    const char *s = v->lines[v->cur_line];
+    const char *s = v->lines[v->cur_line].text;
     size_t c = v->cur_col;
 
     if (c == 0U) {
         if (v->cur_line == 0U) return;
         --v->cur_line;
-        s = v->lines[v->cur_line];
+        s = v->lines[v->cur_line].text;
         c = strlen(s);
     }
     while (c > 0U && isspace((unsigned char)s[c - 1U])) {
@@ -1781,7 +1960,7 @@ static void vi_move_word_prev(struct vi_state *v)
 static void vi_move_word_end(struct vi_state *v)
 {
     if (v->count == 0U) return;
-    const char *s = v->lines[v->cur_line];
+    const char *s = v->lines[v->cur_line].text;
     size_t len = strlen(s);
     size_t c = v->cur_col;
 
@@ -1801,7 +1980,7 @@ static void vi_move_word_end(struct vi_state *v)
 static void vi_move_match_bracket(struct vi_state *v)
 {
     if (v->count == 0U) return;
-    const char *s = v->lines[v->cur_line];
+    const char *s = v->lines[v->cur_line].text;
     size_t len = strlen(s);
     size_t c = v->cur_col;
 
@@ -1826,7 +2005,7 @@ static void vi_move_match_bracket(struct vi_state *v)
     size_t col = c;
 
     for (;;) {
-        char cur = v->lines[row][col];
+        char cur = v->lines[row].text[col];
 
         if (cur == open_ch) ++depth;
         else if (cur == close_ch) {
@@ -1838,12 +2017,12 @@ static void vi_move_match_bracket(struct vi_state *v)
             }
         }
         if (dir > 0) {
-            if (col + 1U < strlen(v->lines[row])) {
+            if (col + 1U < strlen(v->lines[row].text)) {
                 ++col;
             } else if (row + 1U < v->count) {
                 ++row;
                 col = 0U;
-                while (row < v->count && v->lines[row][0] == '\0') {
+                while (row < v->count && v->lines[row].text[0] == '\0') {
                     ++row;
                 }
                 if (row >= v->count) return;
@@ -1855,10 +2034,10 @@ static void vi_move_match_bracket(struct vi_state *v)
                 --col;
             } else if (row > 0U) {
                 --row;
-                while (row > 0U && v->lines[row][0] == '\0') {
+                while (row > 0U && v->lines[row].text[0] == '\0') {
                     --row;
                 }
-                size_t rl = strlen(v->lines[row]);
+                size_t rl = strlen(v->lines[row].text);
 
                 if (rl == 0U) return;
                 col = rl - 1U;
@@ -1871,7 +2050,7 @@ static void vi_move_match_bracket(struct vi_state *v)
 
 static bool vi_line_insert_char(struct vi_state *v, size_t row, size_t col, char ch)
 {
-    char *s = v->lines[row];
+    char *s = v->lines[row].text;
     size_t len = strlen(s);
     char *ns = (char *)malloc(len + 2U);
 
@@ -1883,13 +2062,13 @@ static bool vi_line_insert_char(struct vi_state *v, size_t row, size_t col, char
     ns[col] = ch;
     memcpy(ns + col + 1U, s + col, len - col + 1U);
     free(s);
-    v->lines[row] = ns;
+    v->lines[row].text = ns;
     return true;
 }
 
 static void vi_line_delete_range(struct vi_state *v, size_t row, size_t start, size_t count)
 {
-    char *s = v->lines[row];
+    char *s = v->lines[row].text;
     size_t len = strlen(s);
 
     if (start >= len || count == 0U) return;
@@ -1919,7 +2098,7 @@ static void vi_enter_insert_mode(struct vi_state *v, bool replace_mode)
             return;
         }
         if (key == '\r' || key == '\n') {
-            char *s = v->lines[v->cur_line];
+            char *s = v->lines[v->cur_line].text;
             size_t len = strlen(s);
             size_t col = v->cur_col > len ? len : v->cur_col;
             size_t indent = 0U;
@@ -1931,14 +2110,21 @@ static void vi_enter_insert_mode(struct vi_state *v, bool replace_mode)
             }
             struct vi_sbuf next_sb = {0};
 
-            if (indent > 0U) {
-                (void)vi_sb_append_n(&next_sb, s, indent);
+            if (indent > 0U && !vi_sb_append_n(&next_sb, s, indent)) {
+                vi_sb_free(&next_sb);
+                continue;
             }
-            (void)vi_sb_append(&next_sb, s + col);
-            s[col] = '\0';
-            (void)vi_insert_line(
-                v, v->cur_line + 1U, next_sb.data != NULL ? next_sb.data : "", next_sb.len
-            );
+            if (!vi_sb_append(&next_sb, s + col)) {
+                vi_sb_free(&next_sb);
+                continue;
+            }
+            if (!vi_insert_line(
+                    v, v->cur_line + 1U, next_sb.data != NULL ? next_sb.data : "", next_sb.len
+                )) {
+                vi_sb_free(&next_sb);
+                continue;
+            }
+            v->lines[v->cur_line].text[col] = '\0';
             vi_sb_free(&next_sb);
             ++v->cur_line;
             v->cur_col = indent;
@@ -1951,17 +2137,26 @@ static void vi_enter_insert_mode(struct vi_state *v, bool replace_mode)
                 vi_line_delete_range(v, v->cur_line, v->cur_col, 1U);
                 v->dirty = true;
             } else if (v->cur_line > 0U) {
-                size_t prev_len = strlen(v->lines[v->cur_line - 1U]);
+                size_t prev_len = strlen(v->lines[v->cur_line - 1U].text);
                 struct vi_sbuf sb = {0};
 
-                (void)vi_sb_append(&sb, v->lines[v->cur_line - 1U]);
-                (void)vi_sb_append(&sb, v->lines[v->cur_line]);
-                free(v->lines[v->cur_line - 1U]);
-                v->lines[v->cur_line - 1U] = sb.data != NULL ? sb.data : du_strdup("");
-                vi_delete_lines(v, v->cur_line, 1U);
-                --v->cur_line;
-                v->cur_col = prev_len;
-                v->dirty = true;
+                if (
+                    vi_sb_append(&sb, v->lines[v->cur_line - 1U].text)
+                    && vi_sb_append(&sb, v->lines[v->cur_line].text)
+                ) {
+                    char *merged = sb.data != NULL ? sb.data : du_strdup("");
+
+                    if (merged != NULL) {
+                        free(v->lines[v->cur_line - 1U].text);
+                        v->lines[v->cur_line - 1U].text = merged;
+                        vi_delete_lines(v, v->cur_line, 1U);
+                        --v->cur_line;
+                        v->cur_col = prev_len;
+                        v->dirty = true;
+                    }
+                } else {
+                    vi_sb_free(&sb);
+                }
             }
             continue;
         }
@@ -1970,7 +2165,7 @@ static void vi_enter_insert_mode(struct vi_state *v, bool replace_mode)
             continue;
         }
         if (key == VI_KEY_RIGHT) {
-            if (v->cur_col < strlen(v->lines[v->cur_line])) ++v->cur_col;
+            if (v->cur_col < strlen(v->lines[v->cur_line].text)) ++v->cur_col;
             continue;
         }
         if (key == VI_KEY_UP) {
@@ -1982,13 +2177,14 @@ static void vi_enter_insert_mode(struct vi_state *v, bool replace_mode)
             continue;
         }
         if (key == '\t' || (key >= 32 && key < 127)) {
-            if (replace_mode && v->cur_col < strlen(v->lines[v->cur_line])) {
-                v->lines[v->cur_line][v->cur_col] = (char)key;
-            } else {
-                (void)vi_line_insert_char(v, v->cur_line, v->cur_col, (char)key);
+            if (replace_mode && v->cur_col < strlen(v->lines[v->cur_line].text)) {
+                v->lines[v->cur_line].text[v->cur_col] = (char)key;
+                ++v->cur_col;
+                v->dirty = true;
+            } else if (vi_line_insert_char(v, v->cur_line, v->cur_col, (char)key)) {
+                ++v->cur_col;
+                v->dirty = true;
             }
-            ++v->cur_col;
-            v->dirty = true;
         }
     }
 }
@@ -2028,18 +2224,29 @@ static bool vi_read_prompt(struct vi_state *v, char prefix, char *out, size_t ou
 static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
 {
     if (count < 1) count = 1;
+    if ((cmd == 'p' || cmd == 'P') && v->yank_count > 0U && v->yank_linewise && v->count == 0U) {
+        vi_save_undo(v);
+        for (size_t i = 0; i < v->yank_count; ++i) {
+            (void)vi_insert_line(v, i, v->yank_lines[i], strlen(v->yank_lines[i]));
+        }
+        v->cur_line = 0U;
+        v->cur_col = 0U;
+        v->dirty = true;
+        vi_clamp_cursor(v, false);
+        return;
+    }
     if (!vi_ensure_nonempty(v)) return;
     vi_clamp_cursor(v, false);
 
     if (cmd == 'x' || cmd == VI_KEY_DEL) {
-        size_t len = strlen(v->lines[v->cur_line]);
+        size_t len = strlen(v->lines[v->cur_line].text);
 
         if (len == 0U) return;
         size_t n = (size_t)count;
 
         if (n > len - v->cur_col) n = len - v->cur_col;
         vi_save_undo(v);
-        vi_set_yank_str(v, v->lines[v->cur_line] + v->cur_col, n, false);
+        vi_set_yank_str(v, v->lines[v->cur_line].text + v->cur_col, n, false);
         vi_line_delete_range(v, v->cur_line, v->cur_col, n);
         v->dirty = true;
         vi_clamp_cursor(v, false);
@@ -2048,30 +2255,30 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
         size_t n = (size_t)count > v->cur_col ? v->cur_col : (size_t)count;
 
         vi_save_undo(v);
-        vi_set_yank_str(v, v->lines[v->cur_line] + v->cur_col - n, n, false);
+        vi_set_yank_str(v, v->lines[v->cur_line].text + v->cur_col - n, n, false);
         vi_line_delete_range(v, v->cur_line, v->cur_col - n, n);
         v->cur_col -= n;
         v->dirty = true;
     } else if (cmd == 'r') {
-        size_t len = strlen(v->lines[v->cur_line]);
+        size_t len = strlen(v->lines[v->cur_line].text);
 
         if (len == 0U || v->cur_col + (size_t)count > len) return;
         vi_save_undo(v);
         for (int k = 0; k < count; ++k) {
-            v->lines[v->cur_line][v->cur_col + (size_t)k] = (char)arg;
+            v->lines[v->cur_line].text[v->cur_col + (size_t)k] = (char)arg;
         }
         v->cur_col += (size_t)(count - 1);
         v->dirty = true;
     } else if (cmd == '~') {
-        size_t len = strlen(v->lines[v->cur_line]);
+        size_t len = strlen(v->lines[v->cur_line].text);
 
         if (len == 0U) return;
         vi_save_undo(v);
         for (int k = 0; k < count && v->cur_col < len; ++k) {
-            unsigned char ch = (unsigned char)v->lines[v->cur_line][v->cur_col];
+            unsigned char ch = (unsigned char)v->lines[v->cur_line].text[v->cur_col];
 
-            if (islower(ch)) v->lines[v->cur_line][v->cur_col] = (char)toupper(ch);
-            else if (isupper(ch)) v->lines[v->cur_line][v->cur_col] = (char)tolower(ch);
+            if (islower(ch)) v->lines[v->cur_line].text[v->cur_col] = (char)toupper(ch);
+            else if (isupper(ch)) v->lines[v->cur_line].text[v->cur_col] = (char)tolower(ch);
             if (v->cur_col + 1U < len) ++v->cur_col;
         }
         v->dirty = true;
@@ -2085,12 +2292,12 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
         (void)snprintf(exbuf, sizeof(exbuf), "%zu,%zuj", v->cur_line + 1U, end + 1U);
         (void)vi_exec_ex_cmd(v, exbuf, NULL);
     } else if (cmd == 'D') {
-        size_t len = strlen(v->lines[v->cur_line]);
+        size_t len = strlen(v->lines[v->cur_line].text);
 
         if (v->cur_col >= len) return;
         vi_save_undo(v);
-        vi_set_yank_str(v, v->lines[v->cur_line] + v->cur_col, len - v->cur_col, false);
-        v->lines[v->cur_line][v->cur_col] = '\0';
+        vi_set_yank_str(v, v->lines[v->cur_line].text + v->cur_col, len - v->cur_col, false);
+        v->lines[v->cur_line].text[v->cur_col] = '\0';
         v->dirty = true;
         vi_clamp_cursor(v, false);
     } else if (cmd == 'd' && arg == 'd') {
@@ -2098,7 +2305,7 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
 
         if (n > v->count - v->cur_line) n = v->count - v->cur_line;
         vi_save_undo(v);
-        vi_set_yank(v, &v->lines[v->cur_line], n, true);
+        vi_set_yank_lines(v, &v->lines[v->cur_line], n, true);
         vi_delete_lines(v, v->cur_line, n);
         v->dirty = true;
         vi_clamp_cursor(v, false);
@@ -2107,15 +2314,22 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
         size_t start_col = v->cur_col;
 
         for (int k = 0; k < count; ++k) {
+            size_t pl = v->cur_line;
+            size_t pc = v->cur_col;
+
             vi_move_word_next(v);
+            if (v->cur_line != start_line || (v->cur_line == pl && v->cur_col == pc)) {
+                break;
+            }
         }
-        size_t end_col = (v->cur_line == start_line) ? v->cur_col : strlen(v->lines[start_line]);
+        size_t end_col = (v->cur_line == start_line)
+            ? v->cur_col : strlen(v->lines[start_line].text);
 
         v->cur_line = start_line;
         v->cur_col = start_col;
         if (end_col > start_col) {
             vi_save_undo(v);
-            vi_set_yank_str(v, v->lines[start_line] + start_col, end_col - start_col, false);
+            vi_set_yank_str(v, v->lines[start_line].text + start_col, end_col - start_col, false);
             vi_line_delete_range(v, start_line, start_col, end_col - start_col);
             v->dirty = true;
             vi_clamp_cursor(v, false);
@@ -2125,7 +2339,7 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
     } else if (cmd == 'd' && arg == '0') {
         if (v->cur_col == 0U) return;
         vi_save_undo(v);
-        vi_set_yank_str(v, v->lines[v->cur_line], v->cur_col, false);
+        vi_set_yank_str(v, v->lines[v->cur_line].text, v->cur_col, false);
         vi_line_delete_range(v, v->cur_line, 0U, v->cur_col);
         v->cur_col = 0U;
         v->dirty = true;
@@ -2141,18 +2355,27 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
             v->cur_line = pos;
             v->cur_col = 0U;
         } else {
-            size_t len = strlen(v->lines[v->cur_line]);
+            size_t len = strlen(v->lines[v->cur_line].text);
             size_t pos = (cmd == 'p' && len > 0U) ? (v->cur_col + 1U) : v->cur_col;
             const char *txt = v->yank_lines[0];
             size_t tlen = strlen(txt);
             struct vi_sbuf sb = {0};
 
-            (void)vi_sb_append_n(&sb, v->lines[v->cur_line], pos);
-            (void)vi_sb_append_n(&sb, txt, tlen);
-            (void)vi_sb_append(&sb, v->lines[v->cur_line] + pos);
-            free(v->lines[v->cur_line]);
-            v->lines[v->cur_line] = sb.data != NULL ? sb.data : du_strdup("");
-            v->cur_col = pos + (tlen > 0U ? tlen - 1U : 0U);
+            if (
+                vi_sb_append_n(&sb, v->lines[v->cur_line].text, pos)
+                && vi_sb_append_n(&sb, txt, tlen)
+                && vi_sb_append(&sb, v->lines[v->cur_line].text + pos)
+            ) {
+                char *nl = sb.data != NULL ? sb.data : du_strdup("");
+
+                if (nl != NULL) {
+                    free(v->lines[v->cur_line].text);
+                    v->lines[v->cur_line].text = nl;
+                    v->cur_col = pos + (tlen > 0U ? tlen - 1U : 0U);
+                }
+            } else {
+                vi_sb_free(&sb);
+            }
         }
         v->dirty = true;
         vi_clamp_cursor(v, false);
@@ -2163,12 +2386,12 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
 
             if (cmd == '>') {
                 (void)vi_line_insert_char(v, row, 0U, '\t');
-            } else if (v->lines[row][0] == '\t') {
+            } else if (v->lines[row].text[0] == '\t') {
                 vi_line_delete_range(v, row, 0U, 1U);
             } else {
                 size_t sp = 0U;
 
-                while (sp < (size_t)v->opt_tabstop && v->lines[row][sp] == ' ') ++sp;
+                while (sp < (size_t)v->opt_tabstop && v->lines[row].text[sp] == ' ') ++sp;
                 vi_line_delete_range(v, row, 0U, sp);
             }
         }
@@ -2194,11 +2417,19 @@ static void vi_run_visual(struct vi_state *v)
             break;
         }
         v->status_msg[0] = '\0';
-        while (key >= '1' && key <= '9') {
-            count = count * 10 + (key - '0');
+        if (key >= '1' && key <= '9') {
+            count = key - '0';
             key = vi_read_key(v);
             while (key >= '0' && key <= '9') {
-                count = count * 10 + (key - '0');
+                if (count < VI_MAX_COUNT) {
+                    int d = key - '0';
+
+                    if (count > (VI_MAX_COUNT - d) / 10) {
+                        count = VI_MAX_COUNT;
+                    } else {
+                        count = count * 10 + d;
+                    }
+                }
                 key = vi_read_key(v);
             }
         }
@@ -2237,25 +2468,46 @@ static void vi_run_visual(struct vi_state *v)
             if (v->count > 0U) {
                 size_t c = 0U;
 
-                while (v->lines[v->cur_line][c] == ' ' || v->lines[v->cur_line][c] == '\t') ++c;
+                while (v->lines[v->cur_line].text[c] == ' '
+                       || v->lines[v->cur_line].text[c] == '\t') {
+                    ++c;
+                }
                 v->cur_col = c;
             }
             break;
         case '$':
         case VI_KEY_END:
             if (v->count > 0U) {
-                size_t len = strlen(v->lines[v->cur_line]);
+                size_t len = strlen(v->lines[v->cur_line].text);
                 v->cur_col = len > 0U ? len - 1U : 0U;
             }
             break;
         case 'w':
-            for (int k = 0; k < n; ++k) vi_move_word_next(v);
+            for (int k = 0; k < n; ++k) {
+                size_t pl = v->cur_line;
+                size_t pc = v->cur_col;
+
+                vi_move_word_next(v);
+                if (v->cur_line == pl && v->cur_col == pc) break;
+            }
             break;
         case 'b':
-            for (int k = 0; k < n; ++k) vi_move_word_prev(v);
+            for (int k = 0; k < n; ++k) {
+                size_t pl = v->cur_line;
+                size_t pc = v->cur_col;
+
+                vi_move_word_prev(v);
+                if (v->cur_line == pl && v->cur_col == pc) break;
+            }
             break;
         case 'e':
-            for (int k = 0; k < n; ++k) vi_move_word_end(v);
+            for (int k = 0; k < n; ++k) {
+                size_t pl = v->cur_line;
+                size_t pc = v->cur_col;
+
+                vi_move_word_end(v);
+                if (v->cur_line == pl && v->cur_col == pc) break;
+            }
             break;
         case '%':
             vi_move_match_bracket(v);
@@ -2322,12 +2574,14 @@ static void vi_run_visual(struct vi_state *v)
             int tc = vi_read_key(v);
 
             if (v->count == 0U || tc < 32 || tc >= 127) break;
-            const char *s = v->lines[v->cur_line];
+            const char *s = v->lines[v->cur_line].text;
             size_t len = strlen(s);
             bool fwd = (key == 'f' || key == 't');
             size_t c = v->cur_col;
 
             for (int k = 0; k < n; ++k) {
+                size_t prev = c;
+
                 if (fwd) {
                     size_t p = c + 1U;
 
@@ -2340,6 +2594,7 @@ static void vi_run_visual(struct vi_state *v)
                     while (p > 0U && s[p] != (char)tc) --p;
                     if (s[p] == (char)tc) c = (key == 'T' && p + 1U < len) ? (p + 1U) : p;
                 }
+                if (c == prev) break;
             }
             v->cur_col = c;
             break;
@@ -2353,7 +2608,10 @@ static void vi_run_visual(struct vi_state *v)
             if (vi_ensure_nonempty(v)) {
                 size_t c = 0U;
 
-                while (v->lines[v->cur_line][c] == ' ' || v->lines[v->cur_line][c] == '\t') ++c;
+                while (v->lines[v->cur_line].text[c] == ' '
+                       || v->lines[v->cur_line].text[c] == '\t') {
+                    ++c;
+                }
                 v->cur_col = c;
                 vi_enter_insert_mode(v, false);
             }
@@ -2361,14 +2619,14 @@ static void vi_run_visual(struct vi_state *v)
         case 'a':
             vi_save_undo(v);
             if (vi_ensure_nonempty(v)) {
-                if (strlen(v->lines[v->cur_line]) > 0U) ++v->cur_col;
+                if (strlen(v->lines[v->cur_line].text) > 0U) ++v->cur_col;
                 vi_enter_insert_mode(v, false);
             }
             break;
         case 'A':
             vi_save_undo(v);
             if (vi_ensure_nonempty(v)) {
-                v->cur_col = strlen(v->lines[v->cur_line]);
+                v->cur_col = strlen(v->lines[v->cur_line].text);
                 vi_enter_insert_mode(v, false);
             }
             break;
@@ -2393,22 +2651,42 @@ static void vi_run_visual(struct vi_state *v)
             vi_enter_insert_mode(v, true);
             break;
         case 's':
-            vi_exec_simple_edit(v, 'x', 0, n);
-            vi_enter_insert_mode(v, false);
+            vi_save_undo(v);
+            if (vi_ensure_nonempty(v)) {
+                size_t len = strlen(v->lines[v->cur_line].text);
+
+                if (len > 0U && v->cur_col < len) {
+                    size_t del = (size_t)n > (len - v->cur_col) ? (len - v->cur_col) : (size_t)n;
+
+                    vi_set_yank_str(v, v->lines[v->cur_line].text + v->cur_col, del, false);
+                    vi_line_delete_range(v, v->cur_line, v->cur_col, del);
+                    v->dirty = true;
+                }
+                /* Keep cur_col at deletion point (unclamped) for insert mode at EOL. */
+                vi_enter_insert_mode(v, false);
+            }
             break;
         case 'S':
             vi_save_undo(v);
             if (vi_ensure_nonempty(v)) {
-                v->lines[v->cur_line][0] = '\0';
+                v->lines[v->cur_line].text[0] = '\0';
                 v->cur_col = 0U;
                 v->dirty = true;
                 vi_enter_insert_mode(v, false);
             }
             break;
         case 'C':
-            vi_exec_simple_edit(v, 'D', 0, 1);
+            vi_save_undo(v);
             if (vi_ensure_nonempty(v)) {
-                v->cur_col = strlen(v->lines[v->cur_line]);
+                size_t len = strlen(v->lines[v->cur_line].text);
+
+                if (v->cur_col < len) {
+                    vi_set_yank_str(
+                        v, v->lines[v->cur_line].text + v->cur_col, len - v->cur_col, false
+                    );
+                    v->lines[v->cur_line].text[v->cur_col] = '\0';
+                    v->dirty = true;
+                }
                 vi_enter_insert_mode(v, false);
             }
             break;
@@ -2444,11 +2722,17 @@ static void vi_run_visual(struct vi_state *v)
                 v->last_cmd = 'd';
                 v->last_arg = m;
                 v->last_count = n;
-            } else if (m == 'j' || m == 'k') {
-                if (m == 'k' && v->cur_line > 0U) {
-                    v->cur_line = v->cur_line > (size_t)n ? v->cur_line - (size_t)n : 0U;
+            } else if (m == 'j') {
+                if (v->cur_line + 1U < v->count) {
+                    vi_exec_simple_edit(v, 'd', 'd', n + 1);
                 }
-                vi_exec_simple_edit(v, 'd', 'd', n + 1);
+            } else if (m == 'k') {
+                if (v->cur_line > 0U) {
+                    size_t up = (size_t)n > v->cur_line ? v->cur_line : (size_t)n;
+
+                    v->cur_line -= up;
+                    vi_exec_simple_edit(v, 'd', 'd', (int)(up + 1U));
+                }
             }
             break;
         }
@@ -2460,18 +2744,18 @@ static void vi_run_visual(struct vi_state *v)
                 if (vi_ensure_nonempty(v)) {
                     size_t del = (size_t)n > (v->count - v->cur_line)
                         ? (v->count - v->cur_line) : (size_t)n;
-                    vi_set_yank(v, &v->lines[v->cur_line], del, true);
+                    vi_set_yank_lines(v, &v->lines[v->cur_line], del, true);
                     if (del > 1U) {
                         vi_delete_lines(v, v->cur_line + 1U, del - 1U);
                     }
-                    v->lines[v->cur_line][0] = '\0';
+                    v->lines[v->cur_line].text[0] = '\0';
                     v->cur_col = 0U;
                     v->dirty = true;
                     vi_enter_insert_mode(v, false);
                 }
             } else if (m == 'w' || m == '$' || m == '0') {
                 if (vi_ensure_nonempty(v)) {
-                    const char *s = v->lines[v->cur_line];
+                    const char *s = v->lines[v->cur_line].text;
                     size_t len = strlen(s);
                     size_t start_col = v->cur_col;
                     size_t end_col = start_col;
@@ -2501,7 +2785,7 @@ static void vi_run_visual(struct vi_state *v)
                     vi_save_undo(v);
                     if (end_col > start_col) {
                         vi_set_yank_str(
-                            v, v->lines[v->cur_line] + start_col, end_col - start_col, false
+                            v, v->lines[v->cur_line].text + start_col, end_col - start_col, false
                         );
                         vi_line_delete_range(v, v->cur_line, start_col, end_col - start_col);
                         v->dirty = true;
@@ -2519,21 +2803,23 @@ static void vi_run_visual(struct vi_state *v)
             if (m == 'y') {
                 size_t yn = (size_t)n > (v->count - v->cur_line)
                     ? (v->count - v->cur_line) : (size_t)n;
-                vi_set_yank(v, &v->lines[v->cur_line], yn, true);
+                vi_set_yank_lines(v, &v->lines[v->cur_line], yn, true);
             } else if (m == '$') {
-                size_t len = strlen(v->lines[v->cur_line]);
-                vi_set_yank_str(v, v->lines[v->cur_line] + v->cur_col, len - v->cur_col, false);
+                size_t len = strlen(v->lines[v->cur_line].text);
+                vi_set_yank_str(
+                    v, v->lines[v->cur_line].text + v->cur_col, len - v->cur_col, false
+                );
             } else if (m == 'w') {
                 size_t sl = v->cur_line;
                 size_t sc = v->cur_col;
 
                 vi_move_word_next(v);
-                size_t ec = (v->cur_line == sl) ? v->cur_col : strlen(v->lines[sl]);
+                size_t ec = (v->cur_line == sl) ? v->cur_col : strlen(v->lines[sl].text);
 
                 v->cur_line = sl;
                 v->cur_col = sc;
                 if (ec > sc) {
-                    vi_set_yank_str(v, v->lines[sl] + sc, ec - sc, false);
+                    vi_set_yank_str(v, v->lines[sl].text + sc, ec - sc, false);
                 }
             }
             break;
@@ -2542,7 +2828,7 @@ static void vi_run_visual(struct vi_state *v)
             if (v->count > 0U) {
                 size_t yn = (size_t)n > (v->count - v->cur_line)
                     ? (v->count - v->cur_line) : (size_t)n;
-                vi_set_yank(v, &v->lines[v->cur_line], yn, true);
+                vi_set_yank_lines(v, &v->lines[v->cur_line], yn, true);
             }
             break;
         case '>':
@@ -2674,6 +2960,7 @@ static void vi_run_ex(struct vi_state *v)
             line[--len] = '\0';
         }
         if (!vi_exec_ex_cmd(v, line, stdin)) {
+            v->exit_code = 1;
             if (!v->silent_mode && v->status_msg[0] != '\0') {
                 (void)fprintf(stderr, "%s\n", v->status_msg);
             }
@@ -2685,10 +2972,10 @@ static void vi_run_ex(struct vi_state *v)
 static void vi_destroy(struct vi_state *v)
 {
     vi_term_leave_raw(v);
-    vi_free_line_array(v->lines, v->count);
-    vi_free_line_array(v->undo_lines, v->undo_count);
-    vi_free_line_array(v->yank_lines, v->yank_count);
-    vi_free_line_array(v->files, v->file_count);
+    vi_free_line_vec(v->lines, v->count);
+    vi_free_str_array(v->undo_lines, v->undo_count);
+    vi_free_str_array(v->yank_lines, v->yank_count);
+    vi_free_str_array(v->files, v->file_count);
     free(v);
 }
 
@@ -2758,14 +3045,21 @@ static int vi_ex_main_common(int argc, char **argv, bool start_visual)
             }
             continue;
         }
+        char *fcopy = du_strdup(arg);
+
+        if (fcopy == NULL) {
+            exit_code = 1;
+            goto done;
+        }
         char **nf = (char **)realloc(v->files, (v->file_count + 1U) * sizeof(*nf));
 
         if (nf == NULL) {
+            free(fcopy);
             exit_code = 1;
             goto done;
         }
         v->files = nf;
-        v->files[v->file_count++] = du_strdup(arg);
+        v->files[v->file_count++] = fcopy;
     }
 
     if (v->file_count > 0U) {
@@ -2779,6 +3073,9 @@ static int vi_ex_main_common(int argc, char **argv, bool start_visual)
     for (size_t i = 0; i < init_cmd_count && !v->quit; ++i) {
         if (init_cmds[i] != NULL) {
             if (!vi_exec_ex_cmd(v, init_cmds[i], NULL)) {
+                if (!v->visual_mode) {
+                    v->exit_code = 1;
+                }
                 if (!v->silent_mode && !v->visual_mode && v->status_msg[0] != '\0') {
                     (void)fprintf(stderr, "%s\n", v->status_msg);
                 }

@@ -1206,6 +1206,12 @@ class ValidationPlanTests(unittest.TestCase):
                     )
                 )
                 self.assert_workflow_selected(path, expected)
+        self.assertNotIn("user/posix_dev_utils/", validation_plan.GATE_INPUTS["test-qemu-net"])
+        self.assertIn("user/posix_dev_utils/", validation_plan.GATE_INPUTS["test-qemu-os-full"])
+        self.assertIn(
+            "user/posix_dev_utils/",
+            validation_plan.GATE_INPUTS["test-qemu-posix-dev-utils"],
+        )
 
     def test_mfs_production_and_block_backend_select_recovery_gate(self):
         self.assertEqual(

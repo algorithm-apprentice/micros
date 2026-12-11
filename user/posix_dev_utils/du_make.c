@@ -107,6 +107,7 @@ struct mk_state {
 
     bool global_silent;
     bool global_ignore;
+    bool global_precious;
     bool question_needs_build;
     bool fatal_error;
     bool any_failed;
@@ -258,11 +259,12 @@ static const char *mk_lookup_raw(
 )
 {
     struct mk_macro *m = mk_find_macro(mk, name, len);
+    bool is_shell = (len == 5U && memcmp(name, "SHELL", 5U) == 0);
     char *tmp;
     const char *envv;
 
     if (m != NULL) {
-        if (mk->opt_env_override && m->origin < MK_ORIG_ENV_OVR) {
+        if (!is_shell && mk->opt_env_override && m->origin < MK_ORIG_ENV_OVR) {
             envv = getenv(m->name);
             if (envv != NULL) {
                 if (is_simple_out != NULL) {
@@ -275,6 +277,12 @@ static const char *mk_lookup_raw(
             *is_simple_out = m->simple;
         }
         return m->value;
+    }
+    if (is_shell) {
+        if (is_simple_out != NULL) {
+            *is_simple_out = true;
+        }
+        return NULL;
     }
     tmp = du_strndup(name, len);
     if (tmp == NULL) {
@@ -825,8 +833,38 @@ static void mk_strip_comment(char *s)
 {
     size_t r = 0U;
     size_t w = 0U;
+    int nest = 0;
+    bool seen_rule_colon = false;
+    bool seen_assign = false;
 
     while (s[r] != '\0') {
+        if (s[r] == '$' && (s[r + 1U] == '(' || s[r + 1U] == '{')) {
+            ++nest;
+            s[w++] = s[r++];
+            s[w++] = s[r++];
+            continue;
+        }
+        if (nest > 0 && (s[r] == ')' || s[r] == '}')) {
+            --nest;
+            s[w++] = s[r++];
+            continue;
+        }
+        if (nest == 0 && !seen_assign) {
+            if (s[r] == '=' || ((s[r] == ':' || s[r] == '?' || s[r] == '+' || s[r] == '!') && s[r + 1U] == '=')
+                || (s[r] == ':' && s[r + 1U] == ':' && s[r + 2U] == '=')) {
+                if (!seen_rule_colon) {
+                    seen_assign = true;
+                }
+            } else if (s[r] == ':') {
+                seen_rule_colon = true;
+            } else if (seen_rule_colon && s[r] == ';') {
+                /* Preserve '#' inside inline '; recipe' verbatim per POSIX. */
+                while (s[r] != '\0') {
+                    s[w++] = s[r++];
+                }
+                break;
+            }
+        }
         if (s[r] == '\\' && s[r + 1U] == '#') {
             s[w++] = '#';
             r += 2U;
@@ -838,6 +876,30 @@ static void mk_strip_comment(char *s)
         s[w++] = s[r++];
     }
     s[w] = '\0';
+}
+
+static bool mk_valid_macro_lhs(const char *ns, const char *ne)
+{
+    int nest = 0;
+
+    if (ne <= ns) {
+        return false;
+    }
+    for (const char *q = ns; q < ne; ++q) {
+        if (*q == '$' && q + 1 < ne && (q[1] == '(' || q[1] == '{')) {
+            ++nest;
+            ++q;
+            continue;
+        }
+        if (nest > 0 && (*q == ')' || *q == '}')) {
+            --nest;
+            continue;
+        }
+        if (nest == 0 && (*q == ' ' || *q == '\t')) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /*
@@ -874,7 +936,7 @@ static int mk_detect_assignment(
                 while (ne > ns && (ne[-1] == ' ' || ne[-1] == '\t')) {
                     --ne;
                 }
-                if (ne == ns) {
+                if (!mk_valid_macro_lhs(ns, ne)) {
                     return 0;
                 }
                 *name_start = ns;
@@ -888,7 +950,7 @@ static int mk_detect_assignment(
                 while (ne > ns && (ne[-1] == ' ' || ne[-1] == '\t')) {
                     --ne;
                 }
-                if (ne == ns) {
+                if (!mk_valid_macro_lhs(ns, ne)) {
                     return 0;
                 }
                 *name_start = ns;
@@ -905,7 +967,7 @@ static int mk_detect_assignment(
                 while (ne > ns && (ne[-1] == ' ' || ne[-1] == '\t')) {
                     --ne;
                 }
-                if (ne == ns) {
+                if (!mk_valid_macro_lhs(ns, ne)) {
                     return 0;
                 }
                 *name_start = ns;
@@ -1038,12 +1100,17 @@ static bool mk_handle_rule_line(
     const char *line,
     size_t **cur_tidx_io,
     size_t **cur_block_idx_io,
-    size_t *cur_count_io
+    size_t *cur_count_io,
+    bool *had_inline_recipe_out
 )
 {
     const char *colon = NULL;
     bool is_dc = false;
     int nest = 0;
+
+    if (had_inline_recipe_out != NULL) {
+        *had_inline_recipe_out = false;
+    }
 
     for (const char *p = line; *p != '\0'; ++p) {
         if (*p == '$' && (p[1] == '(' || p[1] == '{')) {
@@ -1193,11 +1260,15 @@ static bool mk_handle_rule_line(
         return true;
     }
     if (tcount == 1U && strcmp(twords[0], ".PRECIOUS") == 0) {
-        for (size_t i = 0; i < pcount; ++i) {
-            struct mk_target *pt = mk_get_or_create_target(mk, pwords[i]);
+        if (pcount == 0U) {
+            mk->global_precious = true;
+        } else {
+            for (size_t i = 0; i < pcount; ++i) {
+                struct mk_target *pt = mk_get_or_create_target(mk, pwords[i]);
 
-            if (pt != NULL) {
-                pt->precious = true;
+                if (pt != NULL) {
+                    pt->precious = true;
+                }
             }
         }
         mk_strlist_free(twords, tcount);
@@ -1227,6 +1298,17 @@ static bool mk_handle_rule_line(
         struct mk_rule_block *blk;
 
         if (t == NULL) {
+            free(active);
+            free(bidx);
+            mk_strlist_free(twords, tcount);
+            mk_strlist_free(pwords, pcount);
+            mk->fatal_error = true;
+            return false;
+        }
+        if (t->explicit_rule && t->double_colon != is_dc) {
+            (void)fprintf(
+                stderr, "make: cannot mix ':' and '::' rules for target '%s'\n", t->name
+            );
             free(active);
             free(bidx);
             mk_strlist_free(twords, tcount);
@@ -1297,7 +1379,7 @@ static bool mk_handle_rule_line(
             mk->default_target = du_strdup(t->name);
         }
         active[i] = (size_t)(t - mk->targets);
-        bidx[i] = t->block_count - 1U;
+        bidx[i] = is_dc ? (t->block_count - 1U) : 0U;
     }
 
     mk_strlist_free(twords, tcount);
@@ -1305,6 +1387,9 @@ static bool mk_handle_rule_line(
     *cur_tidx_io = active;
     *cur_block_idx_io = bidx;
     *cur_count_io = tcount;
+    if (had_inline_recipe_out != NULL) {
+        *had_inline_recipe_out = (semi != NULL);
+    }
     return true;
 }
 
@@ -1452,17 +1537,41 @@ static bool mk_parse_stream(struct mk_state *mk, FILE *fp, int inc_depth)
         cur_count = 0U;
         replaced_recipe = false;
 
-        /* Handle include / -include directives. */
+        /* Macro assignment must be checked BEFORE include/-include (e.g., include = /usr/include). */
+        const char *ns = NULL;
+        size_t nlen = 0U;
+        const char *vs = NULL;
+        int op_kind = mk_detect_assignment(trimmed, &ns, &nlen, &vs);
+
+        if (op_kind != 0) {
+            if (!mk_apply_assignment(mk, ns, nlen, op_kind, vs, MK_ORIG_FILE)) {
+                mk_sb_free(&lsb);
+                ok = false;
+                break;
+            }
+            mk_sb_free(&lsb);
+            continue;
+        }
+
+        /* Handle include / -include directives (not rule lines like 'include : deps'). */
         bool opt_inc = false;
         const char *inc_rest = NULL;
 
         if (strncmp(trimmed, "include", 7) == 0 && (trimmed[7] == ' ' || trimmed[7] == '\t')) {
-            inc_rest = mk_skip_ws(trimmed + 7);
+            const char *cand = mk_skip_ws(trimmed + 7);
+
+            if (cand[0] != ':') {
+                inc_rest = cand;
+            }
         } else if (
             strncmp(trimmed, "-include", 8) == 0 && (trimmed[8] == ' ' || trimmed[8] == '\t')
         ) {
-            opt_inc = true;
-            inc_rest = mk_skip_ws(trimmed + 8);
+            const char *cand = mk_skip_ws(trimmed + 8);
+
+            if (cand[0] != ':') {
+                opt_inc = true;
+                inc_rest = cand;
+            }
         }
         if (inc_rest != NULL) {
             char *exp_files = mk_expand_str(mk, inc_rest, NULL);
@@ -1495,28 +1604,14 @@ static bool mk_parse_stream(struct mk_state *mk, FILE *fp, int inc_depth)
             continue;
         }
 
-        /* Macro assignment vs rule line. */
-        const char *ns = NULL;
-        size_t nlen = 0U;
-        const char *vs = NULL;
-        int op_kind = mk_detect_assignment(trimmed, &ns, &nlen, &vs);
+        bool had_inline = false;
 
-        if (op_kind != 0) {
-            if (!mk_apply_assignment(mk, ns, nlen, op_kind, vs, MK_ORIG_FILE)) {
-                mk_sb_free(&lsb);
-                ok = false;
-                break;
-            }
-            mk_sb_free(&lsb);
-            continue;
-        }
-
-        if (!mk_handle_rule_line(mk, trimmed, &cur_tidx, &cur_bidx, &cur_count)) {
+        if (!mk_handle_rule_line(mk, trimmed, &cur_tidx, &cur_bidx, &cur_count, &had_inline)) {
             mk_sb_free(&lsb);
             ok = false;
             break;
         }
-        replaced_recipe = (cur_count > 0U && mk->targets[cur_tidx[0]].blocks[cur_bidx[0]].has_recipe);
+        replaced_recipe = had_inline;
         mk_sb_free(&lsb);
     }
 
@@ -1597,24 +1692,24 @@ static bool mk_cmd_contains_make_ref(const char *raw_recipe)
 
 static int mk_run_shell_cmd(struct mk_state *mk, const char *cmd)
 {
-    const char *shell = mk_lookup_raw(mk, "SHELL", 5U, NULL);
+    char *exp_shell = mk_expand_str(mk, "$(SHELL)", NULL);
+    const char *shell = (exp_shell != NULL && exp_shell[0] != '\0') ? exp_shell : "/bin/sh";
     pid_t pid;
     int status = 0;
 
-    if (shell == NULL || shell[0] == '\0') {
-        shell = "/bin/sh";
-    }
     (void)fflush(stdout);
     (void)fflush(stderr);
     pid = fork();
     if (pid < 0) {
         (void)fprintf(stderr, "make: fork failed: %s\n", strerror(errno));
+        free(exp_shell);
         return 127;
     }
     if (pid == 0) {
         (void)execl(shell, shell, "-c", cmd, (char *)NULL);
         _exit(127);
     }
+    free(exp_shell);
     while (waitpid(pid, &status, 0) < 0) {
         if (errno != EINTR) {
             return 127;
@@ -1708,7 +1803,7 @@ static bool mk_execute_recipes(
                 continue;
             }
             (void)fprintf(stderr, "make: *** [%s] Error %d\n", t->name, rc);
-            if (!t->phony && !t->precious) {
+            if (!t->phony && !t->precious && !mk->global_precious) {
                 time_t post_sec = 0;
                 long post_nsec = 0;
 
@@ -1771,10 +1866,16 @@ static bool mk_find_inference_rule(
                 return false;
             }
             if (mk_find_target(mk, cand.data) != NULL || mk_stat_mtime(cand.data, &dummy_s, &dummy_ns)) {
+                char *stem = du_strndup(target_name, stem_len);
+
+                if (stem == NULL) {
+                    mk_sb_free(&cand);
+                    return false;
+                }
                 *rule_out = rt;
                 *src_name_out = cand.data;
-                *stem_out = du_strndup(target_name, stem_len);
-                return *stem_out != NULL;
+                *stem_out = stem;
+                return true;
             }
             mk_sb_free(&cand);
         }
@@ -1796,12 +1897,38 @@ static bool mk_find_inference_rule(
             return false;
         }
         if (mk_find_target(mk, cand.data) != NULL || mk_stat_mtime(cand.data, &dummy_s, &dummy_ns)) {
+            char *stem = du_strdup(target_name);
+
+            if (stem == NULL) {
+                mk_sb_free(&cand);
+                return false;
+            }
             *rule_out = rt;
             *src_name_out = cand.data;
-            *stem_out = du_strdup(target_name);
-            return *stem_out != NULL;
+            *stem_out = stem;
+            return true;
         }
         mk_sb_free(&cand);
+    }
+    return false;
+}
+
+static bool mk_sbuf_has_word(const struct mk_sbuf *sb, const char *word)
+{
+    if (sb->data == NULL || sb->len == 0U || word == NULL) {
+        return false;
+    }
+    size_t wlen = strlen(word);
+    const char *p = sb->data;
+
+    while (*p != '\0') {
+        while (*p == ' ') ++p;
+        const char *start = p;
+
+        while (*p != '\0' && *p != ' ') ++p;
+        if ((size_t)(p - start) == wlen && memcmp(start, word, wlen) == 0) {
+            return true;
+        }
     }
     return false;
 }
@@ -1930,11 +2057,15 @@ static bool mk_build_target(struct mk_state *mk, const char *name, bool *rebuilt
 
                 if (p_newer) {
                     block_needs = true;
-                    if (newer_sb.len > 0U) (void)mk_sb_putc(&newer_sb, ' ');
-                    (void)mk_sb_append(&newer_sb, pname);
+                    if (!mk_sbuf_has_word(&newer_sb, pname)) {
+                        if (newer_sb.len > 0U) (void)mk_sb_putc(&newer_sb, ' ');
+                        (void)mk_sb_append(&newer_sb, pname);
+                    }
                 }
-                if (all_sb.len > 0U) (void)mk_sb_putc(&all_sb, ' ');
-                (void)mk_sb_append(&all_sb, pname);
+                if (!mk_sbuf_has_word(&all_sb, pname)) {
+                    if (all_sb.len > 0U) (void)mk_sb_putc(&all_sb, ' ');
+                    (void)mk_sb_append(&all_sb, pname);
+                }
                 free(pname);
             }
             if (prereq_failed) {
@@ -2059,11 +2190,15 @@ static bool mk_build_target(struct mk_state *mk, const char *name, bool *rebuilt
 
                 if (p_newer) {
                     needs_build = true;
-                    if (newer_sb.len > 0U) (void)mk_sb_putc(&newer_sb, ' ');
-                    (void)mk_sb_append(&newer_sb, pname);
+                    if (!mk_sbuf_has_word(&newer_sb, pname)) {
+                        if (newer_sb.len > 0U) (void)mk_sb_putc(&newer_sb, ' ');
+                        (void)mk_sb_append(&newer_sb, pname);
+                    }
                 }
-                if (all_sb.len > 0U) (void)mk_sb_putc(&all_sb, ' ');
-                (void)mk_sb_append(&all_sb, pname);
+                if (!mk_sbuf_has_word(&all_sb, pname)) {
+                    if (all_sb.len > 0U) (void)mk_sb_putc(&all_sb, ' ');
+                    (void)mk_sb_append(&all_sb, pname);
+                }
                 free(pname);
             }
         }
@@ -2211,6 +2346,106 @@ static void mk_destroy(struct mk_state *mk)
     free(mk);
 }
 
+struct mk_saved_env {
+    char *name;
+    char *old_val;
+    bool had_old;
+};
+
+static bool mk_save_and_setenv(
+    struct mk_saved_env **saved_io,
+    size_t *count_io,
+    size_t *cap_io,
+    const char *name,
+    const char *val
+)
+{
+    for (size_t i = 0; i < *count_io; ++i) {
+        if (strcmp((*saved_io)[i].name, name) == 0) {
+            return setenv(name, val, 1) == 0;
+        }
+    }
+    if (*count_io >= *cap_io) {
+        size_t ncap = *cap_io == 0U ? 8U : (*cap_io) * 2U;
+        struct mk_saved_env *ns =
+            (struct mk_saved_env *)realloc(*saved_io, ncap * sizeof(*ns));
+
+        if (ns == NULL) {
+            return false;
+        }
+        *saved_io = ns;
+        *cap_io = ncap;
+    }
+    const char *prev = getenv(name);
+    char *ncopy = du_strdup(name);
+    char *pcopy = prev != NULL ? du_strdup(prev) : NULL;
+
+    if (ncopy == NULL || (prev != NULL && pcopy == NULL)) {
+        free(ncopy);
+        free(pcopy);
+        return false;
+    }
+    (*saved_io)[(*count_io)++] = (struct mk_saved_env){
+        .name = ncopy,
+        .old_val = pcopy,
+        .had_old = (prev != NULL),
+    };
+    return setenv(name, val, 1) == 0;
+}
+
+static void mk_restore_saved_env(struct mk_saved_env *saved, size_t count)
+{
+    for (size_t i = count; i > 0U; --i) {
+        struct mk_saved_env *e = &saved[i - 1U];
+
+        if (e->had_old) {
+            (void)setenv(e->name, e->old_val, 1);
+        } else {
+            (void)unsetenv(e->name);
+        }
+        free(e->name);
+        free(e->old_val);
+    }
+    free(saved);
+}
+
+static void mk_parse_makeflags_env(struct mk_state *mk)
+{
+    const char *mf = getenv("MAKEFLAGS");
+
+    if (mf == NULL || mf[0] == '\0') {
+        return;
+    }
+    const char *p = mk_skip_ws(mf);
+
+    while (*p != '\0') {
+        const char *start = p;
+
+        while (*p != '\0' && !isspace((unsigned char)*p)) {
+            ++p;
+        }
+        size_t len = (size_t)(p - start);
+
+        if (len > 0U && memchr(start, '=', len) == NULL) {
+            size_t k = (start[0] == '-') ? 1U : 0U;
+
+            for (; k < len; ++k) {
+                char opt = start[k];
+
+                if (opt == 'n') mk->opt_dry_run = true;
+                else if (opt == 's') mk->opt_silent = true;
+                else if (opt == 'i') mk->opt_ignore = true;
+                else if (opt == 'k') mk->opt_keep_going = true;
+                else if (opt == 'q') mk->opt_question = true;
+                else if (opt == 't') mk->opt_touch = true;
+                else if (opt == 'e') mk->opt_env_override = true;
+                else if (opt == 'r') mk->opt_no_builtin = true;
+            }
+        }
+        p = mk_skip_ws(p);
+    }
+}
+
 int du_cmd_make(int argc, char **argv)
 {
     struct mk_state *mk = (struct mk_state *)calloc(1U, sizeof(*mk));
@@ -2223,6 +2458,9 @@ int du_cmd_make(int argc, char **argv)
     char **cli_assigns = NULL;
     size_t ca_count = 0U;
     size_t ca_cap = 0U;
+    struct mk_saved_env *saved_env = NULL;
+    size_t saved_env_count = 0U;
+    size_t saved_env_cap = 0U;
     int orig_cwd = -1;
     int exit_code = 0;
     bool opts_done = false;
@@ -2231,6 +2469,8 @@ int du_cmd_make(int argc, char **argv)
         (void)fprintf(stderr, "make: out of memory\n");
         return 2;
     }
+
+    mk_parse_makeflags_env(mk);
 
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
@@ -2313,6 +2553,27 @@ int du_cmd_make(int argc, char **argv)
 
     mk_init_builtins(mk, argc > 0 ? argv[0] : "make");
 
+    /* Export active POSIX flags into MAKEFLAGS (macro + environment) for recursive $(MAKE). */
+    {
+        char mflags[16];
+        size_t pos = 0U;
+
+        if (mk->opt_env_override) mflags[pos++] = 'e';
+        if (mk->opt_ignore) mflags[pos++] = 'i';
+        if (mk->opt_keep_going) mflags[pos++] = 'k';
+        if (mk->opt_dry_run) mflags[pos++] = 'n';
+        if (mk->opt_question) mflags[pos++] = 'q';
+        if (mk->opt_no_builtin) mflags[pos++] = 'r';
+        if (mk->opt_silent) mflags[pos++] = 's';
+        if (mk->opt_touch) mflags[pos++] = 't';
+        mflags[pos] = '\0';
+        (void)mk_set_macro(mk, "MAKEFLAGS", 9U, mflags, MK_ORIG_DEFAULT, true);
+        if (!mk_save_and_setenv(&saved_env, &saved_env_count, &saved_env_cap, "MAKEFLAGS", mflags)) {
+            exit_code = 2;
+            goto cleanup;
+        }
+    }
+
     /* Apply command-line NAME=VALUE macro overrides before parsing Makefiles. */
     for (size_t i = 0; i < ca_count; ++i) {
         const char *ns = NULL;
@@ -2323,6 +2584,22 @@ int du_cmd_make(int argc, char **argv)
         if (op_kind == 0 || !mk_apply_assignment(mk, ns, nlen, op_kind, vs, MK_ORIG_CMDLINE)) {
             exit_code = 2;
             goto cleanup;
+        }
+        /* Export command-line macro overrides (except SHELL) for recursive $(MAKE). */
+        if (!(nlen == 5U && memcmp(ns, "SHELL", 5U) == 0)) {
+            struct mk_sbuf exp_n = {0};
+
+            if (mk_expand_into(mk, ns, nlen, NULL, 0, &exp_n)
+                && exp_n.data != NULL && exp_n.len > 0U) {
+                struct mk_macro *m = mk_find_macro(mk, exp_n.data, exp_n.len);
+
+                if (m != NULL) {
+                    (void)mk_save_and_setenv(
+                        &saved_env, &saved_env_count, &saved_env_cap, m->name, m->value
+                    );
+                }
+            }
+            mk_sb_free(&exp_n);
         }
     }
 
@@ -2389,6 +2666,7 @@ int du_cmd_make(int argc, char **argv)
     }
 
 cleanup:
+    mk_restore_saved_env(saved_env, saved_env_count);
     if (orig_cwd >= 0) {
         (void)fchdir(orig_cwd);
         (void)close(orig_cwd);

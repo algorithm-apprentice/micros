@@ -2762,7 +2762,6 @@ GATE_INPUTS["test-qemu-net"] = GATE_INPUTS["test-qemu-shell"] + (
     "servers/vfs/vfs_net.c",
     "include/posix/",
     "lib/posix/",
-    "user/posix_dev_utils/",
     "tools/qemu_smoke_net_peer.py",
 )
 GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INPUTS + (

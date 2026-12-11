@@ -141,7 +141,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-UT-03` | `/bin/ps` | `SOM-19`, `SOM-22` | ADR-0185 | `ps` | `init-shell-user` | `test-qemu-sysinfo`, `test-qemu-shell` |
 | `POSIX-UT-04` | `/bin/butils` | `SOM-19` | ADR-0196, ADR-0197 | `comm`, `join`, `paste`, `fold`, `split`, `expand`, `unexpand`, `pr`, `tsort`, `patch`, `cksum`, `od`, `dd`, `iconv`, `printf`, `expr`, `date`, `test`, `[`, `chown`, `chgrp`, `uname`, `tty`, `stty`, `nohup`, `nice`, `renice`, `timeout`, `kill`, `df`, `du`, `getconf`, `realpath`, `readlink`, `file`, `locale`, `localedef`, `logname`, `logger`, `mkfifo`, `pathchk`, `tabs`, `tput`, `time`, `who`, `newgrp`, `lp`, `mailx` | `posix-base-utils` | `test-qemu-posix-base-utils` |
 | `POSIX-UT-05` | `/bin/lutils` | `SOM-19` | ADR-0196, ADR-0203 | `ed`, `bc`, `m4`, `gencat`, `msgfmt`, `xgettext`, `gettext`, `ngettext` | `posix-lang-utils` | `test-qemu-posix-lang-utils` |
-| `POSIX-UT-06` | `/bin/dutils` | `SOM-19` | ADR-0213 | `make`, `vi`, `ex` | `posix-dev-utils` | `test-qemu-posix-dev-utils`, `test-qemu-os-full` |
+| `POSIX-UT-06` | `/bin/dutils` | `SOM-19` | ADR-0213 | `make`, `vi`, `ex` | `posix-dev-utils` | `test-qemu-posix-dev-utils` |
 
 ## Not-Yet-Implemented Base, Unclaimed Optional, XSI, Conditional, and Future Surfaces
 
