@@ -75,13 +75,13 @@ or `micros` headers:
 4. **Packaging and Verification**:
    - Host native CTest `posix-dev-utils` (`tests/host/posix_dev_utils_test.c`)
      testing `make`, `ex`, and real-PTY interactive `vi` under ASan/UBSan.
-   - Dedicated RISC-V64 QEMU workflow `test-qemu-posix-dev-utils`
-     (`tests/qemu/posix_dev_utils_probe.c`) exercising `/bin/make` with
-     `/bin/sh`, `/bin/ex -s`, and `/bin/vi` over a real `micros` PTY with
-     `resources=baseline`.
-   - Ship `/bin/dutils` (plus `/bin/make`, `/bin/vi`, `/bin/ex` symlinks) in
-     the unified 4-hart persistent-MFS OS image (`build-os-full-image` /
-     `test-qemu-os-full`).
+   - Dedicated RISC-V64 QEMU workflow `test-qemu-posix-dev-utils` pairing
+     `/bin/dutils` with `/bin/sh` (`user/posix_sh/`) to exercise `make`
+     (inference rules, `!=`, `-C`, `-q`, `-k`), `ex -s` batch editing,
+     `vi -c` scripting, and live raw-mode VT100 interactive `vi` editing over
+     the RISC-V64 console TTY with `resources=baseline`.
+   - Ship `/bin/dutils` (`make`, `vi`, `ex`) in the unified 4-hart
+     persistent-MFS OS image (`build-os-full-image` / `test-qemu-os-full`).
    - Update `docs/conformance/posix-2024-capability-matrix.{json,md}` to add
      `POSIX-UT-06` and narrow `OPT-05` to the remaining unclaimed optional
      utilities (`c17`, `lex`, `yacc`, `uucp`).

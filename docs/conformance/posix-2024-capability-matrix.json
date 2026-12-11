@@ -59,6 +59,7 @@
     "user/posix_ext_utils",
     "user/posix_lang_utils",
     "user/posix_base_utils",
+    "user/posix_dev_utils",
     "tests/qemu/posix_conformance_workload.c",
     "tests/qemu/posix_libc_probe.c",
     "tests/qemu/posix_sysdb_probe.c",
@@ -1818,6 +1819,17 @@
       "implementations": ["user/posix_lang_utils/"],
       "native_tests": ["posix-lang-utils"],
       "qemu_workflows": ["test-qemu-posix-lang-utils"]
+    },
+    {
+      "id": "POSIX-UT-06",
+      "binary": "/bin/dutils",
+      "description": "Optional POSIX.1-2024 Software Development (SD) and User Portability (UP) utilities multi-call suite (make, vi, ex)",
+      "som_ids": ["SOM-19"],
+      "adrs": ["0213"],
+      "applets": ["make", "vi", "ex"],
+      "implementations": ["user/posix_dev_utils/"],
+      "native_tests": ["posix-dev-utils"],
+      "qemu_workflows": ["test-qemu-posix-dev-utils", "test-qemu-os-full"]
     }
   ],
   "unclaimed_and_conditional": [
@@ -1841,8 +1853,8 @@
     },
     {
       "id": "OPT-05",
-      "surface": "Optional Development and User-Portability Utilities (c17, make, lex, yacc, vi, uucp)",
-      "posix_condition": "Optional IEEE Std 1003.1-2024 SD, CD, UP, and BE utility option groups",
+      "surface": "Remaining Optional Development and Batch Utilities (c17, lex, yacc, uucp)",
+      "posix_condition": "Optional IEEE Std 1003.1-2024 CD, BE, and remaining SD/UP utilities; POSIX make (SD) and interactive VT100 vi/ex (UP) are implemented and verified in /bin/dutils per ADR-0213 (POSIX-UT-06)",
       "classification": "unclaimed_optional"
     },
     {
@@ -1895,7 +1907,7 @@
     { "som_id": "SOM-16", "status": "complete", "adrs": ["0178", "0202", "0203", "0206"], "native_tests": ["vfs-core", "vfs-net", "net-control", "net-core", "net-model", "posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-sockets", "test-qemu-net", "test-qemu-rt-signals", "test-qemu-posix-lang-utils", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211", "0212"], "native_tests": ["posix-libc", "posix-sysdb", "posix-dlfcn", "posix-math", "posix-time", "posix-wchar-iconv", "posix-wstdio", "posix-libintl", "posix-wordexp", "posix-scanf", "posix-issue8", "posix-spawn", "posix-xsi", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-dlfcn", "test-qemu-math", "test-qemu-rt-signals", "test-qemu-aio", "test-qemu-posix-lang-utils", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-18", "status": "complete", "adrs": ["0165", "0186", "0196"], "native_tests": ["posix-shell"], "qemu_workflows": ["test-qemu-posix-shell"] },
-    { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187", "0196", "0197", "0203"], "native_tests": ["posix-utils", "posix-ext-utils", "posix-lang-utils", "posix-base-utils"], "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-posix-ext-utils", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-sysinfo"] },
+    { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187", "0196", "0197", "0203", "0213"], "native_tests": ["posix-utils", "posix-ext-utils", "posix-lang-utils", "posix-base-utils", "posix-dev-utils"], "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-posix-ext-utils", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-posix-dev-utils", "test-qemu-sysinfo"] },
     { "som_id": "SOM-20", "status": "complete", "adrs": ["0167", "0195", "0203"], "native_tests": ["posix-sysdb", "posix-wchar-iconv", "posix-libintl"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-lang-utils", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-21", "status": "complete", "adrs": ["0185"], "native_tests": ["load-accounting", "sched-control", "sched-core", "pm-service-requests", "posix-libc", "posix-utils"], "qemu_workflows": ["test-qemu-sysinfo"] },
     { "som_id": "SOM-22", "status": "complete", "adrs": ["0185"], "native_tests": ["pm-lifecycle", "pm-service-requests", "rs-core", "init-shell-user"], "qemu_workflows": ["test-qemu-sysinfo"] },
@@ -1904,6 +1916,6 @@
     { "som_id": "SOM-25", "status": "complete", "adrs": ["0182"], "native_tests": ["grant-ext", "user-runtime"], "qemu_workflows": ["test-qemu-grant-ext"] },
     { "som_id": "SOM-26", "status": "complete", "adrs": ["0183"], "native_tests": ["kernel-objects", "scheduler-core", "vfs-core", "pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-ptrace-coredump"] },
     { "som_id": "SOM-27", "status": "complete", "adrs": ["0184"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vfs-core", "vfs-service-core", "vfs-mfs", "rs-core", "posix-libc"], "qemu_workflows": ["test-qemu-shutdown"] },
-    { "som_id": "SOM-28", "status": "complete", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211", "0212"], "native_tests": ["posix-conformance-workload", "posix-lang-utils", "posix-base-utils", "posix-wordexp", "posix-scanf", "posix-wstdio", "posix-libintl", "posix-issue8", "posix-spawn", "posix-xsi", "posix-dlfcn"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-dlfcn", "test-qemu-aio", "test-qemu-posix-libc", "test-qemu-math"] }
+    { "som_id": "SOM-28", "status": "complete", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211", "0212", "0213"], "native_tests": ["posix-conformance-workload", "posix-lang-utils", "posix-base-utils", "posix-dev-utils", "posix-wordexp", "posix-scanf", "posix-wstdio", "posix-libintl", "posix-issue8", "posix-spawn", "posix-xsi", "posix-dlfcn"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-posix-dev-utils", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-dlfcn", "test-qemu-aio", "test-qemu-posix-libc", "test-qemu-math"] }
   ]
 }
