@@ -1271,8 +1271,16 @@ int fexecve(int fd, char *const argv[], char *const envp[])
     pre_exec = __atomic_load_n(&micros_posix_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
     if (pre_exec != NULL) {
         struct stat st;
+        int fl = fcntl(fd, F_GETFL);
+        int acc = fl >= 0 ? (fl & O_ACCMODE) : -1;
 
-        if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0111U) != 0U) {
+        if (
+            fl >= 0
+            && fstat(fd, &st) == 0
+            && S_ISREG(st.st_mode)
+            && (acc == O_EXEC
+                || ((acc == O_RDONLY || acc == O_RDWR) && (st.st_mode & 0111U) != 0U))
+        ) {
             pre_exec();
             prepared_sysv = true;
         }

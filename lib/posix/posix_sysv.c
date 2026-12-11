@@ -442,7 +442,7 @@ static void sysv_exit_cleanup(void)
     (void)munmap(reg_to_unmap, MICROS_SYSV_REG_BYTES);
 }
 
-static struct micros_sysv_registry *sysv_acquire_reg_both_locked(void)
+static void sysv_publish_atfork_hooks(void)
 {
     if (__atomic_load_n(&micros_posix_sysv_atfork_prepare_hook, __ATOMIC_ACQUIRE) == NULL) {
         __atomic_store_n(&micros_posix_sysv_atfork_child_hook, sysv_atfork_child, __ATOMIC_RELEASE);
@@ -453,6 +453,11 @@ static struct micros_sysv_registry *sysv_acquire_reg_both_locked(void)
             &micros_posix_sysv_atfork_prepare_hook, sysv_atfork_prepare, __ATOMIC_RELEASE
         );
     }
+}
+
+static struct micros_sysv_registry *sysv_acquire_reg_both_locked(void)
+{
+    sysv_publish_atfork_hooks();
     for (int attempt = 0; attempt < 32; ++attempt) {
         sysv_spin_lock(&sysv_local_lock);
         if (sysv_reg != NULL) {
@@ -802,6 +807,7 @@ int shmdt(const void *shmaddr)
     if (shmaddr == NULL) {
         return micros_posix_set_errno(EINVAL);
     }
+    sysv_publish_atfork_hooks();
     sysv_spin_lock(&sysv_local_lock);
     for (size_t i = 0; i < SYSV_ATTACH_MAX; ++i) {
         if (sysv_attaches[i].in_use && sysv_attaches[i].addr == shmaddr) {
