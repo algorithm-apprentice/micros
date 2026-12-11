@@ -39,7 +39,7 @@ honestly unclaimed until all remaining niche XSI interfaces (`<ndbm.h>`,
   `<sys/ipc.h>`).
 - Implement portable state machines in `lib/posix/posix_sysv_core.{h,c}` and
   cross-process runtime bindings in `lib/posix/posix_sysv.c`:
-  - **Shared registry (`/.sysv_reg`)**: a 16 KiB `MAP_SHARED` VFS file guarded
+  - **Shared registry (`/.sysv_reg`)**: an 8 KiB `MAP_SHARED` VFS file guarded
     by an atomic spinlock with `sched_yield` backoff, storing bounded generation-
     tagged descriptor tables for 16 shared-memory segments, 16 semaphore sets
     (up to 16 semaphores each), and 16 message queues.

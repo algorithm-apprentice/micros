@@ -17,7 +17,7 @@ enum {
     MICROS_SYSV_MSG_DEFAULT_QBYTES = 6144,
     MICROS_SYSV_MSG_RING_BYTES = 8192,
     MICROS_SYSV_MSG_SLOT_MAX = 32,
-    MICROS_SYSV_REG_BYTES = 16384,
+    MICROS_SYSV_REG_BYTES = 8192,
 
     MICROS_SYSV_IPC_CREAT = 01000,
     MICROS_SYSV_IPC_EXCL = 02000,
@@ -44,7 +44,8 @@ struct micros_sysv_perm {
 struct micros_sysv_cred {
     uint32_t euid;
     uint32_t egid;
-    int64_t pid;
+    int32_t pid;
+    uint32_t reserved;
     int64_t now_sec;
 };
 
@@ -55,9 +56,10 @@ struct micros_sysv_shm_entry {
     int32_t key;
     struct micros_sysv_perm perm;
     uint64_t segsz;
-    uint64_t nattch;
-    int64_t cpid;
-    int64_t lpid;
+    uint32_t nattch;
+    int32_t cpid;
+    int32_t lpid;
+    uint32_t reserved;
     int64_t atime;
     int64_t dtime;
     int64_t ctime;
@@ -65,10 +67,9 @@ struct micros_sysv_shm_entry {
 
 struct micros_sysv_sem_elem {
     int32_t val;
-    uint32_t ncnt;
-    uint32_t zcnt;
-    uint32_t reserved;
-    int64_t pid;
+    int32_t pid;
+    uint16_t ncnt;
+    uint16_t zcnt;
 };
 
 struct micros_sysv_sem_entry {
@@ -90,16 +91,15 @@ struct micros_sysv_msg_entry {
     int32_t id;
     int32_t key;
     struct micros_sysv_perm perm;
-    uint64_t qnum;
-    uint64_t qbytes;
-    uint64_t cbytes;
-    int64_t lspid;
-    int64_t lrpid;
+    uint32_t qnum;
+    uint32_t qbytes;
+    uint32_t cbytes;
+    uint32_t wait_seq;
+    int32_t lspid;
+    int32_t lrpid;
     int64_t stime;
     int64_t rtime;
     int64_t ctime;
-    uint32_t wait_seq;
-    uint32_t reserved;
 };
 
 struct micros_sysv_registry {
@@ -111,7 +111,7 @@ struct micros_sysv_registry {
     uint32_t active_shm;
     uint32_t active_sem;
     uint32_t active_msg;
-    int64_t attached_pids[MICROS_SYSV_PROC_MAX];
+    int32_t attached_pids[MICROS_SYSV_PROC_MAX];
     struct micros_sysv_shm_entry shm[MICROS_SYSV_SHM_MAX];
     struct micros_sysv_sem_entry sem[MICROS_SYSV_SEM_MAX];
     struct micros_sysv_msg_entry msg[MICROS_SYSV_MSG_MAX];

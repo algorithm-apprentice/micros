@@ -88,7 +88,8 @@ static void sysv_cred_now(struct micros_sysv_cred *cred)
 {
     cred->euid = (uint32_t)geteuid();
     cred->egid = (uint32_t)getegid();
-    cred->pid = (int64_t)getpid();
+    cred->pid = (int32_t)getpid();
+    cred->reserved = 0U;
     cred->now_sec = (int64_t)time(NULL);
 }
 
@@ -101,7 +102,7 @@ static void sysv_copy_perm_out(const struct micros_sysv_perm *src, struct ipc_pe
     dst->mode = (mode_t)src->mode;
 }
 
-static void sysv_reg_add_pid_locked(struct micros_sysv_registry *r, int64_t pid)
+static void sysv_reg_add_pid_locked(struct micros_sysv_registry *r, int32_t pid)
 {
     for (size_t i = 0; i < MICROS_SYSV_PROC_MAX; ++i) {
         if (r->attached_pids[i] == pid) {
@@ -120,13 +121,13 @@ static void sysv_reg_add_pid_locked(struct micros_sysv_registry *r, int64_t pid)
 
 static uint32_t sysv_reg_remove_pid_and_prune_locked(
     struct micros_sysv_registry *r,
-    int64_t my_pid
+    int32_t my_pid
 )
 {
     uint32_t live = 0U;
 
     for (size_t i = 0; i < MICROS_SYSV_PROC_MAX; ++i) {
-        int64_t p = r->attached_pids[i];
+        int32_t p = r->attached_pids[i];
 
         if (p == 0) {
             continue;
@@ -148,7 +149,7 @@ static void sysv_atfork_child(void)
     if (sysv_reg != NULL) {
         sysv_spin_lock(&sysv_reg->lock);
         if (sysv_reg->magic == MICROS_SYSV_REG_MAGIC) {
-            sysv_reg_add_pid_locked(sysv_reg, (int64_t)getpid());
+            sysv_reg_add_pid_locked(sysv_reg, (int32_t)getpid());
             for (size_t i = 0; i < SYSV_ATTACH_MAX; ++i) {
                 if (sysv_attaches[i].in_use) {
                     struct micros_sysv_shm_entry *e =
@@ -337,7 +338,7 @@ static struct micros_sysv_registry *sysv_acquire_reg_locked(void)
                 sysv_spin_unlock(&sysv_local_lock);
                 continue;
             }
-            sysv_reg_add_pid_locked(r, (int64_t)getpid());
+            sysv_reg_add_pid_locked(r, (int32_t)getpid());
             sysv_reg = r;
             sysv_reg_ino = (uint64_t)st.st_ino;
             micros_posix_sysv_exit_hook = sysv_exit_cleanup;
@@ -1296,7 +1297,7 @@ int msgctl(int msqid, int cmd, struct msqid_ds *buf)
         e->perm.uid = (uint32_t)buf->msg_perm.uid;
         e->perm.gid = (uint32_t)buf->msg_perm.gid;
         e->perm.mode = (uint32_t)(buf->msg_perm.mode & 0777U);
-        e->qbytes = (uint64_t)buf->msg_qbytes;
+        e->qbytes = (uint32_t)buf->msg_qbytes;
         e->ctime = cred.now_sec;
         sysv_spin_unlock(&reg->lock);
         return 0;

@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <fenv.h>
 #include <fnmatch.h>
+#include <ftw.h>
 #include <iconv.h>
 #include <inttypes.h>
 #include <langinfo.h>
@@ -24,15 +25,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ipc.h>
 #include <sys/mman.h>
+#include <sys/msg.h>
 #include <sys/resource.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <syslog.h>
 #include <time.h>
 #include <unistd.h>
+#include <utmpx.h>
 #include <wchar.h>
 #include <wctype.h>
 #if defined(_POSIX_MESSAGE_PASSING) && _POSIX_MESSAGE_PASSING > 0
@@ -2776,6 +2783,556 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
     return true;
 }
 
+/* ---------- Workload 12: XSI Core (SysV IPC, ftw/nftw, syslog, utmpx) ---------- */
+
+union xsi_semun {
+    int val;
+    struct semid_ds *buf;
+    unsigned short *array;
+};
+
+struct xsi_msgbuf {
+    long mtype;
+    char mtext[32];
+};
+
+static int g_nftw_files;
+static int g_nftw_dp;
+static int g_nftw_sl;
+static int g_nftw_sln;
+static int g_nftw_order_ok;
+static int g_nftw_leaf_seen;
+static int g_nftw_chdir_ok;
+static int g_ftw_count;
+
+static int xsi_nftw_depth_cb(
+    const char *fpath,
+    const struct stat *sb,
+    int typeflag,
+    struct FTW *ftwbuf
+)
+{
+    const char *base = fpath + ftwbuf->base;
+
+    (void)sb;
+    if (typeflag == FTW_F) {
+        ++g_nftw_files;
+        if (strcmp(base, "leaf.txt") == 0 && ftwbuf->level == 2) {
+            g_nftw_leaf_seen = 1;
+        }
+    } else if (typeflag == FTW_DP) {
+        ++g_nftw_dp;
+        if (strcmp(base, "sub") == 0 && g_nftw_leaf_seen) {
+            g_nftw_order_ok = 1;
+        }
+    } else if (typeflag == FTW_SL) {
+        ++g_nftw_sl;
+    } else if (typeflag == FTW_SLN) {
+        ++g_nftw_sln;
+    }
+    return 0;
+}
+
+static int xsi_nftw_chdir_cb(
+    const char *fpath,
+    const struct stat *sb,
+    int typeflag,
+    struct FTW *ftwbuf
+)
+{
+    static char cb_cwd[256];
+    const char *base = fpath + ftwbuf->base;
+
+    (void)sb;
+    if (typeflag == FTW_F && strcmp(base, "leaf.txt") == 0) {
+        if (getcwd(cb_cwd, sizeof(cb_cwd)) != NULL && strstr(cb_cwd, "sub") != NULL
+            && access("leaf.txt", R_OK) == 0) {
+            g_nftw_chdir_ok = 1;
+        }
+    }
+    return 0;
+}
+
+static int xsi_ftw_cb(const char *fpath, const struct stat *sb, int typeflag)
+{
+    (void)fpath;
+    (void)sb;
+    if (typeflag == FTW_F || typeflag == FTW_D) {
+        ++g_ftw_count;
+    }
+    return 0;
+}
+
+static bool workload_xsi_sysv_sub(const char *scratch_dir)
+{
+    static char key_path[128];
+    int kfd;
+    key_t shm_key;
+    int shmid;
+    char *shm_ptr;
+    struct shmid_ds sds;
+    int semid;
+    int msqid;
+    pid_t child;
+    int st = 0;
+
+    if (snprintf(key_path, sizeof(key_path), "%s/conformance_sysv.key", scratch_dir) <= 0) {
+        return false;
+    }
+    (void)unlink(key_path);
+    kfd = open(key_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (kfd < 0) {
+        return false;
+    }
+    (void)close(kfd);
+
+    /* 1. SysV Shared Memory: ftok + shmget + shmat + fork + IPC_STAT + deferred IPC_RMID + shmdt */
+    shm_key = ftok(key_path, 'M');
+    if (shm_key == (key_t)-1) {
+        (void)unlink(key_path);
+        return false;
+    }
+    shmid = shmget(shm_key, 4096U, IPC_CREAT | IPC_EXCL | 0600);
+    if (shmid < 0) {
+        (void)unlink(key_path);
+        return false;
+    }
+    errno = 0;
+    if (shmget(shm_key, 4096U, IPC_CREAT | IPC_EXCL | 0600) != -1 || errno != EEXIST) {
+        (void)shmctl(shmid, IPC_RMID, NULL);
+        (void)unlink(key_path);
+        return false;
+    }
+    shm_ptr = (char *)shmat(shmid, NULL, 0);
+    if (shm_ptr == (void *)-1) {
+        (void)shmctl(shmid, IPC_RMID, NULL);
+        (void)unlink(key_path);
+        return false;
+    }
+    memcpy(shm_ptr, "sysv-shm-parent", 16);
+    if (shmctl(shmid, IPC_STAT, &sds) != 0 || sds.shm_segsz < 4096U || sds.shm_nattch != 1) {
+        (void)shmdt(shm_ptr);
+        (void)shmctl(shmid, IPC_RMID, NULL);
+        (void)unlink(key_path);
+        return false;
+    }
+    child = fork();
+    if (child < 0) {
+        (void)shmdt(shm_ptr);
+        (void)shmctl(shmid, IPC_RMID, NULL);
+        (void)unlink(key_path);
+        return false;
+    }
+    if (child == 0) {
+        if (memcmp(shm_ptr, "sysv-shm-parent", 16) != 0) {
+            _exit(2);
+        }
+        memcpy(shm_ptr, "sysv-shm-child!", 16);
+        if (shmdt(shm_ptr) != 0) {
+            _exit(3);
+        }
+        _exit(0);
+    }
+    while (waitpid(child, &st, 0) < 0 && errno == EINTR) {
+    }
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0 || memcmp(shm_ptr, "sysv-shm-child!", 16) != 0) {
+        (void)shmdt(shm_ptr);
+        (void)shmctl(shmid, IPC_RMID, NULL);
+        (void)unlink(key_path);
+        return false;
+    }
+    if (shmctl(shmid, IPC_STAT, &sds) != 0 || sds.shm_nattch != 1
+        || shmctl(shmid, IPC_RMID, NULL) != 0
+        || memcmp(shm_ptr, "sysv-shm-child!", 16) != 0
+        || shmdt(shm_ptr) != 0) {
+        (void)unlink(key_path);
+        return false;
+    }
+    (void)unlink(key_path);
+
+    /* 2. SysV Semaphores: semget + semctl(SETVAL/GETVAL/GETALL/IPC_STAT) + cross-process SEM_UNDO */
+    semid = semget(IPC_PRIVATE, 2, IPC_CREAT | 0600);
+    if (semid < 0) {
+        return false;
+    }
+    {
+        union xsi_semun arg;
+        unsigned short init_vals[2] = {1, 0};
+        unsigned short got_vals[2] = {0, 0};
+        struct semid_ds semds;
+
+        arg.array = init_vals;
+        if (semctl(semid, 0, SETALL, arg) != 0) {
+            (void)semctl(semid, 0, IPC_RMID);
+            return false;
+        }
+        arg.array = got_vals;
+        if (semctl(semid, 0, GETALL, arg) != 0 || got_vals[0] != 1 || got_vals[1] != 0
+            || semctl(semid, 0, GETVAL) != 1) {
+            (void)semctl(semid, 0, IPC_RMID);
+            return false;
+        }
+        arg.buf = &semds;
+        if (semctl(semid, 0, IPC_STAT, arg) != 0 || semds.sem_nsems != 2) {
+            (void)semctl(semid, 0, IPC_RMID);
+            return false;
+        }
+    }
+    child = fork();
+    if (child < 0) {
+        (void)semctl(semid, 0, IPC_RMID);
+        return false;
+    }
+    if (child == 0) {
+        struct sembuf ops[2] = {
+            {.sem_num = 0, .sem_op = -1, .sem_flg = SEM_UNDO},
+            {.sem_num = 1, .sem_op = 1, .sem_flg = 0},
+        };
+        if (semop(semid, ops, 2) != 0) {
+            _exit(4);
+        }
+        /* Exit holding sem 0 -> SEM_UNDO must automatically restore sem 0 to 1! */
+        _exit(0);
+    }
+    {
+        struct sembuf wait_child = {.sem_num = 1, .sem_op = -1, .sem_flg = 0};
+        struct sembuf try_sem0 = {.sem_num = 0, .sem_op = -1, .sem_flg = IPC_NOWAIT};
+
+        while (semop(semid, &wait_child, 1) != 0) {
+            if (errno != EINTR) {
+                (void)waitpid(child, NULL, 0);
+                (void)semctl(semid, 0, IPC_RMID);
+                return false;
+            }
+        }
+        while (waitpid(child, &st, 0) < 0 && errno == EINTR) {
+        }
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0 || semop(semid, &try_sem0, 1) != 0) {
+            (void)semctl(semid, 0, IPC_RMID);
+            return false;
+        }
+    }
+    if (semctl(semid, 0, IPC_RMID) != 0) {
+        return false;
+    }
+
+    /* 3. SysV Message Queues: msgget + msgsnd + msgrcv (msgtyp < 0, E2BIG, MSG_NOERROR, ENOMSG) */
+    msqid = msgget(IPC_PRIVATE, IPC_CREAT | 0600);
+    if (msqid < 0) {
+        return false;
+    }
+    child = fork();
+    if (child < 0) {
+        (void)msgctl(msqid, IPC_RMID, NULL);
+        return false;
+    }
+    if (child == 0) {
+        struct xsi_msgbuf m;
+
+        memset(&m, 0, sizeof(m));
+        m.mtype = 5;
+        memcpy(m.mtext, "five", 4);
+        if (msgsnd(msqid, &m, 4, 0) != 0) _exit(10);
+        m.mtype = 2;
+        memcpy(m.mtext, "two-msg", 7);
+        if (msgsnd(msqid, &m, 7, 0) != 0) _exit(11);
+        m.mtype = 9;
+        memcpy(m.mtext, "nine-long", 9);
+        if (msgsnd(msqid, &m, 9, 0) != 0) _exit(12);
+        _exit(0);
+    }
+    while (waitpid(child, &st, 0) < 0 && errno == EINTR) {
+    }
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        (void)msgctl(msqid, IPC_RMID, NULL);
+        return false;
+    }
+    {
+        struct msqid_ds mds;
+        struct xsi_msgbuf rm;
+        ssize_t n;
+
+        if (msgctl(msqid, IPC_STAT, &mds) != 0 || mds.msg_qnum != 3) {
+            (void)msgctl(msqid, IPC_RMID, NULL);
+            return false;
+        }
+        memset(&rm, 0, sizeof(rm));
+        n = msgrcv(msqid, &rm, sizeof(rm.mtext), -6, 0);
+        if (n != 7 || rm.mtype != 2 || memcmp(rm.mtext, "two-msg", 7) != 0) {
+            (void)msgctl(msqid, IPC_RMID, NULL);
+            return false;
+        }
+        errno = 0;
+        if (msgrcv(msqid, &rm, 4, 9, 0) != -1 || errno != E2BIG) {
+            (void)msgctl(msqid, IPC_RMID, NULL);
+            return false;
+        }
+        memset(&rm, 0, sizeof(rm));
+        n = msgrcv(msqid, &rm, 4, 9, MSG_NOERROR);
+        if (n != 4 || rm.mtype != 9 || memcmp(rm.mtext, "nine", 4) != 0) {
+            (void)msgctl(msqid, IPC_RMID, NULL);
+            return false;
+        }
+        memset(&rm, 0, sizeof(rm));
+        n = msgrcv(msqid, &rm, sizeof(rm.mtext), 0, 0);
+        if (n != 4 || rm.mtype != 5 || memcmp(rm.mtext, "five", 4) != 0) {
+            (void)msgctl(msqid, IPC_RMID, NULL);
+            return false;
+        }
+        errno = 0;
+        if (msgrcv(msqid, &rm, sizeof(rm.mtext), 0, IPC_NOWAIT) != -1 || errno != ENOMSG) {
+            (void)msgctl(msqid, IPC_RMID, NULL);
+            return false;
+        }
+    }
+    if (msgctl(msqid, IPC_RMID, NULL) != 0) {
+        return false;
+    }
+    return true;
+}
+
+static bool workload_xsi_ftw_syslog_utmpx_sub(const char *scratch_dir)
+{
+    static char root_dir[128];
+    static char sub_dir[128];
+    static char leaf_file[128];
+    static char sym_good[128];
+    static char sym_dead[128];
+    static char orig_cwd[256];
+    static char after_cwd[256];
+    int fd;
+
+    if (
+        snprintf(root_dir, sizeof(root_dir), "%s/conformance_ftw", scratch_dir) <= 0
+        || snprintf(sub_dir, sizeof(sub_dir), "%s/sub", root_dir) <= 0
+        || snprintf(leaf_file, sizeof(leaf_file), "%s/leaf.txt", sub_dir) <= 0
+        || snprintf(sym_good, sizeof(sym_good), "%s/link_leaf", sub_dir) <= 0
+        || snprintf(sym_dead, sizeof(sym_dead), "%s/dead_link", sub_dir) <= 0
+    ) {
+        return false;
+    }
+    (void)unlink(sym_good);
+    (void)unlink(sym_dead);
+    (void)unlink(leaf_file);
+    (void)rmdir(sub_dir);
+    (void)rmdir(root_dir);
+    if (mkdir(root_dir, 0755) != 0 || mkdir(sub_dir, 0755) != 0) {
+        (void)fprintf(stderr, "xsi_ftw mkdir fail errno=%d\n", errno);
+        goto ftw_fail;
+    }
+    fd = open(leaf_file, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0 || write_full_fd(fd, "ftw", 3) != 0) {
+        (void)fprintf(stderr, "xsi_ftw leaf fail fd=%d errno=%d\n", fd, errno);
+        if (fd >= 0) (void)close(fd);
+        goto ftw_fail;
+    }
+    (void)close(fd);
+    if (symlink("leaf.txt", sym_good) != 0 || symlink("/no/such/ftw_target", sym_dead) != 0) {
+        (void)fprintf(stderr, "xsi_ftw symlink fail errno=%d\n", errno);
+        goto ftw_fail;
+    }
+
+    /* 1. nftw(FTW_DEPTH | FTW_PHYS) + nftw(0) FTW_SLN + nftw(FTW_CHDIR) + ftw() */
+    g_nftw_files = 0;
+    g_nftw_dp = 0;
+    g_nftw_sl = 0;
+    g_nftw_sln = 0;
+    g_nftw_order_ok = 0;
+    g_nftw_leaf_seen = 0;
+    if (nftw(root_dir, xsi_nftw_depth_cb, 2, FTW_DEPTH | FTW_PHYS) != 0
+        || g_nftw_files != 1 || g_nftw_dp != 2 || g_nftw_sl != 2 || !g_nftw_order_ok) {
+        (void)fprintf(
+            stderr, "xsi_ftw step1 fail f=%d dp=%d sl=%d ord=%d\n",
+            g_nftw_files, g_nftw_dp, g_nftw_sl, g_nftw_order_ok
+        );
+        goto ftw_fail;
+    }
+    g_nftw_files = 0;
+    g_nftw_sln = 0;
+    if (nftw(root_dir, xsi_nftw_depth_cb, 2, 0) != 0 || g_nftw_files != 2 || g_nftw_sln != 1) {
+        (void)fprintf(
+            stderr, "xsi_ftw step2 fail f=%d sln=%d\n", g_nftw_files, g_nftw_sln
+        );
+        goto ftw_fail;
+    }
+    if (getcwd(orig_cwd, sizeof(orig_cwd)) == NULL) {
+        (void)fprintf(stderr, "xsi_ftw step3a fail errno=%d\n", errno);
+        goto ftw_fail;
+    }
+    g_nftw_chdir_ok = 0;
+    if (nftw(root_dir, xsi_nftw_chdir_cb, 2, FTW_CHDIR | FTW_PHYS) != 0 || !g_nftw_chdir_ok) {
+        (void)fprintf(stderr, "xsi_ftw step3b fail ok=%d errno=%d\n", g_nftw_chdir_ok, errno);
+        goto ftw_fail;
+    }
+    if (getcwd(after_cwd, sizeof(after_cwd)) == NULL || strcmp(orig_cwd, after_cwd) != 0) {
+        (void)fprintf(stderr, "xsi_ftw step3c fail orig=%s after=%s\n", orig_cwd, after_cwd);
+        goto ftw_fail;
+    }
+    g_ftw_count = 0;
+    if (ftw(root_dir, xsi_ftw_cb, 2) != 0 || g_ftw_count < 3) {
+        (void)fprintf(stderr, "xsi_ftw step4 fail cnt=%d\n", g_ftw_count);
+        goto ftw_fail;
+    }
+    (void)unlink(sym_good);
+    (void)unlink(sym_dead);
+    (void)unlink(leaf_file);
+    (void)rmdir(sub_dir);
+    (void)rmdir(root_dir);
+
+    /* 2. syslog (<syslog.h>): openlog, setlogmask, %m formatting, closelog */
+    {
+        int prev_mask;
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+        static char log_path[128];
+        static char log_buf[512];
+
+        if (snprintf(log_path, sizeof(log_path), "%s/conformance_syslog.log", scratch_dir) <= 0) {
+            return false;
+        }
+        (void)unlink(log_path);
+        (void)setenv("MICROS_SYSLOG_PATH", log_path, 1);
+#endif
+        openlog("conftest", LOG_PID | LOG_NDELAY, LOG_USER);
+        prev_mask = setlogmask(LOG_UPTO(LOG_ERR));
+        if (prev_mask == 0) {
+            closelog();
+            return false;
+        }
+        errno = ENOENT;
+        syslog(LOG_INFO, "filtered-out-msg");
+        errno = ENOENT;
+        syslog(LOG_ERR, "kept-err=%d msg=%m", 42);
+        (void)setlogmask(prev_mask);
+        closelog();
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+        {
+            int lfd = open(log_path, O_RDONLY);
+            ssize_t n = lfd >= 0 ? read(lfd, log_buf, sizeof(log_buf) - 1U) : -1;
+
+            if (lfd >= 0) (void)close(lfd);
+            (void)unlink(log_path);
+            (void)unsetenv("MICROS_SYSLOG_PATH");
+            if (n <= 0) {
+                (void)fprintf(stderr, "xsi_syslog read fail n=%ld\n", (long)n);
+                return false;
+            }
+            log_buf[n] = '\0';
+            if (strstr(log_buf, "conftest[") == NULL
+                || strstr(log_buf, "kept-err=42") == NULL
+                || strstr(log_buf, "filtered-out-msg") != NULL) {
+                (void)fprintf(stderr, "xsi_syslog content fail: %s\n", log_buf);
+                return false;
+            }
+        }
+#endif
+    }
+
+    /* 3. utmpx (<utmpx.h>): setutxent, pututxline, getutxid, getutxline, getutxent, endutxent */
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+    {
+        static char utx_path[128];
+        struct utmpx rec;
+        struct utmpx query;
+        struct utmpx *got;
+        int count = 0;
+
+        if (snprintf(utx_path, sizeof(utx_path), "%s/conformance_utmpx.db", scratch_dir) <= 0) {
+            return false;
+        }
+        (void)unlink(utx_path);
+        (void)setenv("MICROS_UTMPX_PATH", utx_path, 1);
+        setutxent();
+
+        memset(&rec, 0, sizeof(rec));
+        rec.ut_type = BOOT_TIME;
+        memcpy(rec.ut_id, "boot", 4);
+        rec.ut_tv.tv_sec = 1000;
+        if (pututxline(&rec) == NULL) {
+            (void)fprintf(stderr, "xsi_utmpx put1 fail errno=%d\n", errno);
+            endutxent();
+            (void)unlink(utx_path);
+            (void)unsetenv("MICROS_UTMPX_PATH");
+            return false;
+        }
+
+        memset(&rec, 0, sizeof(rec));
+        rec.ut_type = USER_PROCESS;
+        memcpy(rec.ut_id, "p001", 4);
+        memcpy(rec.ut_user, "alice", 5);
+        memcpy(rec.ut_line, "pts/0", 5);
+        rec.ut_pid = getpid();
+        rec.ut_tv.tv_sec = 1005;
+        if (pututxline(&rec) == NULL) {
+            (void)fprintf(stderr, "xsi_utmpx put2 fail errno=%d\n", errno);
+            endutxent();
+            (void)unlink(utx_path);
+            (void)unsetenv("MICROS_UTMPX_PATH");
+            return false;
+        }
+
+        setutxent();
+        memset(&query, 0, sizeof(query));
+        query.ut_type = USER_PROCESS;
+        memcpy(query.ut_id, "p001", 4);
+        got = getutxid(&query);
+        if (got == NULL || strcmp(got->ut_user, "alice") != 0 || got->ut_pid != getpid()) {
+            (void)fprintf(stderr, "xsi_utmpx getid fail got=%p\n", (void *)got);
+            endutxent();
+            (void)unlink(utx_path);
+            (void)unsetenv("MICROS_UTMPX_PATH");
+            return false;
+        }
+
+        /* Also exercise getutxline on pts/0 before transitioning to DEAD_PROCESS. */
+        setutxent();
+        memset(&query, 0, sizeof(query));
+        memcpy(query.ut_line, "pts/0", 5);
+        got = getutxline(&query);
+        if (got == NULL || strcmp(got->ut_user, "alice") != 0) {
+            (void)fprintf(stderr, "xsi_utmpx getline fail got=%p\n", (void *)got);
+            endutxent();
+            (void)unlink(utx_path);
+            (void)unsetenv("MICROS_UTMPX_PATH");
+            return false;
+        }
+
+        /* Update record in-place via pututxline -> DEAD_PROCESS, verify count stays 2! */
+        rec.ut_type = DEAD_PROCESS;
+        if (pututxline(&rec) == NULL) {
+            (void)fprintf(stderr, "xsi_utmpx put3 fail errno=%d\n", errno);
+            endutxent();
+            (void)unlink(utx_path);
+            (void)unsetenv("MICROS_UTMPX_PATH");
+            return false;
+        }
+        setutxent();
+        while (getutxent() != NULL) {
+            ++count;
+        }
+        endutxent();
+        (void)unlink(utx_path);
+        (void)unsetenv("MICROS_UTMPX_PATH");
+        if (count != 2) {
+            (void)fprintf(stderr, "xsi_utmpx count fail=%d\n", count);
+            return false;
+        }
+    }
+#else
+    setutxent();
+    (void)getutxent();
+    endutxent();
+#endif
+    return true;
+
+ftw_fail:
+    (void)unlink(sym_good);
+    (void)unlink(sym_dead);
+    (void)unlink(leaf_file);
+    (void)rmdir(sub_dir);
+    (void)rmdir(root_dir);
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     const char *scratch_dir = getenv("TMPDIR");
@@ -2841,6 +3398,14 @@ int main(int argc, char **argv)
     }
     if (!workload_spawn_sub(self_path, scratch_dir)) {
         (void)fprintf(stderr, "workload_spawn_sub failed\n");
+        return 1;
+    }
+    if (!workload_xsi_sysv_sub(scratch_dir)) {
+        (void)fprintf(stderr, "workload_xsi_sysv_sub failed\n");
+        return 1;
+    }
+    if (!workload_xsi_ftw_syslog_utmpx_sub(scratch_dir)) {
+        (void)fprintf(stderr, "workload_xsi_ftw_syslog_utmpx_sub failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");

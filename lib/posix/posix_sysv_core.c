@@ -643,7 +643,7 @@ int micros_sysv_msgsnd_try(
     ring->used_bytes += (uint32_t)msgsz;
     ++ring->msg_count;
     ++e->qnum;
-    e->cbytes += msgsz;
+    e->cbytes += (uint32_t)msgsz;
     e->lspid = cred->pid;
     e->stime = cred->now_sec;
     __atomic_fetch_add(&e->wait_seq, 1U, __ATOMIC_RELEASE);
