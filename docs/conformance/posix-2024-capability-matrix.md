@@ -10,11 +10,11 @@ and verified automatically by `tools/check_posix_conformance.py` and
 - Target architecture: `riscv64 (RV64IMAC, Sv39, single hart, QEMU virt + OpenSBI)`
 - Governing ADR: [ADR-0203](../adr/0203-posix-2024-libintl-message-utilities-and-complete-conformance.md)
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
-- `_XOPEN_UNIX` claimed: `no`
-- System interface families verified: `27`
-- Claimed POSIX option groups verified: `32` (`32` complete, `0` subprofile)
+- `_XOPEN_UNIX` claimed: `yes`
+- System interface families verified: `28`
+- Claimed POSIX option groups verified: `34` (`34` complete, `0` subprofile)
 - Mandatory Base rows marked `not_yet_implemented`: `0`
-- Optional / XSI / conditional / future rows documented: `9`
+- Optional / XSI / conditional / future rows documented: `8`
 - Staged-omission manifest (`SOM-01`..`SOM-28`): `28/28` complete (`SOM-28`: `complete`)
 
 ## Claimed Feature-Test Macros and `sysconf()` Profile
@@ -55,6 +55,9 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `_POSIX_MEMLOCK_RANGE` | `202405L` | `_SC_MEMLOCK_RANGE` | Claimed |
 | `_POSIX_V8_LP64_OFF64` | `1` | `_SC_V8_LP64_OFF64` | Claimed |
 | `_POSIX_V8_LPBIG_OFFBIG` | `1` | `_SC_V8_LPBIG_OFFBIG` | Claimed |
+| `_XOPEN_VERSION` | `800L` | `_SC_XOPEN_VERSION` | Claimed |
+| `_XOPEN_UNIX` | `1` | `_SC_XOPEN_UNIX` | Claimed |
+| `_XOPEN_CRYPT` | `1` | `_SC_XOPEN_CRYPT` | Claimed |
 | `_POSIX_PRIORITIZED_IO` | `(-1)` | `_SC_PRIORITIZED_IO` | Explicitly unclaimed (`-1`) |
 | `_POSIX_RAW_SOCKETS` | `(-1)` | `_SC_RAW_SOCKETS` | Explicitly unclaimed (`-1`) |
 | `_POSIX_IPV6` | `(-1)` | `_SC_IPV6` | Explicitly unclaimed (`-1`) |
@@ -92,6 +95,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-SI-24` | POSIX.1-2024 Issue 8 Message Localization (<libintl.h>), Signal Printing, Suboption Parsing, strftime_l, and V8 Programming-Environment Configuration | `posix_mandatory` | `SOM-17`, `SOM-20`, `SOM-28` | ADR-0203 | `libintl.h`, `signal.h`, `time.h`, `stdlib.h`, `unistd.h` | `posix-libintl`, `posix-lang-utils` | `test-qemu-posix-lang-utils` |
 | `POSIX-SI-25` | POSIX.1-2024 Optional System Option Groups: Spawn (<spawn.h>), Synchronized I/O (SIO), Memory Locking (ML/MLR), and Per-PID/Per-Thread CPU-Time Clocks (CPT/TCT) | `posix_optional` | `SOM-17`, `SOM-28` | ADR-0211 | `spawn.h`, `fcntl.h`, `unistd.h`, `sys/mman.h`, `time.h`, `pthread.h` | `posix-spawn`, `thread-control`, `pm-coordinator`, `vfs-mfs`, `vm-dynamic`, `posix-conformance-workload` | `test-qemu-posix-conformance`, `test-qemu-aio` |
 | `POSIX-SI-26` | XSI Core System Interfaces: System V IPC (<sys/ipc.h>, <sys/shm.h>, <sys/sem.h>, <sys/msg.h>), File Tree Walk (<ftw.h>), System Logging (<syslog.h>), and User Accounting (<utmpx.h>) | `xsi_extension` | `SOM-17`, `SOM-28` | ADR-0212 | `sys/types.h`, `sys/ipc.h`, `sys/shm.h`, `sys/sem.h`, `sys/msg.h`, `ftw.h`, `syslog.h`, `utmpx.h` | `posix-xsi`, `posix-conformance-workload` | `test-qemu-posix-conformance` |
+| `POSIX-SI-27` | Complete XSI System Interfaces (_XOPEN_UNIX): Database (<ndbm.h>), Search Tables (<search.h>), Formatted Diagnostics (<fmtmsg.h>), Pathname Manipulation (<libgen.h>), Salted crypt, *rand48/random/a64l, strptime/getdate, Bessel Functions, and lockf/swab/ffsl/ffsll | `xsi_extension` | `SOM-17`, `SOM-28` | ADR-0217 | `ndbm.h`, `search.h`, `fmtmsg.h`, `libgen.h`, `unistd.h`, `stdlib.h`, `time.h`, `math.h`, `strings.h` | `posix-xsi`, `posix-conformance-workload` | `test-qemu-posix-conformance`, `test-qemu-math`, `test-qemu-os-full` |
 | `POSIX-EXT-01` | Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo) | `minix_posix_extension` | `SOM-21`, `SOM-22`, `SOM-26`, `SOM-27` | ADR-0183, ADR-0184, ADR-0185 | `sys/ptrace.h`, `sys/reboot.h`, `sys/sysinfo.h`, `stdlib.h`, `unistd.h` | `load-accounting`, `pm-coordinator`, `rs-core`, `sched-core`, `vfs-core`, `posix-libc` | `test-qemu-ptrace-coredump`, `test-qemu-shutdown`, `test-qemu-sysinfo` |
 
 ## Claimed POSIX.1-2024 Option Groups
@@ -130,6 +134,8 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `SPN` | `_POSIX_SPAWN` | `_SC_SPAWN` | `complete` | none | ADR-0211 | `posix_spawn`, `posix_spawnp`, `posix_spawnattr_init`, `posix_spawnattr_setflags`, `posix_spawn_file_actions_addopen`, `posix_spawn_file_actions_adddup2`, `posix_spawn_file_actions_addclose`, `posix_spawn_file_actions_addchdir`, `posix_spawn_file_actions_addfchdir`, `POSIX_SPAWN_SETSID` | `test-qemu-posix-conformance` |
 | `ML` | `_POSIX_MEMLOCK` | `_SC_MEMLOCK` | `complete` | none | ADR-0211 | `MCL_CURRENT`, `MCL_FUTURE`, `mlockall`, `munlockall` | `test-qemu-posix-conformance` |
 | `MLR` | `_POSIX_MEMLOCK_RANGE` | `_SC_MEMLOCK_RANGE` | `complete` | none | ADR-0211 | `mlock`, `munlock` | `test-qemu-posix-conformance` |
+| `XSI` | `_XOPEN_UNIX` | `_SC_XOPEN_UNIX` | `complete` | none | ADR-0212, ADR-0217 | `_XOPEN_UNIX`, `_XOPEN_VERSION`, `dbm_open`, `hsearch`, `tsearch`, `fmtmsg`, `basename`, `dirname`, `lockf`, `swab` | `test-qemu-posix-conformance`, `test-qemu-math`, `test-qemu-os-full` |
+| `XSI_CRYPT` | `_XOPEN_CRYPT` | `_SC_XOPEN_CRYPT` | `complete` | none | ADR-0217 | `_XOPEN_CRYPT`, `crypt` | `test-qemu-os-full` |
 
 ## Shell and Utilities Surface
 
@@ -153,7 +159,6 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `OPT-02` | `unclaimed_optional` | Typed Memory Objects (TYM) | Optional IEEE Std 1003.1-2024 Option Group TYM (_POSIX_TYPED_MEMORY_OBJECTS = -1); POSIX Spawn (SPN) and Memory Locking (ML, MLR) are claimed and verified per ADR-0211 |
 | `OPT-03` | `unclaimed_optional` | IPv6 Socket Transport and Raw Sockets | Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (implemented and verified via isolated user-space NET service in ADR-0206, ADR-0207, net-core, net-model, vfs-net, test-qemu-net, and unified 8-service test-qemu-os-full; _POSIX_IPV6 = -1 and _POSIX_RAW_SOCKETS = -1 remain unclaimed in the default 6-service loopback-only conformance image) |
 | `OPT-05` | `unclaimed_optional` | Remaining Optional Batch Utility (uucp) | Optional IEEE Std 1003.1-2024 obsolete batch utility uucp; Software Development (SD), C-Language Development (CD), and User Portability (UP) utilities are implemented and self-hosting verified: make/vi/ex in /bin/dutils (ADR-0213, POSIX-UT-06), native RISC-V64 C17 compiler /bin/c17 + /bin/cc + /lib/crt0.elf (ADR-0215, POSIX-UT-07), and lex/yacc in /bin/lyutils (ADR-0216, POSIX-UT-08) |
-| `XSI-01` | `unclaimed_xsi` | Remaining X/Open System Interfaces (_XOPEN_UNIX, <ndbm.h>, <fmtmsg.h>, <search.h>, crypt) | Optional XSI extension profile (_XOPEN_UNIX not defined); core XSI headers (<sys/ipc.h>, <sys/shm.h>, <sys/sem.h>, <sys/msg.h>, <ftw.h>, <syslog.h>, <utmpx.h>) are implemented and verified per ADR-0212 (POSIX-SI-26) |
 | `COND-01` | `conditionally_inapplicable` | Complex Arithmetic (<complex.h>) | Conditionally optional per ISO C17 __STDC_NO_COMPLEX__ and IEEE Std 1003.1-2024 |
 | `COND-02` | `conditionally_inapplicable` | Strict IEC 60559 Floating-Point Semantics (ISO C Annex F) | Conditionally optional per ISO C17 / IEEE Std 1003.1-2024 when __STDC_IEC_559__ is not defined |
 | `COND-03` | `conditionally_inapplicable` | ISO C11/C17 Threads (<threads.h>) | Conditionally optional per ISO C17 __STDC_NO_THREADS__ (defined as 1); POSIX <pthread.h> is complete |
@@ -212,7 +217,7 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-14` | `complete` | ADR-0155, ADR-0158, ADR-0175 | `vm-core`, `vm-dynamic`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-mfs-root`, `test-qemu-posix-conformance` |
 | `SOM-15` | `complete` | ADR-0176 | `posix-libc`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
 | `SOM-16` | `complete` | ADR-0178, ADR-0202, ADR-0203, ADR-0206 | `vfs-core`, `vfs-net`, `net-control`, `net-core`, `net-model`, `posix-libc`, `posix-conformance-workload` | `test-qemu-sockets`, `test-qemu-net`, `test-qemu-rt-signals`, `test-qemu-posix-lang-utils`, `test-qemu-posix-conformance` |
-| `SOM-17` | `complete` | ADR-0164, ADR-0167, ADR-0174, ADR-0175, ADR-0176, ADR-0177, ADR-0178, ADR-0183, ADR-0184, ADR-0185, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201, ADR-0202, ADR-0203, ADR-0211, ADR-0212 | `posix-libc`, `posix-sysdb`, `posix-dlfcn`, `posix-math`, `posix-time`, `posix-wchar-iconv`, `posix-wstdio`, `posix-libintl`, `posix-wordexp`, `posix-scanf`, `posix-issue8`, `posix-spawn`, `posix-xsi`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-dlfcn`, `test-qemu-math`, `test-qemu-rt-signals`, `test-qemu-aio`, `test-qemu-posix-lang-utils`, `test-qemu-posix-conformance` |
+| `SOM-17` | `complete` | ADR-0164, ADR-0167, ADR-0174, ADR-0175, ADR-0176, ADR-0177, ADR-0178, ADR-0183, ADR-0184, ADR-0185, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201, ADR-0202, ADR-0203, ADR-0211, ADR-0212, ADR-0217 | `posix-libc`, `posix-sysdb`, `posix-dlfcn`, `posix-math`, `posix-time`, `posix-wchar-iconv`, `posix-wstdio`, `posix-libintl`, `posix-wordexp`, `posix-scanf`, `posix-issue8`, `posix-spawn`, `posix-xsi`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-dlfcn`, `test-qemu-math`, `test-qemu-rt-signals`, `test-qemu-aio`, `test-qemu-posix-lang-utils`, `test-qemu-posix-conformance`, `test-qemu-os-full` |
 | `SOM-18` | `complete` | ADR-0165, ADR-0186, ADR-0196 | `posix-shell` | `test-qemu-posix-shell` |
 | `SOM-19` | `complete` | ADR-0166, ADR-0185, ADR-0187, ADR-0196, ADR-0197, ADR-0203, ADR-0213, ADR-0215, ADR-0216 | `posix-utils`, `posix-ext-utils`, `posix-lang-utils`, `posix-base-utils`, `posix-dev-utils`, `posix-c17`, `posix-lex-yacc` | `test-qemu-posix-utils`, `test-qemu-posix-ext-utils`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-posix-dev-utils`, `test-qemu-sysinfo`, `test-qemu-os-full` |
 | `SOM-20` | `complete` | ADR-0167, ADR-0195, ADR-0203 | `posix-sysdb`, `posix-wchar-iconv`, `posix-libintl` | `test-qemu-posix-libc`, `test-qemu-posix-lang-utils`, `test-qemu-posix-conformance` |
@@ -223,4 +228,4 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-25` | `complete` | ADR-0182 | `grant-ext`, `user-runtime` | `test-qemu-grant-ext` |
 | `SOM-26` | `complete` | ADR-0183 | `kernel-objects`, `scheduler-core`, `vfs-core`, `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-ptrace-coredump` |
 | `SOM-27` | `complete` | ADR-0184 | `pm-lifecycle`, `pm-coordinator`, `vfs-core`, `vfs-service-core`, `vfs-mfs`, `rs-core`, `posix-libc` | `test-qemu-shutdown` |
-| `SOM-28` | `complete` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201, ADR-0202, ADR-0203, ADR-0211, ADR-0212, ADR-0213, ADR-0215, ADR-0216 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils`, `posix-dev-utils`, `posix-c17`, `posix-lex-yacc`, `posix-wordexp`, `posix-scanf`, `posix-wstdio`, `posix-libintl`, `posix-issue8`, `posix-spawn`, `posix-xsi`, `posix-dlfcn` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-posix-dev-utils`, `test-qemu-os-full`, `test-qemu-mfs-root`, `test-qemu-rt-signals`, `test-qemu-dlfcn`, `test-qemu-aio`, `test-qemu-posix-libc`, `test-qemu-math` |
+| `SOM-28` | `complete` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201, ADR-0202, ADR-0203, ADR-0211, ADR-0212, ADR-0213, ADR-0215, ADR-0216, ADR-0217 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils`, `posix-dev-utils`, `posix-c17`, `posix-lex-yacc`, `posix-wordexp`, `posix-scanf`, `posix-wstdio`, `posix-libintl`, `posix-issue8`, `posix-spawn`, `posix-xsi`, `posix-dlfcn` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-posix-dev-utils`, `test-qemu-os-full`, `test-qemu-mfs-root`, `test-qemu-rt-signals`, `test-qemu-dlfcn`, `test-qemu-aio`, `test-qemu-posix-libc`, `test-qemu-math` |
