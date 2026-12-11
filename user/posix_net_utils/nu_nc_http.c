@@ -1,0 +1,565 @@
+#include "user/posix_net_utils/nu_core.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static bool nu_write_all_fd(int fd, const uint8_t *buf, size_t len)
+{
+    size_t off = 0U;
+    while (off < len) {
+        ssize_t w = write(fd, buf + off, len - off);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (w == 0) return false;
+        off += (size_t)w;
+    }
+    return true;
+}
+
+static bool nu_send_all_sock(int sock, const uint8_t *buf, size_t len)
+{
+    size_t off = 0U;
+    while (off < len) {
+        ssize_t w = send(sock, buf + off, len - off, 0);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (w == 0) return false;
+        off += (size_t)w;
+    }
+    return true;
+}
+
+static int nu_connect_host_port(int family, int socktype, const char *host, const char *port)
+{
+    struct addrinfo hints;
+    struct addrinfo *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = family;
+    hints.ai_socktype = socktype;
+
+    int gai = getaddrinfo(host, port, &hints, &res);
+    if (gai != 0 || res == NULL) {
+        (void)fprintf(stderr, "resolve %s:%s failed: %s\n", host, port, gai_strerror(gai));
+        return -1;
+    }
+
+    int sock = -1;
+    for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+        if (ai->ai_family != AF_INET && ai->ai_family != AF_INET6) continue;
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) continue;
+        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {
+            sock = fd;
+            break;
+        }
+        (void)close(fd);
+    }
+    freeaddrinfo(res);
+    return sock;
+}
+
+static int nu_relay_tcp(int sock, uint32_t timeout_s)
+{
+    uint8_t *buf = (uint8_t *)malloc(2048U);
+    if (buf == NULL) {
+        return 1;
+    }
+    bool stdin_open = true;
+    bool sock_open = true;
+    int poll_ms = timeout_s > 0U ? (int)(timeout_s * 1000U) : -1;
+    int rc = 0;
+
+    while (sock_open) {
+        struct pollfd pfds[2];
+        nfds_t nfds = 0U;
+        int idx_in = -1;
+        int idx_sock = -1;
+
+        if (stdin_open) {
+            idx_in = (int)nfds;
+            pfds[nfds++] = (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
+        }
+        idx_sock = (int)nfds;
+        pfds[nfds++] = (struct pollfd){.fd = sock, .events = POLLIN, .revents = 0};
+
+        int pr = poll(pfds, nfds, poll_ms);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            rc = 1;
+            break;
+        }
+        if (pr == 0) {
+            break;
+        }
+
+        if (idx_in >= 0 && (pfds[idx_in].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            ssize_t got = read(STDIN_FILENO, buf, 2048U);
+            if (got <= 0) {
+                stdin_open = false;
+                (void)shutdown(sock, SHUT_WR);
+            } else if (!nu_send_all_sock(sock, buf, (size_t)got)) {
+                rc = 1;
+                break;
+            }
+        }
+        if (idx_sock >= 0 && (pfds[idx_sock].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            ssize_t got = recv(sock, buf, 2048U, 0);
+            if (got <= 0) {
+                sock_open = false;
+            } else if (!nu_write_all_fd(STDOUT_FILENO, buf, (size_t)got)) {
+                rc = 1;
+                break;
+            }
+        }
+    }
+    free(buf);
+    return rc;
+}
+
+int nu_cmd_nc(int argc, char **argv)
+{
+    int family = AF_UNSPEC;
+    bool opt_udp = false;
+    bool opt_listen = false;
+    uint32_t timeout_s = 3U;
+    const char *pos[2] = {NULL, NULL};
+    int pos_cnt = 0;
+
+    for (int i = 1; i < argc; ++i) {
+        const char *a = argv[i];
+        if (strcmp(a, "-4") == 0) family = AF_INET;
+        else if (strcmp(a, "-6") == 0) family = AF_INET6;
+        else if (strcmp(a, "-u") == 0) opt_udp = true;
+        else if (strcmp(a, "-l") == 0) opt_listen = true;
+        else if (strcmp(a, "-w") == 0) {
+            if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 300U, &timeout_s)) {
+                (void)fprintf(stderr, "nc: invalid -w timeout\n");
+                return 1;
+            }
+        } else if (strcmp(a, "--") == 0) {
+            while (++i < argc && pos_cnt < 2) pos[pos_cnt++] = argv[i];
+            break;
+        } else if (a[0] == '-' && a[1] != '\0') {
+            (void)fprintf(stderr, "nc: unknown option '%s'\n", a);
+            return 1;
+        } else if (pos_cnt < 2) {
+            pos[pos_cnt++] = a;
+        } else {
+            (void)fprintf(stderr, "nc: too many arguments\n");
+            return 1;
+        }
+    }
+
+    const char *host = NULL;
+    const char *port = NULL;
+    if (opt_listen) {
+        if (pos_cnt == 1) {
+            port = pos[0];
+        } else if (pos_cnt == 2) {
+            host = pos[0];
+            port = pos[1];
+        } else {
+            (void)fprintf(stderr, "usage: nc [-4|-6] [-u] [-l] [-w sec] [host] port\n");
+            return 1;
+        }
+    } else {
+        if (pos_cnt != 2) {
+            (void)fprintf(stderr, "usage: nc [-4|-6] [-u] [-l] [-w sec] [host] port\n");
+            return 1;
+        }
+        host = pos[0];
+        port = pos[1];
+    }
+
+    uint32_t port_num = 0U;
+    if (!nu_parse_u32_range(port, 1U, 65535U, &port_num)) {
+        (void)fprintf(stderr, "nc: invalid port '%s'\n", port);
+        return 1;
+    }
+
+    int socktype = opt_udp ? SOCK_DGRAM : SOCK_STREAM;
+    if (opt_listen) {
+        struct addrinfo hints;
+        struct addrinfo *res = NULL;
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = (family == AF_UNSPEC) ? AF_INET : family;
+        hints.ai_socktype = socktype;
+        hints.ai_flags = AI_PASSIVE;
+
+        int gai = getaddrinfo(host, port, &hints, &res);
+        if (gai != 0 || res == NULL) {
+            (void)fprintf(stderr, "nc: bind resolve failed: %s\n", gai_strerror(gai));
+            return 1;
+        }
+        int lfd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+        int one = 1;
+        if (lfd < 0
+            || setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, (socklen_t)sizeof(one)) != 0
+            || bind(lfd, res->ai_addr, res->ai_addrlen) != 0) {
+            (void)fprintf(stderr, "nc: bind failed: %s\n", strerror(errno));
+            if (lfd >= 0) (void)close(lfd);
+            freeaddrinfo(res);
+            return 1;
+        }
+        freeaddrinfo(res);
+
+        if (!opt_udp) {
+            if (listen(lfd, 4) != 0) {
+                (void)fprintf(stderr, "nc: listen failed: %s\n", strerror(errno));
+                (void)close(lfd);
+                return 1;
+            }
+            struct pollfd lpfd = {.fd = lfd, .events = POLLIN, .revents = 0};
+            if (poll(&lpfd, 1U, (int)(timeout_s * 1000U)) <= 0) {
+                (void)close(lfd);
+                return 1;
+            }
+            int cfd = accept(lfd, NULL, NULL);
+            (void)close(lfd);
+            if (cfd < 0) {
+                return 1;
+            }
+            int rc = nu_relay_tcp(cfd, timeout_s);
+            (void)close(cfd);
+            return rc;
+        }
+
+        uint8_t *ubuf = (uint8_t *)malloc(2048U);
+        if (ubuf == NULL) {
+            (void)close(lfd);
+            return 1;
+        }
+        struct pollfd upfd = {.fd = lfd, .events = POLLIN, .revents = 0};
+        int rc = 0;
+        if (poll(&upfd, 1U, (int)(timeout_s * 1000U)) > 0) {
+            ssize_t got = recv(lfd, ubuf, 2048U, 0);
+            if (got > 0 && !nu_write_all_fd(STDOUT_FILENO, ubuf, (size_t)got)) {
+                rc = 1;
+            }
+        }
+        free(ubuf);
+        (void)close(lfd);
+        return rc;
+    }
+
+    int sock = nu_connect_host_port(family, socktype, host, port);
+    if (sock < 0) {
+        (void)fprintf(stderr, "nc: connect %s:%s failed: %s\n", host, port, strerror(errno));
+        return 1;
+    }
+
+    if (!opt_udp) {
+        int rc = nu_relay_tcp(sock, timeout_s);
+        (void)close(sock);
+        return rc;
+    }
+
+    /* UDP client: read datagram(s) from stdin, send, and collect replies until timeout. */
+    uint8_t *ubuf = (uint8_t *)malloc(2048U);
+    if (ubuf == NULL) {
+        (void)close(sock);
+        return 1;
+    }
+    int rc = 0;
+    for (;;) {
+        ssize_t n = read(STDIN_FILENO, ubuf, 1400U);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            rc = 1;
+            break;
+        }
+        if (n == 0) break;
+        if (send(sock, ubuf, (size_t)n, 0) != n) {
+            rc = 1;
+            break;
+        }
+        struct pollfd pfd = {.fd = sock, .events = POLLIN, .revents = 0};
+        if (poll(&pfd, 1U, (int)(timeout_s * 1000U)) > 0 && (pfd.revents & POLLIN) != 0) {
+            ssize_t got = recv(sock, ubuf, 2048U, 0);
+            if (got > 0 && !nu_write_all_fd(STDOUT_FILENO, ubuf, (size_t)got)) {
+                rc = 1;
+                break;
+            }
+        }
+    }
+    free(ubuf);
+    (void)close(sock);
+    return rc;
+}
+
+static const char *find_header_end(const char *buf, size_t len, size_t *delim_len_out)
+{
+    for (size_t i = 0U; i < len; ++i) {
+        if (i + 3U < len && buf[i] == '\r' && buf[i + 1U] == '\n'
+            && buf[i + 2U] == '\r' && buf[i + 3U] == '\n') {
+            *delim_len_out = 4U;
+            return buf + i;
+        }
+        if (i + 1U < len && buf[i] == '\n' && buf[i + 1U] == '\n') {
+            *delim_len_out = 2U;
+            return buf + i;
+        }
+    }
+    return NULL;
+}
+
+int nu_cmd_httpget(int argc, char **argv)
+{
+    int family = AF_UNSPEC;
+    bool opt_headers = false;
+    const char *out_path = NULL;
+    uint32_t timeout_s = 5U;
+    const char *url_str = NULL;
+
+    for (int i = 1; i < argc; ++i) {
+        const char *a = argv[i];
+        if (strcmp(a, "-4") == 0) family = AF_INET;
+        else if (strcmp(a, "-6") == 0) family = AF_INET6;
+        else if (strcmp(a, "-i") == 0) opt_headers = true;
+        else if (strcmp(a, "-o") == 0) {
+            if (i + 1 >= argc) {
+                (void)fprintf(stderr, "httpget: -o requires path\n");
+                return 1;
+            }
+            out_path = argv[++i];
+        } else if (strcmp(a, "-w") == 0) {
+            if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 300U, &timeout_s)) {
+                (void)fprintf(stderr, "httpget: invalid -w timeout\n");
+                return 1;
+            }
+        } else if (strcmp(a, "--") == 0) {
+            if (i + 1 < argc) url_str = argv[i + 1];
+            break;
+        } else if (a[0] == '-' && a[1] != '\0') {
+            (void)fprintf(stderr, "httpget: unknown option '%s'\n", a);
+            return 1;
+        } else if (url_str == NULL) {
+            url_str = a;
+        } else {
+            (void)fprintf(stderr, "httpget: too many arguments\n");
+            return 1;
+        }
+    }
+
+    if (url_str == NULL) {
+        (void)fprintf(stderr, "usage: httpget [-4|-6] [-i] [-o file] [-w sec] http://host[:port][/path]\n");
+        return 1;
+    }
+
+    struct nu_url *u = (struct nu_url *)calloc(1U, sizeof(*u));
+    if (u == NULL) {
+        (void)fprintf(stderr, "httpget: out of memory\n");
+        return 1;
+    }
+    if (!nu_parse_url(url_str, u)) {
+        (void)fprintf(stderr, "httpget: invalid URL '%s'\n", url_str);
+        free(u);
+        return 1;
+    }
+
+    int sock = nu_connect_host_port(family, SOCK_STREAM, u->host, u->port);
+    if (sock < 0) {
+        (void)fprintf(stderr, "httpget: connect %s:%s failed: %s\n", u->host, u->port, strerror(errno));
+        free(u);
+        return 1;
+    }
+
+    char *req = (char *)malloc(1024U);
+    uint8_t *rx = (uint8_t *)malloc(2048U);
+    uint8_t *dec_out = (uint8_t *)malloc(2048U);
+    char *hdr_buf = (char *)malloc(4096U);
+    if (req == NULL || rx == NULL || dec_out == NULL || hdr_buf == NULL) {
+        free(req); free(rx); free(dec_out); free(hdr_buf); free(u);
+        (void)close(sock);
+        return 1;
+    }
+
+    int req_len;
+    bool default_port = (strcmp(u->port, "80") == 0);
+    if (u->is_ipv6_lit) {
+        req_len = default_port
+            ? snprintf(req, 1024U,
+                "GET %s HTTP/1.1\r\nHost: [%s]\r\nUser-Agent: micros-httpget/1.0\r\nConnection: close\r\n\r\n",
+                u->path, u->host)
+            : snprintf(req, 1024U,
+                "GET %s HTTP/1.1\r\nHost: [%s]:%s\r\nUser-Agent: micros-httpget/1.0\r\nConnection: close\r\n\r\n",
+                u->path, u->host, u->port);
+    } else {
+        req_len = default_port
+            ? snprintf(req, 1024U,
+                "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: micros-httpget/1.0\r\nConnection: close\r\n\r\n",
+                u->path, u->host)
+            : snprintf(req, 1024U,
+                "GET %s HTTP/1.1\r\nHost: %s:%s\r\nUser-Agent: micros-httpget/1.0\r\nConnection: close\r\n\r\n",
+                u->path, u->host, u->port);
+    }
+    free(u);
+
+    int rc = 1;
+    int out_fd = STDOUT_FILENO;
+    bool opened_file = false;
+    if (req_len <= 0 || (size_t)req_len >= 1024U || !nu_send_all_sock(sock, (const uint8_t *)req, (size_t)req_len)) {
+        (void)fprintf(stderr, "httpget: send failed\n");
+        goto cleanup;
+    }
+
+    if (out_path != NULL && strcmp(out_path, "-") != 0) {
+        out_fd = open(out_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (out_fd < 0) {
+            (void)fprintf(stderr, "httpget: cannot open '%s': %s\n", out_path, strerror(errno));
+            goto cleanup;
+        }
+        opened_file = true;
+    }
+
+    size_t hdr_len = 0U;
+    bool headers_done = false;
+    struct nu_http_resp_meta meta;
+    memset(&meta, 0, sizeof(meta));
+    struct nu_chunk_dec cdec;
+    nu_chunk_dec_init(&cdec);
+    uint64_t body_received = 0U;
+
+    for (;;) {
+        struct pollfd pfd = {.fd = sock, .events = POLLIN, .revents = 0};
+        int pr = poll(&pfd, 1U, (int)(timeout_s * 1000U));
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            goto cleanup;
+        }
+        if (pr == 0) {
+            if (headers_done && !meta.is_chunked && !meta.has_content_length) {
+                break;
+            }
+            (void)fprintf(stderr, "httpget: timed out\n");
+            goto cleanup;
+        }
+        ssize_t got = recv(sock, rx, 2048U, 0);
+        if (got < 0) {
+            if (errno == EINTR) continue;
+            goto cleanup;
+        }
+        if (got == 0) {
+            break;
+        }
+
+        const uint8_t *body_ptr = rx;
+        size_t body_n = (size_t)got;
+
+        if (!headers_done) {
+            size_t avail = 4096U - hdr_len;
+            size_t take = body_n < avail ? body_n : avail;
+            memcpy(hdr_buf + hdr_len, rx, take);
+            hdr_len += take;
+            size_t dlen = 0U;
+            const char *hend = find_header_end(hdr_buf, hdr_len, &dlen);
+            if (hend == NULL) {
+                if (hdr_len >= 4096U) {
+                    (void)fprintf(stderr, "httpget: response headers too large\n");
+                    goto cleanup;
+                }
+                continue;
+            }
+            size_t pure_hdr = (size_t)(hend - hdr_buf);
+            if (!nu_http_parse_headers(hdr_buf, pure_hdr, &meta)) {
+                (void)fprintf(stderr, "httpget: malformed HTTP response\n");
+                goto cleanup;
+            }
+            if (opt_headers) {
+                if (!nu_write_all_fd(out_fd, (const uint8_t *)hdr_buf, pure_hdr + dlen)) {
+                    goto cleanup;
+                }
+            }
+            headers_done = true;
+            /* Process leftover bytes that arrived after header delimiter. */
+            size_t h_total = pure_hdr + dlen;
+            size_t extra_in_hdr = hdr_len - h_total;
+            if (extra_in_hdr > 0U) {
+                const uint8_t *ep = (const uint8_t *)(hdr_buf + h_total);
+                if (meta.is_chunked) {
+                    size_t dn = 0U;
+                    if (!nu_chunk_dec_feed(&cdec, ep, extra_in_hdr, dec_out, &dn)
+                        || (dn > 0U && !nu_write_all_fd(out_fd, dec_out, dn))) {
+                        goto cleanup;
+                    }
+                } else {
+                    size_t emit = extra_in_hdr;
+                    if (meta.has_content_length && (uint64_t)emit > meta.content_length - body_received) {
+                        emit = (size_t)(meta.content_length - body_received);
+                    }
+                    if (emit > 0U && !nu_write_all_fd(out_fd, ep, emit)) {
+                        goto cleanup;
+                    }
+                    body_received += (uint64_t)emit;
+                }
+            }
+            /* Also process any bytes from rx beyond take (if rx overflowed hdr_buf). */
+            body_ptr = rx + take;
+            body_n = (size_t)got - take;
+        }
+
+        if (body_n > 0U) {
+            if (meta.is_chunked) {
+                size_t dn = 0U;
+                if (!nu_chunk_dec_feed(&cdec, body_ptr, body_n, dec_out, &dn)
+                    || (dn > 0U && !nu_write_all_fd(out_fd, dec_out, dn))) {
+                    goto cleanup;
+                }
+            } else {
+                size_t emit = body_n;
+                if (meta.has_content_length && (uint64_t)emit > meta.content_length - body_received) {
+                    emit = (size_t)(meta.content_length - body_received);
+                }
+                if (emit > 0U && !nu_write_all_fd(out_fd, body_ptr, emit)) {
+                    goto cleanup;
+                }
+                body_received += (uint64_t)emit;
+            }
+        }
+
+        if (meta.is_chunked && cdec.state == NU_CH_DONE) {
+            break;
+        }
+        if (!meta.is_chunked && meta.has_content_length && body_received >= meta.content_length) {
+            break;
+        }
+    }
+
+    if (!headers_done) {
+        (void)fprintf(stderr, "httpget: incomplete HTTP response\n");
+        goto cleanup;
+    }
+    if (meta.is_chunked && cdec.state != NU_CH_DONE) {
+        (void)fprintf(stderr, "httpget: truncated chunked body\n");
+        goto cleanup;
+    }
+    if (!meta.is_chunked && meta.has_content_length && body_received < meta.content_length) {
+        (void)fprintf(stderr, "httpget: truncated response body\n");
+        goto cleanup;
+    }
+    rc = (meta.status_code >= 200 && meta.status_code < 300) ? 0 : 1;
+
+cleanup:
+    if (opened_file) {
+        (void)close(out_fd);
+    }
+    free(req);
+    free(rx);
+    free(dec_out);
+    free(hdr_buf);
+    (void)close(sock);
+    return rc;
+}
