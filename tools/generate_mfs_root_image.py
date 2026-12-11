@@ -290,8 +290,8 @@ def _parse_extra_hardlinks(args):
         if not sep or not target_path or not links_csv:
             raise ValueError(f"invalid --add-hardlinks specification: {spec}")
         for link_path in links_csv.split(","):
-            if not link_path:
-                raise ValueError(f"invalid empty link in --add-hardlinks: {spec}")
+            if not link_path or ";" in link_path or "=" in link_path:
+                raise ValueError(f"invalid link in --add-hardlinks: {spec}")
             hardlinks.append((link_path, target_path))
     return hardlinks
 

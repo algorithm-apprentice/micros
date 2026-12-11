@@ -245,6 +245,17 @@ class UserlandSeedTest(unittest.TestCase):
             set(files),
         )
 
+    def test_full_os_seed_set_uses_mfs_motd_and_compact_base(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "ps": parse_elf(build_application_elf()),
+        }
+        seed = generate_userland_seed.build_userland_seed(minimal, full_os=True)
+        files = seed_files(seed)
+        self.assertEqual({"/sbin/init", "/bin/sh", "/bin/ps", "/etc/motd"}, set(files))
+        self.assertEqual((0o100444, b"micros mfs\n"), files["/etc/motd"])
+
 
 if __name__ == "__main__":
     unittest.main()

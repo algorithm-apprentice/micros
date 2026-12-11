@@ -44,8 +44,14 @@ def _validate_shared_library_bytes(data, target_path):
     return bytes(data)
 
 
-def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
-    if "posix_utils" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
+def build_userland_seed(images, *, mfs_root=False, full_os=False, shared_libs=None):
+    if full_os and not any(k in images for k in ("echo", "cat", "ls")):
+        paths = (
+            ("init", "/sbin/init"),
+            ("shell", "/bin/sh"),
+            ("ps", "/bin/ps"),
+        )
+    elif "posix_utils" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
         paths = (
             ("init", "/sbin/init"),
             ("shell", "/bin/sh"),
@@ -198,7 +204,7 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
                 "mode": "0555",
                 "source": source,
             })
-        (root / "motd").write_bytes(b"micros mfs\n" if mfs_root else b"micros ramfs\n")
+        (root / "motd").write_bytes(b"micros mfs\n" if (mfs_root or full_os) else b"micros ramfs\n")
         entries.append({
             "path": "/etc/motd",
             "type": "file",
@@ -227,6 +233,7 @@ def main(argv=None):
             type=Path,
         )
     parser.add_argument("--mfs-root", action="store_true")
+    parser.add_argument("--full-os", action="store_true")
     parser.add_argument("--mfs-probe-elf", type=Path)
     parser.add_argument("--vm-fault-probe-elf", type=Path)
     parser.add_argument("--vfs-posix-probe-elf", type=Path)
@@ -341,7 +348,12 @@ def main(argv=None):
                 raise ElfFormatError(f"invalid --shared-lib specification: {spec}")
             target_path, src_path = spec.split("=", 1)
             shared_libs[target_path] = Path(src_path).read_bytes()
-        seed = build_userland_seed(images, mfs_root=arguments.mfs_root, shared_libs=shared_libs)
+        seed = build_userland_seed(
+            images,
+            mfs_root=arguments.mfs_root,
+            full_os=arguments.full_os,
+            shared_libs=shared_libs,
+        )
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)
     except (

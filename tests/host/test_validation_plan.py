@@ -1207,7 +1207,17 @@ class ValidationPlanTests(unittest.TestCase):
                 )
                 self.assert_workflow_selected(path, expected)
         self.assertNotIn("user/posix_dev_utils/", validation_plan.GATE_INPUTS["test-qemu-net"])
-        self.assertIn("user/posix_dev_utils/", validation_plan.GATE_INPUTS["test-qemu-os-full"])
+        for suite_dir in (
+            "user/posix_sh/",
+            "user/posix_utils/",
+            "user/posix_ext_utils/",
+            "user/posix_base_utils/",
+            "user/posix_lang_utils/",
+            "user/posix_dev_utils/",
+        ):
+            self.assertIn(suite_dir, validation_plan.GATE_INPUTS["test-qemu-os-full"])
+        self.assertIn("include/posix/", validation_plan.IMAGE_INPUTS["build-os-full-image"])
+        self.assertIn("lib/posix/", validation_plan.IMAGE_INPUTS["build-os-full-image"])
         self.assertIn(
             "user/posix_dev_utils/",
             validation_plan.GATE_INPUTS["test-qemu-posix-dev-utils"],

@@ -2774,6 +2774,11 @@ GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INP
     "servers/vfs/vfs_net.c",
     "include/posix/",
     "lib/posix/",
+    "user/posix_sh/",
+    "user/posix_utils/",
+    "user/posix_ext_utils/",
+    "user/posix_base_utils/",
+    "user/posix_lang_utils/",
     "user/posix_dev_utils/",
     "tools/qemu_smoke_net_peer.py",
     "tools/run_qemu_blk_reboot.py",
@@ -2877,6 +2882,8 @@ IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_IN
 )
 IMAGE_INPUTS["build-os-full-image"] = IMAGE_INPUTS["build-mfs-root-image"] + (
     "include/micros/net.h",
+    "include/posix/",
+    "lib/posix/",
     "kernel/net/",
     "servers/net/",
 )

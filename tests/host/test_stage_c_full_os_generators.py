@@ -218,6 +218,9 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
         _Args.add_hardlinks = ["/bin/dutils=/bin/make,"]
         with self.assertRaises(ValueError):
             generate_mfs_root_image._parse_extra_hardlinks(_Args())
+        _Args.add_hardlinks = ["/bin/dutils=/bin/make;--add-elf"]
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image._parse_extra_hardlinks(_Args())
 
 
 if __name__ == "__main__":
