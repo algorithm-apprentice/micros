@@ -25,11 +25,28 @@ static char *replace_ext(const char *path, const char *new_ext)
     return out;
 }
 
+static bool objs_define_global(const struct c17_obj *objs, size_t count, const char *name)
+{
+    for (size_t i = 0U; i < count; ++i) {
+        for (size_t s = 0U; s < objs[i].sym_count; ++s) {
+            if (objs[i].syms[s].section != C17_SEC_UNDEF
+                && objs[i].syms[s].binding == C17_BIND_GLOBAL
+                && objs[i].syms[s].name != NULL
+                && strcmp(objs[i].syms[s].name, name) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 int c17_cmd_main(int argc, char **argv)
 {
     bool mode_E = false;
     bool mode_S = false;
     bool mode_c = false;
+    bool link_libl = false;
+    bool link_liby = false;
     const char *out_path = NULL;
     const char *crt0_path = getenv("MICROS_CRT0");
     const char **inputs = NULL;
@@ -95,12 +112,25 @@ int c17_cmd_main(int argc, char **argv)
             crt0_path = argv[++i];
             continue;
         }
-        if (strcmp(a, "-L") == 0 || strcmp(a, "-l") == 0) {
-            if (i + 1 < argc) ++i; /* Standard POSIX libraries are pre-linked in crt0.elf. */
+        if (strcmp(a, "-L") == 0) {
+            if (i + 1 < argc) ++i;
+            continue;
+        }
+        if (strcmp(a, "-l") == 0) {
+            if (i + 1 < argc) {
+                const char *lib = argv[++i];
+                if (strcmp(lib, "l") == 0) link_libl = true;
+                else if (strcmp(lib, "y") == 0) link_liby = true;
+            }
+            continue;
+        }
+        if (strncmp(a, "-l", 2) == 0 && a[2] != '\0') {
+            if (strcmp(a + 2, "l") == 0) link_libl = true;
+            else if (strcmp(a + 2, "y") == 0) link_liby = true;
             continue;
         }
         if (strncmp(a, "-O", 2) == 0 || strcmp(a, "-g") == 0 || strncmp(a, "-W", 2) == 0
-            || strncmp(a, "-std=", 5) == 0 || strncmp(a, "-l", 2) == 0 || strncmp(a, "-L", 2) == 0
+            || strncmp(a, "-std=", 5) == 0 || strncmp(a, "-L", 2) == 0
             || strcmp(a, "-s") == 0 || strcmp(a, "-pthread") == 0) {
             continue;
         }
@@ -160,7 +190,8 @@ int c17_cmd_main(int argc, char **argv)
         goto done;
     }
 
-    struct c17_obj *objs = (struct c17_obj *)calloc(in_count, sizeof(*objs));
+    struct c17_obj *objs = (struct c17_obj *)calloc(in_count + 1U, sizeof(*objs));
+    size_t obj_count = in_count;
 
     if (objs == NULL) {
         (void)fprintf(stderr, "c17: out of memory\n");
@@ -244,10 +275,57 @@ int c17_cmd_main(int argc, char **argv)
     }
 
     if (rc == 0 && !mode_S && !mode_c) {
+        if (link_libl || link_liby) {
+            struct c17_buf stub = {0};
+            bool need_stub = false;
+            bool stub_ok = true;
+            if (link_libl && !objs_define_global(objs, obj_count, "yywrap")) {
+                stub_ok = stub_ok && c17_buf_puts(&stub, "int yywrap(void) { return 1; }\n");
+                need_stub = true;
+            }
+            if (link_liby && !objs_define_global(objs, obj_count, "yyerror")) {
+                stub_ok = stub_ok && c17_buf_puts(&stub,
+                    "#include <stdio.h>\n"
+                    "int yyerror(const char *msg) { fprintf(stderr, \"%s\\n\", msg ? msg : \"syntax error\"); return 0; }\n");
+                need_stub = true;
+            }
+            if (!objs_define_global(objs, obj_count, "main")) {
+                if (link_liby && (objs_define_global(objs, obj_count, "yyparse") || !link_libl)) {
+                    stub_ok = stub_ok && c17_buf_puts(&stub,
+                        "extern int yyparse(void);\nint main(void) { return yyparse(); }\n");
+                    need_stub = true;
+                } else if (link_libl) {
+                    stub_ok = stub_ok && c17_buf_puts(&stub,
+                        "extern int yylex(void);\nint main(void) { while (yylex() != 0) {} return 0; }\n");
+                    need_stub = true;
+                }
+            }
+            if (!stub_ok) {
+                (void)fprintf(stderr, "c17: out of memory synthesizing -ll/-ly stub\n");
+                rc = 1;
+            } else if (need_stub && stub.data != NULL) {
+                struct c17_pp_opt lib_pp_opt = {0};
+                err[0] = '\0';
+                char *pp = c17_preprocess("<libly>", (const char *)stub.data, &lib_pp_opt, err, sizeof(err));
+                struct c17_tu *tu = pp != NULL ? c17_parse(pp, err, sizeof(err)) : NULL;
+                free(pp);
+                if (tu == NULL || !c17_codegen(tu, &objs[obj_count], NULL, err, sizeof(err))) {
+                    (void)fprintf(stderr, "c17: runtime library synthesis failed: %s\n", err);
+                    rc = 1;
+                } else {
+                    ++obj_count;
+                }
+                c17_tu_free(tu);
+            }
+            c17_buf_free(&stub);
+        }
+    }
+
+    if (rc == 0 && !mode_S && !mode_c) {
         struct c17_buf payload = {0};
 
         err[0] = '\0';
-        if (!c17_link_payload(objs, in_count, &payload, err, sizeof(err))) {
+        if (!c17_link_payload(objs, obj_count, &payload, err, sizeof(err))) {
             (void)fprintf(stderr, "c17: link error: %s\n", err[0] != '\0' ? err : "link failed");
             rc = 1;
         } else {
@@ -283,7 +361,7 @@ int c17_cmd_main(int argc, char **argv)
         c17_buf_free(&payload);
     }
 
-    for (size_t i = 0U; i < in_count; ++i) {
+    for (size_t i = 0U; i < obj_count; ++i) {
         c17_obj_free(&objs[i]);
     }
     free(objs);

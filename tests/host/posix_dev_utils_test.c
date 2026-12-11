@@ -337,6 +337,20 @@ static int test_make_incremental_suffix_and_flags(const char *dir)
         out, sizeof(out)
     );
     CHECK(rc == 0 && strstr(out, "SHOULD_NOT_RUN") == NULL && access(touched, F_OK) == 0);
+
+    /* Built-in POSIX .y.c / .l.c inference rules and YACC/LEX default macros (-n dry-run). */
+    char gy[256], sl[256];
+    snprintf(gy, sizeof(gy), "%s/g.y", dir);
+    snprintf(sl, sizeof(sl), "%s/s.l", dir);
+    CHECK(write_text_file(gy, "%%\ns: 'a';\n%%\n"));
+    CHECK(write_text_file(sl, "%%\na ;\n%%\n"));
+    char *argv_ly[] = {"make", "-C", (char *)dir, "-f", "-", "-n", "g.c", "s.c", NULL};
+    rc = run_applet_capture(du_cmd_make, argv_ly, 8, "", out, sizeof(out));
+    CHECK(rc == 0
+        && strstr(out, "yacc") != NULL && strstr(out, "mv -f y.tab.c g.c") != NULL
+        && strstr(out, "lex") != NULL && strstr(out, "mv -f lex.yy.c s.c") != NULL);
+    (void)unlink(gy);
+    (void)unlink(sl);
     return 0;
 }
 
