@@ -1216,6 +1216,7 @@ class ValidationPlanTests(unittest.TestCase):
             "user/posix_dev_utils/",
             "user/posix_c17/",
             "user/posix_lex_yacc/",
+            "user/posix_net_utils/",
         ):
             self.assertIn(suite_dir, validation_plan.GATE_INPUTS["test-qemu-os-full"])
         self.assertIn("include/posix/", validation_plan.IMAGE_INPUTS["build-os-full-image"])

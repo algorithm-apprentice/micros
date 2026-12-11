@@ -36,7 +36,7 @@ and `/bin/httpget`, registered as capability-matrix suite `POSIX-UT-09`):
      RFC 9112 HTTP/1.1 response header + `Transfer-Encoding: chunked` decoder.
 
 2. **`ping` and `host` (`nu_ping_host.c`)**:
-   - `ping [-4 | -6] [-c count] [-W timeout_ms] host`: resolves `host` via
+   - `ping [-4 | -6] [-q] [-c count] [-W timeout_ms] host`: resolves `host` via
      `getaddrinfo()`, sends ICMPv4 (type 8) or ICMPv6 (type 128) Echo Requests
      over `SOCK_RAW`, matches replies by ID and sequence under `poll()`,
      measures RTT via `CLOCK_MONOTONIC`, prints standard packet-loss summary,

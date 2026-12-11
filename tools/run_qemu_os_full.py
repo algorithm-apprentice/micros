@@ -85,9 +85,29 @@ def run_boot(args, disk, *, boot_number):
                 'cd /persist && yacc -d calc.y && lex calc.l && c17 y.tab.c lex.yy.c -ly -ll -o /persist/calc && cd / && echo "3+4*5" | /persist/calc',
                 ("LY_CALC=23",),
             ),
+            (
+                "host peer.micros.test",
+                ("peer.micros.test has address 10.0.2.2", "peer.micros.test has IPv6 address fd00::2"),
+            ),
+            (
+                "ping -q -c 1 10.0.2.2",
+                (
+                    "PING 10.0.2.2 (10.0.2.2): 16 data bytes",
+                    "--- 10.0.2.2 ping statistics ---",
+                    "1 packets transmitted, 1 received, 0% packet loss",
+                ),
+            ),
+            (
+                'echo "hello-net" | nc 10.0.2.2 8080',
+                ("HELLO-NET",),
+            ),
+            (
+                "httpget http://peer.micros.test/hello",
+                ("hello from micros",),
+            ),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("107",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "28 2 RUN ps")),
+            ("ls /bin | wc -l", ("112",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "33 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -97,6 +117,17 @@ def run_boot(args, disk, *, boot_number):
             ("/persist/hello", ("C17_SELFHOST=37",)),
             ('echo "(10+2)*3-5" | /persist/calc', ("LY_CALC=31",)),
             ("yacc -v -b /tmp/chk /persist/calc.y && grep -q \"state 0\" /tmp/chk.output && rm /tmp/chk.tab.c /tmp/chk.output && echo YACC_V_OK", ("YACC_V_OK",)),
+            ("host -6 peer.micros.test", ("peer.micros.test has IPv6 address fd00::2",)),
+            (
+                "ping -q -6 -c 1 fd00::2",
+                (
+                    "PING fd00::2 (fd00::2): 16 data bytes",
+                    "--- fd00::2 ping statistics ---",
+                    "1 packets transmitted, 1 received, 0% packet loss",
+                ),
+            ),
+            ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
+            ("httpget http://peer.micros.test/chunked", ("chunk-ok",)),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
@@ -119,8 +150,8 @@ def run_boot(args, disk, *, boot_number):
             ("wc -l /etc/passwd", ("1 /etc/passwd",)),
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("107",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "28 2 RUN ps")),
+            ("ls /bin | wc -l", ("112",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "33 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
