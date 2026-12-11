@@ -90,16 +90,18 @@ def seed_nodes(seed):
     return nodes
 
 
-def _merge_extra_nodes(nodes, extra_entries):
+def _merge_extra_nodes(nodes, extra_entries, extra_hardlinks=()):
     nodes = list(nodes)
     paths = [""] * len(nodes)
     path_to_index = {"": 0}
+    occupied_paths = {""}
     for index in range(1, len(nodes)):
         parent, name, _, _, _ = nodes[index]
         parent_path = paths[parent]
         full = f"{parent_path}/{name.decode('ascii')}"
         paths[index] = full
         path_to_index[full] = index
+        occupied_paths.add(full)
 
     def ensure_dir(dir_path):
         if dir_path in path_to_index:
@@ -107,6 +109,8 @@ def _merge_extra_nodes(nodes, extra_entries):
             if not nodes[idx][4]:
                 raise ValueError(f"path component is not a directory: {dir_path}")
             return idx
+        if dir_path in occupied_paths:
+            raise ValueError(f"path component is not a directory: {dir_path}")
         parent_path, _, leaf = dir_path.rpartition("/")
         parent_idx = ensure_dir(parent_path)
         name_bytes = leaf.encode("ascii")
@@ -116,6 +120,7 @@ def _merge_extra_nodes(nodes, extra_entries):
         nodes.append((parent_idx, name_bytes, 0o40755, b"", True))
         paths.append(dir_path)
         path_to_index[dir_path] = idx
+        occupied_paths.add(dir_path)
         return idx
 
     for guest_path, mode, data, is_dir in extra_entries:
@@ -131,7 +136,7 @@ def _merge_extra_nodes(nodes, extra_entries):
         if is_dir:
             ensure_dir(clean)
             continue
-        if clean in path_to_index:
+        if clean in occupied_paths:
             raise ValueError(f"duplicate guest path: {clean}")
         parent_path, _, leaf = clean.rpartition("/")
         parent_idx = ensure_dir(parent_path)
@@ -147,18 +152,59 @@ def _merge_extra_nodes(nodes, extra_entries):
         nodes.append((parent_idx, name_bytes, mode, data, False))
         paths.append(clean)
         path_to_index[clean] = idx
+        occupied_paths.add(clean)
+
+    hardlinks = []
+    for link_path, target_path in extra_hardlinks:
+        if (
+            not link_path.startswith("/")
+            or "//" in link_path
+            or "\0" in link_path
+            or link_path == "/"
+            or link_path.endswith("/")
+        ):
+            raise ValueError(f"invalid hardlink path: {link_path}")
+        if (
+            not target_path.startswith("/")
+            or "//" in target_path
+            or "\0" in target_path
+            or target_path == "/"
+            or target_path.endswith("/")
+        ):
+            raise ValueError(f"invalid hardlink target: {target_path}")
+        if target_path not in path_to_index:
+            raise ValueError(f"hardlink target does not exist: {target_path}")
+        target_idx = path_to_index[target_path]
+        if nodes[target_idx][4]:
+            raise ValueError(f"cannot hardlink directory: {target_path}")
+        if link_path in occupied_paths:
+            raise ValueError(f"duplicate hardlink path: {link_path}")
+        parent_path, _, leaf = link_path.rpartition("/")
+        parent_idx = ensure_dir(parent_path)
+        name_bytes = leaf.encode("ascii")
+        if (
+            not name_bytes
+            or len(name_bytes) > NAME_MAX
+            or b"\0" in name_bytes
+            or name_bytes in (b".", b"..")
+        ):
+            raise ValueError(f"invalid hardlink name: {link_path}")
+        occupied_paths.add(link_path)
+        hardlinks.append((parent_idx, name_bytes, target_idx))
+
     if len(nodes) >= INODE_COUNT:
         raise ValueError("MFS root image exceeds inode capacity")
-    return nodes
+    return nodes, hardlinks
 
 
-def build_image(seed, *, extra_entries=(), disk_blocks=DISK_BLOCKS):
+def build_image(seed, *, extra_entries=(), extra_hardlinks=(), disk_blocks=DISK_BLOCKS):
     if not 24 <= disk_blocks <= 32768:
         raise ValueError("MFS disk blocks outside valid range")
-    nodes = _merge_extra_nodes(seed_nodes(seed), extra_entries)
+    nodes, hardlinks = _merge_extra_nodes(seed_nodes(seed), extra_entries, extra_hardlinks)
     disk = bytearray(disk_blocks * BLOCK_SIZE)
     next_block = FIRST_DATA
     children = [[] for _ in nodes]
+    link_counts = [1] * len(nodes)
 
     def mark(map_block, index):
         disk[map_block * BLOCK_SIZE + index // 8] |= 1 << (index % 8)
@@ -178,11 +224,14 @@ def build_image(seed, *, extra_entries=(), disk_blocks=DISK_BLOCKS):
 
     for index, (parent, name, _, _, directory) in enumerate(nodes[1:], 2):
         children[parent].append((index, name, directory))
+    for parent_idx, name_bytes, target_idx in hardlinks:
+        children[parent_idx].append((target_idx + 1, name_bytes, False))
+        link_counts[target_idx] += 1
     mark(INODE_MAP, 0)
     for block in (*range(FIRST_DATA), *range(disk_blocks - JOURNAL_BLOCKS, disk_blocks)):
         mark(ZONE_MAP, block)
     for ino, (parent, _, mode, data, directory) in enumerate(nodes, 1):
-        links = 1
+        links = link_counts[ino - 1]
         if directory:
             entries = ((ino, b".", True), (parent + 1, b"..", True), *children[ino - 1])
             data = b"".join(DIRENT.pack(number, len(name), 2 if is_dir else 1, name)
@@ -229,6 +278,24 @@ def _parse_extra_entries(args):
     return entries
 
 
+def _parse_extra_hardlinks(args):
+    hardlinks = []
+    for spec in args.add_hardlink:
+        link_path, sep, target_path = spec.partition("=")
+        if not sep or not link_path or not target_path:
+            raise ValueError(f"invalid --add-hardlink specification: {spec}")
+        hardlinks.append((link_path, target_path))
+    for spec in args.add_hardlinks:
+        target_path, sep, links_csv = spec.partition("=")
+        if not sep or not target_path or not links_csv:
+            raise ValueError(f"invalid --add-hardlinks specification: {spec}")
+        for link_path in links_csv.split(","):
+            if not link_path:
+                raise ValueError(f"invalid empty link in --add-hardlinks: {spec}")
+            hardlinks.append((link_path, target_path))
+    return hardlinks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=Path, required=True)
@@ -237,12 +304,16 @@ def main():
     parser.add_argument("--add-dir", action="append", default=[])
     parser.add_argument("--add-elf", action="append", default=[])
     parser.add_argument("--add-text", action="append", default=[])
+    parser.add_argument("--add-hardlink", action="append", default=[])
+    parser.add_argument("--add-hardlinks", action="append", default=[])
     args = parser.parse_args()
     try:
         extra_entries = _parse_extra_entries(args)
+        extra_hardlinks = _parse_extra_hardlinks(args)
         disk = build_image(
             args.seed.read_bytes(),
             extra_entries=extra_entries,
+            extra_hardlinks=extra_hardlinks,
             disk_blocks=args.disk_blocks,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
