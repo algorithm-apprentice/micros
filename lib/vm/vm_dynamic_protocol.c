@@ -183,6 +183,52 @@ void micros_vm_user_encode_authorize_shared(
     write_u32_le(&message->payload[16], max_prot);
 }
 
+void micros_vm_user_encode_mlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_MLOCK;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u64_le(&message->payload[8], address);
+    write_u64_le(&message->payload[16], length);
+}
+
+void micros_vm_user_encode_munlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_MUNLOCK;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u64_le(&message->payload[8], address);
+    write_u64_le(&message->payload[16], length);
+}
+
+void micros_vm_user_encode_mlockall(
+    uint32_t flags,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_MLOCKALL;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[24], flags);
+}
+
+void micros_vm_user_encode_munlockall(
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_MUNLOCKALL;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+}
+
 enum micros_vm_user_result micros_vm_user_decode_request(
     const struct micros_ipc_message *message,
     struct micros_vm_user_request *request
@@ -202,6 +248,10 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         && message->type != MICROS_VM_MESSAGE_POPULATE_PAGE
         && message->type != MICROS_VM_MESSAGE_MSYNC_CHECK
         && message->type != MICROS_VM_MESSAGE_AUTHORIZE_SHARED
+        && message->type != MICROS_VM_MESSAGE_MLOCK
+        && message->type != MICROS_VM_MESSAGE_MUNLOCK
+        && message->type != MICROS_VM_MESSAGE_MLOCKALL
+        && message->type != MICROS_VM_MESSAGE_MUNLOCKALL
     ) {
         return MICROS_VM_USER_RESULT_BAD_TYPE;
     }
@@ -237,6 +287,9 @@ enum micros_vm_user_result micros_vm_user_decode_request(
             zero_start = 48;
         } else if (message->type == MICROS_VM_MESSAGE_MPROTECT) {
             request->prot = read_u32_le(&message->payload[24]);
+            zero_start = 28;
+        } else if (message->type == MICROS_VM_MESSAGE_MLOCKALL) {
+            request->flags = read_u32_le(&message->payload[24]);
             zero_start = 28;
         } else {
             zero_start = 24;

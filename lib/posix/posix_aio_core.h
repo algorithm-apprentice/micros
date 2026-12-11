@@ -16,6 +16,7 @@ enum micros_aio_op {
     MICROS_AIO_OP_READ = 1,
     MICROS_AIO_OP_WRITE = 2,
     MICROS_AIO_OP_FSYNC = 3,
+    MICROS_AIO_OP_FDATASYNC = 4,
 };
 
 enum micros_aio_slot_state {

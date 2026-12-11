@@ -118,6 +118,7 @@ void micros_pm_control_reserve_commit_prevalidated(
     process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0;
     process->endpoint_lifecycle_consumed = false;
+    process->exited_thread_cpu_ticks = 0;
     ++objects->live_process_count;
     state->last_transaction = plan->transaction;
     state->active_transaction = plan->transaction;
@@ -204,6 +205,7 @@ void micros_pm_control_abort_commit_prevalidated(
     process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0;
     process->endpoint_lifecycle_consumed = false;
+    process->exited_thread_cpu_ticks = 0;
     --objects->live_process_count;
     state->active_transaction = 0;
     state->reserved_process.slot = 0;

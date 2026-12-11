@@ -188,18 +188,25 @@ long sysconf(int name)
         return TZNAME_MAX;
     case _SC_THREAD_SAFE_FUNCTIONS:
         return _POSIX_THREAD_SAFE_FUNCTIONS;
+    case _SC_CPUTIME:
+        return _POSIX_CPUTIME;
+    case _SC_THREAD_CPUTIME:
+        return _POSIX_THREAD_CPUTIME;
+    case _SC_SYNCHRONIZED_IO:
+        return _POSIX_SYNCHRONIZED_IO;
+    case _SC_SPAWN:
+        return _POSIX_SPAWN;
+    case _SC_MEMLOCK:
+        return _POSIX_MEMLOCK;
+    case _SC_MEMLOCK_RANGE:
+        return _POSIX_MEMLOCK_RANGE;
     case _SC_V8_LP64_OFF64:
         return _POSIX_V8_LP64_OFF64;
     case _SC_V8_LPBIG_OFFBIG:
         return _POSIX_V8_LPBIG_OFFBIG;
-    case _SC_CPUTIME:
-    case _SC_THREAD_CPUTIME:
     case _SC_PRIORITIZED_IO:
-    case _SC_SYNCHRONIZED_IO:
     case _SC_RAW_SOCKETS:
     case _SC_IPV6:
-    case _SC_SPAWN:
-    case _SC_MEMLOCK:
     case _SC_TYPED_MEMORY_OBJECTS:
     case _SC_V8_ILP32_OFF32:
     case _SC_V8_ILP32_OFFBIG:

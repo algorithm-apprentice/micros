@@ -20,6 +20,12 @@ struct micros_vm_dynamic_backend {
         micros_endpoint_t endpoint,
         uint16_t *process_slot
     );
+    bool (*static_range_is_mapped)(
+        void *context,
+        uint16_t process_slot,
+        uint64_t start_va,
+        uint64_t end_va
+    );
     enum micros_syscall_abi_result (*install_table)(
         void *context,
         micros_endpoint_t endpoint,

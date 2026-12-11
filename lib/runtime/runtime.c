@@ -825,6 +825,26 @@ micros_runtime_result_t micros_runtime_thread_interrupt(
     );
 }
 
+micros_runtime_result_t micros_runtime_thread_cputime(
+    uint64_t target_thread_token,
+    uint64_t *cpu_ns_out
+)
+{
+    if (cpu_ns_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_CPUTIME,
+        target_thread_token,
+        (uint64_t)(uintptr_t)cpu_ns_out,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
 micros_runtime_result_t micros_runtime_net_identify(
     struct micros_net_device_info *info_out
 )

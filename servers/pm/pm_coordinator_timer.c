@@ -759,6 +759,21 @@ static uint16_t pm_tmr_alloc_id(struct micros_pm_table *table, uint16_t slot)
     return 0;
 }
 
+static const struct micros_pm_process_record *pm_tmr_find_running_pid(
+    const struct micros_pm_table *table,
+    uint32_t pid
+)
+{
+    for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+        const struct micros_pm_process_record *rec = &table->records[i];
+
+        if (rec->state == MICROS_PM_PROCESS_RUNNING && rec->pid == (uint64_t)pid) {
+            return rec;
+        }
+    }
+    return NULL;
+}
+
 static enum micros_pm_coordinator_error pm_tmr_handle_clock(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
@@ -774,7 +789,55 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
     uint32_t clock_id = request->time_arg0;
     enum micros_pm_coordinator_error err;
 
+    if (request->flags == MICROS_PM_CLOCK_GETCPUCLOCKID) {
+        const struct micros_pm_process_record *target =
+            clock_id == 0U ? proc : pm_tmr_find_running_pid(table, clock_id);
+
+        response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+        response->reply_token = request->reply_token;
+        if (target == NULL) {
+            pm_tmr_build_reply(
+                MICROS_PM_MESSAGE_CLOCK, MICROS_PM_RESULT_NOT_FOUND, 0, 0, 0, &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        if (target != proc && !pm_cred_can_signal(proc, target, 0)) {
+            pm_tmr_build_reply(
+                MICROS_PM_MESSAGE_CLOCK, MICROS_PM_RESULT_ACCESS, 0, 0, 0, &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        if (target->pid == 0 || target->pid > MICROS_CLOCK_ID_MASK) {
+            pm_tmr_build_reply(
+                MICROS_PM_MESSAGE_CLOCK, MICROS_PM_RESULT_MALFORMED, 0, 0, 0, &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        pm_tmr_build_reply(
+            MICROS_PM_MESSAGE_CLOCK,
+            MICROS_PM_RESULT_OK,
+            MICROS_CLOCK_PID_TAG | (uint32_t)target->pid,
+            0,
+            0,
+            &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
     if (request->flags == MICROS_PM_CLOCK_GETRES) {
+        if ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG) {
+            const struct micros_pm_process_record *target =
+                pm_tmr_find_running_pid(table, clock_id & MICROS_CLOCK_ID_MASK);
+
+            if (target == NULL || (target != proc && !pm_cred_can_signal(proc, target, 0))) {
+                response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+                response->reply_token = request->reply_token;
+                pm_tmr_build_reply(
+                    MICROS_PM_MESSAGE_CLOCK, MICROS_PM_RESULT_MALFORMED, 0, 0, 0,
+                    &response->message
+                );
+                return MICROS_PM_COORDINATOR_OK;
+            }
+        }
         response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = request->reply_token;
         pm_tmr_build_reply(
@@ -784,12 +847,29 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
         return MICROS_PM_COORDINATOR_OK;
     }
     if (request->flags == MICROS_PM_CLOCK_GETTIME) {
-        micros_endpoint_t ep = (
-            clock_id == MICROS_CLOCK_PROCESS_CPUTIME_ID
-            || clock_id == MICROS_CLOCK_THREAD_CPUTIME_ID
-        ) ? proc->endpoint : 0;
+        micros_endpoint_t ep = 0;
         uint64_t ns;
 
+        if ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG) {
+            const struct micros_pm_process_record *target =
+                pm_tmr_find_running_pid(table, clock_id & MICROS_CLOCK_ID_MASK);
+
+            if (target == NULL || (target != proc && !pm_cred_can_signal(proc, target, 0))) {
+                response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+                response->reply_token = request->reply_token;
+                pm_tmr_build_reply(
+                    MICROS_PM_MESSAGE_CLOCK, MICROS_PM_RESULT_MALFORMED, 0, 0, 0,
+                    &response->message
+                );
+                return MICROS_PM_COORDINATOR_OK;
+            }
+            ep = target->endpoint;
+        } else if (
+            clock_id == MICROS_CLOCK_PROCESS_CPUTIME_ID
+            || clock_id == MICROS_CLOCK_THREAD_CPUTIME_ID
+        ) {
+            ep = proc->endpoint;
+        }
         err = pm_tmr_read_clock(backend, backend_context, ep, &info);
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;

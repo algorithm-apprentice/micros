@@ -56,6 +56,7 @@ struct micros_posix_pthread_hooks {
         void *arg
     );
     void (*cleanup_pop)(struct __micros_pthread_cleanup_node *node, int execute);
+    int (*thread_cputime_hook)(clockid_t clockid, bool query_time, uint64_t *ns_out);
 };
 
 extern struct micros_posix_allocator micros_posix_heap;
@@ -71,6 +72,7 @@ void micros_posix_libc_atfork_parent(void);
 void micros_posix_libc_atfork_child(void);
 extern void (*micros_posix_dlfcn_exit_hook)(void);
 extern void (*micros_posix_mman_exit_hook)(void);
+extern void (*micros_posix_mman_atfork_child_hook)(void);
 extern void (*micros_posix_time_atfork_child_hook)(void);
 extern void (*micros_posix_mq_atfork_child_hook)(void);
 extern void (*micros_posix_aio_atfork_child_hook)(void);

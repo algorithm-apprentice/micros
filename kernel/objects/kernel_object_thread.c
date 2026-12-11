@@ -210,6 +210,10 @@ enum micros_kernel_object_error micros_thread_release(
     } else {
         return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
     }
+    owner->exited_thread_cpu_ticks =
+        UINT64_MAX - owner->exited_thread_cpu_ticks < thread->cpu_counter_ticks
+            ? UINT64_MAX
+            : owner->exited_thread_cpu_ticks + thread->cpu_counter_ticks;
     thread->owner.slot = 0;
     thread->owner.generation = 0;
     kernel_object_clear_thread_scheduler_metadata(thread);

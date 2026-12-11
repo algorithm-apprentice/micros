@@ -246,8 +246,10 @@ static void aio_deliver_notify(const struct micros_aio_notify *n)
 static ssize_t aio_execute_job(const struct micros_aio_job *job, int *err_out)
 {
     *err_out = 0;
-    if (job->op == MICROS_AIO_OP_FSYNC) {
-        if (fsync(job->fd) != 0) {
+    if (job->op == MICROS_AIO_OP_FSYNC || job->op == MICROS_AIO_OP_FDATASYNC) {
+        int rc = job->op == MICROS_AIO_OP_FDATASYNC ? fdatasync(job->fd) : fsync(job->fd);
+
+        if (rc != 0) {
             *err_out = errno;
             return -1;
         }
@@ -529,11 +531,13 @@ static int aio_validate_submit(
     if (op == MICROS_AIO_OP_READ && acc != O_RDONLY && acc != O_RDWR) {
         return EBADF;
     }
-    if ((op == MICROS_AIO_OP_WRITE || op == MICROS_AIO_OP_FSYNC)
-        && acc != O_WRONLY && acc != O_RDWR) {
+    if (
+        (op == MICROS_AIO_OP_WRITE || op == MICROS_AIO_OP_FSYNC || op == MICROS_AIO_OP_FDATASYNC)
+        && acc != O_WRONLY && acc != O_RDWR
+    ) {
         return EBADF;
     }
-    if (op != MICROS_AIO_OP_FSYNC) {
+    if (op != MICROS_AIO_OP_FSYNC && op != MICROS_AIO_OP_FDATASYNC) {
         if (aiocbp->aio_reqprio < 0 || aiocbp->aio_reqprio > AIO_PRIO_DELTA_MAX) {
             return EINVAL;
         }
@@ -619,10 +623,13 @@ int aio_write(struct aiocb *aiocbp)
 
 int aio_fsync(int op, struct aiocb *aiocbp)
 {
-    if (op != O_SYNC) {
-        return micros_posix_set_errno(EINVAL);
+    if (op == O_SYNC) {
+        return aio_submit_single(aiocbp, MICROS_AIO_OP_FSYNC);
     }
-    return aio_submit_single(aiocbp, MICROS_AIO_OP_FSYNC);
+    if (op == O_DSYNC) {
+        return aio_submit_single(aiocbp, MICROS_AIO_OP_FDATASYNC);
+    }
+    return micros_posix_set_errno(EINVAL);
 }
 
 int aio_error(const struct aiocb *aiocbp)

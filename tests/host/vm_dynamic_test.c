@@ -1316,6 +1316,271 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
     return true;
 }
 
+static bool fake_static_range_is_mapped(
+    void *context,
+    uint16_t process_slot,
+    uint64_t start_va,
+    uint64_t end_va
+)
+{
+    (void)context;
+    return process_slot == TEST_APP_SLOT
+        && ((start_va >= UINT64_C(0x40000000) && end_va <= UINT64_C(0x40004000))
+            || (start_va >= UINT64_C(0x7ffff000) && end_va <= UINT64_C(0x80000000)));
+}
+
+static bool test_mlock_and_mlockall(void)
+{
+    struct fake_vm_env env;
+    struct micros_vm_dynamic_backend mlock_backend = fake_backend;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    enum micros_vm_control_result clone_result = MICROS_VM_CONTROL_RESULT_OK;
+    uint64_t base1;
+    uint64_t base2;
+
+    mlock_backend.static_range_is_mapped = fake_static_range_is_mapped;
+    fake_env_init(&env, 32);
+    env.child_active = true;
+    micros_vm_region_store_init(&store);
+
+    /* 1. Unmapped dynamic and static ranges fail with NOT_MAPPED. */
+    micros_vm_user_encode_mlock(MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_NOT_MAPPED);
+
+    micros_vm_user_encode_mlock(UINT64_C(0x00001000), MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_NOT_MAPPED);
+
+    /* 2. Mapped static image (0x40000000) and static stack (0x7ffff000) ranges succeed for MLOCK/MUNLOCK. */
+    micros_vm_user_encode_mlock(UINT64_C(0x40000000), 2 * MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_munlock(UINT64_C(0x40000000), 2 * MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_mlock(UINT64_C(0x7ffff000), MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_munlock(UINT64_C(0x7ffff000), MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    /* 3. Lazy anonymous mmap (0 resident pages), then MLOCK eagerly materializes all 3 pages! */
+    micros_vm_user_encode_mmap(
+        0, 3 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    base1 = rep.address;
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].mapped_page_count == 0);
+
+    micros_vm_user_encode_mlock(base1, 3 * MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].mapped_page_count == 3
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* 4. MLOCKALL(MCL_CURRENT | MCL_FUTURE) materializes existing lazy region AND auto-populates future mmap! */
+    micros_vm_user_encode_mmap(
+        0, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].mapped_page_count == 3);
+
+    micros_vm_user_encode_mlockall(MICROS_VM_MCL_CURRENT | MICROS_VM_MCL_FUTURE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].mapped_page_count == 5
+        && store.processes[TEST_APP_SLOT].mcl_flags == (MICROS_VM_MCL_CURRENT | MICROS_VM_MCL_FUTURE)
+    );
+
+    micros_vm_user_encode_mmap(
+        0, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].mapped_page_count == 7
+    );
+    base2 = rep.address;
+
+    /* 4b. Under MCL_FUTURE, non-anonymous file-backed MAP_PRIVATE & MAP_SHARED mmaps MUST NOT
+     * pre-populate zero frames in handle_mmap() before file POPULATE_PAGE runs! */
+    {
+        uint64_t fpriv_base;
+        uint64_t fsh_base;
+
+        micros_vm_user_encode_mmap(
+            0, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE, &req
+        );
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && store.processes[TEST_APP_SLOT].mapped_page_count == 7
+        );
+        fpriv_base = rep.address;
+        EXPECT_TRUE(micros_vm_page_find(&store, TEST_APP_SLOT, fpriv_base) == MICROS_VM_NODE_NONE);
+
+        micros_vm_user_encode_populate_page(fpriv_base, 11, 0, &req);
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && env.load_page_calls == 1
+            && store.processes[TEST_APP_SLOT].mapped_page_count == 8
+        );
+        /* Subsequent MLOCK on the full 2-page file mapping leaves page 0 intact and materializes tail page 1! */
+        micros_vm_user_encode_mlock(fpriv_base, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && store.processes[TEST_APP_SLOT].mapped_page_count == 9
+        );
+        micros_vm_user_encode_munmap(fpriv_base, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && store.processes[TEST_APP_SLOT].mapped_page_count == 7
+        );
+
+        micros_vm_user_encode_authorize_shared(
+            TEST_APP_ENDPOINT, UINT64_C(0x100000077), MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, &req
+        );
+        req.source = TEST_VFS_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+        micros_vm_user_encode_mmap_backing(
+            0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_SHARED, UINT64_C(0x100000077), 0, &req
+        );
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && store.processes[TEST_APP_SLOT].mapped_page_count == 7
+            && store.used_object_pages == 0
+        );
+        fsh_base = rep.address;
+        micros_vm_user_encode_populate_page_for(
+            TEST_APP_ENDPOINT, fsh_base, 12, 0, UINT64_C(0x100000077), 0, &req
+        );
+        req.source = TEST_VFS_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && env.load_page_calls == 2
+            && store.used_object_pages == 1
+        );
+        micros_vm_user_encode_munmap(fsh_base, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && store.processes[TEST_APP_SLOT].mapped_page_count == 7
+            && store.used_object_pages == 0
+        );
+    }
+
+    /* 5. Fork does NOT inherit mcl_flags, and child MLOCK on COW page eagerly splits COW! */
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &mlock_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0xa01), UINT64_C(0x41), &clone_result
+        )
+        && clone_result == MICROS_VM_CONTROL_RESULT_OK
+        && store.processes[TEST_CHILD_SLOT].mcl_flags == 0
+    );
+    {
+        uint16_t p_child = micros_vm_page_find(&store, TEST_CHILD_SLOT, base2);
+
+        EXPECT_TRUE(
+            p_child != MICROS_VM_NODE_NONE
+            && (store.pages[p_child].prot & MICROS_VM_PROT_WRITE) == 0
+        );
+        micros_vm_user_encode_mlock(base2, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+        req.source = TEST_CHILD_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+        EXPECT_TRUE(
+            micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK
+            && (store.pages[p_child].prot & MICROS_VM_PROT_WRITE) != 0
+            && micros_vm_region_store_validate(&store)
+        );
+    }
+
+    /* 6. MUNLOCKALL clears mcl_flags so future mmaps are lazy again; invalid MLOCKALL(0) -> MALFORMED. */
+    micros_vm_user_encode_mlockall(0, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_MALFORMED);
+
+    micros_vm_user_encode_munlockall(&req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].mcl_flags == 0
+    );
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &mlock_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].mapped_page_count == 7
+        && micros_vm_region_store_validate(&store)
+    );
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -1325,7 +1590,8 @@ int main(void)
         || !test_exec_dynamic_release()
         || !test_cow_fork_split_promote_and_teardown()
         || !test_cow_fork_failure_preflight_and_invariants()
-        || !test_shared_objects_auth_populate_msync_and_splits()) {
+        || !test_shared_objects_auth_populate_msync_and_splits()
+        || !test_mlock_and_mlockall()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

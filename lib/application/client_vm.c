@@ -138,3 +138,48 @@ enum micros_application_client_error micros_application_vm_msync_check(
     micros_vm_user_encode_msync_check(address, length, &message);
     return call_vm_user(&message, MICROS_VM_MESSAGE_MSYNC_CHECK, result);
 }
+
+enum micros_application_client_error micros_application_vm_mlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    micros_vm_user_encode_mlock(address, length, &message);
+    return call_vm_user(&message, MICROS_VM_MESSAGE_MLOCK, result);
+}
+
+enum micros_application_client_error micros_application_vm_munlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    micros_vm_user_encode_munlock(address, length, &message);
+    return call_vm_user(&message, MICROS_VM_MESSAGE_MUNLOCK, result);
+}
+
+enum micros_application_client_error micros_application_vm_mlockall(
+    uint32_t flags,
+    struct micros_application_vm_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    micros_vm_user_encode_mlockall(flags, &message);
+    return call_vm_user(&message, MICROS_VM_MESSAGE_MLOCKALL, result);
+}
+
+enum micros_application_client_error micros_application_vm_munlockall(
+    struct micros_application_vm_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    micros_vm_user_encode_munlockall(&message);
+    return call_vm_user(&message, MICROS_VM_MESSAGE_MUNLOCKALL, result);
+}

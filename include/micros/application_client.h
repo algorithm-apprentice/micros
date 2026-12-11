@@ -697,6 +697,11 @@ enum micros_application_client_error micros_application_clock_getres(
     struct micros_application_time_result *result
 );
 
+enum micros_application_client_error micros_application_clock_getcpuclockid(
+    uint32_t pid,
+    struct micros_application_time_result *result
+);
+
 enum micros_application_client_error micros_application_nanosleep(
     uint64_t sec,
     uint64_t nsec,
@@ -783,6 +788,27 @@ enum micros_application_client_error micros_application_vm_populate_page(
 enum micros_application_client_error micros_application_vm_msync_check(
     uint64_t address,
     uint64_t length,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_mlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_munlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_mlockall(
+    uint32_t flags,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_munlockall(
     struct micros_application_vm_result *result
 );
 

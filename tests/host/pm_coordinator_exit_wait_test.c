@@ -2032,6 +2032,83 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         && read_u64_sig(&resp.message.payload[24]) == UINT64_C(123456700)
     );
 
+    /* 1b. CPT: CLOCK_GETCPUCLOCKID (pid=0 self, pid=p3 target, missing -> NOT_FOUND,
+     * unprivileged cross-UID -> ACCESS, dynamic PID GETRES/GETTIME, invalid PID -> MALFORMED). */
+    write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_GETCPUCLOCKID);
+    write_u32_sig(&msg.payload[8], 0);
+    msg.reply_token = 50021;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u32_sig(&resp.message.payload[12])
+            == (MICROS_CLOCK_PID_TAG | (uint32_t)fixture.table.records[1].pid)
+    );
+    {
+        uint32_t p3_clk = MICROS_CLOCK_PID_TAG | (uint32_t)fixture.table.records[p3.slot].pid;
+
+        write_u32_sig(&msg.payload[8], (uint32_t)fixture.table.records[p3.slot].pid);
+        msg.reply_token = 50022;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+            && read_u32_sig(&resp.message.payload[12]) == p3_clk
+        );
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_GETRES);
+        write_u32_sig(&msg.payload[8], p3_clk);
+        msg.reply_token = 50023;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+            && read_u64_sig(&resp.message.payload[24]) == MICROS_CLOCK_RESOLUTION_NS
+        );
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_GETTIME);
+        write_u32_sig(&msg.payload[8], p3_clk);
+        msg.reply_token = 50024;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+            && read_u64_sig(&resp.message.payload[24]) == UINT64_C(123456700)
+        );
+        /* Nonexistent PID -> NOT_FOUND on GETCPUCLOCKID and MALFORMED on GETTIME. */
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_GETCPUCLOCKID);
+        write_u32_sig(&msg.payload[8], 9999);
+        msg.reply_token = 50025;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_NOT_FOUND
+        );
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_GETTIME);
+        write_u32_sig(&msg.payload[8], MICROS_CLOCK_PID_TAG | 9999U);
+        msg.reply_token = 50026;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_MALFORMED
+        );
+        /* Non-root p3 cannot query root p2 CPU clock -> ACCESS on GETCPUCLOCKID. */
+        fixture.table.records[p3.slot].ruid = 1000;
+        fixture.table.records[p3.slot].euid = 1000;
+        fixture.table.records[p3.slot].suid = 1000;
+        msg.source = ep3;
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_GETCPUCLOCKID);
+        write_u32_sig(&msg.payload[8], (uint32_t)fixture.table.records[1].pid);
+        msg.reply_token = 50027;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+        );
+        fixture.table.records[p3.slot].ruid = 0;
+        fixture.table.records[p3.slot].euid = 0;
+        fixture.table.records[p3.slot].suid = 0;
+        msg.source = ep2;
+    }
+
     /* 2. CLOCK_SETTIME + boot sync: non-root p3 -> ACCESS; root ep2 sets REALTIME = 100.0s,
      * MONOTONIC stays 1.0s, and VFS receives SYNC_CLOCK with (target - (mono + boot))! */
     ctx.mock_boot_ns = UINT64_C(50000000); /* 50 ms boot counter */

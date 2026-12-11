@@ -45,6 +45,10 @@ enum {
 
 #define MICROS_VM_POPULATE_OVERWRITE UINT32_C(0x00000001)
 
+#define MICROS_VM_MCL_CURRENT UINT32_C(0x00000001)
+#define MICROS_VM_MCL_FUTURE UINT32_C(0x00000002)
+#define MICROS_VM_MCL_DEFINED_MASK (MICROS_VM_MCL_CURRENT | MICROS_VM_MCL_FUTURE)
+
 #define MICROS_VM_DYNAMIC_MAP_ZERO_NEW UINT32_C(0)
 #define MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN UINT32_C(1)
 #define MICROS_VM_DYNAMIC_MAP_SHARED_NEW UINT32_C(2)
@@ -69,6 +73,10 @@ enum {
 #define MICROS_VM_MESSAGE_POPULATE_PAGE UINT32_C(0x00050014)
 #define MICROS_VM_MESSAGE_MSYNC_CHECK UINT32_C(0x00050015)
 #define MICROS_VM_MESSAGE_AUTHORIZE_SHARED UINT32_C(0x00050016)
+#define MICROS_VM_MESSAGE_MLOCK UINT32_C(0x00050017)
+#define MICROS_VM_MESSAGE_MUNLOCK UINT32_C(0x00050018)
+#define MICROS_VM_MESSAGE_MLOCKALL UINT32_C(0x00050019)
+#define MICROS_VM_MESSAGE_MUNLOCKALL UINT32_C(0x0005001a)
 
 enum micros_vm_dynamic_kernel_command {
     MICROS_VM_DYNAMIC_FAULT_DEQUEUE = 1,
@@ -203,6 +211,27 @@ void micros_vm_user_encode_authorize_shared(
     micros_endpoint_t caller_endpoint,
     uint64_t backing_key,
     uint32_t max_prot,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_mlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_munlock(
+    uint64_t address,
+    uint64_t length,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_mlockall(
+    uint32_t flags,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_munlockall(
     struct micros_ipc_message *message
 );
 

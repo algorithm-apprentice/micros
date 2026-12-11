@@ -261,5 +261,6 @@ int pthread_setcanceltype(int type, int *oldtype);
 void pthread_testcancel(void);
 
 int pthread_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(void));
+int pthread_getcpuclockid(pthread_t thread_id, clockid_t *clock_id);
 
 #endif

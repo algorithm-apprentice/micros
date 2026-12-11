@@ -38,6 +38,7 @@ static uint32_t crt_exit_once;
 static uint32_t crt_fork_stack_lock;
 void (*micros_posix_dlfcn_exit_hook)(void);
 void (*micros_posix_mman_exit_hook)(void);
+void (*micros_posix_mman_atfork_child_hook)(void);
 void (*micros_posix_time_atfork_child_hook)(void);
 void (*micros_posix_mq_atfork_child_hook)(void);
 void (*micros_posix_aio_atfork_child_hook)(void);

@@ -84,6 +84,53 @@ static bool rt_resolve_application(
     return true;
 }
 
+static bool rt_static_range_is_mapped(
+    void *context,
+    uint16_t process_slot,
+    uint64_t start_va,
+    uint64_t end_va
+)
+{
+    const struct micros_vm_service *service = context;
+    const struct micros_vm_state *state = service->state;
+    const struct micros_vm_mapping_record *record;
+    uint64_t pages;
+
+    if (
+        process_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+        || start_va >= end_va
+        || (start_va & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+        || (end_va & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+    ) {
+        return false;
+    }
+    record = &state->mapping_records[process_slot];
+    if (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE) {
+        return false;
+    }
+    pages = (end_va - start_va) / MICROS_VM_DYNAMIC_PAGE_SIZE;
+    if (pages > record->entry_count) {
+        return false;
+    }
+    for (uint64_t va = start_va; va < end_va; va += MICROS_VM_DYNAMIC_PAGE_SIZE) {
+        bool found = false;
+
+        for (uint8_t i = 0; i < record->entry_count; ++i) {
+            if (
+                record->entries[i].role == MICROS_VM_MAPPING_ENTRY_USER_PAGE
+                && record->entries[i].virtual_address == va
+            ) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static enum micros_syscall_abi_result rt_install_table(
     void *context,
     micros_endpoint_t endpoint,
@@ -387,6 +434,7 @@ static const struct micros_vm_dynamic_backend runtime_backend = {
     .free_frame = rt_free_frame,
     .has_free_frames = rt_has_free_frames,
     .resolve_application = rt_resolve_application,
+    .static_range_is_mapped = rt_static_range_is_mapped,
     .install_table = rt_install_table,
     .remove_table = rt_remove_table,
     .map_page = rt_map_page,

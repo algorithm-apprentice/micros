@@ -35,18 +35,19 @@
       "_POSIX_REALTIME_SIGNALS": { "value": 202405, "sysconf": "_SC_REALTIME_SIGNALS" },
       "_POSIX_ASYNCHRONOUS_IO": { "value": 202405, "sysconf": "_SC_ASYNCHRONOUS_IO" },
       "_POSIX_THREAD_SAFE_FUNCTIONS": { "value": 202405, "sysconf": "_SC_THREAD_SAFE_FUNCTIONS" },
+      "_POSIX_CPUTIME": { "value": 202405, "sysconf": "_SC_CPUTIME" },
+      "_POSIX_THREAD_CPUTIME": { "value": 202405, "sysconf": "_SC_THREAD_CPUTIME" },
+      "_POSIX_SYNCHRONIZED_IO": { "value": 202405, "sysconf": "_SC_SYNCHRONIZED_IO" },
+      "_POSIX_SPAWN": { "value": 202405, "sysconf": "_SC_SPAWN" },
+      "_POSIX_MEMLOCK": { "value": 202405, "sysconf": "_SC_MEMLOCK" },
+      "_POSIX_MEMLOCK_RANGE": { "value": 202405, "sysconf": "_SC_MEMLOCK_RANGE" },
       "_POSIX_V8_LP64_OFF64": { "value": 1, "sysconf": "_SC_V8_LP64_OFF64" },
       "_POSIX_V8_LPBIG_OFFBIG": { "value": 1, "sysconf": "_SC_V8_LPBIG_OFFBIG" }
     },
     "unclaimed_macros": {
-      "_POSIX_CPUTIME": { "value": -1, "sysconf": "_SC_CPUTIME" },
-      "_POSIX_THREAD_CPUTIME": { "value": -1, "sysconf": "_SC_THREAD_CPUTIME" },
       "_POSIX_PRIORITIZED_IO": { "value": -1, "sysconf": "_SC_PRIORITIZED_IO" },
-      "_POSIX_SYNCHRONIZED_IO": { "value": -1, "sysconf": "_SC_SYNCHRONIZED_IO" },
       "_POSIX_RAW_SOCKETS": { "value": -1, "sysconf": "_SC_RAW_SOCKETS" },
       "_POSIX_IPV6": { "value": -1, "sysconf": "_SC_IPV6" },
-      "_POSIX_SPAWN": { "value": -1, "sysconf": "_SC_SPAWN" },
-      "_POSIX_MEMLOCK": { "value": -1, "sysconf": "_SC_MEMLOCK" },
       "_POSIX_TYPED_MEMORY_OBJECTS": { "value": -1, "sysconf": "_SC_TYPED_MEMORY_OBJECTS" },
       "_POSIX_V8_ILP32_OFF32": { "value": -1, "sysconf": "_SC_V8_ILP32_OFF32" },
       "_POSIX_V8_ILP32_OFFBIG": { "value": -1, "sysconf": "_SC_V8_ILP32_OFFBIG" }
@@ -1489,6 +1490,76 @@
       "qemu_workflows": ["test-qemu-posix-lang-utils"]
     },
     {
+      "id": "POSIX-SI-25",
+      "area": "POSIX.1-2024 Optional System Option Groups: Spawn (<spawn.h>), Synchronized I/O (SIO), Memory Locking (ML/MLR), and Per-PID/Per-Thread CPU-Time Clocks (CPT/TCT)",
+      "category": "posix_optional",
+      "status": "verified",
+      "som_ids": ["SOM-17", "SOM-28"],
+      "adrs": ["0211"],
+      "headers": [
+        "include/posix/spawn.h",
+        "include/posix/fcntl.h",
+        "include/posix/unistd.h",
+        "include/posix/sys/mman.h",
+        "include/posix/time.h",
+        "include/posix/pthread.h"
+      ],
+      "required_symbols": [
+        "posix_spawn",
+        "posix_spawnp",
+        "posix_spawnattr_init",
+        "posix_spawnattr_destroy",
+        "posix_spawnattr_getflags",
+        "posix_spawnattr_setflags",
+        "posix_spawnattr_getpgroup",
+        "posix_spawnattr_setpgroup",
+        "posix_spawnattr_getsigdefault",
+        "posix_spawnattr_setsigdefault",
+        "posix_spawnattr_getsigmask",
+        "posix_spawnattr_setsigmask",
+        "posix_spawn_file_actions_init",
+        "posix_spawn_file_actions_destroy",
+        "posix_spawn_file_actions_addopen",
+        "posix_spawn_file_actions_addclose",
+        "posix_spawn_file_actions_adddup2",
+        "posix_spawn_file_actions_addchdir",
+        "posix_spawn_file_actions_addfchdir",
+        "POSIX_SPAWN_RESETIDS",
+        "POSIX_SPAWN_SETPGROUP",
+        "POSIX_SPAWN_SETSIGDEF",
+        "POSIX_SPAWN_SETSIGMASK",
+        "POSIX_SPAWN_SETSID",
+        "fdatasync",
+        "O_DSYNC",
+        "O_RSYNC",
+        "O_SYNC",
+        "MCL_CURRENT",
+        "MCL_FUTURE",
+        "mlock",
+        "munlock",
+        "mlockall",
+        "munlockall",
+        "clock_getcpuclockid",
+        "pthread_getcpuclockid"
+      ],
+      "implementations": [
+        "kernel/thread/thread_control_syscall.c",
+        "kernel/pm/pm_control_runtime.c",
+        "servers/pm/pm_coordinator_timer.c",
+        "servers/vfs/vfs_io.c",
+        "servers/vm/vm_dynamic.c",
+        "lib/posix/posix_spawn_core.c",
+        "lib/posix/posix_spawn.c",
+        "lib/posix/posix_mman.c",
+        "lib/posix/posix_time.c",
+        "lib/posix/posix_pthread.c",
+        "lib/posix/posix_fcntl.c",
+        "lib/posix/posix_unistd.c"
+      ],
+      "native_tests": ["posix-spawn", "thread-control", "pm-coordinator", "vfs-mfs", "vm-dynamic", "posix-conformance-workload"],
+      "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-aio"]
+    },
+    {
       "id": "POSIX-EXT-01",
       "area": "Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo)",
       "category": "minix_posix_extension",
@@ -1555,7 +1626,13 @@
     { "code": "AIO", "macro": "_POSIX_ASYNCHRONOUS_IO", "sysconf": "_SC_ASYNCHRONOUS_IO", "conformance": "complete", "adrs": ["0192"], "headers": ["include/posix/aio.h", "include/posix/unistd.h"], "required_symbols": ["aio_read", "aio_write", "aio_fsync", "aio_error", "aio_return", "aio_cancel", "aio_suspend", "lio_listio"], "qemu_workflows": ["test-qemu-aio", "test-qemu-posix-conformance"] },
     { "code": "TSF", "macro": "_POSIX_THREAD_SAFE_FUNCTIONS", "sysconf": "_SC_THREAD_SAFE_FUNCTIONS", "conformance": "complete", "adrs": ["0164", "0171", "0188", "0194"], "headers": ["include/posix/stdio.h", "include/posix/stdlib.h", "include/posix/time.h", "include/posix/unistd.h", "include/posix/pwd.h", "include/posix/grp.h", "include/posix/string.h"], "required_symbols": ["flockfile", "ftrylockfile", "funlockfile", "getc_unlocked", "getchar_unlocked", "putc_unlocked", "putchar_unlocked", "gmtime_r", "localtime_r", "asctime_r", "ctime_r", "rand_r", "getlogin_r", "getpwnam_r", "getpwuid_r", "getgrnam_r", "getgrgid_r", "strerror_r", "strtok_r", "ttyname_r", "ptsname_r"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "code": "V8_LP64_OFF64", "macro": "_POSIX_V8_LP64_OFF64", "sysconf": "_SC_V8_LP64_OFF64", "conformance": "complete", "adrs": ["0203"], "headers": ["include/posix/unistd.h"], "required_symbols": ["_POSIX_V8_LP64_OFF64", "_SC_V8_LP64_OFF64", "_CS_POSIX_V8_LP64_OFF64_CFLAGS", "_CS_POSIX_V8_LP64_OFF64_LDFLAGS", "_CS_POSIX_V8_LP64_OFF64_LIBS", "_CS_POSIX_V8_WIDTH_RESTRICTED_ENVS", "_CS_V8_ENV"], "qemu_workflows": ["test-qemu-posix-lang-utils"] },
-    { "code": "V8_LPBIG_OFFBIG", "macro": "_POSIX_V8_LPBIG_OFFBIG", "sysconf": "_SC_V8_LPBIG_OFFBIG", "conformance": "complete", "adrs": ["0203"], "headers": ["include/posix/unistd.h"], "required_symbols": ["_POSIX_V8_LPBIG_OFFBIG", "_SC_V8_LPBIG_OFFBIG", "_CS_POSIX_V8_LPBIG_OFFBIG_CFLAGS", "_CS_POSIX_V8_LPBIG_OFFBIG_LDFLAGS", "_CS_POSIX_V8_LPBIG_OFFBIG_LIBS", "_CS_POSIX_V8_WIDTH_RESTRICTED_ENVS", "_CS_V8_ENV"], "qemu_workflows": ["test-qemu-posix-lang-utils"] }
+    { "code": "V8_LPBIG_OFFBIG", "macro": "_POSIX_V8_LPBIG_OFFBIG", "sysconf": "_SC_V8_LPBIG_OFFBIG", "conformance": "complete", "adrs": ["0203"], "headers": ["include/posix/unistd.h"], "required_symbols": ["_POSIX_V8_LPBIG_OFFBIG", "_SC_V8_LPBIG_OFFBIG", "_CS_POSIX_V8_LPBIG_OFFBIG_CFLAGS", "_CS_POSIX_V8_LPBIG_OFFBIG_LDFLAGS", "_CS_POSIX_V8_LPBIG_OFFBIG_LIBS", "_CS_POSIX_V8_WIDTH_RESTRICTED_ENVS", "_CS_V8_ENV"], "qemu_workflows": ["test-qemu-posix-lang-utils"] },
+    { "code": "CPT", "macro": "_POSIX_CPUTIME", "sysconf": "_SC_CPUTIME", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/time.h", "include/posix/unistd.h"], "required_symbols": ["CLOCK_PROCESS_CPUTIME_ID", "clock_getcpuclockid", "clock_gettime", "clock_getres"], "qemu_workflows": ["test-qemu-posix-conformance"] },
+    { "code": "TCT", "macro": "_POSIX_THREAD_CPUTIME", "sysconf": "_SC_THREAD_CPUTIME", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/pthread.h", "include/posix/time.h", "include/posix/unistd.h"], "required_symbols": ["CLOCK_THREAD_CPUTIME_ID", "pthread_getcpuclockid", "clock_gettime", "clock_getres"], "qemu_workflows": ["test-qemu-posix-conformance"] },
+    { "code": "SIO", "macro": "_POSIX_SYNCHRONIZED_IO", "sysconf": "_SC_SYNCHRONIZED_IO", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/unistd.h", "include/posix/fcntl.h", "include/posix/aio.h"], "required_symbols": ["fdatasync", "O_DSYNC", "O_RSYNC", "O_SYNC", "aio_fsync"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-aio"] },
+    { "code": "SPN", "macro": "_POSIX_SPAWN", "sysconf": "_SC_SPAWN", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/spawn.h", "include/posix/unistd.h"], "required_symbols": ["posix_spawn", "posix_spawnp", "posix_spawnattr_init", "posix_spawnattr_setflags", "posix_spawn_file_actions_addopen", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addclose", "posix_spawn_file_actions_addchdir", "posix_spawn_file_actions_addfchdir", "POSIX_SPAWN_SETSID"], "qemu_workflows": ["test-qemu-posix-conformance"] },
+    { "code": "ML", "macro": "_POSIX_MEMLOCK", "sysconf": "_SC_MEMLOCK", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/sys/mman.h", "include/posix/unistd.h"], "required_symbols": ["MCL_CURRENT", "MCL_FUTURE", "mlockall", "munlockall"], "qemu_workflows": ["test-qemu-posix-conformance"] },
+    { "code": "MLR", "macro": "_POSIX_MEMLOCK_RANGE", "sysconf": "_SC_MEMLOCK_RANGE", "conformance": "complete", "adrs": ["0211"], "headers": ["include/posix/sys/mman.h", "include/posix/unistd.h"], "required_symbols": ["mlock", "munlock"], "qemu_workflows": ["test-qemu-posix-conformance"] }
   ],
   "shell_and_utilities": [
     {
@@ -1647,26 +1724,20 @@
   "unclaimed_and_conditional": [
     {
       "id": "OPT-01",
-      "surface": "Prioritized and Synchronized I/O (O_DSYNC/O_RSYNC, fdatasync)",
-      "posix_condition": "Optional IEEE Std 1003.1-2024 Option Groups PIO, SIO (_POSIX_PRIORITIZED_IO = -1, _POSIX_SYNCHRONIZED_IO = -1)",
+      "surface": "Prioritized I/O (PIO)",
+      "posix_condition": "Optional IEEE Std 1003.1-2024 Option Group PIO (_POSIX_PRIORITIZED_IO = -1); Synchronized I/O (SIO: fdatasync, O_DSYNC, O_RSYNC, O_SYNC, aio_fsync(O_DSYNC)) is claimed and verified per ADR-0211",
       "classification": "unclaimed_optional"
     },
     {
       "id": "OPT-02",
-      "surface": "POSIX Spawn (<spawn.h>), Memory Locking (mlock/mlockall), and Typed Memory Objects",
-      "posix_condition": "Optional IEEE Std 1003.1-2024 Option Groups SPN, ML, TYM (_POSIX_SPAWN = -1, _POSIX_MEMLOCK = -1, _POSIX_TYPED_MEMORY_OBJECTS = -1)",
+      "surface": "Typed Memory Objects (TYM)",
+      "posix_condition": "Optional IEEE Std 1003.1-2024 Option Group TYM (_POSIX_TYPED_MEMORY_OBJECTS = -1); POSIX Spawn (SPN) and Memory Locking (ML, MLR) are claimed and verified per ADR-0211",
       "classification": "unclaimed_optional"
     },
     {
       "id": "OPT-03",
       "surface": "IPv6 Socket Transport and Raw Sockets",
       "posix_condition": "Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (implemented and verified via isolated user-space NET service in ADR-0206, ADR-0207, net-core, net-model, vfs-net, test-qemu-net, and unified 8-service test-qemu-os-full; _POSIX_IPV6 = -1 and _POSIX_RAW_SOCKETS = -1 remain unclaimed in the default 6-service loopback-only conformance image)",
-      "classification": "unclaimed_optional"
-    },
-    {
-      "id": "OPT-04",
-      "surface": "Per-PID/Per-Thread CPU Clock ID Queries (clock_getcpuclockid, pthread_getcpuclockid)",
-      "posix_condition": "Optional IEEE Std 1003.1-2024 Option Groups CPT, TCT (_POSIX_CPUTIME = -1, _POSIX_THREAD_CPUTIME = -1); CLOCK_PROCESS_CPUTIME_ID and CLOCK_THREAD_CPUTIME_ID are implemented",
       "classification": "unclaimed_optional"
     },
     {
@@ -1723,7 +1794,7 @@
     { "som_id": "SOM-14", "status": "complete", "adrs": ["0155", "0158", "0175"], "native_tests": ["vm-core", "vm-dynamic", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-mfs-root", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-15", "status": "complete", "adrs": ["0176"], "native_tests": ["posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-16", "status": "complete", "adrs": ["0178", "0202", "0203", "0206"], "native_tests": ["vfs-core", "vfs-net", "net-control", "net-core", "net-model", "posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-sockets", "test-qemu-net", "test-qemu-rt-signals", "test-qemu-posix-lang-utils", "test-qemu-posix-conformance"] },
-    { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0197", "0198", "0199", "0200", "0201", "0202", "0203"], "native_tests": ["posix-libc", "posix-sysdb", "posix-dlfcn", "posix-math", "posix-time", "posix-wchar-iconv", "posix-wstdio", "posix-libintl", "posix-wordexp", "posix-scanf", "posix-issue8", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-dlfcn", "test-qemu-math", "test-qemu-rt-signals", "test-qemu-aio", "test-qemu-posix-lang-utils", "test-qemu-posix-conformance"] },
+    { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211"], "native_tests": ["posix-libc", "posix-sysdb", "posix-dlfcn", "posix-math", "posix-time", "posix-wchar-iconv", "posix-wstdio", "posix-libintl", "posix-wordexp", "posix-scanf", "posix-issue8", "posix-spawn", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-dlfcn", "test-qemu-math", "test-qemu-rt-signals", "test-qemu-aio", "test-qemu-posix-lang-utils", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-18", "status": "complete", "adrs": ["0165", "0186", "0196"], "native_tests": ["posix-shell"], "qemu_workflows": ["test-qemu-posix-shell"] },
     { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187", "0196", "0197", "0203"], "native_tests": ["posix-utils", "posix-ext-utils", "posix-lang-utils", "posix-base-utils"], "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-posix-ext-utils", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-sysinfo"] },
     { "som_id": "SOM-20", "status": "complete", "adrs": ["0167", "0195", "0203"], "native_tests": ["posix-sysdb", "posix-wchar-iconv", "posix-libintl"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-lang-utils", "test-qemu-posix-conformance"] },
@@ -1734,6 +1805,6 @@
     { "som_id": "SOM-25", "status": "complete", "adrs": ["0182"], "native_tests": ["grant-ext", "user-runtime"], "qemu_workflows": ["test-qemu-grant-ext"] },
     { "som_id": "SOM-26", "status": "complete", "adrs": ["0183"], "native_tests": ["kernel-objects", "scheduler-core", "vfs-core", "pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-ptrace-coredump"] },
     { "som_id": "SOM-27", "status": "complete", "adrs": ["0184"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vfs-core", "vfs-service-core", "vfs-mfs", "rs-core", "posix-libc"], "qemu_workflows": ["test-qemu-shutdown"] },
-    { "som_id": "SOM-28", "status": "complete", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203"], "native_tests": ["posix-conformance-workload", "posix-lang-utils", "posix-base-utils", "posix-wordexp", "posix-scanf", "posix-wstdio", "posix-libintl", "posix-issue8", "posix-dlfcn"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-dlfcn", "test-qemu-aio", "test-qemu-posix-libc", "test-qemu-math"] }
+    { "som_id": "SOM-28", "status": "complete", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0211"], "native_tests": ["posix-conformance-workload", "posix-lang-utils", "posix-base-utils", "posix-wordexp", "posix-scanf", "posix-wstdio", "posix-libintl", "posix-issue8", "posix-spawn", "posix-dlfcn"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-dlfcn", "test-qemu-aio", "test-qemu-posix-libc", "test-qemu-math"] }
   ]
 }

@@ -252,6 +252,11 @@ micros_runtime_result_t micros_runtime_thread_interrupt(
     uint64_t target_thread_token
 );
 
+micros_runtime_result_t micros_runtime_thread_cputime(
+    uint64_t target_thread_token,
+    uint64_t *cpu_ns_out
+);
+
 micros_runtime_result_t micros_runtime_net_identify(
     struct micros_net_device_info *info_out
 );

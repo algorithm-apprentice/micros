@@ -657,7 +657,7 @@ enum micros_application_client_error micros_application_fcntl(
             if (
                 (reply.descriptor & MICROS_VFS_ACCESS_DEFINED_MASK) == 0
                 || (reply.descriptor & ~(MICROS_VFS_ACCESS_DEFINED_MASK
-                                         | MICROS_VFS_STATUS_SETTABLE_MASK)) != 0
+                                         | MICROS_VFS_STATUS_FLAGS_MASK)) != 0
             ) {
                 return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
             }
