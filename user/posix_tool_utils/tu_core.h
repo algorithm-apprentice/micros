@@ -1,0 +1,79 @@
+#ifndef MICROS_POSIX_TOOL_UTILS_CORE_H
+#define MICROS_POSIX_TOOL_UTILS_CORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define TU_AR_MAGIC "!<arch>\n"
+#define TU_AR_MAGIC_LEN 8U
+#define TU_AR_HDR_LEN 60U
+#define TU_C17O_MAGIC UINT32_C(0x4F373143)
+#define TU_C17O_VERSION UINT32_C(1)
+
+struct tu_buf {
+    uint8_t *data;
+    size_t len;
+    size_t cap;
+};
+
+struct tu_sym {
+    char *name;
+    uint64_t value;
+    uint64_t size;
+    char type_ch; /* T/t/D/d/B/b/R/r/U/? */
+    bool is_global;
+    bool is_undef;
+};
+
+struct tu_ar_member {
+    char *name;
+    uint64_t mtime;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t mode;
+    uint8_t *data;
+    size_t size;
+};
+
+struct tu_ar {
+    struct tu_ar_member *members;
+    size_t count;
+    size_t cap;
+};
+
+uint16_t tu_r16(const uint8_t *p);
+uint32_t tu_r32(const uint8_t *p);
+uint64_t tu_r64(const uint8_t *p);
+void tu_w16(uint8_t *p, uint16_t v);
+void tu_w32(uint8_t *p, uint32_t v);
+void tu_w64(uint8_t *p, uint64_t v);
+void tu_w32_be(uint8_t *p, uint32_t v);
+
+bool tu_buf_reserve(struct tu_buf *b, size_t extra);
+bool tu_buf_append(struct tu_buf *b, const void *src, size_t n);
+bool tu_buf_putc(struct tu_buf *b, uint8_t ch);
+void tu_buf_free(struct tu_buf *b);
+
+uint8_t *tu_read_file(const char *path, size_t *size_out);
+bool tu_write_file_atomic(const char *path, const uint8_t *data, size_t len, uint32_t mode);
+
+void tu_syms_free(struct tu_sym *syms, size_t count);
+bool tu_collect_obj_symbols(
+    const uint8_t *data,
+    size_t len,
+    struct tu_sym **out_syms,
+    size_t *out_count,
+    bool *out_recognized
+);
+
+void tu_ar_free(struct tu_ar *ar);
+bool tu_ar_parse(const uint8_t *data, size_t len, struct tu_ar *out);
+bool tu_ar_serialize(const struct tu_ar *ar, bool with_symtab, struct tu_buf *out);
+
+int tu_cmd_ar(int argc, char **argv);
+int tu_cmd_nm(int argc, char **argv);
+int tu_cmd_strings(int argc, char **argv);
+int tu_cmd_strip(int argc, char **argv);
+
+#endif
