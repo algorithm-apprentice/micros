@@ -18,17 +18,23 @@ from tools.user_elf_parse import load_elf
 
 
 BLOCK_SIZE = 4096
+ONDISK_VERSION = 2
 DISK_BLOCKS = 512
-INODE_COUNT = 128
+MIN_DISK_BLOCKS = 64
+MAX_DISK_BLOCKS = 32768
+INODE_COUNT = 1024
 INODE_MAP = 1
 ZONE_MAP = 2
 INODE_TABLE = 3
-FIRST_DATA = 7
+INODE_TABLE_BLOCKS = 32
+FIRST_DATA = 35
 JOURNAL_BLOCKS = 13
 DIRECT_COUNT = 8
+INDIRECT_ENTRIES = BLOCK_SIZE // 4
+SINGLE_INDIRECT_END = DIRECT_COUNT + INDIRECT_ENTRIES
 NAME_MAX = 56
 DIRENT = struct.Struct("<IHH56s")
-INODE = struct.Struct("<6I4Q8II9I")
+INODE = struct.Struct("<6I4Q8III8I")
 FNV_OFFSET = 14695981039346656037
 FNV_PRIME = 1099511628211
 
@@ -198,7 +204,7 @@ def _merge_extra_nodes(nodes, extra_entries, extra_hardlinks=()):
 
 
 def build_image(seed, *, extra_entries=(), extra_hardlinks=(), disk_blocks=DISK_BLOCKS):
-    if not 24 <= disk_blocks <= 32768:
+    if not MIN_DISK_BLOCKS <= disk_blocks <= MAX_DISK_BLOCKS:
         raise ValueError("MFS disk blocks outside valid range")
     nodes, hardlinks = _merge_extra_nodes(seed_nodes(seed), extra_entries, extra_hardlinks)
     disk = bytearray(disk_blocks * BLOCK_SIZE)
@@ -242,14 +248,23 @@ def build_image(seed, *, extra_entries=(), extra_hardlinks=(), disk_blocks=DISK_
         if directory and len(blocks) > 32:
             raise ValueError("MFS directory exceeds maximum directory blocks")
         direct = (blocks[:DIRECT_COUNT] + [0] * DIRECT_COUNT)[:DIRECT_COUNT]
-        indirect = blocks[DIRECT_COUNT:]
-        if len(indirect) > BLOCK_SIZE // 4:
-            raise ValueError("MFS file exceeds single-indirect block limit")
-        indirect_block = allocate(struct.pack(f"<{len(indirect)}I", *indirect)) if indirect else 0
+        single = blocks[DIRECT_COUNT:SINGLE_INDIRECT_END]
+        indirect_block = allocate(struct.pack(f"<{len(single)}I", *single)) if single else 0
+        double_blocks = blocks[SINGLE_INDIRECT_END:]
+        if len(blocks) > MAX_DISK_BLOCKS:
+            raise ValueError("MFS file exceeds maximum file block limit")
+        dindirect_block = 0
+        if double_blocks:
+            l2_blocks = []
+            for idx in range(0, len(double_blocks), INDIRECT_ENTRIES):
+                chunk = double_blocks[idx:idx + INDIRECT_ENTRIES]
+                l2_blocks.append(allocate(struct.pack(f"<{len(chunk)}I", *chunk)))
+            dindirect_block = allocate(struct.pack(f"<{len(l2_blocks)}I", *l2_blocks))
         mark(INODE_MAP, ino)
         INODE.pack_into(disk, INODE_TABLE * BLOCK_SIZE + ino * INODE.size,
-                        mode, 1, 0, 0, links, 0, len(data), 0, 0, 0, *direct, indirect_block, *([0] * 9))
-    struct.pack_into("<10I2Q", disk, 0, 0x3153464D, 1, BLOCK_SIZE, disk_blocks,
+                        mode, 1, 0, 0, links, 0, len(data), 0, 0, 0,
+                        *direct, indirect_block, dindirect_block, *([0] * 8))
+    struct.pack_into("<10I2Q", disk, 0, 0x3153464D, ONDISK_VERSION, BLOCK_SIZE, disk_blocks,
                      INODE_COUNT, INODE_MAP, ZONE_MAP, INODE_TABLE, FIRST_DATA, 1, 0, 1)
     struct.pack_into("<Q", disk, BLOCK_SIZE - 8, checksum(disk[:BLOCK_SIZE - 8]))
     return disk
@@ -275,6 +290,28 @@ def _parse_extra_entries(args):
             raise ValueError(f"invalid --add-text specification: {spec}")
         data = text.replace("\\n", "\n").encode("ascii")
         entries.append((guest_path, 0o100644, data, False))
+    for spec in args.add_tree:
+        guest_root, sep, host_str = spec.partition("=")
+        if not sep or not guest_root or not host_str or not guest_root.startswith("/"):
+            raise ValueError(f"invalid --add-tree specification: {spec}")
+        host_root = Path(host_str)
+        if not host_root.is_dir():
+            raise ValueError(f"--add-tree host path is not a directory: {host_str}")
+        clean_root = guest_root.rstrip("/")
+        if not clean_root:
+            raise ValueError(f"invalid --add-tree guest root: {spec}")
+        entries.append((clean_root, 0o40755, b"", True))
+        for item in sorted(host_root.rglob("*"), key=lambda p: p.relative_to(host_root).as_posix()):
+            if item.is_symlink():
+                raise ValueError(f"--add-tree refuses symlink: {item}")
+            rel = item.relative_to(host_root).as_posix()
+            guest_item = f"{clean_root}/{rel}"
+            if item.is_dir():
+                entries.append((guest_item, 0o40755, b"", True))
+            elif item.is_file():
+                entries.append((guest_item, 0o100644, item.read_bytes(), False))
+            else:
+                raise ValueError(f"--add-tree refuses special file: {item}")
     return entries
 
 
@@ -304,6 +341,7 @@ def main():
     parser.add_argument("--add-dir", action="append", default=[])
     parser.add_argument("--add-elf", action="append", default=[])
     parser.add_argument("--add-text", action="append", default=[])
+    parser.add_argument("--add-tree", action="append", default=[])
     parser.add_argument("--add-hardlink", action="append", default=[])
     parser.add_argument("--add-hardlinks", action="append", default=[])
     args = parser.parse_args()

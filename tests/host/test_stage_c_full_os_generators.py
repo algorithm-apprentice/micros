@@ -80,9 +80,50 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
         )
         self.assertEqual(1024 * 4096, len(disk))
         magic, version, block_size, total_blocks, inode_count = struct.unpack_from("<5I", disk, 0)
-        self.assertEqual((0x3153464D, 1, 4096, 1024, 128), (magic, version, block_size, total_blocks, inode_count))
+        self.assertEqual((0x3153464D, 2, 4096, 1024, 1024), (magic, version, block_size, total_blocks, inode_count))
         stored_checksum = struct.unpack_from("<Q", disk, 4096 - 8)[0]
         self.assertEqual(generate_mfs_root_image.checksum(disk[:4096 - 8]), stored_checksum)
+
+    def test_mfs_root_image_supports_double_indirect_and_add_tree_over_128_inodes(self):
+        seed = self._minimal_seed()
+        # 1033 blocks = 8 direct + 1024 single-indirect + 1 double-indirect block.
+        disk = generate_mfs_root_image.build_image(
+            seed,
+            extra_entries=(
+                ("/sbin/huge", 0o100755, bytes(1033 * 4096), False),
+            ),
+            disk_blocks=1200,
+        )
+        inode_table = 3 * 4096
+        # ino 1=/, 2=/etc, 3=/sbin, 4=/sbin/huge
+        huge_inode = generate_mfs_root_image.INODE.unpack_from(
+            disk, inode_table + 4 * generate_mfs_root_image.INODE.size
+        )
+        self.assertEqual(1033 * 4096, huge_inode[6])
+        self.assertNotEqual(0, huge_inode[18])  # indirect
+        self.assertNotEqual(0, huge_inode[19])  # dindirect
+
+        # Test --add-tree with > 128 files (verifying 1024-inode capacity).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "hdrs"
+            (root / "sys").mkdir(parents=True)
+            for i in range(140):
+                (root / f"h{i:03d}.h").write_text(f"#define H{i} {i}\n", encoding="ascii")
+            (root / "sys" / "types.h").write_text("typedef int my_t;\n", encoding="ascii")
+
+            class _Args:
+                add_dir = []
+                add_elf = []
+                add_text = []
+                add_tree = [f"/usr/include={root}"]
+
+            entries = generate_mfs_root_image._parse_extra_entries(_Args())
+            tree_disk = generate_mfs_root_image.build_image(
+                seed, extra_entries=entries, disk_blocks=512
+            )
+            self.assertEqual(512 * 4096, len(tree_disk))
+            stored_checksum = struct.unpack_from("<Q", tree_disk, 4096 - 8)[0]
+            self.assertEqual(generate_mfs_root_image.checksum(tree_disk[:4096 - 8]), stored_checksum)
 
     def test_mfs_root_image_rejects_duplicate_path_and_bad_disk_blocks(self):
         seed = self._minimal_seed()
@@ -95,7 +136,7 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
                 ),
             )
         with self.assertRaises(ValueError):
-            generate_mfs_root_image.build_image(seed, disk_blocks=8)
+            generate_mfs_root_image.build_image(seed, disk_blocks=63)
         with self.assertRaises(ValueError):
             generate_mfs_root_image.build_image(
                 seed,
@@ -110,9 +151,9 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
             generate_mfs_root_image.build_image(
                 seed,
                 extra_entries=(
-                    ("/sbin/huge", 0o100755, bytes(1033 * 4096), False),
+                    ("/sbin/too_big_for_disk", 0o100755, bytes(200 * 4096), False),
                 ),
-                disk_blocks=2048,
+                disk_blocks=128,
             )
 
     def test_mfs_root_image_supports_hardlinks_and_multiblock_directories(self):
