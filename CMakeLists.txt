@@ -3519,6 +3519,12 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_spawn_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
+        posix_xsi_test
+        tests/host/posix_xsi_test.c
+        lib/posix/posix_sysv_core.c
+    )
+    target_compile_definitions(posix_xsi_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
         tty_ldisc_test
         tests/host/tty_ldisc_test.c
         lib/tty/tty_ldisc.c
@@ -3838,6 +3844,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_libintl_test
             posix_issue8_test
             posix_spawn_test
+            posix_xsi_test
             tty_ldisc_test
             posix_shell_test
             posix_utils_test
@@ -3912,6 +3919,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-libintl COMMAND posix_libintl_test)
     add_test(NAME posix-issue8 COMMAND posix_issue8_test)
     add_test(NAME posix-spawn COMMAND posix_spawn_test)
+    add_test(NAME posix-xsi COMMAND posix_xsi_test)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
@@ -3966,6 +3974,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_libintl_test
         posix_issue8_test
         posix_spawn_test
+        posix_xsi_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -4019,6 +4028,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_libintl_test
         posix_issue8_test
         posix_spawn_test
+        posix_xsi_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -4311,6 +4321,11 @@ if(
             lib/posix/posix_issue8.c
             lib/posix/posix_spawn_core.c
             lib/posix/posix_spawn.c
+            lib/posix/posix_sysv_core.c
+            lib/posix/posix_sysv.c
+            lib/posix/posix_ftw.c
+            lib/posix/posix_syslog.c
+            lib/posix/posix_utmpx.c
             lib/posix/posix_libintl_core.c
             lib/posix/posix_libintl.c
             lib/posix/posix_regex.c
