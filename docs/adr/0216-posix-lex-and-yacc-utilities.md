@@ -70,7 +70,7 @@ dependencies, and integrate it cleanly with `/bin/make` and `/bin/c17`:
      conflicts by earlier grammar rule order, reporting unresolved conflict
      counts to `stderr`.
    - Emits compact row-indexed sparse ACTION/GOTO tables and a stack-safe
-     `yyparse()` (200-slot stack fast path with automatic heap growth up to
+     `yyparse()` (64-slot stack fast path with automatic heap growth up to
      `YYMAXDEPTH` freed on exit) that compiles cleanly under both host C17
      compilers and native `/bin/c17`.
 

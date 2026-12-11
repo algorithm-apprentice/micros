@@ -124,7 +124,6 @@ struct lex_ctx {
 
     bool use_pointer;
     bool uses_reject;
-    bool uses_yymore;
     bool has_eof_rule;
     bool has_error;
     char err_msg[256];
@@ -221,14 +220,14 @@ static bool lex_add_sc(struct lex_ctx *lx, const char *name, size_t len, bool is
     return true;
 }
 
-static const char *lex_find_def(const struct lex_ctx *lx, const char *name, size_t len)
+static int lex_find_def_idx(const struct lex_ctx *lx, const char *name, size_t len)
 {
     for (size_t i = 0U; i < lx->def_count; ++i) {
         if (strlen(lx->defs[i].name) == len && memcmp(lx->defs[i].name, name, len) == 0) {
-            return lx->defs[i].expr;
+            return (int)i;
         }
     }
-    return NULL;
+    return -1;
 }
 
 static bool lex_add_def(struct lex_ctx *lx, const char *name, size_t nlen, const char *expr, size_t elen, int line)
@@ -277,10 +276,16 @@ static bool is_name_char(char c)
     return isalnum((unsigned char)c) || c == '_' || c == '-';
 }
 
-static char *lex_expand_defs(struct lex_ctx *lx, const char *pat, int depth, int line)
+static char *lex_expand_defs_rec(
+    struct lex_ctx *lx,
+    const char *pat,
+    bool *expanding,
+    int depth,
+    int line
+)
 {
     if (depth > 32) {
-        lex_err(lx, line, "recursive macro definition expansion");
+        lex_err(lx, line, "named definition nesting depth exceeded");
         return NULL;
     }
     struct ly_buf out;
@@ -295,6 +300,11 @@ static char *lex_expand_defs(struct lex_ctx *lx, const char *pat, int depth, int
     size_t len = strlen(pat);
 
     while (i < len) {
+        if (out.len > 65536U) {
+            ly_buf_free(&out);
+            lex_err(lx, line, "expanded regular expression too large");
+            return NULL;
+        }
         char c = pat[i];
         if (c == '\\' && i + 1U < len) {
             (void)ly_buf_putc(&out, pat[i]);
@@ -351,13 +361,20 @@ static char *lex_expand_defs(struct lex_ctx *lx, const char *pat, int depth, int
                 ++j;
             }
             if (j < len && pat[j] == '}') {
-                const char *def = lex_find_def(lx, pat + i + 1U, j - (i + 1U));
-                if (def == NULL) {
+                int did = lex_find_def_idx(lx, pat + i + 1U, j - (i + 1U));
+                if (did < 0) {
                     lex_err(lx, line, "undefined named definition");
                     ly_buf_free(&out);
                     return NULL;
                 }
-                char *exp = lex_expand_defs(lx, def, depth + 1, line);
+                if (expanding[did]) {
+                    lex_err(lx, line, "recursive macro definition expansion");
+                    ly_buf_free(&out);
+                    return NULL;
+                }
+                expanding[did] = true;
+                char *exp = lex_expand_defs_rec(lx, lx->defs[did].expr, expanding, depth + 1, line);
+                expanding[did] = false;
                 if (exp == NULL) {
                     ly_buf_free(&out);
                     return NULL;
@@ -373,12 +390,24 @@ static char *lex_expand_defs(struct lex_ctx *lx, const char *pat, int depth, int
         (void)ly_buf_putc(&out, c);
         ++i;
     }
-    if (out.oom) {
+    if (out.oom || out.len > 65536U) {
         ly_buf_free(&out);
-        lex_err(lx, line, "out of memory");
+        lex_err(lx, line, out.oom ? "out of memory" : "expanded regular expression too large");
         return NULL;
     }
     return out.data;
+}
+
+static char *lex_expand_defs(struct lex_ctx *lx, const char *pat, int line)
+{
+    bool *expanding = (bool *)calloc(lx->def_count > 0U ? lx->def_count : 1U, sizeof(bool));
+    if (expanding == NULL) {
+        lex_err(lx, line, "out of memory");
+        return NULL;
+    }
+    char *res = lex_expand_defs_rec(lx, pat, expanding, 0, line);
+    free(expanding);
+    return res;
 }
 
 /* -------- Regex Parser (Expanded ERE -> AST) -------- */
@@ -404,8 +433,7 @@ static unsigned char parse_escape(struct re_parser *rp)
     case 'v': return '\v';
     case 'b': return '\b';
     case 'a': return '\a';
-    case 'x':
-    case 'X': {
+    case 'x': {
         unsigned int v = 0U;
         int cnt = 0;
         while (cnt < 2 && isxdigit((unsigned char)*rp->p)) {
@@ -1429,8 +1457,23 @@ static bool parse_lex_input(struct lex_ctx *lx, const char *src, size_t len)
             size_t j = lstart;
             while (j < lstart + llen && is_name_char(src[j])) ++j;
             size_t nlen = j - lstart;
+            if (j >= lstart + llen || (src[j] != ' ' && src[j] != '\t')) {
+                lex_err(lx, line, "definition requires whitespace between name and expression");
+                return false;
+            }
             while (j < lstart + llen && (src[j] == ' ' || src[j] == '\t')) ++j;
-            size_t elen = (lstart + llen) - j;
+            size_t eend = lstart + llen;
+            while (eend > j && (src[eend - 1U] == ' ' || src[eend - 1U] == '\t')) {
+                size_t bs = 0U;
+                size_t k = eend - 1U;
+                while (k > j && src[k - 1U] == '\\') {
+                    ++bs;
+                    --k;
+                }
+                if ((bs & 1U) != 0U) break; /* escaped trailing space */
+                --eend;
+            }
+            size_t elen = eend - j;
             if (elen == 0U) {
                 lex_err(lx, line, "definition missing regular expression");
                 return false;
@@ -1677,7 +1720,14 @@ static bool parse_lex_input(struct lex_ctx *lx, const char *src, size_t len)
                     ++p;
                     continue;
                 }
-                if (c == '$' && !has_slash && (p + 1U == end || src[p + 1U] == ' ' || src[p + 1U] == '\t')) {
+                if (c == '$' && (p + 1U == end || src[p + 1U] == ' ' || src[p + 1U] == '\t')) {
+                    if (has_slash) {
+                        free(sc_act);
+                        ly_buf_free(&head_b);
+                        ly_buf_free(&tail_b);
+                        lex_err(lx, rule_line, "multiple trailing context operators ('/' and '$') in rule");
+                        return false;
+                    }
                     has_slash = true;
                     (void)ly_buf_puts(&tail_b, "\\n");
                     ++p;
@@ -1723,14 +1773,34 @@ static bool parse_lex_input(struct lex_ctx *lx, const char *src, size_t len)
             ++line;
         }
 
+        if (head_b.oom || tail_b.oom || act_b.oom) {
+            free(sc_act);
+            ly_buf_free(&head_b);
+            ly_buf_free(&tail_b);
+            ly_buf_free(&act_b);
+            lex_err(lx, rule_line, "out of memory");
+            return false;
+        }
+        char *hpat = head_b.data != NULL ? head_b.data : ly_strdup("");
+        char *tpat = has_slash ? (tail_b.data != NULL ? tail_b.data : ly_strdup("")) : NULL;
+        char *act = act_b.data != NULL ? act_b.data : ly_strdup("");
+        if (!has_slash) ly_buf_free(&tail_b);
+        if (hpat == NULL || (has_slash && tpat == NULL) || act == NULL) {
+            free(sc_act);
+            free(hpat);
+            free(tpat);
+            free(act);
+            lex_err(lx, rule_line, "out of memory");
+            return false;
+        }
         if (lx->rule_count >= lx->rule_cap) {
             size_t nc = lx->rule_cap == 0U ? 32U : lx->rule_cap * 2U;
             struct lex_rule *nr = (struct lex_rule *)realloc(lx->rules, nc * sizeof(*nr));
             if (nr == NULL) {
                 free(sc_act);
-                ly_buf_free(&head_b);
-                ly_buf_free(&tail_b);
-                ly_buf_free(&act_b);
+                free(hpat);
+                free(tpat);
+                free(act);
                 lex_err(lx, rule_line, "out of memory");
                 return false;
             }
@@ -1739,10 +1809,9 @@ static bool parse_lex_input(struct lex_ctx *lx, const char *src, size_t len)
         }
         struct lex_rule *rl = &lx->rules[lx->rule_count++];
         memset(rl, 0, sizeof(*rl));
-        rl->head_pat = head_b.data != NULL ? head_b.data : ly_strdup("");
-        rl->tail_pat = has_slash ? (tail_b.data != NULL ? tail_b.data : ly_strdup("")) : NULL;
-        if (!has_slash) ly_buf_free(&tail_b);
-        rl->action = act_b.data != NULL ? act_b.data : ly_strdup("");
+        rl->head_pat = hpat;
+        rl->tail_pat = tpat;
+        rl->action = act;
         rl->line_no = rule_line;
         rl->bol = bol;
         rl->is_eof = is_eof;
@@ -1756,9 +1825,14 @@ static bool parse_lex_input(struct lex_ctx *lx, const char *src, size_t len)
         if (action_has_ident(rl->action, "REJECT")) {
             lx->uses_reject = true;
         }
-        if (action_has_ident(rl->action, "yymore")) {
-            lx->uses_yymore = true;
-        }
+    }
+    if (lx->top_code.oom || lx->prolog_code.oom || lx->user_code.oom) {
+        lex_err(lx, 0, "out of memory");
+        return false;
+    }
+    if (lx->rule_count > 0U && lx->rules[lx->rule_count - 1U].fallthrough) {
+        lex_err(lx, lx->rules[lx->rule_count - 1U].line_no, "dangling '|' action on final rule");
+        return false;
     }
     return !lx->has_error;
 }
@@ -1787,7 +1861,7 @@ static bool compile_lex_rules(struct lex_ctx *lx)
         if (rl->is_eof) {
             continue;
         }
-        char *hexp = lex_expand_defs(lx, rl->head_pat, 0, rl->line_no);
+        char *hexp = lex_expand_defs(lx, rl->head_pat, rl->line_no);
         if (hexp == NULL) {
             break;
         }
@@ -1804,7 +1878,7 @@ static bool compile_lex_rules(struct lex_ctx *lx)
         struct re_node *full_ast = hast;
         struct re_node *tast = NULL;
         if (rl->has_trailing) {
-            char *texp = lex_expand_defs(lx, rl->tail_pat, 0, rl->line_no);
+            char *texp = lex_expand_defs(lx, rl->tail_pat, rl->line_no);
             if (texp == NULL) {
                 re_free(hast);
                 break;
@@ -1876,6 +1950,13 @@ static void emit_lex_c(const struct lex_ctx *lx, struct ly_buf *out)
         "#include <stdio.h>\n"
         "#include <stdlib.h>\n"
         "#include <string.h>\n\n"
+    );
+    /* User section 1 verbatim C code (may define YYLMAX, yywrap macro, or headers). */
+    if (lx->top_code.len > 0U) {
+        (void)ly_buf_append(out, lx->top_code.data, lx->top_code.len);
+        (void)ly_buf_putc(out, '\n');
+    }
+    (void)ly_buf_puts(out,
         "#ifndef YYLMAX\n"
         "#define YYLMAX 8192\n"
         "#endif\n\n"
@@ -1928,6 +2009,7 @@ static void emit_lex_c(const struct lex_ctx *lx, struct ly_buf *out)
         "}\n\n"
         "static void unput(int c)\n"
         "{\n"
+        "    if (c <= 0) return;\n"
         "    if (c == '\\n' && yylineno > 1) --yylineno;\n"
         "    yy_ungetc_raw(c & 0xff);\n"
         "}\n\n"
@@ -1944,14 +2026,6 @@ static void emit_lex_c(const struct lex_ctx *lx, struct ly_buf *out)
         "    yytext[yyleng] = '\\0';\n"
         "    yy_bol = (yyleng > 0) ? (yytext[yyleng - 1] == '\\n') : yy_prev_bol;\n"
         "}\n\n"
-    );
-
-    /* User section 1 verbatim C code (may define yywrap macro or headers). */
-    if (lx->top_code.len > 0U) {
-        (void)ly_buf_append(out, lx->top_code.data, lx->top_code.len);
-        (void)ly_buf_putc(out, '\n');
-    }
-    (void)ly_buf_puts(out,
         "#ifndef yywrap\n"
         "extern int yywrap(void);\n"
         "#endif\n\n"
@@ -2183,8 +2257,16 @@ static void emit_lex_c(const struct lex_ctx *lx, struct ly_buf *out)
         "            if (yy_mlen == 0) {\n"
     );
     if (lx->has_eof_rule) {
+        (void)ly_buf_puts(out,
+            "                yyleng = yy_base_leng;\n"
+            "                yytext[yyleng] = '\\0';\n"
+        );
         for (size_t r = 0U; r < lx->rule_count; ++r) {
             if (!lx->rules[r].is_eof) continue;
+            size_t act_r = r;
+            while (act_r + 1U < lx->rule_count && lx->rules[act_r].fallthrough) {
+                ++act_r;
+            }
             (void)ly_buf_puts(out, "                if (");
             bool first = true;
             for (size_t sc = 0U; sc < lx->sc_count; ++sc) {
@@ -2195,11 +2277,12 @@ static void emit_lex_c(const struct lex_ctx *lx, struct ly_buf *out)
             }
             if (first) (void)ly_buf_puts(out, "0");
             (void)ly_buf_printf(out, ") {\n                    %s\n                    continue;\n                }\n",
-                lx->rules[r].action);
+                lx->rules[act_r].action);
         }
     }
     (void)ly_buf_puts(out,
         "                if (yywrap() != 0) return 0;\n"
+        "                yy_bol = 1;\n"
         "                continue;\n"
         "            }\n"
         "            for (int yy_i = yy_mlen - 1; yy_i >= 1; --yy_i) {\n"
@@ -2219,7 +2302,7 @@ static void emit_lex_c(const struct lex_ctx *lx, struct ly_buf *out)
     );
     if (lx->uses_reject) {
         (void)ly_buf_puts(out,
-            "        if (yy_rej_top > 0) --yy_rej_top;\n"
+            "        if (yy_rej_top > 0 && yy_rej_len[yy_rej_top - 1] == yy_best_len && yy_rej_rule[yy_rej_top - 1] == yy_best_rule) --yy_rej_top;\n"
             "yy_do_action:\n"
             "        {\n"
         );

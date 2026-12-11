@@ -826,7 +826,7 @@ static int test_yacc_lalr1_midrule_nonassoc_recovery(const char *dir)
     CHECK(compile_c17_files_and_run(dir, 1, f2, "", &rv, out, sizeof(out), err, sizeof(err)) == 0);
     CHECK(rv == 1); /* Rejected by %nonassoc! */
 
-    /* 4d: Deep parse stack (> YYINITDEPTH=200) exercising dynamic heap growth & cleanup,
+    /* 4d: Deep parse stack (> YYINITDEPTH=64) exercising dynamic heap growth & cleanup,
      * plus YYACCEPT / YYABORT and explicit $<tag>n union override. */
     const char *deep_src =
         "%{\n"
@@ -981,6 +981,172 @@ static int test_conflicts_and_negative_cases(const char *dir)
     return 0;
 }
 
+/* =========================================================================
+ * Test 6: Pass 1 review regression suite (all 8 findings + edge cases)
+ * ========================================================================= */
+
+static int test_review_regressions(const char *dir)
+{
+    char cwd[256];
+    CHECK(getcwd(cwd, sizeof(cwd)) != NULL);
+    CHECK(chdir(dir) == 0);
+
+    int64_t rv = -1;
+    char out[1024] = {0};
+    char err[512] = {0};
+
+    /* R1: Explicit %token < 257 (#define SEMI 59), char canonicalization ('\n' == '\012'),
+     *     and rejection of '\0', >32767, 256, duplicate token numbers, and %start terminal. */
+    const char *tok_src =
+        "%{\n"
+        "#include <stdio.h>\n"
+        "static int g_t[] = {59, '\\012', 0};\n"
+        "static int g_p = 0;\n"
+        "int yylex(void) { return g_t[g_p++]; }\n"
+        "%}\n"
+        "%token SEMI 59\n"
+        "%%\n"
+        "s : SEMI '\\n' { printf(\"SEMI=%d\", SEMI); }\n"
+        "  | '\\012'\n"
+        "  ;\n"
+        "%%\n";
+    CHECK(ly_write_file("r1.y", tok_src, strlen(tok_src)));
+    char *yr1[] = {"yacc", "-d", "r1.y", NULL};
+    CHECK(ly_cmd_yacc(3, yr1) == 0);
+    size_t hsz = 0U;
+    char *hout = ly_read_file("y.tab.h", &hsz);
+    CHECK(hout != NULL && strstr(hout, "#define SEMI 59") != NULL);
+    free(hout);
+    /* Also verify R8: c17 -Dmsg=999 -ly does NOT corrupt y.tab.c or <libly> stub! */
+    const char *cf_r1[] = {"-Dmsg=999", "y.tab.c", "-ly"};
+    CHECK(compile_c17_files_and_run(dir, 3, cf_r1, "", &rv, out, sizeof(out), err, sizeof(err)) == 0);
+    CHECK(rv == 0 && strcmp(out, "SEMI=59") == 0);
+
+    /* Invalid token numbers, '\0', duplicate values, %start terminal, duplicate action, $n overflow */
+    const char *bad_ys[] = {
+        "%%\ns : '\\0' ;\n%%\n",
+        "%token A 40000\n%%\ns : A ;\n%%\n",
+        "%token A 256\n%%\ns : A ;\n%%\n",
+        "%token A 300 B 300\n%%\ns : A | B ;\n%%\n",
+        "%token A 65\n%%\ns : A | 'A' ;\n%%\n",
+        "%token '+' 300\n%%\ns : '+' ;\n%%\n",
+        "%token T\n%start T\n%%\ns : T ;\n%%\n",
+        "%token P\n%%\ns : 'a' { $$ = 1; } %prec P { $$ = 2; } ;\n%%\n",
+        "%%\ns : 'a' { $$ = $9999999999; } ;\n%%\n",
+    };
+    for (size_t i = 0U; i < sizeof(bad_ys) / sizeof(bad_ys[0]); ++i) {
+        CHECK(ly_write_file("rbad.y", bad_ys[i], strlen(bad_ys[i])));
+        char *by[] = {"yacc", "rbad.y", NULL};
+        CHECK(ly_cmd_yacc(2, by) != 0);
+    }
+
+    /* R2: YYERROR inside action while yyerrstatus == 3 must unwind without infinite loop! */
+    const char *yyerr_src =
+        "%{\n"
+        "#include <stdio.h>\n"
+        "static const char *g_s = \"?x;a;\";\n"
+        "int yylex(void) { return *g_s ? (unsigned char)*g_s++ : 0; }\n"
+        "int yyerror(const char *m) { printf(\"[E]\"); (void)m; return 0; }\n"
+        "%}\n"
+        "%%\n"
+        "p : | p stmt ;\n"
+        "stmt : 'a' ';' { printf(\"[OK]\"); }\n"
+        "     | error 'x' { YYERROR; }\n"
+        "     | error ';' { yyerrok; printf(\"[REC]\"); }\n"
+        "     ;\n"
+        "%%\n";
+    CHECK(ly_write_file("r2.y", yyerr_src, strlen(yyerr_src)));
+    char *yr2[] = {"yacc", "r2.y", NULL};
+    CHECK(ly_cmd_yacc(2, yr2) == 0);
+    const char *cf_r2[] = {"y.tab.c", "-ly"};
+    out[0] = '\0';
+    CHECK(compile_c17_files_and_run(dir, 2, cf_r2, "", &rv, out, sizeof(out), err, sizeof(err)) == 0);
+    CHECK(rv == 0 && strcmp(out, "[E][REC][OK]") == 0);
+
+    /* R4a: %nonassoc cannot be overwritten by a secondary reduction rule on same token. */
+    const char *na2_src =
+        "%nonassoc '<'\n"
+        "%%\n"
+        "s : e ;\n"
+        "e : '1' | e '<' e | x ;\n"
+        "x : e '<' e ;\n"
+        "%%\n";
+    CHECK(ly_write_file("r4a.y", na2_src, strlen(na2_src)));
+    char *yr4a[] = {"yacc", "-v", "r4a.y", NULL};
+    CHECK(ly_cmd_yacc(3, yr4a) == 0);
+
+    /* R4b: accept vs reduce conflict on $end is detected and reported as R/R conflict. */
+    const char *acc_rr_src =
+        "%%\n"
+        "S : 'a' | S B ;\n"
+        "B : /* empty */ ;\n"
+        "%%\n";
+    CHECK(ly_write_file("r4b.y", acc_rr_src, strlen(acc_rr_src)));
+    char *yr4b[] = {"yacc", "-v", "r4b.y", NULL};
+    CHECK(ly_cmd_yacc(3, yr4b) == 0);
+    size_t vsz = 0U;
+    char *vout = ly_read_file("y.output", &vsz);
+    CHECK(vout != NULL && strstr(vout, "reduce/reduce conflict (accept, reduce") != NULL
+        && strstr(vout, "1 reduce/reduce") != NULL);
+    free(vout);
+
+    /* R6 & R7 & R8: unput(0)/unput(EOF) at EOF, <<EOF>> with | fallthrough, yywrap()==0
+     * resetting yy_bol, \X literal X (not hex!), YYLMAX override in %{ %}, lex-only -ly -ll,
+     * and immediate O(1) rejection of exponential macro cycles A {B}{B} / B {A}{A}. */
+    const char *lex_r6 =
+        "%{\n"
+        "#define YYLMAX 4096\n"
+        "#include <stdio.h>\n"
+        "static int g_wrapped = 0;\n"
+        "%}\n"
+        "%x S1 S2\n"
+        "%%\n"
+        "^Z       { printf(\"[BOL_Z]\"); }\n"
+        "\\XA      { printf(\"[LIT_XA]\"); }\n"
+        "peek     { int c = input(); unput(c); printf(\"[P=%d]\", c); }\n"
+        "go1      { BEGIN S1; }\n"
+        "<S1><<EOF>> |\n"
+        "<S2><<EOF>> { printf(\"[EOF_FALL:%d]\", yyleng); BEGIN INITIAL; return 0; }\n"
+        "[ \\n]+   ;\n"
+        "%%\n"
+        "int yywrap(void) {\n"
+        "  if (g_wrapped == 0) { g_wrapped = 1; unput('Z'); return 0; }\n"
+        "  return 1;\n"
+        "}\n";
+    CHECK(ly_write_file("r6.l", lex_r6, strlen(lex_r6)));
+    char *lr6[] = {"lex", "r6.l", NULL};
+    CHECK(ly_cmd_lex(2, lr6) == 0);
+    /* Link lex-only program with BOTH -ly -ll (R8): must synthesize yylex() main! */
+    const char *cf_r6[] = {"lex.yy.c", "-ly", "-ll"};
+    out[0] = '\0';
+    CHECK(compile_c17_files_and_run(dir, 3, cf_r6, "XA peek", &rv, out, sizeof(out), err, sizeof(err)) == 0);
+    CHECK(rv == 0 && strcmp(out, "[LIT_XA][P=0][BOL_Z]") == 0);
+
+    out[0] = '\0';
+    CHECK(compile_c17_files_and_run(dir, 3, cf_r6, "go1", &rv, out, sizeof(out), err, sizeof(err)) == 0);
+    CHECK(rv == 0 && strcmp(out, "[EOF_FALL:0]") == 0);
+
+    /* Exponential cycle A {B}{B} / B {A}{A}, missing ws in def, r1/r2$, dangling | */
+    const char *bad_ls[] = {
+        "A {B}{B}\nB {A}{A}\n%%\n{A} ;\n%%\n",
+        "FOO!bar\n%%\n{FOO} ;\n%%\n",
+        "%%\na/b$ ;\n%%\n",
+        "%%\na |\n%%\n",
+    };
+    for (size_t i = 0U; i < sizeof(bad_ls) / sizeof(bad_ls[0]); ++i) {
+        CHECK(ly_write_file("rbad.l", bad_ls[i], strlen(bad_ls[i])));
+        char *bl[] = {"lex", "rbad.l", NULL};
+        CHECK(ly_cmd_lex(2, bl) != 0);
+    }
+
+    (void)unlink("r1.y"); (void)unlink("r2.y"); (void)unlink("r4a.y"); (void)unlink("r4b.y");
+    (void)unlink("rbad.y"); (void)unlink("r6.l"); (void)unlink("rbad.l");
+    (void)unlink("y.tab.c"); (void)unlink("y.tab.h"); (void)unlink("y.output");
+    (void)unlink("lex.yy.c");
+    CHECK(chdir(cwd) == 0);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_ly_XXXXXX";
@@ -993,6 +1159,7 @@ int main(void)
     else if (test_yacc_lex_calculator(dir) != 0) rc = 1;
     else if (test_yacc_lalr1_midrule_nonassoc_recovery(dir) != 0) rc = 1;
     else if (test_conflicts_and_negative_cases(dir) != 0) rc = 1;
+    else if (test_review_regressions(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

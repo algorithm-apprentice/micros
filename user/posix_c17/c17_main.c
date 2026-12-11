@@ -278,28 +278,35 @@ int c17_cmd_main(int argc, char **argv)
         if (link_libl || link_liby) {
             struct c17_buf stub = {0};
             bool need_stub = false;
+            bool stub_ok = true;
             if (link_libl && !objs_define_global(objs, obj_count, "yywrap")) {
-                (void)c17_buf_puts(&stub, "int yywrap(void) { return 1; }\n");
+                stub_ok = stub_ok && c17_buf_puts(&stub, "int yywrap(void) { return 1; }\n");
                 need_stub = true;
             }
             if (link_liby && !objs_define_global(objs, obj_count, "yyerror")) {
-                (void)c17_buf_puts(&stub,
+                stub_ok = stub_ok && c17_buf_puts(&stub,
                     "#include <stdio.h>\n"
-                    "int yyerror(const char *s) { fprintf(stderr, \"%s\\n\", s ? s : \"syntax error\"); return 0; }\n");
+                    "int yyerror(const char *msg) { fprintf(stderr, \"%s\\n\", msg ? msg : \"syntax error\"); return 0; }\n");
                 need_stub = true;
             }
             if (!objs_define_global(objs, obj_count, "main")) {
-                if (link_liby) {
-                    (void)c17_buf_puts(&stub, "extern int yyparse(void);\nint main(void) { return yyparse(); }\n");
+                if (link_liby && (objs_define_global(objs, obj_count, "yyparse") || !link_libl)) {
+                    stub_ok = stub_ok && c17_buf_puts(&stub,
+                        "extern int yyparse(void);\nint main(void) { return yyparse(); }\n");
                     need_stub = true;
                 } else if (link_libl) {
-                    (void)c17_buf_puts(&stub, "extern int yylex(void);\nint main(void) { while (yylex() != 0) {} return 0; }\n");
+                    stub_ok = stub_ok && c17_buf_puts(&stub,
+                        "extern int yylex(void);\nint main(void) { while (yylex() != 0) {} return 0; }\n");
                     need_stub = true;
                 }
             }
-            if (need_stub && stub.data != NULL) {
+            if (!stub_ok) {
+                (void)fprintf(stderr, "c17: out of memory synthesizing -ll/-ly stub\n");
+                rc = 1;
+            } else if (need_stub && stub.data != NULL) {
+                struct c17_pp_opt lib_pp_opt = {0};
                 err[0] = '\0';
-                char *pp = c17_preprocess("<libly>", (const char *)stub.data, &pp_opt, err, sizeof(err));
+                char *pp = c17_preprocess("<libly>", (const char *)stub.data, &lib_pp_opt, err, sizeof(err));
                 struct c17_tu *tu = pp != NULL ? c17_parse(pp, err, sizeof(err)) : NULL;
                 free(pp);
                 if (tu == NULL || !c17_codegen(tu, &objs[obj_count], NULL, err, sizeof(err))) {

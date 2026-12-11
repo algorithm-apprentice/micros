@@ -161,7 +161,18 @@ static int y_find_sym(const struct yacc_ctx *yc, const char *name)
 
 static int y_intern_sym(struct yacc_ctx *yc, const char *name, bool is_term, bool is_char, int tok_val)
 {
-    int id = y_find_sym(yc, name);
+    int id = -1;
+    if (is_char && tok_val > 0) {
+        for (int i = 2; i < yc->sym_count; ++i) {
+            if (yc->syms[i].is_char_lit && yc->syms[i].token_val == tok_val) {
+                id = i;
+                break;
+            }
+        }
+    }
+    if (id < 0) {
+        id = y_find_sym(yc, name);
+    }
     if (id >= 0) {
         if (is_term) {
             yc->syms[id].is_term = true;
@@ -388,8 +399,20 @@ static enum ytok_kind ylex_next(struct y_lexer *yl, char **text_out, int *val_ou
                 yacc_err(yl->yc, sline, "unterminated %{ ... %} block");
                 return YT_EOF;
             }
-            if (text_out != NULL) *text_out = b.data != NULL ? b.data : ly_strdup("");
-            else ly_buf_free(&b);
+            if (b.oom) {
+                ly_buf_free(&b);
+                yacc_err(yl->yc, sline, "out of memory");
+                return YT_EOF;
+            }
+            if (text_out != NULL) {
+                *text_out = b.data != NULL ? b.data : ly_strdup("");
+                if (*text_out == NULL) {
+                    yacc_err(yl->yc, sline, "out of memory");
+                    return YT_EOF;
+                }
+            } else {
+                ly_buf_free(&b);
+            }
             return YT_LCURL;
         }
         ++yl->pos;
@@ -397,7 +420,13 @@ static enum ytok_kind ylex_next(struct y_lexer *yl, char **text_out, int *val_ou
         while (yl->pos < yl->len && (isalpha((unsigned char)yl->src[yl->pos]) || yl->src[yl->pos] == '_' || yl->src[yl->pos] == '-')) {
             ++yl->pos;
         }
-        if (text_out != NULL) *text_out = ly_strndup(yl->src + s, yl->pos - s);
+        if (text_out != NULL) {
+            *text_out = ly_strndup(yl->src + s, yl->pos - s);
+            if (*text_out == NULL) {
+                yacc_err(yl->yc, sline, "out of memory");
+                return YT_EOF;
+            }
+        }
         return YT_DIRECTIVE;
     }
     if (c == ':') { ++yl->pos; return YT_COLON; }
@@ -423,7 +452,13 @@ static enum ytok_kind ylex_next(struct y_lexer *yl, char **text_out, int *val_ou
             return YT_EOF;
         }
         ++yl->pos;
-        if (text_out != NULL) *text_out = ly_strndup(yl->src + s, nlen);
+        if (text_out != NULL) {
+            *text_out = ly_strndup(yl->src + s, nlen);
+            if (*text_out == NULL) {
+                yacc_err(yl->yc, sline, "out of memory");
+                return YT_EOF;
+            }
+        }
         return YT_TAG;
     }
     if (c == '{') {
@@ -432,6 +467,11 @@ static enum ytok_kind ylex_next(struct y_lexer *yl, char **text_out, int *val_ou
         if (!ylex_scan_braced(yl, &b)) {
             ly_buf_free(&b);
             yacc_err(yl->yc, sline, "unterminated '{ ... }' block");
+            return YT_EOF;
+        }
+        if (b.oom || b.data == NULL) {
+            ly_buf_free(&b);
+            yacc_err(yl->yc, sline, "out of memory");
             return YT_EOF;
         }
         if (text_out != NULL) *text_out = b.data;
@@ -490,7 +530,17 @@ static enum ytok_kind ylex_next(struct y_lexer *yl, char **text_out, int *val_ou
             return YT_EOF;
         }
         ++yl->pos;
-        if (text_out != NULL) *text_out = ly_strndup(yl->src + s, yl->pos - s);
+        if (ch == 0) {
+            yacc_err(yl->yc, sline, "NUL character literal '\\0' is not allowed as a token");
+            return YT_EOF;
+        }
+        if (text_out != NULL) {
+            *text_out = ly_strndup(yl->src + s, yl->pos - s);
+            if (*text_out == NULL) {
+                yacc_err(yl->yc, sline, "out of memory");
+                return YT_EOF;
+            }
+        }
         if (val_out != NULL) *val_out = ch;
         return YT_CHAR;
     }
@@ -508,7 +558,13 @@ static enum ytok_kind ylex_next(struct y_lexer *yl, char **text_out, int *val_ou
         while (yl->pos < yl->len && (isalnum((unsigned char)yl->src[yl->pos]) || yl->src[yl->pos] == '_' || yl->src[yl->pos] == '.')) {
             ++yl->pos;
         }
-        if (text_out != NULL) *text_out = ly_strndup(yl->src + s, yl->pos - s);
+        if (text_out != NULL) {
+            *text_out = ly_strndup(yl->src + s, yl->pos - s);
+            if (*text_out == NULL) {
+                yacc_err(yl->yc, sline, "out of memory");
+                return YT_EOF;
+            }
+        }
         return YT_IDENT;
     }
 
@@ -658,12 +714,26 @@ static bool parse_yacc_grammar(struct yacc_ctx *yc, const char *src, size_t len)
                     yc->syms[sid].assoc = assoc;
                 }
                 if (tag != NULL) {
+                    char *tdup = ly_strdup(tag);
+                    if (tdup == NULL) {
+                        yacc_err(yc, sline, "out of memory");
+                        break;
+                    }
                     free(yc->syms[sid].type_tag);
-                    yc->syms[sid].type_tag = ly_strdup(tag);
+                    yc->syms[sid].type_tag = tdup;
                 }
                 if (!is_type && ylex_peek(&yl) == YT_NUM) {
                     int explicit_num = 0;
-                    (void)ylex_next(&yl, NULL, &explicit_num, NULL);
+                    int nline = 0;
+                    (void)ylex_next(&yl, NULL, &explicit_num, &nline);
+                    if (is_chr) {
+                        yacc_err(yc, nline, "character literal token cannot have an explicit number");
+                        break;
+                    }
+                    if (explicit_num < 1 || explicit_num > 32767 || explicit_num == 256) {
+                        yacc_err(yc, nline, "explicit token number out of valid range (1..32767, excluding 256)");
+                        break;
+                    }
                     yc->syms[sid].token_val = explicit_num;
                     if (explicit_num >= yc->next_tok_val) {
                         yc->next_tok_val = explicit_num + 1;
@@ -740,8 +810,13 @@ static bool parse_yacc_grammar(struct yacc_ctx *yc, const char *src, size_t len)
                 }
 
                 /* If we had a pending action and another grammar symbol/action follows,
-                 * promote that pending action into a synthetic mid-rule nonterminal $@N. */
+                 * promote that pending action into a synthetic mid-rule nonterminal $@N.
+                 * If %prec was already seen, another action/symbol after it is invalid. */
                 if (pending_act != NULL && nk != YT_DIRECTIVE) {
+                    if (yc->rules[rid].prec_sym_raw >= 0) {
+                        yacc_err(yc, pending_act_line, "unexpected token or action after %prec");
+                        break;
+                    }
                     char mname[32];
                     (void)snprintf(mname, sizeof(mname), "$@%d", ++mid_counter);
                     int msym = y_intern_sym(yc, mname, false, false, -1);
@@ -756,6 +831,7 @@ static bool parse_yacc_grammar(struct yacc_ctx *yc, const char *src, size_t len)
                     yc->rules[mrid].mid_ref_len = cur_len;
                     yc->rules[mrid].action = pending_act;
                     yc->rules[mrid].action_line = pending_act_line;
+                    pending_act = NULL;
                     if (cur_len > 0) {
                         yc->rules[mrid].mid_ref_syms_raw = (int *)malloc((size_t)cur_len * sizeof(int));
                         if (yc->rules[mrid].mid_ref_syms_raw == NULL) {
@@ -765,7 +841,6 @@ static bool parse_yacc_grammar(struct yacc_ctx *yc, const char *src, size_t len)
                         memcpy(yc->rules[mrid].mid_ref_syms_raw, yc->rules[rid].rhs_raw,
                             (size_t)cur_len * sizeof(int));
                     }
-                    pending_act = NULL;
                     if (!y_rule_push_rhs(yc, rid, msym)) break;
                 }
 
@@ -783,6 +858,11 @@ static bool parse_yacc_grammar(struct yacc_ctx *yc, const char *src, size_t len)
                     free(itxt);
                     if (sid < 0 || !y_rule_push_rhs(yc, rid, sid)) break;
                 } else if (ik == YT_ACTION) {
+                    if (pending_act != NULL) {
+                        free(itxt);
+                        yacc_err(yc, iline, "duplicate action in rule alternative");
+                        break;
+                    }
                     pending_act = itxt;
                     pending_act_line = iline;
                 } else if (ik == YT_DIRECTIVE && itxt != NULL && strcmp(itxt, "prec") == 0) {
@@ -830,8 +910,14 @@ static bool parse_yacc_grammar(struct yacc_ctx *yc, const char *src, size_t len)
 
     free(yl.pk_text);
 
+    if (!yc->has_error && (yc->top_code.oom || yc->user_code.oom)) {
+        yacc_err(yc, 0, "out of memory");
+    }
     if (!yc->has_error && (yc->start_raw < 0 || yc->rule_count <= 1)) {
         yacc_err(yc, 0, "grammar contains no rules");
+    }
+    if (!yc->has_error && yc->syms[yc->start_raw].is_term) {
+        yacc_err(yc, 0, "%start symbol must be a nonterminal");
     }
     if (!yc->has_error) {
         /* Complete augmented rule 0: $accept -> start_sym */
@@ -849,7 +935,24 @@ static bool finalize_symbols_and_first(struct yacc_ctx *yc)
     /* Assign token numbers to named terminals that did not get an explicit number. */
     for (int i = 0; i < yc->sym_count; ++i) {
         if (yc->syms[i].is_term && yc->syms[i].token_val < 0) {
+            if (yc->next_tok_val > 32767) {
+                yacc_err(yc, 0, "token value exceeds 16-bit signed table limit");
+                return false;
+            }
             yc->syms[i].token_val = yc->next_tok_val++;
+        }
+    }
+    /* Reject duplicate numeric token values across distinct terminals. */
+    for (int i = 0; i < yc->sym_count; ++i) {
+        if (!yc->syms[i].is_term) continue;
+        for (int j = i + 1; j < yc->sym_count; ++j) {
+            if (yc->syms[j].is_term && yc->syms[i].token_val == yc->syms[j].token_val) {
+                char msg[192];
+                (void)snprintf(msg, sizeof(msg), "duplicate token number %d for '%s' and '%s'",
+                    yc->syms[i].token_val, yc->syms[i].name, yc->syms[j].name);
+                yacc_err(yc, 0, msg);
+                return false;
+            }
         }
     }
 
@@ -1427,6 +1530,7 @@ static bool build_action_goto_tables(struct yacc_ctx *yc)
         }
 
         /* Compute per-terminal action with POSIX conflict resolution. */
+        const int y_act_nonassoc = -32767;
         bool has_nonassoc_err = false;
         for (int t = 0; t < yc->num_terms; ++t) {
             row_act[t] = 0;
@@ -1443,6 +1547,8 @@ static bool build_action_goto_tables(struct yacc_ctx *yc)
                 int cand = (r == 0 && t == 0) ? 32767 : -r;
                 if (row_act[t] == 0) {
                     row_act[t] = cand;
+                } else if (row_act[t] == y_act_nonassoc) {
+                    /* %nonassoc error already decided on this terminal; ignore later rules. */
                 } else if (row_act[t] > 0 && row_act[t] < 32767 && cand < 0) {
                     /* Shift/Reduce conflict on terminal t against rule r. */
                     int rprec = yc->rules[r].prec;
@@ -1458,7 +1564,7 @@ static bool build_action_goto_tables(struct yacc_ctx *yc)
                             /* Shift wins. */
                         } else {
                             /* %nonassoc -> syntax error, no conflict reported. */
-                            row_act[t] = 0;
+                            row_act[t] = y_act_nonassoc;
                             has_nonassoc_err = true;
                         }
                     } else {
@@ -1469,15 +1575,24 @@ static bool build_action_goto_tables(struct yacc_ctx *yc)
                                 tsym->name, row_act[t] - 1, r);
                         }
                     }
-                } else if (row_act[t] < 0 && cand < 0) {
-                    /* Reduce/Reduce conflict: earlier rule (already in row_act[t]) wins. */
+                } else if ((row_act[t] < 0 || row_act[t] == 32767) && cand < 0) {
+                    /* Reduce/Reduce conflict (including accept vs reduce on $end): earlier rule wins. */
                     ++yc->rr_conflicts;
                     if (yc->opt_v) {
-                        (void)ly_buf_printf(&st->vdesc,
-                            "\t%s: reduce/reduce conflict (reduce %d, reduce %d) -> reduce %d\n",
-                            tsym->name, -row_act[t], r, -row_act[t]);
+                        if (row_act[t] == 32767) {
+                            (void)ly_buf_printf(&st->vdesc,
+                                "\t%s: reduce/reduce conflict (accept, reduce %d) -> accept\n",
+                                tsym->name, r);
+                        } else {
+                            (void)ly_buf_printf(&st->vdesc,
+                                "\t%s: reduce/reduce conflict (reduce %d, reduce %d) -> reduce %d\n",
+                                tsym->name, -row_act[t], r, -row_act[t]);
+                        }
                     }
                 }
+            }
+            if (row_act[t] == y_act_nonassoc) {
+                row_act[t] = 0;
             }
         }
 
@@ -1565,6 +1680,10 @@ static bool build_action_goto_tables(struct yacc_ctx *yc)
         }
         if (yc->opt_v) {
             (void)ly_buf_putc(&st->vdesc, '\n');
+            if (st->vdesc.oom) {
+                yacc_err(yc, 0, "out of memory");
+                break;
+            }
         }
     }
 
@@ -1649,12 +1768,16 @@ static bool emit_rewritten_action(struct yacc_ctx *yc, const struct y_rule *rl, 
             if (isdigit((unsigned char)*q) || (*q == '-' && isdigit((unsigned char)q[1]))) {
                 bool neg = false;
                 if (*q == '-') { neg = true; ++q; }
-                int idx = 0;
+                unsigned int uval = 0U;
                 while (isdigit((unsigned char)*q)) {
-                    idx = idx * 10 + (*q - '0');
+                    if (uval > 100000U) {
+                        yacc_err(yc, rl->action_line, "semantic value $n out of range");
+                        return false;
+                    }
+                    uval = uval * 10U + (unsigned int)(*q - '0');
                     ++q;
                 }
-                if (neg) idx = -idx;
+                int idx = neg ? -(int)uval : (int)uval;
                 if (idx > ref_len) {
                     yacc_err(yc, rl->action_line, "semantic value $n exceeds RHS length");
                     return false;
@@ -1699,9 +1822,9 @@ static void emit_prefix_defines(const struct yacc_ctx *yc, struct ly_buf *out)
 
 static void emit_token_header_defs(const struct yacc_ctx *yc, struct ly_buf *out)
 {
-    for (int i = 0; i < yc->sym_count; ++i) {
+    for (int i = 2; i < yc->sym_count; ++i) {
         const struct y_sym *s = &yc->syms[i];
-        if (s->is_term && !s->is_char_lit && s->token_val >= 257) {
+        if (s->is_term && !s->is_char_lit && s->token_val > 0) {
             (void)ly_buf_printf(out, "#define %s %d\n", s->name, s->token_val);
         }
     }
@@ -1751,7 +1874,7 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
 
     (void)ly_buf_puts(out,
         "extern int yylex(void);\n"
-        "extern int yyerror(const char *msg);\n\n"
+        "extern int yyerror(const char *);\n\n"
         "YYSTYPE yylval;\n"
         "int yychar = -1;\n"
         "int yynerrs = 0;\n"
@@ -1941,9 +2064,31 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
         "    yyvs[0] = yyval;\n\n"
         "#define YYACCEPT do { yyrc = 0; goto yyreturn; } while (0)\n"
         "#define YYABORT do { yyrc = 1; goto yyreturn; } while (0)\n"
-        "#define YYERROR goto yyerrlab\n"
+        "#define YYERROR goto yyerrlab1\n"
         "#define yyerrok (yyerrstatus = 0)\n"
-        "#define yyclearin (yychar = -1)\n\n"
+        "#define yyclearin (yychar = -1)\n"
+        "#define YY_ENSURE_STACK() do { \\\n"
+        "    if (yytop + 1 >= yycap) { \\\n"
+        "        int yy_nc = yycap * 2; \\\n"
+        "        if (yy_nc > YYMAXDEPTH) yy_nc = YYMAXDEPTH; \\\n"
+        "        if (yytop + 1 >= yy_nc) { \\\n"
+        "            (void)yyerror(\"yacc stack overflow\"); \\\n"
+        "            yyrc = 1; goto yyreturn; \\\n"
+        "        } \\\n"
+        "        short *yy_nss = (short *)malloc((size_t)yy_nc * sizeof(short)); \\\n"
+        "        YYSTYPE *yy_nvs = (YYSTYPE *)malloc((size_t)yy_nc * sizeof(YYSTYPE)); \\\n"
+        "        if (yy_nss == NULL || yy_nvs == NULL) { \\\n"
+        "            free(yy_nss); free(yy_nvs); \\\n"
+        "            (void)yyerror(\"out of memory\"); \\\n"
+        "            yyrc = 1; goto yyreturn; \\\n"
+        "        } \\\n"
+        "        memcpy(yy_nss, yyss, (size_t)(yytop + 1) * sizeof(short)); \\\n"
+        "        memcpy(yy_nvs, yyvs, (size_t)(yytop + 1) * sizeof(YYSTYPE)); \\\n"
+        "        if (yyss != yyssa) free(yyss); \\\n"
+        "        if (yyvs != yyvsa) free(yyvs); \\\n"
+        "        yyss = yy_nss; yyvs = yy_nvs; yycap = yy_nc; \\\n"
+        "    } \\\n"
+        "} while (0)\n\n"
         "    for (;;) {\n"
         "        int yyact = 0;\n"
         "        if (yy_def_red[yystate] > 0) {\n"
@@ -1964,30 +2109,7 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
         "            if (YYDEBUG && yydebug) {\n"
         "                (void)fprintf(stderr, \"yydebug: state %d shift token %d -> state %d\\n\", yystate, yychar, yynext);\n"
         "            }\n"
-        "            if (yytop + 1 >= yycap) {\n"
-        "                int ncap = yycap * 2;\n"
-        "                if (ncap > YYMAXDEPTH) ncap = YYMAXDEPTH;\n"
-        "                if (yytop + 1 >= ncap) {\n"
-        "                    (void)yyerror(\"yacc stack overflow\");\n"
-        "                    yyrc = 1;\n"
-        "                    goto yyreturn;\n"
-        "                }\n"
-        "                short *nss = (short *)malloc((size_t)ncap * sizeof(short));\n"
-        "                YYSTYPE *nvs = (YYSTYPE *)malloc((size_t)ncap * sizeof(YYSTYPE));\n"
-        "                if (nss == NULL || nvs == NULL) {\n"
-        "                    free(nss); free(nvs);\n"
-        "                    (void)yyerror(\"out of memory\");\n"
-        "                    yyrc = 1;\n"
-        "                    goto yyreturn;\n"
-        "                }\n"
-        "                memcpy(nss, yyss, (size_t)(yytop + 1) * sizeof(short));\n"
-        "                memcpy(nvs, yyvs, (size_t)(yytop + 1) * sizeof(YYSTYPE));\n"
-        "                if (yyss != yyssa) free(yyss);\n"
-        "                if (yyvs != yyvsa) free(yyvs);\n"
-        "                yyss = nss;\n"
-        "                yyvs = nvs;\n"
-        "                yycap = ncap;\n"
-        "            }\n"
+        "            YY_ENSURE_STACK();\n"
         "            ++yytop;\n"
         "            yyss[yytop] = (short)yynext;\n"
         "            yyvs[yytop] = yylval;\n"
@@ -2036,30 +2158,7 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
         "                yyrc = 1;\n"
         "                goto yyreturn;\n"
         "            }\n"
-        "            if (yytop + 1 >= yycap) {\n"
-        "                int ncap = yycap * 2;\n"
-        "                if (ncap > YYMAXDEPTH) ncap = YYMAXDEPTH;\n"
-        "                if (yytop + 1 >= ncap) {\n"
-        "                    (void)yyerror(\"yacc stack overflow\");\n"
-        "                    yyrc = 1;\n"
-        "                    goto yyreturn;\n"
-        "                }\n"
-        "                short *nss = (short *)malloc((size_t)ncap * sizeof(short));\n"
-        "                YYSTYPE *nvs = (YYSTYPE *)malloc((size_t)ncap * sizeof(YYSTYPE));\n"
-        "                if (nss == NULL || nvs == NULL) {\n"
-        "                    free(nss); free(nvs);\n"
-        "                    (void)yyerror(\"out of memory\");\n"
-        "                    yyrc = 1;\n"
-        "                    goto yyreturn;\n"
-        "                }\n"
-        "                memcpy(nss, yyss, (size_t)(yytop + 1) * sizeof(short));\n"
-        "                memcpy(nvs, yyvs, (size_t)(yytop + 1) * sizeof(YYSTYPE));\n"
-        "                if (yyss != yyssa) free(yyss);\n"
-        "                if (yyvs != yyvsa) free(yyvs);\n"
-        "                yyss = nss;\n"
-        "                yyvs = nvs;\n"
-        "                yycap = ncap;\n"
-        "            }\n"
+        "            YY_ENSURE_STACK();\n"
         "            ++yytop;\n"
         "            yyss[yytop] = (short)yygoto;\n"
         "            yyvs[yytop] = yyval;\n"
@@ -2071,7 +2170,6 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
         "            ++yynerrs;\n"
         "            (void)yyerror(\"syntax error\");\n"
         "        }\n"
-        "yyerrlab:\n"
         "        if (yyerrstatus == 3) {\n"
         "            if (yychar == 0) {\n"
         "                yyrc = 1;\n"
@@ -2080,14 +2178,13 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
         "            yychar = -1;\n"
         "            continue;\n"
         "        }\n"
+        "        goto yyerrlab1;\n"
+        "yyerrlab1:\n"
         "        yyerrstatus = 3;\n"
         "        for (;;) {\n"
         "            int yyerr_act = yy_lookup_act(yystate, YYERRCODE);\n"
         "            if (yyerr_act > 0 && yyerr_act < YYACCEPT_ACT) {\n"
-        "                if (yytop + 1 >= yycap) {\n"
-        "                    yyrc = 1;\n"
-        "                    goto yyreturn;\n"
-        "                }\n"
+        "                YY_ENSURE_STACK();\n"
         "                ++yytop;\n"
         "                yyss[yytop] = (short)(yyerr_act - 1);\n"
         "                yyvs[yytop] = yylval;\n"
@@ -2103,6 +2200,7 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
         "        }\n"
         "    }\n"
         "yyreturn:\n"
+        "#undef YY_ENSURE_STACK\n"
         "#undef YYACCEPT\n"
         "#undef YYABORT\n"
         "#undef YYERROR\n"
