@@ -88,11 +88,11 @@ self-hosting toolchain capabilities remain missing:
      `micros_dl_apply_relocations`, `micros_dl_lookup_symbol`).
    - Live 4-hart RISC-V64 QEMU verification (`test-qemu-os-full`): build
      `/persist/libcalc.a` via `c17 -c` + `ar rcs`, inspect with `nm`, build
-     `/persist/libplug.so` via `c17 -shared -fPIC` (calling libc `snprintf`),
+     `/persist/libplug.so` via `c17 -shared -fPIC` (calling libc `strlen`),
      inspect with `nm` and `strings`, link `/persist/dlhost` against
-     `-L/persist -lcalc`, and execute `/persist/dlhost` calling
+     `-L/persist -lcalc`, execute `/persist/dlhost` calling
      `dlopen("/persist/libplug.so", RTLD_NOW)` + `dlsym()` live on RISC-V64
-     and surviving cold reboot!
+     and surviving cold reboot, and verify `strip` + `ar x` + ELF `nm` on Boot 2.
 
 ## Consequences
 

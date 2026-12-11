@@ -233,11 +233,31 @@ static int test_ar_and_nm(const char *dir)
     CHECK(strstr(out, "alpha.o\n") != NULL);
     CHECK(strstr(out, "very_long_member_filename_beta.o\n") != NULL);
 
-    /* Verify SVR4 '/' symbol index was written at archive start. */
+    /* Verify SVR4 '/' symbol index header AND decode big-endian member offsets accurately. */
     size_t lsz = 0U;
     uint8_t *ldata = tu_read_file(lib, &lsz);
-    CHECK(ldata != NULL && lsz > 68U);
+    CHECK(ldata != NULL && lsz > 80U);
     CHECK(memcmp(ldata, "!<arch>\n/       ", 16U) == 0);
+    const uint8_t *sym_body = ldata + TU_AR_MAGIC_LEN + TU_AR_HDR_LEN;
+    uint32_t sym_n = ((uint32_t)sym_body[0] << 24) | ((uint32_t)sym_body[1] << 16)
+        | ((uint32_t)sym_body[2] << 8) | (uint32_t)sym_body[3];
+    CHECK(sym_n == 2U);
+    uint32_t off0 = ((uint32_t)sym_body[4] << 24) | ((uint32_t)sym_body[5] << 16)
+        | ((uint32_t)sym_body[6] << 8) | (uint32_t)sym_body[7];
+    uint32_t off1 = ((uint32_t)sym_body[8] << 24) | ((uint32_t)sym_body[9] << 16)
+        | ((uint32_t)sym_body[10] << 8) | (uint32_t)sym_body[11];
+    CHECK(off0 < lsz - TU_AR_HDR_LEN && memcmp(ldata + off0, "alpha.o/", 8U) == 0);
+    CHECK(off1 < lsz - TU_AR_HDR_LEN && ldata[off1] == '/' && ldata[off1 + 58U] == '`');
+    const char *sname0 = (const char *)(sym_body + 12U);
+    CHECK(strcmp(sname0, "alpha_add") == 0);
+    CHECK(strcmp(sname0 + strlen(sname0) + 1U, "beta_mul") == 0);
+    free(ldata);
+
+    /* ar r (without -s) must preserve an existing SVR4 '/' symbol table. */
+    char *av_r_keep[] = {"ar", "r", lib, o1, NULL};
+    CHECK(run_capture(tu_cmd_ar, 4, av_r_keep, NULL, out, sizeof(out)) == 0);
+    ldata = tu_read_file(lib, &lsz);
+    CHECK(ldata != NULL && lsz > 68U && memcmp(ldata, "!<arch>\n/       ", 16U) == 0);
     free(ldata);
 
     /* Run nm on single C17O, archive .a, with -g, -u, -P flags. */
@@ -378,6 +398,122 @@ static int test_strings_and_strip(const char *dir)
     return 0;
 }
 
+static int test_review_regressions(const char *dir)
+{
+    char out[1024];
+
+    /* 1. strings -t "" must not read past NUL terminator (ASan check) and must fail cleanly. */
+    char *av_st_empty[] = {"strings", "-t", "", NULL};
+    CHECK(run_capture(tu_cmd_strings, 3, av_st_empty, NULL, out, sizeof(out)) != 0);
+
+    /* 2. Crafted ELF64 PT_LOAD with p_off near UINT64_MAX must not wrap in elf_va_to_off(). */
+    uint8_t bad_elf[256];
+    memset(bad_elf, 0, sizeof(bad_elf));
+    bad_elf[0] = 0x7f; bad_elf[1] = 'E'; bad_elf[2] = 'L'; bad_elf[3] = 'F';
+    bad_elf[4] = 2; bad_elf[5] = 1; bad_elf[6] = 1;
+    tu_w16(bad_elf + 16U, 3U);   /* ET_DYN */
+    tu_w16(bad_elf + 18U, 243U);
+    tu_w32(bad_elf + 20U, 1U);
+    tu_w64(bad_elf + 32U, 64U);  /* e_phoff */
+    tu_w16(bad_elf + 54U, 56U);
+    tu_w16(bad_elf + 56U, 2U);   /* 2 phdrs: PT_LOAD (wrapped p_off) + PT_DYNAMIC */
+    /* PHDR 0: PT_LOAD with wrapping p_off = UINT64_MAX - 0xff, p_va = 0, p_filesz = 0x1000 */
+    tu_w32(bad_elf + 64U, 1U);
+    tu_w64(bad_elf + 64U + 8U, UINT64_MAX - 0xffU);
+    tu_w64(bad_elf + 64U + 16U, 0U);
+    tu_w64(bad_elf + 64U + 32U, 0x1000U);
+    tu_w64(bad_elf + 64U + 40U, 0x1000U);
+    /* PHDR 1: PT_DYNAMIC pointing to bytes 176..255 */
+    tu_w32(bad_elf + 120U, 2U);
+    tu_w64(bad_elf + 120U + 8U, 176U);
+    tu_w64(bad_elf + 120U + 32U, 80U);
+    tu_w64(bad_elf + 176U, 4U); tu_w64(bad_elf + 184U, 0x100U); /* DT_HASH -> va 0x100 (wraps to 0!) */
+    tu_w64(bad_elf + 192U, 5U); tu_w64(bad_elf + 200U, 0x100U); /* DT_STRTAB */
+    tu_w64(bad_elf + 208U, 6U); tu_w64(bad_elf + 216U, 0x100U); /* DT_SYMTAB */
+    tu_w64(bad_elf + 224U, 10U); tu_w64(bad_elf + 232U, 16U);   /* DT_STRSZ */
+    tu_w64(bad_elf + 240U, 0U); tu_w64(bad_elf + 248U, 0U);     /* DT_NULL */
+    struct tu_sym *syms = NULL;
+    size_t sc = 0U;
+    bool rec = false;
+    CHECK(tu_collect_obj_symbols(bad_elf, sizeof(bad_elf), &syms, &sc, &rec) && rec && sc == 0U);
+    tu_syms_free(syms, sc);
+
+    /* 3a. strip rejects e_phoff < 64. */
+    char bad_ph[256], out_ph[256];
+    snprintf(bad_ph, sizeof(bad_ph), "%s/bad_ph.elf", dir);
+    snprintf(out_ph, sizeof(out_ph), "%s/bad_ph.out", dir);
+    uint8_t overlap_elf[128] = {0};
+    overlap_elf[0] = 0x7f; overlap_elf[1] = 'E'; overlap_elf[2] = 'L'; overlap_elf[3] = 'F';
+    overlap_elf[4] = 2; overlap_elf[5] = 1; overlap_elf[6] = 1;
+    tu_w16(overlap_elf + 16U, 2U);
+    tu_w64(overlap_elf + 32U, 32U); /* overlaps ELF header! */
+    tu_w16(overlap_elf + 54U, 56U);
+    tu_w16(overlap_elf + 56U, 1U);
+    CHECK(write_bytes(bad_ph, overlap_elf, sizeof(overlap_elf)));
+    char *av_st_bad[] = {"strip", "-o", out_ph, bad_ph, NULL};
+    CHECK(run_capture(tu_cmd_strip, 4, av_st_bad, NULL, out, sizeof(out)) != 0);
+    (void)unlink(bad_ph);
+    (void)unlink(out_ph);
+
+    /* 3b. strip preserves non-PT_LOAD file-backed PHDR (e.g. PT_NOTE) past PT_LOAD. */
+    char note_elf[256], note_out[256];
+    snprintf(note_elf, sizeof(note_elf), "%s/note.elf", dir);
+    snprintf(note_out, sizeof(note_out), "%s/note.stripped", dir);
+    uint8_t nbuf[384] = {0};
+    nbuf[0] = 0x7f; nbuf[1] = 'E'; nbuf[2] = 'L'; nbuf[3] = 'F';
+    nbuf[4] = 2; nbuf[5] = 1; nbuf[6] = 1;
+    tu_w16(nbuf + 16U, 2U);
+    tu_w64(nbuf + 32U, 64U);
+    tu_w64(nbuf + 40U, 320U); /* trailing shdr at 320 */
+    tu_w16(nbuf + 54U, 56U);
+    tu_w16(nbuf + 56U, 2U);   /* PT_LOAD (0..256) + PT_NOTE (256..288) */
+    tu_w16(nbuf + 58U, 64U);
+    tu_w16(nbuf + 60U, 1U);
+    tu_w32(nbuf + 64U, 1U); tu_w32(nbuf + 68U, 5U);
+    tu_w64(nbuf + 72U, 0U); tu_w64(nbuf + 96U, 256U); tu_w64(nbuf + 104U, 256U);
+    tu_w32(nbuf + 120U, 4U); /* PT_NOTE */
+    tu_w64(nbuf + 128U, 256U); tu_w64(nbuf + 152U, 32U); tu_w64(nbuf + 160U, 32U);
+    memcpy(nbuf + 256U, "NOTE_PAYLOAD_KEEP", 17U);
+    CHECK(write_bytes(note_elf, nbuf, sizeof(nbuf)));
+    char *av_st_note[] = {"strip", "-o", note_out, note_elf, NULL};
+    CHECK(run_capture(tu_cmd_strip, 4, av_st_note, NULL, out, sizeof(out)) == 0);
+    size_t nsz = 0U;
+    uint8_t *ndata = tu_read_file(note_out, &nsz);
+    CHECK(ndata != NULL && nsz == 288U && memcmp(ndata + 256U, "NOTE_PAYLOAD_KEEP", 17U) == 0);
+    free(ndata);
+    (void)unlink(note_elf);
+    (void)unlink(note_out);
+
+    /* 4. ar rejects empty member names on parse, rejects '.' on extract, and refuses to clobber a directory. */
+    const char empty_name_ar[] = "!<arch>\n                0           0     0     644     0         `\n";
+    struct tu_ar parsed = {0};
+    CHECK(!tu_ar_parse((const uint8_t *)empty_name_ar, sizeof(empty_name_ar) - 1U, &parsed));
+
+    struct tu_ar dot_ar = {0};
+    struct tu_ar_member dm = {
+        .name = ".",
+        .mtime = UINT64_MAX, /* also verifies huge/wrapped mtime clamps cleanly */
+        .uid = 0U, .gid = 0U, .mode = 0644U,
+        .data = (uint8_t *)"ok", .size = 2U,
+    };
+    dot_ar.members = &dm;
+    dot_ar.count = 1U;
+    struct tu_buf dot_buf = {0};
+    CHECK(tu_ar_serialize(&dot_ar, false, &dot_buf));
+    char dot_path[256];
+    snprintf(dot_path, sizeof(dot_path), "%s/dot.a", dir);
+    CHECK(write_bytes(dot_path, dot_buf.data, dot_buf.len));
+    tu_buf_free(&dot_buf);
+    char *av_dot_x[] = {"ar", "x", dot_path, NULL};
+    CHECK(run_capture(tu_cmd_ar, 3, av_dot_x, NULL, out, sizeof(out)) != 0);
+    (void)unlink(dot_path);
+
+    /* ar r on an existing directory must fail (EISDIR, not ENOENT) instead of treating it as new. */
+    char *av_dir_r[] = {"ar", "rc", (char *)dir, NULL};
+    CHECK(run_capture(tu_cmd_ar, 3, av_dir_r, NULL, out, sizeof(out)) != 0);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_tu_XXXXXX";
@@ -387,6 +523,7 @@ int main(void)
     CHECK(dir != NULL);
     if (test_ar_and_nm(dir) != 0) rc = 1;
     else if (test_strings_and_strip(dir) != 0) rc = 1;
+    else if (test_review_regressions(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

@@ -431,7 +431,16 @@ static bool lnk_emit_shared_elf(
 
         if (g->defined) {
             if (g->section == C17_SEC_TEXT) {
-                st_shndx = 1U; st_val = text_base_va + g->offset; st_sz = 4U;
+                uint64_t end_off = m_text->len;
+                for (size_t oj = 0U; oj < gcount; ++oj) {
+                    if (globs[oj].defined && globs[oj].section == C17_SEC_TEXT
+                        && globs[oj].offset > g->offset && globs[oj].offset < end_off) {
+                        end_off = globs[oj].offset;
+                    }
+                }
+                st_shndx = 1U;
+                st_val = text_base_va + g->offset;
+                st_sz = end_off > g->offset ? (end_off - g->offset) : 4U;
             } else if (g->section == C17_SEC_RODATA) {
                 st_shndx = 2U; st_val = ro_va + g->offset; st_sz = 0U;
             } else if (g->section == C17_SEC_DATA) {
@@ -773,6 +782,10 @@ static bool c17_link_core(
                         : (g->section == C17_SEC_DATA ? data_va : bss_va));
                     target_va = sb + g->offset;
                 } else {
+                    if (g == NULL) {
+                        lnk_err(err_buf, err_cap, "unresolved external symbol table entry");
+                        goto cleanup;
+                    }
                     is_ext = true;
                     ext_g = g;
                     ext_gi = (size_t)(g - globs);

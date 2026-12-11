@@ -40,6 +40,7 @@ struct tu_ar {
     struct tu_ar_member *members;
     size_t count;
     size_t cap;
+    bool has_symtab;
 };
 
 uint16_t tu_r16(const uint8_t *p);

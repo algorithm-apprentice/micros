@@ -170,31 +170,41 @@ static bool write_all_fd(int fd, const uint8_t *data, size_t len)
 
 bool tu_write_file_atomic(const char *path, const uint8_t *data, size_t len, uint32_t mode)
 {
-    size_t plen = strlen(path);
-    char *tmp = (char *)malloc(plen + 32U);
+    const char *sl = strrchr(path, '/');
+    size_t dlen = sl != NULL ? (size_t)(sl - path + 1) : 0U;
+    char *tmp = (char *)malloc(dlen + 32U);
 
     if (tmp == NULL) {
         return false;
     }
-    (void)snprintf(tmp, plen + 32U, "%s.tmp.%lu", path, (unsigned long)getpid());
+    if (dlen > 0U) {
+        memcpy(tmp, path, dlen);
+    }
+    (void)snprintf(tmp + dlen, 32U, ".tu.%lu", (unsigned long)getpid());
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, (mode_t)(mode & 0777U));
 
     if (fd < 0) {
+        int saved = errno;
         free(tmp);
+        errno = saved;
         return false;
     }
     bool ok = write_all_fd(fd, data, len);
+    int saved_err = ok ? 0 : errno;
 
-    if (close(fd) != 0) {
+    if (close(fd) != 0 && ok) {
         ok = false;
+        saved_err = errno;
     }
     if (ok) {
         if (rename(tmp, path) != 0) {
             ok = false;
+            saved_err = errno;
         }
     }
     if (!ok) {
         (void)unlink(tmp);
+        errno = saved_err;
     }
     free(tmp);
     return ok;
@@ -337,13 +347,10 @@ static bool elf_va_to_off(const uint8_t *data, size_t len, uint64_t va, uint64_t
         uint64_t p_va = tu_r64(ph + 16U);
         uint64_t p_filesz = tu_r64(ph + 32U);
 
-        if (va >= p_va && va - p_va <= p_filesz && need <= p_filesz - (va - p_va)) {
-            uint64_t foff = p_off + (va - p_va);
-
-            if (foff <= len && need <= len - foff) {
-                *off_out = foff;
-                return true;
-            }
+        if (p_off <= len && p_filesz <= len - p_off
+            && va >= p_va && va - p_va <= p_filesz && need <= p_filesz - (va - p_va)) {
+            *off_out = p_off + (va - p_va);
+            return true;
         }
     }
     return false;

@@ -257,8 +257,9 @@ int tu_cmd_strings(int argc, char **argv)
             continue;
         }
         if (!end_opts && strcmp(a, "-t") == 0) {
-            if (i + 1 >= argc || argv[i + 1][1] != '\0'
-                || (argv[i + 1][0] != 'd' && argv[i + 1][0] != 'o' && argv[i + 1][0] != 'x')) {
+            if (i + 1 >= argc
+                || (argv[i + 1][0] != 'd' && argv[i + 1][0] != 'o' && argv[i + 1][0] != 'x')
+                || argv[i + 1][1] != '\0') {
                 (void)fprintf(stderr, "strings: -t requires d, o, or x\n");
                 return 1;
             }
@@ -325,7 +326,7 @@ static int strip_elf64_file(const char *in_path, const char *out_path)
     uint16_t phnum = tu_r16(data + 56U);
 
     if ((e_type != 2U && e_type != 3U) || phent < 56U || phnum == 0U
-        || phoff > sz || (uint64_t)phnum * phent > sz - phoff) {
+        || phoff < 64U || phoff > sz || (uint64_t)phnum * phent > sz - phoff) {
         (void)fprintf(stderr, "strip: '%s': unsupported or malformed ELF64 program headers\n", in_path);
         free(data);
         return 1;
@@ -338,7 +339,9 @@ static int strip_elf64_file(const char *in_path, const char *out_path)
         uint64_t p_off = tu_r64(ph + 8U);
         uint64_t p_filesz = tu_r64(ph + 32U);
 
-        if (p_type != 1U && p_type != 2U) continue; /* Keep PT_LOAD & PT_DYNAMIC bytes intact. */
+        if (p_type == 0U || (p_filesz == 0U && p_type != 1U && p_type != 2U)) {
+            continue;
+        }
         if (p_off > sz || p_filesz > sz - p_off) {
             (void)fprintf(stderr, "strip: '%s': corrupt program header bounds\n", in_path);
             free(data);

@@ -152,7 +152,8 @@ bool tu_ar_parse(const uint8_t *data, size_t len, struct tu_ar *out)
 
         while (nlen > 0U && h[nlen - 1U] == ' ') --nlen;
         if (nlen == 1U && h[0] == '/') {
-            /* SVR4 symbol table index: skip. */
+            /* SVR4 symbol table index: record presence and skip. */
+            out->has_symtab = true;
             off = next_off;
             continue;
         }
@@ -187,6 +188,10 @@ bool tu_ar_parse(const uint8_t *data, size_t len, struct tu_ar *out)
             memcpy(name_buf, h, nlen);
             name_buf[nlen] = '\0';
         }
+        if (name_buf[0] == '\0') {
+            tu_ar_free(out);
+            return false;
+        }
         if (!ar_push_member(out, name_buf, mtime, (uint32_t)uid, (uint32_t)gid, mode, body, (size_t)msz)) {
             tu_ar_free(out);
             return false;
@@ -196,7 +201,7 @@ bool tu_ar_parse(const uint8_t *data, size_t len, struct tu_ar *out)
     return true;
 }
 
-static void format_ar_hdr(
+static bool format_ar_hdr(
     uint8_t hdr[TU_AR_HDR_LEN],
     const char *name16,
     uint64_t mtime,
@@ -206,19 +211,26 @@ static void format_ar_hdr(
     size_t size
 )
 {
+    if ((uint64_t)size > UINT64_C(9999999999)) {
+        return false;
+    }
     char tmp[64];
 
-    (void)snprintf(
+    int n = snprintf(
         tmp, sizeof(tmp),
         "%-16.16s%-12llu%-6u%-6u%-8o%-10zu`\n",
         name16,
-        (unsigned long long)mtime,
+        (unsigned long long)(mtime % UINT64_C(1000000000000)),
         (unsigned int)(uid % 1000000U),
         (unsigned int)(gid % 1000000U),
         (unsigned int)(mode & 07777U),
         size
     );
+    if (n != (int)TU_AR_HDR_LEN) {
+        return false;
+    }
     memcpy(hdr, tmp, TU_AR_HDR_LEN);
+    return true;
 }
 
 bool tu_ar_serialize(const struct tu_ar *ar, bool with_symtab, struct tu_buf *out)
@@ -298,7 +310,15 @@ bool tu_ar_serialize(const struct tu_ar *ar, bool with_symtab, struct tu_buf *ou
         goto cleanup;
     }
     for (size_t i = 0U; i < ar->count; ++i) {
+        if (symtab_body_sz > 0U && cur_off > (size_t)UINT32_MAX) {
+            free(member_offs);
+            goto cleanup;
+        }
         member_offs[i] = (uint32_t)cur_off;
+        if ((uint64_t)ar->members[i].size > UINT64_C(9999999999)) {
+            free(member_offs);
+            goto cleanup;
+        }
         cur_off += TU_AR_HDR_LEN + ar->members[i].size + (ar->members[i].size & 1U);
     }
 
@@ -309,8 +329,8 @@ bool tu_ar_serialize(const struct tu_ar *ar, bool with_symtab, struct tu_buf *ou
     uint8_t hdr[TU_AR_HDR_LEN];
 
     if (symtab_body_sz > 0U) {
-        format_ar_hdr(hdr, "/", 0U, 0U, 0U, 0U, symtab_body_sz);
-        if (!tu_buf_append(out, hdr, TU_AR_HDR_LEN)) {
+        if (!format_ar_hdr(hdr, "/", 0U, 0U, 0U, 0U, symtab_body_sz)
+            || !tu_buf_append(out, hdr, TU_AR_HDR_LEN)) {
             free(member_offs);
             goto cleanup;
         }
@@ -335,8 +355,8 @@ bool tu_ar_serialize(const struct tu_ar *ar, bool with_symtab, struct tu_buf *ou
         }
     }
     if (longtab.len > 0U) {
-        format_ar_hdr(hdr, "//", 0U, 0U, 0U, 0U, longtab.len);
-        if (!tu_buf_append(out, hdr, TU_AR_HDR_LEN)
+        if (!format_ar_hdr(hdr, "//", 0U, 0U, 0U, 0U, longtab.len)
+            || !tu_buf_append(out, hdr, TU_AR_HDR_LEN)
             || !tu_buf_append(out, longtab.data, longtab.len)
             || ((longtab.len & 1U) != 0U && !tu_buf_putc(out, '\n'))) {
             free(member_offs);
@@ -351,11 +371,11 @@ bool tu_ar_serialize(const struct tu_ar *ar, bool with_symtab, struct tu_buf *ou
         } else {
             (void)snprintf(nfield, sizeof(nfield), "%s/", ar->members[i].name);
         }
-        format_ar_hdr(
-            hdr, nfield, ar->members[i].mtime, ar->members[i].uid,
-            ar->members[i].gid, ar->members[i].mode, ar->members[i].size
-        );
-        if (!tu_buf_append(out, hdr, TU_AR_HDR_LEN)
+        if (!format_ar_hdr(
+                hdr, nfield, ar->members[i].mtime, ar->members[i].uid,
+                ar->members[i].gid, ar->members[i].mode, ar->members[i].size
+            )
+            || !tu_buf_append(out, hdr, TU_AR_HDR_LEN)
             || !tu_buf_append(out, ar->members[i].data, ar->members[i].size)
             || ((ar->members[i].size & 1U) != 0U && !tu_buf_putc(out, '\n'))) {
             free(member_offs);
@@ -460,7 +480,7 @@ int tu_cmd_ar(int argc, char **argv)
                 (void)fprintf(stderr, "ar: '%s': invalid archive format\n", arch_path);
                 return 1;
             }
-        } else if (op != 'r' && op != 'q') {
+        } else if (errno != ENOENT || (op != 'r' && op != 'q')) {
             (void)fprintf(stderr, "ar: cannot open '%s': %s\n", arch_path, strerror(errno));
             return 1;
         }
@@ -497,7 +517,10 @@ int tu_cmd_ar(int argc, char **argv)
     } else if (op == 'x') {
         for (size_t i = 0U; i < ar.count; ++i) {
             if (!name_requested(ar.members[i].name, files, file_cnt)) continue;
-            if (strchr(ar.members[i].name, '/') != NULL || strcmp(ar.members[i].name, "..") == 0) {
+            if (ar.members[i].name[0] == '\0'
+                || strchr(ar.members[i].name, '/') != NULL
+                || strcmp(ar.members[i].name, ".") == 0
+                || strcmp(ar.members[i].name, "..") == 0) {
                 (void)fprintf(stderr, "ar: refusing unsafe member path '%s'\n", ar.members[i].name);
                 rc = 1;
                 break;
@@ -526,7 +549,7 @@ int tu_cmd_ar(int argc, char **argv)
         ar.count = w;
         struct tu_buf out = {0};
 
-        if (!tu_ar_serialize(&ar, opt_s || true, &out)
+        if (!tu_ar_serialize(&ar, opt_s || ar.has_symtab, &out)
             || !tu_write_file_atomic(arch_path, out.data, out.len, 0644U)) {
             (void)fprintf(stderr, "ar: failed writing '%s'\n", arch_path);
             rc = 1;
@@ -550,7 +573,7 @@ int tu_cmd_ar(int argc, char **argv)
             uint32_t uid = 0U, gid = 0U, mode = 0644U;
 
             if (stat(files[f], &st) == 0) {
-                mt = (uint64_t)st.st_mtime;
+                mt = st.st_mtime > 0 ? (uint64_t)st.st_mtime : 0U;
                 uid = (uint32_t)st.st_uid;
                 gid = (uint32_t)st.st_gid;
                 mode = (uint32_t)(st.st_mode & 0777U);
@@ -593,7 +616,7 @@ int tu_cmd_ar(int argc, char **argv)
         if (rc == 0) {
             struct tu_buf out = {0};
 
-            if (!tu_ar_serialize(&ar, opt_s || op == 's', &out)
+            if (!tu_ar_serialize(&ar, opt_s || op == 's' || ar.has_symtab, &out)
                 || !tu_write_file_atomic(arch_path, out.data, out.len, 0644U)) {
                 (void)fprintf(stderr, "ar: failed writing '%s'\n", arch_path);
                 rc = 1;

@@ -911,10 +911,15 @@ static int test_c17_archive_linking_and_shared_elf(const char *dir)
     CHECK(micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "plug_compute", &fn_addr, &fn_sz, &fn_bind));
     CHECK(fn_addr > load_bias && fn_bind == MICROS_DL_STB_GLOBAL);
 
-    /* Verify dladdr reverse lookup resolves plug_compute accurately. */
+    /* Verify dladdr reverse lookup resolves both exact entry and interior PC of plug_compute. */
     const char *rev_name = NULL;
     uintptr_t rev_addr = 0U;
     CHECK(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, fn_addr, &rev_name, &rev_addr));
+    CHECK(rev_name != NULL && strcmp(rev_name, "plug_compute") == 0 && rev_addr == fn_addr);
+    CHECK(fn_sz >= 8U);
+    rev_name = NULL;
+    rev_addr = 0U;
+    CHECK(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, fn_addr + 4U, &rev_name, &rev_addr));
     CHECK(rev_name != NULL && strcmp(rev_name, "plug_compute") == 0 && rev_addr == fn_addr);
 
     /* Execute plug_compute(6, 7) on RV64IM emulator at load_bias: 6*7 + 1 + strlen("micros_so")(9) = 52! */

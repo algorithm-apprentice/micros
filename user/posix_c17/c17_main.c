@@ -71,21 +71,17 @@ static bool objs_push_slot(struct c17_obj **objs_io, size_t *cap_io, size_t idx)
     return true;
 }
 
-static uint8_t *find_archive_for_lib(
+static uint8_t *find_archive_in_dirs(
     const char *lib,
-    const char **lib_dirs,
-    size_t lib_dir_count,
+    const char *const *dirs,
+    size_t dir_count,
     size_t *sz_out
 )
 {
-    static const char *const default_dirs[] = {"/lib", "/usr/lib"};
-    size_t total = lib_dir_count + 2U;
-
-    for (size_t i = 0U; i < total; ++i) {
-        const char *dir = i < lib_dir_count ? lib_dirs[i] : default_dirs[i - lib_dir_count];
+    for (size_t i = 0U; i < dir_count; ++i) {
         struct c17_buf p = {0};
 
-        if (!c17_buf_puts(&p, dir)
+        if (!c17_buf_puts(&p, dirs[i])
             || !c17_buf_puts(&p, "/lib")
             || !c17_buf_puts(&p, lib)
             || !c17_buf_puts(&p, ".a")) {
@@ -285,8 +281,23 @@ int c17_cmd_main(int argc, char **argv)
             }
             const char *lib = inputs[i].arg;
             size_t asz = 0U;
-            uint8_t *ar_raw = find_archive_for_lib(lib, lib_dirs, lib_dir_count, &asz);
+            uint8_t *ar_raw = find_archive_in_dirs(lib, lib_dirs, lib_dir_count, &asz);
 
+            if (ar_raw == NULL && strcmp(lib, "l") == 0) {
+                link_libl = true;
+                continue;
+            }
+            if (ar_raw == NULL && strcmp(lib, "y") == 0) {
+                link_liby = true;
+                continue;
+            }
+            if (ar_raw == NULL && is_builtin_sys_lib(lib)) {
+                continue;
+            }
+            if (ar_raw == NULL) {
+                static const char *const default_dirs[] = {"/lib", "/usr/lib"};
+                ar_raw = find_archive_in_dirs(lib, default_dirs, 2U, &asz);
+            }
             if (ar_raw != NULL) {
                 err[0] = '\0';
                 bool ok = c17_ar_extract_needed(
@@ -298,11 +309,7 @@ int c17_cmd_main(int argc, char **argv)
                     rc = 1;
                     break;
                 }
-            } else if (strcmp(lib, "l") == 0) {
-                link_libl = true;
-            } else if (strcmp(lib, "y") == 0) {
-                link_liby = true;
-            } else if (!is_builtin_sys_lib(lib)) {
+            } else {
                 (void)fprintf(stderr, "c17: cannot find -l%s\n", lib);
                 rc = 1;
                 break;
