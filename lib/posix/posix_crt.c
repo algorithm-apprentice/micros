@@ -39,6 +39,8 @@ static uint32_t crt_fork_stack_lock;
 void (*micros_posix_dlfcn_exit_hook)(void);
 void (*micros_posix_mman_exit_hook)(void);
 void (*micros_posix_mman_atfork_child_hook)(void);
+void (*micros_posix_sysv_exit_hook)(void);
+void (*micros_posix_sysv_atfork_child_hook)(void);
 void (*micros_posix_time_atfork_child_hook)(void);
 void (*micros_posix_mq_atfork_child_hook)(void);
 void (*micros_posix_aio_atfork_child_hook)(void);
@@ -278,6 +280,9 @@ _Noreturn void _exit(int status)
     while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
     }
+    if (micros_posix_sysv_exit_hook != NULL) {
+        micros_posix_sysv_exit_hook();
+    }
     micros_application_exit((int32_t)status);
 }
 
@@ -285,6 +290,9 @@ _Noreturn void _Exit(int status)
 {
     while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
+    }
+    if (micros_posix_sysv_exit_hook != NULL) {
+        micros_posix_sysv_exit_hook();
     }
     micros_application_exit((int32_t)status);
 }
@@ -320,6 +328,9 @@ _Noreturn void exit(int status)
     }
     if (micros_posix_mman_exit_hook != NULL) {
         micros_posix_mman_exit_hook();
+    }
+    if (micros_posix_sysv_exit_hook != NULL) {
+        micros_posix_sysv_exit_hook();
     }
     micros_posix_stdio_flush_all();
     _exit(status);

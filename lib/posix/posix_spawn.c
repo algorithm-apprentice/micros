@@ -508,7 +508,11 @@ static void spn_child_run(
     } else {
         (void)sigprocmask(SIG_SETMASK, &saved_mask, NULL);
     }
-    /* 4. Execute target program image. */
+    /* 4. Detach any inherited SysV IPC registry/shm accounting before exec. */
+    if (micros_posix_sysv_exit_hook != NULL) {
+        micros_posix_sysv_exit_hook();
+    }
+    /* 5. Execute target program image. */
     spn_child_exec(err_wfd, path, path_env, path_buf, argv, envp, search_path);
 }
 

@@ -73,6 +73,8 @@ void micros_posix_libc_atfork_child(void);
 extern void (*micros_posix_dlfcn_exit_hook)(void);
 extern void (*micros_posix_mman_exit_hook)(void);
 extern void (*micros_posix_mman_atfork_child_hook)(void);
+extern void (*micros_posix_sysv_exit_hook)(void);
+extern void (*micros_posix_sysv_atfork_child_hook)(void);
 extern void (*micros_posix_time_atfork_child_hook)(void);
 extern void (*micros_posix_mq_atfork_child_hook)(void);
 extern void (*micros_posix_aio_atfork_child_hook)(void);

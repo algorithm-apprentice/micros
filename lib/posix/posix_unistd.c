@@ -1010,6 +1010,9 @@ pid_t _Fork(void)
         if (micros_posix_mman_atfork_child_hook != NULL) {
             micros_posix_mman_atfork_child_hook();
         }
+        if (micros_posix_sysv_atfork_child_hook != NULL) {
+            micros_posix_sysv_atfork_child_hook();
+        }
         if (micros_posix_time_atfork_child_hook != NULL) {
             micros_posix_time_atfork_child_hook();
         }
@@ -1061,6 +1064,9 @@ pid_t fork(void)
         micros_posix_crt_atfork_child();
         if (micros_posix_mman_atfork_child_hook != NULL) {
             micros_posix_mman_atfork_child_hook();
+        }
+        if (micros_posix_sysv_atfork_child_hook != NULL) {
+            micros_posix_sysv_atfork_child_hook();
         }
         if (micros_posix_time_atfork_child_hook != NULL) {
             micros_posix_time_atfork_child_hook();
