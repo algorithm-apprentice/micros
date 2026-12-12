@@ -5633,6 +5633,24 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 32U);
         memcpy(r2, vfs_test_fixture_application_bytes(&context->fixture, g), 32);
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+        /* ChaCha20 CSPRNG multi-block (>256B) read + fast-key-erasure state advancement */
+        uint32_t key_before[8];
+        uint8_t big_rnd[320];
+
+        memcpy(key_before, context->state.csprng_key, sizeof(key_before));
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, big_rnd, sizeof(big_rnd)
+        );
+        req.grant = g;
+        req.count = sizeof(big_rnd);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == sizeof(big_rnd));
+        memcpy(big_rnd, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(big_rnd));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        CHECK(memcmp(big_rnd, big_rnd + 256, 64) != 0);
+        CHECK(context->state.csprng_seeded && context->state.csprng_counter >= 3U);
+        CHECK(memcmp(key_before, context->state.csprng_key, sizeof(key_before)) != 0);
         for (size_t i = 0; i < 32; ++i) any_nz |= (r1[i] != 0);
         CHECK(any_nz && memcmp(r1, r2, 32) != 0);
     }

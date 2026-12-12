@@ -1552,7 +1552,12 @@ static enum micros_vfs_core_error validate_state_core(
         if (
             state->console_tostop
             || state->poll_waiter_count != 0
-            || state->prng_state != 0
+            || state->csprng_seeded
+            || state->csprng_counter != 0
+            || !vfs_bytes_are_zero(
+                state->csprng_key,
+                sizeof(state->csprng_key)
+            )
             || !vfs_bytes_are_zero(
                 state->waiters,
                 sizeof(state->waiters)
