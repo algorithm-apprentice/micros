@@ -10,6 +10,7 @@ struct nu_url {
     char port[8];
     char path[512];
     bool is_ipv6_lit;
+    bool is_https;
 };
 
 struct nu_http_resp_meta {

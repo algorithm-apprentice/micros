@@ -1,4 +1,5 @@
 #include "user/posix_net_utils/nu_core.h"
+#include "user/posix_net_utils/nu_tls.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -16,6 +17,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -1049,6 +1051,207 @@ static int bind_listen_socket(const char *bind_addr, uint16_t port, bool ipv6, u
     return fd;
 }
 
+static __attribute__((noinline)) void httpd_tls_serve_worker(
+    struct httpd_server *srv,
+    int cfd,
+    const struct tls_cert_bundle *chain,
+    uint8_t srv_sk[64]
+)
+{
+    int fl = fcntl(cfd, F_GETFL, 0);
+
+    if (fl >= 0) {
+        (void)fcntl(cfd, F_SETFL, fl & ~O_NONBLOCK);
+    }
+    struct tls_conn *tc = (struct tls_conn *)calloc(1U, sizeof(*tc));
+
+    if (tc == NULL || !tls_conn_init(tc, cfd, true)) {
+        ssh_zero_mem(srv_sk, 64U);
+        free(tc);
+        (void)close(cfd);
+        return;
+    }
+    tc->stop_flag = &httpd_stop_flag;
+    struct tls_server_cfg scfg;
+
+    memset(&scfg, 0, sizeof(scfg));
+    scfg.chain = chain->certs;
+    scfg.chain_len = chain->count;
+    scfg.sk = srv_sk;
+    scfg.alpn = "http/1.1";
+
+    bool hs_ok = tls_handshake_server(tc, &scfg, 15000);
+
+    /* Immediately erase server private key from worker address space after handshake. */
+    ssh_zero_mem(srv_sk, 64U);
+    if (!hs_ok) {
+        tls_conn_cleanup(tc);
+        free(tc);
+        (void)close(cfd);
+        return;
+    }
+
+    struct httpd_client *c = &srv->clients[0];
+
+    c->state = HTTPD_CLI_READ_REQ;
+    c->fd = cfd;
+    c->file_fd = -1;
+    c->rx_len = 0U;
+
+    while (!httpd_stop_flag) {
+        size_t hend = find_header_end(c->rx, c->rx_len);
+
+        while (hend == 0U && !httpd_stop_flag) {
+            if (c->rx_len >= sizeof(c->rx)) {
+                c->count_completed = true;
+                client_set_error(c, 431, 0U, false, false);
+                break;
+            }
+            ssize_t n = tls_read(tc, c->rx + c->rx_len, sizeof(c->rx) - c->rx_len, NU_HTTPD_IDLE_SECS * 1000);
+
+            if (n <= 0) {
+                goto done;
+            }
+            c->rx_len += (size_t)n;
+            hend = find_header_end(c->rx, c->rx_len);
+        }
+        if (hend > 0U) {
+            client_dispatch_request(srv, c, hend);
+        }
+        if (c->state != HTTPD_CLI_SEND) {
+            break;
+        }
+        bool send_ok = true;
+
+        if (c->hdr_len > 0U && !tls_write_all(tc, c->hdr, c->hdr_len, 15000)) {
+            send_ok = false;
+        }
+        if (send_ok && c->mem_body != NULL && c->mem_body_len > 0U
+            && !tls_write_all(tc, c->mem_body, c->mem_body_len, 15000)) {
+            send_ok = false;
+        }
+        while (send_ok && c->file_rem > 0U) {
+            size_t want = c->file_rem < sizeof(c->tx) ? (size_t)c->file_rem : sizeof(c->tx);
+            ssize_t r = read(c->file_fd, c->tx, want);
+
+            if (r < 0 && errno == EINTR) continue;
+            if (r <= 0 || !tls_write_all(tc, c->tx, (size_t)r, 15000)) {
+                send_ok = false;
+                break;
+            }
+            c->file_rem -= (uint64_t)r;
+        }
+        if (send_ok && c->count_completed) {
+            ++srv->completed_requests;
+            c->count_completed = false;
+        }
+        bool keep = send_ok && c->keep_alive
+            && (srv->max_requests == 0U || srv->completed_requests < srv->max_requests);
+
+        client_reset_response(c);
+        if (!keep) {
+            break;
+        }
+        c->state = HTTPD_CLI_READ_REQ;
+    }
+
+done:
+    client_reset_response(c);
+    (void)tls_shutdown(tc, 2000);
+    tls_conn_cleanup(tc);
+    free(tc);
+    (void)shutdown(cfd, SHUT_WR);
+    (void)close(cfd);
+}
+
+static __attribute__((noinline)) void run_httpd_tls_loop(
+    struct httpd_server *srv,
+    const struct tls_cert_bundle *chain,
+    uint8_t srv_sk[64]
+)
+{
+    pid_t workers[NU_HTTPD_MAX_CLIENTS];
+
+    memset(workers, 0, sizeof(workers));
+    uint32_t accepted = 0U;
+
+    while (!httpd_stop_flag) {
+        size_t active = 0U;
+
+        for (;;) {
+            int st = 0;
+            pid_t wp = waitpid(-1, &st, WNOHANG);
+
+            if (wp <= 0) break;
+            for (size_t i = 0U; i < NU_HTTPD_MAX_CLIENTS; ++i) {
+                if (workers[i] == wp) {
+                    workers[i] = 0;
+                    ++srv->completed_requests;
+                    break;
+                }
+            }
+        }
+        for (size_t i = 0U; i < NU_HTTPD_MAX_CLIENTS; ++i) {
+            if (workers[i] > 0) ++active;
+        }
+        bool accept_more = (srv->max_requests == 0U || accepted < srv->max_requests);
+
+        if (!accept_more && active == 0U) {
+            break;
+        }
+        struct pollfd pfd = {
+            .fd = srv->listen_fd,
+            .events = (accept_more && active < NU_HTTPD_MAX_CLIENTS) ? POLLIN : 0,
+            .revents = 0
+        };
+        int pr = poll(&pfd, (pfd.events != 0) ? 1U : 0U, 200);
+
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pr > 0 && (pfd.revents & POLLIN) != 0) {
+            for (;;) {
+                int slot = -1;
+
+                for (int s = 0; s < NU_HTTPD_MAX_CLIENTS; ++s) {
+                    if (workers[s] <= 0) { slot = s; break; }
+                }
+                if (slot < 0 || (srv->max_requests > 0U && accepted >= srv->max_requests)) {
+                    break;
+                }
+                int cfd = accept(srv->listen_fd, NULL, NULL);
+
+                if (cfd < 0) break;
+                (void)fcntl(cfd, F_SETFD, FD_CLOEXEC);
+                pid_t pid = fork();
+
+                if (pid < 0) {
+                    (void)close(cfd);
+                    break;
+                }
+                if (pid == 0) {
+                    (void)close(srv->listen_fd);
+                    srv->listen_fd = -1;
+                    httpd_tls_serve_worker(srv, cfd, chain, srv_sk);
+                    _exit(0);
+                }
+                (void)close(cfd);
+                workers[slot] = pid;
+                ++accepted;
+            }
+        }
+    }
+    for (size_t i = 0U; i < NU_HTTPD_MAX_CLIENTS; ++i) {
+        if (workers[i] > 0) {
+            (void)kill(workers[i], SIGTERM);
+            int st = 0;
+
+            while (waitpid(workers[i], &st, 0) < 0 && errno == EINTR) {}
+        }
+    }
+}
+
 int nu_cmd_httpd(int argc, char **argv)
 {
     uint32_t port_u32 = 8080U;
@@ -1056,14 +1259,25 @@ int nu_cmd_httpd(int argc, char **argv)
     const char *bind_addr = NULL;
     const char *docroot = ".";
     const char *pidfile = NULL;
+    const char *tls_cert_path = "/etc/ssl/server.pem";
+    const char *tls_key_path = "/etc/ssl/server.key";
     bool ipv6 = false;
     bool quiet = false;
+    bool use_tls = false;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "-6") == 0) {
             ipv6 = true;
         } else if (strcmp(argv[i], "-q") == 0) {
             quiet = true;
+        } else if (strcmp(argv[i], "--tls") == 0) {
+            use_tls = true;
+        } else if (strcmp(argv[i], "--cert") == 0 && i + 1 < argc) {
+            tls_cert_path = argv[++i];
+            use_tls = true;
+        } else if (strcmp(argv[i], "--key") == 0 && i + 1 < argc) {
+            tls_key_path = argv[++i];
+            use_tls = true;
         } else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc) {
             if (!nu_parse_u32_range(argv[++i], 0U, 65535U, &port_u32)) {
                 (void)fprintf(stderr, "httpd: invalid port\n");
@@ -1083,15 +1297,39 @@ int nu_cmd_httpd(int argc, char **argv)
         } else {
             (void)fprintf(
                 stderr,
-                "usage: httpd [-p port] [-b addr] [-d docroot] [-6] [-n max] [-P pidfile] [-q]\n"
+                "usage: httpd [-p port] [-b addr] [-d docroot] [-6] [-n max] [-P pidfile] [--tls --cert pem --key pem] [-q]\n"
             );
             return 2;
+        }
+    }
+
+    struct tls_cert_bundle tls_chain = {0};
+    uint8_t tls_pk[32];
+    uint8_t tls_sk[64];
+
+    memset(tls_pk, 0, sizeof(tls_pk));
+    memset(tls_sk, 0, sizeof(tls_sk));
+    if (use_tls) {
+        if (!tls_pem_load_certs(tls_cert_path, TLS_MAX_CHAIN, &tls_chain)
+            || !tls_pem_load_pkcs8_ed25519_key(tls_key_path, tls_pk, tls_sk, true)) {
+            (void)fprintf(stderr, "httpd: failed to load TLS cert/key ('%s', '%s')\n", tls_cert_path, tls_key_path);
+            tls_cert_bundle_free(&tls_chain);
+            ssh_zero_mem(tls_sk, sizeof(tls_sk));
+            return 1;
+        }
+        if (!ssh_ct_eq(tls_pk, tls_chain.certs[0].pubkey, 32U)) {
+            (void)fprintf(stderr, "httpd: TLS private key does not match certificate\n");
+            tls_cert_bundle_free(&tls_chain);
+            ssh_zero_mem(tls_sk, sizeof(tls_sk));
+            return 1;
         }
     }
 
     struct httpd_server *srv = (struct httpd_server *)calloc(1U, sizeof(*srv));
     if (srv == NULL) {
         (void)fprintf(stderr, "httpd: out of memory\n");
+        tls_cert_bundle_free(&tls_chain);
+        ssh_zero_mem(tls_sk, sizeof(tls_sk));
         return 1;
     }
     srv->listen_fd = -1;
@@ -1103,12 +1341,16 @@ int nu_cmd_httpd(int argc, char **argv)
     }
     if (realpath(docroot, srv->docroot) == NULL) {
         (void)fprintf(stderr, "httpd: invalid docroot '%s'\n", docroot);
+        tls_cert_bundle_free(&tls_chain);
+        ssh_zero_mem(tls_sk, sizeof(tls_sk));
         free(srv);
         return 1;
     }
     struct stat dst;
     if (stat(srv->docroot, &dst) != 0 || !S_ISDIR(dst.st_mode)) {
         (void)fprintf(stderr, "httpd: docroot '%s' is not a directory\n", docroot);
+        tls_cert_bundle_free(&tls_chain);
+        ssh_zero_mem(tls_sk, sizeof(tls_sk));
         free(srv);
         return 1;
     }
@@ -1118,6 +1360,8 @@ int nu_cmd_httpd(int argc, char **argv)
     srv->listen_fd = bind_listen_socket(bind_addr, (uint16_t)port_u32, ipv6, &bound_port);
     if (srv->listen_fd < 0) {
         (void)fprintf(stderr, "httpd: bind/listen failed\n");
+        tls_cert_bundle_free(&tls_chain);
+        ssh_zero_mem(tls_sk, sizeof(tls_sk));
         free(srv);
         return 1;
     }
@@ -1134,17 +1378,34 @@ int nu_cmd_httpd(int argc, char **argv)
     if (!write_pidfile_atomic(pidfile, srv->scratch_path, sizeof(srv->scratch_path))) {
         (void)fprintf(stderr, "httpd: failed writing pidfile\n");
         (void)close(srv->listen_fd);
+        tls_cert_bundle_free(&tls_chain);
+        ssh_zero_mem(tls_sk, sizeof(tls_sk));
         free(srv);
         return 1;
     }
     if (!quiet) {
         (void)fprintf(
-            stdout, "httpd: listening %s:%u root=%s\n",
+            stdout, "httpd: listening %s:%u root=%s%s\n",
             bind_addr != NULL ? bind_addr : (ipv6 ? "::" : "0.0.0.0"),
             (unsigned)bound_port,
-            srv->docroot
+            srv->docroot,
+            use_tls ? " tls=1.3" : ""
         );
         (void)fflush(stdout);
+    }
+
+    if (use_tls) {
+        run_httpd_tls_loop(srv, &tls_chain, tls_sk);
+        tls_cert_bundle_free(&tls_chain);
+        ssh_zero_mem(tls_sk, sizeof(tls_sk));
+        if (srv->listen_fd >= 0) {
+            (void)close(srv->listen_fd);
+        }
+        if (pidfile != NULL && pidfile[0] != '\0') {
+            (void)unlink(pidfile);
+        }
+        free(srv);
+        return 0;
     }
 
     while (!httpd_stop_flag) {

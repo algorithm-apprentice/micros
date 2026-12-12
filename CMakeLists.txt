@@ -3678,12 +3678,42 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_httpd.c
         user/posix_net_utils/nu_rlogind.c
         user/posix_net_utils/nu_netstat.c
+        user/posix_ssh/ssh_hash.c
+        user/posix_ssh/ssh_curve25519.c
+        user/posix_net_utils/nu_tls_hkdf.c
+        user/posix_net_utils/nu_tls_x509.c
+        user/posix_net_utils/nu_tls_record.c
+        user/posix_net_utils/nu_tls_handshake.c
+        user/posix_net_utils/nu_tls_certgen.c
     )
     target_compile_definitions(posix_net_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     target_compile_options(posix_net_utils_test PRIVATE -pthread)
     target_link_options(posix_net_utils_test PRIVATE -pthread)
     if(MICROS_HOST_HAVE_LIBCRYPT)
         target_link_libraries(posix_net_utils_test PRIVATE crypt)
+    endif()
+    add_executable(
+        posix_tls_utils_test
+        tests/host/posix_tls_utils_test.c
+        user/posix_net_utils/nu_main.c
+        user/posix_net_utils/nu_ping_host.c
+        user/posix_net_utils/nu_nc_http.c
+        user/posix_net_utils/nu_httpd.c
+        user/posix_net_utils/nu_rlogind.c
+        user/posix_net_utils/nu_netstat.c
+        user/posix_ssh/ssh_hash.c
+        user/posix_ssh/ssh_curve25519.c
+        user/posix_net_utils/nu_tls_hkdf.c
+        user/posix_net_utils/nu_tls_x509.c
+        user/posix_net_utils/nu_tls_record.c
+        user/posix_net_utils/nu_tls_handshake.c
+        user/posix_net_utils/nu_tls_certgen.c
+    )
+    target_compile_definitions(posix_tls_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
+    target_compile_options(posix_tls_utils_test PRIVATE -pthread)
+    target_link_options(posix_tls_utils_test PRIVATE -pthread)
+    if(MICROS_HOST_HAVE_LIBCRYPT)
+        target_link_libraries(posix_tls_utils_test PRIVATE crypt)
     endif()
     add_executable(
         posix_ssh_utils_test
@@ -3972,6 +4002,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_auth_utils_test
             posix_lex_yacc_test
             posix_net_utils_test
+            posix_tls_utils_test
             posix_ssh_utils_test
             posix_conformance_workload_test
             pm_service_request_test
@@ -4054,6 +4085,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-auth-utils COMMAND posix_auth_utils_test)
     add_test(NAME posix-lex-yacc COMMAND posix_lex_yacc_test)
     add_test(NAME posix-net-utils COMMAND posix_net_utils_test)
+    add_test(NAME posix-tls-utils COMMAND posix_tls_utils_test)
     add_test(NAME posix-ssh-utils COMMAND posix_ssh_utils_test)
     add_test(NAME posix-conformance-workload COMMAND posix_conformance_workload_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
@@ -4116,6 +4148,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_auth_utils_test
         posix_lex_yacc_test
         posix_net_utils_test
+        posix_tls_utils_test
         posix_ssh_utils_test
         posix_conformance_workload_test
         pm_service_request_test
@@ -4177,6 +4210,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_auth_utils_test
         posix_lex_yacc_test
         posix_net_utils_test
+        posix_tls_utils_test
         posix_ssh_utils_test
         posix_conformance_workload_test
         pm_service_request_test
@@ -4875,6 +4909,13 @@ if(
                 user/posix_net_utils/nu_httpd.c
                 user/posix_net_utils/nu_rlogind.c
                 user/posix_net_utils/nu_netstat.c
+                user/posix_ssh/ssh_hash.c
+                user/posix_ssh/ssh_curve25519.c
+                user/posix_net_utils/nu_tls_hkdf.c
+                user/posix_net_utils/nu_tls_x509.c
+                user/posix_net_utils/nu_tls_record.c
+                user/posix_net_utils/nu_tls_handshake.c
+                user/posix_net_utils/nu_tls_certgen.c
             )
             target_compile_options(micros_posix_net_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5148,6 +5189,7 @@ if(
                     --disk-blocks 2048
                     --add-dir /dev
                     --add-dir /etc/ssh
+                    --add-dir /etc/ssl
                     --add-dir /home
                     --add-dir /proc
                     --add-dir /persist
@@ -5178,7 +5220,7 @@ if(
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
-                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat"
+                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen"

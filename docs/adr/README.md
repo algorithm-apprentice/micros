@@ -247,3 +247,4 @@ to make the project appear more consistent than it was.
 | [0229](0229-modern-unix-essentials-and-live-memory-telemetry.md) | Modern Unix essentials (`/bin/tar`, `/bin/sha256sum`, `/bin/base64`, `/bin/free`, `/bin/reboot`/`poweroff`/`halt`) and live physical memory telemetry | Accepted |
 | [0230](0230-proc-net-and-system-introspection-utilities.md) | Live network procfs (`/proc/net`) and system introspection utilities (`/bin/ifconfig`, `/bin/netstat`, `/bin/top`) | Accepted |
 | [0231](0231-chacha20-csprng-and-modern-ssh2-suite.md) | ChaCha20 CSPRNG (`/dev/urandom`) and modern pure-POSIX SSH-2 suite (`/bin/sshutils`: `ssh`, `sshd`, `ssh-keygen`) | Accepted |
+| [0232](0232-pure-posix-tls13-x509-and-https.md) | Pure-POSIX TLS 1.3 (RFC 8446), X.509v3 Ed25519 PKI, and HTTPS (`/bin/certgen`, `httpget https://`, `httpd --tls`) | Accepted |

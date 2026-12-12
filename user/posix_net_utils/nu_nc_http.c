@@ -1,4 +1,5 @@
 #include "user/posix_net_utils/nu_core.h"
+#include "user/posix_net_utils/nu_tls.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -6,10 +7,12 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 static bool nu_write_all_fd(int fd, const uint8_t *buf, size_t len)
@@ -385,13 +388,66 @@ static const char *find_header_end(const char *buf, size_t len, size_t *delim_le
     return NULL;
 }
 
+static __attribute__((noinline)) struct tls_conn *httpget_tls_connect(
+    int sock,
+    const char *host,
+    const char *cacert_path,
+    bool insecure,
+    bool check_time,
+    int timeout_ms
+)
+{
+    struct tls_cert_bundle roots = {0};
+
+    if (!insecure) {
+        const char *ca = (cacert_path != NULL && cacert_path[0] != '\0')
+            ? cacert_path : "/etc/ssl/ca.pem";
+
+        if (!tls_pem_load_certs(ca, TLS_MAX_TRUST_ROOTS, &roots)) {
+            (void)fprintf(stderr, "httpget: cannot load CA bundle '%s'\n", ca);
+            return NULL;
+        }
+    }
+    struct tls_conn *tc = (struct tls_conn *)calloc(1U, sizeof(*tc));
+
+    if (tc == NULL || !tls_conn_init(tc, sock, false)) {
+        tls_cert_bundle_free(&roots);
+        free(tc);
+        return NULL;
+    }
+    struct tls_client_cfg cfg;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.hostname = host;
+    cfg.alpn = "http/1.1";
+    cfg.roots = roots.certs;
+    cfg.nroots = roots.count;
+    cfg.insecure_skip_verify = insecure;
+    cfg.check_time = check_time;
+    cfg.now_unix = (int64_t)time(NULL);
+
+    bool ok = tls_handshake_client(tc, &cfg, timeout_ms);
+
+    tls_cert_bundle_free(&roots);
+    if (!ok) {
+        (void)fprintf(stderr, "httpget: TLS 1.3 handshake failed (alert=%u)\n", (unsigned)tc->last_alert);
+        tls_conn_cleanup(tc);
+        free(tc);
+        return NULL;
+    }
+    return tc;
+}
+
 int nu_cmd_httpget(int argc, char **argv)
 {
     int family = AF_UNSPEC;
     bool opt_headers = false;
+    bool opt_insecure = false;
+    bool opt_check_time = true;
     bool end_opts = false;
     const char *out_path = NULL;
-    uint32_t timeout_s = 5U;
+    const char *cacert_path = NULL;
+    uint32_t timeout_s = 10U;
     const char *url_str = NULL;
 
     for (int i = 1; i < argc; ++i) {
@@ -404,7 +460,15 @@ int nu_cmd_httpget(int argc, char **argv)
             if (strcmp(a, "-4") == 0) family = AF_INET;
             else if (strcmp(a, "-6") == 0) family = AF_INET6;
             else if (strcmp(a, "-i") == 0) opt_headers = true;
-            else if (strcmp(a, "-o") == 0) {
+            else if (strcmp(a, "-k") == 0 || strcmp(a, "--insecure") == 0) opt_insecure = true;
+            else if (strcmp(a, "--no-time-check") == 0) opt_check_time = false;
+            else if (strcmp(a, "--cacert") == 0) {
+                if (i + 1 >= argc) {
+                    (void)fprintf(stderr, "httpget: --cacert requires path\n");
+                    return 1;
+                }
+                cacert_path = argv[++i];
+            } else if (strcmp(a, "-o") == 0) {
                 if (i + 1 >= argc) {
                     (void)fprintf(stderr, "httpget: -o requires path\n");
                     return 1;
@@ -428,7 +492,10 @@ int nu_cmd_httpget(int argc, char **argv)
     }
 
     if (url_str == NULL) {
-        (void)fprintf(stderr, "usage: httpget [-4|-6] [-i] [-o file] [-w sec] http://host[:port][/path]\n");
+        (void)fprintf(
+            stderr,
+            "usage: httpget [-4|-6] [-i] [-k] [--no-time-check] [--cacert file] [-o file] [-w sec] http[s]://host[:port][/path]\n"
+        );
         return 1;
     }
 
@@ -443,10 +510,32 @@ int nu_cmd_httpget(int argc, char **argv)
         return 1;
     }
 
+    struct sigaction old_pipe, ign_pipe;
+    bool pipe_saved = false;
+
+    memset(&ign_pipe, 0, sizeof(ign_pipe));
+    ign_pipe.sa_handler = SIG_IGN;
+    (void)sigemptyset(&ign_pipe.sa_mask);
+    pipe_saved = (sigaction(SIGPIPE, &ign_pipe, &old_pipe) == 0);
+
     int sock = nu_connect_host_port(family, SOCK_STREAM, u->host, u->port, "httpget");
     if (sock < 0) {
+        if (pipe_saved) (void)sigaction(SIGPIPE, &old_pipe, NULL);
         free(u);
         return 1;
+    }
+
+    struct tls_conn *tls = NULL;
+    int timeout_ms = (int)(timeout_s * 1000U);
+
+    if (u->is_https) {
+        tls = httpget_tls_connect(sock, u->host, cacert_path, opt_insecure, opt_check_time, timeout_ms);
+        if (tls == NULL) {
+            if (pipe_saved) (void)sigaction(SIGPIPE, &old_pipe, NULL);
+            (void)close(sock);
+            free(u);
+            return 1;
+        }
     }
 
     char *req = (char *)malloc(1024U);
@@ -455,12 +544,14 @@ int nu_cmd_httpget(int argc, char **argv)
     char *hdr_buf = (char *)malloc(4096U);
     if (req == NULL || rx == NULL || dec_out == NULL || hdr_buf == NULL) {
         free(req); free(rx); free(dec_out); free(hdr_buf); free(u);
+        if (tls != NULL) { tls_conn_cleanup(tls); free(tls); }
+        if (pipe_saved) (void)sigaction(SIGPIPE, &old_pipe, NULL);
         (void)close(sock);
         return 1;
     }
 
     int req_len;
-    bool default_port = (strcmp(u->port, "80") == 0);
+    bool default_port = u->is_https ? (strcmp(u->port, "443") == 0) : (strcmp(u->port, "80") == 0);
     if (u->is_ipv6_lit) {
         req_len = default_port
             ? snprintf(req, 1024U,
@@ -483,7 +574,11 @@ int nu_cmd_httpget(int argc, char **argv)
     int rc = 1;
     int out_fd = STDOUT_FILENO;
     bool opened_file = false;
-    if (req_len <= 0 || (size_t)req_len >= 1024U || !nu_send_all_sock(sock, (const uint8_t *)req, (size_t)req_len)) {
+    bool sent_ok = req_len > 0 && (size_t)req_len < 1024U
+        && (tls != NULL
+            ? tls_write_all(tls, (const uint8_t *)req, (size_t)req_len, timeout_ms)
+            : nu_send_all_sock(sock, (const uint8_t *)req, (size_t)req_len));
+    if (!sent_ok) {
         (void)fprintf(stderr, "httpget: send failed\n");
         goto cleanup;
     }
@@ -507,26 +602,38 @@ int nu_cmd_httpget(int argc, char **argv)
     uint64_t body_received = 0U;
 
     for (;;) {
-        struct pollfd pfd = {.fd = sock, .events = POLLIN, .revents = 0};
-        int pr = poll(&pfd, 1U, (int)(timeout_s * 1000U));
-        if (pr < 0) {
-            if (errno == EINTR) continue;
-            goto cleanup;
-        }
-        if (pr == 0) {
-            (void)fprintf(stderr, "httpget: timed out\n");
-            goto cleanup;
-        }
-        if ((pfd.revents & POLLNVAL) != 0) {
-            goto cleanup;
-        }
-        ssize_t got = recv(sock, rx, 2048U, 0);
-        if (got < 0) {
-            if (errno == EINTR) continue;
-            goto cleanup;
-        }
-        if (got == 0) {
-            break;
+        ssize_t got;
+
+        if (tls != NULL) {
+            got = tls_read(tls, rx, 2048U, timeout_ms);
+            if (got < 0) {
+                goto cleanup;
+            }
+            if (got == 0) {
+                break;
+            }
+        } else {
+            struct pollfd pfd = {.fd = sock, .events = POLLIN, .revents = 0};
+            int pr = poll(&pfd, 1U, timeout_ms);
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                goto cleanup;
+            }
+            if (pr == 0) {
+                (void)fprintf(stderr, "httpget: timed out\n");
+                goto cleanup;
+            }
+            if ((pfd.revents & POLLNVAL) != 0) {
+                goto cleanup;
+            }
+            got = recv(sock, rx, 2048U, 0);
+            if (got < 0) {
+                if (errno == EINTR) continue;
+                goto cleanup;
+            }
+            if (got == 0) {
+                break;
+            }
         }
 
         const uint8_t *body_ptr = rx;
@@ -630,6 +737,11 @@ int nu_cmd_httpget(int argc, char **argv)
     rc = (meta.status_code >= 200 && meta.status_code < 300) ? 0 : 1;
 
 cleanup:
+    if (tls != NULL) {
+        (void)tls_shutdown(tls, 1000);
+        tls_conn_cleanup(tls);
+        free(tls);
+    }
     if (opened_file) {
         (void)close(out_fd);
     }
@@ -638,5 +750,6 @@ cleanup:
     free(dec_out);
     free(hdr_buf);
     (void)close(sock);
+    if (pipe_saved) (void)sigaction(SIGPIPE, &old_pipe, NULL);
     return rc;
 }
