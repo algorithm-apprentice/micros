@@ -23,6 +23,7 @@
 #include <sys/times.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <syslog.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -1335,27 +1336,147 @@ int bu_cmd_logname(int argc, char **argv)
     return 0;
 }
 
+static bool logger_ci_eq(const char *a, size_t alen, const char *b)
+{
+    if (strlen(b) != alen) return false;
+    for (size_t i = 0U; i < alen; ++i) {
+        if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i])) return false;
+    }
+    return true;
+}
+
+static bool logger_parse_pri(const char *s, int *fac_out, int *sev_out)
+{
+    static const struct { const char *name; int val; } k_facs[] = {
+        {"kern", LOG_KERN}, {"user", LOG_USER}, {"mail", LOG_MAIL},
+        {"daemon", LOG_DAEMON}, {"auth", LOG_AUTH}, {"syslog", LOG_SYSLOG},
+        {"lpr", LOG_LPR}, {"news", LOG_NEWS}, {"uucp", LOG_UUCP},
+        {"cron", LOG_CRON}, {"authpriv", (10 << 3)}, {"ftp", (11 << 3)},
+        {"local0", LOG_LOCAL0}, {"local1", LOG_LOCAL1}, {"local2", LOG_LOCAL2},
+        {"local3", LOG_LOCAL3}, {"local4", LOG_LOCAL4}, {"local5", LOG_LOCAL5},
+        {"local6", LOG_LOCAL6}, {"local7", LOG_LOCAL7},
+    };
+    static const struct { const char *name; int val; } k_sevs[] = {
+        {"emerg", LOG_EMERG}, {"panic", LOG_EMERG}, {"alert", LOG_ALERT},
+        {"crit", LOG_CRIT}, {"err", LOG_ERR}, {"error", LOG_ERR},
+        {"warning", LOG_WARNING}, {"warn", LOG_WARNING},
+        {"notice", LOG_NOTICE}, {"info", LOG_INFO}, {"debug", LOG_DEBUG},
+    };
+    const char *dot = strchr(s, '.');
+    int fac = LOG_USER;
+    const char *sev_s = s;
+
+    if (dot != NULL) {
+        size_t fl = (size_t)(dot - s);
+        bool ffound = false;
+
+        for (size_t k = 0U; k < sizeof(k_facs) / sizeof(k_facs[0]); ++k) {
+            if (logger_ci_eq(s, fl, k_facs[k].name)) {
+                fac = k_facs[k].val;
+                ffound = true;
+                break;
+            }
+        }
+        if (!ffound) return false;
+        sev_s = dot + 1;
+    }
+    size_t sl = strlen(sev_s);
+
+    for (size_t k = 0U; k < sizeof(k_sevs) / sizeof(k_sevs[0]); ++k) {
+        if (logger_ci_eq(sev_s, sl, k_sevs[k].name)) {
+            *fac_out = fac;
+            *sev_out = k_sevs[k].val;
+            return true;
+        }
+    }
+    return false;
+}
+
 int bu_cmd_logger(int argc, char **argv)
 {
-    const char *log_path = getenv("MICROS_LOG_FILE");
-    FILE *fp = fopen(log_path != NULL && log_path[0] != '\0' ? log_path : "/tmp/syslog", "a");
-    if (fp == NULL) return 0; /* POSIX allows implementation-defined log sink */
+    const char *tag = NULL;
+    int fac = LOG_USER;
+    int sev = LOG_NOTICE;
     int i = 1;
-    if (i < argc && strcmp(argv[i], "--") == 0) ++i;
-    if (i < argc) {
-        for (int k = i; k < argc; ++k) {
-            (void)fprintf(fp, "%s%s", k > i ? " " : "", argv[k]);
+
+    while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+        if (strcmp(argv[i], "--") == 0) { ++i; break; }
+        if (strcmp(argv[i], "-t") == 0) {
+            if (i + 1 >= argc) {
+                (void)fprintf(stderr, "logger: -t requires an argument\n");
+                return 1;
+            }
+            tag = argv[++i];
+            ++i;
+        } else if (strcmp(argv[i], "-p") == 0) {
+            if (i + 1 >= argc || !logger_parse_pri(argv[++i], &fac, &sev)) {
+                (void)fprintf(stderr, "logger: invalid priority\n");
+                return 1;
+            }
+            ++i;
+        } else {
+            break;
         }
-        (void)fputc('\n', fp);
+    }
+
+    const char *log_path = getenv("MICROS_LOG_FILE");
+
+    if (log_path != NULL && log_path[0] != '\0') {
+        FILE *fp = fopen(log_path, "a");
+
+        if (fp == NULL) return 0;
+        if (i < argc) {
+            for (int k = i; k < argc; ++k) {
+                (void)fprintf(fp, "%s%s", k > i ? " " : "", argv[k]);
+            }
+            (void)fputc('\n', fp);
+        } else {
+            char *lbuf = NULL;
+            size_t lcap = 0, llen = 0;
+
+            while (bu_read_line(stdin, &lbuf, &lcap, &llen) > 0) {
+                (void)fwrite(lbuf, 1U, llen, fp);
+            }
+            free(lbuf);
+        }
+        (void)fclose(fp);
+        return 0;
+    }
+
+    openlog(tag != NULL && tag[0] != '\0' ? tag : "logger", LOG_PID, fac);
+    if (i < argc) {
+        char *msg = (char *)malloc(1024U);
+
+        if (msg != NULL) {
+            size_t pos = 0U;
+
+            for (int k = i; k < argc && pos + 2U < 1024U; ++k) {
+                if (k > i) msg[pos++] = ' ';
+                size_t l = strlen(argv[k]);
+
+                if (l > 1023U - pos) l = 1023U - pos;
+                memcpy(msg + pos, argv[k], l);
+                pos += l;
+            }
+            msg[pos] = '\0';
+            syslog(fac | sev, "%s", msg);
+            free(msg);
+        }
     } else {
         char *lbuf = NULL;
         size_t lcap = 0, llen = 0;
+
         while (bu_read_line(stdin, &lbuf, &lcap, &llen) > 0) {
-            (void)fwrite(lbuf, 1U, llen, fp);
+            while (llen > 0U && (lbuf[llen - 1U] == '\n' || lbuf[llen - 1U] == '\r')) {
+                lbuf[--llen] = '\0';
+            }
+            if (llen > 0U) {
+                syslog(fac | sev, "%s", lbuf);
+            }
         }
         free(lbuf);
     }
-    (void)fclose(fp);
+    closelog();
     return 0;
 }
 

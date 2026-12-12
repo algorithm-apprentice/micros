@@ -437,6 +437,18 @@ static void test_sys_utils(void)
         read_file(logf, buf, sizeof(buf));
         EXPECT_STR_EQ(buf, "posix log entry\n");
 
+        /* logger -t / -p flag parsing and error handling */
+        char *av1_tp[] = {"logger", "-t", "audit", "-p", "AUTH.WARN", "tagged", "msg", NULL};
+        EXPECT_TRUE(bu_cmd_logger(7, av1_tp) == 0);
+        read_file(logf, buf, sizeof(buf));
+        EXPECT_TRUE(strstr(buf, "tagged msg\n") != NULL);
+        char *av1_badp[] = {"logger", "-p", "bogus.pri", "x", NULL};
+        EXPECT_TRUE(bu_cmd_logger(4, av1_badp) == 1);
+        char *av1_misp[] = {"logger", "-p", NULL};
+        EXPECT_TRUE(bu_cmd_logger(2, av1_misp) == 1);
+        char *av1_mist[] = {"logger", "-t", NULL};
+        EXPECT_TRUE(bu_cmd_logger(2, av1_mist) == 1);
+
         (void)setenv("MICROS_LP_SPOOL", spool, 1);
         char *av2[] = {"lp", "-d", "pr0", fpath, NULL};
         EXPECT_TRUE(run_io(bu_cmd_lp, av2, 4, NULL, out, sizeof(out)) == 0);

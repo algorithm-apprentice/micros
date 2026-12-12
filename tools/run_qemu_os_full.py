@@ -379,12 +379,36 @@ def run_boot(args, disk, *, boot_number):
                 "kill $(cat /tmp/httpsd.pid) && wait && echo HTTPSD_STOP_OK",
                 ("HTTPSD_STOP_OK",),
             ),
+            (
+                "/sbin/service up -r 2 syslogd /bin/syslogd -q -P /var/run/syslogd.pid >/dev/null && while [ ! -f /var/run/syslogd.pid ]; do :; done && echo SLD_UP_OK",
+                ("SLD_UP_OK",),
+            ),
+            (
+                "logger -t authchk -p auth.warn AUTH_AUDIT_1 && while [ ! -s /var/log/auth.log ]; do :; done && grep -q AUTH_AUDIT_1 /var/log/auth.log && echo SLD_LOG_OK",
+                ("SLD_LOG_OK",),
+            ),
+            (
+                'printf "30 14 15 6 * id -un > /home/alice/cron.out\\n" | crontab -u alice - && crontab -u alice -l | grep -q cron.out && echo CT_OK',
+                ("CT_OK",),
+            ),
+            (
+                "crond -1 -q -T 1781533800 && cat /home/alice/cron.out && while [ ! -s /var/log/cron.log ]; do :; done && grep -q alice /var/log/cron.log && echo CRON_RUN_OK",
+                ("alice", "CRON_RUN_OK"),
+            ),
+            (
+                "/sbin/service down syslogd && rm -f /var/run/syslogd.pid /var/run/log && echo SLD_DOWN_OK",
+                ("service syslogd down", "SLD_DOWN_OK"),
+            ),
+            (
+                "logger -t fbchk -p user.notice SYSLOG_FB1 && grep -q SYSLOG_FB1 /tmp/syslog && rm -f /tmp/syslog && echo SLD_FB_OK",
+                ("SLD_FB_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("146",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "205 2 RUN ps")),
+            ("ls /bin | wc -l", ("149",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "223 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -506,6 +530,7 @@ def run_boot(args, disk, *, boot_number):
                     "/etc/ssl/ca.pem",
                     "/etc/ssl/server.key",
                     "/etc/ssl/server.pem",
+                    "/etc/syslog.conf",
                 ),
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
@@ -613,12 +638,36 @@ def run_boot(args, disk, *, boot_number):
                 "kill $(cat /tmp/httpsd.pid) && wait && echo HTTPSD2_STOP_OK",
                 ("HTTPSD2_STOP_OK",),
             ),
+            (
+                "grep -q AUTH_AUDIT_1 /var/log/auth.log && grep -q alice /var/log/cron.log && cat /home/alice/cron.out && echo LOG2_PERSIST_OK",
+                ("alice", "LOG2_PERSIST_OK"),
+            ),
+            (
+                "syslogd -q -n 2 -P /var/run/syslogd.pid & while [ ! -f /var/run/syslogd.pid ]; do :; done && echo SLD2_UP_OK",
+                ("SLD2_UP_OK",),
+            ),
+            (
+                "su alice -c 'logger -t userchk -p user.info ALICE_LOG2' && crond -1 -q -T 1781533800 && wait && echo SLD2_DONE_OK",
+                ("SLD2_DONE_OK",),
+            ),
+            (
+                "grep -q ALICE_LOG2 /var/log/messages && crontab -u alice -l | grep -q cron.out && echo SLD2_CHK_OK",
+                ("SLD2_CHK_OK",),
+            ),
+            (
+                "logger -t fbchk -p user.notice SYSLOG_FB2 && grep -q SYSLOG_FB2 /tmp/syslog && rm -f /tmp/syslog && echo SLD2_FB_OK",
+                ("SLD2_FB_OK",),
+            ),
+            (
+                "crontab -u alice -r && su alice -c 'crontab -u root -l 2>/dev/null || echo CT_PERM_OK'",
+                ("CT_PERM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("146",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "205 2 RUN ps")),
+            ("ls /bin | wc -l", ("149",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "223 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

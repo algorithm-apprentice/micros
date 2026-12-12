@@ -3640,6 +3640,8 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_tool_utils/tu_tar.c
         user/posix_tool_utils/tu_sys.c
         user/posix_tool_utils/tu_top.c
+        user/posix_tool_utils/tu_syslogd.c
+        user/posix_tool_utils/tu_cron.c
     )
     target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     add_executable(
@@ -4933,6 +4935,8 @@ if(
                 user/posix_tool_utils/tu_tar.c
                 user/posix_tool_utils/tu_sys.c
                 user/posix_tool_utils/tu_top.c
+                user/posix_tool_utils/tu_syslogd.c
+                user/posix_tool_utils/tu_cron.c
             )
             target_compile_options(micros_posix_tool_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5199,6 +5203,9 @@ if(
                     --add-dir /persist
                     --add-dir /tmp
                     --add-dir /usr/bin
+                    --add-dir /var/log
+                    --add-dir /var/run
+                    --add-dir /var/spool/cron/crontabs
                     --add-dir /var/tmp
                     --add-tree "/usr/include=${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
                     --add-dir /usr/include/micros
@@ -5208,6 +5215,7 @@ if(
                     --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"
                     --add-text "/etc/group=root:x:0:root\\n"
                     --add-text "/etc/hostname=micros\\n"
+                    --add-text "/etc/syslog.conf=auth,authpriv.* /var/log/auth.log\\ncron.* /var/log/cron.log\\n*.* /var/log/messages\\n"
                     --add-text "/etc/profile=export PATH=/bin:/sbin:/usr/bin\\nexport HOME=/\\nexport TERM=vt100\\n"
                     --add-elf "/bin/putils=$<TARGET_FILE:micros_posix_utils>"
                     --add-elf "/bin/xutils=$<TARGET_FILE:micros_posix_ext_utils>"
@@ -5225,11 +5233,12 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"
+                    --set-mode "/var/spool/cron/crontabs=1777"
                     --set-mode "/etc/shadow=0600"
                     --set-mode "/bin/autils=4755"
                     --add-hardlinks "/bin/putils=/bin/mkdir,/bin/rmdir,/bin/rm,/bin/cp,/bin/mv,/bin/ln,/bin/touch,/bin/chmod,/bin/ls,/bin/cat,/bin/wc,/bin/head,/bin/tail,/bin/grep,/bin/sort,/bin/uniq,/bin/cut,/bin/tr,/bin/tee,/bin/cmp,/bin/basename,/bin/dirname,/bin/id,/bin/env,/bin/sleep,/bin/echo,/bin/pwd,/bin/true,/bin/false,/bin/uptime"
