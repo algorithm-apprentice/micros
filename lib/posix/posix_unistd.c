@@ -734,6 +734,28 @@ int chdir(const char *path)
     return 0;
 }
 
+int chroot(const char *path)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
+
+    if (!micros_posix_check_path(path)) {
+        return -1;
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_chroot(client, path, &res);
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return 0;
+}
+
 int fchdir(int fd)
 {
     struct micros_application_vfs_result res = {0};

@@ -1026,16 +1026,21 @@ static enum micros_vfs_backend_grant_result real_grant_create(
 {
     (void)context;
     CHECK(grantee == endpoint);
-    real_mfs_disk.grants[1] = (struct mfs_test_grant){data, length, direction};
-    *grant = 1;
-    return MICROS_VFS_BACKEND_GRANT_OK;
+    for (uint32_t g = 1; g < 4; ++g) {
+        if (real_mfs_disk.grants[g].bytes == NULL) {
+            real_mfs_disk.grants[g] = (struct mfs_test_grant){data, length, direction};
+            *grant = g;
+            return MICROS_VFS_BACKEND_GRANT_OK;
+        }
+    }
+    return MICROS_VFS_BACKEND_GRANT_CAPACITY;
 }
 
 static enum micros_vfs_backend_status real_grant_revoke(void *context, micros_grant_t grant)
 {
     (void)context;
-    CHECK(grant == 1);
-    real_mfs_disk.grants[1] = (struct mfs_test_grant){0};
+    CHECK(grant >= 1 && grant < 4 && real_mfs_disk.grants[grant].bytes != NULL);
+    real_mfs_disk.grants[grant] = (struct mfs_test_grant){0};
     return MICROS_VFS_BACKEND_OK;
 }
 
@@ -1226,7 +1231,117 @@ static void test_mfs_sync_and_quiesce_unmount(void)
             CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
                   && action.active && action.result == MICROS_VFS_RESULT_OK);
         }
-        /* QUIESCE cancels pipe waiter, closes open MFS file, calls real MFS UNMOUNT (nonzero commit_seq!). */
+        /* Real MFS chroot containment: .. clamping, outside dirfd rejection (RANGE),
+         * and rename-out escape rejection (RANGE), then QUIESCE resets chroot for clean MFS unmount! */
+        {
+            uint32_t root_dfd;
+            struct micros_vfs_request req = {
+                .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 239,
+                .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY,
+                .grant = 1, .path_length = 2,
+            };
+
+            memcpy(real_client_buf, "/", 2);
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+            root_dfd = action.descriptor;
+
+            memcpy(real_client_buf, "/jail", 6);
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_MKDIR, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 240, .mode = 0755, .grant = 1, .path_length = 6,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+
+            memcpy(real_client_buf, "/jail/sub", 10);
+            req.reply_token = 2401;
+            req.path_length = 10;
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+
+            memcpy(real_client_buf, "/jail", 6);
+            req.type = MICROS_VFS_MESSAGE_CHROOT;
+            req.reply_token = 241;
+            req.mode = 0;
+            req.path_length = 6;
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK
+                  && vstate.processes[app_slot].root_vnode != 1);
+
+            /* Before chdir("/"), relative lookup from outside cwd ("hello") must fail with RANGE! */
+            memcpy(real_client_buf, "hello", 6);
+            req.type = MICROS_VFS_MESSAGE_STAT;
+            req.reply_token = 2411;
+            req.path_length = 6;
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_RANGE);
+
+            /* Move into /sub inside jail; .. clamps to jail (cannot see host /hello). */
+            memcpy(real_client_buf, "/sub", 5);
+            req.type = MICROS_VFS_MESSAGE_CHDIR;
+            req.reply_token = 2412;
+            req.path_length = 5;
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+
+            memcpy(real_client_buf, "../../hello", 12);
+            req.type = MICROS_VFS_MESSAGE_STAT;
+            req.reply_token = 2413;
+            req.path_length = 12;
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_NOT_FOUND);
+
+            /* Leaked pre-chroot root_dfd cannot escape jail via statat(root_dfd, "hello") -> RANGE! */
+            memcpy(real_client_buf, "hello", 6);
+            req.type = MICROS_VFS_MESSAGE_STAT;
+            req.reply_token = 2414;
+            req.flags = MICROS_VFS_PATH_AT_DIRFD;
+            req.dirfd = root_dfd;
+            req.path_length = 6;
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_RANGE);
+            req.flags = 0;
+            req.dirfd = 0;
+
+            /* Unjailed app3 renames /jail/sub -> /escaped_sub; jailed app's relative ../hello is blocked (RANGE)! */
+            const micros_endpoint_t app3 = (micros_endpoint_t)0x70003U;
+
+            CHECK(micros_vfs_attach_console(&vstate, app3, 0, &attached) == MICROS_VFS_CORE_OK
+                  && attached == MICROS_VFS_TRUSTED_OK);
+            memcpy(real_client_buf, "/jail/sub\0/escaped_sub", 23);
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_RENAME, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app3, .reply_token = 2415, .grant = 1, .path_length = 10, .count = 13,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+
+            memcpy(real_client_buf, "../hello", 9);
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_STAT, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 2416, .grant = 1, .path_length = 9,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_RANGE);
+
+            /* chdir("/") returns app cleanly to jail root; close root_dfd. */
+            memcpy(real_client_buf, "/", 2);
+            req.type = MICROS_VFS_MESSAGE_CHDIR;
+            req.reply_token = 242;
+            req.path_length = 2;
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK
+                  && vstate.processes[app_slot].working_directory_vnode == vstate.processes[app_slot].root_vnode);
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 243, .descriptor = root_dfd,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+        }
+        /* QUIESCE cancels pipe waiter, closes open MFS file, resets chroot vnode, calls real MFS UNMOUNT. */
         {
             struct micros_vfs_control_request qctrl = {
                 .version = MICROS_VFS_PROTOCOL_VERSION,
@@ -1240,6 +1355,8 @@ static void test_mfs_sync_and_quiesce_unmount(void)
                   && (vstate.shutdown_flags & MICROS_VFS_SHUTDOWN_UNMOUNTED) != 0
                   && !real_mfs_state.mounted
                   && vstate.processes[app_slot].descriptors[3] == 0
+                  && vstate.processes[app_slot].root_vnode == 1
+                  && vstate.processes[app_slot].working_directory_vnode == 1
                   && vstate.processes[app2_slot].waiter_kind == MICROS_VFS_WAITER_NONE
                   && micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
             /* Idempotent second QUIESCE succeeds without calling unmounted MFS. */
@@ -1630,6 +1747,180 @@ static void test_mfs_synchronized_io(void)
     CHECK(micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
 }
 
+static void test_mfs_chroot_inode2_regression(void)
+{
+    static struct micros_vfs_state vstate;
+    struct micros_vfs_result_action action;
+    enum micros_vfs_trusted_result attached;
+    const micros_endpoint_t pm_ep = (micros_endpoint_t)0x20001U;
+    const micros_endpoint_t app = (micros_endpoint_t)0x50001U;
+    const micros_endpoint_t app2 = (micros_endpoint_t)0x60002U;
+    const size_t app_slot = app & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    uint32_t root_dfd;
+
+    memset(&real_mfs_disk, 0, sizeof(real_mfs_disk));
+    real_mfs_backend = mfs_test_backend(&real_mfs_disk);
+    CHECK(micros_mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    {
+        struct micros_ipc_message req = mfs_test_request(MICROS_MFS_MESSAGE_MKFS, (struct mfs_test_node){0});
+        struct micros_ipc_message rep;
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+    }
+    struct micros_vfs_io vfs_io = {
+        .backend_grant_create = real_grant_create,
+        .backend_grant_revoke = real_grant_revoke,
+        .client_validate = real_client_validate,
+        .client_copy = real_client_copy,
+    };
+    struct micros_vfs_mfs mount = {
+        .endpoint = endpoint,
+        .io = &vfs_io,
+        .exchange = real_mfs_exchange,
+    };
+    vfs_io.context = &mount;
+    vfs_io.ramfs_call = quiesce_mfs_ramfs;
+
+    CHECK(micros_vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
+          == MICROS_VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(micros_vfs_mount(&vstate, &vfs_io) == MICROS_VFS_CORE_OK);
+    CHECK(micros_vfs_attach_console(&vstate, app, 0, &attached) == MICROS_VFS_CORE_OK
+          && attached == MICROS_VFS_TRUSTED_OK);
+    CHECK(micros_vfs_attach_console(&vstate, app2, 0, &attached) == MICROS_VFS_CORE_OK
+          && attached == MICROS_VFS_TRUSTED_OK);
+
+    /* First allocated object is /d2 -> MFS inode 2 -> encoded low 32 bits == 1 == MICROS_MFS_ROOT_INODE! */
+    struct micros_vfs_request req = {
+        .type = MICROS_VFS_MESSAGE_MKDIR, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 300, .mode = 0755, .grant = 1, .path_length = 4,
+    };
+    memcpy(real_client_buf, "/d2", 4);
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+
+    memcpy(real_client_buf, "/d2/sub", 8);
+    req.reply_token = 301;
+    req.path_length = 8;
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+
+    memcpy(real_client_buf, "/d2/sub/f", 10);
+    req.type = MICROS_VFS_MESSAGE_OPEN;
+    req.reply_token = 302;
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    req.path_length = 10;
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 303, .descriptor = action.descriptor,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+
+    memcpy(real_client_buf, "/outside", 9);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 304,
+        .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+        .mode = 0644, .grant = 1, .path_length = 9,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 305, .descriptor = action.descriptor,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+
+    /* Unjailed relative lookup from /d2/sub (depth 2 under inode 2) MUST succeed! */
+    memcpy(real_client_buf, "/d2/sub", 8);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_CHDIR, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 306, .grant = 1, .path_length = 8,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+
+    memcpy(real_client_buf, "f", 2);
+    req.type = MICROS_VFS_MESSAGE_STAT;
+    req.reply_token = 307;
+    req.path_length = 2;
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+
+    memcpy(real_client_buf, "../../outside", 14);
+    req.reply_token = 308;
+    req.path_length = 14;
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+
+    /* Open pre-chroot root_dfd, then chroot app into /d2 (inode 2, encoded == 1)! */
+    memcpy(real_client_buf, "/", 2);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 309,
+        .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY,
+        .grant = 1, .path_length = 2,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+    root_dfd = action.descriptor;
+
+    memcpy(real_client_buf, "/d2", 4);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_CHROOT, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 310, .grant = 1, .path_length = 4,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+    /* Confirm jail root really is MFS inode 2 (encoded low 32 bits == 1). */
+    CHECK((uint32_t)vstate.vnodes[vstate.processes[app_slot].root_vnode - 1].node == 1U);
+
+    /* Leaked root_dfd outside /d2 (inode 2) MUST still be blocked with RANGE! */
+    memcpy(real_client_buf, "outside", 8);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_STAT, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 311, .flags = MICROS_VFS_PATH_AT_DIRFD,
+        .dirfd = root_dfd, .grant = 1, .path_length = 8,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_RANGE);
+
+    /* Outside cwd (app2 at / after chroot("/d2")) MUST also be blocked with RANGE! */
+    memcpy(real_client_buf, "/d2", 4);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_CHROOT, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app2, .reply_token = 312, .grant = 1, .path_length = 4,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+    memcpy(real_client_buf, "outside", 8);
+    req.type = MICROS_VFS_MESSAGE_STAT;
+    req.reply_token = 313;
+    req.path_length = 8;
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_RANGE);
+
+    /* Inside /d2 (app cwd == /d2/sub), relative lookup "f" succeeds and "../../outside" clamps to /d2 (NOT_FOUND). */
+    memcpy(real_client_buf, "f", 2);
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_STAT, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = app, .reply_token = 314, .grant = 1, .path_length = 2,
+    };
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_OK);
+    memcpy(real_client_buf, "../../outside", 14);
+    req.reply_token = 315;
+    req.path_length = 14;
+    CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+          && action.result == MICROS_VFS_RESULT_NOT_FOUND);
+
+    CHECK(micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
+}
+
 int main(void)
 {
     test_lookup();
@@ -1640,5 +1931,6 @@ int main(void)
     test_mfs_sync_and_quiesce_unmount();
     test_mfs_posix_getdents_generation();
     test_mfs_synchronized_io();
+    test_mfs_chroot_inode2_regression();
     return EXIT_SUCCESS;
 }

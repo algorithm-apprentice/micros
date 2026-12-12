@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 #define TU_AR_MAGIC "!<arch>\n"
 #define TU_AR_MAGIC_LEN 8U
@@ -168,6 +169,14 @@ bool tu_cron_parse_line(const char *line, struct tu_cron_entry *out);
 bool tu_cron_match_tm(const struct tu_cron_entry *e, const struct tm *tm);
 int tu_cmd_crontab(int argc, char **argv);
 int tu_cmd_crond(int argc, char **argv);
+
+extern int (*tu_chroot_fn)(const char *path);
+extern int (*tu_chdir_fn)(const char *path);
+extern int (*tu_setgroups_fn)(size_t size, const gid_t *list);
+extern int (*tu_setgid_fn)(gid_t gid);
+extern int (*tu_setuid_fn)(uid_t uid);
+extern int (*tu_execvp_fn)(const char *file, char *const argv[]);
+int tu_cmd_chroot(int argc, char **argv);
 
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);

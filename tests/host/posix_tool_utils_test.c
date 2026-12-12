@@ -1977,6 +1977,226 @@ static int test_syslogd_and_cron(const char *dir)
     return 0;
 }
 
+static char mock_chroot_path[128];
+static char mock_chdir_path[128];
+static char mock_exec_file[128];
+static char mock_exec_arg1[128];
+static char mock_chroot_order[64];
+static uid_t mock_drop_uid;
+static gid_t mock_drop_gid;
+static gid_t mock_drop_groups[16];
+static size_t mock_drop_ngroups;
+static int mock_chroot_err;
+static int mock_chdir_err;
+static int mock_setgroups_err;
+static int mock_setgid_err;
+static int mock_setuid_err;
+static int mock_exec_err;
+
+static void mock_chroot_reset(void)
+{
+    mock_chroot_path[0] = '\0';
+    mock_chdir_path[0] = '\0';
+    mock_exec_file[0] = '\0';
+    mock_exec_arg1[0] = '\0';
+    mock_chroot_order[0] = '\0';
+    mock_drop_uid = 0;
+    mock_drop_gid = 0;
+    mock_drop_ngroups = 0U;
+    mock_chroot_err = 0;
+    mock_chdir_err = 0;
+    mock_setgroups_err = 0;
+    mock_setgid_err = 0;
+    mock_setuid_err = 0;
+    mock_exec_err = ENOENT;
+}
+
+static int mock_chroot_impl(const char *path)
+{
+    strncat(mock_chroot_order, "R", sizeof(mock_chroot_order) - strlen(mock_chroot_order) - 1U);
+    snprintf(mock_chroot_path, sizeof(mock_chroot_path), "%s", path);
+    if (mock_chroot_err != 0) { errno = mock_chroot_err; return -1; }
+    return 0;
+}
+
+static int mock_chdir_impl(const char *path)
+{
+    strncat(mock_chroot_order, "D", sizeof(mock_chroot_order) - strlen(mock_chroot_order) - 1U);
+    snprintf(mock_chdir_path, sizeof(mock_chdir_path), "%s", path);
+    if (mock_chdir_err != 0) { errno = mock_chdir_err; return -1; }
+    return 0;
+}
+
+static int mock_setgroups_impl(size_t n, const gid_t *list)
+{
+    strncat(mock_chroot_order, "G", sizeof(mock_chroot_order) - strlen(mock_chroot_order) - 1U);
+    mock_drop_ngroups = n > 16U ? 16U : n;
+    for (size_t i = 0U; i < mock_drop_ngroups; ++i) mock_drop_groups[i] = list[i];
+    if (mock_setgroups_err != 0) { errno = mock_setgroups_err; return -1; }
+    return 0;
+}
+
+static int mock_setgid_impl(gid_t g)
+{
+    strncat(mock_chroot_order, "g", sizeof(mock_chroot_order) - strlen(mock_chroot_order) - 1U);
+    mock_drop_gid = g;
+    if (mock_setgid_err != 0) { errno = mock_setgid_err; return -1; }
+    return 0;
+}
+
+static int mock_setuid_impl(uid_t u)
+{
+    strncat(mock_chroot_order, "u", sizeof(mock_chroot_order) - strlen(mock_chroot_order) - 1U);
+    mock_drop_uid = u;
+    if (mock_setuid_err != 0) { errno = mock_setuid_err; return -1; }
+    return 0;
+}
+
+static int mock_execvp_impl(const char *file, char *const argv[])
+{
+    strncat(mock_chroot_order, "E", sizeof(mock_chroot_order) - strlen(mock_chroot_order) - 1U);
+    snprintf(mock_exec_file, sizeof(mock_exec_file), "%s", file);
+    snprintf(mock_exec_arg1, sizeof(mock_exec_arg1), "%s", argv[1] != NULL ? argv[1] : "");
+    errno = mock_exec_err;
+    return -1;
+}
+
+static int test_chroot_cli(const char *dir)
+{
+    int (*orig_chroot)(const char *) = tu_chroot_fn;
+    int (*orig_chdir)(const char *) = tu_chdir_fn;
+    int (*orig_setgroups)(size_t, const gid_t *) = tu_setgroups_fn;
+    int (*orig_setgid)(gid_t) = tu_setgid_fn;
+    int (*orig_setuid)(uid_t) = tu_setuid_fn;
+    int (*orig_execvp)(const char *, char *const[]) = tu_execvp_fn;
+
+    tu_chroot_fn = mock_chroot_impl;
+    tu_chdir_fn = mock_chdir_impl;
+    tu_setgroups_fn = mock_setgroups_impl;
+    tu_setgid_fn = mock_setgid_impl;
+    tu_setuid_fn = mock_setuid_impl;
+    tu_execvp_fn = mock_execvp_impl;
+
+    char adir[240], pwf[260], grf[260];
+
+    snprintf(adir, sizeof(adir), "%s/chr_etc", dir);
+    snprintf(pwf, sizeof(pwf), "%s/passwd", adir);
+    snprintf(grf, sizeof(grf), "%s/group", adir);
+    CHECK(mkdir(adir, 0755) == 0);
+    const char *pw_txt = "root:x:0:0:root:/:/bin/sh\nalice:x:1000:100:Alice:/home/alice:/bin/sh\n";
+    const char *gr_txt = "dev:x:100:alice\nwheel:x:200:alice,root\n";
+
+    CHECK(write_bytes(pwf, (const uint8_t *)pw_txt, strlen(pw_txt)));
+    CHECK(write_bytes(grf, (const uint8_t *)gr_txt, strlen(gr_txt)));
+
+    /* 1. Named --userspec=alice resolves uid/gid + supplementary groups and enforces R->D->G->g->u->E order */
+    mock_chroot_reset();
+    mock_exec_err = EACCES;
+    char *av1[] = {"chroot", "-a", adir, "--userspec=alice", "/tmp/jail", "/bin/pwd", "-P", NULL};
+
+    CHECK(tu_cmd_chroot(7, av1) == 126);
+    CHECK(strcmp(mock_chroot_order, "RDGguE") == 0);
+    CHECK(strcmp(mock_chroot_path, "/tmp/jail") == 0 && strcmp(mock_chdir_path, "/") == 0);
+    CHECK(mock_drop_uid == 1000 && mock_drop_gid == 100 && mock_drop_ngroups == 2U
+        && mock_drop_groups[0] == 100 && mock_drop_groups[1] == 200);
+    CHECK(strcmp(mock_exec_file, "/bin/pwd") == 0 && strcmp(mock_exec_arg1, "-P") == 0);
+
+    /* 2. Named --userspec alice:wheel overrides primary gid; ENOENT returns 127 */
+    mock_chroot_reset();
+    mock_exec_err = ENOENT;
+    char *av2[] = {"chroot", "-a", adir, "--userspec", "alice:wheel", "/tmp/jail", "/bin/missing", NULL};
+
+    CHECK(tu_cmd_chroot(7, av2) == 127);
+    CHECK(mock_drop_uid == 1000 && mock_drop_gid == 200 && mock_drop_ngroups == 2U
+        && mock_drop_groups[0] == 200 && mock_drop_groups[1] == 100);
+
+    /* 3. Numeric UID:GID works; numeric UID without :GID rejected (125); unknown user/group rejected (125) */
+    mock_chroot_reset();
+    char *av3[] = {"chroot", "--userspec=1001:1002", "/tmp/jail", NULL};
+
+    CHECK(tu_cmd_chroot(3, av3) == 127);
+    CHECK(mock_drop_uid == 1001 && mock_drop_gid == 1002 && mock_drop_ngroups == 1U
+        && strcmp(mock_exec_arg1, "-i") == 0);
+
+    mock_chroot_reset();
+    char *av_num_nog[] = {"chroot", "--userspec=1001", "/tmp/jail", "/bin/sh", NULL};
+
+    CHECK(tu_cmd_chroot(4, av_num_nog) == 125 && mock_chroot_order[0] == '\0');
+    char *av_badu[] = {"chroot", "-a", adir, "--userspec=nobody", "/tmp/jail", "/bin/sh", NULL};
+
+    CHECK(tu_cmd_chroot(6, av_badu) == 125 && mock_chroot_order[0] == '\0');
+    char *av_badg[] = {"chroot", "-a", adir, "--userspec=alice:nogrp", "/tmp/jail", "/bin/sh", NULL};
+
+    CHECK(tu_cmd_chroot(6, av_badg) == 125 && mock_chroot_order[0] == '\0');
+
+    /* 4. chroot() / chdir() / setgroups() / setgid() / setuid() failures return 125 without invoking execvp */
+    mock_chroot_reset();
+    mock_chroot_err = EPERM;
+    char *av4[] = {"chroot", "/tmp/jail", "/bin/pwd", NULL};
+
+    CHECK(tu_cmd_chroot(3, av4) == 125 && strcmp(mock_chroot_order, "R") == 0);
+
+    mock_chroot_reset();
+    mock_chdir_err = EACCES;
+    CHECK(tu_cmd_chroot(3, av4) == 125 && strcmp(mock_chroot_order, "RD") == 0);
+
+    mock_chroot_reset();
+    mock_setgroups_err = EPERM;
+    CHECK(tu_cmd_chroot(7, av1) == 125 && strcmp(mock_chroot_order, "RDG") == 0);
+
+    mock_chroot_reset();
+    mock_setgid_err = EPERM;
+    CHECK(tu_cmd_chroot(7, av1) == 125 && strcmp(mock_chroot_order, "RDGg") == 0);
+
+    mock_chroot_reset();
+    mock_setuid_err = EPERM;
+    CHECK(tu_cmd_chroot(7, av1) == 125 && strcmp(mock_chroot_order, "RDGgu") == 0);
+
+    /* Malformed --userspec forms return 125 without invoking chroot */
+    mock_chroot_reset();
+    char *av_m1[] = {"chroot", "--userspec=", "/tmp/jail", "/bin/pwd", NULL};
+    char *av_m2[] = {"chroot", "--userspec=alice:", "/tmp/jail", "/bin/pwd", NULL};
+    char *av_m3[] = {"chroot", "--userspec=:dev", "/tmp/jail", "/bin/pwd", NULL};
+
+    CHECK(tu_cmd_chroot(4, av_m1) == 125 && mock_chroot_order[0] == '\0');
+    CHECK(tu_cmd_chroot(4, av_m2) == 125 && mock_chroot_order[0] == '\0');
+    CHECK(tu_cmd_chroot(4, av_m3) == 125 && mock_chroot_order[0] == '\0');
+
+    /* Supplementary group clamping when user belongs to > 16 groups in /etc/group */
+    {
+        char big_gr[1024];
+        size_t pos = 0U;
+
+        for (int g = 0; g < 22; ++g) {
+            pos += (size_t)snprintf(big_gr + pos, sizeof(big_gr) - pos, "g%d:x:%d:alice\n", g, 300 + g);
+        }
+        CHECK(write_bytes(grf, (const uint8_t *)big_gr, pos));
+        mock_chroot_reset();
+        CHECK(tu_cmd_chroot(7, av1) == 127);
+        long sys_ng = sysconf(_SC_NGROUPS_MAX);
+        size_t exp_cap = (sys_ng > 0 && sys_ng < 16L) ? (size_t)sys_ng : 16U;
+
+        CHECK(mock_drop_ngroups == exp_cap);
+    }
+
+    /* 5. Missing NEWROOT -> 125 */
+    char *av5[] = {"chroot", NULL};
+
+    CHECK(tu_cmd_chroot(1, av5) == 125);
+
+    tu_chroot_fn = orig_chroot;
+    tu_chdir_fn = orig_chdir;
+    tu_setgroups_fn = orig_setgroups;
+    tu_setgid_fn = orig_setgid;
+    tu_setuid_fn = orig_setuid;
+    tu_execvp_fn = orig_execvp;
+
+    (void)unlink(pwf);
+    (void)unlink(grf);
+    (void)rmdir(adir);
+    return 0;
+}
+
 int main(void)
 {
     atexit(cleanup_test_daemon);
@@ -1994,6 +2214,7 @@ int main(void)
     else if (test_free_and_power_cmds() != 0) rc = 1;
     else if (test_top_batch(dir) != 0) rc = 1;
     else if (test_syslogd_and_cron(dir) != 0) rc = 1;
+    else if (test_chroot_cli(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

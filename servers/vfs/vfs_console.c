@@ -59,6 +59,56 @@ bool vfs_console_path_is_selected(const uint8_t *path, uint32_t length)
     return true;
 }
 
+bool vfs_process_is_chrooted(
+    const struct micros_vfs_state *state,
+    size_t process_slot
+)
+{
+    if (
+        state == NULL
+        || process_slot >= MICROS_VFS_PROCESS_CAPACITY
+        || state->processes[process_slot].state != MICROS_VFS_PROCESS_ACTIVE
+    ) {
+        return false;
+    }
+    uint16_t rv = state->processes[process_slot].root_vnode;
+
+    return rv == 0 || !state->vnodes[rv - 1U].mount_root;
+}
+
+bool vfs_console_path_selected_for(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t length
+)
+{
+    return !vfs_process_is_chrooted(state, process_slot)
+        && vfs_console_path_is_selected(path, length);
+}
+
+bool vfs_pty_path_selected_for(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t length
+)
+{
+    return !vfs_process_is_chrooted(state, process_slot)
+        && vfs_pty_path_is_selected(path, length);
+}
+
+bool vfs_ctty_path_selected_for(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t length
+)
+{
+    return !vfs_process_is_chrooted(state, process_slot)
+        && vfs_ctty_path_is_selected(path, length);
+}
+
 void vfs_console_open(
     struct micros_vfs_state *state, size_t process_slot, size_t descriptor, size_t open_file_slot,
     const struct micros_vfs_request *request, struct micros_vfs_result_action *action
@@ -80,7 +130,9 @@ void vfs_console_open(
         return;
     }
     if (process->euid != 0 && !(vfs_has_console(state, process)
-                               && vfs_ctty_path_is_selected(state->client_page, request->path_length))) {
+                               && vfs_ctty_path_selected_for(
+                                   state, process_slot, state->client_page, request->path_length
+                               ))) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
         return;
     }

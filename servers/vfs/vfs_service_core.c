@@ -985,6 +985,14 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.command = read_u32_le(&message->payload[12]);
         decoded.argument = read_u32_le(&message->payload[16]);
         break;
+    case MICROS_VFS_MESSAGE_CHROOT:
+        if (!bytes_are_zero(&message->payload[24], 24)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.grant = read_u32_le(&message->payload[8]);
+        decoded.path_length = read_u32_le(&message->payload[12]);
+        decoded.grant_offset = read_u64_le(&message->payload[16]);
+        break;
     case MICROS_VFS_MESSAGE_CHDIR:
     case MICROS_VFS_MESSAGE_UNLINK:
     case MICROS_VFS_MESSAGE_RMDIR:

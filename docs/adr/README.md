@@ -250,3 +250,4 @@ to make the project appear more consistent than it was.
 | [0232](0232-pure-posix-tls13-x509-and-https.md) | Pure-POSIX TLS 1.3 (RFC 8446), X.509v3 Ed25519 PKI, and HTTPS (`/bin/certgen`, `httpget https://`, `httpd --tls`) | Accepted |
 | [0233](0233-pure-posix-sftp-v3-and-scp.md) | Pure-POSIX SFTP v3 (`subsystem sftp`), `/bin/sftp`, and `/bin/scp` | Accepted |
 | [0234](0234-system-operations-syslogd-crond-and-crontab.md) | Production system operations daemons (`syslogd`, `crond`, `crontab`), `/var/run/log` `syslog(3)` transport, and `logger` integration | Accepted |
+| [0235](0235-vfs-chroot-and-sticky-directory-protections.md) | VFS `chroot(2)` containment, kernel-enforced sticky-directory protections, and `/bin/chroot` | Accepted |

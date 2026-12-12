@@ -273,6 +273,10 @@ enum micros_application_client_error micros_application_chdir(
     struct micros_application_client *client, const char *path,
     struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_chroot(
+    struct micros_application_client *client, const char *path,
+    struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_fchdir(
     uint32_t descriptor, struct micros_application_vfs_result *result
 );

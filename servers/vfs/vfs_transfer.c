@@ -122,13 +122,14 @@ enum micros_vfs_core_error vfs_copy_application_path(
         && request->type != MICROS_VFS_MESSAGE_ACCESS && request->type != MICROS_VFS_MESSAGE_READLINK
         && request->type != MICROS_VFS_MESSAGE_STATVFS) {
         size_t pslot = MICROS_VFS_PROCESS_CAPACITY;
-        bool is_console_pty = vfs_console_path_is_selected(state->client_page, request->path_length)
-            || vfs_pty_path_is_selected(state->client_page, request->path_length)
-            || vfs_ctty_path_is_selected(state->client_page, request->path_length);
+        (void)vfs_find_process(state, request->source, &pslot);
+        bool is_console_pty =
+            vfs_console_path_selected_for(state, pslot, state->client_page, request->path_length)
+            || vfs_pty_path_selected_for(state, pslot, state->client_page, request->path_length)
+            || vfs_ctty_path_selected_for(state, pslot, state->client_page, request->path_length);
         bool is_virt = false;
 
         if (!is_console_pty) {
-            (void)vfs_find_process(state, request->source, &pslot);
             is_virt = vfs_virtual_path_is_selected(
                 state, pslot, request, state->client_page, request->path_length
             );
@@ -141,7 +142,10 @@ enum micros_vfs_core_error vfs_copy_application_path(
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (request->type == MICROS_VFS_MESSAGE_RMDIR) {
                 *result = virt_dir ? MICROS_VFS_RESULT_BUSY : MICROS_VFS_RESULT_NOT_DIRECTORY;
-            } else if (request->type == MICROS_VFS_MESSAGE_CHDIR) {
+            } else if (
+                request->type == MICROS_VFS_MESSAGE_CHDIR
+                || request->type == MICROS_VFS_MESSAGE_CHROOT
+            ) {
                 *result = virt_dir ? MICROS_VFS_RESULT_ACCESS : MICROS_VFS_RESULT_NOT_DIRECTORY;
             } else {
                 *result = MICROS_VFS_RESULT_ACCESS;

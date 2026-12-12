@@ -56,6 +56,7 @@ int truncate(const char *path, off_t length);
 int ftruncate(int fd, off_t length);
 int chdir(const char *path);
 int fchdir(int fd);
+int chroot(const char *path);
 char *getcwd(char *buf, size_t size);
 int access(const char *pathname, int mode);
 int faccessat(int fd, const char *path, int amode, int flag);

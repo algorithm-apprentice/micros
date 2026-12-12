@@ -6397,6 +6397,314 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static bool chroot_and_sticky_protections_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    const micros_endpoint_t root_ep = context->application_endpoint;
+    const micros_endpoint_t alice_ep = UINT32_C(0x0001100c);
+    const micros_endpoint_t bob_ep = UINT32_C(0x0001100d);
+    const micros_endpoint_t jail_ep = UINT32_C(0x0001100e);
+    const micros_endpoint_t jail_child = UINT32_C(0x0001100f);
+    uint32_t fd;
+
+    CHECK(vfs_core_test_initialize_full(context));
+
+    /* Set up directories and files: /secret, /root_suid (4777), /pub_rw (0666),
+     * /jail, /jail/sub, /jail/ok.txt, /jail/sub/deep.txt, /stmp (1777), /nstmp (0777). */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4100, "/secret");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4101, "/root_suid");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0777;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 4102, "/root_suid");
+    req.mode = MICROS_VFS_MODE_ISUID | 0777U;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4103, "/pub_rw");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 4104, "/pub_rw");
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    static const char *const mkdirs[] = {"/jail", "/jail/sub", "/stmp", "/nstmp"};
+    for (size_t i = 0; i < sizeof(mkdirs) / sizeof(mkdirs[0]); ++i) {
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 4105 + i, mkdirs[i]);
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 4110, "/stmp");
+    req.mode = MICROS_VFS_MODE_ISVTX | 0777U;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 4111, "/nstmp");
+    req.mode = 0777U;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4112, "/jail/ok.txt");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4113, "/jail/sub/deep.txt");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_SYMLINK, 4114, "../secret", "/jail/esc");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_SYMLINK, 4115, "/secret", "/jail/abs");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_SYMLINK, 4116, "/ok.txt", "/jail/in");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 1. Spawn alice (uid=1000) and bob (uid=2000); test non-root chroot EPERM and protected_hardlinks. */
+    CHECK(fork_test_process(context, root_ep, alice_ep, 41, 4120));
+    CHECK(sync_cred_ids(context, alice_ep, 1000, 1000, 1000, 1000));
+    CHECK(fork_test_process(context, root_ep, bob_ep, 42, 4121));
+    CHECK(sync_cred_ids(context, bob_ep, 2000, 2000, 2000, 2000));
+
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_CHROOT, 4122, "/jail");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_CHROOT, 4123, "/dev");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+
+    /* protected_hardlinks: alice denied on root 0644, root 4777 SUID, root 2777 SGID,
+     * root 0666 FIFO, and root symlink (NOFOLLOW); allowed past check on own / 0666 regular. */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 41230, "/root_sgid");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0777;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 41231, "/root_sgid");
+    req.mode = MICROS_VFS_MODE_ISGID | 0777U;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKFIFO, 41232, "/root_fifo");
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 41233, "/root_fifo");
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_LINK, 4124, "/secret", "/stmp/hl1");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_LINK, 4125, "/root_suid", "/stmp/hl2");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_LINK, 41250, "/root_sgid", "/stmp/hl2b");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_LINK, 41251, "/root_fifo", "/stmp/hl2c");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_LINK, 41252, "/jail/in", "/stmp/hl2d");
+    req.flags = MICROS_VFS_PATH_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_LINK, 4126, "/pub_rw", "/stmp/hl3");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+
+    /* 2. protected_symlinks (final & intermediate) & protected_regular/fifos (including openat dirfd). */
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_SYMLINK, 4130, "/secret", "/stmp/asym");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_SYMLINK, 41300, "/jail", "/stmp/asym_dir");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_SYMLINK, 4131, "/stmp/dangled", "/stmp/adangle");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_SYMLINK, 4132, "/secret", "/nstmp/asym");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_SYMLINK, 4133, "/secret", "/stmp/rsym");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Root & bob cannot follow alice's symlink in sticky 1777 /stmp; alice can; root can lstat/readlink & follow own. */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4134, "/stmp/asym");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_STAT, 4135, "/stmp/asym");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* Intermediate untrusted symlink in sticky /stmp blocked for both open and lstat! */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 41350, "/stmp/asym_dir/ok.txt");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_STAT, 41351, "/stmp/asym_dir/ok.txt");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4136, "/stmp/adangle");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_STAT, 4137, "/stmp/dangled");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, bob_ep, MICROS_VFS_MESSAGE_OPEN, 4138, "/stmp/asym");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_OPEN, 4139, "/stmp/asym");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, alice_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_STAT, 4140, "/stmp/asym");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4141, "/stmp/rsym");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, bob_ep, MICROS_VFS_MESSAGE_OPEN, 4142, "/stmp/rsym");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, bob_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    /* Non-sticky 0777 dir permits following alice's symlink. */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4143, "/nstmp/asym");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    /* protected_regular & protected_fifos: O_CREAT without O_EXCL on alice's file/FIFO in /stmp denied for root/bob. */
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_OPEN, 4150, "/stmp/afile");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, alice_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_CHMOD, 4151, "/stmp/afile");
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_MKFIFO, 4152, "/stmp/afifo");
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4153, "/stmp/rfile");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_OPEN, 4154, "/nstmp/afile");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0666;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, alice_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    /* Own hardlink check passes protected_hardlinks (reaches RAMFS NOT_SUPPORTED). */
+    req = two_path_request(context, alice_ep, MICROS_VFS_MESSAGE_LINK, 4155, "/stmp/afile", "/stmp/hl_own");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4156, "/stmp/afile");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* openat(stmp_dirfd, "afile", O_CREAT) is also rejected for root! */
+    {
+        uint32_t stmp_dfd;
+
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 41560, "/stmp");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        stmp_dfd = act.descriptor;
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 41561, "afile");
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = stmp_dfd;
+        req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, stmp_dfd, MICROS_VFS_RESULT_OK));
+    }
+    req = path_request(context, bob_ep, MICROS_VFS_MESSAGE_OPEN, 4157, "/stmp/afile");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4158, "/stmp/afifo");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_NONBLOCK;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* Root WITHOUT O_CREAT, alice WITH O_CREAT, root on own rfile WITH O_CREAT, and non-sticky /nstmp all succeed. */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4159, "/stmp/afile");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, alice_ep, MICROS_VFS_MESSAGE_OPEN, 4160, "/stmp/afile");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, alice_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4161, "/stmp/rfile");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 4162, "/nstmp/afile");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    /* 3. Root chroot("/jail"): non-dir/virtual rejection, containment, virtual isolation, nesting, fork, exit, QUIESCE. */
+    CHECK(fork_test_process(context, root_ep, jail_ep, 43, 4170));
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 4171, "/secret");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 4172, "/dev");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* CHROOT must reject MICROS_VFS_PATH_AT_DIRFD as MALFORMED. */
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 41720, "jail");
+    req.flags = MICROS_VFS_PATH_AT_DIRFD;
+    req.dirfd = 0;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 4173, "/jail");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHDIR, 4174, "/");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    /* Same-node chroot(".") is an idempotent no-op. */
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 4175, ".");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Inside /jail: /ok.txt & /in resolve; /secret, /../secret, /esc, /abs, /dev and /proc do NOT! */
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_OPEN, 4176, "/ok.txt");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(fd_call(context, jail_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_STAT, 4177, "/in");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    static const char *const blocked_paths[] = {
+        "/secret", "/../secret", "/../../secret", "/esc", "/abs",
+        "/dev/null", "/dev/console", "/dev/tty", "/dev/ptmx", "/proc/version", "/proc/1/status",
+    };
+    for (size_t i = 0; i < sizeof(blocked_paths) / sizeof(blocked_paths[0]); ++i) {
+        req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_STAT, 4180 + i, blocked_paths[i]);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    }
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_OPEN, 4195, "/dev/null");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+
+    /* Nested chroot("/sub") narrows jail further, and forked child inherits /jail/sub. */
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 4196, "/sub");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHDIR, 4197, "/");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_STAT, 4198, "/deep.txt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_STAT, 4199, "/../ok.txt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+
+    CHECK(fork_test_process(context, jail_ep, jail_child, 44, 4200));
+    req = path_request(context, jail_child, MICROS_VFS_MESSAGE_STAT, 4201, "/deep.txt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, jail_child, MICROS_VFS_MESSAGE_STAT, 4202, "/ok.txt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, jail_child, MICROS_VFS_MESSAGE_STAT, 4203, "/proc/version");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+
+    CHECK(exit_process(context, jail_child));
+    CHECK(exit_process(context, jail_ep));
+    CHECK(exit_process(context, bob_ep));
+    CHECK(exit_process(context, alice_ep));
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -6424,5 +6732,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && write_core_control_test(context)
         && dirfd_at_utimens_fchdir_and_flags_test(context)
         && issue8_ofd_clofork_getdents_fexec_test(context)
-        && virtual_dev_and_procfs_test(context);
+        && virtual_dev_and_procfs_test(context)
+        && chroot_and_sticky_protections_test(context);
 }

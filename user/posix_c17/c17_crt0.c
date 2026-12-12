@@ -247,6 +247,7 @@ static const struct c17_sym_entry c17_exports[] = {
     {"rmdir", (uintptr_t)rmdir},
     {"mkdir", (uintptr_t)mkdir},
     {"chdir", (uintptr_t)chdir},
+    {"chroot", (uintptr_t)chroot},
     {"getcwd", (uintptr_t)getcwd},
     {"access", (uintptr_t)access},
     {"chmod", (uintptr_t)chmod},

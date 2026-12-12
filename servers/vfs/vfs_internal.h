@@ -202,6 +202,28 @@ bool vfs_console_path_is_selected(const uint8_t *path, uint32_t length);
 
 bool vfs_pty_path_is_selected(const uint8_t *path, uint32_t length);
 bool vfs_ctty_path_is_selected(const uint8_t *path, uint32_t length);
+bool vfs_process_is_chrooted(
+    const struct micros_vfs_state *state,
+    size_t process_slot
+);
+bool vfs_console_path_selected_for(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t length
+);
+bool vfs_pty_path_selected_for(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t length
+);
+bool vfs_ctty_path_selected_for(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t length
+);
 bool vfs_virtual_path_is_selected(
     const struct micros_vfs_state *state,
     size_t process_slot,
@@ -357,6 +379,14 @@ enum micros_vfs_core_error vfs_namespace_handle_mkdir(
 );
 
 enum micros_vfs_core_error vfs_namespace_handle_chdir(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_chroot(
     struct micros_vfs_state *state,
     size_t process_slot,
     const struct micros_vfs_request *request,

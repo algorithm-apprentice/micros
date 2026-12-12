@@ -204,9 +204,15 @@ int main(int argc, char *argv[])
     sh->arg0 = strdup((argc > 0 && argv[0] != NULL) ? argv[0] : "sh");
     psh_vars_init(sh);
 
-    /* Mode 1: sh -c command_string [command_name [args...]] */
-    if (argc >= 2 && strcmp(argv[1], "-c") == 0) {
-        if (argc < 3) {
+    int arg_idx = 1;
+
+    while (arg_idx < argc && strcmp(argv[arg_idx], "-i") == 0) {
+        ++arg_idx;
+    }
+
+    /* Mode 1: sh [-i] -c command_string [command_name [args...]] */
+    if (arg_idx < argc && strcmp(argv[arg_idx], "-c") == 0) {
+        if (arg_idx + 1 >= argc) {
             (void)fprintf(stderr, "sh: -c: option requires an argument\n");
             psh_vars_free(sh);
             free(sh);
@@ -214,22 +220,22 @@ int main(int argc, char *argv[])
         }
         sh->interactive = false;
         psh_jobs_init(sh);
-        if (argc >= 4) {
+        if (arg_idx + 2 < argc) {
             free(sh->arg0);
-            sh->arg0 = strdup(argv[3]);
-            psh_set_positional(sh, argv + 4, argc - 4);
+            sh->arg0 = strdup(argv[arg_idx + 2]);
+            psh_set_positional(sh, argv + arg_idx + 3, argc - (arg_idx + 3));
         }
-        exit_rc = psh_eval_string(sh, argv[2]);
+        exit_rc = psh_eval_string(sh, argv[arg_idx + 1]);
         return psh_finish(sh, exit_rc);
     }
 
-    /* Mode 2: sh script_file [args...] */
-    if (argc >= 2 && strcmp(argv[1], "-") != 0) {
-        int fd = open(argv[1], O_RDONLY);
+    /* Mode 2: sh [-i] script_file [args...] */
+    if (arg_idx < argc && strcmp(argv[arg_idx], "-") != 0) {
+        int fd = open(argv[arg_idx], O_RDONLY);
         char *script;
 
         if (fd < 0) {
-            (void)fprintf(stderr, "sh: %s: %s\n", argv[1], strerror(errno));
+            (void)fprintf(stderr, "sh: %s: %s\n", argv[arg_idx], strerror(errno));
             psh_vars_free(sh);
             free(sh);
             return 127;
@@ -237,8 +243,8 @@ int main(int argc, char *argv[])
         sh->interactive = false;
         psh_jobs_init(sh);
         free(sh->arg0);
-        sh->arg0 = strdup(argv[1]);
-        psh_set_positional(sh, argv + 2, argc - 2);
+        sh->arg0 = strdup(argv[arg_idx]);
+        psh_set_positional(sh, argv + arg_idx + 1, argc - (arg_idx + 1));
         script = psh_read_fd_all(fd);
         (void)close(fd);
         if (script != NULL) {
