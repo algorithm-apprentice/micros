@@ -574,7 +574,7 @@ int main(int argc, char **argv)
         if (argc < 2) {
             (void)fprintf(
                 stderr,
-                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs> [args...]\n"
+                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs|shutdown> [args...]\n"
             );
             return 1;
         }
@@ -603,6 +603,7 @@ int main(int argc, char **argv)
     if (strcmp(prog, "chroot") == 0) return tu_cmd_chroot(argc, argv);
     if (strcmp(prog, "mkfs.mfs") == 0) return tu_cmd_mkfs_mfs(argc, argv);
     if (strcmp(prog, "fsck.mfs") == 0) return tu_cmd_fsck_mfs(argc, argv);
+    if (strcmp(prog, "shutdown") == 0) return tu_cmd_shutdown(argc, argv);
     (void)fprintf(stderr, "tutils: unknown applet '%s'\n", prog);
     return 1;
 }

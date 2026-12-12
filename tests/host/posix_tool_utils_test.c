@@ -2926,6 +2926,227 @@ static int test_mkfs_and_fsck_mfs(const char *dir)
     return 0;
 }
 
+static uid_t mock_sd_euid = 0U;
+static unsigned int mock_sd_slept = 0U;
+static int mock_sd_sleep_calls = 0;
+static int mock_sd_sleep_interrupt_once = 0;
+static int mock_sd_sync_calls = 0;
+static int mock_sd_reboot_calls = 0;
+static int mock_sd_reboot_mode = 0;
+static int mock_sd_reboot_err = 0;
+static char mock_sd_syslog_buf[256];
+static char mock_sd_stamp_path[320];
+static bool mock_sd_stamp_existed_at_sync = false;
+
+static uid_t mock_sd_geteuid(void)
+{
+    return mock_sd_euid;
+}
+
+static unsigned int mock_sd_sleep(unsigned int sec)
+{
+    ++mock_sd_sleep_calls;
+    if (mock_sd_sleep_interrupt_once > 0 && sec > 30U) {
+        --mock_sd_sleep_interrupt_once;
+        mock_sd_slept += 30U;
+        return sec - 30U;
+    }
+    mock_sd_slept += sec;
+    return 0U;
+}
+
+static void mock_sd_syslog(const char *msg)
+{
+    (void)snprintf(mock_sd_syslog_buf, sizeof(mock_sd_syslog_buf), "%s", msg);
+}
+
+static void mock_sd_sync(void)
+{
+    struct stat st;
+
+    ++mock_sd_sync_calls;
+    mock_sd_stamp_existed_at_sync =
+        (mock_sd_stamp_path[0] != '\0' && stat(mock_sd_stamp_path, &st) == 0);
+}
+
+static int mock_sd_reboot(int howto)
+{
+    ++mock_sd_reboot_calls;
+    mock_sd_reboot_mode = howto;
+    if (mock_sd_reboot_err != 0) {
+        errno = mock_sd_reboot_err;
+        return -1;
+    }
+    return 0;
+}
+
+static void mock_sd_reset(void)
+{
+    mock_sd_euid = 0U;
+    mock_sd_slept = 0U;
+    mock_sd_sleep_calls = 0;
+    mock_sd_sleep_interrupt_once = 0;
+    mock_sd_sync_calls = 0;
+    mock_sd_reboot_calls = 0;
+    mock_sd_reboot_mode = 0;
+    mock_sd_reboot_err = 0;
+    mock_sd_syslog_buf[0] = '\0';
+    mock_sd_stamp_existed_at_sync = false;
+}
+
+static int test_shutdown_cli(const char *dir)
+{
+    char rc_path[320];
+    char rc_sym[320];
+    char script_body[512];
+    char out[512];
+
+    (void)snprintf(rc_path, sizeof(rc_path), "%s/rc.shutdown", dir);
+    (void)snprintf(rc_sym, sizeof(rc_sym), "%s/rc.shutdown.sym", dir);
+    (void)snprintf(mock_sd_stamp_path, sizeof(mock_sd_stamp_path), "%s/rc_ran.stamp", dir);
+    (void)snprintf(script_body, sizeof(script_body), "#!/bin/sh\necho RAN > \"%s\"\n", mock_sd_stamp_path);
+
+    uid_t (*orig_euid)(void) = tu_geteuid_fn;
+    unsigned int (*orig_sleep)(unsigned int) = tu_sleep_fn;
+    void (*orig_syslog)(const char *) = tu_shutdown_syslog_fn;
+    void (*orig_sync)(void) = tu_sync_fn;
+    int (*orig_reboot)(int) = tu_reboot_fn;
+    const char *orig_rc = tu_rc_shutdown_path;
+    uid_t orig_rc_uid = tu_rc_shutdown_expected_uid;
+
+    tu_geteuid_fn = mock_sd_geteuid;
+    tu_sleep_fn = mock_sd_sleep;
+    tu_shutdown_syslog_fn = mock_sd_syslog;
+    tu_sync_fn = mock_sd_sync;
+    tu_reboot_fn = mock_sd_reboot;
+    tu_rc_shutdown_path = rc_path;
+    tu_rc_shutdown_expected_uid = geteuid();
+
+    /* 1. CLI validation & conflicting flags -> exit 2 */
+    mock_sd_reset();
+    {
+        char *av1[] = {"shutdown", NULL};
+        char *av2[] = {"shutdown", "-r", "-h", "now", NULL};
+        char *av2b[] = {"shutdown", "-H", "-p", "now", NULL};
+        char *av3[] = {"shutdown", "+1441", NULL};
+        char *av4[] = {"shutdown", "tomorrow", NULL};
+        char *av5[] = {"shutdown", "-Z", "now", NULL};
+
+        CHECK(tu_cmd_shutdown(1, av1) == 2);
+        CHECK(tu_cmd_shutdown(4, av2) == 2);
+        CHECK(tu_cmd_shutdown(4, av2b) == 2);
+        CHECK(tu_cmd_shutdown(2, av3) == 2);
+        CHECK(tu_cmd_shutdown(2, av4) == 2);
+        CHECK(tu_cmd_shutdown(3, av5) == 2);
+        CHECK(mock_sd_reboot_calls == 0);
+    }
+
+    /* 2. Non-root refused even for -k dry-run */
+    mock_sd_reset();
+    mock_sd_euid = 1000U;
+    {
+        char *av[] = {"shutdown", "-k", "now", NULL};
+
+        CHECK(tu_cmd_shutdown(3, av) == 1);
+        CHECK(mock_sd_syslog_buf[0] == '\0' && mock_sd_reboot_calls == 0);
+    }
+
+    /* 3. Dry-run -k with C0 and C1 control-char message sanitization */
+    mock_sd_reset();
+    {
+        char *av[] = {"shutdown", "-k", "-r", "now", "plan\n\t\x9b""check", NULL};
+        int rc = run_capture(tu_cmd_shutdown, 5, av, NULL, out, sizeof(out));
+
+        CHECK(rc == 0);
+        CHECK(strstr(out, "shutdown: system going down for reboot [dry-run] now (plan   check)") != NULL);
+        CHECK(strstr(mock_sd_syslog_buf, "reboot [dry-run] now (plan   check)") != NULL);
+        CHECK(mock_sd_slept == 0U && mock_sd_sync_calls == 0 && mock_sd_reboot_calls == 0);
+    }
+
+    /* 4. Valid +2 reboot resumes interrupted sleep(), runs /etc/rc.shutdown BEFORE sync() and reboot(RB_AUTOBOOT)! */
+    CHECK(write_bytes(rc_path, (const uint8_t *)script_body, strlen(script_body)));
+    CHECK(chmod(rc_path, 0755) == 0);
+    (void)unlink(mock_sd_stamp_path);
+    mock_sd_reset();
+    mock_sd_sleep_interrupt_once = 1;
+    {
+        char *av[] = {"shutdown", "-r", "-q", "+2", "upgrade", NULL};
+
+        CHECK(tu_cmd_shutdown(5, av) == 0);
+        CHECK(mock_sd_sleep_calls == 2 && mock_sd_slept == 120U);
+        CHECK(mock_sd_stamp_existed_at_sync);
+        CHECK(mock_sd_sync_calls == 1 && mock_sd_reboot_calls == 1 && mock_sd_reboot_mode == RB_AUTOBOOT);
+        CHECK(strstr(mock_sd_syslog_buf, "reboot in 2 minute(s) (upgrade)") != NULL);
+    }
+    CHECK(unlink(mock_sd_stamp_path) == 0);
+
+    /* 5. -H -n skips /etc/rc.shutdown and calls RB_HALT_SYSTEM; -h +0 calls RB_POWER_OFF; reboot error -> exit 1 */
+    mock_sd_reset();
+    {
+        char *av[] = {"shutdown", "-H", "-n", "-q", "now", NULL};
+
+        CHECK(tu_cmd_shutdown(5, av) == 0);
+        CHECK(!mock_sd_stamp_existed_at_sync && mock_sd_sync_calls == 1 && mock_sd_reboot_mode == (int)RB_HALT_SYSTEM);
+    }
+    mock_sd_reset();
+    {
+        char *av[] = {"shutdown", "-h", "-n", "-q", "+0", NULL};
+
+        CHECK(tu_cmd_shutdown(5, av) == 0);
+        CHECK(mock_sd_slept == 0U && mock_sd_sync_calls == 1 && mock_sd_reboot_mode == RB_POWER_OFF);
+    }
+    mock_sd_reset();
+    mock_sd_reboot_err = EPERM;
+    {
+        char *av[] = {"shutdown", "-p", "-n", "-q", "now", NULL};
+
+        CHECK(tu_cmd_shutdown(5, av) == 1 && mock_sd_reboot_calls == 1);
+    }
+
+    /* 6. Untrusted /etc/rc.shutdown (world-writable 0777, symlink, wrong UID) refused without execution */
+    CHECK(chmod(rc_path, 0777) == 0);
+    mock_sd_reset();
+    {
+        char *av[] = {"shutdown", "-p", "-q", "now", NULL};
+
+        CHECK(tu_cmd_shutdown(4, av) == 0);
+        CHECK(!mock_sd_stamp_existed_at_sync && mock_sd_reboot_calls == 1 && mock_sd_reboot_mode == RB_POWER_OFF);
+    }
+    CHECK(chmod(rc_path, 0755) == 0);
+    CHECK(symlink(rc_path, rc_sym) == 0);
+    tu_rc_shutdown_path = rc_sym;
+    mock_sd_reset();
+    {
+        char *av[] = {"shutdown", "-p", "-q", "now", NULL};
+
+        CHECK(tu_cmd_shutdown(4, av) == 0);
+        CHECK(!mock_sd_stamp_existed_at_sync && mock_sd_reboot_calls == 1);
+    }
+    CHECK(unlink(rc_sym) == 0);
+
+    tu_rc_shutdown_path = rc_path;
+    tu_rc_shutdown_expected_uid = geteuid() + 1U;
+    mock_sd_reset();
+    {
+        char *av[] = {"shutdown", "-p", "-q", "now", NULL};
+
+        CHECK(tu_cmd_shutdown(4, av) == 0);
+        CHECK(!mock_sd_stamp_existed_at_sync && mock_sd_reboot_calls == 1);
+    }
+
+    /* Restore hooks & cleanup */
+    tu_geteuid_fn = orig_euid;
+    tu_sleep_fn = orig_sleep;
+    tu_shutdown_syslog_fn = orig_syslog;
+    tu_sync_fn = orig_sync;
+    tu_reboot_fn = orig_reboot;
+    tu_rc_shutdown_path = orig_rc;
+    tu_rc_shutdown_expected_uid = orig_rc_uid;
+    mock_sd_stamp_path[0] = '\0';
+    CHECK(unlink(rc_path) == 0);
+    return 0;
+}
+
 int main(void)
 {
     atexit(cleanup_test_daemon);
@@ -2945,6 +3166,7 @@ int main(void)
     else if (test_syslogd_and_cron(dir) != 0) rc = 1;
     else if (test_chroot_cli(dir) != 0) rc = 1;
     else if (test_mkfs_and_fsck_mfs(dir) != 0) rc = 1;
+    else if (test_shutdown_cli(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

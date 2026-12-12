@@ -1183,6 +1183,132 @@ pid_t fork(void)
     return (pid_t)res.pid;
 }
 
+struct shebang_scratch {
+    char line[128];
+    char interp[128];
+    char opt_arg[128];
+    const char *new_av[MICROS_SPAWN_ARGUMENT_CAPACITY];
+};
+
+static __attribute__((noinline)) bool try_execve_shebang(
+    const char *pathname,
+    const char *const *av,
+    size_t argc,
+    const char *const *ev,
+    size_t envc,
+    struct micros_application_pm_result *res_out,
+    enum micros_application_client_error *err_out,
+    int *override_errno
+)
+{
+    struct stat st;
+    struct shebang_scratch *sb;
+    int fd;
+    ssize_t n;
+    bool has_arg = false;
+    size_t new_argc = 0U;
+    void (*pre_exec)(void);
+    bool prepared_sysv = false;
+    struct micros_application_client *client;
+    int slot = -1;
+
+    *override_errno = 0;
+    if (faccessat(AT_FDCWD, pathname, X_OK, AT_EACCESS) != 0) {
+        return false;
+    }
+    fd = open(pathname, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) {
+        return false;
+    }
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        (void)close(fd);
+        return false;
+    }
+    sb = (struct shebang_scratch *)malloc(sizeof(*sb));
+    if (sb == NULL) {
+        (void)close(fd);
+        *override_errno = ENOMEM;
+        return true;
+    }
+    do {
+        n = read(fd, sb->line, sizeof(sb->line));
+    } while (n < 0 && errno == EINTR);
+    (void)close(fd);
+    if (
+        n < 3
+        || !micros_posix_parse_shebang(
+            sb->line,
+            (size_t)n,
+            n == (ssize_t)sizeof(sb->line),
+            sb->interp,
+            sizeof(sb->interp),
+            sb->opt_arg,
+            sizeof(sb->opt_arg),
+            &has_arg
+        )
+    ) {
+        free(sb);
+        return false;
+    }
+    sb->new_av[new_argc++] = sb->interp;
+    if (has_arg) {
+        sb->new_av[new_argc++] = sb->opt_arg;
+    }
+    sb->new_av[new_argc++] = pathname;
+    for (size_t i = 1U; i < argc; ++i) {
+        if (new_argc >= MICROS_SPAWN_ARGUMENT_CAPACITY) {
+            free(sb);
+            *override_errno = E2BIG;
+            return true;
+        }
+        sb->new_av[new_argc++] = av[i];
+    }
+    pre_exec = __atomic_load_n(&micros_posix_sysv_pre_exec_hook, __ATOMIC_ACQUIRE);
+    if (pre_exec != NULL) {
+        struct stat ist;
+
+        if (
+            stat(sb->interp, &ist) == 0
+            && S_ISREG(ist.st_mode)
+            && faccessat(AT_FDCWD, sb->interp, X_OK, AT_EACCESS) == 0
+        ) {
+            pre_exec();
+            prepared_sysv = true;
+        }
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        if (prepared_sysv) {
+            void (*exec_failed)(void) =
+                __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+
+            if (exec_failed != NULL) {
+                int save = errno;
+
+                exec_failed();
+                errno = save;
+            }
+        }
+        *override_errno = errno != 0 ? errno : EAGAIN;
+        free(sb);
+        return true;
+    }
+    *err_out = micros_application_exec(
+        client, sb->interp, sb->new_av, new_argc, ev, envc, res_out
+    );
+    micros_posix_release_client(slot);
+    if (prepared_sysv) {
+        void (*exec_failed)(void) =
+            __atomic_load_n(&micros_posix_sysv_exec_failed_hook, __ATOMIC_ACQUIRE);
+
+        if (exec_failed != NULL) {
+            exec_failed();
+        }
+    }
+    free(sb);
+    return true;
+}
+
 int execve(const char *pathname, char *const argv[], char *const envp[])
 {
     size_t argc = 0;
@@ -1248,6 +1374,15 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
 
         if (exec_failed != NULL) {
             exec_failed();
+        }
+    }
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_EXECUTABLE) {
+        int override_err = 0;
+
+        if (try_execve_shebang(pathname, av, argc, ev, envc, &res, &err, &override_err)) {
+            if (override_err != 0) {
+                return micros_posix_set_errno(override_err);
+            }
         }
     }
     if (err == MICROS_APPLICATION_CLIENT_OK) {
@@ -1348,6 +1483,41 @@ int execv(const char *pathname, char *const argv[])
     return execve(pathname, argv, environ);
 }
 
+static __attribute__((noinline)) int execvp_sh_fallback(const char *path, char *const argv[])
+{
+    size_t argc = 0U;
+    bool need_dd = (path[0] == '-');
+    char **sh_av;
+    size_t k = 0U;
+    int saved;
+
+    if (argv != NULL) {
+        while (argv[argc] != NULL) {
+            ++argc;
+        }
+    }
+    if (2U + (need_dd ? 1U : 0U) + (argc > 1U ? argc - 1U : 0U) > MICROS_SPAWN_ARGUMENT_CAPACITY) {
+        return micros_posix_set_errno(E2BIG);
+    }
+    sh_av = (char **)malloc((MICROS_SPAWN_ARGUMENT_CAPACITY + 1U) * sizeof(char *));
+    if (sh_av == NULL) {
+        return micros_posix_set_errno(ENOMEM);
+    }
+    sh_av[k++] = (char *)"sh";
+    if (need_dd) {
+        sh_av[k++] = (char *)"--";
+    }
+    sh_av[k++] = (char *)path;
+    for (size_t i = 1U; i < argc; ++i) {
+        sh_av[k++] = argv[i];
+    }
+    sh_av[k] = NULL;
+    (void)execve("/bin/sh", sh_av, environ);
+    saved = errno;
+    free(sh_av);
+    return micros_posix_set_errno(saved);
+}
+
 int execvp(const char *file, char *const argv[])
 {
     const char *path_env;
@@ -1359,7 +1529,10 @@ int execvp(const char *file, char *const argv[])
         return micros_posix_set_errno(ENOENT);
     }
     if (strchr(file, '/') != NULL) {
-        return execv(file, argv);
+        if (execv(file, argv) != 0 && errno == ENOEXEC) {
+            return execvp_sh_fallback(file, argv);
+        }
+        return -1;
     }
     path_env = getenv("PATH");
     if (path_env == NULL || path_env[0] == '\0') {
@@ -1389,6 +1562,9 @@ int execvp(const char *file, char *const argv[])
         if (pos + file_len < sizeof(candidate)) {
             (void)micros_runtime_memcpy(candidate + pos, file, file_len + 1U);
             (void)execv(candidate, argv);
+            if (errno == ENOEXEC) {
+                return execvp_sh_fallback(candidate, argv);
+            }
             if (errno == EACCES || errno == EPERM) {
                 saved_err = EACCES;
             } else if (errno != ENOENT && errno != ENOTDIR) {

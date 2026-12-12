@@ -211,6 +211,17 @@ bool micros_posix_normalize_path(
     size_t out_size
 );
 
+bool micros_posix_parse_shebang(
+    const char *buf,
+    size_t len,
+    bool truncated,
+    char *interp,
+    size_t interp_cap,
+    char *arg,
+    size_t arg_cap,
+    bool *has_arg
+);
+
 uint64_t micros_posix_q16_to_f64_bits(uint32_t fixed);
 
 #endif

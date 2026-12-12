@@ -5201,6 +5201,7 @@ if(
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
                     --disk-blocks 2048
                     --add-dir /dev
+                    --add-dir /etc/rc.d
                     --add-dir /etc/ssh
                     --add-dir /etc/ssl
                     --add-dir /home
@@ -5222,6 +5223,13 @@ if(
                     --add-text "/etc/hostname=micros\\n"
                     --add-text "/etc/syslog.conf=auth,authpriv.* /var/log/auth.log\\ncron.* /var/log/cron.log\\n*.* /var/log/messages\\n"
                     --add-text "/etc/profile=export PATH=/bin:/sbin:/usr/bin\\nexport HOME=/\\nexport TERM=vt100\\n"
+                    --add-file "/etc/rc=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc"
+                    --add-file "/etc/rc.conf=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.conf"
+                    --add-file "/etc/rc.shutdown=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.shutdown"
+                    --add-file "/etc/rc.d/syslogd=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/syslogd"
+                    --add-file "/etc/rc.d/crond=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/crond"
+                    --add-file "/etc/rc.d/sshd=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/sshd"
+                    --add-file "/etc/rc.d/httpd=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/httpd"
                     --add-elf "/bin/putils=$<TARGET_FILE:micros_posix_utils>"
                     --add-elf "/bin/xutils=$<TARGET_FILE:micros_posix_ext_utils>"
                     --add-elf "/bin/butils=$<TARGET_FILE:micros_posix_base_utils>"
@@ -5238,13 +5246,19 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"
                     --set-mode "/var/spool/cron/crontabs=1777"
                     --set-mode "/etc/shadow=0600"
+                    --set-mode "/etc/rc=0755"
+                    --set-mode "/etc/rc.shutdown=0755"
+                    --set-mode "/etc/rc.d/syslogd=0755"
+                    --set-mode "/etc/rc.d/crond=0755"
+                    --set-mode "/etc/rc.d/sshd=0755"
+                    --set-mode "/etc/rc.d/httpd=0755"
                     --set-mode "/bin/autils=4755"
                     --add-hardlinks "/bin/putils=/bin/mkdir,/bin/rmdir,/bin/rm,/bin/cp,/bin/mv,/bin/ln,/bin/touch,/bin/chmod,/bin/ls,/bin/cat,/bin/wc,/bin/head,/bin/tail,/bin/grep,/bin/sort,/bin/uniq,/bin/cut,/bin/tr,/bin/tee,/bin/cmp,/bin/basename,/bin/dirname,/bin/id,/bin/env,/bin/sleep,/bin/echo,/bin/pwd,/bin/true,/bin/false,/bin/uptime"
                     --add-hardlinks "/bin/xutils=/bin/sed,/bin/awk,/bin/find,/bin/xargs,/bin/diff,/bin/pax"
@@ -5266,6 +5280,13 @@ if(
                     micros_service_ctl
                     micros_posix_c17
                     micros_c17_crt0
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.conf"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.shutdown"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/syslogd"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/crond"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/sshd"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc.d/httpd"
                 )
                 if(MICROS_BUILD_SHELL_TEST)
                     list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS

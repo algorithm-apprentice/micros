@@ -252,3 +252,4 @@ to make the project appear more consistent than it was.
 | [0234](0234-system-operations-syslogd-crond-and-crontab.md) | Production system operations daemons (`syslogd`, `crond`, `crontab`), `/var/run/log` `syslog(3)` transport, and `logger` integration | Accepted |
 | [0235](0235-vfs-chroot-and-sticky-directory-protections.md) | VFS `chroot(2)` containment, kernel-enforced sticky-directory protections, and `/bin/chroot` | Accepted |
 | [0236](0236-mfs-v2-administration-mkfs-and-fsck.md) | Pure-POSIX MFS v2 administration suite (`/bin/mkfs.mfs` and `/bin/fsck.mfs`) | Accepted |
+| [0237](0237-shebang-exec-rc-boot-and-graceful-shutdown.md) | `#!` shebang execution, multi-stage `/etc/rc` boot orchestration, and graceful `/bin/shutdown` | Accepted |
