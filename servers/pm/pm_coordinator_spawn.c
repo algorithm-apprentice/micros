@@ -164,6 +164,10 @@ static enum pm_coordinator_step prepare_kernel_execution(struct pm_coordinator_s
         || result.endpoint == spawn->coordinator->bindings.self
         || result.endpoint == spawn->coordinator->bindings.vm
         || result.endpoint == spawn->coordinator->bindings.vfs
+        || (
+            spawn->coordinator->bindings.rs != 0U
+            && result.endpoint == spawn->coordinator->bindings.rs
+        )
         || micros_pm_spawn_prepare_execution(
             spawn->coordinator->table, spawn->child, result.prepared_token, result.endpoint
         ) != MICROS_PM_MODEL_OK

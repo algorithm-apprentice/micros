@@ -704,7 +704,15 @@ enum micros_pm_coordinator_error micros_pm_coordinator_timer_tick(
     }
     /* Kernel disarmed its one-shot timer on firing; clear our cached mirror and sweep/re-arm. */
     coordinator->table->kernel_timer_deadline_ns = 0;
-    return pm_tmr_sweep_and_rearm(coordinator, backend, backend_context, true);
+    {
+        enum micros_pm_coordinator_error err =
+            pm_tmr_sweep_and_rearm(coordinator, backend, backend_context, true);
+
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+    }
+    return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
 }
 
 static struct micros_pm_timer_entry *pm_tmr_find(
@@ -1388,25 +1396,39 @@ enum micros_pm_coordinator_error micros_pm_coordinator_timer_request(
             message->type, message->reply_token, rejection, 0, MICROS_PM_EXIT_NONE, 0, response
         );
     }
-    switch (request.type) {
-    case MICROS_PM_MESSAGE_CLOCK:
-        return pm_tmr_handle_clock(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_NANOSLEEP:
-        return pm_tmr_handle_nanosleep(
-            coordinator, backend, backend_context, &request, caller, response
-        );
-    case MICROS_PM_MESSAGE_ITIMER:
-        return pm_tmr_handle_itimer(
-            coordinator, backend, backend_context, &request, caller, response
-        );
-    case MICROS_PM_MESSAGE_TIMER:
-        return pm_tmr_handle_posix_timer(
-            coordinator, backend, backend_context, &request, caller, response
-        );
-    default:
-        return pm_coordinator_reply_response(
-            message->type, message->reply_token, MICROS_PM_RESULT_BAD_TYPE,
-            0, MICROS_PM_EXIT_NONE, 0, response
-        );
+    {
+        enum micros_pm_coordinator_error err;
+
+        switch (request.type) {
+        case MICROS_PM_MESSAGE_CLOCK:
+            err = pm_tmr_handle_clock(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_NANOSLEEP:
+            err = pm_tmr_handle_nanosleep(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_ITIMER:
+            err = pm_tmr_handle_itimer(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_TIMER:
+            err = pm_tmr_handle_posix_timer(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        default:
+            return pm_coordinator_reply_response(
+                message->type, message->reply_token, MICROS_PM_RESULT_BAD_TYPE,
+                0, MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
     }
 }

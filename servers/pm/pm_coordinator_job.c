@@ -997,23 +997,36 @@ enum micros_pm_coordinator_error micros_pm_coordinator_job_request(
             message->type, message->reply_token, rejection, 0, MICROS_PM_EXIT_NONE, 0, response
         );
     }
-    switch (request.type) {
-    case MICROS_PM_MESSAGE_SETPGID:
-        return handle_setpgid(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_GETPGID:
-    case MICROS_PM_MESSAGE_GETSID:
-        return handle_getpgid_or_getsid(coordinator, &request, caller, response);
-    case MICROS_PM_MESSAGE_SETSID:
-        return handle_setsid(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_TCGETPGRP:
-    case MICROS_PM_MESSAGE_TCSETPGRP:
-        return handle_tcgetpgrp_or_tcsetpgrp(
-            coordinator, backend, backend_context, &request, caller, response
-        );
-    case MICROS_PM_MESSAGE_TIOCSCTTY:
-        return handle_tiocsctty(coordinator, backend, backend_context, &request, caller, response);
-    default:
-        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+    {
+        enum micros_pm_coordinator_error err;
+
+        switch (request.type) {
+        case MICROS_PM_MESSAGE_SETPGID:
+            err = handle_setpgid(coordinator, backend, backend_context, &request, caller, response);
+            break;
+        case MICROS_PM_MESSAGE_GETPGID:
+        case MICROS_PM_MESSAGE_GETSID:
+            err = handle_getpgid_or_getsid(coordinator, &request, caller, response);
+            break;
+        case MICROS_PM_MESSAGE_SETSID:
+            err = handle_setsid(coordinator, backend, backend_context, &request, caller, response);
+            break;
+        case MICROS_PM_MESSAGE_TCGETPGRP:
+        case MICROS_PM_MESSAGE_TCSETPGRP:
+            err = handle_tcgetpgrp_or_tcsetpgrp(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_TIOCSCTTY:
+            err = handle_tiocsctty(coordinator, backend, backend_context, &request, caller, response);
+            break;
+        default:
+            return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+        }
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
     }
 }
 
@@ -1224,6 +1237,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
             return err;
         }
     }
-    return (events & MICROS_VFS_PM_EVENT_PTY) != 0
-        ? drain_pty_events(coordinator, backend, backend_context) : MICROS_PM_COORDINATOR_OK;
+    if ((events & MICROS_VFS_PM_EVENT_PTY) != 0) {
+        err = drain_pty_events(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+    }
+    return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
 }

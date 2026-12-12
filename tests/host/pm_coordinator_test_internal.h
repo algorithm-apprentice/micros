@@ -43,5 +43,6 @@ bool test_coordinator_nested_independent_wait_replies(void);
 bool test_coordinator_exec_rollback_and_commit(void);
 bool test_coordinator_fork_rollback_and_commit(void);
 bool test_coordinator_real_runtime_backend(void);
+bool test_coordinator_service_supervision(void);
 
 #endif

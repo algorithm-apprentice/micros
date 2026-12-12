@@ -232,6 +232,46 @@ def run_boot(args, disk, *, boot_number):
             ('echo "PROBE_RLOGIN 2323 alice secret2" | nc -w 20 10.0.2.2 8082', ("EXT_RLOGIN_OK",)),
             ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
             (
+                '{ echo \'#include <fcntl.h>\'; echo \'#include <unistd.h>\'; echo \'int main(void){int f=open("/tmp/c.once",O_CREAT|O_EXCL|O_WRONLY,0644);\'; } > /persist/crasher.c && echo CR1_OK',
+                ("CR1_OK",),
+            ),
+            (
+                'echo \'if(f>=0){close(f);*(volatile int *)0=1;} f=open("/tmp/c.ok",O_CREAT|O_WRONLY|O_TRUNC,0644);\' >> /persist/crasher.c && echo CR2_OK',
+                ("CR2_OK",),
+            ),
+            (
+                'echo \'if(f>=0){write(f,"HEALED\\n",7);close(f);} for(;;)sleep(1);}\' >> /persist/crasher.c && c17 /persist/crasher.c -o /persist/crasher && echo CR3_OK',
+                ("CR3_OK",),
+            ),
+            (
+                "/sbin/service up -r 2 crasher /persist/crasher >/dev/null && while [ ! -f /tmp/c.ok ]; do :; done && cat /tmp/c.ok",
+                ("HEALED",),
+            ),
+            (
+                "/sbin/service list | grep -q 'service crasher state=running .*instance=2 restarts=1/2' && /sbin/service down crasher && rm /tmp/c.once /tmp/c.ok",
+                ("service crasher down",),
+            ),
+            (
+                "/sbin/service up -r 2 web /bin/httpd -p 8080 -d /persist -q -P /tmp/web.pid >/dev/null && while [ ! -f /tmp/web.pid ]; do :; done && httpget http://127.0.0.1:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                'read P1 < /tmp/web.pid; rm /tmp/web.pid; kill -9 $P1; while [ ! -f /tmp/web.pid ]; do :; done; read P2 < /tmp/web.pid; [ "$P1" != "$P2" ] && httpget http://127.0.0.1:8080/out.txt',
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "su alice -c '/sbin/service down web 2>/dev/null || echo SVC_PERM_OK'",
+                ("SVC_PERM_OK",),
+            ),
+            (
+                "rm /tmp/web.pid && /sbin/service restart web | grep -q 'state=running .*instance=3 restarts=2/2' && while [ ! -f /tmp/web.pid ]; do :; done && httpget http://127.0.0.1:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "/sbin/service restart web | grep -q 'pid=0 state=failed .*restarts=3/2' && grep -q 'service web state=failed .*restarts=3/2' /proc/services && /sbin/service down web && rm /tmp/web.pid",
+                ("service web down",),
+            ),
+            (
                 "gzip -k -9 /persist/out.txt && gzip -t /persist/out.txt.gz && zcat /persist/out.txt.gz",
                 ("ALPHA PERSISTED",),
             ),
@@ -244,7 +284,7 @@ def run_boot(args, disk, *, boot_number):
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("129",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "113 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "140 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -307,6 +347,35 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "PROBE_RLOGIN 2323 alice secret2" | nc -w 20 10.0.2.2 8082', ("EXT_RLOGIN_OK",)),
             ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
+            ("c17 -E /persist/crasher.c >/dev/null && echo CR2_PP_OK", ("CR2_PP_OK",)),
+            (
+                "/sbin/service up -r 2 crasher /persist/crasher >/dev/null && while [ ! -f /tmp/c.ok ]; do :; done && cat /tmp/c.ok",
+                ("HEALED",),
+            ),
+            (
+                "/sbin/service list | grep -q 'service crasher state=running .*instance=2 restarts=1/2' && /sbin/service down crasher && rm /tmp/c.once /tmp/c.ok",
+                ("service crasher down",),
+            ),
+            (
+                "/sbin/service up -r 2 web /bin/httpd -p 8080 -d /persist -q -P /tmp/web.pid >/dev/null && while [ ! -f /tmp/web.pid ]; do :; done && httpget http://127.0.0.1:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                'read P1 < /tmp/web.pid; rm /tmp/web.pid; kill -9 $P1; while [ ! -f /tmp/web.pid ]; do :; done; read P2 < /tmp/web.pid; [ "$P1" != "$P2" ] && httpget http://127.0.0.1:8080/out.txt',
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "su alice -c '/sbin/service down web 2>/dev/null || echo SVC_PERM_OK'",
+                ("SVC_PERM_OK",),
+            ),
+            (
+                "rm /tmp/web.pid && /sbin/service restart web | grep -q 'state=running .*instance=3 restarts=2/2' && while [ ! -f /tmp/web.pid ]; do :; done && httpget http://127.0.0.1:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "/sbin/service restart web | grep -q 'pid=0 state=failed .*restarts=3/2' && grep -q 'service web state=failed .*restarts=3/2' /proc/services && /sbin/service down web && rm /tmp/web.pid",
+                ("service web down",),
+            ),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
@@ -343,7 +412,7 @@ def run_boot(args, disk, *, boot_number):
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("129",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "113 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "140 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

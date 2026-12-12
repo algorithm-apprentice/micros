@@ -6,7 +6,7 @@ static struct micros_pm_coordinator_bindings valid_bindings(void)
         .self = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2),
         .vm = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1),
         .vfs = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5),
-        .reserved = 0,
+        .rs = 0,
     };
 
     return bindings;
@@ -127,7 +127,14 @@ bool test_coordinator_binding_failures(void)
         && memcmp(&coordinator, &snapshot, sizeof(coordinator)) == 0
     );
     bindings = valid_bindings();
-    bindings.reserved = 1;
+    bindings.rs = 1;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_initialize(&coordinator, &table, &bindings)
+            == MICROS_PM_COORDINATOR_ERROR_ARGUMENT
+        && memcmp(&coordinator, &snapshot, sizeof(coordinator)) == 0
+    );
+    bindings = valid_bindings();
+    bindings.rs = bindings.vfs;
     COORDINATOR_EXPECT(
         micros_pm_coordinator_initialize(&coordinator, &table, &bindings)
             == MICROS_PM_COORDINATOR_ERROR_ARGUMENT

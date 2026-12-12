@@ -5375,12 +5375,37 @@ static bool virtual_read_all(
 
 static uint64_t mock_cp_samples = 9U;
 static bool mock_cp_partial_only = false;
+static bool mock_cp_with_services = false;
 
 static bool mock_query_control_plane(
     void *ctx,
     struct micros_vfs_control_plane_status *out
 )
 {
+    static const struct micros_rs_service_info mock_svcs[2] = {
+        {
+            .version = MICROS_RS_SERVICE_INFO_VERSION,
+            .size = MICROS_RS_SERVICE_INFO_SIZE,
+            .endpoint = UINT32_C(0x00002010),
+            .instance_id = 2U,
+            .state = MICROS_RS_STATE_RUNNING,
+            .restart_count = 1U,
+            .max_restarts = 3U,
+            .label_length = 3U,
+            .label = "web",
+        },
+        {
+            .version = MICROS_RS_SERVICE_INFO_VERSION,
+            .size = MICROS_RS_SERVICE_INFO_SIZE,
+            .endpoint = 0U,
+            .instance_id = 4U,
+            .state = MICROS_RS_STATE_FAILED,
+            .restart_count = 3U,
+            .max_restarts = 2U,
+            .label_length = 7U,
+            .label = "crasher",
+        },
+    };
     (void)ctx;
     out->ds_online = true;
     if (mock_cp_partial_only) {
@@ -5392,7 +5417,11 @@ static bool mock_query_control_plane(
     out->rs_endpoint = UINT32_C(0x0000100a);
     out->sched_load_samples = mock_cp_samples;
     out->sched_load_runnable = 2U;
-    out->rs_managed_count = 3U;
+    out->rs_managed_count = mock_cp_with_services ? 2U : 3U;
+    if (mock_cp_with_services) {
+        out->rs_services = mock_svcs;
+        out->rs_service_count = 2U;
+    }
     mock_cp_samples = 1000U; /* Grow formatted length across calls to verify EOF stability. */
     return true;
 }
@@ -5645,6 +5674,19 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
     CHECK(strstr(text, "load_samples=1000 ") != NULL);
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* Per-service managed lines in /proc/services */
+    mock_cp_with_services = true;
+    mock_cp_samples = 42U;
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/services", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "rs online endpoint=0x0000100a managed=2\n") != NULL);
+    CHECK(strstr(text, "service web state=running endpoint=0x00002010 instance=2 restarts=1/3\n") != NULL);
+    CHECK(strstr(text, "service crasher state=failed endpoint=0x00000000 instance=4 restarts=3/2\n") != NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+    mock_cp_with_services = false;
 
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/services", 0, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK

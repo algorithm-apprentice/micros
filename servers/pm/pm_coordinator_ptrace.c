@@ -517,6 +517,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
             return err;
         }
         (void)died;
+        err = pm_service_drain_pending_restarts(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
         ptrace_build_reply(MICROS_PM_RESULT_OK, 0, &response->message);
         return MICROS_PM_COORDINATOR_OK;
     }
@@ -556,6 +560,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }
         }
+        err = pm_service_drain_pending_restarts(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
         ptrace_build_reply(MICROS_PM_RESULT_OK, 0, &response->message);
         return MICROS_PM_COORDINATOR_OK;
     }
@@ -574,6 +582,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
             (uint32_t)request.time_val1, detach
         );
 
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        err = pm_service_drain_pending_restarts(coordinator, backend, backend_context);
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }

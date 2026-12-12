@@ -88,6 +88,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_SIGQUEUE
         && message->type != MICROS_PM_MESSAGE_SIGTIMEDWAIT
         && message->type != MICROS_PM_MESSAGE_PRIORITY
+        && message->type != MICROS_PM_MESSAGE_SERVICE
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -488,6 +489,44 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
+    } else if (message->type == MICROS_PM_MESSAGE_SERVICE) {
+        uint32_t grant = read_u32_le(&message->payload[8]);
+        uint32_t req_size = read_u32_le(&message->payload[12]);
+        uint32_t max_restarts = read_u32_le(&message->payload[16]);
+        uint32_t state_policy = read_u32_le(&message->payload[20]);
+
+        if (
+            grant == 0
+            || grant == MICROS_GRANT_NONE
+            || !pm_common_bytes_are_zero(&message->payload[24], 24)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+        if (flags == MICROS_PM_SERVICE_OP_UP) {
+            if (
+                req_size < MICROS_PM_SERVICE_UP_HEADER_SIZE + 4U
+                || req_size > MICROS_PM_SERVICE_UP_HEADER_SIZE + MICROS_PM_SERVICE_CMDLINE_MAX
+                || max_restarts > 16U
+                || state_policy > 1U
+            ) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (
+            flags == MICROS_PM_SERVICE_OP_DOWN
+            || flags == MICROS_PM_SERVICE_OP_RESTART
+            || flags == MICROS_PM_SERVICE_OP_QUERY
+        ) {
+            if (
+                req_size == 0
+                || req_size > 31U
+                || max_restarts != 0
+                || state_policy != 0
+            ) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
     } else if (
         message->type == MICROS_PM_MESSAGE_SPAWN
         || message->type == MICROS_PM_MESSAGE_EXEC
@@ -562,6 +601,11 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         decoded.time_arg0 = flags;
         decoded.flags = read_u32_le(&message->payload[8]);
         decoded.signal_number = read_u32_le(&message->payload[12]);
+    } else if (message->type == MICROS_PM_MESSAGE_SERVICE) {
+        decoded.grant = read_u32_le(&message->payload[8]);
+        decoded.request_size = read_u32_le(&message->payload[12]);
+        decoded.time_arg0 = read_u32_le(&message->payload[16]);
+        decoded.time_arg1 = read_u32_le(&message->payload[20]);
     } else if (message->type == MICROS_PM_MESSAGE_KILL) {
         decoded.flags = 0;
         decoded.signal_number = flags;
@@ -772,6 +816,41 @@ enum micros_pm_model_error micros_pm_build_process_list_result(
             &built.payload[28],
             MICROS_PM_PROCESS_RECORD_CAPACITY
         );
+    }
+    *message = built;
+    return MICROS_PM_MODEL_OK;
+}
+
+enum micros_pm_model_error micros_pm_build_service_result(
+    enum micros_pm_result result,
+    uint64_t pid,
+    uint8_t rs_state,
+    uint8_t restart_count,
+    uint8_t max_restarts,
+    uint8_t state_policy,
+    uint32_t instance_id,
+    micros_endpoint_t endpoint,
+    struct micros_ipc_message *message
+)
+{
+    struct micros_ipc_message built;
+
+    if (message == NULL || !result_is_defined(result)) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    pm_common_zero_bytes(&built, sizeof(built));
+    built.type = MICROS_PM_MESSAGE_RESULT;
+    write_u32_le(&built.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_le(&built.payload[4], MICROS_PM_MESSAGE_SERVICE);
+    write_u32_le(&built.payload[8], (uint32_t)(int32_t)result);
+    if (result == MICROS_PM_RESULT_OK) {
+        pm_common_write_u64_le(&built.payload[16], pid);
+        built.payload[24] = rs_state;
+        built.payload[25] = restart_count;
+        built.payload[26] = max_restarts;
+        built.payload[27] = state_policy;
+        write_u32_le(&built.payload[28], instance_id);
+        write_u32_le(&built.payload[32], endpoint);
     }
     *message = built;
     return MICROS_PM_MODEL_OK;

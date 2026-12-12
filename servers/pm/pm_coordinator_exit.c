@@ -179,6 +179,7 @@ static enum micros_pm_coordinator_error run_stopped_exit(
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;
     }
+    pm_service_on_process_exit(exit->coordinator, exit->process, exit->endpoint);
     return pm_shutdown_on_process_exit(exit->coordinator, exit->backend, exit->context);
 }
 
@@ -303,6 +304,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exit_request(
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;
     }
+    error = pm_service_drain_pending_restarts(coordinator, backend, backend_context);
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
     pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED, response);
     return MICROS_PM_COORDINATOR_OK;
 }
@@ -387,7 +392,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
     if (error != MICROS_PM_COORDINATOR_OK || rejected) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    return run_stopped_exit(&exit);
+    error = run_stopped_exit(&exit);
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
+    return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
 }
 
 enum micros_pm_coordinator_error pm_coordinator_kill_process(

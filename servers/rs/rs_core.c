@@ -577,6 +577,55 @@ bool micros_rs_state_initialize(
     return true;
 }
 
+static bool rs_publish_and_sched_start(
+    const struct micros_rs_backend *backend,
+    const char *label,
+    size_t label_len,
+    micros_endpoint_t endpoint,
+    uint8_t sched_max_prio,
+    uint8_t sched_init_prio,
+    uint64_t sched_quantum
+)
+{
+    char key_buf[MICROS_DS_KEY_BUFFER_SIZE];
+    size_t key_len;
+    bool published_service = false;
+
+    key_len = rs_build_prefixed_key("service.", 8, label, label_len, key_buf);
+    if (backend->ds_publish_endpoint != NULL) {
+        if (
+            !backend->ds_publish_endpoint(
+                backend->context,
+                key_buf,
+                key_len,
+                endpoint,
+                endpoint,
+                true
+            )
+        ) {
+            return false;
+        }
+        published_service = true;
+    }
+    if (sched_max_prio != 0 && backend->sched_start != NULL) {
+        if (
+            !backend->sched_start(
+                backend->context,
+                endpoint,
+                sched_max_prio,
+                sched_init_prio,
+                sched_quantum
+            )
+        ) {
+            if (published_service && backend->ds_unpublish != NULL) {
+                (void)backend->ds_unpublish(backend->context, key_buf, key_len);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
 static void rs_handle_up(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
@@ -584,6 +633,8 @@ static void rs_handle_up(
     struct micros_ipc_message *response
 )
 {
+    uint32_t up_flags;
+    bool auto_ready;
     micros_grant_t label_grant;
     uint32_t label_len;
     micros_endpoint_t initial_ep;
@@ -603,13 +654,15 @@ static void rs_handle_up(
         rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_ACCESS, NULL, 0);
         return;
     }
+    up_flags = rs_read_u32_le(&request->payload[4]);
     if (
-        rs_read_u32_le(&request->payload[4]) != 0
+        (up_flags & ~MICROS_RS_UP_FLAG_ADMIN_READY) != 0
         || !rs_bytes_are_zero(&request->payload[36], 12)
     ) {
         rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_MALFORMED, NULL, 0);
         return;
     }
+    auto_ready = (up_flags & MICROS_RS_UP_FLAG_ADMIN_READY) != 0;
     label_grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
     label_len = rs_read_u32_le(&request->payload[12]);
     initial_ep = (micros_endpoint_t)rs_read_u32_le(&request->payload[16]);
@@ -679,6 +732,35 @@ static void rs_handle_up(
             rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_EXISTS, NULL, 0);
             return;
         }
+    } else {
+        if (rs_endpoint_is_bound(state, initial_ep, -1)) {
+            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_EXISTS, NULL, 0);
+            return;
+        }
+        if (state->service_count >= MICROS_RS_SERVICE_CAPACITY) {
+            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_NO_SPACE, NULL, 0);
+            return;
+        }
+    }
+
+    if (
+        auto_ready
+        && !rs_publish_and_sched_start(
+            backend,
+            label,
+            label_len,
+            initial_ep,
+            sched_max_prio,
+            sched_init_prio,
+            sched_quantum
+        )
+    ) {
+        rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_BACKEND, NULL, 0);
+        return;
+    }
+
+    if (svc_idx >= 0) {
+        svc = &state->services[svc_idx];
         if (svc->has_checkpoint && backend->ds_unpublish != NULL) {
             char key_buf[MICROS_DS_KEY_BUFFER_SIZE];
             size_t key_len = rs_build_prefixed_key(
@@ -692,14 +774,6 @@ static void rs_handle_up(
             (void)backend->ds_unpublish(backend->context, key_buf, key_len);
         }
     } else {
-        if (rs_endpoint_is_bound(state, initial_ep, -1)) {
-            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_EXISTS, NULL, 0);
-            return;
-        }
-        if (state->service_count >= MICROS_RS_SERVICE_CAPACITY) {
-            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_NO_SPACE, NULL, 0);
-            return;
-        }
         svc_idx = (int16_t)state->service_count;
         svc = &state->services[svc_idx];
         rs_clear_bytes(svc, sizeof(*svc));
@@ -714,7 +788,8 @@ static void rs_handle_up(
         ++state->service_count;
     }
 
-    svc->state = MICROS_RS_STATE_STARTING;
+    svc->auto_ready = auto_ready;
+    svc->state = auto_ready ? MICROS_RS_STATE_RUNNING : MICROS_RS_STATE_STARTING;
     svc->state_policy = state_policy;
     svc->max_restarts = max_restarts;
     svc->restart_count = 0;
@@ -729,6 +804,15 @@ static void rs_handle_up(
     ++svc->instance_id;
     rs_bind_endpoint(state, svc_idx, initial_ep);
     rs_active_add(state, (uint16_t)svc_idx);
+    if (auto_ready) {
+        (void)rs_notify_dependencies(
+            state,
+            backend,
+            svc->label,
+            svc->label_length,
+            MICROS_RS_EVENT_UP
+        );
+    }
     rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_OK, svc, 0);
 }
 
@@ -1111,6 +1195,36 @@ static void rs_handle_crash_report(
         ++svc->instance_id;
     }
     if (replacement_ep != MICROS_ENDPOINT_NONE) {
+        if (svc->auto_ready) {
+            if (
+                !rs_publish_and_sched_start(
+                    backend,
+                    svc->label,
+                    svc->label_length,
+                    replacement_ep,
+                    svc->sched_max_prio,
+                    svc->sched_init_prio,
+                    svc->sched_quantum
+                )
+            ) {
+                rs_format_reply(
+                    response, MICROS_RS_MESSAGE_CRASH_REPORT, MICROS_RS_RESULT_BACKEND, svc, 0
+                );
+                return;
+            }
+            rs_bind_endpoint(state, svc_idx, replacement_ep);
+            svc->state = MICROS_RS_STATE_RUNNING;
+            svc->last_crashed_endpoint = MICROS_ENDPOINT_NONE;
+            (void)rs_notify_dependencies(
+                state,
+                backend,
+                svc->label,
+                svc->label_length,
+                MICROS_RS_EVENT_RESTART
+            );
+            rs_format_reply(response, MICROS_RS_MESSAGE_CRASH_REPORT, MICROS_RS_RESULT_OK, svc, 1u);
+            return;
+        }
         rs_bind_endpoint(state, svc_idx, replacement_ep);
     }
     rs_format_reply(response, MICROS_RS_MESSAGE_CRASH_REPORT, MICROS_RS_RESULT_OK, svc, 0);

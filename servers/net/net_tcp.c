@@ -396,6 +396,7 @@ static void tcp_handle_listener_syn(
     c->bound = true;
     c->connected = true;
     c->v6only = ls->v6only;
+    c->reuseaddr = ls->reuseaddr;
     c->nodelay = ls->nodelay;
     c->ttl = ls->ttl;
     c->parent_slot = (int16_t)listen_slot;

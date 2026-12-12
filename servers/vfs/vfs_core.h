@@ -13,6 +13,7 @@
 #include "micros/kernel_objects.h"
 #include "micros/pm.h"
 #include "micros/ramfs.h"
+#include "micros/rs.h"
 #include "micros/spawn.h"
 #include "micros/termios.h"
 #include "micros/tty.h"
@@ -817,6 +818,8 @@ struct micros_vfs_control_plane_status {
     uint64_t sched_load_samples;
     uint64_t sched_load_runnable;
     uint32_t rs_managed_count;
+    uint32_t rs_service_count;
+    const struct micros_rs_service_info *rs_services;
 };
 
 struct micros_vfs_io {

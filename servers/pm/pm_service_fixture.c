@@ -261,7 +261,13 @@ void pm_service_configure_coordinator(struct pm_service_context *context)
     bindings.self = micros_bootstrap_service_config.self_endpoint;
     bindings.vm = micros_bootstrap_service_config.services[1].endpoint;
     bindings.vfs = micros_bootstrap_service_config.services[5].endpoint;
-    bindings.reserved = 0;
+    bindings.rs = 0U;
+    if (
+        micros_bootstrap_service_config.service_count >= 11U
+        && micros_bootstrap_service_config.services[10].service_id == 11U
+    ) {
+        bindings.rs = micros_bootstrap_service_config.services[10].endpoint;
+    }
     if (
         micros_bootstrap_service_config.services[1].service_id != 2
         || micros_bootstrap_service_config.services[5].service_id != 6
