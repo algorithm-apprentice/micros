@@ -3724,6 +3724,8 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_ssh/ssh_keygen.c
         user/posix_ssh/ssh_sshd.c
         user/posix_ssh/ssh_client.c
+        user/posix_ssh/ssh_sftp_server.c
+        user/posix_ssh/ssh_sftp_client.c
         user/posix_ssh/ssh_main.c
     )
     target_compile_definitions(posix_ssh_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
@@ -4951,6 +4953,8 @@ if(
                 user/posix_ssh/ssh_keygen.c
                 user/posix_ssh/ssh_sshd.c
                 user/posix_ssh/ssh_client.c
+                user/posix_ssh/ssh_sftp_server.c
+                user/posix_ssh/ssh_sftp_client.c
                 user/posix_ssh/ssh_main.c
             )
             target_compile_options(micros_posix_ssh_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
@@ -5223,7 +5227,7 @@ if(
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
-                    --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen"
+                    --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"
                     --set-mode "/etc/shadow=0600"

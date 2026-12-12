@@ -3,6 +3,7 @@
 
 #include "user/posix_ssh/ssh_crypto.h"
 #include "user/posix_ssh/ssh_proto.h"
+#include "user/posix_ssh/ssh_sftp.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -634,9 +635,463 @@ static int test_live_sshd_and_client_and_openssh(const char *dir)
 
         CHECK(!ssh_conn_kex_client(&tc, spk, 5000));
         ssh_conn_cleanup(&tc);
+        close(tfd);
     }
 
-    /* 7. Tampered known_hosts entry triggers MITM rejection */
+    /* 7. SFTP v3 & SCP unit/security/live + real OpenSSH 9.6p1 /usr/bin/scp & /usr/bin/sftp interop */
+    {
+        /* 7a. CVE-2019-6111 unsafe remote filename rejection */
+        CHECK(sftp_remote_name_is_safe("file.txt"));
+        CHECK(!sftp_remote_name_is_safe(""));
+        CHECK(!sftp_remote_name_is_safe("."));
+        CHECK(!sftp_remote_name_is_safe(".."));
+        CHECK(!sftp_remote_name_is_safe("../etc/passwd"));
+        CHECK(!sftp_remote_name_is_safe("a/b"));
+        CHECK(!sftp_remote_name_is_safe("/abs"));
+
+        /* 7b. Direct SFTP server: forged/stale/reused handle, RENAME existing target,
+         * invalid OPEN flags, SETSTAT size overflow, and 0000 PERMISSION_DENIED */
+        {
+            char f_a[300], f_b[300], f_no[300];
+
+            snprintf(f_a, sizeof(f_a), "%s/sftp_a.txt", dir);
+            snprintf(f_b, sizeof(f_b), "%s/sftp_b.txt", dir);
+            snprintf(f_no, sizeof(f_no), "%s/sftp_no.txt", dir);
+            CHECK(write_text(f_a, "AAA\n", 0600) && write_text(f_b, "BBB\n", 0600)
+                && write_text(f_no, "NO\n", 0600));
+            CHECK(chmod(f_no, 0000) == 0);
+
+            int sp[2];
+
+            CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sp) == 0);
+            pid_t fpid = fork();
+
+            CHECK(fpid >= 0);
+            if (fpid == 0) {
+                close(sp[0]);
+                int r = ssh_sftp_server_run(sp[1], sp[1]);
+
+                close(sp[1]);
+                _exit(r);
+            }
+            close(sp[1]);
+
+            uint8_t req[1024], rep[256];
+            struct ssh_buf wb, rb;
+
+            /* INIT(3) -> VERSION(3) */
+            uint8_t init_p[9] = {0, 0, 0, 5, SSH_FXP_INIT, 0, 0, 0, 3};
+
+            CHECK(write(sp[0], init_p, sizeof(init_p)) == (ssize_t)sizeof(init_p));
+            CHECK(read(sp[0], rep, 9U) == 9 && rep[4] == SSH_FXP_VERSION && rep[8] == 3);
+
+            /* Helper macro to send SFTP packet in wb (at req+4) and read reply into rep */
+            #define SFTP_ROUNDTRIP(rt_out, rl_out) \
+                do { \
+                    req[0] = (uint8_t)((wb.len >> 24) & 0xffU); \
+                    req[1] = (uint8_t)((wb.len >> 16) & 0xffU); \
+                    req[2] = (uint8_t)((wb.len >> 8) & 0xffU); \
+                    req[3] = (uint8_t)(wb.len & 0xffU); \
+                    CHECK(write(sp[0], req, 4U + wb.len) == (ssize_t)(4U + wb.len)); \
+                    CHECK(read(sp[0], rep, 4U) == 4); \
+                    uint32_t _rl = ((uint32_t)rep[0] << 24) | ((uint32_t)rep[1] << 16) \
+                        | ((uint32_t)rep[2] << 8) | rep[3]; \
+                    CHECK(_rl >= 5U && _rl <= sizeof(rep)); \
+                    CHECK(read(sp[0], rep, _rl) == (ssize_t)_rl); \
+                    (rt_out) = rep[0]; \
+                    (rl_out) = _rl; \
+                } while (0)
+
+            uint8_t rt = 0U;
+            uint32_t rl = 0U, rid = 0U, code = 0U;
+
+            /* Forged handle CLOSE -> SSH_FX_FAILURE */
+            uint8_t forged_h[8] = {0, 0, 0, 0, 0, 0, 0, 99};
+
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_CLOSE);
+            ssh_put_u32(&wb, 1U);
+            ssh_put_str(&wb, forged_h, 8U);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_STATUS && ssh_get_u32(&rb, &rid) && rid == 1U
+                && ssh_get_u32(&rb, &code) && code == SSH_FX_FAILURE);
+
+            /* OPEN f_a -> handle1, CLOSE handle1, stale READ(handle1) -> SSH_FX_FAILURE */
+            uint8_t h1[8], h2[8];
+            const uint8_t *hp = NULL;
+            size_t hl = 0U;
+
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_OPEN);
+            ssh_put_u32(&wb, 2U);
+            ssh_put_cstr(&wb, f_a);
+            ssh_put_u32(&wb, SSH_FXF_READ);
+            ssh_put_u32(&wb, 0U);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_HANDLE && ssh_get_u32(&rb, &rid) && rid == 2U
+                && ssh_get_str(&rb, &hp, &hl) && hl == 8U);
+            memcpy(h1, hp, 8U);
+
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_CLOSE);
+            ssh_put_u32(&wb, 3U);
+            ssh_put_str(&wb, h1, 8U);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_STATUS && ssh_get_u32(&rb, &rid) && rid == 3U
+                && ssh_get_u32(&rb, &code) && code == SSH_FX_OK);
+
+            /* Reopen same slot -> generation increments; old h1 MUST still fail READ */
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_OPEN);
+            ssh_put_u32(&wb, 4U);
+            ssh_put_cstr(&wb, f_a);
+            ssh_put_u32(&wb, SSH_FXF_READ);
+            ssh_put_u32(&wb, 0U);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_HANDLE && ssh_get_u32(&rb, &rid) && rid == 4U
+                && ssh_get_str(&rb, &hp, &hl) && hl == 8U);
+            memcpy(h2, hp, 8U);
+            CHECK(memcmp(h1, h2, 8U) != 0);
+
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_READ);
+            ssh_put_u32(&wb, 5U);
+            ssh_put_str(&wb, h1, 8U);
+            sftp_put_u64(&wb, 0U);
+            ssh_put_u32(&wb, 16U);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_STATUS && ssh_get_u32(&rb, &rid) && rid == 5U
+                && ssh_get_u32(&rb, &code) && code == SSH_FX_FAILURE);
+
+            /* RENAME f_a -> existing f_b MUST fail with SSH_FX_FAILURE and preserve f_b */
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_RENAME);
+            ssh_put_u32(&wb, 6U);
+            ssh_put_cstr(&wb, f_a);
+            ssh_put_cstr(&wb, f_b);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_STATUS && ssh_get_u32(&rb, &rid) && rid == 6U
+                && ssh_get_u32(&rb, &code) && code == SSH_FX_FAILURE);
+            {
+                FILE *fb = fopen(f_b, "r");
+                char bbuf[16] = {0};
+
+                CHECK(fb != NULL && fgets(bbuf, sizeof(bbuf), fb) != NULL && strcmp(bbuf, "BBB\n") == 0);
+                fclose(fb);
+            }
+
+            /* OPEN with invalid pflags == 0 -> SSH_FX_BAD_MESSAGE */
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_OPEN);
+            ssh_put_u32(&wb, 7U);
+            ssh_put_cstr(&wb, f_a);
+            ssh_put_u32(&wb, 0U);
+            ssh_put_u32(&wb, 0U);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_STATUS && ssh_get_u32(&rb, &rid) && rid == 7U
+                && ssh_get_u32(&rb, &code) && code == SSH_FX_BAD_MESSAGE);
+
+            /* SETSTAT with size > INT64_MAX -> SSH_FX_FAILURE (not stale errno) */
+            ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+            ssh_put_u8(&wb, SSH_FXP_SETSTAT);
+            ssh_put_u32(&wb, 8U);
+            ssh_put_cstr(&wb, f_a);
+            ssh_put_u32(&wb, SSH_FILEXFER_ATTR_SIZE);
+            sftp_put_u64(&wb, UINT64_MAX);
+            SFTP_ROUNDTRIP(rt, rl);
+            ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+            CHECK(rt == SSH_FXP_STATUS && ssh_get_u32(&rb, &rid) && rid == 8U
+                && ssh_get_u32(&rb, &code) && code == SSH_FX_FAILURE);
+
+            /* OPEN on 0000 file when non-root -> SSH_FX_PERMISSION_DENIED */
+            if (geteuid() != 0) {
+                ssh_wbuf_init(&wb, req + 4U, sizeof(req) - 4U);
+                ssh_put_u8(&wb, SSH_FXP_OPEN);
+                ssh_put_u32(&wb, 9U);
+                ssh_put_cstr(&wb, f_no);
+                ssh_put_u32(&wb, SSH_FXF_READ);
+                ssh_put_u32(&wb, 0U);
+                SFTP_ROUNDTRIP(rt, rl);
+                ssh_rbuf_init(&rb, rep + 1U, rl - 1U);
+                CHECK(rt == SSH_FXP_STATUS && ssh_get_u32(&rb, &rid) && rid == 9U
+                    && ssh_get_u32(&rb, &code) && code == SSH_FX_PERMISSION_DENIED);
+            }
+            #undef SFTP_ROUNDTRIP
+
+            close(sp[0]);
+            int fst = 0;
+
+            CHECK(waitpid(fpid, &fst, 0) == fpid && WIFEXITED(fst) && WEXITSTATUS(fst) == 0);
+            (void)chmod(f_no, 0600);
+            (void)unlink(f_a); (void)unlink(f_b); (void)unlink(f_no);
+        }
+
+        /* 7b2. sshd rejects unknown subsystem & PTY-attached sftp subsystem;
+         * also exercises public SSH_STRICT_YES enum directly */
+        {
+            struct ssh_client_opts co;
+            struct ssh_conn *sc = NULL;
+            int ss = -1;
+
+            ssh_client_opts_init(&co);
+            co.port = (uint32_t)port;
+            co.keyfile = ckey;
+            co.kh_path = khf;
+            co.strict_mode = SSH_STRICT_YES;
+            co.batch_mode = true;
+            co.quiet = true;
+            CHECK(ssh_client_connect_and_auth("test", &co, "tester@127.0.0.1", &sc, &ss));
+            uint8_t wb_buf[128];
+            struct ssh_buf wb;
+            size_t rl = 0U;
+
+            ssh_wbuf_init(&wb, wb_buf, sizeof(wb_buf));
+            ssh_put_u8(&wb, SSH_MSG_CHANNEL_OPEN);
+            ssh_put_cstr(&wb, "session");
+            ssh_put_u32(&wb, 0U);
+            ssh_put_u32(&wb, SSH_CHAN_WINDOW_INIT);
+            ssh_put_u32(&wb, SSH_CHAN_MAX_PACKET);
+            CHECK(ssh_conn_send_packet(sc, wb_buf, wb.len, 5000));
+            CHECK(ssh_conn_recv_packet(sc, &rl, 5000) && sc->pkt_buf[0] == SSH_MSG_CHANNEL_OPEN_CONFIRMATION);
+
+            /* Unknown subsystem must receive SSH_MSG_CHANNEL_FAILURE */
+            ssh_wbuf_init(&wb, wb_buf, sizeof(wb_buf));
+            ssh_put_u8(&wb, SSH_MSG_CHANNEL_REQUEST);
+            ssh_put_u32(&wb, 0U);
+            ssh_put_cstr(&wb, "subsystem");
+            ssh_put_bool(&wb, true);
+            ssh_put_cstr(&wb, "bogus");
+            CHECK(ssh_conn_send_packet(sc, wb_buf, wb.len, 5000));
+            CHECK(ssh_conn_recv_packet(sc, &rl, 5000) && sc->pkt_buf[0] == SSH_MSG_CHANNEL_FAILURE);
+
+            /* Request PTY, then subsystem "sftp" -> must fail because PTY is attached */
+            ssh_wbuf_init(&wb, wb_buf, sizeof(wb_buf));
+            ssh_put_u8(&wb, SSH_MSG_CHANNEL_REQUEST);
+            ssh_put_u32(&wb, 0U);
+            ssh_put_cstr(&wb, "pty-req");
+            ssh_put_bool(&wb, true);
+            ssh_put_cstr(&wb, "vt100");
+            ssh_put_u32(&wb, 80U);
+            ssh_put_u32(&wb, 24U);
+            ssh_put_u32(&wb, 0U);
+            ssh_put_u32(&wb, 0U);
+            ssh_put_str(&wb, (const uint8_t *)"\0", 1U);
+            CHECK(ssh_conn_send_packet(sc, wb_buf, wb.len, 5000));
+            CHECK(ssh_conn_recv_packet(sc, &rl, 5000) && sc->pkt_buf[0] == SSH_MSG_CHANNEL_SUCCESS);
+
+            ssh_wbuf_init(&wb, wb_buf, sizeof(wb_buf));
+            ssh_put_u8(&wb, SSH_MSG_CHANNEL_REQUEST);
+            ssh_put_u32(&wb, 0U);
+            ssh_put_cstr(&wb, "subsystem");
+            ssh_put_bool(&wb, true);
+            ssh_put_cstr(&wb, "sftp");
+            CHECK(ssh_conn_send_packet(sc, wb_buf, wb.len, 5000));
+            CHECK(ssh_conn_recv_packet(sc, &rl, 5000) && sc->pkt_buf[0] == SSH_MSG_CHANNEL_FAILURE);
+
+            ssh_conn_cleanup(sc);
+            free(sc);
+            close(ss);
+        }
+
+        /* 7c. micros scp upload & download of 48 KiB binary file + -p mode preservation */
+        char src48[300], rem48[340], rem48_p[300], dl48[300];
+        uint8_t *buf48 = (uint8_t *)malloc(49152U);
+        uint8_t *got48 = (uint8_t *)malloc(49152U);
+
+        CHECK(buf48 != NULL && got48 != NULL);
+        for (size_t i = 0U; i < 49152U; ++i) buf48[i] = (uint8_t)((i * 37U + 13U) & 0xffU);
+        snprintf(src48, sizeof(src48), "%s/src48.bin", dir);
+        snprintf(rem48_p, sizeof(rem48_p), "%s/up48.bin", home);
+        snprintf(rem48, sizeof(rem48), "tester@127.0.0.1:%s", rem48_p);
+        snprintf(dl48, sizeof(dl48), "%s/dl48.bin", dir);
+        {
+            int fd = open(src48, O_WRONLY | O_CREAT | O_TRUNC, 0751);
+
+            CHECK(fd >= 0 && write(fd, buf48, 49152U) == 49152 && fchmod(fd, 0751) == 0 && close(fd) == 0);
+        }
+        char *scp_up[] = {
+            "scp", "-P", port_s, "-i", ckey, "-p", "-q",
+            "-o", "StrictHostKeyChecking=yes", "-o", kh_opt, "-o", "BatchMode=yes",
+            src48, rem48, NULL
+        };
+        CHECK(run_applet(ssh_cmd_scp, 15, scp_up, NULL, out, sizeof(out)) == 0);
+        struct stat ust;
+
+        CHECK(stat(rem48_p, &ust) == 0 && ust.st_size == 49152 && (ust.st_mode & 0777) == 0751);
+
+        char *scp_dn[] = {
+            "scp", "-P", port_s, "-i", ckey, "-p", "-q",
+            "-o", "StrictHostKeyChecking=yes", "-o", kh_opt, "-o", "BatchMode=yes",
+            rem48, dl48, NULL
+        };
+        CHECK(run_applet(ssh_cmd_scp, 15, scp_dn, NULL, out, sizeof(out)) == 0);
+        {
+            int fd = open(dl48, O_RDONLY);
+
+            CHECK(fd >= 0 && read(fd, got48, 49152U) == 49152 && close(fd) == 0);
+            CHECK(memcmp(buf48, got48, 49152U) == 0);
+        }
+        free(buf48);
+        free(got48);
+
+        /* 7d. micros scp -r -p recursive directory upload & download (with trailing slash & 0555 dir) */
+        char ltree[300], ltree_sl[310], lsub[320], lf1[340], lf2[340], rtree_p[300], rtree_s[340], dtree[300];
+        char df1[340], df2[340];
+
+        snprintf(ltree, sizeof(ltree), "%s/ltree", dir);
+        snprintf(ltree_sl, sizeof(ltree_sl), "%s/ltree/", dir);
+        snprintf(lsub, sizeof(lsub), "%s/sub", ltree);
+        snprintf(lf1, sizeof(lf1), "%s/a.txt", ltree);
+        snprintf(lf2, sizeof(lf2), "%s/b.txt", lsub);
+        snprintf(rtree_p, sizeof(rtree_p), "%s/rtree", home);
+        snprintf(rtree_s, sizeof(rtree_s), "tester@127.0.0.1:%s", rtree_p);
+        snprintf(dtree, sizeof(dtree), "%s/dtree", dir);
+        snprintf(df1, sizeof(df1), "%s/a.txt", dtree);
+        snprintf(df2, sizeof(df2), "%s/sub/b.txt", dtree);
+        CHECK(mkdir(ltree, 0755) == 0 && mkdir(lsub, 0755) == 0);
+        CHECK(write_text(lf1, "TREE_A\n", 0644) && write_text(lf2, "TREE_B\n", 0644));
+        CHECK(chmod(lsub, 0555) == 0);
+
+        char *scp_rup[] = {
+            "scp", "-r", "-p", "-P", port_s, "-i", ckey, "-q",
+            "-o", "StrictHostKeyChecking=yes", "-o", kh_opt, "-o", "BatchMode=yes",
+            ltree_sl, rtree_s, NULL
+        };
+        CHECK(run_applet(ssh_cmd_scp, 16, scp_rup, NULL, out, sizeof(out)) == 0);
+        char *scp_rdn[] = {
+            "scp", "-r", "-p", "-P", port_s, "-i", ckey, "-q",
+            "-o", "StrictHostKeyChecking=yes", "-o", kh_opt, "-o", "BatchMode=yes",
+            rtree_s, dtree, NULL
+        };
+        CHECK(run_applet(ssh_cmd_scp, 16, scp_rdn, NULL, out, sizeof(out)) == 0);
+        {
+            FILE *f1 = fopen(df1, "r"), *f2 = fopen(df2, "r");
+            char b1[32] = {0}, b2[32] = {0};
+            struct stat dst_sub;
+
+            CHECK(f1 != NULL && f2 != NULL && fgets(b1, sizeof(b1), f1) != NULL && fgets(b2, sizeof(b2), f2) != NULL);
+            fclose(f1); fclose(f2);
+            CHECK(strcmp(b1, "TREE_A\n") == 0 && strcmp(b2, "TREE_B\n") == 0);
+            char dsub_p[320];
+
+            snprintf(dsub_p, sizeof(dsub_p), "%s/sub", dtree);
+            CHECK(stat(dsub_p, &dst_sub) == 0 && (dst_sub.st_mode & 0777) == 0555);
+            CHECK(chmod(dsub_p, 0755) == 0);
+        }
+        CHECK(chmod(lsub, 0755) == 0);
+
+        /* Remote-to-remote scp explicitly rejected */
+        char *scp_r2r[] = {"scp", "tester@127.0.0.1:/a", "tester@127.0.0.1:/b", NULL};
+
+        CHECK(run_applet(ssh_cmd_scp, 3, scp_r2r, NULL, out, sizeof(out)) == 1);
+
+        /* 7e. micros sftp -b batch session */
+        char batchf[300], sftp_get_f[300], btxt[512];
+
+        snprintf(batchf, sizeof(batchf), "%s/sftp.batch", dir);
+        snprintf(sftp_get_f, sizeof(sftp_get_f), "%s/sftp_got.txt", dir);
+        snprintf(
+            btxt, sizeof(btxt),
+            "pwd\nmkdir sdir\ncd sdir\nput %s f1.txt\nrename f1.txt f2.txt\nchmod 0640 f2.txt\nstat f2.txt\nls\nget f2.txt %s\nrm f2.txt\ncd ..\nrmdir sdir\nexit\n",
+            lf1, sftp_get_f
+        );
+        CHECK(write_text(batchf, btxt, 0600));
+        char *sftp_av[] = {
+            "sftp", "-P", port_s, "-i", ckey, "-b", batchf, "-q",
+            "-o", "StrictHostKeyChecking=yes", "-o", kh_opt,
+            "tester@127.0.0.1", NULL
+        };
+        CHECK(run_applet(ssh_cmd_sftp, 13, sftp_av, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "Remote working directory:") != NULL && strstr(out, "mode=0640") != NULL);
+        {
+            FILE *fg = fopen(sftp_get_f, "r");
+            char bg[32] = {0};
+
+            CHECK(fg != NULL && fgets(bg, sizeof(bg), fg) != NULL);
+            fclose(fg);
+            CHECK(strcmp(bg, "TREE_A\n") == 0);
+        }
+
+        /* 7f. REAL OpenSSH 9.6p1 /usr/bin/scp (SFTP mode) & /usr/bin/sftp -> micros sshd! */
+        if (access("/usr/bin/scp", X_OK) == 0 && access("/usr/bin/sftp", X_OK) == 0) {
+            char oscp_rem_p[300], oscp_rem[340], oscp_dl[300], osftp_b[300], osftp_out[300];
+
+            snprintf(oscp_rem_p, sizeof(oscp_rem_p), "%s/oscp_up.txt", home);
+            snprintf(oscp_rem, sizeof(oscp_rem), "tester@127.0.0.1:%s", oscp_rem_p);
+            snprintf(oscp_dl, sizeof(oscp_dl), "%s/oscp_dl.txt", dir);
+            snprintf(osftp_b, sizeof(osftp_b), "%s/osftp.batch", dir);
+            snprintf(osftp_out, sizeof(osftp_out), "%s/osftp_dl.txt", dir);
+
+            char *oscp_up_av[] = {
+                "/usr/bin/scp", "-F", "/dev/null", "-q",
+                "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+                "-i", ckey, "-P", port_s, lf1, oscp_rem, NULL
+            };
+            CHECK(run_exec_capture(oscp_up_av, out, sizeof(out)) == 0);
+
+            char *oscp_dn_av[] = {
+                "/usr/bin/scp", "-F", "/dev/null", "-q",
+                "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+                "-i", ckey, "-P", port_s, oscp_rem, oscp_dl, NULL
+            };
+            CHECK(run_exec_capture(oscp_dn_av, out, sizeof(out)) == 0);
+            {
+                FILE *fo = fopen(oscp_dl, "r");
+                char bo[32] = {0};
+
+                CHECK(fo != NULL && fgets(bo, sizeof(bo), fo) != NULL);
+                fclose(fo);
+                CHECK(strcmp(bo, "TREE_A\n") == 0);
+            }
+
+            snprintf(btxt, sizeof(btxt), "pwd\nls\nget %s %s\nrm %s\n", oscp_rem_p, osftp_out, oscp_rem_p);
+            CHECK(write_text(osftp_b, btxt, 0600));
+            char *osftp_av[] = {
+                "/usr/bin/sftp", "-F", "/dev/null", "-q",
+                "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+                "-i", ckey, "-P", port_s, "-b", osftp_b,
+                "tester@127.0.0.1", NULL
+            };
+            CHECK(run_exec_capture(osftp_av, out, sizeof(out)) == 0);
+            {
+                FILE *fo = fopen(osftp_out, "r");
+                char bo[32] = {0};
+
+                CHECK(fo != NULL && fgets(bo, sizeof(bo), fo) != NULL);
+                fclose(fo);
+                CHECK(strcmp(bo, "TREE_A\n") == 0);
+            }
+            (void)unlink(oscp_dl);
+            (void)unlink(osftp_b);
+            (void)unlink(osftp_out);
+        }
+
+        /* Cleanup SFTP/SCP temp files & trees */
+        char rt1[340], rt2[340], rtsub[320], dtsub[320];
+
+        snprintf(rtsub, sizeof(rtsub), "%s/sub", rtree_p);
+        snprintf(rt1, sizeof(rt1), "%s/a.txt", rtree_p);
+        snprintf(rt2, sizeof(rt2), "%s/b.txt", rtsub);
+        snprintf(dtsub, sizeof(dtsub), "%s/sub", dtree);
+        (void)unlink(src48); (void)unlink(rem48_p); (void)unlink(dl48);
+        (void)unlink(lf2); (void)rmdir(lsub); (void)unlink(lf1); (void)rmdir(ltree);
+        (void)chmod(rtsub, 0755);
+        (void)unlink(rt2); (void)rmdir(rtsub); (void)unlink(rt1); (void)rmdir(rtree_p);
+        (void)unlink(df2); (void)rmdir(dtsub); (void)unlink(df1); (void)rmdir(dtree);
+        (void)unlink(batchf); (void)unlink(sftp_get_f);
+    }
+
+    /* 8. Tampered known_hosts entry triggers MITM rejection */
     FILE *bfp = fopen(badpub, "r");
     char badline[300], fake_kh[512];
 
@@ -646,7 +1101,7 @@ static int test_live_sshd_and_client_and_openssh(const char *dir)
     CHECK(write_text(khf, fake_kh, 0600));
     CHECK(run_applet(ssh_cmd_ssh, 14, c2, NULL, out, sizeof(out)) == 255);
 
-    /* 8. REAL host OpenSSH 9.6 /usr/bin/ssh -> micros sshd wire interoperability! */
+    /* 9. REAL host OpenSSH 9.6 /usr/bin/ssh -> micros sshd wire interoperability! */
     if (access("/usr/bin/ssh", X_OK) == 0) {
         char *ossh_av[] = {
             "/usr/bin/ssh",

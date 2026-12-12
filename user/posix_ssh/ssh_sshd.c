@@ -1,4 +1,5 @@
 #include "user/posix_ssh/ssh_proto.h"
+#include "user/posix_ssh/ssh_sftp.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -89,6 +90,10 @@ struct sshd_worker {
     int child_exit_code;
     bool sent_eof;
     bool sent_close;
+    bool client_eof;
+    uint8_t *in_q;
+    size_t in_q_off;
+    size_t in_q_len;
     uint8_t pkt_out[SSH_CHAN_MAX_PACKET + 64];
     uint8_t io_tmp[4096];
 };
@@ -601,7 +606,8 @@ static bool send_chan_eof_exit_close(struct sshd_worker *w)
 
 static __attribute__((noinline)) bool spawn_session_child(
     struct sshd_worker *w,
-    const char *exec_cmd /* NULL for interactive shell */
+    const char *exec_cmd, /* NULL for interactive shell or sftp */
+    bool is_sftp
 )
 {
     int pty_m = -1;
@@ -609,9 +615,10 @@ static __attribute__((noinline)) bool spawn_session_child(
     int in_p[2] = {-1, -1};
     int out_p[2] = {-1, -1};
     int err_p[2] = {-1, -1};
+    bool use_pty = w->want_pty && !is_sftp;
 
     slave_name[0] = '\0';
-    if (w->want_pty) {
+    if (use_pty) {
         pty_m = posix_openpt(O_RDWR | O_NOCTTY);
         if (pty_m < 0 || grantpt(pty_m) != 0 || unlockpt(pty_m) != 0) {
             if (pty_m >= 0) (void)close(pty_m);
@@ -663,7 +670,14 @@ static __attribute__((noinline)) bool spawn_session_child(
         (void)sigaction(SIGCHLD, &dsa, NULL);
 
         (void)close(w->conn.fd);
-        if (w->want_pty) {
+        /* Scrub and release all SSH transport keys, session_id, and packet buffers in child. */
+        ssh_conn_cleanup(&w->conn);
+        if (w->in_q != NULL) {
+            ssh_zero_mem(w->in_q, SSH_CHAN_WINDOW_INIT);
+            free(w->in_q);
+            w->in_q = NULL;
+        }
+        if (use_pty) {
             (void)close(pty_m);
             (void)setsid();
             int sfd = open(slave_name, O_RDWR);
@@ -712,6 +726,9 @@ static __attribute__((noinline)) bool spawn_session_child(
         if (chdir(w->acct.home) != 0) {
             (void)chdir("/");
         }
+        if (is_sftp) {
+            _exit(ssh_sftp_server_run(STDIN_FILENO, STDOUT_FILENO));
+        }
         (void)setenv("HOME", w->acct.home, 1);
         (void)setenv("USER", w->acct.name, 1);
         (void)setenv("LOGNAME", w->acct.name, 1);
@@ -738,7 +755,7 @@ static __attribute__((noinline)) bool spawn_session_child(
     }
 
     w->child_pid = pid;
-    if (w->want_pty) {
+    if (use_pty) {
         int fl = fcntl(pty_m, F_GETFL, 0);
 
         if (fl >= 0) (void)fcntl(pty_m, F_SETFL, fl | O_NONBLOCK);
@@ -750,9 +767,11 @@ static __attribute__((noinline)) bool spawn_session_child(
         (void)close(in_p[0]);
         (void)close(out_p[1]);
         (void)close(err_p[1]);
+        int fl0 = fcntl(in_p[1], F_GETFL, 0);
         int fl1 = fcntl(out_p[0], F_GETFL, 0);
         int fl2 = fcntl(err_p[0], F_GETFL, 0);
 
+        if (fl0 >= 0) (void)fcntl(in_p[1], F_SETFL, fl0 | O_NONBLOCK);
         if (fl1 >= 0) (void)fcntl(out_p[0], F_SETFL, fl1 | O_NONBLOCK);
         if (fl2 >= 0) (void)fcntl(err_p[0], F_SETFL, fl2 | O_NONBLOCK);
         w->pty_master = -1;
@@ -781,6 +800,83 @@ static void check_reap_child(struct sshd_worker *w)
             w->child_exit_code = 1;
         }
     }
+}
+
+static void sshd_replenish_local_win(struct sshd_worker *w)
+{
+    size_t used = w->in_q_len - w->in_q_off;
+    uint32_t target = (used < SSH_CHAN_WINDOW_INIT)
+        ? (uint32_t)(SSH_CHAN_WINDOW_INIT - used) : 0U;
+
+    if (target > w->local_win && (target - w->local_win) >= SSH_CHAN_WINDOW_INIT / 2U) {
+        uint32_t add = target - w->local_win;
+        uint8_t wb_buf[16];
+        struct ssh_buf wb;
+
+        ssh_wbuf_init(&wb, wb_buf, sizeof(wb_buf));
+        ssh_put_u8(&wb, SSH_MSG_CHANNEL_WINDOW_ADJUST);
+        ssh_put_u32(&wb, w->peer_chan);
+        ssh_put_u32(&wb, add);
+        if (ssh_conn_send_packet(&w->conn, wb_buf, wb.len, 5000)) {
+            w->local_win += add;
+        }
+    }
+}
+
+static void sshd_drain_in_q(struct sshd_worker *w)
+{
+    if (w->child_in_fd < 0) {
+        w->in_q_off = 0U;
+        w->in_q_len = 0U;
+        sshd_replenish_local_win(w);
+        return;
+    }
+    while (w->in_q_off < w->in_q_len && !sshd_stop_flag) {
+        size_t rem = w->in_q_len - w->in_q_off;
+        size_t chunk = rem > 4096U ? 4096U : rem;
+        bool wrote = false;
+
+        while (chunk > 0U) {
+            ssize_t wr = write(w->child_in_fd, w->in_q + w->in_q_off, chunk);
+
+            if (wr > 0) {
+                w->in_q_off += (size_t)wr;
+                wrote = true;
+                break;
+            }
+            if (wr < 0 && errno == EINTR) {
+                continue;
+            }
+            if (wr < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                /* Halve chunk to fit partial nonblocking pipe space (e.g. 4 KiB VFS pipe). */
+                if (chunk > 1U) {
+                    chunk /= 2U;
+                    continue;
+                }
+                break;
+            }
+            /* Non-transient write error (e.g. EPIPE): close stdin pipe and drop buffered input. */
+            if (w->pty_master < 0) {
+                (void)close(w->child_in_fd);
+                w->child_in_fd = -1;
+            }
+            w->in_q_off = 0U;
+            w->in_q_len = 0U;
+            break;
+        }
+        if (!wrote) {
+            break;
+        }
+    }
+    if (w->in_q_off == w->in_q_len) {
+        w->in_q_off = 0U;
+        w->in_q_len = 0U;
+        if (w->client_eof && w->pty_master < 0 && w->child_in_fd >= 0) {
+            (void)close(w->child_in_fd);
+            w->child_in_fd = -1;
+        }
+    }
+    sshd_replenish_local_win(w);
 }
 
 static __attribute__((noinline)) void run_connection_loop(struct sshd_worker *w)
@@ -824,9 +920,9 @@ static __attribute__((noinline)) void run_connection_loop(struct sshd_worker *w)
             }
         }
 
-        struct pollfd pfds[3];
+        struct pollfd pfds[4];
         nfds_t nfds = 0U;
-        int idx_net = -1, idx_out = -1, idx_err = -1;
+        int idx_net = -1, idx_out = -1, idx_err = -1, idx_in = -1;
 
         idx_net = (int)nfds;
         pfds[nfds++] = (struct pollfd){.fd = w->conn.fd, .events = POLLIN, .revents = 0};
@@ -837,6 +933,10 @@ static __attribute__((noinline)) void run_connection_loop(struct sshd_worker *w)
         if (w->child_err_fd >= 0 && w->peer_win > 0U) {
             idx_err = (int)nfds;
             pfds[nfds++] = (struct pollfd){.fd = w->child_err_fd, .events = POLLIN, .revents = 0};
+        }
+        if (w->child_in_fd >= 0 && w->in_q_off < w->in_q_len) {
+            idx_in = (int)nfds;
+            pfds[nfds++] = (struct pollfd){.fd = w->child_in_fd, .events = POLLOUT, .revents = 0};
         }
 
         int pr = poll(pfds, nfds, 100);
@@ -850,6 +950,9 @@ static __attribute__((noinline)) void run_connection_loop(struct sshd_worker *w)
                 break;
             }
             continue;
+        }
+        if (idx_in >= 0 && (pfds[idx_in].revents & (POLLOUT | POLLHUP | POLLERR)) != 0) {
+            sshd_drain_in_q(w);
         }
         if (idx_out >= 0 && w->peer_win > 0U && (pfds[idx_out].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
             size_t want = sizeof(w->io_tmp);
@@ -994,10 +1097,16 @@ static __attribute__((noinline)) void run_connection_loop(struct sshd_worker *w)
                         req_ok = true;
                     }
                 } else if (strcmp(rtype, "shell") == 0 && w->child_pid <= 0) {
-                    req_ok = spawn_session_child(w, NULL);
+                    req_ok = spawn_session_child(w, NULL, false);
                 } else if (strcmp(rtype, "exec") == 0 && w->child_pid <= 0) {
                     if (ssh_get_cstr_copy(&rb, (char *)w->io_tmp, sizeof(w->io_tmp))) {
-                        req_ok = spawn_session_child(w, (const char *)w->io_tmp);
+                        req_ok = spawn_session_child(w, (const char *)w->io_tmp, false);
+                    }
+                } else if (strcmp(rtype, "subsystem") == 0 && w->child_pid <= 0 && !w->want_pty) {
+                    char subsys[32];
+
+                    if (ssh_get_cstr_copy(&rb, subsys, sizeof(subsys)) && strcmp(subsys, "sftp") == 0) {
+                        req_ok = spawn_session_child(w, NULL, true);
                     }
                 }
                 if (want_reply) {
@@ -1021,53 +1130,40 @@ static __attribute__((noinline)) void run_connection_loop(struct sshd_worker *w)
                 size_t dl = 0U;
 
                 if (ssh_get_u32(&rb, &rcpt) && ssh_get_str(&rb, &dp, &dl) && rcpt == w->local_chan) {
-                    if (w->child_in_fd >= 0 && dl > 0U) {
-                        size_t off = 0U;
-
-                        while (off < dl && !sshd_stop_flag) {
-                            ssize_t wr = write(w->child_in_fd, dp + off, dl - off);
-
-                            if (wr < 0) {
-                                if (errno == EINTR) continue;
-                                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                                    struct pollfd wpfd = {.fd = w->child_in_fd, .events = POLLOUT, .revents = 0};
-
-                                    if (poll(&wpfd, 1U, 1000) > 0 && (wpfd.revents & POLLOUT) != 0) {
-                                        continue;
-                                    }
-                                }
-                                break;
-                            }
-                            if (wr == 0) break;
-                            off += (size_t)wr;
-                        }
-                    }
                     if (w->local_win >= (uint32_t)dl) {
                         w->local_win -= (uint32_t)dl;
                     } else {
                         w->local_win = 0U;
                     }
-                    if (w->local_win < SSH_CHAN_WINDOW_INIT / 2U) {
-                        uint32_t add = SSH_CHAN_WINDOW_INIT - w->local_win;
-                        uint8_t wb_buf[16];
-                        struct ssh_buf wb;
-
-                        ssh_wbuf_init(&wb, wb_buf, sizeof(wb_buf));
-                        ssh_put_u8(&wb, SSH_MSG_CHANNEL_WINDOW_ADJUST);
-                        ssh_put_u32(&wb, w->peer_chan);
-                        ssh_put_u32(&wb, add);
-                        if (ssh_conn_send_packet(&w->conn, wb_buf, wb.len, 5000)) {
-                            w->local_win += add;
+                    if (w->child_in_fd >= 0 && dl > 0U && w->in_q != NULL) {
+                        if (w->in_q_off > 0U && w->in_q_len > w->in_q_off) {
+                            memmove(w->in_q, w->in_q + w->in_q_off, w->in_q_len - w->in_q_off);
+                            w->in_q_len -= w->in_q_off;
+                            w->in_q_off = 0U;
+                        } else if (w->in_q_off == w->in_q_len) {
+                            w->in_q_off = 0U;
+                            w->in_q_len = 0U;
                         }
+                        if (dl > SSH_CHAN_WINDOW_INIT - w->in_q_len) {
+                            /* Peer violated our advertised local_win */
+                            break;
+                        }
+                        memcpy(w->in_q + w->in_q_len, dp, dl);
+                        w->in_q_len += dl;
+                        sshd_drain_in_q(w);
+                    } else {
+                        sshd_replenish_local_win(w);
                     }
                 }
             } else if (mt == SSH_MSG_CHANNEL_EOF && w->chan_open) {
                 uint32_t rcpt = 0U;
 
-                if (ssh_get_u32(&rb, &rcpt) && rcpt == w->local_chan
-                    && w->pty_master < 0 && w->child_in_fd >= 0) {
-                    (void)close(w->child_in_fd);
-                    w->child_in_fd = -1;
+                if (ssh_get_u32(&rb, &rcpt) && rcpt == w->local_chan) {
+                    w->client_eof = true;
+                    if (w->in_q_off == w->in_q_len && w->pty_master < 0 && w->child_in_fd >= 0) {
+                        (void)close(w->child_in_fd);
+                        w->child_in_fd = -1;
+                    }
                 }
             } else if (mt == SSH_MSG_CHANNEL_CLOSE && w->chan_open) {
                 uint32_t rcpt = 0U;
@@ -1100,9 +1196,11 @@ static __attribute__((noinline)) int run_session_worker(int client_fd, struct ss
     w->child_out_fd = -1;
     w->child_err_fd = -1;
     w->child_pid = -1;
+    w->in_q = (uint8_t *)malloc(SSH_CHAN_WINDOW_INIT);
 
-    if (!ssh_conn_init(&w->conn, client_fd, true)) {
+    if (w->in_q == NULL || !ssh_conn_init(&w->conn, client_fd, true)) {
         ssh_zero_mem(cfg->host_sk, sizeof(cfg->host_sk));
+        free(w->in_q);
         free(w);
         (void)close(client_fd);
         return 1;
@@ -1133,6 +1231,10 @@ static __attribute__((noinline)) int run_session_worker(int client_fd, struct ss
         while (waitpid(w->child_pid, &st, 0) < 0 && errno == EINTR) {}
     }
     ssh_conn_cleanup(&w->conn);
+    if (w->in_q != NULL) {
+        ssh_zero_mem(w->in_q, SSH_CHAN_WINDOW_INIT);
+        free(w->in_q);
+    }
     (void)close(client_fd);
     free(w);
     return 0;

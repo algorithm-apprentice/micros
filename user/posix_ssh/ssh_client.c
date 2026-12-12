@@ -1,4 +1,5 @@
 #include "user/posix_ssh/ssh_proto.h"
+#include "user/posix_ssh/ssh_sftp.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -14,12 +15,6 @@
 #include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
-
-enum {
-    SSH_CLI_STRICT_ACCEPT_NEW = 0,
-    SSH_CLI_STRICT_YES = 1,
-    SSH_CLI_STRICT_NO = 2,
-};
 
 static volatile sig_atomic_t ssh_cli_stop;
 
@@ -102,7 +97,7 @@ static __attribute__((noinline)) bool check_known_hosts(
 )
 {
     if (kh_path == NULL || strcmp(kh_path, "/dev/null") == 0) {
-        return strict_mode != SSH_CLI_STRICT_YES;
+        return strict_mode != SSH_STRICT_YES;
     }
     char *scratch = (char *)malloc(512U);
 
@@ -158,7 +153,7 @@ static __attribute__((noinline)) bool check_known_hosts(
         free(scratch);
         return false;
     }
-    if (strict_mode == SSH_CLI_STRICT_YES) {
+    if (strict_mode == SSH_STRICT_YES) {
         char fprint[64];
 
         ssh_ed25519_fingerprint(server_pk, fprint);
@@ -170,7 +165,7 @@ static __attribute__((noinline)) bool check_known_hosts(
         free(scratch);
         return false;
     }
-    if (strict_mode == SSH_CLI_STRICT_ACCEPT_NEW) {
+    if (strict_mode == SSH_STRICT_ACCEPT_NEW) {
         const char *sl = strrchr(kh_path, '/');
 
         if (sl != NULL && sl > kh_path && (size_t)(sl - kh_path) < 400U) {
@@ -738,23 +733,183 @@ static __attribute__((noinline)) int run_client_session(
     return exit_status;
 }
 
+void ssh_client_opts_init(struct ssh_client_opts *o)
+{
+    memset(o, 0, sizeof(*o));
+    o->port = 22U;
+    o->timeout_s = 20U;
+    o->family = AF_UNSPEC;
+    o->strict_mode = SSH_STRICT_ACCEPT_NEW;
+    o->allow_password = true;
+}
+
+bool ssh_client_parse_opt_o(const char *prog, const char *opt, struct ssh_client_opts *o)
+{
+    if (strncmp(opt, "StrictHostKeyChecking=", 22U) == 0) {
+        const char *v = opt + 22U;
+
+        if (strcmp(v, "no") == 0) o->strict_mode = SSH_STRICT_NO;
+        else if (strcmp(v, "yes") == 0) o->strict_mode = SSH_STRICT_YES;
+        else if (strcmp(v, "accept-new") == 0) o->strict_mode = SSH_STRICT_ACCEPT_NEW;
+        else {
+            (void)fprintf(stderr, "%s: bad StrictHostKeyChecking value '%s'\n", prog, v);
+            return false;
+        }
+    } else if (strncmp(opt, "UserKnownHostsFile=", 19U) == 0) {
+        o->kh_path = opt + 19U;
+    } else if (strncmp(opt, "BatchMode=", 10U) == 0) {
+        const char *v = opt + 10U;
+
+        if (strcmp(v, "yes") == 0) o->batch_mode = true;
+        else if (strcmp(v, "no") == 0) o->batch_mode = false;
+        else {
+            (void)fprintf(stderr, "%s: bad BatchMode value '%s'\n", prog, v);
+            return false;
+        }
+    } else if (strncmp(opt, "PasswordAuthentication=", 23U) == 0) {
+        const char *v = opt + 23U;
+
+        if (strcmp(v, "yes") == 0) o->allow_password = true;
+        else if (strcmp(v, "no") == 0) o->allow_password = false;
+        else {
+            (void)fprintf(stderr, "%s: bad PasswordAuthentication value '%s'\n", prog, v);
+            return false;
+        }
+    } else if (strncmp(opt, "ConnectTimeout=", 15U) == 0) {
+        if (!cli_parse_u32(opt + 15U, &o->timeout_s) || o->timeout_s == 0U || o->timeout_s > 600U) {
+            (void)fprintf(stderr, "%s: invalid ConnectTimeout\n", prog);
+            return false;
+        }
+    } else {
+        (void)fprintf(stderr, "%s: unsupported -o option '%s'\n", prog, opt);
+        return false;
+    }
+    return true;
+}
+
+bool ssh_client_connect_and_auth(
+    const char *prog,
+    const struct ssh_client_opts *o,
+    const char *user_host,
+    struct ssh_conn **conn_out,
+    int *sock_out
+)
+{
+    char user_buf[64], host_buf[160];
+    const char *at = strchr(user_host, '@');
+
+    if (at != NULL) {
+        size_t ul = (size_t)(at - user_host);
+
+        if (ul == 0U || ul >= sizeof(user_buf)) {
+            (void)fprintf(stderr, "%s: invalid username\n", prog);
+            return false;
+        }
+        memcpy(user_buf, user_host, ul);
+        user_buf[ul] = '\0';
+        (void)snprintf(host_buf, sizeof(host_buf), "%s", at + 1);
+    } else {
+        (void)snprintf(host_buf, sizeof(host_buf), "%s", user_host);
+        if (o->opt_user != NULL && o->opt_user[0] != '\0') {
+            (void)snprintf(user_buf, sizeof(user_buf), "%s", o->opt_user);
+        } else {
+            const char *eu = getenv("USER");
+
+            if (eu != NULL && eu[0] != '\0') {
+                (void)snprintf(user_buf, sizeof(user_buf), "%s", eu);
+            } else {
+                struct passwd *pw = getpwuid(getuid());
+
+                (void)snprintf(user_buf, sizeof(user_buf), "%s",
+                    (pw != NULL && pw->pw_name != NULL) ? pw->pw_name : "root");
+            }
+        }
+    }
+    if (host_buf[0] == '\0') {
+        (void)fprintf(stderr, "%s: empty hostname\n", prog);
+        return false;
+    }
+
+    const char *home = getenv("HOME");
+
+    if (home == NULL || home[0] == '\0') {
+        struct passwd *pw = getpwuid(getuid());
+
+        home = (pw != NULL && pw->pw_dir != NULL && pw->pw_dir[0] != '\0') ? pw->pw_dir : "/";
+    }
+    const char *hprefix = (strcmp(home, "/") == 0) ? "" : home;
+    char *def_paths = (char *)malloc(512U);
+
+    if (def_paths == NULL) return false;
+    const char *keyfile = o->keyfile;
+    const char *kh_path = o->kh_path;
+
+    if (keyfile == NULL) {
+        (void)snprintf(def_paths, 256U, "%s/.ssh/id_ed25519", hprefix);
+        keyfile = def_paths;
+    }
+    if (kh_path == NULL) {
+        (void)snprintf(def_paths + 256U, 256U, "%s/.ssh/known_hosts", hprefix);
+        kh_path = def_paths + 256U;
+    }
+
+    int sock = connect_tcp(host_buf, (uint16_t)o->port, o->family);
+
+    if (sock < 0) {
+        free(def_paths);
+        (void)fprintf(stderr, "%s: connect to %s port %u failed\n", prog, host_buf, (unsigned)o->port);
+        return false;
+    }
+
+    struct ssh_conn *conn = (struct ssh_conn *)calloc(1U, sizeof(*conn));
+
+    if (conn == NULL || !ssh_conn_init(conn, sock, false)) {
+        free(conn);
+        free(def_paths);
+        (void)close(sock);
+        return false;
+    }
+    int timeout_ms = (int)(o->timeout_s * 1000U);
+    uint8_t server_pk[32];
+
+    conn->stop_flag = &ssh_cli_stop;
+    ssh_cli_stop = 0;
+
+    if (o->verbose) (void)fprintf(stderr, "%s: connected to %s:%u\n", prog, host_buf, (unsigned)o->port);
+    if (!ssh_conn_exchange_banners(conn, timeout_ms)
+        || !ssh_conn_kex_client(conn, server_pk, timeout_ms)) {
+        (void)fprintf(stderr, "%s: key exchange failed\n", prog);
+        goto fail;
+    }
+    if (!check_known_hosts(kh_path, host_buf, (uint16_t)o->port, server_pk, o->strict_mode, o->quiet)) {
+        ssh_conn_send_disconnect(conn, SSH_DISCONNECT_KEY_EXCHANGE_FAILED, "host key rejected");
+        goto fail;
+    }
+    if (!client_authenticate(conn, user_buf, host_buf, keyfile, o->allow_password, o->batch_mode, timeout_ms)) {
+        (void)fprintf(stderr, "%s: permission denied (%s@%s)\n", prog, user_buf, host_buf);
+        goto fail;
+    }
+    free(def_paths);
+    *conn_out = conn;
+    *sock_out = sock;
+    return true;
+
+fail:
+    ssh_conn_cleanup(conn);
+    free(conn);
+    (void)close(sock);
+    free(def_paths);
+    return false;
+}
+
 int ssh_cmd_ssh(int argc, char **argv)
 {
-    uint32_t port_u32 = 22U;
-    uint32_t timeout_s = 20U;
-    int family = AF_UNSPEC;
-    const char *opt_user = NULL;
-    const char *keyfile = NULL;
-    const char *kh_path = NULL;
-    int strict_mode = SSH_CLI_STRICT_ACCEPT_NEW;
-    bool allow_password = true;
-    bool batch_mode = false;
+    struct ssh_client_opts o;
     bool force_pty = false;
     bool disable_pty = false;
-    bool quiet = false;
-    bool verbose = false;
     int pos_idx = argc;
 
+    ssh_client_opts_init(&o);
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--") == 0) {
             pos_idx = i + 1;
@@ -765,66 +920,28 @@ int ssh_cmd_ssh(int argc, char **argv)
             break;
         }
         if (strcmp(argv[i], "-4") == 0) {
-            family = AF_INET;
+            o.family = AF_INET;
         } else if (strcmp(argv[i], "-6") == 0) {
-            family = AF_INET6;
+            o.family = AF_INET6;
         } else if (strcmp(argv[i], "-t") == 0) {
             force_pty = true;
         } else if (strcmp(argv[i], "-T") == 0) {
             disable_pty = true;
         } else if (strcmp(argv[i], "-q") == 0) {
-            quiet = true;
+            o.quiet = true;
         } else if (strcmp(argv[i], "-v") == 0) {
-            verbose = true;
+            o.verbose = true;
         } else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc) {
-            if (!cli_parse_u32(argv[++i], &port_u32) || port_u32 == 0U || port_u32 > 65535U) {
+            if (!cli_parse_u32(argv[++i], &o.port) || o.port == 0U || o.port > 65535U) {
                 (void)fprintf(stderr, "ssh: invalid port\n");
                 return 255;
             }
         } else if (strcmp(argv[i], "-l") == 0 && i + 1 < argc) {
-            opt_user = argv[++i];
+            o.opt_user = argv[++i];
         } else if (strcmp(argv[i], "-i") == 0 && i + 1 < argc) {
-            keyfile = argv[++i];
+            o.keyfile = argv[++i];
         } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
-            const char *opt = argv[++i];
-
-            if (strncmp(opt, "StrictHostKeyChecking=", 22U) == 0) {
-                const char *v = opt + 22U;
-
-                if (strcmp(v, "no") == 0) strict_mode = SSH_CLI_STRICT_NO;
-                else if (strcmp(v, "yes") == 0) strict_mode = SSH_CLI_STRICT_YES;
-                else if (strcmp(v, "accept-new") == 0) strict_mode = SSH_CLI_STRICT_ACCEPT_NEW;
-                else {
-                    (void)fprintf(stderr, "ssh: bad StrictHostKeyChecking value '%s'\n", v);
-                    return 255;
-                }
-            } else if (strncmp(opt, "UserKnownHostsFile=", 19U) == 0) {
-                kh_path = opt + 19U;
-            } else if (strncmp(opt, "BatchMode=", 10U) == 0) {
-                const char *v = opt + 10U;
-
-                if (strcmp(v, "yes") == 0) batch_mode = true;
-                else if (strcmp(v, "no") == 0) batch_mode = false;
-                else {
-                    (void)fprintf(stderr, "ssh: bad BatchMode value '%s'\n", v);
-                    return 255;
-                }
-            } else if (strncmp(opt, "PasswordAuthentication=", 23U) == 0) {
-                const char *v = opt + 23U;
-
-                if (strcmp(v, "yes") == 0) allow_password = true;
-                else if (strcmp(v, "no") == 0) allow_password = false;
-                else {
-                    (void)fprintf(stderr, "ssh: bad PasswordAuthentication value '%s'\n", v);
-                    return 255;
-                }
-            } else if (strncmp(opt, "ConnectTimeout=", 15U) == 0) {
-                if (!cli_parse_u32(opt + 15U, &timeout_s) || timeout_s == 0U || timeout_s > 600U) {
-                    (void)fprintf(stderr, "ssh: invalid ConnectTimeout\n");
-                    return 255;
-                }
-            } else {
-                (void)fprintf(stderr, "ssh: unsupported -o option '%s'\n", opt);
+            if (!ssh_client_parse_opt_o("ssh", argv[++i], &o)) {
                 return 255;
             }
         } else {
@@ -840,57 +957,7 @@ int ssh_cmd_ssh(int argc, char **argv)
         return 255;
     }
 
-    char user_buf[64], host_buf[160];
     const char *dest = argv[pos_idx++];
-    const char *at = strchr(dest, '@');
-
-    if (at != NULL) {
-        size_t ul = (size_t)(at - dest);
-
-        if (ul == 0U || ul >= sizeof(user_buf)) {
-            (void)fprintf(stderr, "ssh: invalid username\n");
-            return 255;
-        }
-        memcpy(user_buf, dest, ul);
-        user_buf[ul] = '\0';
-        (void)snprintf(host_buf, sizeof(host_buf), "%s", at + 1);
-    } else {
-        (void)snprintf(host_buf, sizeof(host_buf), "%s", dest);
-        if (opt_user != NULL && opt_user[0] != '\0') {
-            (void)snprintf(user_buf, sizeof(user_buf), "%s", opt_user);
-        } else {
-            const char *eu = getenv("USER");
-
-            if (eu != NULL && eu[0] != '\0') {
-                (void)snprintf(user_buf, sizeof(user_buf), "%s", eu);
-            } else {
-                struct passwd *pw = getpwuid(getuid());
-
-                (void)snprintf(user_buf, sizeof(user_buf), "%s", (pw != NULL && pw->pw_name != NULL) ? pw->pw_name : "root");
-            }
-        }
-    }
-
-    const char *home = getenv("HOME");
-
-    if (home == NULL || home[0] == '\0') {
-        struct passwd *pw = getpwuid(getuid());
-
-        home = (pw != NULL && pw->pw_dir != NULL && pw->pw_dir[0] != '\0') ? pw->pw_dir : "/";
-    }
-    const char *hprefix = (strcmp(home, "/") == 0) ? "" : home;
-    char *def_paths = (char *)malloc(512U);
-
-    if (def_paths == NULL) return 255;
-    if (keyfile == NULL) {
-        (void)snprintf(def_paths, 256U, "%s/.ssh/id_ed25519", hprefix);
-        keyfile = def_paths;
-    }
-    if (kh_path == NULL) {
-        (void)snprintf(def_paths + 256U, 256U, "%s/.ssh/known_hosts", hprefix);
-        kh_path = def_paths + 256U;
-    }
-
     char *remote_cmd = NULL;
 
     if (pos_idx < argc) {
@@ -901,7 +968,6 @@ int ssh_cmd_ssh(int argc, char **argv)
         }
         remote_cmd = (char *)malloc(total + 1U);
         if (remote_cmd == NULL) {
-            free(def_paths);
             return 255;
         }
         size_t p = 0U;
@@ -916,25 +982,6 @@ int ssh_cmd_ssh(int argc, char **argv)
         remote_cmd[p] = '\0';
     }
 
-    int sock = connect_tcp(host_buf, (uint16_t)port_u32, family);
-
-    if (sock < 0) {
-        free(remote_cmd);
-        free(def_paths);
-        (void)fprintf(stderr, "ssh: connect to %s port %u failed\n", host_buf, (unsigned)port_u32);
-        return 255;
-    }
-
-    struct ssh_conn *conn = (struct ssh_conn *)calloc(1U, sizeof(*conn));
-
-    if (conn == NULL || !ssh_conn_init(conn, sock, false)) {
-        free(conn);
-        free(remote_cmd);
-        free(def_paths);
-        (void)close(sock);
-        return 255;
-    }
-
     struct sigaction old_pipe, ign_pipe;
     bool pipe_saved = false;
 
@@ -943,41 +990,21 @@ int ssh_cmd_ssh(int argc, char **argv)
     (void)sigemptyset(&ign_pipe.sa_mask);
     pipe_saved = (sigaction(SIGPIPE, &ign_pipe, &old_pipe) == 0);
 
-    int timeout_ms = (int)(timeout_s * 1000U);
-    uint8_t server_pk[32];
+    struct ssh_conn *conn = NULL;
+    int sock = -1;
     int rc = 255;
 
-    conn->stop_flag = &ssh_cli_stop;
-    ssh_cli_stop = 0;
+    if (ssh_client_connect_and_auth("ssh", &o, dest, &conn, &sock)) {
+        bool want_pty = !disable_pty && (force_pty || (remote_cmd == NULL && isatty(STDIN_FILENO)));
 
-    if (verbose) (void)fprintf(stderr, "ssh: connected to %s:%u\n", host_buf, (unsigned)port_u32);
-    if (!ssh_conn_exchange_banners(conn, timeout_ms)
-        || !ssh_conn_kex_client(conn, server_pk, timeout_ms)) {
-        (void)fprintf(stderr, "ssh: key exchange failed\n");
-        goto done;
+        rc = run_client_session(conn, remote_cmd, want_pty, (int)(o.timeout_s * 1000U));
+        if (o.verbose) (void)fprintf(stderr, "ssh: session exit=%d\n", rc);
+        ssh_conn_cleanup(conn);
+        free(conn);
+        (void)close(sock);
     }
-    if (verbose) (void)fprintf(stderr, "ssh: kex complete\n");
-    if (!check_known_hosts(kh_path, host_buf, (uint16_t)port_u32, server_pk, strict_mode, quiet)) {
-        ssh_conn_send_disconnect(conn, SSH_DISCONNECT_KEY_EXCHANGE_FAILED, "host key rejected");
-        goto done;
-    }
-    if (!client_authenticate(conn, user_buf, host_buf, keyfile, allow_password, batch_mode, timeout_ms)) {
-        (void)fprintf(stderr, "ssh: permission denied (%s@%s)\n", user_buf, host_buf);
-        goto done;
-    }
-    if (verbose) (void)fprintf(stderr, "ssh: authenticated\n");
 
-    bool want_pty = !disable_pty && (force_pty || (remote_cmd == NULL && isatty(STDIN_FILENO)));
-
-    rc = run_client_session(conn, remote_cmd, want_pty, timeout_ms);
-    if (verbose) (void)fprintf(stderr, "ssh: session exit=%d\n", rc);
-
-done:
     if (pipe_saved) (void)sigaction(SIGPIPE, &old_pipe, NULL);
-    ssh_conn_cleanup(conn);
-    free(conn);
-    (void)close(sock);
     free(remote_cmd);
-    free(def_paths);
     return rc;
 }
