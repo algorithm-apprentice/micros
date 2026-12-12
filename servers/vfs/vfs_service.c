@@ -703,6 +703,50 @@ static bool query_control_plane(
     return true;
 }
 
+static bool query_net_info(
+    void *context,
+    struct micros_net_info_snapshot *out
+)
+{
+    const struct vfs_service_runtime *runtime = context;
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct micros_ipc_message msg;
+    bool ok;
+
+    if (runtime == NULL || out == NULL || runtime->endpoints.net == 0U) {
+        return false;
+    }
+    runtime_clear_bytes(out, sizeof(*out));
+    if (
+        micros_runtime_grant_create(
+            runtime->endpoints.net,
+            (uintptr_t)out,
+            sizeof(*out),
+            MICROS_GRANT_PERMISSION_WRITE,
+            &grant
+        ) != MICROS_SYSCALL_ABI_OK
+        || grant == MICROS_GRANT_NONE
+    ) {
+        return false;
+    }
+    runtime_clear_bytes(&msg, sizeof(msg));
+    msg.type = MICROS_NET_MESSAGE_INFO;
+    cp_write_u32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+    cp_write_u32_le(&msg.payload[4], grant);
+    cp_write_u32_le(&msg.payload[8], (uint32_t)sizeof(*out));
+
+    ok = micros_runtime_call(runtime->endpoints.net, &msg) == MICROS_SYSCALL_ABI_OK
+        && msg.source == runtime->endpoints.net
+        && msg.type == MICROS_NET_MESSAGE_RESULT
+        && msg.reply_token == 0U
+        && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION
+        && (int32_t)cp_read_u32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->socket_count <= MICROS_NET_SOCKET_CAPACITY;
+    (void)micros_runtime_grant_revoke(grant);
+    return ok;
+}
+
 void micros_service_main(void)
 {
     struct vfs_service_runtime runtime;
@@ -723,6 +767,7 @@ void micros_service_main(void)
         .vm_populate_shared = vm_populate_shared,
         .net_call = net_call,
         .query_control_plane = query_control_plane,
+        .query_net_info = query_net_info,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,

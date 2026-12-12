@@ -3,11 +3,12 @@
 #include "lib/vfs/vfs_protocol.h"
 
 enum {
-    VFS_VIRTUAL_TEXT_CAP = 1536,
+    VFS_VIRTUAL_TEXT_CAP = 4096,
     VFS_VIRTUAL_CHUNK_CAP = 256,
 };
 
 static char vfs_virtual_text_buf[VFS_VIRTUAL_TEXT_CAP];
+static struct micros_net_info_snapshot vfs_net_info_scratch;
 
 enum virt_walk_state {
     VWS_ROOT = 0,
@@ -15,6 +16,7 @@ enum virt_walk_state {
     VWS_DEV_PTS_DIR,
     VWS_CHARDEV,
     VWS_PROC_DIR,
+    VWS_PROC_NET_DIR,
     VWS_PROC_FILE,
     VWS_PROC_SELF,
     VWS_PROC_PID_DIR,
@@ -229,6 +231,14 @@ static uint16_t match_proc_static_file(const uint8_t *comp, size_t clen)
     return 0;
 }
 
+static uint16_t match_proc_net_file(const uint8_t *comp, size_t clen)
+{
+    if (bytes_eq_lit(comp, clen, "dev")) return MICROS_VFS_VIRT_PROC_NET_DEV;
+    if (bytes_eq_lit(comp, clen, "tcp")) return MICROS_VFS_VIRT_PROC_NET_TCP;
+    if (bytes_eq_lit(comp, clen, "udp")) return MICROS_VFS_VIRT_PROC_NET_UDP;
+    return 0;
+}
+
 static bool resolve_anchor(
     const struct micros_vfs_state *state,
     size_t process_slot,
@@ -285,6 +295,10 @@ static bool resolve_anchor(
         }
         if (df->special == MICROS_VFS_VIRT_PROC_DIR) {
             *st_out = VWS_PROC_DIR;
+            return true;
+        }
+        if (df->special == MICROS_VFS_VIRT_PROC_NET_DIR) {
+            *st_out = VWS_PROC_NET_DIR;
             return true;
         }
         return false;
@@ -437,6 +451,10 @@ static void parse_virtual_path(
                 }
                 break;
             }
+            if (bytes_eq_lit(comp, clen, "net")) {
+                st = VWS_PROC_NET_DIR;
+                break;
+            }
             if (bytes_eq_lit(comp, clen, "self")) {
                 bool live_self = state != NULL
                     && process_slot < MICROS_VFS_PROCESS_CAPACITY
@@ -468,6 +486,27 @@ static void parse_virtual_path(
                     st = VWS_PROC_PID_DIR;
                     break;
                 }
+            }
+            out->is_virtual = true;
+            out->error = MICROS_VFS_RESULT_NOT_FOUND;
+            return;
+        case VWS_PROC_NET_DIR:
+            if (bytes_eq_lit(comp, clen, ".")) {
+                break;
+            }
+            if (bytes_eq_lit(comp, clen, "..")) {
+                st = VWS_PROC_DIR;
+                break;
+            }
+            node_id = match_proc_net_file(comp, clen);
+            if (node_id != 0) {
+                st = VWS_PROC_FILE;
+                if (has_slash_after || has_more) {
+                    out->is_virtual = true;
+                    out->error = MICROS_VFS_RESULT_NOT_DIRECTORY;
+                    return;
+                }
+                break;
             }
             out->is_virtual = true;
             out->error = MICROS_VFS_RESULT_NOT_FOUND;
@@ -531,6 +570,12 @@ static void parse_virtual_path(
         out->error = MICROS_VFS_RESULT_OK;
         out->kind = MICROS_VFS_OBJECT_VIRTUAL;
         out->special = MICROS_VFS_VIRT_PROC_DIR;
+        return;
+    case VWS_PROC_NET_DIR:
+        out->is_virtual = true;
+        out->error = MICROS_VFS_RESULT_OK;
+        out->kind = MICROS_VFS_OBJECT_VIRTUAL;
+        out->special = MICROS_VFS_VIRT_PROC_NET_DIR;
         return;
     case VWS_PROC_FILE:
         out->is_virtual = true;
@@ -596,7 +641,8 @@ bool vfs_virtual_path_is_dir(
     return vp.virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR
         || vp.special == MICROS_VFS_VIRT_DEV_DIR
         || vp.special == MICROS_VFS_VIRT_DEV_PTS_DIR
-        || vp.special == MICROS_VFS_VIRT_PROC_DIR;
+        || vp.special == MICROS_VFS_VIRT_PROC_DIR
+        || vp.special == MICROS_VFS_VIRT_PROC_NET_DIR;
 }
 
 bool vfs_virtual_open_file_is_dir(const struct micros_vfs_open_file *file)
@@ -612,7 +658,8 @@ bool vfs_virtual_open_file_is_dir(const struct micros_vfs_open_file *file)
     }
     return file->special == MICROS_VFS_VIRT_DEV_DIR
         || file->special == MICROS_VFS_VIRT_DEV_PTS_DIR
-        || file->special == MICROS_VFS_VIRT_PROC_DIR;
+        || file->special == MICROS_VFS_VIRT_PROC_DIR
+        || file->special == MICROS_VFS_VIRT_PROC_NET_DIR;
 }
 
 bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
@@ -637,7 +684,8 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
                     || file->special == MICROS_VFS_VIRT_DEV_PTS_DIR
                     || (file->special >= MICROS_VFS_VIRT_PROC_DIR
                         && file->special <= MICROS_VFS_VIRT_PROC_MEMINFO)
-                    || file->special == MICROS_VFS_VIRT_PROC_SERVICES);
+                    || (file->special >= MICROS_VFS_VIRT_PROC_SERVICES
+                        && file->special <= MICROS_VFS_VIRT_PROC_NET_UDP));
         } else if (
             file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR
             || file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
@@ -687,7 +735,7 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
     if (special == MICROS_VFS_VIRT_PROC_SELF) {
         return MICROS_VFS_MODE_SYMLINK | UINT32_C(0777);
     }
-    if (special == MICROS_VFS_VIRT_PROC_DIR) {
+    if (special == MICROS_VFS_VIRT_PROC_DIR || special == MICROS_VFS_VIRT_PROC_NET_DIR) {
         return MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555);
     }
     return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
@@ -713,6 +761,296 @@ static uint64_t virtual_inode(
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000200) + slot);
     }
     return (UINT64_C(1) << 32) | (UINT64_C(0x7f000000) + (uint64_t)special);
+}
+
+static size_t append_hex_byte(char *dst, size_t cap, size_t pos, uint8_t b)
+{
+    static const char hex[16] = "0123456789abcdef";
+
+    if (pos < cap) dst[pos++] = hex[(b >> 4) & 0xfU];
+    if (pos < cap) dst[pos++] = hex[b & 0xfU];
+    return pos;
+}
+
+static size_t append_mac(char *dst, size_t cap, size_t pos, const uint8_t mac[6])
+{
+    for (size_t i = 0U; i < 6U; ++i) {
+        if (i > 0U) {
+            pos = append_str(dst, cap, pos, ":");
+        }
+        pos = append_hex_byte(dst, cap, pos, mac[i]);
+    }
+    return pos;
+}
+
+static size_t append_ipv4_bytes(char *dst, size_t cap, size_t pos, const uint8_t ip[4])
+{
+    for (size_t i = 0U; i < 4U; ++i) {
+        if (i > 0U) {
+            pos = append_str(dst, cap, pos, ".");
+        }
+        pos = append_u64(dst, cap, pos, ip[i]);
+    }
+    return pos;
+}
+
+static size_t append_ipv4_be(char *dst, size_t cap, size_t pos, uint32_t ip_be)
+{
+    uint8_t b[4] = {
+        (uint8_t)(ip_be & 0xffU),
+        (uint8_t)((ip_be >> 8) & 0xffU),
+        (uint8_t)((ip_be >> 16) & 0xffU),
+        (uint8_t)((ip_be >> 24) & 0xffU),
+    };
+
+    return append_ipv4_bytes(dst, cap, pos, b);
+}
+
+static bool ipv6_is_all_zero(const uint8_t ip[16])
+{
+    for (size_t i = 0U; i < 16U; ++i) {
+        if (ip[i] != 0U) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static size_t append_hex_u16_min(char *dst, size_t cap, size_t pos, uint16_t v)
+{
+    static const char hex[16] = "0123456789abcdef";
+    char tmp[4];
+    size_t n = 0U;
+
+    if (v == 0U) {
+        return append_str(dst, cap, pos, "0");
+    }
+    while (v != 0U && n < 4U) {
+        tmp[n++] = hex[v & 0xfU];
+        v >>= 4;
+    }
+    while (n > 0U && pos < cap) {
+        dst[pos++] = tmp[--n];
+    }
+    return pos;
+}
+
+static size_t append_ipv6(char *dst, size_t cap, size_t pos, const uint8_t ip[16])
+{
+    uint16_t words[8];
+    size_t best_start = 8U;
+    size_t best_len = 0U;
+    size_t cur_start = 8U;
+    size_t cur_len = 0U;
+
+    for (size_t i = 0U; i < 8U; ++i) {
+        words[i] = (uint16_t)(((uint16_t)ip[i * 2U] << 8) | ip[i * 2U + 1U]);
+        if (words[i] == 0U) {
+            if (cur_len == 0U) {
+                cur_start = i;
+            }
+            ++cur_len;
+            if (cur_len > best_len) {
+                best_start = cur_start;
+                best_len = cur_len;
+            }
+        } else {
+            cur_len = 0U;
+        }
+    }
+    if (best_len < 2U) {
+        best_start = 8U;
+        best_len = 0U;
+    }
+    for (size_t i = 0U; i < 8U;) {
+        if (i == best_start) {
+            pos = append_str(dst, cap, pos, "::");
+            i += best_len;
+            continue;
+        }
+        if (i > 0U && i != best_start + best_len) {
+            pos = append_str(dst, cap, pos, ":");
+        }
+        pos = append_hex_u16_min(dst, cap, pos, words[i]);
+        ++i;
+    }
+    return pos;
+}
+
+static const char *tcp_state_label(uint8_t st)
+{
+    switch (st) {
+    case MICROS_TCP_CLOSED: return "CLOSE";
+    case MICROS_TCP_LISTEN: return "LISTEN";
+    case MICROS_TCP_SYN_SENT: return "SYN_SENT";
+    case MICROS_TCP_SYN_RCVD: return "SYN_RECV";
+    case MICROS_TCP_ESTABLISHED: return "ESTABLISHED";
+    case MICROS_TCP_FIN_WAIT_1: return "FIN_WAIT1";
+    case MICROS_TCP_FIN_WAIT_2: return "FIN_WAIT2";
+    case MICROS_TCP_CLOSE_WAIT: return "CLOSE_WAIT";
+    case MICROS_TCP_CLOSING: return "CLOSING";
+    case MICROS_TCP_LAST_ACK: return "LAST_ACK";
+    case MICROS_TCP_TIME_WAIT: return "TIME_WAIT";
+    default: return "UNKNOWN";
+    }
+}
+
+static size_t append_sock_endpoint(
+    char *dst,
+    size_t cap,
+    size_t pos,
+    uint8_t domain,
+    const uint8_t ip[16],
+    uint16_t port
+)
+{
+    if (domain == MICROS_VFS_AF_INET6) {
+        pos = append_str(dst, cap, pos, "[");
+        pos = append_ipv6(dst, cap, pos, ip);
+        pos = append_str(dst, cap, pos, "]:");
+    } else {
+        pos = append_ipv4_bytes(dst, cap, pos, ip);
+        pos = append_str(dst, cap, pos, ":");
+    }
+    return append_u64(dst, cap, pos, port);
+}
+
+static size_t format_proc_net(
+    uint16_t special,
+    const struct micros_vfs_io *io,
+    char *buf,
+    size_t cap
+)
+{
+    size_t pos = 0U;
+    bool has_net = false;
+
+    vfs_zero_bytes(&vfs_net_info_scratch, sizeof(vfs_net_info_scratch));
+    if (io != NULL && io->query_net_info != NULL) {
+        has_net = io->query_net_info(io->context, &vfs_net_info_scratch);
+    }
+
+    if (special == MICROS_VFS_VIRT_PROC_NET_DEV) {
+        pos = append_str(
+            buf, cap, pos,
+            "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
+        );
+        pos = append_str(
+            buf, cap, pos,
+            "lo UP 65536 00:00:00:00:00:00 127.0.0.1 255.0.0.0 0.0.0.0 0.0.0.0 ::1/128 - "
+        );
+        pos = append_u64(buf, cap, pos, has_net ? vfs_net_info_scratch.lo_rx_packets : 0U);
+        pos = append_str(buf, cap, pos, " ");
+        pos = append_u64(buf, cap, pos, has_net ? vfs_net_info_scratch.lo_rx_bytes : 0U);
+        pos = append_str(buf, cap, pos, " 0 ");
+        pos = append_u64(buf, cap, pos, has_net ? vfs_net_info_scratch.lo_tx_packets : 0U);
+        pos = append_str(buf, cap, pos, " ");
+        pos = append_u64(buf, cap, pos, has_net ? vfs_net_info_scratch.lo_tx_bytes : 0U);
+        pos = append_str(buf, cap, pos, "\n");
+
+        if (has_net) {
+            const struct micros_net_info_snapshot *ns = &vfs_net_info_scratch;
+            size_t row_start = pos;
+
+            pos = append_str(buf, cap, pos, "eth0 ");
+            pos = append_str(
+                buf, cap, pos,
+                (ns->flags & MICROS_NET_SNAP_FLAG_LINK_UP) != 0U ? "UP " : "DOWN "
+            );
+            pos = append_u64(buf, cap, pos, ns->mtu != 0U ? ns->mtu : MICROS_NET_MTU_DEFAULT);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_mac(buf, cap, pos, ns->mac);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_ipv4_be(buf, cap, pos, ns->ipv4_be);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_ipv4_be(buf, cap, pos, ns->netmask_be);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_ipv4_be(buf, cap, pos, ns->gateway_v4_be);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_ipv4_be(buf, cap, pos, ns->dns_v4_be);
+            pos = append_str(buf, cap, pos, " ");
+            if (!ipv6_is_all_zero(ns->ipv6_global)) {
+                pos = append_ipv6(buf, cap, pos, ns->ipv6_global);
+                pos = append_str(buf, cap, pos, "/");
+                pos = append_u64(buf, cap, pos, ns->ipv6_prefix_len != 0U ? ns->ipv6_prefix_len : 64U);
+            } else {
+                pos = append_str(buf, cap, pos, "-");
+            }
+            pos = append_str(buf, cap, pos, " ");
+            if (!ipv6_is_all_zero(ns->ipv6_ll)) {
+                pos = append_ipv6(buf, cap, pos, ns->ipv6_ll);
+                pos = append_str(buf, cap, pos, "/64");
+            } else {
+                pos = append_str(buf, cap, pos, "-");
+            }
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_u64(buf, cap, pos, ns->rx_packets);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_u64(buf, cap, pos, ns->rx_bytes);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_u64(buf, cap, pos, ns->rx_drops);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_u64(buf, cap, pos, ns->tx_packets);
+            pos = append_str(buf, cap, pos, " ");
+            pos = append_u64(buf, cap, pos, ns->tx_bytes);
+            if (pos >= cap) {
+                pos = row_start;
+            } else {
+                buf[pos++] = '\n';
+            }
+        }
+        return pos;
+    }
+
+    bool want_tcp = (special == MICROS_VFS_VIRT_PROC_NET_TCP);
+
+    pos = append_str(buf, cap, pos, "proto local remote state rxq txq\n");
+    if (!has_net) {
+        return pos;
+    }
+    uint32_t cnt = vfs_net_info_scratch.socket_count;
+
+    if (cnt > MICROS_NET_SOCKET_CAPACITY) {
+        cnt = MICROS_NET_SOCKET_CAPACITY;
+    }
+    for (uint32_t i = 0U; i < cnt; ++i) {
+        const struct micros_net_socket_info *si = &vfs_net_info_scratch.sockets[i];
+        bool is_tcp = (si->sock_type == MICROS_VFS_SOCK_STREAM);
+        bool is_udp = (si->sock_type == MICROS_VFS_SOCK_DGRAM);
+
+        if ((want_tcp && !is_tcp) || (!want_tcp && !is_udp)) {
+            continue;
+        }
+        size_t row_start = pos;
+
+        if (want_tcp) {
+            pos = append_str(buf, cap, pos, si->domain == MICROS_VFS_AF_INET6 ? "tcp6 " : "tcp ");
+        } else {
+            pos = append_str(buf, cap, pos, si->domain == MICROS_VFS_AF_INET6 ? "udp6 " : "udp ");
+        }
+        pos = append_sock_endpoint(buf, cap, pos, si->domain, si->local_ip, si->local_port);
+        pos = append_str(buf, cap, pos, " ");
+        pos = append_sock_endpoint(buf, cap, pos, si->domain, si->peer_ip, si->peer_port);
+        pos = append_str(buf, cap, pos, " ");
+        if (want_tcp) {
+            pos = append_str(buf, cap, pos, tcp_state_label(si->tcp_state));
+        } else {
+            pos = append_str(
+                buf, cap, pos,
+                (si->flags & MICROS_NET_SOCK_INFO_CONNECTED) != 0U ? "ESTABLISHED" : "UNCONN"
+            );
+        }
+        pos = append_str(buf, cap, pos, " ");
+        pos = append_u64(buf, cap, pos, si->rx_queue);
+        pos = append_str(buf, cap, pos, " ");
+        pos = append_u64(buf, cap, pos, si->tx_queue);
+        if (pos >= cap) {
+            pos = row_start;
+            break;
+        }
+        buf[pos++] = '\n';
+    }
+    return pos;
 }
 
 static size_t format_virtual_file(
@@ -902,6 +1240,13 @@ static size_t format_virtual_file(
         }
         return pos;
     }
+    if (
+        special == MICROS_VFS_VIRT_PROC_NET_DEV
+        || special == MICROS_VFS_VIRT_PROC_NET_TCP
+        || special == MICROS_VFS_VIRT_PROC_NET_UDP
+    ) {
+        return format_proc_net(special, io, buf, cap);
+    }
     return 0;
 }
 
@@ -970,7 +1315,8 @@ void vfs_virtual_open(
         || (vp.virt_subkind == MICROS_VFS_VIRT_SUB_NONE
             && (vp.special == MICROS_VFS_VIRT_DEV_DIR
                 || vp.special == MICROS_VFS_VIRT_DEV_PTS_DIR
-                || vp.special == MICROS_VFS_VIRT_PROC_DIR));
+                || vp.special == MICROS_VFS_VIRT_PROC_DIR
+                || vp.special == MICROS_VFS_VIRT_PROC_NET_DIR));
 
     if (is_dir && (flags & (MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_TRUNC | MICROS_VFS_OPEN_CREATE)) != 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_IS_DIRECTORY, action);
@@ -1061,7 +1407,8 @@ void vfs_virtual_path_metadata(
             || (vp.virt_subkind == MICROS_VFS_VIRT_SUB_NONE
                 && vp.special != MICROS_VFS_VIRT_DEV_DIR
                 && vp.special != MICROS_VFS_VIRT_DEV_PTS_DIR
-                && vp.special != MICROS_VFS_VIRT_PROC_DIR)
+                && vp.special != MICROS_VFS_VIRT_PROC_DIR
+                && vp.special != MICROS_VFS_VIRT_PROC_NET_DIR)
         ) {
             action->transferred_count = (uint64_t)format_virtual_file(
                 state, vp.virt_subkind, vp.special, vp.proc_endpoint, io,
@@ -1260,6 +1607,18 @@ static bool get_virtual_dirent(
         {"meminfo", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000015)},
         {"self", MICROS_VFS_MODE_SYMLINK | UINT32_C(0777), (UINT64_C(1) << 32) | UINT64_C(0x7f000016)},
         {"services", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000017)},
+        {"net", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000018)},
+    };
+    static const struct {
+        const char *name;
+        uint32_t mode;
+        uint64_t ino;
+    } proc_net_static[] = {
+        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000018)},
+        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
+        {"dev", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000019)},
+        {"tcp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001a)},
+        {"udp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001b)},
     };
 
     if (file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR) {
@@ -1326,6 +1685,15 @@ static bool get_virtual_dirent(
             }
         }
         return false;
+    }
+    if (file->special == MICROS_VFS_VIRT_PROC_NET_DIR) {
+        if (index >= sizeof(proc_net_static) / sizeof(proc_net_static[0])) {
+            return false;
+        }
+        *ino_out = proc_net_static[index].ino;
+        *mode_out = proc_net_static[index].mode;
+        *name_len_out = append_str(name_out, 24, 0, proc_net_static[index].name);
+        return true;
     }
     if (file->special == MICROS_VFS_VIRT_PROC_DIR) {
         size_t static_n = sizeof(proc_static) / sizeof(proc_static[0]);

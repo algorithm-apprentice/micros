@@ -97,6 +97,10 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_MEMINFO = 0x0015,
     MICROS_VFS_VIRT_PROC_SELF = 0x0016,
     MICROS_VFS_VIRT_PROC_SERVICES = 0x0017,
+    MICROS_VFS_VIRT_PROC_NET_DIR = 0x0018,
+    MICROS_VFS_VIRT_PROC_NET_DEV = 0x0019,
+    MICROS_VFS_VIRT_PROC_NET_TCP = 0x001a,
+    MICROS_VFS_VIRT_PROC_NET_UDP = 0x001b,
 };
 
 enum micros_vfs_virt_subkind {
@@ -846,6 +850,9 @@ struct micros_vfs_io {
     bool (*net_call)(void *context, struct micros_ipc_message *message);
     bool (*query_control_plane)(
         void *context, struct micros_vfs_control_plane_status *out
+    );
+    bool (*query_net_info)(
+        void *context, struct micros_net_info_snapshot *out
     );
     void *context;
 };

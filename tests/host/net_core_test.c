@@ -667,6 +667,41 @@ static int test_review_regressions(struct virtual_lan *lan)
     CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], srv3) == MICROS_VFS_RESULT_OK);
     CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], cli2) == MICROS_VFS_RESULT_OK);
     lan_drain(lan);
+
+    /* 4. Live MICROS_NET_MESSAGE_INFO snapshot captures interface config, byte/packet counters, and sockets */
+    uint32_t ls_h = 0U, udp_h = 0U;
+    struct micros_net_addr ls_a = make_v4(0, 0, 0, 0, 8080U);
+    struct micros_net_addr udp_a = make_v4(127, 0, 0, 1, 5353U);
+    struct micros_net_info_snapshot snap;
+
+    CHECK(micros_net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &ls_h)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(&lan->nodes[0], ls_h, &ls_a) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_listen(&lan->nodes[0], ls_h, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &udp_h)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(&lan->nodes[0], udp_h, &udp_a) == MICROS_VFS_RESULT_OK);
+
+    micros_net_fill_info_snapshot(&lan->nodes[0], &snap);
+    CHECK(snap.version == MICROS_NET_PROTOCOL_VERSION);
+    CHECK((snap.flags & MICROS_NET_SNAP_FLAG_LINK_UP) != 0U);
+    CHECK(snap.mtu == MICROS_NET_MTU_DEFAULT);
+    CHECK(snap.rx_packets > 0U && snap.rx_bytes > 0U && snap.tx_packets > 0U && snap.tx_bytes > 0U);
+    bool saw_tcp_listen = false, saw_udp_bound = false;
+    for (uint8_t i = 0; i < snap.socket_count; ++i) {
+        if (snap.sockets[i].sock_type == MICROS_VFS_SOCK_STREAM
+            && snap.sockets[i].tcp_state == MICROS_TCP_LISTEN
+            && snap.sockets[i].local_port == 8080U) {
+            saw_tcp_listen = true;
+        }
+        if (snap.sockets[i].sock_type == MICROS_VFS_SOCK_DGRAM
+            && snap.sockets[i].local_port == 5353U) {
+            saw_udp_bound = true;
+        }
+    }
+    CHECK(saw_tcp_listen && saw_udp_bound);
+    CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], ls_h) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], udp_h) == MICROS_VFS_RESULT_OK);
     return 0;
 }
 

@@ -42,20 +42,6 @@ struct micros_net_addr {
     uint8_t ip[16];    /* IPv4 stored in ip[0..3] network byte order; IPv6 in ip[0..15] */
 };
 
-enum micros_net_tcp_state {
-    MICROS_TCP_CLOSED = 0,
-    MICROS_TCP_LISTEN = 1,
-    MICROS_TCP_SYN_SENT = 2,
-    MICROS_TCP_SYN_RCVD = 3,
-    MICROS_TCP_ESTABLISHED = 4,
-    MICROS_TCP_FIN_WAIT_1 = 5,
-    MICROS_TCP_FIN_WAIT_2 = 6,
-    MICROS_TCP_CLOSE_WAIT = 7,
-    MICROS_TCP_CLOSING = 8,
-    MICROS_TCP_LAST_ACK = 9,
-    MICROS_TCP_TIME_WAIT = 10,
-};
-
 struct micros_net_dgram_meta {
     uint16_t len;
     uint16_t src_family;
@@ -214,9 +200,15 @@ struct micros_net_state {
     uint8_t loop_head;
     uint8_t loop_count;
     bool loop_draining;
-    uint32_t stats_rx_frames;
-    uint32_t stats_tx_frames;
-    uint32_t stats_rx_drops;
+    uint64_t stats_rx_frames;
+    uint64_t stats_rx_bytes;
+    uint64_t stats_tx_frames;
+    uint64_t stats_tx_bytes;
+    uint64_t stats_rx_drops;
+    uint64_t stats_lo_rx_packets;
+    uint64_t stats_lo_rx_bytes;
+    uint64_t stats_lo_tx_packets;
+    uint64_t stats_lo_tx_bytes;
 };
 
 void micros_net_init(
@@ -375,6 +367,11 @@ uint16_t micros_net_socket_poll_mask(
 void micros_net_fill_poll_snapshot(
     const struct micros_net_state *state,
     struct micros_net_poll_snapshot *out
+);
+
+void micros_net_fill_info_snapshot(
+    const struct micros_net_state *state,
+    struct micros_net_info_snapshot *out
 );
 
 #endif

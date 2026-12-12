@@ -152,8 +152,8 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-UT-06` | `/bin/dutils` | `SOM-19` | ADR-0213 | `make`, `vi`, `ex` | `posix-dev-utils` | `test-qemu-posix-dev-utils`, `test-qemu-os-full` |
 | `POSIX-UT-07` | `/bin/c17` | `SOM-19` | ADR-0215, ADR-0221, ADR-0225, ADR-0227 | `c17` | `posix-c17` | `test-qemu-os-full` |
 | `POSIX-UT-08` | `/bin/lyutils` | `SOM-19` | ADR-0216 | `lex`, `yacc` | `posix-lex-yacc` | `test-qemu-os-full` |
-| `POSIX-UT-09` | `/bin/nutils` | `SOM-19` | ADR-0218, ADR-0224 | `ping`, `host`, `nc`, `httpget`, `httpd`, `rlogind` | `posix-net-utils` | `test-qemu-os-full` |
-| `POSIX-UT-10` | `/bin/tutils` | `SOM-19` | ADR-0221, ADR-0226, ADR-0229 | `ar`, `nm`, `strings`, `strip`, `gzip`, `gunzip`, `zcat`, `tar`, `sha256sum`, `base64`, `free`, `reboot`, `poweroff`, `halt` | `posix-tool-utils` | `test-qemu-os-full` |
+| `POSIX-UT-09` | `/bin/nutils` | `SOM-19` | ADR-0218, ADR-0224, ADR-0230 | `ping`, `host`, `nc`, `httpget`, `httpd`, `rlogind`, `ifconfig`, `netstat` | `posix-net-utils` | `test-qemu-os-full` |
+| `POSIX-UT-10` | `/bin/tutils` | `SOM-19` | ADR-0221, ADR-0226, ADR-0229, ADR-0230 | `ar`, `nm`, `strings`, `strip`, `gzip`, `gunzip`, `zcat`, `tar`, `sha256sum`, `base64`, `free`, `reboot`, `poweroff`, `halt`, `top` | `posix-tool-utils` | `test-qemu-os-full` |
 | `POSIX-UT-11` | `/bin/autils` | `SOM-19` | ADR-0222 | `login`, `passwd`, `su`, `useradd`, `userdel`, `groupadd` | `posix-auth-utils` | `test-qemu-os-full` |
 
 ## Not-Yet-Implemented Base, Unclaimed Optional, XSI, Conditional, and Future Surfaces
@@ -167,7 +167,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `COND-01` | `conditionally_inapplicable` | Complex Arithmetic (<complex.h>) | Conditionally optional per ISO C17 __STDC_NO_COMPLEX__ and IEEE Std 1003.1-2024 |
 | `COND-02` | `conditionally_inapplicable` | Strict IEC 60559 Floating-Point Semantics (ISO C Annex F) | Conditionally optional per ISO C17 / IEEE Std 1003.1-2024 when __STDC_IEC_559__ is not defined |
 | `COND-03` | `conditionally_inapplicable` | ISO C11/C17 Threads (<threads.h>) | Conditionally optional per ISO C17 __STDC_NO_THREADS__ (defined as 1); POSIX <pthread.h> is complete |
-| `FUT-01` | `future_platform_extension` | External Physical/VirtIO NIC Packet Driver Beyond Loopback Networking | Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server (ADR-0206, net-control, net-core, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and all 136 POSIX utilities and network daemons via MFS hardlinks (ADR-0207, ADR-0214, ADR-0223, ADR-0224, ADR-0226, ADR-0229, build-os-full-image, test-qemu-os-full) are complete |
+| `FUT-01` | `future_platform_extension` | External Physical/VirtIO NIC Packet Driver Beyond Loopback Networking | Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server (ADR-0206, net-control, net-core, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and all 139 POSIX utilities and network daemons via MFS hardlinks (ADR-0207, ADR-0214, ADR-0223, ADR-0224, ADR-0226, ADR-0229, ADR-0230, build-os-full-image, test-qemu-os-full) are complete |
 
 ## Pure-POSIX Zero-Private-Header Targets
 

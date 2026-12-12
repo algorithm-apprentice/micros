@@ -81,6 +81,9 @@ int nu_cmd_nc(int argc, char **argv);
 int nu_cmd_httpget(int argc, char **argv);
 int nu_cmd_httpd(int argc, char **argv);
 int nu_cmd_rlogind(int argc, char **argv);
+extern const char *nu_proc_net_root;
+int nu_cmd_ifconfig(int argc, char **argv);
+int nu_cmd_netstat(int argc, char **argv);
 
 /* Shared constant-time comparison and secure buffer wipe */
 bool nu_ct_eq(const char *a, const char *b);

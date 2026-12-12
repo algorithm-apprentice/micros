@@ -92,4 +92,77 @@ _Static_assert(
     "micros_net_poll_snapshot must stay compact"
 );
 
+enum micros_net_tcp_state {
+    MICROS_TCP_CLOSED = 0,
+    MICROS_TCP_LISTEN = 1,
+    MICROS_TCP_SYN_SENT = 2,
+    MICROS_TCP_SYN_RCVD = 3,
+    MICROS_TCP_ESTABLISHED = 4,
+    MICROS_TCP_FIN_WAIT_1 = 5,
+    MICROS_TCP_FIN_WAIT_2 = 6,
+    MICROS_TCP_CLOSE_WAIT = 7,
+    MICROS_TCP_CLOSING = 8,
+    MICROS_TCP_LAST_ACK = 9,
+    MICROS_TCP_TIME_WAIT = 10,
+};
+
+#define MICROS_NET_SNAP_FLAG_LINK_UP UINT32_C(0x00000001)
+#define MICROS_NET_SNAP_FLAG_DHCP_BOUND UINT32_C(0x00000002)
+
+#define MICROS_NET_SOCK_INFO_BOUND UINT32_C(0x00000001)
+#define MICROS_NET_SOCK_INFO_LISTENING UINT32_C(0x00000002)
+#define MICROS_NET_SOCK_INFO_CONNECTED UINT32_C(0x00000004)
+#define MICROS_NET_SOCK_INFO_ORPHAN UINT32_C(0x00000008)
+
+struct micros_net_socket_info {
+    uint8_t domain;
+    uint8_t sock_type;
+    uint8_t protocol;
+    uint8_t tcp_state;
+    uint16_t local_port;
+    uint16_t peer_port;
+    uint8_t local_ip[16];
+    uint8_t peer_ip[16];
+    uint16_t rx_queue;
+    uint16_t tx_queue;
+    uint32_t flags;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_socket_info) == 48,
+    "micros_net_socket_info must be 48 bytes"
+);
+
+struct micros_net_info_snapshot {
+    uint32_t version;
+    uint32_t flags;
+    uint32_t mtu;
+    uint32_t ipv4_be;
+    uint32_t netmask_be;
+    uint32_t gateway_v4_be;
+    uint32_t dns_v4_be;
+    uint8_t mac[6];
+    uint8_t ipv6_prefix_len;
+    uint8_t socket_count;
+    uint32_t reserved0;
+    uint8_t ipv6_ll[16];
+    uint8_t ipv6_global[16];
+    uint8_t gateway_v6[16];
+    uint64_t rx_packets;
+    uint64_t rx_bytes;
+    uint64_t rx_drops;
+    uint64_t tx_packets;
+    uint64_t tx_bytes;
+    uint64_t lo_rx_packets;
+    uint64_t lo_rx_bytes;
+    uint64_t lo_tx_packets;
+    uint64_t lo_tx_bytes;
+    struct micros_net_socket_info sockets[MICROS_NET_SOCKET_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_info_snapshot) == 1312,
+    "micros_net_info_snapshot must stay compact and 8-byte aligned"
+);
+
 #endif
