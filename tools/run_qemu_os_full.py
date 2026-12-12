@@ -340,6 +340,22 @@ def run_boot(args, disk, *, boot_number):
                 ("SSH_PTY_OK",),
             ),
             (
+                "scp -P 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=yes -o BatchMode=yes /persist/out.txt alice@127.0.0.1:/home/alice/cp.txt && echo SCP_UP_OK",
+                ("SCP_UP_OK",),
+            ),
+            (
+                "scp -P 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=yes -o BatchMode=yes alice@127.0.0.1:/home/alice/cp.txt /tmp/cp.dl && echo SCP_DN_OK",
+                ("SCP_DN_OK",),
+            ),
+            (
+                "cmp /persist/out.txt /tmp/cp.dl && rm /tmp/cp.dl && echo SCP_CMP_OK",
+                ("SCP_CMP_OK",),
+            ),
+            (
+                'printf "pwd\\nstat cp.txt\\nexit\\n" | sftp -P 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=yes -o BatchMode=yes alice@127.0.0.1 | grep -q \'Remote working directory:\' && echo SFTP1_OK',
+                ("SFTP1_OK",),
+            ),
+            (
                 "kill $(cat /tmp/sshd.pid) && wait && echo SSHD_STOP_OK",
                 ("SSHD_STOP_OK",),
             ),
@@ -367,8 +383,8 @@ def run_boot(args, disk, *, boot_number):
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("144",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "192 2 RUN ps")),
+            ("ls /bin | wc -l", ("146",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "205 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -562,6 +578,22 @@ def run_boot(args, disk, *, boot_number):
                 ("/home/alice", "riscv64"),
             ),
             (
+                'printf "get cp.txt /tmp/sf.dl\\nrm cp.txt\\nexit\\n" | sftp -P 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=yes -o BatchMode=yes alice@127.0.0.1 && echo SFTP2_OK',
+                ("SFTP2_OK",),
+            ),
+            (
+                "cmp /persist/out.txt /tmp/sf.dl && rm /tmp/sf.dl && mkdir /tmp/sd && cp /persist/out.txt /tmp/sd/f && echo SFTP2_CMP_OK",
+                ("SFTP2_CMP_OK",),
+            ),
+            (
+                "scp -r -P 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=yes -o BatchMode=yes /tmp/sd alice@127.0.0.1:/home/alice/sd && echo SCPR_OK",
+                ("SCPR_OK",),
+            ),
+            (
+                "cmp /persist/out.txt /home/alice/sd/f && rm -rf /tmp/sd /home/alice/sd && echo SCPR_CMP_OK",
+                ("SCPR_CMP_OK",),
+            ),
+            (
                 "kill $(cat /tmp/sshd.pid) && wait && echo SSHD2_STOP_OK",
                 ("SSHD2_STOP_OK",),
             ),
@@ -585,8 +617,8 @@ def run_boot(args, disk, *, boot_number):
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("144",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "192 2 RUN ps")),
+            ("ls /bin | wc -l", ("146",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "205 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
