@@ -15,6 +15,7 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_GETDENTS:
     case MICROS_VFS_MESSAGE_MKDIR:
     case MICROS_VFS_MESSAGE_CHDIR:
+    case MICROS_VFS_MESSAGE_CHROOT:
     case MICROS_VFS_MESSAGE_PIPE:
     case MICROS_VFS_MESSAGE_DUP:
     case MICROS_VFS_MESSAGE_DUP2:
@@ -601,6 +602,14 @@ static enum micros_vfs_core_error dispatch_application_request(
         );
     case MICROS_VFS_MESSAGE_CHDIR:
         return vfs_namespace_handle_chdir(
+            state,
+            process_slot,
+            request,
+            io,
+            action
+        );
+    case MICROS_VFS_MESSAGE_CHROOT:
+        return vfs_namespace_handle_chroot(
             state,
             process_slot,
             request,

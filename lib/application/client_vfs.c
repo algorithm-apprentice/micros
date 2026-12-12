@@ -342,6 +342,14 @@ enum micros_application_client_error micros_application_chdir(
     return path_call_at(client, false, 0, path, MICROS_VFS_MESSAGE_CHDIR, 0, 0, 0, result);
 }
 
+enum micros_application_client_error micros_application_chroot(
+    struct micros_application_client *client, const char *path,
+    struct micros_application_vfs_result *result
+)
+{
+    return path_call_at(client, false, 0, path, MICROS_VFS_MESSAGE_CHROOT, 0, 0, 0, result);
+}
+
 enum micros_application_client_error micros_application_mkfifoat(
     struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
     const char *path, uint32_t mode, struct micros_application_vfs_result *result

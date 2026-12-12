@@ -253,7 +253,7 @@ static bool resolve_anchor(
     *ep_out = 0;
     *from_virt_dirfd_out = false;
     if (path[0] == '/') {
-        return true;
+        return !vfs_process_is_chrooted(state, process_slot);
     }
     if (state == NULL || process_slot >= MICROS_VFS_PROCESS_CAPACITY
         || state->processes[process_slot].state != MICROS_VFS_PROCESS_ACTIVE) {
@@ -274,7 +274,8 @@ static bool resolve_anchor(
         const struct micros_vfs_open_file *df = &state->open_files[ref - 1U];
 
         if (df->kind == MICROS_VFS_OBJECT_RAMFS) {
-            return df->vnode == proc->root_vnode;
+            return !vfs_process_is_chrooted(state, process_slot)
+                && df->vnode == proc->root_vnode;
         }
         if (df->kind != MICROS_VFS_OBJECT_VIRTUAL || !vfs_virtual_open_file_is_dir(df)) {
             return false;
@@ -303,7 +304,8 @@ static bool resolve_anchor(
         }
         return false;
     }
-    return proc->working_directory_vnode == proc->root_vnode;
+    return !vfs_process_is_chrooted(state, process_slot)
+        && proc->working_directory_vnode == proc->root_vnode;
 }
 
 static void parse_virtual_path(
@@ -328,9 +330,9 @@ static void parse_virtual_path(
         return;
     }
     if (
-        vfs_console_path_is_selected(path, path_length)
-        || vfs_pty_path_is_selected(path, path_length)
-        || vfs_ctty_path_is_selected(path, path_length)
+        vfs_console_path_selected_for(state, process_slot, path, path_length)
+        || vfs_pty_path_selected_for(state, process_slot, path, path_length)
+        || vfs_ctty_path_selected_for(state, process_slot, path, path_length)
     ) {
         return;
     }

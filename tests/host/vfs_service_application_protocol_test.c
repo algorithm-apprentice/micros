@@ -29,6 +29,7 @@ static bool public_constants_are_exact(void) {
         MICROS_VFS_MESSAGE_GETDENTS == UINT32_C(0x00040005) &&
         MICROS_VFS_MESSAGE_MKDIR == UINT32_C(0x00040006) &&
         MICROS_VFS_MESSAGE_CHDIR == UINT32_C(0x00040007) &&
+        MICROS_VFS_MESSAGE_CHROOT == UINT32_C(0x0004002f) &&
         MICROS_VFS_MESSAGE_RESULT == UINT32_C(0x00040008) &&
         MICROS_VFS_MESSAGE_PM_CONTROL == UINT32_C(0x00040009) &&
         MICROS_VFS_MESSAGE_PM_CONTROL_RESULT == UINT32_C(0x0004000a) &&
@@ -141,6 +142,31 @@ bool vfs_service_application_protocol_run(struct vfs_service_test_context *conte
                 vfs_service_test_read_u32_le(&message.payload[16]) == 3 &&
                 vfs_service_test_read_u32_le(&message.payload[20]) == 4);
     result.mode = 3;
+    EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_ERROR_INVARIANT);
+
+    /* MICROS_VFS_MESSAGE_CHROOT wire protocol: valid decode, reject AT_DIRFD flag, reject reserved bytes, valid reply. */
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_CHROOT);
+    vfs_service_test_write_u32_le(&message.payload[8], 9);
+    vfs_service_test_write_u32_le(&message.payload[12], 6);
+    vfs_service_test_write_u64_le(&message.payload[16], 16);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.type == MICROS_VFS_MESSAGE_CHROOT && request.flags == 0 &&
+                request.grant == 9 && request.path_length == 6 && request.grant_offset == 16 &&
+                request.dirfd == 0);
+    vfs_service_test_write_u32_le(&message.payload[4], MICROS_VFS_PATH_AT_DIRFD);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_MALFORMED);
+    vfs_service_test_write_u32_le(&message.payload[4], 0);
+    message.payload[24] = 1;
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_MALFORMED);
+    message.payload[24] = 0;
+    message.payload[40] = 3;
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_MALFORMED);
+    result = (struct micros_vfs_result_action){
+        .active = true, .reply_token = 2, .request_type = MICROS_VFS_MESSAGE_CHROOT,
+        .result = MICROS_VFS_RESULT_OK,
+    };
+    EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_OK);
+    result.descriptor = 1;
     EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_ERROR_INVARIANT);
 
     /* Decode ADR-0159 VFS requests: UNLINK, RMDIR, MKFIFO, RENAME, LINK, TRUNCATE, FTRUNCATE, FSYNC. */

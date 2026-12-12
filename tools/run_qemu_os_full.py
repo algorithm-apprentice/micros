@@ -403,12 +403,40 @@ def run_boot(args, disk, *, boot_number):
                 "logger -t fbchk -p user.notice SYSLOG_FB1 && grep -q SYSLOG_FB1 /tmp/syslog && rm -f /tmp/syslog && echo SLD_FB_OK",
                 ("SLD_FB_OK",),
             ),
+            (
+                "su alice -c 'ln /etc/shadow /tmp/hl1 2>/dev/null || echo HL_DENY_OK'",
+                ("HL_DENY_OK",),
+            ),
+            (
+                "su alice -c 'ln -s /etc/passwd /tmp/asym && echo x > /tmp/asquat' && sh -c 'cat /tmp/asym 2>/dev/null || echo SYM_DENY_OK'",
+                ("SYM_DENY_OK",),
+            ),
+            (
+                "sh -c 'echo y >> /tmp/asquat' 2>/dev/null || echo REG_DENY_OK; cat /tmp/asquat && rm /tmp/asym /tmp/asquat",
+                ("REG_DENY_OK", "x"),
+            ),
+            (
+                "mkdir -p /persist/jail/bin && ln /bin/putils /persist/jail/bin/pwd && ln /bin/putils /persist/jail/bin/cat && ln /bin/putils /persist/jail/bin/id && echo JAIL_OK > /persist/jail/hi && echo JAIL_SET",
+                ("JAIL_SET",),
+            ),
+            (
+                "ln /bin/sh /persist/jail/bin/sh && ln -s /etc/passwd /persist/jail/esc && chroot /persist/jail /bin/pwd && chroot /persist/jail /bin/cat /hi && chroot --userspec=alice:dev /persist/jail /bin/id -u",
+                ("/", "JAIL_OK", "1000"),
+            ),
+            (
+                "chroot /persist/jail /bin/cat /esc 2>/dev/null || echo CHR_ESC_OK",
+                ("CHR_ESC_OK",),
+            ),
+            (
+                "chroot /persist/jail /bin/cat /proc/version 2>/dev/null || su alice -c 'chroot /persist/jail /bin/pwd 2>/dev/null || echo CHR_ISO_OK'",
+                ("CHR_ISO_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("149",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "223 2 RUN ps")),
+            ("ls /bin | wc -l", ("150",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "245 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -662,12 +690,48 @@ def run_boot(args, disk, *, boot_number):
                 "crontab -u alice -r && su alice -c 'crontab -u root -l 2>/dev/null || echo CT_PERM_OK'",
                 ("CT_PERM_OK",),
             ),
+            (
+                "su alice -c 'ln /etc/passwd /tmp/hl2 2>/dev/null || echo HL2_DENY_OK'",
+                ("HL2_DENY_OK",),
+            ),
+            (
+                "su alice -c 'ln -s /etc/passwd /tmp/asym2 && cat /tmp/asym2 >/dev/null && echo SYM2_SELF_OK'",
+                ("SYM2_SELF_OK",),
+            ),
+            (
+                "cat /tmp/asym2 2>/dev/null || echo SYM2_ROOT_DENY",
+                ("SYM2_ROOT_DENY",),
+            ),
+            (
+                "rm /tmp/asym2 && chroot /persist/jail /bin/pwd && chroot /persist/jail /bin/cat /hi && chroot --userspec=alice:dev /persist/jail /bin/id -g",
+                ("/", "JAIL_OK", "1000"),
+            ),
+            (
+                "echo pwd | chroot /persist/jail",
+                ("/",),
+            ),
+            (
+                "chroot /persist/jail /bin/cat /../etc/passwd 2>/dev/null || echo CHR2_DOTDOT_OK",
+                ("CHR2_DOTDOT_OK",),
+            ),
+            (
+                "chroot /persist/jail /bin/cat /dev/null 2>/dev/null || echo CHR2_DEV_OK",
+                ("CHR2_DEV_OK",),
+            ),
+            (
+                "chroot --userspec=alice /persist/jail /bin/cat /hi && su alice -c 'chroot /persist/jail /bin/pwd 2>/dev/null || echo CHR2_PERM_OK'",
+                ("JAIL_OK", "CHR2_PERM_OK"),
+            ),
+            (
+                "su alice -c 'echo own > /tmp/aown && ln /tmp/aown /tmp/aown2 && cat /tmp/aown2 && rm /tmp/aown /tmp/aown2' && rm -rf /persist/jail",
+                ("own",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("149",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "223 2 RUN ps")),
+            ("ls /bin | wc -l", ("150",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "245 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
@@ -689,7 +753,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=360)
+    parser.add_argument("--timeout", type=int, default=480)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:

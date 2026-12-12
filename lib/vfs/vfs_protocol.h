@@ -97,6 +97,7 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_CLOSE:
     case MICROS_VFS_MESSAGE_MKDIR:
     case MICROS_VFS_MESSAGE_CHDIR:
+    case MICROS_VFS_MESSAGE_CHROOT:
     case MICROS_VFS_MESSAGE_UNMAP_FILE:
     case MICROS_VFS_MESSAGE_UNLINK:
     case MICROS_VFS_MESSAGE_RMDIR:

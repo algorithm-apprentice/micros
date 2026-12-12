@@ -190,6 +190,71 @@ static bool lookup_component(const struct micros_vfs_mfs *mount, uint64_t direct
         || (zero_bytes(message.payload + 40, 8) && decode_node(&wire, reply));
 }
 
+static bool mfs_start_within_root(const struct micros_vfs_mfs *mount,
+                                  uint64_t root_node,
+                                  uint64_t start_node,
+                                  struct micros_vfs_ramfs_response *reply,
+                                  bool *within_out)
+{
+    static const uint8_t dotdot[2] = {'.', '.'};
+    const uint32_t mount_root_encoded = (uint32_t)(MICROS_MFS_ROOT_INODE - 1U);
+    uint64_t cur = start_node;
+    bool held = false;
+
+    *within_out = false;
+    if ((uint32_t)root_node == mount_root_encoded || start_node == root_node) {
+        *within_out = true;
+        return true;
+    }
+    for (size_t depth = 0; depth < MICROS_MFS_INODE_CAPACITY; ++depth) {
+        struct micros_vfs_ramfs_response par = {0};
+
+        if (!lookup_component(mount, cur, dotdot, 2, &par)) {
+            if (held) {
+                (void)put_node(mount, cur, 1);
+            }
+            return false;
+        }
+        if (par.result != MICROS_RAMFS_RESULT_OK) {
+            if (held && !put_node(mount, cur, 1)) {
+                return false;
+            }
+            *reply = par;
+            *within_out = false;
+            return true;
+        }
+        uint64_t next = par.node;
+
+        if (held && !put_node(mount, cur, 1)) {
+            (void)put_node(mount, next, 1);
+            return false;
+        }
+        if (next == root_node) {
+            if (!put_node(mount, next, 1)) {
+                return false;
+            }
+            *within_out = true;
+            return true;
+        }
+        if (next == cur || (uint32_t)next == mount_root_encoded) {
+            if (!put_node(mount, next, 1)) {
+                return false;
+            }
+            *reply = (struct micros_vfs_ramfs_response){.result = MICROS_RAMFS_RESULT_RANGE};
+            *within_out = false;
+            return true;
+        }
+        cur = next;
+        held = true;
+    }
+    if (held && !put_node(mount, cur, 1)) {
+        return false;
+    }
+    *reply = (struct micros_vfs_ramfs_response){.result = MICROS_RAMFS_RESULT_RANGE};
+    *within_out = false;
+    return true;
+}
+
 static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
                             const struct micros_vfs_ramfs_request *request,
                             struct micros_vfs_ramfs_response *reply)
@@ -198,6 +263,7 @@ static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
     const uint8_t *path = request->path;
     uint64_t current = request->start;
     bool held = false;
+    bool within_root = false;
     size_t position = 0;
     size_t end;
 
@@ -206,8 +272,14 @@ static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
         || (path[0] == '/' && current != request->root)) {
         return false;
     }
-    end = request->length - 1;
     *reply = (struct micros_vfs_ramfs_response){0};
+    if (!mfs_start_within_root(mount, request->root, current, reply, &within_root)) {
+        return false;
+    }
+    if (!within_root) {
+        return true;
+    }
+    end = request->length - 1;
     while (position < end) {
         while (position < end && path[position] == '/') {
             ++position;

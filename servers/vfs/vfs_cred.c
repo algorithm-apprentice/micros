@@ -530,8 +530,8 @@ enum micros_vfs_core_error vfs_cred_handle_access(
     }
     use_real = (request->mode & MICROS_VFS_ACCESS_EACCESS) == 0;
     want = request->mode & MICROS_VFS_ACCESS_MODE_MASK;
-    if (vfs_pty_path_is_selected(state->client_page, request->path_length)
-        || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
+    if (vfs_pty_path_selected_for(state, process_slot, state->client_page, request->path_length)
+        || vfs_ctty_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
         vfs_pty_path_metadata(state, process_slot, request, action);
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
@@ -546,7 +546,7 @@ enum micros_vfs_core_error vfs_cred_handle_access(
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+    if (vfs_console_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         result = vfs_cred_check_permission(proc, MICROS_VFS_MODE_CHAR | 0600, 0, 0, want, use_real)
             ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_ACCESS;
@@ -854,8 +854,8 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         tf = ut.flags;
         atime_ns = ut.atime_ns;
         mtime_ns = ut.mtime_ns;
-        if (vfs_pty_path_is_selected(state->client_page, request->path_length)
-            || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
+        if (vfs_pty_path_selected_for(state, process_slot, state->client_page, request->path_length)
+            || vfs_ctty_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
             struct micros_vfs_request stat_probe = *request;
             struct micros_vfs_result_action probe = {0};
 
@@ -869,7 +869,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             target_mode = probe.mode;
             target_uid = probe.uid;
             target_gid = probe.gid;
-        } else if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+        } else if (vfs_console_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             target_mode = MICROS_VFS_MODE_CHAR | 0600;
             target_uid = 0;
