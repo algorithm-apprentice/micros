@@ -117,10 +117,20 @@ int main(void)
         || base.live_processes < 7U
         || base.live_threads < 7U
         || base.current_runnable < 1U
+        || base.total_frames == 0U
+        || base.free_frames == 0U
+        || base.free_frames > base.total_frames
     ) {
         fail_step(7);
     }
-    if (sysinfo(&si) != 0 || si.procs < 7U || si.mem_unit != 4096U) {
+    if (
+        sysinfo(&si) != 0
+        || si.procs < 7U
+        || si.mem_unit != 4096U
+        || si.totalram != (unsigned long)base.total_frames
+        || si.freeram == 0U
+        || si.freeram > si.totalram
+    ) {
         fail_step(8);
     }
 

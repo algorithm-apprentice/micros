@@ -244,3 +244,4 @@ to make the project appear more consistent than it was.
 | [0226](0226-gzip-deflate-and-shell-line-editing.md) | Pure-POSIX RFC 1951/1952 `gzip`/`gunzip`/`zcat` and interactive `/bin/sh` line editing, completion, and history | Accepted |
 | [0227](0227-c17-full-sdk-selfhosting-and-c17-features.md) | Full 79-header real `/usr/include` SDK compatibility, C17 designated initializers/compound literals, and `/bin/c17` self-compilation | Accepted |
 | [0228](0228-live-rs-self-healing-service-supervision.md) | Live self-healing microkernel service supervision (`PM` <-> `RS` crash-recovery bridge, managed `/proc/services`, and `/sbin/service`) | Accepted |
+| [0229](0229-modern-unix-essentials-and-live-memory-telemetry.md) | Modern Unix essentials (`/bin/tar`, `/bin/sha256sum`, `/bin/base64`, `/bin/free`, `/bin/reboot`/`poweroff`/`halt`) and live physical memory telemetry | Accepted |

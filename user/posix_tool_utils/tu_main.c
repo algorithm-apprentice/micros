@@ -109,13 +109,8 @@ void tu_buf_free(struct tu_buf *b)
     b->cap = 0U;
 }
 
-uint8_t *tu_read_file(const char *path, size_t *size_out)
+uint8_t *tu_read_fd(int fd, size_t *size_out)
 {
-    int fd = open(path, O_RDONLY);
-
-    if (fd < 0) {
-        return NULL;
-    }
     struct tu_buf buf = {0};
     uint8_t tmp[256];
 
@@ -124,7 +119,6 @@ uint8_t *tu_read_file(const char *path, size_t *size_out)
 
         if (n < 0) {
             if (errno == EINTR) continue;
-            (void)close(fd);
             tu_buf_free(&buf);
             return NULL;
         }
@@ -132,12 +126,10 @@ uint8_t *tu_read_file(const char *path, size_t *size_out)
             break;
         }
         if (!tu_buf_append(&buf, tmp, (size_t)n)) {
-            (void)close(fd);
             tu_buf_free(&buf);
             return NULL;
         }
     }
-    (void)close(fd);
     if (buf.data == NULL) {
         buf.data = (uint8_t *)malloc(1U);
         if (buf.data == NULL) {
@@ -149,7 +141,24 @@ uint8_t *tu_read_file(const char *path, size_t *size_out)
     return buf.data;
 }
 
-static bool write_all_fd(int fd, const uint8_t *data, size_t len)
+uint8_t *tu_read_file(const char *path, size_t *size_out)
+{
+    int fd = open(path, O_RDONLY);
+
+    if (fd < 0) {
+        return NULL;
+    }
+    uint8_t *data = tu_read_fd(fd, size_out);
+    int saved = data == NULL ? errno : 0;
+
+    (void)close(fd);
+    if (data == NULL) {
+        errno = saved;
+    }
+    return data;
+}
+
+bool tu_write_fd(int fd, const uint8_t *data, size_t len)
 {
     size_t off = 0U;
 
@@ -189,7 +198,7 @@ bool tu_write_file_atomic(const char *path, const uint8_t *data, size_t len, uin
         errno = saved;
         return false;
     }
-    bool ok = write_all_fd(fd, data, len);
+    bool ok = tu_write_fd(fd, data, len);
     int saved_err = ok ? 0 : errno;
 
     if (close(fd) != 0 && ok) {
@@ -563,7 +572,10 @@ int main(int argc, char **argv)
 
     if (strcmp(prog, "tutils") == 0) {
         if (argc < 2) {
-            (void)fprintf(stderr, "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat> [args...]\n");
+            (void)fprintf(
+                stderr,
+                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt> [args...]\n"
+            );
             return 1;
         }
         prog = argv[1];
@@ -577,6 +589,13 @@ int main(int argc, char **argv)
     if (strcmp(prog, "gzip") == 0) return tu_cmd_gzip(argc, argv);
     if (strcmp(prog, "gunzip") == 0) return tu_cmd_gunzip(argc, argv);
     if (strcmp(prog, "zcat") == 0) return tu_cmd_zcat(argc, argv);
+    if (strcmp(prog, "tar") == 0) return tu_cmd_tar(argc, argv);
+    if (strcmp(prog, "sha256sum") == 0) return tu_cmd_sha256sum(argc, argv);
+    if (strcmp(prog, "base64") == 0) return tu_cmd_base64(argc, argv);
+    if (strcmp(prog, "free") == 0) return tu_cmd_free(argc, argv);
+    if (strcmp(prog, "reboot") == 0) return tu_cmd_reboot(argc, argv);
+    if (strcmp(prog, "poweroff") == 0) return tu_cmd_poweroff(argc, argv);
+    if (strcmp(prog, "halt") == 0) return tu_cmd_halt(argc, argv);
     (void)fprintf(stderr, "tutils: unknown applet '%s'\n", prog);
     return 1;
 }

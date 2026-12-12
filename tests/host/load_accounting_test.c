@@ -92,6 +92,10 @@ static bool test_ready_count_and_freshness(void)
         && info.live_processes == 4
         && info.live_threads == 4
         && info.uptime_ns == 1000000ULL
+        && info.total_frames == 0ULL
+        && info.free_frames == 0ULL
+        && offsetof(struct micros_load_info, total_frames) == 96U
+        && offsetof(struct micros_load_info, free_frames) == 104U
     );
 
     /* Unblock 1 thread -> immediate freshness update to 3 */

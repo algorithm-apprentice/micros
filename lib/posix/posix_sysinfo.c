@@ -46,6 +46,8 @@ int sysinfo(struct sysinfo *info)
     info->loads[0] = (unsigned long)li.avg_1m;
     info->loads[1] = (unsigned long)li.avg_5m;
     info->loads[2] = (unsigned long)li.avg_15m;
+    info->totalram = (unsigned long)li.total_frames;
+    info->freeram = (unsigned long)li.free_frames;
     info->procs = li.live_processes > UINT16_MAX
         ? UINT16_MAX : (unsigned short)li.live_processes;
     info->mem_unit = 4096U;
