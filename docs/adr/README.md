@@ -246,3 +246,4 @@ to make the project appear more consistent than it was.
 | [0228](0228-live-rs-self-healing-service-supervision.md) | Live self-healing microkernel service supervision (`PM` <-> `RS` crash-recovery bridge, managed `/proc/services`, and `/sbin/service`) | Accepted |
 | [0229](0229-modern-unix-essentials-and-live-memory-telemetry.md) | Modern Unix essentials (`/bin/tar`, `/bin/sha256sum`, `/bin/base64`, `/bin/free`, `/bin/reboot`/`poweroff`/`halt`) and live physical memory telemetry | Accepted |
 | [0230](0230-proc-net-and-system-introspection-utilities.md) | Live network procfs (`/proc/net`) and system introspection utilities (`/bin/ifconfig`, `/bin/netstat`, `/bin/top`) | Accepted |
+| [0231](0231-chacha20-csprng-and-modern-ssh2-suite.md) | ChaCha20 CSPRNG (`/dev/urandom`) and modern pure-POSIX SSH-2 suite (`/bin/sshutils`: `ssh`, `sshd`, `ssh-keygen`) | Accepted |

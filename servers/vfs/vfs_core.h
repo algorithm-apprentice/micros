@@ -607,7 +607,9 @@ struct micros_vfs_state {
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
     int64_t realtime_offset_ns;
-    uint64_t prng_state;
+    uint32_t csprng_key[8];
+    uint64_t csprng_counter;
+    bool csprng_seeded;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t socket_reserved0;

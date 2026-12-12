@@ -323,12 +323,32 @@ def run_boot(args, disk, *, boot_number):
                 'top -b -n 1 | awk \'/load average:/ {l=1} /KiB Mem:/ && $3>16000 {m=1} /3 control-plane online/ {s=1} END{print "TOP1=" l m s}\'',
                 ("TOP1=111",),
             ),
+            (
+                'ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N "" -q && ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key | grep -q \'256 SHA256:\' && echo SSHK1_OK',
+                ("SSHK1_OK",),
+            ),
+            (
+                'su - alice -c \'ssh-keygen -t ed25519 -f $HOME/.ssh/id_ed25519 -N "" -q && cp $HOME/.ssh/id_ed25519.pub $HOME/.ssh/authorized_keys\' && echo SSHK2_OK',
+                ("SSHK2_OK",),
+            ),
+            (
+                'sshd -p 2222 -q -P /tmp/sshd.pid & while [ ! -f /tmp/sshd.pid ]; do :; done && ssh -p 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=accept-new -o BatchMode=yes alice@127.0.0.1 "id -un; uname -s"',
+                ("alice", "micros"),
+            ),
+            (
+                'ssh -p 2222 -i /home/alice/.ssh/id_ed25519 -t -q -o StrictHostKeyChecking=yes -o BatchMode=yes alice@127.0.0.1 "tty" | grep -q \'/dev/pts/\' && echo SSH_PTY_OK',
+                ("SSH_PTY_OK",),
+            ),
+            (
+                "kill $(cat /tmp/sshd.pid) && wait && echo SSHD_STOP_OK",
+                ("SSHD_STOP_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("139",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "165 2 RUN ps")),
+            ("ls /bin | wc -l", ("143",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "184 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -444,6 +464,8 @@ def run_boot(args, disk, *, boot_number):
                     "/etc/profile",
                     "/etc/resolv.conf",
                     "/etc/shadow",
+                    "/etc/ssh/ssh_host_ed25519_key",
+                    "/etc/ssh/ssh_host_ed25519_key.pub",
                 ),
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
@@ -495,12 +517,36 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'halt 2>/dev/null || echo HALT_PERM_OK'",
                 ("HALT_PERM_OK",),
             ),
+            (
+                'sshd -p 2222 -q -P /tmp/sshd.pid & while [ ! -f /tmp/sshd.pid ]; do :; done && netstat -lnt | grep -q \'0\\.0\\.0\\.0:2222 .*LISTEN\' && echo SSHD2_OK',
+                ("SSHD2_OK",),
+            ),
+            (
+                'ssh -p 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=yes -o BatchMode=yes alice@127.0.0.1 "echo SSH_BOOT2_OK; exit 9"; echo SSH_RC=$?',
+                ("SSH_BOOT2_OK", "SSH_RC=9"),
+            ),
+            (
+                'printf "secret2\\n" | ssh -p 2222 -i /nonexistent -q -o StrictHostKeyChecking=yes alice@127.0.0.1 "id -un"',
+                ("alice",),
+            ),
+            (
+                'ssh -p 2222 -i /etc/ssh/ssh_host_ed25519_key -q -o StrictHostKeyChecking=yes -o BatchMode=yes alice@127.0.0.1 "echo BAD" 2>/dev/null || echo SSH_DENY_OK',
+                ("SSH_DENY_OK",),
+            ),
+            (
+                'ssh -p 2222 -i /home/alice/.ssh/id_ed25519 -q -o StrictHostKeyChecking=yes -o BatchMode=yes alice@127.0.0.1 "pwd; uname -m"',
+                ("/home/alice", "riscv64"),
+            ),
+            (
+                "kill $(cat /tmp/sshd.pid) && wait && echo SSHD2_STOP_OK",
+                ("SSHD2_STOP_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("139",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "165 2 RUN ps")),
+            ("ls /bin | wc -l", ("143",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "184 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
@@ -522,7 +568,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--timeout", type=int, default=360)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:
