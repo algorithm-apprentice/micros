@@ -56,7 +56,9 @@ bool tu_buf_append(struct tu_buf *b, const void *src, size_t n);
 bool tu_buf_putc(struct tu_buf *b, uint8_t ch);
 void tu_buf_free(struct tu_buf *b);
 
+uint8_t *tu_read_fd(int fd, size_t *size_out);
 uint8_t *tu_read_file(const char *path, size_t *size_out);
+bool tu_write_fd(int fd, const uint8_t *data, size_t len);
 bool tu_write_file_atomic(const char *path, const uint8_t *data, size_t len, uint32_t mode);
 
 void tu_syms_free(struct tu_sym *syms, size_t count);
@@ -106,5 +108,34 @@ bool tu_gzip_decompress(
 int tu_cmd_gzip(int argc, char **argv);
 int tu_cmd_gunzip(int argc, char **argv);
 int tu_cmd_zcat(int argc, char **argv);
+
+struct tu_sha256_ctx {
+    uint32_t state[8];
+    uint64_t bit_count;
+    uint8_t block[64];
+    size_t block_len;
+};
+
+void tu_sha256_init(struct tu_sha256_ctx *ctx);
+void tu_sha256_update(struct tu_sha256_ctx *ctx, const uint8_t *data, size_t len);
+void tu_sha256_final(struct tu_sha256_ctx *ctx, uint8_t out[32]);
+void tu_sha256_hex(const uint8_t digest[32], char out[65]);
+int tu_cmd_sha256sum(int argc, char **argv);
+
+bool tu_base64_encode(const uint8_t *in, size_t in_len, size_t wrap_cols, struct tu_buf *out);
+bool tu_base64_decode(const uint8_t *in, size_t in_len, bool ignore_garbage, struct tu_buf *out);
+int tu_cmd_base64(int argc, char **argv);
+
+int tu_cmd_tar(int argc, char **argv);
+
+struct sysinfo;
+extern int (*tu_sysinfo_fn)(struct sysinfo *info);
+extern void (*tu_sync_fn)(void);
+extern int (*tu_reboot_fn)(int howto);
+
+int tu_cmd_free(int argc, char **argv);
+int tu_cmd_reboot(int argc, char **argv);
+int tu_cmd_poweroff(int argc, char **argv);
+int tu_cmd_halt(int argc, char **argv);
 
 #endif

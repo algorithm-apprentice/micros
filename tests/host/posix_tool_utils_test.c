@@ -1,14 +1,18 @@
 #define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE 1
 
 #include "user/posix_tool_utils/tu_core.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/sysinfo.h>
 #include <unistd.h>
 
 #define CHECK(cond) \
@@ -869,6 +873,534 @@ static int test_gzip_deflate_and_cli(const char *dir)
     return 0;
 }
 
+static int mock_sysinfo_rc;
+static struct sysinfo mock_sysinfo_val;
+static int mock_sync_calls;
+static int mock_reboot_calls;
+static int mock_reboot_last_cmd;
+static int mock_reboot_rc;
+static int mock_reboot_errno;
+
+static int test_mock_sysinfo(struct sysinfo *info)
+{
+    if (mock_sysinfo_rc != 0) {
+        errno = EFAULT;
+        return -1;
+    }
+    *info = mock_sysinfo_val;
+    return 0;
+}
+
+static void test_mock_sync(void)
+{
+    ++mock_sync_calls;
+}
+
+static int test_mock_reboot(int howto)
+{
+    ++mock_reboot_calls;
+    mock_reboot_last_cmd = howto;
+    if (mock_reboot_rc != 0) {
+        errno = mock_reboot_errno;
+        return -1;
+    }
+    return 0;
+}
+
+static int test_sha256_and_base64(const char *dir)
+{
+    /* 1. FIPS 180-4 SHA-256 official test vectors */
+    struct {
+        const char *msg;
+        const char *hex;
+    } vecs[] = {
+        {"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+        {
+            "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        },
+        {
+            "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmno"
+            "ijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+            "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
+        },
+    };
+    for (size_t i = 0U; i < sizeof(vecs) / sizeof(vecs[0]); ++i) {
+        struct tu_sha256_ctx ctx;
+        uint8_t dig[32];
+        char hex[65];
+
+        tu_sha256_init(&ctx);
+        tu_sha256_update(&ctx, (const uint8_t *)vecs[i].msg, strlen(vecs[i].msg));
+        tu_sha256_final(&ctx, dig);
+        tu_sha256_hex(dig, hex);
+        CHECK(strcmp(hex, vecs[i].hex) == 0);
+    }
+    /* One million 'a' bytes (FIPS 180-4 long vector) */
+    {
+        struct tu_sha256_ctx ctx;
+        uint8_t chunk[256];
+        uint8_t dig[32];
+        char hex[65];
+
+        memset(chunk, 'a', sizeof(chunk));
+        tu_sha256_init(&ctx);
+        for (size_t rem = 1000000U; rem > 0U;) {
+            size_t n = rem > sizeof(chunk) ? sizeof(chunk) : rem;
+            tu_sha256_update(&ctx, chunk, n);
+            rem -= n;
+        }
+        tu_sha256_final(&ctx, dig);
+        tu_sha256_hex(dig, hex);
+        CHECK(strcmp(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0") == 0);
+    }
+
+    /* CLI: sha256sum file, stdin, -c check (OK, -q, -s, mismatch, missing) */
+    char f1[256], f2[256], fsum[256], out[2048];
+    snprintf(f1, sizeof(f1), "%s/sha1.txt", dir);
+    snprintf(f2, sizeof(f2), "%s/sha2.txt", dir);
+    snprintf(fsum, sizeof(fsum), "%s/sums.txt", dir);
+    CHECK(write_bytes(f1, (const uint8_t *)"abc", 3U));
+    CHECK(write_bytes(f2, (const uint8_t *)"", 0U));
+
+    char *av_s[] = {"sha256sum", f1, f2, NULL};
+    CHECK(run_capture(tu_cmd_sha256sum, 3, av_s, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  ") != NULL);
+    CHECK(strstr(out, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ") != NULL);
+    CHECK(write_bytes(fsum, (const uint8_t *)out, strlen(out)));
+
+    /* Stdin hash */
+    char *av_sin[] = {"sha256sum", NULL};
+    CHECK(run_capture(tu_cmd_sha256sum, 1, av_sin, f1, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  -\n") == 0);
+
+    /* -c verification PASS + -q + -s */
+    char *av_chk[] = {"sha256sum", "-c", fsum, NULL};
+    CHECK(run_capture(tu_cmd_sha256sum, 3, av_chk, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, ": OK\n") != NULL);
+
+    char *av_chkq[] = {"sha256sum", "-c", "-q", fsum, NULL};
+    CHECK(run_capture(tu_cmd_sha256sum, 4, av_chkq, NULL, out, sizeof(out)) == 0);
+    CHECK(out[0] == '\0');
+
+    /* Tamper f1 -> -c must fail and report FAILED */
+    CHECK(write_bytes(f1, (const uint8_t *)"abd", 3U));
+    CHECK(run_capture(tu_cmd_sha256sum, 3, av_chk, NULL, out, sizeof(out)) == 1);
+    CHECK(strstr(out, ": FAILED\n") != NULL);
+
+    char *av_chks[] = {"sha256sum", "-c", "-s", fsum, NULL};
+    CHECK(run_capture(tu_cmd_sha256sum, 4, av_chks, NULL, out, sizeof(out)) == 1);
+    CHECK(out[0] == '\0');
+
+    (void)unlink(f1);
+    (void)unlink(f2);
+    (void)unlink(fsum);
+
+    /* 2. RFC 4648 Base64 official vectors + wrapping + strict decoding + -i */
+    struct {
+        const char *plain;
+        const char *enc;
+    } b64v[] = {
+        {"", ""},
+        {"f", "Zg=="},
+        {"fo", "Zm8="},
+        {"foo", "Zm9v"},
+        {"foob", "Zm9vYg=="},
+        {"fooba", "Zm9vYmE="},
+        {"foobar", "Zm9vYmFy"},
+    };
+    for (size_t i = 0U; i < sizeof(b64v) / sizeof(b64v[0]); ++i) {
+        struct tu_buf eb = {0}, db = {0};
+
+        CHECK(tu_base64_encode((const uint8_t *)b64v[i].plain, strlen(b64v[i].plain), 0U, &eb));
+        CHECK(eb.len == strlen(b64v[i].enc) && memcmp(eb.data, b64v[i].enc, eb.len) == 0);
+        CHECK(tu_base64_decode(eb.data, eb.len, false, &db));
+        CHECK(db.len == strlen(b64v[i].plain) && memcmp(db.data, b64v[i].plain, db.len) == 0);
+        tu_buf_free(&eb);
+        tu_buf_free(&db);
+    }
+    /* Wrapping at 4 columns + CLI encode/decode + invalid input rejection + -i */
+    char fb[256], fbe[256];
+    snprintf(fb, sizeof(fb), "%s/b64.in", dir);
+    snprintf(fbe, sizeof(fbe), "%s/b64.enc", dir);
+    CHECK(write_bytes(fb, (const uint8_t *)"foobar", 6U));
+    char *av_benc[] = {"base64", "-w", "4", fb, NULL};
+    CHECK(run_capture(tu_cmd_base64, 4, av_benc, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "Zm9v\nYmFy\n") == 0);
+    CHECK(write_bytes(fbe, (const uint8_t *)out, strlen(out)));
+
+    char *av_bdec[] = {"base64", "-d", fbe, NULL};
+    CHECK(run_capture(tu_cmd_base64, 3, av_bdec, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "foobar") == 0);
+
+    /* Malformed input rejected strictly, accepted with -i */
+    CHECK(write_bytes(fbe, (const uint8_t *)"Zm!9v@Ym#Fy\n", 12U));
+    CHECK(run_capture(tu_cmd_base64, 3, av_bdec, NULL, out, sizeof(out)) != 0);
+    char *av_bdi[] = {"base64", "-d", "-i", fbe, NULL};
+    CHECK(run_capture(tu_cmd_base64, 4, av_bdi, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "foobar") == 0);
+
+    /* Reject bad padding / dangling char / trailing bytes after '=' */
+    struct tu_buf bad_dec = {0};
+    CHECK(!tu_base64_decode((const uint8_t *)"Zg=", 3U, false, &bad_dec));
+    tu_buf_free(&bad_dec);
+    CHECK(!tu_base64_decode((const uint8_t *)"A", 1U, false, &bad_dec));
+    tu_buf_free(&bad_dec);
+    CHECK(!tu_base64_decode((const uint8_t *)"Zg==AAAA", 8U, false, &bad_dec));
+    tu_buf_free(&bad_dec);
+    CHECK(!tu_base64_decode((const uint8_t *)"Zg=A", 4U, false, &bad_dec));
+    tu_buf_free(&bad_dec);
+
+    (void)unlink(fb);
+    (void)unlink(fbe);
+    return 0;
+}
+
+static void build_test_tar_hdr(
+    uint8_t blk[512],
+    const char *name,
+    char typeflag,
+    unsigned mode,
+    size_t size,
+    const char *linkname
+)
+{
+    memset(blk, 0, 512U);
+    snprintf((char *)blk, 100U, "%s", name);
+    snprintf((char *)(blk + 100U), 8U, "%07o", mode);
+    memcpy(blk + 108U, "0000000", 7U);
+    memcpy(blk + 116U, "0000000", 7U);
+    snprintf((char *)(blk + 124U), 12U, "%011zo", size);
+    memcpy(blk + 136U, "00000000000", 11U);
+    blk[156U] = (uint8_t)typeflag;
+    if (linkname != NULL) {
+        snprintf((char *)(blk + 157U), 100U, "%s", linkname);
+    }
+    memcpy(blk + 257U, "ustar", 6U);
+    memcpy(blk + 263U, "00", 2U);
+    memset(blk + 148U, ' ', 8U);
+    unsigned sum = 0U;
+    for (size_t i = 0U; i < 512U; ++i) sum += blk[i];
+    snprintf((char *)(blk + 148U), 7U, "%06o", sum);
+    blk[155U] = ' ';
+}
+
+static int test_tar_ustar_pax_gzip_and_security(char *dir)
+{
+    char src[256], sub[256], dst[256], dst2[256], arc[256], arc_plain[256], out[4096];
+    char p1[320], p2[320], p_hl[320], p_sl[320];
+
+    snprintf(src, sizeof(src), "%s/tsrc", dir);
+    snprintf(sub, sizeof(sub), "%s/tsrc/pkg/sub", dir);
+    snprintf(dst, sizeof(dst), "%s/tdst", dir);
+    snprintf(dst2, sizeof(dst2), "%s/tdst2", dir);
+    snprintf(arc, sizeof(arc), "%s/pkg.tar.gz", dir);
+    snprintf(arc_plain, sizeof(arc_plain), "%s/pkg.tar", dir);
+
+    CHECK(mkdir(src, 0755) == 0);
+    char pkgdir[280];
+    snprintf(pkgdir, sizeof(pkgdir), "%s/pkg", src);
+    CHECK(mkdir(pkgdir, 0755) == 0);
+    CHECK(mkdir(sub, 0755) == 0);
+    CHECK(mkdir(dst, 0755) == 0);
+    CHECK(mkdir(dst2, 0755) == 0);
+
+    snprintf(p1, sizeof(p1), "%s/alpha.txt", sub);
+    snprintf(p2, sizeof(p2), "%s/run.sh", pkgdir);
+    snprintf(p_hl, sizeof(p_hl), "%s/alpha_hard.txt", sub);
+    snprintf(p_sl, sizeof(p_sl), "%s/alpha_sym", pkgdir);
+    CHECK(write_bytes(p1, (const uint8_t *)"tar payload hello world!\n", 25U));
+    CHECK(write_bytes(p2, (const uint8_t *)"#!/bin/sh\necho ok\n", 18U));
+    CHECK(chmod(p2, 0755) == 0);
+    CHECK(link(p1, p_hl) == 0);
+    CHECK(symlink("sub/alpha.txt", p_sl) == 0);
+
+    /* 1. Create compressed tarball with bare BSD cluster `czf` and `-C` */
+    char *av_c[] = {"tar", "czf", arc, "-C", src, "pkg", NULL};
+    CHECK(run_capture(tu_cmd_tar, 6, av_c, NULL, out, sizeof(out)) == 0);
+    /* Verify it actually starts with gzip magic */
+    size_t asz = 0U;
+    uint8_t *adata = tu_read_file(arc, &asz);
+    CHECK(adata != NULL && asz > 20U && adata[0] == 0x1fU && adata[1] == 0x8bU);
+    free(adata);
+
+    /* 2. List with auto-gzip detection (no -z!) and verbose -tv */
+    char *av_t[] = {"tar", "-tf", arc, NULL};
+    CHECK(run_capture(tu_cmd_tar, 3, av_t, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "pkg/sub/alpha.txt\n") != NULL);
+    CHECK(strstr(out, "pkg/sub/alpha_hard.txt\n") != NULL);
+    CHECK(strstr(out, "pkg/alpha_sym\n") != NULL);
+
+    char *av_tv[] = {"tar", "-tvf", arc, NULL};
+    CHECK(run_capture(tu_cmd_tar, 3, av_tv, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, " -> sub/alpha.txt") != NULL);
+    CHECK(strstr(out, " link to pkg/sub/alpha.txt") != NULL);
+
+    /* 3. Extract with -xzpf -C dst and verify files, executable bit, hardlink inode, and symlink */
+    char *av_x[] = {"tar", "-xzpf", arc, "-C", dst, NULL};
+    CHECK(run_capture(tu_cmd_tar, 5, av_x, NULL, out, sizeof(out)) == 0);
+
+    char e1[320], e2[320], ehl[320], esl[320];
+    snprintf(e1, sizeof(e1), "%s/pkg/sub/alpha.txt", dst);
+    snprintf(e2, sizeof(e2), "%s/pkg/run.sh", dst);
+    snprintf(ehl, sizeof(ehl), "%s/pkg/sub/alpha_hard.txt", dst);
+    snprintf(esl, sizeof(esl), "%s/pkg/alpha_sym", dst);
+    size_t esz = 0U;
+    uint8_t *edata = tu_read_file(e1, &esz);
+    CHECK(edata != NULL && esz == 25U && memcmp(edata, "tar payload hello world!\n", 25U) == 0);
+    free(edata);
+
+    struct stat st1, sthl, st2, stsl;
+    CHECK(lstat(e1, &st1) == 0 && lstat(ehl, &sthl) == 0 && st1.st_ino == sthl.st_ino);
+    CHECK(lstat(e2, &st2) == 0 && (st2.st_mode & 0777U) == 0755U);
+    CHECK(lstat(esl, &stsl) == 0 && S_ISLNK(stsl.st_mode));
+    char ltarget[64];
+    ssize_t ltn = readlink(esl, ltarget, sizeof(ltarget) - 1U);
+    CHECK(ltn > 0);
+    ltarget[ltn] = '\0';
+    CHECK(strcmp(ltarget, "sub/alpha.txt") == 0);
+
+    /* 4. Extract with --strip-components=1 into dst2 */
+    char *av_xs[] = {"tar", "-xf", arc, "--strip-components=1", "-C", dst2, NULL};
+    CHECK(run_capture(tu_cmd_tar, 6, av_xs, NULL, out, sizeof(out)) == 0);
+    snprintf(e1, sizeof(e1), "%s/sub/alpha.txt", dst2);
+    snprintf(ehl, sizeof(ehl), "%s/sub/alpha_hard.txt", dst2);
+    CHECK(lstat(e1, &st1) == 0 && lstat(ehl, &sthl) == 0 && st1.st_ino == sthl.st_ino);
+
+    /* 5. PAX extended header round-trip for path > 260 chars */
+    char deep_parent[400];
+    snprintf(deep_parent, sizeof(deep_parent), "%s/paxlong", dir);
+    CHECK(mkdir(deep_parent, 0755) == 0);
+    char cur[512];
+    snprintf(cur, sizeof(cur), "%s", deep_parent);
+    for (int d = 0; d < 6; ++d) {
+        size_t cl = strlen(cur);
+        snprintf(cur + cl, sizeof(cur) - cl, "/segment_%02d_abcdefghijklmnopqrstuvwxyz0123456789", d);
+        CHECK(mkdir(cur, 0755) == 0);
+    }
+    char longfile[560];
+    snprintf(longfile, sizeof(longfile), "%s/deep_payload.txt", cur);
+    CHECK(write_bytes(longfile, (const uint8_t *)"PAX_LONG_OK", 11U));
+    char *av_pax_c[] = {"tar", "-cf", arc_plain, "-C", dir, "paxlong", NULL};
+    CHECK(run_capture(tu_cmd_tar, 6, av_pax_c, NULL, out, sizeof(out)) == 0);
+    char pax_dst[280];
+    snprintf(pax_dst, sizeof(pax_dst), "%s/paxout", dir);
+    CHECK(mkdir(pax_dst, 0755) == 0);
+    char *av_pax_x[] = {"tar", "-xf", arc_plain, "-C", pax_dst, NULL};
+    CHECK(run_capture(tu_cmd_tar, 5, av_pax_x, NULL, out, sizeof(out)) == 0);
+    char longcheck[600];
+    snprintf(
+        longcheck, sizeof(longcheck),
+        "%s/paxlong"
+        "/segment_00_abcdefghijklmnopqrstuvwxyz0123456789"
+        "/segment_01_abcdefghijklmnopqrstuvwxyz0123456789"
+        "/segment_02_abcdefghijklmnopqrstuvwxyz0123456789"
+        "/segment_03_abcdefghijklmnopqrstuvwxyz0123456789"
+        "/segment_04_abcdefghijklmnopqrstuvwxyz0123456789"
+        "/segment_05_abcdefghijklmnopqrstuvwxyz0123456789"
+        "/deep_payload.txt",
+        pax_dst
+    );
+    edata = tu_read_file(longcheck, &esz);
+    CHECK(edata != NULL && esz == 11U && memcmp(edata, "PAX_LONG_OK", 11U) == 0);
+    free(edata);
+
+    /* 6. Security: reject '..' path traversal tarball (fail closed!) */
+    uint8_t evil[1536];
+    memset(evil, 0, sizeof(evil));
+    memcpy(evil, "../escape.txt", 13U);
+    memcpy(evil + 100U, "0000644", 7U);
+    memcpy(evil + 108U, "0000000", 7U);
+    memcpy(evil + 116U, "0000000", 7U);
+    memcpy(evil + 124U, "00000000004", 11U);
+    memcpy(evil + 136U, "00000000000", 11U);
+    evil[156U] = '0';
+    memcpy(evil + 257U, "ustar", 6U);
+    memcpy(evil + 263U, "00", 2U);
+    memset(evil + 148U, ' ', 8U);
+    unsigned sum = 0U;
+    for (size_t i = 0U; i < 512U; ++i) sum += evil[i];
+    snprintf((char *)(evil + 148U), 7U, "%06o", sum);
+    evil[155U] = ' ';
+    memcpy(evil + 512U, "pwn!", 4U);
+    char evil_tar[280];
+    snprintf(evil_tar, sizeof(evil_tar), "%s/evil.tar", dir);
+    CHECK(write_bytes(evil_tar, evil, sizeof(evil)));
+    char *av_evil[] = {"tar", "-xf", evil_tar, "-C", dst, NULL};
+    CHECK(run_capture(tu_cmd_tar, 5, av_evil, NULL, out, sizeof(out)) != 0);
+    char escaped[280];
+    snprintf(escaped, sizeof(escaped), "%s/escape.txt", dir);
+    CHECK(access(escaped, F_OK) != 0);
+
+    /* 7. Review security & parser regressions (Findings 1-6 + read-only dir defer): */
+    {
+        /* 7a. PAX rec_len integer wrap (pos + rec_len wraps) must fail cleanly without OOB/loop */
+        const char *wrap_pax = "12 a=bbbbbb\n12 c=dddddd\n18446744073709551604 x=y\n";
+        uint8_t pax_evil[2048];
+        memset(pax_evil, 0, sizeof(pax_evil));
+        build_test_tar_hdr(pax_evil, "PaxHeader/x", 'x', 0644U, strlen(wrap_pax), NULL);
+        memcpy(pax_evil + 512U, wrap_pax, strlen(wrap_pax));
+        build_test_tar_hdr(pax_evil + 1024U, "ok.txt", '0', 0644U, 0U, NULL);
+        CHECK(write_bytes(evil_tar, pax_evil, sizeof(pax_evil)));
+        char *av_px[] = {"tar", "-tf", evil_tar, NULL};
+        CHECK(run_capture(tu_cmd_tar, 3, av_px, NULL, out, sizeof(out)) != 0);
+
+        /* 7b. Symlink + directory chmod escape: symlink evil -> outside_file (0600) + dir evil/ (0777) */
+        char outside_file[280];
+        snprintf(outside_file, sizeof(outside_file), "%s/outside_secret.txt", dir);
+        CHECK(write_bytes(outside_file, (const uint8_t *)"TOPSECRET", 9U));
+        CHECK(chmod(outside_file, 0600) == 0);
+        uint8_t symdir_evil[2048];
+        memset(symdir_evil, 0, sizeof(symdir_evil));
+        build_test_tar_hdr(symdir_evil, "evil", '2', 0777U, 0U, outside_file);
+        build_test_tar_hdr(symdir_evil + 512U, "evil/", '5', 0777U, 0U, NULL);
+        CHECK(write_bytes(evil_tar, symdir_evil, sizeof(symdir_evil)));
+        char sec_dst[280];
+        snprintf(sec_dst, sizeof(sec_dst), "%s/secdst", dir);
+        CHECK(mkdir(sec_dst, 0755) == 0);
+        char *av_sd[] = {"tar", "-xpf", evil_tar, "-C", sec_dst, NULL};
+        CHECK(run_capture(tu_cmd_tar, 5, av_sd, NULL, out, sizeof(out)) != 0);
+        struct stat ost;
+        CHECK(lstat(outside_file, &ost) == 0 && (ost.st_mode & 0777U) == 0600U);
+
+        /* 7c. Hardlink symlink-parent escape: symlink dirlink -> dir + hardlink stolen -> dirlink/outside_secret.txt */
+        uint8_t hlesc[2048];
+        memset(hlesc, 0, sizeof(hlesc));
+        build_test_tar_hdr(hlesc, "dirlink", '2', 0777U, 0U, dir);
+        build_test_tar_hdr(hlesc + 512U, "stolen", '1', 0644U, 0U, "dirlink/outside_secret.txt");
+        CHECK(write_bytes(evil_tar, hlesc, sizeof(hlesc)));
+        CHECK(run_capture(tu_cmd_tar, 5, av_sd, NULL, out, sizeof(out)) != 0);
+        char stolen_path[320];
+        snprintf(stolen_path, sizeof(stolen_path), "%s/stolen", sec_dst);
+        CHECK(access(stolen_path, F_OK) != 0);
+
+        /* 7d. Short non-tar input (< 512 bytes) and mid-header truncated archive must fail */
+        CHECK(write_bytes(evil_tar, (const uint8_t *)"not a tar\n", 10U));
+        CHECK(run_capture(tu_cmd_tar, 3, av_px, NULL, out, sizeof(out)) != 0);
+        uint8_t trunc_arc[700];
+        memset(trunc_arc, 0, sizeof(trunc_arc));
+        build_test_tar_hdr(trunc_arc, "one.txt", '0', 0644U, 0U, NULL);
+        trunc_arc[512] = 'X'; /* partial mid-header without EOF zero block */
+        CHECK(write_bytes(evil_tar, trunc_arc, sizeof(trunc_arc)));
+        CHECK(run_capture(tu_cmd_tar, 3, av_px, NULL, out, sizeof(out)) != 0);
+
+        /* 7e. Negative GNU base-256 mode and blank all-space checksum must both fail */
+        uint8_t neg256[1536];
+        memset(neg256, 0, sizeof(neg256));
+        build_test_tar_hdr(neg256, "neg.txt", '0', 0644U, 0U, NULL);
+        memset(neg256 + 100U, 0xff, 8U); /* negative base-256 mode */
+        memset(neg256 + 148U, ' ', 8U);
+        unsigned nsum = 0U;
+        for (size_t i = 0U; i < 512U; ++i) nsum += neg256[i];
+        snprintf((char *)(neg256 + 148U), 7U, "%06o", nsum);
+        neg256[155U] = ' ';
+        CHECK(write_bytes(evil_tar, neg256, sizeof(neg256)));
+        CHECK(run_capture(tu_cmd_tar, 3, av_px, NULL, out, sizeof(out)) != 0);
+
+        uint8_t blank_ck[1536];
+        memset(blank_ck, 0, sizeof(blank_ck));
+        /* Craft non-zero block whose signed sum == 0 with all-space checksum field */
+        memset(blank_ck, 0x80, 2U); /* 2 * (-128) = -256, plus 8 spaces (+256) = 0 signed sum! */
+        memset(blank_ck + 148U, ' ', 8U);
+        CHECK(write_bytes(evil_tar, blank_ck, sizeof(blank_ck)));
+        CHECK(run_capture(tu_cmd_tar, 3, av_px, NULL, out, sizeof(out)) != 0);
+
+        /* 7f. Read-only directory (0555) extracts child file cleanly via deferred directory chmod */
+        uint8_t ro_arc[2560];
+        memset(ro_arc, 0, sizeof(ro_arc));
+        build_test_tar_hdr(ro_arc, "rodir/", '5', 0555U, 0U, NULL);
+        build_test_tar_hdr(ro_arc + 512U, "rodir/child.txt", '0', 0644U, 2U, NULL);
+        memcpy(ro_arc + 1024U, "ok", 2U);
+        CHECK(write_bytes(evil_tar, ro_arc, sizeof(ro_arc)));
+        CHECK(run_capture(tu_cmd_tar, 5, av_sd, NULL, out, sizeof(out)) == 0);
+        char rodir[320], rochild[320];
+        snprintf(rodir, sizeof(rodir), "%s/rodir", sec_dst);
+        snprintf(rochild, sizeof(rochild), "%s/rodir/child.txt", sec_dst);
+        CHECK(lstat(rodir, &ost) == 0 && S_ISDIR(ost.st_mode) && (ost.st_mode & 0777U) == 0555U);
+        CHECK(access(rochild, R_OK) == 0);
+        (void)chmod(rodir, 0755);
+
+        (void)unlink(outside_file);
+        char rmsec[320];
+        snprintf(rmsec, sizeof(rmsec), "rm -rf '%s'", sec_dst);
+        CHECK(system(rmsec) == 0);
+    }
+
+    /* Clean up temp trees */
+    (void)unlink(evil_tar);
+    (void)unlink(arc);
+    (void)unlink(arc_plain);
+    char rmcmd[320];
+    snprintf(rmcmd, sizeof(rmcmd), "rm -rf '%s' '%s' '%s' '%s' '%s'", src, dst, dst2, deep_parent, pax_dst);
+    CHECK(system(rmcmd) == 0);
+    return 0;
+}
+
+static int test_free_and_power_cmds(void)
+{
+    char out[1024];
+    int (*orig_sysinfo)(struct sysinfo *) = tu_sysinfo_fn;
+    void (*orig_sync)(void) = tu_sync_fn;
+    int (*orig_reboot)(int) = tu_reboot_fn;
+
+    tu_sysinfo_fn = test_mock_sysinfo;
+    tu_sync_fn = test_mock_sync;
+    tu_reboot_fn = test_mock_reboot;
+
+    /* 1. free -k, -b, -m, -h, -t with deterministic 104 MiB total, 96 MiB free */
+    memset(&mock_sysinfo_val, 0, sizeof(mock_sysinfo_val));
+    mock_sysinfo_rc = 0;
+    mock_sysinfo_val.mem_unit = 4096U;
+    mock_sysinfo_val.totalram = 26624UL; /* 104 MiB */
+    mock_sysinfo_val.freeram = 24576UL;  /* 96 MiB -> 8 MiB used */
+
+    char *av_fk[] = {"free", "-k", NULL};
+    CHECK(run_capture(tu_cmd_free, 2, av_fk, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "106496") != NULL && strstr(out, "8192") != NULL && strstr(out, "98304") != NULL);
+
+    char *av_fm[] = {"free", "-m", "-t", NULL};
+    CHECK(run_capture(tu_cmd_free, 3, av_fm, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "104") != NULL && strstr(out, "8") != NULL && strstr(out, "96") != NULL);
+    CHECK(strstr(out, "Total:") != NULL);
+
+    char *av_fh[] = {"free", "-h", NULL};
+    CHECK(run_capture(tu_cmd_free, 2, av_fh, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "104.0Mi") != NULL && strstr(out, "8.0Mi") != NULL && strstr(out, "96.0Mi") != NULL);
+
+    mock_sysinfo_rc = -1;
+    CHECK(run_capture(tu_cmd_free, 2, av_fk, NULL, out, sizeof(out)) == 1);
+
+    /* 2. reboot, poweroff, halt (orderly sync, -n no-sync, -f force, -p poweroff, EPERM) */
+    mock_sync_calls = 0;
+    mock_reboot_calls = 0;
+    mock_reboot_rc = 0;
+    char *av_rb[] = {"reboot", NULL};
+    CHECK(run_capture(tu_cmd_reboot, 1, av_rb, NULL, out, sizeof(out)) == 0);
+    CHECK(mock_sync_calls == 1 && mock_reboot_calls == 1 && mock_reboot_last_cmd == RB_AUTOBOOT);
+
+    char *av_po[] = {"poweroff", "-n", NULL};
+    CHECK(run_capture(tu_cmd_poweroff, 2, av_po, NULL, out, sizeof(out)) == 0);
+    CHECK(mock_sync_calls == 1 && mock_reboot_calls == 2 && mock_reboot_last_cmd == RB_POWER_OFF);
+
+    char *av_ht[] = {"halt", NULL};
+    CHECK(run_capture(tu_cmd_halt, 1, av_ht, NULL, out, sizeof(out)) == 0);
+    CHECK(mock_sync_calls == 2 && mock_reboot_calls == 3 && mock_reboot_last_cmd == (int)RB_HALT_SYSTEM);
+
+    char *av_htp[] = {"halt", "-p", "-f", NULL};
+    CHECK(run_capture(tu_cmd_halt, 3, av_htp, NULL, out, sizeof(out)) == 0);
+    CHECK(mock_sync_calls == 2 && mock_reboot_calls == 4 && (mock_reboot_last_cmd & (int)RB_POWER_OFF) == (int)RB_POWER_OFF);
+
+    mock_reboot_rc = -1;
+    mock_reboot_errno = EPERM;
+    CHECK(run_capture(tu_cmd_reboot, 1, av_rb, NULL, out, sizeof(out)) == 1);
+
+    tu_sysinfo_fn = orig_sysinfo;
+    tu_sync_fn = orig_sync;
+    tu_reboot_fn = orig_reboot;
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_tu_XXXXXX";
@@ -880,6 +1412,9 @@ int main(void)
     else if (test_strings_and_strip(dir) != 0) rc = 1;
     else if (test_review_regressions(dir) != 0) rc = 1;
     else if (test_gzip_deflate_and_cli(dir) != 0) rc = 1;
+    else if (test_sha256_and_base64(dir) != 0) rc = 1;
+    else if (test_tar_ustar_pax_gzip_and_security(dir) != 0) rc = 1;
+    else if (test_free_and_power_cmds() != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

@@ -12,6 +12,7 @@
 #include "kernel/scheduler/sched_control_core.h"
 #include "kernel/smp/smp_runtime.h"
 #include "micros/bootstrap.h"
+#include "micros/frame_ownership_runtime.h"
 #include "micros/ipc.h"
 #include "micros/ipc_core.h"
 #include "micros/ipc_runtime.h"
@@ -431,6 +432,15 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         ) {
             result = MICROS_SYSCALL_ABI_STATE;
             break;
+        }
+        {
+            const struct micros_frame_ownership *ownership =
+                micros_frame_ownership_runtime_ledger();
+
+            if (ownership != NULL && ownership->allocator != NULL) {
+                info.total_frames = ownership->allocator->managed_frame_count;
+                info.free_frames = ownership->allocator->free_frame_count;
+            }
         }
         result = copy_bytes_to_user(
             context->process,

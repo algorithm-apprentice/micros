@@ -3635,8 +3635,12 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_tool_utils/tu_nm_str_strip.c
         user/posix_tool_utils/tu_deflate.c
         user/posix_tool_utils/tu_gzip.c
+        user/posix_tool_utils/tu_sha256.c
+        user/posix_tool_utils/tu_base64.c
+        user/posix_tool_utils/tu_tar.c
+        user/posix_tool_utils/tu_sys.c
     )
-    target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
+    target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     add_executable(
         posix_auth_utils_test
         tests/host/posix_auth_utils_test.c
@@ -4859,6 +4863,10 @@ if(
                 user/posix_tool_utils/tu_nm_str_strip.c
                 user/posix_tool_utils/tu_deflate.c
                 user/posix_tool_utils/tu_gzip.c
+                user/posix_tool_utils/tu_sha256.c
+                user/posix_tool_utils/tu_base64.c
+                user/posix_tool_utils/tu_tar.c
+                user/posix_tool_utils/tu_sys.c
             )
             target_compile_options(micros_posix_tool_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5129,7 +5137,7 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"

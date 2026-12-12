@@ -437,6 +437,10 @@ static enum micros_syscall_return handle_query_load(
     ) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
+    if (runtime->ownership != NULL && runtime->ownership->allocator != NULL) {
+        info.total_frames = runtime->ownership->allocator->managed_frame_count;
+        info.free_frames = runtime->ownership->allocator->free_frame_count;
+    }
     abi_res = translate_user_spans(
         runtime, runtime->context->process, request->output_address, sizeof(info),
         MICROS_SV39_PERMISSION_WRITE, false, spans, &span_count, NULL

@@ -40,7 +40,9 @@ struct micros_load_info {
     uint32_t avg_5m;
     uint32_t avg_15m;
     uint32_t online_harts;
-    uint64_t reserved1[4];
+    uint64_t total_frames;
+    uint64_t free_frames;
+    uint64_t reserved1[2];
     uint16_t history[MICROS_LOAD_HISTORY_SLOTS];
 };
 

@@ -1984,10 +1984,10 @@
     {
       "id": "POSIX-UT-10",
       "binary": "/bin/tutils",
-      "description": "Pure-POSIX binary/archive and RFC 1951/1952 compression utilities multi-call suite (/bin/ar, /bin/nm, /bin/strings, /bin/strip, /bin/gzip, /bin/gunzip, /bin/zcat) paired with static archive linking and native c17 -shared ELF64 shared libraries",
+      "description": "Pure-POSIX binary/archive, compression, integrity, memory, and power utilities multi-call suite (/bin/ar, /bin/nm, /bin/strings, /bin/strip, /bin/gzip, /bin/gunzip, /bin/zcat, /bin/tar, /bin/sha256sum, /bin/base64, /bin/free, /bin/reboot, /bin/poweroff, /bin/halt) paired with static archive linking and native c17 -shared ELF64 shared libraries",
       "som_ids": ["SOM-19"],
-      "adrs": ["0221", "0226"],
-      "applets": ["ar", "nm", "strings", "strip", "gzip", "gunzip", "zcat"],
+      "adrs": ["0221", "0226", "0229"],
+      "applets": ["ar", "nm", "strings", "strip", "gzip", "gunzip", "zcat", "tar", "sha256sum", "base64", "free", "reboot", "poweroff", "halt"],
       "implementations": ["user/posix_tool_utils/"],
       "native_tests": ["posix-tool-utils"],
       "qemu_workflows": ["test-qemu-os-full"]
@@ -2050,7 +2050,7 @@
     {
       "id": "FUT-01",
       "surface": "External Physical/VirtIO NIC Packet Driver Beyond Loopback Networking",
-      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server (ADR-0206, net-control, net-core, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and all 129 POSIX utilities and network daemons via MFS hardlinks (ADR-0207, ADR-0214, ADR-0223, ADR-0224, ADR-0226, build-os-full-image, test-qemu-os-full) are complete",
+      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server (ADR-0206, net-control, net-core, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and all 136 POSIX utilities and network daemons via MFS hardlinks (ADR-0207, ADR-0214, ADR-0223, ADR-0224, ADR-0226, ADR-0229, build-os-full-image, test-qemu-os-full) are complete",
       "classification": "future_platform_extension"
     }
   ],

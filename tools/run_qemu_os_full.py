@@ -279,12 +279,44 @@ def run_boot(args, disk, *, boot_number):
                 "pax -w /persist/out.txt /persist/hello.c | gzip -c | gunzip -c | pax | grep -q hello.c && echo PAX_GZ_OK",
                 ("PAX_GZ_OK",),
             ),
+            (
+                "tar -czf /persist/bundle.tar.gz -C /persist out.txt hello.c && tar -tzf /persist/bundle.tar.gz | grep -q hello.c && echo TAR1_OK",
+                ("TAR1_OK",),
+            ),
+            (
+                "mkdir /tmp/untar && tar -xzf /persist/bundle.tar.gz -C /tmp/untar && cmp /persist/out.txt /tmp/untar/out.txt && rm -rf /tmp/untar && echo TAR_X_OK",
+                ("TAR_X_OK",),
+            ),
+            (
+                "sha256sum /persist/out.txt /persist/bundle.tar.gz > /persist/sums.txt && sha256sum -c -q /persist/sums.txt && echo SHA_OK",
+                ("SHA_OK",),
+            ),
+            (
+                'printf "micros-riscv64" | base64',
+                ("bWljcm9zLXJpc2N2NjQ=",),
+            ),
+            (
+                'printf "bWljcm9zLXJpc2N2NjQ=\\n" | base64 -d && echo ""',
+                ("micros-riscv64",),
+            ),
+            (
+                "free -k | awk '/^Mem:/ && $2>16000 && $4>0 {print \"FREE_OK\"}'",
+                ("FREE_OK",),
+            ),
+            (
+                "free -h -v | grep -q 'VFS:' && echo FREE_VFS_OK",
+                ("FREE_VFS_OK",),
+            ),
+            (
+                "su alice -c 'reboot 2>/dev/null || echo REBOOT_PERM_OK'",
+                ("REBOOT_PERM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("129",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "140 2 RUN ps")),
+            ("ls /bin | wc -l", ("136",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "159 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -407,12 +439,44 @@ def run_boot(args, disk, *, boot_number):
                 "gzip -k /persist/hello.c && zcat /persist/hello.c.gz | grep -q C17_SELFHOST && rm /persist/hello.c.gz && echo GZ2_OK",
                 ("GZ2_OK",),
             ),
+            (
+                "sha256sum -c -q /persist/sums.txt && echo SHA2_OK",
+                ("SHA2_OK",),
+            ),
+            (
+                "mkdir /tmp/u2 && tar -xf /persist/bundle.tar.gz -C /tmp/u2 && cmp /persist/hello.c /tmp/u2/hello.c && rm -rf /tmp/u2 && echo TAR2_OK",
+                ("TAR2_OK",),
+            ),
+            (
+                "tar -tvf /persist/bundle.tar.gz | grep -q 'out.txt' && echo TV_OK",
+                ("TV_OK",),
+            ),
+            (
+                "tar -cf - -C /persist out.txt | tar -tf - | grep -q out.txt && echo TAR_PIPE_OK",
+                ("TAR_PIPE_OK",),
+            ),
+            (
+                'printf "micros-boot2" | base64 -w 0 | base64 -d && echo ""',
+                ("micros-boot2",),
+            ),
+            (
+                "free -m -t | awk '/^Mem:/ && $2>=16 && $4>0 {m=1} /^Total:/ {t=1} END{print \"FREE2=\" m t}'",
+                ("FREE2=11",),
+            ),
+            (
+                "su alice -c 'poweroff 2>/dev/null || echo POWEROFF_PERM_OK'",
+                ("POWEROFF_PERM_OK",),
+            ),
+            (
+                "su alice -c 'halt 2>/dev/null || echo HALT_PERM_OK'",
+                ("HALT_PERM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("129",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "140 2 RUN ps")),
+            ("ls /bin | wc -l", ("136",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "159 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
@@ -434,7 +498,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:
