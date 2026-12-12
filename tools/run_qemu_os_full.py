@@ -431,12 +431,30 @@ def run_boot(args, disk, *, boot_number):
                 "chroot /persist/jail /bin/cat /proc/version 2>/dev/null || su alice -c 'chroot /persist/jail /bin/pwd 2>/dev/null || echo CHR_ISO_OK'",
                 ("CHR_ISO_OK",),
             ),
+            (
+                "mkfs.mfs -b 64 /persist/v.mfs && fsck.mfs -n /persist/v.mfs",
+                (
+                    "mkfs.mfs: formatted /persist/v.mfs: 64 blocks (256 KiB), 1024 inodes, 16 data blocks",
+                    "fsck.mfs: /persist/v.mfs: clean (errors=0 fixed=0 inodes=1/1024 blocks=49/64)",
+                ),
+            ),
+            (
+                "mkfs.mfs -q -b 64 /persist/v.mfs 2>/dev/null || echo MKFS_GUARD_OK",
+                ("MKFS_GUARD_OK",),
+            ),
+            (
+                "printf '\\002' | dd of=/persist/v.mfs bs=1 seek=36 count=1 conv=notrunc 2>/dev/null && fsck.mfs -n /persist/v.mfs; echo FSCK1_RC=$?",
+                (
+                    "fsck.mfs: /persist/v.mfs: ERRORS (errors=2 fixed=0 inodes=1/1024 blocks=49/64)",
+                    "FSCK1_RC=4",
+                ),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("150",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "245 2 RUN ps")),
+            ("ls /bin | wc -l", ("152",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "251 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -726,12 +744,33 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'echo own > /tmp/aown && ln /tmp/aown /tmp/aown2 && cat /tmp/aown2 && rm /tmp/aown /tmp/aown2' && rm -rf /persist/jail",
                 ("own",),
             ),
+            (
+                "fsck.mfs -y /persist/v.mfs; echo FSCK2_FIX=$?",
+                (
+                    "fsck.mfs: /persist/v.mfs: REPAIRED (errors=2 fixed=2 inodes=1/1024 blocks=49/64)",
+                    "FSCK2_FIX=1",
+                ),
+            ),
+            (
+                "printf '\\001' | dd of=/persist/v.mfs bs=1 seek=8197 count=1 conv=notrunc 2>/dev/null && fsck.mfs -y /persist/v.mfs; echo FSCK2_ZMAP=$?",
+                (
+                    "fsck.mfs: /persist/v.mfs: REPAIRED (errors=1 fixed=1 inodes=1/1024 blocks=49/64)",
+                    "FSCK2_ZMAP=1",
+                ),
+            ),
+            (
+                "fsck.mfs -n /persist/v.mfs && rm /persist/v.mfs && echo MFS2_CLEAN_OK",
+                (
+                    "fsck.mfs: /persist/v.mfs: clean (errors=0 fixed=0 inodes=1/1024 blocks=49/64)",
+                    "MFS2_CLEAN_OK",
+                ),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("150",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "245 2 RUN ps")),
+            ("ls /bin | wc -l", ("152",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "251 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
