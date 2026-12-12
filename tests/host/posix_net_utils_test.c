@@ -196,7 +196,9 @@ static int test_protocol_cores(void)
     CHECK(strcmp(u.host, "10.0.2.2") == 0 && strcmp(u.port, "80") == 0 && strcmp(u.path, "/canon") == 0);
     CHECK(nu_parse_url("http://10.0.2.2", &u));
     CHECK(strcmp(u.host, "10.0.2.2") == 0 && strcmp(u.port, "80") == 0 && strcmp(u.path, "/") == 0);
-    CHECK(!nu_parse_url("https://example.com/", &u));
+    CHECK(nu_parse_url("https://example.com/", &u));
+    CHECK(u.is_https && strcmp(u.host, "example.com") == 0 && strcmp(u.port, "443") == 0 && strcmp(u.path, "/") == 0);
+    CHECK(!nu_parse_url("ftp://example.com/", &u));
     CHECK(!nu_parse_url("http://[peer.micros.test]/hello", &u));
     CHECK(!nu_parse_url("http://example.com:0/", &u));
     CHECK(!nu_parse_url("http://example.com:70000/", &u));

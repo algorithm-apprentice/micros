@@ -1,4 +1,5 @@
 #include "user/posix_net_utils/nu_core.h"
+#include "user/posix_net_utils/nu_tls.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -191,16 +192,29 @@ bool nu_parse_url(const char *url, struct nu_url *out)
         return false;
     }
     memset(out, 0, sizeof(*out));
-    if (strlen(url) < 8U
-        || tolower((unsigned char)url[0]) != 'h'
-        || tolower((unsigned char)url[1]) != 't'
-        || tolower((unsigned char)url[2]) != 't'
-        || tolower((unsigned char)url[3]) != 'p'
-        || url[4] != ':' || url[5] != '/' || url[6] != '/') {
+    size_t ulen = strlen(url);
+    const char *p = NULL;
+
+    if (ulen >= 8U
+        && tolower((unsigned char)url[0]) == 'h'
+        && tolower((unsigned char)url[1]) == 't'
+        && tolower((unsigned char)url[2]) == 't'
+        && tolower((unsigned char)url[3]) == 'p'
+        && url[4] == ':' && url[5] == '/' && url[6] == '/') {
+        out->is_https = false;
+        p = url + 7;
+    } else if (ulen >= 9U
+        && tolower((unsigned char)url[0]) == 'h'
+        && tolower((unsigned char)url[1]) == 't'
+        && tolower((unsigned char)url[2]) == 't'
+        && tolower((unsigned char)url[3]) == 'p'
+        && tolower((unsigned char)url[4]) == 's'
+        && url[5] == ':' && url[6] == '/' && url[7] == '/') {
+        out->is_https = true;
+        p = url + 8;
+    } else {
         return false;
     }
-
-    const char *p = url + 7;
     const char *hstart = p;
     size_t hlen = 0U;
     if (*p == '[') {
@@ -256,7 +270,11 @@ bool nu_parse_url(const char *url, struct nu_url *out)
         }
         (void)snprintf(out->port, sizeof(out->port), "%u", (unsigned int)port_num);
     } else {
-        memcpy(out->port, "80", 3U);
+        if (out->is_https) {
+            memcpy(out->port, "443", 4U);
+        } else {
+            memcpy(out->port, "80", 3U);
+        }
     }
 
     const char *frag = strchr(p, '#');
@@ -569,7 +587,7 @@ int main(int argc, char **argv)
         if (argc < 2 || argv[1] == NULL) {
             (void)fprintf(
                 stderr,
-                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind|ifconfig|netstat> [args...]\n"
+                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind|ifconfig|netstat|certgen> [args...]\n"
             );
             return 1;
         }
@@ -585,6 +603,7 @@ int main(int argc, char **argv)
     if (strcmp(name, "rlogind") == 0) return nu_cmd_rlogind(argc, argv);
     if (strcmp(name, "ifconfig") == 0) return nu_cmd_ifconfig(argc, argv);
     if (strcmp(name, "netstat") == 0) return nu_cmd_netstat(argc, argv);
+    if (strcmp(name, "certgen") == 0) return tls_cmd_certgen(argc, argv);
     (void)fprintf(stderr, "nutils: unknown applet '%s'\n", name);
     return 1;
 }

@@ -343,12 +343,32 @@ def run_boot(args, disk, *, boot_number):
                 "kill $(cat /tmp/sshd.pid) && wait && echo SSHD_STOP_OK",
                 ("SSHD_STOP_OK",),
             ),
+            (
+                'certgen --ca --cn "Micros Root CA" --out-cert /etc/ssl/ca.pem --out-key /etc/ssl/ca.key -q && echo TLS_CA_OK',
+                ("TLS_CA_OK",),
+            ),
+            (
+                "certgen --cn localhost --san DNS:localhost --san IP:127.0.0.1 --ca-cert /etc/ssl/ca.pem --ca-key /etc/ssl/ca.key --out-cert /etc/ssl/server.pem --out-key /etc/ssl/server.key -q && echo TLS_SRV_OK",
+                ("TLS_SRV_OK",),
+            ),
+            (
+                "certgen --verify /etc/ssl/server.pem --ca-cert /etc/ssl/ca.pem --host 127.0.0.1 && echo TLS_VFY_OK",
+                ("verify: OK", "TLS_VFY_OK"),
+            ),
+            (
+                "httpd --tls -p 8443 -d /persist --cert /etc/ssl/server.pem --key /etc/ssl/server.key -q -P /tmp/httpsd.pid & while [ ! -f /tmp/httpsd.pid ]; do :; done && httpget https://127.0.0.1:8443/out.txt --cacert /etc/ssl/ca.pem",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "kill $(cat /tmp/httpsd.pid) && wait && echo HTTPSD_STOP_OK",
+                ("HTTPSD_STOP_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("143",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "184 2 RUN ps")),
+            ("ls /bin | wc -l", ("144",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "192 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -466,6 +486,10 @@ def run_boot(args, disk, *, boot_number):
                     "/etc/shadow",
                     "/etc/ssh/ssh_host_ed25519_key",
                     "/etc/ssh/ssh_host_ed25519_key.pub",
+                    "/etc/ssl/ca.key",
+                    "/etc/ssl/ca.pem",
+                    "/etc/ssl/server.key",
+                    "/etc/ssl/server.pem",
                 ),
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
@@ -541,12 +565,28 @@ def run_boot(args, disk, *, boot_number):
                 "kill $(cat /tmp/sshd.pid) && wait && echo SSHD2_STOP_OK",
                 ("SSHD2_STOP_OK",),
             ),
+            (
+                'httpd --tls -p 8443 -d /persist --cert /etc/ssl/server.pem --key /etc/ssl/server.key -q -P /tmp/httpsd.pid & while [ ! -f /tmp/httpsd.pid ]; do :; done && netstat -lnt | grep -q \'0\\.0\\.0\\.0:8443 .*LISTEN\' && echo HTTPS2_LISTEN_OK',
+                ("HTTPS2_LISTEN_OK",),
+            ),
+            (
+                "httpget https://127.0.0.1:8443/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "certgen --verify /etc/ssl/server.pem --ca-cert /etc/ssl/ca.pem --host evil.test 2>/dev/null || echo TLS_DENY_OK",
+                ("TLS_DENY_OK",),
+            ),
+            (
+                "kill $(cat /tmp/httpsd.pid) && wait && echo HTTPSD2_STOP_OK",
+                ("HTTPSD2_STOP_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("143",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "184 2 RUN ps")),
+            ("ls /bin | wc -l", ("144",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "192 2 RUN ps")),
             ("exit", (PASS,)),
         )
 
