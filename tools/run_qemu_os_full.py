@@ -311,12 +311,24 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'reboot 2>/dev/null || echo REBOOT_PERM_OK'",
                 ("REBOOT_PERM_OK",),
             ),
+            (
+                'ifconfig eth0 | awk \'/inet 10\\.0\\.2\\.16/ {a=1} /RX packets/ {b=1} END{print "IF1=" a b}\'',
+                ("IF1=11",),
+            ),
+            (
+                'ls /proc/net | awk \'/^(dev|tcp|udp)$/{c++} END{print "PNET=" c}\'',
+                ("PNET=3",),
+            ),
+            (
+                'top -b -n 1 | awk \'/load average:/ {l=1} /KiB Mem:/ && $3>16000 {m=1} /3 control-plane online/ {s=1} END{print "TOP1=" l m s}\'',
+                ("TOP1=111",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("136",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "159 2 RUN ps")),
+            ("ls /bin | wc -l", ("139",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "165 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -378,6 +390,18 @@ def run_boot(args, disk, *, boot_number):
                 ("RL_LOOP=111",),
             ),
             ('echo "PROBE_RLOGIN 2323 alice secret2" | nc -w 20 10.0.2.2 8082', ("EXT_RLOGIN_OK",)),
+            (
+                'netstat -lnt | awk \'/0\\.0\\.0\\.0:8080 .*LISTEN/{h=1} /0\\.0\\.0\\.0:2323 .*LISTEN/{r=1} END{print "NS_LIVE=" h r}\'',
+                ("NS_LIVE=11",),
+            ),
+            (
+                'ifconfig -s | awk \'/^lo / {l=1} /^eth0 .*10\\.0\\.2\\.16/ {e=1} END{print "IFS=" l e}\'',
+                ("IFS=11",),
+            ),
+            (
+                'top -bn1 -p 1 | awk \'/load average:/ {l=1} /^ *1 / {p=1} END{print "TOP2=" l p}\'',
+                ("TOP2=11",),
+            ),
             ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
             ("c17 -E /persist/crasher.c >/dev/null && echo CR2_PP_OK", ("CR2_PP_OK",)),
             (
@@ -475,8 +499,8 @@ def run_boot(args, disk, *, boot_number):
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("136",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "159 2 RUN ps")),
+            ("ls /bin | wc -l", ("139",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "165 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

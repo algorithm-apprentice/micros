@@ -23,7 +23,11 @@ volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
 static volatile uint64_t net_service_data = MICROS_NET_SERVICE_DATA_MAGIC;
 static struct micros_net_state net_state;
-static uint8_t net_xfer_buf[MICROS_VFS_TRANSFER_MAX];
+static _Alignas(struct micros_net_info_snapshot) uint8_t net_xfer_buf[MICROS_VFS_TRANSFER_MAX];
+_Static_assert(
+    sizeof(net_xfer_buf) >= sizeof(struct micros_net_info_snapshot),
+    "net_xfer_buf must hold micros_net_info_snapshot"
+);
 static uint8_t net_rx_frame_buf[MICROS_NET_ETH_FRAME_MAX];
 static struct micros_net_poll_snapshot net_poll_snap;
 
@@ -621,6 +625,29 @@ void micros_service_main(void)
                     build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
                 } else {
                     build_result(&reply, MICROS_VFS_RESULT_OK, net_poll_snap.count, 0U);
+                }
+            }
+        } else if (msg.type == MICROS_NET_MESSAGE_INFO) {
+            uint32_t ver = net_svc_rd32_le(&msg.payload[0]);
+            micros_grant_t g = net_svc_rd32_le(&msg.payload[4]);
+            uint32_t glen = net_svc_rd32_le(&msg.payload[8]);
+            struct micros_net_info_snapshot *snap =
+                (struct micros_net_info_snapshot *)net_xfer_buf;
+
+            if (ver != MICROS_NET_PROTOCOL_VERSION) {
+                build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
+            } else if (g == MICROS_GRANT_NONE || glen != sizeof(*snap)) {
+                build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            } else {
+                micros_net_fill_info_snapshot(&net_state, snap);
+                if (
+                    micros_runtime_grant_copy_to(
+                        msg.source, g, 0U, (uintptr_t)snap, sizeof(*snap)
+                    ) != MICROS_SYSCALL_ABI_OK
+                ) {
+                    build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                } else {
+                    build_result(&reply, MICROS_VFS_RESULT_OK, snap->socket_count, 0U);
                 }
             }
         } else {

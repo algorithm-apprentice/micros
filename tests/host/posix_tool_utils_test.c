@@ -5,6 +5,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,6 +15,8 @@
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
+#include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 #define CHECK(cond) \
@@ -1401,6 +1405,145 @@ static int test_free_and_power_cmds(void)
     return 0;
 }
 
+static int test_top_batch(const char *dir)
+{
+    char pdir[256], p1[300], p42[300], s1[320], s42[320], svcs[300], out[2048];
+    int (*orig_sysinfo)(struct sysinfo *) = tu_sysinfo_fn;
+    const char *orig_proc = tu_proc_root;
+
+    snprintf(pdir, sizeof(pdir), "%s/mock_proc", dir);
+    snprintf(p1, sizeof(p1), "%s/1", pdir);
+    snprintf(p42, sizeof(p42), "%s/42", pdir);
+    snprintf(s1, sizeof(s1), "%s/status", p1);
+    snprintf(s42, sizeof(s42), "%s/status", p42);
+    snprintf(svcs, sizeof(svcs), "%s/services", pdir);
+    CHECK(mkdir(pdir, 0755) == 0 && mkdir(p1, 0755) == 0 && mkdir(p42, 0755) == 0);
+    const char *st1 = "Pid:\t1\nPgid:\t1\nSid:\t1\nUid:\t0\t0\nOpenFds:\t3\nHasCtty:\t1\n";
+    const char *st42 = "Pid:\t42\nPgid:\t42\nSid:\t42\nUid:\t1000\t1000\nOpenFds:\t5\nHasCtty:\t0\n";
+    const char *st_svcs =
+        "ds online\nsched online endpoint=0x00001009 load_samples=12 load_runnable=1\n"
+        "rs online endpoint=0x0000100a managed=1\n"
+        "service web state=running endpoint=0x00002010 instance=1 restarts=0/2\n";
+
+    CHECK(write_bytes(s1, (const uint8_t *)st1, strlen(st1)));
+    CHECK(write_bytes(s42, (const uint8_t *)st42, strlen(st42)));
+    CHECK(write_bytes(svcs, (const uint8_t *)st_svcs, strlen(st_svcs)));
+
+    memset(&mock_sysinfo_val, 0, sizeof(mock_sysinfo_val));
+    mock_sysinfo_rc = 0;
+    mock_sysinfo_val.uptime = 3665L; /* 01:01:05 */
+    mock_sysinfo_val.loads[0] = 32768UL; /* 0.50 */
+    mock_sysinfo_val.loads[1] = 16384UL; /* 0.25 */
+    mock_sysinfo_val.loads[2] = 65536UL; /* 1.00 */
+    mock_sysinfo_val.mem_unit = 4096U;
+    mock_sysinfo_val.totalram = 26624UL; /* 106496 KiB */
+    mock_sysinfo_val.freeram = 24576UL;  /* 98304 KiB */
+    mock_sysinfo_val.procs = 13U;
+    tu_sysinfo_fn = test_mock_sysinfo;
+    tu_proc_root = pdir;
+
+    char *av_top[] = {"top", "-b", "-n", "1", NULL};
+    CHECK(run_capture(tu_cmd_top, 4, av_top, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "top - up 01:01:05,  load average: 0.50, 0.25, 1.00") != NULL);
+    CHECK(strstr(out, "Tasks: 13 total, 2 user procfs, 3 control-plane online, 1 managed services") != NULL);
+    CHECK(strstr(out, "106496 total") != NULL && strstr(out, "8192 used") != NULL && strstr(out, "98304 free") != NULL);
+    CHECK(strstr(out, "    42     42     42   1000     5    no") != NULL);
+
+    /* -p 42 filters only PID 42 */
+    char *av_top_p[] = {"top", "-b", "-n", "1", "-p", "42", NULL};
+    CHECK(run_capture(tu_cmd_top, 6, av_top_p, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "    42     42") != NULL && strstr(out, "     1      1") == NULL);
+
+    /* Combined -bn1 works identically */
+    char *av_top_bn1[] = {"top", "-bn1", NULL};
+    CHECK(run_capture(tu_cmd_top, 2, av_top_bn1, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "top - up 01:01:05") != NULL);
+
+    /* Invalid -n / -d rejected (0, leading space negative, >3600s) */
+    char *av_bad[] = {"top", "-n", "0", NULL};
+    CHECK(run_capture(tu_cmd_top, 3, av_bad, NULL, out, sizeof(out)) == 2);
+    char *av_bad_ws[] = {"top", "-n", " -1", NULL};
+    CHECK(run_capture(tu_cmd_top, 3, av_bad_ws, NULL, out, sizeof(out)) == 2);
+    char *av_bad_d[] = {"top", "-d", "3601", NULL};
+    CHECK(run_capture(tu_cmd_top, 3, av_bad_d, NULL, out, sizeof(out)) == 2);
+
+    /* Interactive PTY tests: (0) SIGTERM restores termios, (1) Ctrl-C restores termios, (2) master close exits without spin */
+    for (int mode = 0; mode < 3; ++mode) {
+        int mfd = posix_openpt(O_RDWR | O_NOCTTY);
+        CHECK(mfd >= 0);
+        CHECK(grantpt(mfd) == 0 && unlockpt(mfd) == 0);
+        const char *sname = ptsname(mfd);
+        CHECK(sname != NULL);
+        int sfd = open(sname, O_RDWR | O_NOCTTY);
+        CHECK(sfd >= 0);
+        struct termios orig_tio;
+        CHECK(tcgetattr(sfd, &orig_tio) == 0);
+        orig_tio.c_lflag |= (tcflag_t)(ICANON | ECHO | ISIG);
+        CHECK(tcsetattr(sfd, TCSANOW, &orig_tio) == 0);
+
+        pid_t child = fork();
+        CHECK(child >= 0);
+        if (child == 0) {
+            (void)close(mfd);
+            (void)dup2(sfd, STDIN_FILENO);
+            (void)dup2(sfd, STDOUT_FILENO);
+            (void)close(sfd);
+            char *av_i[] = {"top", "-d", "5", NULL};
+            int rc = tu_cmd_top(3, av_i);
+            _exit(rc);
+        }
+        char pbuf[2048];
+        size_t plen = 0U;
+        bool saw_frame = false;
+        while (plen + 1U < sizeof(pbuf)) {
+            struct pollfd pf = {.fd = mfd, .events = POLLIN, .revents = 0};
+            int pr = poll(&pf, 1U, 3000);
+            CHECK(pr > 0);
+            ssize_t r = read(mfd, pbuf + plen, sizeof(pbuf) - 1U - plen);
+            CHECK(r > 0);
+            plen += (size_t)r;
+            pbuf[plen] = '\0';
+            if (strstr(pbuf, "KiB Mem:") != NULL) {
+                saw_frame = true;
+                break;
+            }
+        }
+        CHECK(saw_frame);
+        struct termios mid_tio;
+        CHECK(tcgetattr(sfd, &mid_tio) == 0);
+        CHECK((mid_tio.c_lflag & (ICANON | ECHO | ISIG)) == 0U);
+
+        if (mode == 0) {
+            CHECK(kill(child, SIGTERM) == 0);
+        } else if (mode == 1) {
+            char ctrl_c = 3;
+            CHECK(write(mfd, &ctrl_c, 1U) == 1);
+        } else {
+            CHECK(close(mfd) == 0);
+            mfd = -1;
+        }
+        int status = 0;
+        CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        if (mfd >= 0) {
+            struct termios post_tio;
+            CHECK(tcgetattr(sfd, &post_tio) == 0);
+            CHECK((post_tio.c_lflag & (ICANON | ECHO | ISIG)) == (tcflag_t)(ICANON | ECHO | ISIG));
+            (void)close(mfd);
+        }
+        (void)close(sfd);
+    }
+
+    tu_sysinfo_fn = orig_sysinfo;
+    tu_proc_root = orig_proc;
+    (void)unlink(s1);
+    (void)unlink(s42);
+    (void)unlink(svcs);
+    (void)rmdir(p1);
+    (void)rmdir(p42);
+    (void)rmdir(pdir);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_tu_XXXXXX";
@@ -1415,6 +1558,7 @@ int main(void)
     else if (test_sha256_and_base64(dir) != 0) rc = 1;
     else if (test_tar_ustar_pax_gzip_and_security(dir) != 0) rc = 1;
     else if (test_free_and_power_cmds() != 0) rc = 1;
+    else if (test_top_batch(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

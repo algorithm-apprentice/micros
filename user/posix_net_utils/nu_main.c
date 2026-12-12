@@ -569,7 +569,7 @@ int main(int argc, char **argv)
         if (argc < 2 || argv[1] == NULL) {
             (void)fprintf(
                 stderr,
-                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind> [args...]\n"
+                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind|ifconfig|netstat> [args...]\n"
             );
             return 1;
         }
@@ -583,6 +583,8 @@ int main(int argc, char **argv)
     if (strcmp(name, "httpget") == 0) return nu_cmd_httpget(argc, argv);
     if (strcmp(name, "httpd") == 0) return nu_cmd_httpd(argc, argv);
     if (strcmp(name, "rlogind") == 0) return nu_cmd_rlogind(argc, argv);
+    if (strcmp(name, "ifconfig") == 0) return nu_cmd_ifconfig(argc, argv);
+    if (strcmp(name, "netstat") == 0) return nu_cmd_netstat(argc, argv);
     (void)fprintf(stderr, "nutils: unknown applet '%s'\n", name);
     return 1;
 }

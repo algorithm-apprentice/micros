@@ -5377,6 +5377,86 @@ static uint64_t mock_cp_samples = 9U;
 static bool mock_cp_partial_only = false;
 static bool mock_cp_with_services = false;
 
+static bool mock_query_net_info_enabled;
+static bool mock_query_net_info_full_v6;
+
+static bool mock_query_net_info(
+    void *context,
+    struct micros_net_info_snapshot *out
+)
+{
+    (void)context;
+    if (!mock_query_net_info_enabled || out == NULL) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    out->version = MICROS_NET_PROTOCOL_VERSION;
+    out->flags = MICROS_NET_SNAP_FLAG_LINK_UP | MICROS_NET_SNAP_FLAG_DHCP_BOUND;
+    out->mtu = 1500U;
+    out->ipv4_be = UINT32_C(0x1002000a);     /* 10.0.2.16 */
+    out->netmask_be = UINT32_C(0x00ffffff);  /* 255.255.255.0 */
+    out->gateway_v4_be = UINT32_C(0x0202000a); /* 10.0.2.2 */
+    out->dns_v4_be = UINT32_C(0x0302000a);   /* 10.0.2.3 */
+    out->mac[0] = 0x52; out->mac[1] = 0x54; out->mac[2] = 0x00;
+    out->mac[3] = 0x12; out->mac[4] = 0x34; out->mac[5] = 0x56;
+    out->ipv6_prefix_len = 64U;
+    out->ipv6_global[0] = 0xfd; out->ipv6_global[15] = 0x15;
+    out->ipv6_ll[0] = 0xfe; out->ipv6_ll[1] = 0x80; out->ipv6_ll[15] = 0x56;
+    out->rx_packets = 11U; out->rx_bytes = 2200U; out->rx_drops = 1U;
+    out->tx_packets = 9U; out->tx_bytes = 1800U;
+    out->lo_rx_packets = 4U; out->lo_rx_bytes = 400U;
+    out->lo_tx_packets = 4U; out->lo_tx_bytes = 400U;
+    if (mock_query_net_info_full_v6) {
+        out->socket_count = MICROS_NET_SOCKET_CAPACITY;
+        for (uint8_t i = 0U; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+            struct micros_net_socket_info *si = &out->sockets[i];
+
+            si->domain = MICROS_VFS_AF_INET6;
+            si->sock_type = MICROS_VFS_SOCK_STREAM;
+            si->protocol = MICROS_VFS_IPPROTO_TCP;
+            si->tcp_state = MICROS_TCP_ESTABLISHED;
+            si->local_port = (uint16_t)(40000U + i);
+            si->peer_port = (uint16_t)(50000U + i);
+            memset(si->local_ip, 0xab, 16U);
+            memset(si->peer_ip, 0xcd, 16U);
+            si->rx_queue = 65535U;
+            si->tx_queue = 65535U;
+            si->flags = MICROS_NET_SOCK_INFO_BOUND | MICROS_NET_SOCK_INFO_CONNECTED;
+        }
+        return true;
+    }
+    out->socket_count = 3U;
+    out->sockets[0] = (struct micros_net_socket_info){
+        .domain = MICROS_VFS_AF_INET,
+        .sock_type = MICROS_VFS_SOCK_STREAM,
+        .protocol = MICROS_VFS_IPPROTO_TCP,
+        .tcp_state = MICROS_TCP_LISTEN,
+        .local_port = 8080U,
+        .flags = MICROS_NET_SOCK_INFO_BOUND | MICROS_NET_SOCK_INFO_LISTENING,
+    };
+    out->sockets[1] = (struct micros_net_socket_info){
+        .domain = MICROS_VFS_AF_INET6,
+        .sock_type = MICROS_VFS_SOCK_STREAM,
+        .protocol = MICROS_VFS_IPPROTO_TCP,
+        .tcp_state = MICROS_TCP_ESTABLISHED,
+        .local_port = 2323U,
+        .peer_port = 51000U,
+        .local_ip = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+        .peer_ip = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+        .rx_queue = 12U,
+        .flags = MICROS_NET_SOCK_INFO_BOUND | MICROS_NET_SOCK_INFO_CONNECTED,
+    };
+    out->sockets[2] = (struct micros_net_socket_info){
+        .domain = MICROS_VFS_AF_INET,
+        .sock_type = MICROS_VFS_SOCK_DGRAM,
+        .protocol = MICROS_VFS_IPPROTO_UDP,
+        .local_port = 5353U,
+        .local_ip = {127, 0, 0, 1},
+        .flags = MICROS_NET_SOCK_INFO_BOUND,
+    };
+    return true;
+}
+
 static bool mock_query_control_plane(
     void *ctx,
     struct micros_vfs_control_plane_status *out
@@ -5700,6 +5780,115 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_UNLINK, "/proc/services", 0, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
     context->fixture.io.query_control_plane = NULL;
+
+    /* /proc/net directory + /proc/net/{dev,tcp,udp} telemetry and read-only enforcement */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/net", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0555U));
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/dev", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "lo UP 65536 ") != NULL && strstr(text, "eth0 ") == NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    context->fixture.io.query_net_info = mock_query_net_info;
+    mock_query_net_info_enabled = true;
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/dev", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "eth0 UP 1500 52:54:00:12:34:56 10.0.2.16 255.255.255.0 10.0.2.2 10.0.2.3 fd00::15/64 fe80::56/64 11 2200 1 9 1800\n") != NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/tcp", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "tcp 0.0.0.0:8080 0.0.0.0:0 LISTEN 0 0\n") != NULL);
+    CHECK(strstr(text, "tcp6 [::1]:2323 [::1]:51000 ESTABLISHED 12 0\n") != NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/udp", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "udp 127.0.0.1:5353 0.0.0.0:0 UNCONN 0 0\n") != NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/tcp", MICROS_VFS_OPEN_WRITE, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+
+    /* 24 worst-case IPv6 sockets fit completely in /proc/net/tcp without mid-line truncation */
+    {
+        char big_text[4096];
+        size_t big_len = 0U;
+
+        mock_query_net_info_full_v6 = true;
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/tcp", MICROS_VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        CHECK(virtual_read_all(context, p1, fd, big_text, sizeof(big_text), &big_len));
+        CHECK(big_len > 2500U && big_text[big_len - 1U] == '\n');
+        size_t lines = 0U;
+        for (size_t k = 0U; k < big_len; ++k) {
+            if (big_text[k] == '\n') ++lines;
+        }
+        CHECK(lines == 1U + MICROS_NET_SOCKET_CAPACITY);
+        CHECK(strstr(big_text, ":40023 [cdcd:cdcd:cdcd:cdcd:cdcd:cdcd:cdcd:cdcd]:50023 ESTABLISHED 65535 65535\n") != NULL);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+        mock_query_net_info_full_v6 = false;
+    }
+
+    /* /proc/net getdents + openat(proc_net_fd, "dev") and "../version" traversal */
+    {
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/proc/net", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t pnet_fd = act.descriptor;
+        micros_grant_t dg = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf)
+        );
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.flags = MICROS_VFS_GETDENTS_POSIX;
+        req.descriptor = pnet_fd;
+        req.grant = dg;
+        req.count = sizeof(buf);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == MICROS_VFS_GETDENTS_POSIX && act.transferred_count > 0);
+        memcpy(buf, vfs_test_fixture_application_bytes(&context->fixture, dg), (size_t)act.transferred_count);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, dg));
+        bool saw_dev = false, saw_tcp = false, saw_udp = false;
+        size_t off = 0U;
+        while (off < (size_t)act.transferred_count) {
+            uint16_t reclen;
+            memcpy(&reclen, buf + off + 8, 2);
+            const char *nm = (const char *)(buf + off + 11);
+            if (strcmp(nm, "dev") == 0) saw_dev = true;
+            if (strcmp(nm, "tcp") == 0) saw_tcp = true;
+            if (strcmp(nm, "udp") == 0) saw_udp = true;
+            off += reclen;
+        }
+        CHECK(saw_dev && saw_tcp && saw_udp);
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "dev", MICROS_VFS_OPEN_READ, 0);
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = pnet_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "../version", 0, 0);
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = pnet_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0444U));
+
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pnet_fd, MICROS_VFS_RESULT_OK));
+    }
+
+    mock_query_net_info_enabled = false;
+    context->fixture.io.query_net_info = NULL;
 
     /* /proc/self: lstat -> symlink (and protocol wire-valid!), readlink -> "42", O_NOFOLLOW -> LOOP */
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/self", 0, 0);

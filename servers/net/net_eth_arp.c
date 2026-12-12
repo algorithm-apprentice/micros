@@ -32,6 +32,7 @@ bool net_eth_send(
     }
     if (io->tx_frame(io->context, state->tx_frame_buf, frame_len)) {
         ++state->stats_tx_frames;
+        state->stats_tx_bytes += (uint64_t)frame_len;
         return true;
     }
     return false;

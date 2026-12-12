@@ -132,10 +132,12 @@ struct sysinfo;
 extern int (*tu_sysinfo_fn)(struct sysinfo *info);
 extern void (*tu_sync_fn)(void);
 extern int (*tu_reboot_fn)(int howto);
+extern const char *tu_proc_root;
 
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);
 int tu_cmd_poweroff(int argc, char **argv);
 int tu_cmd_halt(int argc, char **argv);
+int tu_cmd_top(int argc, char **argv);
 
 #endif

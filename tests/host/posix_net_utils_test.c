@@ -1078,6 +1078,92 @@ static int test_live_rlogind(const char *dir)
     return 0;
 }
 
+static int test_ifconfig_and_netstat(const char *dir)
+{
+    char pnet[256], fdev[300], ftcp[300], fudp[300], out[2048];
+    const char *orig_root = nu_proc_net_root;
+
+    snprintf(pnet, sizeof(pnet), "%s/proc_net", dir);
+    snprintf(fdev, sizeof(fdev), "%s/dev", pnet);
+    snprintf(ftcp, sizeof(ftcp), "%s/tcp", pnet);
+    snprintf(fudp, sizeof(fudp), "%s/udp", pnet);
+    CHECK(mkdir(pnet, 0755) == 0);
+    CHECK(write_text_file(
+        fdev,
+        "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
+        "lo UP 65536 00:00:00:00:00:00 127.0.0.1 255.0.0.0 0.0.0.0 0.0.0.0 ::1/128 - 4 400 0 4 400\n"
+        "eth0 UP 1500 52:54:00:12:34:56 10.0.2.16 255.255.255.0 10.0.2.2 10.0.2.3 fd00::15/64 fe80::56/64 11 2200 1 9 1800\n"
+        "eth1 DOWN 1500 52:54:00:12:34:57 0.0.0.0 0.0.0.0 0.0.0.0 0.0.0.0 - - 0 0 0 0 0\n"
+    ));
+    CHECK(write_text_file(
+        ftcp,
+        "proto local remote state rxq txq\n"
+        "tcp 0.0.0.0:8080 0.0.0.0:0 LISTEN 0 0\n"
+        "tcp6 [::1]:2323 [::1]:51000 ESTABLISHED 12 0\n"
+        "tcp 0.0.0.0:0 0.0.0.0:0 CLOSE 0 0\n"
+    ));
+    CHECK(write_text_file(
+        fudp,
+        "proto local remote state rxq txq\n"
+        "udp 127.0.0.1:5353 0.0.0.0:0 UNCONN 0 0\n"
+    ));
+    nu_proc_net_root = pnet;
+
+    /* 1. ifconfig all, named eth0, -s short, and unknown device error */
+    char *av_if[] = {"ifconfig", NULL};
+    CHECK(run_applet_io(nu_cmd_ifconfig, 1, av_if, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "lo: flags=UP,LOOPBACK,RUNNING") != NULL);
+    CHECK(strstr(out, "eth0: flags=UP,BROADCAST,RUNNING  mtu 1500") != NULL);
+    CHECK(strstr(out, "ether 52:54:00:12:34:56") != NULL);
+    CHECK(strstr(out, "inet 10.0.2.16  netmask 255.255.255.0  gateway 10.0.2.2  dns 10.0.2.3") != NULL);
+    CHECK(strstr(out, "inet6 fd00::15/64") != NULL);
+    CHECK(strstr(out, "eth1:") == NULL);
+
+    char *av_if_a[] = {"ifconfig", "-a", NULL};
+    CHECK(run_applet_io(nu_cmd_ifconfig, 2, av_if_a, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "eth1: flags=DOWN,BROADCAST,RUNNING") != NULL);
+
+    char *av_if_e0[] = {"ifconfig", "eth0", NULL};
+    CHECK(run_applet_io(nu_cmd_ifconfig, 2, av_if_e0, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "eth0:") != NULL && strstr(out, "lo:") == NULL);
+
+    char *av_if_s[] = {"ifconfig", "-s", NULL};
+    CHECK(run_applet_io(nu_cmd_ifconfig, 2, av_if_s, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "Iface") != NULL && strstr(out, "10.0.2.16") != NULL);
+
+    char *av_if_bad[] = {"ifconfig", "bogus0", NULL};
+    CHECK(run_applet_io(nu_cmd_ifconfig, 2, av_if_bad, NULL, out, sizeof(out)) != 0);
+
+    /* 2. netstat -lnt (TCP listeners only), -an (all), default (established only), -i (ifaces) */
+    char *av_ns_lnt[] = {"netstat", "-lnt", NULL};
+    CHECK(run_applet_io(nu_cmd_netstat, 2, av_ns_lnt, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "0.0.0.0:8080") != NULL && strstr(out, "0.0.0.0:*") != NULL && strstr(out, "LISTEN") != NULL);
+    CHECK(strstr(out, "ESTABLISHED") == NULL && strstr(out, "5353") == NULL);
+
+    char *av_ns_an[] = {"netstat", "-an", NULL};
+    CHECK(run_applet_io(nu_cmd_netstat, 2, av_ns_an, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "0.0.0.0:8080") != NULL && strstr(out, "[::1]:2323") != NULL
+          && strstr(out, "127.0.0.1:5353") != NULL && strstr(out, "CLOSE") != NULL);
+
+    char *av_ns_act[] = {"netstat", "-n", NULL};
+    CHECK(run_applet_io(nu_cmd_netstat, 2, av_ns_act, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "ESTABLISHED") != NULL && strstr(out, "LISTEN") == NULL && strstr(out, "CLOSE") == NULL);
+
+    char *av_ns_extra[] = {"netstat", "--", "bogus", NULL};
+    CHECK(run_applet_io(nu_cmd_netstat, 3, av_ns_extra, NULL, out, sizeof(out)) == 2);
+
+    char *av_ns_i[] = {"netstat", "-i", NULL};
+    CHECK(run_applet_io(nu_cmd_netstat, 2, av_ns_i, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "eth0") != NULL && strstr(out, "2200") != NULL);
+
+    nu_proc_net_root = orig_root;
+    (void)unlink(fdev);
+    (void)unlink(ftcp);
+    (void)unlink(fudp);
+    (void)rmdir(pnet);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_nu_XXXXXX";
@@ -1090,6 +1176,7 @@ int main(void)
     else if (test_live_loopback_applets(dir) != 0) rc = 1;
     else if (test_live_httpd(dir) != 0) rc = 1;
     else if (test_live_rlogind(dir) != 0) rc = 1;
+    else if (test_ifconfig_and_netstat(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_net_utils_test: PASS\n");

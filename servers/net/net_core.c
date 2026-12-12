@@ -229,6 +229,8 @@ void net_loopback_deliver(
     state->loop_len[idx] = (uint16_t)len;
     state->loop_is_v6[idx] = is_v6;
     ++state->loop_count;
+    ++state->stats_lo_tx_packets;
+    state->stats_lo_tx_bytes += (uint64_t)len;
 
     if (state->loop_draining) {
         return;
@@ -242,6 +244,8 @@ void net_loopback_deliver(
         net_copy(state->loop_rx_cur, state->loop_queue[cur], clen);
         state->loop_head = (uint8_t)((state->loop_head + 1U) % MICROS_NET_LOOP_QUEUE_CAPACITY);
         --state->loop_count;
+        ++state->stats_lo_rx_packets;
+        state->stats_lo_rx_bytes += (uint64_t)clen;
         if (cv6) {
             net_ipv6_rx(state, io, state->loop_rx_cur, clen);
         } else {
@@ -600,6 +604,7 @@ void micros_net_rx_frame(
         return;
     }
     ++state->stats_rx_frames;
+    state->stats_rx_bytes += (uint64_t)len;
     /* Ignore frames addressed neither to our MAC nor broadcast/multicast. */
     if ((frame[0] & 1U) == 0U && !net_eq(&frame[0], state->cfg.mac, 6U)) {
         return;
@@ -1370,5 +1375,66 @@ void micros_net_fill_poll_snapshot(
         out->handles[out->count] = h;
         out->events[out->count] = micros_net_socket_poll_mask(state, h);
         ++out->count;
+    }
+}
+
+void micros_net_fill_info_snapshot(
+    const struct micros_net_state *state,
+    struct micros_net_info_snapshot *out
+)
+{
+    if (state == NULL || out == NULL) {
+        return;
+    }
+    net_zero(out, sizeof(*out));
+    out->version = MICROS_NET_PROTOCOL_VERSION;
+    out->flags = (state->cfg.link_up ? MICROS_NET_SNAP_FLAG_LINK_UP : 0U)
+        | (state->dhcp.phase == MICROS_DHCP_BOUND ? MICROS_NET_SNAP_FLAG_DHCP_BOUND : 0U);
+    out->mtu = MICROS_NET_MTU_DEFAULT;
+    out->ipv4_be = state->cfg.ipv4_be;
+    out->netmask_be = state->cfg.netmask_be;
+    out->gateway_v4_be = state->cfg.gateway_v4_be;
+    out->dns_v4_be = state->cfg.dns_v4_be;
+    net_copy(out->mac, state->cfg.mac, 6U);
+    out->ipv6_prefix_len = state->cfg.ipv6_prefix_len;
+    net_copy(out->ipv6_ll, state->cfg.ipv6_ll, 16U);
+    net_copy(out->ipv6_global, state->cfg.ipv6_global, 16U);
+    net_copy(out->gateway_v6, state->cfg.gateway_v6, 16U);
+    out->rx_packets = state->stats_rx_frames;
+    out->rx_bytes = state->stats_rx_bytes;
+    out->rx_drops = state->stats_rx_drops;
+    out->tx_packets = state->stats_tx_frames;
+    out->tx_bytes = state->stats_tx_bytes;
+    out->lo_rx_packets = state->stats_lo_rx_packets;
+    out->lo_rx_bytes = state->stats_lo_rx_bytes;
+    out->lo_tx_packets = state->stats_lo_tx_packets;
+    out->lo_tx_bytes = state->stats_lo_tx_bytes;
+
+    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+        const struct micros_net_socket *s = &state->sockets[i];
+
+        if (!s->in_use) {
+            continue;
+        }
+        /* Hide internal unaccepted backlog children until accept(), and skip closed orphans. */
+        if (s->parent_slot >= 0 || (s->owner_closed && s->tcp_state == MICROS_TCP_CLOSED)) {
+            continue;
+        }
+        struct micros_net_socket_info *dst = &out->sockets[out->socket_count++];
+
+        dst->domain = (uint8_t)s->domain;
+        dst->sock_type = (uint8_t)s->sock_type;
+        dst->protocol = s->protocol;
+        dst->tcp_state = (uint8_t)s->tcp_state;
+        dst->local_port = s->local.port;
+        dst->peer_port = s->peer.port;
+        net_copy(dst->local_ip, s->local.ip, 16U);
+        net_copy(dst->peer_ip, s->peer.ip, 16U);
+        dst->rx_queue = s->rx_len;
+        dst->tx_queue = s->tx_len;
+        dst->flags = (s->bound ? MICROS_NET_SOCK_INFO_BOUND : 0U)
+            | (s->listening ? MICROS_NET_SOCK_INFO_LISTENING : 0U)
+            | (s->connected ? MICROS_NET_SOCK_INFO_CONNECTED : 0U)
+            | (s->owner_closed ? MICROS_NET_SOCK_INFO_ORPHAN : 0U);
     }
 }
