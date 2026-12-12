@@ -639,6 +639,7 @@ void micros_service_main(void)
             } else if (g == MICROS_GRANT_NONE || glen != sizeof(*snap)) {
                 build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
             } else {
+                micros_net_tick(&net_state, &k_net_hw_io);
                 micros_net_fill_info_snapshot(&net_state, snap);
                 if (
                     micros_runtime_grant_copy_to(

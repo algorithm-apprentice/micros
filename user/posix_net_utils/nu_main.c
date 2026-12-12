@@ -587,7 +587,7 @@ int main(int argc, char **argv)
         if (argc < 2 || argv[1] == NULL) {
             (void)fprintf(
                 stderr,
-                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind|ifconfig|netstat|certgen> [args...]\n"
+                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind|ifconfig|netstat|certgen|arp|route|dig|ntpdate> [args...]\n"
             );
             return 1;
         }
@@ -604,6 +604,10 @@ int main(int argc, char **argv)
     if (strcmp(name, "ifconfig") == 0) return nu_cmd_ifconfig(argc, argv);
     if (strcmp(name, "netstat") == 0) return nu_cmd_netstat(argc, argv);
     if (strcmp(name, "certgen") == 0) return tls_cmd_certgen(argc, argv);
+    if (strcmp(name, "arp") == 0) return nu_cmd_arp(argc, argv);
+    if (strcmp(name, "route") == 0) return nu_cmd_route(argc, argv);
+    if (strcmp(name, "dig") == 0) return nu_cmd_dig(argc, argv);
+    if (strcmp(name, "ntpdate") == 0) return nu_cmd_ntpdate(argc, argv);
     (void)fprintf(stderr, "nutils: unknown applet '%s'\n", name);
     return 1;
 }

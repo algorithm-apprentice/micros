@@ -1166,6 +1166,416 @@ static int test_ifconfig_and_netstat(const char *dir)
     return 0;
 }
 
+struct mock_dns_srv_arg {
+    int udp_fd;
+    int tcp_fd;
+    bool force_tc_udp;
+    bool corrupt_tcp_reply;
+};
+
+static size_t build_mock_dns_answer(const uint8_t *q, size_t qlen, bool tc_flag, uint8_t *out)
+{
+    if (qlen < 17U) return 0U;
+    memcpy(out, q, qlen);
+    out[2] = (uint8_t)(0x84U | (tc_flag ? 0x02U : 0x00U));
+    out[3] = 0x80U;
+    if (tc_flag) {
+        /* Real mid-answer truncation: ANCOUNT=1 but answer bytes cut off! */
+        out[6] = 0U;
+        out[7] = 1U;
+        out[qlen] = 0xc0U;
+        out[qlen + 1U] = 0x0cU;
+        return qlen + 2U;
+    }
+    uint16_t qtype = (uint16_t)(((uint16_t)q[qlen - 4U] << 8) | q[qlen - 3U]);
+    size_t pos = qlen;
+
+    if (qtype == NU_DNS_TYPE_A) {
+        uint8_t rr[] = {0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 10, 0, 2, 2};
+
+        out[6] = 0U; out[7] = 1U;
+        memcpy(out + pos, rr, sizeof(rr));
+        pos += sizeof(rr);
+    } else if (qtype == NU_DNS_TYPE_TXT) {
+        static const char txt[] = "micros-txt";
+        uint8_t hdr[] = {0xc0, 0x0c, 0, 16, 0, 1, 0, 0, 0, 60, 0, (uint8_t)(sizeof(txt))};
+
+        out[6] = 0U; out[7] = 1U;
+        memcpy(out + pos, hdr, sizeof(hdr));
+        pos += sizeof(hdr);
+        out[pos++] = (uint8_t)(sizeof(txt) - 1U);
+        memcpy(out + pos, txt, sizeof(txt) - 1U);
+        pos += sizeof(txt) - 1U;
+    } else if (qtype == NU_DNS_TYPE_MX) {
+        uint8_t rr[] = {
+            0xc0, 0x0c, 0, 15, 0, 1, 0, 0, 0, 60, 0, 13,
+            0, 10, 4, 'm', 'a', 'i', 'l', 4, 't', 'e', 's', 't', 0
+        };
+
+        out[6] = 0U; out[7] = 1U;
+        memcpy(out + pos, rr, sizeof(rr));
+        pos += sizeof(rr);
+    } else if (qtype == NU_DNS_TYPE_PTR) {
+        uint8_t rr[] = {
+            0xc0, 0x0c, 0, 12, 0, 1, 0, 0, 0, 60, 0, 11,
+            4, 'p', 'e', 'e', 'r', 4, 't', 'e', 's', 't', 0
+        };
+
+        out[6] = 0U; out[7] = 1U;
+        memcpy(out + pos, rr, sizeof(rr));
+        pos += sizeof(rr);
+    } else {
+        out[3] = 0x83U; /* NXDOMAIN */
+        out[6] = 0U; out[7] = 0U;
+    }
+    return pos;
+}
+
+static void *mock_dns_thread(void *arg)
+{
+    struct mock_dns_srv_arg *a = (struct mock_dns_srv_arg *)arg;
+    uint8_t q[512];
+    uint8_t resp[512];
+
+    if (a->udp_fd >= 0) {
+        struct sockaddr_in cli;
+        socklen_t clen = sizeof(cli);
+        ssize_t n = recvfrom(a->udp_fd, q, sizeof(q), 0, (struct sockaddr *)&cli, &clen);
+
+        if (n >= 17) {
+            size_t rlen = build_mock_dns_answer(q, (size_t)n, a->force_tc_udp, resp);
+
+            if (rlen > 0U) {
+                (void)sendto(a->udp_fd, resp, rlen, 0, (const struct sockaddr *)&cli, clen);
+            }
+        }
+    }
+    if (a->tcp_fd >= 0) {
+        int cfd = accept(a->tcp_fd, NULL, NULL);
+
+        if (cfd >= 0) {
+            uint8_t len2[2];
+
+            if (recv(cfd, len2, 2, MSG_WAITALL) == 2) {
+                uint16_t ql = (uint16_t)(((uint16_t)len2[0] << 8) | len2[1]);
+
+                if (ql >= 17U && ql <= sizeof(q) && recv(cfd, q, ql, MSG_WAITALL) == (ssize_t)ql) {
+                    size_t rlen = build_mock_dns_answer(q, ql, false, resp);
+
+                    if (a->corrupt_tcp_reply && rlen >= 2U) {
+                        resp[0] ^= 0xffU; /* Wrong QID */
+                    }
+                    uint8_t rlen2[2] = {(uint8_t)(rlen >> 8), (uint8_t)(rlen & 0xffU)};
+
+                    (void)send(cfd, rlen2, 2, 0);
+                    (void)send(cfd, resp, rlen, 0);
+                }
+            }
+            (void)close(cfd);
+        }
+    }
+    return NULL;
+}
+
+static void *mock_ntp_thread(void *arg)
+{
+    int fd = *(int *)arg;
+    uint8_t req[64];
+    struct sockaddr_in cli;
+    socklen_t clen = sizeof(cli);
+    ssize_t n = recvfrom(fd, req, sizeof(req), 0, (struct sockaddr *)&cli, &clen);
+
+    if (n >= 48) {
+        uint8_t resp[48];
+        uint32_t ntp_sec = (uint32_t)(1797120000ULL + 2208988800ULL);
+
+        memset(resp, 0, sizeof(resp));
+        resp[0] = (0U << 6) | (4U << 3) | 4U; /* LI=0, VN=4, Mode=4 */
+        resp[1] = 1U;                         /* Stratum 1 */
+        memcpy(resp + 24, req + 40, 8U);      /* Echo originate timestamp */
+        resp[32] = (uint8_t)(ntp_sec >> 24);
+        resp[33] = (uint8_t)((ntp_sec >> 16) & 0xffU);
+        resp[34] = (uint8_t)((ntp_sec >> 8) & 0xffU);
+        resp[35] = (uint8_t)(ntp_sec & 0xffU);
+        memcpy(resp + 40, resp + 32, 8U);
+        (void)sendto(fd, resp, sizeof(resp), 0, (const struct sockaddr *)&cli, clen);
+    }
+    return NULL;
+}
+
+static struct timespec mock_nu_now = {1797119990, 0};
+static struct timespec mock_nu_set_ts = {0, 0};
+static int mock_nu_set_calls = 0;
+static int mock_nu_set_err = 0;
+
+static int mock_nu_gettime(clockid_t clk, struct timespec *tp)
+{
+    (void)clk;
+    *tp = mock_nu_now;
+    return 0;
+}
+
+static int mock_nu_settime(clockid_t clk, const struct timespec *tp)
+{
+    (void)clk;
+    ++mock_nu_set_calls;
+    if (mock_nu_set_err != 0) {
+        errno = mock_nu_set_err;
+        return -1;
+    }
+    mock_nu_set_ts = *tp;
+    return 0;
+}
+
+static int test_arp_route_dig_ntpdate(const char *dir)
+{
+    char pnet[320];
+    char farp[352];
+    char froute[352];
+    char out[2048];
+
+    snprintf(pnet, sizeof(pnet), "%s/proc_net2", dir);
+    snprintf(farp, sizeof(farp), "%s/arp", pnet);
+    snprintf(froute, sizeof(froute), "%s/route", pnet);
+    CHECK(mkdir(pnet, 0755) == 0);
+    CHECK(write_text_file(
+        farp,
+        "IP address HW type Flags HW address Mask Device\n"
+        "10.0.2.2 0x1 0x2 52:54:00:aa:bb:01 * eth0\n"
+        "10.0.2.3 0x1 0x2 52:54:00:aa:bb:01 * eth0\n"
+    ));
+    CHECK(write_text_file(
+        froute,
+        "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+        "eth0 0.0.0.0 10.0.2.2 0003 0 0 100 0.0.0.0 1500 0 0\n"
+        "eth0 10.0.2.0 0.0.0.0 0001 0 0 0 255.255.255.0 1500 0 0\n"
+        "lo 127.0.0.0 0.0.0.0 0001 0 0 0 255.0.0.0 65536 0 0\n"
+    ));
+
+    const char *orig_root = nu_proc_net_root;
+    nu_proc_net_root = pnet;
+
+    /* 1. arp (-n, -a, host filter, invalid flag, extra operand after --) */
+    {
+        char *av1[] = {"arp", "-n", NULL};
+        char *av2[] = {"arp", "-a", "10.0.2.2", NULL};
+        char *av3[] = {"arp", "-Z", NULL};
+        char *av4[] = {"arp", "--", "10.0.2.2", "extra", NULL};
+        char *av5[] = {"arp", "10.0.2.2", "--", "10.0.2.3", NULL};
+
+        CHECK(run_applet_io(nu_cmd_arp, 2, av1, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "10.0.2.2") != NULL && strstr(out, "52:54:00:aa:bb:01") != NULL
+              && strstr(out, "10.0.2.3") != NULL);
+        CHECK(run_applet_io(nu_cmd_arp, 3, av2, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "? (10.0.2.2) at 52:54:00:aa:bb:01 [ether] on eth0") != NULL
+              && strstr(out, "10.0.2.3") == NULL);
+        CHECK(run_applet_io(nu_cmd_arp, 2, av3, NULL, out, sizeof(out)) == 2);
+        CHECK(run_applet_io(nu_cmd_arp, 4, av4, NULL, out, sizeof(out)) == 2);
+        CHECK(run_applet_io(nu_cmd_arp, 4, av5, NULL, out, sizeof(out)) == 2);
+    }
+
+    /* 2. route (-n, extra operand) */
+    {
+        char *av1[] = {"route", "-n", NULL};
+        char *av2[] = {"route", "badarg", NULL};
+
+        CHECK(run_applet_io(nu_cmd_route, 2, av1, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "Kernel IP routing table") != NULL
+              && strstr(out, "10.0.2.2") != NULL && strstr(out, "UG") != NULL
+              && strstr(out, "10.0.2.0") != NULL && strstr(out, "127.0.0.0") != NULL);
+        CHECK(run_applet_io(nu_cmd_route, 2, av2, NULL, out, sizeof(out)) == 2);
+    }
+
+    nu_proc_net_root = orig_root;
+    (void)unlink(farp);
+    (void)unlink(froute);
+    (void)rmdir(pnet);
+
+    /* 3. DNS RFC 1035 codec unit tests (including compression pointer loop rejection) */
+    {
+        uint8_t q[256];
+        size_t ql = nu_dns_build_query(q, sizeof(q), 0x1234U, "peer.micros.test", NU_DNS_TYPE_A);
+        char rev[64];
+        char name_out[128];
+
+        CHECK(ql > 18U);
+        CHECK(nu_dns_build_query(q, sizeof(q), 0x1234U, "", NU_DNS_TYPE_A) == 0U);
+        CHECK(nu_dns_reverse_ipv4("10.0.2.2", rev, sizeof(rev))
+              && strcmp(rev, "2.2.0.10.in-addr.arpa") == 0);
+        CHECK(!nu_dns_reverse_ipv4("not-an-ip", rev, sizeof(rev)));
+
+        /* Compression pointer cycle and RDATA rdlen mismatch must be rejected cleanly */
+        uint8_t loop_pkt[16];
+        memset(loop_pkt, 0, sizeof(loop_pkt));
+        loop_pkt[12] = 0xc0U;
+        loop_pkt[13] = 12U;
+        CHECK(!nu_dns_decode_name(loop_pkt, sizeof(loop_pkt), 12U, NULL, name_out, sizeof(name_out)));
+        {
+            uint8_t bad_rd[64];
+            struct nu_dns_resp parsed_bad;
+            size_t bql = nu_dns_build_query(bad_rd, sizeof(bad_rd), 0x2222U, "a.test", NU_DNS_TYPE_CNAME);
+            /* CNAME RR claiming rdlen=2 while inline name is 6 bytes (followed by trailing bytes) */
+            uint8_t rr[] = {0xc0, 0x0c, 0, 5, 0, 1, 0, 0, 0, 60, 0, 2, 4, 'e', 'v', 'i', 'l', 0};
+
+            bad_rd[2] = 0x84U; bad_rd[3] = 0x80U; bad_rd[7] = 1U;
+            memcpy(bad_rd + bql, rr, sizeof(rr));
+            CHECK(!nu_dns_parse_response(bad_rd, bql + sizeof(rr), 0x2222U, &parsed_bad));
+        }
+
+        /* Live loopback UDP + TC=1 TCP fallback + TXT/MX/PTR queries via nu_cmd_dig */
+        int ufd = socket(AF_INET, SOCK_DGRAM, 0);
+        int tfd = socket(AF_INET, SOCK_STREAM, 0);
+        struct sockaddr_in sa;
+        socklen_t slen = sizeof(sa);
+
+        CHECK(ufd >= 0 && tfd >= 0);
+        memset(&sa, 0, sizeof(sa));
+        sa.sin_family = AF_INET;
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        sa.sin_port = 0;
+        CHECK(bind(ufd, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+        CHECK(getsockname(ufd, (struct sockaddr *)&sa, &slen) == 0);
+        uint16_t port = ntohs(sa.sin_port);
+        CHECK(bind(tfd, (struct sockaddr *)&sa, sizeof(sa)) == 0 && listen(tfd, 2) == 0);
+
+        char port_s[16];
+        snprintf(port_s, sizeof(port_s), "%u", (unsigned)port);
+
+        /* (a) UDP TXT query */
+        struct mock_dns_srv_arg arg1 = {.udp_fd = ufd, .tcp_fd = -1, .force_tc_udp = false};
+        pthread_t th;
+        CHECK(pthread_create(&th, NULL, mock_dns_thread, &arg1) == 0);
+        char *av_txt[] = {"dig", "@127.0.0.1", "-p", port_s, "+short", "peer.micros.test", "TXT", NULL};
+        CHECK(run_applet_io(nu_cmd_dig, 7, av_txt, NULL, out, sizeof(out)) == 0);
+        CHECK(pthread_join(th, NULL) == 0);
+        CHECK(strstr(out, "\"micros-txt\"") != NULL);
+
+        /* (b) UDP TC=1 triggers automatic TCP retry and returns A record! */
+        struct mock_dns_srv_arg arg2 = {.udp_fd = ufd, .tcp_fd = tfd, .force_tc_udp = true};
+        CHECK(pthread_create(&th, NULL, mock_dns_thread, &arg2) == 0);
+        char *av_tc[] = {"dig", "@127.0.0.1", "-p", port_s, "+short", "peer.micros.test", "A", NULL};
+        CHECK(run_applet_io(nu_cmd_dig, 7, av_tc, NULL, out, sizeof(out)) == 0);
+        CHECK(pthread_join(th, NULL) == 0);
+        CHECK(strstr(out, "10.0.2.2") != NULL);
+
+        /* (c) Direct +tcp -x reverse PTR lookup */
+        struct mock_dns_srv_arg arg3 = {.udp_fd = -1, .tcp_fd = tfd, .force_tc_udp = false};
+        CHECK(pthread_create(&th, NULL, mock_dns_thread, &arg3) == 0);
+        char *av_ptr[] = {"dig", "@127.0.0.1", "-p", port_s, "+tcp", "+short", "-x", "10.0.2.2", NULL};
+        CHECK(run_applet_io(nu_cmd_dig, 8, av_ptr, NULL, out, sizeof(out)) == 0);
+        CHECK(pthread_join(th, NULL) == 0);
+        CHECK(strstr(out, "peer.test") != NULL);
+
+        /* (d) UDP TC=1 followed by corrupted TCP retry (wrong QID) must fail with exit 9! */
+        struct mock_dns_srv_arg arg4 = {
+            .udp_fd = ufd, .tcp_fd = tfd, .force_tc_udp = true, .corrupt_tcp_reply = true
+        };
+        CHECK(pthread_create(&th, NULL, mock_dns_thread, &arg4) == 0);
+        CHECK(run_applet_io(nu_cmd_dig, 7, av_tc, NULL, out, sizeof(out)) == 9);
+        CHECK(pthread_join(th, NULL) == 0);
+
+        (void)close(ufd);
+        (void)close(tfd);
+    }
+
+    /* 4. RFC 5905 SNTP v4 codec + live loopback UDP ntpdate (-q, step, EPERM, spoof/LI=3 rejection) */
+    {
+        uint8_t req[48];
+        uint8_t bad_rep[48];
+        struct timespec t1 = {1797119990, 0};
+        struct nu_ntp_reply rep;
+        int64_t off_us = 0, del_us = 0;
+
+        CHECK(nu_ntp_build_request(req, &t1));
+        CHECK((req[0] & 0x3fU) == ((4U << 3) | 3U));
+
+        /* Spoofed originate rejected; LI=3 unsynchronized rejected; stratum=0 rejected */
+        memset(bad_rep, 0, sizeof(bad_rep));
+        bad_rep[0] = (0U << 6) | (4U << 3) | 4U;
+        bad_rep[1] = 1U;
+        CHECK(!nu_ntp_parse_reply(bad_rep, sizeof(bad_rep), req + 40, &rep));
+        memcpy(bad_rep + 24, req + 40, 8U);
+        bad_rep[0] = (3U << 6) | (4U << 3) | 4U; /* LI=3 */
+        CHECK(!nu_ntp_parse_reply(bad_rep, sizeof(bad_rep), req + 40, &rep));
+        bad_rep[0] = (0U << 6) | (4U << 3) | 4U;
+        bad_rep[1] = 0U; /* Stratum 0 kiss-o'-death */
+        CHECK(!nu_ntp_parse_reply(bad_rep, sizeof(bad_rep), req + 40, &rep));
+
+        /* Invalid nonzero t2 (t2_sec=0, t2_frac=1 or pre-1970 Era 0 t2_sec=0x80000001) rejected! */
+        bad_rep[1] = 1U;
+        {
+            uint32_t valid_t3 = (uint32_t)(1797120000ULL + 2208988800ULL);
+            bad_rep[40] = (uint8_t)(valid_t3 >> 24);
+            bad_rep[41] = (uint8_t)((valid_t3 >> 16) & 0xffU);
+            bad_rep[42] = (uint8_t)((valid_t3 >> 8) & 0xffU);
+            bad_rep[43] = (uint8_t)(valid_t3 & 0xffU);
+            bad_rep[35] = 0U; bad_rep[39] = 1U; /* t2_sec=0, t2_frac=1 */
+            CHECK(!nu_ntp_parse_reply(bad_rep, sizeof(bad_rep), req + 40, &rep));
+            bad_rep[32] = 0x80U; bad_rep[33] = 0U; bad_rep[34] = 0U; bad_rep[35] = 1U; /* pre-1970 */
+            bad_rep[39] = 0U;
+            CHECK(!nu_ntp_parse_reply(bad_rep, sizeof(bad_rep), req + 40, &rep));
+            /* Era 1 post-2036 timestamp (ntp_sec = 100 -> 2^32 - 2208988800 + 100 = 2085978596) */
+            bad_rep[32] = 0U; bad_rep[35] = 100U;
+            bad_rep[40] = 0U; bad_rep[41] = 0U; bad_rep[42] = 0U; bad_rep[43] = 100U;
+            CHECK(nu_ntp_parse_reply(bad_rep, sizeof(bad_rep), req + 40, &rep));
+            CHECK(rep.xmit_unix_usec == INT64_C(2085978596) * INT64_C(1000000));
+        }
+
+        /* Offset math: T1=1000, T2=2000, T3=2000, T4=1020 -> offset=+990, delay=20 */
+        nu_ntp_compute_offset(1000, 2000, 2000, 1020, &off_us, &del_us);
+        CHECK(off_us == 990 && del_us == 20);
+
+        int (*orig_get)(clockid_t, struct timespec *) = nu_clock_gettime_fn;
+        int (*orig_set)(clockid_t, const struct timespec *) = nu_clock_settime_fn;
+
+        nu_clock_gettime_fn = mock_nu_gettime;
+        nu_clock_settime_fn = mock_nu_settime;
+
+        int nfd = socket(AF_INET, SOCK_DGRAM, 0);
+        struct sockaddr_in nsa;
+        socklen_t nlen = sizeof(nsa);
+
+        CHECK(nfd >= 0);
+        memset(&nsa, 0, sizeof(nsa));
+        nsa.sin_family = AF_INET;
+        nsa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(bind(nfd, (struct sockaddr *)&nsa, sizeof(nsa)) == 0);
+        CHECK(getsockname(nfd, (struct sockaddr *)&nsa, &nlen) == 0);
+        char nport[16];
+        snprintf(nport, sizeof(nport), "%u", (unsigned)ntohs(nsa.sin_port));
+
+        /* (a) Query-only (-q) does NOT call clock_settime */
+        pthread_t th;
+        mock_nu_set_calls = 0; mock_nu_set_err = 0;
+        CHECK(pthread_create(&th, NULL, mock_ntp_thread, &nfd) == 0);
+        char *av_q[] = {"ntpdate", "-q", "-p", nport, "127.0.0.1", NULL};
+        CHECK(run_applet_io(nu_cmd_ntpdate, 5, av_q, NULL, out, sizeof(out)) == 0);
+        CHECK(pthread_join(th, NULL) == 0);
+        CHECK(mock_nu_set_calls == 0 && strstr(out, "stratum 1, offset +10.000000") != NULL);
+
+        /* (b) Step mode calls clock_settime with 1797120000 */
+        mock_nu_set_calls = 0; mock_nu_set_err = 0; mock_nu_set_ts.tv_sec = 0;
+        CHECK(pthread_create(&th, NULL, mock_ntp_thread, &nfd) == 0);
+        char *av_s[] = {"ntpdate", "-p", nport, "127.0.0.1", NULL};
+        CHECK(run_applet_io(nu_cmd_ntpdate, 4, av_s, NULL, out, sizeof(out)) == 0);
+        CHECK(pthread_join(th, NULL) == 0);
+        CHECK(mock_nu_set_calls == 1 && mock_nu_set_ts.tv_sec == (time_t)1797120000
+              && strstr(out, "(stepped)") != NULL);
+
+        /* (c) EPERM from clock_settime returns exit 1 */
+        mock_nu_set_calls = 0; mock_nu_set_err = EPERM;
+        CHECK(pthread_create(&th, NULL, mock_ntp_thread, &nfd) == 0);
+        CHECK(run_applet_io(nu_cmd_ntpdate, 4, av_s, NULL, out, sizeof(out)) == 1);
+        CHECK(pthread_join(th, NULL) == 0);
+        CHECK(mock_nu_set_calls == 1);
+
+        (void)close(nfd);
+        nu_clock_gettime_fn = orig_get;
+        nu_clock_settime_fn = orig_set;
+    }
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_nu_XXXXXX";
@@ -1179,6 +1589,7 @@ int main(void)
     else if (test_live_httpd(dir) != 0) rc = 1;
     else if (test_live_rlogind(dir) != 0) rc = 1;
     else if (test_ifconfig_and_netstat(dir) != 0) rc = 1;
+    else if (test_arp_route_dig_ntpdate(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_net_utils_test: PASS\n");

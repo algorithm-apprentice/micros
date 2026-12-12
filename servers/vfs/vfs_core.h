@@ -101,6 +101,8 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_NET_DEV = 0x0019,
     MICROS_VFS_VIRT_PROC_NET_TCP = 0x001a,
     MICROS_VFS_VIRT_PROC_NET_UDP = 0x001b,
+    MICROS_VFS_VIRT_PROC_NET_ARP = 0x001c,
+    MICROS_VFS_VIRT_PROC_NET_ROUTE = 0x001d,
 };
 
 enum micros_vfs_virt_subkind {

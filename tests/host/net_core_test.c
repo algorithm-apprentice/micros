@@ -700,6 +700,13 @@ static int test_review_regressions(struct virtual_lan *lan)
         }
     }
     CHECK(saw_tcp_listen && saw_udp_bound);
+    CHECK(snap.arp_count > 0U && snap.arp[0].ipv4_be != 0U
+          && snap.arp[0].flags == MICROS_NET_ARP_FLAG_COMPLETE);
+    /* Expired ARP entries must be swept by micros_net_tick() and omitted from snapshot! */
+    lan->clock_ms += MICROS_NET_ARP_TTL_MS + 1000U;
+    micros_net_tick(&lan->nodes[0], &lan->ios[0]);
+    micros_net_fill_info_snapshot(&lan->nodes[0], &snap);
+    CHECK(snap.arp_count == 0U);
     CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], ls_h) == MICROS_VFS_RESULT_OK);
     CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], udp_h) == MICROS_VFS_RESULT_OK);
     return 0;

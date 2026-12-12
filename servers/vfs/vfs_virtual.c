@@ -236,6 +236,8 @@ static uint16_t match_proc_net_file(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "dev")) return MICROS_VFS_VIRT_PROC_NET_DEV;
     if (bytes_eq_lit(comp, clen, "tcp")) return MICROS_VFS_VIRT_PROC_NET_TCP;
     if (bytes_eq_lit(comp, clen, "udp")) return MICROS_VFS_VIRT_PROC_NET_UDP;
+    if (bytes_eq_lit(comp, clen, "arp")) return MICROS_VFS_VIRT_PROC_NET_ARP;
+    if (bytes_eq_lit(comp, clen, "route")) return MICROS_VFS_VIRT_PROC_NET_ROUTE;
     return 0;
 }
 
@@ -687,7 +689,7 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
                     || (file->special >= MICROS_VFS_VIRT_PROC_DIR
                         && file->special <= MICROS_VFS_VIRT_PROC_MEMINFO)
                     || (file->special >= MICROS_VFS_VIRT_PROC_SERVICES
-                        && file->special <= MICROS_VFS_VIRT_PROC_NET_UDP));
+                        && file->special <= MICROS_VFS_VIRT_PROC_NET_ROUTE));
         } else if (
             file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR
             || file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
@@ -1004,6 +1006,90 @@ static size_t format_proc_net(
         return pos;
     }
 
+    if (special == MICROS_VFS_VIRT_PROC_NET_ARP) {
+        pos = append_str(buf, cap, pos, "IP address HW type Flags HW address Mask Device\n");
+        if (has_net) {
+            const struct micros_net_info_snapshot *ns = &vfs_net_info_scratch;
+            uint32_t count = ns->arp_count <= MICROS_NET_ARP_SNAP_CAPACITY
+                ? ns->arp_count : MICROS_NET_ARP_SNAP_CAPACITY;
+
+            for (uint32_t i = 0U; i < count; ++i) {
+                const struct micros_net_arp_info *a = &ns->arp[i];
+                size_t row_start = pos;
+
+                if (a->ipv4_be == 0U) {
+                    continue;
+                }
+                pos = append_ipv4_be(buf, cap, pos, a->ipv4_be);
+                pos = append_str(buf, cap, pos, " 0x1 0x");
+                pos = append_hex_u16_min(buf, cap, pos, a->flags);
+                pos = append_str(buf, cap, pos, " ");
+                pos = append_mac(buf, cap, pos, a->mac);
+                pos = append_str(buf, cap, pos, " * eth0");
+                if (pos >= cap) {
+                    pos = row_start;
+                    break;
+                }
+                buf[pos++] = '\n';
+            }
+        }
+        return pos;
+    }
+
+    if (special == MICROS_VFS_VIRT_PROC_NET_ROUTE) {
+        pos = append_str(
+            buf, cap, pos,
+            "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+        );
+        if (has_net) {
+            const struct micros_net_info_snapshot *ns = &vfs_net_info_scratch;
+            uint32_t mtu = ns->mtu != 0U ? ns->mtu : MICROS_NET_MTU_DEFAULT;
+
+            if (ns->gateway_v4_be != 0U) {
+                size_t row_start = pos;
+
+                pos = append_str(buf, cap, pos, "eth0 0.0.0.0 ");
+                pos = append_ipv4_be(buf, cap, pos, ns->gateway_v4_be);
+                pos = append_str(buf, cap, pos, " 0003 0 0 100 0.0.0.0 ");
+                pos = append_u64(buf, cap, pos, mtu);
+                pos = append_str(buf, cap, pos, " 0 0");
+                if (pos >= cap) {
+                    pos = row_start;
+                } else {
+                    buf[pos++] = '\n';
+                }
+            }
+            if (ns->ipv4_be != 0U && ns->netmask_be != 0U) {
+                size_t row_start = pos;
+                uint32_t net_be = ns->ipv4_be & ns->netmask_be;
+
+                pos = append_str(buf, cap, pos, "eth0 ");
+                pos = append_ipv4_be(buf, cap, pos, net_be);
+                pos = append_str(buf, cap, pos, " 0.0.0.0 0001 0 0 0 ");
+                pos = append_ipv4_be(buf, cap, pos, ns->netmask_be);
+                pos = append_str(buf, cap, pos, " ");
+                pos = append_u64(buf, cap, pos, mtu);
+                pos = append_str(buf, cap, pos, " 0 0");
+                if (pos >= cap) {
+                    pos = row_start;
+                } else {
+                    buf[pos++] = '\n';
+                }
+            }
+        }
+        {
+            size_t row_start = pos;
+
+            pos = append_str(buf, cap, pos, "lo 127.0.0.0 0.0.0.0 0001 0 0 0 255.0.0.0 65536 0 0");
+            if (pos >= cap) {
+                pos = row_start;
+            } else {
+                buf[pos++] = '\n';
+            }
+        }
+        return pos;
+    }
+
     bool want_tcp = (special == MICROS_VFS_VIRT_PROC_NET_TCP);
 
     pos = append_str(buf, cap, pos, "proto local remote state rxq txq\n");
@@ -1246,6 +1332,8 @@ static size_t format_virtual_file(
         special == MICROS_VFS_VIRT_PROC_NET_DEV
         || special == MICROS_VFS_VIRT_PROC_NET_TCP
         || special == MICROS_VFS_VIRT_PROC_NET_UDP
+        || special == MICROS_VFS_VIRT_PROC_NET_ARP
+        || special == MICROS_VFS_VIRT_PROC_NET_ROUTE
     ) {
         return format_proc_net(special, io, buf, cap);
     }
@@ -1792,7 +1880,9 @@ static bool get_virtual_dirent(
     } proc_net_static[] = {
         {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000018)},
         {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
+        {"arp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001c)},
         {"dev", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000019)},
+        {"route", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001d)},
         {"tcp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001a)},
         {"udp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001b)},
     };

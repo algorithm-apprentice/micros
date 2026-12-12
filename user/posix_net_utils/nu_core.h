@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 struct nu_url {
     char host[256];
@@ -85,6 +86,94 @@ int nu_cmd_rlogind(int argc, char **argv);
 extern const char *nu_proc_net_root;
 int nu_cmd_ifconfig(int argc, char **argv);
 int nu_cmd_netstat(int argc, char **argv);
+int nu_cmd_arp(int argc, char **argv);
+int nu_cmd_route(int argc, char **argv);
+
+/* RFC 1035 DNS (/bin/dig) and RFC 5905 SNTP v4 (/bin/ntpdate) */
+enum {
+    NU_DNS_TYPE_A = 1,
+    NU_DNS_TYPE_NS = 2,
+    NU_DNS_TYPE_CNAME = 5,
+    NU_DNS_TYPE_PTR = 12,
+    NU_DNS_TYPE_MX = 15,
+    NU_DNS_TYPE_TXT = 16,
+    NU_DNS_TYPE_AAAA = 28,
+    NU_DNS_TYPE_ANY = 255,
+    NU_DNS_MAX_RECORDS = 16,
+};
+
+struct nu_dns_record {
+    char name[128];
+    uint16_t type;
+    uint16_t rclass;
+    uint32_t ttl;
+    char rdata[256];
+};
+
+struct nu_dns_resp {
+    uint16_t id;
+    uint8_t rcode;
+    bool truncated;
+    uint16_t qdcount;
+    uint16_t ancount;
+    uint16_t record_count;
+    struct nu_dns_record records[NU_DNS_MAX_RECORDS];
+};
+
+struct nu_ntp_reply {
+    uint8_t li;
+    uint8_t version;
+    uint8_t stratum;
+    int64_t recv_unix_usec;
+    int64_t xmit_unix_usec;
+};
+
+extern const char *nu_resolv_conf_path;
+extern int (*nu_clock_gettime_fn)(clockid_t clk_id, struct timespec *tp);
+extern int (*nu_clock_settime_fn)(clockid_t clk_id, const struct timespec *tp);
+
+uint16_t nu_dns_type_from_str(const char *s);
+const char *nu_dns_type_name(uint16_t qtype);
+bool nu_dns_reverse_ipv4(const char *ipv4_str, char *out, size_t out_cap);
+size_t nu_dns_build_query(
+    uint8_t *buf,
+    size_t cap,
+    uint16_t id,
+    const char *qname,
+    uint16_t qtype
+);
+bool nu_dns_decode_name(
+    const uint8_t *pkt,
+    size_t pkt_len,
+    size_t offset,
+    size_t *next_off_out,
+    char *out,
+    size_t out_cap
+);
+bool nu_dns_parse_response(
+    const uint8_t *pkt,
+    size_t pkt_len,
+    uint16_t expect_id,
+    struct nu_dns_resp *out
+);
+int nu_cmd_dig(int argc, char **argv);
+
+bool nu_ntp_build_request(uint8_t pkt[48], const struct timespec *t1);
+bool nu_ntp_parse_reply(
+    const uint8_t *pkt,
+    size_t len,
+    const uint8_t expect_orig[8],
+    struct nu_ntp_reply *out
+);
+void nu_ntp_compute_offset(
+    int64_t t1_usec,
+    int64_t t2_usec,
+    int64_t t3_usec,
+    int64_t t4_usec,
+    int64_t *offset_usec_out,
+    int64_t *delay_usec_out
+);
+int nu_cmd_ntpdate(int argc, char **argv);
 
 /* Shared constant-time comparison and secure buffer wipe */
 bool nu_ct_eq(const char *a, const char *b);
