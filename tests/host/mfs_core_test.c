@@ -1,10 +1,16 @@
+#define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE 1
+
 #include "tests/host/mfs_test.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "micros/blk.h"
+#include "user/posix_tool_utils/tu_core.h"
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
@@ -725,6 +731,194 @@ static void test_scaled_inodes_and_batched_recovery(void)
     CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
 }
 
+static void test_mkfs_and_fsck_mfs_server_interop(void)
+{
+    char tmpl[] = "/tmp/micros_mfs_interop_XXXXXX";
+    int tfd = mkstemp(tmpl);
+    struct mfs_test_node root;
+    struct mfs_test_node sub;
+    struct mfs_test_node f1;
+    struct mfs_test_node f2;
+    struct mfs_test_node f3;
+    struct mfs_test_node lf;
+    struct mfs_test_node rec;
+    uint8_t buf[64];
+
+    CHECK(tfd >= 0);
+    CHECK(close(tfd) == 0);
+
+    /* 1. Format with userland mkfs.mfs (-f because mkstemp created an empty file, test without -f first!) */
+    {
+        char *av_mk[] = {"mkfs.mfs", "-q", "-b", "96", tmpl, NULL};
+
+        CHECK(tu_cmd_mkfs_mfs(5, av_mk) == 0);
+    }
+    /* Load mkfs.mfs image directly into real servers/mfs/ disk and MOUNT cleanly. */
+    memset(&disk, 0, sizeof(disk));
+    {
+        FILE *fp = fopen(tmpl, "rb");
+
+        CHECK(fp != NULL);
+        CHECK(fread(disk.live, MICROS_MFS_BLOCK_SIZE, MFS_TEST_BLOCKS, fp) == MFS_TEST_BLOCKS);
+        CHECK(fclose(fp) == 0);
+        memcpy(disk.stable, disk.live, sizeof(disk.live));
+    }
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(&reply.payload[20]) == 0U); /* Clean mount, zero recovery needed. */
+    root = mfs_test_reply_node(&reply);
+
+    /* 2. Populate realistic POSIX tree via servers/mfs/ (dir, regular, hardlink, sparse double-indirect, fifo, symlink). */
+    CHECK(name_call(MICROS_MFS_MESSAGE_MKDIR, root, "sub") == MICROS_MFS_RESULT_OK);
+    sub = mfs_test_reply_node(&reply);
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, sub, "alpha") == MICROS_MFS_RESULT_OK);
+    f1 = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, f1, 0, "ALPHA_PAYLOAD", 13, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(link_node(root, f1) == MICROS_MFS_RESULT_OK);
+    {
+        char sname[] = "sym";
+        char stgt[] = "sub/alpha";
+        struct micros_ipc_message req = mfs_test_request(MICROS_MFS_MESSAGE_SYMLINK, root);
+
+        disk.grants[1] = (struct mfs_test_grant){sname, sizeof(sname) - 1, MICROS_GRANT_PERMISSION_READ};
+        disk.grants[2] = (struct mfs_test_grant){stgt, sizeof(stgt) - 1, MICROS_GRANT_PERMISSION_READ};
+        mfs_test_put32(req.payload + 16, 1);
+        mfs_test_put32(req.payload + 20, sizeof(sname) - 1);
+        mfs_test_put32(req.payload + 24, 2);
+        mfs_test_put32(req.payload + 28, sizeof(stgt) - 1);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+        CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, mfs_test_reply_node(&reply)) == MICROS_MFS_RESULT_OK);
+    }
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "orphan_me") == MICROS_MFS_RESULT_OK);
+    f2 = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, f2, 0, "LOST_TREASURE", 13, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "sparse") == MICROS_MFS_RESULT_OK);
+    f3 = mfs_test_reply_node(&reply);
+    {
+        uint64_t dind_off = (uint64_t)(MICROS_MFS_SINGLE_INDIRECT_END + 3U) * MICROS_MFS_BLOCK_SIZE;
+
+        CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, f3, 0, "HEAD", 4, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+        CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, f3, dind_off, "TAIL", 4, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    }
+    CHECK(name_call(MICROS_MFS_MESSAGE_MKFIFO, root, "pipe0") == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, mfs_test_reply_node(&reply)) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, f1) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, f2) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, f3) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, sub) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+
+    /* Write cleanly unmounted server image back to file -> fsck.mfs -n MUST pass with exit 0! */
+    {
+        FILE *fp = fopen(tmpl, "wb");
+
+        CHECK(fp != NULL);
+        CHECK(fwrite(disk.stable, MICROS_MFS_BLOCK_SIZE, MFS_TEST_BLOCKS, fp) == MFS_TEST_BLOCKS);
+        CHECK(fclose(fp) == 0);
+    }
+    {
+        char *av_chk[] = {"fsck.mfs", "-n", "-q", tmpl, NULL};
+
+        CHECK(tu_cmd_fsck_mfs(4, av_chk) == 0);
+    }
+
+    /* 3. Inject multi-fault corruption: zero the "orphan_me" dirent in root (turning f2 into an orphan),
+     *    flip superblock to DIRTY + corrupt checksum, leak a zmap bit, and corrupt alpha's nlink! */
+    {
+        struct micros_mfs_superblock *sb = (struct micros_mfs_superblock *)disk.stable[0];
+        struct micros_mfs_dirent *root_ents = (struct micros_mfs_dirent *)disk.stable[MICROS_MFS_FIRST_DATA_BLOCK];
+        struct micros_mfs_disk_inode *inodes = (struct micros_mfs_disk_inode *)disk.stable[MICROS_MFS_INODE_TABLE_BLOCK];
+
+        sb->mount_state = MICROS_MFS_STATE_DIRTY;
+        sb->checksum ^= UINT64_C(0xdeadbeef);
+        disk.stable[MICROS_MFS_ZMAP_BLOCK][70 / 8] |= (uint8_t)(1U << (70 % 8));
+        inodes[f1.ino].nlink = 9U;
+        for (size_t s = 2; s < MICROS_MFS_DIRENTS_PER_BLOCK; ++s) {
+            if (root_ents[s].inode == f2.ino) {
+                memset(&root_ents[s], 0, sizeof(root_ents[s]));
+                break;
+            }
+        }
+        FILE *fp = fopen(tmpl, "wb");
+
+        CHECK(fp != NULL);
+        CHECK(fwrite(disk.stable, MICROS_MFS_BLOCK_SIZE, MFS_TEST_BLOCKS, fp) == MFS_TEST_BLOCKS);
+        CHECK(fclose(fp) == 0);
+    }
+    {
+        char *av_n[] = {"fsck.mfs", "-n", "-q", tmpl, NULL};
+        char *av_y[] = {"fsck.mfs", "-y", "-q", tmpl, NULL};
+
+        CHECK(tu_cmd_fsck_mfs(4, av_n) == 4);
+        CHECK(tu_cmd_fsck_mfs(4, av_y) == 1);
+        CHECK(tu_cmd_fsck_mfs(4, av_n) == 0);
+    }
+
+    /* 4. Reload fsck.mfs-repaired image into real servers/mfs/ and verify CLEAN MOUNT + /lost+found/ino_<f2>! */
+    memset(&disk, 0, sizeof(disk));
+    {
+        FILE *fp = fopen(tmpl, "rb");
+
+        CHECK(fp != NULL);
+        CHECK(fread(disk.live, MICROS_MFS_BLOCK_SIZE, MFS_TEST_BLOCKS, fp) == MFS_TEST_BLOCKS);
+        CHECK(fclose(fp) == 0);
+        memcpy(disk.stable, disk.live, sizeof(disk.live));
+    }
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(&reply.payload[20]) == 0U); /* Cleanly repaired -> zero recovery flags! */
+    root = mfs_test_reply_node(&reply);
+
+    /* Verify /lost+found/ino_<f2.ino> holds exact original payload! */
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "lost+found") == MICROS_MFS_RESULT_OK);
+    lf = mfs_test_reply_node(&reply);
+    {
+        char nm[32];
+
+        (void)snprintf(nm, sizeof(nm), "ino_%u", f2.ino);
+        CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, lf, nm) == MICROS_MFS_RESULT_OK);
+        rec = mfs_test_reply_node(&reply);
+        memset(buf, 0, sizeof(buf));
+        CHECK(transfer(MICROS_MFS_MESSAGE_READ, rec, 0, buf, 13, MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+        CHECK(memcmp(buf, "LOST_TREASURE", 13) == 0);
+        CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, rec) == MICROS_MFS_RESULT_OK);
+    }
+    /* Verify sparse double-indirect file tail survived intact! */
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "sparse") == MICROS_MFS_RESULT_OK);
+    f3 = mfs_test_reply_node(&reply);
+    {
+        uint64_t dind_off = (uint64_t)(MICROS_MFS_SINGLE_INDIRECT_END + 3U) * MICROS_MFS_BLOCK_SIZE;
+
+        memset(buf, 0, sizeof(buf));
+        CHECK(transfer(MICROS_MFS_MESSAGE_READ, f3, dind_off, buf, 4, MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+        CHECK(memcmp(buf, "TAIL", 4) == 0);
+        CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, f3) == MICROS_MFS_RESULT_OK);
+    }
+    /* Verify hardlink ("alias" -> f1, nlink repaired to 2) and symlink ("sym" -> "sub/alpha") survived! */
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "alias") == MICROS_MFS_RESULT_OK);
+    f1 = mfs_test_reply_node(&reply);
+    CHECK(stat_node(f1).nlink == 2U);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, f1) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "sym") == MICROS_MFS_RESULT_OK);
+    {
+        struct mfs_test_node sym = mfs_test_reply_node(&reply);
+        struct micros_ipc_message req = mfs_test_request(MICROS_MFS_MESSAGE_READLINK, sym);
+
+        memset(buf, 0, sizeof(buf));
+        disk.grants[1] = (struct mfs_test_grant){buf, 9U, MICROS_GRANT_PERMISSION_WRITE};
+        mfs_test_put32(req.payload + 16, 1);
+        mfs_test_put32(req.payload + 20, 9U);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+        CHECK(memcmp(buf, "sub/alpha", 9U) == 0);
+        CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, sym) == MICROS_MFS_RESULT_OK);
+    }
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, lf) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(unlink(tmpl) == 0);
+}
+
 int main(void)
 {
     test_orphan_recovery_and_sparse_io();
@@ -738,5 +932,6 @@ int main(void)
     test_double_indirect_sparse_truncate_and_recovery();
     test_lru_data_block_cache_coherency();
     test_scaled_inodes_and_batched_recovery();
+    test_mkfs_and_fsck_mfs_server_interop();
     return EXIT_SUCCESS;
 }

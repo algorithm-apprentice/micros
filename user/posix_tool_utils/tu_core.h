@@ -177,6 +177,8 @@ extern int (*tu_setgid_fn)(gid_t gid);
 extern int (*tu_setuid_fn)(uid_t uid);
 extern int (*tu_execvp_fn)(const char *file, char *const argv[]);
 int tu_cmd_chroot(int argc, char **argv);
+int tu_cmd_mkfs_mfs(int argc, char **argv);
+int tu_cmd_fsck_mfs(int argc, char **argv);
 
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);
