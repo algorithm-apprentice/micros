@@ -57,6 +57,18 @@ def ipv6_l4_checksum(src: bytes, dst: bytes, next_hdr: int, payload: bytes) -> i
     return rfc1071_checksum(pseudo + payload)
 
 
+def encode_dns_name(name: str) -> bytes:
+    out = bytearray()
+    for part in name.strip(".").split("."):
+        if not part:
+            continue
+        raw = part.encode("ascii")
+        out.append(len(raw))
+        out.extend(raw)
+    out.append(0)
+    return bytes(out)
+
+
 class VirtioNetPeer:
     def __init__(self) -> None:
         self._peer_sock, self._qemu_sock = socket.socketpair(
@@ -339,10 +351,58 @@ class VirtioNetPeer:
             elif qtype == 28:
                 answer = struct.pack("!HHHIH", 0xC00C, 28, 1, 60, 16) + PEER_IPV6
                 ancount = 1
+            elif qtype == 16:
+                txt = b"v=micros-os;arch=riscv64"
+                rdata = bytes((len(txt),)) + txt
+                answer = struct.pack("!HHHIH", 0xC00C, 16, 1, 60, len(rdata)) + rdata
+                ancount = 1
+            elif qtype == 15:
+                rdata = struct.pack("!H", 10) + encode_dns_name("mail.micros.test")
+                answer = struct.pack("!HHHIH", 0xC00C, 15, 1, 60, len(rdata)) + rdata
+                ancount = 1
+            elif qtype == 2:
+                rdata = encode_dns_name("ns1.micros.test")
+                answer = struct.pack("!HHHIH", 0xC00C, 2, 1, 60, len(rdata)) + rdata
+                ancount = 1
+        elif qclass == 1 and qname == "www.micros.test":
+            rcode = 0
+            if qtype in (5, 1, 255):
+                rdata = encode_dns_name("peer.micros.test")
+                answer = struct.pack("!HHHIH", 0xC00C, 5, 1, 60, len(rdata)) + rdata
+                ancount = 1
+        elif qclass == 1 and qname == "2.2.0.10.in-addr.arpa":
+            rcode = 0
+            if qtype in (12, 255):
+                rdata = encode_dns_name("peer.micros.test")
+                answer = struct.pack("!HHHIH", 0xC00C, 12, 1, 60, len(rdata)) + rdata
+                ancount = 1
         resp_flags = 0x8400 | rd | rcode
         hdr = struct.pack("!HHHHHH", qid, resp_flags, 1, ancount, 0, 0)
         self._send_udp4(src_mac, DNS_IPV4, src_ip, 53, sport, hdr + question + answer)
         self.stats["dns_replies"] += 1
+
+    def _handle_ntp(
+        self, src_mac: bytes, src_ip: bytes, sport: int, payload: bytes
+    ) -> None:
+        if len(payload) < 48:
+            return
+        mode = payload[0] & 0x07
+        if mode != 3:
+            return
+        # Deterministic Stratum-1 NTPv4 reply: 2026-12-13 00:00:00 UTC (Unix 1797120000)
+        ntp_sec = 1797120000 + 2208988800
+        resp = bytearray(48)
+        resp[0] = (0 << 6) | (4 << 3) | 4  # LI=0, VN=4, Mode=4 (server)
+        resp[1] = 1  # Stratum 1
+        resp[2] = payload[2]
+        resp[3] = 0xEC  # Precision ~-20
+        resp[12:16] = b"LOCL"
+        struct.pack_into("!II", resp, 16, ntp_sec - 1, 0)  # Reference Timestamp
+        resp[24:32] = payload[40:48]  # Originate Timestamp = client Transmit Timestamp
+        struct.pack_into("!II", resp, 32, ntp_sec, 0)  # Receive Timestamp
+        struct.pack_into("!II", resp, 40, ntp_sec, 0)  # Transmit Timestamp
+        self._send_udp4(src_mac, PEER_IPV4, src_ip, 123, sport, bytes(resp))
+        self.stats["ntp_replies"] = self.stats.get("ntp_replies", 0) + 1
 
     def _finish_ctrl_probe(self, ctrl_key: tuple, msg: bytes) -> None:
         ctrl = self._tcp.pop(ctrl_key, None)
@@ -753,6 +813,8 @@ class VirtioNetPeer:
                 self._handle_dhcp(src_mac, upayload)
             elif dst_ip == DNS_IPV4 and dport == 53:
                 self._handle_dns(src_mac, src_ip, sport, upayload)
+            elif dst_ip == PEER_IPV4 and dport == 123:
+                self._handle_ntp(src_mac, src_ip, sport, upayload)
             elif dst_ip == PEER_IPV4 and dport == 7777:
                 self._send_udp4(
                     src_mac, PEER_IPV4, src_ip, 7777, sport, b"udp4:" + upayload

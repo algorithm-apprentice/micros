@@ -742,7 +742,8 @@ static bool query_net_info(
         && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION
         && (int32_t)cp_read_u32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK
         && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->socket_count <= MICROS_NET_SOCKET_CAPACITY;
+        && out->socket_count <= MICROS_NET_SOCKET_CAPACITY
+        && out->arp_count <= MICROS_NET_ARP_SNAP_CAPACITY;
     (void)micros_runtime_grant_revoke(grant);
     return ok;
 }

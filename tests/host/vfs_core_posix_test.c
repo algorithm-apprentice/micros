@@ -5454,6 +5454,12 @@ static bool mock_query_net_info(
         .local_ip = {127, 0, 0, 1},
         .flags = MICROS_NET_SOCK_INFO_BOUND,
     };
+    out->arp_count = 1U;
+    out->arp[0] = (struct micros_net_arp_info){
+        .ipv4_be = UINT32_C(0x0202000a), /* 10.0.2.2 */
+        .mac = {0x52, 0x54, 0x00, 0xaa, 0xbb, 0x01},
+        .flags = MICROS_NET_ARP_FLAG_COMPLETE,
+    };
     return true;
 }
 
@@ -5834,6 +5840,27 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(strstr(text, "udp 127.0.0.1:5353 0.0.0.0:0 UNCONN 0 0\n") != NULL);
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
 
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/arp", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "10.0.2.2 0x1 0x2 52:54:00:aa:bb:01 * eth0\n") != NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/route", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "eth0 0.0.0.0 10.0.2.2 0003 0 0 100 0.0.0.0 1500 0 0\n") != NULL);
+    CHECK(strstr(text, "eth0 10.0.2.0 0.0.0.0 0001 0 0 0 255.255.255.0 1500 0 0\n") != NULL);
+    CHECK(strstr(text, "lo 127.0.0.0 0.0.0.0 0001 0 0 0 255.0.0.0 65536 0 0\n") != NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/arp", MICROS_VFS_OPEN_WRITE, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/route", MICROS_VFS_OPEN_WRITE, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/tcp", MICROS_VFS_OPEN_WRITE, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
 
@@ -5877,18 +5904,20 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
               && act.mode == MICROS_VFS_GETDENTS_POSIX && act.transferred_count > 0);
         memcpy(buf, vfs_test_fixture_application_bytes(&context->fixture, dg), (size_t)act.transferred_count);
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, dg));
-        bool saw_dev = false, saw_tcp = false, saw_udp = false;
+        bool saw_arp = false, saw_dev = false, saw_route = false, saw_tcp = false, saw_udp = false;
         size_t off = 0U;
         while (off < (size_t)act.transferred_count) {
             uint16_t reclen;
             memcpy(&reclen, buf + off + 8, 2);
             const char *nm = (const char *)(buf + off + 11);
+            if (strcmp(nm, "arp") == 0) saw_arp = true;
             if (strcmp(nm, "dev") == 0) saw_dev = true;
+            if (strcmp(nm, "route") == 0) saw_route = true;
             if (strcmp(nm, "tcp") == 0) saw_tcp = true;
             if (strcmp(nm, "udp") == 0) saw_udp = true;
             off += reclen;
         }
-        CHECK(saw_dev && saw_tcp && saw_udp);
+        CHECK(saw_arp && saw_dev && saw_route && saw_tcp && saw_udp);
 
         req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "dev", MICROS_VFS_OPEN_READ, 0);
         req.flags = MICROS_VFS_PATH_AT_DIRFD;

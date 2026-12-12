@@ -456,6 +456,11 @@ void net_l2_tick(
     uint64_t now_ms
 )
 {
+    for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+        if (state->arp[i].valid && now_ms >= state->arp[i].expire_ms) {
+            state->arp[i].valid = false;
+        }
+    }
     for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
         if (state->pending_tx[i].in_use && now_ms >= state->pending_tx[i].expire_ms) {
             state->pending_tx[i].in_use = false;

@@ -1437,4 +1437,18 @@ void micros_net_fill_info_snapshot(
             | (s->connected ? MICROS_NET_SOCK_INFO_CONNECTED : 0U)
             | (s->owner_closed ? MICROS_NET_SOCK_INFO_ORPHAN : 0U);
     }
+
+    for (uint16_t i = 0; i < MICROS_NET_ARP_CAPACITY && out->arp_count < MICROS_NET_ARP_SNAP_CAPACITY; ++i) {
+        const struct micros_net_arp_entry *e = &state->arp[i];
+
+        if (!e->valid || e->ipv4_be == 0U) {
+            continue;
+        }
+        struct micros_net_arp_info *dst = &out->arp[out->arp_count++];
+
+        dst->ipv4_be = e->ipv4_be;
+        net_copy(dst->mac, e->mac, 6U);
+        dst->flags = MICROS_NET_ARP_FLAG_COMPLETE;
+        dst->reserved = 0U;
+    }
 }

@@ -114,6 +114,24 @@ enum micros_net_tcp_state {
 #define MICROS_NET_SOCK_INFO_CONNECTED UINT32_C(0x00000004)
 #define MICROS_NET_SOCK_INFO_ORPHAN UINT32_C(0x00000008)
 
+enum {
+    MICROS_NET_ARP_SNAP_CAPACITY = 16,
+};
+
+#define MICROS_NET_ARP_FLAG_COMPLETE UINT16_C(0x0002)
+
+struct micros_net_arp_info {
+    uint32_t ipv4_be;
+    uint8_t mac[6];
+    uint16_t flags;
+    uint32_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_arp_info) == 16,
+    "micros_net_arp_info must be exactly 16 bytes"
+);
+
 struct micros_net_socket_info {
     uint8_t domain;
     uint8_t sock_type;
@@ -144,7 +162,8 @@ struct micros_net_info_snapshot {
     uint8_t mac[6];
     uint8_t ipv6_prefix_len;
     uint8_t socket_count;
-    uint32_t reserved0;
+    uint8_t arp_count;
+    uint8_t reserved0[3];
     uint8_t ipv6_ll[16];
     uint8_t ipv6_global[16];
     uint8_t gateway_v6[16];
@@ -158,10 +177,11 @@ struct micros_net_info_snapshot {
     uint64_t lo_tx_packets;
     uint64_t lo_tx_bytes;
     struct micros_net_socket_info sockets[MICROS_NET_SOCKET_CAPACITY];
+    struct micros_net_arp_info arp[MICROS_NET_ARP_SNAP_CAPACITY];
 };
 
 _Static_assert(
-    sizeof(struct micros_net_info_snapshot) == 1312,
+    sizeof(struct micros_net_info_snapshot) == 1568,
     "micros_net_info_snapshot must stay compact and 8-byte aligned"
 );
 

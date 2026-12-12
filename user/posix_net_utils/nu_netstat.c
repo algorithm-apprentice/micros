@@ -384,3 +384,152 @@ int nu_cmd_netstat(int argc, char **argv)
     }
     return rc;
 }
+
+int nu_cmd_arp(int argc, char **argv)
+{
+    bool bsd_style = false;
+    const char *filter_host = NULL;
+
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--") == 0) {
+            if (i + 1 < argc) {
+                if (filter_host != NULL || i + 2 < argc) {
+                    (void)fprintf(stderr, "usage: arp [-a] [-n] [host]\n");
+                    return 2;
+                }
+                filter_host = argv[i + 1];
+            }
+            break;
+        }
+        if (argv[i][0] == '-' && argv[i][1] != '\0') {
+            for (size_t k = 1U; argv[i][k] != '\0'; ++k) {
+                switch (argv[i][k]) {
+                case 'a': bsd_style = true; break;
+                case 'n': break; /* numeric output always */
+                default:
+                    (void)fprintf(stderr, "arp: invalid option -- '%c'\n", argv[i][k]);
+                    return 2;
+                }
+            }
+        } else if (filter_host == NULL) {
+            filter_host = argv[i];
+        } else {
+            (void)fprintf(stderr, "usage: arp [-a] [-n] [host]\n");
+            return 2;
+        }
+    }
+
+    char *data = read_proc_net_file("arp", NULL);
+
+    if (data == NULL) {
+        (void)fprintf(stderr, "arp: cannot read %s/arp: %s\n", proc_net_root_or_default(), strerror(errno));
+        return 1;
+    }
+    if (!bsd_style) {
+        (void)printf("%-18s %-8s %-18s %-6s %s\n", "Address", "HWtype", "HWaddress", "Flags", "Iface");
+    }
+    bool first_line = true;
+    char *p = data;
+
+    while (*p != '\0') {
+        char *nl = strchr(p, '\n');
+
+        if (nl != NULL) *nl = '\0';
+        if (first_line) {
+            first_line = false;
+        } else if (p[0] != '\0') {
+            char *f[8];
+            size_t nf = split_ws_fields(p, f, 8U);
+
+            if (nf >= 6U) {
+                const char *ip = f[0];
+                const char *flags = f[2];
+                const char *mac = f[3];
+                const char *dev = f[5];
+
+                if (filter_host == NULL || strcmp(ip, filter_host) == 0) {
+                    if (bsd_style) {
+                        (void)printf("? (%s) at %s [ether] on %s\n", ip, mac, dev);
+                    } else {
+                        const char *fl = (strcmp(flags, "0x2") == 0) ? "C" : flags;
+
+                        (void)printf("%-18s %-8s %-18s %-6s %s\n", ip, "ether", mac, fl, dev);
+                    }
+                }
+            }
+        }
+        if (nl == NULL) break;
+        p = nl + 1;
+    }
+    free(data);
+    (void)fflush(stdout);
+    return 0;
+}
+
+static void format_route_flags(const char *hex_flags, char out[8])
+{
+    unsigned long fl = strtoul(hex_flags, NULL, 16);
+    size_t pos = 0U;
+
+    if ((fl & 0x1UL) != 0UL) out[pos++] = 'U';
+    if ((fl & 0x2UL) != 0UL) out[pos++] = 'G';
+    if ((fl & 0x4UL) != 0UL) out[pos++] = 'H';
+    if (pos == 0U) out[pos++] = '-';
+    out[pos] = '\0';
+}
+
+int nu_cmd_route(int argc, char **argv)
+{
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--") == 0) {
+            if (i + 1 < argc) {
+                (void)fprintf(stderr, "route: extra operand '%s'\n", argv[i + 1]);
+                return 2;
+            }
+            break;
+        }
+        if (strcmp(argv[i], "-n") == 0 || strcmp(argv[i], "-e") == 0 || strcmp(argv[i], "-ne") == 0) {
+            /* Numeric kernel routing table */
+        } else {
+            (void)fprintf(stderr, "usage: route [-n]\n");
+            return 2;
+        }
+    }
+
+    char *data = read_proc_net_file("route", NULL);
+
+    if (data == NULL) {
+        (void)fprintf(stderr, "route: cannot read %s/route: %s\n", proc_net_root_or_default(), strerror(errno));
+        return 1;
+    }
+    (void)printf("Kernel IP routing table\n");
+    (void)printf("%-16s %-16s %-16s %-6s %-6s %-4s %-4s %s\n",
+                 "Destination", "Gateway", "Genmask", "Flags", "Metric", "Ref", "Use", "Iface");
+    bool first_line = true;
+    char *p = data;
+
+    while (*p != '\0') {
+        char *nl = strchr(p, '\n');
+
+        if (nl != NULL) *nl = '\0';
+        if (first_line) {
+            first_line = false;
+        } else if (p[0] != '\0') {
+            char *f[12];
+            size_t nf = split_ws_fields(p, f, 12U);
+
+            if (nf >= 8U) {
+                char flbuf[8];
+
+                format_route_flags(f[3], flbuf);
+                (void)printf("%-16s %-16s %-16s %-6s %-6s %-4s %-4s %s\n",
+                             f[1], f[2], f[7], flbuf, f[6], f[4], f[5], f[0]);
+            }
+        }
+        if (nl == NULL) break;
+        p = nl + 1;
+    }
+    free(data);
+    (void)fflush(stdout);
+    return 0;
+}

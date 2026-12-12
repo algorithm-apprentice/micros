@@ -316,8 +316,8 @@ def run_boot(args, disk, *, boot_number):
                 ("IF1=11",),
             ),
             (
-                'ls /proc/net | awk \'/^(dev|tcp|udp)$/{c++} END{print "PNET=" c}\'',
-                ("PNET=3",),
+                'ls /proc/net | awk \'/^(arp|dev|route|tcp|udp)$/{c++} END{print "PNET=" c}\'',
+                ("PNET=5",),
             ),
             (
                 'top -b -n 1 | awk \'/load average:/ {l=1} /KiB Mem:/ && $3>16000 {m=1} /3 control-plane online/ {s=1} END{print "TOP1=" l m s}\'',
@@ -477,12 +477,28 @@ def run_boot(args, disk, *, boot_number):
                 "grep -q 'maint' /tmp/syslog && rm -f /tmp/syslog && su alice -c 'shutdown -h now 2>/dev/null || echo SD1_PERM_OK'",
                 ("SD1_PERM_OK",),
             ),
+            (
+                "dig +short peer.micros.test TXT && dig +short peer.micros.test MX && dig +short -x 10.0.2.2",
+                ('"v=micros-os;arch=riscv64"', "10 mail.micros.test", "peer.micros.test"),
+            ),
+            (
+                "ntpdate -q 10.0.2.2 | grep -q 'stratum 1' && ntpdate 10.0.2.2 >/dev/null && date +%Y",
+                ("2026",),
+            ),
+            (
+                "arp -n | grep -q '52:54:00:aa:bb:01' && route -n | grep -q '10\\.0\\.2\\.2' && echo N1_AR_OK",
+                ("N1_AR_OK",),
+            ),
+            (
+                "su alice -c 'ntpdate 10.0.2.2 2>/dev/null || echo NTP_PERM_OK'",
+                ("NTP_PERM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("153",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "299 3 RUN ps")),
+            ("ls /bin | wc -l", ("157",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "312 3 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -823,12 +839,28 @@ def run_boot(args, disk, *, boot_number):
                 "{ echo '#!/bin/sh -e'; echo 'echo SH2:$#:$1'; } > /tmp/s2.sh && chmod 0755 /tmp/s2.sh && /tmp/s2.sh A B && env /tmp/s2.sh C D && rm /tmp/s2.sh && test ! -f /var/run/rc.booted && ls /etc/rc.d | wc -l",
                 ("SH2:2:A", "SH2:2:C", "4"),
             ),
+            (
+                "dig +short peer.micros.test A && dig +short peer.micros.test AAAA && dig +short www.micros.test CNAME",
+                ("10.0.2.2", "fd00::2", "peer.micros.test"),
+            ),
+            (
+                "dig +short peer.micros.test NS && ntpdate -q 10.0.2.2 >/dev/null && ntpdate 10.0.2.2 >/dev/null && date +%Y",
+                ("ns1.micros.test", "2026"),
+            ),
+            (
+                "arp -a 10.0.2.2 | grep -q '52:54:00:aa:bb:01' && route -n | grep -q '127\\.0\\.0\\.0' && echo N2_AR_OK",
+                ("N2_AR_OK",),
+            ),
+            (
+                "su alice -c 'ntpdate 10.0.2.2 2>/dev/null || echo NTP2_PERM_OK'",
+                ("NTP2_PERM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("153",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "299 3 RUN ps")),
+            ("ls /bin | wc -l", ("157",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "312 3 RUN ps")),
             ("exit", (PASS,)),
         )
 
