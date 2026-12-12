@@ -134,6 +134,41 @@ extern void (*tu_sync_fn)(void);
 extern int (*tu_reboot_fn)(int howto);
 extern const char *tu_proc_root;
 
+struct tm;
+
+struct tu_syslog_rule {
+    uint32_t fac_mask; /* bit (1U << fac) for fac 0..23 */
+    int max_sev;       /* 0..7 inclusive, -1 for none */
+    char target[256];
+};
+
+bool tu_syslog_parse_pri(
+    const char *msg,
+    size_t len,
+    int *fac_out,
+    int *sev_out,
+    const char **body_out
+);
+bool tu_syslog_parse_conf_line(const char *line, struct tu_syslog_rule *out);
+int tu_cmd_syslogd(int argc, char **argv);
+
+struct tu_cron_entry {
+    uint64_t min_mask;  /* bits 0..59 */
+    uint32_t hour_mask; /* bits 0..23 */
+    uint32_t dom_mask;  /* bits 1..31 */
+    uint16_t mon_mask;  /* bits 1..12 */
+    uint8_t dow_mask;   /* bits 0..6 (0=Sun) */
+    bool dom_star;
+    bool dow_star;
+    bool is_reboot;
+    char cmd[256];
+};
+
+bool tu_cron_parse_line(const char *line, struct tu_cron_entry *out);
+bool tu_cron_match_tm(const struct tu_cron_entry *e, const struct tm *tm);
+int tu_cmd_crontab(int argc, char **argv);
+int tu_cmd_crond(int argc, char **argv);
+
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);
 int tu_cmd_poweroff(int argc, char **argv);

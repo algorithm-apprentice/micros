@@ -269,7 +269,7 @@ static bool apply_session_env(
     static char *empty_env[1] = {NULL};
     static const char *const dangerous_vars[] = {
         "LD_LIBRARY_PATH", "LD_PRELOAD", "IFS", "ENV", "NLSPATH",
-        "DATEMSK", "MICROS_SYSLOG_PATH", "MICROS_UTMPX_PATH",
+        "DATEMSK", "MICROS_SYSLOG_PATH", "MICROS_SYSLOG_SOCK", "MICROS_UTMPX_PATH",
     };
     char saved_term[64];
     const char *term = getenv("TERM");

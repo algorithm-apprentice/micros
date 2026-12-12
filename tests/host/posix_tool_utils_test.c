@@ -13,10 +13,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/reboot.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CHECK(cond) \
@@ -1544,8 +1547,439 @@ static int test_top_batch(const char *dir)
     return 0;
 }
 
+static pid_t g_daemon_pid = -1;
+
+static void cleanup_test_daemon(void)
+{
+    if (g_daemon_pid > 0) {
+        (void)kill(g_daemon_pid, SIGTERM);
+        int st = 0;
+
+        while (waitpid(g_daemon_pid, &st, 0) < 0 && errno == EINTR) {}
+        g_daemon_pid = -1;
+    }
+}
+
+static bool send_unix_dgram_len(const char *sock_path, const char *msg, size_t l)
+{
+    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+
+    if (s < 0) return false;
+    struct sockaddr_un sa;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", sock_path);
+    bool ok = sendto(s, msg, l, 0, (const struct sockaddr *)&sa, (socklen_t)sizeof(sa)) == (ssize_t)l;
+
+    close(s);
+    return ok;
+}
+
+static bool send_unix_dgram(const char *sock_path, const char *msg)
+{
+    return send_unix_dgram_len(sock_path, msg, strlen(msg));
+}
+
+static int test_syslogd_and_cron(const char *dir)
+{
+    /* 1. syslog PRI & conf parser unit tests */
+    {
+        int fac = 0, sev = 0;
+        const char *body = NULL;
+
+        CHECK(tu_syslog_parse_pri("<36>sshd: fail", 14U, &fac, &sev, &body));
+        CHECK(fac == 4 && sev == 4 && strcmp(body, "sshd: fail") == 0);
+        CHECK(tu_syslog_parse_pri("<999>raw", 8U, &fac, &sev, &body));
+        CHECK(fac == 1 && sev == 5 && strcmp(body, "<999>raw") == 0);
+        CHECK(tu_syslog_parse_pri("plain", 5U, &fac, &sev, &body));
+        CHECK(fac == 1 && sev == 5 && strcmp(body, "plain") == 0);
+
+        struct tu_syslog_rule r;
+
+        CHECK(tu_syslog_parse_conf_line("auth,authpriv.warn /var/log/auth.log\n", &r));
+        CHECK(r.fac_mask == ((UINT32_C(1) << 4) | (UINT32_C(1) << 10)) && r.max_sev == 4
+            && strcmp(r.target, "/var/log/auth.log") == 0);
+        CHECK(tu_syslog_parse_conf_line("*.* /var/log/messages", &r));
+        CHECK(r.fac_mask == UINT32_C(0x00ffffff) && r.max_sev == 7);
+        CHECK(tu_syslog_parse_conf_line("kern.none /var/log/k", &r) && r.max_sev == -1);
+        CHECK(!tu_syslog_parse_conf_line("# comment", &r));
+        CHECK(!tu_syslog_parse_conf_line("*.* relative/path", &r));
+        CHECK(!tu_syslog_parse_conf_line("*.* /var/../etc/passwd", &r));
+        CHECK(!tu_syslog_parse_conf_line("auth,.warn /var/log/a", &r));
+    }
+
+    /* 2. Cron expression parser & Vixie DOM/DOW matching tests */
+    {
+        struct tu_cron_entry e;
+        struct tm tm;
+
+        CHECK(tu_cron_parse_line("*/15 2-4 * jan,jun mon-fri echo WORK", &e));
+        CHECK(!e.is_reboot && e.dom_star && !e.dow_star && strcmp(e.cmd, "echo WORK") == 0);
+        memset(&tm, 0, sizeof(tm));
+        tm.tm_min = 30; tm.tm_hour = 3; tm.tm_mday = 10; tm.tm_mon = 0; tm.tm_wday = 3; /* Wed Jan 10 */
+        CHECK(tu_cron_match_tm(&e, &tm));
+        tm.tm_wday = 0; /* Sun */
+        CHECK(!tu_cron_match_tm(&e, &tm));
+        tm.tm_wday = 3; tm.tm_min = 31;
+        CHECK(!tu_cron_match_tm(&e, &tm));
+
+        /* Both DOM and DOW restricted -> Vixie union (matches if EITHER matches!) */
+        CHECK(tu_cron_parse_line("0 12 15 * 1 echo UNION", &e));
+        CHECK(!e.dom_star && !e.dow_star);
+        memset(&tm, 0, sizeof(tm));
+        tm.tm_min = 0; tm.tm_hour = 12; tm.tm_mday = 15; tm.tm_mon = 4; tm.tm_wday = 3; /* 15th Wed */
+        CHECK(tu_cron_match_tm(&e, &tm));
+        tm.tm_mday = 10; tm.tm_wday = 1; /* 10th Mon */
+        CHECK(tu_cron_match_tm(&e, &tm));
+        tm.tm_mday = 10; tm.tm_wday = 3; /* 10th Wed */
+        CHECK(!tu_cron_match_tm(&e, &tm));
+
+        CHECK(tu_cron_parse_line("@reboot /bin/true", &e) && e.is_reboot && !tu_cron_match_tm(&e, &tm));
+        CHECK(tu_cron_parse_line("@daily /bin/true", &e) && !e.is_reboot);
+        /* DOW ranges: fri-sun, 0-7 (all 7 days!), 0-7/2, 7-7, and 7-2 rejected */
+        CHECK(tu_cron_parse_line("0 9 * * fri-sun echo WKND", &e));
+        CHECK(e.dow_mask == ((1U << 5) | (1U << 6) | (1U << 0)));
+        CHECK(tu_cron_parse_line("0 9 * * 0-7 echo ALL", &e) && e.dow_mask == 0x7fU);
+        CHECK(tu_cron_parse_line("0 9 * * 0-7/2 echo EVEN", &e)
+            && e.dow_mask == ((1U << 0) | (1U << 2) | (1U << 4) | (1U << 6)));
+        CHECK(tu_cron_parse_line("0 9 * * 7-7 echo SUN", &e) && e.dow_mask == 1U);
+        CHECK(!tu_cron_parse_line("0 9 * * 7-2 echo BAD", &e));
+        CHECK(!tu_cron_parse_line("1,2, * * * * echo BAD", &e));
+        CHECK(!tu_cron_parse_line("60 * * * * bad", &e));
+        CHECK(!tu_cron_parse_line("*/0 * * * * bad", &e));
+        CHECK(!tu_cron_parse_line("* * * * *", &e));
+        CHECK(!tu_cron_parse_line("@bogus /bin/true", &e));
+    }
+
+    /* 3. Live syslogd + log rotation + SIGHUP + crontab + crond integration */
+    char sdir[220], sockp[260], confp[260], pidf[260];
+    char log_msg[260], log_msg1[270], log_auth[260], log_cron[260], log_rel[260], nonsock[260];
+    char spool[260], authd[260], pwf[280], spf[280], out_mark[260], rb_mark[260], env_mark[260];
+    char out[2048];
+
+    snprintf(sdir, sizeof(sdir), "%s/ops", dir);
+    snprintf(sockp, sizeof(sockp), "%s/log", sdir);
+    snprintf(confp, sizeof(confp), "%s/syslog.conf", sdir);
+    snprintf(pidf, sizeof(pidf), "%s/syslogd.pid", sdir);
+    snprintf(log_msg, sizeof(log_msg), "%s/messages", sdir);
+    snprintf(log_msg1, sizeof(log_msg1), "%s/messages.1", sdir);
+    snprintf(log_auth, sizeof(log_auth), "%s/auth.log", sdir);
+    snprintf(log_cron, sizeof(log_cron), "%s/cron.log", sdir);
+    snprintf(log_rel, sizeof(log_rel), "%s/reload.log", sdir);
+    snprintf(nonsock, sizeof(nonsock), "%s/regfile", sdir);
+    snprintf(spool, sizeof(spool), "%s/crontabs", sdir);
+    snprintf(authd, sizeof(authd), "%s/etc", sdir);
+    snprintf(pwf, sizeof(pwf), "%s/passwd", authd);
+    snprintf(spf, sizeof(spf), "%s/shadow", authd);
+    snprintf(out_mark, sizeof(out_mark), "%s/cron.ran", sdir);
+    snprintf(rb_mark, sizeof(rb_mark), "%s/reboot.ran", sdir);
+    snprintf(env_mark, sizeof(env_mark), "%s/env.out", sdir);
+
+    CHECK(mkdir(sdir, 0755) == 0 && mkdir(spool, 0755) == 0 && mkdir(authd, 0755) == 0);
+    CHECK(write_bytes(nonsock, (const uint8_t *)"x", 1U));
+    /* Refuse overwriting a non-socket file */
+    {
+        char *av_ns[] = {"syslogd", "-s", nonsock, "-q", NULL};
+
+        CHECK(run_capture(tu_cmd_syslogd, 4, av_ns, NULL, out, sizeof(out)) == 1);
+    }
+
+    char conf_txt[1024], sym_tgt[260], sym_real[260];
+
+    snprintf(sym_tgt, sizeof(sym_tgt), "%s/sym.log", sdir);
+    snprintf(sym_real, sizeof(sym_real), "%s/sym_real.txt", sdir);
+    CHECK(write_bytes(sym_real, (const uint8_t *)"SAFE", 4U));
+    CHECK(symlink(sym_real, sym_tgt) == 0);
+    snprintf(
+        conf_txt, sizeof(conf_txt),
+        "auth,authpriv.* %s\ncron.* %s\n*.* %s\nauth.none %s\n*.* %s\n",
+        log_auth, log_cron, log_msg, log_msg, sym_tgt
+    );
+    CHECK(write_bytes(confp, (const uint8_t *)conf_txt, strlen(conf_txt)));
+
+    /* Spawn live syslogd with small rotation threshold (-R 280) */
+    int pfd[2];
+
+    CHECK(pipe(pfd) == 0);
+    pid_t spid = fork();
+
+    CHECK(spid >= 0);
+    if (spid == 0) {
+        close(pfd[0]);
+        dup2(pfd[1], STDOUT_FILENO);
+        close(pfd[1]);
+        char *av_sd[] = {"syslogd", "-s", sockp, "-f", confp, "-P", pidf, "-R", "280", NULL};
+
+        _exit(tu_cmd_syslogd(9, av_sd));
+    }
+    close(pfd[1]);
+    g_daemon_pid = spid;
+    {
+        char lbuf[256];
+        size_t pos = 0U;
+
+        while (pos + 1U < sizeof(lbuf)) {
+            struct pollfd pf = {.fd = pfd[0], .events = POLLIN, .revents = 0};
+
+            CHECK(poll(&pf, 1U, 4000) > 0);
+            ssize_t r = read(pfd[0], lbuf + pos, 1U);
+
+            if (r <= 0 || lbuf[pos] == '\n') break;
+            ++pos;
+        }
+        lbuf[pos] = '\0';
+        close(pfd[0]);
+        CHECK(strstr(lbuf, "listening ") != NULL);
+    }
+
+    /* Verify socket was created atomically with 0666 mode (no chmod race) */
+    struct stat sock_st;
+
+    CHECK(lstat(sockp, &sock_st) == 0 && S_ISSOCK(sock_st.st_mode) && (sock_st.st_mode & 0777) == 0666);
+
+    /* 0-byte datagram must NOT kill syslogd! */
+    CHECK(send_unix_dgram_len(sockp, "", 0U));
+
+    /* Send auth.warn (with ESC control byte) and user.info -> verify routing & sanitization */
+    CHECK(send_unix_dgram(sockp, "<36>sshd[1]: \x1b[31mAUTH_FAIL\n"));
+    CHECK(send_unix_dgram(sockp, "<14>app[2]: USER_INFO_LINE_PADDING_TO_TRIGGER_ROTATION_0123456789\n"));
+    CHECK(send_unix_dgram(sockp, "<14>app[3]: SECOND_LONG_LINE_AFTER_ROTATION_01234567890123456789012\n"));
+    CHECK(send_unix_dgram(sockp, "<14>app[4]: THIRD_LONG_LINE_FOR_ROTATION_01234567890123456789012345\n"));
+
+    /* Real SIGHUP config reload: add local0.* -> log_rel, SIGHUP, verify new target receives message */
+    snprintf(
+        conf_txt, sizeof(conf_txt),
+        "auth,authpriv.* %s\ncron.* %s\n*.* %s\nauth.none %s\n*.* %s\nlocal0.* %s\n",
+        log_auth, log_cron, log_msg, log_msg, sym_tgt, log_rel
+    );
+    CHECK(write_bytes(confp, (const uint8_t *)conf_txt, strlen(conf_txt)));
+    CHECK(kill(spid, SIGHUP) == 0);
+    {
+        bool reloaded = false;
+
+        for (int tries = 0; tries < 40; ++tries) {
+            CHECK(send_unix_dgram(sockp, "<134>reloader: RELOAD_HIT\n"));
+            (void)poll(NULL, 0U, 25);
+            size_t rsz = 0U;
+            uint8_t *rd = tu_read_file(log_rel, &rsz);
+
+            if (rd != NULL) {
+                reloaded = memmem(rd, rsz, "RELOAD_HIT", 10U) != NULL;
+                free(rd);
+                if (reloaded) break;
+            }
+        }
+        CHECK(reloaded);
+    }
+
+    /* Create mock passwd/shadow for current user and locked user */
+    char cur_user[64];
+
+    {
+        snprintf(cur_user, sizeof(cur_user), "cronusr");
+        char pwl[512], spl[256];
+
+        snprintf(
+            pwl, sizeof(pwl),
+            "%s:x:%u:%u:Cron:%s:/bin/sh\nlocked:x:%u:%u:Locked:%s:/bin/sh\n",
+            cur_user, (unsigned)getuid(), (unsigned)getgid(), sdir,
+            (unsigned)getuid(), (unsigned)getgid(), sdir
+        );
+        snprintf(spl, sizeof(spl), "%s:$5$x$y:0:0:99999:7:::\nlocked:!x:0:0:99999:7:::\n", cur_user);
+        CHECK(write_bytes(pwf, (const uint8_t *)pwl, strlen(pwl)));
+        CHECK(write_bytes(spf, (const uint8_t *)spl, strlen(spl)));
+    }
+
+    /* crontab validation: reject bad syntax, NUL byte, >64 entries; install valid crontab */
+    char bad_ct[260], nul_ct[260], many_ct[260], good_ct[260], ct_txt[768];
+
+    snprintf(bad_ct, sizeof(bad_ct), "%s/bad.ct", sdir);
+    snprintf(nul_ct, sizeof(nul_ct), "%s/nul.ct", sdir);
+    snprintf(many_ct, sizeof(many_ct), "%s/many.ct", sdir);
+    snprintf(good_ct, sizeof(good_ct), "%s/good.ct", sdir);
+    CHECK(write_bytes(bad_ct, (const uint8_t *)"99 * * * * bad\n", 15U));
+    {
+        const uint8_t nb[] = {'*', ' ', '*', ' ', '*', ' ', '*', ' ', '*', ' ', 'a', '\0', 'b', '\n'};
+
+        CHECK(write_bytes(nul_ct, nb, sizeof(nb)));
+    }
+    {
+        char *big = (char *)malloc(2048U);
+        size_t p = 0U;
+
+        CHECK(big != NULL);
+        for (int k = 0; k < 66; ++k) {
+            p += (size_t)snprintf(big + p, 2048U - p, "* * * * * /bin/true\n");
+        }
+        CHECK(write_bytes(many_ct, (const uint8_t *)big, p));
+        free(big);
+    }
+    snprintf(
+        ct_txt, sizeof(ct_txt),
+        "# test crontab\n30 14 15 6 * echo CRON_OK > %s && env > %s\n@reboot echo RB_OK > %s\n",
+        out_mark, env_mark, rb_mark
+    );
+    CHECK(write_bytes(good_ct, (const uint8_t *)ct_txt, strlen(ct_txt)));
+
+    char *av_ct_bad[] = {"crontab", "-c", spool, bad_ct, NULL};
+
+    CHECK(run_capture(tu_cmd_crontab, 4, av_ct_bad, NULL, out, sizeof(out)) == 1);
+    char *av_ct_nul[] = {"crontab", "-c", spool, nul_ct, NULL};
+
+    CHECK(run_capture(tu_cmd_crontab, 4, av_ct_nul, NULL, out, sizeof(out)) == 1);
+    char *av_ct_many[] = {"crontab", "-c", spool, many_ct, NULL};
+
+    CHECK(run_capture(tu_cmd_crontab, 4, av_ct_many, NULL, out, sizeof(out)) == 1);
+    char *av_cr_badt[] = {"crond", "-1", "-q", "-T", "", NULL};
+
+    CHECK(run_capture(tu_cmd_crond, 5, av_cr_badt, NULL, out, sizeof(out)) == 2);
+
+    char *av_ct_in[] = {"crontab", "-c", spool, good_ct, NULL};
+
+    CHECK(run_capture(tu_cmd_crontab, 4, av_ct_in, NULL, out, sizeof(out)) == 0);
+    char *av_ct_ls[] = {"crontab", "-c", spool, "-l", NULL};
+
+    CHECK(run_capture(tu_cmd_crontab, 4, av_ct_ls, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "CRON_OK") != NULL);
+    /* Copy installed crontab under cur_user name for mock passwd lookup, plus locked user */
+    char u_ct[280], lk_ct[280], lk_mark[260], lk_txt[300], hl_ct[280], ovl_mark[260];
+
+    snprintf(u_ct, sizeof(u_ct), "%s/%s", spool, cur_user);
+    snprintf(lk_ct, sizeof(lk_ct), "%s/locked", spool);
+    snprintf(lk_mark, sizeof(lk_mark), "%s/locked.ran", sdir);
+    snprintf(lk_txt, sizeof(lk_txt), "* * * * * echo NO > %s\n", lk_mark);
+    snprintf(hl_ct, sizeof(hl_ct), "%s/hardlink_extra", sdir);
+    snprintf(ovl_mark, sizeof(ovl_mark), "%s/ovl.ran", sdir);
+    CHECK(write_bytes(u_ct, (const uint8_t *)ct_txt, strlen(ct_txt)) && chmod(u_ct, 0600) == 0);
+    CHECK(write_bytes(lk_ct, (const uint8_t *)lk_txt, strlen(lk_txt)) && chmod(lk_ct, 0600) == 0);
+
+    /* Ensure parent secret env var does NOT leak into user cron job */
+    CHECK(setenv("CRON_SECRET_LEAK", "TOPSECRET", 1) == 0);
+
+    /* Run crond -1 at 2026-06-15 14:30:00 UTC (epoch 1781533800) */
+    char *av_cr1[] = {"crond", "-1", "-q", "-c", spool, "-a", authd, "-s", sockp, "-T", "1781533800", NULL};
+
+    CHECK(run_capture(tu_cmd_crond, 11, av_cr1, NULL, out, sizeof(out)) == 0);
+    (void)unsetenv("CRON_SECRET_LEAK");
+    /* Run crond -1 -b for @reboot */
+    char *av_crb[] = {"crond", "-1", "-b", "-q", "-c", spool, "-a", authd, "-s", sockp, NULL};
+
+    CHECK(run_capture(tu_cmd_crond, 10, av_crb, NULL, out, sizeof(out)) == 0);
+
+    struct stat mst;
+
+    CHECK(stat(out_mark, &mst) == 0 && mst.st_size > 0);
+    CHECK(stat(rb_mark, &mst) == 0 && mst.st_size > 0);
+    CHECK(stat(lk_mark, &mst) != 0); /* locked account skipped */
+    /* Verify sanitized cron environment: no CRON_SECRET_LEAK, has USER/PATH/SHELL */
+    {
+        size_t esz = 0U;
+        uint8_t *ed = tu_read_file(env_mark, &esz);
+
+        CHECK(ed != NULL);
+        CHECK(memmem(ed, esz, "CRON_SECRET_LEAK", 16U) == NULL);
+        CHECK(memmem(ed, esz, "USER=cronusr", 12U) != NULL);
+        CHECK(memmem(ed, esz, "SHELL=/bin/sh", 13U) != NULL);
+        free(ed);
+    }
+
+    /* Group/world-readable (0644), group-writable (0660), and hardlinked (nlink==2) crontabs must be refused */
+    (void)unlink(out_mark);
+    CHECK(chmod(u_ct, 0644) == 0);
+    CHECK(run_capture(tu_cmd_crond, 11, av_cr1, NULL, out, sizeof(out)) == 0);
+    CHECK(stat(out_mark, &mst) != 0);
+
+    CHECK(chmod(u_ct, 0660) == 0);
+    CHECK(run_capture(tu_cmd_crond, 11, av_cr1, NULL, out, sizeof(out)) == 0);
+    CHECK(stat(out_mark, &mst) != 0);
+
+    CHECK(chmod(u_ct, 0600) == 0);
+    CHECK(link(u_ct, hl_ct) == 0);
+    CHECK(run_capture(tu_cmd_crond, 11, av_cr1, NULL, out, sizeof(out)) == 0);
+    CHECK(stat(out_mark, &mst) != 0);
+    (void)unlink(hl_ct);
+
+    /* Overlong (>511 B) comment line must NOT split and inject a trailing cron command */
+    {
+        char ovl[700];
+
+        ovl[0] = '#';
+        memset(ovl + 1, 'x', 514U);
+        snprintf(ovl + 515, sizeof(ovl) - 515U, "* * * * * echo INJECT > %s\n", ovl_mark);
+        CHECK(write_bytes(u_ct, (const uint8_t *)ovl, strlen(ovl)) && chmod(u_ct, 0600) == 0);
+        CHECK(run_capture(tu_cmd_crond, 11, av_cr1, NULL, out, sizeof(out)) == 0);
+        CHECK(stat(ovl_mark, &mst) != 0);
+    }
+
+    /* Remove own crontab via crontab -r */
+    char *av_ct_rm[] = {"crontab", "-c", spool, "-r", NULL};
+
+    CHECK(run_capture(tu_cmd_crontab, 4, av_ct_rm, NULL, out, sizeof(out)) == 0);
+
+    /* Wait briefly for syslogd to flush pending datagrams, then shut it down cleanly */
+    {
+        size_t clen = 0U;
+
+        for (int tries = 0; tries < 40; ++tries) {
+            uint8_t *cd = tu_read_file(log_cron, &clen);
+
+            if (cd != NULL) {
+                bool ok_c = (memmem(cd, clen, "CRON_OK", 7U) != NULL
+                    && memmem(cd, clen, "RB_OK", 5U) != NULL);
+
+                free(cd);
+                if (ok_c) break;
+            }
+            (void)poll(NULL, 0U, 25);
+        }
+    }
+    CHECK(kill(spid, SIGTERM) == 0);
+    int sst = 0;
+
+    CHECK(waitpid(spid, &sst, 0) == spid && WIFEXITED(sst) && WEXITSTATUS(sst) == 0);
+    g_daemon_pid = -1;
+    CHECK(stat(pidf, &mst) != 0 && lstat(sockp, &mst) != 0);
+
+    /* Verify auth.log (sanitized ESC), cron.log, .none suppression, symlink refusal, and rotated messages.1! */
+    size_t sz = 0U;
+    uint8_t *ad = tu_read_file(log_auth, &sz);
+
+    CHECK(ad != NULL && memmem(ad, sz, "AUTH_FAIL", 9U) != NULL
+        && memchr(ad, 0x1b, sz) == NULL && memmem(ad, sz, "USER_INFO", 9U) == NULL);
+    free(ad);
+
+    uint8_t *cd = tu_read_file(log_cron, &sz);
+
+    CHECK(cd != NULL && memmem(cd, sz, "CRON_OK", 7U) != NULL && memmem(cd, sz, "RB_OK", 5U) != NULL);
+    free(cd);
+
+    CHECK(stat(log_msg1, &mst) == 0 && mst.st_size > 0);
+    CHECK(stat(log_msg, &mst) == 0 && mst.st_size > 0);
+    uint8_t *m1 = tu_read_file(log_msg1, &sz);
+    CHECK(m1 != NULL && memmem(m1, sz, "AUTH_FAIL", 9U) == NULL);
+    free(m1);
+    uint8_t *m0 = tu_read_file(log_msg, &sz);
+    CHECK(m0 != NULL && memmem(m0, sz, "AUTH_FAIL", 9U) == NULL);
+    free(m0);
+    /* Symlinked log target must NOT have been written through (O_NOFOLLOW) */
+    uint8_t *sr = tu_read_file(sym_real, &sz);
+    CHECK(sr != NULL && sz == 4U && memcmp(sr, "SAFE", 4U) == 0);
+    free(sr);
+
+    (void)unlink(u_ct); (void)unlink(lk_ct); (void)unlink(bad_ct); (void)unlink(nul_ct);
+    (void)unlink(many_ct); (void)unlink(good_ct); (void)unlink(env_mark);
+    (void)unlink(out_mark); (void)unlink(rb_mark); (void)unlink(pwf); (void)unlink(spf);
+    (void)unlink(log_msg); (void)unlink(log_msg1); (void)unlink(log_auth); (void)unlink(log_cron);
+    (void)unlink(log_rel); (void)unlink(sym_tgt); (void)unlink(sym_real);
+    (void)unlink(confp); (void)unlink(nonsock);
+    (void)rmdir(spool); (void)rmdir(authd); (void)rmdir(sdir);
+    return 0;
+}
+
 int main(void)
 {
+    atexit(cleanup_test_daemon);
     char tmpl[] = "/tmp/micros_tu_XXXXXX";
     char *dir = mkdtemp(tmpl);
     int rc = 0;
@@ -1559,6 +1993,7 @@ int main(void)
     else if (test_tar_ustar_pax_gzip_and_security(dir) != 0) rc = 1;
     else if (test_free_and_power_cmds() != 0) rc = 1;
     else if (test_top_batch(dir) != 0) rc = 1;
+    else if (test_syslogd_and_cron(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

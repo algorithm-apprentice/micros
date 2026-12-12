@@ -9,6 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <syslog.h>
 #include <time.h>
 #include <unistd.h>
@@ -25,6 +28,7 @@ static int slog_opt;
 static int slog_facility = LOG_USER;
 static int slog_mask = LOG_UPTO(LOG_DEBUG);
 static int slog_fd = -1;
+static int slog_sock_fd = -1;
 
 static void slog_atfork_prepare(void);
 static void slog_atfork_parent(void);
@@ -78,6 +82,90 @@ static void slog_atfork_child(void)
     __atomic_store_n(&slog_lock, 0U, __ATOMIC_RELAXED);
 }
 
+static bool slog_is_setugid(void)
+{
+    return getuid() != geteuid() || getgid() != getegid();
+}
+
+static int slog_open_sock_locked(void)
+{
+    if (slog_sock_fd >= 0) {
+        return slog_sock_fd;
+    }
+    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+
+    if (s < 0) {
+        return -1;
+    }
+    (void)fcntl(s, F_SETFD, FD_CLOEXEC);
+    int fl = fcntl(s, F_GETFL, 0);
+
+    if (fl >= 0) {
+        (void)fcntl(s, F_SETFL, fl | O_NONBLOCK);
+    }
+    slog_sock_fd = s;
+    return slog_sock_fd;
+}
+
+static bool slog_try_dgram_locked(const char *line, size_t total)
+{
+    bool setugid = slog_is_setugid();
+    const char *env_path = setugid ? NULL : getenv("MICROS_SYSLOG_PATH");
+
+    if (env_path != NULL && env_path[0] != '\0') {
+        return false;
+    }
+    const char *sock_path = setugid ? NULL : getenv("MICROS_SYSLOG_SOCK");
+
+    if (sock_path == NULL || sock_path[0] == '\0') {
+        sock_path = "/var/run/log";
+    }
+    size_t plen = strlen(sock_path);
+    struct sockaddr_un sa;
+
+    if (plen == 0U || plen >= sizeof(sa.sun_path)) {
+        return false;
+    }
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    memcpy(sa.sun_path, sock_path, plen + 1U);
+
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        if (slog_open_sock_locked() < 0) {
+            return false;
+        }
+        ssize_t sent = sendto(
+            slog_sock_fd, line, total, MSG_NOSIGNAL,
+            (const struct sockaddr *)&sa, (socklen_t)sizeof(sa)
+        );
+
+        if (sent == (ssize_t)total) {
+            return true;
+        }
+        if (attempt == 0 && (errno == EBADF || errno == ENOTSOCK)) {
+            slog_sock_fd = -1;
+            continue;
+        }
+        return false;
+    }
+    return false;
+}
+
+static int slog_open_regular_nofollow(const char *path)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);
+    struct stat sb;
+
+    if (fd < 0) {
+        return -1;
+    }
+    if (fstat(fd, &sb) != 0 || !S_ISREG(sb.st_mode)) {
+        (void)close(fd);
+        return -1;
+    }
+    return fd;
+}
+
 static int slog_open_backing_locked(void)
 {
     const char *env_path;
@@ -85,13 +173,13 @@ static int slog_open_backing_locked(void)
     if (slog_fd >= 0) {
         return slog_fd;
     }
-    env_path = getenv("MICROS_SYSLOG_PATH");
+    env_path = slog_is_setugid() ? NULL : getenv("MICROS_SYSLOG_PATH");
     if (env_path != NULL && env_path[0] != '\0') {
         slog_fd = open(env_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     } else {
-        slog_fd = open("/tmp/syslog", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        slog_fd = slog_open_regular_nofollow("/tmp/syslog");
         if (slog_fd < 0) {
-            slog_fd = open("/etc/syslog", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+            slog_fd = slog_open_regular_nofollow("/etc/syslog");
         }
     }
     return slog_fd;
@@ -103,6 +191,10 @@ void openlog(const char *ident, int logopt, int facility)
     if (slog_fd >= 0) {
         (void)close(slog_fd);
         slog_fd = -1;
+    }
+    if (slog_sock_fd >= 0) {
+        (void)close(slog_sock_fd);
+        slog_sock_fd = -1;
     }
     if (ident != NULL && ident[0] != '\0') {
         size_t len = strlen(ident);
@@ -124,7 +216,13 @@ void openlog(const char *ident, int logopt, int facility)
         slog_facility = LOG_USER;
     }
     if ((logopt & LOG_NDELAY) != 0) {
-        (void)slog_open_backing_locked();
+        const char *env_path = slog_is_setugid() ? NULL : getenv("MICROS_SYSLOG_PATH");
+
+        if (env_path != NULL && env_path[0] != '\0') {
+            (void)slog_open_backing_locked();
+        } else if (slog_open_sock_locked() < 0) {
+            (void)slog_open_backing_locked();
+        }
     }
     slog_release();
 }
@@ -135,6 +233,10 @@ void closelog(void)
     if (slog_fd >= 0) {
         (void)close(slog_fd);
         slog_fd = -1;
+    }
+    if (slog_sock_fd >= 0) {
+        (void)close(slog_sock_fd);
+        slog_sock_fd = -1;
     }
     slog_has_ident = false;
     slog_ident[0] = '\0';
@@ -327,7 +429,7 @@ void syslog(int priority, const char *message, ...)
         slog_write_all(STDERR_FILENO, line, total);
     }
     slog_acquire();
-    {
+    if (!slog_try_dgram_locked(line, total)) {
         int fd = slog_open_backing_locked();
 
         if (fd >= 0) {

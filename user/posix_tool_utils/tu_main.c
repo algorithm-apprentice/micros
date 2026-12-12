@@ -574,7 +574,7 @@ int main(int argc, char **argv)
         if (argc < 2) {
             (void)fprintf(
                 stderr,
-                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top> [args...]\n"
+                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab> [args...]\n"
             );
             return 1;
         }
@@ -597,6 +597,9 @@ int main(int argc, char **argv)
     if (strcmp(prog, "poweroff") == 0) return tu_cmd_poweroff(argc, argv);
     if (strcmp(prog, "halt") == 0) return tu_cmd_halt(argc, argv);
     if (strcmp(prog, "top") == 0) return tu_cmd_top(argc, argv);
+    if (strcmp(prog, "syslogd") == 0) return tu_cmd_syslogd(argc, argv);
+    if (strcmp(prog, "crond") == 0) return tu_cmd_crond(argc, argv);
+    if (strcmp(prog, "crontab") == 0) return tu_cmd_crontab(argc, argv);
     (void)fprintf(stderr, "tutils: unknown applet '%s'\n", prog);
     return 1;
 }
