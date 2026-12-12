@@ -939,4 +939,32 @@ enum micros_application_client_error micros_application_load_info(
     struct micros_application_pm_result *result
 );
 
+struct micros_application_service_status {
+    uint64_t pid;
+    micros_endpoint_t endpoint;
+    uint32_t instance_id;
+    uint8_t rs_state;
+    uint8_t restart_count;
+    uint8_t max_restarts;
+    uint8_t state_policy;
+};
+
+enum micros_application_client_error micros_application_service_up(
+    const char *label,
+    const char *path,
+    const char *const argv[],
+    size_t argc,
+    uint8_t max_restarts,
+    uint8_t state_policy,
+    struct micros_application_service_status *status_out,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_service_control(
+    uint32_t op,
+    const char *label,
+    struct micros_application_service_status *status_out,
+    struct micros_application_pm_result *result
+);
+
 #endif

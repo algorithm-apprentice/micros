@@ -429,7 +429,7 @@ bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixt
         .self = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2),
         .vm = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1),
         .vfs = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5),
-        .reserved = 0,
+        .rs = 0,
     };
     struct micros_ipc_message event;
 

@@ -440,6 +440,18 @@ enum micros_pm_model_error micros_pm_build_process_list_result(
     struct micros_ipc_message *message
 );
 
+enum micros_pm_model_error micros_pm_build_service_result(
+    enum micros_pm_result result,
+    uint64_t pid,
+    uint8_t rs_state,
+    uint8_t restart_count,
+    uint8_t max_restarts,
+    uint8_t state_policy,
+    uint32_t instance_id,
+    micros_endpoint_t endpoint,
+    struct micros_ipc_message *message
+);
+
 enum micros_pm_model_error micros_pm_build_sigaction_result(
     enum micros_pm_result result,
     uint32_t old_flags,

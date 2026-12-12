@@ -635,6 +635,38 @@ static int test_review_regressions(struct virtual_lan *lan)
     CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], acc) == MICROS_VFS_RESULT_OK);
     CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], srv) == MICROS_VFS_RESULT_OK);
     lan_drain(lan);
+
+    /* 3. Accepted child TCP socket inherits SO_REUSEADDR so a restarted daemon can
+     * immediately rebind the listener port while prior connections are still open/closing. */
+    uint32_t srv2 = 0U, srv3 = 0U, cli2 = 0U, acc2 = 0U;
+    struct micros_net_addr ls_any = make_v4(0, 0, 0, 0, 9201U);
+    struct micros_net_addr ls_dst = make_v4(10, 0, 2, 2, 9201U);
+
+    CHECK(micros_net_socket_create(&lan->nodes[1], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &srv2)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_setsockopt(&lan->nodes[1], srv2, MICROS_VFS_SOL_SOCKET,
+                                       MICROS_VFS_SO_REUSEADDR, &one, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(&lan->nodes[1], srv2, &ls_any) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_listen(&lan->nodes[1], srv2, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &cli2)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_connect(&lan->nodes[0], &lan->ios[0], cli2, &ls_dst, true)
+          == MICROS_VFS_RESULT_IN_PROGRESS);
+    lan_drain(lan);
+    CHECK(micros_net_socket_accept(&lan->nodes[1], srv2, &acc2, &peer) == MICROS_VFS_RESULT_OK);
+    /* Close listener and server-side accepted socket (child enters FIN_WAIT_2 while client stays open). */
+    CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], srv2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], acc2) == MICROS_VFS_RESULT_OK);
+    lan_drain(lan);
+    /* Reincarnated listener with SO_REUSEADDR must rebind port 9201 immediately. */
+    CHECK(micros_net_socket_create(&lan->nodes[1], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &srv3)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_setsockopt(&lan->nodes[1], srv3, MICROS_VFS_SOL_SOCKET,
+                                       MICROS_VFS_SO_REUSEADDR, &one, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(&lan->nodes[1], srv3, &ls_any) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], srv3) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], cli2) == MICROS_VFS_RESULT_OK);
+    lan_drain(lan);
     return 0;
 }
 

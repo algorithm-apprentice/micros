@@ -7,13 +7,21 @@ static bool coordinator_bindings_are_valid(
 )
 {
     return (
-        bindings->reserved == 0
-        && pm_common_endpoint_is_concrete(bindings->self)
+        pm_common_endpoint_is_concrete(bindings->self)
         && pm_common_endpoint_is_concrete(bindings->vm)
         && pm_common_endpoint_is_concrete(bindings->vfs)
         && bindings->self != bindings->vm
         && bindings->self != bindings->vfs
         && bindings->vm != bindings->vfs
+        && (
+            bindings->rs == 0U
+            || (
+                pm_common_endpoint_is_concrete(bindings->rs)
+                && bindings->rs != bindings->self
+                && bindings->rs != bindings->vm
+                && bindings->rs != bindings->vfs
+            )
+        )
     );
 }
 
@@ -65,7 +73,7 @@ enum micros_pm_coordinator_error pm_coordinator_validate_instance(
         && coordinator->initialization_magic == MICROS_PM_COORDINATOR_INITIALIZATION_MAGIC
         && coordinator->table != NULL
         && coordinator_bindings_are_valid(&coordinator->bindings)
-        && pm_common_bytes_are_zero(coordinator->reserved, sizeof(coordinator->reserved))
+        && coordinator->reserved0 == 0U
         && coordinator->spawn_pending == (coordinator->pending_parent_reply != 0)
         && (!coordinator->parent_lost || coordinator->spawn_pending)
         && micros_pm_table_validate_metadata(coordinator->table) == MICROS_PM_MODEL_OK

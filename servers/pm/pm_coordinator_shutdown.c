@@ -196,6 +196,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_shutdown_request(
     coordinator->shutdown_action = (uint8_t)action;
     coordinator->shutdown_flags = (uint8_t)flags;
     coordinator->shutdown_caller = caller_handle;
+    pm_service_on_shutdown(coordinator, backend, backend_context);
 
     if ((flags & MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE) != 0) {
         err = shutdown_force_kill_and_finish(coordinator, backend, backend_context);

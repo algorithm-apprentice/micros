@@ -803,6 +803,30 @@ micros_runtime_result_t micros_runtime_call(
                     0, MICROS_PM_EXIT_NONE, 0
                 );
             }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_SERVICE) {
+            uint32_t op = read_u32(message->payload + 4);
+            uint32_t grant = read_u32(message->payload + 8);
+            uint32_t req_size = read_u32(message->payload + 12);
+
+            valid = grant == runtime.grant && runtime.grant_active
+                && runtime.grant_length == req_size
+                && (op == MICROS_PM_SERVICE_OP_UP || op == MICROS_PM_SERVICE_OP_QUERY
+                    || op == MICROS_PM_SERVICE_OP_RESTART || op == MICROS_PM_SERVICE_OP_DOWN);
+            if (valid) {
+                clear_bytes(message, sizeof(*message));
+                message->source = micros_application_pm_endpoint;
+                message->type = MICROS_PM_MESSAGE_RESULT;
+                write_u32(message->payload + 0, MICROS_PM_PROTOCOL_VERSION);
+                write_u32(message->payload + 4, MICROS_PM_MESSAGE_SERVICE);
+                write_u32(message->payload + 8, (uint32_t)(int32_t)MICROS_PM_RESULT_OK);
+                write_u64(message->payload + 16, op == MICROS_PM_SERVICE_OP_DOWN ? 0 : 42);
+                message->payload[24] = op == MICROS_PM_SERVICE_OP_DOWN ? 4 : 2;
+                message->payload[25] = op == MICROS_PM_SERVICE_OP_RESTART ? 1 : 0;
+                message->payload[26] = 2;
+                message->payload[27] = 0;
+                write_u32(message->payload + 28, op == MICROS_PM_SERVICE_OP_RESTART ? 2 : 1);
+                write_u32(message->payload + 32, UINT32_C(0x00002010));
+            }
         } else if (valid && message->type == MICROS_PM_MESSAGE_PROCESS_LIST) {
             uint32_t flags = read_u32(message->payload + 4);
             uint32_t grant = read_u32(message->payload + 8);
@@ -1864,6 +1888,31 @@ static bool test_pm_som26_clients(void)
             && ssnap.records[0].command_length == 2
             && ssnap.records[0].command[0] == 'v' && ssnap.records[0].command[1] == 'm'
         );
+        {
+            const char *sv_argv[2] = {"/bin/httpd", "-q"};
+            struct micros_application_service_status sst = {0};
+
+            EXPECT_TRUE(
+                micros_application_service_up(
+                    "web", "/bin/httpd", sv_argv, 2, 2, 0, &sst, &pm
+                ) == MICROS_APPLICATION_CLIENT_OK
+                && pm.result == MICROS_PM_RESULT_OK
+                && sst.pid == 42 && sst.rs_state == 2 && sst.max_restarts == 2
+                && sst.instance_id == 1 && sst.endpoint == UINT32_C(0x00002010)
+                && micros_application_service_control(
+                    MICROS_PM_SERVICE_OP_RESTART, "web", &sst, &pm
+                ) == MICROS_APPLICATION_CLIENT_OK
+                && pm.result == MICROS_PM_RESULT_OK
+                && sst.restart_count == 1 && sst.instance_id == 2
+                && micros_application_service_control(
+                    MICROS_PM_SERVICE_OP_DOWN, "web", &sst, &pm
+                ) == MICROS_APPLICATION_CLIENT_OK
+                && pm.result == MICROS_PM_RESULT_OK && sst.pid == 0 && sst.rs_state == 4
+                && micros_application_service_up(
+                    "web", "relative", sv_argv, 2, 2, 0, &sst, &pm
+                ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            );
+        }
         {
             struct micros_vfs_stat_info si = {0};
             struct micros_vfs_utimens ut = {

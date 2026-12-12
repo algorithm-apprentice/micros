@@ -69,7 +69,8 @@ static bool same_coordinator(
         && a->pending_parent_reply == b->pending_parent_reply
         && a->spawn_pending == b->spawn_pending
         && a->parent_lost == b->parent_lost
-        && SAME(a, b, reserved)
+        && a->pending_reincarnate == b->pending_reincarnate
+        && a->reserved0 == b->reserved0
     );
 }
 

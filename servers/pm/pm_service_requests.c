@@ -369,6 +369,11 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_SERVICE:
+        error = micros_pm_coordinator_service_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     default:
         error = micros_pm_coordinator_spawn_request(
             &context->coordinator, backend, context, request, &response
@@ -419,6 +424,12 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
                 &context->coordinator, backend, context, caller, sig, &still_deferred
             );
             if (kill_err != MICROS_PM_COORDINATOR_OK || still_deferred) {
+                __builtin_trap();
+            }
+            if (
+                pm_service_drain_pending_restarts(&context->coordinator, backend, context)
+                    != MICROS_PM_COORDINATOR_OK
+            ) {
                 __builtin_trap();
             }
             return MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED;
@@ -489,6 +500,12 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
             );
 
             if (flush_err != MICROS_PM_COORDINATOR_OK) {
+                __builtin_trap();
+            }
+            if (
+                pm_service_drain_pending_restarts(&context->coordinator, backend, context)
+                    != MICROS_PM_COORDINATOR_OK
+            ) {
                 __builtin_trap();
             }
             if (reply_consumed) {

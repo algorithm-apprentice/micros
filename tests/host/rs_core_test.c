@@ -918,6 +918,112 @@ static bool test_rs_list_services(void)
     return true;
 }
 
+static bool test_rs_admin_ready_supervision_lifecycle(void)
+{
+    struct micros_rs_state st;
+    struct mock_rs_env env;
+    struct micros_rs_backend backend;
+    struct micros_ipc_message req;
+    struct micros_ipc_message rep;
+    micros_endpoint_t rs_ep = make_ep(11, 1);
+    micros_endpoint_t admin_ep = make_ep(3, 1);
+    micros_endpoint_t dep_ep = make_ep(6, 1);
+    micros_endpoint_t w1 = make_ep(12, 1);
+    micros_endpoint_t w2 = make_ep(12, 2);
+    micros_endpoint_t w3 = make_ep(12, 3);
+
+    memset(&env, 0, sizeof(env));
+    env.rs_ep = rs_ep;
+    backend = make_backend(&env);
+    EXPECT_TRUE(micros_rs_state_initialize(&st, rs_ep, admin_ep));
+
+    /* Subscribe dependency to "web" */
+    env.grant_label = "web";
+    memset(&req, 0, sizeof(req));
+    req.source = dep_ep;
+    req.type = MICROS_RS_MESSAGE_SUBSCRIBE_DEP;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 3);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    /* Unknown UP flag rejected */
+    req = make_up(admin_ep, 3, w1, MICROS_RS_POLICY_DISCARD, 1, 5, 6, 20000, 0);
+    write_u32(&req.payload[4], 2U);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_MALFORMED);
+
+    /* Backend failure on ADMIN_READY UP leaves zero leaked state */
+    env.fail_sched_start = true;
+    write_u32(&req.payload[4], MICROS_RS_UP_FLAG_ADMIN_READY);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_BACKEND);
+    EXPECT_TRUE(st.service_count == 0 && mock_ds_count(&env) == 0);
+    env.fail_sched_start = false;
+
+    /* ADMIN_READY UP transitions directly to RUNNING, publishes DS, starts SCHED, notifies UP */
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_RUNNING);
+    EXPECT_TRUE(read_u32(&rep.payload[16]) == w1 && read_u32(&rep.payload[20]) == 1);
+    EXPECT_TRUE(mock_ds_find(&env, "service.web", 11) != NULL);
+    EXPECT_TRUE(mock_ds_find(&env, "service.web", 11)->value == w1);
+    EXPECT_TRUE(env.notify_calls == 1 && env.last_notified_mask == MICROS_RS_EVENT_UP);
+
+    /* Two-phase CRASH_REPORT: phase 1 -> RESTARTING (endpoint=0, restart_count=1, instance=2) */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_CRASH_REPORT;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], MICROS_RS_CRASH_FAULT);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 3);
+    write_u32(&req.payload[16], w1);
+    write_u32(&req.payload[20], MICROS_ENDPOINT_NONE);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_RESTARTING);
+    EXPECT_TRUE(rep.payload[14] == 1 && read_u32(&rep.payload[20]) == 2);
+    EXPECT_TRUE(mock_ds_find(&env, "service.web", 11) == NULL);
+
+    /* Phase 2 with backend failure stays RESTARTING without binding w2 */
+    env.fail_sched_start = true;
+    write_u32(&req.payload[20], w2);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_BACKEND);
+    EXPECT_TRUE(st.services[0].state == MICROS_RS_STATE_RESTARTING && st.services[0].endpoint == MICROS_ENDPOINT_NONE);
+    env.fail_sched_start = false;
+
+    /* Phase 2 succeeds -> RUNNING with w2, rotated DS entry, RESTART notify */
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_RUNNING);
+    EXPECT_TRUE(rep.payload[14] == 1 && read_u32(&rep.payload[16]) == w2 && read_u32(&rep.payload[20]) == 2);
+    EXPECT_TRUE(mock_ds_find(&env, "service.web", 11) != NULL);
+    EXPECT_TRUE(mock_ds_find(&env, "service.web", 11)->value == w2);
+    EXPECT_TRUE(env.last_notified_mask == MICROS_RS_EVENT_RESTART);
+
+    /* Second crash exceeds max_restarts=1 -> FAILED circuit breaker */
+    write_u32(&req.payload[16], w2);
+    write_u32(&req.payload[20], w3);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_FAILED && rep.payload[14] == 2);
+    EXPECT_TRUE(env.last_notified_mask == MICROS_RS_EVENT_FAILED);
+
+    /* DOWN on FAILED cleans slot to STOPPED */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_DOWN;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 3);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK && rep.payload[12] == MICROS_RS_STATE_STOPPED);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -927,6 +1033,7 @@ int main(void)
         || !test_dead_dependency_subscriber_purged_and_densely_packed()
         || !test_rs_shutdown_reverse_dependency_and_auth()
         || !test_rs_list_services()
+        || !test_rs_admin_ready_supervision_lifecycle()
     ) {
         return 1;
     }

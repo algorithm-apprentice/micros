@@ -86,17 +86,19 @@ static bool core_service_profiles_match(
     const uint32_t bootstrap_service_operations =
         MICROS_PRIVILEGE_OPERATION_RECEIVE
         | MICROS_PRIVILEGE_OPERATION_CALL;
-    const uint32_t optional_pm = mfs_root ? 0 : (
-        (ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0)
-        | (
-            sched_present
-                ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED)
-                : 0
-        )
-        | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
-        | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0)
-        | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0)
-    );
+    const uint32_t optional_pm = mfs_root
+        ? (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
+        : (
+            (ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0)
+            | (
+                sched_present
+                    ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED)
+                    : 0
+            )
+            | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
+            | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0)
+            | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0)
+        );
 
     return profile_matches(
         bootstrap_manifest_find_profile(

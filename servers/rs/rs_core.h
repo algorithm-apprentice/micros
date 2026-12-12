@@ -15,6 +15,7 @@ struct micros_rs_service {
     bool in_use;
     bool in_active_list;
     bool has_checkpoint;
+    bool auto_ready;
     uint8_t state;
     uint8_t state_policy;
     uint8_t max_restarts;

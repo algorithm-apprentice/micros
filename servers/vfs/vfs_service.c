@@ -694,6 +694,10 @@ static bool query_control_plane(
             out->rs_online = true;
             out->rs_endpoint = runtime->endpoints.rs;
             out->rs_managed_count = managed;
+            out->rs_service_count = managed <= MICROS_RS_SERVICE_CAPACITY
+                ? managed : MICROS_RS_SERVICE_CAPACITY;
+            out->rs_services = out->rs_service_count > 0U
+                ? (const struct micros_rs_service_info *)vfs_cp_scratch : NULL;
         }
     }
     return true;

@@ -150,6 +150,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
             if (error != MICROS_PM_COORDINATOR_OK) {
                 return error;
             }
+            error = pm_service_drain_pending_restarts(coordinator, backend, backend_context);
+            if (error != MICROS_PM_COORDINATOR_OK) {
+                return error;
+            }
         }
         pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED, response);
         return MICROS_PM_COORDINATOR_OK;

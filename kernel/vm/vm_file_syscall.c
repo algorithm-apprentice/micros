@@ -17,7 +17,11 @@ _Static_assert((MICROS_VM_FILE_ADDRESS >> 21) == (MICROS_APPLICATION_ENTRY >> 21
     "file page must use the ELF level-zero table");
 
 static bool file_page_target_is_stopped(
-    const struct micros_thread *thread, micros_endpoint_t callee, bool exiting
+    const struct micros_thread *thread,
+    micros_endpoint_t callee,
+    micros_endpoint_t vm_endpoint,
+    bool exiting,
+    bool allow_any_non_vm_callee
 )
 {
     uint32_t flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
@@ -28,7 +32,10 @@ static bool file_page_target_is_stopped(
     uint32_t expected = MICROS_THREAD_RTS_IPC_REPLY | (exiting ? MICROS_THREAD_RTS_INACTIVE : 0);
 
     return flags == expected
-        && thread->ipc_reply_callee == callee && thread->ipc_reply_token != 0
+        && (allow_any_non_vm_callee
+            ? thread->ipc_reply_callee != vm_endpoint
+            : thread->ipc_reply_callee == callee)
+        && thread->ipc_reply_token != 0
         && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED;
 }
 
@@ -76,7 +83,7 @@ static enum micros_syscall_abi_result file_page_transition(
         target_thread = process->sole_thread;
         if (micros_thread_resolve(context->objects, target_thread, &thread) != MICROS_KERNEL_OBJECT_OK
             || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
-            || !file_page_target_is_stopped(thread, pm, true)) {
+            || !file_page_target_is_stopped(thread, pm, vm->endpoint, true, !exec_teardown)) {
             return MICROS_SYSCALL_ABI_STATE;
         }
     } else {
@@ -85,7 +92,7 @@ static enum micros_syscall_abi_result file_page_transition(
             )
             || micros_thread_resolve(context->objects, target_thread, &thread) != MICROS_KERNEL_OBJECT_OK
             || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
-            || !file_page_target_is_stopped(thread, vfs, false)) {
+            || !file_page_target_is_stopped(thread, vfs, vm->endpoint, false, false)) {
             return MICROS_SYSCALL_ABI_STATE;
         }
     }

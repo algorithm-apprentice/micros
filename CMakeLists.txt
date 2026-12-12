@@ -1281,6 +1281,7 @@ set(
     servers/pm/pm_coordinator_rusage.c
     servers/pm/pm_coordinator_ptrace.c
     servers/pm/pm_coordinator_shutdown.c
+    servers/pm/pm_coordinator_service.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c
@@ -1351,6 +1352,8 @@ set(
     tests/host/pm_coordinator_exit_fixture.c
     tests/host/pm_coordinator_exit_wait_test.c
     tests/host/pm_coordinator_backend_test.c
+    tests/host/pm_coordinator_service_test.c
+    servers/rs/rs_core.c
 )
 
 set(
@@ -4867,6 +4870,12 @@ if(
                 user/posix_auth_utils/au_admin.c
             )
             target_compile_options(micros_posix_auth_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_service_ctl
+                service
+                user/service/service_main.c
+            )
+            target_compile_options(micros_service_ctl PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
         endif()
         if(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
@@ -5114,6 +5123,7 @@ if(
                     --add-elf "/bin/nutils=$<TARGET_FILE:micros_posix_net_utils>"
                     --add-elf "/bin/tutils=$<TARGET_FILE:micros_posix_tool_utils>"
                     --add-elf "/bin/autils=$<TARGET_FILE:micros_posix_auth_utils>"
+                    --add-elf "/sbin/service=$<TARGET_FILE:micros_service_ctl>"
                     --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
                     --add-hardlink "/bin/cc=/bin/c17"
@@ -5141,6 +5151,7 @@ if(
                     micros_posix_net_utils
                     micros_posix_tool_utils
                     micros_posix_auth_utils
+                    micros_service_ctl
                     micros_posix_c17
                     micros_c17_crt0
                 )

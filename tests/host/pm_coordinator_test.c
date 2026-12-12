@@ -31,6 +31,7 @@ int main(void)
         {"coordinator exec rollback and commit", test_coordinator_exec_rollback_and_commit},
         {"coordinator fork rollback and commit", test_coordinator_fork_rollback_and_commit},
         {"coordinator real runtime backend", test_coordinator_real_runtime_backend},
+        {"coordinator live RS service supervision", test_coordinator_service_supervision},
     };
     size_t index;
 

@@ -1026,6 +1026,9 @@ bool pm_coordinator_self_post_will_stop(
         && will_self_action_need_pre_reply_stop(record, record->signals.pending | bit);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
 static enum micros_pm_coordinator_error handle_kill(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
@@ -1885,22 +1888,47 @@ enum micros_pm_coordinator_error micros_pm_coordinator_signal_request(
         );
     }
 
-    switch (request.type) {
-    case MICROS_PM_MESSAGE_KILL:
-        return handle_kill(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_SIGACTION:
-        return handle_sigaction(coordinator, &request, caller, response);
-    case MICROS_PM_MESSAGE_SIGPROCMASK:
-        return handle_sigprocmask(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_SIGSUSPEND:
-        return handle_sigsuspend(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_SIGRETURN:
-        return handle_sigreturn(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_SIGQUEUE:
-        return handle_sigqueue(coordinator, backend, backend_context, &request, caller, response);
-    case MICROS_PM_MESSAGE_SIGTIMEDWAIT:
-        return handle_sigtimedwait(coordinator, backend, backend_context, &request, caller, response);
-    default:
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    {
+        enum micros_pm_coordinator_error err;
+
+        switch (request.type) {
+        case MICROS_PM_MESSAGE_KILL:
+            err = handle_kill(coordinator, backend, backend_context, &request, caller, response);
+            break;
+        case MICROS_PM_MESSAGE_SIGACTION:
+            err = handle_sigaction(coordinator, &request, caller, response);
+            break;
+        case MICROS_PM_MESSAGE_SIGPROCMASK:
+            err = handle_sigprocmask(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_SIGSUSPEND:
+            err = handle_sigsuspend(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_SIGRETURN:
+            err = handle_sigreturn(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_SIGQUEUE:
+            err = handle_sigqueue(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        case MICROS_PM_MESSAGE_SIGTIMEDWAIT:
+            err = handle_sigtimedwait(
+                coordinator, backend, backend_context, &request, caller, response
+            );
+            break;
+        default:
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
     }
 }

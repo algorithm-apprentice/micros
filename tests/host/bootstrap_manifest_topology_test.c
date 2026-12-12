@@ -1286,6 +1286,112 @@ static bool check_handoff_probe_configuration(struct topology_fixture *fixture)
     return true;
 }
 
+static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
+{
+    struct micros_bootstrap_manifest mfs_manifest = fixture->valid_manifest;
+    struct micros_bootstrap_expected_service mfs_expected[6];
+    struct micros_bootstrap_image_info mfs_images[6];
+    struct micros_privilege_profile mfs_profiles[10];
+
+    memset(mfs_expected, 0, sizeof(mfs_expected));
+    memset(mfs_images, 0, sizeof(mfs_images));
+    memset(mfs_profiles, 0, sizeof(mfs_profiles));
+
+    /* Profiles: LAUNCHER(0), VM(1), PM(2), TTY(3), VFS(4), APPLICATION(5),
+     * DS(6), SCHED(7), RS(8), BLK(9)... wait: omit RAMFS to select mfs_root! */
+    mfs_profiles[0] = fixture->valid_profiles[0]; /* LAUNCHER */
+    mfs_profiles[1] = fixture->valid_profiles[1]; /* VM */
+    mfs_profiles[1].operations |= MICROS_PRIVILEGE_OPERATION_NOTIFY;
+    mfs_profiles[1].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
+    mfs_profiles[1].kernel_operations |= MICROS_KERNEL_OPERATION_VM_FILE;
+    mfs_profiles[2] = fixture->valid_profiles[2]; /* PM */
+    mfs_profiles[2].call_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
+    mfs_profiles[3] = fixture->valid_profiles[3]; /* TTY */
+    mfs_profiles[4] = fixture->valid_profiles[5]; /* VFS */
+    mfs_profiles[4].call_targets =
+        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY)
+        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS)
+        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM);
+    mfs_profiles[5] = fixture->valid_profiles[6]; /* APPLICATION */
+    mfs_profiles[6] = (struct micros_privilege_profile){
+        .id = MICROS_PRIVILEGE_PROFILE_BLK,
+        .operations =
+            MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+    };
+    bootstrap_manifest_test_set_name(mfs_profiles[6].name, "BLK");
+    mfs_profiles[7] = (struct micros_privilege_profile){
+        .id = MICROS_PRIVILEGE_PROFILE_MFS,
+        .operations =
+            MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .call_targets =
+            (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK),
+    };
+    bootstrap_manifest_test_set_name(mfs_profiles[7].name, "MFS");
+    mfs_profiles[8] = (struct micros_privilege_profile){
+        .id = MICROS_PRIVILEGE_PROFILE_RS,
+        .operations =
+            MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+        .notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
+    };
+    bootstrap_manifest_test_set_name(mfs_profiles[8].name, "RS");
+
+    memcpy(mfs_expected, fixture->valid_expected, sizeof(fixture->valid_expected[0]) * 3U);
+    memcpy(mfs_images, fixture->images, sizeof(fixture->images[0]) * 3U);
+    mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
+
+    /* 1. Accept PM optional TARGET(RS) under mfs_root when RS profile is present */
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 9, 40, &fixture->plan
+        ) == MICROS_BOOTSTRAP_OK
+    );
+
+    /* 2. Reject PM targeting non-RS optional service (e.g. MFS) under mfs_root */
+    mfs_profiles[2].call_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
+    mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 9, 40, &fixture->plan
+        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+    );
+
+    /* 3. Reject PM targeting RS under mfs_root when RS profile is absent */
+    mfs_profiles[2].call_targets =
+        fixture->valid_profiles[2].call_targets
+        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS);
+    mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
+        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+    );
+
+    /* 4. Accept PM without TARGET(RS) under mfs_root when RS profile is absent */
+    mfs_profiles[2].call_targets = fixture->valid_profiles[2].call_targets;
+    mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
+        ) == MICROS_BOOTSTRAP_OK
+    );
+    return true;
+}
+
 bool test_three_service_topology(void)
 {
     struct topology_fixture fixture;
@@ -1306,5 +1412,6 @@ bool test_three_service_topology(void)
         && reject_probe_role_and_application_profile(&fixture)
         && reject_probe_authority(&fixture)
         && check_handoff_probe_configuration(&fixture)
+        && check_mfs_root_pm_rs_profile(&fixture)
     );
 }

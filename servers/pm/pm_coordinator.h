@@ -16,7 +16,28 @@ struct micros_pm_coordinator_bindings {
     micros_endpoint_t self;
     micros_endpoint_t vm;
     micros_endpoint_t vfs;
-    uint32_t reserved;
+    micros_endpoint_t rs;
+};
+
+struct micros_pm_supervised_service {
+    bool in_use;
+    bool active;
+    bool stopping;
+    uint8_t state_policy;
+    uint8_t max_restarts;
+    uint8_t label_length;
+    uint8_t last_rs_state;
+    uint8_t last_restart_count;
+    uint8_t argc;
+    bool pending_reincarnate;
+    uint16_t cmdline_len;
+    uint32_t pending_crash_reason;
+    uint32_t last_instance_id;
+    micros_endpoint_t last_endpoint;
+    uint64_t current_pid;
+    struct micros_pm_process_handle current_process;
+    char label[32];
+    char cmdline[MICROS_PM_SERVICE_CMDLINE_MAX];
 };
 
 enum micros_pm_shutdown_phase {
@@ -38,11 +59,13 @@ struct micros_pm_coordinator {
     uint8_t shutdown_phase;
     uint8_t shutdown_action;
     uint8_t shutdown_flags;
-    uint8_t reserved[2];
+    bool pending_reincarnate;
+    uint8_t reserved0;
     struct micros_pm_process_handle shutdown_caller;
     uint64_t shutdown_deadline_ns;
     uint64_t ptrace_exit_pending_mask;
     uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    struct micros_pm_supervised_service supervised[MICROS_PM_SUPERVISED_CAPACITY];
 };
 
 enum micros_pm_coordinator_protocol_status {
@@ -340,6 +363,14 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
 );
 
 enum micros_pm_coordinator_error micros_pm_coordinator_shutdown_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
+
+enum micros_pm_coordinator_error micros_pm_coordinator_service_request(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,

@@ -326,5 +326,20 @@ enum micros_pm_coordinator_error pm_shutdown_on_timer_tick(
     void *backend_context,
     uint64_t mono_ns
 );
+void pm_service_on_process_exit(
+    struct micros_pm_coordinator *coordinator,
+    struct micros_pm_process_handle exited_process,
+    micros_endpoint_t exited_endpoint
+);
+enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+);
+void pm_service_on_shutdown(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+);
 
 #endif
