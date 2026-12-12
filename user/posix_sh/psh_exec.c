@@ -430,6 +430,42 @@ static __attribute__((noinline)) bool exe_apply_redirs(
     return true;
 }
 
+static __attribute__((noinline)) bool exe_exec_with_sh_fallback(
+    const char *path,
+    int argc,
+    char **argv,
+    char **envp
+)
+{
+    (void)execve(path, argv, envp);
+    if (errno == ENOEXEC) {
+        size_t extra = argc > 1 ? (size_t)(argc - 1) : 0U;
+        bool need_dd = (path[0] == '-');
+        char **sh_argv = (char **)malloc((extra + 4U) * sizeof(char *));
+
+        if (sh_argv != NULL) {
+            size_t k = 0U;
+
+            sh_argv[k++] = (char *)"sh";
+            if (need_dd) {
+                sh_argv[k++] = (char *)"--";
+            }
+            sh_argv[k++] = (char *)path;
+            for (size_t i = 0U; i < extra; ++i) {
+                sh_argv[k++] = argv[1U + i];
+            }
+            sh_argv[k] = NULL;
+            (void)execve("/bin/sh", sh_argv, envp);
+            int saved = errno;
+
+            free(sh_argv);
+            errno = saved;
+        }
+        return true;
+    }
+    return false;
+}
+
 static __attribute__((noinline)) int exe_exec_file_with_path(
     const struct psh_shell *sh,
     int argc,
@@ -444,18 +480,16 @@ static __attribute__((noinline)) int exe_exec_file_with_path(
     int saved_err = ENOENT;
     char *candidate;
 
-    (void)argc;
     if (argv == NULL || argv[0] == NULL || argv[0][0] == '\0') {
         return 127;
     }
     cmd = argv[0];
     if (strchr(cmd, '/') != NULL) {
-        int exec_err;
+        bool fell_back = exe_exec_with_sh_fallback(cmd, argc, argv, envp);
+        int exec_err = errno;
 
-        (void)execve(cmd, argv, envp);
-        exec_err = errno;
         (void)fprintf(stderr, "sh: %s: %s\n", cmd, strerror(exec_err));
-        return exec_err == ENOENT ? 127 : 126;
+        return (!fell_back && exec_err == ENOENT) ? 127 : 126;
     }
     candidate = (char *)malloc(PATH_MAX);
     if (candidate == NULL) {
@@ -487,11 +521,17 @@ static __attribute__((noinline)) int exe_exec_file_with_path(
             candidate[pos++] = '/';
         }
         if (pos + cmd_len < PATH_MAX) {
+            bool fell_back;
             int exec_err;
 
             memcpy(candidate + pos, cmd, cmd_len + 1U);
-            (void)execve(candidate, argv, envp);
+            fell_back = exe_exec_with_sh_fallback(candidate, argc, argv, envp);
             exec_err = errno;
+            if (fell_back) {
+                free(candidate);
+                (void)fprintf(stderr, "sh: %s: %s\n", cmd, strerror(exec_err));
+                return 126;
+            }
             if (exec_err == EACCES || exec_err == EPERM) {
                 saved_err = EACCES;
             } else if (exec_err != ENOENT && exec_err != ENOTDIR) {

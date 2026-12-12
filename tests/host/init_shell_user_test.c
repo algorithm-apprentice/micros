@@ -49,6 +49,11 @@ struct fake_userland {
     size_t output_size;
     uint32_t last_write_descriptor;
     bool fail_stdout_write;
+    bool rc_present;
+    uint32_t rc_mode;
+    uint32_t rc_uid;
+    uint32_t lstat_calls;
+    char spawn_history_arg1[4][256];
     struct micros_application_process_snapshot snapshot;
     struct micros_application_system_process_snapshot sys_snapshot;
 };
@@ -78,6 +83,7 @@ static struct fake_userland fake;
 static void fake_reset(enum fake_scenario scenario)
 {
     memset(&fake, 0, sizeof(fake));
+    micros_init_reset_boot_state();
     fake.scenario = scenario;
     fake.spawn_result = MICROS_PM_RESULT_OK;
     fake.wait_kind = MICROS_PM_EXIT_NORMAL;
@@ -138,7 +144,8 @@ enum micros_application_client_error micros_application_spawn(
         || argument_count > 8
         || environment_count != 1
         || environment == NULL
-        || strcmp(environment[0], "PATH=/bin") != 0
+        || (strcmp(environment[0], "PATH=/bin") != 0
+            && strcmp(environment[0], "PATH=/bin:/sbin") != 0)
         || descriptor_action_count != 3
         || descriptor_actions == NULL
         || result == NULL
@@ -161,6 +168,12 @@ enum micros_application_client_error micros_application_spawn(
         if (!copy_string(fake.spawn_arguments[index], arguments[index])) {
             return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
         }
+    }
+    if (fake.spawn_calls < 4U) {
+        (void)copy_string(
+            fake.spawn_history_arg1[fake.spawn_calls],
+            argument_count > 1U ? arguments[1] : ""
+        );
     }
     ++fake.spawn_calls;
     memset(result, 0, sizeof(*result));
@@ -245,6 +258,28 @@ enum micros_application_client_error micros_application_system_process_list(
     }
     *snapshot = fake.sys_snapshot;
     *result = MICROS_PM_RESULT_OK;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_lstat(
+    struct micros_application_client *client,
+    const char *path,
+    struct micros_application_vfs_result *result
+)
+{
+    (void)client;
+    if (path == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    ++fake.lstat_calls;
+    memset(result, 0, sizeof(*result));
+    if (strcmp(path, "/etc/rc") == 0 && fake.rc_present) {
+        result->result = MICROS_VFS_RESULT_OK;
+        result->mode = fake.rc_mode;
+        result->uid = fake.rc_uid;
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
+    result->result = MICROS_VFS_RESULT_NOT_FOUND;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -499,6 +534,111 @@ static bool test_init_policy(void)
     EXPECT_TRUE(
         micros_init_run_session(&client)
         && fake.wait_calls == 1
+        && fake.orphan_reaps_remaining == 0
+        && fake.reaped_checkpoints == 0
+    );
+    /* ADR-0237: valid root-owned 0755 /etc/rc runs once before /bin/sh, not on second session. */
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_uid = 0U;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.lstat_calls == 1
+        && fake.spawn_calls == 2
+        && strcmp(fake.spawn_history_arg1[0], "/etc/rc") == 0
+        && strcmp(fake.spawn_history_arg1[1], "") == 0
+        && fake.wait_calls == 2
+        && fake.reaped_checkpoints == 1
+        && micros_init_run_session(&client)
+        && fake.lstat_calls == 1
+        && fake.spawn_calls == 3
+        && strcmp(fake.spawn_history_arg1[2], "") == 0
+    );
+    /* ADR-0237: non-root, group/world-writable, symlink, or dir /etc/rc is refused without execution. */
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0777);
+    fake.rc_uid = 0U;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 1
+        && strcmp(fake.spawn_history_arg1[0], "") == 0
+    );
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0775);
+    fake.rc_uid = 0U;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 1
+        && strcmp(fake.spawn_history_arg1[0], "") == 0
+    );
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_MFS_MODE_SYMLINK | UINT32_C(0777);
+    fake.rc_uid = 0U;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 1
+        && strcmp(fake.spawn_history_arg1[0], "") == 0
+    );
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_uid = 1000U;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 1
+        && strcmp(fake.spawn_history_arg1[0], "") == 0
+    );
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+    fake.rc_uid = 0U;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 1
+        && strcmp(fake.spawn_history_arg1[0], "") == 0
+    );
+    /* ADR-0237: /etc/rc exiting non-zero still falls through to spawn interactive /bin/sh. */
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_uid = 0U;
+    fake.wait_exit_code = 1;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 2
+        && strcmp(fake.spawn_history_arg1[0], "/etc/rc") == 0
+        && strcmp(fake.spawn_history_arg1[1], "") == 0
+        && fake.reaped_checkpoints == 1
+    );
+    /* ADR-0237: BUSY or SIGTERM during /etc/rc enters clean shutdown orphan-reap path. */
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_uid = 0U;
+    fake.spawn_result = MICROS_PM_RESULT_BUSY;
+    fake.orphan_reaps_remaining = 1;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 1
+        && fake.wait_calls == 1
+        && fake.orphan_reaps_remaining == 0
+        && fake.reaped_checkpoints == 0
+    );
+    fake_reset(FAKE_INIT);
+    fake.rc_present = true;
+    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_uid = 0U;
+    fake.wait_kind = MICROS_PM_EXIT_SIGNALED;
+    fake.wait_exit_code = MICROS_SIGTERM;
+    fake.orphan_reaps_remaining = 1;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.spawn_calls == 1
+        && fake.wait_calls == 2
         && fake.orphan_reaps_remaining == 0
         && fake.reaped_checkpoints == 0
     );

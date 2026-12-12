@@ -1,3 +1,6 @@
+#define _XOPEN_SOURCE 700
+#define _DEFAULT_SOURCE 1
+
 #include "user/posix_tool_utils/tu_core.h"
 
 #include <errno.h>
@@ -6,12 +9,27 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/reboot.h>
+#include <sys/stat.h>
 #include <sys/sysinfo.h>
+#include <sys/wait.h>
+#include <syslog.h>
 #include <unistd.h>
+
+static void default_shutdown_syslog(const char *msg)
+{
+    openlog("shutdown", LOG_PID, LOG_AUTH);
+    syslog(LOG_ALERT, "%s", msg);
+    closelog();
+}
 
 int (*tu_sysinfo_fn)(struct sysinfo *info) = sysinfo;
 void (*tu_sync_fn)(void) = sync;
 int (*tu_reboot_fn)(int howto) = reboot;
+uid_t (*tu_geteuid_fn)(void) = geteuid;
+unsigned int (*tu_sleep_fn)(unsigned int seconds) = sleep;
+void (*tu_shutdown_syslog_fn)(const char *msg) = default_shutdown_syslog;
+const char *tu_rc_shutdown_path = "/etc/rc.shutdown";
+uid_t tu_rc_shutdown_expected_uid = 0U;
 
 enum free_unit {
     FREE_UNIT_BYTES = 0,
@@ -285,4 +303,223 @@ int tu_cmd_poweroff(int argc, char **argv)
 int tu_cmd_halt(int argc, char **argv)
 {
     return run_power_action("halt", RB_HALT_SYSTEM, argc, argv);
+}
+
+static bool parse_shutdown_delay(const char *spec, unsigned int *mins_out)
+{
+    if (spec == NULL || spec[0] == '\0') return false;
+    if (strcmp(spec, "now") == 0) {
+        *mins_out = 0U;
+        return true;
+    }
+    if (spec[0] != '+' || spec[1] < '0' || spec[1] > '9') return false;
+    char *end = NULL;
+
+    errno = 0;
+    unsigned long val = strtoul(spec + 1, &end, 10);
+
+    if (errno == ERANGE || end == spec + 1 || *end != '\0' || val > 1440UL) {
+        return false;
+    }
+    *mins_out = (unsigned int)val;
+    return true;
+}
+
+static __attribute__((noinline)) void run_rc_shutdown_script(void)
+{
+    const char *path = tu_rc_shutdown_path;
+    struct stat st;
+
+    if (path == NULL || path[0] == '\0') return;
+    if (lstat(path, &st) != 0) {
+        if (errno != ENOENT) {
+            (void)fprintf(stderr, "shutdown: cannot stat '%s': %s\n", path, strerror(errno));
+        }
+        return;
+    }
+    if (!S_ISREG(st.st_mode) || st.st_uid != tu_rc_shutdown_expected_uid
+        || (st.st_mode & (mode_t)0022) != 0) {
+        (void)fprintf(stderr, "shutdown: refusing untrusted '%s'\n", path);
+        return;
+    }
+    (void)fflush(NULL);
+    pid_t pid = fork();
+
+    if (pid < 0) {
+        (void)fprintf(stderr, "shutdown: fork failed for '%s': %s\n", path, strerror(errno));
+        return;
+    }
+    if (pid == 0) {
+        char *const sh_argv[] = {(char *)"sh", (char *)path, NULL};
+        char *const sh_envp[] = {(char *)"PATH=/bin:/sbin", NULL};
+
+        (void)execve("/bin/sh", sh_argv, sh_envp);
+        _exit(127);
+    }
+    int status = 0;
+    pid_t w;
+
+    do {
+        w = waitpid(pid, &status, 0);
+    } while (w < 0 && errno == EINTR);
+    if (w < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        (void)fprintf(stderr, "shutdown: '%s' exited abnormally; proceeding\n", path);
+    }
+}
+
+static __attribute__((noinline)) void shutdown_emit_notice(
+    const char *action,
+    unsigned int delay_min,
+    bool dry_run,
+    bool quiet,
+    const char *user_msg
+)
+{
+    char notice[256];
+
+    if (delay_min == 0U) {
+        if (user_msg[0] != '\0') {
+            (void)snprintf(
+                notice, sizeof(notice),
+                "system going down for %s%s now (%s)",
+                action, dry_run ? " [dry-run]" : "", user_msg
+            );
+        } else {
+            (void)snprintf(
+                notice, sizeof(notice),
+                "system going down for %s%s now",
+                action, dry_run ? " [dry-run]" : ""
+            );
+        }
+    } else {
+        if (user_msg[0] != '\0') {
+            (void)snprintf(
+                notice, sizeof(notice),
+                "system going down for %s%s in %u minute(s) (%s)",
+                action, dry_run ? " [dry-run]" : "", delay_min, user_msg
+            );
+        } else {
+            (void)snprintf(
+                notice, sizeof(notice),
+                "system going down for %s%s in %u minute(s)",
+                action, dry_run ? " [dry-run]" : "", delay_min
+            );
+        }
+    }
+    if (tu_shutdown_syslog_fn != NULL) {
+        tu_shutdown_syslog_fn(notice);
+    }
+    if (!quiet) {
+        (void)fprintf(stdout, "shutdown: %s\n", notice);
+        (void)fflush(stdout);
+    }
+}
+
+int tu_cmd_shutdown(int argc, char **argv)
+{
+    int mode = RB_POWER_OFF;
+    bool has_reboot = false;
+    bool has_poweroff = false;
+    bool has_halt = false;
+    bool dry_run = false;
+    bool skip_rc = false;
+    bool quiet = false;
+    int argi = 1;
+
+    while (argi < argc && argv[argi][0] == '-' && argv[argi][1] != '\0') {
+        if (strcmp(argv[argi], "--") == 0) {
+            ++argi;
+            break;
+        }
+        for (size_t k = 1U; argv[argi][k] != '\0'; ++k) {
+            switch (argv[argi][k]) {
+            case 'h':
+            case 'p':
+                mode = RB_POWER_OFF;
+                has_poweroff = true;
+                break;
+            case 'H':
+                mode = (int)RB_HALT_SYSTEM;
+                has_halt = true;
+                break;
+            case 'r':
+                mode = RB_AUTOBOOT;
+                has_reboot = true;
+                break;
+            case 'k':
+                dry_run = true;
+                break;
+            case 'n':
+                skip_rc = true;
+                break;
+            case 'q':
+                quiet = true;
+                break;
+            default:
+                (void)fprintf(stderr, "usage: shutdown [-h | -H | -p | -r] [-k] [-n] [-q] <now | +m> [message...]\n");
+                return 2;
+            }
+        }
+        ++argi;
+    }
+    if ((int)has_reboot + (int)has_poweroff + (int)has_halt > 1) {
+        (void)fprintf(stderr, "shutdown: conflicting action options\n");
+        return 2;
+    }
+    if (argi >= argc) {
+        (void)fprintf(stderr, "usage: shutdown [-h | -H | -p | -r] [-k] [-n] [-q] <now | +m> [message...]\n");
+        return 2;
+    }
+    unsigned int delay_min = 0U;
+
+    if (!parse_shutdown_delay(argv[argi], &delay_min)) {
+        (void)fprintf(stderr, "shutdown: invalid time '%s' (expected 'now' or '+0..+1440')\n", argv[argi]);
+        return 2;
+    }
+    ++argi;
+
+    if (tu_geteuid_fn() != 0U) {
+        (void)fprintf(stderr, "shutdown: Operation not permitted\n");
+        return 1;
+    }
+
+    char msg[160];
+    size_t pos = 0U;
+
+    msg[0] = '\0';
+    for (int i = argi; i < argc && pos + 1U < sizeof(msg); ++i) {
+        if (i > argi && pos + 1U < sizeof(msg)) {
+            msg[pos++] = ' ';
+        }
+        for (const char *s = argv[i]; *s != '\0' && pos + 1U < sizeof(msg); ++s) {
+            unsigned char ch = (unsigned char)*s;
+
+            msg[pos++] = (ch < 0x20U || (ch >= 0x7fU && ch <= 0x9fU)) ? ' ' : (char)ch;
+        }
+    }
+    msg[pos] = '\0';
+
+    const char *action = (mode == (int)RB_AUTOBOOT) ? "reboot"
+        : ((mode == (int)RB_HALT_SYSTEM) ? "halt" : "poweroff");
+
+    shutdown_emit_notice(action, delay_min, dry_run, quiet, msg);
+    if (dry_run) {
+        return 0;
+    }
+    if (delay_min > 0U && tu_sleep_fn != NULL) {
+        unsigned int rem = delay_min * 60U;
+
+        while (rem > 0U) {
+            rem = tu_sleep_fn(rem);
+        }
+    }
+    if (!skip_rc) {
+        run_rc_shutdown_script();
+    }
+    tu_sync_fn();
+    if (tu_reboot_fn(mode) != 0) {
+        (void)fprintf(stderr, "shutdown: %s\n", strerror(errno));
+        return 1;
+    }
+    return 0;
 }

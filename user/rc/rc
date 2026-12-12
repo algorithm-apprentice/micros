@@ -1,0 +1,31 @@
+#!/bin/sh
+# micros multi-stage system initialization script (ADR-0237)
+PATH=/bin:/sbin
+export PATH
+
+hostname=micros
+rc_profile=default
+syslogd_enable=NO
+crond_enable=NO
+sshd_enable=NO
+httpd_enable=NO
+
+if [ -r /etc/hostname ]; then
+    read hostname < /etc/hostname
+fi
+if [ -r /etc/rc.conf ]; then
+    . /etc/rc.conf
+fi
+
+{
+    echo "hostname=$hostname"
+    echo "rc_profile=$rc_profile"
+} > /var/run/rc.booted
+
+for svc in syslogd crond sshd httpd; do
+    eval "enabled=\${${svc}_enable}"
+    if [ "$enabled" = "YES" ] && [ -x "/etc/rc.d/$svc" ]; then
+        "/etc/rc.d/$svc" start >/dev/null 2>&1
+    fi
+done
+exit 0

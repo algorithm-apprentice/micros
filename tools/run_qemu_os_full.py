@@ -449,12 +449,40 @@ def run_boot(args, disk, *, boot_number):
                     "FSCK1_RC=4",
                 ),
             ),
+            (
+                "cat /var/run/rc.booted && echo 'rc_profile=\"stage_m3\"' >> /etc/rc.conf",
+                ("hostname=micros", "rc_profile=default"),
+            ),
+            (
+                "{ echo '#!/bin/sh'; echo 'echo SHBANG:$1'; } > /tmp/sb.sh && chmod 0755 /tmp/sb.sh && /tmp/sb.sh OK1",
+                ("SHBANG:OK1",),
+            ),
+            (
+                "{ echo '#!/bin/awk -f'; echo 'BEGIN { print \"AWKBANG:\" ARGV[1] }'; } > /tmp/ab.awk && chmod 0755 /tmp/ab.awk && /tmp/ab.awk OK2",
+                ("AWKBANG:OK2",),
+            ),
+            (
+                "echo 'echo NOSHB:$1' > /tmp/ns.sh && chmod 0755 /tmp/ns.sh && /tmp/ns.sh OK3 && env /tmp/ns.sh OK4 && rm /tmp/sb.sh /tmp/ab.awk /tmp/ns.sh",
+                ("NOSHB:OK3", "NOSHB:OK4"),
+            ),
+            (
+                "/etc/rc.d/syslogd start && /etc/rc.d/syslogd restart && /etc/rc.d/syslogd status && /etc/rc.shutdown && shutdown -k now maint && echo RC1_SD_OK",
+                (
+                    "syslogd is running",
+                    "shutdown: system going down for poweroff [dry-run] now (maint)",
+                    "RC1_SD_OK",
+                ),
+            ),
+            (
+                "grep -q 'maint' /tmp/syslog && rm -f /tmp/syslog && su alice -c 'shutdown -h now 2>/dev/null || echo SD1_PERM_OK'",
+                ("SD1_PERM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("152",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "251 2 RUN ps")),
+            ("ls /bin | wc -l", ("153",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "299 3 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -568,6 +596,13 @@ def run_boot(args, disk, *, boot_number):
                     "/etc/motd",
                     "/etc/passwd",
                     "/etc/profile",
+                    "/etc/rc",
+                    "/etc/rc.conf",
+                    "/etc/rc.d/crond",
+                    "/etc/rc.d/httpd",
+                    "/etc/rc.d/sshd",
+                    "/etc/rc.d/syslogd",
+                    "/etc/rc.shutdown",
                     "/etc/resolv.conf",
                     "/etc/shadow",
                     "/etc/ssh/ssh_host_ed25519_key",
@@ -765,12 +800,35 @@ def run_boot(args, disk, *, boot_number):
                     "MFS2_CLEAN_OK",
                 ),
             ),
+            (
+                "cat /var/run/rc.booted",
+                ("hostname=micros", "rc_profile=stage_m3"),
+            ),
+            (
+                "/etc/rc.d/httpd start && /etc/rc.d/httpd restart && /etc/rc.d/httpd status && httpget http://127.0.0.1:8080/out.txt && /etc/rc.shutdown && echo RC2_SD_OK",
+                ("httpd is running", "ALPHA PERSISTED", "RC2_SD_OK"),
+            ),
+            (
+                "/etc/rc.d/httpd status || echo RC2_STOP_OK",
+                ("httpd is stopped", "RC2_STOP_OK"),
+            ),
+            (
+                "shutdown -k -r +5 reboot_chk && su alice -c 'shutdown -k now 2>/dev/null || echo SD2_PERM_OK'",
+                (
+                    "shutdown: system going down for reboot [dry-run] in 5 minute(s) (reboot_chk)",
+                    "SD2_PERM_OK",
+                ),
+            ),
+            (
+                "{ echo '#!/bin/sh -e'; echo 'echo SH2:$#:$1'; } > /tmp/s2.sh && chmod 0755 /tmp/s2.sh && /tmp/s2.sh A B && env /tmp/s2.sh C D && rm /tmp/s2.sh && test ! -f /var/run/rc.booted && ls /etc/rc.d | wc -l",
+                ("SH2:2:A", "SH2:2:C", "4"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("152",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "251 2 RUN ps")),
+            ("ls /bin | wc -l", ("153",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "299 3 RUN ps")),
             ("exit", (PASS,)),
         )
 

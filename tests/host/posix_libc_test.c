@@ -1267,6 +1267,53 @@ static bool test_aio_queue_core_and_randomized_model(void)
     return true;
 }
 
+static bool test_shebang_parser(void)
+{
+    char interp[64];
+    char arg[64];
+    bool has_arg = false;
+
+    /* Basic #!/bin/sh */
+    EXPECT_TRUE(
+        micros_posix_parse_shebang("#!/bin/sh\necho hi\n", 18, false, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+        && strcmp(interp, "/bin/sh") == 0
+        && !has_arg
+    );
+    /* Leading spaces, optional argument, trailing whitespace, CRLF */
+    EXPECT_TRUE(
+        micros_posix_parse_shebang("#!  /bin/awk   -f  \r\nBEGIN{}\n", 29, false, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+        && strcmp(interp, "/bin/awk") == 0
+        && has_arg
+        && strcmp(arg, "-f") == 0
+    );
+    /* Multi-token optional arg preserved as single string (BSD/Linux semantics) */
+    EXPECT_TRUE(
+        micros_posix_parse_shebang("#!/bin/env -S foo bar\n", 22, false, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+        && strcmp(interp, "/bin/env") == 0
+        && has_arg
+        && strcmp(arg, "-S foo bar") == 0
+    );
+    /* No newline allowed when NOT truncated (1-line script) */
+    EXPECT_TRUE(
+        micros_posix_parse_shebang("#!/bin/sh", 9, false, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+        && strcmp(interp, "/bin/sh") == 0
+        && !has_arg
+    );
+    /* Truncated first line without newline rejected (fail closed) */
+    EXPECT_TRUE(
+        !micros_posix_parse_shebang("#!/bin/sh", 9, true, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+    );
+    /* Embedded NUL, empty interpreter, non-shebang binary, interp/arg overflow cap rejected */
+    EXPECT_TRUE(
+        !micros_posix_parse_shebang("#!/bin/\0sh\n", 11, false, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+        && !micros_posix_parse_shebang("#!   \n", 6, false, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+        && !micros_posix_parse_shebang("\x7f""ELF", 4, false, interp, sizeof(interp), arg, sizeof(arg), &has_arg)
+        && !micros_posix_parse_shebang("#!/bin/sh\n", 10, false, interp, 4, arg, sizeof(arg), &has_arg)
+        && !micros_posix_parse_shebang("#!/bin/sh -longarg\n", 19, false, interp, sizeof(interp), arg, 4, &has_arg)
+    );
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -1274,6 +1321,7 @@ int main(void)
         || !test_allocator_unit_and_randomized()
         || !test_vsnprintf_and_snprintf()
         || !test_strtol_sort_getopt_and_path()
+        || !test_shebang_parser()
         || !test_sem_and_mq_core_and_randomized_model()
         || !test_pthread_sync_and_tls_core_and_model()
         || !test_socket_net_core_and_errnos()

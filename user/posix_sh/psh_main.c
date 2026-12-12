@@ -205,14 +205,48 @@ int main(int argc, char *argv[])
     psh_vars_init(sh);
 
     int arg_idx = 1;
+    bool mode_c = false;
+    bool mode_s = false;
 
-    while (arg_idx < argc && strcmp(argv[arg_idx], "-i") == 0) {
+    while (arg_idx < argc && argv[arg_idx][0] == '-') {
+        const char *opt = argv[arg_idx];
+
+        if (strcmp(opt, "--") == 0 || strcmp(opt, "-") == 0) {
+            ++arg_idx;
+            break;
+        }
+        for (size_t k = 1U; opt[k] != '\0'; ++k) {
+            if (opt[k] == 'i') {
+                /* Accepted; interactive mode determined below for Mode 3. */
+            } else if (opt[k] == 'c') {
+                mode_c = true;
+            } else if (opt[k] == 's') {
+                mode_s = true;
+            } else if (opt[k] == 'e') {
+                sh->opt_errexit = true;
+            } else if (opt[k] == 'u') {
+                sh->opt_nounset = true;
+            } else if (opt[k] == 'x') {
+                sh->opt_xtrace = true;
+            } else {
+                (void)fprintf(stderr, "sh: unknown option -%c\n", opt[k]);
+                psh_vars_free(sh);
+                free(sh);
+                return 2;
+            }
+        }
         ++arg_idx;
     }
+    if (mode_c && mode_s) {
+        (void)fprintf(stderr, "sh: cannot combine -c and -s\n");
+        psh_vars_free(sh);
+        free(sh);
+        return 2;
+    }
 
-    /* Mode 1: sh [-i] -c command_string [command_name [args...]] */
-    if (arg_idx < argc && strcmp(argv[arg_idx], "-c") == 0) {
-        if (arg_idx + 1 >= argc) {
+    /* Mode 1: sh [-euxi] -c command_string [command_name [args...]] */
+    if (mode_c) {
+        if (arg_idx >= argc) {
             (void)fprintf(stderr, "sh: -c: option requires an argument\n");
             psh_vars_free(sh);
             free(sh);
@@ -220,17 +254,17 @@ int main(int argc, char *argv[])
         }
         sh->interactive = false;
         psh_jobs_init(sh);
-        if (arg_idx + 2 < argc) {
+        if (arg_idx + 1 < argc) {
             free(sh->arg0);
-            sh->arg0 = strdup(argv[arg_idx + 2]);
-            psh_set_positional(sh, argv + arg_idx + 3, argc - (arg_idx + 3));
+            sh->arg0 = strdup(argv[arg_idx + 1]);
+            psh_set_positional(sh, argv + arg_idx + 2, argc - (arg_idx + 2));
         }
-        exit_rc = psh_eval_string(sh, argv[arg_idx + 1]);
+        exit_rc = psh_eval_string(sh, argv[arg_idx]);
         return psh_finish(sh, exit_rc);
     }
 
-    /* Mode 2: sh [-i] script_file [args...] */
-    if (arg_idx < argc && strcmp(argv[arg_idx], "-") != 0) {
+    /* Mode 2: sh [-euxi] [--] script_file [args...] */
+    if (!mode_s && arg_idx < argc) {
         int fd = open(argv[arg_idx], O_RDONLY);
         char *script;
 
@@ -257,6 +291,9 @@ int main(int argc, char *argv[])
     }
 
     /* Mode 3: Interactive TTY shell or non-interactive stdin */
+    if (mode_s && arg_idx < argc) {
+        psh_set_positional(sh, argv + arg_idx, argc - arg_idx);
+    }
     sh->interactive = isatty(STDIN_FILENO) != 0;
     psh_jobs_init(sh);
     psh_hist_init(sh);

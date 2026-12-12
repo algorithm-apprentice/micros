@@ -133,6 +133,11 @@ struct sysinfo;
 extern int (*tu_sysinfo_fn)(struct sysinfo *info);
 extern void (*tu_sync_fn)(void);
 extern int (*tu_reboot_fn)(int howto);
+extern uid_t (*tu_geteuid_fn)(void);
+extern unsigned int (*tu_sleep_fn)(unsigned int seconds);
+extern void (*tu_shutdown_syslog_fn)(const char *msg);
+extern const char *tu_rc_shutdown_path;
+extern uid_t tu_rc_shutdown_expected_uid;
 extern const char *tu_proc_root;
 
 struct tm;
@@ -179,6 +184,7 @@ extern int (*tu_execvp_fn)(const char *file, char *const argv[]);
 int tu_cmd_chroot(int argc, char **argv);
 int tu_cmd_mkfs_mfs(int argc, char **argv);
 int tu_cmd_fsck_mfs(int argc, char **argv);
+int tu_cmd_shutdown(int argc, char **argv);
 
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);

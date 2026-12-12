@@ -1,9 +1,17 @@
 #include "user/init/init_internal.h"
 
 #include "micros/application_runtime.h"
+#include "micros/ramfs.h"
 #include "micros/signal.h"
 #include "micros/spawn.h"
 #include "user/common/text.h"
+
+static bool init_rc_attempted;
+
+void micros_init_reset_boot_state(void)
+{
+    init_rc_attempted = false;
+}
 
 bool micros_init_startup_valid(
     int argc,
@@ -40,6 +48,96 @@ static bool init_reap_orphans_blocking(void)
     }
 }
 
+static bool init_reap_orphans_nonblocking(void)
+{
+    for (;;) {
+        struct micros_application_pm_result orphan_result;
+
+        if (
+            micros_application_wait_flags(0, MICROS_PM_WAIT_NOHANG, &orphan_result)
+                != MICROS_APPLICATION_CLIENT_OK
+        ) {
+            return false;
+        }
+        if (orphan_result.result == MICROS_PM_RESULT_NO_CHILD || orphan_result.pid == 0) {
+            return true;
+        }
+        if (orphan_result.result != MICROS_PM_RESULT_OK) {
+            return false;
+        }
+    }
+}
+
+static bool init_run_boot_rc(
+    struct micros_application_client *client,
+    const struct micros_spawn_descriptor_action actions[3],
+    bool *shutdown_active
+)
+{
+    static const char *const rc_arguments[] = {"sh", "/etc/rc"};
+    static const char *const rc_environment[] = {"PATH=/bin:/sbin"};
+    struct micros_application_vfs_result rc_stat;
+    struct micros_application_pm_result spawn_result;
+    struct micros_application_pm_result wait_result;
+
+    *shutdown_active = false;
+    if (
+        micros_application_lstat(client, "/etc/rc", &rc_stat)
+            != MICROS_APPLICATION_CLIENT_OK
+        || rc_stat.result != MICROS_VFS_RESULT_OK
+    ) {
+        return true;
+    }
+    /* Execute /etc/rc only if it is a root-owned, non-group/world-writable regular file. */
+    if (
+        (rc_stat.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+        || rc_stat.uid != 0U
+        || (rc_stat.mode & UINT32_C(0022)) != 0U
+    ) {
+        return true;
+    }
+    if (
+        micros_application_spawn(
+            client,
+            "/bin/sh",
+            rc_arguments,
+            2,
+            rc_environment,
+            1,
+            actions,
+            3,
+            &spawn_result
+        ) != MICROS_APPLICATION_CLIENT_OK
+    ) {
+        return false;
+    }
+    if (spawn_result.result == MICROS_PM_RESULT_BUSY) {
+        *shutdown_active = true;
+        return init_reap_orphans_blocking();
+    }
+    if (spawn_result.result != MICROS_PM_RESULT_OK || spawn_result.pid == 0) {
+        /* Fall through to interactive recovery shell if /etc/rc fails to launch. */
+        return true;
+    }
+    if (
+        micros_application_wait(spawn_result.pid, &wait_result)
+            != MICROS_APPLICATION_CLIENT_OK
+        || wait_result.result != MICROS_PM_RESULT_OK
+        || wait_result.pid != spawn_result.pid
+    ) {
+        return false;
+    }
+    if (
+        wait_result.exit_kind == MICROS_PM_EXIT_SIGNALED
+        && (wait_result.exit_code == MICROS_SIGTERM
+            || wait_result.exit_code == MICROS_SIGKILL)
+    ) {
+        *shutdown_active = true;
+        return init_reap_orphans_blocking();
+    }
+    return init_reap_orphans_nonblocking();
+}
+
 bool micros_init_run_session(
     struct micros_application_client *client
 )
@@ -58,6 +156,17 @@ bool micros_init_run_session(
         return false;
     }
     micros_init_checkpoint_baseline(client);
+    if (!init_rc_attempted) {
+        bool shutdown_active = false;
+
+        init_rc_attempted = true;
+        if (!init_run_boot_rc(client, actions, &shutdown_active)) {
+            return false;
+        }
+        if (shutdown_active) {
+            return true;
+        }
+    }
     if (
         micros_application_spawn(
             client,
@@ -101,21 +210,8 @@ bool micros_init_run_session(
     if (wait_result.exit_kind != MICROS_PM_EXIT_NORMAL) {
         return false;
     }
-    for (;;) {
-        struct micros_application_pm_result orphan_result;
-
-        if (
-            micros_application_wait_flags(0, MICROS_PM_WAIT_NOHANG, &orphan_result)
-                != MICROS_APPLICATION_CLIENT_OK
-        ) {
-            return false;
-        }
-        if (orphan_result.result == MICROS_PM_RESULT_NO_CHILD || orphan_result.pid == 0) {
-            break;
-        }
-        if (orphan_result.result != MICROS_PM_RESULT_OK) {
-            return false;
-        }
+    if (!init_reap_orphans_nonblocking()) {
+        return false;
     }
     micros_init_checkpoint_reaped(client);
     return true;

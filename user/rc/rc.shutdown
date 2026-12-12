@@ -1,0 +1,12 @@
+#!/bin/sh
+# micros graceful system shutdown script (ADR-0237)
+PATH=/bin:/sbin
+export PATH
+
+for svc in httpd sshd crond syslogd; do
+    if [ -x "/etc/rc.d/$svc" ]; then
+        "/etc/rc.d/$svc" stop >/dev/null 2>&1
+    fi
+done
+rm -f /var/run/rc.booted
+exit 0

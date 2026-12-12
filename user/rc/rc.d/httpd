@@ -1,0 +1,47 @@
+#!/bin/sh
+PATH=/bin:/sbin
+export PATH
+httpd_flags="-p 8080 -d /persist -q -P /var/run/httpd.pid"
+[ -r /etc/rc.conf ] && . /etc/rc.conf
+
+case "$1" in
+start)
+    if /sbin/service list | grep -q '^service httpd state=running '; then
+        exit 0
+    fi
+    rm -f /var/run/httpd.pid
+    /sbin/service up -r 2 httpd /bin/httpd $httpd_flags >/dev/null || exit 1
+    n=0
+    while [ ! -f /var/run/httpd.pid ]; do
+        n=$((n + 1))
+        if [ "$n" -ge 5000 ]; then
+            exit 1
+        fi
+        if [ $((n % 500)) -eq 0 ]; then
+            if /sbin/service list | grep -q '^service httpd state=failed '; then
+                exit 1
+            fi
+        fi
+    done
+    ;;
+stop)
+    /sbin/service down httpd >/dev/null 2>&1
+    rm -f /var/run/httpd.pid
+    ;;
+restart)
+    "$0" stop
+    "$0" start
+    ;;
+status)
+    if /sbin/service list | grep -q '^service httpd state=running '; then
+        echo "httpd is running"
+        exit 0
+    fi
+    echo "httpd is stopped"
+    exit 3
+    ;;
+*)
+    echo "usage: $0 {start|stop|restart|status}" >&2
+    exit 2
+    ;;
+esac

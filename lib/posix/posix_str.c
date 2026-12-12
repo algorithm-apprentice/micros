@@ -454,6 +454,95 @@ bool micros_posix_normalize_path(
     return true;
 }
 
+bool micros_posix_parse_shebang(
+    const char *buf,
+    size_t len,
+    bool truncated,
+    char *interp,
+    size_t interp_cap,
+    char *arg,
+    size_t arg_cap,
+    bool *has_arg
+)
+{
+    size_t line_end = 0;
+    bool found_nl = false;
+    size_t pos = 2;
+    size_t interp_start;
+    size_t interp_len;
+    size_t arg_start;
+    size_t arg_end;
+    size_t arg_len;
+
+    if (
+        buf == NULL || interp == NULL || interp_cap < 2U
+        || arg == NULL || arg_cap < 1U || has_arg == NULL
+    ) {
+        return false;
+    }
+    *has_arg = false;
+    interp[0] = '\0';
+    arg[0] = '\0';
+    if (len < 3U || buf[0] != '#' || buf[1] != '!') {
+        return false;
+    }
+    for (size_t i = 2U; i < len; ++i) {
+        if (buf[i] == '\0') {
+            return false;
+        }
+        if (buf[i] == '\n') {
+            line_end = i;
+            found_nl = true;
+            break;
+        }
+    }
+    if (!found_nl) {
+        if (truncated) {
+            return false;
+        }
+        line_end = len;
+    }
+    if (line_end > 2U && buf[line_end - 1U] == '\r') {
+        --line_end;
+    }
+    while (pos < line_end && (buf[pos] == ' ' || buf[pos] == '\t')) {
+        ++pos;
+    }
+    interp_start = pos;
+    while (pos < line_end && buf[pos] != ' ' && buf[pos] != '\t') {
+        ++pos;
+    }
+    interp_len = pos - interp_start;
+    if (interp_len == 0U || interp_len >= interp_cap) {
+        return false;
+    }
+    for (size_t i = 0U; i < interp_len; ++i) {
+        interp[i] = buf[interp_start + i];
+    }
+    interp[interp_len] = '\0';
+
+    while (pos < line_end && (buf[pos] == ' ' || buf[pos] == '\t')) {
+        ++pos;
+    }
+    arg_start = pos;
+    arg_end = line_end;
+    while (arg_end > arg_start && (buf[arg_end - 1U] == ' ' || buf[arg_end - 1U] == '\t')) {
+        --arg_end;
+    }
+    arg_len = arg_end - arg_start;
+    if (arg_len > 0U) {
+        if (arg_len >= arg_cap) {
+            return false;
+        }
+        for (size_t i = 0U; i < arg_len; ++i) {
+            arg[i] = buf[arg_start + i];
+        }
+        arg[arg_len] = '\0';
+        *has_arg = true;
+    }
+    return true;
+}
+
 uint64_t micros_posix_q16_to_f64_bits(uint32_t fixed)
 {
     unsigned int msb;
