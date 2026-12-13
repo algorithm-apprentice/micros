@@ -255,3 +255,4 @@ to make the project appear more consistent than it was.
 | [0237](0237-shebang-exec-rc-boot-and-graceful-shutdown.md) | `#!` shebang execution, multi-stage `/etc/rc` boot orchestration, and graceful `/bin/shutdown` | Accepted |
 | [0238](0238-proc-net-arp-route-dig-and-ntpdate.md) | Live `/proc/net/{arp,route}` telemetry and `/bin/arp`, `/bin/route`, `/bin/dig`, `/bin/ntpdate` | Accepted |
 | [0239](0239-cross-service-rlimit-enforcement-and-ulimit.md) | Cross-service POSIX resource limit enforcement (`RLIMIT_NOFILE`, `RLIMIT_FSIZE`, `RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_CPU`), `SIGXFSZ`/`SIGXCPU`, `/proc/<pid>/limits`, and `/bin/sh` `ulimit` | Accepted |
+| [0240](0240-live-syscall-tracing-wx-text-patching-and-debugging-toolchain.md) | Live syscall tracing (`PTRACE_SYSCALL`), W^X-safe `PTRACE_POKETEXT` breakpoint patching, and pure-POSIX debugging toolchain (`/bin/strace`, `/bin/readelf`, `/bin/objdump`, `/bin/mdb`) | Accepted |

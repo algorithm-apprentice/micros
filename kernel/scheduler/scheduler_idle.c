@@ -96,6 +96,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
             prepare_idle_timer_accounting(runtime, hart, &accounting);
             micros_scheduler_apply_return_plan(objects, &plan);
             commit_idle_accounting(hart, &accounting);
+            micros_smp_dispatch_pending_work(objects, hart);
             micros_smp_kernel_lock_release();
             return;
         }
@@ -137,6 +138,9 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
             micros_scheduler_idle_accounting_panic(hart);
         }
         scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, NULL);
+        if (!scheduler_runtime_deliver_syscall_exit_stop(runtime, objects, plan.selected, hart)) {
+            continue;
+        }
         if (!scheduler_runtime_deliver_staged_signal(runtime, objects, plan.selected, hart, NULL)) {
             continue;
         }

@@ -115,7 +115,7 @@ struct micros_pm_coordinator_backend {
     );
     micros_runtime_result_t (*exec_finish)(
         void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
-        uint64_t final_load_token, uint64_t staging_mapping_generation
+        uint64_t final_load_token, uint64_t staging_mapping_generation, bool stop_on_entry
     );
     micros_runtime_result_t (*signal_stage)(
         void *context, micros_endpoint_t endpoint, const struct micros_pm_signal_delivery *delivery
@@ -141,10 +141,13 @@ struct micros_pm_coordinator_backend {
         void *context, micros_endpoint_t endpoint, bool write, struct micros_user_context *regs
     );
     micros_runtime_result_t (*trace_mem)(
-        void *context, micros_endpoint_t endpoint, bool write, uint64_t target_va,
+        void *context, micros_endpoint_t endpoint, uint32_t mode, uint64_t target_va,
         void *buffer, uint32_t length
     );
     micros_runtime_result_t (*trace_resume)(void *context, micros_endpoint_t endpoint);
+    micros_runtime_result_t (*trace_syscall)(
+        void *context, micros_endpoint_t endpoint, bool enable
+    );
     micros_runtime_result_t (*system_shutdown)(void *context, uint32_t mode);
     micros_runtime_result_t (*query_load)(
         void *context, struct micros_load_info *info_out

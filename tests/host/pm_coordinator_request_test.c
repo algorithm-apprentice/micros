@@ -345,11 +345,13 @@ static micros_runtime_result_t exec_mock_exec_begin(
 }
 
 static micros_runtime_result_t exec_mock_exec_finish(
-    void *ctx, micros_endpoint_t ep, uint64_t tx, uint64_t final_load, uint64_t gen
+    void *ctx, micros_endpoint_t ep, uint64_t tx, uint64_t final_load, uint64_t gen,
+    bool stop_on_entry
 )
 {
     struct exec_mock_env *env = ctx;
-    if (ep != UINT32_C(0x00001007) || tx == 0 || final_load != UINT64_C(0x9907) || gen != UINT64_C(0x8801)) {
+    if (ep != UINT32_C(0x00001007) || tx == 0 || final_load != UINT64_C(0x9907)
+        || gen != UINT64_C(0x8801) || stop_on_entry) {
         env->violation = true;
         return MICROS_SYSCALL_ABI_STATE;
     }

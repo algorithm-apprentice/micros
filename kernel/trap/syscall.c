@@ -10,12 +10,15 @@
 #include "kernel/ipc/ipc_syscall.h"
 #include "kernel/irq/irq_syscall.h"
 #include "kernel/net/net_control_syscall.h"
+#include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/pm/pm_control_syscall.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/thread/thread_control_syscall.h"
 #include "kernel/tty/tty_control_syscall.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
 #include "kernel/vm/vm_handoff_syscall.h"
+#include "micros/kernel_object_runtime.h"
+#include "micros/signal.h"
 #ifdef MICROS_BUILD_MFS_ROOT
 #include "kernel/vm/vm_file_syscall.h"
 #endif
@@ -156,6 +159,55 @@ static enum micros_syscall_return syscall_dispatch_operation(
     }
 }
 
+static bool syscall_try_trace_entry(
+    struct micros_hart *hart,
+    const struct micros_trap_frame *frame
+)
+{
+    struct micros_kernel_objects *objects =
+        micros_kernel_object_runtime_authoritative_registry();
+    struct micros_hart_handle hart_handle;
+    struct micros_thread_handle current;
+    struct micros_thread *thread;
+
+    if (objects == NULL || hart == NULL) {
+        return false;
+    }
+    hart_handle = micros_kernel_object_runtime_hart_handle(hart);
+    if (
+        hart_handle.slot >= MICROS_HART_CAPACITY
+        || hart != &objects->harts[hart_handle.slot]
+        || micros_hart_current_thread(objects, hart_handle, &current)
+            != MICROS_KERNEL_OBJECT_OK
+        || current.slot >= MICROS_THREAD_CAPACITY
+        || objects->threads[current.slot].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || objects->threads[current.slot].generation != current.generation
+    ) {
+        return false;
+    }
+    thread = &objects->threads[current.slot];
+    if ((thread->syscall_trace_flags & MICROS_THREAD_TRACE_SYSCALL_IN_CALL) != 0U) {
+        thread->syscall_trace_flags &= (uint8_t)~MICROS_THREAD_TRACE_SYSCALL_IN_CALL;
+        if ((thread->syscall_trace_flags & MICROS_THREAD_TRACE_SYSCALL_ARMED) != 0U) {
+            thread->syscall_trace_flags |= MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+        }
+        return false;
+    }
+    if ((thread->syscall_trace_flags & MICROS_THREAD_TRACE_SYSCALL_ARMED) == 0U) {
+        return false;
+    }
+    thread->user_context.sepc = frame->sepc;
+    if (
+        !micros_vm_dynamic_enqueue_pm_fault(
+            thread->owner, current, MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+        )
+    ) {
+        return false;
+    }
+    thread->syscall_trace_flags |= MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP;
+    return true;
+}
+
 enum micros_syscall_return micros_syscall_handle_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
@@ -169,6 +221,9 @@ enum micros_syscall_return micros_syscall_handle_user_ecall(
     }
     if (frame->sepc > UINT64_MAX - 4) {
         syscall_panic_syscall(hart, frame, "syscall-sepc-overflow");
+    }
+    if (syscall_try_trace_entry(hart, frame)) {
+        return MICROS_SYSCALL_RETURN_NORMAL;
     }
     arguments = capture_arguments(frame);
     frame->sepc += 4;

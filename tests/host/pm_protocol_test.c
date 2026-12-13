@@ -614,6 +614,39 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
     pm_test_write_u32_le(&msg.payload[32], 0);
     EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
 
+    /* PTRACE_SYSCALL / SETOPTIONS / GETEVENTMSG decode */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_PTRACE;
+    msg.reply_token = 722;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_PTRACE_SYSCALL);
+    pm_test_write_u64_le(&msg.payload[8], 2);
+    pm_test_write_u64_le(&msg.payload[24], MICROS_SIGUSR1);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == MICROS_PM_PTRACE_SYSCALL
+        && context->request.child_pid == 2
+        && context->request.time_val1 == MICROS_SIGUSR1
+    );
+    pm_test_write_u64_le(&msg.payload[24], MICROS_SIGNAL_MAX + 1);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_PTRACE_SETOPTIONS);
+    pm_test_write_u64_le(&msg.payload[24], MICROS_PM_PTRACE_O_TRACESYSGOOD);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == MICROS_PM_PTRACE_SETOPTIONS
+        && context->request.time_val1 == MICROS_PM_PTRACE_O_TRACESYSGOOD
+    );
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_PTRACE_GETEVENTMSG);
+    pm_test_write_u64_le(&msg.payload[24], 0);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == MICROS_PM_PTRACE_GETEVENTMSG
+    );
+    pm_test_write_u64_le(&msg.payload[24], 1);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
     memset(&msg, 0, sizeof(msg));
     msg.source = 7;
     msg.type = MICROS_PM_MESSAGE_TIMER;

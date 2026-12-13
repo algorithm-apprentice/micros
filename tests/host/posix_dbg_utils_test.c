@@ -1,0 +1,968 @@
+#include "user/posix_dbg_utils/dbg_core.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define CHECK(expr) \
+    do { \
+        if (!(expr)) { \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr); \
+            return false; \
+        } \
+    } while (0)
+
+static bool test_rv64_disas_and_next_pc(void)
+{
+    char buf[96];
+    uint8_t b[4];
+    struct dbg_regs regs;
+
+    memset(&regs, 0, sizeof(regs));
+    regs.a0 = 10U;
+    regs.a1 = 10U;
+    regs.s0 = 0U;
+    regs.s1 = 5U;
+    regs.ra = UINT64_C(0x40001020);
+    regs.t0 = UINT64_C(0x40002001);
+
+    /* 16-bit RVC instructions */
+    dbg_w16(b, 0x0001U); /* c.nop */
+    CHECK(dbg_rv64_disas(0x1000U, b, 2U, buf, sizeof(buf)) == 2U && strcmp(buf, "c.nop") == 0);
+    CHECK(dbg_rv64_next_pc(0x1000U, b, 2U, &regs) == 0x1002U);
+
+    dbg_w16(b, 0x9002U); /* c.ebreak */
+    CHECK(dbg_rv64_disas(0x1000U, b, 2U, buf, sizeof(buf)) == 2U && strcmp(buf, "c.ebreak") == 0);
+
+    dbg_w16(b, 0x8082U); /* c.jr ra (ret) */
+    CHECK(dbg_rv64_disas(0x1000U, b, 2U, buf, sizeof(buf)) == 2U && strcmp(buf, "c.jr ra") == 0);
+    CHECK(dbg_rv64_next_pc(0x1000U, b, 2U, &regs) == UINT64_C(0x40001020));
+
+    dbg_w16(b, 0xa011U); /* c.j +4 */
+    CHECK(dbg_rv64_disas(0x1000U, b, 2U, buf, sizeof(buf)) == 2U && strstr(buf, "c.j 0x1004") != NULL);
+    CHECK(dbg_rv64_next_pc(0x1000U, b, 2U, &regs) == 0x1004U);
+
+    dbg_w16(b, 0xc011U); /* c.beqz s0, +4 (s0 == 0 -> taken!) */
+    CHECK(dbg_rv64_disas(0x1000U, b, 2U, buf, sizeof(buf)) == 2U && strstr(buf, "c.beqz s0, 0x1004") != NULL);
+    CHECK(dbg_rv64_next_pc(0x1000U, b, 2U, &regs) == 0x1004U);
+
+    dbg_w16(b, 0xe091U); /* c.bnez s1, +4 (s1 == 5 -> taken!) */
+    CHECK(dbg_rv64_disas(0x1000U, b, 2U, buf, sizeof(buf)) == 2U && strstr(buf, "c.bnez s1, 0x1004") != NULL);
+    CHECK(dbg_rv64_next_pc(0x1000U, b, 2U, &regs) == 0x1004U);
+
+    regs.s1 = 0U;
+    CHECK(dbg_rv64_next_pc(0x1000U, b, 2U, &regs) == 0x1002U);
+
+    /* 32-bit RV64IMAC + Zicsr instructions */
+    dbg_w32(b, 0x00000013U); /* nop */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strcmp(buf, "nop") == 0);
+    CHECK(dbg_rv64_next_pc(0x2000U, b, 4U, &regs) == 0x2004U);
+
+    dbg_w32(b, 0x00008067U); /* ret */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strcmp(buf, "ret") == 0);
+    CHECK(dbg_rv64_next_pc(0x2000U, b, 4U, &regs) == UINT64_C(0x40001020));
+
+    dbg_w32(b, 0x00428067U); /* jalr zero, 4(t0) -> (0x40002001 + 4) & ~1 = 0x40002004 */
+    CHECK(dbg_rv64_next_pc(0x2000U, b, 4U, &regs) == UINT64_C(0x40002004));
+
+    dbg_w32(b, 0x00b50463U); /* beq a0, a1, +8 (10 == 10 -> taken) */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strstr(buf, "beq a0, a1, 0x2008") != NULL);
+    CHECK(dbg_rv64_next_pc(0x2000U, b, 4U, &regs) == 0x2008U);
+
+    regs.a1 = 11U;
+    CHECK(dbg_rv64_next_pc(0x2000U, b, 4U, &regs) == 0x2004U);
+
+    dbg_w32(b, 0x008000efU); /* jal ra, +8 */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strstr(buf, "jal ra, 0x2008") != NULL);
+    CHECK(dbg_rv64_next_pc(0x2000U, b, 4U, &regs) == 0x2008U);
+
+    dbg_w32(b, 0x02b50533U); /* mul a0, a0, a1 */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strcmp(buf, "mul a0, a0, a1") == 0);
+
+    dbg_w32(b, 0x06b5252fU); /* amoadd.w.aqrl a0, a1, (a0) */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U
+          && strcmp(buf, "amoadd.w.aqrl a0, a1, (a0)") == 0);
+
+    dbg_w32(b, 0x0000100fU); /* fence.i */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strcmp(buf, "fence.i") == 0);
+
+    dbg_w32(b, 0x00000073U); /* ecall */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strcmp(buf, "ecall") == 0);
+
+    dbg_w32(b, 0x00100073U); /* ebreak */
+    CHECK(dbg_rv64_disas(0x2000U, b, 4U, buf, sizeof(buf)) == 4U && strcmp(buf, "ebreak") == 0);
+
+    /* Register name setter/getter */
+    CHECK(dbg_regs_set_by_name(&regs, "$a2", UINT64_C(0x1234)) && regs.a2 == UINT64_C(0x1234));
+    CHECK(dbg_regs_set_by_name(&regs, "pc", UINT64_C(0x40000100)) && regs.sepc == UINT64_C(0x40000100));
+    uint64_t gv = 0U;
+    CHECK(dbg_regs_get_by_name(&regs, "$fp", &gv) && gv == regs.s0);
+    CHECK(!dbg_regs_set_by_name(&regs, "$zero", 1U));
+    return true;
+}
+
+/* Build a valid minimal RISC-V64 ELF64 executable with .text, .symtab, .strtab, .shstrtab */
+static bool write_synthetic_elf_and_core(const char *elf_path, const char *core_path)
+{
+    uint8_t img[1024];
+
+    memset(img, 0, sizeof(img));
+    /* Layout:
+     * 0x000..0x03f: Ehdr (64B)
+     * 0x040..0x077: Phdr[0] PT_LOAD R+X vaddr=0x40001000 off=0x080 size=0x20
+     * 0x080..0x09f: .text (32B):
+     *   0x40001000 <caller_fn>: addi a0, a0, 1; jal ra, leaf_fn (+8 -> 0x4000100c); ret
+     *   0x4000100c <leaf_fn>:   addi a0, a0, 2; ret; nop; nop
+     * 0x0a0..0x0e7: .symtab (3 * 24 = 72B): NULL, caller_fn, leaf_fn
+     * 0x0f0..0x10f: .strtab ("\0caller_fn\0leaf_fn\0")
+     * 0x110..0x13f: .shstrtab ("\0.text\0.symtab\0.strtab\0.shstrtab\0")
+     * 0x140..0x27f: 5 Shdrs (5 * 64 = 320B)
+     */
+    img[0] = 0x7f; img[1] = 'E'; img[2] = 'L'; img[3] = 'F';
+    img[4] = 2; img[5] = 1; img[6] = 1;
+    dbg_w16(img + 16, DBG_ET_EXEC);
+    dbg_w16(img + 18, DBG_EM_RISCV);
+    dbg_w32(img + 20, 1);
+    dbg_w64(img + 24, UINT64_C(0x40001000)); /* e_entry */
+    dbg_w64(img + 32, 0x40U);  /* e_phoff */
+    dbg_w64(img + 40, 0x140U); /* e_shoff */
+    dbg_w16(img + 52, 64);
+    dbg_w16(img + 54, 56);
+    dbg_w16(img + 56, 1);
+    dbg_w16(img + 58, 64);
+    dbg_w16(img + 60, 5);
+    dbg_w16(img + 62, 4);
+
+    /* Phdr[0] */
+    dbg_w32(img + 0x40, DBG_PT_LOAD);
+    dbg_w32(img + 0x44, DBG_PF_R | DBG_PF_X);
+    dbg_w64(img + 0x48, 0x80U);
+    dbg_w64(img + 0x50, UINT64_C(0x40001000));
+    dbg_w64(img + 0x58, UINT64_C(0x40001000));
+    dbg_w64(img + 0x60, 0x20U);
+    dbg_w64(img + 0x68, 0x20U);
+    dbg_w64(img + 0x70, 0x1000U);
+
+    /* .text at 0x80 */
+    dbg_w32(img + 0x80, 0x00150513U); /* addi a0, a0, 1 */
+    dbg_w32(img + 0x84, 0x008000efU); /* jal ra, +8 (0x4000100c) */
+    dbg_w32(img + 0x88, 0x00008067U); /* ret */
+    dbg_w32(img + 0x8c, 0x00250513U); /* leaf_fn: addi a0, a0, 2 */
+    dbg_w32(img + 0x90, 0x00008067U); /* ret */
+    dbg_w32(img + 0x94, 0x00000013U); /* nop */
+
+    /* .strtab at 0xf0 */
+    static const char strtab[] = "\0caller_fn\0leaf_fn\0";
+    memcpy(img + 0xf0, strtab, sizeof(strtab));
+
+    /* .symtab at 0xa0 */
+    /* sym[1]: caller_fn */
+    dbg_w32(img + 0xa0 + 24, 1U);
+    img[0xa0 + 24 + 4] = (1U << 4) | 2U; /* GLOBAL FUNC */
+    dbg_w16(img + 0xa0 + 24 + 6, 1U);
+    dbg_w64(img + 0xa0 + 24 + 8, UINT64_C(0x40001000));
+    dbg_w64(img + 0xa0 + 24 + 16, 12U);
+    /* sym[2]: leaf_fn */
+    dbg_w32(img + 0xa0 + 48, 11U);
+    img[0xa0 + 48 + 4] = (1U << 4) | 2U;
+    dbg_w16(img + 0xa0 + 48 + 6, 1U);
+    dbg_w64(img + 0xa0 + 48 + 8, UINT64_C(0x4000100c));
+    dbg_w64(img + 0xa0 + 48 + 16, 8U);
+
+    /* .shstrtab at 0x110 */
+    static const char shstrtab[] = "\0.text\0.symtab\0.strtab\0.shstrtab\0";
+    memcpy(img + 0x110, shstrtab, sizeof(shstrtab));
+
+    /* Shdrs at 0x140 */
+    /* [1] .text */
+    uint8_t *s1 = img + 0x140 + 64;
+    dbg_w32(s1 + 0, 1U); dbg_w32(s1 + 4, DBG_SHT_PROGBITS);
+    dbg_w64(s1 + 8, DBG_SHF_ALLOC | DBG_SHF_EXECINSTR);
+    dbg_w64(s1 + 16, UINT64_C(0x40001000)); dbg_w64(s1 + 24, 0x80U); dbg_w64(s1 + 32, 0x18U);
+    /* [2] .symtab */
+    uint8_t *s2 = img + 0x140 + 128;
+    dbg_w32(s2 + 0, 7U); dbg_w32(s2 + 4, DBG_SHT_SYMTAB);
+    dbg_w64(s2 + 24, 0xa0U); dbg_w64(s2 + 32, 72U); dbg_w32(s2 + 40, 3U); dbg_w64(s2 + 56, 24U);
+    /* [3] .strtab */
+    uint8_t *s3 = img + 0x140 + 192;
+    dbg_w32(s3 + 0, 15U); dbg_w32(s3 + 4, DBG_SHT_STRTAB);
+    dbg_w64(s3 + 24, 0xf0U); dbg_w64(s3 + 32, sizeof(strtab));
+    /* [4] .shstrtab */
+    uint8_t *s4 = img + 0x140 + 256;
+    dbg_w32(s4 + 0, 23U); dbg_w32(s4 + 4, DBG_SHT_STRTAB);
+    dbg_w64(s4 + 24, 0x110U); dbg_w64(s4 + 32, sizeof(shstrtab));
+
+    FILE *f = fopen(elf_path, "wb");
+    if (f == NULL || fwrite(img, 1U, 0x280U, f) != 0x280U || fclose(f) != 0) {
+        return false;
+    }
+
+    /* Build matching micros ELF64 ET_CORE with NT_PRSTATUS + PT_LOAD stack! */
+    uint8_t core[640];
+    struct dbg_regs cregs;
+
+    memset(core, 0, sizeof(core));
+    memset(&cregs, 0, sizeof(cregs));
+    cregs.sepc = UINT64_C(0x4000100c); /* crashed in leaf_fn */
+    cregs.ra = UINT64_C(0x40001008);   /* return inside caller_fn */
+    cregs.sp = UINT64_C(0x7fffff00);
+    cregs.s0 = UINT64_C(0x7fffff20);   /* fp pointing to [saved_fp=0, saved_ra=0x40001008] */
+    cregs.a0 = UINT64_C(0x2a);
+
+    core[0] = 0x7f; core[1] = 'E'; core[2] = 'L'; core[3] = 'F';
+    core[4] = 2; core[5] = 1; core[6] = 1;
+    dbg_w16(core + 16, DBG_ET_CORE);
+    dbg_w16(core + 18, DBG_EM_RISCV);
+    dbg_w32(core + 20, 1);
+    dbg_w64(core + 32, 64U);
+    dbg_w16(core + 52, 64);
+    dbg_w16(core + 54, 56);
+    dbg_w16(core + 56, 2);
+
+    /* Phdr[0]: PT_NOTE at 176, size 340 */
+    dbg_w32(core + 64, DBG_PT_NOTE);
+    dbg_w64(core + 64 + 8, 176U);
+    dbg_w64(core + 64 + 32, 340U);
+    dbg_w64(core + 64 + 48, 4U);
+
+    /* Phdr[1]: PT_LOAD stack at 520, vaddr 0x7fffff00, size 64 */
+    dbg_w32(core + 120, DBG_PT_LOAD);
+    dbg_w32(core + 120 + 4, DBG_PF_R | DBG_PF_W);
+    dbg_w64(core + 120 + 8, 520U);
+    dbg_w64(core + 120 + 16, UINT64_C(0x7fffff00));
+    dbg_w64(core + 120 + 32, 64U);
+    dbg_w64(core + 120 + 40, 64U);
+    dbg_w64(core + 120 + 48, 8U);
+
+    /* NT_PRSTATUS note at 176 */
+    dbg_w32(core + 176, 5U);
+    dbg_w32(core + 180, 320U);
+    dbg_w32(core + 184, DBG_NT_PRSTATUS);
+    memcpy(core + 188, "CORE", 4U);
+    uint8_t *desc = core + 196;
+    dbg_w32(desc + 0, 1U);   /* version */
+    dbg_w32(desc + 4, 11U);  /* SIGSEGV */
+    dbg_w64(desc + 8, 77U);  /* pid */
+    memcpy(desc + 56, &cregs, sizeof(cregs));
+
+    /* Stack contents at 520 (vaddr 0x7fffff00):
+     * 0x7fffff00: 0xdeadbeef11223344
+     * 0x7fffff10 (fp-16): saved_fp = 0
+     * 0x7fffff18 (fp-8):  saved_ra = 0x40001008 (caller_fn + 8 -> call_pc = caller_fn + 4)
+     */
+    dbg_w64(core + 520 + 0, UINT64_C(0xdeadbeef11223344));
+    dbg_w64(core + 520 + 16, 0U);
+    dbg_w64(core + 520 + 24, UINT64_C(0x40001008));
+
+    f = fopen(core_path, "wb");
+    if (f == NULL || fwrite(core, 1U, 584U, f) != 584U || fclose(f) != 0) {
+        return false;
+    }
+    return true;
+}
+
+static bool test_readelf_objdump_and_core_mdb(void)
+{
+    char elf_path[128];
+    char core_path[128];
+    char out_path[128];
+
+    (void)snprintf(elf_path, sizeof(elf_path), "/tmp/micros_dbg_%ld.elf", (long)getpid());
+    (void)snprintf(core_path, sizeof(core_path), "/tmp/micros_dbg_%ld.core", (long)getpid());
+    (void)snprintf(out_path, sizeof(out_path), "/tmp/micros_dbg_%ld.out", (long)getpid());
+    CHECK(write_synthetic_elf_and_core(elf_path, core_path));
+
+    /* Capture stdout of readelf -a on both elf and core */
+    int saved_out = dup(STDOUT_FILENO);
+    int fd = open(out_path, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+    CHECK(saved_out >= 0 && fd >= 0 && dup2(fd, STDOUT_FILENO) >= 0);
+    close(fd);
+    {
+        char *argv1[] = {"readelf", "-a", elf_path, NULL};
+        char *argv2[] = {"readelf", "-h", "-n", core_path, NULL};
+        char *argv3[] = {"objdump", "-d", "-f", "-h", "-t", elf_path, NULL};
+
+        CHECK(dbg_cmd_readelf(3, argv1) == 0);
+        CHECK(dbg_cmd_readelf(4, argv2) == 0);
+        CHECK(dbg_cmd_objdump(6, argv3) == 0);
+        fflush(stdout);
+    }
+    dup2(saved_out, STDOUT_FILENO);
+    close(saved_out);
+
+    size_t olen = 0U;
+    uint8_t *obuf = dbg_read_file(out_path, &olen);
+    CHECK(obuf != NULL && olen > 0U);
+    char *text = (char *)malloc(olen + 1U);
+    CHECK(text != NULL);
+    memcpy(text, obuf, olen);
+    text[olen] = '\0';
+    free(obuf);
+
+    CHECK(strstr(text, "Machine:                           RISC-V") != NULL);
+    CHECK(strstr(text, "EXEC (Executable file)") != NULL);
+    CHECK(strstr(text, "CORE (Core file)") != NULL);
+    CHECK(strstr(text, "PRSTATUS: pid=77 signal=11") != NULL);
+    CHECK(strstr(text, "<caller_fn>:") != NULL);
+    CHECK(strstr(text, "<leaf_fn>:") != NULL);
+    CHECK(strstr(text, "addi a0, a0, 2") != NULL);
+    free(text);
+
+    /* Post-mortem mdb on synthetic ELF + ET_CORE! */
+    FILE *mout = fopen(out_path, "wb+");
+    CHECK(mout != NULL);
+    {
+        char *margv[] = {
+            "mdb", "-b",
+            "-ex", "regs",
+            "-ex", "bt",
+            "-ex", "disas leaf_fn 2",
+            "-ex", "x/1xg $sp",
+            elf_path, core_path, NULL
+        };
+        CHECK(dbg_mdb_run(NULL, 12, margv, stdin, mout) == 0);
+    }
+    rewind(mout);
+    char mbuf[2048];
+    size_t mn = fread(mbuf, 1U, sizeof(mbuf) - 1U, mout);
+    mbuf[mn] = '\0';
+    fclose(mout);
+
+    CHECK(strstr(mbuf, "Core dump loaded: pid=77 signal=11") != NULL);
+    CHECK(strstr(mbuf, "#0  0x000000004000100c <leaf_fn>") != NULL);
+    CHECK(strstr(mbuf, "#1  0x0000000040001004 <caller_fn+0x4>") != NULL);
+    CHECK(strstr(mbuf, "=> 0x000000004000100c:\taddi a0, a0, 2") != NULL);
+    CHECK(strstr(mbuf, "0xdeadbeef11223344") != NULL);
+
+    unlink(elf_path);
+    unlink(core_path);
+    unlink(out_path);
+    return true;
+}
+
+/* Mock strace target simulating GRANT_CREATE -> VFS:OPEN -> VFS:WRITE -> PM:FORK -> VM:MMAP -> EXIT */
+struct mock_strace_ctx {
+    int step;
+    unsigned long cur_ev;
+    struct dbg_regs regs;
+    uint8_t mem[4096];
+    uint64_t mem_base;
+    bool detached;
+    bool inject_kill_sigtrap;
+    int forwarded_sig;
+};
+
+static int ms_getregs(void *c, pid_t pid, struct dbg_regs *r)
+{
+    struct mock_strace_ctx *m = (struct mock_strace_ctx *)c;
+    (void)pid;
+    *r = m->regs;
+    return 0;
+}
+
+static int ms_peek(void *c, pid_t pid, uint64_t addr, uint64_t *out, bool text)
+{
+    struct mock_strace_ctx *m = (struct mock_strace_ctx *)c;
+    (void)pid; (void)text;
+    if (addr < m->mem_base || addr + 8U > m->mem_base + sizeof(m->mem)) {
+        return -1;
+    }
+    *out = dbg_r64(m->mem + (addr - m->mem_base));
+    return 0;
+}
+
+static int ms_setoptions(void *c, pid_t pid, unsigned long opts)
+{
+    (void)c; (void)pid; (void)opts;
+    return 0;
+}
+
+static int ms_geteventmsg(void *c, pid_t pid, unsigned long *ev)
+{
+    struct mock_strace_ctx *m = (struct mock_strace_ctx *)c;
+    (void)pid;
+    *ev = m->cur_ev;
+    return 0;
+}
+
+static int ms_cont(void *c, pid_t pid, int sig, bool sc)
+{
+    struct mock_strace_ctx *m = (struct mock_strace_ctx *)c;
+    (void)pid; (void)sc;
+    if (sig != 0) {
+        m->forwarded_sig = sig;
+    }
+    return 0;
+}
+
+static int ms_attach(void *c, pid_t pid) { (void)c; (void)pid; return 0; }
+static int ms_detach(void *c, pid_t pid, int sig)
+{
+    ((struct mock_strace_ctx *)c)->detached = true;
+    (void)pid; (void)sig;
+    return 0;
+}
+static pid_t ms_spawn(void *c, char *const argv[]) { (void)c; (void)argv; return 55; }
+
+static pid_t ms_wait(void *c, pid_t pid, int *ws)
+{
+    struct mock_strace_ctx *m = (struct mock_strace_ctx *)c;
+    uint64_t msg_va = m->mem_base + 0x100U;
+    uint64_t path_va = m->mem_base + 0x200U;
+    uint64_t wr_va = m->mem_base + 0x300U;
+    uint8_t *msg = m->mem + 0x100U;
+
+    switch (m->step++) {
+    case 0: /* Initial exec SIGTRAP */
+        m->cur_ev = 0U;
+        *ws = (SIGTRAP << 8) | 0x7f;
+        return pid;
+    case 1: /* GRANT_CREATE entry for "/etc/motd" */
+        memcpy(m->mem + 0x200U, "/etc/motd", 10U);
+        m->regs.a7 = 7U; m->regs.a0 = 5U; m->regs.a1 = path_va; m->regs.a2 = 10U; m->regs.a3 = 1U;
+        m->cur_ev = 1U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 2: /* GRANT_CREATE exit -> grant token 9 */
+        m->regs.a0 = 9U;
+        m->cur_ev = 2U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 3: /* CALL VFS:OPEN entry */
+        memset(msg, 0, 64U);
+        dbg_w32(msg + 4U, 0x00040001U);
+        dbg_w32(msg + 16U + 8U, 9U);
+        dbg_w32(msg + 16U + 12U, 10U);
+        dbg_w32(msg + 16U + 24U, 1U);
+        m->regs.a7 = 3U; m->regs.a0 = 5U; m->regs.a1 = msg_va;
+        m->cur_ev = 1U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 4: /* CALL VFS:OPEN exit -> fd 3 */
+        dbg_w32(msg + 16U + 8U, 0U);
+        dbg_w32(msg + 16U + 16U, 3U);
+        m->regs.a0 = 0U;
+        m->cur_ev = 2U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 5: /* GRANT_CREATE entry for "hi\n" */
+        memcpy(m->mem + 0x300U, "hi\n", 3U);
+        m->regs.a7 = 7U; m->regs.a0 = 5U; m->regs.a1 = wr_va; m->regs.a2 = 3U; m->regs.a3 = 1U;
+        m->cur_ev = 1U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 6: /* GRANT_CREATE exit -> grant token 12 */
+        m->regs.a0 = 12U;
+        m->cur_ev = 2U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 7: /* CALL VFS:WRITE entry */
+        memset(msg, 0, 64U);
+        dbg_w32(msg + 4U, 0x00040004U);
+        dbg_w32(msg + 16U + 8U, 1U);
+        dbg_w32(msg + 16U + 12U, 12U);
+        dbg_w32(msg + 16U + 24U, 3U);
+        m->regs.a7 = 3U; m->regs.a0 = 5U; m->regs.a1 = msg_va;
+        m->cur_ev = 1U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 8: /* CALL VFS:WRITE exit -> 3 bytes */
+        dbg_w32(msg + 16U + 8U, 0U);
+        dbg_w64(msg + 16U + 24U, 3U);
+        m->regs.a0 = 0U;
+        m->cur_ev = 2U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 9: /* CALL VM:MMAP entry */
+        memset(msg, 0, 64U);
+        dbg_w32(msg + 4U, 0x00050010U);
+        dbg_w64(msg + 16U + 16U, 4096U);
+        dbg_w32(msg + 16U + 24U, 3U);
+        dbg_w32(msg + 16U + 28U, 3U);
+        m->regs.a7 = 3U; m->regs.a0 = 2U; m->regs.a1 = msg_va;
+        m->cur_ev = 1U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    case 10: /* CALL VM:MMAP exit -> 0x40200000 */
+        dbg_w32(msg + 16U + 8U, 0U);
+        dbg_w64(msg + 16U + 16U, UINT64_C(0x40200000));
+        m->regs.a0 = 0U;
+        m->cur_ev = 2U;
+        *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+        return pid;
+    default:
+        if (m->inject_kill_sigtrap) {
+            int sub = m->step - 12;
+
+            if (sub == 0) { /* PM:KILL entry (raise(SIGTRAP)) */
+                memset(msg, 0, 64U);
+                dbg_w32(msg + 4U, 0x00010008U); /* PM:KILL */
+                dbg_w32(msg + 16U + 4U, SIGTRAP);
+                dbg_w64(msg + 16U + 8U, 55U);
+                m->regs.a7 = 3U; m->regs.a0 = 1U; m->regs.a1 = msg_va;
+                m->cur_ev = 1U;
+                *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+                return pid;
+            }
+            if (sub == 1) { /* Non-exec SIGTRAP signal delivery while inside PM:KILL! */
+                m->cur_ev = 0U;
+                *ws = (SIGTRAP << 8) | 0x7f;
+                return pid;
+            }
+            if (sub == 2) { /* PM:KILL exit */
+                memset(msg, 0, 64U);
+                m->regs.a0 = 0U;
+                m->cur_ev = 2U;
+                *ws = ((SIGTRAP | 0x80) << 8) | 0x7f;
+                return pid;
+            }
+        }
+        *ws = 0; /* WIFEXITED status 0 */
+        return pid;
+    }
+}
+
+static bool test_strace_engine(void)
+{
+    struct mock_strace_ctx ctx;
+    struct dbg_target_ops ops = {
+        .ctx = &ctx,
+        .getregs = ms_getregs,
+        .peek = ms_peek,
+        .cont = ms_cont,
+        .attach = ms_attach,
+        .detach = ms_detach,
+        .setoptions = ms_setoptions,
+        .geteventmsg = ms_geteventmsg,
+        .wait_stop = ms_wait,
+        .spawn_traced = ms_spawn,
+    };
+    char out_path[128];
+
+    (void)snprintf(out_path, sizeof(out_path), "/tmp/micros_strace_%ld.out", (long)getpid());
+
+    /* 1. Full decoded trace with grant-cached strings */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.mem_base = UINT64_C(0x40008000);
+    FILE *f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *argv[] = {"strace", "/bin/echo", "hi", NULL};
+        CHECK(dbg_strace_run(&ops, 3, argv, f) == 0);
+    }
+    rewind(f);
+    char buf[2048];
+    size_t n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "VFS:OPEN(\"/etc/motd\", flags=0x1, mode=00) = 3") != NULL);
+    CHECK(strstr(buf, "VFS:WRITE(fd=1, \"hi\\n\", 3) = 3") != NULL);
+    CHECK(strstr(buf, "VM:MMAP(addr=0x0, len=4096, prot=0x3, flags=0x3) = 0x40200000") != NULL);
+    CHECK(strstr(buf, "+++ exited with 0 +++") != NULL);
+
+    /* 2. Filtered -e write + -c summary */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.mem_base = UINT64_C(0x40008000);
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *argv[] = {"strace", "-c", "-e", "write", "/bin/echo", "hi", NULL};
+        CHECK(dbg_strace_run(&ops, 6, argv, f) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "VFS:WRITE") != NULL);
+    CHECK(strstr(buf, "VFS:OPEN") == NULL);
+    CHECK(strstr(buf, "total") != NULL);
+
+    /* 3. Attach -p 55 -n 2 cleanly detaches */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.mem_base = UINT64_C(0x40008000);
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *argv[] = {"strace", "-p", "55", "-n", "2", NULL};
+        CHECK(dbg_strace_run(&ops, 5, argv, f) == 0);
+    }
+    fclose(f);
+    CHECK(ctx.detached);
+
+    /* 4. Non-exec SIGTRAP inside PM:KILL (raise(SIGTRAP)) is forwarded, not mistaken for PM:EXEC! */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.mem_base = UINT64_C(0x40008000);
+    ctx.inject_kill_sigtrap = true;
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *argv[] = {"strace", "/bin/echo", "hi", NULL};
+        CHECK(dbg_strace_run(&ops, 3, argv, f) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(ctx.forwarded_sig == SIGTRAP);
+    CHECK(strstr(buf, "--- signal 5 ---") != NULL);
+    CHECK(strstr(buf, "PM:KILL(target=55, sig=5) = 0") != NULL);
+
+    unlink(out_path);
+    return true;
+}
+
+/* Mock live RISC-V64 CPU for mdb breakpoint + single-step + set $reg + del + continue! */
+struct mock_mdb_ctx {
+    struct dbg_regs regs;
+    uint8_t text[64];
+    uint64_t text_base;
+    bool running;
+    bool first_stop;
+    uint32_t text_pokes;
+};
+
+static int mm_getregs(void *c, pid_t pid, struct dbg_regs *r)
+{
+    (void)pid;
+    *r = ((struct mock_mdb_ctx *)c)->regs;
+    return 0;
+}
+
+static int mm_setregs(void *c, pid_t pid, const struct dbg_regs *r)
+{
+    (void)pid;
+    ((struct mock_mdb_ctx *)c)->regs = *r;
+    return 0;
+}
+
+static int mm_peek(void *c, pid_t pid, uint64_t addr, uint64_t *out, bool text)
+{
+    struct mock_mdb_ctx *m = (struct mock_mdb_ctx *)c;
+    (void)pid; (void)text;
+    if (addr < m->text_base || addr + 8U > m->text_base + sizeof(m->text)) {
+        return -1;
+    }
+    *out = dbg_r64(m->text + (addr - m->text_base));
+    return 0;
+}
+
+static int mm_poke(void *c, pid_t pid, uint64_t addr, uint64_t word, bool text)
+{
+    struct mock_mdb_ctx *m = (struct mock_mdb_ctx *)c;
+    (void)pid;
+    if (addr < m->text_base || addr + 8U > m->text_base + sizeof(m->text)) {
+        return -1;
+    }
+    if (text) {
+        ++m->text_pokes;
+    }
+    dbg_w64(m->text + (addr - m->text_base), word);
+    return 0;
+}
+
+static pid_t mm_spawn(void *c, char *const argv[])
+{
+    struct mock_mdb_ctx *m = (struct mock_mdb_ctx *)c;
+    (void)argv;
+    m->running = true;
+    m->first_stop = true;
+    m->regs.sepc = UINT64_C(0x40001000);
+    m->regs.a0 = 10U;
+    return 88;
+}
+
+static int mm_cont(void *c, pid_t pid, int sig, bool sc)
+{
+    (void)c; (void)pid; (void)sig; (void)sc;
+    return 0;
+}
+
+static int mm_kill(void *c, pid_t pid)
+{
+    ((struct mock_mdb_ctx *)c)->running = false;
+    (void)pid;
+    return 0;
+}
+
+static pid_t mm_wait(void *c, pid_t pid, int *ws)
+{
+    struct mock_mdb_ctx *m = (struct mock_mdb_ctx *)c;
+
+    if (!m->running) {
+        *ws = 0;
+        return pid;
+    }
+    if (m->first_stop) {
+        m->first_stop = false;
+        *ws = (SIGTRAP << 8) | 0x7f;
+        return pid;
+    }
+    /* Mini RV64 interpreter executing until c.ebreak (0x9002) or end of text! */
+    for (int steps = 0; steps < 32; ++steps) {
+        uint64_t off = m->regs.sepc - m->text_base;
+
+        if (off >= 24U) {
+            m->running = false;
+            *ws = ((int)(m->regs.a0 & 0xffU)) << 8;
+            return pid;
+        }
+        uint16_t lo = dbg_r16(m->text + off);
+
+        if (lo == 0x9002U) {
+            *ws = (SIGTRAP << 8) | 0x7f;
+            return pid;
+        }
+        uint32_t insn = dbg_r32(m->text + off);
+
+        if (insn == 0x00150513U) { /* addi a0, a0, 1 */
+            m->regs.a0 += 1U;
+            m->regs.sepc += 4U;
+        } else if (insn == 0x008000efU) { /* jal ra, +8 */
+            m->regs.ra = m->regs.sepc + 4U;
+            m->regs.sepc += 8U;
+        } else if (insn == 0x00250513U) { /* addi a0, a0, 2 */
+            m->regs.a0 += 2U;
+            m->regs.sepc += 4U;
+        } else if (insn == 0x00008067U) { /* ret */
+            if (m->regs.ra == 0U) {
+                m->running = false;
+                *ws = ((int)(m->regs.a0 & 0xffU)) << 8;
+                return pid;
+            }
+            m->regs.sepc = m->regs.ra;
+            m->regs.ra = 0U;
+        } else if (insn == 0x00002503U) { /* lw a0, 0(zero) -> SIGSEGV */
+            *ws = (SIGSEGV << 8) | 0x7f;
+            return pid;
+        } else {
+            m->regs.sepc += 4U;
+        }
+    }
+    *ws = 0;
+    return pid;
+}
+
+static bool test_mdb_live_breakpoints_and_singlestep(void)
+{
+    char elf_path[128];
+    char core_path[128];
+    char out_path[128];
+
+    (void)snprintf(elf_path, sizeof(elf_path), "/tmp/micros_mdb_%ld.elf", (long)getpid());
+    (void)snprintf(core_path, sizeof(core_path), "/tmp/micros_mdb_%ld.core", (long)getpid());
+    (void)snprintf(out_path, sizeof(out_path), "/tmp/micros_mdb_%ld.out", (long)getpid());
+    CHECK(write_synthetic_elf_and_core(elf_path, core_path));
+
+    struct mock_mdb_ctx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.text_base = UINT64_C(0x40001000);
+    dbg_w32(ctx.text + 0x00, 0x00150513U); /* caller_fn: addi a0, a0, 1 */
+    dbg_w32(ctx.text + 0x04, 0x008000efU); /* jal ra, leaf_fn */
+    dbg_w32(ctx.text + 0x08, 0x00008067U); /* ret */
+    dbg_w32(ctx.text + 0x0c, 0x00250513U); /* leaf_fn: addi a0, a0, 2 */
+    dbg_w32(ctx.text + 0x10, 0x00008067U); /* ret */
+    dbg_w32(ctx.text + 0x14, 0x00000013U); /* nop */
+
+    struct dbg_target_ops ops = {
+        .ctx = &ctx,
+        .getregs = mm_getregs,
+        .setregs = mm_setregs,
+        .peek = mm_peek,
+        .poke = mm_poke,
+        .cont = mm_cont,
+        .kill_target = mm_kill,
+        .wait_stop = mm_wait,
+        .spawn_traced = mm_spawn,
+    };
+
+    FILE *f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *argv[] = {
+            "mdb", "-b",
+            "-ex", "b leaf_fn",
+            "-ex", "run",
+            "-ex", "regs",
+            "-ex", "set $a0 = 40",
+            "-ex", "si",
+            "-ex", "del 1",
+            "-ex", "c",
+            elf_path, NULL
+        };
+        CHECK(dbg_mdb_run(&ops, 17, argv, stdin, f) == 0);
+    }
+    rewind(f);
+    char buf[2048];
+    size_t n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+
+    CHECK(ctx.text_pokes >= 4U);
+    CHECK(strstr(buf, "Breakpoint 1 hit at 0x000000004000100c <leaf_fn>") != NULL);
+    CHECK(strstr(buf, "Stopped (signal 5) at 0x0000000040001010 <leaf_fn+0x4>: ret") != NULL);
+    CHECK(strstr(buf, "Deleted breakpoint 1") != NULL);
+    /* After set $a0=40 + leaf_fn addi +2 -> exits with status 42! */
+    CHECK(strstr(buf, "Process 88 exited with status 42") != NULL);
+    /* Original instruction bytes restored cleanly! */
+    CHECK(dbg_r32(ctx.text + 0x0c) == 0x00250513U);
+
+    /* Regression: continuing past a breakpoint whose instruction raises SIGSEGV must report
+     * SIGSEGV and stop rather than swallowing the signal and looping. */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.text_base = UINT64_C(0x40001000);
+    dbg_w32(ctx.text + 0x00, 0x00150513U); /* caller_fn */
+    dbg_w32(ctx.text + 0x04, 0x008000efU); /* jal ra, leaf_fn */
+    dbg_w32(ctx.text + 0x08, 0x00008067U); /* ret */
+    dbg_w32(ctx.text + 0x0c, 0x00002503U); /* leaf_fn: lw a0, 0(zero) -> SIGSEGV in mock CPU */
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *argv[] = {
+            "mdb", "-b",
+            "-ex", "b leaf_fn",
+            "-ex", "run",
+            "-ex", "c",
+            "-ex", "kill",
+            elf_path, NULL
+        };
+        CHECK(dbg_mdb_run(&ops, 11, argv, stdin, f) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "Breakpoint 1 hit at 0x000000004000100c <leaf_fn>") != NULL);
+    CHECK(strstr(buf, "Stopped (signal 11) at 0x000000004000100c <leaf_fn>") != NULL);
+
+    unlink(elf_path);
+    unlink(core_path);
+    unlink(out_path);
+    return true;
+}
+
+static bool test_zero_offset_dyn_symbol_lookup(void)
+{
+    struct dbg_sym syms[5];
+    struct dbg_elf elf;
+    uint64_t off = 99U;
+    const struct dbg_sym *found;
+
+    memset(&elf, 0, sizeof(elf));
+    syms[0] = (struct dbg_sym){.name = "plug.c", .value = 0U, .size = 0U, .info = 4U, .shndx = 0xfff1U};
+    syms[1] = (struct dbg_sym){.name = ".text", .value = 0U, .size = 0U, .info = 3U, .shndx = 1U};
+    syms[2] = (struct dbg_sym){.name = "$x", .value = 0U, .size = 0U, .info = 0U, .shndx = 1U};
+    syms[3] = (struct dbg_sym){.name = "pfn", .value = 0U, .size = 16U, .info = 0x12U, .shndx = 1U};
+    syms[4] = (struct dbg_sym){.name = "helper", .value = 16U, .size = 8U, .info = 0x12U, .shndx = 1U};
+    elf.syms = syms;
+    elf.sym_count = 5U;
+
+    found = dbg_elf_find_sym_addr(&elf, 0U, &off);
+    CHECK(found != NULL && strcmp(found->name, "pfn") == 0 && off == 0U);
+    found = dbg_elf_find_sym_addr(&elf, 4U, &off);
+    CHECK(found != NULL && strcmp(found->name, "pfn") == 0 && off == 4U);
+    found = dbg_elf_find_sym_addr(&elf, 16U, &off);
+    CHECK(found != NULL && strcmp(found->name, "helper") == 0 && off == 0U);
+
+    /* Also verify PT_DYNAMIC fallback symbol parsing on stripped ET_DYN (e_shnum == 0). */
+    uint8_t dyn_so[512];
+    struct dbg_elf parsed;
+
+    memset(dyn_so, 0, sizeof(dyn_so));
+    dyn_so[0] = 0x7f; dyn_so[1] = 'E'; dyn_so[2] = 'L'; dyn_so[3] = 'F';
+    dyn_so[4] = 2; dyn_so[5] = 1; dyn_so[6] = 1;
+    dbg_w16(dyn_so + 16, DBG_ET_DYN);
+    dbg_w16(dyn_so + 18, DBG_EM_RISCV);
+    dbg_w32(dyn_so + 20, 1U);
+    dbg_w64(dyn_so + 32, 64U); /* phoff */
+    dbg_w16(dyn_so + 52, 64U);
+    dbg_w16(dyn_so + 54, 56U);
+    dbg_w16(dyn_so + 56, 2U);  /* phnum = 2 (PT_LOAD + PT_DYNAMIC) */
+    /* Phdr[0]: PT_LOAD covering [0, 512) RX */
+    dbg_w32(dyn_so + 64, DBG_PT_LOAD);
+    dbg_w32(dyn_so + 64 + 4, DBG_PF_R | DBG_PF_X);
+    dbg_w64(dyn_so + 64 + 32, 512U);
+    dbg_w64(dyn_so + 64 + 40, 512U);
+    /* Phdr[1]: PT_DYNAMIC at 384, size 96 */
+    dbg_w32(dyn_so + 120, DBG_PT_DYNAMIC);
+    dbg_w32(dyn_so + 120 + 4, DBG_PF_R);
+    dbg_w64(dyn_so + 120 + 8, 384U);
+    dbg_w64(dyn_so + 120 + 16, 384U);
+    dbg_w64(dyn_so + 120 + 32, 96U);
+    dbg_w64(dyn_so + 120 + 40, 96U);
+    /* Code at 0x100: addi a0, a0, 5; ret */
+    dbg_w32(dyn_so + 0x100, 0x00550513U);
+    dbg_w32(dyn_so + 0x104, 0x00008067U);
+    /* .dynsym at 0x110 (2 entries = 48 bytes): null + pfn@0x100 sz=8 */
+    dbg_w32(dyn_so + 0x110 + 24, 1U);
+    dyn_so[0x110 + 24 + 4] = 0x12U; /* STB_GLOBAL | STT_FUNC */
+    dbg_w16(dyn_so + 0x110 + 24 + 6, 1U);
+    dbg_w64(dyn_so + 0x110 + 24 + 8, 0x100U);
+    dbg_w64(dyn_so + 0x110 + 24 + 16, 8U);
+    /* .dynstr at 0x140 (8 bytes): "\0pfn\0" */
+    memcpy(dyn_so + 0x140, "\0pfn\0", 5U);
+    /* .hash at 0x150: nbucket=1, nchain=2 */
+    dbg_w32(dyn_so + 0x150, 1U);
+    dbg_w32(dyn_so + 0x154, 2U);
+    /* PT_DYNAMIC at 384 (0x180) */
+    dbg_w64(dyn_so + 384 + 0, 4U);  dbg_w64(dyn_so + 384 + 8, 0x150U);  /* DT_HASH */
+    dbg_w64(dyn_so + 384 + 16, 5U); dbg_w64(dyn_so + 384 + 24, 0x140U); /* DT_STRTAB */
+    dbg_w64(dyn_so + 384 + 32, 6U); dbg_w64(dyn_so + 384 + 40, 0x110U); /* DT_SYMTAB */
+    dbg_w64(dyn_so + 384 + 48, 10U); dbg_w64(dyn_so + 384 + 56, 8U);    /* DT_STRSZ */
+    dbg_w64(dyn_so + 384 + 64, 11U); dbg_w64(dyn_so + 384 + 72, 24U);   /* DT_SYMENT */
+    dbg_w64(dyn_so + 384 + 80, 0U);  dbg_w64(dyn_so + 384 + 88, 0U);    /* DT_NULL */
+
+    CHECK(dbg_elf_parse(dyn_so, sizeof(dyn_so), &parsed));
+    CHECK(parsed.sym_count == 1U);
+    found = dbg_elf_find_sym_addr(&parsed, 0x100U, &off);
+    CHECK(found != NULL && strcmp(found->name, "pfn") == 0 && off == 0U);
+    dbg_elf_free(&parsed);
+
+    /* Malformed ELF64 overflow regression: DT_SYMENT * nchain wrap-around and PT_LOAD offset wrap. */
+    uint8_t bad_so[512];
+    uint8_t probe[8];
+
+    memcpy(bad_so, dyn_so, sizeof(bad_so));
+    dbg_w32(bad_so + 0x154, 4U); /* nchain = 4 */
+    dbg_w64(bad_so + 384 + 72, UINT64_C(0x4000000000000008)); /* 4 * syment wraps to 32 */
+    CHECK(dbg_elf_parse(bad_so, sizeof(bad_so), &parsed));
+    CHECK(parsed.sym_count == 0U);
+    dbg_elf_free(&parsed);
+
+    memcpy(bad_so, dyn_so, sizeof(bad_so));
+    dbg_w64(bad_so + 64 + 8, UINT64_MAX - 15U); /* ph->offset wrap-around */
+    dbg_w64(bad_so + 64 + 16, UINT64_C(0x1000));
+    dbg_w64(bad_so + 64 + 32, 64U);
+    CHECK(dbg_elf_parse(bad_so, sizeof(bad_so), &parsed));
+    CHECK(!dbg_elf_read_vaddr(&parsed, UINT64_C(0x1010), probe, 4U));
+    dbg_elf_free(&parsed);
+    return true;
+}
+
+int main(void)
+{
+    if (!test_rv64_disas_and_next_pc()) {
+        return 1;
+    }
+    if (!test_zero_offset_dyn_symbol_lookup()) {
+        return 1;
+    }
+    if (!test_readelf_objdump_and_core_mdb()) {
+        return 1;
+    }
+    if (!test_strace_engine()) {
+        return 1;
+    }
+    if (!test_mdb_live_breakpoints_and_singlestep()) {
+        return 1;
+    }
+    printf("posix_dbg_utils_test: PASS\n");
+    return 0;
+}

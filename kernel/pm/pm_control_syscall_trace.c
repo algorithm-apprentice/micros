@@ -28,6 +28,7 @@ static enum micros_syscall_abi_result translate_user_spans(
     size_t total_len,
     uint32_t required_perm,
     bool reject_shared_cow_write,
+    bool allow_private_rx_write,
     struct trace_user_span spans[2],
     size_t *span_count_out,
     bool *hit_exec_out
@@ -71,6 +72,7 @@ static enum micros_syscall_abi_result translate_user_spans(
         uint32_t permissions = 0;
         size_t contiguous = 0;
         size_t chunk;
+        bool rx_override = false;
         enum micros_user_address_space_error error;
 
         if (count >= 2) {
@@ -90,9 +92,32 @@ static enum micros_syscall_abi_result translate_user_spans(
             return MICROS_SYSCALL_ABI_STATE;
         }
         if ((permissions & required_perm) != required_perm) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            if (
+                allow_private_rx_write
+                && (permissions & (MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE))
+                    == (MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE)
+            ) {
+                rx_override = true;
+            } else {
+                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            }
         }
-        if (reject_shared_cow_write && runtime->ownership != NULL) {
+        if (rx_override) {
+            struct micros_frame_owner owner;
+            uint64_t page_pa = physical_address & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
+
+            if (
+                runtime->ownership == NULL
+                || micros_frame_ownership_lookup(runtime->ownership, page_pa, &owner)
+                    != MICROS_FRAME_OWNERSHIP_OK
+                || (owner.kind != MICROS_FRAME_OWNER_PROCESS_USER
+                    && owner.kind != MICROS_FRAME_OWNER_VM_WIRED)
+                || owner.slot != process.slot
+                || owner.generation != process.generation
+            ) {
+                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            }
+        } else if (reject_shared_cow_write && runtime->ownership != NULL) {
             struct micros_frame_owner owner;
             uint64_t page_pa = physical_address & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
 
@@ -198,7 +223,7 @@ static enum micros_syscall_return handle_rusage_read(
 
     span_res = translate_user_spans(
         runtime, runtime->context->process, request->output_address,
-        sizeof(snapshot), MICROS_SV39_PERMISSION_WRITE, false,
+        sizeof(snapshot), MICROS_SV39_PERMISSION_WRITE, false, false,
         pm_spans, &pm_span_count, NULL
     );
     if (span_res != MICROS_SYSCALL_ABI_OK) {
@@ -238,7 +263,7 @@ static enum micros_syscall_return handle_trace_regs(
         runtime, runtime->context->process, request->output_address,
         sizeof(struct micros_user_context),
         write ? MICROS_SV39_PERMISSION_READ : MICROS_SV39_PERMISSION_WRITE,
-        false, pm_spans, &pm_span_count, NULL
+        false, false, pm_spans, &pm_span_count, NULL
     );
     if (span_res != MICROS_SYSCALL_ABI_OK) {
         return micros_pm_control_syscall_return_result(runtime, span_res);
@@ -278,44 +303,66 @@ static enum micros_syscall_return handle_trace_mem(
     const struct micros_pm_control_request *request
 )
 {
-    bool write = request->trace_write != 0;
+    uint32_t mode = request->trace_write;
+    bool write = mode != MICROS_PM_TRACE_MEM_READ;
+    bool allow_rx = mode == MICROS_PM_TRACE_MEM_WRITE_TEXT;
+    struct micros_smp_quiesce_set qset;
+    enum micros_smp_quiesce_result qres = MICROS_SMP_QUIESCE_NOT_NEEDED;
     struct micros_pm_control_trace_mem_plan plan;
     struct trace_user_span pm_spans[2];
     struct trace_user_span target_spans[2];
     size_t pm_count = 0;
     size_t target_count = 0;
     bool target_exec = false;
-    enum micros_syscall_abi_result span_res;
+    enum micros_syscall_abi_result result = MICROS_SYSCALL_ABI_OK;
     enum micros_pm_control_error err;
 
+    qset.count = 0U;
+    if (write) {
+        qres = micros_smp_quiesce_endpoint_all(
+            runtime->objects,
+            runtime->registry,
+            request->endpoint,
+            runtime->hart,
+            &qset
+        );
+        if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        }
+    }
     err = micros_pm_control_trace_mem_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
-        request->endpoint, write, request->trace_address, request->trace_length, &plan
+        request->endpoint, mode, request->trace_address, request->trace_length, &plan
     );
     if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        result = MICROS_SYSCALL_ABI_ARGUMENT;
+        goto done;
     }
     if (err == MICROS_PM_CONTROL_ERROR_STATE) {
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        result = MICROS_SYSCALL_ABI_STATE;
+        goto done;
     }
     if (err != MICROS_PM_CONTROL_OK) {
+        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+        }
         micros_pm_control_syscall_fail(runtime);
     }
-    span_res = translate_user_spans(
+    result = translate_user_spans(
         runtime, runtime->context->process, request->output_address, plan.length,
         write ? MICROS_SV39_PERMISSION_READ : MICROS_SV39_PERMISSION_WRITE,
-        false, pm_spans, &pm_count, NULL
+        false, false, pm_spans, &pm_count, NULL
     );
-    if (span_res != MICROS_SYSCALL_ABI_OK) {
-        return micros_pm_control_syscall_return_result(runtime, span_res);
+    if (result != MICROS_SYSCALL_ABI_OK) {
+        goto done;
     }
-    span_res = translate_user_spans(
+    result = translate_user_spans(
         runtime, plan.process, plan.target_va, plan.length,
         write ? MICROS_SV39_PERMISSION_WRITE : MICROS_SV39_PERMISSION_READ,
-        write, target_spans, &target_count, &target_exec
+        write, allow_rx, target_spans, &target_count, &target_exec
     );
-    if (span_res != MICROS_SYSCALL_ABI_OK) {
-        return micros_pm_control_syscall_return_result(runtime, span_res);
+    if (result != MICROS_SYSCALL_ABI_OK) {
+        goto done;
     }
     if (write) {
         copy_spans_to_spans(target_spans, target_count, pm_spans, pm_count);
@@ -325,7 +372,11 @@ static enum micros_syscall_return handle_trace_mem(
     } else {
         copy_spans_to_spans(pm_spans, pm_count, target_spans, target_count);
     }
-    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+done:
+    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+        micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+    }
+    return micros_pm_control_syscall_return_result(runtime, result);
 }
 
 static enum micros_syscall_return handle_trace_resume(
@@ -443,7 +494,7 @@ static enum micros_syscall_return handle_query_load(
     }
     abi_res = translate_user_spans(
         runtime, runtime->context->process, request->output_address, sizeof(info),
-        MICROS_SV39_PERMISSION_WRITE, false, spans, &span_count, NULL
+        MICROS_SV39_PERMISSION_WRITE, false, false, spans, &span_count, NULL
     );
     if (abi_res != MICROS_SYSCALL_ABI_OK) {
         return micros_pm_control_syscall_return_result(runtime, abi_res);
@@ -500,7 +551,7 @@ static enum micros_syscall_return handle_system_snapshot(
     }
     abi_res = translate_user_spans(
         runtime, runtime->context->process, request->output_address,
-        sizeof(pm_system_snapshot_scratch), MICROS_SV39_PERMISSION_WRITE, false,
+        sizeof(pm_system_snapshot_scratch), MICROS_SV39_PERMISSION_WRITE, false, false,
         spans, &span_count, NULL
     );
     if (abi_res != MICROS_SYSCALL_ABI_OK) {
@@ -557,6 +608,49 @@ static enum micros_syscall_return handle_set_priority(
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
+static enum micros_syscall_return handle_trace_syscall(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_smp_quiesce_set qset;
+    enum micros_smp_quiesce_result qres;
+    enum micros_pm_control_error err;
+
+    qset.count = 0U;
+    qres = micros_smp_quiesce_endpoint_all(
+        runtime->objects,
+        runtime->registry,
+        request->endpoint,
+        runtime->hart,
+        &qset
+    );
+    if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    err = micros_pm_control_trace_syscall_apply(
+        runtime->state,
+        runtime->objects,
+        runtime->registry,
+        runtime->handoff,
+        request->endpoint,
+        request->trace_write != 0U
+    );
+    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+        micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_trace(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -571,6 +665,8 @@ enum micros_syscall_return micros_pm_control_syscall_handle_trace(
         return handle_trace_mem(runtime, request);
     case MICROS_PM_CONTROL_TRACE_RESUME:
         return handle_trace_resume(runtime, request);
+    case MICROS_PM_CONTROL_TRACE_SYSCALL:
+        return handle_trace_syscall(runtime, request);
     case MICROS_PM_CONTROL_SHUTDOWN:
         return handle_shutdown(runtime, request);
     case MICROS_PM_CONTROL_QUERY_LOAD:

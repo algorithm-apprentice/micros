@@ -2213,7 +2213,7 @@ enum micros_application_client_error micros_application_ptrace(
     enum micros_application_client_error error;
     int32_t service_result;
 
-    if (result == NULL || request > MICROS_PM_PTRACE_SETREGS) {
+    if (result == NULL || request > MICROS_PM_PTRACE_GETEVENTMSG) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     if (uses_regs) {

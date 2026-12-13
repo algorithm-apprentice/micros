@@ -452,15 +452,19 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
                 coordinator, backend, backend_context,
                 &coordinator->table->records[caller.slot], exec_setid, exec_owner
             ) != MICROS_PM_COORDINATOR_OK)
-        /* Phase 8: Kernel EXEC_FINISH revokes old grants, frees staging S, resets thread & resumes. */
+        /* Phase 8: Kernel EXEC_FINISH revokes old grants, frees staging S, resets thread &
+         * either resumes or holds stopped at _start atomically for traced processes. */
         || backend->exec_finish(
             backend_context, caller_endpoint, reservation_token,
-            final_load_token, staging_mapping_generation
+            final_load_token, staging_mapping_generation,
+            pm_ptrace_is_traced(coordinator->table, caller.slot)
         ) != MICROS_SYSCALL_ABI_OK
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     if (pm_ptrace_is_traced(coordinator->table, caller.slot)) {
+        coordinator->table->ext[caller.slot].trace_flags &= MICROS_PM_TRACE_FLAG_SYSGOOD;
+        coordinator->table->ext[caller.slot].trace_event_msg = 0;
         if (
             pm_ptrace_stop_and_notify(
                 coordinator, backend, backend_context, caller,

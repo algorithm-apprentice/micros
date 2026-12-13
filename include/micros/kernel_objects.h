@@ -38,6 +38,10 @@ enum {
 #define MICROS_THREAD_RTS_PAGEFAULT UINT32_C(0x00000040)
 #define MICROS_THREAD_RTS_SIGNAL_STOP UINT32_C(0x00000080)
 #define MICROS_THREAD_RTS_FUTEX UINT32_C(0x00000100)
+#define MICROS_THREAD_TRACE_SYSCALL_ARMED UINT8_C(0x01)
+#define MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP UINT8_C(0x02)
+#define MICROS_THREAD_TRACE_SYSCALL_IN_CALL UINT8_C(0x04)
+#define MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING UINT8_C(0x08)
 #define MICROS_THREAD_RTS_IPC_MASK \
     ( \
         MICROS_THREAD_RTS_IPC_SEND \
@@ -142,6 +146,7 @@ struct micros_thread {
     uint32_t ipc_call_type;
     struct micros_thread_handle ipc_request_receiver;
     bool signal_frame_pending;
+    uint8_t syscall_trace_flags;
     struct micros_pm_signal_delivery signal_delivery;
 };
 

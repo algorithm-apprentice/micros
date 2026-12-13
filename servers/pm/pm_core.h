@@ -318,6 +318,9 @@ struct micros_pm_process_record {
 #define MICROS_PM_TRACE_FLAG_STOP_UNREPORTED UINT8_C(0x02)
 #define MICROS_PM_TRACE_FLAG_FAULT_CLAIMED UINT8_C(0x04)
 #define MICROS_PM_TRACE_FLAG_BYPASS_ONCE UINT8_C(0x08)
+#define MICROS_PM_TRACE_FLAG_SYSGOOD UINT8_C(0x10)
+#define MICROS_PM_TRACE_FLAG_SYSCALL UINT8_C(0x20)
+#define MICROS_PM_TRACE_FLAG_SYSCALL_STOP UINT8_C(0x40)
 
 struct micros_pm_rusage_counts {
     uint64_t utime_ns;
@@ -355,10 +358,11 @@ struct micros_pm_process_ext {
     uint64_t rlim_cpu_cur;
     uint64_t rlim_cpu_max;
     uint64_t rlim_cpu_warn_count;
+    uint64_t trace_event_msg;
 };
 
 _Static_assert(
-    sizeof(struct micros_pm_process_ext) == 248,
+    sizeof(struct micros_pm_process_ext) == 256,
     "PM process ext sidecar must have zero unnamed padding"
 );
 
@@ -398,7 +402,7 @@ _Static_assert(
     "PM process record must remain compact with zero unnamed padding"
 );
 _Static_assert(
-    sizeof(struct micros_pm_table) == 48096,
+    sizeof(struct micros_pm_table) == 48608,
     "PM table size changed unexpectedly"
 );
 

@@ -250,6 +250,7 @@ void micros_pm_control_exec_begin_commit_prevalidated(
 
     kernel_object_clear_thread_ipc_state(thread);
     thread->signal_frame_pending = false;
+    thread->syscall_trace_flags = 0;
     micros_pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
     thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
     thread->sched_event_queued = false;
@@ -283,6 +284,7 @@ enum micros_pm_control_error micros_pm_control_exec_finish_preflight(
     uint64_t reservation_token,
     uint64_t final_load_token,
     uint64_t staging_mapping_generation,
+    bool stop_on_entry,
     struct micros_pm_control_exec_finish_plan *plan
 )
 {
@@ -406,6 +408,7 @@ enum micros_pm_control_error micros_pm_control_exec_finish_preflight(
     candidate.priority = thread->scheduler_priority;
     candidate.quarantine_staging =
         generation_error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+    candidate.stop_on_entry = stop_on_entry;
     candidate.new_context.sp = caller_record->stack_pointer;
     candidate.new_context.sepc = caller_record->entry;
     candidate.new_context.sstatus = new_sstatus;
@@ -444,16 +447,22 @@ void micros_pm_control_exec_finish_commit_prevalidated(
         sizeof(thread->user_context)
     );
     thread->remaining_counter_ticks = thread->quantum_counter_ticks;
-    thread->runtime_flags = 0;
-    thread->ready_linked = true;
-    ++hart->ready_count;
-    thread->ready_next = (struct micros_thread_handle){0, 0};
-    if (micros_pm_control_thread_handle_is_zero(*head)) {
-        *head = plan->caller_thread;
+    if (plan->stop_on_entry) {
+        thread->runtime_flags = MICROS_THREAD_RTS_SIGNAL_STOP;
+        thread->ready_linked = false;
+        thread->ready_next = (struct micros_thread_handle){0, 0};
     } else {
-        objects->threads[tail->slot].ready_next = plan->caller_thread;
+        thread->runtime_flags = 0;
+        thread->ready_linked = true;
+        ++hart->ready_count;
+        thread->ready_next = (struct micros_thread_handle){0, 0};
+        if (micros_pm_control_thread_handle_is_zero(*head)) {
+            *head = plan->caller_thread;
+        } else {
+            objects->threads[tail->slot].ready_next = plan->caller_thread;
+        }
+        *tail = plan->caller_thread;
     }
-    *tail = plan->caller_thread;
 
     state->active_transaction = 0;
     state->reserved_process = (struct micros_process_handle){0, 0};

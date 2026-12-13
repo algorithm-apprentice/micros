@@ -242,7 +242,8 @@ micros_runtime_result_t micros_pm_control_exec_finish(
     uint32_t caller_endpoint,
     uint64_t reservation_token,
     uint64_t final_load_token,
-    uint64_t staging_mapping_generation
+    uint64_t staging_mapping_generation,
+    bool stop_on_entry
 )
 {
     if (
@@ -260,7 +261,7 @@ micros_runtime_result_t micros_pm_control_exec_finish(
         reservation_token,
         final_load_token,
         staging_mapping_generation,
-        0,
+        stop_on_entry ? 1U : 0U,
         0,
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
@@ -485,7 +486,7 @@ micros_runtime_result_t micros_pm_control_trace_regs(
 
 micros_runtime_result_t micros_pm_control_trace_mem(
     uint32_t endpoint,
-    bool write,
+    uint32_t mode,
     uint64_t target_va,
     void *buffer,
     uint32_t length
@@ -494,6 +495,7 @@ micros_runtime_result_t micros_pm_control_trace_mem(
     if (
         endpoint == MICROS_ENDPOINT_NONE
         || endpoint == MICROS_ENDPOINT_ANY
+        || mode > MICROS_PM_TRACE_MEM_WRITE_TEXT
         || target_va == 0
         || buffer == NULL
         || length == 0
@@ -504,7 +506,7 @@ micros_runtime_result_t micros_pm_control_trace_mem(
     return micros_runtime_raw_syscall(
         MICROS_PM_CONTROL_TRACE_MEM,
         endpoint,
-        write ? 1U : 0U,
+        mode,
         target_va,
         (uint64_t)(uintptr_t)buffer,
         length,
@@ -522,6 +524,26 @@ micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint)
         MICROS_PM_CONTROL_TRACE_RESUME,
         endpoint,
         0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_trace_syscall(
+    uint32_t endpoint,
+    bool enable
+)
+{
+    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_TRACE_SYSCALL,
+        endpoint,
+        enable ? 1U : 0U,
         0,
         0,
         0,

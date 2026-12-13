@@ -301,6 +301,14 @@ enum micros_pm_coordinator_error pm_ptrace_stop_and_notify(
     bool target_is_pm_caller
 );
 
+enum micros_pm_coordinator_error pm_ptrace_stop_syscall(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    uint64_t event_msg
+);
+
 enum micros_pm_coordinator_error pm_ptrace_on_tracer_exit(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

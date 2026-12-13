@@ -505,12 +505,40 @@ def run_boot(args, disk, *, boot_number):
                 "( ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK ) && wc -c /tmp/ulim.bin && rm /tmp/ulim.bin",
                 ("N2_FSIZE_OK", "512 /tmp/ulim.bin"),
             ),
+            (
+                "readelf -h -l -s /bin/dbgutils | awk '/Machine:.*RISC-V/{m=1} /EXEC/{e=1} /LOAD/{l=1} /_start/{s=1} END{print \"RE1=\" m e l s}'",
+                ("RE1=1111",),
+            ),
+            (
+                "objdump -d /persist/libplug.so | awk '/<pfn>:/{f=1} /(addi|add|mul|ret|jalr|c\\.)/{i=1} END{print \"OD1=\" f i}'",
+                ("OD1=11",),
+            ),
+            (
+                "strace -e write -o /tmp/st1.log /bin/echo STRACE_N3_OK && grep -q 'VFS:WRITE.*STRACE_N3_OK' /tmp/st1.log && rm /tmp/st1.log && echo ST1_OK",
+                ("STRACE_N3_OK", "ST1_OK"),
+            ),
+            (
+                "strace -c /bin/true 2>&1 | grep -q 'total' && echo STC1_OK",
+                ("STC1_OK",),
+            ),
+            (
+                "mdb -b -ex 'b _start' -ex run -ex regs -ex si -ex disas -ex c /bin/true | awk '/Breakpoint 1 hit/{b=1} /sepc.*<_start>/{r=1} /Stopped \\(signal 5\\)/{s=1} /exited with status 0/{e=1} END{print \"MDB1=\" b r s e}'",
+                ("MDB1=1111",),
+            ),
+            (
+                "( cd /tmp && ulimit -c 64 && sh -c 'kill -SEGV $$' ) 2>/dev/null; readelf -n /tmp/core | grep -q 'PRSTATUS:.*signal=11' && echo CR1_OK",
+                ("CR1_OK",),
+            ),
+            (
+                "mdb -b -ex regs -ex bt -ex disas /bin/sh /tmp/core | awk '/Core dump loaded:/{c=1} /sepc/{r=1} /#0 /{b=1} END{print \"CORE1=\" c r b}' && rm /tmp/core",
+                ("CORE1=111",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("157",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "320 3 RUN ps")),
+            ("ls /bin | wc -l", ("162",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "341 3 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -879,12 +907,40 @@ def run_boot(args, disk, *, boot_number):
                 "( ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK ) && wc -c /tmp/ulim.bin && rm /tmp/ulim.bin",
                 ("N2_FSIZE_OK", "512 /tmp/ulim.bin"),
             ),
+            (
+                "readelf -h -l -s /persist/libplug.so | awk '/DYN/{d=1} /DYNAMIC/{y=1} /pfn/{p=1} END{print \"RE2=\" d y p}'",
+                ("RE2=111",),
+            ),
+            (
+                "objdump -d -t /persist/libfplug.so | awk '/<fplug>:/{f=1} /(sd|ld|addi|jal|ret|c\\.)/{i=1} END{print \"OD2=\" f i}'",
+                ("OD2=11",),
+            ),
+            (
+                "strace -e open -o /tmp/st2.log /bin/cat /etc/hostname && grep -q 'VFS:OPEN(\"/etc/hostname\"' /tmp/st2.log && rm /tmp/st2.log && echo ST2_OK",
+                ("micros", "ST2_OK"),
+            ),
+            (
+                "strace -c /bin/true 2>&1 | grep -q 'total' && echo STC2_OK",
+                ("STC2_OK",),
+            ),
+            (
+                "mdb -b -ex start -ex 'x/2i $pc' -ex si -ex 'set $a0 = 0' -ex c /bin/true | awk '/Stopped \\(signal 5\\)/{s++} /exited with status 0/{e=1} END{print \"MDB2=\" (s>=2) e}'",
+                ("MDB2=11",),
+            ),
+            (
+                "( cd /tmp && ulimit -c 64 && sh -c 'kill -ABRT $$' ) 2>/dev/null; readelf -n /tmp/core | grep -q 'PRSTATUS:.*signal=6' && echo CR2_OK",
+                ("CR2_OK",),
+            ),
+            (
+                "mdb -b -ex regs -ex bt -ex 'x/1xg $sp' /bin/sh /tmp/core | awk '/Core dump loaded:/{c=1} /sepc/{r=1} /#0 /{b=1} END{print \"CORE2=\" c r b}' && rm /tmp/core",
+                ("CORE2=111",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("157",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "320 3 RUN ps")),
+            ("ls /bin | wc -l", ("162",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "341 3 RUN ps")),
             ("exit", (PASS,)),
         )
 

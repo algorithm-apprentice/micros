@@ -3739,6 +3739,16 @@ if(MICROS_BUILD_HOST_TESTS)
         target_link_libraries(posix_ssh_utils_test PRIVATE crypt)
     endif()
     add_executable(
+        posix_dbg_utils_test
+        tests/host/posix_dbg_utils_test.c
+        user/posix_dbg_utils/dbg_main.c
+        user/posix_dbg_utils/dbg_rv64_disas.c
+        user/posix_dbg_utils/dbg_elf.c
+        user/posix_dbg_utils/dbg_strace.c
+        user/posix_dbg_utils/dbg_mdb.c
+    )
+    target_compile_definitions(posix_dbg_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
+    add_executable(
         posix_conformance_workload_test
         tests/qemu/posix_conformance_workload.c
     )
@@ -4013,6 +4023,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_net_utils_test
             posix_tls_utils_test
             posix_ssh_utils_test
+            posix_dbg_utils_test
             posix_conformance_workload_test
             pm_service_request_test
             init_shell_user_test
@@ -4096,6 +4107,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-net-utils COMMAND posix_net_utils_test)
     add_test(NAME posix-tls-utils COMMAND posix_tls_utils_test)
     add_test(NAME posix-ssh-utils COMMAND posix_ssh_utils_test)
+    add_test(NAME posix-dbg-utils COMMAND posix_dbg_utils_test)
     add_test(NAME posix-conformance-workload COMMAND posix_conformance_workload_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
     add_test(NAME init-shell-user COMMAND init_shell_user_test)
@@ -4159,6 +4171,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_net_utils_test
         posix_tls_utils_test
         posix_ssh_utils_test
+        posix_dbg_utils_test
         posix_conformance_workload_test
         pm_service_request_test
         init_shell_user_test
@@ -4221,6 +4234,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_net_utils_test
         posix_tls_utils_test
         posix_ssh_utils_test
+        posix_dbg_utils_test
         posix_conformance_workload_test
         pm_service_request_test
         init_shell_user_test
@@ -4976,6 +4990,16 @@ if(
                 PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:C>:-O2>"
             )
             micros_add_posix_application(
+                micros_posix_dbg_utils
+                dbgutils
+                user/posix_dbg_utils/dbg_main.c
+                user/posix_dbg_utils/dbg_rv64_disas.c
+                user/posix_dbg_utils/dbg_elf.c
+                user/posix_dbg_utils/dbg_strace.c
+                user/posix_dbg_utils/dbg_mdb.c
+            )
+            target_compile_options(micros_posix_dbg_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
                 micros_service_ctl
                 service
                 user/service/service_main.c
@@ -5243,6 +5267,7 @@ if(
                     --add-elf "/bin/tutils=$<TARGET_FILE:micros_posix_tool_utils>"
                     --add-elf "/bin/autils=$<TARGET_FILE:micros_posix_auth_utils>"
                     --add-elf "/bin/sshutils=$<TARGET_FILE:micros_posix_ssh_utils>"
+                    --add-elf "/bin/dbgutils=$<TARGET_FILE:micros_posix_dbg_utils>"
                     --add-elf "/sbin/service=$<TARGET_FILE:micros_service_ctl>"
                     --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
@@ -5252,6 +5277,7 @@ if(
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
+                    --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"
                     --set-mode "/var/spool/cron/crontabs=1777"
@@ -5280,6 +5306,7 @@ if(
                     micros_posix_tool_utils
                     micros_posix_auth_utils
                     micros_posix_ssh_utils
+                    micros_posix_dbg_utils
                     micros_service_ctl
                     micros_posix_c17
                     micros_c17_crt0

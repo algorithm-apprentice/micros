@@ -634,6 +634,8 @@ static enum micros_syscall_abi_result handle_thread_create(
         return MICROS_SYSCALL_ABI_STATE;
     }
     clear_futex_interrupt_pending(new_thread);
+    context->objects->threads[new_thread.slot].syscall_trace_flags =
+        (uint8_t)(caller_thread->syscall_trace_flags & MICROS_THREAD_TRACE_SYSCALL_ARMED);
     token = micros_thread_token_encode(new_thread.slot, new_thread.generation);
     if (req->output_address != 0U) {
         (void)copy_to_user_small(

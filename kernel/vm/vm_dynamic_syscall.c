@@ -1378,7 +1378,11 @@ bool micros_vm_dynamic_enqueue_pm_fault(
         return false;
     }
     if (vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE) {
-        if (process->live_thread_count <= 1U) {
+        if (
+            cause_code == MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+            || cause_code == MICROS_FAULT_CAUSE_SYSCALL_EXIT
+            || process->live_thread_count <= 1U
+        ) {
             return false;
         }
         if (

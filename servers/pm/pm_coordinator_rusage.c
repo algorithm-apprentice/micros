@@ -664,7 +664,7 @@ bool pm_core_dump_try_write(
         }
         if (want > 0
             && backend->trace_mem(
-                   backend_context, endpoint, false, aligned_sp,
+                   backend_context, endpoint, MICROS_PM_TRACE_MEM_READ, aligned_sp,
                    buf + stack_off_cand, (uint32_t)want
                ) == MICROS_SYSCALL_ABI_OK) {
             phnum = 2;

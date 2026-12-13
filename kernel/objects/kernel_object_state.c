@@ -79,6 +79,7 @@ void kernel_object_clear_thread_scheduler_metadata(
     thread->ready_next.slot = 0;
     thread->ready_next.generation = 0;
     thread->signal_frame_pending = false;
+    thread->syscall_trace_flags = 0;
     clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
 }
 
@@ -123,6 +124,7 @@ bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread
         && kernel_object_thread_scheduler_metadata_is_zero(thread)
         && micros_thread_ipc_state_is_clear(thread)
         && !thread->signal_frame_pending
+        && thread->syscall_trace_flags == 0
         && bytes_are_zero(&thread->signal_delivery, sizeof(thread->signal_delivery));
 }
 
