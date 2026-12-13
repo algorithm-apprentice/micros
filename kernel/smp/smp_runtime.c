@@ -7,6 +7,7 @@
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/perf/perf_runtime.h"
 #include "kernel/platform/plic.h"
 #include "kernel/scheduler/scheduler_runtime_internal.h"
 #include "kernel/thread/thread_control_core.h"
@@ -531,6 +532,7 @@ void micros_smp_tlb_shootdown_all(void)
         self != NULL ? self->hardware_id : 0U
     );
     if (other_mask != 0U) {
+        micros_perf_runtime_record_tlb_shootdown(self);
         (void)sbi_remote_sfence_vma(other_mask, 0U, 0U, UINT64_MAX);
     }
 }
@@ -549,6 +551,7 @@ void micros_smp_tlb_shootdown_page(uint64_t virtual_address)
         self != NULL ? self->hardware_id : 0U
     );
     if (other_mask != 0U) {
+        micros_perf_runtime_record_tlb_shootdown(self);
         (void)sbi_remote_sfence_vma(
             other_mask,
             0U,

@@ -3,6 +3,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/perf/perf_core.h"
 #include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/smp/smp_runtime.h"
@@ -84,6 +85,10 @@ enum micros_scheduler_error micros_scheduler_initialize(
             micros_load_accounting_runtime_state(),
             boot_counter,
             MICROS_LOAD_SAMPLE_INTERVAL_TICKS
+        );
+        micros_perf_initialize(
+            micros_perf_runtime_state(),
+            boot_counter
         );
     }
     runtime->scheduler_preemption_interval = preemption_interval;

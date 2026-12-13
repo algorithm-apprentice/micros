@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "kernel/boot/bootstrap_runtime.h"
+#include "kernel/perf/perf_runtime.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "micros/panic.h"
 #include "micros/scheduler.h"
@@ -54,6 +55,7 @@ void trap_handle_user_ecall(
 {
     struct micros_thread_handle caller_thread = hart->current_thread;
 
+    micros_perf_runtime_record_syscall(hart, frame->a7);
     trap_test_hooks_before_ecall(hart, frame);
     enum micros_syscall_return syscall_return =
         micros_syscall_handle_user_ecall(hart, frame);

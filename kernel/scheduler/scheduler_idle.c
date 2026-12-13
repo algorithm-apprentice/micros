@@ -5,6 +5,7 @@
 #include "micros/panic.h"
 #include "micros/timer.h"
 #include "kernel/diagnostic/diagnostic_history.h"
+#include "kernel/perf/perf_runtime.h"
 #include "kernel/smp/smp_runtime.h"
 
 static void preflight_idle_selection(
@@ -149,6 +150,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
     MICROS_OBJ02_RETURN_END(plan.selected);
     prepare_idle_timer_accounting(runtime, hart, &accounting);
     micros_scheduler_apply_return_plan(objects, &plan);
+    micros_perf_runtime_record_thread_enter(hart, plan.selected);
     scheduler_runtime_enter_selected_thread(
         runtime,
         hart,

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/perf.h"
+
 enum {
     FAULT_CAUSE_INST_PAGE = 12,
     FAULT_CAUSE_LOAD_PAGE = 13,
@@ -230,6 +232,11 @@ static bool materialize_page(
             if (!was_mapped) {
                 ++store->tables[tbl].leaf_count;
             }
+            if (allocated) {
+                ++store->stat_cow_splits;
+            } else {
+                ++store->stat_cow_promotions;
+            }
             return true;
         }
         if (was_mapped) {
@@ -288,6 +295,7 @@ static bool materialize_page(
                 return false;
             }
             ++store->tables[tbl].leaf_count;
+            ++store->stat_shared_fault_pages;
             return true;
         }
         if (
@@ -345,6 +353,7 @@ static bool materialize_page(
             return false;
         }
         ++store->tables[tbl].leaf_count;
+        ++store->stat_shared_fault_pages;
         return true;
     }
 
@@ -377,6 +386,7 @@ static bool materialize_page(
         return false;
     }
     ++store->tables[tbl].leaf_count;
+    ++store->stat_demand_zero_pages;
     return true;
 }
 
@@ -1138,6 +1148,7 @@ static enum micros_vm_user_result handle_populate_page(
         if (mapped) {
             ++store->tables[tbl].leaf_count;
         }
+        ++store->stat_file_fault_pages;
         return MICROS_VM_USER_RESULT_OK;
     }
 
@@ -1184,6 +1195,7 @@ static enum micros_vm_user_result handle_populate_page(
     if (mapped) {
         ++store->tables[tbl].leaf_count;
     }
+    ++store->stat_file_fault_pages;
     return MICROS_VM_USER_RESULT_OK;
 }
 
@@ -1374,6 +1386,62 @@ static enum micros_vm_user_result handle_authorize_shared(
     return MICROS_VM_USER_RESULT_OK;
 }
 
+static enum micros_vm_user_result handle_query_stats(
+    const struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t source,
+    const struct micros_vm_user_request *req
+)
+{
+    struct micros_vm_stats_snapshot snap;
+
+    if (backend->is_vfs_endpoint == NULL || !backend->is_vfs_endpoint(context, source)) {
+        return MICROS_VM_USER_RESULT_CALLER;
+    }
+    if (
+        req->reserved == 0U
+        || req->reserved == MICROS_GRANT_NONE
+        || req->prot != MICROS_VM_STATS_SNAPSHOT_SIZE
+    ) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (backend->copy_to_grant == NULL) {
+        return MICROS_VM_USER_RESULT_STATE;
+    }
+    snap = (struct micros_vm_stats_snapshot){0};
+    snap.version = MICROS_VM_STATS_VERSION;
+    snap.size = MICROS_VM_STATS_SNAPSHOT_SIZE;
+    if (backend->query_frame_stats != NULL) {
+        backend->query_frame_stats(
+            context,
+            &snap.total_frames,
+            &snap.free_frames,
+            &snap.wired_frames,
+            &snap.dynamic_wired_frames,
+            &snap.dynamic_table_frames
+        );
+    }
+    snap.active_regions = store->used_regions;
+    snap.resident_dynamic_pages = store->used_pages;
+    snap.shared_objects = store->used_objects;
+    snap.shared_object_pages = store->used_object_pages;
+    snap.mmap_calls = store->stat_mmap_calls;
+    snap.munmap_calls = store->stat_munmap_calls;
+    snap.mprotect_calls = store->stat_mprotect_calls;
+    snap.page_faults = store->stat_page_faults;
+    snap.demand_zero_pages = store->stat_demand_zero_pages;
+    snap.cow_splits = store->stat_cow_splits;
+    snap.cow_promotions = store->stat_cow_promotions;
+    snap.file_fault_pages = store->stat_file_fault_pages;
+    snap.shared_fault_pages = store->stat_shared_fault_pages;
+    snap.fault_kills = store->stat_fault_kills;
+    if (!backend->copy_to_grant(context, source, req->reserved, &snap, sizeof(snap))) {
+        return MICROS_VM_USER_RESULT_ACCESS;
+    }
+    return MICROS_VM_USER_RESULT_OK;
+}
+
 void micros_vm_dynamic_handle_user_message(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
@@ -1397,6 +1465,11 @@ void micros_vm_dynamic_handle_user_message(
         micros_vm_user_encode_reply(decoded.type, result, 0, reply);
         return;
     }
+    if (decoded.type == MICROS_VM_MESSAGE_QUERY_STATS) {
+        result = handle_query_stats(store, backend, context, request->source, &decoded);
+        micros_vm_user_encode_reply(decoded.type, result, 0, reply);
+        return;
+    }
     if (decoded.type == MICROS_VM_MESSAGE_POPULATE_PAGE) {
         bool from_vfs = backend->is_vfs_endpoint != NULL
             && backend->is_vfs_endpoint(context, request->source);
@@ -1410,10 +1483,19 @@ void micros_vm_dynamic_handle_user_message(
     }
     if (decoded.type == MICROS_VM_MESSAGE_MMAP) {
         result = handle_mmap(store, backend, context, request->source, slot, &decoded, &mapped_address);
+        if (result == MICROS_VM_USER_RESULT_OK) {
+            ++store->stat_mmap_calls;
+        }
     } else if (decoded.type == MICROS_VM_MESSAGE_MUNMAP) {
         result = handle_munmap(store, backend, context, request->source, slot, &decoded);
+        if (result == MICROS_VM_USER_RESULT_OK) {
+            ++store->stat_munmap_calls;
+        }
     } else if (decoded.type == MICROS_VM_MESSAGE_MPROTECT) {
         result = handle_mprotect(store, backend, context, request->source, slot, &decoded);
+        if (result == MICROS_VM_USER_RESULT_OK) {
+            ++store->stat_mprotect_calls;
+        }
     } else if (decoded.type == MICROS_VM_MESSAGE_MLOCK) {
         result = handle_mlock_or_munlock(store, backend, context, request->source, slot, &decoded, true);
     } else if (decoded.type == MICROS_VM_MESSAGE_MUNLOCK) {
@@ -1449,13 +1531,16 @@ bool micros_vm_dynamic_handle_page_fault(
     ) {
         return false;
     }
+    ++store->stat_page_faults;
     if (!backend->resolve_application(context, fault->endpoint, &slot)) {
+        ++store->stat_fault_kills;
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
             == MICROS_SYSCALL_ABI_OK;
     }
     page_va = fault->fault_address & ~(uint64_t)(MICROS_VM_DYNAMIC_PAGE_SIZE - 1U);
     reg = micros_vm_region_find_containing(store, slot, page_va);
     if (reg == MICROS_VM_NODE_NONE || !fault_allowed_by_prot(fault->cause, store->regions[reg].prot)) {
+        ++store->stat_fault_kills;
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
             == MICROS_SYSCALL_ABI_OK;
     }
@@ -1463,6 +1548,7 @@ bool micros_vm_dynamic_handle_page_fault(
         store, backend, context, fault->endpoint, slot, reg, page_va,
         store->regions[reg].prot, fault->cause == FAULT_CAUSE_STORE_PAGE
     )) {
+        ++store->stat_fault_kills;
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
             == MICROS_SYSCALL_ABI_OK;
     }

@@ -605,6 +605,148 @@ static void handle_query_load(
     write_u64_le(&response->payload[24], info.sample_count);
 }
 
+static union {
+    struct micros_perf_snapshot snap;
+    struct micros_perf_sample_batch batch;
+} sched_perf_buf;
+
+static void handle_perf_query(
+    const struct micros_sched_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+)
+{
+    micros_grant_t grant;
+    uint32_t size;
+    int64_t status;
+
+    if (
+        read_u32_le(&request->payload[4]) != 0U
+        || !sched_bytes_are_zero(&request->payload[16], 32U)
+    ) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_QUERY, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    size = read_u32_le(&request->payload[12]);
+    if (grant == 0U || grant == MICROS_GRANT_NONE || size != MICROS_PERF_SNAPSHOT_SIZE) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_QUERY, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    if (backend->perf_query == NULL || backend->grant_copy_to == NULL) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_QUERY, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    status = backend->perf_query(backend->context, &sched_perf_buf.snap);
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(
+            response, MICROS_SCHED_MESSAGE_PERF_QUERY, map_kernel_result(status), NULL
+        );
+        return;
+    }
+    status = backend->grant_copy_to(
+        backend->context, request->source, grant,
+        &sched_perf_buf.snap, sizeof(sched_perf_buf.snap)
+    );
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_QUERY, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    format_reply(response, MICROS_SCHED_MESSAGE_PERF_QUERY, MICROS_SCHED_RESULT_OK, NULL);
+}
+
+static void handle_perf_control(
+    const struct micros_sched_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+)
+{
+    uint32_t op;
+    uint32_t period_ticks;
+    uint32_t flags;
+    micros_endpoint_t target_endpoint;
+    int64_t status;
+
+    if (!sched_bytes_are_zero(&request->payload[20], 28U)) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_CONTROL, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    op = read_u32_le(&request->payload[4]);
+    period_ticks = read_u32_le(&request->payload[8]);
+    flags = read_u32_le(&request->payload[12]);
+    target_endpoint = (micros_endpoint_t)read_u32_le(&request->payload[16]);
+    if (op < MICROS_PERF_CTL_START || op > MICROS_PERF_CTL_RESET) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_CONTROL, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    if (backend->perf_control == NULL) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_CONTROL, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    status = backend->perf_control(
+        backend->context, op, period_ticks, flags, target_endpoint
+    );
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(
+            response, MICROS_SCHED_MESSAGE_PERF_CONTROL, map_kernel_result(status), NULL
+        );
+        return;
+    }
+    format_reply(response, MICROS_SCHED_MESSAGE_PERF_CONTROL, MICROS_SCHED_RESULT_OK, NULL);
+}
+
+static void handle_perf_drain(
+    const struct micros_sched_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+)
+{
+    uint32_t max_samples;
+    micros_grant_t grant;
+    uint32_t size;
+    int64_t status;
+
+    if (!sched_bytes_are_zero(&request->payload[16], 32U)) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_DRAIN, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    max_samples = read_u32_le(&request->payload[4]);
+    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    size = read_u32_le(&request->payload[12]);
+    if (
+        max_samples == 0U
+        || max_samples > MICROS_PERF_DRAIN_MAX
+        || grant == 0U
+        || grant == MICROS_GRANT_NONE
+        || size != MICROS_PERF_SAMPLE_BATCH_SIZE
+    ) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_DRAIN, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    if (backend->perf_drain == NULL || backend->grant_copy_to == NULL) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_DRAIN, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    status = backend->perf_drain(backend->context, &sched_perf_buf.batch, max_samples);
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(
+            response, MICROS_SCHED_MESSAGE_PERF_DRAIN, map_kernel_result(status), NULL
+        );
+        return;
+    }
+    status = backend->grant_copy_to(
+        backend->context, request->source, grant,
+        &sched_perf_buf.batch, sizeof(sched_perf_buf.batch)
+    );
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(response, MICROS_SCHED_MESSAGE_PERF_DRAIN, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    format_reply(response, MICROS_SCHED_MESSAGE_PERF_DRAIN, MICROS_SCHED_RESULT_OK, NULL);
+    write_u32_le(&response->payload[16], sched_perf_buf.batch.count);
+    write_u32_le(&response->payload[20], sched_perf_buf.batch.remaining);
+}
+
 void micros_sched_handle_request(
     struct micros_sched_state *state,
     const struct micros_sched_backend *backend,
@@ -667,6 +809,15 @@ void micros_sched_handle_request(
         break;
     case MICROS_SCHED_MESSAGE_QUERY_LOAD:
         handle_query_load(backend, request, response);
+        break;
+    case MICROS_SCHED_MESSAGE_PERF_QUERY:
+        handle_perf_query(backend, request, response);
+        break;
+    case MICROS_SCHED_MESSAGE_PERF_CONTROL:
+        handle_perf_control(backend, request, response);
+        break;
+    case MICROS_SCHED_MESSAGE_PERF_DRAIN:
+        handle_perf_drain(backend, request, response);
         break;
     default:
         format_reply(

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #ifndef MICROS_HOST_TEST
 #include <sys/ptrace.h>
@@ -725,6 +726,146 @@ const struct dbg_target_ops *dbg_live_target_ops(void)
     return &g_live_ops;
 }
 
+static char *live_perf_read_proc(void *ctx, const char *path)
+{
+    size_t len = 0U;
+    uint8_t *raw;
+    char *text;
+
+    (void)ctx;
+    raw = dbg_read_file(path, &len);
+    if (raw == NULL) {
+        return NULL;
+    }
+    text = (char *)realloc(raw, len + 1U);
+    if (text == NULL) {
+        free(raw);
+        return NULL;
+    }
+    text[len] = '\0';
+    return text;
+}
+
+static int live_perf_write_proc(void *ctx, const char *path, const char *data, size_t len)
+{
+    int fd;
+    size_t off = 0U;
+
+    (void)ctx;
+    fd = open(path, O_WRONLY);
+    if (fd < 0) {
+        return -1;
+    }
+    while (off < len) {
+        ssize_t n = write(fd, data + off, len - off);
+
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            int saved = errno;
+
+            close(fd);
+            errno = saved;
+            return -1;
+        }
+        if (n == 0) {
+            close(fd);
+            errno = EIO;
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    close(fd);
+    return 0;
+}
+
+static int live_perf_sleep_ms(void *ctx, unsigned ms)
+{
+    struct timespec ts;
+
+    (void)ctx;
+    ts.tv_sec = (time_t)(ms / 1000U);
+    ts.tv_nsec = (long)((ms % 1000U) * 1000000UL);
+    while (nanosleep(&ts, &ts) < 0) {
+        if (errno != EINTR) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int live_perf_run_cmd(
+    void *ctx,
+    char *const argv[],
+    int (*on_poll)(void *poll_ctx),
+    void *poll_ctx,
+    int *exit_status_out
+)
+{
+    pid_t pid = fork();
+
+    if (pid < 0) {
+        return -1;
+    }
+    if (pid == 0) {
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    for (;;) {
+        int st = 0;
+        pid_t r = waitpid(pid, &st, on_poll != NULL ? WNOHANG : 0);
+
+        if (r < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (r == pid) {
+            if (exit_status_out != NULL) {
+                if (WIFEXITED(st)) {
+                    *exit_status_out = WEXITSTATUS(st);
+                } else if (WIFSIGNALED(st)) {
+                    *exit_status_out = 128 + WTERMSIG(st);
+                } else {
+                    *exit_status_out = 1;
+                }
+            }
+            return 0;
+        }
+        if (on_poll != NULL) {
+            (void)on_poll(poll_ctx);
+        }
+        (void)live_perf_sleep_ms(ctx, 20U);
+    }
+}
+
+static uint64_t live_perf_now_ns(void *ctx)
+{
+    struct timespec ts;
+
+    (void)ctx;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0U;
+    }
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+
+static const struct dbg_perf_ops g_live_perf_ops = {
+    .ctx = NULL,
+    .read_proc = live_perf_read_proc,
+    .write_proc = live_perf_write_proc,
+    .sleep_ms = live_perf_sleep_ms,
+    .run_cmd = live_perf_run_cmd,
+    .now_ns = live_perf_now_ns,
+};
+
+const struct dbg_perf_ops *dbg_live_perf_ops(void)
+{
+    return &g_live_perf_ops;
+}
+
 static const char *base_name(const char *p)
 {
     const char *s = strrchr(p, '/');
@@ -738,7 +879,7 @@ int main(int argc, char **argv)
 
     if (strcmp(cmd, "dbgutils") == 0) {
         if (argc < 2) {
-            fprintf(stderr, "usage: dbgutils <strace|readelf|objdump|mdb> [args...]\n");
+            fprintf(stderr, "usage: dbgutils <strace|readelf|objdump|mdb|perf|vmstat> [args...]\n");
             return 2;
         }
         ++argv;
@@ -757,11 +898,22 @@ int main(int argc, char **argv)
     if (strcmp(cmd, "mdb") == 0) {
         return dbg_cmd_mdb(argc, argv);
     }
+    if (strcmp(cmd, "perf") == 0) {
+        return dbg_cmd_perf(argc, argv);
+    }
+    if (strcmp(cmd, "vmstat") == 0) {
+        return dbg_cmd_vmstat(argc, argv);
+    }
     fprintf(stderr, "dbgutils: unknown applet '%s'\n", cmd);
     return 127;
 }
 #else
 const struct dbg_target_ops *dbg_live_target_ops(void)
+{
+    return NULL;
+}
+
+const struct dbg_perf_ops *dbg_live_perf_ops(void)
 {
     return NULL;
 }

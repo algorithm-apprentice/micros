@@ -89,3 +89,61 @@ micros_runtime_result_t micros_sched_control_query_load_syscall(
         MICROS_SYSCALL_ABI_SCHED_CONTROL
     );
 }
+
+micros_runtime_result_t micros_sched_control_perf_query_syscall(
+    struct micros_perf_snapshot *snap_out
+)
+{
+    if (snap_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_SCHED_CONTROL_PERF_QUERY,
+        (uintptr_t)snap_out,
+        sizeof(*snap_out),
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SCHED_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_sched_control_perf_control_syscall(
+    uint32_t op,
+    uint32_t period_ticks,
+    uint32_t flags,
+    micros_endpoint_t target_endpoint
+)
+{
+    return micros_runtime_raw_syscall(
+        MICROS_SCHED_CONTROL_PERF_CONTROL,
+        op,
+        period_ticks,
+        flags,
+        target_endpoint,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SCHED_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_sched_control_perf_drain_syscall(
+    struct micros_perf_sample_batch *batch_out,
+    uint32_t max_samples
+)
+{
+    if (batch_out == NULL || max_samples == 0U || max_samples > MICROS_PERF_DRAIN_MAX) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_SCHED_CONTROL_PERF_DRAIN,
+        (uintptr_t)batch_out,
+        sizeof(*batch_out),
+        max_samples,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SCHED_CONTROL
+    );
+}

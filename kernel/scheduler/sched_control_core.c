@@ -3,6 +3,7 @@
 #include "kernel/thread/thread_control_core.h"
 #include "micros/bootstrap.h"
 #include "micros/load_info.h"
+#include "micros/perf.h"
 #include "micros/scheduler_core.h"
 
 static void sched_clear_bytes(void *storage, size_t size)
@@ -309,6 +310,58 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         request->command = MICROS_SCHED_CONTROL_QUERY_LOAD;
         request->user_buffer = arguments->a1;
         request->user_buffer_size = arguments->a2;
+        return MICROS_SYSCALL_ABI_OK;
+    case MICROS_SCHED_CONTROL_PERF_QUERY:
+        if (
+            arguments->a1 == 0
+            || (arguments->a1 % _Alignof(struct micros_perf_snapshot)) != 0
+            || arguments->a2 != MICROS_PERF_SNAPSHOT_SIZE
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        request->command = MICROS_SCHED_CONTROL_PERF_QUERY;
+        request->user_buffer = arguments->a1;
+        request->user_buffer_size = arguments->a2;
+        return MICROS_SYSCALL_ABI_OK;
+    case MICROS_SCHED_CONTROL_PERF_CONTROL:
+        if (
+            arguments->a1 == 0
+            || arguments->a1 > UINT32_MAX
+            || arguments->a2 > UINT32_MAX
+            || arguments->a3 > UINT32_MAX
+            || arguments->a4 > UINT32_MAX
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        request->command = MICROS_SCHED_CONTROL_PERF_CONTROL;
+        request->perf_op = (uint32_t)arguments->a1;
+        request->perf_period = (uint32_t)arguments->a2;
+        request->flags = (uint32_t)arguments->a3;
+        request->target_endpoint = (micros_endpoint_t)arguments->a4;
+        return MICROS_SYSCALL_ABI_OK;
+    case MICROS_SCHED_CONTROL_PERF_DRAIN:
+        if (
+            arguments->a1 == 0
+            || (arguments->a1 % _Alignof(struct micros_perf_sample_batch)) != 0
+            || arguments->a2 != MICROS_PERF_SAMPLE_BATCH_SIZE
+            || arguments->a3 == 0
+            || arguments->a3 > MICROS_PERF_DRAIN_MAX
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        request->command = MICROS_SCHED_CONTROL_PERF_DRAIN;
+        request->user_buffer = arguments->a1;
+        request->user_buffer_size = arguments->a2;
+        request->perf_max_samples = (uint32_t)arguments->a3;
         return MICROS_SYSCALL_ABI_OK;
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;

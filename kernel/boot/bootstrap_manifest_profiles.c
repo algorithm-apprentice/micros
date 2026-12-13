@@ -182,6 +182,11 @@ static bool io_service_profiles_match(
         ? (
             (net_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_NET) : 0)
             | optional_ds
+            | (
+                sched_present
+                    ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED)
+                    : 0
+            )
             | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
         )
         : (

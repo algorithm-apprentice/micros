@@ -946,6 +946,325 @@ static bool test_zero_offset_dyn_symbol_lookup(void)
     return true;
 }
 
+struct mock_perf_env {
+    int phase;
+    int drained;
+    int sleep_calls;
+    int sleep_limit;
+    char ctl_log[512];
+};
+
+static char *mp_read_proc(void *ctx, const char *path)
+{
+    struct mock_perf_env *e = (struct mock_perf_env *)ctx;
+    const char *s = NULL;
+
+    if (strcmp(path, "/proc/stat") == 0) {
+        s = (e->phase == 0)
+            ? "cpu  10 0 5 100 0 2 1\ncpu0 6 0 3 50 0 2 0\ncpu1 4 0 2 50 0 0 1\n"
+              "intr 20 17 2 1\nctxt 50\nsyscalls 300\npage_faults 10\ntlb_shootdowns 4\n"
+              "procs_running 2\nprocs_blocked 1\n"
+            : "cpu  35 0 15 120 0 5 3\ncpu0 20 0 8 60 0 4 1\ncpu1 15 0 7 60 0 1 2\n"
+              "intr 70 62 5 3\nctxt 140\nsyscalls 950\npage_faults 28\ntlb_shootdowns 11\n"
+              "procs_running 3\nprocs_blocked 1\n";
+    } else if (strcmp(path, "/proc/vmstat") == 0) {
+        s = (e->phase == 0)
+            ? "nr_total_pages 4096\nnr_free_pages 3000\nnr_wired_pages 900\nnr_dynamic_pages 180\n"
+              "nr_page_table_pages 16\nnr_active_regions 12\nnr_shared_objects 2\nnr_shared_pages 4\n"
+              "pgfault 10\npgalloc_zero 8\npgcow_split 2\npgcow_promote 1\n"
+              "pgfault_file 1\npgfault_shared 0\npgfault_kill 0\nvm_mmap 10\nvm_munmap 4\nvm_mprotect 2\n"
+            : "nr_total_pages 4096\nnr_free_pages 2980\nnr_wired_pages 900\nnr_dynamic_pages 200\n"
+              "nr_page_table_pages 16\nnr_active_regions 15\nnr_shared_objects 2\nnr_shared_pages 4\n"
+              "pgfault 28\npgalloc_zero 22\npgcow_split 6\npgcow_promote 2\n"
+              "pgfault_file 2\npgfault_shared 1\npgfault_kill 0\nvm_mmap 18\nvm_munmap 7\nvm_mprotect 3\n";
+    } else if (strcmp(path, "/proc/perf/stat") == 0) {
+        s = (e->phase == 0)
+            ? "sampler enabled=0 period=1 flags=0x00000003 target_pid=0 target_ep=0xffffffff buffered=0 total_samples=0 dropped=0 uptime_ns=1000\n"
+              "syscall 3 call 200\nsyscall 19 vm_dynamic 50\n"
+            : "sampler enabled=0 period=1 flags=0x00000007 target_pid=0 target_ep=0xffffffff buffered=0 total_samples=4 dropped=1 uptime_ns=2000\n"
+              "syscall 3 call 700\nsyscall 19 vm_dynamic 110\n";
+    } else if (strcmp(path, "/proc/perf/samples") == 0) {
+        if (e->drained == 0) {
+            e->drained = 1;
+            /* 3 samples in leaf_fn (0x4000100c) called by caller_fn (0x40001004), 1 in kernel */
+            s = "1 1000 42 0x00010005 0 1 U 0x000000004000100c 0x0000000040001004\n"
+                "2 2000 42 0x00010005 1 1 U 0x0000000040001010 0x0000000040001004\n"
+                "3 3000 42 0x00010005 2 1 U 0x000000004000100c 0x0000000040001004\n"
+                "4 4000 0 0x00000000 3 0 K 0x0000000080200100 0x0000000080200040\n";
+        } else {
+            s = "";
+        }
+    }
+    if (s == NULL) {
+        return NULL;
+    }
+    size_t n = strlen(s);
+    char *copy = (char *)malloc(n + 1U);
+
+    if (copy != NULL) {
+        memcpy(copy, s, n + 1U);
+    }
+    return copy;
+}
+
+static int mp_write_proc(void *ctx, const char *path, const char *data, size_t len)
+{
+    struct mock_perf_env *e = (struct mock_perf_env *)ctx;
+
+    (void)path;
+    size_t cur = strlen(e->ctl_log);
+
+    if (cur + len < sizeof(e->ctl_log)) {
+        memcpy(e->ctl_log + cur, data, len);
+        e->ctl_log[cur + len] = '\0';
+    }
+    return 0;
+}
+
+static int mp_sleep_ms(void *ctx, unsigned ms)
+{
+    struct mock_perf_env *e = (struct mock_perf_env *)ctx;
+
+    (void)ms;
+    e->phase = 1;
+    ++e->sleep_calls;
+    if (e->sleep_limit > 0 && e->sleep_calls > e->sleep_limit) {
+        return -1;
+    }
+    return 0;
+}
+
+static int mp_run_cmd(
+    void *ctx,
+    char *const argv[],
+    int (*on_poll)(void *poll_ctx),
+    void *poll_ctx,
+    int *exit_status_out
+)
+{
+    struct mock_perf_env *e = (struct mock_perf_env *)ctx;
+
+    (void)argv;
+    e->phase = 1;
+    if (on_poll != NULL) {
+        (void)on_poll(poll_ctx);
+    }
+    if (exit_status_out != NULL) {
+        *exit_status_out = 0;
+    }
+    return 0;
+}
+
+static uint64_t mp_now_ns(void *ctx)
+{
+    struct mock_perf_env *e = (struct mock_perf_env *)ctx;
+
+    return e->phase == 0 ? UINT64_C(1000000000) : UINT64_C(1125000000);
+}
+
+static bool test_perf_and_vmstat(void)
+{
+    char elf_path[128];
+    char core_path[128];
+    char data_path[128];
+    char out_path[128];
+    char buf[4096];
+
+    (void)snprintf(elf_path, sizeof(elf_path), "/tmp/micros_perf_%ld.elf", (long)getpid());
+    (void)snprintf(core_path, sizeof(core_path), "/tmp/micros_perf_%ld.core", (long)getpid());
+    (void)snprintf(data_path, sizeof(data_path), "/tmp/micros_perf_%ld.data", (long)getpid());
+    (void)snprintf(out_path, sizeof(out_path), "/tmp/micros_perf_%ld.out", (long)getpid());
+    CHECK(write_synthetic_elf_and_core(elf_path, core_path));
+
+    struct mock_perf_env env;
+    struct dbg_perf_ops ops = {
+        .ctx = &env,
+        .read_proc = mp_read_proc,
+        .write_proc = mp_write_proc,
+        .sleep_ms = mp_sleep_ms,
+        .run_cmd = mp_run_cmd,
+        .now_ns = mp_now_ns,
+    };
+
+    /* 1. perf list */
+    FILE *f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"perf", "list", NULL};
+        CHECK(dbg_perf_run(&ops, 2, av, f, stderr) == 0);
+    }
+    rewind(f);
+    size_t n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "cpu-ticks/user") != NULL && strstr(buf, "vm/cow-splits") != NULL);
+
+    /* 2. perf stat -- cmd */
+    memset(&env, 0, sizeof(env));
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"perf", "stat", "--", "/bin/true", NULL};
+        CHECK(dbg_perf_run(&ops, 4, av, f, stderr) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "25  cpu-ticks/user") != NULL);
+    CHECK(strstr(buf, "90  context-switches") != NULL);
+    CHECK(strstr(buf, "650  syscalls") != NULL);
+    CHECK(strstr(buf, "4  vm/cow-splits") != NULL);
+    CHECK(strstr(buf, "Per-hart ticks (u/s/i): cpu0=14/5/10 cpu1=11/5/10") != NULL);
+    CHECK(strstr(buf, "Top syscalls: call=500 vm_dynamic=60") != NULL);
+    CHECK(strstr(buf, "125 ms elapsed (exit=0)") != NULL);
+
+    /* 3. perf record + perf report -g with ELF symbol resolution */
+    memset(&env, 0, sizeof(env));
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"perf", "record", "-c", "2", "-e", elf_path, "-o", data_path, "--", "/bin/true", NULL};
+        CHECK(dbg_perf_run(&ops, 10, av, f, stderr) == 0);
+    }
+    fclose(f);
+    CHECK(strstr(env.ctl_log, "start period=2 pid=0 mode=all\n") != NULL);
+    CHECK(strstr(env.ctl_log, "stop\n") != NULL);
+
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"perf", "report", "-i", data_path, "-g", NULL};
+        CHECK(dbg_perf_run(&ops, 5, av, f, stderr) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "# Samples: 4  Dropped: 1") != NULL);
+    CHECK(strstr(buf, "leaf_fn") != NULL);
+    CHECK(strstr(buf, "<- caller_fn+0x4") != NULL);
+    CHECK(strstr(buf, "[kernel] 0x80200100") != NULL);
+
+    /* 4. perf top */
+    memset(&env, 0, sizeof(env));
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"perf", "top", "-d", "25", "-e", elf_path, "-n", "5", NULL};
+        CHECK(dbg_perf_run(&ops, 8, av, f, stderr) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "leaf_fn") != NULL);
+
+    /* 5. vmstat, vmstat 1 2, vmstat -s, vmstat -c */
+    memset(&env, 0, sizeof(env));
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"vmstat", "1", "2", NULL};
+        CHECK(dbg_vmstat_run(&ops, 3, av, f, stderr) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "procs -----------memory----------") != NULL);
+    CHECK(strstr(buf, "12000") != NULL && strstr(buf, "11920") != NULL);
+
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"vmstat", "-s", NULL};
+        CHECK(dbg_vmstat_run(&ops, 2, av, f, stderr) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "16384 K total memory") != NULL && strstr(buf, "COW frame splits") != NULL);
+
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"vmstat", "-c", NULL};
+        CHECK(dbg_vmstat_run(&ops, 2, av, f, stderr) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "cpu0") != NULL && strstr(buf, "cpu1") != NULL);
+
+    /* Review regressions (Finding #8 & notes): vmstat <delay> infinite loop, leading-space sign guard,
+     * perf top arg/-d 0 validation, exact magic header check, and pid=0 static-service non-misattribution */
+    memset(&env, 0, sizeof(env));
+    env.sleep_limit = 2;
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    {
+        char *av[] = {"vmstat", "1", NULL};
+        CHECK(dbg_vmstat_run(&ops, 2, av, f, stderr) == 0);
+    }
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(env.sleep_calls == 3 && strstr(buf, "11920") != NULL);
+
+    {
+        char *av_bad1[] = {"perf", "record", "-m", "bad mode", NULL};
+        CHECK(dbg_perf_run(&ops, 4, av_bad1, stdout, stderr) == 2);
+        char *av_bad2[] = {"perf", "record", "-c", "0", NULL};
+        CHECK(dbg_perf_run(&ops, 4, av_bad2, stdout, stderr) == 2);
+        char *av_bad3[] = {"vmstat", "0", NULL};
+        CHECK(dbg_vmstat_run(&ops, 2, av_bad3, stdout, stderr) == 2);
+        char *av_bad4[] = {"perf", "record", "-p", " -1", NULL};
+        CHECK(dbg_perf_run(&ops, 4, av_bad4, stdout, stderr) == 2);
+        char *av_bad5[] = {"vmstat", " -1", NULL};
+        CHECK(dbg_vmstat_run(&ops, 2, av_bad5, stdout, stderr) == 2);
+        char *av_bad6[] = {"perf", "top", "-d", "0", NULL};
+        CHECK(dbg_perf_run(&ops, 4, av_bad6, stdout, stderr) == 2);
+        char *av_bad7[] = {"perf", "top", "bogus", NULL};
+        CHECK(dbg_perf_run(&ops, 3, av_bad7, stdout, stderr) == 2);
+        char *av_bad8[] = {"perf", "top", "--", "/bin/true", NULL};
+        CHECK(dbg_perf_run(&ops, 4, av_bad8, stdout, stderr) == 2);
+    }
+
+    /* Exact magic header check rejects "# MICROS_PERF_DATA 10", and pid=0 U-mode renders as [svc ...] */
+    {
+        FILE *df = fopen(data_path, "wb");
+        CHECK(df != NULL);
+        fprintf(df, "# MICROS_PERF_DATA 10\n");
+        fclose(df);
+        char *av_m[] = {"perf", "report", "-i", data_path, NULL};
+        CHECK(dbg_perf_run(&ops, 4, av_m, stdout, stderr) == 1);
+
+        df = fopen(data_path, "wb");
+        CHECK(df != NULL);
+        fprintf(df, "# MICROS_PERF_DATA 1\n# elf %s\n1 1000 0 0x00010002 0 0 U 0x000000004000100c 0x0000000040001004\n", elf_path);
+        fclose(df);
+        f = fopen(out_path, "wb+");
+        CHECK(f != NULL);
+        CHECK(dbg_perf_run(&ops, 4, av_m, f, stderr) == 0);
+        rewind(f);
+        n = fread(buf, 1U, sizeof(buf) - 1U, f);
+        buf[n] = '\0';
+        fclose(f);
+        CHECK(strstr(buf, "[svc 0x00010002] 0x4000100c") != NULL);
+        CHECK(strstr(buf, "leaf_fn") == NULL);
+    }
+
+    unlink(elf_path);
+    unlink(core_path);
+    unlink(data_path);
+    unlink(out_path);
+    return true;
+}
+
 int main(void)
 {
     if (!test_rv64_disas_and_next_pc()) {
@@ -961,6 +1280,9 @@ int main(void)
         return 1;
     }
     if (!test_mdb_live_breakpoints_and_singlestep()) {
+        return 1;
+    }
+    if (!test_perf_and_vmstat()) {
         return 1;
     }
     printf("posix_dbg_utils_test: PASS\n");
