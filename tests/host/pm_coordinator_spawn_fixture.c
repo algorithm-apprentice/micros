@@ -309,6 +309,22 @@ static micros_runtime_result_t spawn_fixture_vm_call(
     for (index = 0; index < 5; ++index) {
         words[index] = spawn_fixture_read_word(&message->payload[(index + 1) * 8]);
     }
+    if (command == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+        if (!fixture->mappings_frozen || fixture->published || words[0] == 0
+            || words[0] > UINT32_MAX || words[3] != 0 || words[4] != 0) {
+            fixture->violation = true;
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        ++fixture->vm_rlimit_sync_count;
+        fixture->vm_rlimit_sync_ep = (micros_endpoint_t)words[0];
+        fixture->vm_rlimit_sync_as = words[1];
+        fixture->vm_rlimit_sync_data = words[2];
+        spawn_fixture_result(
+            message, fixture->coordinator.bindings.vm,
+            MICROS_VM_MESSAGE_PM_CONTROL_RESULT, command, MICROS_VM_CONTROL_RESULT_OK
+        );
+        return MICROS_SYSCALL_ABI_OK;
+    }
     if (command == MICROS_VM_CONTROL_LOAD) {
         step = COORDINATOR_MOCK_LOAD;
         valid = fixture->image_live && !fixture->grant_live && words[0] == 101

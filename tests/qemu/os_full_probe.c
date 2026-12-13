@@ -9,6 +9,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <search.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,8 +18,10 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -514,6 +517,153 @@ static int run_xsi_full_checks(void)
     return 0;
 }
 
+static volatile sig_atomic_t rlim_got_xfsz = 0;
+static volatile sig_atomic_t rlim_got_xcpu = 0;
+static char rlim_proc_buf[1024];
+
+static void rlim_xfsz_handler(int signo)
+{
+    if (signo == SIGXFSZ) {
+        ++rlim_got_xfsz;
+    }
+}
+
+static void rlim_xcpu_handler(int signo)
+{
+    if (signo == SIGXCPU) {
+        ++rlim_got_xcpu;
+    }
+}
+
+static int run_rlimit_enforcement_checks(void)
+{
+    pid_t pid = fork();
+    int st = 0;
+
+    CHECK(pid >= 0, 170);
+    if (pid == 0) {
+        struct rlimit rl;
+        struct sigaction sa;
+        int fd3, fd4, lfd;
+        int pfd[2];
+        void *m1;
+        void *m2;
+        ssize_t n;
+
+        /* 1. RLIMIT_NOFILE enforced across open, pipe, dup, dup2, F_DUPFD, socket. */
+        rl.rlim_cur = 5;
+        rl.rlim_max = 16;
+        if (setrlimit(RLIMIT_NOFILE, &rl) != 0) _exit(1);
+        if (sysconf(_SC_OPEN_MAX) != 5L) _exit(2);
+        fd3 = open("/tmp/rlim_n2.dat", O_RDWR | O_CREAT | O_TRUNC, 0644);
+        if (fd3 != 3) _exit(3);
+        fd4 = open("/tmp/rlim_n2.dat", O_RDONLY);
+        if (fd4 != 4) _exit(4);
+        if (open("/tmp/rlim_n2.dat", O_RDONLY) != -1 || errno != EMFILE) _exit(5);
+        if (pipe(pfd) != -1 || errno != EMFILE) _exit(6);
+        if (dup(1) != -1 || errno != EMFILE) _exit(7);
+        if (dup2(1, 5) != -1 || errno != EBADF) _exit(8);
+        if (fcntl(1, F_DUPFD, 5) != -1 || errno != EINVAL) _exit(9);
+        if (socket(AF_UNIX, SOCK_STREAM, 0) != -1 || errno != EMFILE) _exit(10);
+        if (close(fd4) != 0) _exit(11);
+
+        /* 2. RLIMIT_FSIZE clamped partial write + SIGXFSZ/EFBIG on write/ftruncate/truncate. */
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = rlim_xfsz_handler;
+        if (sigaction(SIGXFSZ, &sa, NULL) != 0) _exit(12);
+        rl.rlim_cur = 10;
+        rl.rlim_max = 20;
+        if (setrlimit(RLIMIT_FSIZE, &rl) != 0) _exit(13);
+        if (write(fd3, "012345", 6U) != 6) _exit(14);
+        if (write(fd3, "abcdefgh", 8U) != 4 || rlim_got_xfsz != 0) _exit(15);
+        if (write(fd3, "X", 1U) != -1 || errno != EFBIG || rlim_got_xfsz != 1) _exit(16);
+        if (ftruncate(fd3, 11) != -1 || errno != EFBIG || rlim_got_xfsz != 2) _exit(17);
+        if (truncate("/tmp/rlim_n2.dat", 11) != -1 || errno != EFBIG || rlim_got_xfsz != 3) _exit(18);
+        if (ftruncate(fd3, 5) != 0) _exit(19);
+        /* Multi-chunk writev straddling 4 KiB-aligned RLIMIT_FSIZE must return 4096 WITHOUT raising SIGXFSZ! */
+        {
+            struct iovec iov[2];
+            int before = rlim_got_xfsz;
+
+            rl.rlim_cur = 4096;
+            rl.rlim_max = 8192;
+            if (setrlimit(RLIMIT_FSIZE, &rl) != 0) _exit(34);
+            if (lseek(fd3, 0, SEEK_SET) != 0) _exit(35);
+            iov[0].iov_base = mfs_io_buf;
+            iov[0].iov_len = 4096U;
+            iov[1].iov_base = mfs_io_buf;
+            iov[1].iov_len = 100U;
+            if (writev(fd3, iov, 2) != 4096 || rlim_got_xfsz != before) _exit(36);
+            rl.rlim_cur = 10;
+            rl.rlim_max = 20;
+            if (setrlimit(RLIMIT_FSIZE, &rl) != 0) _exit(37);
+        }
+        if (close(fd3) != 0 || unlink("/tmp/rlim_n2.dat") != 0) _exit(20);
+
+        /* 3. RLIMIT_DATA and RLIMIT_AS enforced in VM (ENOMEM). */
+        rl.rlim_cur = 256U * 1024U;
+        rl.rlim_max = 512U * 1024U;
+        if (setrlimit(RLIMIT_DATA, &rl) != 0) _exit(21);
+        m1 = mmap(NULL, 128U * 1024U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (m1 == MAP_FAILED) _exit(22);
+        if (mmap(NULL, 160U * 1024U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+            != MAP_FAILED || errno != ENOMEM) _exit(23);
+        m2 = mmap(NULL, 160U * 1024U, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        if (m2 == MAP_FAILED) _exit(24);
+        if (munmap(m2, 160U * 1024U) != 0 || munmap(m1, 128U * 1024U) != 0) _exit(25);
+
+        rl.rlim_cur = 4096;
+        rl.rlim_max = 4096;
+        if (setrlimit(RLIMIT_AS, &rl) != 0) _exit(26);
+        if (mmap(NULL, 4096U, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0)
+            != MAP_FAILED || errno != ENOMEM) _exit(27);
+
+        /* 4. Live /proc/self/limits reflects synced limits and stat().st_size matches read size! */
+        {
+            struct stat lst;
+
+            if (stat("/proc/self/limits", &lst) != 0 || lst.st_size <= 0) _exit(38);
+            lfd = open("/proc/self/limits", O_RDONLY);
+            if (lfd < 0) _exit(28);
+            n = read(lfd, rlim_proc_buf, sizeof(rlim_proc_buf) - 1U);
+            if (close(lfd) != 0 || n <= 0 || lst.st_size != n) _exit(29);
+        }
+        rlim_proc_buf[n] = '\0';
+        if (strstr(rlim_proc_buf, "Max file size") == NULL
+            || strstr(rlim_proc_buf, "Max address space") == NULL
+            || strstr(rlim_proc_buf, "4096") == NULL
+            || strstr(rlim_proc_buf, "Max open files") == NULL) _exit(30);
+
+        /* 4b. RLIMIT_NOFILE == 0 -> fcntl(F_DUPFD, 0) yields EINVAL while dup() yields EMFILE. */
+        rl.rlim_cur = 0;
+        rl.rlim_max = 16;
+        if (setrlimit(RLIMIT_NOFILE, &rl) != 0) _exit(39);
+        if (fcntl(1, F_DUPFD, 0) != -1 || errno != EINVAL) _exit(40);
+        if (dup(1) != -1 || errno != EMFILE) _exit(41);
+
+        /* 5. RLIMIT_CPU soft=0 delivers SIGXCPU cleanly. */
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = rlim_xcpu_handler;
+        if (sigaction(SIGXCPU, &sa, NULL) != 0) _exit(31);
+        rl.rlim_cur = 0;
+        rl.rlim_max = 5;
+        if (setrlimit(RLIMIT_CPU, &rl) != 0) _exit(32);
+        {
+            volatile uint64_t spin = 0;
+
+            for (uint64_t iter = 0; iter < UINT64_C(5000000) && rlim_got_xcpu == 0; ++iter) {
+                spin += iter;
+            }
+            (void)spin;
+        }
+        if (rlim_got_xcpu == 0) _exit(33);
+        _exit(0);
+    }
+    CHECK(waitpid(pid, &st, 0) == pid, 171);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, 172 + (WIFEXITED(st) ? WEXITSTATUS(st) : 90));
+    return 0;
+}
+
 static int run_boot1(void)
 {
     pthread_t threads[3];
@@ -570,6 +720,7 @@ static int run_boot1(void)
         CHECK(dbm_error(db) == 0, 118);
         dbm_close(db);
     }
+    CHECK(run_rlimit_enforcement_checks() == 0, 179);
 
     printf("MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts mfs=written net=v4v6dns\n");
     return 0;
@@ -614,6 +765,7 @@ static int run_boot2(void)
         CHECK(dbm_nextkey(db).dptr == NULL, 135);
         dbm_close(db);
     }
+    CHECK(run_rlimit_enforcement_checks() == 0, 179);
 
     printf("MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok\n");
     return 0;

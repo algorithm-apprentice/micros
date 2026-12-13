@@ -341,6 +341,7 @@ int psh_parse_signal_spec(const char *spec)
         {"ABRT", SIGABRT}, {"KILL", SIGKILL}, {"USR1", SIGUSR1}, {"USR2", SIGUSR2},
         {"PIPE", SIGPIPE}, {"ALRM", SIGALRM}, {"TERM", SIGTERM}, {"CHLD", SIGCHLD},
         {"CONT", SIGCONT}, {"STOP", SIGSTOP}, {"TSTP", SIGTSTP},
+        {"XCPU", SIGXCPU}, {"XFSZ", SIGXFSZ},
     };
     const char *p = spec;
 

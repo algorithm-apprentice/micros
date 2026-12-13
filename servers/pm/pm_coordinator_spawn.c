@@ -1,6 +1,9 @@
 #include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_internal.h"
 
+#include "micros/user_address_space.h"
+#include "micros/vm_dynamic.h"
+
 enum pm_coordinator_step pm_coordinator_complete_phase(const struct pm_coordinator_spawn *spawn)
 {
     return !spawn->init && spawn->coordinator->parent_lost
@@ -236,6 +239,26 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
             return PM_COORDINATOR_CORRUPT;
         }
     }
+    if (!spawn->init) {
+        const struct micros_pm_process_ext *cext =
+            &spawn->coordinator->table->ext[spawn->child.slot];
+        uint32_t default_as = (uint32_t)(MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE);
+
+        if (cext->rlim_as_cur != default_as || cext->rlim_data_cur != MICROS_PM_RLIM_INFINITY) {
+            uint64_t rlim_args[5] = {
+                resources->prepared_endpoint,
+                (uint64_t)cext->rlim_as_cur,
+                cext->rlim_data_cur,
+                0,
+                0,
+            };
+
+            if (pm_coordinator_vm_call(spawn, MICROS_VM_CONTROL_SYNC_RLIMIT, rlim_args, &result)
+                != PM_COORDINATOR_ADVANCED) {
+                return PM_COORDINATOR_CORRUPT;
+            }
+        }
+    }
     status = spawn->backend->activate(
         spawn->context, resources->kernel_transaction, resources->vm_load_token,
         resources->mapping_generation, resources->kernel_prepared_token
@@ -273,7 +296,7 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         if (child_nice != 0 && spawn->backend->set_priority != NULL) {
             (void)spawn->backend->set_priority(
                 spawn->context,
-                resources->prepared_endpoint,
+                plan.endpoint,
                 micros_pm_nice_to_kernel_priority(child_nice)
             );
         }

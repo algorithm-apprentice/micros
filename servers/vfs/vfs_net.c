@@ -203,7 +203,7 @@ enum micros_vfs_core_error vfs_net_handle_create(
         vfs_prepare_result(request, MICROS_VFS_RESULT_PROTO_NO_SUPPORT, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (!vfs_find_free_descriptor(proc, 0, &fd)) {
+    if (!vfs_find_free_descriptor(state, process_slot, 0, &fd)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -282,7 +282,7 @@ static enum micros_vfs_core_error vnet_try_accept(
 
     *res_out = MICROS_VFS_RESULT_OK;
     *new_fd_out = 0U;
-    if (!vfs_find_free_descriptor(proc, 0, &new_fd)) {
+    if (!vfs_find_free_descriptor(state, process_slot, 0, &new_fd)) {
         *res_out = MICROS_VFS_RESULT_DESCRIPTOR_LIMIT;
         return MICROS_VFS_CORE_OK;
     }

@@ -157,6 +157,24 @@ enum micros_vm_service_error vm_service_release(
             service->state, backend, backend_context, request, result
         );
     }
+    if (request->command == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+        micros_endpoint_t ep = (micros_endpoint_t)request->arguments[0];
+        size_t slot = ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+
+        if (
+            slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+            || (service->state->mapping_records[slot].phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+                && service->state->mapping_records[slot].phase != MICROS_VM_MAPPING_RECORD_FROZEN)
+            || service->state->mapping_records[slot].process_generation
+                != (ep >> MICROS_ENDPOINT_SLOT_BITS)
+        ) {
+            *result = MICROS_VM_CONTROL_RESULT_STATE;
+            return MICROS_VM_SERVICE_OK;
+        }
+        return backend->sync_rlimit(
+            backend_context, ep, request->arguments[1], request->arguments[2], result
+        );
+    }
     if (request->command != MICROS_VM_CONTROL_EXIT_RELEASE) {
         return service_release_frozen(service->state, backend, backend_context, request, result);
     }

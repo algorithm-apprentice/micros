@@ -685,7 +685,7 @@ static enum micros_vfs_core_error handle_create(
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (!vfs_find_free_descriptor(proc, 0, &fd)) {
+    if (!vfs_find_free_descriptor(state, process_slot, 0, &fd)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -751,8 +751,8 @@ static enum micros_vfs_core_error handle_pair(
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (!vfs_find_free_descriptor(proc, 0, &fds[0])
-        || !vfs_find_free_descriptor(proc, fds[0] + 1, &fds[1])) {
+    if (!vfs_find_free_descriptor(state, process_slot, 0, &fds[0])
+        || !vfs_find_free_descriptor(state, process_slot, fds[0] + 1, &fds[1])) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -943,7 +943,7 @@ static enum micros_vfs_core_error complete_accept_now(
     struct micros_vfs_socket_wire wire = {0};
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
 
-    if (!vfs_find_free_descriptor(proc, 0, &new_fd)) {
+    if (!vfs_find_free_descriptor(state, process_slot, 0, &new_fd)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, action);
         return MICROS_VFS_CORE_OK;
     }

@@ -19,6 +19,7 @@ enum micros_vm_control_command {
     MICROS_VM_CONTROL_EXEC_COMMIT = 6,
     MICROS_VM_CONTROL_FORK_STATIC = 7,
     MICROS_VM_CONTROL_FORK_DYNAMIC = 8,
+    MICROS_VM_CONTROL_SYNC_RLIMIT = 9,
 };
 
 enum micros_vm_control_result {

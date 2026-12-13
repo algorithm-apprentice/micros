@@ -2125,7 +2125,7 @@ static enum micros_application_client_error application_client_rlimit_call(
     enum micros_application_client_error error;
     int32_t service_result;
 
-    if (result == NULL || resource > MICROS_PM_RLIMIT_AS
+    if (result == NULL || resource > MICROS_PM_RLIMIT_MAX
         || (op == MICROS_PM_RLIMIT_SET && in_cur > in_max)) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }

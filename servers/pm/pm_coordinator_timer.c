@@ -205,7 +205,9 @@ static bool pm_tmr_has_cpu_itimer(const struct micros_pm_table *table)
         if (
             table->records[i].state == MICROS_PM_PROCESS_RUNNING
             && (table->ext[i].itimer_virt_deadline_ns != 0
-                || table->ext[i].itimer_prof_deadline_ns != 0)
+                || table->ext[i].itimer_prof_deadline_ns != 0
+                || table->ext[i].rlim_cpu_cur != MICROS_PM_RLIM_INFINITY
+                || table->ext[i].rlim_cpu_max != MICROS_PM_RLIM_INFINITY)
         ) {
             return true;
         }
@@ -229,10 +231,15 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_cpu_itimers(
     for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
         struct micros_pm_process_record *rec = &table->records[i];
         struct micros_pm_process_ext *ext = &table->ext[i];
+        bool has_cpu_lim =
+            ext->rlim_cpu_cur != MICROS_PM_RLIM_INFINITY
+            || ext->rlim_cpu_max != MICROS_PM_RLIM_INFINITY;
 
         if (
             rec->state != MICROS_PM_PROCESS_RUNNING
-            || (ext->itimer_virt_deadline_ns == 0 && ext->itimer_prof_deadline_ns == 0)
+            || (ext->itimer_virt_deadline_ns == 0
+                && ext->itimer_prof_deadline_ns == 0
+                && !has_cpu_lim)
         ) {
             continue;
         }
@@ -275,7 +282,54 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_cpu_itimers(
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
             }
-            (void)died;
+            if (died || rec->state != MICROS_PM_PROCESS_RUNNING) {
+                continue;
+            }
+        }
+        if (has_cpu_lim && rec->state == MICROS_PM_PROCESS_RUNNING) {
+            uint64_t hard_sec = ext->rlim_cpu_max;
+            bool hit_hard = false;
+
+            if (hard_sec != MICROS_PM_RLIM_INFINITY) {
+                uint64_t hard_ns = hard_sec > UINT64_MAX / MICROS_CLOCK_NS_PER_SEC
+                    ? UINT64_MAX : hard_sec * MICROS_CLOCK_NS_PER_SEC;
+
+                hit_hard = hard_sec == 0 ? (prof_ns > 0) : (prof_ns >= hard_ns);
+            }
+            if (hit_hard) {
+                struct micros_pm_process_handle target = pm_common_record_handle(i, rec);
+                bool died = false;
+                enum micros_pm_coordinator_error err = pm_coordinator_post_signal(
+                    coordinator, backend, backend_context, target, MICROS_SIGKILL, false, &died
+                );
+                if (err != MICROS_PM_COORDINATOR_OK) {
+                    return err;
+                }
+                (void)died;
+            } else if (ext->rlim_cpu_cur != MICROS_PM_RLIM_INFINITY) {
+                uint64_t warn_sec = pm_tmr_sat_add(ext->rlim_cpu_cur, ext->rlim_cpu_warn_count);
+                uint64_t warn_ns = warn_sec > UINT64_MAX / MICROS_CLOCK_NS_PER_SEC
+                    ? UINT64_MAX : warn_sec * MICROS_CLOCK_NS_PER_SEC;
+                bool hit_soft = warn_sec == 0 ? (prof_ns > 0) : (prof_ns >= warn_ns);
+
+                if (hit_soft) {
+                    uint64_t cur_sec = prof_ns / MICROS_CLOCK_NS_PER_SEC;
+                    uint64_t next_warn_sec = cur_sec < UINT64_MAX ? cur_sec + 1U : UINT64_MAX;
+                    struct micros_pm_process_handle target = pm_common_record_handle(i, rec);
+                    bool died = false;
+                    enum micros_pm_coordinator_error err;
+
+                    ext->rlim_cpu_warn_count = next_warn_sec > ext->rlim_cpu_cur
+                        ? next_warn_sec - ext->rlim_cpu_cur : 1U;
+                    err = pm_coordinator_post_signal(
+                        coordinator, backend, backend_context, target, MICROS_SIGXCPU, false, &died
+                    );
+                    if (err != MICROS_PM_COORDINATOR_OK) {
+                        return err;
+                    }
+                    (void)died;
+                }
+            }
         }
     }
     return MICROS_PM_COORDINATOR_OK;

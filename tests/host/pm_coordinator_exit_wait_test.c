@@ -2658,6 +2658,13 @@ struct som26_mock_ctx {
     struct micros_pm_rusage_snapshot last_rusage_copied;
     uint32_t rusage_copy_count;
     struct micros_user_context grant_regs_buf;
+    uint32_t vfs_rlimit_sync_count;
+    uint32_t last_vfs_rlimit_res;
+    uint64_t last_vfs_rlimit_cur;
+    uint64_t last_vfs_rlimit_max;
+    uint32_t vm_rlimit_sync_count;
+    uint64_t last_vm_rlimit_as;
+    uint64_t last_vm_rlimit_data;
 };
 
 static uint16_t som26_ep_slot(micros_endpoint_t ep)
@@ -2849,6 +2856,19 @@ static micros_runtime_result_t som26_call(
                                 : MICROS_VFS_CONTROL_RESULT_OK)
         );
         return MICROS_SYSCALL_ABI_OK;
+    }
+    if (msg->type == MICROS_VFS_MESSAGE_PM_CONTROL
+        && read_u32_sig(&msg->payload[4]) == MICROS_VFS_CONTROL_SYNC_RLIMIT) {
+        ++m->vfs_rlimit_sync_count;
+        m->last_vfs_rlimit_res = read_u32_sig(&msg->payload[8]);
+        m->last_vfs_rlimit_cur = read_u64_sig(&msg->payload[16]);
+        m->last_vfs_rlimit_max = read_u64_sig(&msg->payload[24]);
+    }
+    if (msg->type == MICROS_VM_MESSAGE_PM_CONTROL
+        && read_u32_sig(&msg->payload[4]) == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+        ++m->vm_rlimit_sync_count;
+        m->last_vm_rlimit_as = read_u64_sig(&msg->payload[16]);
+        m->last_vm_rlimit_data = read_u64_sig(&msg->payload[24]);
     }
     return sig_mock_call(&m->base, peer, msg);
 }
@@ -4688,6 +4708,234 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
     return true;
 }
 
+static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    static struct som26_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin,
+        .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release,
+        .signal_stage = sig_mock_stage,
+        .signal_return = sig_mock_return,
+        .signal_stop = sig_mock_stop,
+        .kill_begin = sig_mock_kill_begin,
+        .clock_read = sig_mock_clock_read,
+        .timer_arm = sig_mock_timer_arm,
+        .rusage_read = som26_rusage_read,
+        .trace_regs = som26_trace_regs,
+        .trace_mem = som26_trace_mem,
+        .trace_resume = som26_trace_resume,
+        .grant_create = som26_grant_create,
+        .grant_revoke = som26_grant_revoke,
+        .grant_copy_from = som26_grant_copy_from,
+        .grant_copy_to = som26_grant_copy_to,
+        .call = som26_call,
+        .reply = sig_mock_reply,
+    };
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    struct micros_pm_process_handle p2;
+    struct micros_pm_process_handle p3;
+    micros_endpoint_t ep2;
+    micros_endpoint_t ep3;
+
+    memset(&ctx, 0, sizeof(ctx));
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.base.coordinator = &fixture.coordinator;
+    ctx.base.mock_mono_ns = UINT64_C(2000000000);
+    ep2 = fixture.table.records[1].endpoint;
+    p2 = (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation};
+    ep3 = ep2 + 1U;
+    COORDINATOR_EXPECT(
+        micros_pm_fork_complete(&fixture.table, p2, &fixture.table.records[1].command, 3, ep3, 200, 1, &p3)
+            == MICROS_PM_MODEL_OK
+    );
+
+    /* 1. Default FSIZE, DATA, CPU are RLIM_INFINITY. */
+    static const uint32_t inf_res[3] = {
+        MICROS_PM_RLIMIT_FSIZE, MICROS_PM_RLIMIT_DATA, MICROS_PM_RLIMIT_CPU,
+    };
+    for (size_t k = 0; k < 3; ++k) {
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep3;
+        msg.type = MICROS_PM_MESSAGE_RLIMIT;
+        msg.reply_token = 8100 + k;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_GET);
+        write_u32_sig(&msg.payload[8], inf_res[k]);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+            && read_u64_sig(&resp.message.payload[16]) == MICROS_PM_RLIM_INFINITY
+            && read_u64_sig(&resp.message.payload[24]) == MICROS_PM_RLIM_INFINITY
+        );
+    }
+
+    /* 2. SET FSIZE syncs to VFS only; SET DATA and AS sync to BOTH VM and VFS! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_RLIMIT;
+    msg.reply_token = 8110;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_RLIMIT_FSIZE);
+    write_u64_sig(&msg.payload[16], 1024);
+    write_u64_sig(&msg.payload[24], 4096);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && ctx.vfs_rlimit_sync_count == 1
+        && ctx.last_vfs_rlimit_res == MICROS_PM_RLIMIT_FSIZE
+        && ctx.last_vfs_rlimit_cur == 1024
+        && ctx.last_vfs_rlimit_max == 4096
+        && ctx.vm_rlimit_sync_count == 0
+    );
+
+    msg.reply_token = 8111;
+    write_u32_sig(&msg.payload[8], MICROS_PM_RLIMIT_DATA);
+    write_u64_sig(&msg.payload[16], 65536);
+    write_u64_sig(&msg.payload[24], 131072);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && ctx.vfs_rlimit_sync_count == 2
+        && ctx.vm_rlimit_sync_count == 1
+        && ctx.last_vm_rlimit_data == 65536
+    );
+
+    msg.reply_token = 8112;
+    write_u32_sig(&msg.payload[8], MICROS_PM_RLIMIT_AS);
+    write_u64_sig(&msg.payload[16], 262144);
+    write_u64_sig(&msg.payload[24], 524288);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && ctx.vfs_rlimit_sync_count == 3
+        && ctx.vm_rlimit_sync_count == 2
+        && ctx.last_vm_rlimit_as == 262144
+        && ctx.last_vm_rlimit_data == 65536
+    );
+
+    /* Non-root cannot raise FSIZE hard limit; root can. */
+    fixture.table.records[p3.slot].euid = 1000;
+    msg.reply_token = 8113;
+    write_u32_sig(&msg.payload[8], MICROS_PM_RLIMIT_FSIZE);
+    write_u64_sig(&msg.payload[16], 1024);
+    write_u64_sig(&msg.payload[24], 8192);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+        && ctx.vfs_rlimit_sync_count == 3
+    );
+
+    /* 3. RLIMIT_CPU enforcement: soft=1s, hard=3s with caught SIGXCPU -> 1s SIGXCPU, 1.5s quiet, 2s SIGXCPU, 3s SIGKILL! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 8114;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGXCPU);
+    write_u32_sig(&msg.payload[8], MICROS_SA_NODEFER);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    write_u64_sig(&msg.payload[32], 0);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+    );
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_RLIMIT;
+    msg.reply_token = 8115;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_RLIMIT_CPU);
+    write_u64_sig(&msg.payload[16], 1);
+    write_u64_sig(&msg.payload[24], 3);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.kernel_timer_deadline_ns != 0
+    );
+
+    uint32_t s3 = som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY;
+    ctx.mock_rusage[s3].utime_ns = UINT64_C(1000000000);
+    ctx.base.mock_mono_ns += UINT64_C(10000000);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx) == MICROS_PM_COORDINATOR_OK
+        && ctx.base.stage_count == 1
+        && ctx.base.last_stage.signo == MICROS_SIGXCPU
+        && fixture.table.ext[p3.slot].rlim_cpu_warn_count == 1
+    );
+    /* Still 1.5s -> no duplicate SIGXCPU! */
+    ctx.mock_rusage[s3].utime_ns = UINT64_C(1500000000);
+    ctx.base.mock_mono_ns += UINT64_C(10000000);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx) == MICROS_PM_COORDINATOR_OK
+        && ctx.base.stage_count == 1
+    );
+    /* At 2.0s -> second SIGXCPU! */
+    ctx.mock_rusage[s3].utime_ns = UINT64_C(2000000000);
+    ctx.base.mock_mono_ns += UINT64_C(10000000);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx) == MICROS_PM_COORDINATOR_OK
+        && ctx.base.stage_count == 2
+        && ctx.base.last_stage.signo == MICROS_SIGXCPU
+    );
+    /* At 3.0s -> hard limit SIGKILL! */
+    ctx.mock_rusage[s3].utime_ns = UINT64_C(3000000000);
+    ctx.base.mock_mono_ns += UINT64_C(10000000);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx) == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[p3.slot].exit_kind == MICROS_PM_EXIT_SIGNALED
+        && fixture.table.records[p3.slot].exit_code == MICROS_SIGKILL
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* 4. Public SPAWN from parent with lowered RLIMIT_AS & RLIMIT_DATA syncs concrete child endpoint to VM BEFORE activate! */
+    {
+        struct coordinator_spawn_fixture sp_fix;
+        struct micros_ipc_message sp_msg;
+        struct micros_pm_coordinator_response sp_resp;
+
+        COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize_parent(&sp_fix));
+        sp_fix.table.ext[0].rlim_as_cur = 1048576U;
+        sp_fix.table.ext[0].rlim_as_max = 2097152U;
+        sp_fix.table.ext[0].rlim_data_cur = 131072U;
+        sp_fix.table.ext[0].rlim_data_max = 262144U;
+        sp_msg = coordinator_spawn_fixture_request(&sp_fix);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_spawn_request(
+                &sp_fix.coordinator, coordinator_spawn_fixture_backend(), &sp_fix,
+                &sp_msg, &sp_resp
+            ) == MICROS_PM_COORDINATOR_OK
+            && !sp_fix.violation
+            && sp_resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+            && coordinator_spawn_fixture_result_code(&sp_resp.message) == MICROS_PM_RESULT_OK
+            && sp_fix.vm_rlimit_sync_count == 1U
+            && sp_fix.vm_rlimit_sync_ep == sp_fix.table.records[1].endpoint
+            && sp_fix.vm_rlimit_sync_ep != MICROS_ENDPOINT_NONE
+            && sp_fix.vm_rlimit_sync_as == 1048576U
+            && sp_fix.vm_rlimit_sync_data == 131072U
+            && sp_fix.table.ext[1].rlim_as_cur == 1048576U
+            && sp_fix.table.ext[1].rlim_data_cur == 131072U
+            && micros_pm_table_validate(&sp_fix.table) == MICROS_PM_MODEL_OK
+        );
+    }
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
@@ -4704,5 +4952,6 @@ bool test_coordinator_nested_independent_wait_replies(void)
         && coordinator_production_shutdown_lifecycle()
         && coordinator_rt_signals_and_sigtimedwait_lifecycle()
         && coordinator_priority_lifecycle()
-        && coordinator_waitid_and_fexec_lifecycle();
+        && coordinator_waitid_and_fexec_lifecycle()
+        && coordinator_rlimit_enforcement_and_sync_lifecycle();
 }

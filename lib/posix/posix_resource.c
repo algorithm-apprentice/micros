@@ -59,7 +59,7 @@ int getrlimit(int resource, struct rlimit *rlp)
     if (rlp == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    if (resource < RLIMIT_CORE || resource > RLIMIT_AS) {
+    if (resource < RLIMIT_CORE || resource > RLIMIT_CPU) {
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_getrlimit((uint32_t)resource, &cur, &max, &res);
@@ -79,7 +79,7 @@ int setrlimit(int resource, const struct rlimit *rlp)
     if (rlp == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    if (resource < RLIMIT_CORE || resource > RLIMIT_AS || rlp->rlim_cur > rlp->rlim_max) {
+    if (resource < RLIMIT_CORE || resource > RLIMIT_CPU || rlp->rlim_cur > rlp->rlim_max) {
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_setrlimit((uint32_t)resource, rlp->rlim_cur, rlp->rlim_max, &res);

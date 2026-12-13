@@ -21,6 +21,7 @@ enum virt_walk_state {
     VWS_PROC_SELF,
     VWS_PROC_PID_DIR,
     VWS_PROC_PID_STATUS,
+    VWS_PROC_PID_LIMITS,
 };
 
 struct vfs_virt_path {
@@ -429,6 +430,7 @@ static void parse_virtual_path(
         case VWS_CHARDEV:
         case VWS_PROC_FILE:
         case VWS_PROC_PID_STATUS:
+        case VWS_PROC_PID_LIMITS:
             out->is_virtual = true;
             out->error = MICROS_VFS_RESULT_NOT_DIRECTORY;
             return;
@@ -538,6 +540,15 @@ static void parse_virtual_path(
                 }
                 break;
             }
+            if (bytes_eq_lit(comp, clen, "limits")) {
+                st = VWS_PROC_PID_LIMITS;
+                if (has_slash_after || has_more) {
+                    out->is_virtual = true;
+                    out->error = MICROS_VFS_RESULT_NOT_DIRECTORY;
+                    return;
+                }
+                break;
+            }
             out->is_virtual = true;
             out->error = MICROS_VFS_RESULT_NOT_FOUND;
             return;
@@ -609,6 +620,13 @@ static void parse_virtual_path(
         out->error = MICROS_VFS_RESULT_OK;
         out->kind = MICROS_VFS_OBJECT_VIRTUAL;
         out->virt_subkind = MICROS_VFS_VIRT_SUB_PID_STATUS;
+        out->proc_endpoint = target_ep;
+        return;
+    case VWS_PROC_PID_LIMITS:
+        out->is_virtual = true;
+        out->error = MICROS_VFS_RESULT_OK;
+        out->kind = MICROS_VFS_OBJECT_VIRTUAL;
+        out->virt_subkind = MICROS_VFS_VIRT_SUB_PID_LIMITS;
         out->proc_endpoint = target_ep;
         return;
     }
@@ -693,6 +711,7 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
         } else if (
             file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR
             || file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
+            || file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_LIMITS
         ) {
             id_ok = vfs_endpoint_is_canonical(file->proc_endpoint);
         }
@@ -730,7 +749,10 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
     if (subkind == MICROS_VFS_VIRT_SUB_PID_DIR) {
         return MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555);
     }
-    if (subkind == MICROS_VFS_VIRT_SUB_PID_STATUS) {
+    if (
+        subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
+        || subkind == MICROS_VFS_VIRT_SUB_PID_LIMITS
+    ) {
         return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
     }
     if (special == MICROS_VFS_VIRT_DEV_DIR || special == MICROS_VFS_VIRT_DEV_PTS_DIR) {
@@ -763,6 +785,12 @@ static uint64_t virtual_inode(
         uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
 
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000200) + slot);
+    }
+    if (subkind == MICROS_VFS_VIRT_SUB_PID_LIMITS) {
+        uint64_t gen = (uint64_t)(ep >> MICROS_ENDPOINT_SLOT_BITS);
+        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+
+        return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000300) + slot);
     }
     return (UINT64_C(1) << 32) | (UINT64_C(0x7f000000) + (uint64_t)special);
 }
@@ -1141,6 +1169,43 @@ static size_t format_proc_net(
     return pos;
 }
 
+static size_t append_padded_col(char *dst, size_t cap, size_t pos, size_t target_col)
+{
+    while (pos < target_col && pos < cap) {
+        dst[pos++] = ' ';
+    }
+    return pos;
+}
+
+static size_t append_rlimit_row(
+    char *dst,
+    size_t cap,
+    size_t pos,
+    const char *label,
+    const struct micros_vfs_rlimit_pair *pair,
+    const char *units
+)
+{
+    size_t line_start = pos;
+
+    pos = append_str(dst, cap, pos, label);
+    pos = append_padded_col(dst, cap, pos, line_start + 26U);
+    if (pair->cur == MICROS_PM_RLIM_INFINITY) {
+        pos = append_str(dst, cap, pos, "unlimited");
+    } else {
+        pos = append_u64(dst, cap, pos, pair->cur);
+    }
+    pos = append_padded_col(dst, cap, pos, line_start + 47U);
+    if (pair->max == MICROS_PM_RLIM_INFINITY) {
+        pos = append_str(dst, cap, pos, "unlimited");
+    } else {
+        pos = append_u64(dst, cap, pos, pair->max);
+    }
+    pos = append_padded_col(dst, cap, pos, line_start + 68U);
+    pos = append_str(dst, cap, pos, units);
+    return append_str(dst, cap, pos, "\n");
+}
+
 static size_t format_virtual_file(
     const struct micros_vfs_state *state,
     uint8_t subkind,
@@ -1153,6 +1218,27 @@ static size_t format_virtual_file(
 {
     size_t pos = 0;
 
+    if (subkind == MICROS_VFS_VIRT_SUB_PID_LIMITS) {
+        size_t pslot = 0;
+
+        if (lookup_live_proc_by_endpoint(state, proc_endpoint, &pslot) == NULL) {
+            return 0;
+        }
+        const struct micros_vfs_rlimit_pair *lim = state->process_rlimits[pslot];
+
+        pos = append_str(
+            buf, cap, pos,
+            "Limit                     Soft Limit           Hard Limit           Units\n"
+        );
+        pos = append_rlimit_row(buf, cap, pos, "Max cpu time", &lim[MICROS_PM_RLIMIT_CPU], "seconds");
+        pos = append_rlimit_row(buf, cap, pos, "Max file size", &lim[MICROS_PM_RLIMIT_FSIZE], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max data size", &lim[MICROS_PM_RLIMIT_DATA], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max stack size", &lim[MICROS_PM_RLIMIT_STACK], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max core file size", &lim[MICROS_PM_RLIMIT_CORE], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max address space", &lim[MICROS_PM_RLIMIT_AS], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max open files", &lim[MICROS_PM_RLIMIT_NOFILE], "files");
+        return pos;
+    }
     if (subkind == MICROS_VFS_VIRT_SUB_PID_STATUS) {
         const struct micros_vfs_process_record *proc =
             lookup_live_proc_by_endpoint(state, proc_endpoint, NULL);
@@ -1494,6 +1580,7 @@ void vfs_virtual_path_metadata(
             action->transferred_count = (uint64_t)n;
         } else if (
             vp.virt_subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
+            || vp.virt_subkind == MICROS_VFS_VIRT_SUB_PID_LIMITS
             || (vp.virt_subkind == MICROS_VFS_VIRT_SUB_NONE
                 && vp.special != MICROS_VFS_VIRT_DEV_DIR
                 && vp.special != MICROS_VFS_VIRT_DEV_PTS_DIR
@@ -1911,6 +1998,14 @@ static bool get_virtual_dirent(
             );
             *mode_out = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
             *name_len_out = append_str(name_out, 24, 0, "status");
+            return true;
+        }
+        if (index == 3) {
+            *ino_out = virtual_inode(
+                MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_LIMITS, 0, file->proc_endpoint
+            );
+            *mode_out = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+            *name_len_out = append_str(name_out, 24, 0, "limits");
             return true;
         }
         return false;

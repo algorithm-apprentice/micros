@@ -43,6 +43,30 @@ static enum micros_vm_service_error vm_server_fork_dynamic_wrapper(
     );
 }
 
+static micros_runtime_result_t vm_server_abort_load_wrapper(
+    void *context, uint64_t load_token, uint64_t mapping_generation
+)
+{
+    (void)context;
+    micros_vm_dynamic_runtime_reset_rlimit(load_token);
+    return micros_vm_service_runtime_backend()->abort_load(
+        NULL, load_token, mapping_generation
+    );
+}
+
+static enum micros_vm_service_error vm_server_sync_rlimit_wrapper(
+    void *context, micros_endpoint_t target_endpoint,
+    uint64_t rlim_as_bytes, uint64_t rlim_data_bytes,
+    enum micros_vm_control_result *result
+)
+{
+    struct micros_vm_service *service = context;
+
+    return micros_vm_dynamic_runtime_sync_rlimit(
+        service, target_endpoint, rlim_as_bytes, rlim_data_bytes, result
+    );
+}
+
 bool vm_server_configure_control(struct vm_server_context *context)
 {
     struct micros_vm_service_bindings bindings = {0};
@@ -88,9 +112,11 @@ bool vm_server_serve_control(
 #endif
 
     struct micros_vm_service_backend backend = *micros_vm_service_runtime_backend();
+    backend.abort_load = vm_server_abort_load_wrapper;
     backend.exit_release = vm_server_exit_release_wrapper;
     backend.exec_swap = vm_server_exec_swap_wrapper;
     backend.fork_clone_dynamic = vm_server_fork_dynamic_wrapper;
+    backend.sync_rlimit = vm_server_sync_rlimit_wrapper;
 
     if (
         context->control_mode != VM_SERVER_CONTROL_READY

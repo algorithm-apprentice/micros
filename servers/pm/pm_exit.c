@@ -86,6 +86,9 @@ void pm_exit_commit_begin(
     table->ext[plan->process.slot].itimer_virt_interval_ns = 0;
     table->ext[plan->process.slot].itimer_prof_deadline_ns = 0;
     table->ext[plan->process.slot].itimer_prof_interval_ns = 0;
+    table->ext[plan->process.slot].rlim_cpu_cur = MICROS_PM_RLIM_INFINITY;
+    table->ext[plan->process.slot].rlim_cpu_max = MICROS_PM_RLIM_INFINITY;
+    table->ext[plan->process.slot].rlim_cpu_warn_count = 0;
     pm_signal_clear_process(table, plan->process.slot);
     pm_timer_clear_process(table, plan->process.slot, true);
 

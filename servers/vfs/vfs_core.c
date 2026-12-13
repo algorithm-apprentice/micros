@@ -438,6 +438,8 @@ enum micros_vfs_core_error micros_vfs_handle_control(
         error = vfs_namespace_handle_quiesce(state, request, io, action);
     } else if (request->command == MICROS_VFS_CONTROL_SYNC_CLOCK) {
         error = vfs_cred_handle_sync_clock(state, request, action);
+    } else if (request->command == MICROS_VFS_CONTROL_SYNC_RLIMIT) {
+        error = vfs_cred_handle_sync_rlimit(state, request, action);
     } else {
         vfs_prepare_control_result(
             request,

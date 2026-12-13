@@ -1162,6 +1162,48 @@ static bool test_line_editing_history_and_completion(void)
     return true;
 }
 
+static bool test_ulimit_builtin(void)
+{
+    struct psh_shell sh = {0};
+    const char *v;
+
+    psh_vars_init(&sh);
+    psh_jobs_init(&sh);
+    sh.root_pid = getpid();
+    EXPECT_TRUE(psh_is_builtin("ulimit"));
+    EXPECT_TRUE(psh_parse_signal_spec("XCPU") == SIGXCPU);
+    EXPECT_TRUE(psh_parse_signal_spec("SIGXFSZ") == SIGXFSZ);
+
+    EXPECT_TRUE(psh_eval_string(&sh, "U_TYPE=$(type ulimit)") == 0);
+    v = psh_var_get(&sh, "U_TYPE");
+    EXPECT_TRUE(v != NULL && strstr(v, "ulimit is a shell builtin") != NULL);
+
+    EXPECT_TRUE(psh_eval_string(&sh, "U_ALL=$(ulimit -a)") == 0);
+    v = psh_var_get(&sh, "U_ALL");
+    EXPECT_TRUE(v != NULL && strstr(v, "open files") != NULL && strstr(v, "file size") != NULL
+                && strstr(v, "cpu time") != NULL && strstr(v, "virtual memory") != NULL);
+
+    /* Subshell isolates lowered ulimit -n and ulimit -f from parent shell. */
+    EXPECT_TRUE(psh_eval_string(&sh, "U_N=$(ulimit -Sn 16 && ulimit -Sn)") == 0);
+    v = psh_var_get(&sh, "U_N");
+    EXPECT_TRUE(v != NULL && strcmp(v, "16") == 0);
+
+    EXPECT_TRUE(psh_eval_string(&sh, "U_F=$(ulimit -Sf 4 && ulimit -f)") == 0);
+    v = psh_var_get(&sh, "U_F");
+    EXPECT_TRUE(v != NULL && strcmp(v, "4") == 0);
+
+    EXPECT_TRUE(psh_eval_string(&sh, "( ulimit -Hn 20 && ulimit -Sn 25 2>/dev/null )") == 1);
+    EXPECT_TRUE(psh_eval_string(&sh, "( ulimit -Z 2>/dev/null )") == 2);
+    EXPECT_TRUE(psh_eval_string(&sh, "( ulimit -n abc 2>/dev/null )") == 2);
+    EXPECT_TRUE(psh_eval_string(&sh, "( ulimit -n 12abc 2>/dev/null )") == 2);
+    EXPECT_TRUE(psh_eval_string(&sh, "( ulimit -t 18446744073709551615 2>/dev/null )") == 1);
+    EXPECT_TRUE(psh_eval_string(&sh, "( ulimit -a 10 2>/dev/null )") == 2);
+
+    psh_jobs_free(&sh);
+    psh_vars_free(&sh);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -1174,6 +1216,7 @@ int main(void)
         || !test_review_regressions()
         || !test_builtins_and_aliases()
         || !test_line_editing_history_and_completion()
+        || !test_ulimit_builtin()
         || !test_randomized_arith_fuzz()
         || !test_randomized_parser_fuzz()
     ) {

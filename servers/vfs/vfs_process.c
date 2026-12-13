@@ -120,6 +120,10 @@ static enum micros_vfs_core_error release_process_owned_state(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     vfs_zero_bytes(process, sizeof(*process));
+    vfs_zero_bytes(
+        state->process_rlimits[process_slot],
+        sizeof(state->process_rlimits[process_slot])
+    );
     vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
     /* Removing a large waiting write may make the next write ready. Check
      * after closing descriptors, including any read end owned by the exiter. */
@@ -173,6 +177,7 @@ enum micros_vfs_core_error vfs_process_attach_console(
     process->sid = 1;
     process->has_ctty = true;
     process->umask = MICROS_VFS_DEFAULT_UMASK;
+    vfs_rlimit_init_defaults(state, process_slot);
     if (state->ctty_sid == 0) {
         state->ctty_sid = 1;
         state->ctty_fg_pgid = 1;

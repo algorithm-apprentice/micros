@@ -200,7 +200,8 @@ struct socket_recv_plan {
 };
 
 static void plan_rights_delivery(
-    const struct micros_vfs_process_record *proc,
+    const struct micros_vfs_state *state,
+    size_t process_slot,
     uint8_t rights_count,
     uint8_t max_fds,
     struct micros_vfs_socket_wire *wire_out,
@@ -215,7 +216,7 @@ static void plan_rights_delivery(
     for (uint8_t i = 0; i < limit; ++i) {
         size_t fd = 0;
 
-        if (!vfs_find_free_descriptor(proc, next_fd, &fd)) {
+        if (!vfs_find_free_descriptor(state, process_slot, next_fd, &fd)) {
             break;
         }
         plan->chosen_fds[delivered] = (uint16_t)fd;
@@ -638,7 +639,6 @@ static enum micros_vfs_core_error plan_recv_now(
     struct socket_recv_plan *plan
 )
 {
-    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
     bool peek = (msg_flags & MICROS_VFS_MSG_PEEK) != 0;
     enum micros_vfs_socket_state eff_state = (enum micros_vfs_socket_state)sock->state;
 
@@ -720,7 +720,7 @@ static enum micros_vfs_core_error plan_recv_now(
                     plan->pop_dgram = true;
                     plan->leftover_to_next = head->length > to_read
                         ? (uint16_t)(head->length - to_read) : 0U;
-                    plan_rights_delivery(proc, rights_n, max_fds, wire_out, plan);
+                    plan_rights_delivery(state, process_slot, rights_n, max_fds, wire_out, plan);
                 }
             }
             plan->wake_peer = sock->peer;
@@ -771,7 +771,7 @@ static enum micros_vfs_core_error plan_recv_now(
         plan->drop_bytes = dg.length;
         plan->pop_dgram = true;
         if (dg.rights_count > 0) {
-            plan_rights_delivery(proc, dg.rights_count, max_fds, wire_out, plan);
+            plan_rights_delivery(state, process_slot, dg.rights_count, max_fds, wire_out, plan);
         }
         plan->wake_poll = true;
     }

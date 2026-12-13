@@ -79,6 +79,8 @@ static bool service_backend_is_complete(
         return backend->load_begin != NULL && backend->fork_clone_static != NULL;
     case MICROS_VM_CONTROL_FORK_DYNAMIC:
         return backend->fork_clone_dynamic != NULL;
+    case MICROS_VM_CONTROL_SYNC_RLIMIT:
+        return backend->sync_rlimit != NULL;
     default:
         return false;
     }

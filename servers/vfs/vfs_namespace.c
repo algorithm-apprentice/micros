@@ -1319,17 +1319,14 @@ static enum micros_vfs_core_error prepare_open_request(
         vfs_prepare_result(request, *result, action);
         return MICROS_VFS_CORE_OK;
     }
-    bool descriptor_available = vfs_find_free_descriptor(process, 0, descriptor);
-
-    if (!descriptor_available || !vfs_find_free_open_files(state, 1, open_file_slot)) {
-        size_t pslot = (size_t)(process - state->processes);
-
-        if (vfs_pty_path_selected_for(state, pslot, state->client_page, request->path_length)
-            || vfs_ctty_path_selected_for(state, pslot, state->client_page, request->path_length)) {
-            *result = descriptor_available ? MICROS_VFS_RESULT_OPEN_FILE_LIMIT : MICROS_VFS_RESULT_DESCRIPTOR_LIMIT;
-        } else {
-            *result = MICROS_VFS_RESULT_NO_SPACE;
-        }
+    if (!vfs_find_free_descriptor(state, (size_t)(process - state->processes), 0, descriptor)) {
+        *result = MICROS_VFS_RESULT_DESCRIPTOR_LIMIT;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        vfs_prepare_result(request, *result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!vfs_find_free_open_files(state, 1, open_file_slot)) {
+        *result = MICROS_VFS_RESULT_OPEN_FILE_LIMIT;
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, *result, action);
     }
@@ -3229,7 +3226,7 @@ enum micros_vfs_core_error vfs_namespace_handle_truncate(
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (request->seek_offset < 0 || (uint64_t)request->seek_offset > vfs_file_size_limit(state)) {
+    if (request->seek_offset < 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -3264,6 +3261,13 @@ enum micros_vfs_core_error vfs_namespace_handle_truncate(
         )
     ) {
         result = MICROS_VFS_RESULT_ACCESS;
+    } else if (
+        (uint64_t)request->seek_offset
+            > state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur
+    ) {
+        result = MICROS_VFS_RESULT_FILE_TOO_LARGE;
+    } else if ((uint64_t)request->seek_offset > vfs_file_size_limit(state)) {
+        result = MICROS_VFS_RESULT_RANGE;
     } else {
         error = vfs_namespace_truncate_node(
             state, response.node, (uint64_t)request->seek_offset, io, &result

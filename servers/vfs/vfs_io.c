@@ -419,6 +419,7 @@ enum micros_vfs_core_error vfs_io_handle_regular_read(
 
 enum micros_vfs_core_error vfs_io_handle_regular_write(
     struct micros_vfs_state *state,
+    size_t process_slot,
     struct micros_vfs_open_file *open_file,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
@@ -429,13 +430,10 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         &state->vnodes[open_file->vnode - 1];
     uint64_t write_offset = (open_file->open_flags & MICROS_VFS_OPEN_APPEND) != 0
         ? vnode->size : open_file->position;
-    struct micros_vfs_ramfs_request ramfs_request = {
-        .operation = MICROS_VFS_RAMFS_WRITE,
-        .node = vnode->node,
-        .file_offset = write_offset,
-        .count = request->count,
-        .file_size = vnode->size,
-    };
+    uint64_t fsize_limit =
+        state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur;
+    uint32_t write_count = request->count;
+    struct micros_vfs_ramfs_request ramfs_request;
     struct micros_vfs_ramfs_response response = {0};
     enum micros_vfs_result result;
     enum micros_vfs_client_result copy_result;
@@ -446,6 +444,22 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
         return MICROS_VFS_CORE_OK;
     }
+    if (write_count > 0 && fsize_limit != MICROS_PM_RLIM_INFINITY) {
+        if (write_offset >= fsize_limit) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_FILE_TOO_LARGE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if ((uint64_t)write_count > fsize_limit - write_offset) {
+            write_count = (uint32_t)(fsize_limit - write_offset);
+        }
+    }
+    ramfs_request = (struct micros_vfs_ramfs_request){
+        .operation = MICROS_VFS_RAMFS_WRITE,
+        .node = vnode->node,
+        .file_offset = write_offset,
+        .count = write_count,
+        .file_size = vnode->size,
+    };
     if (
         io == NULL
         || io->client_copy == NULL
@@ -461,7 +475,7 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         request->grant,
         request->grant_offset,
         state->backend_page,
-        request->count
+        write_count
     );
     if (copy_result == MICROS_VFS_CLIENT_REJECTED) {
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
@@ -487,7 +501,7 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
             io,
             state->ramfs_endpoint,
             state->backend_page,
-            request->count,
+            write_count,
             MICROS_GRANT_PERMISSION_READ,
             &grant,
             &result
@@ -515,18 +529,18 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         return MICROS_VFS_CORE_OK;
     }
     if (
-        UINT64_MAX - write_offset < request->count
+        UINT64_MAX - write_offset < write_count
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    expected_position = write_offset + request->count;
+    expected_position = write_offset + write_count;
     expected_size = vnode->size < expected_position
         ? expected_position
         : vnode->size;
     if (
         response.node != 0
         || response.mode != 0
-        || response.count != request->count
+        || response.count != write_count
         || response.position != expected_position
         || response.file_size != expected_size
         || response.file_size > vfs_file_size_limit(state)
@@ -1212,6 +1226,7 @@ static enum micros_vfs_core_error route_console_transfer(
 
 static enum micros_vfs_core_error route_regular_transfer(
     struct micros_vfs_state *state,
+    size_t process_slot,
     struct micros_vfs_open_file *open_file,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
@@ -1230,6 +1245,7 @@ static enum micros_vfs_core_error route_regular_transfer(
     if (request->type == MICROS_VFS_MESSAGE_WRITE) {
         return vfs_io_handle_regular_write(
             state,
+            process_slot,
             open_file,
             request,
             io,
@@ -1314,7 +1330,7 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
             vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
             return MICROS_VFS_CORE_OK;
         }
-        return route_regular_transfer(state, open_file, request, io, action);
+        return route_regular_transfer(state, process_slot, open_file, request, io, action);
     case MICROS_VFS_OBJECT_PIPE:
         return vfs_pipe_handle_transfer(state, process_slot, open_file, request, io, action);
     case MICROS_VFS_OBJECT_PTY_MASTER:
@@ -1430,6 +1446,7 @@ static enum micros_vfs_core_error map_io_pread(
 
 static enum micros_vfs_core_error map_io_pwrite(
     struct micros_vfs_state *state,
+    size_t process_slot,
     struct micros_vfs_vnode *vnode,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
@@ -1446,6 +1463,20 @@ static enum micros_vfs_core_error map_io_pwrite(
             write_count = 0;
         } else if (write_count > vnode->size - write_offset) {
             write_count = (uint32_t)(vnode->size - write_offset);
+        }
+    }
+    if ((request->argument & MICROS_VFS_MAP_IO_USER_FD) != 0 && write_count != 0) {
+        uint64_t fsize_limit =
+            state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur;
+
+        if (fsize_limit != MICROS_PM_RLIM_INFINITY) {
+            if (write_offset >= fsize_limit) {
+                vfs_prepare_result(request, MICROS_VFS_RESULT_FILE_TOO_LARGE, action);
+                return MICROS_VFS_CORE_OK;
+            }
+            if ((uint64_t)write_count > fsize_limit - write_offset) {
+                write_count = (uint32_t)(fsize_limit - write_offset);
+            }
         }
     }
     if (write_count != 0) {
@@ -1711,7 +1742,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
         }
         return is_write
             ? map_io_pwrite(
-                state, vnode, request, io,
+                state, process_slot, vnode, request, io,
                 (request->argument & MICROS_VFS_MAP_IO_FSYNC) != 0
                     || (open_file != NULL
                         && (open_file->open_flags

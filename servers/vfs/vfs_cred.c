@@ -1,5 +1,8 @@
 #include "servers/vfs/vfs_internal.h"
 
+#include "micros/user_address_space.h"
+#include "micros/vm_dynamic.h"
+
 bool vfs_cred_in_group(
     const struct micros_vfs_process_record *proc,
     uint32_t gid,
@@ -1024,6 +1027,92 @@ enum micros_vfs_core_error vfs_cred_handle_sync(
         state->processes[slot].rgid = (uint32_t)request->image_token;
         state->processes[slot].egid = (uint32_t)(request->image_token >> 32);
     }
+    vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+void vfs_rlimit_init_defaults(
+    struct micros_vfs_state *state,
+    size_t process_slot
+)
+{
+    struct micros_vfs_rlimit_pair *lim = state->process_rlimits[process_slot];
+    uint64_t stack_max = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
+    uint64_t as_max = MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
+
+    lim[MICROS_PM_RLIMIT_CORE] = (struct micros_vfs_rlimit_pair){
+        .cur = 0,
+        .max = MICROS_PM_CORE_LIMIT_DEFAULT,
+    };
+    lim[MICROS_PM_RLIMIT_NOFILE] = (struct micros_vfs_rlimit_pair){
+        .cur = MICROS_VFS_DESCRIPTOR_CAPACITY,
+        .max = MICROS_VFS_DESCRIPTOR_CAPACITY,
+    };
+    lim[MICROS_PM_RLIMIT_STACK] = (struct micros_vfs_rlimit_pair){
+        .cur = stack_max,
+        .max = stack_max,
+    };
+    lim[MICROS_PM_RLIMIT_AS] = (struct micros_vfs_rlimit_pair){
+        .cur = as_max,
+        .max = as_max,
+    };
+    lim[MICROS_PM_RLIMIT_FSIZE] = (struct micros_vfs_rlimit_pair){
+        .cur = MICROS_PM_RLIM_INFINITY,
+        .max = MICROS_PM_RLIM_INFINITY,
+    };
+    lim[MICROS_PM_RLIMIT_DATA] = (struct micros_vfs_rlimit_pair){
+        .cur = MICROS_PM_RLIM_INFINITY,
+        .max = MICROS_PM_RLIM_INFINITY,
+    };
+    lim[MICROS_PM_RLIMIT_CPU] = (struct micros_vfs_rlimit_pair){
+        .cur = MICROS_PM_RLIM_INFINITY,
+        .max = MICROS_PM_RLIM_INFINITY,
+    };
+}
+
+void vfs_rlimit_copy_process(
+    struct micros_vfs_state *state,
+    size_t dst_slot,
+    size_t src_slot
+)
+{
+    vfs_copy_bytes(
+        state->process_rlimits[dst_slot],
+        state->process_rlimits[src_slot],
+        sizeof(state->process_rlimits[dst_slot])
+    );
+}
+
+enum micros_vfs_core_error vfs_cred_handle_sync_rlimit(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+)
+{
+    uint32_t resource = (uint32_t)(request->lifecycle_token & UINT64_C(0xffffffff));
+    micros_endpoint_t ep = (micros_endpoint_t)(request->lifecycle_token >> 32);
+    uint64_t cur = request->semantic_pid;
+    uint64_t max = request->image_token;
+    size_t slot;
+
+    if (
+        state->phase != MICROS_VFS_PHASE_MOUNTED
+        || resource > MICROS_PM_RLIMIT_MAX
+        || !vfs_endpoint_is_canonical(ep)
+        || cur > max
+        || (resource == MICROS_PM_RLIMIT_NOFILE && max > MICROS_VFS_DESCRIPTOR_CAPACITY)
+        || request->descriptor_token != 0
+        || request->extra != 0
+    ) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!vfs_find_process(state, ep, &slot)) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    state->process_rlimits[slot][resource].cur = cur;
+    state->process_rlimits[slot][resource].max = max;
     vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
     return MICROS_VFS_CORE_OK;
 }

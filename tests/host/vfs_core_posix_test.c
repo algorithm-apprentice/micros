@@ -444,7 +444,7 @@ static bool pipe_creation_failure_is_atomic(struct vfs_core_test_context *contex
               && action.descriptor == fd);
     }
     request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
-    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_NO_SPACE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT);
     CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, 6, MICROS_VFS_RESULT_OK));
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
           && action.descriptor == 6 && action.mode == MICROS_VFS_DESCRIPTOR_CAPACITY - 1);
@@ -6734,6 +6734,271 @@ static bool chroot_and_sticky_protections_test(struct vfs_core_test_context *con
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context *context)
+{
+    micros_endpoint_t p1 = context->application_endpoint;
+    micros_endpoint_t p2 = 0x00010018U;
+    struct micros_vfs_control_request ctrl;
+    struct micros_vfs_control_result_action cact;
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    char text[1024];
+    size_t text_len = 0;
+    uint8_t buf[512];
+    uint32_t fd3, fd4, fd5, fd_lim;
+    micros_grant_t g;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    context->state.processes[p1 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)].semantic_pid = 51;
+
+    /* 1. Sync RLIMIT_NOFILE = (5, 16) -> open FDs 3, 4 succeed; 3rd open, pipe, dup, socket fail with DESCRIPTOR_LIMIT;
+     *    dup2(1, 5) fails with DESCRIPTOR; F_DUPFD(target=5) fails with RANGE. */
+    memset(&ctrl, 0, sizeof(ctrl));
+    ctrl.command = MICROS_VFS_CONTROL_SYNC_RLIMIT;
+    ctrl.version = MICROS_VFS_PROTOCOL_VERSION;
+    ctrl.source = context->state.pm_endpoint;
+    ctrl.reply_token = 5100;
+    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | MICROS_PM_RLIMIT_NOFILE;
+    ctrl.semantic_pid = 5U;
+    ctrl.image_token = 16U;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/rlim.txt",
+        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.descriptor == 3U);
+    fd3 = act.descriptor;
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/rlim.txt", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.descriptor == 4U);
+    fd4 = act.descriptor;
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/rlim.txt", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT);
+
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT);
+
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP);
+    req.descriptor = 1U;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT);
+
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP);
+    req.descriptor = 1U;
+    req.target_descriptor = 5U;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+    req.descriptor = 1U;
+    req.target_descriptor = 5U;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR);
+
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+    req.descriptor = 1U;
+    req.target_descriptor = 4U;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.descriptor == 4U);
+
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SOCKET);
+    req.command = MICROS_VFS_SOCKET_CREATE;
+    req.descriptor = MICROS_VFS_AF_UNIX;
+    req.argument = MICROS_VFS_SOCK_STREAM;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT);
+
+    /* Raise NOFILE to 6, open FD 5, then lower NOFILE to 4 -> already-open FD 5 remains usable & closeable! */
+    ctrl.reply_token = 5101;
+    ctrl.semantic_pid = 6U;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/rlim.txt", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.descriptor == 5U);
+    fd5 = act.descriptor;
+
+    ctrl.reply_token = 5102;
+    ctrl.semantic_pid = 4U;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_FSTAT, fd5, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd5, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd4, MICROS_VFS_RESULT_OK));
+
+    /* Restore NOFILE to 12 for FSIZE & /proc/self/limits checks. */
+    ctrl.reply_token = 5103;
+    ctrl.semantic_pid = 12U;
+    ctrl.image_token = 16U;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    /* 2. Sync RLIMIT_FSIZE = (10, 20) -> partial write clamp, EFBIG at/above limit, pwrite/ftruncate/truncate. */
+    ctrl.reply_token = 5104;
+    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | MICROS_PM_RLIMIT_FSIZE;
+    ctrl.semantic_pid = 10U;
+    ctrl.image_token = 20U;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    {
+        static const uint8_t d6[6] = {'a', 'b', 'c', 'd', 'e', 'f'};
+        static const uint8_t d8[8] = {'0', '1', '2', '3', '4', '5', '6', '7'};
+
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_READ, d6, sizeof(d6));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd3;
+        req.grant = g;
+        req.count = sizeof(d6);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 6U);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+        /* Straddling write (offset 6 + 8 > 10) clamps to 4 bytes! */
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_READ, d8, sizeof(d8));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd3;
+        req.grant = g;
+        req.count = sizeof(d8);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == 4U && act.position == 10U);
+
+        /* Next write at offset 10 >= 10 -> FILE_TOO_LARGE! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd3;
+        req.grant = g;
+        req.count = 1U;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
+
+        /* Zero-byte write at offset 10 -> OK! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd3;
+        req.count = 0U;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 0U);
+
+        /* pwrite (USER_FD) at offset 8 len 6 -> clamps to 2 bytes; at offset 10 len 1 -> FILE_TOO_LARGE! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_MAP_IO);
+        req.command = MICROS_VFS_MAP_IO_PWRITE;
+        req.descriptor = fd3;
+        req.argument = MICROS_VFS_MAP_IO_USER_FD;
+        req.seek_offset = 8;
+        req.grant = g;
+        req.count = 6U;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 2U);
+
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_MAP_IO);
+        req.command = MICROS_VFS_MAP_IO_PWRITE;
+        req.descriptor = fd3;
+        req.argument = MICROS_VFS_MAP_IO_USER_FD;
+        req.seek_offset = 10;
+        req.grant = g;
+        req.count = 1U;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+        /* ftruncate / truncate above limit -> FILE_TOO_LARGE; at/below limit -> OK! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FTRUNCATE);
+        req.descriptor = fd3;
+        req.seek_offset = 11;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
+        /* Exceeding backend file size limit when RLIMIT_FSIZE is lower still yields FILE_TOO_LARGE! */
+        req.seek_offset = (int64_t)MICROS_RAMFS_FILE_SIZE_MAX + 128;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
+        req.seek_offset = 10;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* truncate validates path/type before RLIMIT_FSIZE! */
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_TRUNCATE, "/does_not_exist", 0, 0);
+        req.seek_offset = 100;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/rlim_dir", 0, 0755);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_TRUNCATE, "/rlim_dir", 0, 0);
+        req.seek_offset = 100;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_IS_DIRECTORY);
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_TRUNCATE, "/rlim.txt", 0, 0);
+        req.seek_offset = 11;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_TRUNCATE, "/rlim.txt", 0, 0);
+        req.seek_offset = (int64_t)MICROS_RAMFS_FILE_SIZE_MAX + 128;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_TRUNCATE, "/rlim.txt", 0, 0);
+        req.seek_offset = 5;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* 2b. RLIMIT_NOFILE == 0 -> F_DUPFD(target=0) returns RANGE (EINVAL) and FIFO open returns DESCRIPTOR_LIMIT (EMFILE). */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKFIFO, "/rlim.fifo", 0, 0644);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    ctrl.reply_token = 5105;
+    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | MICROS_PM_RLIMIT_NOFILE;
+    ctrl.semantic_pid = 0U;
+    ctrl.image_token = 16U;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP);
+    req.descriptor = 1U;
+    req.target_descriptor = 0U;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/rlim.fifo", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_NONBLOCK, 0
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT);
+    ctrl.reply_token = 5106;
+    ctrl.semantic_pid = 12U;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    /* 3. /proc/self/ directory lists both status & limits; /proc/self/limits renders live synced values! */
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/proc/self",
+        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_lim = act.descriptor;
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+    req.flags = MICROS_VFS_GETDENTS_POSIX;
+    req.descriptor = fd_lim;
+    req.grant = g;
+    req.count = sizeof(buf);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count > 0);
+    memcpy(buf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+    {
+        bool saw_status = false, saw_limits = false;
+        size_t off = 0;
+        while (off < (size_t)act.transferred_count) {
+            uint16_t reclen;
+            memcpy(&reclen, buf + off + 8, 2);
+            const char *nm = (const char *)(buf + off + 11);
+            if (strcmp(nm, "status") == 0) saw_status = true;
+            if (strcmp(nm, "limits") == 0) saw_limits = true;
+            off += reclen;
+        }
+        CHECK(saw_status && saw_limits);
+    }
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_lim, MICROS_VFS_RESULT_OK));
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/self/limits", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_lim = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd_lim, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "Max file size") != NULL && strstr(text, "10") != NULL && strstr(text, "20") != NULL);
+    CHECK(strstr(text, "Max open files") != NULL && strstr(text, "12") != NULL && strstr(text, "16") != NULL);
+    CHECK(strstr(text, "Max cpu time") != NULL && strstr(text, "unlimited") != NULL);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/self/limits", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == text_len && text_len > 0);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_lim, MICROS_VFS_RESULT_OK));
+
+    /* 4. Fork inherits all 7 limits and enforces them on child! */
+    CHECK(fork_test_process(context, p1, p2, 52, 5110));
+    req = path_request(context, p2, MICROS_VFS_MESSAGE_TRUNCATE, 5111, "/rlim.txt");
+    req.seek_offset = 11;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
+    CHECK(exit_process(context, p2));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd3, MICROS_VFS_RESULT_OK));
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -6762,5 +7027,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && dirfd_at_utimens_fchdir_and_flags_test(context)
         && issue8_ofd_clofork_getdents_fexec_test(context)
         && virtual_dev_and_procfs_test(context)
-        && chroot_and_sticky_protections_test(context);
+        && chroot_and_sticky_protections_test(context)
+        && rlimit_enforcement_and_proc_limits_test(context);
 }

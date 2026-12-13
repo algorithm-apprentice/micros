@@ -95,8 +95,13 @@ struct micros_vm_process_dynamic {
     uint32_t mapped_page_count;
     uint32_t hidden_page_count;
     uint32_t table_count;
+    uint32_t virtual_page_count;
+    uint32_t private_anon_page_count;
+    uint32_t rlim_reserved;
     uint64_t next_hint;
     uint64_t shared_auth_key;
+    uint64_t rlim_as_bytes;
+    uint64_t rlim_data_bytes;
     uint8_t shared_auth_max_prot;
     uint8_t shared_auth_active;
     uint8_t mcl_flags;
@@ -248,6 +253,13 @@ bool micros_vm_region_remove(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node
+);
+
+bool micros_vm_region_shrink_tail(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint32_t new_page_count
 );
 
 bool micros_vm_region_split(

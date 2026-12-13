@@ -30,6 +30,8 @@ enum {
     MICROS_SIGTTIN = 21,
     MICROS_SIGTTOU = 22,
     MICROS_SIGURG = 23,
+    MICROS_SIGXCPU = 24,
+    MICROS_SIGXFSZ = 25,
     MICROS_SIGVTALRM = 26,
     MICROS_SIGPROF = 27,
     MICROS_SIGWINCH = 28,
@@ -179,6 +181,7 @@ _Static_assert(
     ((uint32_t)(signo) == MICROS_SIGQUIT || (uint32_t)(signo) == MICROS_SIGILL \
      || (uint32_t)(signo) == MICROS_SIGTRAP || (uint32_t)(signo) == MICROS_SIGABRT \
      || (uint32_t)(signo) == MICROS_SIGBUS || (uint32_t)(signo) == MICROS_SIGFPE \
-     || (uint32_t)(signo) == MICROS_SIGSEGV || (uint32_t)(signo) == MICROS_SIGSYS)
+     || (uint32_t)(signo) == MICROS_SIGSEGV || (uint32_t)(signo) == MICROS_SIGXCPU \
+     || (uint32_t)(signo) == MICROS_SIGXFSZ || (uint32_t)(signo) == MICROS_SIGSYS)
 
 #endif
