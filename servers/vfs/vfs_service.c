@@ -1093,6 +1093,91 @@ static bool query_vm_stats(
     return ok;
 }
 
+static bool query_vm_maps(
+    void *context,
+    micros_endpoint_t target,
+    struct micros_vm_maps_snapshot *out
+)
+{
+    const struct vfs_service_runtime *runtime = context;
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct micros_ipc_message msg;
+    int32_t res = MICROS_VM_USER_RESULT_STATE;
+
+    if (
+        runtime == NULL
+        || out == NULL
+        || target == MICROS_ENDPOINT_NONE
+        || target == MICROS_ENDPOINT_ANY
+        || runtime->endpoints.vm == 0U
+        || runtime->endpoints.vm == MICROS_ENDPOINT_NONE
+    ) {
+        return false;
+    }
+    runtime_clear_bytes(out, sizeof(*out));
+    if (
+        micros_runtime_grant_create(
+            runtime->endpoints.vm, (uintptr_t)out, sizeof(*out),
+            MICROS_GRANT_PERMISSION_WRITE, &grant
+        ) != MICROS_SYSCALL_ABI_OK
+        || grant == MICROS_GRANT_NONE
+    ) {
+        return false;
+    }
+    runtime_clear_bytes(&msg, sizeof(msg));
+    msg.type = MICROS_VM_MESSAGE_QUERY_MAPS;
+    cp_write_u32_le(&msg.payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    cp_write_u32_le(&msg.payload[4], target);
+    cp_write_u32_le(&msg.payload[8], grant);
+    cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(*out));
+    bool ok = vfs_call_vm_user(runtime, &msg, &res)
+        && res == MICROS_VM_USER_RESULT_OK
+        && out->version == MICROS_VM_MAPS_VERSION
+        && out->size == MICROS_VM_MAPS_SNAPSHOT_SIZE
+        && out->entry_count <= MICROS_VM_MAPS_MAX_ENTRIES;
+
+    (void)micros_runtime_grant_revoke(grant);
+    return ok;
+}
+
+static enum micros_vfs_result vm_aslr_ctl(
+    void *context,
+    uint32_t op,
+    uint32_t mode,
+    uint32_t *mode_out
+)
+{
+    const struct vfs_service_runtime *runtime = context;
+    struct micros_ipc_message msg;
+    int32_t res = MICROS_VM_USER_RESULT_STATE;
+
+    if (
+        runtime == NULL
+        || runtime->endpoints.vm == 0U
+        || runtime->endpoints.vm == MICROS_ENDPOINT_NONE
+    ) {
+        return MICROS_VFS_RESULT_NOT_SUPPORTED;
+    }
+    runtime_clear_bytes(&msg, sizeof(msg));
+    msg.type = MICROS_VM_MESSAGE_ASLR_CTL;
+    cp_write_u32_le(&msg.payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    cp_write_u32_le(&msg.payload[4], op);
+    cp_write_u32_le(&msg.payload[8], mode);
+    if (!vfs_call_vm_user(runtime, &msg, &res)) {
+        return MICROS_VFS_RESULT_IO;
+    }
+    if (res == MICROS_VM_USER_RESULT_RANGE || res == MICROS_VM_USER_RESULT_MALFORMED) {
+        return MICROS_VFS_RESULT_MALFORMED;
+    }
+    if (res != MICROS_VM_USER_RESULT_OK) {
+        return MICROS_VFS_RESULT_ACCESS;
+    }
+    if (mode_out != NULL) {
+        *mode_out = cp_read_u32_le(&msg.payload[16]);
+    }
+    return MICROS_VFS_RESULT_OK;
+}
+
 void micros_service_main(void)
 {
     struct vfs_service_runtime runtime;
@@ -1124,6 +1209,8 @@ void micros_service_main(void)
         .perf_control = perf_control,
         .drain_perf_samples = drain_perf_samples,
         .query_vm_stats = query_vm_stats,
+        .query_vm_maps = query_vm_maps,
+        .vm_aslr_ctl = vm_aslr_ctl,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,

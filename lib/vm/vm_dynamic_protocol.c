@@ -229,6 +229,34 @@ void micros_vm_user_encode_munlockall(
     write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
 }
 
+void micros_vm_user_encode_query_maps(
+    micros_endpoint_t target_endpoint,
+    uint32_t grant,
+    uint32_t snapshot_size,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_QUERY_MAPS;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[4], target_endpoint);
+    write_u32_le(&message->payload[8], grant);
+    write_u32_le(&message->payload[12], snapshot_size);
+}
+
+void micros_vm_user_encode_aslr_ctl(
+    uint32_t op,
+    uint32_t mode,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_ASLR_CTL;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[4], op);
+    write_u32_le(&message->payload[8], mode);
+}
+
 enum micros_vm_user_result micros_vm_user_decode_request(
     const struct micros_ipc_message *message,
     struct micros_vm_user_request *request
@@ -253,6 +281,8 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         && message->type != MICROS_VM_MESSAGE_MLOCKALL
         && message->type != MICROS_VM_MESSAGE_MUNLOCKALL
         && message->type != MICROS_VM_MESSAGE_QUERY_STATS
+        && message->type != MICROS_VM_MESSAGE_QUERY_MAPS
+        && message->type != MICROS_VM_MESSAGE_ASLR_CTL
     ) {
         return MICROS_VM_USER_RESULT_BAD_TYPE;
     }
@@ -276,6 +306,15 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         zero_start = 20;
     } else if (message->type == MICROS_VM_MESSAGE_QUERY_STATS) {
         request->reserved = read_u32_le(&message->payload[4]);
+        request->prot = read_u32_le(&message->payload[8]);
+        zero_start = 12;
+    } else if (message->type == MICROS_VM_MESSAGE_QUERY_MAPS) {
+        request->flags = read_u32_le(&message->payload[4]);
+        request->reserved = read_u32_le(&message->payload[8]);
+        request->prot = read_u32_le(&message->payload[12]);
+        zero_start = 16;
+    } else if (message->type == MICROS_VM_MESSAGE_ASLR_CTL) {
+        request->flags = read_u32_le(&message->payload[4]);
         request->prot = read_u32_le(&message->payload[8]);
         zero_start = 12;
     } else {

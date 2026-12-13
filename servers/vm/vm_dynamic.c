@@ -512,12 +512,42 @@ static enum micros_vm_user_result handle_mmap(
         }
         base = req->address;
     } else {
-        uint64_t hint = store->processes[slot].next_hint;
+        uint64_t hint;
+        uint64_t entropy_ticks = backend->read_entropy_ticks != NULL
+            ? backend->read_entropy_ticks(context)
+            : store->stat_mmap_calls;
+
+        if (!store->processes[slot].aslr_initialized) {
+            if (store->aslr.mode >= MICROS_VM_ASLR_BASE) {
+                uint64_t salt = ((uint64_t)endpoint << 32) ^ ((uint64_t)slot << 16) ^ store->stat_mmap_calls;
+                store->processes[slot].next_hint = micros_vm_aslr_pick_base(&store->aslr, entropy_ticks, salt);
+            }
+            store->processes[slot].aslr_initialized = 1U;
+        }
+        hint = store->processes[slot].next_hint;
         if (req->address != 0 && align_range_in_dynamic_window(req->address, req->length, &end, &pages)
             && micros_vm_region_first_overlapping(store, slot, req->address, end) == MICROS_VM_NODE_NONE) {
             base = req->address;
-        } else if (!micros_vm_region_find_gap(store, slot, hint, pages, &base)) {
-            return MICROS_VM_USER_RESULT_NO_SPACE;
+        } else {
+            uint64_t pick_hint = hint;
+
+            if (req->address == 0 && store->aslr.mode >= MICROS_VM_ASLR_FULL
+                && store->processes[slot].region_count > 0U) {
+                uint64_t salt = ((uint64_t)endpoint << 32) ^ ((uint64_t)slot << 16)
+                    ^ (store->stat_mmap_calls + 1U) ^ req->length;
+                uint32_t jitter_pages = micros_vm_aslr_pick_jitter_pages(&store->aslr, entropy_ticks, salt);
+                uint64_t jitter_bytes = (uint64_t)jitter_pages * MICROS_VM_DYNAMIC_PAGE_SIZE;
+
+                if (pick_hint <= MICROS_VM_DYNAMIC_LIMIT - jitter_bytes) {
+                    pick_hint += jitter_bytes;
+                } else {
+                    pick_hint = MICROS_VM_DYNAMIC_BASE;
+                }
+            }
+            if (!micros_vm_region_find_gap(store, slot, pick_hint, pages, &base)
+                && (pick_hint == hint || !micros_vm_region_find_gap(store, slot, hint, pages, &base))) {
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
         }
         end = base + req->length;
     }
@@ -1442,6 +1472,144 @@ static enum micros_vm_user_result handle_query_stats(
     return MICROS_VM_USER_RESULT_OK;
 }
 
+static enum micros_vm_user_result handle_query_maps(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t source,
+    const struct micros_vm_user_request *req
+)
+{
+    static struct micros_vm_maps_snapshot snap;
+    micros_endpoint_t target_ep = (micros_endpoint_t)req->flags;
+    uint16_t slot = 0;
+    size_t static_count = 0;
+    uint16_t reg;
+    uint32_t total = 0;
+    uint32_t out_n = 0;
+
+    if (backend->is_vfs_endpoint == NULL || !backend->is_vfs_endpoint(context, source)) {
+        return MICROS_VM_USER_RESULT_CALLER;
+    }
+    if (
+        target_ep == MICROS_ENDPOINT_NONE
+        || target_ep == MICROS_ENDPOINT_ANY
+        || req->reserved == 0U
+        || req->reserved == MICROS_GRANT_NONE
+        || req->prot != MICROS_VM_MAPS_SNAPSHOT_SIZE
+    ) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (backend->copy_to_grant == NULL) {
+        return MICROS_VM_USER_RESULT_STATE;
+    }
+    if (!backend->resolve_application(context, target_ep, &slot)) {
+        return MICROS_VM_USER_RESULT_CALLER;
+    }
+
+    snap = (struct micros_vm_maps_snapshot){0};
+    snap.version = MICROS_VM_MAPS_VERSION;
+    snap.size = MICROS_VM_MAPS_SNAPSHOT_SIZE;
+    snap.aslr_mode = store->aslr.mode;
+
+    if (backend->query_static_maps != NULL) {
+        struct micros_vm_map_entry static_entries[8];
+        size_t i;
+
+        backend->query_static_maps(context, slot, static_entries, 8U, &static_count);
+        for (i = 0; i < static_count; ++i) {
+            if (static_entries[i].kind == MICROS_VM_MAP_ENTRY_KIND_STACK) {
+                continue;
+            }
+            ++total;
+            if (out_n < MICROS_VM_MAPS_MAX_ENTRIES) {
+                snap.entries[out_n++] = static_entries[i];
+            }
+        }
+    }
+
+    reg = micros_vm_region_first_overlapping(store, slot, MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_LIMIT);
+    while (reg != MICROS_VM_NODE_NONE) {
+        const struct micros_vm_region_node *r = &store->regions[reg];
+        uint32_t kind;
+
+        if (r->prot == MICROS_VM_PROT_NONE) {
+            kind = MICROS_VM_MAP_ENTRY_KIND_GUARD;
+        } else if ((r->flags & MICROS_VM_MAP_ANONYMOUS) == 0U) {
+            kind = MICROS_VM_MAP_ENTRY_KIND_FILE;
+        } else {
+            kind = MICROS_VM_MAP_ENTRY_KIND_ANON;
+        }
+        ++total;
+        if (out_n < MICROS_VM_MAPS_MAX_ENTRIES) {
+            snap.entries[out_n++] = (struct micros_vm_map_entry){
+                .start = r->base,
+                .end = r->base + (uint64_t)r->page_count * MICROS_VM_DYNAMIC_PAGE_SIZE,
+                .offset = (r->flags & MICROS_VM_MAP_ANONYMOUS) == 0U
+                    ? ((uint64_t)r->object_page_offset * MICROS_VM_DYNAMIC_PAGE_SIZE)
+                    : 0U,
+                .prot = r->prot,
+                .flags = r->flags,
+                .kind = kind,
+                .reserved = 0U,
+            };
+        }
+        reg = micros_vm_region_next(store, reg);
+    }
+
+    if (backend->query_static_maps != NULL) {
+        struct micros_vm_map_entry static_entries[8];
+        size_t i;
+
+        backend->query_static_maps(context, slot, static_entries, 8U, &static_count);
+        for (i = 0; i < static_count; ++i) {
+            if (static_entries[i].kind != MICROS_VM_MAP_ENTRY_KIND_STACK) {
+                continue;
+            }
+            ++total;
+            if (out_n < MICROS_VM_MAPS_MAX_ENTRIES) {
+                snap.entries[out_n++] = static_entries[i];
+            }
+        }
+    }
+
+    snap.entry_count = out_n;
+    snap.total_count = total;
+    if (!backend->copy_to_grant(context, source, req->reserved, &snap, sizeof(snap))) {
+        return MICROS_VM_USER_RESULT_ACCESS;
+    }
+    return MICROS_VM_USER_RESULT_OK;
+}
+
+static enum micros_vm_user_result handle_aslr_ctl(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t source,
+    const struct micros_vm_user_request *req,
+    uint64_t *mode_out
+)
+{
+    if (backend->is_vfs_endpoint == NULL || !backend->is_vfs_endpoint(context, source)) {
+        return MICROS_VM_USER_RESULT_CALLER;
+    }
+    if (req->flags == MICROS_VM_ASLR_CTL_GET) {
+        if (req->prot != 0U) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        *mode_out = store->aslr.mode;
+        return MICROS_VM_USER_RESULT_OK;
+    }
+    if (req->flags == MICROS_VM_ASLR_CTL_SET) {
+        if (req->prot > MICROS_VM_ASLR_FULL || !micros_vm_aslr_set_mode(&store->aslr, (uint8_t)req->prot)) {
+            return MICROS_VM_USER_RESULT_RANGE;
+        }
+        *mode_out = store->aslr.mode;
+        return MICROS_VM_USER_RESULT_OK;
+    }
+    return MICROS_VM_USER_RESULT_MALFORMED;
+}
+
 void micros_vm_dynamic_handle_user_message(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
@@ -1468,6 +1636,18 @@ void micros_vm_dynamic_handle_user_message(
     if (decoded.type == MICROS_VM_MESSAGE_QUERY_STATS) {
         result = handle_query_stats(store, backend, context, request->source, &decoded);
         micros_vm_user_encode_reply(decoded.type, result, 0, reply);
+        return;
+    }
+    if (decoded.type == MICROS_VM_MESSAGE_QUERY_MAPS) {
+        result = handle_query_maps(store, backend, context, request->source, &decoded);
+        micros_vm_user_encode_reply(decoded.type, result, 0, reply);
+        return;
+    }
+    if (decoded.type == MICROS_VM_MESSAGE_ASLR_CTL) {
+        uint64_t aslr_mode = 0U;
+
+        result = handle_aslr_ctl(store, backend, context, request->source, &decoded, &aslr_mode);
+        micros_vm_user_encode_reply(decoded.type, result, aslr_mode, reply);
         return;
     }
     if (decoded.type == MICROS_VM_MESSAGE_POPULATE_PAGE) {
@@ -1637,6 +1817,7 @@ static bool release_process_dynamic_state(
         }
     }
     store->processes[process_slot].next_hint = MICROS_VM_DYNAMIC_BASE;
+    store->processes[process_slot].aslr_initialized = 0;
     store->processes[process_slot].shared_auth_active = 0;
     store->processes[process_slot].shared_auth_key = 0;
     store->processes[process_slot].shared_auth_max_prot = 0;
@@ -1750,6 +1931,7 @@ bool micros_vm_dynamic_clone_fork(
     table_count = parent->table_count;
     if (parent->region_count == 0 && needed_pages == 0 && table_count == 0) {
         store->processes[child_slot].next_hint = parent->next_hint;
+        store->processes[child_slot].aslr_initialized = parent->aslr_initialized;
         store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
         store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
         *result_out = MICROS_VM_CONTROL_RESULT_OK;
@@ -1926,6 +2108,7 @@ bool micros_vm_dynamic_clone_fork(
         cur = next;
     }
     store->processes[child_slot].next_hint = parent->next_hint;
+    store->processes[child_slot].aslr_initialized = parent->aslr_initialized;
     store->processes[child_slot].mcl_flags = 0;
     store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
     store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;

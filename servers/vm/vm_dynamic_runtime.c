@@ -3,7 +3,10 @@
 #include "lib/runtime/raw_syscall.h"
 #include "lib/vm/vm_load_token.h"
 #include "micros/runtime.h"
+#include "micros/spawn.h"
+#include "micros/sv39.h"
 #include "micros/vm_dynamic.h"
+#include "servers/vm/vm_aslr.h"
 #include "servers/vm/vm_dynamic.h"
 #include "servers/vm/vm_internal.h"
 
@@ -513,6 +516,95 @@ static void rt_query_frame_stats(
     }
 }
 
+static uint64_t rt_read_entropy_ticks(void *context)
+{
+    uint64_t entropy_word = 0U;
+
+    (void)context;
+    if (micros_runtime_raw_syscall(
+            MICROS_VM_DYNAMIC_READ_ENTROPY, (uintptr_t)&entropy_word,
+            0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+        ) == MICROS_SYSCALL_ABI_OK) {
+        return entropy_word;
+    }
+    return 0U;
+}
+
+static uint32_t sv39_perms_to_vm_prot(uint32_t perms)
+{
+    uint32_t prot = MICROS_VM_PROT_NONE;
+
+    if ((perms & MICROS_SV39_PERMISSION_READ) != 0U) {
+        prot |= MICROS_VM_PROT_READ;
+    }
+    if ((perms & MICROS_SV39_PERMISSION_WRITE) != 0U) {
+        prot |= MICROS_VM_PROT_WRITE;
+    }
+    if ((perms & MICROS_SV39_PERMISSION_EXECUTE) != 0U) {
+        prot |= MICROS_VM_PROT_EXEC;
+    }
+    return prot;
+}
+
+static void rt_query_static_maps(
+    void *context,
+    uint16_t process_slot,
+    struct micros_vm_map_entry *entries,
+    size_t max_entries,
+    size_t *count_out
+)
+{
+    const struct micros_vm_service *service = context;
+    const struct micros_vm_mapping_record *record;
+    size_t count = 0U;
+
+    if (count_out != NULL) {
+        *count_out = 0U;
+    }
+    if (service == NULL || entries == NULL || max_entries == 0U
+        || process_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+        return;
+    }
+    record = &service->state->mapping_records[process_slot];
+    if (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || record->entry_count <= MICROS_VM_PAGE_TABLE_FRAME_COUNT) {
+        return;
+    }
+    for (size_t i = MICROS_VM_PAGE_TABLE_FRAME_COUNT; i < record->entry_count; ++i) {
+        const struct micros_vm_mapping_entry *me = &record->entries[i];
+        uint64_t va = me->virtual_address;
+        uint64_t va_end = va + (uint64_t)MICROS_VM_DYNAMIC_PAGE_SIZE;
+        uint32_t prot = sv39_perms_to_vm_prot(me->permissions);
+        uint32_t kind = (va >= MICROS_APPLICATION_STACK_BASE && va < MICROS_APPLICATION_STACK_TOP)
+            ? MICROS_VM_MAP_ENTRY_KIND_STACK
+            : MICROS_VM_MAP_ENTRY_KIND_IMAGE;
+
+        if (count > 0U
+            && entries[count - 1U].kind == kind
+            && entries[count - 1U].prot == prot
+            && entries[count - 1U].end == va) {
+            entries[count - 1U].end = va_end;
+            continue;
+        }
+        if (count >= max_entries) {
+            break;
+        }
+        entries[count++] = (struct micros_vm_map_entry){
+            .start = va,
+            .end = va_end,
+            .offset = kind == MICROS_VM_MAP_ENTRY_KIND_IMAGE
+                ? (va - MICROS_APPLICATION_ENTRY) : 0U,
+            .prot = prot,
+            .flags = MICROS_VM_MAP_PRIVATE,
+            .kind = kind,
+            .reserved = 0U,
+        };
+    }
+    if (count_out != NULL) {
+        *count_out = count;
+    }
+}
+
 static const struct micros_vm_dynamic_backend runtime_backend = {
     .alloc_frame = rt_alloc_frame,
     .free_frame = rt_free_frame,
@@ -538,11 +630,14 @@ static const struct micros_vm_dynamic_backend runtime_backend = {
     .static_page_count = rt_static_page_count,
     .copy_to_grant = rt_copy_to_grant,
     .query_frame_stats = rt_query_frame_stats,
+    .read_entropy_ticks = rt_read_entropy_ticks,
+    .query_static_maps = rt_query_static_maps,
 };
 
 void micros_vm_dynamic_runtime_init(void)
 {
     micros_vm_region_store_init(&vm_region_store);
+    (void)micros_vm_aslr_set_mode(&vm_region_store.aslr, MICROS_VM_ASLR_FULL);
 }
 
 bool micros_vm_dynamic_runtime_serve_user(

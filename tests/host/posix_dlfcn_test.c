@@ -601,6 +601,47 @@ static int test_fuzz_corrupted_elf(void)
     return 0;
 }
 
+static int test_pie_entry_and_rpath_origin(void)
+{
+    struct micros_dl_image_plan plan = {0};
+    char err[128] = {0};
+    char out[128] = {0};
+
+    /* $ORIGIN expansion in normal vs secure mode */
+    EXPECT_TRUE(micros_dl_expand_rpath_entry("$ORIGIN", 7U, "/persist", false, out, sizeof(out)));
+    EXPECT_TRUE(strcmp(out, "/persist") == 0);
+    EXPECT_TRUE(micros_dl_expand_rpath_entry("$ORIGIN/../lib", 14U, "/persist/bin", false, out, sizeof(out)));
+    EXPECT_TRUE(strcmp(out, "/persist/bin/../lib") == 0);
+    EXPECT_TRUE(micros_dl_expand_rpath_entry("${ORIGIN}/sub", 13U, "/opt", false, out, sizeof(out)));
+    EXPECT_TRUE(strcmp(out, "/opt/sub") == 0);
+    EXPECT_TRUE(!micros_dl_expand_rpath_entry("$ORIGIN", 7U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(!micros_dl_expand_rpath_entry("rel/lib", 7U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(!micros_dl_expand_rpath_entry("", 0U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(micros_dl_expand_rpath_entry("/usr/lib", 8U, "/persist", true, out, sizeof(out)));
+    EXPECT_TRUE(strcmp(out, "/usr/lib") == 0);
+
+    /* PIE entry validation */
+    plan.min_vaddr = 0U;
+    plan.max_vaddr = 0x3000U;
+    plan.map_size = 0x3000U;
+    plan.load_count = 2U;
+    plan.loads[0] = (struct micros_dl_segment){
+        .vaddr = 0U, .mem_size = 0x1000U, .prot = MICROS_DL_PROT_READ | MICROS_DL_PROT_EXEC,
+    };
+    plan.loads[1] = (struct micros_dl_segment){
+        .vaddr = 0x1000U, .mem_size = 0x1000U, .prot = MICROS_DL_PROT_READ | MICROS_DL_PROT_WRITE,
+    };
+    plan.entry_vaddr = 0U;
+    EXPECT_TRUE(!micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    plan.entry_vaddr = 0x1000U; /* RW data segment, not RX! */
+    EXPECT_TRUE(!micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    plan.entry_vaddr = 0x1d9U; /* misaligned odd PC! */
+    EXPECT_TRUE(!micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    plan.entry_vaddr = 0x1d8U;
+    EXPECT_TRUE(micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+    return 0;
+}
+
 int main(void)
 {
     if (test_hashes() != 0) return 1;
@@ -608,6 +649,7 @@ int main(void)
     if (test_valid_so(true) != 0) return 1;
     if (test_negative_cases() != 0) return 1;
     if (test_fuzz_corrupted_elf() != 0) return 1;
+    if (test_pie_entry_and_rpath_origin() != 0) return 1;
     printf("MICROS_POSIX_DLFCN_CORE_TEST_PASS\n");
     return 0;
 }

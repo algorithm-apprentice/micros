@@ -7,6 +7,7 @@
 
 #include "micros/kernel_objects.h"
 #include "micros/vm_dynamic.h"
+#include "servers/vm/vm_aslr.h"
 
 enum {
     MICROS_VM_REGION_CAPACITY = 256,
@@ -105,7 +106,8 @@ struct micros_vm_process_dynamic {
     uint8_t shared_auth_max_prot;
     uint8_t shared_auth_active;
     uint8_t mcl_flags;
-    uint8_t shared_auth_reserved[5];
+    uint8_t aslr_initialized;
+    uint8_t shared_auth_reserved[4];
 };
 
 struct micros_vm_region_store {
@@ -139,6 +141,7 @@ struct micros_vm_region_store {
     uint64_t stat_file_fault_pages;
     uint64_t stat_shared_fault_pages;
     uint64_t stat_fault_kills;
+    struct micros_vm_aslr_state aslr;
     uint64_t fork_staging_tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2];
 };
 

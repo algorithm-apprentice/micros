@@ -654,12 +654,66 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'vmstat -s >/dev/null && perf stat -- /bin/true >/dev/null && { cat /proc/perf/samples 2>/dev/null || echo PERF1_NS_OK; } && { echo start 2>/dev/null >/proc/perf/ctl || echo PERF1_NC_OK; }'",
                 ("PERF1_NS_OK", "PERF1_NC_OK"),
             ),
+            # Stage N7 (ADR-0244): ChaCha20 ASLR, /proc/<pid>/maps, PIE ET_DYN + PT_INTERP, /lib/ld.so, DT_NEEDED, Full RELRO, and ldd
+            ("cat /proc/sys/kernel/randomize_va_space", ("2",)),
+            (
+                "awk '/\\[image\\]/{i=1} /\\[guard\\]/{g=1} /\\[anon\\]/{a=1} /\\[stack\\]/{s=1} END{print \"MAPS1=\" i g a s}' /proc/self/maps",
+                ("MAPS1=1111",),
+            ),
+            (
+                'A1=$(awk \'/\\[guard\\]/{print $1}\' /proc/self/maps); A2=$(awk \'/\\[guard\\]/{print $1}\' /proc/self/maps); [ -n "$A1" ] && [ "$A1" != "$A2" ] && echo ASLR1_DIFF_OK',
+                ("ASLR1_DIFF_OK",),
+            ),
+            (
+                'echo 0 > /proc/sys/kernel/randomize_va_space && D1=$(awk \'/\\[guard\\]/{print $1}\' /proc/self/maps) && D2=$(awk \'/\\[guard\\]/{print $1}\' /proc/self/maps) && [ "$D1" = "$D2" ] && echo 2 > /proc/sys/kernel/randomize_va_space && echo ASLR1_DET_OK',
+                ("ASLR1_DET_OK",),
+            ),
+            (
+                "echo 'int g_b=5; int base_fn(int x){return x*2+g_b;}' > /persist/base.c && c17 -shared -fPIC -Wl,-soname,libbase.so /persist/base.c -o /persist/libbase.so && echo SO_BASE_OK",
+                ("SO_BASE_OK",),
+            ),
+            (
+                "echo 'extern int base_fn(int); int mid_fn(int x){return base_fn(x)+10;}' > /persist/mid.c && c17 -shared -fPIC /persist/mid.c -L/persist -lbase -Wl,-soname,libmid.so,-rpath,'$ORIGIN' -o /persist/libmid.so && echo SO_MID_OK",
+                ("SO_MID_OK",),
+            ),
+            (
+                '{ echo \'#include <stdio.h>\'; echo \'#include <dlfcn.h>\'; echo \'extern int mid_fn(int);\'; } > /persist/dynapp.c && echo DYN_S1_OK',
+                ("DYN_S1_OK",),
+            ),
+            (
+                'echo \'int main(void){void *p=dlsym(RTLD_DEFAULT,"base_fn");printf("DYN_OK=%d %d\\n",mid_fn(7),p!=0);return 0;}\' >> /persist/dynapp.c && echo DYN_S2_OK',
+                ("DYN_S2_OK",),
+            ),
+            (
+                "c17 /persist/dynapp.c -L/persist -lmid -Wl,-rpath,/persist -o /persist/dynapp && /persist/dynapp",
+                ("DYN_OK=29 1",),
+            ),
+            (
+                "ldd -v /persist/dynapp | awk '/type=PIE relro=yes bind_now=yes/{h=1} /libmid\\.so => \\/persist\\/libmid\\.so/{m=1} /libbase\\.so => \\/persist\\/libbase\\.so/{b=1} /\\/lib\\/ld\\.so => \\/lib\\/ld\\.so/{l=1} END{print \"LDD1=\" h m b l}'",
+                ("LDD1=1111",),
+            ),
+            (
+                "readelf -h -l -d /persist/dynapp | awk '/DYN/{d=1} /\\/lib\\/ld\\.so/{i=1} /GNU_RELRO/{r=1} /NEEDED.*\\[libmid\\.so\\]/{n=1} /RUNPATH.*\\[\\/persist\\]/{p=1} END{print \"RE_PIE1=\" d i r n p}'",
+                ("RE_PIE1=11111",),
+            ),
+            (
+                "/lib/ld.so --list /persist/dynapp | awk '/libbase\\.so =>/{b=1} /libmid\\.so =>/{m=1} /\\[pie\\].*dynapp/{p=1} END{print \"LDSO1=\" b m p}'",
+                ("LDSO1=111",),
+            ),
+            (
+                "c17 -no-pie /persist/hello.c /persist/calc.c -o /tmp/nopie && /tmp/nopie && ldd /tmp/nopie | grep -q 'not a dynamic executable' && rm /tmp/nopie && echo NOPIE1_OK",
+                ("C17_SELFHOST=37", "NOPIE1_OK"),
+            ),
+            (
+                "su alice -c 'cat /proc/self/maps >/dev/null && { cat /proc/1/maps 2>/dev/null || echo MAPS1_ISO_OK; } && { echo 0 2>/dev/null >/proc/sys/kernel/randomize_va_space || echo ASLR1_PRM_OK; }'",
+                ("MAPS1_ISO_OK", "ASLR1_PRM_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("167",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "441 4 RUN ps")),
+            ("ls /bin | wc -l", ("168",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "469 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -1182,12 +1236,45 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'vmstat -c >/dev/null && perf stat -- /bin/true >/dev/null && { cat /proc/perf/samples 2>/dev/null || echo PERF2_NS_OK; } && { echo start 2>/dev/null >/proc/perf/ctl || echo PERF2_NC_OK; }'",
                 ("PERF2_NS_OK", "PERF2_NC_OK"),
             ),
+            # Stage N7 (ADR-0244) Boot 2: persisted PIE + DT_NEEDED, live ASLR PIE load-bias divergence, LD_LIBRARY_PATH, AT_SECURE, and maps isolation
+            (
+                "/persist/dynapp && ldd -v /persist/hello | awk '/type=PIE relro=yes/{p=1} /\\/lib\\/ld\\.so => \\/lib\\/ld\\.so/{l=1} END{print \"PIE2=\" p l}'",
+                ("DYN_OK=29 1", "PIE2=11"),
+            ),
+            (
+                'P1=$(/lib/ld.so --list /persist/dynapp | awk \'/\\[pie\\]/{print $NF}\'); P2=$(/lib/ld.so --list /persist/dynapp | awk \'/\\[pie\\]/{print $NF}\'); [ -n "$P1" ] && [ "$P1" != "$P2" ] && echo PIE2_ASLR_OK',
+                ("PIE2_ASLR_OK",),
+            ),
+            (
+                "c17 /persist/dynapp.c -L/persist -lmid -o /tmp/norp && { /tmp/norp 2>/dev/null || echo NORP2_MISS_OK; } && LD_LIBRARY_PATH=/persist /tmp/norp && /lib/ld.so --library-path /persist /tmp/norp",
+                ("NORP2_MISS_OK", "DYN_OK=29 1", "DYN_OK=29 1"),
+            ),
+            (
+                "chmod 4755 /tmp/norp && su alice -c 'LD_LIBRARY_PATH=/persist /tmp/norp 2>/dev/null || echo ATSEC2_OK' && rm /tmp/norp",
+                ("ATSEC2_OK",),
+            ),
+            (
+                "/lib/ld.so --verify /persist/dynapp && readelf -d /persist/libmid.so | grep -q 'RUNPATH.*\\[\\$ORIGIN\\]' && ls /proc/sys/kernel | grep -q randomize_va_space && echo LDSO2_VFY_OK",
+                ("LDSO2_VFY_OK",),
+            ),
+            (
+                "echo 1 > /proc/sys/kernel/randomize_va_space && cat /proc/sys/kernel/randomize_va_space && echo 2 > /proc/sys/kernel/randomize_va_space",
+                ("1",),
+            ),
+            (
+                "{ /bin/echo 9 2>/dev/null >/proc/sys/kernel/randomize_va_space || echo ASLR2_BAD_OK; } && cat /proc/sys/kernel/randomize_va_space",
+                ("ASLR2_BAD_OK", "2"),
+            ),
+            (
+                "su alice -c 'cat /proc/self/maps >/dev/null && { cat /proc/1/maps 2>/dev/null || echo MAPS2_ISO_OK; } && { echo 0 2>/dev/null >/proc/sys/kernel/randomize_va_space || echo ASLR2_PRM_OK; }'",
+                ("MAPS2_ISO_OK", "ASLR2_PRM_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("167",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "441 4 RUN ps")),
+            ("ls /bin | wc -l", ("168",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "469 4 RUN ps")),
             ("exit", (PASS,)),
         )
 
@@ -1209,7 +1296,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=720)
+    parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:

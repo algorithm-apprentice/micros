@@ -90,12 +90,15 @@ static enum pm_coordinator_step prepare_vfs_image(struct pm_coordinator_spawn *s
         return step;
     }
     if (
-        (uint32_t)(result.output[2] >> 32) != spawn->request_size
+        (result.output[3] == 0U && (uint32_t)(result.output[2] >> 32) != spawn->request_size)
         || micros_pm_spawn_prepare_image(
             spawn->coordinator->table, spawn->child, result.output[0]
         ) != MICROS_PM_MODEL_OK
     ) {
         return PM_COORDINATOR_CORRUPT;
+    }
+    if (result.output[3] != 0U) {
+        spawn->expected_stack = result.output[3];
     }
     spawn->executable_grant = result.output[1];
     spawn->request_grant = result.output[2];

@@ -1934,6 +1934,30 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         }
         break;
     }
+    case MICROS_VM_DYNAMIC_READ_ENTROPY: {
+        struct vm_fixed_object_plan output_plan;
+        uint64_t entropy_word;
+
+        if (args->a1 == 0 || (args->a1 % 8U) != 0
+            || args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (
+            micros_vm_handoff_syscall_prepare_fixed_object(
+                vm->process, args->a1, sizeof(entropy_word),
+                MICROS_SV39_PERMISSION_WRITE, &output_plan
+            ) != VM_FIXED_OBJECT_OK
+        ) {
+            result = MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        } else {
+            const struct micros_hart *cur_hart = micros_kernel_object_runtime_current_hart();
+            uint64_t hart_mix = cur_hart != NULL ? ((uint64_t)cur_hart->hardware_id << 56) : 0U;
+
+            entropy_word = riscv_read_time() ^ hart_mix;
+            micros_vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &entropy_word);
+            result = MICROS_SYSCALL_ABI_OK;
+        }
+        break;
+    }
     default:
         result = MICROS_SYSCALL_ABI_ARGUMENT;
         break;

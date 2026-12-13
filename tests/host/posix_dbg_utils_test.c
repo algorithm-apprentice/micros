@@ -1265,6 +1265,201 @@ static bool test_perf_and_vmstat(void)
     return true;
 }
 
+static bool build_synth_dyn_elf(
+    const char *path,
+    bool is_pie,
+    const char *interp,
+    const char *soname,
+    const char *needed,
+    const char *runpath,
+    bool add_relro
+)
+{
+    uint8_t img[8192];
+    memset(img, 0, sizeof(img));
+
+    uint16_t phnum = (uint16_t)(2U + (interp != NULL ? 1U : 0U) + (add_relro ? 1U : 0U));
+    size_t interp_off = 64U + (size_t)phnum * 56U;
+    size_t interp_len = interp != NULL ? (strlen(interp) + 1U) : 0U;
+
+    /* Put strtab at 0x1000, dynamic at 0x1200 */
+    char strtab[512];
+    size_t str_len = 1U;
+    strtab[0] = '\0';
+    uint64_t so_off = 0U, need_off = 0U, rp_off = 0U;
+
+    if (soname != NULL) {
+        so_off = str_len;
+        memcpy(strtab + str_len, soname, strlen(soname) + 1U);
+        str_len += strlen(soname) + 1U;
+    }
+    if (needed != NULL) {
+        need_off = str_len;
+        memcpy(strtab + str_len, needed, strlen(needed) + 1U);
+        str_len += strlen(needed) + 1U;
+    }
+    if (runpath != NULL) {
+        rp_off = str_len;
+        memcpy(strtab + str_len, runpath, strlen(runpath) + 1U);
+        str_len += strlen(runpath) + 1U;
+    }
+
+    size_t dyn_pos = 0x1200U;
+    if (needed != NULL) { dbg_w64(img + dyn_pos, 1U); dbg_w64(img + dyn_pos + 8U, need_off); dyn_pos += 16U; }
+    if (soname != NULL) { dbg_w64(img + dyn_pos, 14U); dbg_w64(img + dyn_pos + 8U, so_off); dyn_pos += 16U; }
+    if (runpath != NULL) { dbg_w64(img + dyn_pos, 29U); dbg_w64(img + dyn_pos + 8U, rp_off); dyn_pos += 16U; }
+    dbg_w64(img + dyn_pos, 5U); dbg_w64(img + dyn_pos + 8U, 0x1000U); dyn_pos += 16U;
+    dbg_w64(img + dyn_pos, 10U); dbg_w64(img + dyn_pos + 8U, str_len); dyn_pos += 16U;
+    dbg_w64(img + dyn_pos, 30U); dbg_w64(img + dyn_pos + 8U, 0x8U); dyn_pos += 16U;
+    dbg_w64(img + dyn_pos, 0x6ffffffbU); dbg_w64(img + dyn_pos + 8U, 0x1U | (is_pie ? 0x08000000U : 0U)); dyn_pos += 16U;
+    dbg_w64(img + dyn_pos, 0U); dbg_w64(img + dyn_pos + 8U, 0U); dyn_pos += 16U;
+    size_t dyn_sz = dyn_pos - 0x1200U;
+
+    img[0] = 0x7fU; img[1] = 'E'; img[2] = 'L'; img[3] = 'F';
+    img[4] = 2U; img[5] = 1U; img[6] = 1U;
+    dbg_w16(img + 16U, DBG_ET_DYN);
+    dbg_w16(img + 18U, DBG_EM_RISCV);
+    dbg_w32(img + 20U, 1U);
+    dbg_w64(img + 24U, is_pie ? 0x200U : 0U);
+    dbg_w64(img + 32U, 64U);
+    dbg_w16(img + 52U, 64U);
+    dbg_w16(img + 54U, 56U);
+    dbg_w16(img + 56U, phnum);
+
+    size_t ph = 64U;
+    /* PT_LOAD covering whole 8 KiB */
+    dbg_w32(img + ph, DBG_PT_LOAD); dbg_w32(img + ph + 4U, DBG_PF_R | DBG_PF_X);
+    dbg_w64(img + ph + 8U, 0U); dbg_w64(img + ph + 16U, 0U); dbg_w64(img + ph + 24U, 0U);
+    dbg_w64(img + ph + 32U, sizeof(img)); dbg_w64(img + ph + 40U, sizeof(img)); dbg_w64(img + ph + 48U, 4096U);
+    ph += 56U;
+    /* PT_DYNAMIC */
+    dbg_w32(img + ph, DBG_PT_DYNAMIC); dbg_w32(img + ph + 4U, DBG_PF_R);
+    dbg_w64(img + ph + 8U, 0x1200U); dbg_w64(img + ph + 16U, 0x1200U); dbg_w64(img + ph + 24U, 0x1200U);
+    dbg_w64(img + ph + 32U, dyn_sz); dbg_w64(img + ph + 40U, dyn_sz); dbg_w64(img + ph + 48U, 8U);
+    ph += 56U;
+    if (interp != NULL) {
+        dbg_w32(img + ph, DBG_PT_INTERP); dbg_w32(img + ph + 4U, DBG_PF_R);
+        dbg_w64(img + ph + 8U, interp_off); dbg_w64(img + ph + 16U, interp_off); dbg_w64(img + ph + 24U, interp_off);
+        dbg_w64(img + ph + 32U, interp_len); dbg_w64(img + ph + 40U, interp_len); dbg_w64(img + ph + 48U, 1U);
+        memcpy(img + interp_off, interp, interp_len);
+        ph += 56U;
+    }
+    if (add_relro) {
+        dbg_w32(img + ph, DBG_PT_GNU_RELRO); dbg_w32(img + ph + 4U, DBG_PF_R);
+        dbg_w64(img + ph + 8U, 0x1000U); dbg_w64(img + ph + 16U, 0x1000U); dbg_w64(img + ph + 24U, 0x1000U);
+        dbg_w64(img + ph + 32U, 4096U); dbg_w64(img + ph + 40U, 4096U); dbg_w64(img + ph + 48U, 1U);
+    }
+    memcpy(img + 0x1000U, strtab, str_len);
+
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) return false;
+    bool ok = fwrite(img, 1U, sizeof(img), f) == sizeof(img);
+    fclose(f);
+    return ok;
+}
+
+static bool test_ldd_and_readelf_dynamic(void)
+{
+    char tmpl[] = "/tmp/micros_ldd_XXXXXX";
+    char *dir = mkdtemp(tmpl);
+    char interp[256], libbase[256], libmid[256], pie[256], missing_pie[256], out_path[256];
+    char buf[4096];
+
+    CHECK(dir != NULL);
+    snprintf(interp, sizeof(interp), "%s/ld.so", dir);
+    snprintf(libbase, sizeof(libbase), "%s/libbase.so", dir);
+    snprintf(libmid, sizeof(libmid), "%s/libmid.so", dir);
+    snprintf(pie, sizeof(pie), "%s/app", dir);
+    snprintf(missing_pie, sizeof(missing_pie), "%s/miss", dir);
+    snprintf(out_path, sizeof(out_path), "%s/out.txt", dir);
+
+    /* Fake interpreter + transitive chain: app -> libmid.so ($ORIGIN) -> libbase.so */
+    FILE *fi = fopen(interp, "wb");
+    CHECK(fi != NULL);
+    fputs("ELF", fi);
+    fclose(fi);
+    CHECK(build_synth_dyn_elf(libbase, false, NULL, "libbase.so", NULL, NULL, true));
+    CHECK(build_synth_dyn_elf(libmid, false, NULL, "libmid.so", "libbase.so", "$ORIGIN", true));
+    CHECK(build_synth_dyn_elf(pie, true, interp, NULL, "libmid.so", dir, true));
+    CHECK(build_synth_dyn_elf(missing_pie, true, interp, NULL, "libnope.so", dir, false));
+
+    /* ldd -v resolves full transitive graph and reports PIE + RELRO + BIND_NOW */
+    FILE *f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    char *av1[] = {"ldd", "-v", pie, NULL};
+    CHECK(dbg_ldd_run(3, av1, f, stderr) == 0);
+    rewind(f);
+    size_t n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "# type=PIE relro=yes bind_now=yes") != NULL);
+    CHECK(strstr(buf, "libmid.so => ") != NULL);
+    CHECK(strstr(buf, "libbase.so => ") != NULL);
+    CHECK(strstr(buf, "ld.so => ") != NULL);
+
+    /* ldd on missing dependency reports "not found" and returns 1 */
+    f = fopen(out_path, "wb+");
+    CHECK(f != NULL);
+    char *av2[] = {"ldd", missing_pie, NULL};
+    CHECK(dbg_ldd_run(2, av2, f, stderr) == 1);
+    rewind(f);
+    n = fread(buf, 1U, sizeof(buf) - 1U, f);
+    buf[n] = '\0';
+    fclose(f);
+    CHECK(strstr(buf, "libnope.so => not found") != NULL);
+
+    /* readelf -l -d decodes INTERP, GNU_RELRO, NEEDED, RUNPATH, FLAGS_1 */
+    char *av3[] = {"readelf", "-l", "-d", pie, NULL};
+    CHECK(dbg_cmd_readelf(4, av3) == 0);
+
+    /* Regression (Finding #2): malformed DT_STRSZ = UINT64_MAX & wrapping PT_LOAD offset must NOT OOB-read */
+    char bad_elf[256];
+    snprintf(bad_elf, sizeof(bad_elf), "%s/bad_strsz.elf", dir);
+    {
+        uint8_t bad[8192];
+        FILE *rf = fopen(pie, "rb");
+        CHECK(rf != NULL);
+        CHECK(fread(bad, 1U, sizeof(bad), rf) == sizeof(bad));
+        fclose(rf);
+        /* Fill [0x1300..EOF) with non-NUL bytes and point DT_STRTAB=0x1300, DT_STRSZ=UINT64_MAX,
+         * DT_NEEDED=1 so any str_off+str_sz wraparound scans past heap EOF under ASan! */
+        memset(bad + 0x1300U, 'B', sizeof(bad) - 0x1300U);
+        dbg_w64(bad + 0x1200U, 5U);  dbg_w64(bad + 0x1208U, 0x1300U);
+        dbg_w64(bad + 0x1210U, 10U); dbg_w64(bad + 0x1218U, UINT64_MAX);
+        dbg_w64(bad + 0x1220U, 1U);  dbg_w64(bad + 0x1228U, 1U);
+        dbg_w64(bad + 0x1230U, 0U);  dbg_w64(bad + 0x1238U, 0U);
+        FILE *wf = fopen(bad_elf, "wb");
+        CHECK(wf != NULL);
+        CHECK(fwrite(bad, 1U, sizeof(bad), wf) == sizeof(bad));
+        fclose(wf);
+
+        char *av_re_bad[] = {"readelf", "-d", bad_elf, NULL};
+        CHECK(dbg_cmd_readelf(3, av_re_bad) == 0);
+        f = fopen(out_path, "wb+");
+        CHECK(f != NULL);
+        char *av_ldd_bad[] = {"ldd", bad_elf, NULL};
+        (void)dbg_ldd_run(2, av_ldd_bad, f, stderr);
+        fclose(f);
+
+        /* Also test wrapping PT_LOAD p_offset */
+        dbg_w64(bad + 64U + 8U, UINT64_MAX - 15U);
+        wf = fopen(bad_elf, "wb");
+        CHECK(wf != NULL);
+        CHECK(fwrite(bad, 1U, sizeof(bad), wf) == sizeof(bad));
+        fclose(wf);
+        CHECK(dbg_cmd_readelf(3, av_re_bad) == 0);
+        f = fopen(out_path, "wb+");
+        CHECK(f != NULL);
+        (void)dbg_ldd_run(2, av_ldd_bad, f, stderr);
+        fclose(f);
+        unlink(bad_elf);
+    }
+
+    unlink(interp); unlink(libbase); unlink(libmid); unlink(pie); unlink(missing_pie); unlink(out_path);
+    rmdir(dir);
+    return true;
+}
+
 int main(void)
 {
     if (!test_rv64_disas_and_next_pc()) {
@@ -1283,6 +1478,9 @@ int main(void)
         return 1;
     }
     if (!test_perf_and_vmstat()) {
+        return 1;
+    }
+    if (!test_ldd_and_readelf_dynamic()) {
         return 1;
     }
     printf("posix_dbg_utils_test: PASS\n");

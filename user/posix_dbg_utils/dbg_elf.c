@@ -33,9 +33,10 @@ static const char *phdr_type_name(uint32_t t)
     case DBG_PT_LOAD:    return "LOAD";
     case DBG_PT_DYNAMIC: return "DYNAMIC";
     case DBG_PT_INTERP:  return "INTERP";
-    case DBG_PT_NOTE:    return "NOTE";
-    case DBG_PT_PHDR:    return "PHDR";
-    default:             return "OTHER";
+    case DBG_PT_NOTE:      return "NOTE";
+    case DBG_PT_PHDR:      return "PHDR";
+    case DBG_PT_GNU_RELRO: return "GNU_RELRO";
+    default:               return "OTHER";
     }
 }
 
@@ -90,6 +91,107 @@ static void readelf_print_phdrs(const struct dbg_elf *elf)
             "  %-14s 0x%016" PRIx64 " 0x%016" PRIx64 " 0x%016" PRIx64 " 0x%016" PRIx64 " %s 0x%" PRIx64 "\n",
             phdr_type_name(p->type), p->offset, p->vaddr, p->filesz, p->memsz, flg, p->align
         );
+        if (p->type == DBG_PT_INTERP && p->filesz >= 2U
+            && p->offset <= elf->raw_len && p->filesz <= elf->raw_len - p->offset
+            && elf->raw[p->offset + p->filesz - 1U] == '\0') {
+            printf("      [Requesting program interpreter: %s]\n",
+                   (const char *)(elf->raw + p->offset));
+        }
+    }
+}
+
+static const char *dyn_tag_name(uint64_t tag)
+{
+    switch (tag) {
+    case 0U:          return "NULL";
+    case 1U:          return "NEEDED";
+    case 2U:          return "PLTRELSZ";
+    case 4U:          return "HASH";
+    case 5U:          return "STRTAB";
+    case 6U:          return "SYMTAB";
+    case 7U:          return "RELA";
+    case 8U:          return "RELASZ";
+    case 9U:          return "RELAENT";
+    case 10U:         return "STRSZ";
+    case 11U:         return "SYMENT";
+    case 12U:         return "INIT";
+    case 13U:         return "FINI";
+    case 14U:         return "SONAME";
+    case 15U:         return "RPATH";
+    case 20U:         return "PLTREL";
+    case 23U:         return "JMPREL";
+    case 24U:         return "BIND_NOW";
+    case 25U:         return "INIT_ARRAY";
+    case 26U:         return "FINI_ARRAY";
+    case 27U:         return "INIT_ARRAYSZ";
+    case 28U:         return "FINI_ARRAYSZ";
+    case 29U:         return "RUNPATH";
+    case 30U:         return "FLAGS";
+    case 0x6ffffef5U: return "GNU_HASH";
+    case 0x6ffffffbU: return "FLAGS_1";
+    default:          return "OTHER";
+    }
+}
+
+static void readelf_print_dynamic(const struct dbg_elf *elf)
+{
+    const struct dbg_elf_phdr *dph = NULL;
+    uint64_t str_va = 0U, str_sz = 0U, str_off = 0U;
+    bool has_str = false;
+
+    for (uint16_t i = 0U; i < elf->phnum; ++i) {
+        if (elf->phdrs[i].type == DBG_PT_DYNAMIC) {
+            dph = &elf->phdrs[i];
+            break;
+        }
+    }
+    if (dph == NULL || dph->offset > elf->raw_len || dph->filesz > elf->raw_len - dph->offset) {
+        printf("\nThere is no dynamic section in this file.\n");
+        return;
+    }
+    for (uint64_t off = 0U; off + 16U <= dph->filesz; off += 16U) {
+        uint64_t tag = dbg_r64(elf->raw + dph->offset + off);
+        uint64_t val = dbg_r64(elf->raw + dph->offset + off + 8U);
+        if (tag == 0U) break;
+        if (tag == 5U) { has_str = true; str_va = val; }
+        else if (tag == 10U) { str_sz = val; }
+    }
+    if (has_str) {
+        has_str = false;
+        for (uint16_t i = 0U; i < elf->phnum; ++i) {
+            const struct dbg_elf_phdr *p = &elf->phdrs[i];
+            if (p->type == DBG_PT_LOAD && p->offset <= elf->raw_len && p->filesz <= elf->raw_len - p->offset
+                && str_va >= p->vaddr && str_va - p->vaddr < p->filesz) {
+                str_off = p->offset + (str_va - p->vaddr);
+                has_str = true;
+                break;
+            }
+        }
+    }
+    printf("\nDynamic section:\n");
+    printf("  Tag                Type           Name/Value\n");
+    for (uint64_t off = 0U; off + 16U <= dph->filesz; off += 16U) {
+        uint64_t tag = dbg_r64(elf->raw + dph->offset + off);
+        uint64_t val = dbg_r64(elf->raw + dph->offset + off + 8U);
+
+        printf("  0x%016" PRIx64 " %-14s ", tag, dyn_tag_name(tag));
+        if ((tag == 1U || tag == 14U || tag == 15U || tag == 29U) && has_str && val < str_sz
+            && val < elf->raw_len - str_off) {
+            uint64_t pos = str_off + val;
+            uint64_t rem_file = elf->raw_len - pos;
+            uint64_t rem_str = str_sz - val;
+            size_t maxl = (size_t)(rem_str < rem_file ? rem_str : rem_file);
+            const uint8_t *s = elf->raw + pos;
+            const void *nul = memchr(s, '\0', maxl);
+            if (nul != NULL) {
+                printf("[%s]\n", (const char *)s);
+                continue;
+            }
+        }
+        printf("0x%" PRIx64 "\n", val);
+        if (tag == 0U) {
+            break;
+        }
     }
 }
 
@@ -193,6 +295,7 @@ int dbg_cmd_readelf(int argc, char **argv)
     bool show_S = false;
     bool show_s = false;
     bool show_n = false;
+    bool show_d = false;
     int first_file = argc;
 
     for (int i = 1; i < argc; ++i) {
@@ -203,6 +306,10 @@ int dbg_cmd_readelf(int argc, char **argv)
                 first_file = i + 1;
                 break;
             }
+            if (strcmp(a, "--dynamic") == 0) {
+                show_d = true;
+                continue;
+            }
             for (const char *p = a + 1; *p != '\0'; ++p) {
                 switch (*p) {
                 case 'h': show_h = true; break;
@@ -210,7 +317,8 @@ int dbg_cmd_readelf(int argc, char **argv)
                 case 'S': show_S = true; break;
                 case 's': show_s = true; break;
                 case 'n': show_n = true; break;
-                case 'a': show_h = show_l = show_S = show_s = show_n = true; break;
+                case 'd': show_d = true; break;
+                case 'a': show_h = show_l = show_S = show_s = show_n = show_d = true; break;
                 default:
                     fprintf(stderr, "readelf: unknown option -%c\n", *p);
                     return 2;
@@ -222,10 +330,10 @@ int dbg_cmd_readelf(int argc, char **argv)
         }
     }
     if (first_file >= argc) {
-        fprintf(stderr, "usage: readelf [-hlSsna] <file...>\n");
+        fprintf(stderr, "usage: readelf [-hlSsnda] <file...>\n");
         return 2;
     }
-    if (!show_h && !show_l && !show_S && !show_s && !show_n) {
+    if (!show_h && !show_l && !show_S && !show_s && !show_n && !show_d) {
         show_h = true;
     }
     int rc = 0;
@@ -245,6 +353,7 @@ int dbg_cmd_readelf(int argc, char **argv)
         if (show_l) readelf_print_phdrs(&elf);
         if (show_S) readelf_print_shdrs(&elf);
         if (show_s) readelf_print_syms(&elf);
+        if (show_d) readelf_print_dynamic(&elf);
         if (show_n) readelf_print_notes(&elf);
         dbg_elf_free(&elf);
     }

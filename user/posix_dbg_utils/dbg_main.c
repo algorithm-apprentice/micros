@@ -879,7 +879,7 @@ int main(int argc, char **argv)
 
     if (strcmp(cmd, "dbgutils") == 0) {
         if (argc < 2) {
-            fprintf(stderr, "usage: dbgutils <strace|readelf|objdump|mdb|perf|vmstat> [args...]\n");
+            fprintf(stderr, "usage: dbgutils <strace|readelf|objdump|mdb|perf|vmstat|ldd> [args...]\n");
             return 2;
         }
         ++argv;
@@ -903,6 +903,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(cmd, "vmstat") == 0) {
         return dbg_cmd_vmstat(argc, argv);
+    }
+    if (strcmp(cmd, "ldd") == 0) {
+        return dbg_cmd_ldd(argc, argv);
     }
     fprintf(stderr, "dbgutils: unknown applet '%s'\n", cmd);
     return 127;

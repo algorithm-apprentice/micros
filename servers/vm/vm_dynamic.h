@@ -153,6 +153,16 @@ struct micros_vm_dynamic_backend {
         uint64_t *dynamic_wired_out,
         uint64_t *dynamic_table_out
     );
+    uint64_t (*read_entropy_ticks)(
+        void *context
+    );
+    void (*query_static_maps)(
+        void *context,
+        uint16_t process_slot,
+        struct micros_vm_map_entry *entries,
+        size_t max_entries,
+        size_t *count_out
+    );
 };
 
 void micros_vm_dynamic_handle_user_message(

@@ -250,6 +250,7 @@ void micros_vm_region_store_init(struct micros_vm_region_store *store)
         return;
     }
     zero_bytes(store, sizeof(*store));
+    micros_vm_aslr_init(&store->aslr, MICROS_VM_ASLR_OFF);
     for (size_t i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
         store->processes[i].region_root = MICROS_VM_NODE_NONE;
         store->processes[i].page_root = MICROS_VM_NODE_NONE;

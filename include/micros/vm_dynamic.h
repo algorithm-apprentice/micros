@@ -78,6 +78,20 @@ enum {
 #define MICROS_VM_MESSAGE_MLOCKALL UINT32_C(0x00050019)
 #define MICROS_VM_MESSAGE_MUNLOCKALL UINT32_C(0x0005001a)
 #define MICROS_VM_MESSAGE_QUERY_STATS UINT32_C(0x0005001b)
+#define MICROS_VM_MESSAGE_QUERY_MAPS UINT32_C(0x0005001c)
+#define MICROS_VM_MESSAGE_ASLR_CTL UINT32_C(0x0005001d)
+
+#define MICROS_VM_ASLR_CTL_GET UINT32_C(0)
+#define MICROS_VM_ASLR_CTL_SET UINT32_C(1)
+
+#define MICROS_VM_MAPS_VERSION UINT32_C(1)
+#define MICROS_VM_MAPS_MAX_ENTRIES 64U
+
+#define MICROS_VM_MAP_ENTRY_KIND_IMAGE UINT32_C(1)
+#define MICROS_VM_MAP_ENTRY_KIND_STACK UINT32_C(2)
+#define MICROS_VM_MAP_ENTRY_KIND_ANON UINT32_C(3)
+#define MICROS_VM_MAP_ENTRY_KIND_FILE UINT32_C(4)
+#define MICROS_VM_MAP_ENTRY_KIND_GUARD UINT32_C(5)
 
 enum micros_vm_dynamic_kernel_command {
     MICROS_VM_DYNAMIC_FAULT_DEQUEUE = 1,
@@ -94,6 +108,7 @@ enum micros_vm_dynamic_kernel_command {
     MICROS_VM_DYNAMIC_FORK_SHARE_PAGE = 12,
     MICROS_VM_DYNAMIC_COW_SPLIT = 13,
     MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME = 14,
+    MICROS_VM_DYNAMIC_READ_ENTROPY = 15,
 };
 
 enum micros_vm_user_result {
@@ -133,6 +148,37 @@ _Static_assert(
         && offsetof(struct micros_vm_page_fault_info, fault_address) == 24
         && offsetof(struct micros_vm_page_fault_info, fault_pc) == 32,
     "VM page-fault info field offsets changed"
+);
+
+struct micros_vm_map_entry {
+    uint64_t start;
+    uint64_t end;
+    uint64_t offset;
+    uint32_t prot;
+    uint32_t flags;
+    uint32_t kind;
+    uint32_t reserved;
+};
+
+struct micros_vm_maps_snapshot {
+    uint32_t version;
+    uint32_t size;
+    uint32_t entry_count;
+    uint32_t total_count;
+    uint32_t aslr_mode;
+    uint32_t reserved;
+    struct micros_vm_map_entry entries[MICROS_VM_MAPS_MAX_ENTRIES];
+};
+
+#define MICROS_VM_MAPS_SNAPSHOT_SIZE ((uint32_t)sizeof(struct micros_vm_maps_snapshot))
+
+_Static_assert(
+    sizeof(struct micros_vm_map_entry) == 40U,
+    "VM map entry ABI changed"
+);
+_Static_assert(
+    sizeof(struct micros_vm_maps_snapshot) == 24U + MICROS_VM_MAPS_MAX_ENTRIES * 40U,
+    "VM maps snapshot ABI changed"
 );
 
 struct micros_vm_user_request {
@@ -233,6 +279,19 @@ void micros_vm_user_encode_mlockall(
 );
 
 void micros_vm_user_encode_munlockall(
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_query_maps(
+    micros_endpoint_t target_endpoint,
+    uint32_t grant,
+    uint32_t snapshot_size,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_aslr_ctl(
+    uint32_t op,
+    uint32_t mode,
     struct micros_ipc_message *message
 );
 

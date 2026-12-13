@@ -297,12 +297,17 @@ static bool vfs_success_output_is_valid(
         return true;
     }
     if (command == MICROS_VFS_CONTROL_PREPARE_IMAGE) {
+        bool stack_ok = result->output[3] == 0U
+            || (result->output[3] < MICROS_APPLICATION_STACK_TOP
+                && result->output[3]
+                    >= MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX
+                && (result->output[3] & 15U) == 0U);
         return (
             result->output[0] != 0
             && grant_pair_is_valid(result->output[1], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
             && grant_pair_is_valid(result->output[2], MICROS_SPAWN_REQUEST_SIZE_MIN,
                                    MICROS_SPAWN_REQUEST_SIZE_MAX)
-            && outputs_are_zero(result->output, 3)
+            && stack_ok
         );
     }
     if (command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS) {

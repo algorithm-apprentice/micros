@@ -94,6 +94,8 @@ void micros_service_main(void)
             || message.type == MICROS_VM_MESSAGE_MLOCKALL
             || message.type == MICROS_VM_MESSAGE_MUNLOCKALL
             || message.type == MICROS_VM_MESSAGE_QUERY_STATS
+            || message.type == MICROS_VM_MESSAGE_QUERY_MAPS
+            || message.type == MICROS_VM_MESSAGE_ASLR_CTL
         ) {
             if (
                 context->control_mode != VM_SERVER_CONTROL_READY
