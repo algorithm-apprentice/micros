@@ -276,7 +276,10 @@ enum micros_vfs_result net_udp_send(
     }
 
     if (use_v4) {
-        if (8U + len > MICROS_NET_MTU_DEFAULT - 20U) {
+        uint32_t eff_mtu = (!net_ipv4_is_local(state, dst_v4_be) && state->cfg.mtu != 0U)
+            ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+        if (8U + len > eff_mtu - 20U) {
             return MICROS_VFS_RESULT_MSG_SIZE;
         }
         uint32_t src_v4 = 0U;
@@ -310,7 +313,10 @@ enum micros_vfs_result net_udp_send(
         return MICROS_VFS_RESULT_OK;
     }
 
-    if (8U + len > MICROS_NET_MTU_DEFAULT - 40U) {
+    uint32_t eff_mtu_v6 = (!net_ipv6_is_local(state, dst->ip) && state->cfg.mtu != 0U)
+        ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+    if (8U + len > eff_mtu_v6 - 40U) {
         return MICROS_VFS_RESULT_MSG_SIZE;
     }
     uint8_t dst_v6[16];
@@ -460,10 +466,13 @@ enum micros_vfs_result net_raw_send(
         if (dst == NULL || dst->family != MICROS_VFS_AF_INET) {
             return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
         }
-        if (len > MICROS_NET_MTU_DEFAULT - 20U) {
+        uint32_t dst_be = net_ipv4_from_bytes(dst->ip);
+        uint32_t eff_mtu = (!net_ipv4_is_local(state, dst_be) && state->cfg.mtu != 0U)
+            ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+        if (len > eff_mtu - 20U) {
             return MICROS_VFS_RESULT_MSG_SIZE;
         }
-        uint32_t dst_be = net_ipv4_from_bytes(dst->ip);
         uint32_t src_be = s->bound ? net_ipv4_from_bytes(s->local.ip) : 0U;
 
         if (!net_ipv4_tx(state, io, src_be, dst_be, s->protocol, s->ttl, data, len)) {
@@ -476,7 +485,10 @@ enum micros_vfs_result net_raw_send(
         if (dst == NULL || dst->family != MICROS_VFS_AF_INET6) {
             return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
         }
-        if (len > MICROS_NET_MTU_DEFAULT - 40U) {
+        uint32_t eff_mtu_v6 = (!net_ipv6_is_local(state, dst->ip) && state->cfg.mtu != 0U)
+            ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+        if (len > eff_mtu_v6 - 40U) {
             return MICROS_VFS_RESULT_MSG_SIZE;
         }
         uint8_t src_v6[16];

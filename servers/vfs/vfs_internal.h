@@ -694,6 +694,12 @@ enum micros_vfs_core_error vfs_namespace_lookup_socket_node(
     enum micros_vfs_result *result
 );
 
+bool vfs_net_ctl_parse(
+    const char *buf,
+    size_t len,
+    struct micros_net_config_req *out
+);
+
 enum micros_vfs_core_error vfs_socket_handle(
     struct micros_vfs_state *state,
     size_t process_slot,

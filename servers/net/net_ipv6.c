@@ -116,6 +116,11 @@ void net_ipv6_rx(
     if (!net_ipv6_is_local(state, dst) && !ipv6_is_our_solicited_mcast(state, dst)) {
         return;
     }
+    uint8_t iface = state->loop_draining ? MICROS_NET_IFACE_LO : MICROS_NET_IFACE_ETH0;
+
+    if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_IN, iface, pkt, 40U + (size_t)payload_len)) {
+        return;
+    }
     const uint8_t *payload = pkt + 40;
 
     net_raw_rx_v6(state, src, dst, next_hdr, payload, payload_len);
@@ -177,8 +182,22 @@ bool net_ipv6_tx(
     }
 
     if (net_ipv6_is_local(state, dst)) {
+        if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, hdr, total_len)) {
+            return false;
+        }
         net_loopback_deliver(state, io, true, hdr, total_len);
         return true;
+    }
+    if (!state->cfg.link_up) {
+        return false;
+    }
+    uint32_t mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+    if (total_len > mtu) {
+        return false;
+    }
+    if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_ETH0, hdr, total_len)) {
+        return false;
     }
     next_hop = ipv6_on_link(state, dst)
         ? dst

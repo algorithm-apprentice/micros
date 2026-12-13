@@ -8,14 +8,6 @@ static bool ipv4_on_link(const struct micros_net_state *state, uint32_t dst_be)
     return (dst_be & state->cfg.netmask_be) == (state->cfg.ipv4_be & state->cfg.netmask_be);
 }
 
-static uint32_t ipv4_next_hop(const struct micros_net_state *state, uint32_t dst_be)
-{
-    if (dst_be == UINT32_C(0xffffffff) || ipv4_on_link(state, dst_be)) {
-        return dst_be;
-    }
-    return state->cfg.gateway_v4_be != 0U ? state->cfg.gateway_v4_be : dst_be;
-}
-
 static void ipv4_handle_icmp(
     struct micros_net_state *state,
     const struct micros_net_io *io,
@@ -103,6 +95,12 @@ void net_ipv4_rx(
         }
     }
 
+    uint8_t iface = state->loop_draining ? MICROS_NET_IFACE_LO : MICROS_NET_IFACE_ETH0;
+
+    if (!net_fw_check_v4(state, io, MICROS_NET_FW_DIR_IN, iface, pkt, (size_t)total_len)) {
+        return;
+    }
+
     const uint8_t *payload = pkt + ihl;
     size_t payload_len = (size_t)total_len - ihl;
 
@@ -168,11 +166,32 @@ bool net_ipv4_tx(
     }
 
     if (net_ipv4_is_local(state, dst_be)) {
+        if (!net_fw_check_v4(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, hdr, total_len)) {
+            return false;
+        }
         net_loopback_deliver(state, io, false, hdr, total_len);
         return true;
     }
-    uint32_t nh = ipv4_next_hop(state, dst_be);
+    uint32_t nh = 0U;
+    uint8_t rt_iface = MICROS_NET_IFACE_ETH0;
 
+    if (!net_route_lookup_v4(state, dst_be, &nh, &rt_iface)) {
+        return false;
+    }
+    if (rt_iface == MICROS_NET_IFACE_ETH0) {
+        uint32_t mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+        if (total_len > mtu) {
+            return false;
+        }
+    }
+    if (!net_fw_check_v4(state, io, MICROS_NET_FW_DIR_OUT, rt_iface, hdr, total_len)) {
+        return false;
+    }
+    if (rt_iface == MICROS_NET_IFACE_LO) {
+        net_loopback_deliver(state, io, false, hdr, total_len);
+        return true;
+    }
     return net_arp_send_or_queue(state, io, nh, hdr, total_len);
 }
 
@@ -208,8 +227,31 @@ bool net_ipv4_tx_raw_packet(
     uint32_t dst_be = net_ipv4_from_bytes(&state->ip_tx_buf[16]);
 
     if (net_ipv4_is_local(state, dst_be)) {
+        if (!net_fw_check_v4(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, state->ip_tx_buf, len)) {
+            return false;
+        }
         net_loopback_deliver(state, io, false, state->ip_tx_buf, len);
         return true;
     }
-    return net_arp_send_or_queue(state, io, ipv4_next_hop(state, dst_be), state->ip_tx_buf, len);
+    uint32_t nh = 0U;
+    uint8_t rt_iface = MICROS_NET_IFACE_ETH0;
+
+    if (!net_route_lookup_v4(state, dst_be, &nh, &rt_iface)) {
+        return false;
+    }
+    if (rt_iface == MICROS_NET_IFACE_ETH0) {
+        uint32_t mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+        if (len > mtu) {
+            return false;
+        }
+    }
+    if (!net_fw_check_v4(state, io, MICROS_NET_FW_DIR_OUT, rt_iface, state->ip_tx_buf, len)) {
+        return false;
+    }
+    if (rt_iface == MICROS_NET_IFACE_LO) {
+        net_loopback_deliver(state, io, false, state->ip_tx_buf, len);
+        return true;
+    }
+    return net_arp_send_or_queue(state, io, nh, state->ip_tx_buf, len);
 }

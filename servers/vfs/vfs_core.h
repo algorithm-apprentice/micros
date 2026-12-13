@@ -110,6 +110,9 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_NET_UDP = 0x001b,
     MICROS_VFS_VIRT_PROC_NET_ARP = 0x001c,
     MICROS_VFS_VIRT_PROC_NET_ROUTE = 0x001d,
+    MICROS_VFS_VIRT_PROC_NET_FW = 0x001e,
+    MICROS_VFS_VIRT_PROC_NET_CONNTRACK = 0x001f,
+    MICROS_VFS_VIRT_PROC_NET_CTL = 0x0020,
 };
 
 enum micros_vfs_virt_subkind {
@@ -958,6 +961,18 @@ struct micros_vfs_io {
     );
     bool (*query_net_info)(
         void *context, struct micros_net_info_snapshot *out
+    );
+    bool (*query_net_routes)(
+        void *context, struct micros_net_route_snapshot *out
+    );
+    bool (*query_net_fw)(
+        void *context, struct micros_net_fw_snapshot *out
+    );
+    bool (*query_net_conntrack)(
+        void *context, struct micros_net_conntrack_snapshot *out
+    );
+    enum micros_vfs_result (*net_config)(
+        void *context, const struct micros_net_config_req *req, uint32_t *val_out
     );
     void *context;
 };

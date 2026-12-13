@@ -1576,6 +1576,148 @@ static int test_arp_route_dig_ntpdate(const char *dir)
     return 0;
 }
 
+static bool read_file_str(const char *path, char *buf, size_t cap)
+{
+    FILE *fp = fopen(path, "rb");
+    if (fp == NULL) return false;
+    size_t n = fread(buf, 1U, cap - 1U, fp);
+    (void)fclose(fp);
+    buf[n] = '\0';
+    return true;
+}
+
+static int test_stage_n5_fwctl_and_net_ctl(const char *dir)
+{
+    char pnet[300], ffw[340], fct[340], fctl[340], farp[340], out[2048], ctl_got[256];
+
+    snprintf(pnet, sizeof(pnet), "%s/proc_net_n5", dir);
+    snprintf(ffw, sizeof(ffw), "%s/fw", pnet);
+    snprintf(fct, sizeof(fct), "%s/conntrack", pnet);
+    snprintf(fctl, sizeof(fctl), "%s/ctl", pnet);
+    snprintf(farp, sizeof(farp), "%s/arp", pnet);
+    CHECK(mkdir(pnet, 0755) == 0);
+
+    CHECK(write_text_file(
+        ffw,
+        "fw enabled=1 in_policy=drop out_policy=allow skip_lo=1 rules=1 conntrack=1 "
+        "in_def_pkts=2 in_def_bytes=120 out_def_pkts=5 out_def_bytes=400 reject_sent=1\n"
+        "id dir action af proto iface src dst sport dport flags pkts bytes\n"
+        "1 in allow ipv4 tcp eth0 10.0.2.0/24 any any 8080:8080 syn 3 180\n"
+    ));
+    CHECK(write_text_file(
+        fct,
+        "id af proto state iface orig reply ttl_ms pkts bytes\n"
+        "1 ipv4 tcp ESTABLISHED eth0 10.0.2.16:49152 10.0.2.2:8080 299000 6 420\n"
+    ));
+    CHECK(write_text_file(
+        farp,
+        "IP address HW type Flags HW address Mask Device\n"
+        "10.0.2.99 0x1 0x6 52:54:00:aa:bb:cc * eth0\n"
+    ));
+
+    const char *orig_root = nu_proc_net_root;
+    nu_proc_net_root = pnet;
+
+    /* 1. fwctl status & conntrack list */
+    {
+        char *av1[] = {"fwctl", "status", NULL};
+        char *av2[] = {"fwctl", "conntrack", NULL};
+
+        CHECK(run_applet_io(nu_cmd_fwctl, 2, av1, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "firewall: enabled (in=drop, out=allow, skip-lo=on)") != NULL);
+        CHECK(strstr(out, "10.0.2.0/24") != NULL && strstr(out, "8080:8080") != NULL);
+        CHECK(run_applet_io(nu_cmd_fwctl, 2, av2, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "ESTABLISHED") != NULL && strstr(out, "10.0.2.2:8080") != NULL);
+    }
+
+    /* 2. fwctl mutations emit canonical /proc/net/ctl commands */
+    {
+        char *av_en[] = {"fwctl", "enable", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 2, av_en, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got)) && strcmp(ctl_got, "fw enable\n") == 0);
+
+        char *av_pol[] = {"fwctl", "policy", "in", "reject", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 4, av_pol, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got)) && strcmp(ctl_got, "fw policy in reject\n") == 0);
+
+        char *av_add[] = {"fwctl", "add", "in", "allow", "ipv4", "tcp", "iface", "eth0", "src", "10.0.2.0/24", "dport", "8080", "syn", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 13, av_add, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "fw add 0 in allow ipv4 tcp eth0 10.0.2.0/24 any any 8080 syn\n") == 0);
+
+        char *av_ins[] = {"fwctl", "insert", "1", "out", "drop", "udp", "dport", "53", "nostate", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 9, av_ins, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "fw add 1 out drop any udp any any any any 53 nostate\n") == 0);
+
+        char *av_del[] = {"fwctl", "del", "2", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 3, av_del, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got)) && strcmp(ctl_got, "fw del 2\n") == 0);
+
+        char *av_ctfl[] = {"fwctl", "conntrack", "flush", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 3, av_ctfl, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got)) && strcmp(ctl_got, "fw ct-flush\n") == 0);
+
+        char *av_bad[] = {"fwctl", "policy", "sideways", "drop", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 4, av_bad, NULL, out, sizeof(out)) == 2);
+    }
+
+    /* 3. ifconfig, route, and arp mutations + CM flag rendering */
+    {
+        char *av_if[] = {"ifconfig", "eth0", "10.0.2.20", "netmask", "255.255.255.0", "mtu", "1400", "up", NULL};
+        CHECK(run_applet_io(nu_cmd_ifconfig, 8, av_if, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "iface eth0 addr 10.0.2.20 mask 255.255.255.0 mtu 1400 up\n") == 0);
+
+        char *av_ra[] = {"route", "add", "-net", "192.168.50.0/24", "gw", "10.0.2.2", "metric", "20", NULL};
+        CHECK(run_applet_io(nu_cmd_route, 8, av_ra, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "route add 192.168.50.0 255.255.255.0 10.0.2.2 20 eth0\n") == 0);
+
+        char *av_rd[] = {"route", "del", "-host", "192.168.50.42", NULL};
+        CHECK(run_applet_io(nu_cmd_route, 4, av_rd, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "route del 192.168.50.42 255.255.255.255\n") == 0);
+
+        char *av_as[] = {"arp", "-s", "10.0.2.99", "52:54:00:aa:bb:cc", NULL};
+        CHECK(run_applet_io(nu_cmd_arp, 4, av_as, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "arp set 10.0.2.99 52:54:00:aa:bb:cc\n") == 0);
+
+        char *av_ad[] = {"arp", "-d", "10.0.2.99", NULL};
+        CHECK(run_applet_io(nu_cmd_arp, 3, av_ad, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "arp del 10.0.2.99\n") == 0);
+
+        char *av_an[] = {"arp", "-n", NULL};
+        CHECK(run_applet_io(nu_cmd_arp, 2, av_an, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "CM") != NULL);
+
+        /* Review regression: reject whitespace/empty/overlong command-token injection across all 4 CLI tools */
+        char *inj_if[] = {"ifconfig", "eth0", "mtu", "1400 down", NULL};
+        CHECK(run_applet_io(nu_cmd_ifconfig, 4, inj_if, NULL, out, sizeof(out)) == 2);
+        char *inj_arp1[] = {"arp", "-s", "10.0.2.99 52:54:00:aa:bb:cc", "", NULL};
+        CHECK(run_applet_io(nu_cmd_arp, 4, inj_arp1, NULL, out, sizeof(out)) == 2);
+        char long_ip[120];
+        memset(long_ip, '1', sizeof(long_ip) - 1U);
+        long_ip[sizeof(long_ip) - 1U] = '\0';
+        char *inj_arp2[] = {"arp", "-d", long_ip, NULL};
+        CHECK(run_applet_io(nu_cmd_arp, 3, inj_arp2, NULL, out, sizeof(out)) == 2);
+        char *inj_rt[] = {"route", "del", "-net", "10.0.2.0", "netmask", "255.255.255.0 10.0.2.2", NULL};
+        CHECK(run_applet_io(nu_cmd_route, 6, inj_rt, NULL, out, sizeof(out)) == 2);
+        char *inj_fw[] = {"fwctl", "add", "in", "allow", "iface", "", "src", "eth0 10.0.2.0/24", NULL};
+        CHECK(run_applet_io(nu_cmd_fwctl, 8, inj_fw, NULL, out, sizeof(out)) == 2);
+    }
+
+    nu_proc_net_root = orig_root;
+    (void)unlink(ffw);
+    (void)unlink(fct);
+    (void)unlink(fctl);
+    (void)unlink(farp);
+    (void)rmdir(pnet);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_nu_XXXXXX";
@@ -1590,6 +1732,7 @@ int main(void)
     else if (test_live_rlogind(dir) != 0) rc = 1;
     else if (test_ifconfig_and_netstat(dir) != 0) rc = 1;
     else if (test_arp_route_dig_ntpdate(dir) != 0) rc = 1;
+    else if (test_stage_n5_fwctl_and_net_ctl(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_net_utils_test: PASS\n");

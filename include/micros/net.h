@@ -10,12 +10,17 @@ enum {
     MICROS_NET_ETH_HEADER_SIZE = 14,
     MICROS_NET_ETH_FRAME_MIN = 14,
     MICROS_NET_ETH_FRAME_MAX = 1514,
+    MICROS_NET_MTU_MIN = 576,
     MICROS_NET_MTU_DEFAULT = 1500,
+    MICROS_NET_MTU_MAX = 1500,
     MICROS_NET_SERVICE_ID = 7,
     MICROS_NET_PROCESS_SLOT = 6,
     MICROS_NET_RESIDENT_PAGE_LIMIT = 96,
     MICROS_NET_SOCKET_CAPACITY = 24,
     MICROS_NET_POLL_CAPACITY = 24,
+    MICROS_NET_ROUTE_CAPACITY = 16,
+    MICROS_NET_FW_RULE_CAPACITY = 32,
+    MICROS_NET_CONNTRACK_CAPACITY = 32,
 };
 
 /* Kernel NET_CONTROL syscall (operation 26) commands */
@@ -119,6 +124,7 @@ enum {
 };
 
 #define MICROS_NET_ARP_FLAG_COMPLETE UINT16_C(0x0002)
+#define MICROS_NET_ARP_FLAG_PERM UINT16_C(0x0004)
 
 struct micros_net_arp_info {
     uint32_t ipv4_be;
@@ -183,6 +189,232 @@ struct micros_net_info_snapshot {
 _Static_assert(
     sizeof(struct micros_net_info_snapshot) == 1568,
     "micros_net_info_snapshot must stay compact and 8-byte aligned"
+);
+
+/* Subkinds carried in MICROS_NET_MESSAGE_INFO payload[12..15] */
+enum micros_net_info_subkind {
+    MICROS_NET_INFO_SUBKIND_MAIN = 0,
+    MICROS_NET_INFO_SUBKIND_ROUTES = 1,
+    MICROS_NET_INFO_SUBKIND_FW = 2,
+    MICROS_NET_INFO_SUBKIND_CONNTRACK = 3,
+};
+
+/* Logical interface IDs */
+enum micros_net_iface_id {
+    MICROS_NET_IFACE_ANY = 0,
+    MICROS_NET_IFACE_ETH0 = 1,
+    MICROS_NET_IFACE_LO = 2,
+};
+
+/* IPv4 route flags (match /proc/net/route conventions) */
+#define MICROS_NET_RTF_UP UINT8_C(0x01)
+#define MICROS_NET_RTF_GATEWAY UINT8_C(0x02)
+#define MICROS_NET_RTF_HOST UINT8_C(0x04)
+#define MICROS_NET_RTF_SYSTEM UINT8_C(0x08)
+
+struct micros_net_route_info {
+    uint32_t dest_be;
+    uint32_t mask_be;
+    uint32_t gateway_be;
+    uint32_t use_count;
+    uint16_t metric;
+    uint16_t mtu;
+    uint8_t flags;
+    uint8_t iface;
+    uint8_t prefix_len;
+    uint8_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_route_info) == 24,
+    "micros_net_route_info must be 24 bytes"
+);
+
+struct micros_net_route_snapshot {
+    uint32_t version;
+    uint32_t count;
+    uint32_t reserved[2];
+    struct micros_net_route_info routes[MICROS_NET_ROUTE_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_route_snapshot) == 400,
+    "micros_net_route_snapshot must be 400 bytes"
+);
+
+/* Stateful firewall enums and rule/conntrack snapshots */
+enum micros_net_fw_dir {
+    MICROS_NET_FW_DIR_IN = 1,
+    MICROS_NET_FW_DIR_OUT = 2,
+};
+
+enum micros_net_fw_action {
+    MICROS_NET_FW_ACT_ALLOW = 1,
+    MICROS_NET_FW_ACT_DROP = 2,
+    MICROS_NET_FW_ACT_REJECT = 3,
+};
+
+enum micros_net_fw_family {
+    MICROS_NET_FW_AF_ANY = 0,
+    MICROS_NET_FW_AF_IPV4 = 4,
+    MICROS_NET_FW_AF_IPV6 = 6,
+};
+
+enum micros_net_ct_state {
+    MICROS_NET_CT_FREE = 0,
+    MICROS_NET_CT_NEW = 1,
+    MICROS_NET_CT_ESTABLISHED = 2,
+    MICROS_NET_CT_CLOSING = 3,
+};
+
+#define MICROS_NET_FW_RULE_NOSTATE UINT8_C(0x01)
+#define MICROS_NET_FW_RULE_TCP_SYN UINT8_C(0x02)
+
+struct micros_net_fw_rule_info {
+    uint32_t id;
+    uint8_t dir;
+    uint8_t action;
+    uint8_t family;
+    uint8_t proto;
+    uint8_t iface;
+    uint8_t src_prefix;
+    uint8_t dst_prefix;
+    uint8_t flags;
+    uint16_t sport_min;
+    uint16_t sport_max;
+    uint16_t dport_min;
+    uint16_t dport_max;
+    uint32_t reserved;
+    uint8_t src_ip[16];
+    uint8_t dst_ip[16];
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_fw_rule_info) == 72,
+    "micros_net_fw_rule_info must be 72 bytes"
+);
+
+struct micros_net_fw_snapshot {
+    uint32_t version;
+    uint8_t enabled;
+    uint8_t in_policy;
+    uint8_t out_policy;
+    uint8_t skip_lo;
+    uint16_t rule_count;
+    uint16_t conntrack_count;
+    uint32_t reserved0;
+    uint64_t default_in_packets;
+    uint64_t default_in_bytes;
+    uint64_t default_out_packets;
+    uint64_t default_out_bytes;
+    uint64_t reject_sent;
+    uint64_t reserved1;
+    struct micros_net_fw_rule_info rules[MICROS_NET_FW_RULE_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_fw_snapshot) == 2368,
+    "micros_net_fw_snapshot must be 2368 bytes"
+);
+
+struct micros_net_conntrack_info {
+    uint32_t id;
+    uint8_t family;
+    uint8_t proto;
+    uint8_t ct_state;
+    uint8_t iface;
+    uint16_t orig_port;
+    uint16_t reply_port;
+    uint32_t ttl_ms;
+    uint8_t orig_ip[16];
+    uint8_t reply_ip[16];
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_conntrack_info) == 64,
+    "micros_net_conntrack_info must be 64 bytes"
+);
+
+struct micros_net_conntrack_snapshot {
+    uint32_t version;
+    uint32_t count;
+    uint64_t reserved;
+    struct micros_net_conntrack_info entries[MICROS_NET_CONNTRACK_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_conntrack_snapshot) == 2064,
+    "micros_net_conntrack_snapshot must be 2064 bytes"
+);
+
+/* MICROS_NET_MESSAGE_CONFIG commands */
+enum micros_net_config_cmd {
+    MICROS_NET_CFG_IFACE_SET = 1,
+    MICROS_NET_CFG_ROUTE_ADD = 2,
+    MICROS_NET_CFG_ROUTE_DEL = 3,
+    MICROS_NET_CFG_ARP_SET = 4,
+    MICROS_NET_CFG_ARP_DEL = 5,
+    MICROS_NET_CFG_ARP_FLUSH = 6,
+    MICROS_NET_CFG_FW_SET_STATE = 7,
+    MICROS_NET_CFG_FW_RULE_ADD = 8,
+    MICROS_NET_CFG_FW_RULE_DEL = 9,
+    MICROS_NET_CFG_FW_FLUSH = 10,
+    MICROS_NET_CFG_FW_ZERO = 11,
+    MICROS_NET_CFG_CT_FLUSH = 12,
+};
+
+/* Flags for MICROS_NET_CFG_IFACE_SET */
+#define MICROS_NET_IFACE_SET_LINK_UP UINT32_C(0x00000001)
+#define MICROS_NET_IFACE_SET_IPV4 UINT32_C(0x00000002)
+#define MICROS_NET_IFACE_SET_NETMASK UINT32_C(0x00000004)
+#define MICROS_NET_IFACE_SET_MTU UINT32_C(0x00000008)
+#define MICROS_NET_IFACE_SET_DNS UINT32_C(0x00000010)
+
+/* Flags for MICROS_NET_CFG_ROUTE_DEL */
+#define MICROS_NET_ROUTE_DEL_MATCH_GW UINT32_C(0x00000001)
+
+/* Flags for MICROS_NET_CFG_ARP_FLUSH */
+#define MICROS_NET_ARP_FLUSH_ALL UINT32_C(0x00000001)
+
+/* Flags for MICROS_NET_CFG_FW_SET_STATE */
+#define MICROS_NET_FW_SET_ENABLED UINT32_C(0x00000001)
+#define MICROS_NET_FW_SET_IN_POLICY UINT32_C(0x00000002)
+#define MICROS_NET_FW_SET_OUT_POLICY UINT32_C(0x00000004)
+#define MICROS_NET_FW_SET_SKIP_LO UINT32_C(0x00000008)
+
+struct micros_net_config_req {
+    uint32_t version;
+    uint32_t cmd;
+    uint32_t flags;
+    uint32_t id_or_pos;
+    uint32_t ipv4_a;
+    uint32_t ipv4_b;
+    uint32_t ipv4_c;
+    uint32_t mtu;
+    uint8_t u8_a;
+    uint8_t u8_b;
+    uint8_t u8_c;
+    uint8_t u8_d;
+    uint8_t u8_e;
+    uint8_t u8_f;
+    uint8_t u8_g;
+    uint8_t u8_h;
+    uint16_t u16_a;
+    uint16_t u16_b;
+    uint16_t u16_c;
+    uint16_t u16_d;
+    uint8_t ip_a[16];
+    uint8_t ip_b[16];
+    uint8_t reserved[48];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_config_req) == 128,
+    "micros_net_config_req must be exactly 128 bytes"
 );
 
 #endif

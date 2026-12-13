@@ -418,4 +418,64 @@ void net_dhcp_tick(
     const struct micros_net_io *io
 );
 
+/* Dynamic L3 Routing, Interface & ARP control (net_route.c) */
+void net_route_init(struct micros_net_state *state);
+void net_route_sync_system(struct micros_net_state *state);
+bool net_route_lookup_v4(
+    struct micros_net_state *state,
+    uint32_t dst_be,
+    uint32_t *next_hop_out,
+    uint8_t *iface_out
+);
+enum micros_vfs_result net_cfg_iface_set(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req
+);
+enum micros_vfs_result net_cfg_route_add(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req
+);
+enum micros_vfs_result net_cfg_route_del(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req
+);
+enum micros_vfs_result net_cfg_arp_set(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    const struct micros_net_config_req *req
+);
+enum micros_vfs_result net_cfg_arp_del(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req
+);
+enum micros_vfs_result net_cfg_arp_flush(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req
+);
+
+/* Stateful packet filter & connection tracking (net_fw.c) */
+void net_fw_init(struct micros_net_state *state);
+void net_fw_tick(struct micros_net_state *state, uint64_t now_ms);
+bool net_fw_check_v4(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint8_t dir,
+    uint8_t iface,
+    const uint8_t *ip_pkt,
+    size_t ip_len
+);
+bool net_fw_check_v6(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint8_t dir,
+    uint8_t iface,
+    const uint8_t *ip_pkt,
+    size_t ip_len
+);
+enum micros_vfs_result net_cfg_fw_dispatch(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req,
+    uint32_t *val_out
+);
+
 #endif

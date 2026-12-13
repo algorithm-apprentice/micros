@@ -15,7 +15,7 @@ static const char *proc_net_root_or_default(void)
         ? nu_proc_net_root : "/proc/net";
 }
 
-static char *read_proc_net_file(const char *leaf, size_t *len_out)
+char *nu_read_proc_net_file(const char *leaf, size_t *len_out)
 {
     const char *root = proc_net_root_or_default();
     size_t rlen = strlen(root);
@@ -85,6 +85,58 @@ static char *read_proc_net_file(const char *leaf, size_t *len_out)
         *len_out = len;
     }
     return buf;
+}
+
+bool nu_ctl_arg_is_safe(const char *s)
+{
+    if (s == NULL || s[0] == '\0') {
+        return false;
+    }
+    for (const char *p = s; *p != '\0'; ++p) {
+        unsigned char ch = (unsigned char)*p;
+
+        if (ch <= 0x20U || ch >= 0x7fU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int nu_write_proc_net_ctl(const char *prog, const char *cmd)
+{
+    const char *root = proc_net_root_or_default();
+    size_t rlen = strlen(root);
+    char *path = (char *)malloc(rlen + 5U);
+
+    if (path == NULL) {
+        (void)fprintf(stderr, "%s: out of memory\n", prog);
+        return 1;
+    }
+    memcpy(path, root, rlen);
+    memcpy(path + rlen, "/ctl", 5U);
+
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    int saved_err = errno;
+
+    free(path);
+    if (fd < 0) {
+        (void)fprintf(stderr, "%s: cannot open %s/ctl: %s\n", prog, root, strerror(saved_err));
+        return 1;
+    }
+    size_t clen = strlen(cmd);
+    ssize_t wr = write(fd, cmd, clen);
+    saved_err = errno;
+    (void)close(fd);
+    if (wr < 0 || (size_t)wr != clen) {
+        (void)fprintf(stderr, "%s: %s\n", prog, wr < 0 ? strerror(saved_err) : "short write");
+        return 1;
+    }
+    return 0;
+}
+
+static char *read_proc_net_file(const char *leaf, size_t *len_out)
+{
+    return nu_read_proc_net_file(leaf, len_out);
 }
 
 static size_t split_ws_fields(char *line, char **fields, size_t max_fields)
@@ -207,11 +259,110 @@ static int print_iface_table(const char *prog, const char *filter_iface, bool sh
     return 0;
 }
 
+static bool looks_like_ipv4(const char *s)
+{
+    int dots = 0;
+
+    if (s == NULL || *s == '\0') {
+        return false;
+    }
+    for (const char *p = s; *p != '\0'; ++p) {
+        if (*p == '.') {
+            ++dots;
+        } else if (*p < '0' || *p > '9') {
+            return false;
+        }
+    }
+    return dots == 3;
+}
+
+static bool append_cmd_fmt(char *buf, size_t cap, size_t *pos_io, const char *tok)
+{
+    if (!nu_ctl_arg_is_safe(tok)) {
+        return false;
+    }
+    size_t tlen = strlen(tok);
+
+    if (*pos_io + tlen + 2U >= cap) {
+        return false;
+    }
+    if (*pos_io > 0U) {
+        buf[(*pos_io)++] = ' ';
+    }
+    memcpy(buf + *pos_io, tok, tlen);
+    *pos_io += tlen;
+    buf[*pos_io] = '\0';
+    return true;
+}
+
 int nu_cmd_ifconfig(int argc, char **argv)
 {
     bool show_all = false;
     bool short_mode = false;
     const char *iface = NULL;
+
+    /* Check for configuration form: ifconfig <iface> <up|down|mtu|netmask|dns|ip>... */
+    if (argc >= 3 && argv[1][0] != '-') {
+        char cmd[256];
+        size_t pos = 0U;
+
+        cmd[0] = '\0';
+        if (!append_cmd_fmt(cmd, sizeof(cmd), &pos, "iface")
+            || !append_cmd_fmt(cmd, sizeof(cmd), &pos, argv[1])) {
+            (void)fprintf(stderr, "ifconfig: invalid interface name\n");
+            return 2;
+        }
+        for (int i = 2; i < argc; ++i) {
+            if (strcmp(argv[i], "up") == 0 || strcmp(argv[i], "down") == 0) {
+                if (!append_cmd_fmt(cmd, sizeof(cmd), &pos, argv[i])) {
+                    (void)fprintf(stderr, "ifconfig: command too long\n");
+                    return 2;
+                }
+            } else if (strcmp(argv[i], "mtu") == 0) {
+                if (i + 1 >= argc) {
+                    (void)fprintf(stderr, "ifconfig: mtu requires an argument\n");
+                    return 2;
+                }
+                if (!append_cmd_fmt(cmd, sizeof(cmd), &pos, "mtu")
+                    || !append_cmd_fmt(cmd, sizeof(cmd), &pos, argv[++i])) {
+                    (void)fprintf(stderr, "ifconfig: invalid mtu value\n");
+                    return 2;
+                }
+            } else if (strcmp(argv[i], "netmask") == 0) {
+                if (i + 1 >= argc) {
+                    (void)fprintf(stderr, "ifconfig: netmask requires an argument\n");
+                    return 2;
+                }
+                if (!append_cmd_fmt(cmd, sizeof(cmd), &pos, "mask")
+                    || !append_cmd_fmt(cmd, sizeof(cmd), &pos, argv[++i])) {
+                    (void)fprintf(stderr, "ifconfig: invalid netmask value\n");
+                    return 2;
+                }
+            } else if (strcmp(argv[i], "dns") == 0) {
+                if (i + 1 >= argc) {
+                    (void)fprintf(stderr, "ifconfig: dns requires an argument\n");
+                    return 2;
+                }
+                if (!append_cmd_fmt(cmd, sizeof(cmd), &pos, "dns")
+                    || !append_cmd_fmt(cmd, sizeof(cmd), &pos, argv[++i])) {
+                    (void)fprintf(stderr, "ifconfig: invalid dns value\n");
+                    return 2;
+                }
+            } else if (looks_like_ipv4(argv[i])) {
+                if (!append_cmd_fmt(cmd, sizeof(cmd), &pos, "addr")
+                    || !append_cmd_fmt(cmd, sizeof(cmd), &pos, argv[i])) {
+                    (void)fprintf(stderr, "ifconfig: invalid address\n");
+                    return 2;
+                }
+            } else {
+                (void)fprintf(stderr, "ifconfig: unsupported parameter '%s'\n", argv[i]);
+                return 2;
+            }
+        }
+        cmd[pos++] = '\n';
+        cmd[pos] = '\0';
+        return nu_write_proc_net_ctl("ifconfig", cmd);
+    }
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--") == 0) {
@@ -390,11 +541,51 @@ int nu_cmd_arp(int argc, char **argv)
     bool bsd_style = false;
     const char *filter_host = NULL;
 
+    /* Admin mutation modes: arp -s <ip> <mac> | arp -d <ip> | arp -F [all] */
+    if (argc >= 2 && strcmp(argv[1], "-s") == 0) {
+        if (argc != 4 || !nu_ctl_arg_is_safe(argv[2]) || !nu_ctl_arg_is_safe(argv[3])) {
+            (void)fprintf(stderr, "usage: arp -s <ip> <mac>\n");
+            return 2;
+        }
+        char cmd[128];
+        int n = snprintf(cmd, sizeof(cmd), "arp set %s %s\n", argv[2], argv[3]);
+
+        if (n <= 0 || (size_t)n >= sizeof(cmd)) {
+            (void)fprintf(stderr, "arp: argument too long\n");
+            return 2;
+        }
+        return nu_write_proc_net_ctl("arp", cmd);
+    }
+    if (argc >= 2 && strcmp(argv[1], "-d") == 0) {
+        if (argc != 3 || !nu_ctl_arg_is_safe(argv[2])) {
+            (void)fprintf(stderr, "usage: arp -d <ip>\n");
+            return 2;
+        }
+        char cmd[96];
+        int n = snprintf(cmd, sizeof(cmd), "arp del %s\n", argv[2]);
+
+        if (n <= 0 || (size_t)n >= sizeof(cmd)) {
+            (void)fprintf(stderr, "arp: argument too long\n");
+            return 2;
+        }
+        return nu_write_proc_net_ctl("arp", cmd);
+    }
+    if (argc >= 2 && strcmp(argv[1], "-F") == 0) {
+        if (argc == 2) {
+            return nu_write_proc_net_ctl("arp", "arp flush\n");
+        }
+        if (argc == 3 && strcmp(argv[2], "all") == 0) {
+            return nu_write_proc_net_ctl("arp", "arp flush all\n");
+        }
+        (void)fprintf(stderr, "usage: arp -F [all]\n");
+        return 2;
+    }
+
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--") == 0) {
             if (i + 1 < argc) {
                 if (filter_host != NULL || i + 2 < argc) {
-                    (void)fprintf(stderr, "usage: arp [-a] [-n] [host]\n");
+                    (void)fprintf(stderr, "usage: arp [-a] [-n] [host] | arp -s <ip> <mac> | arp -d <ip> | arp -F [all]\n");
                     return 2;
                 }
                 filter_host = argv[i + 1];
@@ -414,7 +605,7 @@ int nu_cmd_arp(int argc, char **argv)
         } else if (filter_host == NULL) {
             filter_host = argv[i];
         } else {
-            (void)fprintf(stderr, "usage: arp [-a] [-n] [host]\n");
+            (void)fprintf(stderr, "usage: arp [-a] [-n] [host] | arp -s <ip> <mac> | arp -d <ip> | arp -F [all]\n");
             return 2;
         }
     }
@@ -449,9 +640,11 @@ int nu_cmd_arp(int argc, char **argv)
 
                 if (filter_host == NULL || strcmp(ip, filter_host) == 0) {
                     if (bsd_style) {
-                        (void)printf("? (%s) at %s [ether] on %s\n", ip, mac, dev);
+                        (void)printf("? (%s) at %s [ether]%s on %s\n",
+                                     ip, mac, strcmp(flags, "0x6") == 0 ? " PERM" : "", dev);
                     } else {
-                        const char *fl = (strcmp(flags, "0x2") == 0) ? "C" : flags;
+                        const char *fl = strcmp(flags, "0x6") == 0 ? "CM"
+                            : (strcmp(flags, "0x2") == 0 ? "C" : flags);
 
                         (void)printf("%-18s %-8s %-18s %-6s %s\n", ip, "ether", mac, fl, dev);
                     }
@@ -464,6 +657,148 @@ int nu_cmd_arp(int argc, char **argv)
     free(data);
     (void)fflush(stdout);
     return 0;
+}
+
+static bool prefix_to_mask_str(uint32_t pfx, char out[20])
+{
+    if (pfx > 32U) {
+        return false;
+    }
+    uint32_t m = pfx == 0U ? 0U : (UINT32_C(0xffffffff) << (32U - pfx));
+
+    (void)snprintf(
+        out, 20U, "%u.%u.%u.%u",
+        (unsigned int)((m >> 24) & 0xffU),
+        (unsigned int)((m >> 16) & 0xffU),
+        (unsigned int)((m >> 8) & 0xffU),
+        (unsigned int)(m & 0xffU)
+    );
+    return true;
+}
+
+static int route_mutate(bool is_add, int argc, char **argv)
+{
+    if (argc < 3) {
+        (void)fprintf(stderr, "usage: route add|del <default|-net <net[/pfx]>|-host <ip>> [netmask <mask>] [gw <gw>] [metric <m>] [dev <if>]\n");
+        return 2;
+    }
+    char dest_buf[32];
+    char mask_buf[20];
+    const char *gw = "0.0.0.0";
+    bool has_gw = false;
+    const char *metric = "0";
+    const char *dev = "eth0";
+    int i = 2;
+
+    dest_buf[0] = '\0';
+    mask_buf[0] = '\0';
+
+    if (strcmp(argv[i], "default") == 0) {
+        (void)snprintf(dest_buf, sizeof(dest_buf), "0.0.0.0");
+        (void)snprintf(mask_buf, sizeof(mask_buf), "0.0.0.0");
+        ++i;
+    } else if (strcmp(argv[i], "-host") == 0) {
+        if (i + 1 >= argc || !nu_ctl_arg_is_safe(argv[i + 1])) {
+            (void)fprintf(stderr, "route: -host requires a valid IP\n");
+            return 2;
+        }
+        int dn = snprintf(dest_buf, sizeof(dest_buf), "%s", argv[i + 1]);
+
+        if (dn <= 0 || (size_t)dn >= sizeof(dest_buf)) {
+            (void)fprintf(stderr, "route: host argument too long\n");
+            return 2;
+        }
+        (void)snprintf(mask_buf, sizeof(mask_buf), "255.255.255.255");
+        i += 2;
+    } else if (strcmp(argv[i], "-net") == 0) {
+        if (i + 1 >= argc || !nu_ctl_arg_is_safe(argv[i + 1])) {
+            (void)fprintf(stderr, "route: -net requires a valid network\n");
+            return 2;
+        }
+        const char *spec = argv[i + 1];
+        const char *sl = strchr(spec, '/');
+
+        if (sl != NULL) {
+            size_t nlen = (size_t)(sl - spec);
+            uint32_t pfx = 0U;
+
+            if (nlen == 0U || nlen >= sizeof(dest_buf) || !nu_parse_u32_range(sl + 1, 0U, 32U, &pfx)) {
+                (void)fprintf(stderr, "route: invalid CIDR '%s'\n", spec);
+                return 2;
+            }
+            memcpy(dest_buf, spec, nlen);
+            dest_buf[nlen] = '\0';
+            (void)prefix_to_mask_str(pfx, mask_buf);
+        } else {
+            int dn = snprintf(dest_buf, sizeof(dest_buf), "%s", spec);
+
+            if (dn <= 0 || (size_t)dn >= sizeof(dest_buf)) {
+                (void)fprintf(stderr, "route: network argument too long\n");
+                return 2;
+            }
+        }
+        i += 2;
+    } else {
+        (void)fprintf(stderr, "route: expected default, -net, or -host\n");
+        return 2;
+    }
+
+    while (i < argc) {
+        if (strcmp(argv[i], "netmask") == 0 && i + 1 < argc) {
+            const char *mv = argv[++i];
+            int mn;
+
+            if (!nu_ctl_arg_is_safe(mv)
+                || (mn = snprintf(mask_buf, sizeof(mask_buf), "%s", mv)) <= 0
+                || (size_t)mn >= sizeof(mask_buf)) {
+                (void)fprintf(stderr, "route: invalid netmask\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "gw") == 0 && i + 1 < argc) {
+            gw = argv[++i];
+            if (!nu_ctl_arg_is_safe(gw)) {
+                (void)fprintf(stderr, "route: invalid gateway\n");
+                return 2;
+            }
+            has_gw = true;
+        } else if (strcmp(argv[i], "metric") == 0 && i + 1 < argc) {
+            metric = argv[++i];
+            if (!nu_ctl_arg_is_safe(metric)) {
+                (void)fprintf(stderr, "route: invalid metric\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "dev") == 0 && i + 1 < argc) {
+            dev = argv[++i];
+            if (!nu_ctl_arg_is_safe(dev)) {
+                (void)fprintf(stderr, "route: invalid device\n");
+                return 2;
+            }
+        } else {
+            (void)fprintf(stderr, "route: invalid parameter '%s'\n", argv[i]);
+            return 2;
+        }
+        ++i;
+    }
+    if (mask_buf[0] == '\0') {
+        (void)fprintf(stderr, "route: missing netmask\n");
+        return 2;
+    }
+
+    char cmd[200];
+    int cn;
+
+    if (is_add) {
+        cn = snprintf(cmd, sizeof(cmd), "route add %s %s %s %s %s\n", dest_buf, mask_buf, gw, metric, dev);
+    } else if (has_gw) {
+        cn = snprintf(cmd, sizeof(cmd), "route del %s %s %s\n", dest_buf, mask_buf, gw);
+    } else {
+        cn = snprintf(cmd, sizeof(cmd), "route del %s %s\n", dest_buf, mask_buf);
+    }
+    if (cn <= 0 || (size_t)cn >= sizeof(cmd)) {
+        (void)fprintf(stderr, "route: command too long\n");
+        return 2;
+    }
+    return nu_write_proc_net_ctl("route", cmd);
 }
 
 static void format_route_flags(const char *hex_flags, char out[8])
@@ -480,6 +815,12 @@ static void format_route_flags(const char *hex_flags, char out[8])
 
 int nu_cmd_route(int argc, char **argv)
 {
+    if (argc >= 2 && strcmp(argv[1], "add") == 0) {
+        return route_mutate(true, argc, argv);
+    }
+    if (argc >= 2 && strcmp(argv[1], "del") == 0) {
+        return route_mutate(false, argc, argv);
+    }
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--") == 0) {
             if (i + 1 < argc) {
@@ -491,7 +832,7 @@ int nu_cmd_route(int argc, char **argv)
         if (strcmp(argv[i], "-n") == 0 || strcmp(argv[i], "-e") == 0 || strcmp(argv[i], "-ne") == 0) {
             /* Numeric kernel routing table */
         } else {
-            (void)fprintf(stderr, "usage: route [-n]\n");
+            (void)fprintf(stderr, "usage: route [-n] | route add|del ...\n");
             return 2;
         }
     }

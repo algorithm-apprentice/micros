@@ -84,10 +84,14 @@ int nu_cmd_httpget(int argc, char **argv);
 int nu_cmd_httpd(int argc, char **argv);
 int nu_cmd_rlogind(int argc, char **argv);
 extern const char *nu_proc_net_root;
+char *nu_read_proc_net_file(const char *leaf, size_t *len_out);
+bool nu_ctl_arg_is_safe(const char *s);
+int nu_write_proc_net_ctl(const char *prog, const char *cmd);
 int nu_cmd_ifconfig(int argc, char **argv);
 int nu_cmd_netstat(int argc, char **argv);
 int nu_cmd_arp(int argc, char **argv);
 int nu_cmd_route(int argc, char **argv);
+int nu_cmd_fwctl(int argc, char **argv);
 
 /* RFC 1035 DNS (/bin/dig) and RFC 5905 SNTP v4 (/bin/ntpdate) */
 enum {

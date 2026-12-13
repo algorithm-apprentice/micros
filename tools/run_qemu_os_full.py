@@ -569,12 +569,64 @@ def run_boot(args, disk, *, boot_number):
                 "echo VOLATILE > /run/boot1.flag && cat /run/boot1.flag && umount /run && echo MNT1_RUN_UM_OK",
                 ("VOLATILE", "MNT1_RUN_UM_OK"),
             ),
+            (
+                "ls /proc/net | awk '/^(arp|conntrack|ctl|dev|fw|route|tcp|udp)$/{c++} END{print \"PNET5=\" c}'",
+                ("PNET5=8",),
+            ),
+            (
+                "route add -net 192.168.50.0/24 gw 10.0.2.2 metric 25 && route add -host 192.168.50.42 gw 10.0.2.2 && echo RT1_ADD_OK",
+                ("RT1_ADD_OK",),
+            ),
+            (
+                "route -n | awk '/192\\.168\\.50\\.0.*UG/{n=1} /192\\.168\\.50\\.42.*UGH/{h=1} END{print \"RT1=\" n h}' && route del -host 192.168.50.42 && route del -net 192.168.50.0/24",
+                ("RT1=11",),
+            ),
+            (
+                "arp -s 10.0.2.99 52:54:00:aa:bb:cc && arp -n | grep -q '10\\.0\\.2\\.99 .*52:54:00:aa:bb:cc .*CM' && arp -d 10.0.2.99 && echo ARP1_OK",
+                ("ARP1_OK",),
+            ),
+            (
+                "ifconfig eth0 mtu 1400 && ifconfig eth0 | grep -q 'mtu 1400' && ifconfig eth0 down && ( ping -q -c 1 10.0.2.2 >/dev/null 2>&1 || echo IF1_DN_OK )",
+                ("IF1_DN_OK",),
+            ),
+            (
+                "ifconfig eth0 mtu 1500 up && ping -q -c 1 10.0.2.2 >/dev/null && echo IF1_UP_OK",
+                ("IF1_UP_OK",),
+            ),
+            (
+                "httpd -p 8080 -d /persist -q -P /tmp/fw_httpd.pid & while [ ! -f /tmp/fw_httpd.pid ]; do :; done && fwctl enable && fwctl policy in reject",
+                (),
+            ),
+            (
+                'httpget http://peer.micros.test/hello && echo "PROBE_HTTP 8080" | nc -w 10 10.0.2.2 8082',
+                ("hello from micros", "EXT_RST"),
+            ),
+            (
+                'fwctl add in allow ipv4 tcp iface eth0 src 10.0.2.0/24 dport 8080 syn && echo "PROBE_HTTP 8080" | nc -w 10 10.0.2.2 8082',
+                ("EXT_HTTP_OK",),
+            ),
+            (
+                "fwctl status | awk '/enabled \\(in=reject, out=allow, skip-lo=on\\)/{s=1} /reject=[1-9]/{r=1} /8080:8080.*syn *[1-9]/{h=1} END{print \"FW1_ST=\" s r h}'",
+                ("FW1_ST=111",),
+            ),
+            (
+                "fwctl conntrack | grep -q ESTABLISHED && echo FW1_CT_OK",
+                ("FW1_CT_OK",),
+            ),
+            (
+                "fwctl flush && fwctl policy in allow && fwctl disable && kill $(cat /tmp/fw_httpd.pid) && wait && rm -f /tmp/fw_httpd.pid && echo FW1_CLN_OK",
+                ("FW1_CLN_OK",),
+            ),
+            (
+                "su alice -c 'fwctl enable 2>/dev/null || ifconfig eth0 down 2>/dev/null || route add -host 1.2.3.4 gw 10.0.2.2 2>/dev/null || arp -s 10.0.2.50 52:54:00:11:22:33 2>/dev/null || echo FW1_PRM_OK'",
+                ("FW1_PRM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("164",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "374 4 RUN ps")),
+            ("ls /bin | wc -l", ("165",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "418 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -1020,12 +1072,56 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'umount /run 2>/dev/null || echo MNT2_PRM_OK' && umount /run && echo MNT2_RUN_UM_OK",
                 ("MNT2_PRM_OK", "MNT2_RUN_UM_OK"),
             ),
+            (
+                "fwctl status | grep -q 'firewall: disabled' && echo FW2_DEF_OK",
+                ("FW2_DEF_OK",),
+            ),
+            (
+                "fwctl enable && fwctl policy in reject && ping -q -6 -c 1 fd00::2 >/dev/null && httpget -6 http://peer.micros.test/chunked",
+                ("chunk-ok",),
+            ),
+            (
+                "httpd -p 8080 -d /persist -q -P /tmp/fw2_httpd.pid & while [ ! -f /tmp/fw2_httpd.pid ]; do :; done && fwctl add in allow ipv4 tcp iface eth0 dport 8080",
+                (),
+            ),
+            (
+                'fwctl insert 1 in reject ipv4 tcp iface eth0 dport 8080 && echo "PROBE_HTTP 8080" | nc -w 10 10.0.2.2 8082',
+                ("EXT_RST",),
+            ),
+            (
+                'fwctl del 2 && fwctl conntrack flush && echo "PROBE_HTTP 8080" | nc -w 10 10.0.2.2 8082',
+                ("EXT_HTTP_OK",),
+            ),
+            (
+                "fwctl skip-lo off && ( httpget http://127.0.0.1:8080/out.txt 2>/dev/null || echo FW2_LO_BLK_OK ) && fwctl skip-lo on && httpget http://127.0.0.1:8080/out.txt",
+                ("FW2_LO_BLK_OK", "ALPHA PERSISTED"),
+            ),
+            (
+                "fwctl zero && fwctl status | grep -q 'in-default=0/0B' && fwctl flush && fwctl policy in allow && fwctl disable && echo FW2_RST_OK",
+                ("FW2_RST_OK",),
+            ),
+            (
+                "kill $(cat /tmp/fw2_httpd.pid) && wait && rm -f /tmp/fw2_httpd.pid && echo FW2_CLN_OK",
+                ("FW2_CLN_OK",),
+            ),
+            (
+                "route add default gw 10.0.2.9 metric 50 && route -n | grep -q '10\\.0\\.2\\.9 .*UG .*50' && route del default gw 10.0.2.9 && route -n | grep -q '10\\.0\\.2\\.2 .*UG .*100' && echo RT2_OK",
+                ("RT2_OK",),
+            ),
+            (
+                "arp -s 10.0.2.77 52:54:00:11:22:33 && arp -F && arp -n | grep -q '10\\.0\\.2\\.77 .*CM' && arp -F all && { arp -d 10.0.2.77 2>/dev/null || echo ARP2_FL_OK; }",
+                ("ARP2_FL_OK",),
+            ),
+            (
+                "su alice -c 'route add -host 1.2.3.4 gw 10.0.2.2 2>/dev/null || arp -s 10.0.2.50 52:54:00:11:22:33 2>/dev/null || echo FW2_PRM_OK'",
+                ("FW2_PRM_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("164",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "374 4 RUN ps")),
+            ("ls /bin | wc -l", ("165",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "418 4 RUN ps")),
             ("exit", (PASS,)),
         )
 
@@ -1047,7 +1143,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=480)
+    parser.add_argument("--timeout", type=int, default=720)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:
