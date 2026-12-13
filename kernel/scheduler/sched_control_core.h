@@ -20,6 +20,10 @@ struct micros_sched_control_request {
     uint64_t balance_interval_ticks;
     uint64_t user_buffer;
     uint64_t user_buffer_size;
+    uint32_t perf_op;
+    uint32_t perf_period;
+    uint32_t perf_max_samples;
+    uint32_t reserved1;
 };
 
 struct micros_sched_control_state {

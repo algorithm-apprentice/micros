@@ -450,6 +450,69 @@ static uint32_t rt_static_page_count(
     return (uint32_t)(record->entry_count - MICROS_VM_PAGE_TABLE_FRAME_COUNT);
 }
 
+static bool rt_copy_to_grant(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint32_t grant,
+    const void *src,
+    size_t length
+)
+{
+    (void)context;
+    return src != NULL
+        && length != 0U
+        && micros_runtime_grant_copy_to(endpoint, grant, 0, (uintptr_t)src, length)
+            == MICROS_SYSCALL_ABI_OK;
+}
+
+static void rt_query_frame_stats(
+    void *context,
+    uint64_t *total_frames_out,
+    uint64_t *free_frames_out,
+    uint64_t *wired_frames_out,
+    uint64_t *dynamic_wired_out,
+    uint64_t *dynamic_table_out
+)
+{
+    const struct micros_vm_service *service = context;
+    const struct micros_vm_state *state = service != NULL ? service->state : NULL;
+    uint64_t total = 0U;
+    uint64_t free_cnt = 0U;
+    uint64_t dyn_wired = 0U;
+    uint64_t dyn_tbl = 0U;
+
+    if (state != NULL) {
+        total = state->boot_summary.managed_frame_count;
+        size_t words = (size_t)((total + 63U) / 64U);
+
+        if (words > MICROS_VM_FREE_BITMAP_WORDS) {
+            words = MICROS_VM_FREE_BITMAP_WORDS;
+        }
+        for (size_t w = 0U; w < words; ++w) {
+            free_cnt += (uint64_t)__builtin_popcountll(state->free_bitmap[w]);
+        }
+        dyn_wired = state->dynamic_wired_count;
+        dyn_tbl = state->dynamic_table_count;
+    }
+    if (total_frames_out != NULL) {
+        *total_frames_out = total;
+    }
+    if (free_frames_out != NULL) {
+        *free_frames_out = free_cnt;
+    }
+    if (dynamic_wired_out != NULL) {
+        *dynamic_wired_out = dyn_wired;
+    }
+    if (dynamic_table_out != NULL) {
+        *dynamic_table_out = dyn_tbl;
+    }
+    if (wired_frames_out != NULL) {
+        uint64_t accounted = free_cnt + dyn_wired + dyn_tbl;
+
+        *wired_frames_out = total > accounted ? (total - accounted) : 0U;
+    }
+}
+
 static const struct micros_vm_dynamic_backend runtime_backend = {
     .alloc_frame = rt_alloc_frame,
     .free_frame = rt_free_frame,
@@ -473,6 +536,8 @@ static const struct micros_vm_dynamic_backend runtime_backend = {
     .load_page = rt_load_page,
     .release_shared_frame = rt_release_shared_frame,
     .static_page_count = rt_static_page_count,
+    .copy_to_grant = rt_copy_to_grant,
+    .query_frame_stats = rt_query_frame_stats,
 };
 
 void micros_vm_dynamic_runtime_init(void)

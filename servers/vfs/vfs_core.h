@@ -10,6 +10,7 @@
 #include "micros/grant.h"
 #include "micros/ipc.h"
 #include "micros/net.h"
+#include "micros/perf.h"
 #include "micros/kernel_objects.h"
 #include "micros/pm.h"
 #include "micros/ramfs.h"
@@ -113,6 +114,12 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_NET_FW = 0x001e,
     MICROS_VFS_VIRT_PROC_NET_CONNTRACK = 0x001f,
     MICROS_VFS_VIRT_PROC_NET_CTL = 0x0020,
+    MICROS_VFS_VIRT_PROC_STAT = 0x0021,
+    MICROS_VFS_VIRT_PROC_VMSTAT = 0x0022,
+    MICROS_VFS_VIRT_PROC_PERF_DIR = 0x0023,
+    MICROS_VFS_VIRT_PROC_PERF_STAT = 0x0024,
+    MICROS_VFS_VIRT_PROC_PERF_SAMPLES = 0x0025,
+    MICROS_VFS_VIRT_PROC_PERF_CTL = 0x0026,
 };
 
 enum micros_vfs_virt_subkind {
@@ -973,6 +980,18 @@ struct micros_vfs_io {
     );
     enum micros_vfs_result (*net_config)(
         void *context, const struct micros_net_config_req *req, uint32_t *val_out
+    );
+    bool (*query_perf_snapshot)(
+        void *context, struct micros_perf_snapshot *out
+    );
+    enum micros_vfs_result (*perf_control)(
+        void *context, const struct micros_perf_control_req *req
+    );
+    bool (*drain_perf_samples)(
+        void *context, uint32_t max_samples, struct micros_perf_sample_batch *out
+    );
+    bool (*query_vm_stats)(
+        void *context, struct micros_vm_stats_snapshot *out
     );
     void *context;
 };

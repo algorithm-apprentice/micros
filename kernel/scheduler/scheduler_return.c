@@ -11,6 +11,7 @@
 #include "micros/vm_dynamic.h"
 #include "kernel/diagnostic/diagnostic_history.h"
 #include "kernel/ipc/ipc_filter_runtime.h"
+#include "kernel/perf/perf_runtime.h"
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
@@ -141,6 +142,7 @@ static _Noreturn void publish_idle_return(
         MICROS_SCHEDULER_ACCOUNTING_IDLE;
     hart->accounted_thread =
         (struct micros_thread_handle){0, 0};
+    micros_perf_runtime_record_idle_enter(hart);
     micros_scheduler_idle_pivot(hart);
 }
 
@@ -510,6 +512,7 @@ static enum micros_scheduler_error select_user_return(
         return scheduler_error;
     }
     micros_scheduler_apply_return_plan(objects, &plan);
+    micros_perf_runtime_record_thread_enter(hart, plan.selected);
     if (hart == micros_kernel_object_runtime_boot_hart()) {
         micros_load_accounting_on_tick(
             micros_load_accounting_runtime_state(), objects, riscv_read_time()

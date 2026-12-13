@@ -9,6 +9,7 @@
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/perf/perf_core.h"
 #include "kernel/scheduler/sched_control_core.h"
 #include "kernel/smp/smp_runtime.h"
 #include "micros/bootstrap.h"
@@ -22,6 +23,10 @@
 
 static struct micros_sched_control_state sched_control_state;
 static bool pending_user_timer_tick;
+static union {
+    struct micros_perf_snapshot snap;
+    struct micros_perf_sample_batch batch;
+} sched_perf_scratch;
 
 struct sched_user_span {
     uintptr_t physical_address;
@@ -448,6 +453,123 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             &info,
             sizeof(info)
         );
+        break;
+    }
+    case MICROS_SCHED_CONTROL_PERF_QUERY: {
+        const struct micros_bootstrap_control_state *bootstrap =
+            micros_bootstrap_runtime_state();
+
+        result = micros_sched_control_authorize_load_query(
+            objects,
+            registry,
+            context->process
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        if (
+            bootstrap == NULL
+            || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        if (
+            !micros_perf_snapshot(
+                micros_perf_runtime_state(),
+                objects,
+                riscv_read_time(),
+                &sched_perf_scratch.snap
+            )
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        result = copy_bytes_to_user(
+            context->process,
+            request.user_buffer,
+            &sched_perf_scratch.snap,
+            sizeof(sched_perf_scratch.snap)
+        );
+        break;
+    }
+    case MICROS_SCHED_CONTROL_PERF_CONTROL: {
+        const struct micros_bootstrap_control_state *bootstrap =
+            micros_bootstrap_runtime_state();
+        struct micros_perf_control_req perf_req = {
+            .version = MICROS_PERF_VERSION,
+            .op = request.perf_op,
+            .period_ticks = request.perf_period,
+            .flags = request.flags,
+            .target_endpoint = request.target_endpoint,
+            .reserved = {0U, 0U, 0U},
+        };
+
+        result = micros_sched_control_authorize_load_query(
+            objects,
+            registry,
+            context->process
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        if (
+            bootstrap == NULL
+            || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        result = micros_perf_control(micros_perf_runtime_state(), &perf_req)
+            ? MICROS_SYSCALL_ABI_OK
+            : MICROS_SYSCALL_ABI_ARGUMENT;
+        break;
+    }
+    case MICROS_SCHED_CONTROL_PERF_DRAIN: {
+        const struct micros_bootstrap_control_state *bootstrap =
+            micros_bootstrap_runtime_state();
+
+        result = micros_sched_control_authorize_load_query(
+            objects,
+            registry,
+            context->process
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        if (
+            bootstrap == NULL
+            || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        if (
+            !micros_perf_drain_peek(
+                micros_perf_runtime_state(),
+                request.perf_max_samples,
+                &sched_perf_scratch.batch
+            )
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        result = copy_bytes_to_user(
+            context->process,
+            request.user_buffer,
+            &sched_perf_scratch.batch,
+            sizeof(sched_perf_scratch.batch)
+        );
+        if (result == MICROS_SYSCALL_ABI_OK && sched_perf_scratch.batch.count > 0U) {
+            if (
+                !micros_perf_drain_commit(
+                    micros_perf_runtime_state(),
+                    sched_perf_scratch.batch.count
+                )
+            ) {
+                result = MICROS_SYSCALL_ABI_STATE;
+            }
+        }
         break;
     }
     default:

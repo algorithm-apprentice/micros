@@ -211,11 +211,31 @@ uint64_t dbg_rv64_next_pc(
 /* Live ptrace ops provider (implemented in dbg_main.c) */
 const struct dbg_target_ops *dbg_live_target_ops(void);
 
+/* Perf & vmstat procfs/execution ops (live POSIX on target, mockable in host tests) */
+struct dbg_perf_ops {
+    void *ctx;
+    char *(*read_proc)(void *ctx, const char *path);
+    int (*write_proc)(void *ctx, const char *path, const char *data, size_t len);
+    int (*sleep_ms)(void *ctx, unsigned ms);
+    int (*run_cmd)(
+        void *ctx,
+        char *const argv[],
+        int (*on_poll)(void *poll_ctx),
+        void *poll_ctx,
+        int *exit_status_out
+    );
+    uint64_t (*now_ns)(void *ctx);
+};
+
+const struct dbg_perf_ops *dbg_live_perf_ops(void);
+
 /* Utility entrypoints & testable engines */
 int dbg_cmd_readelf(int argc, char **argv);
 int dbg_cmd_objdump(int argc, char **argv);
 int dbg_cmd_strace(int argc, char **argv);
 int dbg_cmd_mdb(int argc, char **argv);
+int dbg_cmd_perf(int argc, char **argv);
+int dbg_cmd_vmstat(int argc, char **argv);
 
 int dbg_strace_run(
     const struct dbg_target_ops *ops,
@@ -229,6 +249,20 @@ int dbg_mdb_run(
     char **argv,
     FILE *in_stream,
     FILE *out_stream
+);
+int dbg_perf_run(
+    const struct dbg_perf_ops *ops,
+    int argc,
+    char **argv,
+    FILE *out_stream,
+    FILE *err_stream
+);
+int dbg_vmstat_run(
+    const struct dbg_perf_ops *ops,
+    int argc,
+    char **argv,
+    FILE *out_stream,
+    FILE *err_stream
 );
 
 #endif

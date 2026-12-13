@@ -129,6 +129,16 @@ struct micros_vm_region_store {
     uint32_t used_objects;
     uint32_t used_object_pages;
     uint64_t last_lookup_steps;
+    uint64_t stat_mmap_calls;
+    uint64_t stat_munmap_calls;
+    uint64_t stat_mprotect_calls;
+    uint64_t stat_page_faults;
+    uint64_t stat_demand_zero_pages;
+    uint64_t stat_cow_splits;
+    uint64_t stat_cow_promotions;
+    uint64_t stat_file_fault_pages;
+    uint64_t stat_shared_fault_pages;
+    uint64_t stat_fault_kills;
     uint64_t fork_staging_tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2];
 };
 

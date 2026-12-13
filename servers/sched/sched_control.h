@@ -5,6 +5,7 @@
 
 #include "micros/endpoint.h"
 #include "micros/load_info.h"
+#include "micros/perf.h"
 #include "micros/runtime.h"
 #include "micros/sched.h"
 
@@ -27,6 +28,22 @@ micros_runtime_result_t micros_sched_control_detach_syscall(void);
 
 micros_runtime_result_t micros_sched_control_query_load_syscall(
     struct micros_load_info *info_out
+);
+
+micros_runtime_result_t micros_sched_control_perf_query_syscall(
+    struct micros_perf_snapshot *snap_out
+);
+
+micros_runtime_result_t micros_sched_control_perf_control_syscall(
+    uint32_t op,
+    uint32_t period_ticks,
+    uint32_t flags,
+    micros_endpoint_t target_endpoint
+);
+
+micros_runtime_result_t micros_sched_control_perf_drain_syscall(
+    struct micros_perf_sample_batch *batch_out,
+    uint32_t max_samples
 );
 
 #endif

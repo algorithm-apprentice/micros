@@ -340,7 +340,9 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
         return vfs_socket_release(state, (size_t)(closing.socket - 1U), io);
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_CHARDEV:
+        return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_VIRTUAL:
+        vfs_virtual_release(open_file);
         return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_NONE:
         break;

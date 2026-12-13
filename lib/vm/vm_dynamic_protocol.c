@@ -252,6 +252,7 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         && message->type != MICROS_VM_MESSAGE_MUNLOCK
         && message->type != MICROS_VM_MESSAGE_MLOCKALL
         && message->type != MICROS_VM_MESSAGE_MUNLOCKALL
+        && message->type != MICROS_VM_MESSAGE_QUERY_STATS
     ) {
         return MICROS_VM_USER_RESULT_BAD_TYPE;
     }
@@ -273,6 +274,10 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         request->backing_key = read_u64_le(&message->payload[8]);
         request->prot = read_u32_le(&message->payload[16]);
         zero_start = 20;
+    } else if (message->type == MICROS_VM_MESSAGE_QUERY_STATS) {
+        request->reserved = read_u32_le(&message->payload[4]);
+        request->prot = read_u32_le(&message->payload[8]);
+        zero_start = 12;
     } else {
         if (read_u32_le(&message->payload[4]) != 0) {
             return MICROS_VM_USER_RESULT_MALFORMED;

@@ -1,4 +1,5 @@
 #include "servers/vm/vm_dynamic.h"
+#include "micros/perf.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -1760,6 +1761,148 @@ static bool test_rlimit_as_and_data(void)
     return true;
 }
 
+static struct micros_vm_stats_snapshot g_last_vm_stats;
+
+static bool fake_copy_to_grant(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint32_t grant,
+    const void *src,
+    size_t length
+)
+{
+    (void)context;
+    (void)endpoint;
+    if (grant == 0U || grant == MICROS_GRANT_NONE || length != sizeof(g_last_vm_stats)) {
+        return false;
+    }
+    memcpy(&g_last_vm_stats, src, length);
+    return true;
+}
+
+static void fake_query_frame_stats(
+    void *context,
+    uint64_t *total_frames_out,
+    uint64_t *free_frames_out,
+    uint64_t *wired_frames_out,
+    uint64_t *dynamic_wired_out,
+    uint64_t *dynamic_table_out
+)
+{
+    struct fake_vm_env *env = (struct fake_vm_env *)context;
+
+    *total_frames_out = 64U;
+    *free_frames_out = env->free_frames;
+    *wired_frames_out = 20U;
+    *dynamic_wired_out = 10U;
+    *dynamic_table_out = 2U;
+}
+
+static bool test_vm_query_stats(void)
+{
+    struct fake_vm_env env;
+    struct micros_vm_dynamic_backend stats_backend = fake_backend;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    struct micros_vm_page_fault_info fault = {0};
+    enum micros_vm_control_result clone_result = MICROS_VM_CONTROL_RESULT_OK;
+    uint64_t base;
+
+    stats_backend.copy_to_grant = fake_copy_to_grant;
+    stats_backend.query_frame_stats = fake_query_frame_stats;
+    fake_env_init(&env, 32);
+    env.child_active = true;
+    micros_vm_region_store_init(&store);
+
+    /* Non-VFS caller rejected with CALLER */
+    memset(&req, 0, sizeof(req));
+    req.source = TEST_APP_ENDPOINT;
+    req.type = MICROS_VM_MESSAGE_QUERY_STATS;
+    req.payload[0] = (uint8_t)MICROS_VM_DYNAMIC_PROTOCOL_VERSION;
+    req.payload[4] = 5U;
+    req.payload[8] = (uint8_t)MICROS_VM_STATS_SNAPSHOT_SIZE;
+    micros_vm_dynamic_handle_user_message(&store, &stats_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_CALLER);
+
+    /* Perform mmap -> demand-zero fault -> fork -> COW split -> mprotect -> bad fault kill -> munmap */
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &stats_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    base = rep.address;
+
+    fault.version = MICROS_VM_PAGE_FAULT_INFO_VERSION;
+    fault.size = MICROS_VM_PAGE_FAULT_INFO_SIZE;
+    fault.endpoint = TEST_APP_ENDPOINT;
+    fault.cause = 15U; /* store fault -> demand zero */
+    fault.fault_token = 1U;
+    fault.fault_address = base;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &stats_backend, &env, &fault));
+
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &stats_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0x100), UINT64_C(0x200), &clone_result
+        )
+        && clone_result == MICROS_VM_CONTROL_RESULT_OK
+    );
+    fault.endpoint = TEST_CHILD_ENDPOINT;
+    fault.fault_token = 2U;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &stats_backend, &env, &fault));
+
+    /* Parent now sole owner -> write fault promotes without allocating! */
+    fault.endpoint = TEST_APP_ENDPOINT;
+    fault.fault_token = 3U;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &stats_backend, &env, &fault));
+
+    /* Unmapped fault increments fault_kills */
+    fault.fault_token = 4U;
+    fault.fault_address = base + 8U * MICROS_VM_DYNAMIC_PAGE_SIZE;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &stats_backend, &env, &fault));
+
+    /* mprotect + munmap on child */
+    micros_vm_user_encode_mprotect(base, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &stats_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_munmap(base, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &stats_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    /* VFS queries stats */
+    memset(&g_last_vm_stats, 0, sizeof(g_last_vm_stats));
+    memset(&req, 0, sizeof(req));
+    req.source = TEST_VFS_ENDPOINT;
+    req.type = MICROS_VM_MESSAGE_QUERY_STATS;
+    req.payload[0] = (uint8_t)MICROS_VM_DYNAMIC_PROTOCOL_VERSION;
+    req.payload[4] = 9U;
+    req.payload[8] = (uint8_t)MICROS_VM_STATS_SNAPSHOT_SIZE;
+    micros_vm_dynamic_handle_user_message(&store, &stats_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(
+        g_last_vm_stats.version == MICROS_VM_STATS_VERSION
+        && g_last_vm_stats.size == MICROS_VM_STATS_SNAPSHOT_SIZE
+        && g_last_vm_stats.total_frames == 64U
+        && g_last_vm_stats.mmap_calls == 1U
+        && g_last_vm_stats.munmap_calls == 1U
+        && g_last_vm_stats.mprotect_calls == 1U
+        && g_last_vm_stats.page_faults == 4U
+        && g_last_vm_stats.demand_zero_pages == 1U
+        && g_last_vm_stats.cow_splits == 1U
+        && g_last_vm_stats.cow_promotions == 1U
+        && g_last_vm_stats.fault_kills == 1U
+        && g_last_vm_stats.active_regions == 1U
+    );
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -1771,7 +1914,8 @@ int main(void)
         || !test_cow_fork_failure_preflight_and_invariants()
         || !test_shared_objects_auth_populate_msync_and_splits()
         || !test_mlock_and_mlockall()
-        || !test_rlimit_as_and_data()) {
+        || !test_rlimit_as_and_data()
+        || !test_vm_query_stats()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

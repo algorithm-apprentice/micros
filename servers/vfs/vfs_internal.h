@@ -700,6 +700,15 @@ bool vfs_net_ctl_parse(
     struct micros_net_config_req *out
 );
 
+bool vfs_perf_ctl_parse(
+    const char *buf,
+    size_t len,
+    struct micros_perf_control_req *req_out,
+    uint64_t *target_pid_out
+);
+
+void vfs_virtual_release(const struct micros_vfs_open_file *open_file);
+
 enum micros_vfs_core_error vfs_socket_handle(
     struct micros_vfs_state *state,
     size_t process_slot,

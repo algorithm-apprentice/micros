@@ -10,6 +10,7 @@
 #include "micros/ipc.h"
 #include "micros/kernel_objects.h"
 #include "micros/load_info.h"
+#include "micros/perf.h"
 #include "micros/sched.h"
 
 struct micros_sched_slot {
@@ -55,6 +56,22 @@ struct micros_sched_backend {
         micros_grant_t grant,
         const void *src,
         size_t size
+    );
+    int64_t (*perf_query)(
+        void *context,
+        struct micros_perf_snapshot *snap_out
+    );
+    int64_t (*perf_control)(
+        void *context,
+        uint32_t op,
+        uint32_t period_ticks,
+        uint32_t flags,
+        micros_endpoint_t target_endpoint
+    );
+    int64_t (*perf_drain)(
+        void *context,
+        struct micros_perf_sample_batch *batch_out,
+        uint32_t max_samples
     );
 };
 

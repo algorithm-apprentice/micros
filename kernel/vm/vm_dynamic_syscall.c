@@ -3,6 +3,7 @@
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/perf/perf_runtime.h"
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/trap/trap_internal.h"
@@ -1200,6 +1201,7 @@ bool micros_vm_dynamic_handle_user_page_fault(
         ) {
             return false;
         }
+        micros_perf_runtime_record_page_fault(hart);
         if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
             MICROS_TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
         }
@@ -1228,6 +1230,7 @@ bool micros_vm_dynamic_handle_user_page_fault(
     if (objects->threads[current_thread.slot].page_faults < UINT32_MAX) {
         ++objects->threads[current_thread.slot].page_faults;
     }
+    micros_perf_runtime_record_page_fault(hart);
     ++vm->last_fault_token;
     vm->faults[slot] = (struct micros_vm_fault_record){
         .state = MICROS_VM_FAULT_STATE_PENDING,

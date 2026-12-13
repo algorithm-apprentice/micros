@@ -359,6 +359,36 @@ static int64_t backend_query_load(void *context, struct micros_load_info *info_o
     return micros_sched_control_query_load_syscall(info_out);
 }
 
+static int64_t backend_perf_query(void *context, struct micros_perf_snapshot *snap_out)
+{
+    (void)context;
+    return micros_sched_control_perf_query_syscall(snap_out);
+}
+
+static int64_t backend_perf_control(
+    void *context,
+    uint32_t op,
+    uint32_t period_ticks,
+    uint32_t flags,
+    micros_endpoint_t target_endpoint
+)
+{
+    (void)context;
+    return micros_sched_control_perf_control_syscall(
+        op, period_ticks, flags, target_endpoint
+    );
+}
+
+static int64_t backend_perf_drain(
+    void *context,
+    struct micros_perf_sample_batch *batch_out,
+    uint32_t max_samples
+)
+{
+    (void)context;
+    return micros_sched_control_perf_drain_syscall(batch_out, max_samples);
+}
+
 static int64_t backend_grant_copy_to(
     void *context,
     micros_endpoint_t grantor,
@@ -440,6 +470,9 @@ void micros_service_main(void)
         .set_policy = backend_set_policy,
         .query_load = backend_query_load,
         .grant_copy_to = backend_grant_copy_to,
+        .perf_query = backend_perf_query,
+        .perf_control = backend_perf_control,
+        .perf_drain = backend_perf_drain,
     };
     struct micros_ipc_message message;
     struct micros_ipc_message reply;

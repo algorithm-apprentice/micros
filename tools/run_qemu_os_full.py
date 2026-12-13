@@ -621,12 +621,45 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'fwctl enable 2>/dev/null || ifconfig eth0 down 2>/dev/null || route add -host 1.2.3.4 gw 10.0.2.2 2>/dev/null || arp -s 10.0.2.50 52:54:00:11:22:33 2>/dev/null || echo FW1_PRM_OK'",
                 ("FW1_PRM_OK",),
             ),
+            # Stage N6 (ADR-0243): kernel perf profiler, /proc/{stat,vmstat,perf/*}, perf & vmstat
+            (
+                "awk '/^cpu0 /{c0=1} /^cpu3 /{c3=1} /^intr [1-9]/{i=1} /^ctxt [1-9]/{c=1} /^syscalls [1-9]/{s=1} /^page_faults [1-9]/{f=1} /^tlb_shootdowns [1-9]/{t=1} END{print \"PSTAT1=\" c0 c3 i c s f t}' /proc/stat",
+                ("PSTAT1=1111111",),
+            ),
+            (
+                "awk '/^nr_total_pages [1-9]/{t=1} /^nr_free_pages [1-9]/{f=1} /^pgfault [1-9]/{p=1} /^pgalloc_zero [1-9]/{z=1} /^pgcow_split [1-9]/{c=1} /^vm_mmap [1-9]/{m=1} END{print \"VSTAT1=\" t f p z c m}' /proc/vmstat",
+                ("VSTAT1=111111",),
+            ),
+            (
+                "grep -q '^MemTotal:' /proc/meminfo && grep -q '^syscall 3 call [1-9]' /proc/perf/stat && echo PINF1_OK",
+                ("PINF1_OK",),
+            ),
+            (
+                "vmstat -s | grep -q 'COW frame splits' && vmstat -c | grep -q '^cpu3 ' && perf list | grep -q 'sample/pc-ra' && echo VMST1_OK",
+                ("VMST1_OK",),
+            ),
+            (
+                "perf stat -- /bin/echo PERF1_STAT | awk '/^PERF1_STAT$/{e=1} /syscalls/{s=1} /Top syscalls:/{t=1} END{print \"PST1=\" e s t}'",
+                ("PST1=111",),
+            ),
+            (
+                "perf record -c 1 -e /bin/sh -o /tmp/p1.data -- /bin/sh -c 'i=0; while [ $i -lt 200 ]; do i=$((i+1)); done' >/dev/null && echo PREC1_OK",
+                ("PREC1_OK",),
+            ),
+            (
+                "perf report -i /tmp/p1.data -g -n 10 | awk '/# Samples: [1-9]/{s=1} /Overhead.*Samples.*Mode.*PID.*Symbol/{h=1} END{print \"PRPT1=\" s h}' && rm /tmp/p1.data",
+                ("PRPT1=11",),
+            ),
+            (
+                "su alice -c 'vmstat -s >/dev/null && perf stat -- /bin/true >/dev/null && { cat /proc/perf/samples 2>/dev/null || echo PERF1_NS_OK; } && { echo start 2>/dev/null >/proc/perf/ctl || echo PERF1_NC_OK; }'",
+                ("PERF1_NS_OK", "PERF1_NC_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("165",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "418 4 RUN ps")),
+            ("ls /bin | wc -l", ("167",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "441 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -1116,12 +1149,45 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'route add -host 1.2.3.4 gw 10.0.2.2 2>/dev/null || arp -s 10.0.2.50 52:54:00:11:22:33 2>/dev/null || echo FW2_PRM_OK'",
                 ("FW2_PRM_OK",),
             ),
+            # Stage N6 (ADR-0243) Boot 2: post-reboot telemetry, perf top, vmstat periodic, and security
+            (
+                "grep -q '^sampler enabled=0 ' /proc/perf/stat && awk '/^cpu3 /{c=1} /^ctxt [1-9]/{x=1} END{print \"PSTAT2=\" c x}' /proc/stat",
+                ("PSTAT2=11",),
+            ),
+            (
+                "awk '/^nr_total_pages [1-9]/{t=1} /^pgfault [1-9]/{p=1} /^vm_mmap [1-9]/{m=1} END{print \"VSTAT2=\" t p m}' /proc/vmstat",
+                ("VSTAT2=111",),
+            ),
+            (
+                "perf top -d 100 -n 5 | awk '/# Samples: [1-9]/{s=1} /Overhead/{h=1} END{print \"PTOP2=\" s h}'",
+                ("PTOP2=11",),
+            ),
+            (
+                "vmstat 1 2 | awk 'NR>=3{r++} END{print \"VM2=\" r}'",
+                ("VM2=2",),
+            ),
+            (
+                "perf stat -- /bin/echo PERF2_STAT | awk '/^PERF2_STAT$/{e=1} /syscalls/{s=1} /Top syscalls:/{t=1} END{print \"PST2=\" e s t}'",
+                ("PST2=111",),
+            ),
+            (
+                "perf record -c 1 -d 100 -o /tmp/p2.data >/dev/null && perf report -i /tmp/p2.data -n 5 | awk '/# Samples: [1-9]/{s=1} /Overhead/{h=1} END{print \"PRPT2=\" s h}' && rm /tmp/p2.data",
+                ("PRPT2=11",),
+            ),
+            (
+                "vmstat -s | grep -q 'K free memory' && vmstat -c | grep -q '^cpu0 ' && echo VMST2_OK",
+                ("VMST2_OK",),
+            ),
+            (
+                "su alice -c 'vmstat -c >/dev/null && perf stat -- /bin/true >/dev/null && { cat /proc/perf/samples 2>/dev/null || echo PERF2_NS_OK; } && { echo start 2>/dev/null >/proc/perf/ctl || echo PERF2_NC_OK; }'",
+                ("PERF2_NS_OK", "PERF2_NC_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("165",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "418 4 RUN ps")),
+            ("ls /bin | wc -l", ("167",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "441 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

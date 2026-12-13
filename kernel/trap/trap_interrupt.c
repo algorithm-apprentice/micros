@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "kernel/irq/irq_runtime.h"
+#include "kernel/perf/perf_runtime.h"
 #include "kernel/smp/smp_runtime.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
@@ -49,6 +50,7 @@ void trap_handle_user_external(
     struct micros_trap_frame *frame
 )
 {
+    micros_perf_runtime_record_ext_irq(hart);
     micros_irq_runtime_dispatch_external(hart, frame);
     if (
         micros_scheduler_select_user_return(hart, frame)
@@ -68,6 +70,7 @@ void trap_handle_user_timer(
     struct micros_trap_frame *frame
 )
 {
+    micros_perf_runtime_record_timer_tick(hart, frame, MICROS_PERF_SAMPLE_USER);
     trap_test_hooks_before_user_timer(hart, frame);
     trap_handle_scheduler_timer_error(
         hart,
@@ -89,6 +92,7 @@ bool trap_handle_supervisor_interrupt(
                 == MICROS_TRAP_INTERRUPT_SUPERVISOR_SOFTWARE
         ) {
             riscv_software_interrupt_clear();
+            micros_perf_runtime_record_soft_irq(hart);
             if (micros_scheduler_is_initialized()) {
                 if (
                     micros_scheduler_enter_supervisor_interrupt(hart)
@@ -108,6 +112,7 @@ bool trap_handle_supervisor_interrupt(
             interrupt_route
                 == MICROS_TRAP_INTERRUPT_SUPERVISOR_EXTERNAL
         ) {
+            micros_perf_runtime_record_ext_irq(hart);
             if (
                 micros_scheduler_enter_supervisor_interrupt(hart)
                     != MICROS_SCHEDULER_OK
@@ -131,6 +136,14 @@ bool trap_handle_supervisor_interrupt(
                 == MICROS_TRAP_INTERRUPT_SUPERVISOR_TIMER
         ) {
             if (micros_scheduler_is_initialized()) {
+                bool was_idle =
+                    hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_IDLE;
+
+                micros_perf_runtime_record_timer_tick(
+                    hart,
+                    frame,
+                    was_idle ? MICROS_PERF_SAMPLE_IDLE : MICROS_PERF_SAMPLE_KERNEL
+                );
                 trap_handle_scheduler_timer_error(
                     hart,
                     frame,

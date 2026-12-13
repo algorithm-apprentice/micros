@@ -138,6 +138,21 @@ struct micros_vm_dynamic_backend {
         void *context,
         uint16_t process_slot
     );
+    bool (*copy_to_grant)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint32_t grant,
+        const void *src,
+        size_t length
+    );
+    void (*query_frame_stats)(
+        void *context,
+        uint64_t *total_frames_out,
+        uint64_t *free_frames_out,
+        uint64_t *wired_frames_out,
+        uint64_t *dynamic_wired_out,
+        uint64_t *dynamic_table_out
+    );
 };
 
 void micros_vm_dynamic_handle_user_message(
