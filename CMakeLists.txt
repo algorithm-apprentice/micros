@@ -831,6 +831,7 @@ set(
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_virtual.c
+    servers/vfs/vfs_net_ctl.c
     servers/vfs/vfs_tty_ioctl.c
     servers/vfs/vfs_pty.c
     servers/vfs/vfs_pty_io.c
@@ -1611,6 +1612,8 @@ set(
     servers/net/net_udp.c
     servers/net/net_tcp.c
     servers/net/net_dhcp.c
+    servers/net/net_route.c
+    servers/net/net_fw.c
 )
 
 set(
@@ -3685,6 +3688,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_httpd.c
         user/posix_net_utils/nu_rlogind.c
         user/posix_net_utils/nu_netstat.c
+        user/posix_net_utils/nu_fwctl.c
         user/posix_net_utils/nu_dig_ntp.c
         user/posix_ssh/ssh_hash.c
         user/posix_ssh/ssh_curve25519.c
@@ -3709,6 +3713,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_httpd.c
         user/posix_net_utils/nu_rlogind.c
         user/posix_net_utils/nu_netstat.c
+        user/posix_net_utils/nu_fwctl.c
         user/posix_net_utils/nu_dig_ntp.c
         user/posix_ssh/ssh_hash.c
         user/posix_ssh/ssh_curve25519.c
@@ -4937,6 +4942,7 @@ if(
                 user/posix_net_utils/nu_httpd.c
                 user/posix_net_utils/nu_rlogind.c
                 user/posix_net_utils/nu_netstat.c
+                user/posix_net_utils/nu_fwctl.c
                 user/posix_net_utils/nu_dig_ntp.c
                 user/posix_ssh/ssh_hash.c
                 user/posix_ssh/ssh_curve25519.c
@@ -5281,7 +5287,7 @@ if(
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
-                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate"
+                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"

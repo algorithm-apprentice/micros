@@ -22,9 +22,24 @@ static bool tcp_is_v6_wire(const struct micros_net_socket *s)
     return true;
 }
 
-static size_t tcp_mss_for(const struct micros_net_socket *s)
+static size_t tcp_mss_for(
+    const struct micros_net_state *state,
+    const struct micros_net_socket *s
+)
 {
-    return tcp_is_v6_wire(s) ? MICROS_NET_TCP_MSS_V6 : MICROS_NET_TCP_MSS_V4;
+    uint32_t mtu = (state != NULL && state->cfg.mtu != 0U)
+        ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+    size_t hdr = tcp_is_v6_wire(s) ? 60U : 40U;
+    size_t max_mss = tcp_is_v6_wire(s) ? MICROS_NET_TCP_MSS_V6 : MICROS_NET_TCP_MSS_V4;
+    size_t mss = mtu > hdr ? (size_t)(mtu - hdr) : 536U;
+
+    if (mss > max_mss) {
+        mss = max_mss;
+    }
+    if (mss < 516U) {
+        mss = 516U;
+    }
+    return mss;
 }
 
 static uint16_t tcp_rcv_wnd(const struct micros_net_socket *s)
@@ -209,7 +224,7 @@ static void tcp_flush_tx(
 )
 {
     uint64_t now_ms = tcp_now(io);
-    size_t mss = tcp_mss_for(s);
+    size_t mss = tcp_mss_for(state, s);
 
     if (
         s->tcp_state != MICROS_TCP_ESTABLISHED
@@ -422,7 +437,7 @@ static void tcp_handle_listener_syn(
     c->iss = tcp_next_isn(state, now_ms);
     c->snd_una = c->iss;
     c->snd_nxt = c->iss + 1U;
-    c->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(c);
+    c->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(state, c);
     c->rto_ms = MICROS_NET_TCP_RTO_INITIAL_MS;
 
     tcp_send_segment(
@@ -432,7 +447,7 @@ static void tcp_handle_listener_syn(
         c->iss,
         c->rcv_nxt,
         NET_TCP_SYN | NET_TCP_ACK,
-        (uint16_t)tcp_mss_for(c),
+        (uint16_t)tcp_mss_for(state, c),
         NULL,
         0U
     );
@@ -476,7 +491,7 @@ static void tcp_process_segment(
             s->irs = seq;
             s->rcv_nxt = seq + 1U;
             s->snd_una = ack;
-            s->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(s);
+            s->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(state, s);
             s->syn_acked = true;
             s->tcp_state = MICROS_TCP_ESTABLISHED;
             s->connected = true;
@@ -527,7 +542,7 @@ static void tcp_process_segment(
                 s->iss,
                 s->rcv_nxt,
                 NET_TCP_SYN | NET_TCP_ACK,
-                (uint16_t)tcp_mss_for(s),
+                (uint16_t)tcp_mss_for(state, s),
                 NULL,
                 0U
             );
@@ -537,7 +552,7 @@ static void tcp_process_segment(
             return;
         }
         s->snd_una = ack;
-        s->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(s);
+        s->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(state, s);
         s->syn_acked = true;
         s->tcp_state = MICROS_TCP_ESTABLISHED;
         s->retrans_deadline_ms = 0U;
@@ -935,7 +950,7 @@ enum micros_vfs_result net_tcp_connect(
     s->snd_una = s->iss;
     s->snd_nxt = s->iss + 1U;
     s->rcv_nxt = 0U;
-    s->snd_wnd = (uint32_t)tcp_mss_for(s);
+    s->snd_wnd = (uint32_t)tcp_mss_for(state, s);
     s->syn_acked = false;
     s->so_error = 0;
     s->peer_reset = false;
@@ -947,7 +962,7 @@ enum micros_vfs_result net_tcp_connect(
     s->tcp_state = MICROS_TCP_SYN_SENT;
 
     tcp_send_segment(
-        state, io, s, s->iss, 0U, NET_TCP_SYN, (uint16_t)tcp_mss_for(s), NULL, 0U
+        state, io, s, s->iss, 0U, NET_TCP_SYN, (uint16_t)tcp_mss_for(state, s), NULL, 0U
     );
     /* For loopback connections, SYN -> SYN+ACK -> ACK already completed synchronously! */
     if (s->tcp_state == MICROS_TCP_ESTABLISHED) {
@@ -1145,15 +1160,15 @@ void net_tcp_tick(
 
         if (s->tcp_state == MICROS_TCP_SYN_SENT) {
             tcp_send_segment(
-                state, io, s, s->iss, 0U, NET_TCP_SYN, (uint16_t)tcp_mss_for(s), NULL, 0U
+                state, io, s, s->iss, 0U, NET_TCP_SYN, (uint16_t)tcp_mss_for(state, s), NULL, 0U
             );
         } else if (s->tcp_state == MICROS_TCP_SYN_RCVD) {
             tcp_send_segment(
                 state, io, s, s->iss, s->rcv_nxt, NET_TCP_SYN | NET_TCP_ACK,
-                (uint16_t)tcp_mss_for(s), NULL, 0U
+                (uint16_t)tcp_mss_for(state, s), NULL, 0U
             );
         } else if (s->tx_len > 0U) {
-            size_t mss = tcp_mss_for(s);
+            size_t mss = tcp_mss_for(state, s);
             uint32_t in_flight = s->snd_nxt - s->snd_una;
 
             if (in_flight == 0U && s->snd_wnd == 0U) {

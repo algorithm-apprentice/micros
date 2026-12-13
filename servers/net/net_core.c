@@ -546,6 +546,7 @@ void micros_net_init(
         state->cfg.mac[5] = 0x56U;
     }
     /* Standard QEMU user-net / test subnet defaults */
+    state->cfg.mtu = MICROS_NET_MTU_DEFAULT;
     state->cfg.ipv4_be = net_ipv4_make(10U, 0U, 2U, 15U);
     state->cfg.netmask_be = net_ipv4_make(255U, 255U, 255U, 0U);
     state->cfg.gateway_v4_be = net_ipv4_make(10U, 0U, 2U, 2U);
@@ -555,6 +556,8 @@ void micros_net_init(
     state->cfg.ipv6_prefix_len = 64U;
     net_copy(state->cfg.gateway_v6, k_default_v6_gw, 16U);
     state->cfg.link_up = true;
+    net_route_init(state);
+    net_fw_init(state);
 }
 
 void micros_net_set_ipv4(
@@ -572,6 +575,7 @@ void micros_net_set_ipv4(
     state->cfg.netmask_be = netmask_be;
     state->cfg.gateway_v4_be = gateway_be;
     state->cfg.dns_v4_be = dns_be;
+    net_route_sync_system(state);
 }
 
 void micros_net_set_ipv6(
@@ -601,6 +605,10 @@ void micros_net_rx_frame(
 )
 {
     if (state == NULL || !state->initialized || frame == NULL || len < MICROS_NET_ETH_HEADER_SIZE) {
+        return;
+    }
+    if (!state->cfg.link_up) {
+        ++state->stats_rx_drops;
         return;
     }
     ++state->stats_rx_frames;
@@ -633,6 +641,7 @@ void micros_net_tick(
         return;
     }
     net_l2_tick(state, now_ms);
+    net_fw_tick(state, now_ms);
     net_dhcp_tick(state, io);
     net_tcp_tick(state, io);
 }
@@ -1390,7 +1399,7 @@ void micros_net_fill_info_snapshot(
     out->version = MICROS_NET_PROTOCOL_VERSION;
     out->flags = (state->cfg.link_up ? MICROS_NET_SNAP_FLAG_LINK_UP : 0U)
         | (state->dhcp.phase == MICROS_DHCP_BOUND ? MICROS_NET_SNAP_FLAG_DHCP_BOUND : 0U);
-    out->mtu = MICROS_NET_MTU_DEFAULT;
+    out->mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
     out->ipv4_be = state->cfg.ipv4_be;
     out->netmask_be = state->cfg.netmask_be;
     out->gateway_v4_be = state->cfg.gateway_v4_be;
@@ -1448,7 +1457,50 @@ void micros_net_fill_info_snapshot(
 
         dst->ipv4_be = e->ipv4_be;
         net_copy(dst->mac, e->mac, 6U);
-        dst->flags = MICROS_NET_ARP_FLAG_COMPLETE;
+        dst->flags = (uint16_t)(
+            MICROS_NET_ARP_FLAG_COMPLETE | (e->permanent ? MICROS_NET_ARP_FLAG_PERM : 0U)
+        );
         dst->reserved = 0U;
+    }
+}
+
+enum micros_vfs_result micros_net_config(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    const struct micros_net_config_req *req,
+    uint32_t *val_out
+)
+{
+    if (val_out != NULL) {
+        *val_out = 0U;
+    }
+    if (state == NULL || !state->initialized || req == NULL) {
+        return MICROS_VFS_RESULT_STATE;
+    }
+    if (req->version != MICROS_NET_PROTOCOL_VERSION) {
+        return MICROS_VFS_RESULT_BAD_VERSION;
+    }
+    switch (req->cmd) {
+    case MICROS_NET_CFG_IFACE_SET:
+        return net_cfg_iface_set(state, req);
+    case MICROS_NET_CFG_ROUTE_ADD:
+        return net_cfg_route_add(state, req);
+    case MICROS_NET_CFG_ROUTE_DEL:
+        return net_cfg_route_del(state, req);
+    case MICROS_NET_CFG_ARP_SET:
+        return net_cfg_arp_set(state, io, req);
+    case MICROS_NET_CFG_ARP_DEL:
+        return net_cfg_arp_del(state, req);
+    case MICROS_NET_CFG_ARP_FLUSH:
+        return net_cfg_arp_flush(state, req);
+    case MICROS_NET_CFG_FW_SET_STATE:
+    case MICROS_NET_CFG_FW_RULE_ADD:
+    case MICROS_NET_CFG_FW_RULE_DEL:
+    case MICROS_NET_CFG_FW_FLUSH:
+    case MICROS_NET_CFG_FW_ZERO:
+    case MICROS_NET_CFG_CT_FLUSH:
+        return net_cfg_fw_dispatch(state, req, val_out);
+    default:
+        return MICROS_VFS_RESULT_BAD_TYPE;
     }
 }

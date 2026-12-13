@@ -283,6 +283,58 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
     return true;
 }
 
+static bool harness_query_net_info(void *ctx, struct micros_net_info_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_info_snapshot(&g_active_harness->net, out);
+    return true;
+}
+
+static bool harness_query_net_routes(void *ctx, struct micros_net_route_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_route_snapshot(&g_active_harness->net, out);
+    return true;
+}
+
+static bool harness_query_net_routes_fail(void *ctx, struct micros_net_route_snapshot *out)
+{
+    (void)ctx;
+    (void)out;
+    return false;
+}
+
+static bool harness_query_net_fw(void *ctx, struct micros_net_fw_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_fw_snapshot(&g_active_harness->net, g_active_harness->clock_ms, out);
+    return true;
+}
+
+static bool harness_query_net_conntrack(void *ctx, struct micros_net_conntrack_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_conntrack_snapshot(&g_active_harness->net, g_active_harness->clock_ms, out);
+    return true;
+}
+
+static enum micros_vfs_result harness_net_config(
+    void *ctx,
+    const struct micros_net_config_req *req,
+    uint32_t *val_out
+)
+{
+    (void)ctx;
+    struct vfs_net_harness *h = g_active_harness;
+    struct micros_net_io nio = {
+        .context = h,
+        .tx_frame = harness_net_tx,
+        .now_ms = harness_net_now_ms,
+    };
+
+    return micros_net_config(&h->net, &nio, req, val_out);
+}
+
 static bool init_harness(struct vfs_net_harness *h)
 {
     static const uint8_t mac[6] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x56 };
@@ -293,6 +345,11 @@ static bool init_harness(struct vfs_net_harness *h)
     h->vfs.fixture.net_endpoint = h->vfs.state.net_endpoint;
     h->io = h->vfs.fixture.io;
     h->io.net_call = harness_net_call;
+    h->io.query_net_info = harness_query_net_info;
+    h->io.query_net_routes = harness_query_net_routes;
+    h->io.query_net_fw = harness_query_net_fw;
+    h->io.query_net_conntrack = harness_query_net_conntrack;
+    h->io.net_config = harness_net_config;
     micros_net_init(&h->net, mac);
     h->clock_ms = 1000U;
     g_active_harness = h;
@@ -621,9 +678,224 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     return true;
 }
 
+static bool dispatch_path_req(
+    struct vfs_net_harness *h,
+    micros_endpoint_t ep,
+    uint32_t msg_type,
+    const char *path,
+    uint32_t open_flags,
+    uint32_t mode,
+    struct micros_vfs_result_action *act
+)
+{
+    micros_grant_t pg = MICROS_GRANT_NONE;
+    size_t plen = strlen(path) + 1U;
+
+    CHECK(add_grant(h, ep, path, plen, MICROS_GRANT_PERMISSION_READ, &pg));
+    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
+    req.source = ep;
+    req.grant = pg;
+    req.path_length = (uint32_t)plen;
+    req.open_flags = open_flags;
+    req.mode = mode;
+    bool ok = vfs_dispatch(h, &req, act);
+    CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, pg));
+    return ok;
+}
+
+static bool read_proc_file(
+    struct vfs_net_harness *h,
+    micros_endpoint_t ep,
+    const char *path,
+    char *out,
+    size_t cap
+)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    micros_grant_t g = MICROS_GRANT_NONE;
+
+    CHECK(dispatch_path_req(h, ep, MICROS_VFS_MESSAGE_OPEN, path, MICROS_VFS_OPEN_READ, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    uint32_t fd = act.descriptor;
+
+    memset(out, 0, cap);
+    CHECK(add_grant(h, ep, out, cap - 1U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_READ);
+    req.source = ep;
+    req.descriptor = fd;
+    req.grant = g;
+    req.count = (uint32_t)(cap - 1U);
+    CHECK(vfs_dispatch(h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    size_t n = (size_t)act.transferred_count;
+    memcpy(out, vfs_test_fixture_application_bytes(&h->vfs.fixture, g), n);
+    out[n] = '\0';
+    CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
+
+    req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
+    req.source = ep;
+    req.descriptor = fd;
+    CHECK(vfs_dispatch(h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    return true;
+}
+
+static bool write_net_ctl(
+    struct vfs_net_harness *h,
+    micros_endpoint_t ep,
+    const char *cmd,
+    enum micros_vfs_result expect_res
+)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    micros_grant_t g = MICROS_GRANT_NONE;
+
+    CHECK(dispatch_path_req(
+        h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/ctl",
+        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_TRUNC, 0U, &act
+    ) && act.result == MICROS_VFS_RESULT_OK);
+    uint32_t fd = act.descriptor;
+
+    size_t len = strlen(cmd);
+    CHECK(add_grant(h, ep, cmd, len, MICROS_GRANT_PERMISSION_READ, &g));
+    req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_WRITE);
+    req.source = ep;
+    req.descriptor = fd;
+    req.grant = g;
+    req.count = (uint32_t)len;
+    CHECK(vfs_dispatch(h, &req, &act) && act.result == expect_res);
+    if (expect_res == MICROS_VFS_RESULT_OK) {
+        CHECK(act.transferred_count == len);
+    }
+    CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
+
+    req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
+    req.source = ep;
+    req.descriptor = fd;
+    CHECK(vfs_dispatch(h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    return true;
+}
+
+static bool test_proc_net_ctl_and_telemetry(void)
+{
+    static struct vfs_net_harness h;
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    char text[2048];
+    micros_endpoint_t root_ep;
+    micros_endpoint_t user_ep = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 12U);
+    enum micros_vfs_trusted_result trusted = MICROS_VFS_TRUSTED_OK;
+
+    CHECK(init_harness(&h));
+    root_ep = h.vfs.application_endpoint;
+    CHECK(micros_vfs_attach_console(&h.vfs.state, user_ep, 0, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+    /* Drop user_ep to unprivileged uid 1000 */
+    for (size_t i = 0; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+        if (h.vfs.state.processes[i].endpoint == user_ep) {
+            h.vfs.state.processes[i].ruid = 1000U;
+            h.vfs.state.processes[i].euid = 1000U;
+        }
+    }
+
+    /* 1. Permission boundaries on /proc/net/ctl */
+    CHECK(dispatch_path_req(&h, user_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/ctl", MICROS_VFS_OPEN_WRITE, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_ACCESS);
+
+    CHECK(dispatch_path_req(&h, root_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/ctl", MICROS_VFS_OPEN_READ, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_ACCESS);
+
+    CHECK(dispatch_path_req(&h, root_ep, MICROS_VFS_MESSAGE_ACCESS, "/proc/net/ctl", 0U, MICROS_VFS_W_OK, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path_req(&h, user_ep, MICROS_VFS_MESSAGE_ACCESS, "/proc/net/ctl", 0U, MICROS_VFS_W_OK, &act)
+          && act.result == MICROS_VFS_RESULT_ACCESS);
+
+    /* Root opens /proc/net/ctl, drops euid to 1000 -> write() must fail with EPERM */
+    CHECK(dispatch_path_req(&h, root_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/ctl", MICROS_VFS_OPEN_WRITE, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    uint32_t ctl_fd = act.descriptor;
+    size_t root_slot = 0U;
+    for (size_t i = 0; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+        if (h.vfs.state.processes[i].endpoint == root_ep) {
+            root_slot = i;
+            h.vfs.state.processes[i].euid = 1000U;
+        }
+    }
+    micros_grant_t g = MICROS_GRANT_NONE;
+    CHECK(add_grant(&h, root_ep, "fw enable\n", 10U, MICROS_GRANT_PERMISSION_READ, &g));
+    req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_WRITE);
+    req.source = root_ep;
+    req.descriptor = ctl_fd;
+    req.grant = g;
+    req.count = 10U;
+    CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+    h.vfs.state.processes[root_slot].euid = 0U;
+    req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
+    req.source = root_ep;
+    req.descriptor = ctl_fd;
+    CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 2. Interface, route, ARP, and firewall mutations via /proc/net/ctl reflect live in procfs */
+    CHECK(write_net_ctl(&h, root_ep, "iface eth0 mtu 1400\n", MICROS_VFS_RESULT_OK));
+    CHECK(read_proc_file(&h, root_ep, "/proc/net/dev", text, sizeof(text)));
+    CHECK(strstr(text, "eth0 UP 1400 ") != NULL);
+
+    CHECK(write_net_ctl(&h, root_ep, "route add 192.168.77.0 255.255.255.0 10.0.2.2 25 eth0\n", MICROS_VFS_RESULT_OK));
+    CHECK(read_proc_file(&h, root_ep, "/proc/net/route", text, sizeof(text)));
+    CHECK(strstr(text, "eth0 192.168.77.0 10.0.2.2 0003 0 0 25 255.255.255.0 1400") != NULL);
+
+    CHECK(write_net_ctl(&h, root_ep, "arp set 10.0.2.88 52:54:00:aa:bb:cc\n", MICROS_VFS_RESULT_OK));
+    CHECK(read_proc_file(&h, root_ep, "/proc/net/arp", text, sizeof(text)));
+    CHECK(strstr(text, "10.0.2.88 0x1 0x6 52:54:00:aa:bb:cc * eth0") != NULL);
+
+    CHECK(write_net_ctl(&h, root_ep, "fw enable\n", MICROS_VFS_RESULT_OK));
+    CHECK(write_net_ctl(&h, root_ep, "fw policy in drop\n", MICROS_VFS_RESULT_OK));
+    CHECK(write_net_ctl(&h, root_ep, "fw add 0 in allow ipv4 tcp eth0 10.0.2.0/24 any any 8080:8080 syn\n", MICROS_VFS_RESULT_OK));
+    CHECK(write_net_ctl(&h, root_ep, "fw add 0 in allow ipv6 tcp eth0 fd00::/64 any any 8081:8081 none\n", MICROS_VFS_RESULT_OK));
+    CHECK(read_proc_file(&h, root_ep, "/proc/net/fw", text, sizeof(text)));
+    CHECK(strstr(text, "fw enabled=1 in_policy=drop out_policy=allow skip_lo=1 rules=2 ") != NULL);
+    CHECK(strstr(text, "1 in allow ipv4 tcp eth0 10.0.2.0/24 any any 8080:8080 syn ") != NULL);
+    CHECK(strstr(text, "2 in allow ipv6 tcp eth0 fd00::/64 any any 8081:8081 none ") != NULL);
+
+    /* Trigger a loopback conntrack flow with skip_lo=0 and verify /proc/net/conntrack */
+    CHECK(write_net_ctl(&h, root_ep, "fw skip-lo 0\n", MICROS_VFS_RESULT_OK));
+    CHECK(write_net_ctl(&h, root_ep, "fw add 0 in allow ipv4 icmp lo any any any any none\n", MICROS_VFS_RESULT_OK));
+    uint8_t echo[8] = {8U, 0U, 0U, 0U, 0x00U, 0x42U, 0x00U, 0x01U};
+    uint16_t ck = net_ipv4_checksum(echo, sizeof(echo));
+    echo[2] = (uint8_t)(ck >> 8);
+    echo[3] = (uint8_t)ck;
+    struct micros_net_io nio = { .context = &h, .tx_frame = harness_net_tx, .now_ms = harness_net_now_ms };
+    CHECK(net_ipv4_tx(&h.net, &nio, 0U, net_ipv4_make(127, 0, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, echo, sizeof(echo)));
+    CHECK(read_proc_file(&h, root_ep, "/proc/net/conntrack", text, sizeof(text)));
+    CHECK(strstr(text, "ipv4 icmp ESTABLISHED lo 127.0.0.1:66 127.0.0.1:0") != NULL);
+
+    /* Malformed commands rejected cleanly with MALFORMED */
+    CHECK(write_net_ctl(&h, root_ep, "bogus command\n", MICROS_VFS_RESULT_MALFORMED));
+    CHECK(write_net_ctl(&h, root_ep, "fw add 0 in allow ipv4 tcp eth0 bad/99 any any 80 none\n", MICROS_VFS_RESULT_MALFORMED));
+
+    /* Review regression: failed query_net_routes falls back without duplicating /proc/net/route header */
+    {
+        bool (*orig_qr)(void *, struct micros_net_route_snapshot *) = h.io.query_net_routes;
+        h.io.query_net_routes = harness_query_net_routes_fail;
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/route", text, sizeof(text)));
+        const char *hdr = strstr(text, "Iface Destination Gateway");
+        CHECK(hdr != NULL && strstr(hdr + 1, "Iface Destination Gateway") == NULL);
+        h.io.query_net_routes = orig_qr;
+    }
+
+    CHECK(micros_vfs_detach(&h.vfs.state, user_ep, &h.io, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 int main(void)
 {
     if (!test_vfs_net_tcp_ipv6_raw_and_unix()) {
+        return 1;
+    }
+    if (!test_proc_net_ctl_and_telemetry()) {
         return 1;
     }
     printf("vfs-net: ALL PASSED\n");

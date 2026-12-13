@@ -120,6 +120,7 @@ struct micros_net_socket {
 
 struct micros_net_arp_entry {
     bool valid;
+    bool permanent;
     uint32_t ipv4_be;
     uint8_t mac[6];
     uint64_t expire_ms;
@@ -163,8 +164,76 @@ struct micros_net_dhcp_state {
     uint8_t retries;
 };
 
+struct micros_net_route_entry {
+    bool in_use;
+    bool is_system;
+    uint8_t iface;
+    uint8_t prefix_len;
+    uint8_t flags;
+    uint16_t metric;
+    uint32_t dest_be;
+    uint32_t mask_be;
+    uint32_t gateway_be;
+    uint32_t use_count;
+};
+
+struct micros_net_fw_rule {
+    uint32_t id;
+    uint8_t dir;
+    uint8_t action;
+    uint8_t family;
+    uint8_t proto;
+    uint8_t iface;
+    uint8_t src_prefix;
+    uint8_t dst_prefix;
+    uint8_t flags;
+    uint16_t sport_min;
+    uint16_t sport_max;
+    uint16_t dport_min;
+    uint16_t dport_max;
+    uint8_t src_ip[16];
+    uint8_t dst_ip[16];
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+struct micros_net_ct_entry {
+    bool in_use;
+    uint8_t family;
+    uint8_t proto;
+    uint8_t ct_state;
+    uint8_t iface;
+    uint8_t orig_dir;
+    uint16_t orig_port;
+    uint16_t reply_port;
+    uint32_t id;
+    uint8_t orig_ip[16];
+    uint8_t reply_ip[16];
+    uint64_t expire_ms;
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+struct micros_net_fw_state {
+    bool enabled;
+    bool skip_lo;
+    uint8_t in_policy;
+    uint8_t out_policy;
+    uint16_t rule_count;
+    uint32_t next_rule_id;
+    uint32_t next_ct_id;
+    uint64_t default_in_packets;
+    uint64_t default_in_bytes;
+    uint64_t default_out_packets;
+    uint64_t default_out_bytes;
+    uint64_t reject_sent;
+    struct micros_net_fw_rule rules[MICROS_NET_FW_RULE_CAPACITY];
+    struct micros_net_ct_entry conntrack[MICROS_NET_CONNTRACK_CAPACITY];
+};
+
 struct micros_net_config {
     uint8_t mac[6];
+    uint32_t mtu;
     uint32_t ipv4_be;
     uint32_t netmask_be;
     uint32_t gateway_v4_be;
@@ -179,6 +248,7 @@ struct micros_net_config {
 struct micros_net_state {
     bool initialized;
     bool readiness_dirty;
+    bool fw_sending_reject;
     struct micros_net_config cfg;
     uint16_t next_ephemeral_port;
     uint16_t ipv4_id_seq;
@@ -187,6 +257,8 @@ struct micros_net_state {
     struct micros_net_arp_entry arp[MICROS_NET_ARP_CAPACITY];
     struct micros_net_ndp_entry ndp[MICROS_NET_NDP_CAPACITY];
     struct micros_net_pending_tx pending_tx[MICROS_NET_PENDING_TX_CAPACITY];
+    struct micros_net_route_entry routes[MICROS_NET_ROUTE_CAPACITY];
+    struct micros_net_fw_state fw;
     struct micros_net_dhcp_state dhcp;
     struct micros_net_socket sockets[MICROS_NET_SOCKET_CAPACITY];
     uint8_t tx_frame_buf[MICROS_NET_ETH_FRAME_MAX];
@@ -372,6 +444,30 @@ void micros_net_fill_poll_snapshot(
 void micros_net_fill_info_snapshot(
     const struct micros_net_state *state,
     struct micros_net_info_snapshot *out
+);
+
+void micros_net_fill_route_snapshot(
+    const struct micros_net_state *state,
+    struct micros_net_route_snapshot *out
+);
+
+void micros_net_fill_fw_snapshot(
+    const struct micros_net_state *state,
+    uint64_t now_ms,
+    struct micros_net_fw_snapshot *out
+);
+
+void micros_net_fill_conntrack_snapshot(
+    const struct micros_net_state *state,
+    uint64_t now_ms,
+    struct micros_net_conntrack_snapshot *out
+);
+
+enum micros_vfs_result micros_net_config(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    const struct micros_net_config_req *req,
+    uint32_t *val_out
 );
 
 #endif

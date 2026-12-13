@@ -25,8 +25,12 @@ static volatile uint64_t net_service_data = MICROS_NET_SERVICE_DATA_MAGIC;
 static struct micros_net_state net_state;
 static _Alignas(struct micros_net_info_snapshot) uint8_t net_xfer_buf[MICROS_VFS_TRANSFER_MAX];
 _Static_assert(
-    sizeof(net_xfer_buf) >= sizeof(struct micros_net_info_snapshot),
-    "net_xfer_buf must hold micros_net_info_snapshot"
+    sizeof(net_xfer_buf) >= sizeof(struct micros_net_info_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_route_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_fw_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_conntrack_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_config_req),
+    "net_xfer_buf must hold all NET info snapshots and config requests"
 );
 static uint8_t net_rx_frame_buf[MICROS_NET_ETH_FRAME_MAX];
 static struct micros_net_poll_snapshot net_poll_snap;
@@ -631,25 +635,89 @@ void micros_service_main(void)
             uint32_t ver = net_svc_rd32_le(&msg.payload[0]);
             micros_grant_t g = net_svc_rd32_le(&msg.payload[4]);
             uint32_t glen = net_svc_rd32_le(&msg.payload[8]);
-            struct micros_net_info_snapshot *snap =
-                (struct micros_net_info_snapshot *)net_xfer_buf;
+            uint32_t subkind = net_svc_rd32_le(&msg.payload[12]);
 
             if (ver != MICROS_NET_PROTOCOL_VERSION) {
                 build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
-            } else if (g == MICROS_GRANT_NONE || glen != sizeof(*snap)) {
+            } else if (g == MICROS_GRANT_NONE) {
                 build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
             } else {
                 micros_net_tick(&net_state, &k_net_hw_io);
-                micros_net_fill_info_snapshot(&net_state, snap);
-                if (
+                size_t want_len = 0U;
+                uint32_t count_v0 = 0U;
+                uint64_t now_ms = net_hw_now_ms(NULL);
+
+                if (subkind == MICROS_NET_INFO_SUBKIND_MAIN) {
+                    struct micros_net_info_snapshot *snap =
+                        (struct micros_net_info_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_info_snapshot(&net_state, snap);
+                        count_v0 = snap->socket_count;
+                    }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_ROUTES) {
+                    struct micros_net_route_snapshot *snap =
+                        (struct micros_net_route_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_route_snapshot(&net_state, snap);
+                        count_v0 = snap->count;
+                    }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_FW) {
+                    struct micros_net_fw_snapshot *snap =
+                        (struct micros_net_fw_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_fw_snapshot(&net_state, now_ms, snap);
+                        count_v0 = snap->rule_count;
+                    }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_CONNTRACK) {
+                    struct micros_net_conntrack_snapshot *snap =
+                        (struct micros_net_conntrack_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_conntrack_snapshot(&net_state, now_ms, snap);
+                        count_v0 = snap->count;
+                    }
+                }
+                if (want_len == 0U || glen != want_len) {
+                    build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+                } else if (
                     micros_runtime_grant_copy_to(
-                        msg.source, g, 0U, (uintptr_t)snap, sizeof(*snap)
+                        msg.source, g, 0U, (uintptr_t)net_xfer_buf, want_len
                     ) != MICROS_SYSCALL_ABI_OK
                 ) {
                     build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
                 } else {
-                    build_result(&reply, MICROS_VFS_RESULT_OK, snap->socket_count, 0U);
+                    build_result(&reply, MICROS_VFS_RESULT_OK, count_v0, 0U);
                 }
+            }
+        } else if (msg.type == MICROS_NET_MESSAGE_CONFIG) {
+            uint32_t ver = net_svc_rd32_le(&msg.payload[0]);
+            micros_grant_t g = net_svc_rd32_le(&msg.payload[4]);
+            uint32_t glen = net_svc_rd32_le(&msg.payload[8]);
+            struct micros_net_config_req *creq =
+                (struct micros_net_config_req *)net_xfer_buf;
+
+            if (ver != MICROS_NET_PROTOCOL_VERSION) {
+                build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
+            } else if (g == MICROS_GRANT_NONE || glen != sizeof(*creq)) {
+                build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            } else if (
+                micros_runtime_grant_copy_from(
+                    msg.source, g, 0U, (uintptr_t)creq, sizeof(*creq)
+                ) != MICROS_SYSCALL_ABI_OK
+            ) {
+                build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+            } else {
+                uint32_t v0 = 0U;
+                enum micros_vfs_result cr = micros_net_config(&net_state, &k_net_hw_io, creq, &v0);
+
+                build_result(&reply, cr, v0, 0U);
             }
         } else {
             build_result(&reply, MICROS_VFS_RESULT_BAD_TYPE, 0U, 0U);

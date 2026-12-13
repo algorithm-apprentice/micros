@@ -11,12 +11,16 @@ bool net_eth_send(
     size_t payload_len
 )
 {
+    uint32_t mtu = (state != NULL && state->cfg.mtu != 0U)
+        ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
     if (
         state == NULL
+        || !state->cfg.link_up
         || io == NULL
         || io->tx_frame == NULL
         || payload == NULL
-        || payload_len > MICROS_NET_MTU_DEFAULT
+        || payload_len > mtu
     ) {
         return false;
     }
@@ -48,7 +52,7 @@ static bool arp_lookup(
     for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
         const struct micros_net_arp_entry *e = &state->arp[i];
 
-        if (e->valid && e->ipv4_be == ip_be && now_ms < e->expire_ms) {
+        if (e->valid && e->ipv4_be == ip_be && (e->permanent || now_ms < e->expire_ms)) {
             net_copy(mac_out, e->mac, 6U);
             return true;
         }
@@ -94,6 +98,10 @@ void net_arp_update(
     }
     for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
         if (state->arp[i].valid && state->arp[i].ipv4_be == ip_be) {
+            if (state->arp[i].permanent) {
+                /* Static administrator ARP entry cannot be overwritten by network ARP frames. */
+                return;
+            }
             slot = i;
             break;
         }
@@ -102,14 +110,20 @@ void net_arp_update(
         }
     }
     if (slot == MICROS_NET_ARP_CAPACITY) {
-        slot = 0U;
-        for (size_t i = 1; i < MICROS_NET_ARP_CAPACITY; ++i) {
-            if (state->arp[i].expire_ms < state->arp[slot].expire_ms) {
+        for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+            if (state->arp[i].permanent) {
+                continue;
+            }
+            if (slot == MICROS_NET_ARP_CAPACITY || state->arp[i].expire_ms < state->arp[slot].expire_ms) {
                 slot = i;
             }
         }
+        if (slot == MICROS_NET_ARP_CAPACITY) {
+            return;
+        }
     }
     state->arp[slot].valid = true;
+    state->arp[slot].permanent = false;
     state->arp[slot].ipv4_be = ip_be;
     net_copy(state->arp[slot].mac, mac, 6U);
     state->arp[slot].expire_ms = now_ms + MICROS_NET_ARP_TTL_MS;
@@ -457,7 +471,7 @@ void net_l2_tick(
 )
 {
     for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
-        if (state->arp[i].valid && now_ms >= state->arp[i].expire_ms) {
+        if (state->arp[i].valid && !state->arp[i].permanent && now_ms >= state->arp[i].expire_ms) {
             state->arp[i].valid = false;
         }
     }
