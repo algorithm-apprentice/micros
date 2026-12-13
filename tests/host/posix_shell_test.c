@@ -1173,6 +1173,13 @@ static bool test_ulimit_builtin(void)
     EXPECT_TRUE(psh_is_builtin("ulimit"));
     EXPECT_TRUE(psh_parse_signal_spec("XCPU") == SIGXCPU);
     EXPECT_TRUE(psh_parse_signal_spec("SIGXFSZ") == SIGXFSZ);
+    EXPECT_TRUE(psh_parse_signal_spec("SEGV") == SIGSEGV);
+    EXPECT_TRUE(psh_parse_signal_spec("SIGSEGV") == SIGSEGV);
+    EXPECT_TRUE(psh_parse_signal_spec("ILL") == SIGILL);
+    EXPECT_TRUE(psh_parse_signal_spec("TRAP") == SIGTRAP);
+    EXPECT_TRUE(psh_parse_signal_spec("BUS") == SIGBUS);
+    EXPECT_TRUE(psh_parse_signal_spec("FPE") == SIGFPE);
+    EXPECT_TRUE(psh_parse_signal_spec("SYS") == SIGSYS);
 
     EXPECT_TRUE(psh_eval_string(&sh, "U_TYPE=$(type ulimit)") == 0);
     v = psh_var_get(&sh, "U_TYPE");

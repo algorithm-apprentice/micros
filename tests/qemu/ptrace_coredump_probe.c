@@ -660,6 +660,175 @@ static __attribute__((noinline)) void test_coredump_lifecycle(void)
     }
 }
 
+static const uint64_t g_rodata_sentinel = UINT64_C(0x13579bdf2468ace0);
+
+static __attribute__((noinline)) int poketext_target(int x)
+{
+    return x * 2 + 2;
+}
+
+static __attribute__((noinline)) void test_ptrace_syscall_and_poketext(void)
+{
+    int pfd[2];
+    pid_t pid;
+    int st = 0;
+    struct ptrace_regs regs;
+    unsigned long ev = 0;
+    uint32_t entry_count = 0;
+    uint32_t exit_count = 0;
+    bool saw_vfs_write = false;
+    uint64_t fn_addr = (uint64_t)(uintptr_t)&poketext_target;
+    uint64_t orig_word = 0;
+    uint64_t patched_word = 0;
+    long peeked;
+    char ch = 0;
+    void *shared_rx;
+
+    /* Prepare a COW-shared R+X page across fork() to prove PTRACE_POKETEXT rejects VM_SHARED frames! */
+    shared_rx = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (shared_rx == MAP_FAILED) {
+        fail_step(109);
+    }
+    *(uint32_t *)shared_rx = UINT32_C(0x00008067); /* ret */
+    if (mprotect(shared_rx, 4096, PROT_READ | PROT_EXEC) != 0) {
+        fail_step(1091);
+    }
+
+    if (pipe(pfd) != 0) {
+        fail_step(110);
+    }
+    pid = fork();
+    if (pid < 0) {
+        fail_step(111);
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) != 0) {
+            _exit(230);
+        }
+        if (raise(SIGSTOP) != 0) {
+            _exit(231);
+        }
+        /* Two clean syscalls observed via PTRACE_SYSCALL, then software breakpoint in poketext_target! */
+        if (write(pfd[1], "Z", 1) != 1) {
+            _exit(232);
+        }
+        (void)getpid();
+        close(pfd[1]);
+        _exit(poketext_target(20));
+    }
+    close(pfd[1]);
+
+    if (waitpid(pid, &st, 0) != pid || !WIFSTOPPED(st) || WSTOPSIG(st) != SIGSTOP) {
+        fail_step(112);
+    }
+    /* Invalid option bit rejected with EINVAL; O_TRACESYSGOOD accepted! */
+    errno = 0;
+    if (ptrace(PTRACE_SETOPTIONS, pid, NULL, (void *)(uintptr_t)0x2) != -1 || errno != EINVAL) {
+        fail_step(113);
+    }
+    if (ptrace(PTRACE_SETOPTIONS, pid, NULL, (void *)(uintptr_t)PTRACE_O_TRACESYSGOOD) != 0) {
+        fail_step(114);
+    }
+    /* W^X-safe PTRACE_POKETEXT on R+X .text succeeds; POKEDATA on .text and POKETEXT on .rodata fail with EIO! */
+    errno = 0;
+    peeked = ptrace(PTRACE_PEEKTEXT, pid, (void *)(uintptr_t)fn_addr, NULL);
+    if (errno != 0) {
+        fail_step(115);
+    }
+    orig_word = (uint64_t)peeked;
+    errno = 0;
+    if (ptrace(PTRACE_POKEDATA, pid, (void *)(uintptr_t)fn_addr, (void *)(uintptr_t)orig_word) != -1
+        || errno != EIO) {
+        fail_step(116);
+    }
+    errno = 0;
+    if (ptrace(PTRACE_POKETEXT, pid, (void *)(uintptr_t)&g_rodata_sentinel, (void *)(uintptr_t)0) != -1
+        || errno != EIO) {
+        fail_step(117);
+    }
+    errno = 0;
+    if (ptrace(PTRACE_POKETEXT, pid, shared_rx, (void *)(uintptr_t)0) != -1 || errno != EIO) {
+        fail_step(1171);
+    }
+    /* Plant 2-byte compressed RISC-V c.ebreak (0x9002) at poketext_target entry! */
+    patched_word = (orig_word & ~UINT64_C(0xffff)) | UINT64_C(0x9002);
+    if (ptrace(PTRACE_POKETEXT, pid, (void *)(uintptr_t)fn_addr, (void *)(uintptr_t)patched_word) != 0) {
+        fail_step(118);
+    }
+
+    /* Trace syscalls until child hits the software breakpoint at poketext_target! */
+    for (;;) {
+        if (ptrace(PTRACE_SYSCALL, pid, NULL, NULL) != 0) {
+            fail_step(119);
+        }
+        if (waitpid(pid, &st, 0) != pid) {
+            fail_step(120);
+        }
+        if (!WIFSTOPPED(st)) {
+            fail_step(121);
+        }
+        ev = 99;
+        if (ptrace(PTRACE_GETEVENTMSG, pid, NULL, &ev) != 0) {
+            fail_step(122);
+        }
+        if (WSTOPSIG(st) == (SIGTRAP | 0x80)) {
+            memset(&regs, 0, sizeof(regs));
+            if (ptrace(PTRACE_GETREGS, pid, NULL, &regs) != 0) {
+                fail_step(123);
+            }
+            if (ev == PTRACE_SYSCALL_INFO_ENTRY) {
+                ++entry_count;
+                if (regs.a7 == 3U && regs.a1 >= UINT64_C(0x40000000)) {
+                    errno = 0;
+                    long hdr = ptrace(PTRACE_PEEKDATA, pid, (void *)(uintptr_t)regs.a1, NULL);
+
+                    if (errno == 0 && (uint32_t)((uint64_t)hdr >> 32) == UINT32_C(0x00040004)) {
+                        saw_vfs_write = true;
+                    }
+                }
+            } else if (ev == PTRACE_SYSCALL_INFO_EXIT) {
+                ++exit_count;
+            } else {
+                fail_step(124);
+            }
+            if (entry_count > 128U) {
+                fail_step(125);
+            }
+        } else if (WSTOPSIG(st) == SIGTRAP && ev == PTRACE_SYSCALL_INFO_NONE) {
+            memset(&regs, 0, sizeof(regs));
+            if (ptrace(PTRACE_GETREGS, pid, NULL, &regs) != 0) {
+                fail_step(126);
+            }
+            if (regs.sepc != fn_addr || regs.a0 != 20U) {
+                fail_step(127);
+            }
+            /* Restore original instruction and continue to exit(42)! */
+            if (ptrace(PTRACE_POKETEXT, pid, (void *)(uintptr_t)fn_addr, (void *)(uintptr_t)orig_word) != 0) {
+                fail_step(128);
+            }
+            if (ptrace(PTRACE_CONT, pid, NULL, NULL) != 0) {
+                fail_step(129);
+            }
+            break;
+        } else {
+            fail_step(130);
+        }
+    }
+    if (waitpid(pid, &st, 0) != pid || !WIFEXITED(st) || WEXITSTATUS(st) != 42) {
+        fail_step(131);
+    }
+    if (read(pfd[0], &ch, 1) != 1 || ch != 'Z' || close(pfd[0]) != 0) {
+        fail_step(132);
+    }
+    if (entry_count < 3U || exit_count < 3U || entry_count != exit_count || !saw_vfs_write) {
+        fail_step(133);
+    }
+    if (munmap(shared_rx, 4096) != 0) {
+        fail_step(134);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc >= 2 && strcmp(argv[1], "--exec-child") == 0) {
@@ -668,6 +837,7 @@ int main(int argc, char **argv)
     test_ptrace_traceme_ebreak_and_exec();
     test_ptrace_attach_detach_kill_and_tracer_exit();
     test_rusage_times_and_cpu_itimers();
+    test_ptrace_syscall_and_poketext();
     test_coredump_lifecycle();
     printf("MICROS_PTRACE_COREDUMP_PROBE_PASS\n");
     return 0;

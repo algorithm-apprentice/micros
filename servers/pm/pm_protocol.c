@@ -171,7 +171,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         uint32_t grant = read_u32_le(&message->payload[32]);
 
         if (
-            flags > MICROS_PM_PTRACE_SETREGS
+            flags > MICROS_PM_PTRACE_GETEVENTMSG
             || !pm_common_bytes_are_zero(&message->payload[36], 12)
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
@@ -180,12 +180,24 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             if (target_pid != 0 || addr != 0 || data != 0 || grant != 0) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
-        } else if (flags == MICROS_PM_PTRACE_ATTACH || flags == MICROS_PM_PTRACE_KILL) {
+        } else if (
+            flags == MICROS_PM_PTRACE_ATTACH
+            || flags == MICROS_PM_PTRACE_KILL
+            || flags == MICROS_PM_PTRACE_GETEVENTMSG
+        ) {
             if (target_pid == 0 || addr != 0 || data != 0 || grant != 0) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
-        } else if (flags == MICROS_PM_PTRACE_CONT || flags == MICROS_PM_PTRACE_DETACH) {
+        } else if (
+            flags == MICROS_PM_PTRACE_CONT
+            || flags == MICROS_PM_PTRACE_DETACH
+            || flags == MICROS_PM_PTRACE_SYSCALL
+        ) {
             if (target_pid == 0 || addr != 0 || data > MICROS_SIGNAL_MAX || grant != 0) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_PTRACE_SETOPTIONS) {
+            if (target_pid == 0 || addr != 0 || grant != 0) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
         } else if (flags == MICROS_PM_PTRACE_PEEKDATA || flags == MICROS_PM_PTRACE_PEEKTEXT) {

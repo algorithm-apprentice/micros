@@ -158,6 +158,8 @@ static enum micros_syscall_abi_result decode_exec_command(
     struct micros_pm_control_request *candidate
 )
 {
+    bool is_finish = arguments->a0 == MICROS_PM_CONTROL_EXEC_FINISH;
+
     if (
         arguments->a1 > UINT32_MAX
         || arguments->a1 == MICROS_ENDPOINT_NONE
@@ -165,7 +167,7 @@ static enum micros_syscall_abi_result decode_exec_command(
         || arguments->a2 == 0
         || arguments->a3 == 0
         || arguments->a4 == 0
-        || arguments->a5 != 0
+        || (is_finish ? arguments->a5 > 1 : arguments->a5 != 0)
         || arguments->a6 != 0
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
@@ -175,6 +177,9 @@ static enum micros_syscall_abi_result decode_exec_command(
     candidate->transaction = arguments->a2;
     candidate->load_token = arguments->a3;
     candidate->mapping_generation = arguments->a4;
+    if (is_finish) {
+        candidate->signal_stop = (uint32_t)arguments->a5;
+    }
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -343,7 +348,7 @@ static enum micros_syscall_abi_result decode_trace_command(
     }
     if (arguments->a0 == MICROS_PM_CONTROL_TRACE_MEM) {
         if (
-            arguments->a2 > 1
+            arguments->a2 > MICROS_PM_TRACE_MEM_WRITE_TEXT
             || arguments->a3 == 0
             || arguments->a4 == 0
             || arguments->a5 == 0
@@ -356,6 +361,19 @@ static enum micros_syscall_abi_result decode_trace_command(
         candidate->trace_address = arguments->a3;
         candidate->output_address = arguments->a4;
         candidate->trace_length = (uint32_t)arguments->a5;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (arguments->a0 == MICROS_PM_CONTROL_TRACE_SYSCALL) {
+        if (
+            arguments->a2 > 1
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->trace_write = (uint32_t)arguments->a2;
         return MICROS_SYSCALL_ABI_OK;
     }
     if (
@@ -445,6 +463,7 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         || arguments->a0 == MICROS_PM_CONTROL_TRACE_REGS
         || arguments->a0 == MICROS_PM_CONTROL_TRACE_MEM
         || arguments->a0 == MICROS_PM_CONTROL_TRACE_RESUME
+        || arguments->a0 == MICROS_PM_CONTROL_TRACE_SYSCALL
     ) {
         result = decode_trace_command(arguments, &candidate);
     } else if (arguments->a0 == MICROS_PM_CONTROL_SHUTDOWN) {

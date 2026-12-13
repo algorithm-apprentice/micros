@@ -198,7 +198,8 @@ struct micros_pm_control_exec_finish_plan {
     uint32_t caller_endpoint;
     uint8_t priority;
     bool quarantine_staging;
-    uint8_t reserved[2];
+    bool stop_on_entry;
+    uint8_t reserved;
     struct micros_user_context new_context;
 };
 
@@ -413,6 +414,7 @@ enum micros_pm_control_error micros_pm_control_exec_finish_preflight(
     uint64_t reservation_token,
     uint64_t final_load_token,
     uint64_t staging_mapping_generation,
+    bool stop_on_entry,
     struct micros_pm_control_exec_finish_plan *plan
 );
 
@@ -518,7 +520,7 @@ struct micros_pm_control_trace_mem_plan {
     struct micros_process_handle process;
     uint64_t target_va;
     uint32_t length;
-    bool write;
+    uint32_t mode;
 };
 
 struct micros_pm_control_trace_resume_plan {
@@ -558,10 +560,19 @@ enum micros_pm_control_error micros_pm_control_trace_mem_preflight(
     const struct micros_endpoint_registry *registry,
     const struct micros_vm_handoff_state *vm,
     uint32_t endpoint,
-    bool write,
+    uint32_t mode,
     uint64_t target_va,
     uint32_t length,
     struct micros_pm_control_trace_mem_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_trace_syscall_apply(
+    const struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    bool enable
 );
 
 enum micros_pm_control_error micros_pm_control_trace_resume_preflight(

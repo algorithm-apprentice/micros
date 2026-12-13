@@ -366,6 +366,13 @@ void micros_pm_control_trace_regs_commit_prevalidated(
     if (plan->write) {
         struct micros_thread *thread = &objects->threads[plan->thread.slot];
 
+        if (plan->context.sepc != thread->user_context.sepc) {
+            thread->syscall_trace_flags &= (uint8_t)~(
+                MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
+                | MICROS_THREAD_TRACE_SYSCALL_IN_CALL
+                | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING
+            );
+        }
         micros_pm_control_copy_bytes(
             &thread->user_context, &plan->context, sizeof(thread->user_context)
         );
@@ -378,7 +385,7 @@ enum micros_pm_control_error micros_pm_control_trace_mem_preflight(
     const struct micros_endpoint_registry *registry,
     const struct micros_vm_handoff_state *vm,
     uint32_t endpoint,
-    bool write,
+    uint32_t mode,
     uint64_t target_va,
     uint32_t length,
     struct micros_pm_control_trace_mem_plan *plan
@@ -388,10 +395,12 @@ enum micros_pm_control_error micros_pm_control_trace_mem_preflight(
     struct micros_thread_handle thread_handle;
     const struct micros_thread *thread = NULL;
     bool is_exit_stopped = false;
+    bool write = (mode != MICROS_PM_TRACE_MEM_READ);
     enum micros_pm_control_error error;
 
     if (
         state == NULL || objects == NULL || registry == NULL || vm == NULL || plan == NULL
+        || mode > MICROS_PM_TRACE_MEM_WRITE_TEXT
         || length == 0 || length > MICROS_PM_TRACE_MEM_MAX
         || !micros_pm_control_pointer_is_aligned(
             plan, _Alignof(struct micros_pm_control_trace_mem_plan)
@@ -421,7 +430,7 @@ enum micros_pm_control_error micros_pm_control_trace_mem_preflight(
     }
     candidate.target_va = target_va;
     candidate.length = length;
-    candidate.write = write;
+    candidate.mode = mode;
     micros_pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
     return MICROS_PM_CONTROL_OK;
 }
@@ -513,11 +522,17 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     const struct micros_pm_control_trace_resume_plan *plan
 )
 {
-    const struct micros_thread *thread = &objects->threads[plan->thread.slot];
+    struct micros_thread *thread = &objects->threads[plan->thread.slot];
     uint32_t clear_flags = MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE;
 
     if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) != 0) {
         clear_flags |= MICROS_THREAD_RTS_SIGNAL_STOP;
+    }
+    if ((thread->syscall_trace_flags & MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP) != 0U) {
+        thread->syscall_trace_flags &= (uint8_t)~MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP;
+        if ((thread->syscall_trace_flags & MICROS_THREAD_TRACE_SYSCALL_ARMED) != 0U) {
+            thread->syscall_trace_flags |= MICROS_THREAD_TRACE_SYSCALL_IN_CALL;
+        }
     }
     if (micros_thread_runtime_flags_unset(objects, plan->thread, clear_flags)
             != MICROS_KERNEL_OBJECT_OK) {
@@ -547,6 +562,61 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
                     (void)micros_thread_runtime_flags_unset(objects, siblings[i], sib_clear);
                 }
             }
+        }
+    }
+    return MICROS_PM_CONTROL_OK;
+}
+
+enum micros_pm_control_error micros_pm_control_trace_syscall_apply(
+    const struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    bool enable
+)
+{
+    struct micros_process_handle process_handle;
+    struct micros_thread_handle thread_handle;
+    const struct micros_thread *thread = NULL;
+    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    size_t count = 0U;
+    enum micros_pm_control_error error;
+
+    if (state == NULL || objects == NULL || registry == NULL || vm == NULL) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (
+        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
+        || !micros_pm_control_application_profile_is_exact(registry)
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    error = trace_resolve_target(
+        state, objects, registry, vm, endpoint, false,
+        &process_handle, &thread_handle, &thread, NULL
+    );
+    if (error != MICROS_PM_CONTROL_OK) {
+        return error;
+    }
+    if (
+        !micros_process_collect_live_threads(
+            objects, process_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+        )
+        || count == 0U
+    ) {
+        threads[0] = thread_handle;
+        count = 1U;
+    }
+    for (size_t i = 0U; i < count; ++i) {
+        struct micros_thread *t = &objects->threads[threads[i].slot];
+
+        if (enable) {
+            t->syscall_trace_flags |= MICROS_THREAD_TRACE_SYSCALL_ARMED;
+        } else {
+            t->syscall_trace_flags = 0U;
         }
     }
     return MICROS_PM_CONTROL_OK;

@@ -281,10 +281,15 @@ void micros_pm_control_signal_stage_commit_prevalidated(
 
     thread->signal_frame_pending = true;
     thread->signal_delivery = plan->delivery;
+    thread->syscall_trace_flags &= (uint8_t)~(
+        MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
+        | MICROS_THREAD_TRACE_SYSCALL_IN_CALL
+    );
     if (plan->clear_fault) {
         struct micros_thread_handle siblings[MICROS_PROCESS_MAX_THREADS];
         size_t sibling_count = 0U;
 
+        thread->syscall_trace_flags &= (uint8_t)~MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
         micros_pm_control_clear_bytes(
             &vm->faults[plan->process.slot], sizeof(vm->faults[plan->process.slot])
         );
@@ -594,6 +599,7 @@ void micros_pm_control_kill_begin_commit_prevalidated(
              | MICROS_THREAD_RTS_FUTEX))
         | MICROS_THREAD_RTS_INACTIVE;
     thread->signal_frame_pending = false;
+    thread->syscall_trace_flags = 0U;
     micros_pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
     if (thread->ipc_delivery_pending) {
         thread->ipc_delivery_pending = false;

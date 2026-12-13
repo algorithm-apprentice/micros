@@ -175,6 +175,33 @@ static _Noreturn void detach_quiesced_and_idle(
     publish_idle_return(runtime, hart, frame, accounting);
 }
 
+bool scheduler_runtime_deliver_syscall_exit_stop(
+    struct scheduler_runtime_context *runtime,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle selected,
+    struct micros_hart *hart
+)
+{
+    struct micros_thread *sel = &objects->threads[selected.slot];
+    size_t hart_slot = scheduler_runtime_hart_slot(hart);
+
+    if ((sel->syscall_trace_flags & MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING) == 0U) {
+        return true;
+    }
+    sel->syscall_trace_flags &= (uint8_t)~MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+    scheduler_runtime_copy_user_context(
+        &sel->user_context, &runtime->selected_context[hart_slot]
+    );
+    if (
+        micros_vm_dynamic_enqueue_pm_fault(
+            sel->owner, selected, MICROS_FAULT_CAUSE_SYSCALL_EXIT
+        )
+    ) {
+        return false;
+    }
+    return true;
+}
+
 bool scheduler_runtime_deliver_staged_signal(
     struct scheduler_runtime_context *runtime,
     struct micros_kernel_objects *objects,
@@ -455,6 +482,16 @@ static enum micros_scheduler_error select_user_return(
             }
         }
         scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, frame);
+        if (!scheduler_runtime_deliver_syscall_exit_stop(runtime, objects, plan.selected, hart)) {
+            if (
+                outgoing.thread.generation != 0
+                && plan.selected.slot == outgoing.thread.slot
+                && plan.selected.generation == outgoing.thread.generation
+            ) {
+                outgoing.thread.generation = 0;
+            }
+            continue;
+        }
         if (!scheduler_runtime_deliver_staged_signal(runtime, objects, plan.selected, hart, frame)) {
             if (
                 outgoing.thread.generation != 0

@@ -201,6 +201,7 @@ static enum micros_syscall_return handle_exec_finish(
         request->transaction,
         request->load_token,
         request->mapping_generation,
+        request->signal_stop != 0U,
         &finish
     );
     if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {

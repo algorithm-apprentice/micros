@@ -246,9 +246,20 @@ static bool test_exit_decodes(void)
         && request.transaction == arguments.a2
         && request.load_token == arguments.a3
         && request.mapping_generation == arguments.a4
+        && request.signal_stop == 0U
     );
     arguments.a5 = 1;
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_EXEC_FINISH
+        && request.signal_stop == 1U
+    );
+    arguments.a5 = 2;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a0 = MICROS_PM_CONTROL_EXEC_BEGIN;
+    arguments.a5 = 1;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a0 = MICROS_PM_CONTROL_EXEC_FINISH;
     arguments.a5 = 0;
     arguments.a1 = MICROS_ENDPOINT_NONE;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
@@ -611,7 +622,34 @@ static bool test_trace_decodes(void)
         && request.output_address == UINT64_C(0x40009000)
         && request.trace_length == 64
     );
+    args.a2 = MICROS_PM_TRACE_MEM_WRITE_TEXT;
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_TRACE_MEM
+        && request.trace_write == MICROS_PM_TRACE_MEM_WRITE_TEXT
+    );
+    args.a2 = MICROS_PM_TRACE_MEM_WRITE_TEXT + 1U;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+    args.a2 = 0;
     args.a5 = MICROS_PM_TRACE_MEM_MAX + 1;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+
+    args = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_TRACE_SYSCALL,
+        .a1 = 0x101U,
+        .a2 = 1,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_TRACE_SYSCALL
+        && request.endpoint == 0x101U
+        && request.trace_write == 1U
+    );
+    args.a2 = 2;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+    args.a2 = 0;
+    args.a3 = 1;
     EXPECT_TRUE(decode_failure_preserves_request(args));
 
     args = (struct micros_syscall_arguments){

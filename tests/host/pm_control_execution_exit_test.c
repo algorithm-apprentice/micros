@@ -610,7 +610,8 @@ static bool test_fault_killed_exit_path(
 }
 
 static bool test_transactional_exec_lifecycle(
-    struct pm_control_execution_test_context *context
+    struct pm_control_execution_test_context *context,
+    bool stop_on_entry
 )
 {
     struct micros_thread_handle thread;
@@ -806,7 +807,7 @@ static bool test_transactional_exec_lifecycle(
         && micros_pm_control_exec_finish_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
             caller_endpoint, reserve.transaction, vm_begin.load_token,
-            freeze_plan.mapping_generation, &exec_finish
+            freeze_plan.mapping_generation, false, &exec_finish
         ) == MICROS_PM_CONTROL_ERROR_STATE
     );
 
@@ -856,13 +857,15 @@ static bool test_transactional_exec_lifecycle(
         ) == MICROS_PM_CONTROL_OK
     );
 
-    /* 4. EXEC_FINISH releases staging slot S, resets caller thread context/IPC, enqueues ready. */
+    /* 4. EXEC_FINISH releases staging slot S, resets caller thread context/IPC, and
+     * either enqueues ready or atomically holds stopped at _start for traced processes. */
     EXPECT_TRUE(
         micros_pm_control_exec_finish_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
             caller_endpoint, reserve.transaction, swap_action.final_load_token,
-            freeze_plan.mapping_generation, &exec_finish
+            freeze_plan.mapping_generation, stop_on_entry, &exec_finish
         ) == MICROS_PM_CONTROL_OK
+        && exec_finish.stop_on_entry == stop_on_entry
     );
     micros_pm_control_exec_finish_commit_prevalidated(
         &context->control, &context->objects, &exec_finish
@@ -873,8 +876,9 @@ static bool test_transactional_exec_lifecycle(
         && context->control.exec.phase == MICROS_PM_CONTROL_EXEC_NONE
         && context->objects.processes[staging.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
         && context->objects.processes[caller.slot].address_space_root == new_table_frames[0]
-        && context->objects.threads[thread.slot].runtime_flags == 0
-        && context->objects.threads[thread.slot].ready_linked
+        && context->objects.threads[thread.slot].runtime_flags
+            == (stop_on_entry ? MICROS_THREAD_RTS_SIGNAL_STOP : 0U)
+        && context->objects.threads[thread.slot].ready_linked == !stop_on_entry
         && context->objects.threads[thread.slot].user_context.sepc == MICROS_APPLICATION_ENTRY
         && context->objects.threads[thread.slot].user_context.sp == MICROS_APPLICATION_STACK_TOP - 80
         && context->objects.threads[thread.slot].user_context.sstatus == saved_sstatus
@@ -888,6 +892,21 @@ static bool test_transactional_exec_lifecycle(
         && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
         && micros_vm_handoff_state_validate(&context->vm) == MICROS_VM_HANDOFF_OK
     );
+    if (stop_on_entry) {
+        struct micros_pm_control_signal_stop_plan stop_plan;
+
+        EXPECT_TRUE(
+            micros_pm_control_signal_stop_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                caller_endpoint, false, &stop_plan
+            ) == MICROS_PM_CONTROL_OK
+        );
+        micros_pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
+        EXPECT_TRUE(
+            context->objects.threads[thread.slot].runtime_flags == 0U
+            && context->objects.threads[thread.slot].ready_linked
+        );
+    }
     return true;
 }
 
@@ -1523,6 +1542,178 @@ static bool test_trace_and_rusage_lifecycle(
         && context->objects.threads[child_thread.slot].ready_linked
     );
 
+    /* 4b. Syscall trace state-machine transitions: TRACE_SYSCALL, TRACE_RESUME, SIGNAL_STAGE, TRACE_REGS. */
+    {
+        struct micros_pm_control_signal_stage_plan stage_plan;
+        struct micros_pm_signal_delivery delivery = {
+            .signo = MICROS_SIGUSR1,
+            .flags = MICROS_SA_NODEFER,
+            .handler_pc = MICROS_APPLICATION_ENTRY + 0x40,
+            .restorer_pc = MICROS_APPLICATION_ENTRY + 0x80,
+            .saved_mask = 0,
+        };
+
+        /* Arm syscall tracing on child. */
+        EXPECT_TRUE(
+            micros_pm_control_trace_syscall_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, true
+            ) == MICROS_PM_CONTROL_OK
+            && context->objects.threads[child_thread.slot].syscall_trace_flags
+                == MICROS_THREAD_TRACE_SYSCALL_ARMED
+        );
+        /* SYSCALL_ENTRY stop resumed while ARMED transitions ENTRY_STOP -> IN_CALL. */
+        EXPECT_TRUE(
+            micros_thread_runtime_flags_set(
+                &context->objects, child_thread,
+                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+            ) == MICROS_KERNEL_OBJECT_OK
+        );
+        context->objects.threads[child_thread.slot].syscall_trace_flags |=
+            MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP;
+        context->vm.faults[child.slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_PM_CLAIMED,
+            .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
+            .endpoint = child_endpoint,
+        };
+        EXPECT_TRUE(
+            micros_pm_control_trace_resume_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, &resume_plan
+            ) == MICROS_PM_CONTROL_OK
+            && micros_pm_control_trace_resume_commit_prevalidated(
+                &context->objects, &context->vm, &resume_plan
+            ) == MICROS_PM_CONTROL_OK
+            && context->objects.threads[child_thread.slot].syscall_trace_flags
+                == (MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_IN_CALL)
+        );
+        /* Non-fault SIGNAL_STAGE (!clear_fault) must clear IN_CALL/ENTRY_STOP while preserving ARMED & EXIT_PENDING. */
+        context->objects.threads[child_thread.slot].syscall_trace_flags |=
+            MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+        EXPECT_TRUE(
+            micros_pm_control_signal_stage_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, &delivery, &stage_plan
+            ) == MICROS_PM_CONTROL_OK
+            && !stage_plan.clear_fault
+        );
+        micros_pm_control_signal_stage_commit_prevalidated(&context->objects, &context->vm, &stage_plan);
+        EXPECT_TRUE(
+            context->objects.threads[child_thread.slot].syscall_trace_flags
+                == (MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING)
+        );
+        context->objects.threads[child_thread.slot].signal_frame_pending = false;
+        memset(
+            &context->objects.threads[child_thread.slot].signal_delivery, 0,
+            sizeof(context->objects.threads[child_thread.slot].signal_delivery)
+        );
+        /* Fault-claimed SIGNAL_STAGE (clear_fault) clears ENTRY_STOP | IN_CALL | EXIT_PENDING while keeping ARMED. */
+        EXPECT_TRUE(
+            micros_thread_runtime_flags_set(
+                &context->objects, child_thread,
+                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+            ) == MICROS_KERNEL_OBJECT_OK
+        );
+        context->objects.threads[child_thread.slot].syscall_trace_flags =
+            MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
+            | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+        context->vm.faults[child.slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_PM_CLAIMED,
+            .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
+            .endpoint = child_endpoint,
+        };
+        EXPECT_TRUE(
+            micros_pm_control_signal_stage_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, &delivery, &stage_plan
+            ) == MICROS_PM_CONTROL_OK
+            && stage_plan.clear_fault
+        );
+        micros_pm_control_signal_stage_commit_prevalidated(&context->objects, &context->vm, &stage_plan);
+        EXPECT_TRUE(
+            context->objects.threads[child_thread.slot].syscall_trace_flags
+                == MICROS_THREAD_TRACE_SYSCALL_ARMED
+        );
+        context->objects.threads[child_thread.slot].signal_frame_pending = false;
+        memset(
+            &context->objects.threads[child_thread.slot].signal_delivery, 0,
+            sizeof(context->objects.threads[child_thread.slot].signal_delivery)
+        );
+        /* Modifying sepc via TRACE_REGS clears ENTRY_STOP | IN_CALL | EXIT_PENDING while keeping ARMED. */
+        EXPECT_TRUE(
+            micros_pm_control_signal_stop_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, true, &stop_plan
+            ) == MICROS_PM_CONTROL_OK
+        );
+        micros_pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
+        context->objects.threads[child_thread.slot].syscall_trace_flags =
+            MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_IN_CALL
+            | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+        patched = context->objects.threads[child_thread.slot].user_context;
+        patched.sepc += 4U;
+        EXPECT_TRUE(
+            micros_pm_control_trace_regs_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, true, &patched, &regs_plan
+            ) == MICROS_PM_CONTROL_OK
+        );
+        micros_pm_control_trace_regs_commit_prevalidated(&context->objects, &regs_plan);
+        EXPECT_TRUE(
+            context->objects.threads[child_thread.slot].syscall_trace_flags
+                == MICROS_THREAD_TRACE_SYSCALL_ARMED
+        );
+        EXPECT_TRUE(
+            micros_pm_control_signal_stop_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, false, &stop_plan
+            ) == MICROS_PM_CONTROL_OK
+        );
+        micros_pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
+        /* Disarming clears all 4 trace bits, and TRACE_RESUME without ARMED must not set IN_CALL! */
+        EXPECT_TRUE(
+            micros_thread_runtime_flags_set(
+                &context->objects, child_thread,
+                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+            ) == MICROS_KERNEL_OBJECT_OK
+        );
+        context->objects.threads[child_thread.slot].syscall_trace_flags =
+            MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
+            | MICROS_THREAD_TRACE_SYSCALL_IN_CALL | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+        context->vm.faults[child.slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_PM_CLAIMED,
+            .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
+            .endpoint = child_endpoint,
+        };
+        EXPECT_TRUE(
+            micros_pm_control_trace_syscall_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, false
+            ) == MICROS_PM_CONTROL_OK
+            && context->objects.threads[child_thread.slot].syscall_trace_flags == 0U
+        );
+        /* Even if ENTRY_STOP were somehow set while ARMED == 0, TRACE_RESUME clears it without IN_CALL. */
+        context->objects.threads[child_thread.slot].syscall_trace_flags =
+            MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP;
+        EXPECT_TRUE(
+            micros_pm_control_trace_resume_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, &resume_plan
+            ) == MICROS_PM_CONTROL_OK
+            && micros_pm_control_trace_resume_commit_prevalidated(
+                &context->objects, &context->vm, &resume_plan
+            ) == MICROS_PM_CONTROL_OK
+            && context->objects.threads[child_thread.slot].syscall_trace_flags == 0U
+        );
+        /* Leave ARMED set to verify kill_begin zeroes syscall_trace_flags below. */
+        EXPECT_TRUE(
+            micros_pm_control_trace_syscall_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, true
+            ) == MICROS_PM_CONTROL_OK
+        );
+    }
+
     /* 5. During EXIT_STOPPED (core-dump window), read-only RUSAGE/REGS/MEM succeed, writes fail! */
     EXPECT_TRUE(
         micros_pm_control_kill_begin_preflight(
@@ -1533,6 +1724,7 @@ static bool test_trace_and_rusage_lifecycle(
     micros_pm_control_kill_begin_commit_prevalidated(
         &context->control, &context->objects, &context->endpoints, &context->vm, &kill_plan
     );
+    EXPECT_TRUE(context->objects.threads[child_thread.slot].syscall_trace_flags == 0U);
     EXPECT_TRUE(
         micros_pm_control_rusage_read_snapshot(
             &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1656,7 +1848,8 @@ bool test_exit_begin_detach_release(
         && release_count_corruption_preserves_state(&scenario)
         && release_child_process(&scenario)
         && test_fault_killed_exit_path(context)
-        && test_transactional_exec_lifecycle(context)
+        && test_transactional_exec_lifecycle(context, false)
+        && test_transactional_exec_lifecycle(context, true)
         && test_fork_prepare_activate_and_abort(context)
         && test_signal_stage_return_stop_and_kill_begin(context)
         && test_trace_and_rusage_lifecycle(context)

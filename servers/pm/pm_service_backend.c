@@ -86,12 +86,13 @@ static micros_runtime_result_t service_backend_exec_begin(
 
 static micros_runtime_result_t service_backend_exec_finish(
     void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
-    uint64_t final_load_token, uint64_t staging_mapping_generation
+    uint64_t final_load_token, uint64_t staging_mapping_generation, bool stop_on_entry
 )
 {
     (void)context;
     return micros_pm_control_exec_finish(
-        caller_endpoint, reservation_token, final_load_token, staging_mapping_generation
+        caller_endpoint, reservation_token, final_load_token,
+        staging_mapping_generation, stop_on_entry
     );
 }
 
@@ -159,12 +160,12 @@ static micros_runtime_result_t service_backend_trace_regs(
 }
 
 static micros_runtime_result_t service_backend_trace_mem(
-    void *context, micros_endpoint_t endpoint, bool write, uint64_t target_va,
+    void *context, micros_endpoint_t endpoint, uint32_t mode, uint64_t target_va,
     void *buffer, uint32_t length
 )
 {
     (void)context;
-    return micros_pm_control_trace_mem(endpoint, write, target_va, buffer, length);
+    return micros_pm_control_trace_mem(endpoint, mode, target_va, buffer, length);
 }
 
 static micros_runtime_result_t service_backend_trace_resume(
@@ -173,6 +174,14 @@ static micros_runtime_result_t service_backend_trace_resume(
 {
     (void)context;
     return micros_pm_control_trace_resume(endpoint);
+}
+
+static micros_runtime_result_t service_backend_trace_syscall(
+    void *context, micros_endpoint_t endpoint, bool enable
+)
+{
+    (void)context;
+    return micros_pm_control_trace_syscall(endpoint, enable);
 }
 
 static micros_runtime_result_t service_backend_system_shutdown(
@@ -285,6 +294,7 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .trace_regs = service_backend_trace_regs,
         .trace_mem = service_backend_trace_mem,
         .trace_resume = service_backend_trace_resume,
+        .trace_syscall = service_backend_trace_syscall,
         .system_shutdown = service_backend_system_shutdown,
         .query_load = service_backend_query_load,
         .system_snapshot = service_backend_system_snapshot,

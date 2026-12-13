@@ -358,6 +358,33 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
             final_code = (int32_t)MICROS_SIGSEGV;
             exit.core_signal = MICROS_SIGSEGV;
         } else if (
+            exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+            || exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_EXIT
+        ) {
+            if (
+                pm_ptrace_is_traced(coordinator->table, exit.process.slot)
+                && (coordinator->table->ext[exit.process.slot].trace_flags
+                    & MICROS_PM_TRACE_FLAG_SYSCALL) != 0U
+            ) {
+                return pm_ptrace_stop_syscall(
+                    coordinator, backend, backend_context, exit.process,
+                    exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+                        ? MICROS_PM_PTRACE_EVENT_SYSCALL_ENTRY
+                        : MICROS_PM_PTRACE_EVENT_SYSCALL_EXIT
+                );
+            }
+            if (backend->trace_syscall != NULL) {
+                (void)backend->trace_syscall(backend_context, rec->endpoint, false);
+            }
+            if (
+                backend->trace_resume == NULL
+                || backend->trace_resume(backend_context, rec->endpoint)
+                    != MICROS_SYSCALL_ABI_OK
+            ) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            return MICROS_PM_COORDINATOR_OK;
+        } else if (
             pm_ptrace_is_traced(coordinator->table, exit.process.slot)
             && pm_signal_fault_cause_to_signo(exit_code) != 0
         ) {

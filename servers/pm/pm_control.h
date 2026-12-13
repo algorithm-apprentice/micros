@@ -73,7 +73,8 @@ micros_runtime_result_t micros_pm_control_exec_finish(
     uint32_t caller_endpoint,
     uint64_t reservation_token,
     uint64_t final_load_token,
-    uint64_t staging_mapping_generation
+    uint64_t staging_mapping_generation,
+    bool stop_on_entry
 );
 
 micros_runtime_result_t micros_pm_control_signal_stage(
@@ -117,13 +118,18 @@ micros_runtime_result_t micros_pm_control_trace_regs(
 
 micros_runtime_result_t micros_pm_control_trace_mem(
     uint32_t endpoint,
-    bool write,
+    uint32_t mode,
     uint64_t target_va,
     void *buffer,
     uint32_t length
 );
 
 micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint);
+
+micros_runtime_result_t micros_pm_control_trace_syscall(
+    uint32_t endpoint,
+    bool enable
+);
 
 micros_runtime_result_t micros_pm_control_shutdown(uint32_t mode);
 

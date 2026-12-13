@@ -2665,6 +2665,9 @@ struct som26_mock_ctx {
     uint32_t vm_rlimit_sync_count;
     uint64_t last_vm_rlimit_as;
     uint64_t last_vm_rlimit_data;
+    uint32_t last_trace_mem_mode;
+    uint32_t trace_syscall_calls;
+    uint64_t trace_syscall_mask;
 };
 
 static uint16_t som26_ep_slot(micros_endpoint_t ep)
@@ -2724,15 +2727,16 @@ static micros_runtime_result_t som26_trace_regs(
 }
 
 static micros_runtime_result_t som26_trace_mem(
-    void *c, micros_endpoint_t ep, bool write, uint64_t va, void *buf, uint32_t len
+    void *c, micros_endpoint_t ep, uint32_t mode, uint64_t va, void *buf, uint32_t len
 )
 {
     struct som26_mock_ctx *m = c;
     (void)ep;
+    m->last_trace_mem_mode = mode;
     if (va < MICROS_USER_VIRTUAL_BASE) {
         return MICROS_SYSCALL_ABI_MEMORY_FAULT;
     }
-    if (write) {
+    if (mode != MICROS_PM_TRACE_MEM_READ) {
         if (len == sizeof(uint64_t)) {
             memcpy(&m->mock_word, buf, sizeof(uint64_t));
         }
@@ -2753,6 +2757,20 @@ static micros_runtime_result_t som26_trace_resume(void *c, micros_endpoint_t ep)
 
     m->fault_claimed_mask &= ~(UINT64_C(1) << s);
     ++m->trace_resume_count;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t som26_trace_syscall(void *c, micros_endpoint_t ep, bool enable)
+{
+    struct som26_mock_ctx *m = c;
+    uint16_t s = som26_ep_slot(ep) % MICROS_PM_PROCESS_CAPACITY;
+
+    ++m->trace_syscall_calls;
+    if (enable) {
+        m->trace_syscall_mask |= (UINT64_C(1) << s);
+    } else {
+        m->trace_syscall_mask &= ~(UINT64_C(1) << s);
+    }
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -2900,6 +2918,7 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         .trace_regs = som26_trace_regs,
         .trace_mem = som26_trace_mem,
         .trace_resume = som26_trace_resume,
+        .trace_syscall = som26_trace_syscall,
         .grant_create = som26_grant_create,
         .grant_revoke = som26_grant_revoke,
         .grant_copy_from = som26_grant_copy_from,
@@ -3036,8 +3055,84 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
         && ctx.mock_word == UINT64_C(0xaabbccddeeff0011)
+        && ctx.last_trace_mem_mode == MICROS_PM_TRACE_MEM_WRITE_DATA
     );
-    /* CONT(0) clears fault stop via trace_resume */
+    /* PTRACE_POKETEXT dispatches WRITE_TEXT mode! */
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_POKETEXT);
+    write_u64_sig(&msg.payload[24], UINT64_C(0x9002900200000013));
+    msg.reply_token = 60081;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && ctx.last_trace_mem_mode == MICROS_PM_TRACE_MEM_WRITE_TEXT
+    );
+    /* PTRACE_SETOPTIONS rejects unknown option bits and sets O_TRACESYSGOOD! */
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_SETOPTIONS);
+    write_u64_sig(&msg.payload[16], 0);
+    write_u64_sig(&msg.payload[24], UINT64_C(0x2));
+    msg.reply_token = 60082;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_MALFORMED
+    );
+    write_u64_sig(&msg.payload[24], MICROS_PM_PTRACE_O_TRACESYSGOOD);
+    msg.reply_token = 60083;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && (fixture.table.ext[p3.slot].trace_flags & MICROS_PM_TRACE_FLAG_SYSGOOD) != 0U
+    );
+    /* PTRACE_SYSCALL arms kernel syscall tracing and resumes tracee; SYSCALL_ENTRY & EXIT report SIGTRAP|0x80 + GETEVENTMSG! */
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_SYSCALL);
+    write_u64_sig(&msg.payload[16], 0);
+    write_u64_sig(&msg.payload[24], 0);
+    msg.reply_token = 60084;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && ctx.trace_resume_count == 1
+        && (ctx.trace_syscall_mask & (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY))) != 0U
+    );
+    ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+        ) == MICROS_PM_COORDINATOR_OK
+        && (fixture.table.ext[p3.slot].trace_flags & MICROS_PM_TRACE_FLAG_SYSCALL_STOP) != 0U
+        && fixture.table.ext[p3.slot].trace_stop_signal == (uint8_t)(MICROS_SIGTRAP | 0x80U)
+        && fixture.table.ext[p3.slot].trace_event_msg == MICROS_PM_PTRACE_EVENT_SYSCALL_ENTRY
+    );
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_GETEVENTMSG);
+    write_u64_sig(&msg.payload[16], 0);
+    write_u64_sig(&msg.payload[24], 0);
+    msg.reply_token = 60085;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u64_sig(&resp.message.payload[16]) == MICROS_PM_PTRACE_EVENT_SYSCALL_ENTRY
+    );
+    /* Resume with PTRACE_SYSCALL -> SYSCALL_EXIT reports EVENT_SYSCALL_EXIT! */
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_SYSCALL);
+    msg.reply_token = 60086;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+    );
+    ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_EXIT
+        ) == MICROS_PM_COORDINATOR_OK
+        && fixture.table.ext[p3.slot].trace_stop_signal == (uint8_t)(MICROS_SIGTRAP | 0x80U)
+        && fixture.table.ext[p3.slot].trace_event_msg == MICROS_PM_PTRACE_EVENT_SYSCALL_EXIT
+    );
+    /* CONT(0) clears fault stop & disarms kernel syscall tracing while preserving SYSGOOD! */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = MICROS_PM_MESSAGE_PTRACE;
@@ -3049,9 +3144,50 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
-        && ctx.trace_resume_count == 1
-        && fixture.table.ext[p3.slot].trace_flags == 0
+        && ctx.trace_resume_count == 3
+        && (ctx.trace_syscall_mask & (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY))) == 0U
+        && fixture.table.ext[p3.slot].trace_flags == MICROS_PM_TRACE_FLAG_SYSGOOD
     );
+    /* Untraced orphaned SYSCALL_ENTRY on p4 auto-resumes without killing p4! */
+    ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep4) % MICROS_PM_PROCESS_CAPACITY));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &fixture.coordinator, &backend, &ctx, ep4, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+        ) == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p4.slot].state == MICROS_PM_PROCESS_RUNNING
+        && ctx.trace_resume_count == 4
+    );
+    /* Traced process WITHOUT MICROS_PM_TRACE_FLAG_SYSCALL auto-resumes stale SYSCALL_ENTRY instead of stopping! */
+    ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+        ) == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_RUNNING
+        && (fixture.table.ext[p3.slot].trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) == 0U
+        && ctx.trace_resume_count == 5
+    );
+    /* Tracer exit while p3 is armed and stopped at SYSCALL_ENTRY auto-detaches and resumes p3 (NOT killed)! */
+    {
+        struct micros_pm_process_ext saved_ext = fixture.table.ext[p3.slot];
+
+        fixture.table.ext[p3.slot].trace_flags |= MICROS_PM_TRACE_FLAG_SYSCALL;
+        ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY));
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_fault_exit(
+                &fixture.coordinator, &backend, &ctx, ep3, (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
+            ) == MICROS_PM_COORDINATOR_OK
+            && (fixture.table.ext[p3.slot].trace_flags & MICROS_PM_TRACE_FLAG_SYSCALL_STOP) != 0U
+            && pm_ptrace_on_tracer_exit(&fixture.coordinator, &backend, &ctx, p2)
+                == MICROS_PM_COORDINATOR_OK
+            && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_RUNNING
+            && fixture.table.ext[p3.slot].tracer.generation == 0
+            && fixture.table.ext[p3.slot].trace_flags == 0
+            && ctx.trace_resume_count == 6
+        );
+        fixture.table.ext[p3.slot] = saved_ext;
+        fixture.table.ext[p3.slot].trace_flags = 0;
+    }
 
     /* 2. Negative PTRACE_ATTACH checks (self, PID 1, already traced, cycle, credential mismatch)! */
     memset(&msg, 0, sizeof(msg));
@@ -3249,6 +3385,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         .trace_regs = som26_trace_regs,
         .trace_mem = som26_trace_mem,
         .trace_resume = som26_trace_resume,
+        .trace_syscall = som26_trace_syscall,
         .grant_create = som26_grant_create,
         .grant_revoke = som26_grant_revoke,
         .grant_copy_from = som26_grant_copy_from,
@@ -3575,6 +3712,7 @@ static bool coordinator_production_shutdown_lifecycle(void)
         .trace_regs = som26_trace_regs,
         .trace_mem = som26_trace_mem,
         .trace_resume = som26_trace_resume,
+        .trace_syscall = som26_trace_syscall,
         .system_shutdown = som26_system_shutdown,
         .grant_create = som26_grant_create,
         .grant_revoke = som26_grant_revoke,
@@ -4726,6 +4864,7 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
         .trace_regs = som26_trace_regs,
         .trace_mem = som26_trace_mem,
         .trace_resume = som26_trace_resume,
+        .trace_syscall = som26_trace_syscall,
         .grant_create = som26_grant_create,
         .grant_revoke = som26_grant_revoke,
         .grant_copy_from = som26_grant_copy_from,
