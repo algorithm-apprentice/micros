@@ -73,7 +73,8 @@ bool vfs_process_is_chrooted(
     }
     uint16_t rv = state->processes[process_slot].root_vnode;
 
-    return rv == 0 || !state->vnodes[rv - 1U].mount_root;
+    return rv == 0 || !state->vnodes[rv - 1U].mount_root
+        || state->processes[process_slot].root_mount_id != 0U;
 }
 
 bool vfs_console_path_selected_for(

@@ -418,7 +418,8 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     }
     struct micros_application_vfs_result auth_res = {0};
     uint32_t auth_flags = (is_shared ? MICROS_VFS_MAP_IO_AUTH_SHARED : 0U)
-        | ((prot & PROT_WRITE) != 0 ? MICROS_VFS_MAP_IO_AUTH_WRITE : 0U);
+        | ((prot & PROT_WRITE) != 0 ? MICROS_VFS_MAP_IO_AUTH_WRITE : 0U)
+        | ((prot & PROT_EXEC) != 0 ? MICROS_VFS_MAP_IO_AUTH_EXEC : 0U);
 
     err = micros_application_map_auth_pin((uint32_t)fd, auth_flags, &auth_res);
     if (err != MICROS_APPLICATION_CLIENT_OK || auth_res.result != MICROS_VFS_RESULT_OK) {

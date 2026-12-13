@@ -16,6 +16,8 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_MKDIR:
     case MICROS_VFS_MESSAGE_CHDIR:
     case MICROS_VFS_MESSAGE_CHROOT:
+    case MICROS_VFS_MESSAGE_MOUNT:
+    case MICROS_VFS_MESSAGE_UMOUNT:
     case MICROS_VFS_MESSAGE_PIPE:
     case MICROS_VFS_MESSAGE_DUP:
     case MICROS_VFS_MESSAGE_DUP2:
@@ -546,7 +548,9 @@ static enum micros_vfs_core_error prepare_application_request(
             || request->type == MICROS_VFS_MESSAGE_FCHOWN
             || request->type == MICROS_VFS_MESSAGE_SYMLINK
             || request->type == MICROS_VFS_MESSAGE_UTIMENS
-            || request->type == MICROS_VFS_MESSAGE_FUTIMENS;
+            || request->type == MICROS_VFS_MESSAGE_FUTIMENS
+            || request->type == MICROS_VFS_MESSAGE_MOUNT
+            || request->type == MICROS_VFS_MESSAGE_UMOUNT;
 
         if (mutating) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
@@ -612,6 +616,22 @@ static enum micros_vfs_core_error dispatch_application_request(
         );
     case MICROS_VFS_MESSAGE_CHROOT:
         return vfs_namespace_handle_chroot(
+            state,
+            process_slot,
+            request,
+            io,
+            action
+        );
+    case MICROS_VFS_MESSAGE_MOUNT:
+        return vfs_mount_handle_mount(
+            state,
+            process_slot,
+            request,
+            io,
+            action
+        );
+    case MICROS_VFS_MESSAGE_UMOUNT:
+        return vfs_mount_handle_umount(
             state,
             process_slot,
             request,

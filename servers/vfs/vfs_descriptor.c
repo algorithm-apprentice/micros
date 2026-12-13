@@ -384,8 +384,16 @@ static enum micros_vfs_result stat_file(
             }
             nlink = meta.count;
         }
+        uint32_t stat_dev = 0U;
+
+        if (file->kind == MICROS_VFS_OBJECT_RAMFS) {
+            stat_dev = (uint32_t)file->mount_id;
+        } else if (file->kind == MICROS_VFS_OBJECT_PIPE
+                   && state->pipes[file->pipe - 1].vnode != 0) {
+            stat_dev = (uint32_t)file->pipe_mount_id;
+        }
         *error = vfs_namespace_write_stat_info(
-            request, io, action, nlink, meta.node, meta.file_size, meta.position
+            request, io, action, nlink, meta.node, meta.file_size, meta.position, stat_dev
         );
         if (*error != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_RESULT_STATE;
@@ -430,6 +438,7 @@ static enum micros_vfs_result fchdir_file(
         }
         process->working_directory_vnode = file->vnode;
     }
+    process->cwd_mount_id = (uint8_t)file->mount_id;
     return MICROS_VFS_RESULT_OK;
 }
 
@@ -458,6 +467,9 @@ static enum micros_vfs_result ftruncate_file(
     case MICROS_VFS_OBJECT_VIRTUAL:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
+        if (vfs_mount_is_readonly(state, (uint8_t)file->mount_id)) {
+            return MICROS_VFS_RESULT_READ_ONLY;
+        }
         node = &state->vnodes[file->vnode - 1];
         break;
     case MICROS_VFS_OBJECT_NONE:
@@ -474,7 +486,7 @@ static enum micros_vfs_result ftruncate_file(
         > state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur) {
         return MICROS_VFS_RESULT_FILE_TOO_LARGE;
     }
-    if ((uint64_t)request->seek_offset > vfs_file_size_limit(state)) {
+    if ((uint64_t)request->seek_offset > vfs_node_file_size_limit(state, node->node)) {
         return MICROS_VFS_RESULT_RANGE;
     }
     *error = vfs_namespace_truncate_node(
@@ -509,7 +521,7 @@ static enum micros_vfs_result fsync_file(
     default:
         return MICROS_VFS_RESULT_STATE;
     }
-    if (!state->mfs_root) {
+    if (!state->mfs_root || vfs_node_is_tmpfs(state->vnodes[file->vnode - 1].node)) {
         return MICROS_VFS_RESULT_OK;
     }
     req = (struct micros_vfs_ramfs_request){
@@ -550,6 +562,7 @@ static enum micros_vfs_result fstatvfs_file(
     struct micros_vfs_statvfs sv;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     bool synthetic_dev = true;
+    uint8_t mount_id = 0U;
 
     if (state->pending.state != MICROS_VFS_PENDING_NONE) {
         return MICROS_VFS_RESULT_BUSY;
@@ -557,12 +570,19 @@ static enum micros_vfs_result fstatvfs_file(
     switch ((enum micros_vfs_object_kind)file->kind) {
     case MICROS_VFS_OBJECT_RAMFS:
         synthetic_dev = false;
+        mount_id = (uint8_t)file->mount_id;
         break;
     case MICROS_VFS_OBJECT_PIPE:
         synthetic_dev = (state->pipes[file->pipe - 1].vnode == 0);
+        if (!synthetic_dev) {
+            mount_id = file->pipe_mount_id;
+        }
         break;
     case MICROS_VFS_OBJECT_SOCKET:
         synthetic_dev = (state->sockets[file->socket - 1].bound_node == 0);
+        if (!synthetic_dev && vfs_node_is_tmpfs(state->sockets[file->socket - 1].bound_node)) {
+            mount_id = vfs_tmpfs_node_mount_id(state->sockets[file->socket - 1].bound_node);
+        }
         break;
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PTY_MASTER:
@@ -575,7 +595,7 @@ static enum micros_vfs_result fstatvfs_file(
     default:
         return MICROS_VFS_RESULT_STATE;
     }
-    *error = vfs_namespace_query_statvfs(state, io, synthetic_dev, &sv, &result);
+    *error = vfs_namespace_query_statvfs(state, io, synthetic_dev, mount_id, &sv, &result);
     if (*error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
         return result;
     }

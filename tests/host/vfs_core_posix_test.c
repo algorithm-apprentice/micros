@@ -6999,6 +6999,799 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static struct micros_vfs_request mount_wire_request(
+    struct vfs_core_test_context *context,
+    micros_endpoint_t ep,
+    uint64_t token,
+    const char *source,
+    const char *target,
+    const char *fstype,
+    uint32_t flags,
+    const char *options
+)
+{
+    struct micros_vfs_mount_wire wire;
+    struct micros_vfs_request req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_MOUNT);
+    size_t slen = source != NULL ? strlen(source) : 0U;
+    size_t tlen = target != NULL ? strlen(target) : 0U;
+    size_t flen = fstype != NULL ? strlen(fstype) : 0U;
+    size_t olen = options != NULL ? strlen(options) : 0U;
+
+    memset(&wire, 0, sizeof(wire));
+    wire.flags = flags;
+    wire.source_len = (uint32_t)slen;
+    wire.target_len = (uint32_t)tlen;
+    wire.fstype_len = (uint32_t)flen;
+    wire.options_len = (uint32_t)olen;
+    if (slen > 0U && slen < sizeof(wire.source)) {
+        memcpy(wire.source, source, slen);
+    }
+    if (tlen > 0U && tlen < sizeof(wire.target)) {
+        memcpy(wire.target, target, tlen);
+    }
+    if (flen > 0U && flen < sizeof(wire.fstype)) {
+        memcpy(wire.fstype, fstype, flen);
+    }
+    if (olen > 0U && olen < sizeof(wire.options)) {
+        memcpy(wire.options, options, olen);
+    }
+    req.source = ep;
+    req.reply_token = token;
+    req.path_length = (uint32_t)sizeof(wire);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&wire, sizeof(wire)
+    );
+    return req;
+}
+
+static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    const micros_endpoint_t root_ep = context->application_endpoint;
+    const micros_endpoint_t alice_ep = UINT32_C(0x0001100c);
+    const micros_endpoint_t jail_ep = UINT32_C(0x0001100d);
+    uint8_t page[4096];
+    char text[1024];
+    size_t text_len = 0U;
+    micros_grant_t g;
+    uint32_t fd;
+    uint32_t fd2;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    memset(page, 'A', sizeof(page));
+
+    /* Create mountpoints & source tree on root ramfs */
+    static const char *const dirs[] = {"/mnt", "/run", "/src", "/bind", "/jail"};
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6100 + i, dirs[i]);
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6110, "/src/hello");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"HELLO", 5);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+    req.descriptor = fd;
+    req.grant = g;
+    req.count = 5;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* 1. Non-root mount/umount rejected with EPERM (ACCESS) */
+    CHECK(fork_test_process(context, root_ep, alice_ep, 61, 6115));
+    {
+        size_t aslot = alice_ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        context->state.processes[aslot].ruid = 1000U;
+        context->state.processes[aslot].euid = 1000U;
+    }
+    req = mount_wire_request(context, alice_ep, 6116, "tmpfs", "/mnt", "tmpfs", 0U, "size=8k");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+
+    /* Reject invalid targets (/dev, /proc, regular file) and unknown fstype */
+    req = mount_wire_request(context, root_ep, 6117, "tmpfs", "/dev", "tmpfs", 0U, "size=8k");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = mount_wire_request(context, root_ep, 6118, "tmpfs", "/src/hello", "tmpfs", 0U, "size=8k");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
+    req = mount_wire_request(context, root_ep, 6119, "ext9", "/mnt", "ext9", 0U, "");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+
+    /* 2. Mount quota-bounded tmpfs (8 KiB = 2 blocks) at /mnt */
+    req = mount_wire_request(context, root_ep, 6120, "tmpfs", "/mnt", "tmpfs", 0U, "size=8k");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Live /proc/mounts contains the mounted tmpfs */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/mounts", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, root_ep, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "tmpfs /mnt tmpfs rw,size=8k 0 0\n") != NULL);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* Verify stat(st_dev) differs between / (dev=0) and /mnt (dev=1), and statvfs reports 2 blocks */
+    {
+        struct micros_vfs_stat_info si_root = {0}, si_mnt = {0};
+        struct micros_vfs_statvfs sv = {0};
+        uint8_t sbuf[128];
+
+        memset(sbuf, 0, sizeof(sbuf));
+        memcpy(sbuf, "/", 2);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(si_root));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_STAT);
+        req.grant = g;
+        req.path_length = 2;
+        req.count = sizeof(si_root);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&si_root, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(si_root));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+        memset(sbuf, 0, sizeof(sbuf));
+        memcpy(sbuf, "/mnt", 5);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(si_mnt));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_STAT);
+        req.grant = g;
+        req.path_length = 5;
+        req.count = sizeof(si_mnt);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&si_mnt, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(si_mnt));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        CHECK(si_root.dev == 0U && si_mnt.dev == 1U);
+
+        memset(sbuf, 0, sizeof(sbuf));
+        memcpy(sbuf, "/mnt", 5);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_STATVFS);
+        req.grant = g;
+        req.path_length = 5;
+        req.count = sizeof(sv);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&sv, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(sv));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        CHECK(sv.bsize == 4096U && sv.blocks == 2U && sv.bfree == 2U && sv.flag == 0U);
+    }
+
+    /* Quota enforcement: write 2 x 4 KiB blocks succeeds; 3rd block fails with NO_SPACE (ENOSPC) */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6125, "/mnt/big");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0755;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    for (int blk = 0; blk < 2; ++blk) {
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, sizeof(page));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd;
+        req.grant = g;
+        req.count = sizeof(page);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == sizeof(page));
+    }
+    g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, 16);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+    req.descriptor = fd;
+    req.grant = g;
+    req.count = 16;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NO_SPACE);
+
+    /* Unlink-while-open retains data until close, then reclaims blocks cleanly */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UNLINK, 6126, "/mnt/big");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    req.descriptor = fd;
+    req.command = MICROS_VFS_SEEK_SET;
+    req.seek_offset = 0;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    {
+        uint8_t rbuf[16] = {0};
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, rbuf, sizeof(rbuf));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+        req.descriptor = fd;
+        req.grant = g;
+        req.count = sizeof(rbuf);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 16);
+        CHECK(memcmp(vfs_test_fixture_application_bytes(&context->fixture, g), page, 16) == 0);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+    }
+    /* Busy umount & rw->ro remount rejected with EBUSY while writer fd is open */
+    req = mount_wire_request(context, root_ep, 6127, "", "/mnt", "", MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY, "");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6128, "/mnt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* Directory ops, link, symlink, rename, getdents d_ino == st_ino on tmpfs */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6130, "/mnt/sub");
+    req.mode = 0755;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6131, "/mnt/sub/execf");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0755;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    uint64_t execf_ino = 0U;
+    fd = act.descriptor;
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_STAT, 6132, "/mnt/sub/execf");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    execf_ino = act.position;
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_LINK, 6133, "/mnt/sub/execf", "/mnt/sub/hl");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_SYMLINK, 6134, "execf", "/mnt/sub/sl");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = readlink_request(context, root_ep, 6135, "/mnt/sub/sl", 32);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "execf", 5) == 0);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    {
+        uint8_t dbuf[512];
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6136, "/mnt/sub");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd2 = act.descriptor;
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.flags = MICROS_VFS_GETDENTS_POSIX;
+        req.descriptor = fd2;
+        req.grant = g;
+        req.count = sizeof(dbuf);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(dbuf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        bool found_execf = false;
+        size_t off = 0U;
+        while (off < (size_t)act.transferred_count) {
+            uint64_t dino = 0U;
+            uint16_t reclen = 0U;
+            memcpy(&dino, dbuf + off, 8);
+            memcpy(&reclen, dbuf + off + 8, 2);
+            if (strcmp((const char *)(dbuf + off + 11), "execf") == 0) {
+                CHECK(dino == execf_ino);
+                found_execf = true;
+            }
+            off += reclen;
+        }
+        CHECK(found_execf);
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd2, MICROS_VFS_RESULT_OK));
+    }
+
+    /* Cross-mount rename and link fail with EXDEV; rmdir/rename of active mountpoint fail with BUSY */
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_RENAME, 6137, "/mnt/sub/hl", "/src/hl");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_EXDEV);
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_LINK, 6138, "/mnt/sub/execf", "/src/hl2");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_EXDEV);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_RMDIR, 6139, "/mnt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+    req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_RENAME, 6140, "/mnt", "/mnt2");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+
+    /* Upward .. crossing out of tmpfs back to root */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_STAT, 6141, "/mnt/../src/hello");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5);
+
+    /* 3. Remount /mnt with RO + NOEXEC + NOSUID + NODEV and verify every enforcement */
+    req = mount_wire_request(
+        context, root_ep, 6142, "", "/mnt", "",
+        MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY | MICROS_VFS_MOUNT_NOEXEC
+            | MICROS_VFS_MOUNT_NOSUID | MICROS_VFS_MOUNT_NODEV,
+        ""
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* statvfs reflects RDONLY|NOSUID|NOEXEC|NODEV */
+    {
+        struct micros_vfs_statvfs sv = {0};
+        uint8_t sbuf[128];
+
+        memset(sbuf, 0, sizeof(sbuf));
+        memcpy(sbuf, "/mnt", 5);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_STATVFS);
+        req.grant = g;
+        req.path_length = 5;
+        req.count = sizeof(sv);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&sv, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(sv));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        CHECK((sv.flag & (MICROS_VFS_STATVFS_RDONLY | MICROS_VFS_STATVFS_NOSUID
+                          | MICROS_VFS_STATVFS_NOEXEC | MICROS_VFS_STATVFS_NODEV))
+              == (MICROS_VFS_STATVFS_RDONLY | MICROS_VFS_STATVFS_NOSUID
+                  | MICROS_VFS_STATVFS_NOEXEC | MICROS_VFS_STATVFS_NODEV));
+    }
+    /* EROFS checks */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6143, "/mnt/ro_fail");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6144, "/mnt/ro_dir");
+    req.mode = 0755;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UNLINK, 6145, "/mnt/sub/hl");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 6146, "/mnt/sub/execf");
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_TRUNCATE, 6147, "/mnt/sub/execf");
+    req.seek_offset = 0;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_ACCESS, 6148, "/mnt/sub/execf");
+    req.mode = MICROS_VFS_W_OK;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+
+    /* MS_NOEXEC checks: O_EXEC, access(X_OK) on file, MAP_IO_AUTH_EXEC denied; access(X_OK) on dir allowed */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6149, "/mnt/sub/execf");
+    req.open_flags = MICROS_VFS_OPEN_EXEC;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_ACCESS, 6150, "/mnt/sub/execf");
+    req.mode = MICROS_VFS_X_OK;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_ACCESS, 6151, "/mnt/sub");
+    req.mode = MICROS_VFS_X_OK;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6152, "/mnt/sub/execf");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_MAP_IO);
+    req.command = MICROS_VFS_MAP_IO_AUTH_PIN;
+    req.descriptor = fd;
+    req.argument = MICROS_VFS_MAP_IO_AUTH_EXEC;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* 4. MS_NODEV on root remount blocks /dev/null open, then clearing restores it */
+    req = mount_wire_request(context, root_ep, 6153, "", "/", "", MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_NODEV, "");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6154, "/dev/null");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = mount_wire_request(context, root_ep, 6155, "", "/", "", MICROS_VFS_MOUNT_REMOUNT, "");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6156, "/dev/null");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    /* 5. Read-only MS_BIND mount of /src onto /bind + chroot into /bind */
+    req = mount_wire_request(context, root_ep, 6160, "/src", "/bind", "", MICROS_VFS_MOUNT_BIND | MICROS_VFS_MOUNT_RDONLY, "");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6161, "/bind/hello");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6162, "/bind/new");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+
+    CHECK(fork_test_process(context, root_ep, jail_ep, 62, 6163));
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 6164, "/bind");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHDIR, 6165, "/");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    /* Chrooted jail sees /hello, blocked from writes (RO bind) and mount/umount (EPERM) */
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_STAT, 6166, "/hello");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5);
+    req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_OPEN, 6167, "/x");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = mount_wire_request(context, jail_ep, 6168, "tmpfs", "/", "tmpfs", 0U, "size=4k");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+    /* Busy umount of /bind while jail_ep has root+cwd on it -> BUSY */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6169, "/bind");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+    {
+        enum micros_vfs_trusted_result det = MICROS_VFS_TRUSTED_BUSY;
+        CHECK(micros_vfs_detach(&context->state, jail_ep, &context->fixture.io, &det) == MICROS_VFS_CORE_OK
+              && det == MICROS_VFS_TRUSTED_OK);
+        CHECK(micros_vfs_detach(&context->state, alice_ep, &context->fixture.io, &det) == MICROS_VFS_CORE_OK
+              && det == MICROS_VFS_TRUSTED_OK);
+    }
+
+    /* 6. Clean umount of /bind and /mnt, verify / umount -> BUSY, non-mount -> MALFORMED, and pool reuse */
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6170, "/");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6171, "/src");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6172, "/bind");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6173, "/mnt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(context->state.dynamic_mount_count == 0U);
+
+    /* 7. Independent-review regression suite (Findings 1..11) */
+    {
+        /* Finding 2: atomic cross-block tmpfs write hitting quota must fail NO_SPACE with zero mutation */
+        req = mount_wire_request(context, root_ep, 6200, "tmpfs", "/mnt", "tmpfs", 0U, "size=4k");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6201, "/mnt/straddle");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, 4000);
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd;
+        req.grant = g;
+        req.count = 4000;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 4000);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, 200);
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd;
+        req.grant = g;
+        req.count = 200;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NO_SPACE);
+        /* Finding 11c: ftruncate beyond 128 KiB on tmpfs returns RANGE (EINVAL), not NO_SPACE */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FTRUNCATE);
+        req.descriptor = fd;
+        req.seek_offset = (int64_t)(MICROS_VFS_TMPFS_DIRECT_BLOCKS * MICROS_VFS_TRANSFER_MAX + 1U);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UNLINK, 6202, "/mnt/straddle");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Finding 3: tmpfs getdents with >66 entries on RAMFS root paginates all entries cleanly */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6203, "/mnt/seed");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+        for (int idx = 0; idx < 70; ++idx) {
+            char ln_path[32];
+            snprintf(ln_path, sizeof(ln_path), "/mnt/h%02d", idx);
+            req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_LINK, 6210 + (uint64_t)idx, "/mnt/seed", ln_path);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        }
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6290, "/mnt");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        size_t total_ents = 0U;
+        for (int round = 0; round < 8; ++round) {
+            uint8_t dbuf[4096];
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+            req.flags = MICROS_VFS_GETDENTS_POSIX;
+            req.descriptor = fd;
+            req.grant = g;
+            req.count = sizeof(dbuf);
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            if (act.transferred_count == 0U) {
+                CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+                break;
+            }
+            memcpy(dbuf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
+            CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+            size_t off = 0U;
+            while (off < (size_t)act.transferred_count) {
+                uint16_t reclen = 0U;
+                memcpy(&reclen, dbuf + off + 8, 2);
+                ++total_ents;
+                off += reclen;
+            }
+        }
+        CHECK(total_ents == 73U); /* ".", "..", "seed", "h00".."h69" */
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6291, "/mnt");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Finding 4: unlinked tmpfs directory mutations & dangling parent_ino rejected cleanly */
+        req = mount_wire_request(context, root_ep, 6292, "tmpfs", "/mnt", "tmpfs", 0U, "size=8k");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6293, "/mnt/d1");
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6294, "/mnt/d1/d2");
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6295, "/mnt/d1/d2");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_RMDIR, 6296, "/mnt/d1/d2");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_RMDIR, 6297, "/mnt/d1");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        /* Create in unlinked dir -> NOT_FOUND; .. lookup -> NOT_FOUND; getdents -> 0 EOF */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6298, "x");
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = fd;
+        req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_STAT, 6299, "..");
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        {
+            uint8_t dbuf[256];
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+            req.flags = MICROS_VFS_GETDENTS_POSIX;
+            req.descriptor = fd;
+            req.grant = g;
+            req.count = sizeof(dbuf);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 0U);
+        }
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+        /* Finding 5 & 11a: bind-mount remount flag inheritance, active bind writer blocks backing rw->ro, chained bind statvfs */
+        req = mount_wire_request(context, root_ep, 6300, "/mnt", "/bind", "", MICROS_VFS_MOUNT_BIND, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = mount_wire_request(context, root_ep, 6301, "/bind", "/run", "", MICROS_VFS_MOUNT_BIND, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        /* Chained bind /run over /bind over tmpfs /mnt reports tmpfs statvfs (2 blocks) & /proc/mounts fstype=tmpfs */
+        {
+            struct micros_vfs_statvfs sv = {0};
+            uint8_t sbuf[128] = {0};
+            memcpy(sbuf, "/run", 5);
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_STATVFS);
+            req.grant = g;
+            req.path_length = 5;
+            req.count = sizeof(sv);
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            memcpy(&sv, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(sv));
+            CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+            CHECK(sv.blocks == 2U && sv.bsize == 4096U);
+
+            req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/mounts", MICROS_VFS_OPEN_READ, 0);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            fd2 = act.descriptor;
+            CHECK(virtual_read_all(context, root_ep, fd2, text, sizeof(text), &text_len));
+            CHECK(strstr(text, "/bind /run tmpfs rw,bind 0 0\n") != NULL);
+            CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd2, MICROS_VFS_RESULT_OK));
+        }
+        /* Open writer on chained bind /run blocks remount,ro on backing /mnt! */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6302, "/run/wf");
+        req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        req = mount_wire_request(context, root_ep, 6303, "", "/mnt", "", MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+        /* Remount backing /mnt ro,noexec -> /bind & /run inherit ro,noexec and cannot strip them! */
+        req = mount_wire_request(context, root_ep, 6304, "", "/mnt", "", MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY | MICROS_VFS_MOUNT_NOEXEC, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = mount_wire_request(context, root_ep, 6305, "", "/bind", "", MICROS_VFS_MOUNT_REMOUNT, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        req = mount_wire_request(context, root_ep, 6306, "", "/bind", "", MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6307, "/run/ro2");
+        req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6308, "/run");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6309, "/bind");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6310, "/mnt");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Finding 6: bind-alias rmdir of active mountpoint rejected BUSY, and bind-alias ancestor rename preserves mount enforcement */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6311, "/src/dir");
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6312, "/src/dir/sub");
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = mount_wire_request(context, root_ep, 6313, "/src", "/bind", "", MICROS_VFS_MOUNT_BIND, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = mount_wire_request(context, root_ep, 6314, "tmpfs", "/src/dir/sub", "tmpfs", MICROS_VFS_MOUNT_RDONLY, "size=4k");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_RMDIR, 6315, "/bind/dir/sub");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+        req = two_path_request(context, root_ep, MICROS_VFS_MESSAGE_RENAME, 6316, "/bind/dir", "/bind/dir2");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        /* Root lookup under renamed path MUST still cross ro tmpfs and return READ_ONLY! */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6317, "/src/dir2/sub/f");
+        req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6318, "/src/dir2/sub");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6319, "/bind");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Finding 8: chroot cross-mount ancestor containment (outside cwd on mount 0 & pre-chroot dirfd on tmpfs) */
+        req = mount_wire_request(context, root_ep, 6320, "tmpfs", "/mnt", "tmpfs", 0U, "size=8k");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKDIR, 6321, "/mnt/sub");
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fork_test_process(context, root_ep, jail_ep, 63, 6322));
+        /* jail_ep has cwd=/ (mount 0), chroots into /mnt (mount 1) WITHOUT chdir -> relative lookup must return RANGE! */
+        req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 6323, "/mnt");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_STAT, 6324, "src/hello");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        /* Open / (=/mnt) dirfd, then chroot into /sub inside tmpfs -> openat(mnt_fd, "sub") must return RANGE! */
+        req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_OPEN, 6325, "/");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_CHROOT, 6326, "/sub");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, jail_ep, MICROS_VFS_MESSAGE_STAT, 6327, "sub");
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        {
+            enum micros_vfs_trusted_result det = MICROS_VFS_TRUSTED_BUSY;
+            CHECK(micros_vfs_detach(&context->state, jail_ep, &context->fixture.io, &det) == MICROS_VFS_CORE_OK
+                  && det == MICROS_VFS_TRUSTED_OK);
+        }
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6328, "/mnt");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Finding 9: FIFO opened via read-only bind mount enforces EROFS on fchmod and reports ST_RDONLY on fstatvfs */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_MKFIFO, 6330, "/src/p");
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = mount_wire_request(context, root_ep, 6331, "/src", "/bind", "", MICROS_VFS_MOUNT_BIND | MICROS_VFS_MOUNT_RDONLY, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6332, "/bind/p");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_NONBLOCK;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHMOD);
+        req.descriptor = fd;
+        req.mode = 0600;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        {
+            struct micros_vfs_statvfs sv = {0};
+            uint8_t sbuf[128] = {0};
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTATVFS);
+            req.descriptor = fd;
+            req.grant = g;
+            req.count = sizeof(sv);
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            memcpy(&sv, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(sv));
+            CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+            CHECK((sv.flag & MICROS_VFS_STATVFS_RDONLY) != 0U);
+        }
+        /* Busy umount of /bind while FIFO fd opened via /bind is active -> BUSY, and state validates live! */
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6333, "/bind");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6334, "/bind");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Finding 1 & 7: MS_NOSUID suppresses setuid in vfs_spawn_commit_hidden (posix_spawn) & busy umount on staged exec_mount_id */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6340, "/src/suid_bin");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0755;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"\x7f" "ELF", 4);
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd;
+        req.grant = g;
+        req.count = 4;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, root_ep, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_CHMOD, 6341, "/src/suid_bin");
+        req.mode = MICROS_VFS_MODE_ISUID | 0755U;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = mount_wire_request(context, root_ep, 6342, "/src", "/bind", "", MICROS_VFS_MOUNT_BIND | MICROS_VFS_MOUNT_NOSUID, "");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        {
+            uint8_t sreq_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX] = {0};
+            size_t sreq_size = 0U;
+            const char *sargv[1] = {"suid_bin"};
+            const struct micros_spawn_descriptor_action sacts[3] = {
+                {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+                {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+                {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+            };
+            CHECK(micros_spawn_request_build(
+                sreq_bytes, sizeof(sreq_bytes),
+                "/bind/suid_bin", sargv, 1U, NULL, 0U, sacts, 3U, &sreq_size
+            ) == MICROS_SPAWN_REQUEST_BUILD_OK);
+            micros_grant_t sg = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->state.pm_endpoint, MICROS_GRANT_PERMISSION_READ,
+                sreq_bytes, sreq_size
+            );
+            struct micros_vfs_control_request ctrl = {
+                .version = MICROS_VFS_PROTOCOL_VERSION,
+                .command = MICROS_VFS_CONTROL_PREPARE_IMAGE,
+                .source = context->state.pm_endpoint,
+                .reply_token = 6343,
+                .lifecycle_token = 6343,
+                .semantic_pid = 99,
+                .parent_endpoint = root_ep,
+                .request_grant = sg,
+                .request_size = (uint32_t)sreq_size,
+            };
+            struct micros_vfs_control_result_action cact = {0};
+            CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+            CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, sg));
+            uint64_t img_tok = cact.image_token;
+            /* Finding 7: umount("/bind") while spawn has exec_mount_id on /bind MUST return BUSY! */
+            req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6344, "/bind");
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+
+            ctrl = (struct micros_vfs_control_request){
+                .version = MICROS_VFS_PROTOCOL_VERSION,
+                .command = MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS,
+                .source = context->state.pm_endpoint,
+                .reply_token = 6345,
+                .lifecycle_token = 6343,
+                .image_token = img_tok,
+                .semantic_pid = 99,
+            };
+            CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+            uint64_t desc_tok = cact.descriptor_token;
+
+            ctrl = (struct micros_vfs_control_request){
+                .version = MICROS_VFS_PROTOCOL_VERSION,
+                .command = MICROS_VFS_CONTROL_COMMIT_HIDDEN,
+                .source = context->state.pm_endpoint,
+                .reply_token = 6346,
+                .lifecycle_token = 6343,
+                .image_token = img_tok,
+                .descriptor_token = desc_tok,
+                .child_endpoint = jail_ep,
+            };
+            CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK
+                  && cact.image_token == 0U); /* Finding 1: S_ISUID suppressed by MS_NOSUID! */
+
+            ctrl.command = MICROS_VFS_CONTROL_REVERT_HIDDEN;
+            ctrl.reply_token = 6347;
+            CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+            ctrl.command = MICROS_VFS_CONTROL_ABORT_DESCRIPTORS;
+            ctrl.reply_token = 6348;
+            ctrl.child_endpoint = 0;
+            CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+            ctrl.command = MICROS_VFS_CONTROL_RELEASE_IMAGE;
+            ctrl.reply_token = 63481;
+            ctrl.descriptor_token = 0;
+            CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        }
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6349, "/bind");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Mount another tmpfs at /run and verify QUIESCE blocks MOUNT/UMOUNT and forces read-only */
+    req = mount_wire_request(context, root_ep, 6174, "tmpfs", "/run", "tmpfs", MICROS_VFS_MOUNT_NOSUID | MICROS_VFS_MOUNT_NOEXEC, "size=64k");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(context->state.dynamic_mount_count == 1U);
+    {
+        struct micros_vfs_control_request ctrl = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_QUIESCE,
+            .source = context->state.pm_endpoint,
+            .reply_token = 6175,
+        };
+        struct micros_vfs_control_result_action cact = {0};
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        /* Finding 11b: Quiescing forces dynamic mounts read-only (open + access W_OK) and blocks MOUNT/UMOUNT. */
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_OPEN, 6176, "/run/after_q");
+        req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+        req.mode = 0644;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_ACCESS, 6177, "/run");
+        req.mode = MICROS_VFS_W_OK;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        req = mount_wire_request(context, root_ep, 6178, "tmpfs", "/mnt", "tmpfs", 0U, "size=4k");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+        req = path_request(context, root_ep, MICROS_VFS_MESSAGE_UMOUNT, 6179, "/run");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    }
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -7028,5 +7821,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && issue8_ofd_clofork_getdents_fexec_test(context)
         && virtual_dev_and_procfs_test(context)
         && chroot_and_sticky_protections_test(context)
-        && rlimit_enforcement_and_proc_limits_test(context);
+        && rlimit_enforcement_and_proc_limits_test(context)
+        && dynamic_mounts_tmpfs_bind_and_security_test(context);
 }

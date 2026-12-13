@@ -127,6 +127,7 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
                 add_dir = []
                 add_elf = []
                 add_text = []
+                add_file = []
                 add_tree = [f"/usr/include={root}"]
 
             entries = generate_mfs_root_image._parse_extra_entries(_Args())

@@ -681,6 +681,115 @@ static uint64_t df_percent_ceil(uint64_t used, uint64_t avail)
     return pct > 100ULL ? 100ULL : pct;
 }
 
+static __attribute__((noinline)) int df_print_row(
+    const char *fs_name, const char *mounted_on, const char *stat_path, uint64_t unit
+)
+{
+    struct statvfs sv;
+
+    if (statvfs(stat_path, &sv) != 0) {
+        (void)fprintf(stderr, "df: %s: %s\n", stat_path, strerror(errno));
+        return 1;
+    }
+    uint64_t fr = sv.f_frsize != 0 ? (uint64_t)sv.f_frsize : (uint64_t)sv.f_bsize;
+    uint64_t total = df_scale_blocks((uint64_t)sv.f_blocks, fr, unit);
+    uint64_t used_raw = (sv.f_blocks >= sv.f_bfree) ? (uint64_t)(sv.f_blocks - sv.f_bfree) : 0ULL;
+    uint64_t used = df_scale_blocks(used_raw, fr, unit);
+    uint64_t avail = df_scale_blocks((uint64_t)sv.f_bavail, fr, unit);
+    uint64_t pct = df_percent_ceil(used, avail);
+    (void)printf("%s %llu %llu %llu %llu%% %s\n",
+        fs_name, (unsigned long long)total, (unsigned long long)used,
+        (unsigned long long)avail, (unsigned long long)pct, mounted_on);
+    return 0;
+}
+
+static __attribute__((noinline)) bool df_lookup_mount(
+    const char *path, char *fs_out, size_t fs_cap, char *mnt_out, size_t mnt_cap
+)
+{
+    struct stat pst;
+    FILE *fp;
+    char *line = NULL;
+    size_t cap = 0U;
+    bool found = false;
+    size_t best_len = 0U;
+
+    if (stat(path, &pst) != 0) {
+        return false;
+    }
+    fp = fopen("/proc/mounts", "r");
+    if (fp == NULL) {
+        return false;
+    }
+    while (bu_read_line(fp, &line, &cap, NULL) > 0) {
+        const char *p = line;
+        char src[128];
+        char tgt[128];
+        char fstype[32];
+        struct stat mst;
+
+        if (!bu_next_field(&p, src, sizeof(src))
+            || !bu_next_field(&p, tgt, sizeof(tgt))
+            || !bu_next_field(&p, fstype, sizeof(fstype))) {
+            continue;
+        }
+        if ((strcmp(fstype, "devfs") == 0 || strcmp(fstype, "proc") == 0)
+            && strcmp(path, tgt) != 0) {
+            continue;
+        }
+        if (stat(tgt, &mst) == 0 && mst.st_dev == pst.st_dev) {
+            size_t tlen = strlen(tgt);
+            if (!found || tlen >= best_len) {
+                (void)snprintf(fs_out, fs_cap, "%s", src);
+                (void)snprintf(mnt_out, mnt_cap, "%s", tgt);
+                best_len = tlen;
+                found = true;
+            }
+        }
+    }
+    free(line);
+    (void)fclose(fp);
+    return found;
+}
+
+static __attribute__((noinline)) int df_print_all_mounts(uint64_t unit)
+{
+    FILE *fp = fopen("/proc/mounts", "r");
+    int shown = 0;
+    int rc = 0;
+
+    if (fp != NULL) {
+        char *line = NULL;
+        size_t cap = 0U;
+        while (bu_read_line(fp, &line, &cap, NULL) > 0) {
+            const char *p = line;
+            char src[128];
+            char tgt[128];
+            char fstype[32];
+            if (!bu_next_field(&p, src, sizeof(src))
+                || !bu_next_field(&p, tgt, sizeof(tgt))
+                || !bu_next_field(&p, fstype, sizeof(fstype))) {
+                continue;
+            }
+            if (strcmp(fstype, "devfs") == 0 || strcmp(fstype, "proc") == 0) {
+                continue;
+            }
+            if (df_print_row(src, tgt, tgt, unit) != 0) {
+                rc = 1;
+            }
+            ++shown;
+        }
+        free(line);
+        (void)fclose(fp);
+    }
+    if (shown == 0) {
+        if (df_print_row("rootfs", "/", "/", unit) != 0) {
+            rc = 1;
+        }
+    }
+    return rc;
+}
+
 int bu_cmd_df(int argc, char **argv)
 {
     bool kb = false;
@@ -696,28 +805,25 @@ int bu_cmd_df(int argc, char **argv)
         ++i;
     }
     (void)printf("Filesystem %s Used Available Capacity Mounted on\n", kb ? "1024-blocks" : "512-blocks");
-    char *def_p[1] = {"/"};
     int np = argc - i;
-    char **paths = np > 0 ? argv + i : def_p;
-    if (np == 0) np = 1;
     int rc = 0;
     uint64_t unit = kb ? 1024ULL : 512ULL;
-    for (int k = 0; k < np; ++k) {
-        struct statvfs sv;
-        if (statvfs(paths[k], &sv) != 0) {
-            (void)fprintf(stderr, "df: %s: %s\n", paths[k], strerror(errno));
-            rc = 1;
-            continue;
+    if (np == 0) {
+        rc = df_print_all_mounts(unit);
+    } else {
+        for (int k = 0; k < np; ++k) {
+            char fs_buf[128];
+            char mnt_buf[128];
+            const char *fs_name = "rootfs";
+            const char *mnt_name = argv[i + k];
+            if (df_lookup_mount(argv[i + k], fs_buf, sizeof(fs_buf), mnt_buf, sizeof(mnt_buf))) {
+                fs_name = fs_buf;
+                mnt_name = mnt_buf;
+            }
+            if (df_print_row(fs_name, mnt_name, argv[i + k], unit) != 0) {
+                rc = 1;
+            }
         }
-        uint64_t fr = sv.f_frsize != 0 ? (uint64_t)sv.f_frsize : (uint64_t)sv.f_bsize;
-        uint64_t total = df_scale_blocks((uint64_t)sv.f_blocks, fr, unit);
-        uint64_t used_raw = (sv.f_blocks >= sv.f_bfree) ? (uint64_t)(sv.f_blocks - sv.f_bfree) : 0ULL;
-        uint64_t used = df_scale_blocks(used_raw, fr, unit);
-        uint64_t avail = df_scale_blocks((uint64_t)sv.f_bavail, fr, unit);
-        uint64_t pct = df_percent_ceil(used, avail);
-        (void)printf("rootfs %llu %llu %llu %llu%% %s\n",
-            (unsigned long long)total, (unsigned long long)used,
-            (unsigned long long)avail, (unsigned long long)pct, paths[k]);
     }
     (void)fflush(stdout);
     return rc;

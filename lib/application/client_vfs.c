@@ -350,6 +350,82 @@ enum micros_application_client_error micros_application_chroot(
     return path_call_at(client, false, 0, path, MICROS_VFS_MESSAGE_CHROOT, 0, 0, 0, result);
 }
 
+static bool copy_wire_field(const char *src, char *dst, size_t cap, uint32_t *len_out)
+{
+    size_t len = 0;
+
+    if (src == NULL) {
+        *len_out = 0;
+        return true;
+    }
+    while (src[len] != '\0') {
+        if (len + 1 >= cap) {
+            return false;
+        }
+        dst[len] = src[len];
+        ++len;
+    }
+    dst[len] = '\0';
+    *len_out = (uint32_t)len;
+    return true;
+}
+
+enum micros_application_client_error micros_application_mount(
+    struct micros_application_client *client,
+    const char *source,
+    const char *target,
+    const char *fstype,
+    uint32_t flags,
+    const char *options,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_vfs_mount_wire wire;
+    struct micros_ipc_message message;
+    enum micros_application_client_error error;
+
+    if (client == NULL || target == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    if ((flags & ~MICROS_VFS_MOUNT_DEFINED_MASK) != 0U) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&wire, sizeof(wire));
+    wire.flags = flags;
+    if (
+        !copy_wire_field(fstype, wire.fstype, sizeof(wire.fstype), &wire.fstype_len)
+        || !copy_wire_field(source, wire.source, sizeof(wire.source), &wire.source_len)
+        || !copy_wire_field(target, wire.target, sizeof(wire.target), &wire.target_len)
+        || !copy_wire_field(options, wire.options, sizeof(wire.options), &wire.options_len)
+        || wire.target_len == 0
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_copy(client->page, &wire, sizeof(wire));
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_MOUNT;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[12], (uint32_t)sizeof(wire));
+    error = application_client_vfs_grant_call(
+        client, &message, 8, 0, sizeof(wire), MICROS_GRANT_PERMISSION_READ, result
+    );
+    application_client_clear(client->page, sizeof(wire));
+    return error;
+}
+
+enum micros_application_client_error micros_application_umount(
+    struct micros_application_client *client,
+    const char *target,
+    uint32_t flags,
+    struct micros_application_vfs_result *result
+)
+{
+    if (flags != 0U) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return path_call_at(client, false, 0, target, MICROS_VFS_MESSAGE_UMOUNT, 0, 0, 0, result);
+}
+
 enum micros_application_client_error micros_application_mkfifoat(
     struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
     const char *path, uint32_t mode, struct micros_application_vfs_result *result
@@ -1397,7 +1473,7 @@ enum micros_application_client_error micros_application_map_auth_pin(
     if (
         result == NULL
         || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
-        || (flags & ~(MICROS_VFS_MAP_IO_AUTH_SHARED | MICROS_VFS_MAP_IO_AUTH_WRITE)) != 0
+        || (flags & ~MICROS_VFS_MAP_IO_AUTH_DEFINED_MASK) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }

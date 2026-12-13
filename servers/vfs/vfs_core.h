@@ -36,6 +36,13 @@ enum {
     MICROS_VFS_SOCKET_DGRAM_MAX = 8,
     MICROS_VFS_SOCKET_RIGHTS_MAX = 8,
     MICROS_VFS_SOCKET_BACKLOG_MAX = 8,
+    MICROS_VFS_MOUNT_CAPACITY = 8,
+    MICROS_VFS_TMPFS_CAPACITY = 4,
+    MICROS_VFS_TMPFS_INODE_CAPACITY = 64,
+    MICROS_VFS_TMPFS_DIRENT_CAPACITY = 128,
+    MICROS_VFS_TMPFS_BLOCK_CAPACITY = 64,
+    MICROS_VFS_TMPFS_DIRECT_BLOCKS = 32,
+    MICROS_VFS_TMPFS_DEFAULT_BYTES = 65536,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #define MICROS_VFS_TEST_MESSAGE_DRAIN UINT32_C(0x0004ff01)
@@ -221,8 +228,82 @@ enum micros_vfs_waiter_kind {
     MICROS_VFS_WAITER_SOCKET = 6,
 };
 
+#define MICROS_VFS_TMPFS_NODE_TAG UINT64_C(0x8000000000000000)
+
 #define MICROS_VFS_MAP_PIN_WRITABLE UINT16_C(0x8000)
-#define MICROS_VFS_MAP_PIN_VNODE_MASK UINT16_C(0x7fff)
+#define MICROS_VFS_MAP_PIN_MOUNT_SHIFT 12U
+#define MICROS_VFS_MAP_PIN_MOUNT_MASK UINT16_C(0x7000)
+#define MICROS_VFS_MAP_PIN_VNODE_MASK UINT16_C(0x0fff)
+
+enum micros_vfs_mount_kind {
+    MICROS_VFS_MOUNT_KIND_FREE = 0,
+    MICROS_VFS_MOUNT_KIND_ROOT = 1,
+    MICROS_VFS_MOUNT_KIND_TMPFS = 2,
+    MICROS_VFS_MOUNT_KIND_BIND = 3,
+};
+
+struct micros_vfs_mount {
+    uint8_t kind;
+    uint8_t parent_mount_id;
+    uint8_t tmpfs_slot;
+    uint8_t source_mount_id;
+    uint32_t flags;
+    uint64_t mountpoint_node;
+    uint64_t root_node;
+    uint16_t mountpoint_vnode;
+    uint16_t root_vnode;
+    uint32_t max_bytes;
+    char source[32];
+    char target[64];
+};
+
+_Static_assert(sizeof(struct micros_vfs_mount) == 128, "mount entry stays bounded");
+
+struct micros_vfs_tmpfs_instance {
+    uint8_t in_use;
+    uint8_t mount_id;
+    uint16_t root_ino;
+    uint16_t used_blocks;
+    uint16_t max_blocks;
+    uint16_t used_inodes;
+    uint16_t reserved;
+    uint32_t generation_counter;
+};
+
+struct micros_vfs_tmpfs_inode {
+    uint64_t size;
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
+    uint64_t ctime_ns;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t generation;
+    uint16_t nlink;
+    uint16_t open_refs;
+    uint16_t parent_ino;
+    uint8_t in_use;
+    uint8_t fs_slot;
+    uint8_t blocks[MICROS_VFS_TMPFS_DIRECT_BLOCKS];
+};
+
+struct micros_vfs_tmpfs_dirent {
+    uint16_t parent_ino;
+    uint16_t child_ino;
+    uint8_t in_use;
+    uint8_t fs_slot;
+    uint8_t name_len;
+    uint8_t reserved;
+    uint8_t name[MICROS_VFS_NAME_MAX];
+};
+
+struct micros_vfs_tmpfs_state {
+    struct micros_vfs_tmpfs_instance instances[MICROS_VFS_TMPFS_CAPACITY];
+    struct micros_vfs_tmpfs_inode inodes[MICROS_VFS_TMPFS_INODE_CAPACITY];
+    struct micros_vfs_tmpfs_dirent dirents[MICROS_VFS_TMPFS_DIRENT_CAPACITY];
+    uint8_t block_used[MICROS_VFS_TMPFS_BLOCK_CAPACITY];
+    _Alignas(4096) uint8_t data_blocks[MICROS_VFS_TMPFS_BLOCK_CAPACITY][MICROS_VFS_TRANSFER_MAX];
+};
 
 struct micros_vfs_process_record {
     enum micros_vfs_process_state state;
@@ -245,7 +326,9 @@ struct micros_vfs_process_record {
     uint32_t rgid;
     uint32_t egid;
     uint32_t umask;
-    uint32_t cred_reserved;
+    uint8_t root_mount_id;
+    uint8_t cwd_mount_id;
+    uint16_t cred_reserved;
     uint32_t groups[MICROS_CRED_GROUPS_MAX];
 };
 
@@ -270,6 +353,7 @@ struct micros_vfs_open_file {
                 uint16_t pty;
                 uint16_t socket;
                 uint16_t special;
+                uint16_t mount_id;
             };
         };
         micros_endpoint_t proc_endpoint;
@@ -278,7 +362,10 @@ struct micros_vfs_open_file {
     uint16_t access;
     uint8_t state;
     uint8_t kind;
-    uint8_t virt_subkind;
+    union {
+        uint8_t virt_subkind;
+        uint8_t pipe_mount_id;
+    };
     uint8_t virt_flags;
 };
 
@@ -327,12 +414,14 @@ struct micros_vfs_spawn_transaction {
     enum micros_vfs_spawn_phase phase;
     bool trusted_init;
     uint8_t descriptor_action_count;
-    uint8_t reserved0[2];
+    uint8_t child_root_mount_id;
+    uint8_t child_cwd_mount_id;
     micros_endpoint_t parent_endpoint;
     uint32_t request_size;
     uint32_t executable_size;
     uint16_t executable_vnode;
-    uint16_t reserved1;
+    uint8_t exec_mount_id;
+    uint8_t reserved1;
     micros_grant_t executable_grant;
     micros_grant_t request_grant;
     uint64_t pm_spawn_token;
@@ -608,6 +697,7 @@ struct micros_vfs_state {
     bool mfs_root;
     bool console_tostop;
     uint8_t poll_waiter_count;
+    uint8_t dynamic_mount_count;
     uint8_t reserved;
     uint64_t next_tty_request_id;
     uint64_t last_image_token;
@@ -620,7 +710,7 @@ struct micros_vfs_state {
     bool csprng_seeded;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
-    uint8_t socket_reserved0;
+    uint8_t indirect_mount_mask;
     uint16_t socket_reserved[2];
     enum micros_vfs_page_owner client_page_owner;
     enum micros_vfs_page_owner backend_page_owner;
@@ -641,6 +731,8 @@ struct micros_vfs_state {
     struct micros_vfs_pty ptys[MICROS_VFS_PTY_CAPACITY];
     struct micros_vfs_flock_entry locks[MICROS_VFS_LOCK_CAPACITY];
     struct micros_vfs_socket sockets[MICROS_VFS_SOCKET_CAPACITY];
+    struct micros_vfs_mount mounts[MICROS_VFS_MOUNT_CAPACITY];
+    struct micros_vfs_tmpfs_state tmpfs;
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t
@@ -740,6 +832,7 @@ struct micros_vfs_ramfs_request {
     uint32_t length;
     uint32_t count;
     const uint8_t *path; /* VFS-owned lookup bytes for component lookup. */
+    uint8_t *direct_buf; /* Direct VFS buffer for in-memory tmpfs I/O without kernel grants. */
     uint64_t file_size; /* Cached vnode size for MFS transfers. */
     bool lookup_final_symlink; /* Terminal existence check, without traversal. */
 };

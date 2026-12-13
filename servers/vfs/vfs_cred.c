@@ -138,8 +138,7 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
         *result = MICROS_VFS_RESULT_OK;
         return MICROS_VFS_CORE_OK;
     }
-    if (io == NULL || io->ramfs_call == NULL
-        || io->ramfs_call(io->context, &req, &resp) != MICROS_VFS_BACKEND_OK) {
+    if (vfs_backend_call(state, io, &req, &resp) != MICROS_VFS_BACKEND_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (resp.result != MICROS_RAMFS_RESULT_OK) {
@@ -191,6 +190,7 @@ static bool cred_resolve_fd_vnode(
     size_t process_slot,
     uint32_t descriptor,
     const struct micros_vfs_vnode **vnode_out,
+    uint8_t *mount_id_out,
     enum micros_vfs_result *result
 )
 {
@@ -198,6 +198,9 @@ static bool cred_resolve_fd_vnode(
     struct micros_vfs_open_file *open_file;
 
     *vnode_out = NULL;
+    if (mount_id_out != NULL) {
+        *mount_id_out = 0U;
+    }
     *result = vfs_resolve_descriptor(
         (struct micros_vfs_state *)state, process_slot, descriptor, &open_slot, &open_file
     );
@@ -206,6 +209,9 @@ static bool cred_resolve_fd_vnode(
     }
     if (open_file->kind == MICROS_VFS_OBJECT_RAMFS) {
         *vnode_out = &state->vnodes[open_file->vnode - 1];
+        if (mount_id_out != NULL) {
+            *mount_id_out = (uint8_t)open_file->mount_id;
+        }
         return true;
     }
     if (open_file->kind == MICROS_VFS_OBJECT_PIPE) {
@@ -213,6 +219,9 @@ static bool cred_resolve_fd_vnode(
 
         if (pipe->vnode != 0) {
             *vnode_out = &state->vnodes[pipe->vnode - 1];
+            if (mount_id_out != NULL) {
+                *mount_id_out = open_file->pipe_mount_id;
+            }
             return true;
         }
     }
@@ -261,6 +270,7 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
     uint32_t target_gid = 0;
     uint32_t new_mode;
     bool release_node = false;
+    uint8_t target_mid = 0U;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error = MICROS_VFS_CORE_OK;
 
@@ -284,7 +294,7 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
     if (by_fd) {
         const struct micros_vfs_vnode *vnode = NULL;
 
-        if (!cred_resolve_fd_vnode(state, process_slot, request->descriptor, &vnode, &result)) {
+        if (!cred_resolve_fd_vnode(state, process_slot, request->descriptor, &vnode, &target_mid, &result)) {
             vfs_prepare_result(request, result, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -301,11 +311,11 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
             }
             return error;
         }
-        error = vfs_namespace_lookup_path_at(
+        error = vfs_namespace_lookup_path_ex(
             state, proc, state->client_page, request->path_length,
             (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
             false, (request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0, NULL, io, &resp,
-            &result
+            &result, &target_mid
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
@@ -315,7 +325,7 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
             return error;
         }
         if ((request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0 && vfs_mode_is_symlink(resp.mode)) {
-            if (vfs_putnode(io, resp.node, 1) != MICROS_VFS_CORE_OK) {
+            if (vfs_putnode(state, io, resp.node, 1) != MICROS_VFS_CORE_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
@@ -326,7 +336,9 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
         target_gid = (uint32_t)(resp.position >> 32);
         release_node = true;
     }
-    if (proc->euid != MICROS_CRED_UID_ROOT && proc->euid != target_uid) {
+    if (vfs_mount_is_readonly(state, target_mid)) {
+        result = MICROS_VFS_RESULT_READ_ONLY;
+    } else if (proc->euid != MICROS_CRED_UID_ROOT && proc->euid != target_uid) {
         result = MICROS_VFS_RESULT_ACCESS;
     } else {
         new_mode = request->mode & MICROS_VFS_MODE_PERMISSIONS;
@@ -341,7 +353,7 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
             state, target_node, MICROS_RAMFS_SETATTR_MODE, new_mode, 0, 0, io, &result
         );
     }
-    if (release_node && vfs_putnode(io, target_node, 1) != MICROS_VFS_CORE_OK) {
+    if (release_node && vfs_putnode(state, io, target_node, 1) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (error != MICROS_VFS_CORE_OK) {
@@ -372,6 +384,7 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
     uint32_t mask = 0;
     uint32_t new_mode_bits = 0;
     bool release_node = false;
+    uint8_t target_mid = 0U;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error = MICROS_VFS_CORE_OK;
 
@@ -421,7 +434,7 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
             vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (!cred_resolve_fd_vnode(state, process_slot, request->descriptor, &vnode, &result)) {
+        if (!cred_resolve_fd_vnode(state, process_slot, request->descriptor, &vnode, &target_mid, &result)) {
             vfs_prepare_result(request, result, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -439,11 +452,11 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
             }
             return error;
         }
-        error = vfs_namespace_lookup_path_at(
+        error = vfs_namespace_lookup_path_ex(
             state, proc, state->client_page, request->path_length,
             (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
             false, (request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0, NULL, io, &resp,
-            &result
+            &result, &target_mid
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
@@ -460,7 +473,9 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
     }
     new_uid = req_uid == MICROS_CRED_NO_CHANGE ? cur_uid : req_uid;
     new_gid = req_gid == MICROS_CRED_NO_CHANGE ? cur_gid : req_gid;
-    if (proc->euid != MICROS_CRED_UID_ROOT) {
+    if (vfs_mount_is_readonly(state, target_mid)) {
+        result = MICROS_VFS_RESULT_READ_ONLY;
+    } else if (proc->euid != MICROS_CRED_UID_ROOT) {
         if (
             proc->euid != cur_uid
             || new_uid != cur_uid
@@ -489,7 +504,7 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
             state, target_node, mask, new_mode_bits, new_uid, new_gid, io, &result
         );
     }
-    if (release_node && vfs_putnode(io, target_node, 1) != MICROS_VFS_CORE_OK) {
+    if (release_node && vfs_putnode(state, io, target_node, 1) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (error != MICROS_VFS_CORE_OK) {
@@ -556,11 +571,12 @@ enum micros_vfs_core_error vfs_cred_handle_access(
         vfs_prepare_result(request, result, action);
         return MICROS_VFS_CORE_OK;
     }
-    error = vfs_namespace_lookup_path_at(
+    uint8_t access_mid = 0U;
+    error = vfs_namespace_lookup_path_ex(
         state, proc, state->client_page, request->path_length,
         (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
         use_real, false, NULL, io, &resp,
-        &result
+        &result, &access_mid
     );
     state->client_page_owner = MICROS_VFS_PAGE_FREE;
     if (error != MICROS_VFS_CORE_OK) {
@@ -570,10 +586,15 @@ enum micros_vfs_core_error vfs_cred_handle_access(
         uint32_t uid = (uint32_t)resp.position;
         uint32_t gid = (uint32_t)(resp.position >> 32);
 
-        if (vfs_putnode(io, resp.node, 1) != MICROS_VFS_CORE_OK) {
+        if (vfs_putnode(state, io, resp.node, 1) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (!vfs_cred_check_permission(proc, resp.mode, uid, gid, want, use_real)) {
+        if ((want & MICROS_VFS_W_OK) != 0U && vfs_mount_is_readonly(state, access_mid)) {
+            result = MICROS_VFS_RESULT_READ_ONLY;
+        } else if ((want & MICROS_VFS_X_OK) != 0U && !vfs_mode_is_directory(resp.mode)
+                   && vfs_mount_is_noexec(state, access_mid)) {
+            result = MICROS_VFS_RESULT_ACCESS;
+        } else if (!vfs_cred_check_permission(proc, resp.mode, uid, gid, want, use_real)) {
             result = MICROS_VFS_RESULT_ACCESS;
         }
     }
@@ -700,6 +721,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
     uint32_t target_gid = 0;
     bool has_backend_node = false;
     bool release_node = false;
+    uint8_t target_mid = 0U;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error = MICROS_VFS_CORE_OK;
 
@@ -751,6 +773,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             target_mode = vnode->mode;
             target_uid = vnode->uid;
             target_gid = vnode->gid;
+            target_mid = (uint8_t)open_file->mount_id;
             has_backend_node = true;
             break;
         }
@@ -764,6 +787,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
                 target_mode = vnode->mode;
                 target_uid = vnode->uid;
                 target_gid = vnode->gid;
+                target_mid = open_file->pipe_mount_id;
                 has_backend_node = true;
             } else {
                 target_mode = MICROS_VFS_MODE_FIFO | 0600;
@@ -900,11 +924,11 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             target_uid = probe.uid;
             target_gid = probe.gid;
         } else {
-            error = vfs_namespace_lookup_path_at(
+            error = vfs_namespace_lookup_path_ex(
                 state, proc, state->client_page, request->path_length,
                 (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
                 false, (request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0, NULL, io, &resp,
-                &result
+                &result, &target_mid
             );
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
@@ -921,7 +945,11 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             release_node = true;
         }
     }
-    result = utimens_check_permission(proc, target_mode, target_uid, target_gid, tf);
+    if (has_backend_node && tf != 0 && vfs_mount_is_readonly(state, target_mid)) {
+        result = MICROS_VFS_RESULT_READ_ONLY;
+    } else {
+        result = utimens_check_permission(proc, target_mode, target_uid, target_gid, tf);
+    }
     if (result == MICROS_VFS_RESULT_OK && has_backend_node) {
         uint32_t mask = utimens_attr_mask(tf);
 
@@ -943,7 +971,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             }
         }
     }
-    if (release_node && vfs_putnode(io, target_node, 1) != MICROS_VFS_CORE_OK) {
+    if (release_node && vfs_putnode(state, io, target_node, 1) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (error != MICROS_VFS_CORE_OK) {

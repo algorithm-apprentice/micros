@@ -122,6 +122,7 @@ static const char *__attribute__((noinline)) probe_text(char *out)
         char *av[] = {"/bin/butils", "paste", "-d", ":", "/etc/bu_f1", "/etc/bu_f2", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "1 alpha:2 TWO\n2 beta:\n") != 0) return "paste";
     }
+    (void)unlink("/etc/bu_f2");
     {
         char *av[] = {"/bin/butils", "fold", "-s", "-w", "7", NULL};
         if (run_cmd(av, "hello world!\n", 13U, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "hello \nworld!\n") != 0) return "fold";
@@ -131,6 +132,8 @@ static const char *__attribute__((noinline)) probe_text(char *out)
         struct stat st;
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || stat("/etc/bu_spab", &st) != 0) return "split";
     }
+    (void)unlink("/etc/bu_spaa");
+    (void)unlink("/etc/bu_spab");
     {
         char *av1[] = {"/bin/butils", "expand", "-t", "4", NULL};
         if (run_cmd(av1, "a\tb\n", 4U, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "a   b\n") != 0) return "expand";
@@ -204,8 +207,11 @@ static bool parse_df_row(const char *out, unsigned long long *tot, unsigned long
     const char *p = strchr(out, '\n');
     char *e = NULL;
 
-    if (p == NULL || strncmp(p + 1, "rootfs ", 7U) != 0) return false;
-    p += 8;
+    if (p == NULL) return false;
+    ++p;
+    while (*p != '\0' && *p != ' ' && *p != '\n') ++p;
+    if (*p != ' ') return false;
+    ++p;
     *tot = strtoull(p, &e, 10);
     if (e == p || *e != ' ') return false;
     p = e + 1;
@@ -325,6 +331,7 @@ static const char *__attribute__((noinline)) probe_sys(char *out)
         char *av[] = {"/bin/butils", "realpath", "/etc/bu_lnk", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "/etc/bu_f1\n") != 0) return "realpath";
     }
+    (void)unlink("/etc/bu_lnk");
     {
         char *av[] = {"/bin/butils", "file", "-b", "/etc/bu_f1", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "ASCII text\n") != 0) return "file";
@@ -333,6 +340,7 @@ static const char *__attribute__((noinline)) probe_sys(char *out)
         char *av[] = {"/bin/butils", "mkfifo", "/etc/bu_fifo", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return "mkfifo";
     }
+    (void)unlink("/etc/bu_fifo");
     {
         char *av[] = {"/bin/butils", "pathchk", "-p", "-P", "ok_file.txt", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return "pathchk";

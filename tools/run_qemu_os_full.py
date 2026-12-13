@@ -105,7 +105,7 @@ def run_boot(args, disk, *, boot_number):
                 "httpget http://peer.micros.test/hello",
                 ("hello from micros",),
             ),
-            ("find /usr/include -type f | wc -l", ("80",)),
+            ("find /usr/include -type f | wc -l", ("81",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -533,12 +533,48 @@ def run_boot(args, disk, *, boot_number):
                 "mdb -b -ex regs -ex bt -ex disas /bin/sh /tmp/core | awk '/Core dump loaded:/{c=1} /sepc/{r=1} /#0 /{b=1} END{print \"CORE1=\" c r b}' && rm /tmp/core",
                 ("CORE1=111",),
             ),
+            (
+                "mount | grep -q 'tmpfs on /run type tmpfs' && df -k | grep -q 'tmpfs 64 ' && echo MNT1_AUTO_OK",
+                ("MNT1_AUTO_OK",),
+            ),
+            (
+                "mount -t tmpfs -o size=8k,noexec,nosuid tmpfs /mnt && ( cd /mnt && pwd ) && dd if=/dev/zero of=/mnt/a bs=4096 count=2 2>/dev/null && echo MNT1_TMP_OK",
+                ("/mnt", "MNT1_TMP_OK"),
+            ),
+            (
+                "dd if=/dev/zero of=/mnt/b bs=4096 count=1 2>/dev/null || echo MNT1_Q_OK",
+                ("MNT1_Q_OK",),
+            ),
+            (
+                "rm /mnt/a && printf '#!/bin/sh\\necho OK_EX\\n' > /mnt/t && chmod 0755 /mnt/t && ( /mnt/t 2>/dev/null || echo MNT1_NX_OK ) && mount -o remount,exec /mnt && /mnt/t",
+                ("MNT1_NX_OK", "OK_EX"),
+            ),
+            (
+                "ln /mnt/t /tmp/xdev 2>/dev/null || ( mount -o remount,ro /mnt && ( touch /mnt/ro 2>/dev/null || echo MNT1_RO_OK ) )",
+                ("MNT1_RO_OK",),
+            ),
+            (
+                "( cd /mnt && ( umount /mnt 2>/dev/null || echo MNT1_BSY_OK ) ) && umount /mnt && echo MNT1_UM_OK",
+                ("MNT1_BSY_OK", "MNT1_UM_OK"),
+            ),
+            (
+                "mount --bind -r /etc /mnt && test -r /mnt/fstab && ( touch /mnt/nope 2>/dev/null || echo MNT1_BND_OK ) && umount /mnt",
+                ("MNT1_BND_OK",),
+            ),
+            (
+                "su alice -c 'mount -t tmpfs tmpfs /mnt 2>/dev/null || echo MNT1_PRM_OK'",
+                ("MNT1_PRM_OK",),
+            ),
+            (
+                "echo VOLATILE > /run/boot1.flag && cat /run/boot1.flag && umount /run && echo MNT1_RUN_UM_OK",
+                ("VOLATILE", "MNT1_RUN_UM_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("162",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "341 3 RUN ps")),
+            ("ls /bin | wc -l", ("164",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "374 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -574,7 +610,7 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
-            ("find /usr/include/sys -type f | wc -l", ("22",)),
+            ("find /usr/include/sys -type f | wc -l", ("23",)),
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("test -c /dev/zero && test -c /dev/full && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -647,6 +683,7 @@ def run_boot(args, disk, *, boot_number):
                 "find /etc -type f | sort",
                 (
                     "/etc/.pwd.lock",
+                    "/etc/fstab",
                     "/etc/group",
                     "/etc/hostname",
                     "/etc/motd",
@@ -935,12 +972,60 @@ def run_boot(args, disk, *, boot_number):
                 "mdb -b -ex regs -ex bt -ex 'x/1xg $sp' /bin/sh /tmp/core | awk '/Core dump loaded:/{c=1} /sepc/{r=1} /#0 /{b=1} END{print \"CORE2=\" c r b}' && rm /tmp/core",
                 ("CORE2=111",),
             ),
+            (
+                "test ! -e /run/boot1.flag && mount | grep -q 'tmpfs on /run type tmpfs' && df -k /run | grep -q 'tmpfs 64 ' && echo MNT2_VOL_OK",
+                ("MNT2_VOL_OK",),
+            ),
+            (
+                "{ echo '#include <sys/mount.h>'; echo '#include <sys/mman.h>'; echo '#include <fcntl.h>'; echo '#include <errno.h>'; echo '#include <stdio.h>'; echo '#include <unistd.h>'; } > /tmp/mt.c && echo MT_H",
+                ("MT_H",),
+            ),
+            (
+                'echo \'int main(void){int a=mount("tmpfs","/mnt","tmpfs",MS_NOEXEC,"size=8k");int fd=open("/mnt/f",O_RDWR|O_CREAT,0755);write(fd,"abcd",4);\' >> /tmp/mt.c && echo MT_B1',
+                ("MT_B1",),
+            ),
+            (
+                'echo \'void *p=mmap(0,4096,PROT_READ|PROT_EXEC,MAP_PRIVATE,fd,0);int e1=errno;close(fd);int b=mount("","/mnt","",MS_REMOUNT|MS_RDONLY,0);\' >> /tmp/mt.c && echo MT_B2',
+                ("MT_B2",),
+            ),
+            (
+                'echo \'int e2=(open("/mnt/g",O_WRONLY|O_CREAT,0644)<0)?errno:0;int c=umount("/mnt");printf("MT_C=%d %d %d %d %d\\n",a,p==MAP_FAILED&&e1==EACCES,b,e2==EROFS,c);return 0;}\' >> /tmp/mt.c && echo MT_B3',
+                ("MT_B3",),
+            ),
+            (
+                "cc /tmp/mt.c -o /tmp/mt && /tmp/mt && rm /tmp/mt.c /tmp/mt",
+                ("MT_C=0 1 0 1 0",),
+            ),
+            (
+                "mount -a && mount --bind -r /persist /mnt && cmp /persist/out.txt /mnt/out.txt && ( rm /mnt/out.txt 2>/dev/null || echo MNT2_RO_OK ) && umount /mnt",
+                ("MNT2_RO_OK",),
+            ),
+            (
+                "mount -o remount,nodev / && { cat /dev/null 2>/tmp/ndv.e || echo MNT2_NDV_OK; } && mount -o remount,dev / && cat /dev/null && rm /tmp/ndv.e",
+                ("MNT2_NDV_OK",),
+            ),
+            (
+                "umount / 2>/dev/null || echo MNT2_UMR_OK",
+                ("MNT2_UMR_OK",),
+            ),
+            (
+                "mount -t tmpfs -o size=16k tmpfs /mnt && mkdir /mnt/data && mount --bind -r /persist /mnt/data && df -k | grep -q '/mnt/data' && echo MNT2_NEST_OK",
+                ("MNT2_NEST_OK",),
+            ),
+            (
+                "{ umount /mnt 2>/dev/null || echo MNT2_CHLD_OK; } && { rmdir /mnt 2>/dev/null || echo MNT2_MP_OK; } && umount /mnt/data && rmdir /mnt/data && umount /mnt && echo MNT2_NEST_UM_OK",
+                ("MNT2_CHLD_OK", "MNT2_MP_OK", "MNT2_NEST_UM_OK"),
+            ),
+            (
+                "su alice -c 'umount /run 2>/dev/null || echo MNT2_PRM_OK' && umount /run && echo MNT2_RUN_UM_OK",
+                ("MNT2_PRM_OK", "MNT2_RUN_UM_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("162",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "341 3 RUN ps")),
+            ("ls /bin | wc -l", ("164",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "374 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

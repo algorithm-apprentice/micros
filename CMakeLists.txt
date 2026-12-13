@@ -818,6 +818,8 @@ set(
     servers/vfs/vfs_state.c
     servers/vfs/vfs_ownership.c
     servers/vfs/vfs_transfer.c
+    servers/vfs/vfs_tmpfs.c
+    servers/vfs/vfs_mount.c
     servers/vfs/vfs_namespace.c
     servers/vfs/vfs_io.c
     servers/vfs/vfs_descriptor.c
@@ -3596,6 +3598,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_base_utils/bu_text.c
         user/posix_base_utils/bu_fmt.c
         user/posix_base_utils/bu_sys.c
+        user/posix_base_utils/bu_mount.c
     )
     target_compile_definitions(posix_base_utils_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
@@ -4872,11 +4875,13 @@ if(
                 user/posix_base_utils/bu_text.c
                 user/posix_base_utils/bu_fmt.c
                 user/posix_base_utils/bu_sys.c
+                user/posix_base_utils/bu_mount.c
             )
             target_compile_options(micros_posix_base_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
         endif()
         if(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
             micros_discard_local_symbols(micros_init)
+            micros_discard_local_symbols(micros_shell)
             micros_add_posix_application(
                 micros_posix_base_utils_probe
                 butilstest
@@ -5232,8 +5237,10 @@ if(
                     --add-dir /etc/ssh
                     --add-dir /etc/ssl
                     --add-dir /home
+                    --add-dir /mnt
                     --add-dir /proc
                     --add-dir /persist
+                    --add-dir /run
                     --add-dir /tmp
                     --add-dir /usr/bin
                     --add-dir /var/log
@@ -5248,6 +5255,7 @@ if(
                     --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"
                     --add-text "/etc/group=root:x:0:root\\n"
                     --add-text "/etc/hostname=micros\\n"
+                    --add-text "/etc/fstab=# device mountpoint fstype options dump pass\\nmfs / mfs rw 0 0\\nproc /proc proc ro 0 0\\ndevfs /dev devfs rw 0 0\\ntmpfs /run tmpfs size=64k,nosuid,nodev,noexec 0 0\\n"
                     --add-text "/etc/syslog.conf=auth,authpriv.* /var/log/auth.log\\ncron.* /var/log/cron.log\\n*.* /var/log/messages\\n"
                     --add-text "/etc/profile=export PATH=/bin:/sbin:/usr/bin\\nexport HOME=/\\nexport TERM=vt100\\n"
                     --add-file "/etc/rc=${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc"
@@ -5291,7 +5299,7 @@ if(
                     --set-mode "/bin/autils=4755"
                     --add-hardlinks "/bin/putils=/bin/mkdir,/bin/rmdir,/bin/rm,/bin/cp,/bin/mv,/bin/ln,/bin/touch,/bin/chmod,/bin/ls,/bin/cat,/bin/wc,/bin/head,/bin/tail,/bin/grep,/bin/sort,/bin/uniq,/bin/cut,/bin/tr,/bin/tee,/bin/cmp,/bin/basename,/bin/dirname,/bin/id,/bin/env,/bin/sleep,/bin/echo,/bin/pwd,/bin/true,/bin/false,/bin/uptime"
                     --add-hardlinks "/bin/xutils=/bin/sed,/bin/awk,/bin/find,/bin/xargs,/bin/diff,/bin/pax"
-                    --add-hardlinks "/bin/butils=/bin/comm,/bin/join,/bin/paste,/bin/fold,/bin/split,/bin/expand,/bin/unexpand,/bin/pr,/bin/tsort,/bin/patch,/bin/cksum,/bin/od,/bin/dd,/bin/iconv,/bin/printf,/bin/expr,/bin/date,/bin/test,/bin/chown,/bin/chgrp,/bin/uname,/bin/tty,/bin/stty,/bin/nohup,/bin/nice,/bin/renice,/bin/timeout,/bin/kill,/bin/df,/bin/du,/bin/getconf,/bin/realpath,/bin/readlink,/bin/file,/bin/locale,/bin/localedef,/bin/logname,/bin/logger,/bin/mkfifo,/bin/pathchk,/bin/tabs,/bin/tput,/bin/time,/bin/who,/bin/newgrp,/bin/lp,/bin/mailx"
+                    --add-hardlinks "/bin/butils=/bin/comm,/bin/join,/bin/paste,/bin/fold,/bin/split,/bin/expand,/bin/unexpand,/bin/pr,/bin/tsort,/bin/patch,/bin/cksum,/bin/od,/bin/dd,/bin/iconv,/bin/printf,/bin/expr,/bin/date,/bin/test,/bin/chown,/bin/chgrp,/bin/uname,/bin/tty,/bin/stty,/bin/nohup,/bin/nice,/bin/renice,/bin/timeout,/bin/kill,/bin/df,/bin/du,/bin/getconf,/bin/realpath,/bin/readlink,/bin/file,/bin/locale,/bin/localedef,/bin/logname,/bin/logger,/bin/mkfifo,/bin/pathchk,/bin/tabs,/bin/tput,/bin/time,/bin/who,/bin/newgrp,/bin/lp,/bin/mailx,/bin/mount,/bin/umount"
                     --add-hardlinks "/bin/lutils=/bin/ed,/bin/bc,/bin/m4,/bin/gencat,/bin/msgfmt,/bin/xgettext,/bin/gettext,/bin/ngettext"
                     --add-hardlinks "/bin/dutils=/bin/make,/bin/vi,/bin/ex"
                 )
@@ -5866,7 +5874,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                240
+                336
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

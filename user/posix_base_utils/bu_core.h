@@ -7,6 +7,7 @@
 
 const char *bu_basename_ptr(const char *path);
 int bu_read_line(FILE *fp, char **buf_io, size_t *cap_io, size_t *len_out);
+bool bu_next_field(const char **p_io, char *out, size_t cap);
 bool bu_parse_long(const char *s, long *out);
 bool bu_parse_size_suffix(const char *s, size_t *out);
 
@@ -62,5 +63,20 @@ int bu_cmd_who(int argc, char **argv);
 int bu_cmd_newgrp(int argc, char **argv);
 int bu_cmd_lp(int argc, char **argv);
 int bu_cmd_mailx(int argc, char **argv);
+
+/* bu_mount.c */
+bool bu_mount_parse_options(
+    const char *opts, unsigned long *flags_io, char *data_out, size_t data_cap
+);
+int bu_cmd_mount(int argc, char **argv);
+int bu_cmd_umount(int argc, char **argv);
+#ifdef MICROS_HOST_TEST
+void bu_mount_test_set_hooks(
+    int (*mount_fn)(const char *, const char *, const char *, unsigned long, const void *),
+    int (*umount2_fn)(const char *, int),
+    const char *proc_mounts_path,
+    const char *fstab_path
+);
+#endif
 
 #endif

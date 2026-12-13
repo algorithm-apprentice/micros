@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <sys/mount.h>
 #include <unistd.h>
 
 #include "lib/runtime/memory.h"
@@ -797,6 +798,72 @@ int chroot(const char *path)
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
+}
+
+int mount(
+    const char *source,
+    const char *target,
+    const char *filesystemtype,
+    unsigned long mountflags,
+    const void *data
+)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
+
+    if (target == NULL || target[0] == '\0') {
+        return micros_posix_set_errno(target == NULL ? EFAULT : ENOENT);
+    }
+    if ((mountflags & ~(unsigned long)MICROS_VFS_MOUNT_DEFINED_MASK) != 0UL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_mount(
+        client, source, target, filesystemtype, (uint32_t)mountflags,
+        (const char *)data, &res
+    );
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return 0;
+}
+
+int umount2(const char *target, int flags)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
+
+    if (target == NULL || target[0] == '\0') {
+        return micros_posix_set_errno(target == NULL ? EFAULT : ENOENT);
+    }
+    if (flags != 0) {
+        return micros_posix_set_errno(
+            (flags & ~(MNT_FORCE | MNT_DETACH)) != 0 ? EINVAL : ENOTSUP
+        );
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_umount(client, target, 0U, &res);
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return 0;
+}
+
+int umount(const char *target)
+{
+    return umount2(target, 0);
 }
 
 int fchdir(int fd)

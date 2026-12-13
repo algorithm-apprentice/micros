@@ -36,7 +36,9 @@ bool vfs_ramfs_handle_is_canonical(uint64_t node);
 bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t node);
 
 uint64_t vfs_file_size_limit(const struct micros_vfs_state *state);
+uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t node);
 uint64_t vfs_directory_end(const struct micros_vfs_state *state);
+uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t node);
 
 bool vfs_mode_is_canonical(uint32_t mode);
 
@@ -96,6 +98,7 @@ bool vfs_find_free_open_files(
 );
 
 enum micros_vfs_core_error vfs_putnode(
+    struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     uint64_t node,
     uint32_t count
@@ -485,6 +488,7 @@ enum micros_vfs_core_error vfs_namespace_query_statvfs(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     bool synthetic_dev,
+    uint8_t mount_id,
     struct micros_vfs_statvfs *out,
     enum micros_vfs_result *result
 );
@@ -523,6 +527,7 @@ enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
     struct micros_vfs_state *state,
     size_t process_slot,
     size_t vnode_slot,
+    uint8_t mount_id,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
@@ -996,7 +1001,36 @@ enum micros_vfs_core_error vfs_namespace_write_stat_info(
     uint32_t nlink,
     uint64_t atime_ns,
     uint64_t mtime_ns,
-    uint64_t ctime_ns
+    uint64_t ctime_ns,
+    uint32_t dev
+);
+
+enum micros_vfs_core_error vfs_namespace_lookup_path_ex(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_process_record *process,
+    const uint8_t *path,
+    uint32_t path_length,
+    bool has_dirfd,
+    uint32_t dirfd,
+    bool use_real_ids,
+    bool lookup_final_symlink,
+    uint8_t *scratch,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_ramfs_response *response,
+    enum micros_vfs_result *result,
+    uint8_t *mount_id_out
+);
+
+enum micros_vfs_core_error vfs_namespace_lookup_mount_target(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_process_record *process,
+    const uint8_t *path,
+    uint32_t path_length,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_ramfs_response *response,
+    enum micros_vfs_result *result,
+    uint8_t *mount_id_out,
+    bool *crossed_symlink_out
 );
 
 enum micros_vfs_core_error vfs_namespace_lookup_path_at(
@@ -1156,6 +1190,93 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,
     struct micros_vfs_control_result_action *action
+);
+
+bool vfs_node_is_tmpfs(uint64_t node);
+uint8_t vfs_tmpfs_node_mount_id(uint64_t node);
+bool vfs_tmpfs_node_is_valid(const struct micros_vfs_state *state, uint64_t node);
+
+bool vfs_tmpfs_create_instance(
+    struct micros_vfs_state *state,
+    uint8_t mount_id,
+    uint32_t max_bytes,
+    uint32_t root_mode,
+    uint8_t *slot_out,
+    uint64_t *root_node_out,
+    uint32_t *mode_out
+);
+
+bool vfs_tmpfs_resize_instance(
+    struct micros_vfs_state *state,
+    uint8_t fs_slot,
+    uint32_t max_bytes
+);
+
+void vfs_tmpfs_destroy_instance(struct micros_vfs_state *state, uint8_t fs_slot);
+
+enum micros_vfs_backend_status vfs_tmpfs_call(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_ramfs_request *req,
+    struct micros_vfs_ramfs_response *resp
+);
+
+enum micros_vfs_backend_status vfs_backend_call(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    const struct micros_vfs_ramfs_request *req,
+    struct micros_vfs_ramfs_response *resp
+);
+
+void vfs_mount_init_root(struct micros_vfs_state *state, uint64_t root_node);
+uint32_t vfs_mount_flags(const struct micros_vfs_state *state, uint8_t mount_id);
+bool vfs_mount_is_readonly(const struct micros_vfs_state *state, uint8_t mount_id);
+bool vfs_mount_is_noexec(const struct micros_vfs_state *state, uint8_t mount_id);
+bool vfs_mount_is_nosuid(const struct micros_vfs_state *state, uint8_t mount_id);
+bool vfs_mount_is_nodev(const struct micros_vfs_state *state, uint8_t mount_id);
+
+bool vfs_mount_find_by_mountpoint(
+    const struct micros_vfs_state *state,
+    uint8_t parent_mount_id,
+    uint64_t node,
+    uint8_t *child_mount_out
+);
+
+bool vfs_mount_is_mountpoint(
+    const struct micros_vfs_state *state,
+    uint8_t parent_mount_id,
+    uint64_t node
+);
+
+bool vfs_mount_path_may_cross_dynamic(
+    const struct micros_vfs_state *state,
+    const uint8_t *path,
+    uint32_t path_length
+);
+
+void vfs_mount_note_root_rename(struct micros_vfs_state *state);
+
+bool vfs_mount_state_is_valid(const struct micros_vfs_state *state);
+
+size_t vfs_mount_format_proc_mounts(
+    const struct micros_vfs_state *state,
+    char *buf,
+    size_t cap
+);
+
+enum micros_vfs_core_error vfs_mount_handle_mount(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_mount_handle_umount(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
 );
 
 #endif
