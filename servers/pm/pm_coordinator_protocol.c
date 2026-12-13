@@ -23,13 +23,13 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 static bool vfs_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_SYNC_CLOCK;
+        && command <= MICROS_VFS_CONTROL_SYNC_RLIMIT;
 }
 
 static bool vm_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VM_CONTROL_LOAD
-        && command <= MICROS_VM_CONTROL_FORK_DYNAMIC;
+        && command <= MICROS_VM_CONTROL_SYNC_RLIMIT;
 }
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
@@ -80,6 +80,15 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
     }
     if (command == MICROS_VFS_CONTROL_SYNC_CLOCK) {
         return arguments[1] == 0 && arguments[2] == 0
+            && arguments[3] == 0 && arguments[4] == 0;
+    }
+    if (command == MICROS_VFS_CONTROL_SYNC_RLIMIT) {
+        uint32_t res = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
+        uint32_t ep = (uint32_t)(arguments[0] >> 32);
+
+        return res <= MICROS_PM_RLIMIT_MAX
+            && endpoint_word_is_valid(ep)
+            && arguments[1] <= arguments[2]
             && arguments[3] == 0 && arguments[4] == 0;
     }
     if (command == MICROS_VFS_CONTROL_SYNC_CRED) {
@@ -140,6 +149,10 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
 
 static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
 {
+    if (command == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+        return endpoint_word_is_valid(arguments[0])
+            && arguments[3] == 0 && arguments[4] == 0;
+    }
     if (arguments[0] == 0 || arguments[1] == 0) {
         return false;
     }

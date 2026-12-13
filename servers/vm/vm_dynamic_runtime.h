@@ -38,4 +38,16 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_fork_clone(
     enum micros_vm_control_result *result_out
 );
 
+enum micros_vm_service_error micros_vm_dynamic_runtime_sync_rlimit(
+    struct micros_vm_service *service,
+    micros_endpoint_t target_endpoint,
+    uint64_t rlim_as_bytes,
+    uint64_t rlim_data_bytes,
+    enum micros_vm_control_result *result_out
+);
+
+void micros_vm_dynamic_runtime_reset_rlimit(
+    uint64_t load_token
+);
+
 #endif

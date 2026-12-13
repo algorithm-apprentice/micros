@@ -1024,6 +1024,8 @@ static const struct sig_desc sig_table[] = {
     {21, "TTIN", "Stopped (tty input)"},
     {22, "TTOU", "Stopped (tty output)"},
     {23, "URG", "Urgent I/O condition"},
+    {24, "XCPU", "CPU time limit exceeded"},
+    {25, "XFSZ", "File size limit exceeded"},
     {26, "VTALRM", "Virtual timer expired"},
     {27, "PROF", "Profiling timer expired"},
     {28, "WINCH", "Window changed"},

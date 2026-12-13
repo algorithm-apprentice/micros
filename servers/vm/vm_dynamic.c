@@ -528,6 +528,53 @@ static enum micros_vm_user_result handle_mmap(
         }
     }
 
+    /* Enforce per-process RLIMIT_AS and RLIMIT_DATA before mutating any existing mapping. */
+    {
+        const struct micros_vm_process_dynamic *proc = &store->processes[slot];
+        uint64_t replaced_pages = 0;
+        uint64_t replaced_priv_anon_pages = 0;
+
+        if (is_replace) {
+            uint16_t ov = micros_vm_region_first_overlapping(store, slot, base, end);
+
+            while (ov != MICROS_VM_NODE_NONE && store->regions[ov].base < end) {
+                uint64_t ov_base = store->regions[ov].base;
+                uint64_t ov_end = ov_base
+                    + (uint64_t)store->regions[ov].page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
+                uint64_t lo = ov_base > base ? ov_base : base;
+                uint64_t hi = ov_end < end ? ov_end : end;
+                uint64_t overlap = (hi - lo) / MICROS_VM_DYNAMIC_PAGE_SIZE;
+
+                replaced_pages += overlap;
+                if ((store->regions[ov].flags & (MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS))
+                    == (MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS)) {
+                    replaced_priv_anon_pages += overlap;
+                }
+                ov = micros_vm_region_next(store, ov);
+            }
+        }
+        if (proc->rlim_as_bytes != UINT64_MAX) {
+            uint32_t static_pages = backend->static_page_count != NULL
+                ? backend->static_page_count(context, slot) : 0U;
+            uint64_t next_pages = (uint64_t)static_pages
+                + (uint64_t)proc->virtual_page_count - replaced_pages + (uint64_t)pages;
+
+            if (next_pages > UINT64_MAX / MICROS_VM_DYNAMIC_PAGE_SIZE
+                || next_pages * MICROS_VM_DYNAMIC_PAGE_SIZE > proc->rlim_as_bytes) {
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
+        }
+        if (is_priv && is_anon && proc->rlim_data_bytes != UINT64_MAX) {
+            uint64_t next_data_pages = (uint64_t)proc->private_anon_page_count
+                - replaced_priv_anon_pages + (uint64_t)pages;
+
+            if (next_data_pages > UINT64_MAX / MICROS_VM_DYNAMIC_PAGE_SIZE
+                || next_data_pages * MICROS_VM_DYNAMIC_PAGE_SIZE > proc->rlim_data_bytes) {
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
+        }
+    }
+
     /* Pre-check region & shared-object capacity before MAP_FIXED_REPLACE unmaps anything. */
     if (is_replace) {
         uint16_t ov = micros_vm_region_first_overlapping(store, slot, base, end);
@@ -669,7 +716,9 @@ static enum micros_vm_user_result handle_munmap(
             if (sobj != MICROS_VM_NODE_NONE) {
                 (void)micros_vm_shared_object_retain(store, sobj);
             }
-            store->regions[cur].page_count = (uint32_t)((req->address - reg_base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
+            (void)micros_vm_region_shrink_tail(
+                store, slot, cur, (uint32_t)((req->address - reg_base) / MICROS_VM_DYNAMIC_PAGE_SIZE)
+            );
             (void)micros_vm_region_insert_ext(
                 store, slot, end, right_pages, prot, max_prot, flags, sobj, right_off, &right
             );
@@ -677,7 +726,9 @@ static enum micros_vm_user_result handle_munmap(
         }
         if (reg_base < req->address) {
             /* Trim right tail of region. */
-            store->regions[cur].page_count = (uint32_t)((req->address - reg_base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
+            (void)micros_vm_region_shrink_tail(
+                store, slot, cur, (uint32_t)((req->address - reg_base) / MICROS_VM_DYNAMIC_PAGE_SIZE)
+            );
             cur = micros_vm_region_first_overlapping(store, slot, req->address, end);
         } else if (reg_end > end) {
             /* Trim left head of region: re-insert with shifted base to preserve AVL key order. */
@@ -1504,6 +1555,10 @@ static bool release_process_dynamic_state(
     store->processes[process_slot].shared_auth_key = 0;
     store->processes[process_slot].shared_auth_max_prot = 0;
     store->processes[process_slot].mcl_flags = 0;
+    if (!is_exec) {
+        store->processes[process_slot].rlim_as_bytes = UINT64_MAX;
+        store->processes[process_slot].rlim_data_bytes = UINT64_MAX;
+    }
     return true;
 }
 
@@ -1609,6 +1664,8 @@ bool micros_vm_dynamic_clone_fork(
     table_count = parent->table_count;
     if (parent->region_count == 0 && needed_pages == 0 && table_count == 0) {
         store->processes[child_slot].next_hint = parent->next_hint;
+        store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
+        store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
         *result_out = MICROS_VM_CONTROL_RESULT_OK;
         return true;
     }
@@ -1784,6 +1841,23 @@ bool micros_vm_dynamic_clone_fork(
     }
     store->processes[child_slot].next_hint = parent->next_hint;
     store->processes[child_slot].mcl_flags = 0;
+    store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
+    store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
     *result_out = MICROS_VM_CONTROL_RESULT_OK;
+    return true;
+}
+
+bool micros_vm_dynamic_set_rlimit(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t rlim_as_bytes,
+    uint64_t rlim_data_bytes
+)
+{
+    if (store == NULL || process_slot >= MICROS_PROCESS_CAPACITY) {
+        return false;
+    }
+    store->processes[process_slot].rlim_as_bytes = rlim_as_bytes;
+    store->processes[process_slot].rlim_data_bytes = rlim_data_bytes;
     return true;
 }

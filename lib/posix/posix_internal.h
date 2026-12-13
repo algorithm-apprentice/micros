@@ -146,6 +146,13 @@ int micros_posix_encode_wait_status(
     int32_t code
 );
 
+ssize_t micros_posix_write_chunk(
+    int fd,
+    const void *buf,
+    size_t count,
+    bool raise_sigxfsz
+);
+
 struct rusage;
 void micros_posix_fill_rusage(
     const struct micros_pm_rusage_snapshot *snap,

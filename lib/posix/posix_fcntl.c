@@ -293,7 +293,13 @@ int fcntl(int fd, int cmd, ...)
         if (err != MICROS_APPLICATION_CLIENT_OK) {
             goto vfs_fail;
         }
-        if (res.result == MICROS_VFS_RESULT_NO_SPACE) {
+        if (res.result == MICROS_VFS_RESULT_RANGE) {
+            goto einval;
+        }
+        if (
+            res.result == MICROS_VFS_RESULT_NO_SPACE
+            || res.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT
+        ) {
             return micros_posix_set_errno(EMFILE);
         }
         if (res.result != MICROS_VFS_RESULT_OK) {

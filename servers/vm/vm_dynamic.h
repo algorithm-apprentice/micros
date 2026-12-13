@@ -134,6 +134,10 @@ struct micros_vm_dynamic_backend {
         void *context,
         uint64_t physical_address
     );
+    uint32_t (*static_page_count)(
+        void *context,
+        uint16_t process_slot
+    );
 };
 
 void micros_vm_dynamic_handle_user_message(
@@ -179,6 +183,13 @@ bool micros_vm_dynamic_clone_fork(
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
     enum micros_vm_control_result *result_out
+);
+
+bool micros_vm_dynamic_set_rlimit(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t rlim_as_bytes,
+    uint64_t rlim_data_bytes
 );
 
 #endif

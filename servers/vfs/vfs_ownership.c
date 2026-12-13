@@ -334,16 +334,22 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
 }
 
 bool vfs_find_free_descriptor(
-    const struct micros_vfs_process_record *process,
+    const struct micros_vfs_state *state,
+    size_t process_slot,
     size_t min_descriptor,
     size_t *descriptor
 )
 {
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+    uint64_t soft = state->process_rlimits[process_slot][MICROS_PM_RLIMIT_NOFILE].cur;
+    size_t limit = soft <= MICROS_VFS_DESCRIPTOR_CAPACITY
+        ? (size_t)soft
+        : (size_t)MICROS_VFS_DESCRIPTOR_CAPACITY;
     size_t index;
 
     for (
         index = min_descriptor;
-        index < MICROS_VFS_DESCRIPTOR_CAPACITY;
+        index < limit;
         ++index
     ) {
         if (process->descriptors[index] == 0) {

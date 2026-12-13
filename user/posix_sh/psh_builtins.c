@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/times.h>
 #include <sys/wait.h>
@@ -1145,6 +1146,163 @@ static int blt_unalias(struct psh_shell *sh, int argc, char **argv)
     return rc;
 }
 
+struct blt_ulimit_spec {
+    char flag;
+    int resource;
+    uint64_t scale;
+    const char *desc;
+    const char *units;
+};
+
+static const struct blt_ulimit_spec blt_ulimit_specs[] = {
+    {'t', RLIMIT_CPU,    1U,    "cpu time",       "seconds"},
+    {'f', RLIMIT_FSIZE,  512U,  "file size",      "blocks"},
+    {'d', RLIMIT_DATA,   1024U, "data seg size",  "kbytes"},
+    {'s', RLIMIT_STACK,  1024U, "stack size",     "kbytes"},
+    {'c', RLIMIT_CORE,   512U,  "core file size", "blocks"},
+    {'v', RLIMIT_AS,     1024U, "virtual memory", "kbytes"},
+    {'n', RLIMIT_NOFILE, 1U,    "open files",     "descriptors"},
+};
+
+static const struct blt_ulimit_spec *blt_find_ulimit_spec(char flag)
+{
+    for (size_t i = 0; i < sizeof(blt_ulimit_specs) / sizeof(blt_ulimit_specs[0]); ++i) {
+        if (blt_ulimit_specs[i].flag == flag) {
+            return &blt_ulimit_specs[i];
+        }
+    }
+    return NULL;
+}
+
+static void blt_print_ulimit_val(rlim_t val, uint64_t scale)
+{
+    if (val == RLIM_INFINITY) {
+        (void)fputs("unlimited", stdout);
+    } else {
+        (void)printf("%llu", (unsigned long long)((uint64_t)val / scale));
+    }
+}
+
+static __attribute__((noinline)) int blt_ulimit(int argc, char **argv)
+{
+    bool want_hard = false;
+    bool want_soft = false;
+    bool show_all = false;
+    char res_flag = 'f';
+    int i = 1;
+
+    while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+        if (strcmp(argv[i], "--") == 0) {
+            ++i;
+            break;
+        }
+        for (const char *p = argv[i] + 1; *p != '\0'; ++p) {
+            if (*p == 'H') {
+                want_hard = true;
+            } else if (*p == 'S') {
+                want_soft = true;
+            } else if (*p == 'a') {
+                show_all = true;
+            } else if (blt_find_ulimit_spec(*p) != NULL) {
+                res_flag = *p;
+                show_all = false;
+            } else {
+                (void)fprintf(stderr, "sh: ulimit: invalid option -%c\n", *p);
+                return 2;
+            }
+        }
+        ++i;
+    }
+    if (show_all) {
+        if (i < argc) {
+            (void)fprintf(stderr, "sh: ulimit: -a does not accept a limit operand\n");
+            return 2;
+        }
+        for (size_t k = 0; k < sizeof(blt_ulimit_specs) / sizeof(blt_ulimit_specs[0]); ++k) {
+            const struct blt_ulimit_spec *sp = &blt_ulimit_specs[k];
+            struct rlimit rl;
+
+            if (getrlimit(sp->resource, &rl) != 0) {
+                (void)fprintf(stderr, "sh: ulimit: %s: %s\n", sp->desc, strerror(errno));
+                return 1;
+            }
+            (void)printf("%-16s (%s, -%c) ", sp->desc, sp->units, sp->flag);
+            blt_print_ulimit_val((want_hard && !want_soft) ? rl.rlim_max : rl.rlim_cur, sp->scale);
+            (void)putchar('\n');
+        }
+        return fflush(stdout) == 0 ? 0 : 1;
+    }
+    if (i + 1 < argc) {
+        (void)fprintf(stderr, "sh: ulimit: too many arguments\n");
+        return 2;
+    }
+    {
+        const struct blt_ulimit_spec *sp = blt_find_ulimit_spec(res_flag);
+        struct rlimit rl;
+
+        if (sp == NULL || getrlimit(sp->resource, &rl) != 0) {
+            (void)fprintf(stderr, "sh: ulimit: %s\n", strerror(errno));
+            return 1;
+        }
+        if (i >= argc) {
+            blt_print_ulimit_val((want_hard && !want_soft) ? rl.rlim_max : rl.rlim_cur, sp->scale);
+            (void)putchar('\n');
+            return fflush(stdout) == 0 ? 0 : 1;
+        }
+        {
+            const char *arg = argv[i];
+            rlim_t val = 0;
+
+            if (strcmp(arg, "unlimited") == 0) {
+                val = RLIM_INFINITY;
+            } else if (strcmp(arg, "soft") == 0) {
+                val = rl.rlim_cur;
+            } else if (strcmp(arg, "hard") == 0) {
+                val = rl.rlim_max;
+            } else {
+                char *end = NULL;
+                unsigned long long raw;
+
+                if (!isdigit((unsigned char)arg[0])) {
+                    (void)fprintf(stderr, "sh: ulimit: invalid limit: %s\n", arg);
+                    return 2;
+                }
+                errno = 0;
+                raw = strtoull(arg, &end, 10);
+                if (end == arg || *end != '\0') {
+                    (void)fprintf(stderr, "sh: ulimit: invalid limit: %s\n", arg);
+                    return 2;
+                }
+                if (errno != 0
+                    || (uint64_t)raw > ((uint64_t)RLIM_INFINITY - 1U) / sp->scale) {
+                    (void)fprintf(stderr, "sh: ulimit: limit out of range: %s\n", arg);
+                    return 1;
+                }
+                val = (rlim_t)((uint64_t)raw * sp->scale);
+            }
+            if (!want_hard && !want_soft) {
+                rl.rlim_cur = val;
+                rl.rlim_max = val;
+            } else {
+                if (want_hard) {
+                    rl.rlim_max = val;
+                    if (!want_soft && rl.rlim_cur > rl.rlim_max) {
+                        rl.rlim_cur = rl.rlim_max;
+                    }
+                }
+                if (want_soft) {
+                    rl.rlim_cur = val;
+                }
+            }
+            if (setrlimit(sp->resource, &rl) != 0) {
+                (void)fprintf(stderr, "sh: ulimit: cannot modify limit: %s\n", strerror(errno));
+                return 1;
+            }
+            return 0;
+        }
+    }
+}
+
 bool psh_is_special_builtin(const char *name)
 {
     static const char *const names[] = {
@@ -1170,7 +1328,7 @@ bool psh_is_builtin(const char *name)
         "readonly", "unset", "set", "shift", "break", "continue", "umask",
         "eval", ".", "exec", "command", "test", "[", "read", "kill", "jobs",
         "fg", "bg", "wait", "trap", "getopts", "times", "type", "hash",
-        "alias", "unalias", "history", "fc",
+        "alias", "unalias", "history", "fc", "ulimit",
     };
 
     if (name == NULL) {
@@ -1253,6 +1411,7 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
     if (strcmp(cmd, "command") == 0) return blt_command(sh, argc, argv);
     if (strcmp(cmd, "getopts") == 0) return blt_getopts(sh, argc, argv);
     if (strcmp(cmd, "times") == 0) return blt_times();
+    if (strcmp(cmd, "ulimit") == 0) return blt_ulimit(argc, argv);
     if (strcmp(cmd, "type") == 0) return blt_type(sh, argc, argv);
     if (strcmp(cmd, "hash") == 0) return blt_hash(sh, argc, argv);
     if (strcmp(cmd, "set") == 0) return blt_set(sh, argc, argv);

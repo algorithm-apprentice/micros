@@ -25,11 +25,17 @@ enum micros_vfs_core_error vfs_descriptor_handle_pipe(
             break;
         }
     }
-    if (slot == MICROS_VFS_PIPE_CAPACITY
-        || !vfs_find_free_descriptor(process, 0, &descriptors[0])
-        || !vfs_find_free_descriptor(process, descriptors[0] + 1, &descriptors[1])
-        || !vfs_find_free_open_files(state, 2, files)) {
+    if (slot == MICROS_VFS_PIPE_CAPACITY) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!vfs_find_free_descriptor(state, process_slot, 0, &descriptors[0])
+        || !vfs_find_free_descriptor(state, process_slot, descriptors[0] + 1, &descriptors[1])) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!vfs_find_free_open_files(state, 2, files)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_OPEN_FILE_LIMIT, action);
         return MICROS_VFS_CORE_OK;
     }
     if (state->pipes[slot].vnode != 0 || state->pipes[slot].head != 0
@@ -70,9 +76,18 @@ static enum micros_vfs_result duplicate(
     uint16_t reference = (uint16_t)(source_slot + 1);
     size_t target = request->target_descriptor;
 
-    if (request->type == MICROS_VFS_MESSAGE_DUP) {
-        if (!vfs_find_free_descriptor(process, target, &target)) {
-            return MICROS_VFS_RESULT_NO_SPACE;
+    {
+        uint64_t nofile_cur = state->process_rlimits[process_slot][MICROS_PM_RLIMIT_NOFILE].cur;
+
+        if (request->type == MICROS_VFS_MESSAGE_DUP) {
+            if (target >= nofile_cur) {
+                return MICROS_VFS_RESULT_RANGE;
+            }
+            if (!vfs_find_free_descriptor(state, process_slot, target, &target)) {
+                return MICROS_VFS_RESULT_DESCRIPTOR_LIMIT;
+            }
+        } else if (target >= nofile_cur) {
+            return MICROS_VFS_RESULT_DESCRIPTOR;
         }
     }
     if (target == request->descriptor) {
@@ -419,7 +434,7 @@ static enum micros_vfs_result fchdir_file(
 }
 
 static enum micros_vfs_result ftruncate_file(
-    struct micros_vfs_state *state, const struct micros_vfs_open_file *file,
+    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file,
     const struct micros_vfs_request *request, const struct micros_vfs_io *io,
     enum micros_vfs_core_error *error
 )
@@ -452,7 +467,14 @@ static enum micros_vfs_result ftruncate_file(
     if (vfs_mode_is_directory(node->mode)) {
         return MICROS_VFS_RESULT_IS_DIRECTORY;
     }
-    if (request->seek_offset < 0 || (uint64_t)request->seek_offset > vfs_file_size_limit(state)) {
+    if (request->seek_offset < 0) {
+        return MICROS_VFS_RESULT_RANGE;
+    }
+    if ((uint64_t)request->seek_offset
+        > state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur) {
+        return MICROS_VFS_RESULT_FILE_TOO_LARGE;
+    }
+    if ((uint64_t)request->seek_offset > vfs_file_size_limit(state)) {
         return MICROS_VFS_RESULT_RANGE;
     }
     *error = vfs_namespace_truncate_node(
@@ -615,7 +637,7 @@ enum micros_vfs_core_error vfs_descriptor_handle_request(
         result = stat_file(state, file, request, io, action, &error);
         break;
     case MICROS_VFS_MESSAGE_FTRUNCATE:
-        result = ftruncate_file(state, file, request, io, &error);
+        result = ftruncate_file(state, process_slot, file, request, io, &error);
         break;
     case MICROS_VFS_MESSAGE_FSYNC:
         result = fsync_file(state, file, io, &error);

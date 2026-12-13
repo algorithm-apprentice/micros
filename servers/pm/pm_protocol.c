@@ -144,7 +144,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
 
         if (
             (flags != MICROS_PM_RLIMIT_GET && flags != MICROS_PM_RLIMIT_SET)
-            || resource > MICROS_PM_RLIMIT_AS
+            || resource > MICROS_PM_RLIMIT_MAX
             || pad != 0
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
             || (flags == MICROS_PM_RLIMIT_GET && (rlim_cur != 0 || rlim_max != 0))

@@ -18,6 +18,9 @@ typedef uint64_t rlim_t;
 #define RLIMIT_NOFILE 1
 #define RLIMIT_STACK 2
 #define RLIMIT_AS 3
+#define RLIMIT_FSIZE 4
+#define RLIMIT_DATA 5
+#define RLIMIT_CPU 6
 
 #define PRIO_PROCESS 0
 #define PRIO_PGRP 1

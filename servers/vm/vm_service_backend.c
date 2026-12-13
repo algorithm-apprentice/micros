@@ -131,6 +131,23 @@ static enum micros_vm_service_error vm_backend_fork_clone_dynamic_noop(
     return MICROS_VM_SERVICE_OK;
 }
 
+static enum micros_vm_service_error vm_backend_sync_rlimit_noop(
+    void *context, micros_endpoint_t target_endpoint,
+    uint64_t rlim_as_bytes, uint64_t rlim_data_bytes,
+    enum micros_vm_control_result *result
+)
+{
+    (void)context;
+    (void)target_endpoint;
+    (void)rlim_as_bytes;
+    (void)rlim_data_bytes;
+    if (result == NULL) {
+        return MICROS_VM_SERVICE_ERROR_ARGUMENT;
+    }
+    *result = MICROS_VM_CONTROL_RESULT_OK;
+    return MICROS_VM_SERVICE_OK;
+}
+
 const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
 {
     static const struct micros_vm_service_backend backend = {
@@ -146,6 +163,7 @@ const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
         .exec_swap = vm_backend_exec_swap,
         .fork_clone_static = vm_backend_fork_clone_static,
         .fork_clone_dynamic = vm_backend_fork_clone_dynamic_noop,
+        .sync_rlimit = vm_backend_sync_rlimit_noop,
     };
 
     return &backend;

@@ -493,12 +493,24 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'ntpdate 10.0.2.2 2>/dev/null || echo NTP_PERM_OK'",
                 ("NTP_PERM_OK",),
             ),
+            (
+                "type ulimit && ulimit -n && ulimit -f",
+                ("ulimit is a shell builtin", "32", "unlimited"),
+            ),
+            (
+                "grep -q 'Max open files' /proc/self/limits && ( ulimit -Sn 5 && ulimit -Sn && grep -q 'Max open files .* 5 ' /proc/self/limits ) && echo N2_SH_OK",
+                ("5", "N2_SH_OK"),
+            ),
+            (
+                "( ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK ) && wc -c /tmp/ulim.bin && rm /tmp/ulim.bin",
+                ("N2_FSIZE_OK", "512 /tmp/ulim.bin"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("157",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "312 3 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "320 3 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -855,12 +867,24 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'ntpdate 10.0.2.2 2>/dev/null || echo NTP2_PERM_OK'",
                 ("NTP2_PERM_OK",),
             ),
+            (
+                "type ulimit && ulimit -n && ulimit -f",
+                ("ulimit is a shell builtin", "32", "unlimited"),
+            ),
+            (
+                "grep -q 'Max open files' /proc/self/limits && ( ulimit -Sn 5 && ulimit -Sn && grep -q 'Max open files .* 5 ' /proc/self/limits ) && echo N2_SH_OK",
+                ("5", "N2_SH_OK"),
+            ),
+            (
+                "( ulimit -Sf 1 && dd if=/dev/zero of=/tmp/ulim.bin bs=512 count=2 2>/dev/null || echo N2_FSIZE_OK ) && wc -c /tmp/ulim.bin && rm /tmp/ulim.bin",
+                ("N2_FSIZE_OK", "512 /tmp/ulim.bin"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("157",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "312 3 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "3 1 RUN sh", "320 3 RUN ps")),
             ("exit", (PASS,)),
         )
 

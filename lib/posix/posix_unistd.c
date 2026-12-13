@@ -136,7 +136,12 @@ ssize_t read(int fd, void *buf, size_t count)
     return (ssize_t)received;
 }
 
-ssize_t write(int fd, const void *buf, size_t count)
+ssize_t micros_posix_write_chunk(
+    int fd,
+    const void *buf,
+    size_t count,
+    bool raise_sigxfsz
+)
 {
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
@@ -169,10 +174,23 @@ ssize_t write(int fd, const void *buf, size_t count)
             struct micros_application_pm_result pm_res = {0};
 
             (void)micros_application_kill((uint64_t)getpid(), SIGPIPE, &pm_res);
+        } else if (
+            raise_sigxfsz
+            && err == MICROS_APPLICATION_CLIENT_OK
+            && res.result == MICROS_VFS_RESULT_FILE_TOO_LARGE
+        ) {
+            struct micros_application_pm_result pm_res = {0};
+
+            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
         }
         return fail_transfer(err, res.result);
     }
     return (ssize_t)res.count;
+}
+
+ssize_t write(int fd, const void *buf, size_t count)
+{
+    return micros_posix_write_chunk(fd, buf, count, true);
 }
 
 ssize_t pread(int fd, void *buf, size_t count, off_t offset)
@@ -245,6 +263,12 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
         micros_posix_release_client(slot);
     }
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK
+            && res.result == MICROS_VFS_RESULT_FILE_TOO_LARGE) {
+            struct micros_application_pm_result pm_res = {0};
+
+            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+        }
         return fail_transfer(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : MICROS_VFS_RESULT_IO);
     }
     return (ssize_t)res.count;
@@ -309,7 +333,11 @@ int dup(int oldfd)
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
-    if (res.result == MICROS_VFS_RESULT_NO_SPACE) {
+    if (
+        res.result == MICROS_VFS_RESULT_NO_SPACE
+        || res.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT
+        || res.result == MICROS_VFS_RESULT_RANGE
+    ) {
         return micros_posix_set_errno(EMFILE);
     }
     if (res.result != MICROS_VFS_RESULT_OK) {
@@ -404,7 +432,10 @@ int pipe2(int pipefd[2], int flags)
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
-    if (res.result == MICROS_VFS_RESULT_NO_SPACE) {
+    if (
+        res.result == MICROS_VFS_RESULT_NO_SPACE
+        || res.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT
+    ) {
         return micros_posix_set_errno(EMFILE);
     }
     if (res.result != MICROS_VFS_RESULT_OK) {
@@ -689,6 +720,12 @@ int truncate(const char *path, off_t length)
     err = micros_application_truncate(client, path, (uint64_t)length, &res);
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK
+            && res.result == MICROS_VFS_RESULT_FILE_TOO_LARGE) {
+            struct micros_application_pm_result pm_res = {0};
+
+            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+        }
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -707,6 +744,12 @@ int ftruncate(int fd, off_t length)
     }
     err = micros_application_ftruncate((uint32_t)fd, (uint64_t)length, &res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK
+            && res.result == MICROS_VFS_RESULT_FILE_TOO_LARGE) {
+            struct micros_application_pm_result pm_res = {0};
+
+            (void)micros_application_kill((uint64_t)getpid(), SIGXFSZ, &pm_res);
+        }
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;

@@ -114,7 +114,8 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
 );
 
 bool vfs_find_free_descriptor(
-    const struct micros_vfs_process_record *process,
+    const struct micros_vfs_state *state,
+    size_t process_slot,
     size_t min_descriptor,
     size_t *descriptor
 );
@@ -584,6 +585,7 @@ enum micros_vfs_core_error vfs_io_handle_regular_read(
 
 enum micros_vfs_core_error vfs_io_handle_regular_write(
     struct micros_vfs_state *state,
+    size_t process_slot,
     struct micros_vfs_open_file *open_file,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
@@ -1082,6 +1084,23 @@ enum micros_vfs_core_error vfs_cred_handle_sync(
 );
 
 enum micros_vfs_core_error vfs_cred_handle_sync_clock(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+);
+
+void vfs_rlimit_init_defaults(
+    struct micros_vfs_state *state,
+    size_t process_slot
+);
+
+void vfs_rlimit_copy_process(
+    struct micros_vfs_state *state,
+    size_t dst_slot,
+    size_t src_slot
+);
+
+enum micros_vfs_core_error vfs_cred_handle_sync_rlimit(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,
     struct micros_vfs_control_result_action *action

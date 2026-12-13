@@ -33,6 +33,12 @@ static bool valid_region_bounds(uint64_t base, uint32_t page_count)
     return bytes <= MICROS_VM_DYNAMIC_LIMIT - base;
 }
 
+static bool region_flags_are_private_anon(uint32_t flags)
+{
+    return (flags & (MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS))
+        == (MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS);
+}
+
 static uint64_t region_end(const struct micros_vm_region_node *node)
 {
     return node->base + (uint64_t)node->page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
@@ -249,6 +255,8 @@ void micros_vm_region_store_init(struct micros_vm_region_store *store)
         store->processes[i].page_root = MICROS_VM_NODE_NONE;
         store->processes[i].table_root = MICROS_VM_NODE_NONE;
         store->processes[i].next_hint = MICROS_VM_DYNAMIC_BASE;
+        store->processes[i].rlim_as_bytes = UINT64_MAX;
+        store->processes[i].rlim_data_bytes = UINT64_MAX;
     }
     store->free_region_head = 0;
     for (uint16_t i = 0; i < MICROS_VM_REGION_CAPACITY; ++i) {
@@ -935,6 +943,10 @@ bool micros_vm_region_insert_ext(
     }
     reg_rebalance_up(store->regions, root, parent);
     ++store->processes[process_slot].region_count;
+    store->processes[process_slot].virtual_page_count += page_count;
+    if (region_flags_are_private_anon(flags)) {
+        store->processes[process_slot].private_anon_page_count += page_count;
+    }
     if (node_out != NULL) {
         *node_out = idx;
     }
@@ -964,6 +976,8 @@ bool micros_vm_region_remove(
 )
 {
     uint16_t shared_obj;
+    uint32_t removed_pages;
+    uint32_t removed_flags;
 
     if (
         store == NULL
@@ -975,11 +989,48 @@ bool micros_vm_region_remove(
         return false;
     }
     shared_obj = store->regions[node].shared_object;
+    removed_pages = store->regions[node].page_count;
+    removed_flags = store->regions[node].flags;
     reg_bst_unlink(store->regions, &store->processes[process_slot].region_root, node);
     free_region_node(store, node);
     --store->processes[process_slot].region_count;
+    store->processes[process_slot].virtual_page_count -= removed_pages;
+    if (region_flags_are_private_anon(removed_flags)) {
+        store->processes[process_slot].private_anon_page_count -= removed_pages;
+    }
     if (shared_obj != MICROS_VM_NODE_NONE) {
         micros_vm_shared_object_release(store, shared_obj);
+    }
+    return true;
+}
+
+bool micros_vm_region_shrink_tail(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint32_t new_page_count
+)
+{
+    struct micros_vm_region_node *reg;
+    uint32_t delta;
+
+    if (
+        store == NULL
+        || !valid_slot(process_slot)
+        || node >= MICROS_VM_REGION_CAPACITY
+        || !store->regions[node].in_use
+    ) {
+        return false;
+    }
+    reg = &store->regions[node];
+    if (new_page_count == 0 || new_page_count >= reg->page_count) {
+        return false;
+    }
+    delta = reg->page_count - new_page_count;
+    reg->page_count = new_page_count;
+    store->processes[process_slot].virtual_page_count -= delta;
+    if (region_flags_are_private_anon(reg->flags)) {
+        store->processes[process_slot].private_anon_page_count -= delta;
     }
     return true;
 }
@@ -1029,12 +1080,21 @@ bool micros_vm_region_split(
     if (shared_obj != MICROS_VM_NODE_NONE && !micros_vm_shared_object_retain(store, shared_obj)) {
         return false;
     }
-    left->page_count = left_pages;
+    if (!micros_vm_region_shrink_tail(store, process_slot, node, left_pages)) {
+        if (shared_obj != MICROS_VM_NODE_NONE) {
+            micros_vm_shared_object_release(store, shared_obj);
+        }
+        return false;
+    }
     if (!micros_vm_region_insert_ext(
         store, process_slot, split_address, right_pages, prot, max_prot, flags,
         shared_obj, right_obj_off, right_out
     )) {
         left->page_count = left_pages + right_pages;
+        store->processes[process_slot].virtual_page_count += right_pages;
+        if (region_flags_are_private_anon(flags)) {
+            store->processes[process_slot].private_anon_page_count += right_pages;
+        }
         if (shared_obj != MICROS_VM_NODE_NONE) {
             micros_vm_shared_object_release(store, shared_obj);
         }
@@ -1540,6 +1600,8 @@ struct page_validate_ctx {
 struct region_validate_ctx {
     const struct micros_vm_region_store *store;
     uint32_t *obj_refs;
+    uint32_t virtual_pages;
+    uint32_t private_anon_pages;
 };
 
 static bool check_region_node(
@@ -1572,6 +1634,10 @@ static bool check_region_node(
         ++rctx->obj_refs[node->shared_object];
     } else if (node->object_page_offset != 0) {
         return false;
+    }
+    rctx->virtual_pages += node->page_count;
+    if (region_flags_are_private_anon(node->flags)) {
+        rctx->private_anon_pages += node->page_count;
     }
     return true;
 }
@@ -1670,10 +1736,14 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
 
     for (uint16_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
         const struct micros_vm_process_dynamic *proc = &store->processes[slot];
-        struct region_validate_ctx rctx = {store, obj_refs};
+        struct region_validate_ctx rctx = {store, obj_refs, 0, 0};
         struct page_validate_ctx pctx = {store, 0, 0, block_refs};
 
         if (!reg_validate_tree(store->regions, proc->region_root, proc->region_count, check_region_node, &rctx)) {
+            return false;
+        }
+        if (rctx.virtual_pages != proc->virtual_page_count
+            || rctx.private_anon_pages != proc->private_anon_page_count) {
             return false;
         }
         if (!page_validate_tree(

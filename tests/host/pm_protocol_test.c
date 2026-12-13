@@ -582,6 +582,21 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
     );
     pm_test_write_u64_le(&msg.payload[16], 9000); /* cur > max -> MALFORMED */
     EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_PM_RLIMIT_FSIZE);
+    pm_test_write_u64_le(&msg.payload[16], 1024);
+    pm_test_write_u64_le(&msg.payload[24], MICROS_PM_RLIM_INFINITY);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.time_arg0 == MICROS_PM_RLIMIT_FSIZE
+        && context->request.time_val0 == 1024
+        && context->request.time_val1 == MICROS_PM_RLIM_INFINITY
+    );
+    pm_test_write_u32_le(&msg.payload[8], MICROS_PM_RLIMIT_DATA);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_PM_RLIMIT_CPU);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_PM_RLIMIT_MAX + 1U);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
 
     memset(&msg, 0, sizeof(msg));
     msg.source = 7;

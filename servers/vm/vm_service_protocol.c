@@ -30,6 +30,12 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
 {
     const uint64_t *arguments = request->arguments;
 
+    if (request->command == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+        return arguments[0] <= UINT32_MAX
+            && arguments[0] != MICROS_ENDPOINT_NONE
+            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[3] == 0 && arguments[4] == 0;
+    }
     if (arguments[0] == 0 || arguments[1] == 0) {
         return false;
     }

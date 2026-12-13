@@ -62,6 +62,11 @@ struct micros_vm_service_backend {
         uint64_t child_load_token, uint64_t child_mapping_generation,
         enum micros_vm_control_result *result
     );
+    enum micros_vm_service_error (*sync_rlimit)(
+        void *context, micros_endpoint_t target_endpoint,
+        uint64_t rlim_as_bytes, uint64_t rlim_data_bytes,
+        enum micros_vm_control_result *result
+    );
 };
 
 enum micros_vm_service_error micros_vm_service_initialize(

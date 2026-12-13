@@ -110,6 +110,13 @@ static enum micros_pm_model_error allocate_record(
             (uint32_t)(MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE);
         table->ext[slot].rlim_as_max =
             (uint32_t)(MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE);
+        table->ext[slot].rlim_fsize_cur = MICROS_PM_RLIM_INFINITY;
+        table->ext[slot].rlim_fsize_max = MICROS_PM_RLIM_INFINITY;
+        table->ext[slot].rlim_data_cur = MICROS_PM_RLIM_INFINITY;
+        table->ext[slot].rlim_data_max = MICROS_PM_RLIM_INFINITY;
+        table->ext[slot].rlim_cpu_cur = MICROS_PM_RLIM_INFINITY;
+        table->ext[slot].rlim_cpu_max = MICROS_PM_RLIM_INFINITY;
+        table->ext[slot].rlim_cpu_warn_count = 0;
     } else {
         table->ext[slot].rlim_core_cur = table->ext[parent.slot].rlim_core_cur;
         table->ext[slot].rlim_core_max = table->ext[parent.slot].rlim_core_max;
@@ -119,6 +126,13 @@ static enum micros_pm_model_error allocate_record(
         table->ext[slot].rlim_stack_max = table->ext[parent.slot].rlim_stack_max;
         table->ext[slot].rlim_as_cur = table->ext[parent.slot].rlim_as_cur;
         table->ext[slot].rlim_as_max = table->ext[parent.slot].rlim_as_max;
+        table->ext[slot].rlim_fsize_cur = table->ext[parent.slot].rlim_fsize_cur;
+        table->ext[slot].rlim_fsize_max = table->ext[parent.slot].rlim_fsize_max;
+        table->ext[slot].rlim_data_cur = table->ext[parent.slot].rlim_data_cur;
+        table->ext[slot].rlim_data_max = table->ext[parent.slot].rlim_data_max;
+        table->ext[slot].rlim_cpu_cur = table->ext[parent.slot].rlim_cpu_cur;
+        table->ext[slot].rlim_cpu_max = table->ext[parent.slot].rlim_cpu_max;
+        table->ext[slot].rlim_cpu_warn_count = 0;
     }
     record->pid = new_pid;
     record->parent = parent;
@@ -711,6 +725,13 @@ enum micros_pm_model_error micros_pm_fork_complete(
     table->ext[slot].rlim_stack_max = table->ext[parent.slot].rlim_stack_max;
     table->ext[slot].rlim_as_cur = table->ext[parent.slot].rlim_as_cur;
     table->ext[slot].rlim_as_max = table->ext[parent.slot].rlim_as_max;
+    table->ext[slot].rlim_fsize_cur = table->ext[parent.slot].rlim_fsize_cur;
+    table->ext[slot].rlim_fsize_max = table->ext[parent.slot].rlim_fsize_max;
+    table->ext[slot].rlim_data_cur = table->ext[parent.slot].rlim_data_cur;
+    table->ext[slot].rlim_data_max = table->ext[parent.slot].rlim_data_max;
+    table->ext[slot].rlim_cpu_cur = table->ext[parent.slot].rlim_cpu_cur;
+    table->ext[slot].rlim_cpu_max = table->ext[parent.slot].rlim_cpu_max;
+    table->ext[slot].rlim_cpu_warn_count = 0;
     record->pid = child_pid;
     record->parent = parent;
     record->endpoint = child_endpoint;

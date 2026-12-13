@@ -1581,6 +1581,185 @@ static bool test_mlock_and_mlockall(void)
     return true;
 }
 
+static uint32_t fake_static_page_count(void *context, uint16_t process_slot)
+{
+    (void)context;
+    return process_slot == TEST_APP_SLOT ? 4U : 2U;
+}
+
+static bool test_rlimit_as_and_data(void)
+{
+    struct fake_vm_env env;
+    struct micros_vm_dynamic_backend rlim_backend = fake_backend;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    enum micros_vm_control_result clone_result = MICROS_VM_CONTROL_RESULT_OK;
+    uint64_t base1;
+
+    rlim_backend.static_page_count = fake_static_page_count;
+    fake_env_init(&env, 32);
+    env.child_active = true;
+    micros_vm_region_store_init(&store);
+
+    /* 1. RLIMIT_AS = 8 pages (4 static + 4 dynamic allowed). */
+    EXPECT_TRUE(micros_vm_dynamic_set_rlimit(
+        &store, TEST_APP_SLOT, 8U * MICROS_VM_DYNAMIC_PAGE_SIZE, UINT64_MAX
+    ));
+    micros_vm_user_encode_mmap(
+        0, 4U * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].virtual_page_count == 4U
+        && store.processes[TEST_APP_SLOT].private_anon_page_count == 4U
+        && micros_vm_region_store_validate(&store)
+    );
+    base1 = rep.address;
+
+    /* One more page exceeds RLIMIT_AS -> NO_SPACE (ENOMEM). */
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_NO_SPACE
+        && store.processes[TEST_APP_SLOT].virtual_page_count == 4U
+    );
+
+    /* MAP_FIXED_REPLACE with net 0 page delta succeeds; net +1 delta fails WITHOUT unmapping base1! */
+    micros_vm_user_encode_mmap(
+        base1, 4U * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS
+            | MICROS_VM_MAP_FIXED | MICROS_VM_MAP_FIXED_REPLACE,
+        &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && rep.address == base1
+        && store.processes[TEST_APP_SLOT].virtual_page_count == 4U
+        && micros_vm_region_store_validate(&store)
+    );
+    micros_vm_user_encode_mmap(
+        base1, 5U * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS
+            | MICROS_VM_MAP_FIXED | MICROS_VM_MAP_FIXED_REPLACE,
+        &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_NO_SPACE
+        && micros_vm_region_range_is_covered(&store, TEST_APP_SLOT, base1, base1 + 4U * MICROS_VM_DYNAMIC_PAGE_SIZE)
+        && store.processes[TEST_APP_SLOT].virtual_page_count == 4U
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* Unmap 2 pages (hole punch + tail trim) updates virtual_page_count accurately. */
+    micros_vm_user_encode_munmap(base1 + MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].virtual_page_count == 3U
+        && store.processes[TEST_APP_SLOT].private_anon_page_count == 3U
+        && micros_vm_region_store_validate(&store)
+    );
+    micros_vm_user_encode_munmap(base1 + 3U * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].virtual_page_count == 2U
+        && store.processes[TEST_APP_SLOT].private_anon_page_count == 2U
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* 2. RLIMIT_DATA = 2 pages caps private anon allocations while allowing MAP_SHARED|MAP_ANONYMOUS. */
+    EXPECT_TRUE(micros_vm_dynamic_set_rlimit(
+        &store, TEST_APP_SLOT, UINT64_MAX, 2U * MICROS_VM_DYNAMIC_PAGE_SIZE
+    ));
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_NO_SPACE
+    );
+    micros_vm_user_encode_mmap(
+        0, 2U * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_SHARED | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &rlim_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK
+        && store.processes[TEST_APP_SLOT].virtual_page_count == 4U
+        && store.processes[TEST_APP_SLOT].private_anon_page_count == 2U
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* 3. fork inherits rlim_as_bytes & rlim_data_bytes; exec preserves them; exit resets to UINT64_MAX. */
+    EXPECT_TRUE(micros_vm_dynamic_set_rlimit(
+        &store, TEST_APP_SLOT, 16U * MICROS_VM_DYNAMIC_PAGE_SIZE, 2U * MICROS_VM_DYNAMIC_PAGE_SIZE
+    ));
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &rlim_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0xb01), UINT64_C(0x51), &clone_result
+        )
+        && clone_result == MICROS_VM_CONTROL_RESULT_OK
+        && store.processes[TEST_CHILD_SLOT].rlim_as_bytes == 16U * MICROS_VM_DYNAMIC_PAGE_SIZE
+        && store.processes[TEST_CHILD_SLOT].rlim_data_bytes == 2U * MICROS_VM_DYNAMIC_PAGE_SIZE
+        && store.processes[TEST_CHILD_SLOT].virtual_page_count == 4U
+        && store.processes[TEST_CHILD_SLOT].private_anon_page_count == 2U
+        && micros_vm_region_store_validate(&store)
+    );
+    EXPECT_TRUE(
+        micros_vm_dynamic_release_process_exec(
+            &store, &rlim_backend, &env, TEST_CHILD_SLOT, TEST_CHILD_ENDPOINT
+        )
+        && store.processes[TEST_CHILD_SLOT].virtual_page_count == 0U
+        && store.processes[TEST_CHILD_SLOT].private_anon_page_count == 0U
+        && store.processes[TEST_CHILD_SLOT].rlim_as_bytes == 16U * MICROS_VM_DYNAMIC_PAGE_SIZE
+        && store.processes[TEST_CHILD_SLOT].rlim_data_bytes == 2U * MICROS_VM_DYNAMIC_PAGE_SIZE
+        && micros_vm_region_store_validate(&store)
+    );
+    EXPECT_TRUE(
+        micros_vm_dynamic_release_process_exit(
+            &store, &rlim_backend, &env, TEST_CHILD_SLOT, UINT64_C(1), UINT64_C(2), UINT64_C(3)
+        )
+        && store.processes[TEST_CHILD_SLOT].rlim_as_bytes == UINT64_MAX
+        && store.processes[TEST_CHILD_SLOT].rlim_data_bytes == UINT64_MAX
+        && micros_vm_dynamic_release_process_exit(
+            &store, &rlim_backend, &env, TEST_APP_SLOT, UINT64_C(4), UINT64_C(5), UINT64_C(6)
+        )
+        && store.processes[TEST_APP_SLOT].rlim_as_bytes == UINT64_MAX
+        && store.processes[TEST_APP_SLOT].rlim_data_bytes == UINT64_MAX
+        && micros_vm_region_store_validate(&store)
+    );
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -1591,7 +1770,8 @@ int main(void)
         || !test_cow_fork_split_promote_and_teardown()
         || !test_cow_fork_failure_preflight_and_invariants()
         || !test_shared_objects_auth_populate_msync_and_splits()
-        || !test_mlock_and_mlockall()) {
+        || !test_mlock_and_mlockall()
+        || !test_rlimit_as_and_data()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

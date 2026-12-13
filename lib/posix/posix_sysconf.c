@@ -69,8 +69,20 @@ long sysconf(int name)
         return 100;
     case _SC_NGROUPS_MAX:
         return NGROUPS_MAX;
-    case _SC_OPEN_MAX:
+    case _SC_OPEN_MAX: {
+        uint64_t cur = 0;
+        uint64_t max = 0;
+        struct micros_application_pm_result pm_res = {0};
+
+        if (
+            micros_application_getrlimit(MICROS_PM_RLIMIT_NOFILE, &cur, &max, &pm_res)
+                == MICROS_APPLICATION_CLIENT_OK
+            && pm_res.result == MICROS_PM_RESULT_OK
+        ) {
+            return (long)cur;
+        }
         return OPEN_MAX;
+    }
     case _SC_PAGESIZE:
         return 4096;
     case _SC_VERSION:

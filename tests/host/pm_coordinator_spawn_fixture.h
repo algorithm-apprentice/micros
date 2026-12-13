@@ -64,6 +64,10 @@ struct coordinator_spawn_fixture {
     micros_endpoint_t exit_endpoint;
     uint64_t exit_load;
     uint64_t exit_mapping;
+    uint32_t vm_rlimit_sync_count;
+    micros_endpoint_t vm_rlimit_sync_ep;
+    uint64_t vm_rlimit_sync_as;
+    uint64_t vm_rlimit_sync_data;
 };
 
 void spawn_fixture_write_word(uint8_t *bytes, uint64_t value);

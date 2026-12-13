@@ -91,7 +91,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_SYNC_CLOCK
+        && command <= MICROS_VFS_CONTROL_SYNC_RLIMIT
     );
 }
 
@@ -1399,6 +1399,13 @@ micros_vfs_service_decode_pm_control(
         if (!bytes_are_zero(&message->payload[16], 32)) {
             return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
         }
+        break;
+    case MICROS_VFS_CONTROL_SYNC_RLIMIT:
+        if (!bytes_are_zero(&message->payload[32], 16)) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        decoded.semantic_pid = read_u64_le(&message->payload[16]);
+        decoded.image_token = read_u64_le(&message->payload[24]);
         break;
     }
     *request = decoded;

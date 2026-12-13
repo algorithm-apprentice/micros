@@ -109,6 +109,7 @@ enum micros_vfs_virt_subkind {
     MICROS_VFS_VIRT_SUB_NONE = 0,
     MICROS_VFS_VIRT_SUB_PID_DIR = 1,
     MICROS_VFS_VIRT_SUB_PID_STATUS = 2,
+    MICROS_VFS_VIRT_SUB_PID_LIMITS = 3,
 };
 
 enum micros_vfs_pending_state {
@@ -246,6 +247,11 @@ struct micros_vfs_process_record {
     uint32_t umask;
     uint32_t cred_reserved;
     uint32_t groups[MICROS_CRED_GROUPS_MAX];
+};
+
+struct micros_vfs_rlimit_pair {
+    uint64_t cur;
+    uint64_t max;
 };
 
 _Static_assert(
@@ -622,6 +628,8 @@ struct micros_vfs_state {
     struct micros_vfs_spawn_transaction spawn;
     struct micros_vfs_process_record
         processes[MICROS_VFS_PROCESS_CAPACITY];
+    struct micros_vfs_rlimit_pair
+        process_rlimits[MICROS_VFS_PROCESS_CAPACITY][MICROS_PM_RLIMIT_COUNT];
     struct micros_vfs_open_file
         open_files[MICROS_VFS_OPEN_FILE_CAPACITY];
     struct micros_vfs_vnode vnodes[MICROS_VFS_VNODE_CAPACITY];

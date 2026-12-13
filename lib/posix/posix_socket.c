@@ -1176,7 +1176,7 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
         if (gathered == 0) {
             break;
         }
-        ssize_t n = write(fd, buf, gathered);
+        ssize_t n = micros_posix_write_chunk(fd, buf, gathered, total_written == 0);
 
         if (n < 0) {
             if (buf != small_buf) {

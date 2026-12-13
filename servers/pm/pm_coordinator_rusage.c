@@ -241,8 +241,6 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
     uint64_t cur = 0;
     uint64_t max = 0;
 
-    (void)backend;
-    (void)backend_context;
     if (coordinator == NULL || message == NULL || response == NULL) {
         return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
     }
@@ -274,10 +272,19 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
             cur = ext->rlim_stack_cur;
             max = ext->rlim_stack_max;
             ceiling = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
-        } else {
+        } else if (request.time_arg0 == MICROS_PM_RLIMIT_AS) {
             cur = ext->rlim_as_cur;
             max = ext->rlim_as_max;
             ceiling = MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
+        } else if (request.time_arg0 == MICROS_PM_RLIMIT_FSIZE) {
+            cur = ext->rlim_fsize_cur;
+            max = ext->rlim_fsize_max;
+        } else if (request.time_arg0 == MICROS_PM_RLIMIT_DATA) {
+            cur = ext->rlim_data_cur;
+            max = ext->rlim_data_max;
+        } else {
+            cur = ext->rlim_cpu_cur;
+            max = ext->rlim_cpu_max;
         }
         if (request.flags == MICROS_PM_RLIMIT_SET) {
             if (
@@ -292,6 +299,51 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
             }
             cur = request.time_val0;
             max = request.time_val1;
+            if (backend != NULL && backend->call != NULL) {
+                if (
+                    request.time_arg0 == MICROS_PM_RLIMIT_AS
+                    || request.time_arg0 == MICROS_PM_RLIMIT_DATA
+                ) {
+                    uint64_t vm_args[5] = {
+                        proc->endpoint,
+                        request.time_arg0 == MICROS_PM_RLIMIT_AS ? cur : (uint64_t)ext->rlim_as_cur,
+                        request.time_arg0 == MICROS_PM_RLIMIT_DATA ? cur : ext->rlim_data_cur,
+                        0,
+                        0,
+                    };
+                    struct micros_pm_coordinator_control_result vm_res;
+
+                    if (
+                        pm_coordinator_vm_exchange(
+                            coordinator, backend, backend_context,
+                            MICROS_VM_CONTROL_SYNC_RLIMIT, vm_args, &vm_res
+                        ) != MICROS_PM_COORDINATOR_OK
+                        || vm_res.result != MICROS_VM_CONTROL_RESULT_OK
+                    ) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                }
+                {
+                    uint64_t vfs_args[5] = {
+                        ((uint64_t)proc->endpoint << 32) | (uint64_t)request.time_arg0,
+                        cur,
+                        max,
+                        0,
+                        0,
+                    };
+                    struct micros_pm_coordinator_control_result vfs_res;
+
+                    if (
+                        pm_coordinator_vfs_exchange(
+                            coordinator, backend, backend_context,
+                            MICROS_VFS_CONTROL_SYNC_RLIMIT, vfs_args, &vfs_res
+                        ) != MICROS_PM_COORDINATOR_OK
+                        || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+                    ) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                }
+            }
             if (request.time_arg0 == MICROS_PM_RLIMIT_CORE) {
                 ext->rlim_core_cur = cur;
                 ext->rlim_core_max = max;
@@ -301,9 +353,23 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
             } else if (request.time_arg0 == MICROS_PM_RLIMIT_STACK) {
                 ext->rlim_stack_cur = (uint32_t)cur;
                 ext->rlim_stack_max = (uint32_t)max;
-            } else {
+            } else if (request.time_arg0 == MICROS_PM_RLIMIT_AS) {
                 ext->rlim_as_cur = (uint32_t)cur;
                 ext->rlim_as_max = (uint32_t)max;
+            } else if (request.time_arg0 == MICROS_PM_RLIMIT_FSIZE) {
+                ext->rlim_fsize_cur = cur;
+                ext->rlim_fsize_max = max;
+            } else if (request.time_arg0 == MICROS_PM_RLIMIT_DATA) {
+                ext->rlim_data_cur = cur;
+                ext->rlim_data_max = max;
+            } else {
+                ext->rlim_cpu_cur = cur;
+                ext->rlim_cpu_max = max;
+                ext->rlim_cpu_warn_count = 0;
+                if (pm_timer_arm_kernel(coordinator, backend, backend_context)
+                    != MICROS_PM_COORDINATOR_OK) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
             }
         }
     }

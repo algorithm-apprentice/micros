@@ -20,7 +20,7 @@ static bool model_descriptor_pressure(struct vfs_model *selected) {
                                micros_vfs_handle_request(&selected->production, &request,
                                                          &selected->fixture.io,
                                                          &action) == MICROS_VFS_CORE_OK &&
-                               action.result == MICROS_VFS_RESULT_NO_SPACE &&
+                               action.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT &&
                                revoke_request_grant(selected, &request));
     MODEL_EXPECT(selected, compare_transition(selected));
     for (descriptor = 3; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {

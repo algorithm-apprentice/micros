@@ -310,10 +310,12 @@ static enum micros_vfs_core_error wake_openers(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         unlink_waiter(state, process_slot);
-        if (
-            !vfs_find_free_descriptor(process, 0, &descriptor)
-            || !vfs_find_free_open_files(state, 1, &open_file_slot)
-            || (access == MICROS_VFS_ACCESS_READ && pipe->reader_count == UINT16_MAX)
+        if (!vfs_find_free_descriptor(state, process_slot, 0, &descriptor)) {
+            vfs_prepare_result(&req, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, &action);
+        } else if (!vfs_find_free_open_files(state, 1, &open_file_slot)) {
+            vfs_prepare_result(&req, MICROS_VFS_RESULT_OPEN_FILE_LIMIT, &action);
+        } else if (
+            (access == MICROS_VFS_ACCESS_READ && pipe->reader_count == UINT16_MAX)
             || (access == MICROS_VFS_ACCESS_WRITE && pipe->writer_count == UINT16_MAX)
         ) {
             vfs_prepare_result(&req, MICROS_VFS_RESULT_NO_SPACE, &action);
@@ -428,17 +430,26 @@ enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
         return MICROS_VFS_CORE_OK;
     }
 
-    if (
-        !vfs_find_free_descriptor(process, 0, &descriptor)
-        || !vfs_find_free_open_files(state, 1, &open_file_slot)
-        || ((access & MICROS_VFS_ACCESS_READ) != 0 && pipe->reader_count == UINT16_MAX)
-        || ((access & MICROS_VFS_ACCESS_WRITE) != 0 && pipe->writer_count == UINT16_MAX)
-    ) {
-        if (vfs_release_vnode_reference(state, vnode_slot, io) != MICROS_VFS_CORE_OK) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+    {
+        enum micros_vfs_result fifo_err = MICROS_VFS_RESULT_OK;
+
+        if (!vfs_find_free_descriptor(state, process_slot, 0, &descriptor)) {
+            fifo_err = MICROS_VFS_RESULT_DESCRIPTOR_LIMIT;
+        } else if (!vfs_find_free_open_files(state, 1, &open_file_slot)) {
+            fifo_err = MICROS_VFS_RESULT_OPEN_FILE_LIMIT;
+        } else if (
+            ((access & MICROS_VFS_ACCESS_READ) != 0 && pipe->reader_count == UINT16_MAX)
+            || ((access & MICROS_VFS_ACCESS_WRITE) != 0 && pipe->writer_count == UINT16_MAX)
+        ) {
+            fifo_err = MICROS_VFS_RESULT_NO_SPACE;
         }
-        vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
-        return MICROS_VFS_CORE_OK;
+        if (fifo_err != MICROS_VFS_RESULT_OK) {
+            if (vfs_release_vnode_reference(state, vnode_slot, io) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vfs_prepare_result(request, fifo_err, action);
+            return MICROS_VFS_CORE_OK;
+        }
     }
     if (pipe->vnode == 0) {
         pipe->vnode = vnode_ref;
