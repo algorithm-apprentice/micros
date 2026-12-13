@@ -19,6 +19,7 @@ enum {
 enum {
     PT_LOAD = 1,
     PT_DYNAMIC = 2,
+    PT_INTERP = 3,
     PT_GNU_RELRO = 0x6474e552U,
 };
 
@@ -59,11 +60,14 @@ enum {
     DT_RELRSZ = 35,
     DT_RELR = 36,
     DT_GNU_HASH = 0x6ffffef5U,
+    DT_FLAGS_1 = 0x6ffffffbU,
 };
 
 enum {
     DF_SYMBOLIC = 0x02U,
     DF_BIND_NOW = 0x08U,
+    DF_1_NOW = 0x00000001U,
+    DF_1_PIE = 0x08000000U,
 };
 
 enum {
@@ -293,6 +297,7 @@ bool micros_dl_parse_elf(
     e_machine = read_u16_le(file_bytes + 18);
     e_version = read_u32_le(file_bytes + 20);
     e_phoff = read_u64_le(file_bytes + 32);
+    plan->entry_vaddr = read_u64_le(file_bytes + 24);
     e_phentsize = read_u16_le(file_bytes + 54);
     e_phnum = read_u16_le(file_bytes + 56);
 
@@ -404,6 +409,27 @@ bool micros_dl_parse_elf(
             plan->has_dynamic = true;
             plan->dynamic_vaddr = p_vaddr;
             plan->dynamic_size = p_memsz;
+        } else if (p_type == PT_INTERP) {
+            if (plan->has_interp) {
+                set_err(err, err_cap, "duplicate PT_INTERP segment");
+                return false;
+            }
+            if (p_filesz < 2U || p_filesz > sizeof(plan->interp_path)
+                || p_offset > file_size || p_filesz > file_size - p_offset
+                || file_bytes[p_offset] != '/'
+                || file_bytes[p_offset + p_filesz - 1U] != '\0') {
+                set_err(err, err_cap, "invalid PT_INTERP segment");
+                return false;
+            }
+            for (size_t k = 0; k + 1U < (size_t)p_filesz; ++k) {
+                if (file_bytes[p_offset + k] == '\0') {
+                    set_err(err, err_cap, "embedded NUL in PT_INTERP");
+                    return false;
+                }
+                plan->interp_path[k] = (char)file_bytes[p_offset + k];
+            }
+            plan->interp_path[p_filesz - 1U] = '\0';
+            plan->has_interp = true;
         } else if (p_type == PT_GNU_RELRO) {
             if (plan->has_relro) {
                 set_err(err, err_cap, "duplicate PT_GNU_RELRO segment");
@@ -708,6 +734,14 @@ bool micros_dl_parse_dynamic(
             }
             if ((val & DF_BIND_NOW) != 0) {
                 dyn->bind_now = true;
+            }
+            break;
+        case DT_FLAGS_1:
+            if ((val & DF_1_NOW) != 0) {
+                dyn->bind_now = true;
+            }
+            if ((val & DF_1_PIE) != 0) {
+                dyn->is_pie = true;
             }
             break;
         default:
@@ -1369,4 +1403,82 @@ bool micros_dl_build_protect_plan(
     }
     *run_count_out = count;
     return true;
+}
+
+bool micros_dl_validate_pie_entry(
+    const struct micros_dl_image_plan *plan,
+    char *err,
+    size_t err_cap
+)
+{
+    if (plan == NULL || plan->entry_vaddr == 0U || (plan->entry_vaddr & 1U) != 0U) {
+        set_err(err, err_cap, "PIE executable has invalid e_entry");
+        return false;
+    }
+    if (!va_in_load_segment_with_prot(plan, plan->entry_vaddr, 4U, MICROS_DL_PROT_EXEC, NULL)) {
+        set_err(err, err_cap, "PIE e_entry outside executable PT_LOAD segment");
+        return false;
+    }
+    return true;
+}
+
+bool micros_dl_expand_rpath_entry(
+    const char *entry,
+    size_t entry_len,
+    const char *origin_dir,
+    bool secure_mode,
+    char *out,
+    size_t out_cap
+)
+{
+    size_t pos = 0U;
+    size_t i = 0U;
+
+    if (entry == NULL || out == NULL || out_cap < 2U) {
+        return false;
+    }
+    if (entry_len == 0U) {
+        if (secure_mode) {
+            return false;
+        }
+        out[0] = '.';
+        out[1] = '\0';
+        return true;
+    }
+    if (secure_mode && entry[0] != '/') {
+        return false;
+    }
+    while (i < entry_len) {
+        size_t tok_len = 0U;
+
+        if (entry[i] == '$') {
+            if (i + 7U <= entry_len && memcmp(entry + i, "$ORIGIN", 7U) == 0
+                && (i + 7U == entry_len || entry[i + 7U] == '/')) {
+                tok_len = 7U;
+            } else if (i + 9U <= entry_len && memcmp(entry + i, "${ORIGIN}", 9U) == 0) {
+                tok_len = 9U;
+            }
+        }
+        if (tok_len != 0U) {
+            size_t olen;
+
+            if (secure_mode || origin_dir == NULL || origin_dir[0] == '\0') {
+                return false;
+            }
+            olen = strlen(origin_dir);
+            if (olen > out_cap - 1U - pos) {
+                return false;
+            }
+            memcpy(out + pos, origin_dir, olen);
+            pos += olen;
+            i += tok_len;
+            continue;
+        }
+        if (pos + 1U >= out_cap) {
+            return false;
+        }
+        out[pos++] = entry[i++];
+    }
+    out[pos] = '\0';
+    return pos > 0U && (!secure_mode || out[0] == '/');
 }

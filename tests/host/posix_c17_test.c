@@ -1558,6 +1558,173 @@ static int test_c17_full_sdk_and_self_hosting(const char *dir)
     return 0;
 }
 
+static bool test_pie_resolve_sym(
+    void *ctx,
+    const char *name,
+    bool is_copy_reloc,
+    uintptr_t *addr_out,
+    uint64_t *size_out
+)
+{
+    (void)ctx;
+    (void)is_copy_reloc;
+    *size_out = 0U;
+    if (strcmp(name, "mid_fn") == 0) {
+        *addr_out = (uintptr_t)0x55551000U;
+        return true;
+    }
+    if (strcmp(name, "printf") == 0) {
+        *addr_out = (uintptr_t)0x55552000U;
+        return true;
+    }
+    return false;
+}
+
+static int test_c17_pie_dt_needed_and_relro(const char *dir)
+{
+    char c_base[256], c_mid[256], c_app[256];
+    char so_base[256], so_mid[256], pie_app[256], bad_app[256];
+    char wl_rpath[300];
+    char err[128] = {0};
+
+    snprintf(c_base, sizeof(c_base), "%s/base.c", dir);
+    snprintf(c_mid, sizeof(c_mid), "%s/mid.c", dir);
+    snprintf(c_app, sizeof(c_app), "%s/pieapp.c", dir);
+    snprintf(so_base, sizeof(so_base), "%s/libbase.so", dir);
+    snprintf(so_mid, sizeof(so_mid), "%s/libmid.so", dir);
+    snprintf(pie_app, sizeof(pie_app), "%s/pieapp", dir);
+    snprintf(bad_app, sizeof(bad_app), "%s/badapp", dir);
+
+    const char *base_src = "int g_b = 5; int base_fn(int x) { return x * 2 + g_b; }\n";
+    const char *mid_src = "extern int base_fn(int); int mid_fn(int x) { return base_fn(x) + 10; }\n";
+    const char *app_src =
+        "extern int mid_fn(int);\n"
+        "int g_rw = 3;\n"
+        "int main(void) { g_rw += 1; return mid_fn(g_rw); }\n";
+
+    CHECK(c17_write_file(c_base, (const uint8_t *)base_src, strlen(base_src), 0644));
+    CHECK(c17_write_file(c_mid, (const uint8_t *)mid_src, strlen(mid_src), 0644));
+    CHECK(c17_write_file(c_app, (const uint8_t *)app_src, strlen(app_src), 0644));
+
+    /* 1. Build libbase.so with DT_SONAME */
+    char *av_b[] = {
+        "c17", "-shared", "-fPIC", "-Wl,-soname,libbase.so", c_base, "-o", so_base, NULL
+    };
+    CHECK(c17_cmd_main(7, av_b) == 0);
+
+    /* 2. Build libmid.so linked against -lbase with DT_SONAME + DT_RUNPATH=$ORIGIN */
+    char *av_m[] = {
+        "c17", "-shared", "-fPIC", c_mid, "-L", (char *)dir, "-lbase",
+        "-Wl,-soname,libmid.so,-rpath,$ORIGIN", "-o", so_mid, NULL
+    };
+    CHECK(c17_cmd_main(10, av_m) == 0);
+
+    /* 3. Build PIE executable linked against -lmid with -Wl,-rpath,<dir> */
+    snprintf(wl_rpath, sizeof(wl_rpath), "-Wl,-rpath,%s,-z,relro,-z,now", dir);
+    char *av_p[] = {
+        "c17", "-pie", c_app, "-L", (char *)dir, "-lmid", wl_rpath, "-o", pie_app, NULL
+    };
+    CHECK(c17_cmd_main(9, av_p) == 0);
+
+    /* 4. -static skips .so and fails cleanly; -no-pie with direct .so fails cleanly;
+     * explicit -pie overrides earlier -static AND MICROS_CRT0 env var! */
+    char *av_st[] = {"c17", "-static", c_app, "-L", (char *)dir, "-lmid", "-o", bad_app, NULL};
+    CHECK(c17_cmd_main(8, av_st) != 0);
+    char *av_np[] = {"c17", "-no-pie", c_app, so_mid, "-o", bad_app, NULL};
+    CHECK(c17_cmd_main(6, av_np) != 0);
+    {
+        char *av_sp[] = {
+            "c17", "-static", "-pie", c_app, "-L", (char *)dir, "-lmid", wl_rpath, "-o", bad_app, NULL
+        };
+        CHECK(c17_cmd_main(10, av_sp) == 0);
+        const char *prev_crt0 = getenv("MICROS_CRT0");
+        char saved_crt0[256];
+        bool had_crt0 = false;
+        if (prev_crt0 != NULL) {
+            snprintf(saved_crt0, sizeof(saved_crt0), "%s", prev_crt0);
+            had_crt0 = true;
+        }
+        CHECK(setenv("MICROS_CRT0", "/nonexistent/crt0.elf", 1) == 0);
+        CHECK(c17_cmd_main(9, av_p) == 0);
+        if (had_crt0) {
+            (void)setenv("MICROS_CRT0", saved_crt0, 1);
+        } else {
+            (void)unsetenv("MICROS_CRT0");
+        }
+    }
+
+    /* 5. Validate pie_app through the real micros dynamic loader core! */
+    size_t psz = 0U;
+    uint8_t *praw = c17_read_file(pie_app, &psz);
+    CHECK(praw != NULL && psz > 4096U && psz < 65536U);
+
+    struct micros_dl_image_plan plan = {0};
+    struct micros_dl_dynamic_info dyn = {0};
+    struct micros_dl_protect_run runs[MICROS_DL_MAX_PROTECT_RUNS];
+    size_t run_cnt = 0U;
+
+    CHECK(micros_dl_parse_elf(praw, psz, &plan, err, sizeof(err)));
+    CHECK(plan.has_interp && strcmp(plan.interp_path, "/lib/ld.so") == 0);
+    CHECK(plan.has_relro && plan.relro_size == 4096U);
+    CHECK(micros_dl_validate_pie_entry(&plan, err, sizeof(err)));
+
+    uint8_t *mapped = (uint8_t *)calloc(1U, (size_t)plan.map_size);
+    CHECK(mapped != NULL);
+    CHECK(micros_dl_load_segments(praw, psz, &plan, mapped, (size_t)plan.map_size, err, sizeof(err)));
+    CHECK(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    CHECK(dyn.is_pie && dyn.bind_now);
+    CHECK(dyn.needed_count == 1U);
+    const char *need0 = micros_dl_dyn_string(mapped, &plan, &dyn, dyn.needed_offs[0]);
+    CHECK(need0 != NULL && strcmp(need0, "libmid.so") == 0);
+    CHECK(dyn.has_runpath);
+    const char *rp = micros_dl_dyn_string(mapped, &plan, &dyn, dyn.runpath_off);
+    CHECK(rp != NULL && strcmp(rp, dir) == 0);
+
+    /* Relocate at a randomized ASLR load_bias and verify Full RELRO protection plan! */
+    CHECK(micros_dl_apply_relocations(
+        mapped, &plan, &dyn, (uintptr_t)0x5b400000U, test_pie_resolve_sym, NULL, err, sizeof(err)
+    ));
+    CHECK(micros_dl_build_protect_plan(&plan, runs, MICROS_DL_MAX_PROTECT_RUNS, &run_cnt, err, sizeof(err)));
+    bool saw_rx = false, saw_relro_ro = false, saw_rw = false;
+    uint64_t relro_off = plan.relro_vaddr - plan.min_vaddr;
+    for (size_t i = 0; i < run_cnt; ++i) {
+        if (runs[i].prot == (MICROS_DL_PROT_READ | MICROS_DL_PROT_EXEC)) saw_rx = true;
+        if (relro_off >= runs[i].offset
+            && relro_off + plan.relro_size <= runs[i].offset + runs[i].length
+            && runs[i].prot == MICROS_DL_PROT_READ) {
+            saw_relro_ro = true;
+        }
+        if (runs[i].prot == (MICROS_DL_PROT_READ | MICROS_DL_PROT_WRITE)) saw_rw = true;
+    }
+    CHECK(saw_rx && saw_relro_ro && saw_rw);
+
+    /* Also validate libmid.so's DT_NEEDED=libbase.so, DT_SONAME=libmid.so, DT_RUNPATH=$ORIGIN */
+    size_t msz = 0U;
+    uint8_t *mraw = c17_read_file(so_mid, &msz);
+    CHECK(mraw != NULL);
+    struct micros_dl_image_plan mplan = {0};
+    struct micros_dl_dynamic_info mdyn = {0};
+    CHECK(micros_dl_parse_elf(mraw, msz, &mplan, err, sizeof(err)));
+    CHECK(!mplan.has_interp && mplan.entry_vaddr == 0U && mplan.has_relro);
+    uint8_t *mmapped = (uint8_t *)calloc(1U, (size_t)mplan.map_size);
+    CHECK(mmapped != NULL);
+    CHECK(micros_dl_load_segments(mraw, msz, &mplan, mmapped, (size_t)mplan.map_size, err, sizeof(err)));
+    CHECK(micros_dl_parse_dynamic(mmapped, &mplan, &mdyn, err, sizeof(err)));
+    CHECK(!mdyn.is_pie && mdyn.has_soname && mdyn.needed_count == 1U && mdyn.has_runpath);
+    CHECK(strcmp(micros_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.soname_off), "libmid.so") == 0);
+    CHECK(strcmp(micros_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.needed_offs[0]), "libbase.so") == 0);
+    CHECK(strcmp(micros_dl_dyn_string(mmapped, &mplan, &mdyn, mdyn.runpath_off), "$ORIGIN") == 0);
+
+    free(mmapped);
+    free(mraw);
+    free(mapped);
+    free(praw);
+    (void)unlink(c_base); (void)unlink(c_mid); (void)unlink(c_app);
+    (void)unlink(so_base); (void)unlink(so_mid); (void)unlink(pie_app);
+    (void)unlink(bad_app);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -1574,6 +1741,7 @@ int main(void)
     else if (test_c17_archive_linking_and_shared_elf(dir) != 0) rc = 1;
     else if (test_c17_floating_point_and_math(dir) != 0) rc = 1;
     else if (test_c17_full_sdk_and_self_hosting(dir) != 0) rc = 1;
+    else if (test_c17_pie_dt_needed_and_relro(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

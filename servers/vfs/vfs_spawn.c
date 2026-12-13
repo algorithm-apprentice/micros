@@ -1,6 +1,9 @@
 #include "servers/vfs/vfs_internal.h"
+#include "servers/vfs/vfs_elf_interp.h"
 
 #include "lib/spawn/spawn_request.h"
+
+static uint8_t vfs_interp_request_scratch[MICROS_SPAWN_REQUEST_SIZE_MAX];
 
 static bool spawn_path_components_fit(
     const uint8_t *path,
@@ -528,12 +531,262 @@ static void classify_spawn_executable(
     }
 }
 
+static enum micros_vfs_core_error lookup_interp_path(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_process_record *caller_proc,
+    uint16_t root_vnode,
+    const char *interp_path,
+    uint32_t interp_path_size,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_ramfs_response *response,
+    enum micros_vfs_control_result *result,
+    uint8_t *mount_id_out
+)
+{
+    *mount_id_out = 0U;
+    vfs_zero_bytes(response, sizeof(*response));
+    if (caller_proc != NULL) {
+        enum micros_vfs_result vfs_res = MICROS_VFS_RESULT_OK;
+        enum micros_vfs_core_error err = vfs_namespace_lookup_path_ex(
+            state, caller_proc, (const uint8_t *)interp_path, interp_path_size,
+            false, 0U, false, false,
+            state->spawn_executable_bytes, io, response, &vfs_res, mount_id_out
+        );
+
+        vfs_zero_bytes(state->spawn_executable_bytes, MICROS_VFS_PATH_MAX);
+        if (err != MICROS_VFS_CORE_OK) {
+            return err;
+        }
+        if (vfs_res == MICROS_VFS_RESULT_OK) {
+            *result = MICROS_VFS_CONTROL_RESULT_OK;
+        } else if (vfs_res == MICROS_VFS_RESULT_NOT_FOUND) {
+            *result = MICROS_VFS_CONTROL_RESULT_NOT_FOUND;
+        } else if (vfs_res == MICROS_VFS_RESULT_NO_SPACE) {
+            *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
+        } else if (vfs_res == MICROS_VFS_RESULT_IO) {
+            *result = MICROS_VFS_CONTROL_RESULT_IO;
+        } else {
+            *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
+        }
+        return MICROS_VFS_CORE_OK;
+    }
+    struct micros_vfs_ramfs_request req = {
+        .operation = MICROS_VFS_RAMFS_LOOKUP,
+        .start = state->vnodes[root_vnode - 1U].node,
+        .root = state->vnodes[root_vnode - 1U].node,
+        .length = interp_path_size,
+    };
+    micros_grant_t grant = MICROS_GRANT_NONE;
+
+    if (state->mfs_root) {
+        req.path = (const uint8_t *)interp_path;
+    } else {
+        enum micros_vfs_core_error err = create_spawn_grant(
+            io, state->ramfs_endpoint, (uint8_t *)interp_path, interp_path_size,
+            MICROS_GRANT_PERMISSION_READ, &grant, result
+        );
+        if (err != MICROS_VFS_CORE_OK || *result != MICROS_VFS_CONTROL_RESULT_OK) {
+            return err;
+        }
+        req.grant = grant;
+    }
+    bool called = io->ramfs_call != NULL
+        && io->ramfs_call(io->context, &req, response) == MICROS_VFS_BACKEND_OK;
+    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK)
+        || !called) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (response->result == MICROS_RAMFS_RESULT_OK) {
+        if (!vfs_namespace_response_node_is_valid(state, response) || response->count != 0) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        *result = MICROS_VFS_CONTROL_RESULT_OK;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (response->result == MICROS_RAMFS_RESULT_NOT_FOUND) {
+        *result = MICROS_VFS_CONTROL_RESULT_NOT_FOUND;
+    } else if (response->result == MICROS_RAMFS_RESULT_NO_SPACE) {
+        *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
+    } else if (response->failure == MICROS_VFS_RESULT_IO) {
+        *result = MICROS_VFS_CONTROL_RESULT_IO;
+    } else {
+        *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
+    }
+    return MICROS_VFS_CORE_OK;
+}
+
+static enum micros_vfs_core_error maybe_resolve_elf_interp(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    const struct micros_spawn_request *decoded,
+    const struct micros_vfs_process_record *caller_proc,
+    uint16_t root_vnode,
+    const struct micros_vfs_ramfs_response *target_lookup,
+    uint8_t exec_mount_id,
+    bool by_fd,
+    uint32_t exec_fd,
+    bool fd_can_interp,
+    const struct micros_vfs_io *io,
+    size_t *written_bytes,
+    uint32_t *effective_exec_size,
+    uint32_t *effective_req_size,
+    uint64_t *rewritten_stack_out,
+    enum micros_vfs_control_result *result
+)
+{
+    char interp_path[MICROS_VFS_ELF_INTERP_PATH_MAX];
+    enum vfs_elf_interp_status status;
+    struct micros_vfs_ramfs_response interp_lookup = {0};
+    uint8_t interp_mount_id = 0U;
+    uint32_t interp_path_len = 0U;
+    uint32_t new_req_size = 0U;
+    uint64_t new_stack = 0U;
+    bool secure_mode = false;
+    enum micros_vfs_core_error error;
+
+    *rewritten_stack_out = 0U;
+    status = vfs_elf_parse_interp(
+        state->spawn_executable_bytes,
+        *effective_exec_size,
+        interp_path,
+        sizeof(interp_path)
+    );
+    if (status == VFS_ELF_INTERP_NONE) {
+        return MICROS_VFS_CORE_OK;
+    }
+    if (status != VFS_ELF_INTERP_OK) {
+        *result = MICROS_VFS_CONTROL_RESULT_EXECUTABLE;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (by_fd && !fd_can_interp) {
+        *result = MICROS_VFS_CONTROL_RESULT_EXECUTABLE;
+        return MICROS_VFS_CORE_OK;
+    }
+
+    while (interp_path[interp_path_len] != '\0') {
+        ++interp_path_len;
+    }
+    if (!spawn_path_components_fit((const uint8_t *)interp_path, interp_path_len + 1U)) {
+        *result = MICROS_VFS_CONTROL_RESULT_TOO_BIG;
+        return MICROS_VFS_CORE_OK;
+    }
+
+    if (!vfs_mount_is_nosuid(state, exec_mount_id)
+        && (target_lookup->mode & (MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID)) != 0U) {
+        secure_mode = true;
+    }
+    if (caller_proc != NULL
+        && (caller_proc->ruid != caller_proc->euid || caller_proc->rgid != caller_proc->egid)) {
+        secure_mode = true;
+    }
+
+    /* Rewrite request first into scratch so we fail fast on E2BIG before I/O. */
+    vfs_zero_bytes(vfs_interp_request_scratch, sizeof(vfs_interp_request_scratch));
+    *result = vfs_elf_rewrite_interp_request(
+        state->spawn_request_bytes,
+        decoded,
+        interp_path,
+        by_fd,
+        exec_fd,
+        secure_mode,
+        vfs_interp_request_scratch,
+        sizeof(vfs_interp_request_scratch),
+        &new_req_size,
+        &new_stack
+    );
+    if (*result != MICROS_VFS_CONTROL_RESULT_OK) {
+        vfs_zero_bytes(vfs_interp_request_scratch, sizeof(vfs_interp_request_scratch));
+        return MICROS_VFS_CORE_OK;
+    }
+
+    /* Clear target bytes before looking up & loading the interpreter ELF. */
+    if (*written_bytes != 0U) {
+        vfs_zero_bytes(state->spawn_executable_bytes, *written_bytes);
+        *written_bytes = 0U;
+    }
+
+    error = lookup_interp_path(
+        state, caller_proc, root_vnode, interp_path, interp_path_len + 1U,
+        io, &interp_lookup, result, &interp_mount_id
+    );
+    if (error != MICROS_VFS_CORE_OK || *result != MICROS_VFS_CONTROL_RESULT_OK) {
+        vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
+        return error;
+    }
+
+    if (
+        (interp_lookup.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+        || vfs_mount_is_noexec(state, interp_mount_id)
+        || (interp_lookup.mode & UINT32_C(0111)) == 0U
+        || (caller_proc != NULL
+            && !vfs_cred_check_permission(
+                caller_proc, interp_lookup.mode,
+                (uint32_t)interp_lookup.position, (uint32_t)(interp_lookup.position >> 32),
+                MICROS_VFS_X_OK, false
+            ))
+    ) {
+        *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
+    } else if (interp_lookup.file_size == 0U) {
+        *result = MICROS_VFS_CONTROL_RESULT_EXECUTABLE;
+    } else if (interp_lookup.file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
+        *result = MICROS_VFS_CONTROL_RESULT_TOO_BIG;
+    } else {
+        error = read_spawn_executable(state, &interp_lookup, io, written_bytes, result);
+        if (error != MICROS_VFS_CORE_OK) {
+            (void)vfs_putnode(state, io, interp_lookup.node, 1);
+            vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
+            return error;
+        }
+    }
+
+    if (vfs_putnode(state, io, interp_lookup.node, 1) != MICROS_VFS_CORE_OK) {
+        vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (*result != MICROS_VFS_CONTROL_RESULT_OK) {
+        vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    /* Disallow recursive PT_INTERP interpreters. */
+    if (vfs_elf_parse_interp(
+            state->spawn_executable_bytes,
+            (size_t)interp_lookup.file_size,
+            interp_path,
+            sizeof(interp_path)
+        ) != VFS_ELF_INTERP_NONE) {
+        *result = MICROS_VFS_CONTROL_RESULT_EXECUTABLE;
+        vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    /* Commit rewritten spawn request with zeroed tail invariant preserved. */
+    vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
+    vfs_copy_bytes(state->spawn_request_bytes, vfs_interp_request_scratch, new_req_size);
+    vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
+
+    *effective_exec_size = (uint32_t)interp_lookup.file_size;
+    *effective_req_size = new_req_size;
+    *rewritten_stack_out = new_stack;
+    return MICROS_VFS_CORE_OK;
+}
+
 static enum micros_vfs_core_error transfer_spawn_executable(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,
+    const struct micros_spawn_request *decoded,
+    const struct micros_vfs_process_record *caller_proc,
+    uint16_t root_vnode,
     const struct micros_vfs_ramfs_response *lookup,
+    uint8_t exec_mount_id,
+    bool by_fd,
+    uint32_t exec_fd,
+    bool fd_can_interp,
     const struct micros_vfs_io *io,
     size_t *written_bytes,
+    uint32_t *effective_exec_size,
+    uint32_t *effective_req_size,
+    uint64_t *rewritten_stack_out,
     micros_grant_t *executable_grant,
     micros_grant_t *request_grant,
     enum micros_vfs_control_result *result
@@ -542,6 +795,9 @@ static enum micros_vfs_core_error transfer_spawn_executable(
     enum micros_vfs_core_error error;
 
     *written_bytes = 0;
+    *effective_exec_size = (uint32_t)lookup->file_size;
+    *effective_req_size = request->request_size;
+    *rewritten_stack_out = 0U;
     if (*result == MICROS_VFS_CONTROL_RESULT_OK) {
         error = read_spawn_executable(
             state,
@@ -555,11 +811,21 @@ static enum micros_vfs_core_error transfer_spawn_executable(
         }
     }
     if (*result == MICROS_VFS_CONTROL_RESULT_OK) {
+        error = maybe_resolve_elf_interp(
+            state, request, decoded, caller_proc, root_vnode, lookup, exec_mount_id,
+            by_fd, exec_fd, fd_can_interp, io,
+            written_bytes, effective_exec_size, effective_req_size, rewritten_stack_out, result
+        );
+        if (error != MICROS_VFS_CORE_OK) {
+            return error;
+        }
+    }
+    if (*result == MICROS_VFS_CONTROL_RESULT_OK) {
         error = create_spawn_grant(
             io,
             state->vm_endpoint,
             state->spawn_executable_bytes,
-            lookup->file_size,
+            *effective_exec_size,
             MICROS_GRANT_PERMISSION_READ,
             executable_grant,
             result
@@ -573,7 +839,7 @@ static enum micros_vfs_core_error transfer_spawn_executable(
             io,
             state->vm_endpoint,
             state->spawn_request_bytes,
-            request->request_size,
+            *effective_req_size,
             MICROS_GRANT_PERMISSION_READ,
             request_grant,
             result
@@ -592,6 +858,9 @@ static enum micros_vfs_core_error commit_spawn_image(
     uint8_t exec_mount_id,
     size_t reserved_vnode_slot,
     size_t executable_vnode_slot,
+    uint32_t effective_exec_size,
+    uint32_t effective_req_size,
+    uint64_t rewritten_stack,
     micros_grant_t executable_grant,
     micros_grant_t request_grant,
     struct micros_vfs_control_result_action *action
@@ -626,11 +895,11 @@ static enum micros_vfs_core_error commit_spawn_image(
         .pm_spawn_token = request->lifecycle_token,
         .image_token = state->last_image_token,
         .semantic_pid = request->semantic_pid,
-        .request_size = request->request_size,
+        .request_size = effective_req_size,
         .executable_vnode =
             (uint16_t)(executable_vnode_slot + 1),
         .exec_mount_id = exec_mount_id,
-        .executable_size = lookup->file_size,
+        .executable_size = effective_exec_size,
         .executable_grant = executable_grant,
         .request_grant = request_grant,
     };
@@ -650,8 +919,9 @@ static enum micros_vfs_core_error commit_spawn_image(
     action->image_token = state->spawn.image_token;
     action->executable_grant = executable_grant;
     action->request_grant = request_grant;
-    action->request_size = request->request_size;
-    action->executable_size = lookup->file_size;
+    action->request_size = effective_req_size;
+    action->executable_size = effective_exec_size;
+    action->rewritten_stack = rewritten_stack;
     return MICROS_VFS_CORE_OK;
 }
 
@@ -671,8 +941,14 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
     size_t reserved_vnode_slot = 0;
     size_t executable_vnode_slot = 0;
     size_t executable_written = 0;
+    uint32_t effective_exec_size = 0U;
+    uint32_t effective_req_size = request->request_size;
+    uint64_t rewritten_stack = 0U;
     bool by_fd = (request->extra & MICROS_VFS_PREPARE_IMAGE_BY_FD) != 0;
+    uint32_t exec_fd = 0U;
+    bool fd_can_interp = false;
     bool opened_exec = false;
+    const struct micros_vfs_process_record *caller_proc = NULL;
     uint8_t exec_mount_id = 0U;
     enum micros_vfs_control_result result =
         MICROS_VFS_CONTROL_RESULT_OK;
@@ -706,8 +982,8 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         size_t caller_slot = 0;
         size_t open_slot = 0;
         struct micros_vfs_open_file *open_file = NULL;
-        uint32_t exec_fd = (uint32_t)(request->extra & UINT32_C(0xffffffff));
 
+        exec_fd = (uint32_t)(request->extra & UINT32_C(0xffffffff));
         if (!vfs_find_process(state, request->parent_endpoint, &caller_slot)) {
             vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
@@ -729,10 +1005,12 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
             return MICROS_VFS_CORE_OK;
         }
-        const struct micros_vfs_process_record *caller_proc = &state->processes[caller_slot];
+        caller_proc = &state->processes[caller_slot];
         const struct micros_vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
 
         opened_exec = (open_file->access & MICROS_VFS_ACCESS_EXEC) != 0;
+        fd_can_interp = (caller_proc->descriptor_flags[exec_fd] & MICROS_VFS_FD_CLOEXEC) == 0U
+            && (open_file->access & MICROS_VFS_ACCESS_READ) != 0U;
         exec_mount_id = (uint8_t)open_file->mount_id;
         if ((vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
             || vfs_mount_is_noexec(state, exec_mount_id)
@@ -756,7 +1034,6 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         lookup.mode = vnode->mode;
         executable_vnode_slot = (size_t)(open_file->vnode - 1U);
     } else {
-        const struct micros_vfs_process_record *caller_proc = NULL;
         size_t caller_slot;
 
         if (!request->trusted_init && vfs_find_process(state, request->parent_endpoint, &caller_slot)) {
@@ -816,9 +1093,19 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
     error = transfer_spawn_executable(
         state,
         request,
+        &decoded,
+        caller_proc,
+        root_vnode,
         &lookup,
+        exec_mount_id,
+        by_fd,
+        exec_fd,
+        fd_can_interp,
         io,
         &executable_written,
+        &effective_exec_size,
+        &effective_req_size,
+        &rewritten_stack,
         &executable_grant,
         &request_grant,
         &result
@@ -833,7 +1120,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
             by_fd ? 0 : lookup.node,
             executable_grant,
             request_grant,
-            request->request_size,
+            effective_req_size > request->request_size ? effective_req_size : request->request_size,
             executable_written
         );
         if (error != MICROS_VFS_CORE_OK) {
@@ -852,6 +1139,9 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         exec_mount_id,
         reserved_vnode_slot,
         executable_vnode_slot,
+        effective_exec_size,
+        effective_req_size,
+        rewritten_stack,
         executable_grant,
         request_grant,
         action

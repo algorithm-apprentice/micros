@@ -322,6 +322,16 @@ void c17_obj_free(struct c17_obj *obj);
 bool c17_obj_serialize(const struct c17_obj *obj, struct c17_buf *out);
 bool c17_obj_deserialize(const uint8_t *bytes, size_t size, struct c17_obj *out, char *err_buf, size_t err_cap);
 
+struct c17_link_dyn_opts {
+    bool is_pie;
+    const char *interp_path;
+    const char *soname;
+    const char *const *needed;
+    size_t needed_count;
+    const char *runpath;
+    bool use_rpath;
+};
+
 bool c17_link_payload(
     const struct c17_obj *objs,
     size_t obj_count,
@@ -333,6 +343,15 @@ bool c17_link_payload(
 bool c17_link_shared(
     const struct c17_obj *objs,
     size_t obj_count,
+    struct c17_buf *elf_out,
+    char *err_buf,
+    size_t err_cap
+);
+
+bool c17_link_dyn(
+    const struct c17_obj *objs,
+    size_t obj_count,
+    const struct c17_link_dyn_opts *opts,
     struct c17_buf *elf_out,
     char *err_buf,
     size_t err_cap

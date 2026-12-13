@@ -26,6 +26,7 @@
 #define DBG_PT_INTERP 3U
 #define DBG_PT_NOTE 4U
 #define DBG_PT_PHDR 6U
+#define DBG_PT_GNU_RELRO 0x6474e552U
 #define DBG_PF_X 1U
 #define DBG_PF_W 2U
 #define DBG_PF_R 4U
@@ -236,6 +237,8 @@ int dbg_cmd_strace(int argc, char **argv);
 int dbg_cmd_mdb(int argc, char **argv);
 int dbg_cmd_perf(int argc, char **argv);
 int dbg_cmd_vmstat(int argc, char **argv);
+int dbg_cmd_ldd(int argc, char **argv);
+int dbg_ldd_run(int argc, char **argv, FILE *out_stream, FILE *err_stream);
 
 int dbg_strace_run(
     const struct dbg_target_ops *ops,

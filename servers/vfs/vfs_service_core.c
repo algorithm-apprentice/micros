@@ -1496,7 +1496,16 @@ static bool pm_control_result_fields_are_zero(
         && result->request_grant == 0
         && result->request_size == 0
         && result->descriptor_token == 0
+        && result->rewritten_stack == 0
     );
+}
+
+static bool rewritten_stack_is_valid(uint64_t sp)
+{
+    return sp == 0U
+        || (sp < MICROS_APPLICATION_STACK_TOP
+            && sp >= MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX
+            && (sp & 15U) == 0U);
 }
 
 static bool pm_control_result_is_canonical(
@@ -1529,7 +1538,11 @@ static bool pm_control_result_is_canonical(
             && result->request_size
                 <= MICROS_SPAWN_REQUEST_SIZE_MAX
             && result->descriptor_token == 0
+            && rewritten_stack_is_valid(result->rewritten_stack)
         );
+    }
+    if (result->rewritten_stack != 0) {
+        return false;
     }
     if (
         result->command
@@ -1605,6 +1618,9 @@ static void encode_pm_control_result_payload(
             &message->payload[36],
             result->request_size
         );
+        if (result->rewritten_stack != 0U) {
+            write_u64_le(&message->payload[40], result->rewritten_stack);
+        }
     } else if (
         result->command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
     ) {

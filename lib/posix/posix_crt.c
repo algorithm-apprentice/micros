@@ -480,6 +480,15 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         ) {
             crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
             stack_top = (uintptr_t)(stack_res.address + CRT_MAIN_STACK_TOTAL) & ~(uintptr_t)15U;
+            /* Sub-page 16-byte-aligned stack jitter when VM ASLR is active. */
+            if (stack_res.address != MICROS_VM_DYNAMIC_BASE + 2U * 4096U) {
+                uint64_t z = (uint64_t)stack_res.address ^ ((uint64_t)vm_res.address * UINT64_C(0x9e3779b97f4a7c15));
+
+                z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+                z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+                z ^= z >> 31;
+                stack_top -= (uintptr_t)((z & UINT64_C(0xf)) * 16U);
+            }
             *(volatile uint8_t *)(stack_top - 16U) = 0;
             micros_posix_pivot_stack(argc, argv, stack_top, crt_enter_main);
         } else {

@@ -40,6 +40,7 @@ struct micros_dl_image_plan {
     uint64_t min_vaddr;
     uint64_t max_vaddr;
     uint64_t map_size;
+    uint64_t entry_vaddr;
     struct micros_dl_segment loads[MICROS_DL_MAX_LOAD_SEGMENTS];
     size_t load_count;
     bool has_dynamic;
@@ -48,6 +49,8 @@ struct micros_dl_image_plan {
     bool has_relro;
     uint64_t relro_vaddr;
     uint64_t relro_size;
+    bool has_interp;
+    char interp_path[128];
 };
 
 struct micros_dl_dynamic_info {
@@ -87,6 +90,7 @@ struct micros_dl_dynamic_info {
     bool has_runpath;
     bool symbolic;
     bool bind_now;
+    bool is_pie;
     uint64_t needed_offs[MICROS_DL_MAX_NEEDED];
     size_t needed_count;
     uint32_t sym_count;
@@ -181,6 +185,21 @@ bool micros_dl_build_protect_plan(
     size_t *run_count_out,
     char *err,
     size_t err_cap
+);
+
+bool micros_dl_validate_pie_entry(
+    const struct micros_dl_image_plan *plan,
+    char *err,
+    size_t err_cap
+);
+
+bool micros_dl_expand_rpath_entry(
+    const char *entry,
+    size_t entry_len,
+    const char *origin_dir,
+    bool secure_mode,
+    char *out,
+    size_t out_cap
 );
 
 #endif

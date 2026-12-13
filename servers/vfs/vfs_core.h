@@ -19,6 +19,7 @@
 #include "micros/termios.h"
 #include "micros/tty.h"
 #include "micros/vfs.h"
+#include "micros/vm_dynamic.h"
 
 enum {
     MICROS_VFS_PROCESS_CAPACITY = MICROS_PROCESS_CAPACITY,
@@ -120,6 +121,9 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_PERF_STAT = 0x0024,
     MICROS_VFS_VIRT_PROC_PERF_SAMPLES = 0x0025,
     MICROS_VFS_VIRT_PROC_PERF_CTL = 0x0026,
+    MICROS_VFS_VIRT_PROC_SYS_DIR = 0x0027,
+    MICROS_VFS_VIRT_PROC_SYS_KERNEL_DIR = 0x0028,
+    MICROS_VFS_VIRT_PROC_SYS_ASLR = 0x0029,
 };
 
 enum micros_vfs_virt_subkind {
@@ -127,6 +131,7 @@ enum micros_vfs_virt_subkind {
     MICROS_VFS_VIRT_SUB_PID_DIR = 1,
     MICROS_VFS_VIRT_SUB_PID_STATUS = 2,
     MICROS_VFS_VIRT_SUB_PID_LIMITS = 3,
+    MICROS_VFS_VIRT_SUB_PID_MAPS = 4,
 };
 
 enum micros_vfs_pending_state {
@@ -820,6 +825,7 @@ struct micros_vfs_control_result_action {
     micros_grant_t request_grant;
     uint32_t request_size;
     uint64_t descriptor_token;
+    uint64_t rewritten_stack;
     uint64_t signal_events;
 };
 
@@ -992,6 +998,12 @@ struct micros_vfs_io {
     );
     bool (*query_vm_stats)(
         void *context, struct micros_vm_stats_snapshot *out
+    );
+    bool (*query_vm_maps)(
+        void *context, micros_endpoint_t target, struct micros_vm_maps_snapshot *out
+    );
+    enum micros_vfs_result (*vm_aslr_ctl)(
+        void *context, uint32_t op, uint32_t mode, uint32_t *mode_out
     );
     void *context;
 };

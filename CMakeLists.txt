@@ -839,6 +839,7 @@ set(
     lib/tty/tty_ldisc.c
     servers/vfs/vfs_cred.c
     servers/vfs/vfs_process.c
+    servers/vfs/vfs_elf_interp.c
     servers/vfs/vfs_spawn.c
 )
 set_source_files_properties(
@@ -1450,6 +1451,7 @@ set(
 set(
     MICROS_VM_SERVICE_QEMU_SOURCES
     lib/vm/vm_dynamic_protocol.c
+    servers/vm/vm_aslr.c
     servers/vm/vm_region.c
     servers/vm/vm_dynamic.c
     servers/vm/vm_dynamic_runtime.c
@@ -3759,6 +3761,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_dbg_utils/dbg_mdb.c
         user/posix_dbg_utils/dbg_perf.c
         user/posix_dbg_utils/dbg_vmstat.c
+        user/posix_dbg_utils/dbg_ldd.c
     )
     target_compile_definitions(posix_dbg_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     add_executable(
@@ -3978,6 +3981,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/vfs_perf_test.c
     )
     add_executable(
+        vfs_aslr_interp_test
+        lib/runtime/memory.c
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        tests/host/vfs_core_test_fixture.c
+        tests/host/vfs_aslr_interp_test.c
+    )
+    add_executable(
         blk_core_test
         servers/blk/blk_core.c
         tests/host/blk_core_test.c
@@ -4014,11 +4026,13 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/vm_file_test.c
     )
     add_executable(vm_region_test
+        servers/vm/vm_aslr.c
         servers/vm/vm_region.c
         lib/vm/vm_dynamic_protocol.c
         tests/host/vm_region_test.c
     )
     add_executable(vm_dynamic_test
+        servers/vm/vm_aslr.c
         servers/vm/vm_region.c
         servers/vm/vm_dynamic.c
         lib/vm/vm_dynamic_protocol.c
@@ -4082,6 +4096,7 @@ if(MICROS_BUILD_HOST_TESTS)
             vfs_net_test
             perf_core_test
             vfs_perf_test
+            vfs_aslr_interp_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -4168,6 +4183,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME vfs-net COMMAND vfs_net_test)
     add_test(NAME perf-core COMMAND perf_core_test)
     add_test(NAME vfs-perf COMMAND vfs_perf_test)
+    add_test(NAME vfs-aslr-interp COMMAND vfs_aslr_interp_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -5043,6 +5059,7 @@ if(
                 user/posix_dbg_utils/dbg_mdb.c
                 user/posix_dbg_utils/dbg_perf.c
                 user/posix_dbg_utils/dbg_vmstat.c
+                user/posix_dbg_utils/dbg_ldd.c
             )
             target_compile_options(micros_posix_dbg_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5320,13 +5337,14 @@ if(
                     --add-elf "/sbin/service=$<TARGET_FILE:micros_service_ctl>"
                     --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
+                    --add-hardlink "/lib/ld.so=/lib/crt0.elf"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
-                    --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat"
+                    --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"
                     --set-mode "/var/spool/cron/crontabs=1777"

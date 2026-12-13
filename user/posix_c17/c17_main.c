@@ -72,11 +72,14 @@ static bool objs_push_slot(struct c17_obj **objs_io, size_t *cap_io, size_t idx)
     return true;
 }
 
-static uint8_t *find_archive_in_dirs(
+static uint8_t *find_lib_in_dirs(
     const char *lib,
+    const char *ext,
     const char *const *dirs,
     size_t dir_count,
-    size_t *sz_out
+    size_t *sz_out,
+    char *found_path,
+    size_t found_cap
 )
 {
     for (size_t i = 0U; i < dir_count; ++i) {
@@ -85,18 +88,219 @@ static uint8_t *find_archive_in_dirs(
         if (!c17_buf_puts(&p, dirs[i])
             || !c17_buf_puts(&p, "/lib")
             || !c17_buf_puts(&p, lib)
-            || !c17_buf_puts(&p, ".a")) {
+            || !c17_buf_puts(&p, ext)) {
             c17_buf_free(&p);
             return NULL;
         }
         uint8_t *raw = c17_read_file((const char *)p.data, sz_out);
 
-        c17_buf_free(&p);
         if (raw != NULL) {
+            if (found_path != NULL && found_cap > 0U) {
+                (void)snprintf(found_path, found_cap, "%s", (const char *)p.data);
+            }
+            c17_buf_free(&p);
             return raw;
         }
+        c17_buf_free(&p);
     }
     return NULL;
+}
+
+static bool extract_so_soname(
+    const uint8_t *raw,
+    size_t sz,
+    const char *fallback_path,
+    char *out,
+    size_t cap
+)
+{
+    if (sz < 64U || raw[0] != 0x7fU || raw[1] != 'E' || raw[2] != 'L' || raw[3] != 'F'
+        || raw[4] != 2U || raw[5] != 1U || raw[6] != 1U) {
+        return false;
+    }
+    uint16_t e_type = (uint16_t)((uint16_t)raw[16] | ((uint16_t)raw[17] << 8));
+    uint16_t e_mach = (uint16_t)((uint16_t)raw[18] | ((uint16_t)raw[19] << 8));
+    if (e_type != 3U || e_mach != 243U) {
+        return false;
+    }
+    uint64_t phoff = c17_read_u64(raw + 32U);
+    uint16_t phent = (uint16_t)((uint16_t)raw[54] | ((uint16_t)raw[55] << 8));
+    uint16_t phnum = (uint16_t)((uint16_t)raw[56] | ((uint16_t)raw[57] << 8));
+    bool has_dyn = false;
+    uint64_t dyn_off = 0U, dyn_sz = 0U;
+
+    if (phent >= 56U && phnum <= 64U && phoff <= sz && (uint64_t)phent * phnum <= sz - phoff) {
+        for (uint16_t i = 0; i < phnum; ++i) {
+            const uint8_t *ph = raw + phoff + (size_t)i * phent;
+            if (c17_read_u32(ph) == 2U) { /* PT_DYNAMIC */
+                dyn_off = c17_read_u64(ph + 8U);
+                dyn_sz = c17_read_u64(ph + 32U);
+                if (dyn_off <= sz && dyn_sz <= sz - dyn_off) {
+                    has_dyn = true;
+                }
+                break;
+            }
+        }
+    }
+    if (has_dyn) {
+        bool has_str = false, has_so = false;
+        uint64_t str_va = 0U, str_sz = 0U, so_off = 0U;
+
+        for (uint64_t off = 0U; off + 16U <= dyn_sz; off += 16U) {
+            uint64_t tag = c17_read_u64(raw + dyn_off + off);
+            uint64_t val = c17_read_u64(raw + dyn_off + off + 8U);
+            if (tag == 0U) break;
+            if (tag == 5U) { has_str = true; str_va = val; }
+            else if (tag == 10U) { str_sz = val; }
+            else if (tag == 14U) { has_so = true; so_off = val; }
+        }
+        if (has_str && has_so && so_off < str_sz) {
+            for (uint16_t i = 0; i < phnum; ++i) {
+                const uint8_t *ph = raw + phoff + (size_t)i * phent;
+                if (c17_read_u32(ph) != 1U) continue;
+                uint64_t p_off = c17_read_u64(ph + 8U);
+                uint64_t p_va = c17_read_u64(ph + 16U);
+                uint64_t p_fsz = c17_read_u64(ph + 32U);
+                if (p_off <= sz && p_fsz <= sz - p_off
+                    && str_va >= p_va && str_va - p_va < p_fsz && so_off < p_fsz - (str_va - p_va)) {
+                    uint64_t fpos = p_off + (str_va - p_va) + so_off;
+                    uint64_t rem_file = sz - fpos;
+                    uint64_t rem_str = str_sz - so_off;
+                    size_t maxl = (size_t)(rem_str < rem_file ? rem_str : rem_file);
+                    const void *nul = memchr(raw + fpos, '\0', maxl);
+                    if (nul != NULL) {
+                        size_t slen = (size_t)((const uint8_t *)nul - (raw + fpos));
+                        if (slen > 0U && slen < cap) {
+                            memcpy(out, raw + fpos, slen + 1U);
+                            return true;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    const char *base = strrchr(fallback_path, '/');
+    base = base != NULL ? (base + 1) : fallback_path;
+    (void)snprintf(out, cap, "%s", base);
+    return out[0] != '\0';
+}
+
+static bool add_needed_unique(char ***list_io, size_t *count_io, size_t *cap_io, const char *name)
+{
+    for (size_t i = 0U; i < *count_io; ++i) {
+        if (strcmp((*list_io)[i], name) == 0) {
+            return true;
+        }
+    }
+    if (*count_io >= *cap_io) {
+        size_t nc = *cap_io == 0U ? 8U : (*cap_io * 2U);
+        char **nl = (char **)realloc(*list_io, nc * sizeof(*nl));
+        if (nl == NULL) return false;
+        *list_io = nl;
+        *cap_io = nc;
+    }
+    char *copy = c17_strdup(name);
+    if (copy == NULL) return false;
+    (*list_io)[(*count_io)++] = copy;
+    return true;
+}
+
+static bool append_runpath(struct c17_buf *rp, const char *dir)
+{
+    if (dir == NULL || dir[0] == '\0') {
+        return true;
+    }
+    if (rp->len > 0U && !c17_buf_putc(rp, ':')) {
+        return false;
+    }
+    return c17_buf_puts(rp, dir);
+}
+
+static __attribute__((noinline)) bool parse_wl_option(
+    const char *opt,
+    struct c17_buf *runpath_buf,
+    char **soname_io,
+    bool *mode_pie,
+    bool *mode_no_pie,
+    bool *mode_static,
+    bool *use_rpath
+)
+{
+    const char *p = opt;
+
+    while (*p != '\0') {
+        const char *comma = strchr(p, ',');
+        size_t len = comma != NULL ? (size_t)(comma - p) : strlen(p);
+        char tok[256];
+        char val[256];
+
+        if (len == 0U || len >= sizeof(tok)) {
+            return false;
+        }
+        memcpy(tok, p, len);
+        tok[len] = '\0';
+        p = comma != NULL ? (comma + 1) : (p + len);
+
+        if (strcmp(tok, "-rpath") == 0) {
+            if (*p == '\0') return false;
+            const char *c2 = strchr(p, ',');
+            size_t l2 = c2 != NULL ? (size_t)(c2 - p) : strlen(p);
+            if (l2 == 0U || l2 >= sizeof(val)) return false;
+            memcpy(val, p, l2);
+            val[l2] = '\0';
+            if (!append_runpath(runpath_buf, val)) return false;
+            p = c2 != NULL ? (c2 + 1) : (p + l2);
+            continue;
+        }
+        if (strncmp(tok, "-rpath=", 7U) == 0) {
+            if (!append_runpath(runpath_buf, tok + 7)) return false;
+            continue;
+        }
+        if (strcmp(tok, "-soname") == 0) {
+            if (*p == '\0') return false;
+            const char *c2 = strchr(p, ',');
+            size_t l2 = c2 != NULL ? (size_t)(c2 - p) : strlen(p);
+            if (l2 == 0U || l2 >= sizeof(val)) return false;
+            memcpy(val, p, l2);
+            val[l2] = '\0';
+            free(*soname_io);
+            *soname_io = c17_strdup(val);
+            if (*soname_io == NULL) return false;
+            p = c2 != NULL ? (c2 + 1) : (p + l2);
+            continue;
+        }
+        if (strncmp(tok, "-soname=", 8U) == 0) {
+            free(*soname_io);
+            *soname_io = c17_strdup(tok + 8);
+            if (*soname_io == NULL) return false;
+            continue;
+        }
+        if (strcmp(tok, "-pie") == 0) {
+            *mode_pie = true;
+            *mode_no_pie = false;
+            *mode_static = false;
+            continue;
+        }
+        if (strcmp(tok, "-z") == 0) {
+            if (*p == '\0') return false;
+            const char *c2 = strchr(p, ',');
+            size_t l2 = c2 != NULL ? (size_t)(c2 - p) : strlen(p);
+            if (l2 == 0U) return false;
+            p = c2 != NULL ? (c2 + 1) : (p + l2);
+            continue;
+        }
+        if (strcmp(tok, "--as-needed") == 0 || strcmp(tok, "--no-as-needed") == 0
+            || strcmp(tok, "--enable-new-dtags") == 0) {
+            continue;
+        }
+        if (strcmp(tok, "--disable-new-dtags") == 0) {
+            *use_rpath = true;
+            continue;
+        }
+        return false;
+    }
+    return true;
 }
 
 static bool is_builtin_sys_lib(const char *lib)
@@ -108,16 +312,75 @@ static bool is_builtin_sys_lib(const char *lib)
         || strcmp(lib, "rt") == 0;
 }
 
+static __attribute__((noinline)) int try_link_shared_flag(
+    const char *lib,
+    const char *const *lib_dirs,
+    size_t lib_dir_count,
+    char ***needed_libs,
+    size_t *needed_count,
+    size_t *needed_cap
+)
+{
+    static const char *const default_dirs[] = {"/lib", "/usr/lib"};
+    char found_so[256];
+    char sn[128];
+    size_t asz = 0U;
+    uint8_t *so_raw = find_lib_in_dirs(
+        lib, ".so", lib_dirs, lib_dir_count, &asz, found_so, sizeof(found_so)
+    );
+
+    if (so_raw == NULL && !is_builtin_sys_lib(lib)) {
+        so_raw = find_lib_in_dirs(
+            lib, ".so", default_dirs, 2U, &asz, found_so, sizeof(found_so)
+        );
+    }
+    if (so_raw == NULL) {
+        return 0; /* not found; fall back to .a */
+    }
+    bool ok_so = extract_so_soname(so_raw, asz, found_so, sn, sizeof(sn));
+    free(so_raw);
+    if (!ok_so || !add_needed_unique(needed_libs, needed_count, needed_cap, sn)) {
+        (void)fprintf(stderr, "c17: invalid shared library '%s'\n", found_so);
+        return -1;
+    }
+    return 1;
+}
+
+static __attribute__((noinline)) bool record_direct_so(
+    const char *path,
+    const uint8_t *raw,
+    size_t sz,
+    char ***needed_libs,
+    size_t *needed_count,
+    size_t *needed_cap
+)
+{
+    char sn[128];
+
+    if (!extract_so_soname(raw, sz, path, sn, sizeof(sn))
+        || !add_needed_unique(needed_libs, needed_count, needed_cap, sn)) {
+        (void)fprintf(stderr, "c17: invalid shared library '%s'\n", path);
+        return false;
+    }
+    return true;
+}
+
 int c17_cmd_main(int argc, char **argv)
 {
     bool mode_E = false;
     bool mode_S = false;
     bool mode_c = false;
     bool mode_shared = false;
+    bool mode_pie = false;
+    bool mode_no_pie = false;
+    bool mode_static = false;
+    bool explicit_crt0 = false;
+    bool use_rpath = false;
     bool link_libl = false;
     bool link_liby = false;
     const char *out_path = NULL;
-    const char *crt0_path = getenv("MICROS_CRT0");
+    const char *env_crt0 = getenv("MICROS_CRT0");
+    const char *crt0_path = env_crt0;
     struct c17_in_item *inputs = NULL;
     size_t in_count = 0U;
     size_t file_in_count = 0U;
@@ -127,10 +390,17 @@ int c17_cmd_main(int argc, char **argv)
     size_t lib_dir_count = 0U;
     struct c17_pp_defop *pp_ops = NULL;
     size_t op_count = 0U;
+    struct c17_buf runpath_buf = {0};
+    char *soname = NULL;
+    char **needed_libs = NULL;
+    size_t needed_count = 0U;
+    size_t needed_cap = 0U;
     int rc = 0;
     char err[256];
 
-    if (crt0_path == NULL || crt0_path[0] == '\0') {
+    if (crt0_path != NULL && crt0_path[0] != '\0') {
+        explicit_crt0 = true;
+    } else {
         crt0_path = "/lib/crt0.elf";
     }
 
@@ -152,6 +422,38 @@ int c17_cmd_main(int argc, char **argv)
         if (strcmp(a, "-S") == 0) { mode_S = true; continue; }
         if (strcmp(a, "-c") == 0) { mode_c = true; continue; }
         if (strcmp(a, "-shared") == 0) { mode_shared = true; continue; }
+        if (strcmp(a, "-pie") == 0) { mode_pie = true; mode_no_pie = false; mode_static = false; continue; }
+        if (strcmp(a, "-no-pie") == 0 || strcmp(a, "-nopie") == 0) {
+            mode_no_pie = true;
+            mode_pie = false;
+            continue;
+        }
+        if (strcmp(a, "-static") == 0) {
+            mode_static = true;
+            mode_no_pie = true;
+            mode_pie = false;
+            continue;
+        }
+        if (strcmp(a, "-rpath") == 0) {
+            if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -rpath requires argument\n"); rc = 1; goto done; }
+            if (!append_runpath(&runpath_buf, argv[++i])) { rc = 1; goto done; }
+            continue;
+        }
+        if (strcmp(a, "-soname") == 0) {
+            if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -soname requires argument\n"); rc = 1; goto done; }
+            free(soname);
+            soname = c17_strdup(argv[++i]);
+            if (soname == NULL) { rc = 1; goto done; }
+            continue;
+        }
+        if (strncmp(a, "-Wl,", 4U) == 0) {
+            if (!parse_wl_option(a + 4, &runpath_buf, &soname, &mode_pie, &mode_no_pie, &mode_static, &use_rpath)) {
+                (void)fprintf(stderr, "c17: invalid linker option '%s'\n", a);
+                rc = 1;
+                goto done;
+            }
+            continue;
+        }
         if (strcmp(a, "-o") == 0) {
             if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -o requires argument\n"); rc = 1; goto done; }
             out_path = argv[++i];
@@ -185,6 +487,7 @@ int c17_cmd_main(int argc, char **argv)
         if (strcmp(a, "--crt0") == 0) {
             if (i + 1 >= argc) { (void)fprintf(stderr, "c17: --crt0 requires argument\n"); rc = 1; goto done; }
             crt0_path = argv[++i];
+            explicit_crt0 = true;
             continue;
         }
         if (strcmp(a, "-L") == 0) {
@@ -296,8 +599,24 @@ int c17_cmd_main(int argc, char **argv)
                 continue;
             }
             const char *lib = inputs[i].arg;
+            static const char *const default_dirs[] = {"/lib", "/usr/lib"};
             size_t asz = 0U;
-            uint8_t *ar_raw = find_archive_in_dirs(lib, lib_dirs, lib_dir_count, &asz);
+
+            if (!mode_static) {
+                int sres = try_link_shared_flag(
+                    lib, lib_dirs, lib_dir_count,
+                    &needed_libs, &needed_count, &needed_cap
+                );
+                if (sres < 0) {
+                    rc = 1;
+                    break;
+                }
+                if (sres > 0) {
+                    continue;
+                }
+            }
+
+            uint8_t *ar_raw = find_lib_in_dirs(lib, ".a", lib_dirs, lib_dir_count, &asz, NULL, 0U);
 
             if (ar_raw == NULL && strcmp(lib, "l") == 0) {
                 link_libl = true;
@@ -311,8 +630,7 @@ int c17_cmd_main(int argc, char **argv)
                 continue;
             }
             if (ar_raw == NULL) {
-                static const char *const default_dirs[] = {"/lib", "/usr/lib"};
-                ar_raw = find_archive_in_dirs(lib, default_dirs, 2U, &asz);
+                ar_raw = find_lib_in_dirs(lib, ".a", default_dirs, 2U, &asz, NULL, 0U);
             }
             if (ar_raw != NULL) {
                 err[0] = '\0';
@@ -341,6 +659,17 @@ int c17_cmd_main(int argc, char **argv)
             (void)fprintf(stderr, "c17: cannot read '%s'\n", path);
             rc = 1;
             break;
+        }
+        if (!mode_S && !mode_c && ends_with(path, ".so")) {
+            bool ok_so = record_direct_so(
+                path, raw, sz, &needed_libs, &needed_count, &needed_cap
+            );
+            free(raw);
+            if (!ok_so) {
+                rc = 1;
+                break;
+            }
+            continue;
         }
         if (!mode_S && !mode_c && ends_with(path, ".a")) {
             err[0] = '\0';
@@ -476,13 +805,27 @@ int c17_cmd_main(int argc, char **argv)
 
     if (rc == 0 && !mode_S && !mode_c) {
         const char *dest = out_path != NULL ? out_path : "a.out";
+        bool emit_pie = !mode_shared
+            && (mode_pie || needed_count > 0U || (!mode_no_pie && !mode_static && !explicit_crt0));
 
-        if (mode_shared) {
+        if (!mode_shared && needed_count > 0U && (mode_no_pie || mode_static || (explicit_crt0 && !mode_pie))) {
+            (void)fprintf(stderr, "c17: cannot link shared libraries with -no-pie/-static/--crt0\n");
+            rc = 1;
+        } else if (mode_shared || emit_pie) {
             struct c17_buf elf = {0};
+            struct c17_link_dyn_opts dopts = {
+                .is_pie = emit_pie,
+                .interp_path = "/lib/ld.so",
+                .soname = soname,
+                .needed = (const char *const *)needed_libs,
+                .needed_count = needed_count,
+                .runpath = runpath_buf.len > 0U ? (const char *)runpath_buf.data : NULL,
+                .use_rpath = use_rpath,
+            };
 
             err[0] = '\0';
-            if (!c17_link_shared(objs, obj_count, &elf, err, sizeof(err))) {
-                (void)fprintf(stderr, "c17: link error: %s\n", err[0] != '\0' ? err : "shared link failed");
+            if (!c17_link_dyn(objs, obj_count, &dopts, &elf, err, sizeof(err))) {
+                (void)fprintf(stderr, "c17: link error: %s\n", err[0] != '\0' ? err : "dynamic link failed");
                 rc = 1;
             } else if (!c17_write_file(dest, elf.data, elf.len, 0755)) {
                 (void)fprintf(stderr, "c17: cannot write '%s'\n", dest);
@@ -532,6 +875,12 @@ int c17_cmd_main(int argc, char **argv)
     free(objs);
 
 done:
+    for (size_t i = 0U; i < needed_count; ++i) {
+        free(needed_libs[i]);
+    }
+    free(needed_libs);
+    free(soname);
+    c17_buf_free(&runpath_buf);
     free(inputs);
     free(inc_dirs);
     free(lib_dirs);

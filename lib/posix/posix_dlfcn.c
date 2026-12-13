@@ -37,6 +37,7 @@ struct dl_object {
     uint32_t init_order;
     uint32_t search_order;
     bool global;
+    bool pinned;
     bool ctors_ran;
     dev_t dev;
     ino_t ino;
@@ -78,6 +79,10 @@ static struct dl_object dl_objects[MICROS_DL_MAX_OBJECTS];
 static struct dl_err_slot *dl_err_slots;
 static uint32_t dl_init_seq = 0;
 static uint32_t dl_search_seq = 0;
+static const struct micros_dl_host_export *dl_host_exports = NULL;
+static size_t dl_host_export_count = 0U;
+static bool dl_secure_mode = false;
+static const char *dl_cli_library_path = NULL;
 
 extern double __adddf3(double, double);
 extern double __subdf3(double, double);
@@ -302,8 +307,30 @@ static const struct dl_export_entry dl_libc_exports[] = {
     {"nanf", (uintptr_t)nanf},
 };
 
+void micros_dl_register_host_exports(
+    const struct micros_dl_host_export *entries,
+    size_t count
+)
+{
+    dl_host_exports = entries;
+    dl_host_export_count = entries != NULL ? count : 0U;
+}
+
+static bool dl_is_secure(void)
+{
+    return dl_secure_mode || getuid() != geteuid() || getgid() != getegid();
+}
+
 static uintptr_t dl_lookup_libc_export(const char *name, bool *found_out)
 {
+    if (dl_host_exports != NULL) {
+        for (size_t i = 0; i < dl_host_export_count; ++i) {
+            if (strcmp(dl_host_exports[i].name, name) == 0) {
+                *found_out = true;
+                return dl_host_exports[i].addr;
+            }
+        }
+    }
     for (size_t i = 0; i < sizeof(dl_libc_exports) / sizeof(dl_libc_exports[0]); ++i) {
         if (strcmp(dl_libc_exports[i].name, name) == 0) {
             *found_out = true;
@@ -474,7 +501,14 @@ static int dl_try_open_in_dir(const char *dir, size_t dir_len, const char *name,
     return open(resolved, O_RDONLY | O_CLOEXEC);
 }
 
-static int dl_try_open_colon_list(const char *list, const char *name, char *resolved, size_t cap)
+static int dl_try_open_colon_list(
+    const char *list,
+    const char *origin_dir,
+    bool secure,
+    const char *name,
+    char *resolved,
+    size_t cap
+)
 {
     const char *p = list;
 
@@ -484,10 +518,14 @@ static int dl_try_open_colon_list(const char *list, const char *name, char *reso
     for (;;) {
         const char *colon = strchr(p, ':');
         size_t len = colon != NULL ? (size_t)(colon - p) : strlen(p);
-        int fd = dl_try_open_in_dir(p, len, name, resolved, cap);
+        char expanded[MICROS_DL_PATH_MAX];
 
-        if (fd >= 0) {
-            return fd;
+        if (micros_dl_expand_rpath_entry(p, len, origin_dir, secure, expanded, sizeof(expanded))) {
+            int fd = dl_try_open_in_dir(expanded, strlen(expanded), name, resolved, cap);
+
+            if (fd >= 0) {
+                return fd;
+            }
         }
         if (colon == NULL) {
             return -1;
@@ -498,6 +536,8 @@ static int dl_try_open_colon_list(const char *list, const char *name, char *reso
 
 static int dl_open_library_file(const char *file, int loader_slot, char *resolved, size_t cap)
 {
+    bool secure = dl_is_secure();
+
     if (strchr(file, '/') != NULL) {
         size_t len = strlen(file);
 
@@ -515,7 +555,7 @@ static int dl_open_library_file(const char *file, int loader_slot, char *resolve
             const char *rp = micros_dl_dyn_string(
                 loader->map_base, &loader->plan, &loader->dyn, loader->dyn.rpath_off
             );
-            int fd = dl_try_open_colon_list(rp, file, resolved, cap);
+            int fd = dl_try_open_colon_list(rp, loader->dir, secure, file, resolved, cap);
 
             if (fd >= 0) {
                 return fd;
@@ -523,8 +563,8 @@ static int dl_open_library_file(const char *file, int loader_slot, char *resolve
         }
     }
 
-    {
-        int fd = dl_try_open_colon_list(getenv("LD_LIBRARY_PATH"), file, resolved, cap);
+    if (!secure) {
+        int fd = dl_try_open_colon_list(getenv("LD_LIBRARY_PATH"), NULL, false, file, resolved, cap);
 
         if (fd >= 0) {
             return fd;
@@ -538,18 +578,26 @@ static int dl_open_library_file(const char *file, int loader_slot, char *resolve
             const char *rp = micros_dl_dyn_string(
                 loader->map_base, &loader->plan, &loader->dyn, loader->dyn.runpath_off
             );
-            int fd = dl_try_open_colon_list(rp, file, resolved, cap);
+            int fd = dl_try_open_colon_list(rp, loader->dir, secure, file, resolved, cap);
 
             if (fd >= 0) {
                 return fd;
             }
         }
-        if (loader->dir[0] != '\0') {
+        if (!secure && loader->dir[0] != '\0') {
             int fd = dl_try_open_in_dir(loader->dir, strlen(loader->dir), file, resolved, cap);
 
             if (fd >= 0) {
                 return fd;
             }
+        }
+    }
+
+    if (!secure && dl_cli_library_path != NULL && dl_cli_library_path[0] != '\0') {
+        int fd = dl_try_open_colon_list(dl_cli_library_path, NULL, false, file, resolved, cap);
+
+        if (fd >= 0) {
+            return fd;
         }
     }
 
@@ -791,11 +839,13 @@ static uint8_t *dl_read_entire_fd(int fd, size_t *size_out, char *err, size_t er
     return buf;
 }
 
-static int dl_load_recursive(
+static int dl_load_recursive_ex(
     const char *file,
+    int direct_fd,
     int loader_slot,
     bool make_global,
     bool is_top_level,
+    bool pin_loaded,
     struct dl_load_batch *batch,
     char *err,
     size_t err_cap
@@ -804,6 +854,8 @@ static int dl_load_recursive(
     char *resolved = (char *)malloc(MICROS_DL_PATH_MAX);
     struct stat st;
     int fd;
+    bool own_fd = (direct_fd < 0);
+    off_t saved_off = (off_t)-1;
     uint8_t *file_bytes = NULL;
     size_t file_size = 0;
     int slot = -1;
@@ -814,14 +866,55 @@ static int dl_load_recursive(
         snprintf(err, err_cap, "out of memory");
         return -1;
     }
-    fd = dl_open_library_file(file, loader_slot, resolved, MICROS_DL_PATH_MAX);
-    if (fd < 0) {
-        free(resolved);
-        snprintf(err, err_cap, "cannot open shared object: %s", file);
-        return -1;
+
+    /* Deduplicate bare soname against already-loaded objects' DT_SONAME before opening. */
+    if (direct_fd < 0 && strchr(file, '/') == NULL) {
+        for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+            if ((dl_objects[i].state == DL_OBJ_LOADED || dl_objects[i].state == DL_OBJ_LOADING)
+                && dl_objects[i].dyn.has_soname) {
+                const char *sn = micros_dl_dyn_string(
+                    dl_objects[i].map_base, &dl_objects[i].plan,
+                    &dl_objects[i].dyn, dl_objects[i].dyn.soname_off
+                );
+
+                if (sn != NULL && strcmp(sn, file) == 0) {
+                    free(resolved);
+                    if (is_top_level && dl_objects[i].state == DL_OBJ_LOADED) {
+                        ++dl_objects[i].refcount;
+                        batch->bumped_slots[batch->bumped_count++] = i;
+                    }
+                    if (make_global) {
+                        dl_promote_tree_global(i, batch);
+                    }
+                    return i;
+                }
+            }
+        }
+    }
+
+    if (!own_fd) {
+        fd = direct_fd;
+        saved_off = lseek(fd, 0, SEEK_CUR);
+        if (lseek(fd, 0, SEEK_SET) == (off_t)-1) {
+            free(resolved);
+            snprintf(err, err_cap, "cannot seek shared object descriptor");
+            return -1;
+        }
+        snprintf(resolved, MICROS_DL_PATH_MAX, "%s", file != NULL && file[0] != '\0' ? file : "<fd>");
+    } else {
+        fd = dl_open_library_file(file, loader_slot, resolved, MICROS_DL_PATH_MAX);
+        if (fd < 0) {
+            free(resolved);
+            snprintf(err, err_cap, "cannot open shared object: %s", file);
+            return -1;
+        }
     }
     if (fstat(fd, &st) != 0) {
-        (void)close(fd);
+        if (own_fd) {
+            (void)close(fd);
+        } else if (saved_off >= 0) {
+            (void)lseek(fd, saved_off, SEEK_SET);
+        }
         free(resolved);
         snprintf(err, err_cap, "cannot stat shared object");
         return -1;
@@ -834,7 +927,11 @@ static int dl_load_recursive(
             && dl_objects[i].dev == st.st_dev
             && dl_objects[i].ino == st.st_ino
         ) {
-            (void)close(fd);
+            if (own_fd) {
+                (void)close(fd);
+            } else if (saved_off >= 0) {
+                (void)lseek(fd, saved_off, SEEK_SET);
+            }
             free(resolved);
             if (is_top_level && dl_objects[i].state == DL_OBJ_LOADED) {
                 ++dl_objects[i].refcount;
@@ -854,14 +951,22 @@ static int dl_load_recursive(
         }
     }
     if (slot < 0) {
-        (void)close(fd);
+        if (own_fd) {
+            (void)close(fd);
+        } else if (saved_off >= 0) {
+            (void)lseek(fd, saved_off, SEEK_SET);
+        }
         free(resolved);
         snprintf(err, err_cap, "maximum loaded shared object limit reached");
         return -1;
     }
 
     file_bytes = dl_read_entire_fd(fd, &file_size, err, err_cap);
-    (void)close(fd);
+    if (own_fd) {
+        (void)close(fd);
+    } else if (saved_off >= 0) {
+        (void)lseek(fd, saved_off, SEEK_SET);
+    }
     if (file_bytes == NULL) {
         free(resolved);
         return -1;
@@ -911,6 +1016,7 @@ static int dl_load_recursive(
     obj->state = DL_OBJ_LOADING;
     obj->refcount = is_top_level ? 1U : 0U;
     obj->global = make_global;
+    obj->pinned = pin_loaded;
     obj->dev = st.st_dev;
     obj->ino = st.st_ino;
     obj->map_base = (uint8_t *)mapped;
@@ -939,7 +1045,9 @@ static int dl_load_recursive(
             snprintf(err, err_cap, "invalid DT_NEEDED string");
             goto fail_self;
         }
-        dep_slot = dl_load_recursive(dep_name, slot, make_global, false, batch, err, err_cap);
+        dep_slot = dl_load_recursive_ex(
+            dep_name, -1, slot, make_global, false, pin_loaded, batch, err, err_cap
+        );
         if (dep_slot < 0) {
             goto fail_self;
         }
@@ -1168,7 +1276,7 @@ void *dlopen(const char *file, int mode)
     }
     err[0] = '\0';
 
-    root_slot = dl_load_recursive(file, -1, make_global, true, batch, err, sizeof(err));
+    root_slot = dl_load_recursive_ex(file, -1, -1, make_global, true, false, batch, err, sizeof(err));
     if (root_slot < 0) {
         dl_rollback_batch(batch);
         free(batch);
@@ -1342,7 +1450,7 @@ int dlclose(void *handle)
         dl_set_error("invalid handle in dlclose");
         return -1;
     }
-    if (dl_objects[slot].refcount > 0) {
+    if (dl_objects[slot].refcount > 0 && (!dl_objects[slot].pinned || dl_objects[slot].refcount > 1U)) {
         --dl_objects[slot].refcount;
     }
 
@@ -1427,6 +1535,17 @@ int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
             }
         }
     }
+    if (dl_host_exports != NULL) {
+        for (size_t i = 0; i < dl_host_export_count; ++i) {
+            if (dl_host_exports[i].addr == target) {
+                dlip->dli_fname = "";
+                dlip->dli_fbase = (void *)(uintptr_t)__micros_user_image_start;
+                dlip->dli_sname = dl_host_exports[i].name;
+                dlip->dli_saddr = (void *)dl_host_exports[i].addr;
+                return 1;
+            }
+        }
+    }
     for (size_t i = 0; i < sizeof(dl_libc_exports) / sizeof(dl_libc_exports[0]); ++i) {
         if (dl_libc_exports[i].addr == target) {
             dlip->dli_fname = "";
@@ -1443,4 +1562,150 @@ int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
         return 1;
     }
     return 0;
+}
+
+int micros_dl_exec_pie(
+    const struct micros_dl_exec_opts *opts,
+    int prog_argc,
+    char **prog_argv
+)
+{
+    struct dl_load_batch *batch;
+    char err[MICROS_DL_ERR_MAX];
+    int root_slot;
+    uintptr_t entry_addr;
+
+    if (opts == NULL || (opts->target_path == NULL && opts->target_fd < 0)) {
+        (void)fprintf(stderr, "ld.so: missing executable target\n");
+        return 127;
+    }
+
+    dl_secure_mode = opts->secure_mode || getuid() != geteuid() || getgid() != getegid();
+    dl_cli_library_path = dl_secure_mode ? NULL : opts->library_path;
+
+    batch = (struct dl_load_batch *)calloc(1, sizeof(*batch));
+    if (batch == NULL) {
+        (void)fprintf(stderr, "ld.so: out of memory\n");
+        return 127;
+    }
+    err[0] = '\0';
+
+    root_slot = dl_load_recursive_ex(
+        opts->target_path != NULL ? opts->target_path : "<fd>",
+        opts->target_fd,
+        -1,
+        true,
+        true,
+        true,
+        batch,
+        err,
+        sizeof(err)
+    );
+    if (root_slot < 0) {
+        dl_rollback_batch(batch);
+        free(batch);
+        (void)fprintf(stderr, "ld.so: %s\n", err[0] != '\0' ? err : "failed to load executable");
+        return 127;
+    }
+
+    if (!micros_dl_validate_pie_entry(&dl_objects[root_slot].plan, err, sizeof(err))) {
+        dl_rollback_batch(batch);
+        free(batch);
+        (void)fprintf(stderr, "ld.so: %s\n", err);
+        return 126;
+    }
+
+    if (opts->verify_only) {
+        dl_rollback_batch(batch);
+        free(batch);
+        return 0;
+    }
+
+    /* Relocate every loaded object (main PIE + all DT_NEEDED libraries). */
+    for (size_t i = 0; i < batch->new_count; ++i) {
+        int s = batch->new_slots[i];
+        struct dl_resolve_ctx rctx = {.root_slot = root_slot, .self_slot = s};
+
+        if (!micros_dl_apply_relocations(
+                dl_objects[s].map_base,
+                &dl_objects[s].plan,
+                &dl_objects[s].dyn,
+                dl_objects[s].load_bias,
+                dl_reloc_resolver,
+                &rctx,
+                err,
+                sizeof(err)
+            )) {
+            dl_rollback_batch(batch);
+            free(batch);
+            (void)fprintf(stderr, "ld.so: %s\n", err[0] != '\0' ? err : "relocation failed");
+            return 127;
+        }
+    }
+
+    /* Enforce strict W^X and Full RELRO (PT_GNU_RELRO) on every loaded object. */
+    for (size_t i = 0; i < batch->new_count; ++i) {
+        int s = batch->new_slots[i];
+
+        if (!dl_apply_protections(&dl_objects[s], err, sizeof(err))) {
+            dl_rollback_batch(batch);
+            free(batch);
+            (void)fprintf(stderr, "ld.so: %s\n", err[0] != '\0' ? err : "mprotect failed");
+            return 126;
+        }
+    }
+
+    if (opts->list_only) {
+        for (size_t i = 0; i < batch->new_count; ++i) {
+            int s = batch->new_slots[i];
+            const struct dl_object *o = &dl_objects[s];
+
+            if (s == root_slot) {
+                continue;
+            }
+            const char *label = o->path;
+            if (o->dyn.has_soname) {
+                const char *sn = micros_dl_dyn_string(
+                    o->map_base, &o->plan, &o->dyn, o->dyn.soname_off
+                );
+                if (sn != NULL && sn[0] != '\0') {
+                    label = sn;
+                }
+            }
+            (void)printf("\t%s => %s (0x%016lx)\n",
+                         label, o->path, (unsigned long)o->load_bias);
+        }
+        (void)printf("\t/lib/ld.so (0x%016lx)\n",
+                     (unsigned long)(uintptr_t)__micros_user_image_start);
+        (void)printf("\t[pie] %s (0x%016lx)\n",
+                     dl_objects[root_slot].path,
+                     (unsigned long)dl_objects[root_slot].load_bias);
+        dl_rollback_batch(batch);
+        free(batch);
+        return 0;
+    }
+
+#if defined(__riscv)
+    __asm__ volatile("fence.i" ::: "memory");
+#endif
+    micros_posix_dlfcn_exit_hook = dl_exit_fini_all;
+
+    for (size_t i = 0; i < batch->new_count; ++i) {
+        int s = batch->new_slots[i];
+
+        dl_objects[s].state = DL_OBJ_LOADED;
+        dl_objects[s].init_order = ++dl_init_seq;
+    }
+    dl_assign_bfs_search_order(root_slot, batch);
+
+    /* Run constructors in dependency-first order (leaves -> intermediate -> PIE main). */
+    for (size_t i = 0; i < batch->new_count; ++i) {
+        dl_run_constructors(&dl_objects[batch->new_slots[i]]);
+    }
+
+    entry_addr = dl_objects[root_slot].load_bias + (uintptr_t)dl_objects[root_slot].plan.entry_vaddr;
+    free(batch);
+
+    int (*pie_main)(int, char **) = (int (*)(int, char **))entry_addr;
+    return pie_main(prog_argc, prog_argv);
 }

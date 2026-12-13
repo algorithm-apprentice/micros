@@ -1903,6 +1903,224 @@ static bool test_vm_query_stats(void)
     return true;
 }
 
+static struct micros_vm_maps_snapshot g_last_vm_maps;
+static uint64_t g_test_entropy_ticks = UINT64_C(0x123456789abcdef0);
+
+static uint64_t test_read_entropy_ticks(void *context)
+{
+    (void)context;
+    g_test_entropy_ticks += UINT64_C(0x1013);
+    return g_test_entropy_ticks;
+}
+
+static bool test_copy_to_grant_any(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint32_t grant,
+    const void *src,
+    size_t length
+)
+{
+    (void)context;
+    if (endpoint != TEST_VFS_ENDPOINT || grant == 0U || src == NULL) {
+        return false;
+    }
+    if (length == sizeof(g_last_vm_stats)) {
+        memcpy(&g_last_vm_stats, src, sizeof(g_last_vm_stats));
+        return true;
+    }
+    if (length == sizeof(g_last_vm_maps)) {
+        memcpy(&g_last_vm_maps, src, sizeof(g_last_vm_maps));
+        return true;
+    }
+    return false;
+}
+
+static void test_query_static_maps(
+    void *context,
+    uint16_t process_slot,
+    struct micros_vm_map_entry *entries,
+    size_t max_entries,
+    size_t *count_out
+)
+{
+    (void)context;
+    (void)process_slot;
+    if (max_entries < 3U) {
+        *count_out = 0U;
+        return;
+    }
+    entries[0] = (struct micros_vm_map_entry){
+        .start = UINT64_C(0x40000000),
+        .end = UINT64_C(0x40004000),
+        .offset = 0U,
+        .prot = MICROS_VM_PROT_READ | MICROS_VM_PROT_EXEC,
+        .flags = MICROS_VM_MAP_PRIVATE,
+        .kind = MICROS_VM_MAP_ENTRY_KIND_IMAGE,
+    };
+    entries[1] = (struct micros_vm_map_entry){
+        .start = UINT64_C(0x40004000),
+        .end = UINT64_C(0x40006000),
+        .offset = 0x4000U,
+        .prot = MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        .flags = MICROS_VM_MAP_PRIVATE,
+        .kind = MICROS_VM_MAP_ENTRY_KIND_IMAGE,
+    };
+    entries[2] = (struct micros_vm_map_entry){
+        .start = UINT64_C(0x7ffff000),
+        .end = UINT64_C(0x80000000),
+        .offset = 0U,
+        .prot = MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        .flags = MICROS_VM_MAP_PRIVATE,
+        .kind = MICROS_VM_MAP_ENTRY_KIND_STACK,
+    };
+    *count_out = 3U;
+}
+
+static bool test_vm_aslr_and_query_maps(void)
+{
+    struct micros_vm_region_store store;
+    struct fake_vm_env env;
+    struct micros_vm_dynamic_backend be = fake_backend;
+    struct micros_ipc_message req;
+    struct micros_ipc_message reply;
+    struct micros_vm_user_reply rep;
+    uint64_t bases[16];
+    size_t unique_count = 0U;
+
+    micros_vm_region_store_init(&store);
+    fake_env_init(&env, 64);
+    be.copy_to_grant = test_copy_to_grant_any;
+    be.read_entropy_ticks = test_read_entropy_ticks;
+    be.query_static_maps = test_query_static_maps;
+
+    /* Non-VFS caller rejected on ASLR_CTL and QUERY_MAPS. */
+    micros_vm_user_encode_aslr_ctl(MICROS_VM_ASLR_CTL_GET, 0U, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_CALLER);
+
+    micros_vm_user_encode_query_maps(TEST_APP_ENDPOINT, 9U, MICROS_VM_MAPS_SNAPSHOT_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_CALLER);
+
+    /* VFS ASLR_CTL rejects out-of-range mode 3 and succeeds for 0, 1, 2. */
+    micros_vm_user_encode_aslr_ctl(MICROS_VM_ASLR_CTL_SET, 3U, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_RANGE);
+
+    micros_vm_user_encode_aslr_ctl(MICROS_VM_ASLR_CTL_SET, MICROS_VM_ASLR_FULL, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK && rep.address == MICROS_VM_ASLR_FULL);
+
+    /* 16 consecutive execs must pick varied cryptographic bases inside ASLR window. */
+    for (size_t i = 0; i < 16U; ++i) {
+        micros_vm_user_encode_mmap(
+            0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+        );
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+        EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+        bases[i] = rep.address;
+        EXPECT_TRUE(bases[i] >= MICROS_VM_DYNAMIC_BASE + UINT64_C(0x600000));
+        EXPECT_TRUE(bases[i] < MICROS_VM_DYNAMIC_LIMIT);
+        EXPECT_TRUE((bases[i] & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) == 0U);
+
+        /* Second unhinted mmap in mode 2 must have a 1..15 page guard gap! */
+        micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+        EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+        EXPECT_TRUE(rep.address >= bases[i] + 2U * MICROS_VM_DYNAMIC_PAGE_SIZE);
+        EXPECT_TRUE(rep.address <= bases[i] + 16U * MICROS_VM_DYNAMIC_PAGE_SIZE);
+
+        EXPECT_TRUE(micros_vm_dynamic_release_process_exec(&store, &be, &env, TEST_APP_SLOT, TEST_APP_ENDPOINT));
+    }
+    for (size_t i = 0; i < 16U; ++i) {
+        bool dup = false;
+        for (size_t j = 0; j < i; ++j) {
+            if (bases[i] == bases[j]) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) {
+            ++unique_count;
+        }
+    }
+    EXPECT_TRUE(unique_count >= 14U);
+
+    /* Mode 1 randomizes base, zero inter-mapping gap. */
+    micros_vm_user_encode_aslr_ctl(MICROS_VM_ASLR_CTL_SET, MICROS_VM_ASLR_BASE, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    uint64_t b1 = rep.address;
+    EXPECT_TRUE(b1 > MICROS_VM_DYNAMIC_BASE);
+
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(rep.address == b1 + MICROS_VM_DYNAMIC_PAGE_SIZE);
+
+    /* Add a PROT_NONE guard mapping and verify QUERY_MAPS returns sorted image + anon + guard + stack. */
+    micros_vm_user_encode_mprotect(b1, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_NONE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    memset(&g_last_vm_maps, 0, sizeof(g_last_vm_maps));
+    micros_vm_user_encode_query_maps(TEST_APP_ENDPOINT, 11U, MICROS_VM_MAPS_SNAPSHOT_SIZE, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(
+        g_last_vm_maps.version == MICROS_VM_MAPS_VERSION
+        && g_last_vm_maps.aslr_mode == MICROS_VM_ASLR_BASE
+        && g_last_vm_maps.entry_count == 5U
+        && g_last_vm_maps.total_count == 5U
+        && g_last_vm_maps.entries[0].kind == MICROS_VM_MAP_ENTRY_KIND_IMAGE
+        && g_last_vm_maps.entries[1].kind == MICROS_VM_MAP_ENTRY_KIND_IMAGE
+        && g_last_vm_maps.entries[2].kind == MICROS_VM_MAP_ENTRY_KIND_GUARD
+        && g_last_vm_maps.entries[2].start == b1
+        && g_last_vm_maps.entries[3].kind == MICROS_VM_MAP_ENTRY_KIND_ANON
+        && g_last_vm_maps.entries[3].start == b1 + MICROS_VM_DYNAMIC_PAGE_SIZE
+        && g_last_vm_maps.entries[4].kind == MICROS_VM_MAP_ENTRY_KIND_STACK
+        && g_last_vm_maps.entries[4].start == UINT64_C(0x7ffff000)
+    );
+
+    /* Mode 0 restores deterministic MICROS_VM_DYNAMIC_BASE on next exec. */
+    EXPECT_TRUE(micros_vm_dynamic_release_process_exec(&store, &be, &env, TEST_APP_SLOT, TEST_APP_ENDPOINT));
+    micros_vm_user_encode_aslr_ctl(MICROS_VM_ASLR_CTL_SET, MICROS_VM_ASLR_OFF, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep)
+        && rep.result == MICROS_VM_USER_RESULT_OK && rep.address == MICROS_VM_DYNAMIC_BASE);
+
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -1915,7 +2133,8 @@ int main(void)
         || !test_shared_objects_auth_populate_msync_and_splits()
         || !test_mlock_and_mlockall()
         || !test_rlimit_as_and_data()
-        || !test_vm_query_stats()) {
+        || !test_vm_query_stats()
+        || !test_vm_aslr_and_query_maps()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

@@ -334,11 +334,17 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
             exec_token, 0, reservation_token, rejection, response
         );
     }
+    uint64_t expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
+
     if (
         step != PM_COORDINATOR_ADVANCED
-        || (uint32_t)(vfs_result.output[2] >> 32) != request.request_size
+        || (vfs_result.output[3] == 0U
+            && (uint32_t)(vfs_result.output[2] >> 32) != request.request_size)
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    if (vfs_result.output[3] != 0U) {
+        expected_stack = vfs_result.output[3];
     }
     image_token = vfs_result.output[0];
 
@@ -369,7 +375,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
     }
     if (
         step != PM_COORDINATOR_ADVANCED
-        || vm_result.output[3] != MICROS_APPLICATION_STACK_TOP - layout.occupied_size
+        || vm_result.output[3] != expected_stack
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
