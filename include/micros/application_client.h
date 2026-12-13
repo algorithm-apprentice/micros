@@ -277,6 +277,21 @@ enum micros_application_client_error micros_application_chroot(
     struct micros_application_client *client, const char *path,
     struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_mount(
+    struct micros_application_client *client,
+    const char *source,
+    const char *target,
+    const char *fstype,
+    uint32_t flags,
+    const char *options,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_umount(
+    struct micros_application_client *client,
+    const char *target,
+    uint32_t flags,
+    struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_fchdir(
     uint32_t descriptor, struct micros_application_vfs_result *result
 );

@@ -170,20 +170,30 @@ static bool read_file_page(
     struct micros_vfs_ramfs_response response = {0};
     enum micros_vfs_backend_grant_result grant_result;
     bool called;
+    bool is_tmpfs = vfs_node_is_tmpfs(node->node);
 
     vfs_zero_bytes(page, MICROS_VM_FILE_PAGE_SIZE);
-    grant_result = io->backend_grant_create(io->context, state->ramfs_endpoint,
-        page, count, MICROS_GRANT_PERMISSION_WRITE, &read.grant);
-    if (grant_result == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
-        *result = MICROS_VM_FILE_NO_SPACE;
-        return true;
-    }
-    if (grant_result != MICROS_VFS_BACKEND_GRANT_OK || read.grant == MICROS_GRANT_NONE || read.grant == 0) {
-        return false;
-    }
-    called = io->ramfs_call(io->context, &read, &response) == MICROS_VFS_BACKEND_OK;
-    if (vfs_revoke_backend_grant(io, read.grant) != MICROS_VFS_CORE_OK || !called) {
-        return false;
+    if (is_tmpfs) {
+        read.direct_buf = page;
+        called = vfs_backend_call((struct micros_vfs_state *)state, io, &read, &response)
+            == MICROS_VFS_BACKEND_OK;
+        if (!called) {
+            return false;
+        }
+    } else {
+        grant_result = io->backend_grant_create(io->context, state->ramfs_endpoint,
+            page, count, MICROS_GRANT_PERMISSION_WRITE, &read.grant);
+        if (grant_result == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
+            *result = MICROS_VM_FILE_NO_SPACE;
+            return true;
+        }
+        if (grant_result != MICROS_VFS_BACKEND_GRANT_OK || read.grant == MICROS_GRANT_NONE || read.grant == 0) {
+            return false;
+        }
+        called = io->ramfs_call(io->context, &read, &response) == MICROS_VFS_BACKEND_OK;
+        if (vfs_revoke_backend_grant(io, read.grant) != MICROS_VFS_CORE_OK || !called) {
+            return false;
+        }
     }
     if (response.result != MICROS_RAMFS_RESULT_OK) {
         *result = response.failure == MICROS_VFS_RESULT_NO_SPACE ? MICROS_VM_FILE_NO_SPACE : MICROS_VM_FILE_IO;

@@ -98,6 +98,8 @@ bool vfs_state_header_is_valid(const struct micros_vfs_state *state)
         || state->pm_endpoint == state->ramfs_endpoint
         || state->pm_endpoint == state->tty_endpoint
         || state->ramfs_endpoint == state->tty_endpoint
+        || state->dynamic_mount_count >= MICROS_VFS_MOUNT_CAPACITY
+        || (state->dynamic_mount_count == 0U && state->indirect_mount_mask != 0U)
         || state->reserved != 0
         || (state->shutdown_flags & ~MICROS_VFS_SHUTDOWN_DEFINED_MASK) != 0
         || state->client_page_owner != MICROS_VFS_PAGE_FREE
@@ -193,6 +195,9 @@ bool vfs_ramfs_handle_is_canonical(uint64_t node)
 
 bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
 {
+    if (vfs_node_is_tmpfs(node)) {
+        return vfs_tmpfs_node_is_valid(state, node);
+    }
     if (state->mfs_root) {
         return (uint32_t)node < MICROS_MFS_INODE_CAPACITY - 1 && (node >> 32) != 0;
     }
@@ -204,9 +209,25 @@ uint64_t vfs_file_size_limit(const struct micros_vfs_state *state)
     return state->mfs_root ? MICROS_MFS_FILE_SIZE_MAX : MICROS_RAMFS_FILE_SIZE_MAX;
 }
 
+uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t node)
+{
+    if (vfs_node_is_tmpfs(node)) {
+        return (uint64_t)MICROS_VFS_TMPFS_DIRECT_BLOCKS * MICROS_VFS_TRANSFER_MAX;
+    }
+    return vfs_file_size_limit(state);
+}
+
 uint64_t vfs_directory_end(const struct micros_vfs_state *state)
 {
     return state->mfs_root ? MICROS_MFS_DIRECTORY_SLOTS_MAX : MICROS_RAMFS_DIRECTORY_CURSOR_END;
+}
+
+uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t node)
+{
+    if (vfs_node_is_tmpfs(node)) {
+        return UINT64_C(2) + (uint64_t)MICROS_VFS_TMPFS_DIRENT_CAPACITY;
+    }
+    return vfs_directory_end(state);
 }
 
 bool vfs_mode_is_canonical(uint32_t mode)
@@ -469,6 +490,10 @@ static enum micros_vfs_core_error validate_processes(
                     process->working_directory_vnode - 1
                 ].mode
             )
+            || process->root_mount_id >= MICROS_VFS_MOUNT_CAPACITY
+            || state->mounts[process->root_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
+            || process->cwd_mount_id >= MICROS_VFS_MOUNT_CAPACITY
+            || state->mounts[process->cwd_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -493,7 +518,8 @@ static enum micros_vfs_core_error validate_open_file_shape(
     if (
         open_file->state != MICROS_VFS_OPEN_FILE_ACTIVE
         || (open_file->kind != MICROS_VFS_OBJECT_VIRTUAL
-            && (open_file->virt_subkind != 0 || open_file->virt_flags != 0))
+            && ((open_file->kind != MICROS_VFS_OBJECT_PIPE && open_file->virt_subkind != 0)
+                || open_file->virt_flags != 0))
         || (open_file->virt_flags & (uint8_t)~MICROS_VFS_VIRT_FLAG_EOF) != 0
         || open_file->access == 0
         || (
@@ -560,7 +586,13 @@ static enum micros_vfs_core_error validate_open_file_shape(
         }
         const struct micros_vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
 
-        if (pipe->vnode == 0 && open_file->access == (MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE)) {
+        if (pipe->vnode == 0) {
+            if (open_file->pipe_mount_id != 0U
+                || open_file->access == (MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE)) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        } else if (open_file->pipe_mount_id >= MICROS_VFS_MOUNT_CAPACITY
+                   || state->mounts[open_file->pipe_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         if ((open_file->access & MICROS_VFS_ACCESS_READ) != 0 && pipe->reader_count == 0) {
@@ -593,7 +625,8 @@ static enum micros_vfs_core_error validate_open_file_shape(
     }
     if (
         open_file->kind != MICROS_VFS_OBJECT_RAMFS
-        || open_file->pipe != 0
+        || open_file->mount_id >= MICROS_VFS_MOUNT_CAPACITY
+        || state->mounts[open_file->mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
         || !vfs_reference_is_valid(
             open_file->vnode,
             MICROS_VFS_VNODE_CAPACITY
@@ -627,7 +660,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
         || (
             vfs_mode_is_directory(vnode->mode)
             && open_file->position
-                 > vfs_directory_end(state)
+                 > vfs_node_directory_end(state, vnode->node)
         )
         || (
             !vfs_mode_is_directory(vnode->mode)
@@ -855,7 +888,11 @@ static enum micros_vfs_core_error validate_vnodes(
                     || vfs_mode_is_socket(vnode->mode))
                 && vnode->size != 0
             )
-            || vnode->size > vfs_file_size_limit(state)
+            || vnode->size > (
+                vfs_node_is_tmpfs(vnode->node)
+                    ? ((uint64_t)MICROS_VFS_TMPFS_DIRECT_BLOCKS * MICROS_VFS_TRANSFER_MAX)
+                    : vfs_file_size_limit(state)
+            )
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -1316,10 +1353,14 @@ static enum micros_vfs_core_error validate_spawn_stage_metadata(
             spawn->phase != MICROS_VFS_SPAWN_IMAGE_PREPARED
             && !*descriptors_reserved
         )
-        || !vfs_bytes_are_zero(
-            spawn->reserved0,
-            sizeof(spawn->reserved0)
-        )
+        || spawn->exec_mount_id >= MICROS_VFS_MOUNT_CAPACITY
+        || state->mounts[spawn->exec_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
+        || spawn->child_root_mount_id >= MICROS_VFS_MOUNT_CAPACITY
+        || spawn->child_cwd_mount_id >= MICROS_VFS_MOUNT_CAPACITY
+        || state->mounts[spawn->child_root_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
+        || state->mounts[spawn->child_cwd_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
+        || (!*descriptors_reserved
+            && (spawn->child_root_mount_id != 0U || spawn->child_cwd_mount_id != 0U))
         || spawn->reserved1 != 0
         || spawn->pm_spawn_token == 0
         || spawn->image_token == 0
@@ -1632,6 +1673,7 @@ static enum micros_vfs_core_error validate_state_core(
     if (
         validate_processes(state) != MICROS_VFS_CORE_OK
         || validate_open_files(state) != MICROS_VFS_CORE_OK
+        || !vfs_mount_state_is_valid(state)
         || validate_vnodes(state) != MICROS_VFS_CORE_OK
         || validate_pending(state) != MICROS_VFS_CORE_OK
         || validate_spawn(state) != MICROS_VFS_CORE_OK

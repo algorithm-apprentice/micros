@@ -428,7 +428,7 @@ enum micros_vfs_core_error vfs_process_exit(
                 if (state->vnodes[i].state == MICROS_VFS_VNODE_ACTIVE
                     && state->vnodes[i].backend_reference_count > 1) {
                     if (vfs_putnode(
-                            io, state->vnodes[i].node,
+                            state, io, state->vnodes[i].node,
                             state->vnodes[i].backend_reference_count - 1
                         ) != MICROS_VFS_CORE_OK) {
                         return MICROS_VFS_CORE_ERROR_INVARIANT;

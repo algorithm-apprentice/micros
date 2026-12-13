@@ -10,6 +10,7 @@
 static void stt_fill_stat_info(const struct micros_vfs_stat_info *info, struct stat *buf)
 {
     (void)micros_runtime_memset(buf, 0, sizeof(*buf));
+    buf->st_dev = (dev_t)info->dev;
     buf->st_ino = info->ino;
     buf->st_mode = (mode_t)info->mode;
     buf->st_nlink = (nlink_t)info->nlink;

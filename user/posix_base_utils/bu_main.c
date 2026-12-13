@@ -59,6 +59,31 @@ int bu_read_line(FILE *fp, char **buf_io, size_t *cap_io, size_t *len_out)
     return 1;
 }
 
+bool bu_next_field(const char **p_io, char *out, size_t cap)
+{
+    const char *p = *p_io;
+    size_t n = 0U;
+
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
+        ++p;
+    }
+    if (*p == '\0') {
+        *p_io = p;
+        return false;
+    }
+    while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+        if (n + 1U < cap) {
+            out[n++] = *p;
+        }
+        ++p;
+    }
+    if (cap > 0U) {
+        out[n] = '\0';
+    }
+    *p_io = p;
+    return true;
+}
+
 bool bu_parse_long(const char *s, long *out)
 {
     char *end = NULL;
@@ -152,6 +177,8 @@ static const struct bu_applet bu_applets[] = {
     {"newgrp", bu_cmd_newgrp},
     {"lp", bu_cmd_lp},
     {"mailx", bu_cmd_mailx},
+    {"mount", bu_cmd_mount},
+    {"umount", bu_cmd_umount},
 };
 
 int main(int argc, char *argv[])

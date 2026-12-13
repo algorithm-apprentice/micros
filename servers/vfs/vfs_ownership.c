@@ -150,6 +150,19 @@ size_t vfs_vnode_user_count(
             ++count;
         }
     }
+    for (uint8_t mid = 1U; mid < MICROS_VFS_MOUNT_CAPACITY; ++mid) {
+        const struct micros_vfs_mount *m = &state->mounts[mid];
+
+        if (m->kind == MICROS_VFS_MOUNT_KIND_FREE) {
+            continue;
+        }
+        if (m->mountpoint_vnode == vnode_slot + 1) {
+            ++count;
+        }
+        if (m->root_vnode == vnode_slot + 1) {
+            ++count;
+        }
+    }
     return count;
 }
 
@@ -202,6 +215,7 @@ bool vfs_find_free_open_files(
 }
 
 enum micros_vfs_core_error vfs_putnode(
+    struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     uint64_t node,
     uint32_t count
@@ -215,11 +229,11 @@ enum micros_vfs_core_error vfs_putnode(
     struct micros_vfs_ramfs_response response = {0};
 
     if (
-        io == NULL
-        || io->ramfs_call == NULL
+        state == NULL
         || count == 0
-        || io->ramfs_call(
-            io->context,
+        || vfs_backend_call(
+            state,
+            io,
             &request,
             &response
         ) != MICROS_VFS_BACKEND_OK
@@ -259,7 +273,7 @@ enum micros_vfs_core_error vfs_release_vnode_reference(
             && vnode->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
         ) {
             if (
-                vfs_putnode(io, vnode->node, vnode->backend_reference_count - 1)
+                vfs_putnode(state, io, vnode->node, vnode->backend_reference_count - 1)
                     != MICROS_VFS_CORE_OK
             ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -273,6 +287,7 @@ enum micros_vfs_core_error vfs_release_vnode_reference(
         || vnode->mount_root
         || vnode->backend_reference_count == 0
         || vfs_putnode(
+            state,
             io,
             vnode->node,
             vnode->backend_reference_count

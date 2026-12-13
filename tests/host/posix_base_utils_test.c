@@ -399,7 +399,7 @@ static void test_sys_utils(void)
             unsigned long long total_k = 0, used_k = 0, avail_k = 0;
             EXPECT_TRUE(statvfs(dir, &sv) == 0);
             const char *nl = strchr(out, '\n');
-            EXPECT_TRUE(nl != NULL && sscanf(nl + 1, "rootfs %llu %llu %llu", &total_k, &used_k, &avail_k) == 3);
+            EXPECT_TRUE(nl != NULL && sscanf(nl + 1, "%*s %llu %llu %llu", &total_k, &used_k, &avail_k) == 3);
             unsigned long long exp_total = (unsigned long long)sv.f_blocks * ((unsigned long long)(sv.f_frsize ? sv.f_frsize : sv.f_bsize) / 1024ULL);
             EXPECT_TRUE(total_k == exp_total && total_k > 0);
             char *av4_bad[] = {"df", "/no_such_df_path_xyz", NULL};
@@ -629,12 +629,190 @@ static void test_sys_utils(void)
     (void)rmdir(dir);
 }
 
+#include <errno.h>
+#include <sys/mount.h>
+
+struct mock_mount_call {
+    char source[128];
+    char target[128];
+    char fstype[32];
+    unsigned long flags;
+    char data[64];
+};
+
+static struct mock_mount_call g_mock_mounts[8];
+static size_t g_mock_mount_count = 0U;
+static int g_mock_mount_errno = 0;
+static char g_mock_umount_target[128];
+static int g_mock_umount_flags = 0;
+static size_t g_mock_umount_count = 0U;
+static int g_mock_umount_errno = 0;
+
+static int mock_mount_cb(
+    const char *source, const char *target, const char *fstype,
+    unsigned long flags, const void *data
+)
+{
+    if (g_mock_mount_errno != 0) {
+        errno = g_mock_mount_errno;
+        return -1;
+    }
+    if (g_mock_mount_count < 8U) {
+        struct mock_mount_call *c = &g_mock_mounts[g_mock_mount_count++];
+        memset(c, 0, sizeof(*c));
+        (void)snprintf(c->source, sizeof(c->source), "%s", source != NULL ? source : "");
+        (void)snprintf(c->target, sizeof(c->target), "%s", target != NULL ? target : "");
+        (void)snprintf(c->fstype, sizeof(c->fstype), "%s", fstype != NULL ? fstype : "");
+        c->flags = flags;
+        (void)snprintf(c->data, sizeof(c->data), "%s", data != NULL ? (const char *)data : "");
+    }
+    return 0;
+}
+
+static int mock_umount2_cb(const char *target, int flags)
+{
+    if (g_mock_umount_errno != 0) {
+        errno = g_mock_umount_errno;
+        return -1;
+    }
+    ++g_mock_umount_count;
+    (void)snprintf(g_mock_umount_target, sizeof(g_mock_umount_target), "%s", target != NULL ? target : "");
+    g_mock_umount_flags = flags;
+    return 0;
+}
+
+static void test_mount_utils(void)
+{
+    char dir[128];
+    char pm_path[192];
+    char fs_path[192];
+    char out[2048];
+    unsigned long flags = 0UL;
+    char data[64] = {0};
+
+    (void)snprintf(dir, sizeof(dir), "/tmp/micros_bu_mnt_%ld", (long)getpid());
+    (void)mkdir(dir, 0755);
+    (void)snprintf(pm_path, sizeof(pm_path), "%s/mounts", dir);
+    (void)snprintf(fs_path, sizeof(fs_path), "%s/fstab", dir);
+
+    write_file(
+        pm_path,
+        "mfs / mfs rw 0 0\n"
+        "devfs /dev devfs rw 0 0\n"
+        "proc /proc proc ro 0 0\n"
+        "tmpfs /already tmpfs rw,nosuid,size=32k 0 0\n"
+    );
+    write_file(
+        fs_path,
+        "# comment line\n"
+        "\n"
+        "mfs / mfs rw 0 0\n"
+        "tmpfs /already tmpfs size=32k 0 0\n"
+        "tmpfs /skipped tmpfs noauto,size=16k 0 0\n"
+        "tmpfs /run tmpfs auto,size=64k,nosuid,nodev,noexec 0 0\n"
+        "/etc /mnt/etc none bind,ro 0 0\n"
+    );
+
+    /* Option parser: valid combos + negation + unknown rejection */
+    EXPECT_TRUE(bu_mount_parse_options("ro,nosuid,nodev,noexec,size=48k", &flags, data, sizeof(data)));
+    EXPECT_TRUE(flags == (MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC));
+    EXPECT_STR_EQ(data, "size=48k");
+    EXPECT_TRUE(bu_mount_parse_options("rw,exec,dev,suid", &flags, data, sizeof(data)));
+    EXPECT_TRUE(flags == 0UL);
+    EXPECT_TRUE(!bu_mount_parse_options("bogusopt", &flags, data, sizeof(data)));
+
+    bu_mount_test_set_hooks(mock_mount_cb, mock_umount2_cb, pm_path, fs_path);
+
+    /* mount (no args) lists active mounts from /proc/mounts */
+    {
+        char *av[] = {"mount", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_mount, av, 1, NULL, out, sizeof(out)) == 0);
+        EXPECT_TRUE(strstr(out, "mfs on / type mfs (rw)") != NULL);
+        EXPECT_TRUE(strstr(out, "tmpfs on /already type tmpfs (rw,nosuid,size=32k)") != NULL);
+    }
+    /* mount -t tmpfs -o size=32k,noexec tmpfs /mnt */
+    g_mock_mount_count = 0U;
+    g_mock_mount_errno = 0;
+    {
+        char *av[] = {"mount", "-t", "tmpfs", "-o", "size=32k,noexec,nosuid", "tmpfs", "/mnt", NULL};
+        EXPECT_TRUE(bu_cmd_mount(7, av) == 0 && g_mock_mount_count == 1U);
+        EXPECT_STR_EQ(g_mock_mounts[0].source, "tmpfs");
+        EXPECT_STR_EQ(g_mock_mounts[0].target, "/mnt");
+        EXPECT_STR_EQ(g_mock_mounts[0].fstype, "tmpfs");
+        EXPECT_TRUE(g_mock_mounts[0].flags == (MS_NOEXEC | MS_NOSUID));
+        EXPECT_STR_EQ(g_mock_mounts[0].data, "size=32k");
+    }
+    /* mount --bind -r /etc /mnt/etc */
+    g_mock_mount_count = 0U;
+    {
+        char *av[] = {"mount", "--bind", "-r", "/etc", "/mnt/etc", NULL};
+        EXPECT_TRUE(bu_cmd_mount(5, av) == 0 && g_mock_mount_count == 1U);
+        EXPECT_STR_EQ(g_mock_mounts[0].source, "/etc");
+        EXPECT_STR_EQ(g_mock_mounts[0].target, "/mnt/etc");
+        EXPECT_TRUE(g_mock_mounts[0].flags == (MS_BIND | MS_RDONLY));
+    }
+    /* mount -o remount,ro /mnt */
+    g_mock_mount_count = 0U;
+    {
+        char *av[] = {"mount", "-o", "remount,ro", "/mnt", NULL};
+        EXPECT_TRUE(bu_cmd_mount(4, av) == 0 && g_mock_mount_count == 1U);
+        EXPECT_STR_EQ(g_mock_mounts[0].target, "/mnt");
+        EXPECT_TRUE(g_mock_mounts[0].flags == (MS_REMOUNT | MS_RDONLY));
+    }
+    /* mount -a skips comments, /, and already-mounted /already; mounts /run and /mnt/etc */
+    g_mock_mount_count = 0U;
+    {
+        char *av[] = {"mount", "-a", NULL};
+        EXPECT_TRUE(bu_cmd_mount(2, av) == 0 && g_mock_mount_count == 2U);
+        EXPECT_STR_EQ(g_mock_mounts[0].target, "/run");
+        EXPECT_STR_EQ(g_mock_mounts[0].fstype, "tmpfs");
+        EXPECT_TRUE(g_mock_mounts[0].flags == (MS_NOSUID | MS_NODEV | MS_NOEXEC));
+        EXPECT_STR_EQ(g_mock_mounts[0].data, "size=64k");
+        EXPECT_STR_EQ(g_mock_mounts[1].source, "/etc");
+        EXPECT_STR_EQ(g_mock_mounts[1].target, "/mnt/etc");
+        EXPECT_TRUE(g_mock_mounts[1].flags == (MS_BIND | MS_RDONLY));
+    }
+    /* Error paths: missing fstype, unknown flag, kernel errno */
+    {
+        char *av_nofs[] = {"mount", "src", "/mnt", NULL};
+        char *av_bad[] = {"mount", "-Z", NULL};
+        EXPECT_TRUE(bu_cmd_mount(3, av_nofs) == 1);
+        EXPECT_TRUE(bu_cmd_mount(2, av_bad) == 1);
+        g_mock_mount_errno = EPERM;
+        char *av_perm[] = {"mount", "-t", "tmpfs", "tmpfs", "/mnt", NULL};
+        EXPECT_TRUE(bu_cmd_mount(5, av_perm) == 1);
+        g_mock_mount_errno = 0;
+    }
+    /* umount normal, -f, bad flag, EBUSY */
+    g_mock_umount_count = 0U;
+    g_mock_umount_errno = 0;
+    {
+        char *av[] = {"umount", "/run", NULL};
+        EXPECT_TRUE(bu_cmd_umount(2, av) == 0 && g_mock_umount_count == 1U);
+        EXPECT_STR_EQ(g_mock_umount_target, "/run");
+        EXPECT_TRUE(g_mock_umount_flags == 0);
+        char *av_f[] = {"umount", "-f", "/run", NULL};
+        EXPECT_TRUE(bu_cmd_umount(3, av_f) == 0 && g_mock_umount_flags == MNT_FORCE);
+        char *av_bad[] = {"umount", "-Z", "/run", NULL};
+        EXPECT_TRUE(bu_cmd_umount(3, av_bad) == 1);
+        g_mock_umount_errno = EBUSY;
+        EXPECT_TRUE(bu_cmd_umount(2, av) == 1);
+        g_mock_umount_errno = 0;
+    }
+
+    bu_mount_test_set_hooks(NULL, NULL, NULL, NULL);
+    (void)unlink(pm_path);
+    (void)unlink(fs_path);
+    (void)rmdir(dir);
+}
+
 int main(void)
 {
     (void)setvbuf(stdin, NULL, _IONBF, 0);
     test_text_utils();
     test_fmt_utils();
     test_sys_utils();
+    test_mount_utils();
 
     if (g_failures != 0) {
         fprintf(stderr, "posix_base_utils_test: %d failure(s)\n", g_failures);

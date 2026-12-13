@@ -50,7 +50,8 @@ static bool open_waiter_owner_is_valid(
         && waiter->reply_token != 0
         && waiter->grant == 0
         && waiter->grant_offset == 0
-        && waiter->descriptor == 0
+        && waiter->descriptor < MICROS_VFS_MOUNT_CAPACITY
+        && state->mounts[waiter->descriptor].kind != MICROS_VFS_MOUNT_KIND_FREE
         && (waiter->count & ~(MICROS_VFS_ACCESS_DEFINED_MASK
                               | MICROS_VFS_STATUS_SETTABLE_MASK
                               | MICROS_VFS_OPEN_CLOEXEC
@@ -170,7 +171,7 @@ static void enqueue_io(
 
 static void enqueue_open(
     struct micros_vfs_state *state, uint16_t reference, size_t process_slot,
-    const struct micros_vfs_request *request
+    uint8_t mount_id, const struct micros_vfs_request *request
 )
 {
     struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
@@ -188,6 +189,7 @@ static void enqueue_open(
                 | MICROS_VFS_OPEN_CLOFORK),
         .type = MICROS_VFS_MESSAGE_OPEN,
         .pipe = reference,
+        .descriptor = mount_id,
         .previous = pipe->open_waiter_last,
     };
     if (pipe->open_waiter_last != 0) {
@@ -323,6 +325,7 @@ static enum micros_vfs_core_error wake_openers(
             state->open_files[open_file_slot] = (struct micros_vfs_open_file){
                 .state = MICROS_VFS_OPEN_FILE_ACTIVE,
                 .kind = MICROS_VFS_OBJECT_PIPE,
+                .pipe_mount_id = (uint8_t)waiter.descriptor,
                 .access = access,
                 .open_flags = access | (waiter.count & MICROS_VFS_STATUS_SETTABLE_MASK),
                 .reference_count = 1,
@@ -351,6 +354,7 @@ enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
     struct micros_vfs_state *state,
     size_t process_slot,
     size_t vnode_slot,
+    uint8_t mount_id,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
@@ -426,7 +430,7 @@ enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
         } else if (vfs_release_vnode_reference(state, vnode_slot, io) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        enqueue_open(state, reference, process_slot, request);
+        enqueue_open(state, reference, process_slot, mount_id, request);
         return MICROS_VFS_CORE_OK;
     }
 
@@ -459,6 +463,7 @@ enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
     state->open_files[open_file_slot] = (struct micros_vfs_open_file){
         .state = MICROS_VFS_OPEN_FILE_ACTIVE,
         .kind = MICROS_VFS_OBJECT_PIPE,
+        .pipe_mount_id = mount_id,
         .access = access,
         .open_flags = access | (request->open_flags & MICROS_VFS_STATUS_SETTABLE_MASK),
         .reference_count = 1,

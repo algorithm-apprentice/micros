@@ -278,7 +278,8 @@ static bool resolve_anchor(
 
         if (df->kind == MICROS_VFS_OBJECT_RAMFS) {
             return !vfs_process_is_chrooted(state, process_slot)
-                && df->vnode == proc->root_vnode;
+                && df->vnode == proc->root_vnode
+                && df->mount_id == 0U;
         }
         if (df->kind != MICROS_VFS_OBJECT_VIRTUAL || !vfs_virtual_open_file_is_dir(df)) {
             return false;
@@ -308,7 +309,8 @@ static bool resolve_anchor(
         return false;
     }
     return !vfs_process_is_chrooted(state, process_slot)
-        && proc->working_directory_vnode == proc->root_vnode;
+        && proc->working_directory_vnode == proc->root_vnode
+        && proc->cwd_mount_id == 0U;
 }
 
 static void parse_virtual_path(
@@ -1278,14 +1280,7 @@ static size_t format_virtual_file(
         return append_str(buf, cap, pos, "micros 0.1.0 riscv64 (POSIX.1-2024 + XSI)\n");
     }
     if (special == MICROS_VFS_VIRT_PROC_MOUNTS) {
-        if (state->mfs_root) {
-            pos = append_str(buf, cap, pos, "mfs / mfs rw 0 0\n");
-        } else {
-            pos = append_str(buf, cap, pos, "ramfs / ramfs rw 0 0\n");
-        }
-        pos = append_str(buf, cap, pos, "devfs /dev devfs rw 0 0\n");
-        pos = append_str(buf, cap, pos, "proc /proc proc ro 0 0\n");
-        return pos;
+        return vfs_mount_format_proc_mounts(state, buf, cap);
     }
     if (special == MICROS_VFS_VIRT_PROC_UPTIME) {
         uint64_t ticks = query_monotonic_ticks(io);
@@ -1466,6 +1461,10 @@ void vfs_virtual_open(
         return;
     }
     if (vp.kind == MICROS_VFS_OBJECT_CHARDEV) {
+        if (vfs_mount_is_nodev(state, 0U)) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
+            return;
+        }
         if ((flags & MICROS_VFS_OPEN_DIRECTORY) != 0) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_DIRECTORY, action);
             return;

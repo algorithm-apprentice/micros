@@ -23,6 +23,7 @@
 #include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
@@ -248,6 +249,9 @@ static const struct c17_sym_entry c17_exports[] = {
     {"mkdir", (uintptr_t)mkdir},
     {"chdir", (uintptr_t)chdir},
     {"chroot", (uintptr_t)chroot},
+    {"mount", (uintptr_t)mount},
+    {"umount", (uintptr_t)umount},
+    {"umount2", (uintptr_t)umount2},
     {"getcwd", (uintptr_t)getcwd},
     {"access", (uintptr_t)access},
     {"chmod", (uintptr_t)chmod},
