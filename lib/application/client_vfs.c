@@ -54,34 +54,49 @@ static enum micros_application_client_error application_client_vfs_grant_call(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
-    if (
-        micros_runtime_grant_create(
-            micros_application_vfs_endpoint,
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        grant = MICROS_GRANT_NONE;
+        if (
+            micros_runtime_grant_create(
+                micros_application_vfs_endpoint,
+                (uintptr_t)(client->page + page_offset),
+                grant_length,
+                permissions,
+                &grant
+            ) != MICROS_SYSCALL_ABI_OK
+            || grant == MICROS_GRANT_NONE
+        ) {
+            return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+        }
+        /* Pin after grant creation so kernel reclaim observes the active grant
+         * and cannot age or evict the page between touch and server copy. */
+        application_client_pin_buffer(
             (uintptr_t)(client->page + page_offset),
             grant_length,
-            permissions,
-            &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
-    ) {
-        return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+            permissions
+        );
+        struct micros_ipc_message sent = *message;
+        application_client_payload_write_u32(&sent, grant_field, grant);
+        error = application_client_vfs_call(
+            &sent,
+            request_type,
+            &candidate
+        );
+        revoked = micros_runtime_grant_revoke(grant)
+            == MICROS_SYSCALL_ABI_OK;
+        if (!revoked) {
+            return MICROS_APPLICATION_CLIENT_ERROR_INVARIANT;
+        }
+        if (error != MICROS_APPLICATION_CLIENT_OK) {
+            return error;
+        }
+        if (candidate.result == MICROS_VFS_RESULT_GRANT && attempt == 0) {
+            continue;
+        }
+        *result = candidate;
+        return MICROS_APPLICATION_CLIENT_OK;
     }
-    application_client_payload_write_u32(message, grant_field, grant);
-    error = application_client_vfs_call(
-        message,
-        request_type,
-        &candidate
-    );
-    revoked = micros_runtime_grant_revoke(grant)
-        == MICROS_SYSCALL_ABI_OK;
-    if (!revoked) {
-        return MICROS_APPLICATION_CLIENT_ERROR_INVARIANT;
-    }
-    if (error != MICROS_APPLICATION_CLIENT_OK) {
-        return error;
-    }
-    *result = candidate;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
 }
 
 static enum micros_application_client_error path_call_at(
@@ -125,6 +140,8 @@ static enum micros_application_client_error path_call_at(
     if (type == MICROS_VFS_MESSAGE_OPEN) {
         application_client_payload_write_u32(&message, 24, open_flags);
         application_client_payload_write_u32(&message, 28, mode);
+    } else if (type == MICROS_VFS_MESSAGE_SWAPON) {
+        application_client_payload_write_u32(&message, 24, mode);
     }
     enum micros_application_client_error error = application_client_vfs_grant_call(
         client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate);
@@ -424,6 +441,25 @@ enum micros_application_client_error micros_application_umount(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return path_call_at(client, false, 0, target, MICROS_VFS_MESSAGE_UMOUNT, 0, 0, 0, result);
+}
+
+enum micros_application_client_error micros_application_swapon(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t swapflags,
+    struct micros_application_vfs_result *result
+)
+{
+    return path_call_at(client, false, 0, path, MICROS_VFS_MESSAGE_SWAPON, 0, 0, swapflags, result);
+}
+
+enum micros_application_client_error micros_application_swapoff(
+    struct micros_application_client *client,
+    const char *path,
+    struct micros_application_vfs_result *result
+)
+{
+    return path_call_at(client, false, 0, path, MICROS_VFS_MESSAGE_SWAPOFF, 0, 0, 0, result);
 }
 
 enum micros_application_client_error micros_application_mkfifoat(

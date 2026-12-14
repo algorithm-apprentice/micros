@@ -257,6 +257,21 @@ void micros_vm_user_encode_aslr_ctl(
     write_u32_le(&message->payload[8], mode);
 }
 
+void micros_vm_user_encode_swap_ctl(
+    uint32_t op,
+    uint32_t grant_or_val,
+    uint32_t length,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_SWAP_CTL;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[4], op);
+    write_u32_le(&message->payload[8], grant_or_val);
+    write_u32_le(&message->payload[12], length);
+}
+
 enum micros_vm_user_result micros_vm_user_decode_request(
     const struct micros_ipc_message *message,
     struct micros_vm_user_request *request
@@ -283,6 +298,7 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         && message->type != MICROS_VM_MESSAGE_QUERY_STATS
         && message->type != MICROS_VM_MESSAGE_QUERY_MAPS
         && message->type != MICROS_VM_MESSAGE_ASLR_CTL
+        && message->type != MICROS_VM_MESSAGE_SWAP_CTL
     ) {
         return MICROS_VM_USER_RESULT_BAD_TYPE;
     }
@@ -317,6 +333,11 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         request->flags = read_u32_le(&message->payload[4]);
         request->prot = read_u32_le(&message->payload[8]);
         zero_start = 12;
+    } else if (message->type == MICROS_VM_MESSAGE_SWAP_CTL) {
+        request->flags = read_u32_le(&message->payload[4]);
+        request->reserved = read_u32_le(&message->payload[8]);
+        request->prot = read_u32_le(&message->payload[12]);
+        zero_start = 16;
     } else {
         if (read_u32_le(&message->payload[4]) != 0) {
             return MICROS_VM_USER_RESULT_MALFORMED;

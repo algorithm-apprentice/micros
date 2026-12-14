@@ -262,3 +262,4 @@ to make the project appear more consistent than it was.
 | [0244](0244-chacha20-aslr-pie-executables-and-dynamic-linker.md) | ChaCha20 ASLR, `/proc/<pid>/maps`, `/proc/sys/kernel/randomize_va_space`, ELF64 PIE (`ET_DYN` + `PT_INTERP`) execution, `/lib/ld.so`, `c17` `DT_NEEDED` + Full RELRO linking, and `/bin/ldd` | Accepted |
 | [0245](0245-pledge-unveil-sandboxing-and-sudo-delegation.md) | Process sandboxing (`pledge`, `unveil`, `NO_NEW_PRIVS`, `/bin/sandbox`) and delegated administration (`sudo`, `/etc/sudoers`, `visudo`) | Accepted |
 | [0246](0246-wireguard-l3-vpn-tunnel-and-wg-utility.md) | Native WireGuard L3 encrypted VPN tunnel (`wg0`, `Noise_IKpsk2`, `/proc/net/wg`) and pure-POSIX `/bin/wg` | Accepted |
+| [0247](0247-elastic-virtual-memory-swap-clock-reclaim-and-oom.md) | Elastic virtual memory: microkernel demand-paged swap (`VM -> BLK`), Clock page reclamation, true `mlock` pinning, OOM killer, and `/bin/{mkswap,swapon,swapoff}` | Accepted |

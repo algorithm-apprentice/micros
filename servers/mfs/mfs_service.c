@@ -231,8 +231,10 @@ static enum block_grants_needed request_block_grants(const struct micros_ipc_mes
     case MICROS_MFS_MESSAGE_READ:
     case MICROS_MFS_MESSAGE_READLINK:
     case MICROS_MFS_MESSAGE_STAT:
+    case MICROS_MFS_MESSAGE_SWAP_MAP:
         return BLOCK_GRANTS_READ;
     case MICROS_MFS_MESSAGE_LOCK:
+    case MICROS_MFS_MESSAGE_SWAP_UNPIN:
         return BLOCK_GRANTS_NONE;
     case MICROS_MFS_MESSAGE_PUTNODE: {
         struct mfs_request call = {.state = &service_state, .message = request};
@@ -265,7 +267,10 @@ static void serve_request(
         || mfs_read_u32_le(request->payload) != MICROS_MFS_PROTOCOL_VERSION
         || ((request->type < MICROS_MFS_MESSAGE_MKFS || request->type >= MICROS_MFS_MESSAGE_RESULT)
             && request->type != MICROS_MFS_MESSAGE_MKFIFO
-            && request->type != MICROS_MFS_MESSAGE_MKSOCK)
+            && request->type != MICROS_MFS_MESSAGE_MKSOCK
+            && request->type != MICROS_MFS_MESSAGE_STATVFS
+            && request->type != MICROS_MFS_MESSAGE_SWAP_MAP
+            && request->type != MICROS_MFS_MESSAGE_SWAP_UNPIN)
         || (!service_state.mounted && request->type != MICROS_MFS_MESSAGE_MKFS
             && request->type != MICROS_MFS_MESSAGE_MOUNT)) {
         micros_mfs_handle_request(&service_state, backend, request, reply);

@@ -105,7 +105,7 @@ def run_boot(args, disk, *, boot_number):
                 "httpget http://peer.micros.test/hello",
                 ("hello from micros",),
             ),
-            ("find /usr/include -type f | wc -l", ("82",)),
+            ("find /usr/include -type f | wc -l", ("83",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -846,12 +846,89 @@ def run_boot(args, disk, *, boot_number):
                 "fwctl enable && fwctl add out drop ipv4 icmp iface wg0 && { ping -q -c 1 -W 300 10.200.0.1 >/dev/null 2>&1 || echo WG_FW1_OK; } && fwctl flush && fwctl disable && wg down wg0 && echo WG_DN1_OK",
                 ("WG_FW1_OK", "WG_DN1_OK"),
             ),
+            # Stage N10 (ADR-0247) Boot 1: Elastic Virtual Memory (VM -> BLK Swap, Clock reclaim, true mlock, fork of swapped pages, OOM SIGKILL, /bin/{mkswap,swapon,swapoff})
+            (
+                "dd if=/dev/zero of=/persist/swapfile bs=4096 count=1 seek=512 2>/dev/null && chmod 600 /persist/swapfile && mkswap -L micros-swp /persist/swapfile && swapon -p 5 /persist/swapfile",
+                ("Setting up swapspace version 1, size = 2048 KiB (512 pages)",),
+            ),
+            (
+                'swapon -s | grep -q "/persist/swapfile.*2048.*5" && free | grep -q "Swap:.*2048" && grep -q "SwapTotal:.*2048 kB" /proc/meminfo && echo SWP1_ON_OK',
+                ("SWP1_ON_OK",),
+            ),
+            (
+                "{ rm /persist/swapfile 2>/dev/null || echo SWP1_PIN_OK; } && su alice -c 'swapon /persist/swapfile 2>/dev/null || echo SWP1_PERM_OK' && su alice -c 'swapoff /persist/swapfile 2>/dev/null || echo SWP1_OFFP_OK'",
+                ("SWP1_PIN_OK", "SWP1_PERM_OK", "SWP1_OFFP_OK"),
+            ),
+            (
+                "{ echo '#include <sys/mman.h>'; echo '#include <sys/swap.h>'; echo '#include <sys/wait.h>'; echo '#include <fcntl.h>'; } > /persist/swapdemo.c && echo SWPD_S1",
+                ("SWPD_S1",),
+            ),
+            (
+                "{ echo '#include <stdio.h>'; echo '#include <stdlib.h>'; echo '#include <string.h>'; echo '#include <unistd.h>'; } >> /persist/swapdemo.c && echo SWPD_S1B",
+                ("SWPD_S1B",),
+            ),
+            (
+                "echo 'static void fp(unsigned char *p,int d){int k;for(k=0;k<4096;k+=64){p[k]=(d*37+k)&255;p[k+1]=((d>>8)^(k>>6))&255;}p[4095]=(d*13+7)&255;}' >> /persist/swapdemo.c && echo SWPD_S2",
+                ("SWPD_S2",),
+            ),
+            (
+                "echo 'static int cp(unsigned char *p,int d){int k;for(k=0;k<4096;k+=64){if(p[k]!=((d*37+k)&255)||p[k+1]!=(((d>>8)^(k>>6))&255))return 0;}return p[4095]==((d*13+7)&255);}' >> /persist/swapdemo.c && echo SWPD_S3",
+                ("SWPD_S3",),
+            ),
+            (
+                'echo \'int main(int c,char **v){int n,i;if(c<2)return 1;if(!strcmp(v[1],"over")){n=2176;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 2;\' >> /persist/swapdemo.c && echo SWPD_S4',
+                ("SWPD_S4",),
+            ),
+            (
+                'echo \'for(i=0;i<n;++i)fp(a+(size_t)i*4096,i+1);for(i=0;i<n;++i)if(!cp(a+(size_t)i*4096,i+1))return 3;munmap(a,(size_t)n*4096);printf("OVER_OK=%d\\n",n);return 0;}\' >> /persist/swapdemo.c && echo SWPD_S4B',
+                ("SWPD_S4B",),
+            ),
+            (
+                'echo \'if(!strcmp(v[1],"cmf")){n=32;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 4;for(i=0;i<16;++i)fp(a+(size_t)i*4096,100+i);\' >> /persist/swapdemo.c && echo SWPD_S5',
+                ("SWPD_S5",),
+            ),
+            (
+                'echo \'if(mlock(a,16384))return 5;char *mb=malloc(512);int fd=open("/proc/meminfo",0);int nr=fd>=0?read(fd,mb,511):0;if(fd>=0)close(fd);mb[nr>0?nr:0]=0;if(!strstr(mb,"Mlocked:\\t16 kB"))return 15;free(mb);\' >> /persist/swapdemo.c && echo SWPD_S5B',
+                ("SWPD_S5B",),
+            ),
+            (
+                'echo \'for(i=16;i<20;++i)fp(a+(size_t)i*4096,100+i);if(!cp(a+4*4096,104)||!cp(a+5*4096,105))return 6;for(i=20;i<n;++i)fp(a+(size_t)i*4096,100+i);\' >> /persist/swapdemo.c && echo SWPD_S6',
+                ("SWPD_S6",),
+            ),
+            (
+                'echo \'int pid=fork();if(pid<0)return 7;if(pid==0){for(i=0;i<n;++i){if(!cp(a+(size_t)i*4096,100+i))_exit(11);a[(size_t)i*4096]^=255;}_exit(0);}\' >> /persist/swapdemo.c && echo SWPD_S6B',
+                ("SWPD_S6B",),
+            ),
+            (
+                'echo \'int st=0;if(waitpid(pid,&st,0)!=pid||st!=0)return 8;for(i=0;i<n;++i)if(!cp(a+(size_t)i*4096,100+i))return 9;if(munlock(a,16384))return 10;munmap(a,(size_t)n*4096);printf("CMF_OK=%d\\n",n);return 0;}\' >> /persist/swapdemo.c && echo SWPD_S7',
+                ("SWPD_S7",),
+            ),
+            (
+                'echo \'if(!strcmp(v[1],"oom")){n=2200;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 12;for(i=0;i<n;++i)a[(size_t)i*4096]=(unsigned char)i;return 13;}return 14;}\' >> /persist/swapdemo.c && echo SWPD_S7B',
+                ("SWPD_S7B",),
+            ),
+            (
+                "c17 /persist/swapdemo.c -o /persist/swapdemo && /persist/swapdemo over",
+                ("OVER_OK=2176",),
+            ),
+            (
+                "echo 24 > /proc/sys/vm/reclaim_limit && /persist/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
+                ("CMF_OK=32",),
+            ),
+            (
+                'awk \'/^pswpin [1-9]/{i=1} /^pswpout [1-9]/{o=1} /^pgscan_clock [1-9]/{c=1} /^pgrefault_minor [1-9]/{m=1} END{print "SWP1_STAT=" i o c m}\' /proc/vmstat',
+                ("SWP1_STAT=1111",),
+            ),
+            (
+                'swapoff /persist/swapfile && free | grep -q "Swap:.*0.*0.*0" && { /persist/swapdemo oom 2>/dev/null; echo "SWP1_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP1_DONE',
+                ("SWP1_OOM=137", "SWP1_DONE"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("172",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "560 4 RUN ps")),
+            ("ls /bin | wc -l", ("175",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "584 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -887,7 +964,7 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
-            ("find /usr/include/sys -type f | wc -l", ("24",)),
+            ("find /usr/include/sys -type f | wc -l", ("25",)),
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("test -c /dev/zero && test -c /dev/full && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -1503,12 +1580,37 @@ def run_boot(args, disk, *, boot_number):
                 "wg show wg0 | grep -q 'state: DOWN' && echo WG_SH2_OK",
                 ("WG_SH2_OK",),
             ),
+            # Stage N10 (ADR-0247) Boot 2: Persisted /persist/swapfile, swapon without mkswap, >8 MiB overcommit, Clock+mlock+fork, swapoff -a, OOM SIGKILL
+            (
+                'swapon /persist/swapfile && swapon -s | grep -q "/persist/swapfile.*2048.*-2" && free | grep -q "Swap:.*2048" && echo SWP2_ON_OK',
+                ("SWP2_ON_OK",),
+            ),
+            (
+                "{ rm /persist/swapfile 2>/dev/null || echo SWP2_PIN_OK; } && su alice -c 'swapon /persist/swapfile 2>/dev/null || echo SWP2_PERM_OK' && su alice -c 'swapoff /persist/swapfile 2>/dev/null || echo SWP2_OFFP_OK'",
+                ("SWP2_PIN_OK", "SWP2_PERM_OK", "SWP2_OFFP_OK"),
+            ),
+            (
+                "/persist/swapdemo over && echo 24 > /proc/sys/vm/reclaim_limit && /persist/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
+                ("OVER_OK=2176", "CMF_OK=32"),
+            ),
+            (
+                'awk \'/^pswpin [1-9]/{i=1} /^pswpout [1-9]/{o=1} /^pgscan_clock [1-9]/{c=1} /^pgrefault_minor [1-9]/{m=1} END{print "SWP2_STAT=" i o c m}\' /proc/vmstat && cat /proc/sys/vm/reclaim_limit',
+                ("SWP2_STAT=1111", "0"),
+            ),
+            (
+                'swapoff -a && free | grep -q "Swap:.*0.*0.*0" && { /persist/swapdemo oom 2>/dev/null; echo "SWP2_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP2_OOM_OK',
+                ("SWP2_OOM=137", "SWP2_OOM_OK"),
+            ),
+            (
+                "swapon /persist/swapfile && swapon -s | grep -q /persist/swapfile && swapoff /persist/swapfile && echo SWP2_CYC_OK",
+                ("SWP2_CYC_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("172",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "560 4 RUN ps")),
+            ("ls /bin | wc -l", ("175",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "584 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

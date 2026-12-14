@@ -306,6 +306,7 @@ bool vfs_sandbox_check_request(
     struct micros_vfs_sandbox_state *sb = &state->sandbox[process_slot];
     uint32_t need = 0U;
     bool tmppath_fallback = false;
+    bool vminfo_fallback = false;
     uint8_t unveil_req = 0U;
 
     state->active_unveil_req = 0U;
@@ -335,6 +336,9 @@ bool vfs_sandbox_check_request(
             unveil_req |= MICROS_UNVEIL_READ;
         }
         tmppath_fallback = true;
+        if (need == MICROS_PLEDGE_RPATH && unveil_req == MICROS_UNVEIL_READ) {
+            vminfo_fallback = true;
+        }
         break;
     case MICROS_VFS_MESSAGE_STAT:
     case MICROS_VFS_MESSAGE_ACCESS:
@@ -393,6 +397,8 @@ bool vfs_sandbox_check_request(
     case MICROS_VFS_MESSAGE_CHROOT:
     case MICROS_VFS_MESSAGE_MOUNT:
     case MICROS_VFS_MESSAGE_UMOUNT:
+    case MICROS_VFS_MESSAGE_SWAPON:
+    case MICROS_VFS_MESSAGE_SWAPOFF:
         need = MICROS_PLEDGE_ADMIN;
         unveil_req = MICROS_UNVEIL_READ;
         break;
@@ -457,9 +463,17 @@ bool vfs_sandbox_check_request(
 
     if ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U) {
         if ((sb->promises & need) != need) {
+            bool allowed_fallback = false;
+
             if (tmppath_fallback && (sb->promises & MICROS_PLEDGE_TMPPATH) != 0U) {
                 state->active_sandbox_flags |= MICROS_VFS_ACTIVE_SB_REQUIRE_TMPPATH;
-            } else {
+                allowed_fallback = true;
+            }
+            if (vminfo_fallback && (sb->promises & MICROS_PLEDGE_VMINFO) != 0U) {
+                state->active_sandbox_flags |= MICROS_VFS_ACTIVE_SB_REQUIRE_VMINFO;
+                allowed_fallback = true;
+            }
+            if (!allowed_fallback) {
                 enum micros_vfs_result vres =
                     vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
                 vfs_prepare_result(request, vres, action);
@@ -535,14 +549,26 @@ bool vfs_sandbox_check_virtual_path(
     if ((state->active_sandbox_flags & MICROS_VFS_ACTIVE_SB_SKIP_UNVEIL) != 0U) {
         return true;
     }
+    canon_ok = vfs_virtual_canonicalize_path(
+        state, process_slot, request, path, path_length, norm, sizeof(norm), &nlen, &is_proc
+    );
+    /* Allow read-only /proc/meminfo under pledge("vminfo") for sysinfo(2) swap telemetry. */
+    if ((state->active_sandbox_flags & MICROS_VFS_ACTIVE_SB_REQUIRE_VMINFO) != 0U) {
+        if (
+            canon_ok && is_proc
+            && nlen == 13U && sb_mem_eq(norm, "/proc/meminfo", 13U)
+            && (required_perms & (uint8_t)~MICROS_UNVEIL_READ) == 0U
+        ) {
+            return true;
+        }
+        *result_out = vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
+        return false;
+    }
     /* Virtual paths (/dev, /proc) are never under /tmp. */
     if ((state->active_sandbox_flags & MICROS_VFS_ACTIVE_SB_REQUIRE_TMPPATH) != 0U) {
         *result_out = vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
         return false;
     }
-    canon_ok = vfs_virtual_canonicalize_path(
-        state, process_slot, request, path, path_length, norm, sizeof(norm), &nlen, &is_proc
-    );
     /* Under pledge, writes to /proc control/sysctl files require ADMIN. */
     if ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
         && (required_perms & MICROS_UNVEIL_WRITE) != 0U

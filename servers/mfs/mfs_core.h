@@ -57,6 +57,7 @@ struct micros_mfs_state {
     struct micros_mfs_edit edits[MICROS_MFS_JOURNAL_SLOTS];
     size_t edit_count;
     uint32_t pending_atime;
+    uint32_t swap_pinned_ino;
     uint32_t open_refs[MICROS_MFS_INODE_CAPACITY];
     uint32_t inode_alloc_hint;
     uint32_t block_alloc_hint;

@@ -155,6 +155,11 @@ enum micros_vfs_core_error vfs_copy_application_path(
             if (request->type == MICROS_VFS_MESSAGE_RMDIR) {
                 *result = virt_dir ? MICROS_VFS_RESULT_BUSY : MICROS_VFS_RESULT_NOT_DIRECTORY;
             } else if (
+                request->type == MICROS_VFS_MESSAGE_SWAPON
+                || request->type == MICROS_VFS_MESSAGE_SWAPOFF
+            ) {
+                *result = MICROS_VFS_RESULT_MALFORMED;
+            } else if (
                 request->type == MICROS_VFS_MESSAGE_CHDIR
                 || request->type == MICROS_VFS_MESSAGE_CHROOT
                 || request->type == MICROS_VFS_MESSAGE_UMOUNT

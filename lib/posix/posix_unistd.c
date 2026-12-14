@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <sys/mount.h>
+#include <sys/swap.h>
 #include <unistd.h>
 
 #include "lib/runtime/memory.h"
@@ -864,6 +865,63 @@ int umount2(const char *target, int flags)
 int umount(const char *target)
 {
     return umount2(target, 0);
+}
+
+int swapon(const char *path, int swapflags)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    char resolved[PATH_MAX];
+    const char *send_path = path;
+    int slot = -1;
+
+    if (path == NULL || path[0] == '\0') {
+        return micros_posix_set_errno(path == NULL ? EFAULT : ENOENT);
+    }
+    if ((swapflags & ~(SWAP_FLAG_PREFER | SWAP_FLAG_PRIO_MASK)) != 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (path[0] != '/') {
+        int saved_errno = errno;
+
+        if (realpath(path, resolved) != NULL) {
+            send_path = resolved;
+        }
+        errno = saved_errno;
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_swapon(client, send_path, (uint32_t)swapflags, &res);
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return 0;
+}
+
+int swapoff(const char *path)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
+
+    if (path == NULL || path[0] == '\0') {
+        return micros_posix_set_errno(path == NULL ? EFAULT : ENOENT);
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_swapoff(client, path, &res);
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return 0;
 }
 
 int fchdir(int fd)

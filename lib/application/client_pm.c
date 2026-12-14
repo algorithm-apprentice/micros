@@ -4,6 +4,7 @@
 #include "micros/application_runtime.h"
 #include "micros/grant.h"
 #include "micros/runtime.h"
+#include "micros/signal.h"
 
 static bool application_client_pm_result_is_valid(
     const struct micros_ipc_message *message,
@@ -138,6 +139,9 @@ application_client_pm_image_call(
         );
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
+    application_client_pin_buffer(
+        (uintptr_t)client->page, request_size, MICROS_GRANT_PERMISSION_READ
+    );
     message.type = message_type;
     application_client_write_u32(
         &message.payload[0],
@@ -504,6 +508,9 @@ static enum micros_application_client_error application_client_fetch_process_lis
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
+    application_client_pin_buffer(
+        (uintptr_t)client->page, sizeof(client->page), MICROS_GRANT_PERMISSION_WRITE
+    );
     application_client_clear(&message, sizeof(message));
     message.type = MICROS_PM_MESSAGE_PROCESS_LIST;
     application_client_write_u32(
@@ -1116,6 +1123,9 @@ void micros_application_sigreturn(uintptr_t frame_sp)
     message.type = MICROS_PM_MESSAGE_SIGRETURN;
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
     application_client_write_u64(&message.payload[8], (uint64_t)frame_sp);
+    application_client_pin_buffer(
+        frame_sp, sizeof(struct micros_signal_frame), MICROS_GRANT_PERMISSION_READ
+    );
     (void)application_client_pm_call(&message);
     __builtin_trap();
 }
@@ -1967,6 +1977,9 @@ enum micros_application_client_error micros_application_wait_rusage(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
+    application_client_pin_buffer(
+        (uintptr_t)&local_rusage, sizeof(local_rusage), MICROS_GRANT_PERMISSION_WRITE
+    );
     application_client_clear(&message, sizeof(message));
     message.type = MICROS_PM_MESSAGE_WAIT;
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
@@ -2028,6 +2041,9 @@ enum micros_application_client_error micros_application_getrusage(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
+    application_client_pin_buffer(
+        (uintptr_t)&local_rusage, sizeof(local_rusage), MICROS_GRANT_PERMISSION_WRITE
+    );
     application_client_clear(&message, sizeof(message));
     message.type = MICROS_PM_MESSAGE_GETRUSAGE;
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
@@ -2240,6 +2256,7 @@ enum micros_application_client_error micros_application_ptrace(
         ) {
             return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
         }
+        application_client_pin_buffer((uintptr_t)&local_regs, sizeof(local_regs), perm);
     }
     application_client_clear(&message, sizeof(message));
     message.type = MICROS_PM_MESSAGE_PTRACE;
@@ -2341,6 +2358,9 @@ enum micros_application_client_error micros_application_load_info(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
+    application_client_pin_buffer(
+        (uintptr_t)&local_info, sizeof(local_info), MICROS_GRANT_PERMISSION_WRITE
+    );
     application_client_clear(&message, sizeof(message));
     message.type = MICROS_PM_MESSAGE_LOAD_INFO;
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
@@ -2505,6 +2525,9 @@ static enum micros_application_client_error application_client_service_call(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
+    application_client_pin_buffer(
+        (uintptr_t)payload_buf, payload_len, MICROS_GRANT_PERMISSION_READ
+    );
     application_client_clear(&message, sizeof(message));
     message.type = MICROS_PM_MESSAGE_SERVICE;
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);

@@ -498,6 +498,10 @@ enum micros_mfs_result mfs_unlink(struct mfs_request *request)
     if ((search.entry.file_type == MICROS_MFS_DTYPE_DIR) != directory) {
         return directory ? MICROS_MFS_RESULT_NOT_DIRECTORY : MICROS_MFS_RESULT_IS_DIRECTORY;
     }
+    if (request->state->swap_pinned_ino != 0U
+        && search.entry.inode == request->state->swap_pinned_ino) {
+        return MICROS_MFS_RESULT_BUSY;
+    }
     if (directory) {
         result = empty_directory(request, search.entry.inode);
         if (result != MICROS_MFS_RESULT_OK) {
@@ -627,9 +631,17 @@ enum micros_mfs_result mfs_rename(struct mfs_request *request)
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
+    if (request->state->swap_pinned_ino != 0U
+        && source.entry.inode == request->state->swap_pinned_ino) {
+        return MICROS_MFS_RESULT_BUSY;
+    }
     directory = source.entry.file_type == MICROS_MFS_DTYPE_DIR;
     result = search_directory(request, new_dir, &new_name, &destination);
     if (result == MICROS_MFS_RESULT_OK) {
+        if (request->state->swap_pinned_ino != 0U
+            && destination.entry.inode == request->state->swap_pinned_ino) {
+            return MICROS_MFS_RESULT_BUSY;
+        }
         if (destination.entry.inode == source.entry.inode) {
             return MICROS_MFS_RESULT_OK;
         }

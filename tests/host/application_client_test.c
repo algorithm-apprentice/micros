@@ -53,6 +53,8 @@ struct fake_runtime {
     bool revoke_fails;
     bool inflate_read_count;
     uint32_t call_count;
+    uint32_t inject_memory_faults;
+    uint32_t inject_vfs_grant_errors;
     uint8_t expected_write[16];
     size_t expected_write_size;
     size_t expected_write_offset;
@@ -505,6 +507,18 @@ micros_runtime_result_t micros_runtime_call(
     bool valid = false;
 
     ++runtime.call_count;
+    if (runtime.inject_memory_faults > 0U) {
+        --runtime.inject_memory_faults;
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    if (runtime.inject_vfs_grant_errors > 0U && destination == micros_application_vfs_endpoint) {
+        uint32_t req_type = message->type;
+
+        --runtime.inject_vfs_grant_errors;
+        build_vfs_result(message, req_type, 0, 0, 0, 0);
+        write_u32(&message->payload[8], (uint32_t)(int32_t)MICROS_VFS_RESULT_GRANT);
+        return MICROS_SYSCALL_ABI_OK;
+    }
     switch (runtime.operation) {
     case FAKE_SPAWN:
         valid = destination == micros_application_pm_endpoint
@@ -1955,6 +1969,56 @@ static bool test_pm_som26_clients(void)
     return true;
 }
 
+static bool test_reclaim_fault_retries(void)
+{
+    struct micros_application_client client = {0};
+    struct micros_application_vfs_result vfs = {0};
+    struct micros_application_vm_result vm = {0};
+    struct micros_application_pm_result pm = {0};
+
+    fake_reset(FAKE_READ);
+    runtime.inject_memory_faults = 2U;
+    EXPECT_TRUE(
+        micros_application_read(&client, 3, 4, &vfs) == MICROS_APPLICATION_CLIENT_OK
+        && vfs.result == MICROS_VFS_RESULT_OK
+        && vfs.count == 3
+        && runtime.call_count == 3U
+        && !runtime.grant_active
+    );
+
+    fake_reset(FAKE_READ);
+    runtime.inject_vfs_grant_errors = 1U;
+    EXPECT_TRUE(
+        micros_application_read(&client, 3, 4, &vfs) == MICROS_APPLICATION_CLIENT_OK
+        && vfs.result == MICROS_VFS_RESULT_OK
+        && vfs.count == 3
+        && runtime.call_count == 2U
+        && !runtime.grant_active
+    );
+
+    fake_reset(FAKE_VM_USER);
+    runtime.inject_memory_faults = 1U;
+    EXPECT_TRUE(
+        micros_application_mmap(
+            0, 4096, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &vm
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && vm.result == MICROS_VM_USER_RESULT_OK
+        && runtime.call_count == 2U
+    );
+
+    fake_reset(FAKE_WAIT);
+    runtime.inject_memory_faults = 1U;
+    EXPECT_TRUE(
+        micros_application_wait(9, &pm) == MICROS_APPLICATION_CLIENT_OK
+        && pm.result == MICROS_PM_RESULT_OK
+        && pm.pid == 9
+        && runtime.call_count == 2U
+    );
+
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -1964,6 +2028,7 @@ int main(void)
         || !test_open_publishes_after_staging_cleanup()
         || !test_vm_clients()
         || !test_failure_publication()
+        || !test_reclaim_fault_retries()
     ) {
         return 1;
     }

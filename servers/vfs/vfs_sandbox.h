@@ -6,6 +6,7 @@
 #define MICROS_VFS_ACTIVE_SB_SKIP_UNVEIL     UINT8_C(0x01)
 #define MICROS_VFS_ACTIVE_SB_REQUIRE_TMPPATH UINT8_C(0x02)
 #define MICROS_VFS_ACTIVE_SB_SKIP_FOR_PARENT UINT8_C(0x04)
+#define MICROS_VFS_ACTIVE_SB_REQUIRE_VMINFO  UINT8_C(0x08)
 
 void vfs_sandbox_init_process(struct micros_vfs_state *state, size_t process_slot);
 void vfs_sandbox_clear_process(struct micros_vfs_state *state, size_t process_slot);

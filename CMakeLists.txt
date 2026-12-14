@@ -3659,6 +3659,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_tool_utils/tu_cron.c
         user/posix_tool_utils/tu_chroot.c
         user/posix_tool_utils/tu_mfs.c
+        user/posix_tool_utils/tu_swap.c
     )
     target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     add_executable(
@@ -4066,6 +4067,13 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/vm/vm_dynamic_protocol.c
         tests/host/vm_dynamic_test.c
     )
+    add_executable(vm_swap_test
+        servers/vm/vm_aslr.c
+        servers/vm/vm_region.c
+        servers/vm/vm_dynamic.c
+        lib/vm/vm_dynamic_protocol.c
+        tests/host/vm_swap_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -4135,6 +4143,7 @@ if(MICROS_BUILD_HOST_TESTS)
             vm_file_test
             vm_region_test
             vm_dynamic_test
+            vm_swap_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -4224,6 +4233,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME vm-file COMMAND vm_file_test)
     add_test(NAME vm-region COMMAND vm_region_test)
     add_test(NAME vm-dynamic COMMAND vm_dynamic_test)
+    add_test(NAME vm-swap COMMAND vm_swap_test)
     set_tests_properties(mfs-model PROPERTIES LABELS slow)
     add_dependencies(
         test-unit-fast
@@ -4290,6 +4300,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vm_file_test
         vm_region_test
         vm_dynamic_test
+        vm_swap_test
     )
     add_dependencies(
         test-unit
@@ -4357,6 +4368,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vm_file_test
         vm_region_test
         vm_dynamic_test
+        vm_swap_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
@@ -5055,6 +5067,7 @@ if(
                 user/posix_tool_utils/tu_cron.c
                 user/posix_tool_utils/tu_chroot.c
                 user/posix_tool_utils/tu_mfs.c
+                user/posix_tool_utils/tu_swap.c
             )
             target_compile_options(micros_posix_tool_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5381,7 +5394,7 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd,/bin/sandbox"

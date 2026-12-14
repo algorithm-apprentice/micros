@@ -2,6 +2,8 @@
 
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/grant/grant_ext.h"
+#include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/perf/perf_runtime.h"
 #include "kernel/smp/smp_runtime.h"
@@ -10,11 +12,13 @@
 #include "kernel/vm/vm_handoff_internal.h"
 #include "kernel/vm/vm_handoff_syscall_internal.h"
 #include "lib/vm/vm_load_token.h"
+#include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler.h"
 #include "micros/scheduler_core.h"
+#include "micros/signal.h"
 #include "micros/sv39.h"
 #include "micros/trap.h"
 #include "micros/vfs.h"
@@ -150,6 +154,154 @@ static bool resolve_active_target(
         }
     }
     if (!allowed) {
+        return false;
+    }
+    mapping = (struct micros_vm_kernel_mapping_record *)&vm->mappings[endpoint->owner.slot];
+    if (
+        mapping->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || !micros_vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
+        || !micros_vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
+        || process->address_space_root != mapping->root_physical_address
+        || micros_user_address_space_active_root() != vm->root_physical_address
+        || process->address_space_root == vm->root_physical_address
+    ) {
+        return false;
+    }
+    *process_out = endpoint->owner;
+    *mapping_out = mapping;
+    return true;
+}
+
+static bool target_page_is_reclaim_pinned(
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle target_process,
+    micros_endpoint_t target_endpoint,
+    uint64_t va
+)
+{
+    const struct micros_grant_registry *grants = micros_grant_runtime_registry();
+    const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
+    uint64_t page_end = va + MICROS_SV39_PAGE_SIZE;
+
+    if (grants != NULL && grants->active_count != 0U) {
+        for (size_t i = 0U; i < MICROS_GRANT_CAPACITY; ++i) {
+            const struct micros_grant_record *g = &grants->grants[i];
+
+            if (g->state != MICROS_GRANT_SLOT_ACTIVE || g->grantor_endpoint != target_endpoint) {
+                continue;
+            }
+            uint64_t g_base = (uint64_t)g->base;
+            uint64_t g_end = (g->length > UINT64_MAX - g_base)
+                ? UINT64_MAX : (g_base + (uint64_t)g->length);
+
+            if (g_base < page_end && g_end > va) {
+                return true;
+            }
+        }
+    }
+    if (ext_grants != NULL && ext_grants->active_count != 0U) {
+        uint64_t mask = ext_grants->active_mask;
+
+        while (mask != 0U) {
+            unsigned bit = (unsigned)__builtin_ctzll(mask);
+            const struct micros_grant_ext_slot *s = &ext_grants->slots[bit];
+
+            mask &= mask - UINT64_C(1);
+            micros_endpoint_t mem_owner = (s->kind == MICROS_GRANT_EXT_KIND_MAGIC)
+                ? s->target_endpoint : s->grantor_endpoint;
+
+            if (
+                s->state != MICROS_GRANT_SLOT_ACTIVE
+                || (s->kind != MICROS_GRANT_EXT_KIND_DIRECT
+                    && s->kind != MICROS_GRANT_EXT_KIND_MAGIC)
+                || mem_owner != target_endpoint
+            ) {
+                continue;
+            }
+            uint64_t g_base = s->base_or_offset;
+            uint64_t g_end = (s->length > UINT64_MAX - g_base)
+                ? UINT64_MAX : (g_base + s->length);
+
+            if (g_base < page_end && g_end > va) {
+                return true;
+            }
+        }
+    }
+    if (objects != NULL) {
+        for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
+            const struct micros_thread *t = &objects->threads[i];
+
+            if (
+                t->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                || t->owner.slot != target_process.slot
+                || t->owner.generation != target_process.generation
+            ) {
+                continue;
+            }
+            if (t->ipc_receive_buffer != 0U) {
+                uint64_t r_base = (uint64_t)t->ipc_receive_buffer;
+                uint64_t r_end = (sizeof(struct micros_ipc_message) > UINT64_MAX - r_base)
+                    ? UINT64_MAX : (r_base + sizeof(struct micros_ipc_message));
+
+                if (r_base < page_end && r_end > va) {
+                    return true;
+                }
+                /* Also pin the active stack window above user_context.sp while blocked in IPC
+                 * so PM's SIGRETURN frame read (and adjacent syscall stack state) cannot fault. */
+                if (t->user_context.sp != 0U) {
+                    uint64_t sp_base = t->user_context.sp;
+                    uint64_t sp_span = (uint64_t)sizeof(struct micros_signal_frame) + UINT64_C(256);
+                    uint64_t sp_end = (sp_span > UINT64_MAX - sp_base)
+                        ? UINT64_MAX : (sp_base + sp_span);
+
+                    if (sp_base < page_end && sp_end > va) {
+                        return true;
+                    }
+                }
+            }
+            /* Keep the faulting thread's active stack page pinned while servicing its
+             * own VM fault to prevent single-instruction stack/data ping-pong thrashing. */
+            if (
+                (t->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
+                && t->user_context.sp >= va
+                && t->user_context.sp < page_end
+            ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool resolve_reclaim_target(
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_t endpoint_value,
+    struct micros_process_handle *process_out,
+    struct micros_vm_kernel_mapping_record **mapping_out
+)
+{
+    const struct micros_endpoint_record *endpoint;
+    const struct micros_process *process;
+    const struct micros_pm_control_state *pm_control = micros_pm_control_runtime_state();
+    struct micros_vm_kernel_mapping_record *mapping;
+
+    if (
+        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->live_thread_count == 0U
+    ) {
+        return false;
+    }
+    if (
+        pm_control != NULL
+        && ((pm_control->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
+                && micros_vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, endpoint->owner))
+            || (pm_control->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+                && micros_vm_handoff_syscall_process_handles_equal(pm_control->exit.process, endpoint->owner)))
+    ) {
         return false;
     }
     mapping = (struct micros_vm_kernel_mapping_record *)&vm->mappings[endpoint->owner.slot];
@@ -795,6 +947,120 @@ static enum micros_syscall_abi_result do_unmap_page(
     }
     l0_entries[leaf_index] = 0;
     micros_riscv_publish_page_table();
+    micros_frame_ownership_runtime_dynamic_page_commit(
+        process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
+    );
+    --mapping->dynamic_page_count;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result do_evict_page(
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_kernel_objects *objects,
+    struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    micros_endpoint_t target_endpoint,
+    uint64_t va,
+    uint64_t expected_pa,
+    uint32_t flags,
+    uint64_t dst_va
+)
+{
+    uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
+    uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
+    uint64_t frame_index = 0;
+    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    struct micros_frame_owner owner;
+    struct vm_fixed_object_plan dst_plan;
+
+    if (
+        !dynamic_va_is_valid(va)
+        || ownership == NULL
+        || (flags != MICROS_VM_DYNAMIC_EVICT_MAPPED && flags != MICROS_VM_DYNAMIC_EVICT_HIDDEN)
+        || dst_va == 0
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (
+        micros_vm_handoff_syscall_prepare_fixed_object(
+            vm->process, dst_va, MICROS_SV39_PAGE_SIZE,
+            MICROS_SV39_PERMISSION_WRITE, &dst_plan
+        ) != VM_FIXED_OBJECT_OK
+    ) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    if (target_page_is_reclaim_pinned(objects, process, target_endpoint, va)) {
+        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+    }
+    if (micros_frame_ownership_lookup(ownership, expected_pa, &owner) != MICROS_FRAME_OWNERSHIP_OK) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (flags == MICROS_VM_DYNAMIC_EVICT_HIDDEN) {
+        const uint64_t *middle_entries =
+            (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+
+        if (
+            mapping->hidden_page_count == 0
+            || owner.kind != MICROS_FRAME_OWNER_VM_HIDDEN
+            || owner.slot != process.slot
+            || owner.generation != process.generation
+        ) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        if (middle_entries[middle_index] != 0) {
+            uint64_t *l0_entries = NULL;
+
+            if (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+                || l0_entries[leaf_index] != 0) {
+                return MICROS_SYSCALL_ABI_STATE;
+            }
+        }
+        if (
+            micros_frame_ownership_runtime_dynamic_page_preflight(
+                process, expected_pa, MICROS_FRAME_OWNER_VM_HIDDEN,
+                MICROS_FRAME_OWNER_FREE, &frame_index
+            ) != MICROS_FRAME_OWNERSHIP_OK
+        ) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        /* Frame is already unmapped & TLB-quiescent: copy out to VM, zero frame, release. */
+        micros_vm_handoff_syscall_write_fixed_object_prevalidated(
+            &dst_plan, (const void *)(uintptr_t)expected_pa
+        );
+        micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)expected_pa, MICROS_SV39_PAGE_SIZE);
+        micros_frame_ownership_runtime_dynamic_page_commit(
+            process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
+        );
+        --mapping->hidden_page_count;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+
+    uint64_t *l0_entries = NULL;
+    struct micros_sv39_decoded_pte current;
+
+    if (
+        mapping->dynamic_page_count == 0
+        || owner.kind != MICROS_FRAME_OWNER_VM_WIRED
+        || owner.slot != process.slot
+        || owner.generation != process.generation
+        || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
+        || current.kind != MICROS_SV39_PTE_LEAF
+        || current.physical_address != expected_pa
+        || micros_frame_ownership_runtime_dynamic_page_preflight(
+               process, expected_pa, MICROS_FRAME_OWNER_VM_WIRED,
+               MICROS_FRAME_OWNER_FREE, &frame_index
+           ) != MICROS_FRAME_OWNERSHIP_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    /* Strict SMP order: clear leaf PTE -> 4-hart remote TLB shootdown -> copy quiescent page -> zero -> free. */
+    l0_entries[leaf_index] = 0;
+    micros_riscv_publish_page_table();
+    micros_vm_handoff_syscall_write_fixed_object_prevalidated(
+        &dst_plan, (const void *)(uintptr_t)expected_pa
+    );
+    micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)expected_pa, MICROS_SV39_PAGE_SIZE);
     micros_frame_ownership_runtime_dynamic_page_commit(
         process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
     );
@@ -1790,14 +2056,21 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         bool load_flag = args->a5 == MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE
             || args->a5 == MICROS_VM_DYNAMIC_MAP_LOAD_SHARED
             || args->a5 == MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED;
+        bool swapoff_restore = args->a5 == MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE
+            && args->a4 == MICROS_VM_PROT_NONE;
 
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
             || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 > UINT32_MAX || args->a5 > MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED
             || (!load_flag && args->a6 != 0)) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
-                                          false, &target_process, &mapping)) {
+        } else if (
+            !(swapoff_restore
+                ? resolve_reclaim_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                         &target_process, &mapping)
+                : resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                        false, &target_process, &mapping))
+        ) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
             result = do_map_page(
@@ -1810,16 +2083,50 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         }
         break;
     }
-    case MICROS_VM_DYNAMIC_PROTECT_PAGE:
+    case MICROS_VM_DYNAMIC_PROTECT_PAGE: {
+        bool reclaim_age = args->a5 == MICROS_VM_DYNAMIC_PROTECT_RECLAIM
+            && args->a4 == MICROS_VM_PROT_NONE;
+
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
             || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
-            || args->a4 > UINT32_MAX || args->a5 != 0 || args->a6 != 0) {
+            || args->a4 > UINT32_MAX
+            || (args->a5 != MICROS_VM_DYNAMIC_PROTECT_NORMAL && !reclaim_age)
+            || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
-                                          false, &target_process, &mapping)) {
+        } else if (
+            !(reclaim_age
+                ? resolve_reclaim_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                         &target_process, &mapping)
+                : resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                        false, &target_process, &mapping))
+        ) {
             result = MICROS_SYSCALL_ABI_STATE;
+        } else if (
+            reclaim_age
+            && target_page_is_reclaim_pinned(
+                context->objects, target_process, (micros_endpoint_t)args->a1, args->a2
+            )
+        ) {
+            result = MICROS_SYSCALL_ABI_WOULD_BLOCK;
         } else {
             result = do_protect_page(mapping, target_process, args->a2, args->a3, (uint32_t)args->a4);
+        }
+        break;
+    }
+    case MICROS_VM_DYNAMIC_EVICT_PAGE:
+        if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
+            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || (args->a4 != MICROS_VM_DYNAMIC_EVICT_MAPPED && args->a4 != MICROS_VM_DYNAMIC_EVICT_HIDDEN)
+            || args->a5 == 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_reclaim_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                           &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_evict_page(
+                vm, context->objects, mapping, target_process, (micros_endpoint_t)args->a1,
+                args->a2, args->a3, (uint32_t)args->a4, args->a5
+            );
         }
         break;
     case MICROS_VM_DYNAMIC_UNMAP_PAGE:

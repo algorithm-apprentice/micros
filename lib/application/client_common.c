@@ -103,11 +103,34 @@ bool application_client_string_size(
     return false;
 }
 
+micros_runtime_result_t application_client_runtime_call(
+    micros_endpoint_t endpoint,
+    struct micros_ipc_message *message
+)
+{
+    if (message == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        micros_runtime_result_t status = micros_runtime_call(endpoint, message);
+
+        if (status != MICROS_SYSCALL_ABI_MEMORY_FAULT) {
+            return status;
+        }
+        application_client_pin_buffer(
+            (uintptr_t)message,
+            sizeof(*message),
+            MICROS_GRANT_PERMISSION_WRITE
+        );
+    }
+    return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+}
+
 enum micros_application_client_error application_client_pm_call(
     struct micros_ipc_message *message
 )
 {
-    return micros_runtime_call(
+    return application_client_runtime_call(
         micros_application_pm_endpoint,
         message
     ) == MICROS_SYSCALL_ABI_OK
@@ -127,7 +150,7 @@ enum micros_application_client_error application_client_vfs_call(
     if (
         message == NULL
         || result == NULL
-        || micros_runtime_call(
+        || application_client_runtime_call(
             micros_application_vfs_endpoint,
             message
         ) != MICROS_SYSCALL_ABI_OK

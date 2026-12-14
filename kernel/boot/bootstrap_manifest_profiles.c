@@ -114,7 +114,7 @@ static bool core_service_profiles_match(
         0,
         MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL
     )
-        && profile_matches(
+        && profile_matches_optional_targets(
             bootstrap_manifest_find_profile(
                 profiles,
                 profile_count,
@@ -126,6 +126,7 @@ static bool core_service_profiles_match(
                  | MICROS_PRIVILEGE_OPERATION_REPLY
                  | (mfs_root ? MICROS_PRIVILEGE_OPERATION_NOTIFY : 0),
              launcher_target,
+             (mfs_root && blk_present) ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0,
              mfs_root ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS) : 0,
              MICROS_KERNEL_OPERATION_VM_HANDOFF | (mfs_root ? MICROS_KERNEL_OPERATION_VM_FILE : 0)
         )

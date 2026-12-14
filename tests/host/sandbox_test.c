@@ -475,6 +475,23 @@ static bool test_vfs_unveil_and_pledge(void)
     CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/nonexistent", MICROS_VFS_OPEN_READ, 0U, &act)
           && act.result == MICROS_VFS_RESULT_NOT_FOUND);
 
+    /* Test VFS pledge(stdio | vminfo | error): read-only /proc/meminfo allowed for sysinfo(2),
+     * while other /proc paths, writable /proc/meminfo, and regular FS paths are denied! */
+    CHECK(sync_vfs_sandbox(
+        &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
+        MICROS_PLEDGE_STDIO | MICROS_PLEDGE_VMINFO | MICROS_PLEDGE_ERROR, 0U
+    ));
+    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/meminfo", MICROS_VFS_OPEN_READ, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(close_fd(&h, ep, act.descriptor));
+    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/meminfo",
+                        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/self/status", MICROS_VFS_OPEN_READ, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ok.txt", MICROS_VFS_OPEN_READ, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_PERM);
+
     /* Canonical /proc write check: //proc/sys/kernel/randomize_va_space and /dev/../proc/net/ctl require ADMIN! */
     CHECK(sync_vfs_sandbox(
         &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,

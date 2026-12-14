@@ -51,9 +51,11 @@ static const struct micros_privilege_profile profiles[] = {
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_CALL
             | MICROS_PRIVILEGE_OPERATION_REPLY | VM_FILE_NOTIFY,
-        .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
 #ifdef MICROS_BUILD_MFS_ROOT
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK),
         .notify_targets = TARGET(VFS),
+#else
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
 #endif
         .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF | VM_FILE_OPERATION,
     },
@@ -206,7 +208,11 @@ static const struct micros_bootstrap_expected_service
             .service_name = "vm",
             .profile_name = "VM",
             .prerequisites = UINT64_C(1),
+#ifdef MICROS_BUILD_MFS_ROOT
+            .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK),
+#else
             .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
+#endif
             .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
         },
         {

@@ -186,6 +186,13 @@ int tu_cmd_mkfs_mfs(int argc, char **argv);
 int tu_cmd_fsck_mfs(int argc, char **argv);
 int tu_cmd_shutdown(int argc, char **argv);
 
+extern int (*tu_swapon_fn)(const char *path, int swapflags);
+extern int (*tu_swapoff_fn)(const char *path);
+extern const char *tu_proc_swaps_path;
+int tu_cmd_mkswap(int argc, char **argv);
+int tu_cmd_swapon(int argc, char **argv);
+int tu_cmd_swapoff(int argc, char **argv);
+
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);
 int tu_cmd_poweroff(int argc, char **argv);

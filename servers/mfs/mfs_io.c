@@ -85,6 +85,9 @@ enum micros_mfs_result mfs_write(struct mfs_request *request)
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
+    if (request->state->swap_pinned_ino != 0U && transfer.ino == request->state->swap_pinned_ino) {
+        return MICROS_MFS_RESULT_BUSY;
+    }
     if (transfer.offset > MICROS_MFS_FILE_SIZE_MAX - transfer.length) {
         return MICROS_MFS_RESULT_RANGE;
     }
@@ -144,6 +147,9 @@ enum micros_mfs_result mfs_truncate(struct mfs_request *request)
     case MICROS_MFS_DTYPE_REG: break;
     case MICROS_MFS_DTYPE_DIR: return MICROS_MFS_RESULT_IS_DIRECTORY;
     default: return MICROS_MFS_RESULT_INVALID_OP;
+    }
+    if (request->state->swap_pinned_ino != 0U && ino == request->state->swap_pinned_ino) {
+        return MICROS_MFS_RESULT_BUSY;
     }
     result = mfs_trim_file(request, ino, size);
     if (result != MICROS_MFS_RESULT_OK) {
@@ -267,5 +273,85 @@ enum micros_mfs_result mfs_setattr(struct mfs_request *request)
     if (mask & MICROS_MFS_SETATTR_MTIME) {
         inode->mtime = mfs_read_u64_le(payload + 40);
     }
+    return MICROS_MFS_RESULT_OK;
+}
+
+enum micros_mfs_result mfs_swap_map(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    uint32_t swap_pages = mfs_read_u32_le(payload + 16);
+    micros_grant_t grant = mfs_read_u32_le(payload + 20);
+    uint32_t byte_len = mfs_read_u32_le(payload + 24);
+    uint32_t ino;
+    enum micros_mfs_result result;
+    const struct micros_mfs_disk_inode *inode;
+
+    if (mfs_read_u32_le(payload + 4) != 0
+        || !mfs_bytes_are_zero(payload + 28, 20)
+        || grant == MICROS_GRANT_NONE
+        || swap_pages == 0U
+        || swap_pages > 512U
+        || byte_len != swap_pages * 4U) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    if (request->state->swap_pinned_ino != 0U) {
+        return MICROS_MFS_RESULT_BUSY;
+    }
+    result = mfs_get_node(request, 8, &ino);
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    inode = mfs_inode(request, ino);
+    if (mfs_dirent_type(inode->mode) != MICROS_MFS_DTYPE_REG) {
+        return MICROS_MFS_RESULT_INVALID_OP;
+    }
+    if (inode->size < (uint64_t)(swap_pages + 1U) * MICROS_MFS_BLOCK_SIZE) {
+        return MICROS_MFS_RESULT_RANGE;
+    }
+    for (uint32_t i = 0U; i < swap_pages; ++i) {
+        uint32_t physical = 0U;
+
+        result = mfs_get_file_block(request, ino, i + 1U, &physical);
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
+        }
+        if (physical == 0U || !mfs_data_block_valid(request->state, physical)) {
+            return MICROS_MFS_RESULT_INVALID_OP;
+        }
+        mfs_write_u32_le(request->state->bounce + (size_t)i * 4U, physical);
+    }
+    if (!request->backend->flush(request->backend->context)) {
+        request->state->failed = true;
+        return MICROS_MFS_RESULT_IO;
+    }
+    micros_mfs_invalidate_cache(request->state);
+    if (!request->backend->copy_to_caller(
+            request->backend->context, request->message->source,
+            grant, request->state->bounce, byte_len)) {
+        return MICROS_MFS_RESULT_GRANT;
+    }
+    request->state->swap_pinned_ino = ino;
+    request->reply.aux[0] = swap_pages;
+    return MICROS_MFS_RESULT_OK;
+}
+
+enum micros_mfs_result mfs_swap_unpin(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    uint32_t ino;
+    enum micros_mfs_result result;
+
+    if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 16, 32)) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    result = mfs_get_node(request, 8, &ino);
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    if (request->state->swap_pinned_ino != ino) {
+        return MICROS_MFS_RESULT_STATE;
+    }
+    request->state->swap_pinned_ino = 0U;
+    micros_mfs_invalidate_cache(request->state);
     return MICROS_MFS_RESULT_OK;
 }

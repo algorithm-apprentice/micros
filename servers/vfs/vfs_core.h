@@ -129,6 +129,9 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_SYS_KERNEL_DIR = 0x0028,
     MICROS_VFS_VIRT_PROC_SYS_ASLR = 0x0029,
     MICROS_VFS_VIRT_PROC_NET_WG = 0x002a,
+    MICROS_VFS_VIRT_PROC_SWAPS = 0x002b,
+    MICROS_VFS_VIRT_PROC_SYS_VM_DIR = 0x002c,
+    MICROS_VFS_VIRT_PROC_SYS_VM_RECLAIM = 0x002d,
 };
 
 enum micros_vfs_virt_subkind {
@@ -208,6 +211,8 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_UNMOUNT,
     MICROS_VFS_RAMFS_STATVFS,
     MICROS_VFS_RAMFS_STAT_META,
+    MICROS_VFS_RAMFS_SWAP_MAP,
+    MICROS_VFS_RAMFS_SWAP_UNPIN,
 };
 
 enum micros_vfs_tty_operation {
@@ -772,6 +777,11 @@ struct micros_vfs_state {
     uint8_t active_sandbox_flags;
     uint16_t unveil_used_count;
     uint64_t tmp_dir_node_cached;
+    bool swap_active;
+    int32_t swap_priority;
+    uint32_t swap_pages;
+    uint64_t swap_node;
+    char swap_path[64];
     enum micros_vfs_page_owner client_page_owner;
     enum micros_vfs_page_owner backend_page_owner;
     struct micros_vfs_pending_operation pending;
@@ -1057,6 +1067,10 @@ struct micros_vfs_io {
     );
     enum micros_vfs_result (*vm_aslr_ctl)(
         void *context, uint32_t op, uint32_t mode, uint32_t *mode_out
+    );
+    enum micros_vfs_result (*vm_swap_ctl)(
+        void *context, uint32_t op, const struct micros_vm_swap_on_req *on_req,
+        uint32_t arg, uint32_t *val_out
     );
     void *context;
 };

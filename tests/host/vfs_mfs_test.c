@@ -2082,6 +2082,384 @@ static void test_mfs_dynamic_mounts_nested_quiesce(void)
     }
 }
 
+static bool mock_vm_swap_active;
+static uint32_t mock_vm_swap_pages;
+static uint32_t mock_vm_reclaim_limit;
+
+static enum micros_vfs_result mock_vfs_vm_swap_ctl(
+    void *ctx, uint32_t op, const struct micros_vm_swap_on_req *on_req,
+    uint32_t arg, uint32_t *val_out
+)
+{
+    (void)ctx;
+    if (op == MICROS_VM_SWAP_CTL_ON) {
+        if (mock_vm_swap_active || on_req == NULL || on_req->page_count == 0U) {
+            return MICROS_VFS_RESULT_BUSY;
+        }
+        mock_vm_swap_active = true;
+        mock_vm_swap_pages = on_req->page_count;
+        if (val_out != NULL) *val_out = mock_vm_swap_pages;
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (op == MICROS_VM_SWAP_CTL_OFF) {
+        if (!mock_vm_swap_active) return MICROS_VFS_RESULT_MALFORMED;
+        mock_vm_swap_active = false;
+        mock_vm_swap_pages = 0U;
+        if (val_out != NULL) *val_out = 0U;
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (op == MICROS_VM_SWAP_CTL_GET_LIMIT) {
+        if (val_out != NULL) *val_out = mock_vm_reclaim_limit;
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (op == MICROS_VM_SWAP_CTL_SET_LIMIT) {
+        if (arg != 0U && (arg < 4U || arg > 2048U)) return MICROS_VFS_RESULT_MALFORMED;
+        mock_vm_reclaim_limit = arg;
+        if (val_out != NULL) *val_out = mock_vm_reclaim_limit;
+        return MICROS_VFS_RESULT_OK;
+    }
+    return MICROS_VFS_RESULT_MALFORMED;
+}
+
+static bool mock_vfs_query_vm_stats(void *ctx, struct micros_vm_stats_snapshot *out)
+{
+    (void)ctx;
+    memset(out, 0, sizeof(*out));
+    out->version = MICROS_VM_STATS_VERSION;
+    out->size = MICROS_VM_STATS_SNAPSHOT_SIZE;
+    out->total_frames = 32768U;
+    out->free_frames = 30000U;
+    out->swap_total_pages = mock_vm_swap_pages;
+    out->swap_used_pages = mock_vm_swap_active ? 2U : 0U;
+    out->swap_in_pages = 5U;
+    out->swap_out_pages = 7U;
+    out->clock_scans = 11U;
+    out->clock_minor_faults = 3U;
+    out->mlocked_pages = 4U;
+    out->oom_kills = 1U;
+    return true;
+}
+
+static void test_vfs_mfs_swap_and_proc(void)
+{
+    static struct micros_vfs_state vstate;
+    struct micros_vfs_result_action action;
+    struct micros_vfs_control_result_action cact;
+    enum micros_vfs_trusted_result attached;
+    const micros_endpoint_t pm_ep = (micros_endpoint_t)0x20001U;
+    const micros_endpoint_t app = (micros_endpoint_t)0x50001U;
+    const size_t app_slot = app & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    struct micros_vfs_io vfs_io = {
+        .backend_grant_create = real_grant_create,
+        .backend_grant_revoke = real_grant_revoke,
+        .client_validate = real_client_validate,
+        .client_copy = real_client_copy,
+        .tty_call = real_tty_call,
+        .reply_application = real_async_reply,
+        .query_vm_stats = mock_vfs_query_vm_stats,
+        .vm_swap_ctl = mock_vfs_vm_swap_ctl,
+    };
+    struct micros_vfs_mfs real_mount = {
+        .endpoint = endpoint,
+        .io = &vfs_io,
+        .exchange = real_mfs_exchange,
+    };
+    vfs_io.context = &real_mount;
+    vfs_io.ramfs_call = quiesce_mfs_ramfs;
+    mock_vm_swap_active = false;
+    mock_vm_swap_pages = 0U;
+    mock_vm_reclaim_limit = 0U;
+
+    memset(&real_mfs_disk, 0, sizeof(real_mfs_disk));
+    real_mfs_backend = mfs_test_backend(&real_mfs_disk);
+    CHECK(micros_mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    {
+        struct micros_ipc_message req = mfs_test_request(MICROS_MFS_MESSAGE_MKFS, (struct mfs_test_node){0});
+        struct micros_ipc_message rep;
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+    }
+    CHECK(micros_vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
+          == MICROS_VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(micros_vfs_mount(&vstate, &vfs_io) == MICROS_VFS_CORE_OK);
+    CHECK(micros_vfs_attach_console(&vstate, app, 0, &attached) == MICROS_VFS_CORE_OK
+          && attached == MICROS_VFS_TRUSTED_OK);
+
+    /* Create /swapfile directly via MFS with valid MICROSSWP1 header + 4 allocated data blocks. */
+    {
+        uint8_t page[MICROS_MFS_BLOCK_SIZE];
+        struct micros_ipc_message req, rep;
+        struct mfs_test_node rnode = {MICROS_MFS_ROOT_INODE, 1};
+        struct mfs_test_node snode;
+        char sname[] = "swapfile";
+
+        req = mfs_test_request(MICROS_MFS_MESSAGE_CREATE, rnode);
+        real_mfs_disk.grants[1] = (struct mfs_test_grant){sname, 8U, MICROS_GRANT_PERMISSION_READ};
+        mfs_test_put32(&req.payload[16], 1U);
+        mfs_test_put32(&req.payload[20], 8U);
+        mfs_test_put32(&req.payload[24], 0600U);
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+        snode = mfs_test_reply_node(&rep);
+
+        memset(page, 0, sizeof(page));
+        for (uint32_t b = 1U; b <= 4U; ++b) {
+            req = mfs_test_request(MICROS_MFS_MESSAGE_WRITE, snode);
+            real_mfs_disk.grants[1] = (struct mfs_test_grant){page, sizeof(page), MICROS_GRANT_PERMISSION_READ};
+            mfs_test_put64(&req.payload[16], (uint64_t)b * MICROS_MFS_BLOCK_SIZE);
+            mfs_test_put32(&req.payload[24], sizeof(page));
+            mfs_test_put32(&req.payload[28], 1U);
+            CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+        }
+        mfs_test_put32(page + 0U, 1U);
+        mfs_test_put32(page + 4U, 4096U);
+        mfs_test_put32(page + 8U, 4U);
+        mfs_test_put32(page + 12U, 0U);
+        memcpy(page + 4086U, "MICROSSWP1", 10U);
+        uint64_t h = UINT64_C(0xcbf29ce484222325);
+        for (size_t i = 0; i < 16U; ++i) { h ^= page[i]; h *= UINT64_C(0x100000001b3); }
+        for (size_t i = 4086U; i < 4096U; ++i) { h ^= page[i]; h *= UINT64_C(0x100000001b3); }
+        mfs_test_put64(page + 16U, h);
+        req = mfs_test_request(MICROS_MFS_MESSAGE_WRITE, snode);
+        real_mfs_disk.grants[1] = (struct mfs_test_grant){page, sizeof(page), MICROS_GRANT_PERMISSION_READ};
+        mfs_test_put64(&req.payload[16], 0U);
+        mfs_test_put32(&req.payload[24], sizeof(page));
+        mfs_test_put32(&req.payload[28], 1U);
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+
+        req = mfs_test_request(MICROS_MFS_MESSAGE_PUTNODE, snode);
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+    }
+
+    /* Non-root swapon rejected with PERM. */
+    vstate.processes[app_slot].euid = 1000U;
+    memcpy(real_client_buf, "/swapfile", 10);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_SWAPON, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 500, .grant = 1, .path_length = 10,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_PERM);
+    }
+    vstate.processes[app_slot].euid = 0U;
+
+    /* Root swapon succeeds, pins MFS inode, activates mock VM swap! */
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_SWAPON, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 501, .grant = 1, .path_length = 10,
+            .argument = 0x8000U | 7U,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+        CHECK(vstate.swap_active && mock_vm_swap_active && mock_vm_swap_pages == 4U
+              && vstate.swap_priority == 7 && real_mfs_state.swap_pinned_ino != 0U);
+    }
+
+    /* Unlinking active swapfile returns BUSY; remounting '/' read-only while swap active also returns BUSY! */
+    memcpy(real_client_buf, "/swapfile", 10);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_UNLINK, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 502, .grant = 1, .path_length = 10,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_BUSY);
+
+        struct micros_vfs_mount_wire mw = {0};
+        mw.flags = MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY;
+        mw.target_len = 1U;
+        mw.target[0] = '/';
+        memcpy(real_client_buf, &mw, sizeof(mw));
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_MOUNT, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 503, .grant = 1, .path_length = sizeof(mw),
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_BUSY);
+    }
+
+    /* Read /proc/swaps, /proc/meminfo, /proc/vmstat, and write/read /proc/sys/vm/reclaim_limit! */
+    {
+        const char *paths[] = {"/proc/swaps", "/proc/meminfo", "/proc/vmstat"};
+        const char *expect[] = {"/swapfile\tfile\t\t16\t\t8\t\t7\n", "SwapTotal:\t16 kB\n", "oom_kill 1\n"};
+
+        for (size_t i = 0; i < 3U; ++i) {
+            uint32_t fd = 0;
+            size_t plen = strlen(paths[i]) + 1U;
+
+            memcpy(real_client_buf, paths[i], plen);
+            struct micros_vfs_request req = {
+                .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 510 + i * 3,
+                .open_flags = MICROS_VFS_OPEN_READ, .grant = 1, .path_length = (uint32_t)plen,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.result == MICROS_VFS_RESULT_OK);
+            fd = action.descriptor;
+            memset(real_client_buf, 0, sizeof(real_client_buf));
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_READ, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 511 + i * 3, .descriptor = fd,
+                .grant = 1, .count = sizeof(real_client_buf) - 1U,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.result == MICROS_VFS_RESULT_OK && action.transferred_count > 0);
+            real_client_buf[action.transferred_count] = '\0';
+            CHECK(strstr((const char *)real_client_buf, expect[i]) != NULL);
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 512 + i * 3, .descriptor = fd,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.result == MICROS_VFS_RESULT_OK);
+        }
+
+        /* Write "24\n" to /proc/sys/vm/reclaim_limit and read back "24\n". */
+        const char *rp = "/proc/sys/vm/reclaim_limit";
+        size_t rlen = strlen(rp) + 1U;
+        uint32_t fd = 0;
+
+        memcpy(real_client_buf, rp, rlen);
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 530,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
+            .grant = 1, .path_length = (uint32_t)rlen,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+        fd = action.descriptor;
+        memcpy(real_client_buf, "24\n", 3U);
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_WRITE, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 531, .descriptor = fd, .grant = 1, .count = 3U,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK && mock_vm_reclaim_limit == 24U);
+        memset(real_client_buf, 0, sizeof(real_client_buf));
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_READ, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 532, .descriptor = fd, .grant = 1, .count = 16U,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK
+              && action.transferred_count == 3U && memcmp(real_client_buf, "24\n", 3U) == 0);
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 533, .descriptor = fd,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* swapoff unpins cleanly, verify RO root rejects swapon & writable MAP_SHARED pin rejects swapon,
+     * then re-swapon and QUIESCE cleanly unmounts MFS even with swap active! */
+    memcpy(real_client_buf, "/swapfile", 10);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_SWAPOFF, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 540, .grant = 1, .path_length = 10,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK
+              && !vstate.swap_active && !mock_vm_swap_active && real_mfs_state.swap_pinned_ino == 0U);
+
+        /* Remount '/' RO -> swapon must return READ_ONLY, then remount RW. */
+        struct micros_vfs_mount_wire mw = {0};
+        mw.flags = MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY;
+        mw.target_len = 1U;
+        mw.target[0] = '/';
+        memcpy(real_client_buf, &mw, sizeof(mw));
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_MOUNT, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 541, .grant = 1, .path_length = sizeof(mw),
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+
+        memcpy(real_client_buf, "/swapfile", 10);
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_SWAPON, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 542, .grant = 1, .path_length = 10,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_READ_ONLY);
+
+        mw.flags = MICROS_VFS_MOUNT_REMOUNT;
+        memcpy(real_client_buf, &mw, sizeof(mw));
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_MOUNT, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 543, .grant = 1, .path_length = sizeof(mw),
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+
+        /* Writable MAP_SHARED pin on /swapfile (even after FD closed!) must reject swapon with BUSY. */
+        memcpy(real_client_buf, "/swapfile", 10);
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 544, .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
+            .grant = 1, .path_length = 10,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+        uint32_t sfd = action.descriptor;
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 545, .descriptor = sfd,
+            .command = MICROS_VFS_MAP_IO_AUTH_PIN,
+            .argument = MICROS_VFS_MAP_IO_AUTH_WRITE,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+        uint32_t pin_id = action.descriptor;
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 546, .descriptor = sfd,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+
+        memcpy(real_client_buf, "/swapfile", 10);
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_SWAPON, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 547, .grant = 1, .path_length = 10,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_BUSY);
+
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 548, .descriptor = pin_id,
+            .command = MICROS_VFS_MAP_IO_UNPIN,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK);
+
+        memcpy(real_client_buf, "/swapfile", 10);
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_SWAPON, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 549, .grant = 1, .path_length = 10,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.result == MICROS_VFS_RESULT_OK && vstate.swap_active);
+    }
+    {
+        struct micros_vfs_control_request qctrl = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_QUIESCE,
+            .source = pm_ep,
+            .reply_token = 550,
+        };
+        CHECK(micros_vfs_handle_control(&vstate, &qctrl, &vfs_io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK
+              && !vstate.swap_active && !mock_vm_swap_active
+              && !real_mfs_state.mounted && real_mfs_state.swap_pinned_ino == 0U);
+    }
+    CHECK(micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
+}
+
 int main(void)
 {
     test_lookup();
@@ -2094,5 +2472,6 @@ int main(void)
     test_mfs_synchronized_io();
     test_mfs_chroot_inode2_regression();
     test_mfs_dynamic_mounts_nested_quiesce();
+    test_vfs_mfs_swap_and_proc();
     return EXIT_SUCCESS;
 }

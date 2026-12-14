@@ -12,11 +12,12 @@
 enum {
     MICROS_VM_REGION_CAPACITY = 256,
     MICROS_VM_PHYS_BLOCK_CAPACITY = 2048,
-    MICROS_VM_RESIDENT_PAGE_CAPACITY = 2048,
+    MICROS_VM_RESIDENT_PAGE_CAPACITY = 3072,
     MICROS_VM_DYNAMIC_TABLE_CAPACITY = 256,
     MICROS_VM_SHARED_OBJECT_CAPACITY = 32,
     MICROS_VM_OBJECT_PAGE_CAPACITY = 512,
     MICROS_VM_NODE_NONE = UINT16_MAX,
+    MICROS_VM_SWAP_SLOT_NONE = UINT16_MAX,
 };
 
 struct micros_vm_region_node {
@@ -65,17 +66,28 @@ struct micros_vm_object_page {
     uint8_t reserved[2];
 };
 
+#define MICROS_VM_PAGE_FLAG_IN_USE UINT8_C(0x01)
+#define MICROS_VM_PAGE_FLAG_CLOCK_REF UINT8_C(0x02)
+#define MICROS_VM_PAGE_FLAG_MLOCKED UINT8_C(0x04)
+
 struct micros_vm_resident_page_node {
     uint64_t virtual_address;
     uint16_t phys_block;
+    uint16_t swap_slot;
     uint16_t left;
     uint16_t right;
     uint16_t parent;
+    uint16_t process_slot;
     int8_t height;
     uint8_t prot;
     uint8_t mapped;
     uint8_t in_use;
 };
+
+_Static_assert(
+    sizeof(struct micros_vm_resident_page_node) == 24,
+    "VM resident_page_node size grew unexpectedly"
+);
 
 struct micros_vm_dynamic_table_node {
     uint64_t physical_address;
@@ -95,6 +107,7 @@ struct micros_vm_process_dynamic {
     uint16_t region_count;
     uint32_t mapped_page_count;
     uint32_t hidden_page_count;
+    uint32_t swapped_page_count;
     uint32_t table_count;
     uint32_t virtual_page_count;
     uint32_t private_anon_page_count;
@@ -141,6 +154,20 @@ struct micros_vm_region_store {
     uint64_t stat_file_fault_pages;
     uint64_t stat_shared_fault_pages;
     uint64_t stat_fault_kills;
+    uint64_t stat_swap_in_pages;
+    uint64_t stat_swap_out_pages;
+    uint64_t stat_clock_scans;
+    uint64_t stat_clock_minor_faults;
+    uint64_t stat_mlocked_pages;
+    uint64_t stat_oom_kills;
+    bool swap_active;
+    uint16_t swap_alloc_cursor;
+    uint16_t clock_cursor;
+    uint32_t swap_total_slots;
+    uint32_t swap_used_slots;
+    uint32_t reclaim_limit;
+    uint32_t swap_disk_blocks[MICROS_VM_SWAP_MAX_SLOTS];
+    uint16_t swap_refcount[MICROS_VM_SWAP_MAX_SLOTS];
     struct micros_vm_aslr_state aslr;
     uint64_t fork_staging_tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2];
 };
@@ -342,6 +369,42 @@ bool micros_vm_page_remove(
     uint16_t node,
     uint64_t *freed_physical_out,
     bool *phys_block_freed_out
+);
+
+bool micros_vm_page_insert_swapped(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address,
+    uint16_t swap_slot,
+    uint16_t *node_out
+);
+
+bool micros_vm_page_mark_swapped(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint16_t swap_slot,
+    uint64_t *freed_physical_out
+);
+
+bool micros_vm_page_restore_from_swap(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint64_t physical_address,
+    uint32_t prot,
+    bool mapped
+);
+
+void micros_vm_page_set_mlocked(
+    struct micros_vm_region_store *store,
+    uint16_t node,
+    bool mlocked
+);
+
+bool micros_vm_swap_alloc_slot(
+    struct micros_vm_region_store *store,
+    uint16_t *slot_out
 );
 
 uint16_t micros_vm_table_find(

@@ -17,6 +17,7 @@ struct micros_vm_service_bindings {
     micros_endpoint_t pm;
     micros_endpoint_t vfs;
     uint32_t reserved;
+    micros_endpoint_t blk;
 };
 
 struct micros_vm_service {

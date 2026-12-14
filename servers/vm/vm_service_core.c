@@ -15,12 +15,20 @@ static bool service_endpoint_is_concrete(micros_endpoint_t endpoint)
 
 static bool service_bindings_are_valid(const struct micros_vm_service_bindings *bindings)
 {
+    bool blk_ok = bindings->blk == 0U
+        || bindings->blk == MICROS_ENDPOINT_NONE
+        || (service_endpoint_is_concrete(bindings->blk)
+            && bindings->blk != bindings->self
+            && bindings->blk != bindings->pm
+            && bindings->blk != bindings->vfs);
+
     return bindings->reserved == 0
         && service_endpoint_is_concrete(bindings->self)
         && service_endpoint_is_concrete(bindings->pm)
         && service_endpoint_is_concrete(bindings->vfs)
         && bindings->self != bindings->pm && bindings->self != bindings->vfs
-        && bindings->pm != bindings->vfs;
+        && bindings->pm != bindings->vfs
+        && blk_ok;
 }
 
 enum micros_vm_service_error micros_vm_service_initialize(

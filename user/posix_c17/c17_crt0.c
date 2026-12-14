@@ -27,6 +27,7 @@
 #include <sys/sandbox.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/swap.h>
 #include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -248,6 +249,8 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"mount", (uintptr_t)mount},
     {"umount", (uintptr_t)umount},
     {"umount2", (uintptr_t)umount2},
+    {"swapon", (uintptr_t)swapon},
+    {"swapoff", (uintptr_t)swapoff},
     {"getcwd", (uintptr_t)getcwd},
     {"access", (uintptr_t)access},
     {"chmod", (uintptr_t)chmod},
@@ -278,6 +281,10 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"mmap", (uintptr_t)mmap},
     {"munmap", (uintptr_t)munmap},
     {"mprotect", (uintptr_t)mprotect},
+    {"mlock", (uintptr_t)mlock},
+    {"munlock", (uintptr_t)munlock},
+    {"mlockall", (uintptr_t)mlockall},
+    {"munlockall", (uintptr_t)munlockall},
     {"fcntl", (uintptr_t)fcntl},
     {"ioctl", (uintptr_t)ioctl},
     {"tcgetattr", (uintptr_t)tcgetattr},

@@ -209,7 +209,7 @@ enum micros_mfs_result mfs_unmount(struct mfs_request *request)
     if (!mfs_bytes_are_zero(request->message->payload + 4, 44)) {
         return MICROS_MFS_RESULT_MALFORMED;
     }
-    if (state->open_refs[MICROS_MFS_ROOT_INODE] != 1) {
+    if (state->swap_pinned_ino != 0U || state->open_refs[MICROS_MFS_ROOT_INODE] != 1) {
         return MICROS_MFS_RESULT_BUSY;
     }
     for (uint32_t ino = MICROS_MFS_ROOT_INODE + 1; ino < MICROS_MFS_INODE_CAPACITY; ++ino) {

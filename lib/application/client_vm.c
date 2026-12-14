@@ -17,7 +17,7 @@ static enum micros_application_client_error call_vm_user(
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
-    status = micros_runtime_call(micros_application_vm_endpoint, message);
+    status = application_client_runtime_call(micros_application_vm_endpoint, message);
     if (status != MICROS_SYSCALL_ABI_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
@@ -118,6 +118,9 @@ enum micros_application_client_error micros_application_vm_populate_page(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
+    application_client_pin_buffer(
+        (uintptr_t)client->page, sizeof(client->page), MICROS_GRANT_PERMISSION_READ
+    );
     micros_vm_user_encode_populate_page(virtual_address, grant, flags, &message);
     error = call_vm_user(&message, MICROS_VM_MESSAGE_POPULATE_PAGE, result);
     revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;

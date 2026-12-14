@@ -163,6 +163,39 @@ struct micros_vm_dynamic_backend {
         size_t max_entries,
         size_t *count_out
     );
+    bool (*slot_to_endpoint)(
+        void *context,
+        uint16_t process_slot,
+        micros_endpoint_t *endpoint_out
+    );
+    enum micros_syscall_abi_result (*age_page)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t virtual_address,
+        uint64_t physical_address
+    );
+    enum micros_syscall_abi_result (*evict_page)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t virtual_address,
+        uint64_t physical_address,
+        uint32_t flags
+    );
+    bool (*swap_write_block)(
+        void *context,
+        uint32_t disk_block
+    );
+    bool (*swap_read_block)(
+        void *context,
+        uint32_t disk_block
+    );
+    bool (*copy_from_grant_bytes)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint32_t grant,
+        void *dst,
+        size_t length
+    );
 };
 
 void micros_vm_dynamic_handle_user_message(

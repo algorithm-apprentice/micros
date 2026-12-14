@@ -919,6 +919,111 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
     CHECK(unlink(tmpl) == 0);
 }
 
+static void test_swap_map_and_pin_guards(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node swapf;
+    struct mfs_test_node sparsef;
+    struct mfs_test_node otherf;
+    uint8_t page[MICROS_MFS_BLOCK_SIZE];
+    uint32_t mapped[4];
+    struct micros_ipc_message req;
+
+    memset(&disk, 0, sizeof(disk));
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+
+    /* 1. Sparse file (missing block 2) MUST be rejected by SWAP_MAP without pinning! */
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "sparse_swp") == MICROS_MFS_RESULT_OK);
+    sparsef = mfs_test_reply_node(&reply);
+    memset(page, 0x11, sizeof(page));
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, sparsef, 0, page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, sparsef, 3U * MICROS_MFS_BLOCK_SIZE, page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    req = mfs_test_request(MICROS_MFS_MESSAGE_SWAP_MAP, sparsef);
+    disk.grants[1] = (struct mfs_test_grant){mapped, sizeof(mapped), MICROS_GRANT_PERMISSION_WRITE};
+    mfs_test_put32(req.payload + 16, 3U);
+    mfs_test_put32(req.payload + 20, 1U);
+    mfs_test_put32(req.payload + 24, 12U);
+    CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_INVALID_OP);
+    CHECK(state.swap_pinned_ino == 0U);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, sparsef) == MICROS_MFS_RESULT_OK);
+
+    /* 2. Fully allocated 17-block swapfile (1 header + 16 swap blocks spanning direct + indirect)
+     *    written sparse-tail-first (like dd seek=16 + mkswap) maps cleanly and pins inode! */
+    uint32_t mapped16[16];
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "swapfile") == MICROS_MFS_RESULT_OK);
+    swapf = mfs_test_reply_node(&reply);
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "other") == MICROS_MFS_RESULT_OK);
+    otherf = mfs_test_reply_node(&reply);
+    memset(page, 0, sizeof(page));
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, swapf, 16U * MICROS_MFS_BLOCK_SIZE,
+                   page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    for (uint32_t b = 1U; b <= 16U; ++b) {
+        memset(page, (int)(0x40U + b), sizeof(page));
+        CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, swapf, (uint64_t)b * MICROS_MFS_BLOCK_SIZE,
+                       page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    }
+    memset(page, 0x40, sizeof(page));
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, swapf, 0U,
+                   page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    memset(mapped16, 0, sizeof(mapped16));
+    req = mfs_test_request(MICROS_MFS_MESSAGE_SWAP_MAP, swapf);
+    disk.grants[1] = (struct mfs_test_grant){mapped16, sizeof(mapped16), MICROS_GRANT_PERMISSION_WRITE};
+    mfs_test_put32(req.payload + 16, 16U);
+    mfs_test_put32(req.payload + 20, 1U);
+    mfs_test_put32(req.payload + 24, 64U);
+    CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(state.swap_pinned_ino == swapf.ino);
+    for (uint32_t i = 0; i < 16U; ++i) {
+        CHECK(mapped16[i] != 0U && mapped16[i] < MFS_TEST_BLOCKS);
+        for (uint32_t j = 0; j < i; ++j) {
+            CHECK(mapped16[j] != mapped16[i]);
+        }
+    }
+    (void)mapped;
+
+    /* 3. While pinned: WRITE, TRUNCATE, UNLINK, RENAME (src & dst), UNMOUNT, second SWAP_MAP -> BUSY! */
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, swapf, 0, page, 16U, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_BUSY);
+    req = mfs_test_request(MICROS_MFS_MESSAGE_TRUNCATE, swapf);
+    mfs_test_put64(req.payload + 16, 0U);
+    CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_BUSY);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "swapfile") == MICROS_MFS_RESULT_BUSY);
+    {
+        char n1[] = "swapfile";
+        char n2[] = "other";
+        req = mfs_test_request(MICROS_MFS_MESSAGE_RENAME, root);
+        mfs_test_put32(req.payload + 24, root.ino);
+        mfs_test_put32(req.payload + 28, root.generation);
+        disk.grants[1] = (struct mfs_test_grant){n1, sizeof(n1) - 1, MICROS_GRANT_PERMISSION_READ};
+        disk.grants[2] = (struct mfs_test_grant){n2, sizeof(n2) - 1, MICROS_GRANT_PERMISSION_READ};
+        mfs_test_put32(req.payload + 16, 1U);
+        mfs_test_put32(req.payload + 20, sizeof(n1) - 1);
+        mfs_test_put32(req.payload + 32, 2U);
+        mfs_test_put32(req.payload + 36, sizeof(n2) - 1);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_BUSY);
+        /* Reverse: renaming other -> swapfile (overwriting pinned dest) MUST also return BUSY! */
+        mfs_test_put32(req.payload + 16, 2U);
+        mfs_test_put32(req.payload + 20, sizeof(n2) - 1);
+        mfs_test_put32(req.payload + 32, 1U);
+        mfs_test_put32(req.payload + 36, sizeof(n1) - 1);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_BUSY);
+    }
+    CHECK(simple(MICROS_MFS_MESSAGE_SWAP_UNPIN, otherf) == MICROS_MFS_RESULT_STATE);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_BUSY);
+
+    /* 4. Unpin -> normal mutations & unmount succeed again! */
+    CHECK(simple(MICROS_MFS_MESSAGE_SWAP_UNPIN, swapf) == MICROS_MFS_RESULT_OK);
+    CHECK(state.swap_pinned_ino == 0U);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, swapf, 0, page, 16U, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, otherf) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, swapf) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "swapfile") == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+}
+
 int main(void)
 {
     test_orphan_recovery_and_sparse_io();
@@ -933,5 +1038,6 @@ int main(void)
     test_lru_data_block_cache_coherency();
     test_scaled_inodes_and_batched_recovery();
     test_mkfs_and_fsck_mfs_server_interop();
+    test_swap_map_and_pin_guards();
     return EXIT_SUCCESS;
 }

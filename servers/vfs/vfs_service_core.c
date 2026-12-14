@@ -181,6 +181,8 @@ static uint32_t ramfs_message_type(
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
     case MICROS_VFS_RAMFS_UNMOUNT:
+    case MICROS_VFS_RAMFS_SWAP_MAP:
+    case MICROS_VFS_RAMFS_SWAP_UNPIN:
         return 0;
     }
     return 0;
@@ -422,6 +424,8 @@ static bool ramfs_request_is_exact(
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
     case MICROS_VFS_RAMFS_UNMOUNT:
+    case MICROS_VFS_RAMFS_SWAP_MAP:
+    case MICROS_VFS_RAMFS_SWAP_UNPIN:
         return false;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE:
@@ -576,6 +580,8 @@ static bool ramfs_response_fields_are_exact(
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
     case MICROS_VFS_RAMFS_UNMOUNT:
+    case MICROS_VFS_RAMFS_SWAP_MAP:
+    case MICROS_VFS_RAMFS_SWAP_UNPIN:
         return false;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE:
@@ -988,12 +994,22 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
     case MICROS_VFS_MESSAGE_CHROOT:
     case MICROS_VFS_MESSAGE_MOUNT:
     case MICROS_VFS_MESSAGE_UMOUNT:
+    case MICROS_VFS_MESSAGE_SWAPOFF:
         if (!bytes_are_zero(&message->payload[24], 24)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
         decoded.grant = read_u32_le(&message->payload[8]);
         decoded.path_length = read_u32_le(&message->payload[12]);
         decoded.grant_offset = read_u64_le(&message->payload[16]);
+        break;
+    case MICROS_VFS_MESSAGE_SWAPON:
+        if (!bytes_are_zero(&message->payload[28], 20)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.grant = read_u32_le(&message->payload[8]);
+        decoded.path_length = read_u32_le(&message->payload[12]);
+        decoded.grant_offset = read_u64_le(&message->payload[16]);
+        decoded.argument = read_u32_le(&message->payload[24]);
         break;
     case MICROS_VFS_MESSAGE_UNVEIL:
         if (!bytes_are_zero(&message->payload[32], 16)) {
@@ -1808,6 +1824,8 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
     case MICROS_VFS_RAMFS_UNMOUNT:
+    case MICROS_VFS_RAMFS_SWAP_MAP:
+    case MICROS_VFS_RAMFS_SWAP_UNPIN:
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE:
