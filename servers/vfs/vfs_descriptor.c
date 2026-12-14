@@ -515,7 +515,14 @@ static enum micros_vfs_result fsync_file(
     case MICROS_VFS_OBJECT_PTY_SLAVE:
     case MICROS_VFS_OBJECT_SOCKET:
     case MICROS_VFS_OBJECT_CHARDEV:
+        return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_VIRTUAL:
+        if (vfs_blk_open_file_is_blkdev(file)) {
+            return vfs_blk_sync_dev(
+                (struct micros_vfs_state *)state, io,
+                file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT, (uint8_t)file->special
+            );
+        }
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         break;
@@ -523,7 +530,22 @@ static enum micros_vfs_result fsync_file(
     default:
         return MICROS_VFS_RESULT_STATE;
     }
-    if (!state->mfs_root || vfs_node_is_tmpfs(state->vnodes[file->vnode - 1].node)) {
+    if (vfs_node_is_tmpfs(state->vnodes[file->vnode - 1].node)) {
+        uint8_t mid = vfs_tmpfs_node_mount_id(state->vnodes[file->vnode - 1].node);
+
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
+            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+            const struct micros_vfs_mfs_blk_vol *vol =
+                &state->mfs_vols[state->mounts[mid].tmpfs_slot];
+
+            return vfs_blk_sync_dev(
+                (struct micros_vfs_state *)state, io,
+                vol->dev_is_crypt != 0U, vol->dev_slot
+            );
+        }
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (!state->mfs_root) {
         return MICROS_VFS_RESULT_OK;
     }
     req = (struct micros_vfs_ramfs_request){

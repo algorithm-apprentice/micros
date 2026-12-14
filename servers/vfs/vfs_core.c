@@ -20,6 +20,7 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_UMOUNT:
     case MICROS_VFS_MESSAGE_SWAPON:
     case MICROS_VFS_MESSAGE_SWAPOFF:
+    case MICROS_VFS_MESSAGE_BLKCTL:
     case MICROS_VFS_MESSAGE_UNVEIL:
     case MICROS_VFS_MESSAGE_PIPE:
     case MICROS_VFS_MESSAGE_DUP:
@@ -657,6 +658,14 @@ static enum micros_vfs_core_error dispatch_application_request(
         );
     case MICROS_VFS_MESSAGE_SWAPOFF:
         return vfs_mount_handle_swapoff(
+            state,
+            process_slot,
+            request,
+            io,
+            action
+        );
+    case MICROS_VFS_MESSAGE_BLKCTL:
+        return vfs_blk_handle_blkctl(
             state,
             process_slot,
             request,

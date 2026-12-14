@@ -399,6 +399,7 @@ bool vfs_sandbox_check_request(
     case MICROS_VFS_MESSAGE_UMOUNT:
     case MICROS_VFS_MESSAGE_SWAPON:
     case MICROS_VFS_MESSAGE_SWAPOFF:
+    case MICROS_VFS_MESSAGE_BLKCTL:
         need = MICROS_PLEDGE_ADMIN;
         unveil_req = MICROS_UNVEIL_READ;
         break;

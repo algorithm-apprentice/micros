@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "lib/tty/tty_ldisc.h"
+#include "micros/blk_crypt.h"
 #include "micros/container.h"
 #include "micros/endpoint.h"
 #include "micros/grant.h"
@@ -104,6 +105,7 @@ enum micros_vfs_virtual_id {
 
     MICROS_VFS_VIRT_DEV_DIR = 0x0001,
     MICROS_VFS_VIRT_DEV_PTS_DIR = 0x0002,
+    MICROS_VFS_VIRT_DEV_MAPPER_DIR = 0x0003,
     MICROS_VFS_VIRT_PROC_DIR = 0x0010,
     MICROS_VFS_VIRT_PROC_VERSION = 0x0011,
     MICROS_VFS_VIRT_PROC_MOUNTS = 0x0012,
@@ -137,6 +139,7 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_SYS_HOSTNAME = 0x002e,
     MICROS_VFS_VIRT_PROC_CGROUPS = 0x002f,
     MICROS_VFS_VIRT_PROC_LOCKSTAT = 0x0030,
+    MICROS_VFS_VIRT_PROC_BLK = 0x0031,
 };
 
 enum micros_vfs_virt_subkind {
@@ -147,6 +150,8 @@ enum micros_vfs_virt_subkind {
     MICROS_VFS_VIRT_SUB_PID_MAPS = 4,
     MICROS_VFS_VIRT_SUB_PID_NS = 5,
     MICROS_VFS_VIRT_SUB_PID_CGROUP = 6,
+    MICROS_VFS_VIRT_SUB_LOOP = 7,
+    MICROS_VFS_VIRT_SUB_CRYPT = 8,
 };
 
 enum micros_vfs_pending_state {
@@ -281,6 +286,7 @@ enum micros_vfs_mount_kind {
     MICROS_VFS_MOUNT_KIND_ROOT = 1,
     MICROS_VFS_MOUNT_KIND_TMPFS = 2,
     MICROS_VFS_MOUNT_KIND_BIND = 3,
+    MICROS_VFS_MOUNT_KIND_MFS_BLK = 4,
 };
 
 struct micros_vfs_mount {
@@ -786,6 +792,64 @@ _Static_assert(sizeof(union micros_vfs_waiter) == 48, "unified waiter stays boun
 #define MICROS_VFS_SHUTDOWN_DEFINED_MASK \
     (MICROS_VFS_SHUTDOWN_QUIESCING | MICROS_VFS_SHUTDOWN_UNMOUNTED)
 
+struct micros_vfs_loop_dev {
+    uint8_t in_use;
+    uint8_t readonly;
+    uint8_t mounted;
+    uint8_t backing_mount_id;
+    uint16_t backing_vnode;
+    uint16_t open_refs;
+    uint16_t crypt_refs;
+    uint16_t reserved;
+    uint64_t backing_node;
+    uint64_t size_bytes;
+    uint64_t reads;
+    uint64_t writes;
+    char backing_path[MICROS_VFS_BLK_PATH_MAX];
+};
+
+struct micros_vfs_crypt_dev {
+    uint8_t in_use;
+    uint8_t readonly;
+    uint8_t mounted;
+    uint8_t backing_is_loop;
+    uint8_t backing_loop_slot;
+    uint8_t backing_mount_id;
+    uint16_t backing_vnode;
+    uint16_t open_refs;
+    uint16_t reserved;
+    uint64_t backing_node;
+    uint64_t backing_blocks;
+    uint64_t tag_blocks;
+    uint64_t data_blocks;
+    uint64_t reads;
+    uint64_t writes;
+    uint64_t auth_failures;
+    uint8_t uuid[MICROS_BLK_CRYPT_UUID_BYTES];
+    uint8_t master_key[MICROS_BLK_CRYPT_KEY_BYTES];
+    char name[MICROS_VFS_BLK_NAME_MAX];
+    char backing_path[MICROS_VFS_BLK_PATH_MAX];
+};
+
+struct micros_vfs_mfs_blk_vol {
+    uint8_t in_use;
+    uint8_t readonly;
+    uint8_t mount_id;
+    uint8_t dev_is_crypt;
+    uint8_t dev_slot;
+    uint8_t reserved[3];
+    uint32_t total_blocks;
+    uint32_t inode_count;
+    uint32_t imap_block;
+    uint32_t zmap_block;
+    uint32_t inode_table_block;
+    uint32_t first_data_block;
+    uint32_t data_end;
+    uint32_t reserved2;
+    uint64_t mount_generation;
+    uint64_t commit_seq;
+};
+
 struct micros_vfs_state {
     uint64_t initialization_magic;
     enum micros_vfs_phase phase;
@@ -853,6 +917,9 @@ struct micros_vfs_state {
     struct micros_vfs_socket sockets[MICROS_VFS_SOCKET_CAPACITY];
     struct micros_vfs_mount mounts[MICROS_VFS_MOUNT_CAPACITY];
     struct micros_vfs_tmpfs_state tmpfs;
+    struct micros_vfs_loop_dev loops[MICROS_VFS_LOOP_CAPACITY];
+    struct micros_vfs_crypt_dev crypts[MICROS_VFS_CRYPT_CAPACITY];
+    struct micros_vfs_mfs_blk_vol mfs_vols[MICROS_VFS_MFS_BLK_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t

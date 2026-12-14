@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <sys/blkdev.h>
 #include <sys/mount.h>
 #include <sys/swap.h>
 #include <unistd.h>
@@ -921,6 +922,237 @@ int swapoff(const char *path)
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
+    return 0;
+}
+
+static void blkdev_zeroize(void *p, size_t n)
+{
+    volatile uint8_t *vp = (volatile uint8_t *)p;
+
+    for (size_t i = 0U; i < n; ++i) {
+        vp[i] = 0U;
+    }
+}
+
+static bool blkdev_copy_str(char *dst, size_t cap, const char *src, uint32_t *len_out)
+{
+    size_t n = 0U;
+
+    if (src == NULL) {
+        return false;
+    }
+    while (src[n] != '\0') {
+        if (n + 1U >= cap) {
+            return false;
+        }
+        dst[n] = src[n];
+        ++n;
+    }
+    dst[n] = '\0';
+    *len_out = (uint32_t)n;
+    return true;
+}
+
+static void blkdev_fill_status(
+    const struct micros_blkctl_wire *w,
+    struct micros_blkdev_status *out
+)
+{
+    if (out == NULL) {
+        return;
+    }
+    micros_runtime_memset(out, 0, sizeof(*out));
+    out->flags = w->flags;
+    out->cipher_id = w->cipher_id;
+    out->sector_size = w->sector_size;
+    out->size_bytes = w->size_bytes;
+    out->data_blocks = w->data_blocks;
+    out->tag_blocks = w->tag_blocks;
+    out->reads = w->reads;
+    out->writes = w->writes;
+    out->auth_failures = w->auth_failures;
+    micros_runtime_memcpy(out->name, w->name, sizeof(out->name));
+    out->name[sizeof(out->name) - 1U] = '\0';
+    micros_runtime_memcpy(out->backing_path, w->path, sizeof(out->backing_path));
+    out->backing_path[sizeof(out->backing_path) - 1U] = '\0';
+}
+
+static int blkdev_call(struct micros_blkctl_wire *w)
+{
+    struct micros_application_vfs_result res = {0};
+    struct micros_application_client *client;
+    enum micros_application_client_error err;
+    int slot = -1;
+
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_blkctl(client, w, &res);
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return 0;
+}
+
+int micros_loop_find_free(void)
+{
+    struct micros_blkctl_wire w;
+
+    micros_runtime_memset(&w, 0, sizeof(w));
+    w.op = MICROS_BLKCTL_LOOP_FIND;
+    if (blkdev_call(&w) != 0) {
+        return -1;
+    }
+    return (int)w.index;
+}
+
+int micros_loop_attach(
+    int loop_index,
+    const char *backing_path,
+    unsigned int flags,
+    int *assigned_index_out
+)
+{
+    struct micros_blkctl_wire w;
+    char resolved[PATH_MAX];
+    const char *send_path = backing_path;
+
+    if (backing_path == NULL || backing_path[0] == '\0') {
+        return micros_posix_set_errno(backing_path == NULL ? EFAULT : ENOENT);
+    }
+    if ((flags & ~MICROS_BLKDEV_RDONLY) != 0U) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (backing_path[0] != '/') {
+        int saved = errno;
+
+        if (realpath(backing_path, resolved) != NULL) {
+            send_path = resolved;
+        }
+        errno = saved;
+    }
+    micros_runtime_memset(&w, 0, sizeof(w));
+    w.op = MICROS_BLKCTL_LOOP_ATTACH;
+    w.index = loop_index < 0 ? MICROS_BLKCTL_LOOP_AUTO : (uint32_t)loop_index;
+    w.flags = flags;
+    if (!blkdev_copy_str(w.path, sizeof(w.path), send_path, &w.path_len)) {
+        return micros_posix_set_errno(ENAMETOOLONG);
+    }
+    if (blkdev_call(&w) != 0) {
+        return -1;
+    }
+    if (assigned_index_out != NULL) {
+        *assigned_index_out = (int)w.index;
+    }
+    return 0;
+}
+
+int micros_loop_detach(int loop_index)
+{
+    struct micros_blkctl_wire w;
+
+    if (loop_index < 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    micros_runtime_memset(&w, 0, sizeof(w));
+    w.op = MICROS_BLKCTL_LOOP_DETACH;
+    w.index = (uint32_t)loop_index;
+    return blkdev_call(&w);
+}
+
+int micros_loop_status(int loop_index, struct micros_blkdev_status *status_out)
+{
+    struct micros_blkctl_wire w;
+
+    if (loop_index < 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    micros_runtime_memset(&w, 0, sizeof(w));
+    w.op = MICROS_BLKCTL_LOOP_STATUS;
+    w.index = (uint32_t)loop_index;
+    if (blkdev_call(&w) != 0) {
+        return -1;
+    }
+    blkdev_fill_status(&w, status_out);
+    return 0;
+}
+
+int micros_crypt_open(
+    const char *backing_path,
+    const char *map_name,
+    const void *passphrase,
+    size_t passphrase_len,
+    unsigned int flags
+)
+{
+    struct micros_blkctl_wire w;
+    char resolved[PATH_MAX];
+    const char *send_path = backing_path;
+
+    if (backing_path == NULL || map_name == NULL || passphrase == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    if (backing_path[0] == '\0' || map_name[0] == '\0'
+        || passphrase_len == 0U || passphrase_len > MICROS_VFS_BLK_PASS_MAX
+        || (flags & ~MICROS_BLKDEV_RDONLY) != 0U) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (backing_path[0] != '/') {
+        int saved = errno;
+
+        if (realpath(backing_path, resolved) != NULL) {
+            send_path = resolved;
+        }
+        errno = saved;
+    }
+    micros_runtime_memset(&w, 0, sizeof(w));
+    w.op = MICROS_BLKCTL_CRYPT_OPEN;
+    w.flags = flags;
+    if (!blkdev_copy_str(w.path, sizeof(w.path), send_path, &w.path_len)
+        || !blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
+        return micros_posix_set_errno(ENAMETOOLONG);
+    }
+    micros_runtime_memcpy(w.passphrase, passphrase, passphrase_len);
+    w.pass_len = (uint32_t)passphrase_len;
+    int rc = blkdev_call(&w);
+
+    blkdev_zeroize(&w, sizeof(w));
+    return rc;
+}
+
+int micros_crypt_close(const char *map_name)
+{
+    struct micros_blkctl_wire w;
+
+    if (map_name == NULL || map_name[0] == '\0') {
+        return micros_posix_set_errno(map_name == NULL ? EFAULT : EINVAL);
+    }
+    micros_runtime_memset(&w, 0, sizeof(w));
+    w.op = MICROS_BLKCTL_CRYPT_CLOSE;
+    if (!blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
+        return micros_posix_set_errno(ENAMETOOLONG);
+    }
+    return blkdev_call(&w);
+}
+
+int micros_crypt_status(const char *map_name, struct micros_blkdev_status *status_out)
+{
+    struct micros_blkctl_wire w;
+
+    if (map_name == NULL || map_name[0] == '\0') {
+        return micros_posix_set_errno(map_name == NULL ? EFAULT : EINVAL);
+    }
+    micros_runtime_memset(&w, 0, sizeof(w));
+    w.op = MICROS_BLKCTL_CRYPT_STATUS;
+    if (!blkdev_copy_str(w.name, sizeof(w.name), map_name, &w.name_len)) {
+        return micros_posix_set_errno(ENAMETOOLONG);
+    }
+    if (blkdev_call(&w) != 0) {
+        return -1;
+    }
+    blkdev_fill_status(&w, status_out);
     return 0;
 }
 

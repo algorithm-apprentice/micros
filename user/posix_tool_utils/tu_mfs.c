@@ -279,11 +279,13 @@ int tu_cmd_mkfs_mfs(int argc, char **argv)
     }
     struct stat st;
 
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
-        (void)fprintf(stderr, "mkfs.mfs: '%s' is not a regular file\n", path);
+    if (fstat(fd, &st) != 0 || (!S_ISREG(st.st_mode) && !S_ISBLK(st.st_mode))) {
+        (void)fprintf(stderr, "mkfs.mfs: '%s' is not a regular file or block device\n", path);
         (void)close(fd);
         return 1;
     }
+    bool is_blk = S_ISBLK(st.st_mode);
+
     if (total_blocks == 0U) {
         if (st.st_size < (off_t)((uint64_t)MFS_MIN_BLOCKS * (uint64_t)MFS_BLK_SIZE)) {
             (void)fprintf(stderr, "mkfs.mfs: image too small; specify -b <blocks> (%d..%d)\n",
@@ -295,6 +297,10 @@ int tu_cmd_mkfs_mfs(int argc, char **argv)
 
         if (n > (uint64_t)MFS_MAX_BLOCKS) n = (uint64_t)MFS_MAX_BLOCKS;
         total_blocks = (uint32_t)n;
+    } else if (is_blk && (uint64_t)total_blocks * (uint64_t)MFS_BLK_SIZE > (uint64_t)st.st_size) {
+        (void)fprintf(stderr, "mkfs.mfs: requested %u blocks exceeds device size\n", total_blocks);
+        (void)close(fd);
+        return 1;
     }
 
     union tu_mfs_blk *blk = (union tu_mfs_blk *)calloc(1U, sizeof(*blk));
@@ -334,7 +340,7 @@ int tu_cmd_mkfs_mfs(int argc, char **argv)
 
     uint64_t img_bytes = (uint64_t)total_blocks * (uint64_t)MFS_BLK_SIZE;
 
-    if (ftruncate(fd, (off_t)img_bytes) != 0) {
+    if (!is_blk && ftruncate(fd, (off_t)img_bytes) != 0) {
         (void)fprintf(stderr, "mkfs.mfs: ftruncate failed: %s\n", strerror(errno));
         free(blk);
         (void)close(fd);
@@ -1626,7 +1632,8 @@ int tu_cmd_fsck_mfs(int argc, char **argv)
     }
     struct stat st;
 
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < (off_t)MFS_BLK_SIZE) {
+    if (fstat(fd, &st) != 0 || (!S_ISREG(st.st_mode) && !S_ISBLK(st.st_mode))
+        || st.st_size < (off_t)MFS_BLK_SIZE) {
         (void)fprintf(stderr, "fsck.mfs: '%s' is not a valid MFS image\n", path);
         (void)close(fd);
         return 8;

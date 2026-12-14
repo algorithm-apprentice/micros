@@ -163,6 +163,17 @@ size_t vfs_vnode_user_count(
             ++count;
         }
     }
+    for (size_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
+        if (state->loops[i].in_use != 0U && state->loops[i].backing_vnode == vnode_slot + 1) {
+            ++count;
+        }
+    }
+    for (size_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+        if (state->crypts[i].in_use != 0U && state->crypts[i].backing_is_loop == 0U
+            && state->crypts[i].backing_vnode == vnode_slot + 1) {
+            ++count;
+        }
+    }
     return count;
 }
 
@@ -342,7 +353,7 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
     case MICROS_VFS_OBJECT_CHARDEV:
         return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_VIRTUAL:
-        vfs_virtual_release(open_file);
+        vfs_virtual_release(state, open_file, &closing);
         return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_NONE:
         break;

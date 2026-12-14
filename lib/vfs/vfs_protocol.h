@@ -102,6 +102,7 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_UMOUNT:
     case MICROS_VFS_MESSAGE_SWAPON:
     case MICROS_VFS_MESSAGE_SWAPOFF:
+    case MICROS_VFS_MESSAGE_BLKCTL:
     case MICROS_VFS_MESSAGE_UNVEIL:
     case MICROS_VFS_MESSAGE_UNMAP_FILE:
     case MICROS_VFS_MESSAGE_UNLINK:
@@ -199,6 +200,8 @@ static inline bool micros_vfs_success_fields_are_valid(
             return (position >> 32) != 0 && count == 0;
         case MICROS_VFS_MODE_CHAR:
             return position != 0 && (position >> 32) == 0 && count == 0;
+        case MICROS_VFS_MODE_BLOCK:
+            return position != 0 && (position >> 32) == 0 && count <= MICROS_MFS_FILE_SIZE_MAX;
         case MICROS_VFS_MODE_FIFO:
         case MICROS_VFS_MODE_SOCK:
             if (count != 0 || position == 0) {

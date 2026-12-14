@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/blk_crypt.h"
 #include "micros/container.h"
 #include "micros/pm.h"
 #include "micros/signal.h"
@@ -304,6 +305,11 @@ enum micros_application_client_error micros_application_swapon(
 enum micros_application_client_error micros_application_swapoff(
     struct micros_application_client *client,
     const char *path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_blkctl(
+    struct micros_application_client *client,
+    struct micros_blkctl_wire *wire,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_fchdir(
