@@ -263,3 +263,4 @@ to make the project appear more consistent than it was.
 | [0245](0245-pledge-unveil-sandboxing-and-sudo-delegation.md) | Process sandboxing (`pledge`, `unveil`, `NO_NEW_PRIVS`, `/bin/sandbox`) and delegated administration (`sudo`, `/etc/sudoers`, `visudo`) | Accepted |
 | [0246](0246-wireguard-l3-vpn-tunnel-and-wg-utility.md) | Native WireGuard L3 encrypted VPN tunnel (`wg0`, `Noise_IKpsk2`, `/proc/net/wg`) and pure-POSIX `/bin/wg` | Accepted |
 | [0247](0247-elastic-virtual-memory-swap-clock-reclaim-and-oom.md) | Elastic virtual memory: microkernel demand-paged swap (`VM -> BLK`), Clock page reclamation, true `mlock` pinning, OOM killer, and `/bin/{mkswap,swapon,swapoff}` | Accepted |
+| [0248](0248-os-containers-namespaces-and-cgroups.md) | OS containers: PID/UTS/Mount namespaces, resource-bounded cgroups (`pids.max`, `memory.max`, `cpu.weight`), and `/bin/{hostname,unshare,cgctl}` | Accepted |

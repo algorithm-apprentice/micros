@@ -1636,6 +1636,7 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
         child->umask = MICROS_VFS_DEFAULT_UMASK;
         vfs_rlimit_init_defaults(state, child_slot);
         vfs_sandbox_init_process(state, child_slot);
+        vfs_container_init_process(state, child_slot, child->semantic_pid);
         state->ctty_sid = 1;
         state->ctty_fg_pgid = 1;
     } else {
@@ -1652,9 +1653,11 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
             child->has_ctty = state->processes[parent_slot].has_ctty;
             vfs_cred_copy_process(child, &state->processes[parent_slot]);
             vfs_rlimit_copy_process(state, child_slot, parent_slot);
+            vfs_container_copy_process(state, child_slot, parent_slot, child->semantic_pid);
         } else {
             vfs_rlimit_init_defaults(state, child_slot);
             vfs_sandbox_init_process(state, child_slot);
+            vfs_container_init_process(state, child_slot, child->semantic_pid);
         }
     }
     vfs_copy_bytes(
@@ -1724,6 +1727,7 @@ enum micros_vfs_core_error vfs_spawn_revert_hidden(
             sizeof(state->process_rlimits[revert_slot])
         );
         vfs_sandbox_clear_process(state, revert_slot);
+        vfs_zero_bytes(&state->container[revert_slot], sizeof(state->container[revert_slot]));
     }
     state->spawn.phase =
         MICROS_VFS_SPAWN_DESCRIPTORS_PREPARED;
@@ -2026,6 +2030,7 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     vfs_cred_copy_process(child, parent);
     vfs_rlimit_copy_process(state, child_slot, parent_slot);
     vfs_sandbox_fork_process(state, child_slot, parent_slot);
+    vfs_container_copy_process(state, child_slot, parent_slot, child->semantic_pid);
     for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         uint16_t file_ref = parent->descriptors[descriptor];
 

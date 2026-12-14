@@ -91,6 +91,7 @@ void pm_exit_commit_begin(
     table->ext[plan->process.slot].rlim_cpu_warn_count = 0;
     pm_signal_clear_process(table, plan->process.slot);
     pm_timer_clear_process(table, plan->process.slot, true);
+    pm_container_on_exit_begin(table, plan->process.slot);
 
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         struct micros_pm_process_record *child
@@ -104,7 +105,9 @@ void pm_exit_commit_begin(
                 || child->state == MICROS_PM_PROCESS_ZOMBIE
             )
         ) {
-            child->parent = plan->reaper;
+            child->parent = pm_container_reaper_for_child(
+                table, (uint16_t)index, plan->process
+            );
             ++committed.reparented_count;
         }
     }
@@ -289,6 +292,25 @@ enum micros_pm_model_error micros_pm_exit_release_process(
         )
     ) {
         ++committed.count;
+    }
+    {
+        uint8_t pns = table->container[process.slot].pid_ns;
+
+        if (pns != 0U && pns < MICROS_PID_NS_CAPACITY && table->pid_ns[pns].init_exited == 0U) {
+            struct micros_pm_process_handle ns_reaper = table->pid_ns[pns].init_process;
+
+            if (!pm_common_handle_is_none(ns_reaper)
+                && !pm_common_handles_equal(ns_reaper, parent)
+                && !pm_common_handles_equal(ns_reaper, table->reaper)
+                && committed.count < MICROS_PM_WAIT_OUTCOME_CAPACITY
+                && pm_wait_stage_result(
+                    table,
+                    ns_reaper,
+                    &committed.entries[committed.count]
+                )) {
+                ++committed.count;
+            }
+        }
     }
     *outcomes = committed;
     return MICROS_PM_MODEL_OK;

@@ -3245,6 +3245,197 @@ static int test_swap_tools(const char *dir)
     return 0;
 }
 
+static char mock_host_buf[64] = "micros.local";
+static int mock_unshare_flags;
+static int mock_unshare_calls;
+static char mock_cg_last_name[64];
+static int mock_cg_last_kind;
+static uint64_t mock_cg_last_val;
+static pid_t mock_cg_last_pid;
+static int mock_cg_calls;
+static char mock_exec_cmd[64];
+
+static int mock_gethostname(char *name, size_t namelen)
+{
+    (void)snprintf(name, namelen, "%s", mock_host_buf);
+    return 0;
+}
+
+static int mock_sethostname(const char *name, size_t len)
+{
+    if (len >= sizeof(mock_host_buf)) {
+        errno = EINVAL;
+        return -1;
+    }
+    memcpy(mock_host_buf, name, len);
+    mock_host_buf[len] = '\0';
+    return 0;
+}
+
+static int mock_unshare(int flags)
+{
+    mock_unshare_flags = flags;
+    ++mock_unshare_calls;
+    return 0;
+}
+
+static int mock_cg_create(const char *name)
+{
+    (void)snprintf(mock_cg_last_name, sizeof(mock_cg_last_name), "%s", name);
+    ++mock_cg_calls;
+    return 0;
+}
+
+static int mock_cg_delete(const char *name)
+{
+    (void)snprintf(mock_cg_last_name, sizeof(mock_cg_last_name), "%s", name);
+    ++mock_cg_calls;
+    return 0;
+}
+
+static int mock_cg_set(const char *name, int kind, uint64_t val)
+{
+    (void)snprintf(mock_cg_last_name, sizeof(mock_cg_last_name), "%s", name);
+    mock_cg_last_kind = kind;
+    mock_cg_last_val = val;
+    ++mock_cg_calls;
+    return 0;
+}
+
+static int mock_cg_attach(const char *name, pid_t pid)
+{
+    (void)snprintf(mock_cg_last_name, sizeof(mock_cg_last_name), "%s", name);
+    mock_cg_last_pid = pid;
+    ++mock_cg_calls;
+    return 0;
+}
+
+static int mock_cg_stat(struct cgroup_stat *entries, size_t max_entries)
+{
+    if (max_entries < 2U) {
+        return 0;
+    }
+    memset(entries, 0, sizeof(*entries) * 2U);
+    entries[0].in_use = 1U;
+    entries[0].id = 0U;
+    entries[0].pids_current = 3U;
+    entries[0].cpu_weight = 100U;
+    (void)snprintf(entries[0].name, sizeof(entries[0].name), "/");
+    entries[1].in_use = 1U;
+    entries[1].id = 1U;
+    entries[1].pids_current = 1U;
+    entries[1].pids_max = 4U;
+    entries[1].memory_current_bytes = 32768U;
+    entries[1].memory_max_bytes = 262144U;
+    entries[1].oom_kills = 1U;
+    entries[1].cpu_weight = 250U;
+    entries[1].cpu_usage_ns = UINT64_C(12000000);
+    (void)snprintf(entries[1].name, sizeof(entries[1].name), "web");
+    return 2;
+}
+
+static int mock_container_execvp(const char *file, char *const argv[])
+{
+    (void)argv;
+    (void)snprintf(mock_exec_cmd, sizeof(mock_exec_cmd), "%s", file);
+    errno = ENOENT;
+    return -1;
+}
+
+static int test_container_tools(void)
+{
+    char out[1024];
+    int (*orig_geth)(char *, size_t) = tu_gethostname_fn;
+    int (*orig_seth)(const char *, size_t) = tu_sethostname_fn;
+    int (*orig_unsh)(int) = tu_unshare_fn;
+    int (*orig_cgc)(const char *) = tu_cgroup_create_fn;
+    int (*orig_cgd)(const char *) = tu_cgroup_delete_fn;
+    int (*orig_cgs)(const char *, int, uint64_t) = tu_cgroup_set_limit_fn;
+    int (*orig_cga)(const char *, pid_t) = tu_cgroup_attach_fn;
+    int (*orig_cgst)(struct cgroup_stat *, size_t) = tu_cgroup_stat_fn;
+    int (*orig_exec)(const char *, char *const[]) = tu_execvp_fn;
+
+    tu_gethostname_fn = mock_gethostname;
+    tu_sethostname_fn = mock_sethostname;
+    tu_unshare_fn = mock_unshare;
+    tu_cgroup_create_fn = mock_cg_create;
+    tu_cgroup_delete_fn = mock_cg_delete;
+    tu_cgroup_set_limit_fn = mock_cg_set;
+    tu_cgroup_attach_fn = mock_cg_attach;
+    tu_cgroup_stat_fn = mock_cg_stat;
+    tu_execvp_fn = mock_container_execvp;
+
+    /* 1. hostname [-s] [name] */
+    (void)snprintf(mock_host_buf, sizeof(mock_host_buf), "micros.local");
+    char *av_h1[] = {"hostname", NULL};
+    CHECK(run_capture(tu_cmd_hostname, 1, av_h1, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "micros.local\n") == 0);
+
+    char *av_hs[] = {"hostname", "-s", NULL};
+    CHECK(run_capture(tu_cmd_hostname, 2, av_hs, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "micros\n") == 0);
+
+    char *av_hset[] = {"hostname", "box1", NULL};
+    CHECK(tu_cmd_hostname(2, av_hset) == 0 && strcmp(mock_host_buf, "box1") == 0);
+
+    /* 2. unshare -mu --hostname box2 --cgroup web /bin/true */
+    mock_unshare_calls = 0;
+    mock_cg_calls = 0;
+    mock_exec_cmd[0] = '\0';
+    char *av_u[] = {"unshare", "-mu", "--hostname", "box2", "--cgroup", "web", "/bin/true", NULL};
+    CHECK(tu_cmd_unshare(7, av_u) == 127);
+    CHECK(mock_unshare_calls == 1 && mock_unshare_flags == (CLONE_NEWNS | CLONE_NEWUTS));
+    CHECK(strcmp(mock_host_buf, "box2") == 0);
+    CHECK(strcmp(mock_cg_last_name, "web") == 0 && mock_cg_last_pid == 0);
+    CHECK(strcmp(mock_exec_cmd, "/bin/true") == 0);
+
+    /* 3. cgctl create / set / attach / list / stat / delete */
+    mock_cg_calls = 0;
+    char *av_cc[] = {"cgctl", "create", "web", NULL};
+    CHECK(tu_cmd_cgctl(3, av_cc) == 0 && strcmp(mock_cg_last_name, "web") == 0);
+
+    char *av_sm[] = {"cgctl", "set", "web", "memory.max", "256k", NULL};
+    CHECK(tu_cmd_cgctl(5, av_sm) == 0 && mock_cg_last_kind == CGROUP_LIMIT_MEMORY_MAX
+          && mock_cg_last_val == 262144U);
+
+    char *av_sp[] = {"cgctl", "set", "web", "pids.max", "max", NULL};
+    CHECK(tu_cmd_cgctl(5, av_sp) == 0 && mock_cg_last_kind == CGROUP_LIMIT_PIDS_MAX
+          && mock_cg_last_val == 0U);
+
+    char *av_sw[] = {"cgctl", "set", "web", "cpu.weight", "250", NULL};
+    CHECK(tu_cmd_cgctl(5, av_sw) == 0 && mock_cg_last_kind == CGROUP_LIMIT_CPU_WEIGHT
+          && mock_cg_last_val == 250U);
+
+    char *av_at[] = {"cgctl", "attach", "web", "42", NULL};
+    CHECK(tu_cmd_cgctl(4, av_at) == 0 && mock_cg_last_pid == 42);
+
+    char *av_at_bad[] = {"cgctl", "attach", "web", "max", NULL};
+    CHECK(tu_cmd_cgctl(4, av_at_bad) != 0);
+    char *av_at_zero[] = {"cgctl", "attach", "web", "0", NULL};
+    CHECK(tu_cmd_cgctl(4, av_at_zero) != 0);
+
+    char *av_ls[] = {"cgctl", "list", NULL};
+    CHECK(run_capture(tu_cmd_cgctl, 2, av_ls, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "web") != NULL && strstr(out, "256") != NULL && strstr(out, "250") != NULL);
+
+    char *av_bad[] = {"cgctl", "stat", "missing", NULL};
+    CHECK(tu_cmd_cgctl(3, av_bad) != 0);
+
+    char *av_del[] = {"cgctl", "delete", "web", NULL};
+    CHECK(tu_cmd_cgctl(3, av_del) == 0);
+
+    tu_gethostname_fn = orig_geth;
+    tu_sethostname_fn = orig_seth;
+    tu_unshare_fn = orig_unsh;
+    tu_cgroup_create_fn = orig_cgc;
+    tu_cgroup_delete_fn = orig_cgd;
+    tu_cgroup_set_limit_fn = orig_cgs;
+    tu_cgroup_attach_fn = orig_cga;
+    tu_cgroup_stat_fn = orig_cgst;
+    tu_execvp_fn = orig_exec;
+    return 0;
+}
+
 int main(void)
 {
     atexit(cleanup_test_daemon);
@@ -3266,6 +3457,7 @@ int main(void)
     else if (test_mkfs_and_fsck_mfs(dir) != 0) rc = 1;
     else if (test_shutdown_cli(dir) != 0) rc = 1;
     else if (test_swap_tools(dir) != 0) rc = 1;
+    else if (test_container_tools() != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

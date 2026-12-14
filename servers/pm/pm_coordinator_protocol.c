@@ -23,13 +23,13 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 static bool vfs_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_SYNC_SANDBOX;
+        && command <= MICROS_VFS_CONTROL_SYNC_CONTAINER;
 }
 
 static bool vm_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VM_CONTROL_LOAD
-        && command <= MICROS_VM_CONTROL_SYNC_SANDBOX;
+        && command <= MICROS_VM_CONTROL_SYNC_CGROUP;
 }
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
@@ -104,6 +104,12 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
             && (arguments[2] >> 32) == 0U
             && arguments[3] == 0U && arguments[4] == 0U;
     }
+    if (command == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
+        uint32_t op = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
+
+        return op >= MICROS_VFS_CONTAINER_UNSHARE_MNT
+            && op <= MICROS_VFS_CONTAINER_SYNC_CGROUP;
+    }
     if (command == MICROS_VFS_CONTROL_SYNC_CRED) {
         uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xff));
         uint32_t n = (uint32_t)((arguments[0] >> 8) & UINT64_C(0xff));
@@ -171,6 +177,12 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
             && arguments[1] <= UINT32_MAX
             && arguments[2] <= UINT32_MAX
             && arguments[3] == 0 && arguments[4] == 0;
+    }
+    if (command == MICROS_VM_CONTROL_SYNC_CGROUP) {
+        uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
+
+        return sub >= MICROS_VM_CGROUP_SET_LIMIT && sub <= MICROS_VM_CGROUP_RESET
+            && arguments[3] == 0U && arguments[4] == 0U;
     }
     if (arguments[0] == 0 || arguments[1] == 0) {
         return false;
@@ -336,6 +348,10 @@ static bool vfs_success_output_is_valid(
         return (result->output[0] == 0U || endpoint_word_is_valid(result->output[0]))
             && outputs_are_zero(result->output, 1);
     }
+    if (command == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
+        return result->output[0] < MICROS_MNT_NS_CAPACITY
+            && outputs_are_zero(result->output, 1);
+    }
     if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
         return (result->output[1] & ~MICROS_VFS_BG_JOB_FLAGS_MASK) == 0
             && (result->output[0] != 0 || result->output[1] == 0)
@@ -386,6 +402,9 @@ static bool vm_success_output_is_valid(
     ) {
         return result->output[0] != 0 && result->output[1] != 0
             && outputs_are_zero(result->output, 2);
+    }
+    if (command == MICROS_VM_CONTROL_SYNC_CGROUP) {
+        return result->output[3] == 0U;
     }
     return outputs_are_zero(result->output, 0);
 }

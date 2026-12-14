@@ -38,11 +38,20 @@ enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
         const struct micros_pm_wait_outcome *outcome = &outcomes->entries[index];
         micros_runtime_result_t status;
 
+        uint64_t vis_pid = pm_container_visible_pid(
+            coordinator->table, outcome->parent.slot, outcome->child.slot
+        );
+        uint8_t reaped_cg = coordinator->table->container[outcome->child.slot].cgroup_id;
+        uint8_t reaped_uts = coordinator->table->container[outcome->child.slot].uts_ns;
+
+        if (vis_pid == 0U) {
+            vis_pid = outcome->child_pid;
+        }
         if (
             outcome->action != MICROS_PM_WAIT_ACTION_REPLY || outcome->reply_token == 0
             || outcome->result != MICROS_PM_RESULT_OK || outcome->child_pid == 0
             || micros_pm_build_result(
-                MICROS_PM_MESSAGE_WAIT, outcome->result, outcome->child_pid,
+                MICROS_PM_MESSAGE_WAIT, outcome->result, vis_pid,
                 outcome->exit_kind, outcome->exit_code, &message
             ) != MICROS_PM_MODEL_OK
         ) {
@@ -97,6 +106,24 @@ enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
             ) != MICROS_PM_MODEL_OK) {
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }
+            if (status == MICROS_SYSCALL_ABI_OK && reaped_cg != 0U) {
+                enum micros_pm_coordinator_error cg_err = pm_container_sync_cgroup_vfs(
+                    coordinator, backend, context, reaped_cg
+                );
+                if (cg_err != MICROS_PM_COORDINATOR_OK) {
+                    return cg_err;
+                }
+            }
+            if (status == MICROS_SYSCALL_ABI_OK && reaped_uts != 0U
+                && reaped_uts < MICROS_UTS_NS_CAPACITY
+                && coordinator->table->uts_ns[reaped_uts].refcount == 0U) {
+                enum micros_pm_coordinator_error uts_err = pm_container_sync_uts_vfs(
+                    coordinator, backend, context, reaped_uts
+                );
+                if (uts_err != MICROS_PM_COORDINATOR_OK) {
+                    return uts_err;
+                }
+            }
         }
     }
     return MICROS_PM_COORDINATOR_OK;
@@ -134,7 +161,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
         );
     }
     if (micros_pm_wait_begin(
-        coordinator->table, caller, request.child_pid, request.flags,
+        coordinator->table, caller,
+        pm_container_resolve_wait_selector(
+            coordinator->table, caller.slot, request.child_pid, request.flags
+        ),
+        request.flags,
         request.reply_token, &outcome
     ) != MICROS_PM_MODEL_OK) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
@@ -167,10 +198,20 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
         || outcome.exit_kind == MICROS_PM_EXIT_STOPPED
         || outcome.exit_kind == MICROS_PM_EXIT_CONTINUED
     ) {
+        uint64_t vis_pid = outcome.child_pid;
+
+        if (vis_pid != 0U) {
+            uint64_t mapped = pm_container_visible_pid(
+                coordinator->table, caller.slot, outcome.child.slot
+            );
+            if (mapped != 0U) {
+                vis_pid = mapped;
+            }
+        }
         coordinator->table->ext[caller.slot].wait_rusage_grant = 0;
         error = pm_coordinator_reply_response(
             request.type, outcome.reply_token, outcome.result,
-            outcome.child_pid, outcome.exit_kind, outcome.exit_code, response
+            vis_pid, outcome.exit_kind, outcome.exit_code, response
         );
         if (error == MICROS_PM_COORDINATOR_OK) {
             pm_coordinator_attach_waitid_info(&outcome, &response->message);

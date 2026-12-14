@@ -218,6 +218,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
     if (
         capacity_error == MICROS_PM_MODEL_ERROR_CAPACITY
         || !pm_signal_can_fork(coordinator->table, parent.slot)
+        || !pm_container_can_fork(coordinator->table, parent.slot)
     ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_FORK, request.reply_token, MICROS_PM_RESULT_NO_SPACE, 0,
@@ -287,7 +288,9 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
     pm_common_zero_bytes(&prepared, sizeof(prepared));
     status = backend->prepare_fork(
         backend_context, reservation_token, child_load_token, child_mapping_generation,
-        parent_endpoint, child_pid, &prepared
+        parent_endpoint,
+        pm_container_predict_child_ns_pid(coordinator->table, parent.slot, child_pid),
+        &prepared
     );
     if (status == MICROS_SYSCALL_ABI_CAPACITY || status == MICROS_SYSCALL_ABI_STATE) {
         rejection = status == MICROS_SYSCALL_ABI_CAPACITY
@@ -366,7 +369,23 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
         }
     }
 
-    /* Phase 6 (Non-failing commit): Activate child, commit VM load, publish PM record. */
+    /* Phase 6 (Non-failing commit): Sync container VFS view, activate child, commit VM load, publish PM record. */
+    uint8_t child_mnt_ns = coordinator->table->container[parent.slot].mnt_ns;
+    {
+        const struct micros_pm_container_proc *pcp = &coordinator->table->container[parent.slot];
+        uint8_t child_pns = pcp->pending_pid_ns != 0U ? pcp->pending_pid_ns : pcp->pid_ns;
+        uint64_t child_ns_pid = pm_container_predict_child_ns_pid(
+            coordinator->table, parent.slot, child_pid
+        );
+
+        if (pm_container_sync_proc_before_activate(
+                coordinator, backend, backend_context,
+                child_endpoint, child_pid, child_ns_pid,
+                pcp->uts_ns, child_pns, pcp->cgroup_id, false, &child_mnt_ns
+            ) != MICROS_PM_COORDINATOR_OK) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+    }
     if (
         backend->activate(
             backend_context, reservation_token, child_load_token,
@@ -395,18 +414,25 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
+    coordinator->table->container[child_handle.slot].mnt_ns = child_mnt_ns;
+    if (
+        pm_container_sync_child_peers(
+            coordinator, backend, backend_context, child_handle.slot, false
+        ) != MICROS_PM_COORDINATOR_OK
+    ) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
     {
-        int8_t child_nice = coordinator->table->records[child_handle.slot].nice_value;
-        if (child_nice != 0 && backend->set_priority != NULL) {
-            (void)backend->set_priority(
-                backend_context,
-                child_endpoint,
-                micros_pm_nice_to_kernel_priority(child_nice)
-            );
+        uint8_t child_prio = pm_container_effective_priority(
+            coordinator->table, child_handle.slot
+        );
+        if (child_prio != MICROS_APPLICATION_SCHEDULER_PRIORITY && backend->set_priority != NULL) {
+            (void)backend->set_priority(backend_context, child_endpoint, child_prio);
         }
     }
     return pm_coordinator_reply_response(
-        MICROS_PM_MESSAGE_FORK, request.reply_token, MICROS_PM_RESULT_OK, child_pid,
+        MICROS_PM_MESSAGE_FORK, request.reply_token, MICROS_PM_RESULT_OK,
+        pm_container_visible_pid(coordinator->table, parent.slot, child_handle.slot),
         MICROS_PM_EXIT_NONE, 0, response
     );
 }

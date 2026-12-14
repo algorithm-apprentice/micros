@@ -483,6 +483,15 @@ static bool materialize_page(
                 return false;
             }
             if (store->phys_blocks[block_idx].ref_count > 1) {
+                uint8_t cg = store->processes[slot].cgroup_id;
+                if (cg < MICROS_CGROUP_CAPACITY && store->cgroup_pages_max[cg] != 0U
+                    && store->cgroup_pages_used[cg] > store->cgroup_pages_max[cg]) {
+                    if (oom_out != NULL) {
+                        ++store->cgroup_oom_kills[cg];
+                        *oom_out = true;
+                    }
+                    return false;
+                }
                 ensure_reclaim_budget(store, backend, context, slot, page_va, need_frames, 1U);
                 if (micros_vm_block_free_count(store) == 0 || !backend->alloc_frame(context, &target_pa)) {
                     if (oom_out != NULL) {
@@ -562,6 +571,15 @@ static bool materialize_page(
     }
 
     if (reg != MICROS_VM_NODE_NONE && store->regions[reg].shared_object != MICROS_VM_NODE_NONE) {
+        uint8_t cg = store->processes[slot].cgroup_id;
+        if (cg < MICROS_CGROUP_CAPACITY && store->cgroup_pages_max[cg] != 0U
+            && store->cgroup_pages_used[cg] >= store->cgroup_pages_max[cg]) {
+            if (oom_out != NULL) {
+                ++store->cgroup_oom_kills[cg];
+                *oom_out = true;
+            }
+            return false;
+        }
         uint16_t obj_id = store->regions[reg].shared_object;
         uint32_t page_idx = store->regions[reg].object_page_offset
             + (uint32_t)((page_va - store->regions[reg].base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
@@ -675,6 +693,17 @@ static bool materialize_page(
         return true;
     }
 
+    {
+        uint8_t cg = store->processes[slot].cgroup_id;
+        if (cg < MICROS_CGROUP_CAPACITY && store->cgroup_pages_max[cg] != 0U
+            && store->cgroup_pages_used[cg] >= store->cgroup_pages_max[cg]) {
+            if (oom_out != NULL) {
+                ++store->cgroup_oom_kills[cg];
+                *oom_out = true;
+            }
+            return false;
+        }
+    }
     ensure_reclaim_budget(store, backend, context, slot, page_va, need_frames, 1U);
     if (micros_vm_page_free_count(store) == 0 || micros_vm_block_free_count(store) == 0) {
         if (oom_out != NULL) {
@@ -1419,6 +1448,14 @@ static enum micros_vm_user_result handle_populate_page(
             return MICROS_VM_USER_RESULT_STATE;
         }
         return MICROS_VM_USER_RESULT_OK;
+    }
+
+    {
+        uint8_t cg = store->processes[slot].cgroup_id;
+        if (cg < MICROS_CGROUP_CAPACITY && store->cgroup_pages_max[cg] != 0U
+            && store->cgroup_pages_used[cg] >= store->cgroup_pages_max[cg]) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
     }
 
     if (obj_id != MICROS_VM_NODE_NONE) {
@@ -2460,6 +2497,7 @@ static bool release_process_dynamic_state(
         store->processes[process_slot].rlim_data_bytes = UINT64_MAX;
         store->processes[process_slot].sandbox_flags = 0U;
         store->processes[process_slot].sandbox_promises = 0U;
+        store->processes[process_slot].cgroup_id = 0U;
     }
     return true;
 }
@@ -2572,6 +2610,7 @@ bool micros_vm_dynamic_clone_fork(
         store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
         store->processes[child_slot].sandbox_flags = parent->sandbox_flags;
         store->processes[child_slot].sandbox_promises = parent->sandbox_promises;
+        store->processes[child_slot].cgroup_id = parent->cgroup_id;
         *result_out = MICROS_VM_CONTROL_RESULT_OK;
         return true;
     }
@@ -2579,7 +2618,11 @@ bool micros_vm_dynamic_clone_fork(
         ensure_reclaim_budget(store, backend, context, parent_slot, 0U, table_count, 0U);
     }
     if (
-        parent->region_count > micros_vm_region_free_count(store)
+        (parent->cgroup_id < MICROS_CGROUP_CAPACITY
+            && store->cgroup_pages_max[parent->cgroup_id] != 0U
+            && (uint64_t)store->cgroup_pages_used[parent->cgroup_id] + (uint64_t)needed_pages
+                > (uint64_t)store->cgroup_pages_max[parent->cgroup_id])
+        || parent->region_count > micros_vm_region_free_count(store)
         || needed_pages > micros_vm_page_free_count(store)
         || table_count > micros_vm_table_free_count(store)
         || table_count > MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2
@@ -2693,7 +2736,9 @@ bool micros_vm_dynamic_clone_fork(
         return false;
     }
 
-    /* 2. Share every resident, hidden, and swapped dynamic page. */
+    /* 2. Share every resident, hidden, and swapped dynamic page.
+     * Set child's cgroup_id up front so page inserts charge the inherited cgroup. */
+    store->processes[child_slot].cgroup_id = parent->cgroup_id;
     cur = micros_vm_page_lower_bound(store, parent_slot, MICROS_VM_DYNAMIC_BASE);
     while (cur != MICROS_VM_NODE_NONE) {
         uint16_t next = micros_vm_page_next(store, cur);
@@ -2816,5 +2861,89 @@ bool micros_vm_dynamic_set_sandbox(
     }
     store->processes[process_slot].sandbox_flags = sandbox_flags;
     store->processes[process_slot].sandbox_promises = sandbox_promises;
+    return true;
+}
+
+bool micros_vm_dynamic_cgroup_set_limit(
+    struct micros_vm_region_store *store,
+    uint8_t cgroup_id,
+    uint32_t memory_max_pages
+)
+{
+    if (store == NULL || cgroup_id >= MICROS_CGROUP_CAPACITY) {
+        return false;
+    }
+    store->cgroup_pages_max[cgroup_id] = memory_max_pages;
+    return true;
+}
+
+bool micros_vm_dynamic_cgroup_attach(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint8_t new_cgroup_id
+)
+{
+    if (
+        store == NULL
+        || process_slot >= MICROS_PROCESS_CAPACITY
+        || new_cgroup_id >= MICROS_CGROUP_CAPACITY
+    ) {
+        return false;
+    }
+    uint8_t old_cg = store->processes[process_slot].cgroup_id;
+    if (old_cg == new_cgroup_id) {
+        return true;
+    }
+    uint32_t pages = store->processes[process_slot].mapped_page_count
+        + store->processes[process_slot].hidden_page_count
+        + store->processes[process_slot].swapped_page_count;
+    if (old_cg < MICROS_CGROUP_CAPACITY) {
+        if (store->cgroup_pages_used[old_cg] >= pages) {
+            store->cgroup_pages_used[old_cg] -= pages;
+        } else {
+            store->cgroup_pages_used[old_cg] = 0U;
+        }
+    }
+    store->processes[process_slot].cgroup_id = new_cgroup_id;
+    store->cgroup_pages_used[new_cgroup_id] += pages;
+    return true;
+}
+
+bool micros_vm_dynamic_cgroup_query(
+    const struct micros_vm_region_store *store,
+    uint8_t cgroup_id,
+    uint32_t *pages_used_out,
+    uint32_t *pages_max_out,
+    uint32_t *oom_kills_out
+)
+{
+    if (store == NULL || cgroup_id >= MICROS_CGROUP_CAPACITY) {
+        return false;
+    }
+    if (pages_used_out != NULL) {
+        *pages_used_out = store->cgroup_pages_used[cgroup_id];
+    }
+    if (pages_max_out != NULL) {
+        *pages_max_out = store->cgroup_pages_max[cgroup_id];
+    }
+    if (oom_kills_out != NULL) {
+        *oom_kills_out = store->cgroup_oom_kills[cgroup_id];
+    }
+    return true;
+}
+
+bool micros_vm_dynamic_cgroup_reset(
+    struct micros_vm_region_store *store,
+    uint8_t cgroup_id
+)
+{
+    if (store == NULL || cgroup_id == 0U || cgroup_id >= MICROS_CGROUP_CAPACITY) {
+        return false;
+    }
+    if (store->cgroup_pages_used[cgroup_id] != 0U) {
+        return false;
+    }
+    store->cgroup_pages_max[cgroup_id] = 0U;
+    store->cgroup_oom_kills[cgroup_id] = 0U;
     return true;
 }

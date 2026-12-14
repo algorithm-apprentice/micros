@@ -843,7 +843,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         case MICROS_VFS_OBJECT_CHARDEV: {
             struct micros_vfs_result_action meta = {0};
 
-            vfs_virtual_fstat(state, open_file, io, &meta);
+            vfs_virtual_fstat(state, process_slot, open_file, io, &meta);
             target_mode = meta.mode;
             target_uid = meta.uid;
             target_gid = meta.gid;

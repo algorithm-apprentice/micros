@@ -157,6 +157,16 @@ enum micros_vm_service_error vm_service_release(
             service->state, backend, backend_context, request, result
         );
     }
+    if (request->command == MICROS_VM_CONTROL_SYNC_CGROUP) {
+        uint32_t sub_op = (uint32_t)(request->arguments[0] & UINT64_C(0xffffffff));
+        micros_endpoint_t ep = (micros_endpoint_t)(request->arguments[0] >> 32);
+
+        return backend->sync_cgroup(
+            backend_context, sub_op, ep,
+            request->arguments[1], request->arguments[2],
+            result, outputs
+        );
+    }
     if (request->command == MICROS_VM_CONTROL_SYNC_RLIMIT
         || request->command == MICROS_VM_CONTROL_SYNC_SANDBOX) {
         micros_endpoint_t ep = (micros_endpoint_t)request->arguments[0];

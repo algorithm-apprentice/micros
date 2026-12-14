@@ -168,7 +168,7 @@ struct micros_pm_wait_outcome {
 };
 
 enum {
-    MICROS_PM_WAIT_OUTCOME_CAPACITY = 2,
+    MICROS_PM_WAIT_OUTCOME_CAPACITY = 3,
 };
 
 struct micros_pm_wait_outcomes {
@@ -366,6 +366,7 @@ _Static_assert(
     "PM process ext sidecar must have zero unnamed padding"
 );
 
+#include "micros/container.h"
 #include "micros/sandbox.h"
 
 struct micros_pm_sandbox_state {
@@ -375,9 +376,67 @@ struct micros_pm_sandbox_state {
     uint32_t reserved;
 };
 
+struct micros_pm_uts_ns {
+    uint8_t in_use;
+    uint8_t refcount;
+    uint8_t hostname_len;
+    uint8_t reserved;
+    char hostname[MICROS_UTS_HOSTNAME_MAX];
+};
+
+struct micros_pm_pid_ns {
+    uint8_t in_use;
+    uint8_t refcount;
+    uint8_t init_exited;
+    uint8_t reserved0;
+    uint32_t reserved1;
+    uint64_t last_ns_pid;
+    struct micros_pm_process_handle init_process;
+};
+
+struct micros_pm_cgroup {
+    uint8_t in_use;
+    uint8_t id;
+    uint16_t reserved0;
+    uint32_t pids_current;
+    uint32_t pids_max;
+    uint32_t pids_events;
+    uint32_t cpu_weight;
+    uint32_t reserved1;
+    uint64_t memory_max_bytes;
+    uint64_t cpu_usage_ns;
+    char name[MICROS_CGROUP_NAME_MAX];
+};
+
+struct micros_pm_container_proc {
+    uint64_t ns_pid;
+    uint8_t uts_ns;
+    uint8_t pid_ns;
+    uint8_t pending_pid_ns;
+    uint8_t mnt_ns;
+    uint8_t cgroup_id;
+    uint8_t reserved[3];
+};
+
 _Static_assert(
     sizeof(struct micros_pm_sandbox_state) == 16,
     "PM sandbox state must have zero unnamed padding"
+);
+_Static_assert(
+    sizeof(struct micros_pm_uts_ns) == 68,
+    "PM uts_ns must have zero unnamed padding"
+);
+_Static_assert(
+    sizeof(struct micros_pm_pid_ns) == 24,
+    "PM pid_ns must have zero unnamed padding"
+);
+_Static_assert(
+    sizeof(struct micros_pm_cgroup) == 72,
+    "PM cgroup must have zero unnamed padding"
+);
+_Static_assert(
+    sizeof(struct micros_pm_container_proc) == 16,
+    "PM container_proc must have zero unnamed padding"
 );
 
 struct micros_pm_table {
@@ -411,6 +470,14 @@ struct micros_pm_table {
     uint64_t timer_sival[MICROS_PM_TIMER_CAPACITY];
     struct micros_pm_sandbox_state
         sandbox[MICROS_PM_PROCESS_CAPACITY];
+    struct micros_pm_uts_ns
+        uts_ns[MICROS_UTS_NS_CAPACITY];
+    struct micros_pm_pid_ns
+        pid_ns[MICROS_PID_NS_CAPACITY];
+    struct micros_pm_cgroup
+        cgroups[MICROS_CGROUP_CAPACITY];
+    struct micros_pm_container_proc
+        container[MICROS_PM_PROCESS_CAPACITY];
 };
 
 _Static_assert(
@@ -418,7 +485,7 @@ _Static_assert(
     "PM process record must remain compact with zero unnamed padding"
 );
 _Static_assert(
-    sizeof(struct micros_pm_table) == 49632,
+    sizeof(struct micros_pm_table) == 51968,
     "PM table size changed unexpectedly"
 );
 
@@ -443,8 +510,23 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
     uint32_t *record_count
 );
 
+enum micros_pm_model_error micros_pm_process_snapshot_build_for_caller(
+    const struct micros_pm_table *table,
+    uint16_t viewer_slot,
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
+    uint32_t *record_count
+);
+
 enum micros_pm_model_error micros_pm_system_snapshot_build(
     const struct micros_pm_table *table,
+    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
+    uint32_t *record_count
+);
+
+enum micros_pm_model_error micros_pm_system_snapshot_build_for_caller(
+    const struct micros_pm_table *table,
+    uint16_t viewer_slot,
     const struct micros_kernel_system_snapshot *kernel_snapshot,
     uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
     uint32_t *record_count

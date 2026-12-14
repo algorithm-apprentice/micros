@@ -52,10 +52,18 @@ static bool application_client_pm_result_is_valid(
             return false;
         }
     } else if (
-        request_type == MICROS_PM_MESSAGE_SPAWN
-        || request_type == MICROS_PM_MESSAGE_GETPGID
-        || request_type == MICROS_PM_MESSAGE_SETSID
+        request_type == MICROS_PM_MESSAGE_GETPGID
         || request_type == MICROS_PM_MESSAGE_GETSID
+    ) {
+        if (
+            candidate.exit_kind != MICROS_PM_EXIT_NONE
+            || candidate.exit_code != 0
+        ) {
+            return false;
+        }
+    } else if (
+        request_type == MICROS_PM_MESSAGE_SPAWN
+        || request_type == MICROS_PM_MESSAGE_SETSID
         || request_type == MICROS_PM_MESSAGE_TCGETPGRP
     ) {
         if (
@@ -2743,4 +2751,321 @@ enum micros_application_client_error micros_application_pm_sandbox(
         }
     }
     return MICROS_APPLICATION_CLIENT_OK;
+}
+
+static enum micros_application_client_error application_client_container_call(
+    uint32_t sub_op,
+    uint32_t arg0,
+    uint32_t arg1,
+    uint64_t val0,
+    uint64_t val1,
+    uint64_t *w0_out,
+    uint64_t *w1_out,
+    uint64_t *w2_out,
+    struct micros_application_pm_result *result
+)
+{
+    struct micros_ipc_message message;
+    enum micros_application_client_error error;
+    int32_t service_result;
+
+    if (result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_CONTAINER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], sub_op);
+    application_client_write_u32(&message.payload[8], arg0);
+    application_client_write_u32(&message.payload[12], arg1);
+    application_client_write_u64(&message.payload[16], val0);
+    application_client_write_u64(&message.payload[24], val1);
+    error = application_client_pm_call(&message);
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    service_result = (int32_t)application_client_payload_read_u32(&message, 8);
+    if (
+        message.source != micros_application_pm_endpoint
+        || message.type != MICROS_PM_MESSAGE_RESULT
+        || message.reply_token != 0
+        || application_client_payload_read_u32(&message, 0) != MICROS_PM_PROTOCOL_VERSION
+        || application_client_payload_read_u32(&message, 4) != MICROS_PM_MESSAGE_CONTAINER
+        || service_result > MICROS_PM_RESULT_OK
+        || service_result < MICROS_PM_RESULT_SANDBOX
+        || application_client_payload_read_u32(&message, 12) != 0
+        || !application_client_bytes_zero(&message.payload[40], 8)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    application_client_clear(result, sizeof(*result));
+    result->result = (enum micros_pm_result)service_result;
+    if (service_result == MICROS_PM_RESULT_OK) {
+        if (w0_out != NULL) {
+            *w0_out = application_client_payload_read_u64(&message, 16);
+        }
+        if (w1_out != NULL) {
+            *w1_out = application_client_payload_read_u64(&message, 24);
+        }
+        if (w2_out != NULL) {
+            *w2_out = application_client_payload_read_u64(&message, 32);
+        }
+    }
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+static enum micros_application_client_error application_client_container_grant_call(
+    uint32_t sub_op,
+    void *buf,
+    size_t len,
+    uint32_t perm,
+    uint64_t val0,
+    uint64_t *w0_out,
+    uint64_t *w1_out,
+    uint64_t *w2_out,
+    struct micros_application_pm_result *result
+)
+{
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    enum micros_application_client_error error;
+    bool revoked;
+
+    if (buf == NULL || len == 0U || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    if (
+        micros_runtime_grant_create(
+            micros_application_pm_endpoint, (uintptr_t)buf, len, perm, &grant
+        ) != MICROS_SYSCALL_ABI_OK
+        || grant == MICROS_GRANT_NONE
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+    }
+    application_client_pin_buffer((uintptr_t)buf, len, perm);
+    error = application_client_container_call(
+        sub_op, grant, (uint32_t)len, val0, 0U, w0_out, w1_out, w2_out, result
+    );
+    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    return revoked ? MICROS_APPLICATION_CLIENT_OK : MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+}
+
+enum micros_application_client_error micros_application_container_unshare(
+    uint32_t clone_flags,
+    struct micros_application_pm_result *result
+)
+{
+    if (clone_flags == 0U || (clone_flags & ~MICROS_CLONE_DEFINED_MASK) != 0U) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return application_client_container_call(
+        MICROS_PM_CONTAINER_UNSHARE, clone_flags, 0U, 0U, 0U, NULL, NULL, NULL, result
+    );
+}
+
+enum micros_application_client_error micros_application_container_setns(
+    uint32_t nstype,
+    uint32_t ns_id,
+    struct micros_application_pm_result *result
+)
+{
+    if ((nstype != MICROS_CLONE_NEWNS && nstype != MICROS_CLONE_NEWUTS
+         && nstype != MICROS_CLONE_NEWPID)
+        || ns_id >= MICROS_UTS_NS_CAPACITY) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return application_client_container_call(
+        MICROS_PM_CONTAINER_SETNS, nstype, ns_id, 0U, 0U, NULL, NULL, NULL, result
+    );
+}
+
+enum micros_application_client_error micros_application_container_get_info(
+    struct micros_application_container_info *info_out,
+    char *hostname_out,
+    size_t hostname_cap,
+    struct micros_application_pm_result *result
+)
+{
+    uint64_t w0 = 0U, w1 = 0U, w2 = 0U;
+    enum micros_application_client_error error;
+    char hbuf[MICROS_UTS_HOSTNAME_MAX];
+
+    if (result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    if (hostname_out != NULL && hostname_cap > 0U) {
+        application_client_clear(hbuf, sizeof(hbuf));
+        error = application_client_container_grant_call(
+            MICROS_PM_CONTAINER_GET_INFO, hbuf, sizeof(hbuf),
+            MICROS_GRANT_PERMISSION_WRITE, 0U, &w0, &w1, &w2, result
+        );
+        if (error == MICROS_APPLICATION_CLIENT_OK && result->result == MICROS_PM_RESULT_OK) {
+            size_t i = 0U;
+            while (i + 1U < hostname_cap && i < sizeof(hbuf) - 1U && hbuf[i] != '\0') {
+                hostname_out[i] = hbuf[i];
+                ++i;
+            }
+            hostname_out[i] = '\0';
+        }
+    } else {
+        error = application_client_container_call(
+            MICROS_PM_CONTAINER_GET_INFO, 0U, 0U, 0U, 0U, &w0, &w1, &w2, result
+        );
+    }
+    if (error == MICROS_APPLICATION_CLIENT_OK && result->result == MICROS_PM_RESULT_OK
+        && info_out != NULL) {
+        application_client_clear(info_out, sizeof(*info_out));
+        info_out->ns_pid = w0;
+        info_out->ns_ppid = w1;
+        info_out->uts_ns = (uint8_t)(w2 & UINT64_C(0xff));
+        info_out->pid_ns = (uint8_t)((w2 >> 8) & UINT64_C(0xff));
+        info_out->mnt_ns = (uint8_t)((w2 >> 16) & UINT64_C(0xff));
+        info_out->cgroup_id = (uint8_t)((w2 >> 24) & UINT64_C(0xff));
+        info_out->pending_pid_ns = (uint8_t)((w2 >> 32) & UINT64_C(0xff));
+        info_out->hostname_len = (uint8_t)((w2 >> 40) & UINT64_C(0xff));
+    }
+    return error;
+}
+
+enum micros_application_client_error micros_application_container_sethostname(
+    const char *name,
+    size_t len,
+    struct micros_application_pm_result *result
+)
+{
+    char hbuf[MICROS_UTS_HOSTNAME_MAX];
+
+    if (name == NULL || len == 0U || len >= sizeof(hbuf) || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(hbuf, sizeof(hbuf));
+    for (size_t i = 0U; i < len; ++i) {
+        hbuf[i] = name[i];
+    }
+    return application_client_container_grant_call(
+        MICROS_PM_CONTAINER_SETHOSTNAME, hbuf, len,
+        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+    );
+}
+
+enum micros_application_client_error micros_application_container_cgroup_create(
+    const char *name,
+    struct micros_application_pm_result *result
+)
+{
+    char nbuf[MICROS_CGROUP_NAME_MAX];
+    size_t len;
+
+    if (name == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    len = application_client_cstr_len(name, sizeof(nbuf));
+    if (len == 0U || len >= sizeof(nbuf)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(nbuf, sizeof(nbuf));
+    for (size_t i = 0U; i < len; ++i) {
+        nbuf[i] = name[i];
+    }
+    return application_client_container_grant_call(
+        MICROS_PM_CONTAINER_CGROUP_CREATE, nbuf, len,
+        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+    );
+}
+
+enum micros_application_client_error micros_application_container_cgroup_delete(
+    const char *name,
+    struct micros_application_pm_result *result
+)
+{
+    char nbuf[MICROS_CGROUP_NAME_MAX];
+    size_t len;
+
+    if (name == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    len = application_client_cstr_len(name, sizeof(nbuf));
+    if (len == 0U || len >= sizeof(nbuf)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(nbuf, sizeof(nbuf));
+    for (size_t i = 0U; i < len; ++i) {
+        nbuf[i] = name[i];
+    }
+    return application_client_container_grant_call(
+        MICROS_PM_CONTAINER_CGROUP_DELETE, nbuf, len,
+        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+    );
+}
+
+enum micros_application_client_error micros_application_container_cgroup_set_limit(
+    const char *name,
+    uint32_t limit_kind,
+    uint64_t value,
+    struct micros_application_pm_result *result
+)
+{
+    struct micros_cgroup_limit_wire wire;
+    size_t len;
+
+    if (name == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    len = application_client_cstr_len(name, sizeof(wire.name));
+    if (len == 0U || len >= sizeof(wire.name)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&wire, sizeof(wire));
+    for (size_t i = 0U; i < len; ++i) {
+        wire.name[i] = name[i];
+    }
+    wire.limit_kind = limit_kind;
+    wire.value = value;
+    return application_client_container_grant_call(
+        MICROS_PM_CONTAINER_CGROUP_SET_LIMIT, &wire, sizeof(wire),
+        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+    );
+}
+
+enum micros_application_client_error micros_application_container_cgroup_attach(
+    const char *name,
+    uint64_t pid,
+    struct micros_application_pm_result *result
+)
+{
+    char nbuf[MICROS_CGROUP_NAME_MAX];
+    size_t len;
+
+    if (name == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    len = application_client_cstr_len(name, sizeof(nbuf));
+    if (len == 0U || len >= sizeof(nbuf)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(nbuf, sizeof(nbuf));
+    for (size_t i = 0U; i < len; ++i) {
+        nbuf[i] = name[i];
+    }
+    return application_client_container_grant_call(
+        MICROS_PM_CONTAINER_CGROUP_ATTACH, nbuf, len,
+        MICROS_GRANT_PERMISSION_READ, pid, NULL, NULL, NULL, result
+    );
+}
+
+enum micros_application_client_error micros_application_container_cgroup_query(
+    struct micros_cgroup_snapshot *snapshot_out,
+    struct micros_application_pm_result *result
+)
+{
+    if (snapshot_out == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(snapshot_out, sizeof(*snapshot_out));
+    return application_client_container_grant_call(
+        MICROS_PM_CONTAINER_CGROUP_QUERY, snapshot_out, sizeof(*snapshot_out),
+        MICROS_GRANT_PERMISSION_WRITE, 0U, NULL, NULL, NULL, result
+    );
 }

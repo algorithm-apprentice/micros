@@ -126,6 +126,7 @@ enum micros_pm_model_error micros_pm_spawn_rollback_begin(
             &committed
         );
         pm_common_release_record(record);
+        pm_container_rollback_slot(table, child);
         pm_common_zero_bytes(&table->ext[child.slot], sizeof(table->ext[child.slot]));
         pm_common_zero_bytes(&table->sandbox[child.slot], sizeof(table->sandbox[child.slot]));
         pm_common_zero_bytes(&table->spawning, sizeof(table->spawning));
@@ -239,6 +240,7 @@ enum micros_pm_model_error micros_pm_spawn_rollback_ack(
             &committed
         );
         pm_common_release_record(record);
+        pm_container_rollback_slot(table, child);
         pm_common_zero_bytes(&table->ext[child.slot], sizeof(table->ext[child.slot]));
         pm_common_zero_bytes(&table->sandbox[child.slot], sizeof(table->sandbox[child.slot]));
         pm_common_zero_bytes(&table->spawning, sizeof(table->spawning));

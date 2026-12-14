@@ -18,6 +18,10 @@ struct coordinator_exit_transaction {
     uint64_t mapping_generation;
     struct micros_pm_process_handle former_tracer;
     uint32_t core_signal;
+    uint8_t exited_pid_ns;
+    uint8_t exited_cgroup_id;
+    bool was_ns_init;
+    uint64_t cpu_usage_ns;
 };
 
 static void capture_exit_job_context(struct coordinator_exit_transaction *exit)
@@ -26,6 +30,11 @@ static void capture_exit_job_context(struct coordinator_exit_transaction *exit)
     const struct micros_pm_process_record *rec = &table->records[exit->process.slot];
     uint64_t mask = 0;
 
+    exit->exited_pid_ns = table->container[exit->process.slot].pid_ns;
+    exit->exited_cgroup_id = table->container[exit->process.slot].cgroup_id;
+    exit->was_ns_init = pm_container_is_ns_init(table, exit->process.slot);
+    exit->cpu_usage_ns = table->ext[exit->process.slot].self_rusage.utime_ns
+        + table->ext[exit->process.slot].self_rusage.stime_ns;
     exit->pgid = rec->pgid;
     exit->sid = rec->sid;
     exit->had_ctty = rec->has_ctty;
@@ -175,6 +184,13 @@ static enum micros_pm_coordinator_error run_stopped_exit(
         exit->coordinator, exit->backend, exit->context,
         exit->pid, exit->pgid, exit->sid, exit->had_ctty,
         exit->self_was_orphaned, exit->child_slot_mask
+    );
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
+    error = pm_container_on_process_exit(
+        exit->coordinator, exit->backend, exit->context,
+        exit->exited_pid_ns, exit->was_ns_init, exit->exited_cgroup_id, exit->cpu_usage_ns
     );
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;

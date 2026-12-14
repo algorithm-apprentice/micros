@@ -408,6 +408,11 @@ enum micros_vfs_core_error vfs_process_exit(
             io,
             &debt
         ) != MICROS_VFS_CORE_OK
+        || vfs_container_release_process(
+            state,
+            process_slot,
+            io
+        ) != MICROS_VFS_CORE_OK
         || vfs_state_names_process(
             state,
             request->child_endpoint

@@ -1046,6 +1046,97 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_sync_sandbox(
     return MICROS_VM_SERVICE_OK;
 }
 
+enum micros_vm_service_error micros_vm_dynamic_runtime_sync_cgroup(
+    struct micros_vm_service *service,
+    uint32_t sub_op,
+    micros_endpoint_t target_endpoint,
+    uint64_t arg1,
+    uint64_t arg2,
+    enum micros_vm_control_result *result_out,
+    uint64_t outputs[4]
+)
+{
+    if (result_out == NULL || outputs == NULL) {
+        return MICROS_VM_SERVICE_ERROR_ARGUMENT;
+    }
+    if (service == NULL) {
+        *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    switch (sub_op) {
+    case MICROS_VM_CGROUP_SET_LIMIT:
+        if (arg1 >= MICROS_CGROUP_CAPACITY || arg2 > UINT32_MAX) {
+            *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
+            return MICROS_VM_SERVICE_OK;
+        }
+        *result_out = micros_vm_dynamic_cgroup_set_limit(
+            &vm_region_store, (uint8_t)arg1, (uint32_t)arg2
+        ) ? MICROS_VM_CONTROL_RESULT_OK : MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    case MICROS_VM_CGROUP_ATTACH: {
+        size_t slot;
+        const struct micros_vm_mapping_record *record;
+
+        if (
+            target_endpoint == MICROS_ENDPOINT_NONE
+            || target_endpoint == MICROS_ENDPOINT_ANY
+            || arg1 >= MICROS_CGROUP_CAPACITY
+            || arg2 != 0U
+        ) {
+            *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
+            return MICROS_VM_SERVICE_OK;
+        }
+        slot = application_slot(target_endpoint);
+        if (slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+            *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+            return MICROS_VM_SERVICE_OK;
+        }
+        record = &service->state->mapping_records[slot];
+        if (
+            (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+                && record->phase != MICROS_VM_MAPPING_RECORD_FROZEN)
+            || record->process_generation != (target_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+        ) {
+            *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+            return MICROS_VM_SERVICE_OK;
+        }
+        *result_out = micros_vm_dynamic_cgroup_attach(
+            &vm_region_store, (uint16_t)slot, (uint8_t)arg1
+        ) ? MICROS_VM_CONTROL_RESULT_OK : MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    case MICROS_VM_CGROUP_QUERY: {
+        uint32_t used = 0U, maxp = 0U, oom = 0U;
+
+        if (arg1 >= MICROS_CGROUP_CAPACITY || arg2 != 0U) {
+            *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
+            return MICROS_VM_SERVICE_OK;
+        }
+        if (!micros_vm_dynamic_cgroup_query(&vm_region_store, (uint8_t)arg1, &used, &maxp, &oom)) {
+            *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+            return MICROS_VM_SERVICE_OK;
+        }
+        outputs[0] = used;
+        outputs[1] = maxp;
+        outputs[2] = oom;
+        outputs[3] = 0U;
+        *result_out = MICROS_VM_CONTROL_RESULT_OK;
+        return MICROS_VM_SERVICE_OK;
+    }
+    case MICROS_VM_CGROUP_RESET:
+        if (arg1 == 0U || arg1 >= MICROS_CGROUP_CAPACITY || arg2 != 0U) {
+            *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
+            return MICROS_VM_SERVICE_OK;
+        }
+        *result_out = micros_vm_dynamic_cgroup_reset(&vm_region_store, (uint8_t)arg1)
+            ? MICROS_VM_CONTROL_RESULT_OK : MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    default:
+        *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
+        return MICROS_VM_SERVICE_OK;
+    }
+}
+
 void micros_vm_dynamic_runtime_reset_rlimit(uint64_t load_token)
 {
     size_t slot = micros_vm_load_token_slot(load_token);
@@ -1053,5 +1144,6 @@ void micros_vm_dynamic_runtime_reset_rlimit(uint64_t load_token)
     if (slot < MICROS_PROCESS_CAPACITY) {
         (void)micros_vm_dynamic_set_rlimit(&vm_region_store, (uint16_t)slot, UINT64_MAX, UINT64_MAX);
         (void)micros_vm_dynamic_set_sandbox(&vm_region_store, (uint16_t)slot, 0U, 0U);
+        (void)micros_vm_dynamic_cgroup_attach(&vm_region_store, (uint16_t)slot, 0U);
     }
 }

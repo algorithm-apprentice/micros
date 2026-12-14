@@ -1235,6 +1235,7 @@ bool micros_vm_page_insert(
     } else {
         ++store->processes[process_slot].hidden_page_count;
     }
+    ++store->cgroup_pages_used[store->processes[process_slot].cgroup_id];
     if (node_out != NULL) {
         *node_out = p_idx;
     }
@@ -1342,6 +1343,7 @@ bool micros_vm_page_insert_shared(
     } else {
         ++store->processes[process_slot].hidden_page_count;
     }
+    ++store->cgroup_pages_used[store->processes[process_slot].cgroup_id];
     if (node_out != NULL) {
         *node_out = p_idx;
     }
@@ -1484,6 +1486,12 @@ bool micros_vm_page_remove(
             }
         }
     }
+    {
+        uint8_t cg = store->processes[process_slot].cgroup_id;
+        if (cg < MICROS_CGROUP_CAPACITY && store->cgroup_pages_used[cg] > 0U) {
+            --store->cgroup_pages_used[cg];
+        }
+    }
     if (freed_physical_out != NULL) {
         *freed_physical_out = pa;
     }
@@ -1552,6 +1560,7 @@ bool micros_vm_page_insert_swapped(
     page_rebalance_up(store->pages, root, parent);
     ++store->swap_refcount[swap_slot];
     ++store->processes[process_slot].swapped_page_count;
+    ++store->cgroup_pages_used[store->processes[process_slot].cgroup_id];
     if (node_out != NULL) {
         *node_out = p_idx;
     }
@@ -2017,12 +2026,17 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
     zero_bytes(swap_refs, sizeof(swap_refs));
     zero_bytes(obj_refs, sizeof(obj_refs));
 
+    uint32_t cgroup_pages_counted[MICROS_CGROUP_CAPACITY] = {0};
+
     for (uint16_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
         const struct micros_vm_process_dynamic *proc = &store->processes[slot];
         struct region_validate_ctx rctx = {store, obj_refs, 0, 0};
         struct page_validate_ctx pctx = {store, slot, 0, 0, 0, 0, block_refs, swap_refs};
         uint32_t proc_pages = proc->mapped_page_count + proc->hidden_page_count + proc->swapped_page_count;
 
+        if (proc->cgroup_id >= MICROS_CGROUP_CAPACITY) {
+            return false;
+        }
         if (!reg_validate_tree(store->regions, proc->region_root, proc->region_count, check_region_node, &rctx)) {
             return false;
         }
@@ -2048,6 +2062,12 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
         total_pages += proc_pages;
         total_tables += proc->table_count;
         total_mlocked += pctx.mlocked;
+        cgroup_pages_counted[proc->cgroup_id] += proc_pages;
+    }
+    for (size_t c = 0U; c < MICROS_CGROUP_CAPACITY; ++c) {
+        if (cgroup_pages_counted[c] != store->cgroup_pages_used[c]) {
+            return false;
+        }
     }
     if (total_regions != store->used_regions || total_pages != store->used_pages
         || total_tables != store->used_tables || total_mlocked != store->stat_mlocked_pages) {

@@ -409,16 +409,25 @@ uint8_t micros_pm_nice_to_kernel_priority(int8_t nice_value)
 }
 
 static bool priority_record_matches(
-    const struct micros_pm_process_record *rec,
+    const struct micros_pm_table *table,
+    uint16_t caller_slot,
+    uint16_t slot,
     uint32_t which,
     uint64_t target_id
 )
 {
+    const struct micros_pm_process_record *rec = &table->records[slot];
+    uint64_t vis_pid;
+
     if (rec->state != MICROS_PM_PROCESS_RUNNING) {
         return false;
     }
+    vis_pid = pm_container_visible_pid(table, caller_slot, slot);
+    if (vis_pid == 0U) {
+        return false;
+    }
     if (which == MICROS_PM_PRIO_PROCESS) {
-        return rec->pid == target_id;
+        return vis_pid == target_id;
     }
     if (which == MICROS_PM_PRIO_PGRP) {
         return rec->pgid == target_id;
@@ -463,12 +472,16 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
     target_id = request.time_val0;
     if (target_id == 0) {
         if (which == MICROS_PM_PRIO_PROCESS) {
-            target_id = proc->pid;
+            target_id = pm_container_visible_pid(coordinator->table, caller.slot, caller.slot);
         } else if (which == MICROS_PM_PRIO_PGRP) {
             target_id = proc->pgid;
         } else {
             target_id = (uint64_t)proc->ruid;
         }
+    } else if (which == MICROS_PM_PRIO_PGRP) {
+        target_id = pm_container_resolve_pgrp_for_caller(
+            coordinator->table, caller.slot, target_id
+        );
     }
 
     if (request.flags == MICROS_PM_PRIO_GET) {
@@ -477,7 +490,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
         for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
             const struct micros_pm_process_record *rec = &coordinator->table->records[i];
 
-            if (!priority_record_matches(rec, which, target_id)) {
+            if (!priority_record_matches(coordinator->table, caller.slot, (uint16_t)i, which, target_id)) {
                 continue;
             }
             ++matched;
@@ -514,7 +527,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
         for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
             struct micros_pm_process_record *rec = &coordinator->table->records[i];
 
-            if (!priority_record_matches(rec, which, target_id)) {
+            if (!priority_record_matches(coordinator->table, caller.slot, (uint16_t)i, which, target_id)) {
                 continue;
             }
             ++matched;
@@ -526,17 +539,19 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
                 had_eacces = true;
                 continue;
             }
+            int8_t prev_nice = rec->nice_value;
+            rec->nice_value = (int8_t)clamped;
             if (backend != NULL && backend->set_priority != NULL) {
-                uint8_t kprio = micros_pm_nice_to_kernel_priority((int8_t)clamped);
+                uint8_t kprio = pm_container_effective_priority(coordinator->table, i);
                 micros_runtime_result_t st = backend->set_priority(
                     backend_context, rec->endpoint, kprio
                 );
 
                 if (st != MICROS_SYSCALL_ABI_OK && st != MICROS_SYSCALL_ABI_STATE) {
+                    rec->nice_value = prev_nice;
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }
-            rec->nice_value = (int8_t)clamped;
             ++changed;
         }
         if (matched == 0) {

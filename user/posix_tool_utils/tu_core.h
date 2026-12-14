@@ -193,6 +193,51 @@ int tu_cmd_mkswap(int argc, char **argv);
 int tu_cmd_swapon(int argc, char **argv);
 int tu_cmd_swapoff(int argc, char **argv);
 
+#ifdef __riscv
+#include <sys/cgroup.h>
+#else
+#ifndef CLONE_NEWNS
+#define CLONE_NEWNS  0x00020000
+#endif
+#ifndef CLONE_NEWUTS
+#define CLONE_NEWUTS 0x04000000
+#endif
+#ifndef CLONE_NEWPID
+#define CLONE_NEWPID 0x20000000
+#endif
+#define CGROUP_LIMIT_PIDS_MAX   1
+#define CGROUP_LIMIT_MEMORY_MAX 2
+#define CGROUP_LIMIT_CPU_WEIGHT 3
+#define CGROUP_NAME_MAX         32
+#define CGROUP_MAX_COUNT        8
+struct cgroup_stat {
+    uint8_t in_use;
+    uint8_t id;
+    uint16_t reserved0;
+    uint32_t pids_current;
+    uint32_t pids_max;
+    uint32_t pids_events;
+    uint32_t cpu_weight;
+    uint32_t oom_kills;
+    uint64_t memory_current_bytes;
+    uint64_t memory_max_bytes;
+    uint64_t cpu_usage_ns;
+    char name[CGROUP_NAME_MAX];
+};
+#endif
+
+extern int (*tu_gethostname_fn)(char *name, size_t namelen);
+extern int (*tu_sethostname_fn)(const char *name, size_t len);
+extern int (*tu_unshare_fn)(int flags);
+extern int (*tu_cgroup_create_fn)(const char *name);
+extern int (*tu_cgroup_delete_fn)(const char *name);
+extern int (*tu_cgroup_set_limit_fn)(const char *name, int kind, uint64_t value);
+extern int (*tu_cgroup_attach_fn)(const char *name, pid_t pid);
+extern int (*tu_cgroup_stat_fn)(struct cgroup_stat *entries, size_t max_entries);
+int tu_cmd_hostname(int argc, char **argv);
+int tu_cmd_unshare(int argc, char **argv);
+int tu_cmd_cgctl(int argc, char **argv);
+
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);
 int tu_cmd_poweroff(int argc, char **argv);

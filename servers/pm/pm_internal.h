@@ -236,5 +236,75 @@ void pm_exit_commit_begin(
     uint64_t transaction,
     struct micros_pm_exit_effects *effects
 );
+void pm_container_table_init(struct micros_pm_table *table);
+void pm_container_init_root_process(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint64_t pid
+);
+bool pm_container_can_fork(
+    struct micros_pm_table *table,
+    uint16_t parent_slot
+);
+uint64_t pm_container_predict_child_ns_pid(
+    const struct micros_pm_table *table,
+    uint16_t parent_slot,
+    uint64_t child_global_pid
+);
+void pm_container_inherit_child(
+    struct micros_pm_table *table,
+    uint16_t child_slot,
+    uint16_t parent_slot,
+    uint64_t child_global_pid
+);
+struct micros_pm_process_handle pm_container_reaper_for_child(
+    const struct micros_pm_table *table,
+    uint16_t child_slot,
+    struct micros_pm_process_handle exiting_parent
+);
+void pm_container_on_exit_begin(
+    struct micros_pm_table *table,
+    uint16_t slot
+);
+void pm_container_release_slot(
+    struct micros_pm_table *table,
+    uint16_t slot
+);
+void pm_container_rollback_slot(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle child
+);
+uint64_t pm_container_visible_pid(
+    const struct micros_pm_table *table,
+    uint16_t viewer_slot,
+    uint16_t target_slot
+);
+uint64_t pm_container_visible_global_id(
+    const struct micros_pm_table *table,
+    uint16_t viewer_slot,
+    uint64_t global_id
+);
+uint64_t pm_container_resolve_pgrp_for_caller(
+    const struct micros_pm_table *table,
+    uint16_t caller_slot,
+    uint64_t req_pgid
+);
+bool pm_container_find_running_for_caller(
+    const struct micros_pm_table *table,
+    uint16_t caller_slot,
+    uint64_t pid,
+    struct micros_pm_process_handle *out
+);
+uint64_t pm_container_resolve_wait_selector(
+    const struct micros_pm_table *table,
+    uint16_t parent_slot,
+    uint64_t selector,
+    uint32_t flags
+);
+bool pm_container_is_ns_init(
+    const struct micros_pm_table *table,
+    uint16_t slot
+);
+bool pm_container_table_is_valid(const struct micros_pm_table *table);
 
 #endif

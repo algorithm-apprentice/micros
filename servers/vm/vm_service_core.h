@@ -73,6 +73,12 @@ struct micros_vm_service_backend {
         uint32_t sandbox_flags, uint32_t sandbox_promises,
         enum micros_vm_control_result *result
     );
+    enum micros_vm_service_error (*sync_cgroup)(
+        void *context, uint32_t sub_op, micros_endpoint_t target_endpoint,
+        uint64_t arg1, uint64_t arg2,
+        enum micros_vm_control_result *result,
+        uint64_t outputs[4]
+    );
 };
 
 enum micros_vm_service_error micros_vm_service_initialize(

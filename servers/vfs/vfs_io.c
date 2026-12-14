@@ -1681,7 +1681,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             }
         }
         process->map_pins[pin_id] = (uint16_t)(open_file->vnode
-            | ((uint16_t)(file_mid & 0x7U) << MICROS_VFS_MAP_PIN_MOUNT_SHIFT)
+            | ((uint16_t)(file_mid & 0xfU) << MICROS_VFS_MAP_PIN_MOUNT_SHIFT)
             | ((open_file->access & MICROS_VFS_ACCESS_WRITE) != 0 ? MICROS_VFS_MAP_PIN_WRITABLE : 0));
         ++vnode->local_reference_count;
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);

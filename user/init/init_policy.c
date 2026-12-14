@@ -186,17 +186,20 @@ bool micros_init_run_session(
         /* System shutdown in progress (SOM-27): reap remaining orphans cleanly. */
         return init_reap_orphans_blocking();
     }
-    if (
-        spawn_result.result != MICROS_PM_RESULT_OK
-        || spawn_result.pid == 0
-        || micros_application_wait(
-            spawn_result.pid,
-            &wait_result
-        ) != MICROS_APPLICATION_CLIENT_OK
-        || wait_result.result != MICROS_PM_RESULT_OK
-        || wait_result.pid != spawn_result.pid
-    ) {
+    if (spawn_result.result != MICROS_PM_RESULT_OK || spawn_result.pid == 0) {
         return false;
+    }
+    for (;;) {
+        if (
+            micros_application_wait_flags(0, 0, &wait_result)
+                != MICROS_APPLICATION_CLIENT_OK
+            || wait_result.result != MICROS_PM_RESULT_OK
+        ) {
+            return false;
+        }
+        if (wait_result.pid == spawn_result.pid) {
+            break;
+        }
     }
     if (
         wait_result.exit_kind == MICROS_PM_EXIT_SIGNALED

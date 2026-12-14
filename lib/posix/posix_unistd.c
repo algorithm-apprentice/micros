@@ -1187,6 +1187,13 @@ int isatty(int fd)
     return 1;
 }
 
+static int posix_pid_synced = 0;
+
+static void micros_posix_reset_pid_cache(void)
+{
+    __atomic_store_n(&posix_pid_synced, 0, __ATOMIC_RELEASE);
+}
+
 pid_t _Fork(void)
 {
     struct micros_application_pm_result res = {0};
@@ -1196,6 +1203,7 @@ pid_t _Fork(void)
         return micros_posix_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
+        micros_posix_reset_pid_cache();
         micros_posix_crt_atfork_child();
         if (micros_posix_mman_atfork_child_hook != NULL) {
             micros_posix_mman_atfork_child_hook();
@@ -1291,6 +1299,7 @@ pid_t fork(void)
         return -1;
     }
     if (res.pid == 0) {
+        micros_posix_reset_pid_cache();
         micros_posix_crt_atfork_child();
         if (micros_posix_mman_atfork_child_hook != NULL) {
             micros_posix_mman_atfork_child_hook();
@@ -1837,12 +1846,36 @@ int execle(const char *pathname, const char *arg, ...)
 
 pid_t getpid(void)
 {
+    if (__atomic_load_n(&posix_pid_synced, __ATOMIC_ACQUIRE) == 0) {
+        int saved_errno = errno;
+        struct micros_application_container_info info = {0};
+        struct micros_application_pm_result cres = {0};
+
+        if (micros_application_container_get_info(&info, NULL, 0U, &cres)
+                == MICROS_APPLICATION_CLIENT_OK
+            && cres.result == MICROS_PM_RESULT_OK
+            && info.ns_pid != 0U) {
+            micros_application_pid = info.ns_pid;
+        }
+        __atomic_store_n(&posix_pid_synced, 1, __ATOMIC_RELEASE);
+        errno = saved_errno;
+    }
     return (pid_t)micros_application_pid;
 }
 
 pid_t getppid(void)
 {
     int saved_errno = errno;
+    struct micros_application_container_info info = {0};
+    struct micros_application_pm_result cres = {0};
+
+    if (micros_application_container_get_info(&info, NULL, 0U, &cres)
+            == MICROS_APPLICATION_CLIENT_OK
+        && cres.result == MICROS_PM_RESULT_OK) {
+        errno = saved_errno;
+        return (pid_t)info.ns_ppid;
+    }
+
     struct micros_application_client *client;
     int slot = -1;
     uint64_t ppid = 1;

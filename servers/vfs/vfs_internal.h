@@ -293,6 +293,7 @@ void vfs_virtual_path_metadata(
 );
 void vfs_virtual_fstat(
     const struct micros_vfs_state *state,
+    size_t process_slot,
     const struct micros_vfs_open_file *file,
     const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
@@ -306,6 +307,7 @@ enum micros_vfs_core_error vfs_virtual_readlink(
 );
 enum micros_vfs_result vfs_virtual_seek(
     const struct micros_vfs_state *state,
+    size_t process_slot,
     struct micros_vfs_open_file *file,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
@@ -1283,6 +1285,7 @@ bool vfs_mount_is_nodev(const struct micros_vfs_state *state, uint8_t mount_id);
 
 bool vfs_mount_find_by_mountpoint(
     const struct micros_vfs_state *state,
+    uint8_t mnt_ns,
     uint8_t parent_mount_id,
     uint64_t node,
     uint8_t *child_mount_out
@@ -1306,8 +1309,35 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state);
 
 size_t vfs_mount_format_proc_mounts(
     const struct micros_vfs_state *state,
+    uint8_t mnt_ns,
     char *buf,
     size_t cap
+);
+
+void vfs_container_init_process(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    uint64_t semantic_pid
+);
+
+void vfs_container_copy_process(
+    struct micros_vfs_state *state,
+    size_t child_slot,
+    size_t parent_slot,
+    uint64_t child_semantic_pid
+);
+
+enum micros_vfs_core_error vfs_container_release_process(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_io *io
+);
+
+enum micros_vfs_core_error vfs_container_handle_sync(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_control_result_action *action
 );
 
 enum micros_vfs_core_error vfs_mount_handle_mount(

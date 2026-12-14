@@ -1047,7 +1047,9 @@ static enum micros_vfs_core_error lookup_path_walk(
             uint8_t child_mid = 0U;
 
             if (vfs_mode_is_directory(step_resp.mode)
-                && vfs_mount_find_by_mountpoint(state, cur_mount_id, step_resp.node, &child_mid)) {
+                && vfs_mount_find_by_mountpoint(
+                    state, state->container[pslot].mnt_ns, cur_mount_id, step_resp.node, &child_mid
+                )) {
                 struct micros_vfs_ramfs_response crossed = {0};
                 uint8_t dot[2] = {'.', 0};
 
@@ -3365,7 +3367,9 @@ static enum micros_vfs_core_error resolve_parent_and_name(
                     target_is_dir = true;
                     child_node = child_resp.node;
                     held_child = true;
-                    if (vfs_mount_find_by_mountpoint(state, parent_mid, child_resp.node, &child_mid)) {
+                    if (vfs_mount_find_by_mountpoint(
+                        state, state->container[pslot].mnt_ns, parent_mid, child_resp.node, &child_mid
+                    )) {
                         check_mid = child_mid;
                         check_node = state->mounts[child_mid].root_node;
                     } else {
@@ -5374,6 +5378,10 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
             }
         }
         state->indirect_mount_mask = 0U;
+        state->mnt_ns_used_mask = UINT8_C(0x01);
+        for (size_t p = 0U; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
+            state->container[p].mnt_ns = 0U;
+        }
         if (io->ramfs_call(io->context, &umount_req, &umount_resp) != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }

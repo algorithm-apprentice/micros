@@ -204,6 +204,12 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
         ) {
             continue;
         }
+        if (
+            !pm_common_handle_is_none(caller_handle)
+            && pm_container_visible_pid(table, caller_handle.slot, i) == 0U
+        ) {
+            continue;
+        }
         ++total_matched;
         if (check_permission && !pm_cred_can_signal(caller_rec_ro, rec, signo)) {
             continue;
@@ -218,6 +224,14 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
             && caller_handle.generation == rec->generation
         ) {
             caller_matched = true;
+            continue;
+        }
+        if (
+            !pm_common_handle_is_none(caller_handle)
+            && table->container[caller_handle.slot].pid_ns != 0U
+            && pm_container_is_ns_init(table, i)
+            && (signo == MICROS_SIGKILL || signo == MICROS_SIGSTOP)
+        ) {
             continue;
         }
         target_slots[count] = i;
@@ -519,7 +533,7 @@ static enum micros_pm_coordinator_error handle_setpgid(
     enum micros_pm_coordinator_error err;
 
     if (request->child_pid != 0) {
-        if (!pm_signal_find_running_by_pid(table, request->child_pid, &target)
+        if (!pm_container_find_running_for_caller(table, caller.slot, request->child_pid, &target)
             || table->records[target.slot].state != MICROS_PM_PROCESS_RUNNING) {
             return pm_coordinator_reply_response(
                 MICROS_PM_MESSAGE_SETPGID, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
@@ -550,8 +564,22 @@ static enum micros_pm_coordinator_error handle_setpgid(
             0, MICROS_PM_EXIT_NONE, 0, response
         );
     }
-    new_pgid = request->secondary_id == 0 ? target_rec->pid : request->secondary_id;
-    if (new_pgid != target_rec->pid && !pgrp_exists_in_session(table, new_pgid, caller_rec->sid)) {
+    if (request->secondary_id == 0) {
+        new_pgid = target_rec->pid;
+    } else if (table->container[caller.slot].pid_ns != 0U) {
+        uint64_t target_vis = pm_container_visible_pid(table, caller.slot, target.slot);
+        if (request->secondary_id == target_vis) {
+            new_pgid = target_rec->pid;
+        } else {
+            new_pgid = pm_container_resolve_pgrp_for_caller(
+                table, caller.slot, request->secondary_id
+            );
+        }
+    } else {
+        new_pgid = request->secondary_id;
+    }
+    if (new_pgid == UINT64_MAX
+        || (new_pgid != target_rec->pid && !pgrp_exists_in_session(table, new_pgid, caller_rec->sid))) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_SETPGID, request->reply_token, MICROS_PM_RESULT_STATE,
             0, MICROS_PM_EXIT_NONE, 0, response
@@ -635,7 +663,7 @@ static enum micros_pm_coordinator_error handle_getpgid_or_getsid(
     const struct micros_pm_process_record *rec;
 
     if (request->child_pid != 0) {
-        if (!pm_signal_find_running_by_pid(table, request->child_pid, &target)) {
+        if (!pm_container_find_running_for_caller(table, caller.slot, request->child_pid, &target)) {
             return pm_coordinator_reply_response(
                 request->type, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
                 0, MICROS_PM_EXIT_NONE, 0, response
@@ -645,7 +673,10 @@ static enum micros_pm_coordinator_error handle_getpgid_or_getsid(
     rec = &table->records[target.slot];
     return pm_coordinator_reply_response(
         request->type, request->reply_token, MICROS_PM_RESULT_OK,
-        request->type == MICROS_PM_MESSAGE_GETPGID ? rec->pgid : rec->sid,
+        pm_container_visible_global_id(
+            table, caller.slot,
+            request->type == MICROS_PM_MESSAGE_GETPGID ? rec->pgid : rec->sid
+        ),
         MICROS_PM_EXIT_NONE, 0, response
     );
 }
@@ -733,7 +764,8 @@ static enum micros_pm_coordinator_error handle_setsid(
     }
     return pm_coordinator_reply_response(
         MICROS_PM_MESSAGE_SETSID, request->reply_token, MICROS_PM_RESULT_OK,
-        rec->sid, MICROS_PM_EXIT_NONE, 0, response
+        pm_container_visible_global_id(table, caller.slot, rec->sid),
+        MICROS_PM_EXIT_NONE, 0, response
     );
 }
 

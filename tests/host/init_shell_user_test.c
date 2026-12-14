@@ -29,6 +29,7 @@ struct fake_userland {
     int32_t wait_exit_code;
     uint32_t orphan_reaps_remaining;
     uint64_t next_pid;
+    uint64_t pending_shell_pid;
     uint64_t waited_pid;
     uint32_t spawn_calls;
     uint32_t wait_calls;
@@ -180,6 +181,9 @@ enum micros_application_client_error micros_application_spawn(
     result->result = fake.spawn_result;
     if (fake.spawn_result == MICROS_PM_RESULT_OK) {
         result->pid = fake.next_pid++;
+        if (argument_count == 1U && strcmp(path, "/bin/sh") == 0) {
+            fake.pending_shell_pid = result->pid;
+        }
     }
     return MICROS_APPLICATION_CLIENT_OK;
 }
@@ -217,6 +221,18 @@ enum micros_application_client_error micros_application_wait_flags(
         return MICROS_APPLICATION_CLIENT_OK;
     }
     if (pid == 0 && flags == 0) {
+        if (fake.pending_shell_pid != 0U) {
+            uint64_t sh_pid = fake.pending_shell_pid;
+
+            fake.pending_shell_pid = 0U;
+            fake.waited_pid = sh_pid;
+            ++fake.wait_calls;
+            result->result = MICROS_PM_RESULT_OK;
+            result->pid = sh_pid;
+            result->exit_kind = fake.wait_kind;
+            result->exit_code = fake.wait_exit_code;
+            return MICROS_APPLICATION_CLIENT_OK;
+        }
         if (fake.orphan_reaps_remaining > 0) {
             --fake.orphan_reaps_remaining;
             ++fake.wait_calls;

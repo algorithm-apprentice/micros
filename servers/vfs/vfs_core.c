@@ -447,6 +447,8 @@ enum micros_vfs_core_error micros_vfs_handle_control(
         error = vfs_cred_handle_sync_rlimit(state, request, action);
     } else if (request->command == MICROS_VFS_CONTROL_SYNC_SANDBOX) {
         error = vfs_sandbox_handle_sync(state, request, action);
+    } else if (request->command == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
+        error = vfs_container_handle_sync(state, request, io, action);
     } else {
         vfs_prepare_control_result(
             request,
