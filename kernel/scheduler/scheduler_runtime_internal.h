@@ -82,6 +82,10 @@ enum micros_scheduler_error scheduler_runtime_load_selected_context(
 );
 
 void micros_scheduler_secondary_hart_prepare(struct micros_hart *hart);
+bool micros_scheduler_try_bkl_free_timer_tick(
+    struct micros_hart *hart,
+    const struct micros_trap_frame *frame
+);
 
 _Noreturn void scheduler_runtime_panic_scheduler_invariant(
     struct micros_hart *hart,

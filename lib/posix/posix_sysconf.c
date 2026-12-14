@@ -144,6 +144,93 @@ int setns(int ns_id, int nstype)
     return psc_map_container_pm_error(err, res.result, false);
 }
 
+int sched_getcpu(void)
+{
+    micros_runtime_result_t r = micros_runtime_thread_getcpu();
+
+    if (r < 0) {
+        return micros_posix_set_errno(ENOSYS);
+    }
+    return (int)r;
+}
+
+int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask)
+{
+    uint64_t bits;
+
+    if (mask == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    if (pid < 0 || cpusetsize < sizeof(cpu_set_t)) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    bits = (uint64_t)mask->__bits[0];
+    if (bits == 0U) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (pid == 0) {
+        micros_runtime_result_t r = micros_runtime_thread_set_affinity(bits);
+
+        if (r <= 0) {
+            return micros_posix_set_errno(
+                r == MICROS_SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
+            );
+        }
+        return 0;
+    }
+    {
+        struct micros_application_pm_result res = {0};
+        uint64_t eff = 0U;
+        enum micros_application_client_error err =
+            micros_application_set_affinity((uint64_t)pid, bits, &eff, &res);
+
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_NOT_FOUND) {
+                return micros_posix_set_errno(ESRCH);
+            }
+            return psc_map_container_pm_error(err, res.result, false);
+        }
+        return 0;
+    }
+}
+
+int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask)
+{
+    if (mask == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    if (pid < 0 || cpusetsize < sizeof(cpu_set_t)) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    memset(mask, 0, cpusetsize);
+    if (pid == 0) {
+        micros_runtime_result_t r = micros_runtime_thread_get_affinity();
+
+        if (r <= 0) {
+            return micros_posix_set_errno(
+                r == MICROS_SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
+            );
+        }
+        mask->__bits[0] = (unsigned long)r;
+        return 0;
+    }
+    {
+        struct micros_application_pm_result res = {0};
+        uint64_t eff = 0U;
+        enum micros_application_client_error err =
+            micros_application_get_affinity((uint64_t)pid, &eff, &res);
+
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_NOT_FOUND) {
+                return micros_posix_set_errno(ESRCH);
+            }
+            return psc_map_container_pm_error(err, res.result, false);
+        }
+        mask->__bits[0] = (unsigned long)eff;
+        return 0;
+    }
+}
+
 int cgroup_create(const char *name)
 {
     struct micros_application_pm_result res = {0};

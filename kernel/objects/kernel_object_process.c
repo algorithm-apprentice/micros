@@ -123,6 +123,7 @@ enum micros_kernel_object_error micros_process_create_at(
     process->endpoint_lifecycle_consumed = false;
     process->sole_thread = (struct micros_thread_handle){0, 0};
     process->exited_thread_cpu_ticks = 0;
+    process->default_cpu_affinity = 0;
     ++objects->live_process_count;
     handle->slot = slot;
     handle->generation = generation;
@@ -187,6 +188,7 @@ enum micros_kernel_object_error micros_process_release(
     process->endpoint_lifecycle_consumed = false;
     process->sole_thread = (struct micros_thread_handle){0, 0};
     process->exited_thread_cpu_ticks = 0;
+    process->default_cpu_affinity = 0;
     --objects->live_process_count;
     return MICROS_KERNEL_OBJECT_OK;
 }

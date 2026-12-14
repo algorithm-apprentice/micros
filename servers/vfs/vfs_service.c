@@ -944,6 +944,62 @@ static bool query_perf_snapshot(
     return false;
 }
 
+static bool query_lockstat(
+    void *context,
+    struct micros_lockstat_snapshot *out
+)
+{
+    struct vfs_service_runtime *runtime = context;
+
+    if (runtime == NULL || out == NULL) {
+        return false;
+    }
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0);
+        struct micros_ipc_message msg;
+        micros_grant_t grant = MICROS_GRANT_NONE;
+        micros_runtime_result_t call_res;
+
+        if (sched == MICROS_ENDPOINT_NONE) {
+            return false;
+        }
+        micros_runtime_result_t gres = micros_runtime_grant_create(
+            sched, (uintptr_t)out, sizeof(*out),
+            MICROS_GRANT_PERMISSION_WRITE, &grant
+        );
+
+        if (sched_err_is_stale(gres)) {
+            runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            continue;
+        }
+        if (gres != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE) {
+            return false;
+        }
+        runtime_clear_bytes(&msg, sizeof(msg));
+        msg.type = MICROS_SCHED_MESSAGE_LOCKSTAT;
+        cp_write_u32_le(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        cp_write_u32_le(&msg.payload[4], 0U);
+        cp_write_u32_le(&msg.payload[8], grant);
+        cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(*out));
+        call_res = micros_runtime_call(sched, &msg);
+        (void)micros_runtime_grant_revoke(grant);
+        if (sched_err_is_stale(call_res)) {
+            runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            continue;
+        }
+        return call_res == MICROS_SYSCALL_ABI_OK
+            && msg.source == sched
+            && msg.type == MICROS_SCHED_MESSAGE_RESULT
+            && msg.reply_token == 0U
+            && cp_read_u32_le(&msg.payload[0]) == MICROS_SCHED_PROTOCOL_VERSION
+            && cp_read_u32_le(&msg.payload[4]) == MICROS_SCHED_MESSAGE_LOCKSTAT
+            && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_SCHED_RESULT_OK
+            && out->version == MICROS_LOCKSTAT_VERSION
+            && out->size == sizeof(*out);
+    }
+    return false;
+}
+
 static enum micros_vfs_result perf_control(
     void *context,
     const struct micros_perf_control_req *req
@@ -1288,6 +1344,7 @@ void micros_service_main(void)
         .query_net_wg = query_net_wg,
         .net_config = net_config,
         .query_perf_snapshot = query_perf_snapshot,
+        .query_lockstat = query_lockstat,
         .perf_control = perf_control,
         .drain_perf_samples = drain_perf_samples,
         .query_vm_stats = query_vm_stats,

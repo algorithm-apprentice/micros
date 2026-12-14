@@ -10,6 +10,7 @@
 #include "micros/endpoint.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
+#include "micros/lockstat.h"
 #include "micros/net.h"
 #include "micros/perf.h"
 #include "micros/kernel_objects.h"
@@ -135,6 +136,7 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_SYS_VM_RECLAIM = 0x002d,
     MICROS_VFS_VIRT_PROC_SYS_HOSTNAME = 0x002e,
     MICROS_VFS_VIRT_PROC_CGROUPS = 0x002f,
+    MICROS_VFS_VIRT_PROC_LOCKSTAT = 0x0030,
 };
 
 enum micros_vfs_virt_subkind {
@@ -1095,6 +1097,9 @@ struct micros_vfs_io {
     );
     bool (*query_perf_snapshot)(
         void *context, struct micros_perf_snapshot *out
+    );
+    bool (*query_lockstat)(
+        void *context, struct micros_lockstat_snapshot *out
     );
     enum micros_vfs_result (*perf_control)(
         void *context, const struct micros_perf_control_req *req

@@ -32,6 +32,13 @@ bool micros_thread_control_terminate_other_threads(
     const struct micros_hart *current_hart
 );
 
+bool micros_thread_control_futex_has_active_waiters(void);
+
+bool micros_thread_control_try_bkl_free_ecall(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame
+);
+
 enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,

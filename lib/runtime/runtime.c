@@ -845,6 +845,53 @@ micros_runtime_result_t micros_runtime_thread_cputime(
     );
 }
 
+micros_runtime_result_t micros_runtime_thread_getcpu(void)
+{
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_GETCPU,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_thread_set_affinity(
+    uint64_t cpu_mask
+)
+{
+    if (cpu_mask == 0U) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_SET_AFFINITY,
+        cpu_mask,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_thread_get_affinity(void)
+{
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_GET_AFFINITY,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
 micros_runtime_result_t micros_runtime_net_identify(
     struct micros_net_device_info *info_out
 )

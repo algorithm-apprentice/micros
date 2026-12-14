@@ -1,6 +1,7 @@
 #include "kernel/memory/user_address_space_internal.h"
 
 #include "arch/riscv64/mmu.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/frame_ownership_runtime.h"
@@ -416,7 +417,7 @@ void micros_user_address_space_commit_vm_scratch_mapping(
         panic_invariant("vm-scratch-map-commit-conflict");
     }
     leaf->entries[plan->leaf_index] = plan->leaf_pte;
-    micros_riscv_publish_page_table_address(
+    micros_riscv_publish_page_table_address_mm_locked(
         MICROS_VM_SCRATCH_VIRTUAL_ADDRESS
     );
     clear_bytes(plan, sizeof(*plan));
@@ -520,7 +521,7 @@ void micros_user_address_space_commit_vm_scratch_removal(
         panic_invariant("vm-scratch-remove-commit-pte");
     }
     leaf->entries[plan->leaf_index] = 0;
-    micros_riscv_publish_page_table_address(
+    micros_riscv_publish_page_table_address_mm_locked(
         MICROS_VM_SCRATCH_VIRTUAL_ADDRESS
     );
     clear_bytes(plan, sizeof(*plan));

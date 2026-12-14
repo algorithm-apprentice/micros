@@ -6,6 +6,7 @@
 #include "kernel/grant/grant_internal.h"
 #include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "micros/grant_copy.h"
 #include "micros/grant_runtime.h"
@@ -103,9 +104,12 @@ static void grant_syscall_execute_request(
 {
     switch (work->request.operation) {
     case MICROS_SYSCALL_ABI_GRANT_CREATE:
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         grant_syscall_create_request(hart, frame, context, work);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         break;
     case MICROS_SYSCALL_ABI_GRANT_REVOKE:
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         work->error = micros_grant_revoke(
             work->grant_registry,
             work->endpoint_registry,
@@ -113,6 +117,7 @@ static void grant_syscall_execute_request(
             context->process,
             work->request.grant
         );
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         break;
     case MICROS_SYSCALL_ABI_GRANT_COPY_FROM:
         work->error = micros_grant_copy_from(

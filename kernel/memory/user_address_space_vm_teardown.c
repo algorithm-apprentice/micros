@@ -1,6 +1,7 @@
 #include "kernel/memory/user_address_space_internal.h"
 
 #include "arch/riscv64/mmu.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/frame_ownership_runtime.h"
@@ -399,6 +400,7 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
 {
     size_t index;
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     if (
         plan == NULL
         || !plan->active
@@ -414,6 +416,7 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
             plan->root_physical_address
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         panic_invariant("vm-teardown-commit");
     }
     for (index = 0; index < plan->entry_count; ++index) {
@@ -426,7 +429,8 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     ) {
         clear_page(plan->table_frames[index]);
     }
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     clear_bytes(plan, sizeof(*plan));
 }
 
@@ -562,6 +566,7 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
 {
     size_t index;
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     if (
         plan == NULL
         || !plan->active
@@ -580,6 +585,7 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
             plan->caller, plan->old_root_physical_address, plan->new_root_physical_address
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         panic_invariant("vm-exec-swap-commit");
     }
     for (index = 0; index < plan->old_entry_count; ++index) {
@@ -588,7 +594,8 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
     for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         clear_page(plan->old_table_frames[index]);
     }
-    micros_riscv_publish_page_table();
-    micros_riscv_publish_instructions();
+    micros_riscv_publish_page_table_mm_locked();
+    micros_riscv_publish_instructions_mm_locked();
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     clear_bytes(plan, sizeof(*plan));
 }

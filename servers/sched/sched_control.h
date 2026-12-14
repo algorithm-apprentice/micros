@@ -5,6 +5,7 @@
 
 #include "micros/endpoint.h"
 #include "micros/load_info.h"
+#include "micros/lockstat.h"
 #include "micros/perf.h"
 #include "micros/runtime.h"
 #include "micros/sched.h"
@@ -44,6 +45,10 @@ micros_runtime_result_t micros_sched_control_perf_control_syscall(
 micros_runtime_result_t micros_sched_control_perf_drain_syscall(
     struct micros_perf_sample_batch *batch_out,
     uint32_t max_samples
+);
+
+micros_runtime_result_t micros_sched_control_lockstat_syscall(
+    struct micros_lockstat_snapshot *snap_out
 );
 
 #endif

@@ -1,4 +1,5 @@
 #include "kernel/vm/vm_handoff_syscall_internal.h"
+#include "kernel/smp/smp_runtime.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -130,10 +131,14 @@ static void commit_abort_release(
         micros_user_address_space_commit_vm_teardown_prevalidated(
             &plans->teardown
         );
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
             &plans->process
         );
+        micros_vm_load_abort_commit_prevalidated(state);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     } else {
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         if (plans->action.scratch_mapped) {
             micros_user_address_space_commit_vm_scratch_removal(
                 &plans->scratch
@@ -142,8 +147,9 @@ static void commit_abort_release(
         micros_frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
             &plans->transferable
         );
+        micros_vm_load_abort_commit_prevalidated(state);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     }
-    micros_vm_load_abort_commit_prevalidated(state);
 }
 
 enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(

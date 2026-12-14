@@ -577,6 +577,116 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
     }
 }
 
+enum micros_pm_coordinator_error micros_pm_coordinator_affinity_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+)
+{
+    struct micros_pm_request request;
+    struct micros_pm_process_handle caller;
+    struct micros_pm_process_handle target;
+    enum micros_pm_result rejection;
+    enum pm_coordinator_step step;
+    const struct micros_pm_process_record *proc;
+    const struct micros_pm_process_record *trec;
+
+    if (coordinator == NULL || message == NULL || response == NULL) {
+        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+    }
+    step = pm_coordinator_preflight_call(
+        coordinator, MICROS_PM_MESSAGE_AFFINITY, message, &request, &caller, &rejection
+    );
+    if (step == PM_COORDINATOR_CORRUPT) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    response->reply_token = message->reply_token;
+    if (step == PM_COORDINATOR_REJECTED) {
+        build_custom_reply(message->type, rejection, 0, 0, 0, 0, &response->message);
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    proc = &coordinator->table->records[caller.slot];
+    target = caller;
+    if (request.child_pid != 0U) {
+        if (!pm_container_find_running_for_caller(
+                coordinator->table, caller.slot, request.child_pid, &target
+            )
+            || coordinator->table->records[target.slot].state != MICROS_PM_PROCESS_RUNNING) {
+            build_custom_reply(
+                MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
+                &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+    }
+    trec = &coordinator->table->records[target.slot];
+    if (request.flags == MICROS_PM_AFFINITY_GET) {
+        if (backend == NULL || backend->get_affinity == NULL) {
+            build_custom_reply(
+                MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_STATE, 0, 0, 0, 0,
+                &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        micros_runtime_result_t st = backend->get_affinity(backend_context, trec->endpoint);
+        if (st <= 0) {
+            build_custom_reply(
+                MICROS_PM_MESSAGE_AFFINITY,
+                st == MICROS_SYSCALL_ABI_ARGUMENT ? MICROS_PM_RESULT_MALFORMED : MICROS_PM_RESULT_STATE,
+                0, 0, 0, 0, &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        build_custom_reply(
+            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_OK,
+            (uint64_t)st, 0, 0, 0, &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
+
+    /* MICROS_PM_AFFINITY_SET */
+    if (
+        !pm_common_handles_equal(caller, target)
+        && proc->euid != MICROS_CRED_UID_ROOT
+        && proc->euid != trec->euid
+        && proc->ruid != trec->euid
+    ) {
+        build_custom_reply(
+            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_ACCESS, 0, 0, 0, 0,
+            &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    if (backend == NULL || backend->set_affinity == NULL) {
+        build_custom_reply(
+            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_STATE, 0, 0, 0, 0,
+            &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    {
+        micros_runtime_result_t st = backend->set_affinity(
+            backend_context, trec->endpoint, request.time_val0
+        );
+        if (st <= 0) {
+            build_custom_reply(
+                MICROS_PM_MESSAGE_AFFINITY,
+                st == MICROS_SYSCALL_ABI_ARGUMENT ? MICROS_PM_RESULT_MALFORMED : MICROS_PM_RESULT_STATE,
+                0, 0, 0, 0, &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        build_custom_reply(
+            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_OK,
+            (uint64_t)st, 0, 0, 0, &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
+}
+
 /* ---- Standard RISC-V64 ELF64 ET_CORE image builder + VFS WRITE_CORE ---- */
 
 enum {

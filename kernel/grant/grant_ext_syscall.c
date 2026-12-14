@@ -1,5 +1,7 @@
 #include "kernel/grant/grant_ext_syscall.h"
 
+#include "kernel/smp/smp_runtime.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -154,9 +156,13 @@ static enum micros_grant_error ext_sv39_copy_cb(
     uintptr_t saved_status;
 
     *remote_fault_out = false;
+    /* Release GRANT(2) while planning/validating participant spans because TTY UART
+     * device-span validation acquires MM(1); KERNEL(0) remains held throughout. */
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     saved_status = riscv_irq_save();
     if (micros_frame_ownership_runtime_ledger() == NULL) {
         riscv_irq_restore(saved_status);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         return MICROS_GRANT_ERROR_INVARIANT;
     }
     device_status = micros_tty_handoff_runtime_inspect_device_binding(
@@ -164,6 +170,7 @@ static enum micros_grant_error ext_sv39_copy_cb(
     );
     if (device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
         riscv_irq_restore(saved_status);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         return MICROS_GRANT_ERROR_INVARIANT;
     }
     if (device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE) {
@@ -191,10 +198,12 @@ static enum micros_grant_error ext_sv39_copy_cb(
     );
     if (remote_err == MICROS_GRANT_ERROR_INVARIANT || local_err == MICROS_GRANT_ERROR_INVARIANT) {
         riscv_irq_restore(saved_status);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         return MICROS_GRANT_ERROR_INVARIANT;
     }
     if (remote_err == MICROS_GRANT_ERROR_PHASE || local_err == MICROS_GRANT_ERROR_PHASE) {
         riscv_irq_restore(saved_status);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         return MICROS_GRANT_ERROR_PHASE;
     }
     if (remote_err != MICROS_GRANT_OK || local_err != MICROS_GRANT_OK) {
@@ -202,6 +211,7 @@ static enum micros_grant_error ext_sv39_copy_cb(
             *remote_fault_out = true;
         }
         riscv_irq_restore(saved_status);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         return MICROS_GRANT_ERROR_FAULT;
     }
     src_plan = authority->required_permission == MICROS_GRANT_PERMISSION_READ
@@ -211,10 +221,12 @@ static enum micros_grant_error ext_sv39_copy_cb(
     plan_err = micros_grant_copy_plan_validate(src_plan, dst_plan, authority->length);
     if (plan_err != MICROS_GRANT_OK) {
         riscv_irq_restore(saved_status);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         return plan_err;
     }
     micros_grant_copy_commit(src_plan, dst_plan, authority->length);
     riscv_irq_restore(saved_status);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     return MICROS_GRANT_OK;
 }
 
@@ -242,6 +254,7 @@ enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     switch (arguments->a0) {
     case MICROS_GRANT_EXT_CREATE: {
         struct micros_grant_ext_create desc;
@@ -420,5 +433,6 @@ enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
         break;
     }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     return MICROS_SYSCALL_RETURN_NORMAL;
 }

@@ -84,18 +84,22 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         if (hart->ready_count == 0U && micros_smp_is_active()) {
             (void)micros_smp_try_steal_for_hart(objects, hart_handle);
         }
+        micros_smp_rq_lock(hart_slot);
         error = micros_hart_plan_user_return(
             objects,
             hart_handle,
             &plan
         );
+        micros_smp_rq_unlock(hart_slot);
         if (error != MICROS_KERNEL_OBJECT_OK) {
             micros_scheduler_idle_accounting_panic(hart);
         }
         if (plan.action == MICROS_SCHEDULER_RETURN_ENTER_IDLE) {
             MICROS_OBJ02_RETURN_END(plan.selected);
             prepare_idle_timer_accounting(runtime, hart, &accounting);
+            micros_smp_rq_lock(hart_slot);
             micros_scheduler_apply_return_plan(objects, &plan);
+            micros_smp_rq_unlock(hart_slot);
             commit_idle_accounting(hart, &accounting);
             micros_smp_dispatch_pending_work(objects, hart);
             micros_smp_kernel_lock_release();
@@ -112,6 +116,29 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
             micros_smp_dispatch_pending_work(objects, hart);
             micros_smp_kernel_lock_release();
             return;
+        }
+        if (
+            micros_smp_is_active()
+            && plan.selected.slot < MICROS_THREAD_CAPACITY
+            && !micros_smp_affinity_allows_slot(
+                objects->threads[plan.selected.slot].cpu_affinity_mask,
+                micros_smp_online_slot_mask(),
+                hart_slot
+            )
+        ) {
+            struct micros_hart_handle target_hart = micros_smp_select_target_hart_for_mask(
+                objects,
+                hart,
+                objects->threads[plan.selected.slot].cpu_affinity_mask
+            );
+
+            if (
+                target_hart.slot == hart_slot
+                || !micros_smp_migrate_thread_runtime(objects, plan.selected, target_hart, hart)
+            ) {
+                micros_scheduler_idle_accounting_panic(hart);
+            }
+            continue;
         }
         if (
             scheduler_runtime_validate_selected_thread(
@@ -149,7 +176,9 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
     }
     MICROS_OBJ02_RETURN_END(plan.selected);
     prepare_idle_timer_accounting(runtime, hart, &accounting);
+    micros_smp_rq_lock(hart_slot);
     micros_scheduler_apply_return_plan(objects, &plan);
+    micros_smp_rq_unlock(hart_slot);
     micros_perf_runtime_record_thread_enter(hart, plan.selected);
     scheduler_runtime_enter_selected_thread(
         runtime,

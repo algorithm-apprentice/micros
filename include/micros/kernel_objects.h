@@ -104,6 +104,7 @@ struct micros_process {
     bool endpoint_lifecycle_consumed;
     struct micros_thread_handle sole_thread;
     uint64_t exited_thread_cpu_ticks;
+    uint64_t default_cpu_affinity;
 };
 
 struct micros_thread {
@@ -121,6 +122,7 @@ struct micros_thread {
     bool sched_event_queued;
     uint8_t scheduler_priority;
     struct micros_hart_handle scheduler_hart;
+    uint64_t cpu_affinity_mask;
     uint64_t quantum_counter_ticks;
     uint64_t remaining_counter_ticks;
     uint64_t cpu_counter_ticks;

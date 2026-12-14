@@ -91,6 +91,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_SERVICE
         && message->type != MICROS_PM_MESSAGE_SANDBOX
         && message->type != MICROS_PM_MESSAGE_CONTAINER
+        && message->type != MICROS_PM_MESSAGE_AFFINITY
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -265,6 +266,17 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             }
             break;
         default:
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_AFFINITY) {
+        uint64_t cpu_mask = pm_common_read_u64_le(&message->payload[16]);
+
+        if (
+            (flags != MICROS_PM_AFFINITY_GET && flags != MICROS_PM_AFFINITY_SET)
+            || (flags == MICROS_PM_AFFINITY_GET && cpu_mask != 0U)
+            || (flags == MICROS_PM_AFFINITY_SET && cpu_mask == 0U)
+            || !pm_common_bytes_are_zero(&message->payload[24], 24)
+        ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
     } else if (message->type == MICROS_PM_MESSAGE_PRIORITY) {
@@ -721,6 +733,9 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         decoded.cred_b = read_u32_le(&message->payload[12]);
         decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
         decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
+    } else if (message->type == MICROS_PM_MESSAGE_AFFINITY) {
+        decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
     } else if (message->type == MICROS_PM_MESSAGE_PRIORITY) {
         decoded.time_arg0 = read_u32_le(&message->payload[8]);
         decoded.time_arg1 = read_u32_le(&message->payload[12]);

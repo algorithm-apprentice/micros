@@ -13,6 +13,35 @@
 #ifdef __riscv
 #include <sched.h>
 #include <sys/cgroup.h>
+static int riscv_getaffinity_mask(pid_t pid, uint64_t *mask_out)
+{
+    cpu_set_t set;
+    uint64_t m = 0U;
+
+    CPU_ZERO(&set);
+    if (sched_getaffinity(pid, sizeof(set), &set) != 0) {
+        return -1;
+    }
+    for (int i = 0; i < 64; ++i) {
+        if (CPU_ISSET(i, &set)) {
+            m |= UINT64_C(1) << (unsigned int)i;
+        }
+    }
+    *mask_out = m;
+    return 0;
+}
+static int riscv_setaffinity_mask(pid_t pid, uint64_t mask)
+{
+    cpu_set_t set;
+
+    CPU_ZERO(&set);
+    for (int i = 0; i < 64; ++i) {
+        if ((mask & (UINT64_C(1) << (unsigned int)i)) != 0U) {
+            CPU_SET(i, &set);
+        }
+    }
+    return sched_setaffinity(pid, sizeof(set), &set);
+}
 #else
 static int host_stub_unshare(int flags) { (void)flags; errno = ENOSYS; return -1; }
 static int host_stub_cg_create(const char *n) { (void)n; errno = ENOSYS; return -1; }
@@ -29,6 +58,14 @@ static int host_stub_cg_stat(struct cgroup_stat *e, size_t m)
 {
     (void)e; (void)m; errno = ENOSYS; return -1;
 }
+static int host_stub_getaffinity(pid_t p, uint64_t *m)
+{
+    (void)p; (void)m; errno = ENOSYS; return -1;
+}
+static int host_stub_setaffinity(pid_t p, uint64_t m)
+{
+    (void)p; (void)m; errno = ENOSYS; return -1;
+}
 #endif
 
 int (*tu_gethostname_fn)(char *name, size_t namelen) = gethostname;
@@ -40,6 +77,8 @@ int (*tu_cgroup_delete_fn)(const char *name) = cgroup_delete;
 int (*tu_cgroup_set_limit_fn)(const char *name, int kind, uint64_t value) = cgroup_set_limit;
 int (*tu_cgroup_attach_fn)(const char *name, pid_t pid) = cgroup_attach;
 int (*tu_cgroup_stat_fn)(struct cgroup_stat *entries, size_t max_entries) = cgroup_stat;
+int (*tu_getaffinity_mask_fn)(pid_t pid, uint64_t *mask_out) = riscv_getaffinity_mask;
+int (*tu_setaffinity_mask_fn)(pid_t pid, uint64_t mask) = riscv_setaffinity_mask;
 #else
 int (*tu_unshare_fn)(int flags) = host_stub_unshare;
 int (*tu_cgroup_create_fn)(const char *name) = host_stub_cg_create;
@@ -47,6 +86,8 @@ int (*tu_cgroup_delete_fn)(const char *name) = host_stub_cg_delete;
 int (*tu_cgroup_set_limit_fn)(const char *name, int kind, uint64_t value) = host_stub_cg_set;
 int (*tu_cgroup_attach_fn)(const char *name, pid_t pid) = host_stub_cg_attach;
 int (*tu_cgroup_stat_fn)(struct cgroup_stat *entries, size_t max_entries) = host_stub_cg_stat;
+int (*tu_getaffinity_mask_fn)(pid_t pid, uint64_t *mask_out) = host_stub_getaffinity;
+int (*tu_setaffinity_mask_fn)(pid_t pid, uint64_t mask) = host_stub_setaffinity;
 #endif
 
 static bool parse_u64_strict_size(const char *s, bool allow_suffix, uint64_t *out)
@@ -429,4 +470,305 @@ int tu_cmd_cgctl(int argc, char **argv)
 
     (void)fprintf(stderr, "cgctl: unknown subcommand '%s'\n", sub);
     return 1;
+}
+
+/* ---------- taskset (CPU affinity tool, ADR-0249) ---------- */
+
+static bool taskset_parse_hex_mask(const char *s, uint64_t *out)
+{
+    uint64_t v = 0U;
+    size_t digits = 0U;
+
+    if (s == NULL || s[0] == '\0') {
+        return false;
+    }
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        s += 2;
+    }
+    if (s[0] == '\0') {
+        return false;
+    }
+    while (*s != '\0') {
+        uint64_t d;
+        char c = *s++;
+
+        if (c >= '0' && c <= '9') {
+            d = (uint64_t)(c - '0');
+        } else if (c >= 'a' && c <= 'f') {
+            d = (uint64_t)(c - 'a' + 10);
+        } else if (c >= 'A' && c <= 'F') {
+            d = (uint64_t)(c - 'A' + 10);
+        } else {
+            return false;
+        }
+        if (digits >= 16U) {
+            return false;
+        }
+        v = (v << 4) | d;
+        ++digits;
+    }
+    if (v == 0U) {
+        return false;
+    }
+    *out = v;
+    return true;
+}
+
+static bool taskset_parse_dec_u32(const char **p, uint32_t *out)
+{
+    const char *s = *p;
+    uint64_t v = 0U;
+
+    if (s[0] < '0' || s[0] > '9') {
+        return false;
+    }
+    while (*s >= '0' && *s <= '9') {
+        v = v * 10U + (uint64_t)(*s - '0');
+        if (v > 63U) {
+            return false;
+        }
+        ++s;
+    }
+    *p = s;
+    *out = (uint32_t)v;
+    return true;
+}
+
+static bool taskset_parse_cpu_list(const char *s, uint64_t *out)
+{
+    uint64_t mask = 0U;
+
+    if (s == NULL || s[0] == '\0') {
+        return false;
+    }
+    while (*s != '\0') {
+        uint32_t lo = 0U;
+        uint32_t hi = 0U;
+        uint32_t stride = 1U;
+
+        if (!taskset_parse_dec_u32(&s, &lo)) {
+            return false;
+        }
+        hi = lo;
+        if (*s == '-') {
+            ++s;
+            if (!taskset_parse_dec_u32(&s, &hi) || hi < lo) {
+                return false;
+            }
+            if (*s == ':') {
+                ++s;
+                if (!taskset_parse_dec_u32(&s, &stride) || stride == 0U) {
+                    return false;
+                }
+            }
+        }
+        for (uint32_t cpu = lo; cpu <= hi; cpu += stride) {
+            mask |= UINT64_C(1) << cpu;
+            if (hi - cpu < stride) {
+                break;
+            }
+        }
+        if (*s == ',') {
+            ++s;
+            if (*s == '\0') {
+                return false;
+            }
+        } else if (*s != '\0') {
+            return false;
+        }
+    }
+    if (mask == 0U) {
+        return false;
+    }
+    *out = mask;
+    return true;
+}
+
+static void taskset_format_cpu_list(uint64_t mask, char *buf, size_t cap)
+{
+    size_t pos = 0U;
+    bool first = true;
+    int i = 0;
+
+    buf[0] = '\0';
+    while (i < 64) {
+        if ((mask & (UINT64_C(1) << (unsigned int)i)) == 0U) {
+            ++i;
+            continue;
+        }
+        int start = i;
+        while (i + 1 < 64 && (mask & (UINT64_C(1) << (unsigned int)(i + 1))) != 0U) {
+            ++i;
+        }
+        int end = i;
+        int n;
+        if (!first && pos + 1U < cap) {
+            buf[pos++] = ',';
+        }
+        first = false;
+        if (end >= start + 2) {
+            n = snprintf(buf + pos, cap - pos, "%d-%d", start, end);
+        } else if (end == start + 1) {
+            n = snprintf(buf + pos, cap - pos, "%d,%d", start, end);
+        } else {
+            n = snprintf(buf + pos, cap - pos, "%d", start);
+        }
+        if (n > 0 && (size_t)n < cap - pos) {
+            pos += (size_t)n;
+        }
+        ++i;
+    }
+}
+
+static bool taskset_parse_pid(const char *s, pid_t *out)
+{
+    uint64_t v = 0U;
+
+    if (s == NULL || s[0] < '0' || s[0] > '9') {
+        return false;
+    }
+    for (size_t i = 0U; s[i] != '\0'; ++i) {
+        if (s[i] < '0' || s[i] > '9') {
+            return false;
+        }
+        v = v * 10U + (uint64_t)(s[i] - '0');
+        if (v > 2147483647U) {
+            return false;
+        }
+    }
+    if (v == 0U) {
+        return false;
+    }
+    *out = (pid_t)v;
+    return true;
+}
+
+static void taskset_print_affinity(pid_t pid, const char *which, uint64_t mask, bool cpu_list)
+{
+    if (cpu_list) {
+        char list_buf[128];
+
+        taskset_format_cpu_list(mask, list_buf, sizeof(list_buf));
+        (void)printf("pid %d's %s affinity list: %s\n", (int)pid, which, list_buf);
+    } else {
+        (void)printf("pid %d's %s affinity mask: %llx\n", (int)pid, which, (unsigned long long)mask);
+    }
+}
+
+int tu_cmd_taskset(int argc, char **argv)
+{
+    bool pid_mode = false;
+    bool list_mode = false;
+    int i = 1;
+
+    while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+        if (strcmp(argv[i], "--") == 0) {
+            ++i;
+            break;
+        }
+        if (strcmp(argv[i], "--pid") == 0) {
+            pid_mode = true;
+            ++i;
+            continue;
+        }
+        if (strcmp(argv[i], "--cpu-list") == 0) {
+            list_mode = true;
+            ++i;
+            continue;
+        }
+        if (argv[i][1] == '-') {
+            (void)fprintf(stderr, "taskset: unknown option '%s'\n", argv[i]);
+            return 1;
+        }
+        for (size_t k = 1U; argv[i][k] != '\0'; ++k) {
+            if (argv[i][k] == 'p') {
+                pid_mode = true;
+            } else if (argv[i][k] == 'c') {
+                list_mode = true;
+            } else {
+                (void)fprintf(stderr, "taskset: unknown option '-%c'\n", argv[i][k]);
+                return 1;
+            }
+        }
+        ++i;
+    }
+
+    if (pid_mode) {
+        if (argc - i == 1) {
+            pid_t pid = 0;
+            uint64_t cur_mask = 0U;
+
+            if (!taskset_parse_pid(argv[i], &pid)) {
+                (void)fprintf(stderr, "taskset: invalid pid '%s'\n", argv[i]);
+                return 1;
+            }
+            if (tu_getaffinity_mask_fn(pid, &cur_mask) != 0) {
+                (void)fprintf(stderr, "taskset: failed to get pid %d's affinity: %s\n",
+                              (int)pid, strerror(errno));
+                return 1;
+            }
+            taskset_print_affinity(pid, "current", cur_mask, list_mode);
+            return 0;
+        }
+        if (argc - i == 2) {
+            uint64_t new_mask = 0U;
+            uint64_t cur_mask = 0U;
+            pid_t pid = 0;
+            bool parsed = list_mode
+                ? taskset_parse_cpu_list(argv[i], &new_mask)
+                : taskset_parse_hex_mask(argv[i], &new_mask);
+
+            if (!parsed) {
+                (void)fprintf(stderr, "taskset: invalid %s '%s'\n",
+                              list_mode ? "cpu list" : "mask", argv[i]);
+                return 1;
+            }
+            if (!taskset_parse_pid(argv[i + 1], &pid)) {
+                (void)fprintf(stderr, "taskset: invalid pid '%s'\n", argv[i + 1]);
+                return 1;
+            }
+            if (tu_getaffinity_mask_fn(pid, &cur_mask) != 0) {
+                (void)fprintf(stderr, "taskset: failed to get pid %d's affinity: %s\n",
+                              (int)pid, strerror(errno));
+                return 1;
+            }
+            taskset_print_affinity(pid, "current", cur_mask, list_mode);
+            if (tu_setaffinity_mask_fn(pid, new_mask) != 0) {
+                (void)fprintf(stderr, "taskset: failed to set pid %d's affinity: %s\n",
+                              (int)pid, strerror(errno));
+                return 1;
+            }
+            if (tu_getaffinity_mask_fn(pid, &cur_mask) != 0) {
+                cur_mask = new_mask;
+            }
+            taskset_print_affinity(pid, "new", cur_mask, list_mode);
+            return 0;
+        }
+        (void)fprintf(stderr, "usage: taskset [-c] -p [mask|list] <pid>\n");
+        return 1;
+    }
+
+    if (argc - i < 2) {
+        (void)fprintf(stderr, "usage: taskset [-c] <mask|list> <cmd> [args...]\n");
+        return 1;
+    }
+    {
+        uint64_t new_mask = 0U;
+        bool parsed = list_mode
+            ? taskset_parse_cpu_list(argv[i], &new_mask)
+            : taskset_parse_hex_mask(argv[i], &new_mask);
+
+        if (!parsed) {
+            (void)fprintf(stderr, "taskset: invalid %s '%s'\n",
+                          list_mode ? "cpu list" : "mask", argv[i]);
+            return 1;
+        }
+        if (tu_setaffinity_mask_fn(0, new_mask) != 0) {
+            (void)fprintf(stderr, "taskset: failed to set affinity: %s\n", strerror(errno));
+            return 1;
+        }
+        (void)tu_execvp_fn(argv[i + 1], &argv[i + 1]);
+        (void)fprintf(stderr, "taskset: exec '%s' failed: %s\n", argv[i + 1], strerror(errno));
+        return 127;
+    }
 }

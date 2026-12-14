@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "kernel/smp/smp_core.h"
+#include "kernel/smp/smp_lock.h"
 #include "micros/endpoint.h"
 #include "micros/fdt.h"
 #include "micros/kernel_objects.h"
@@ -30,11 +31,23 @@ void micros_smp_kernel_lock_release_if_held(void);
 struct micros_ticket_lock *micros_smp_kernel_lock_prepare_exit(void);
 bool micros_smp_kernel_lock_is_held_by_current(void);
 
+void micros_smp_domain_lock_acquire(uint32_t domain);
+void micros_smp_domain_lock_release(uint32_t domain);
+void micros_smp_rq_lock(size_t rq_slot);
+void micros_smp_rq_unlock(size_t rq_slot);
+void micros_smp_rq_lock_two(size_t rq_a, size_t rq_b);
+void micros_smp_rq_unlock_two(size_t rq_a, size_t rq_b);
+
 struct micros_user_context *micros_smp_return_context_for_hart(
     const struct micros_hart *hart
 );
 
 _Noreturn void micros_smp_exit_to_user(
+    struct micros_hart *hart,
+    const struct micros_user_context *context
+);
+
+_Noreturn void micros_smp_exit_to_user_unlocked(
     struct micros_hart *hart,
     const struct micros_user_context *context
 );
@@ -55,6 +68,9 @@ void micros_smp_dispatch_pending_work(
 void micros_smp_tlb_shootdown_all(void);
 void micros_smp_tlb_shootdown_page(uint64_t virtual_address);
 void micros_smp_icache_shootdown_all(void);
+void micros_riscv_publish_page_table_mm_locked(void);
+void micros_riscv_publish_page_table_address_mm_locked(uint64_t virtual_address);
+void micros_riscv_publish_instructions_mm_locked(void);
 
 enum micros_smp_quiesce_result {
     MICROS_SMP_QUIESCE_NOT_NEEDED = 0,
@@ -112,6 +128,35 @@ void micros_smp_unquiesce_set(
 struct micros_hart_handle micros_smp_select_target_hart(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *current_hart
+);
+
+struct micros_hart_handle micros_smp_select_target_hart_for_mask(
+    const struct micros_kernel_objects *objects,
+    const struct micros_hart *current_hart,
+    uint64_t affinity_mask
+);
+
+bool micros_smp_migrate_thread_runtime(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle,
+    struct micros_hart_handle target_hart_handle,
+    const struct micros_hart *current_hart
+);
+
+bool micros_smp_set_thread_affinity(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle,
+    uint64_t requested_mask,
+    const struct micros_hart *current_hart,
+    uint64_t *effective_mask_out
+);
+
+bool micros_smp_set_process_affinity(
+    struct micros_kernel_objects *objects,
+    struct micros_process_handle process_handle,
+    uint64_t requested_mask,
+    const struct micros_hart *current_hart,
+    uint64_t *effective_mask_out
 );
 
 bool micros_smp_try_steal_for_hart(

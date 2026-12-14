@@ -48,6 +48,7 @@ struct micros_pm_control_request {
     uint32_t trace_write;
     uint32_t trace_length;
     uint64_t trace_address;
+    uint64_t affinity_mask;
     uint32_t shutdown_mode;
     uint32_t priority;
 };

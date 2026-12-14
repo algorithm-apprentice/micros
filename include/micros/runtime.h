@@ -257,6 +257,14 @@ micros_runtime_result_t micros_runtime_thread_cputime(
     uint64_t *cpu_ns_out
 );
 
+micros_runtime_result_t micros_runtime_thread_getcpu(void);
+
+micros_runtime_result_t micros_runtime_thread_set_affinity(
+    uint64_t cpu_mask
+);
+
+micros_runtime_result_t micros_runtime_thread_get_affinity(void);
+
 micros_runtime_result_t micros_runtime_net_identify(
     struct micros_net_device_info *info_out
 );

@@ -3859,6 +3859,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_SCHEDULER_CORE_SOURCES}
         kernel/platform/fdt.c
         kernel/smp/smp_core.c
+        kernel/smp/smp_lock.c
         tests/host/smp_core_test.c
     )
     target_link_libraries(smp_core_test PRIVATE pthread)
@@ -4038,6 +4039,27 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/container_test.c
     )
     add_executable(
+        smp_lock_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/smp/smp_core.c
+        kernel/smp/smp_lock.c
+        kernel/thread/thread_control_core.c
+        kernel/scheduler/sched_control_core.c
+        servers/sched/sched_core.c
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        ${MICROS_PM_CORE_SOURCES}
+        ${MICROS_PM_COORDINATOR_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
+        tests/host/vfs_core_test_fixture.c
+        tests/host/smp_lock_test.c
+    )
+    target_link_libraries(smp_lock_test PRIVATE pthread)
+    add_executable(
         blk_core_test
         servers/blk/blk_core.c
         tests/host/blk_core_test.c
@@ -4155,6 +4177,7 @@ if(MICROS_BUILD_HOST_TESTS)
             vfs_aslr_interp_test
             sandbox_test
             container_test
+            smp_lock_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -4246,6 +4269,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME vfs-aslr-interp COMMAND vfs_aslr_interp_test)
     add_test(NAME sandbox COMMAND sandbox_test)
     add_test(NAME container COMMAND container_test)
+    add_test(NAME smp-lock COMMAND smp_lock_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -4315,6 +4339,7 @@ if(MICROS_BUILD_HOST_TESTS)
         perf_core_test
         vfs_perf_test
         container_test
+        smp_lock_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -4383,6 +4408,7 @@ if(MICROS_BUILD_HOST_TESTS)
         perf_core_test
         vfs_perf_test
         container_test
+        smp_lock_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -5418,7 +5444,7 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/cgctl"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/cgctl,/bin/taskset"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd,/bin/sandbox"
@@ -7451,6 +7477,7 @@ add_executable(
     ${MICROS_SCHEDULER_CORE_SOURCES}
     ${MICROS_SCHEDULER_RUNTIME_SOURCES}
     kernel/smp/smp_core.c
+    kernel/smp/smp_lock.c
     kernel/smp/smp_runtime.c
     kernel/thread/thread_control_core.c
     kernel/thread/thread_control_syscall.c

@@ -6,6 +6,7 @@
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/mmu.h"
 #include "kernel/memory/frame_ownership_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/frame_allocator.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_object_runtime.h"
@@ -223,9 +224,12 @@ enum micros_user_address_space_error
 micros_user_address_space_acquire_scratch(const struct micros_user_address_space_runtime_view *view,
                                           struct micros_user_address_space_scratch_lease *lease) {
     size_t word_count;
-    enum micros_user_address_space_error error = scratch_request_error(view, lease);
+    enum micros_user_address_space_error error;
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    error = scratch_request_error(view, lease);
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return error;
     }
     word_count = (size_t)((view->ledger->managed_frame_count + 63) / 64);
@@ -252,9 +256,12 @@ micros_user_address_space_acquire_selected_scratch(
 )
 {
     size_t word_count;
-    enum micros_user_address_space_error error = scratch_request_error(view, lease);
+    enum micros_user_address_space_error error;
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    error = scratch_request_error(view, lease);
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return error;
     }
     word_count = (size_t)((view->ledger->managed_frame_count + 63) / 64);
@@ -314,6 +321,7 @@ void micros_user_address_space_release_scratch(
     lease->reachable_selection = NULL;
     lease->release_selection = NULL;
     scratch_mode = MICROS_USER_ADDRESS_SPACE_SCRATCH_IDLE;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
 }
 
 bool micros_user_address_space_process_handles_equal(struct micros_process_handle left,

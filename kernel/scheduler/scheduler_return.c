@@ -383,10 +383,53 @@ static enum micros_scheduler_error select_user_return(
         }
         detach_quiesced_and_idle(runtime, objects, hart, frame, &accounting);
     }
-    micros_diagnostic_notify_pending(hart, frame);
     if (store_outgoing) {
         micros_sched_control_check_thread_quantum(objects, outgoing.thread);
     }
+    if (
+        micros_smp_is_active()
+        && outgoing.thread.generation != 0U
+        && !micros_smp_affinity_allows_slot(
+            objects->threads[outgoing.thread.slot].cpu_affinity_mask,
+            micros_smp_online_slot_mask(),
+            hart_slot
+        )
+    ) {
+        struct micros_hart_handle target_hart = micros_smp_select_target_hart_for_mask(
+            objects,
+            hart,
+            objects->threads[outgoing.thread.slot].cpu_affinity_mask
+        );
+
+        if (
+            hart->current_thread.slot == outgoing.thread.slot
+            && hart->current_thread.generation == outgoing.thread.generation
+        ) {
+            struct micros_thread *ot = &objects->threads[outgoing.thread.slot];
+
+            if ((ot->runtime_flags & MICROS_THREAD_RTS_PREEMPTED) != 0U) {
+                ot->runtime_flags &= ~MICROS_THREAD_RTS_PREEMPTED;
+                if (ot->runtime_flags == 0U && !ot->ready_linked) {
+                    scheduler_core_queue_enqueue_head_prevalidated(
+                        objects, hart, outgoing.thread
+                    );
+                }
+            }
+            hart->current_thread = (struct micros_thread_handle){0, 0};
+            hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
+            hart->trap.primary_stack_top = hart->idle_primary_stack_top;
+        }
+        if (
+            target_hart.slot == hart_slot
+            || !micros_smp_migrate_thread_runtime(objects, outgoing.thread, target_hart, hart)
+        ) {
+            scheduler_runtime_panic_scheduler_invariant(
+                hart, "scheduler-affinity-migrate", frame
+            );
+        }
+        outgoing.thread.generation = 0U;
+    }
+    micros_diagnostic_notify_pending(hart, frame);
     if (
         hart == micros_kernel_object_runtime_boot_hart()
         && (
@@ -408,11 +451,13 @@ static enum micros_scheduler_error select_user_return(
         if (hart->ready_count == 0U && micros_smp_is_active()) {
             (void)micros_smp_try_steal_for_hart(objects, hart_handle);
         }
+        micros_smp_rq_lock(hart_slot);
         error = micros_hart_plan_user_return(
             objects,
             hart_handle,
             &plan
         );
+        micros_smp_rq_unlock(hart_slot);
         if (error != MICROS_KERNEL_OBJECT_OK) {
             MICROS_OBJ02_RETURN_CANCEL();
             return scheduler_runtime_map_object_error(error);
@@ -423,7 +468,9 @@ static enum micros_scheduler_error select_user_return(
             if (scheduler_error != MICROS_SCHEDULER_OK) {
                 return scheduler_error;
             }
+            micros_smp_rq_lock(hart_slot);
             micros_scheduler_apply_return_plan(objects, &plan);
+            micros_smp_rq_unlock(hart_slot);
             if (hart == micros_kernel_object_runtime_boot_hart()) {
                 micros_load_accounting_on_tick(
                     micros_load_accounting_runtime_state(), objects, riscv_read_time()
@@ -442,6 +489,46 @@ static enum micros_scheduler_error select_user_return(
                 return scheduler_error;
             }
             detach_quiesced_and_idle(runtime, objects, hart, frame, &accounting);
+        }
+        if (
+            micros_smp_is_active()
+            && plan.selected.slot < MICROS_THREAD_CAPACITY
+            && !micros_smp_affinity_allows_slot(
+                objects->threads[plan.selected.slot].cpu_affinity_mask,
+                micros_smp_online_slot_mask(),
+                hart_slot
+            )
+        ) {
+            struct micros_hart_handle target_hart = micros_smp_select_target_hart_for_mask(
+                objects,
+                hart,
+                objects->threads[plan.selected.slot].cpu_affinity_mask
+            );
+
+            if (
+                hart->current_thread.slot == plan.selected.slot
+                && hart->current_thread.generation == plan.selected.generation
+            ) {
+                hart->current_thread = (struct micros_thread_handle){0, 0};
+                hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
+                hart->trap.primary_stack_top = hart->idle_primary_stack_top;
+            }
+            if (
+                outgoing.thread.generation != 0
+                && plan.selected.slot == outgoing.thread.slot
+                && plan.selected.generation == outgoing.thread.generation
+            ) {
+                outgoing.thread.generation = 0;
+            }
+            if (
+                target_hart.slot == hart_slot
+                || !micros_smp_migrate_thread_runtime(objects, plan.selected, target_hart, hart)
+            ) {
+                scheduler_runtime_panic_scheduler_invariant(
+                    hart, "scheduler-affinity-migrate", frame
+                );
+            }
+            continue;
         }
 
         scheduler_error = scheduler_runtime_validate_selected_thread(
@@ -511,7 +598,9 @@ static enum micros_scheduler_error select_user_return(
     if (scheduler_error != MICROS_SCHEDULER_OK) {
         return scheduler_error;
     }
+    micros_smp_rq_lock(hart_slot);
     micros_scheduler_apply_return_plan(objects, &plan);
+    micros_smp_rq_unlock(hart_slot);
     micros_perf_runtime_record_thread_enter(hart, plan.selected);
     if (hart == micros_kernel_object_runtime_boot_hart()) {
         micros_load_accounting_on_tick(

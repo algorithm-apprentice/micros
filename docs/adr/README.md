@@ -264,3 +264,4 @@ to make the project appear more consistent than it was.
 | [0246](0246-wireguard-l3-vpn-tunnel-and-wg-utility.md) | Native WireGuard L3 encrypted VPN tunnel (`wg0`, `Noise_IKpsk2`, `/proc/net/wg`) and pure-POSIX `/bin/wg` | Accepted |
 | [0247](0247-elastic-virtual-memory-swap-clock-reclaim-and-oom.md) | Elastic virtual memory: microkernel demand-paged swap (`VM -> BLK`), Clock page reclamation, true `mlock` pinning, OOM killer, and `/bin/{mkswap,swapon,swapoff}` | Accepted |
 | [0248](0248-os-containers-namespaces-and-cgroups.md) | OS containers: PID/UTS/Mount namespaces, resource-bounded cgroups (`pids.max`, `memory.max`, `cpu.weight`), and `/bin/{hostname,unshare,cgctl}` | Accepted |
+| [0249](0249-fine-grained-smp-locks-and-cpu-affinity.md) | Fine-grained SMP kernel lock hierarchy, BKL-free multi-hart fast paths, `/proc/lockstat`, per-thread/process CPU affinity (`sched_setaffinity`/`sched_getaffinity`/`sched_getcpu`), and `/bin/taskset` | Accepted |

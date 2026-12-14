@@ -4,7 +4,9 @@
 #include <stdint.h>
 
 #include "arch/riscv64/platform.h"
+#include "kernel/scheduler/scheduler_runtime_internal.h"
 #include "kernel/smp/smp_runtime.h"
+#include "kernel/thread/thread_control_syscall.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 
@@ -60,13 +62,32 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
             frame
         );
     }
-    micros_smp_kernel_lock_acquire();
-    micros_smp_sync_local_external_interrupt_enable();
     cause_code = frame->scause & MICROS_SCAUSE_CODE_MASK;
     interrupt_route = micros_trap_interrupt_route_classify(
         (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0,
         frame->scause
     );
+    if (micros_smp_is_active() && (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) == 0) {
+        if (
+            interrupt_route == MICROS_TRAP_INTERRUPT_NONE
+            && cause_code == MICROS_EXCEPTION_USER_ECALL
+            && micros_thread_control_try_bkl_free_ecall(hart, frame)
+        ) {
+            micros_smp_exit_to_user_unlocked(
+                hart, (const struct micros_user_context *)frame
+            );
+        }
+        if (
+            interrupt_route == MICROS_TRAP_INTERRUPT_USER_TIMER
+            && micros_scheduler_try_bkl_free_timer_tick(hart, frame)
+        ) {
+            micros_smp_exit_to_user_unlocked(
+                hart, (const struct micros_user_context *)frame
+            );
+        }
+    }
+    micros_smp_kernel_lock_acquire();
+    micros_smp_sync_local_external_interrupt_enable();
 
     if ((frame->sstatus & MICROS_RISCV_SSTATUS_SPP) == 0) {
         trap_handle_user_trap(hart, frame, interrupt_route, cause_code);
