@@ -18,6 +18,8 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_CHROOT:
     case MICROS_VFS_MESSAGE_MOUNT:
     case MICROS_VFS_MESSAGE_UMOUNT:
+    case MICROS_VFS_MESSAGE_SWAPON:
+    case MICROS_VFS_MESSAGE_SWAPOFF:
     case MICROS_VFS_MESSAGE_UNVEIL:
     case MICROS_VFS_MESSAGE_PIPE:
     case MICROS_VFS_MESSAGE_DUP:
@@ -553,7 +555,9 @@ static enum micros_vfs_core_error prepare_application_request(
             || request->type == MICROS_VFS_MESSAGE_UTIMENS
             || request->type == MICROS_VFS_MESSAGE_FUTIMENS
             || request->type == MICROS_VFS_MESSAGE_MOUNT
-            || request->type == MICROS_VFS_MESSAGE_UMOUNT;
+            || request->type == MICROS_VFS_MESSAGE_UMOUNT
+            || request->type == MICROS_VFS_MESSAGE_SWAPON
+            || request->type == MICROS_VFS_MESSAGE_SWAPOFF;
 
         if (mutating) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
@@ -635,6 +639,22 @@ static enum micros_vfs_core_error dispatch_application_request(
         );
     case MICROS_VFS_MESSAGE_UMOUNT:
         return vfs_mount_handle_umount(
+            state,
+            process_slot,
+            request,
+            io,
+            action
+        );
+    case MICROS_VFS_MESSAGE_SWAPON:
+        return vfs_mount_handle_swapon(
+            state,
+            process_slot,
+            request,
+            io,
+            action
+        );
+    case MICROS_VFS_MESSAGE_SWAPOFF:
+        return vfs_mount_handle_swapoff(
             state,
             process_slot,
             request,

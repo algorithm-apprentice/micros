@@ -3147,6 +3147,104 @@ static int test_shutdown_cli(const char *dir)
     return 0;
 }
 
+static char mock_swapon_path[256];
+static int mock_swapon_flags;
+static int mock_swapon_calls;
+static char mock_swapoff_path[256];
+static int mock_swapoff_calls;
+
+static int mock_swapon(const char *path, int flags)
+{
+    (void)snprintf(mock_swapon_path, sizeof(mock_swapon_path), "%s", path);
+    mock_swapon_flags = flags;
+    ++mock_swapon_calls;
+    return 0;
+}
+
+static int mock_swapoff(const char *path)
+{
+    (void)snprintf(mock_swapoff_path, sizeof(mock_swapoff_path), "%s", path);
+    ++mock_swapoff_calls;
+    return 0;
+}
+
+static int test_swap_tools(const char *dir)
+{
+    char swp[256], tiny[256], pswaps[256], out[1024];
+    int (*orig_on)(const char *, int) = tu_swapon_fn;
+    int (*orig_off)(const char *) = tu_swapoff_fn;
+    const char *orig_ps = tu_proc_swaps_path;
+
+    (void)snprintf(swp, sizeof(swp), "%s/swapfile", dir);
+    (void)snprintf(tiny, sizeof(tiny), "%s/tiny", dir);
+    (void)snprintf(pswaps, sizeof(pswaps), "%s/proc_swaps", dir);
+
+    /* 1. Too-small file rejected by mkswap. */
+    uint8_t small[4096];
+    memset(small, 0, sizeof(small));
+    CHECK(write_bytes(tiny, small, sizeof(small)));
+    char *av_tiny[] = {"mkswap", tiny, NULL};
+    CHECK(run_capture(tu_cmd_mkswap, 2, av_tiny, NULL, out, sizeof(out)) == 1);
+
+    /* 2. Valid 36 KiB file (1 header + 8 swap pages) formatted cleanly with MICROSSWP1 + FNV-1a. */
+    int fd = open(swp, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(fd >= 0 && ftruncate(fd, 9 * 4096) == 0 && close(fd) == 0);
+    char *av_mk[] = {"mkswap", "-L", "myswap", swp, NULL};
+    CHECK(run_capture(tu_cmd_mkswap, 4, av_mk, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "size = 32 KiB (8 pages)") != NULL);
+
+    size_t sz = 0;
+    uint8_t *raw = tu_read_file(swp, &sz);
+    CHECK(raw != NULL && sz == 9U * 4096U);
+    CHECK(tu_r32(raw + 0U) == 1U && tu_r32(raw + 4U) == 4096U && tu_r32(raw + 8U) == 8U);
+    CHECK(memcmp(raw + 4086U, "MICROSSWP1", 10U) == 0);
+    CHECK(memcmp(raw + 24U, "myswap", 6U) == 0);
+    uint64_t h = UINT64_C(0xcbf29ce484222325);
+    for (size_t i = 0; i < 16U; ++i) { h ^= raw[i]; h *= UINT64_C(0x100000001b3); }
+    for (size_t i = 4086U; i < 4096U; ++i) { h ^= raw[i]; h *= UINT64_C(0x100000001b3); }
+    CHECK(tu_r64(raw + 16U) == h);
+    free(raw);
+
+    /* 3. swapon -p, swapon -s, swapoff, swapoff -a. */
+    tu_swapon_fn = mock_swapon;
+    tu_swapoff_fn = mock_swapoff;
+    tu_proc_swaps_path = pswaps;
+    mock_swapon_calls = 0;
+    mock_swapoff_calls = 0;
+    const char *fake_ps =
+        "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
+        "/persist/swapfile\tfile\t\t2048\t\t64\t\t10\n";
+    CHECK(write_bytes(pswaps, (const uint8_t *)fake_ps, strlen(fake_ps)));
+
+    char *av_badp[] = {"swapon", "-p", "", swp, NULL};
+    CHECK(tu_cmd_swapon(4, av_badp) != 0 && mock_swapon_calls == 0);
+
+    char *av_on[] = {"swapon", "-p", "10", swp, NULL};
+    CHECK(tu_cmd_swapon(4, av_on) == 0);
+    CHECK(mock_swapon_calls == 1 && strcmp(mock_swapon_path, swp) == 0
+          && mock_swapon_flags == (0x8000 | 10));
+
+    char *av_show[] = {"swapon", "-s", NULL};
+    CHECK(run_capture(tu_cmd_swapon, 2, av_show, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "/persist/swapfile") != NULL);
+
+    char *av_off[] = {"swapoff", swp, NULL};
+    CHECK(tu_cmd_swapoff(2, av_off) == 0);
+    CHECK(mock_swapoff_calls == 1 && strcmp(mock_swapoff_path, swp) == 0);
+
+    char *av_offa[] = {"swapoff", "-a", NULL};
+    CHECK(tu_cmd_swapoff(2, av_offa) == 0);
+    CHECK(mock_swapoff_calls == 2 && strcmp(mock_swapoff_path, "/persist/swapfile") == 0);
+
+    tu_swapon_fn = orig_on;
+    tu_swapoff_fn = orig_off;
+    tu_proc_swaps_path = orig_ps;
+    (void)unlink(swp);
+    (void)unlink(tiny);
+    (void)unlink(pswaps);
+    return 0;
+}
+
 int main(void)
 {
     atexit(cleanup_test_daemon);
@@ -3167,6 +3265,7 @@ int main(void)
     else if (test_chroot_cli(dir) != 0) rc = 1;
     else if (test_mkfs_and_fsck_mfs(dir) != 0) rc = 1;
     else if (test_shutdown_cli(dir) != 0) rc = 1;
+    else if (test_swap_tools(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

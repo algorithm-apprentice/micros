@@ -918,6 +918,54 @@ static bool statvfs_volume(const struct micros_vfs_mfs *mount,
     return true;
 }
 
+static bool swap_map_node(const struct micros_vfs_mfs *mount,
+                          const struct micros_vfs_ramfs_request *request,
+                          struct micros_vfs_ramfs_response *reply)
+{
+    struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_SWAP_MAP, request->node);
+    struct mfs_reply wire;
+
+    if (!node_is_valid(request->node) || request->grant == MICROS_GRANT_NONE
+        || request->grant_offset != 0 || request->count == 0
+        || request->count > MICROS_VM_SWAP_MAX_SLOTS
+        || request->length != request->count * 4U) {
+        return false;
+    }
+    store32(message.payload + 16, request->count);
+    store32(message.payload + 20, request->grant);
+    store32(message.payload + 24, request->length);
+    if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
+        return false;
+    }
+    if (wire.result != MICROS_MFS_RESULT_OK) {
+        if (wire.result == MICROS_MFS_RESULT_INVALID_OP) {
+            reply->result = MICROS_RAMFS_RESULT_MALFORMED;
+        }
+        return true;
+    }
+    if (wire.count != request->count) {
+        return false;
+    }
+    reply->count = wire.count;
+    return true;
+}
+
+static bool swap_unpin_node(const struct micros_vfs_mfs *mount,
+                            const struct micros_vfs_ramfs_request *request,
+                            struct micros_vfs_ramfs_response *reply)
+{
+    struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_SWAP_UNPIN, request->node);
+    struct mfs_reply wire;
+
+    if (!node_is_valid(request->node)) {
+        return false;
+    }
+    if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
+        return false;
+    }
+    return true;
+}
+
 enum micros_vfs_backend_status micros_vfs_mfs_call(
     const struct micros_vfs_mfs *mount,
     const struct micros_vfs_ramfs_request *request,
@@ -962,6 +1010,12 @@ enum micros_vfs_backend_status micros_vfs_mfs_call(
         break;
     case MICROS_VFS_RAMFS_STAT_META:
         ok = stat_meta_node(mount, request, response);
+        break;
+    case MICROS_VFS_RAMFS_SWAP_MAP:
+        ok = swap_map_node(mount, request, response);
+        break;
+    case MICROS_VFS_RAMFS_SWAP_UNPIN:
+        ok = swap_unpin_node(mount, request, response);
         break;
     default:
         return MICROS_VFS_BACKEND_INVARIANT;

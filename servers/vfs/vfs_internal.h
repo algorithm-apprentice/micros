@@ -1326,4 +1326,20 @@ enum micros_vfs_core_error vfs_mount_handle_umount(
     struct micros_vfs_result_action *action
 );
 
+enum micros_vfs_core_error vfs_mount_handle_swapon(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_mount_handle_swapoff(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
 #endif

@@ -357,6 +357,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
             kind = MICROS_PM_EXIT_SIGNALED;
             final_code = (int32_t)MICROS_SIGSEGV;
             exit.core_signal = MICROS_SIGSEGV;
+        } else if (exit_code == (int32_t)MICROS_FAULT_CAUSE_OOM) {
+            kind = MICROS_PM_EXIT_SIGNALED;
+            final_code = (int32_t)MICROS_SIGKILL;
+            exit.core_signal = 0U;
         } else if (
             exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_ENTRY
             || exit_code == (int32_t)MICROS_FAULT_CAUSE_SYSCALL_EXIT

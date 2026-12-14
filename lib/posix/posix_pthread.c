@@ -242,7 +242,7 @@ static void pt_wake_thread_event(struct micros_pthread_tcb *t)
     uint64_t ktok = __atomic_load_n(&t->kernel_token, __ATOMIC_ACQUIRE);
 
     __atomic_fetch_add(&t->wake_seq, 1U, __ATOMIC_ACQ_REL);
-    (void)micros_runtime_futex_wake(&t->wake_seq, UINT32_MAX, MICROS_FUTEX_PRIVATE, NULL);
+    (void)micros_posix_futex_wake_retry(&t->wake_seq, UINT32_MAX, MICROS_FUTEX_PRIVATE, NULL);
     if (ktok != 0U) {
         (void)micros_runtime_thread_interrupt(ktok);
     }
@@ -508,7 +508,7 @@ void micros_pthread_futex_wake(
 {
     uint32_t flags = pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
 
-    (void)micros_runtime_futex_wake(uaddr, max_wake, flags, NULL);
+    (void)micros_posix_futex_wake_retry(uaddr, max_wake, flags, NULL);
 }
 
 static int pt_sleep_hook(
@@ -621,7 +621,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
     }
     if (for_write) {
         __atomic_fetch_add(&pthread_io_wake_seq, 1U, __ATOMIC_ACQ_REL);
-        (void)micros_runtime_futex_wake(
+        (void)micros_posix_futex_wake_retry(
             &pthread_io_wake_seq, UINT32_MAX, MICROS_FUTEX_PRIVATE, NULL
         );
     }

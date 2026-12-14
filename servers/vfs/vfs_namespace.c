@@ -2240,6 +2240,14 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
     }
+    if ((state->active_sandbox_flags & MICROS_VFS_ACTIVE_SB_SKIP_UNVEIL) == 0U
+        && (state->active_sandbox_flags & MICROS_VFS_ACTIVE_SB_REQUIRE_VMINFO) != 0U
+        && (state->active_sandbox_flags & MICROS_VFS_ACTIVE_SB_REQUIRE_TMPPATH) == 0U) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        result = vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (state->pending.state != MICROS_VFS_PENDING_NONE || !vfs_find_free_vnode(state, &vnode_scratch)) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, state->pending.state != MICROS_VFS_PENDING_NONE
@@ -5221,6 +5229,32 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
         }
         if (io == NULL || io->ramfs_call == NULL) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        /* Disable active swap cleanly before unmounting MFS so the pinned swapfile releases. */
+        if (state->swap_active) {
+            uint32_t unused_val = 0U;
+            enum micros_vfs_result sw_res = MICROS_VFS_RESULT_OK;
+
+            if (io->vm_swap_ctl != NULL) {
+                sw_res = io->vm_swap_ctl(
+                    io->context, MICROS_VM_SWAP_CTL_OFF, NULL, 0U, &unused_val
+                );
+            }
+            if (sw_res == MICROS_VFS_RESULT_OK) {
+                struct micros_vfs_ramfs_request unpin_req = {
+                    .operation = MICROS_VFS_RAMFS_SWAP_UNPIN,
+                    .node = state->swap_node,
+                };
+                struct micros_vfs_ramfs_response unpin_resp = {0};
+
+                (void)io->ramfs_call(io->context, &unpin_req, &unpin_resp);
+                (void)vfs_putnode(state, io, state->swap_node, 1U);
+                state->swap_active = false;
+                state->swap_priority = 0;
+                state->swap_pages = 0U;
+                state->swap_node = 0U;
+                vfs_zero_bytes(state->swap_path, sizeof(state->swap_path));
+            }
         }
         /* Release all active non-console waiters and non-root vnode references held by
          * remaining processes (init / caller / deferred-kill tasks) so MFS sees

@@ -100,6 +100,8 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_CHROOT:
     case MICROS_VFS_MESSAGE_MOUNT:
     case MICROS_VFS_MESSAGE_UMOUNT:
+    case MICROS_VFS_MESSAGE_SWAPON:
+    case MICROS_VFS_MESSAGE_SWAPOFF:
     case MICROS_VFS_MESSAGE_UNVEIL:
     case MICROS_VFS_MESSAGE_UNMAP_FILE:
     case MICROS_VFS_MESSAGE_UNLINK:

@@ -20,7 +20,7 @@ enum {
     MICROS_PERF_SAMPLE_BATCH_SIZE = 1312,
     MICROS_PERF_CONTROL_REQ_SIZE = 32,
     MICROS_VM_STATS_VERSION = 1,
-    MICROS_VM_STATS_SNAPSHOT_SIZE = 168,
+    MICROS_VM_STATS_SNAPSHOT_SIZE = 224,
 };
 
 #define MICROS_PERF_SAMPLE_USER UINT32_C(0x00000001)
@@ -170,7 +170,14 @@ struct micros_vm_stats_snapshot {
     uint64_t file_fault_pages;
     uint64_t shared_fault_pages;
     uint64_t fault_kills;
-    uint64_t reserved0;
+    uint64_t swap_total_pages;
+    uint64_t swap_used_pages;
+    uint64_t swap_in_pages;
+    uint64_t swap_out_pages;
+    uint64_t clock_scans;
+    uint64_t clock_minor_faults;
+    uint64_t mlocked_pages;
+    uint64_t oom_kills;
 };
 
 _Static_assert(

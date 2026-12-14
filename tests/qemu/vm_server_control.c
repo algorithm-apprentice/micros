@@ -101,6 +101,14 @@ bool vm_server_configure_control(struct vm_server_context *context)
     bindings.self = micros_bootstrap_service_config.self_endpoint;
     bindings.pm = micros_bootstrap_service_config.services[pm_index].endpoint;
     bindings.vfs = micros_bootstrap_service_config.services[vfs_index].endpoint;
+#ifdef MICROS_BUILD_MFS_ROOT
+    {
+        int blk_index = vm_server_find_service(5);
+        if (blk_index >= 0) {
+            bindings.blk = micros_bootstrap_service_config.services[blk_index].endpoint;
+        }
+    }
+#endif
     if (
         micros_vm_service_initialize(&context->control, &context->vm_state, &bindings)
             != MICROS_VM_SERVICE_OK

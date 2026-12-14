@@ -118,6 +118,31 @@ enum micros_application_client_error micros_posix_fork_call(
     struct micros_application_pm_result *out
 );
 
+static inline micros_runtime_result_t micros_posix_futex_wake_retry(
+    const uint32_t *uaddr,
+    uint32_t max_wake,
+    uint32_t flags,
+    uint32_t *woken_out
+)
+{
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        micros_runtime_result_t res = micros_runtime_futex_wake(
+            uaddr, max_wake, flags, woken_out
+        );
+
+        if (res != MICROS_SYSCALL_ABI_MEMORY_FAULT) {
+            return res;
+        }
+        if (uaddr != NULL) {
+            (void)*(const volatile uint32_t *)uaddr;
+        }
+        if (woken_out != NULL) {
+            *(volatile uint32_t *)woken_out = *(volatile uint32_t *)woken_out;
+        }
+    }
+    return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+}
+
 int micros_posix_set_errno(int err);
 int micros_posix_fail_pm(
     enum micros_application_client_error err,

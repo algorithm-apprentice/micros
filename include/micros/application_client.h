@@ -292,6 +292,19 @@ enum micros_application_client_error micros_application_umount(
     uint32_t flags,
     struct micros_application_vfs_result *result
 );
+
+enum micros_application_client_error micros_application_swapon(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t swapflags,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_swapoff(
+    struct micros_application_client *client,
+    const char *path,
+    struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_fchdir(
     uint32_t descriptor, struct micros_application_vfs_result *result
 );

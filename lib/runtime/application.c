@@ -71,6 +71,15 @@ _Noreturn void micros_application_exit(int32_t code)
     message.type = MICROS_PM_MESSAGE_EXIT;
     write_u32_le(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
     write_u32_le(&message.payload[8], (uint32_t)code);
-    result = micros_runtime_call(micros_application_pm_endpoint, &message);
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        result = micros_runtime_call(micros_application_pm_endpoint, &message);
+        if (result != MICROS_SYSCALL_ABI_MEMORY_FAULT) {
+            break;
+        }
+        volatile uint8_t *first = (volatile uint8_t *)&message;
+        volatile uint8_t *last = first + sizeof(message) - 1U;
+        *first = *first;
+        *last = *last;
+    }
     micros_application_exit_returned(result);
 }

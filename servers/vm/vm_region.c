@@ -352,14 +352,20 @@ static uint16_t alloc_page_node(struct micros_vm_region_store *store)
     store->pages[idx].right = MICROS_VM_NODE_NONE;
     store->pages[idx].parent = MICROS_VM_NODE_NONE;
     store->pages[idx].phys_block = MICROS_VM_NODE_NONE;
+    store->pages[idx].swap_slot = MICROS_VM_SWAP_SLOT_NONE;
+    store->pages[idx].process_slot = MICROS_VM_NODE_NONE;
     store->pages[idx].height = 1;
-    store->pages[idx].in_use = 1;
+    store->pages[idx].in_use = MICROS_VM_PAGE_FLAG_IN_USE | MICROS_VM_PAGE_FLAG_CLOCK_REF;
     ++store->used_pages;
     return idx;
 }
 
 static void free_page_node(struct micros_vm_region_store *store, uint16_t idx)
 {
+    if ((store->pages[idx].in_use & MICROS_VM_PAGE_FLAG_MLOCKED) != 0U
+        && store->stat_mlocked_pages > 0U) {
+        --store->stat_mlocked_pages;
+    }
     zero_bytes(&store->pages[idx], sizeof(store->pages[idx]));
     store->pages[idx].left = store->free_page_head;
     store->free_page_head = idx;
@@ -1211,6 +1217,8 @@ bool micros_vm_page_insert(
     p_idx = alloc_page_node(store);
     store->pages[p_idx].virtual_address = virtual_address;
     store->pages[p_idx].phys_block = b_idx;
+    store->pages[p_idx].swap_slot = MICROS_VM_SWAP_SLOT_NONE;
+    store->pages[p_idx].process_slot = process_slot;
     store->pages[p_idx].prot = (uint8_t)prot;
     store->pages[p_idx].mapped = mapped ? 1 : 0;
     store->pages[p_idx].parent = parent;
@@ -1316,6 +1324,8 @@ bool micros_vm_page_insert_shared(
     }
     store->pages[p_idx].virtual_address = virtual_address;
     store->pages[p_idx].phys_block = phys_block;
+    store->pages[p_idx].swap_slot = MICROS_VM_SWAP_SLOT_NONE;
+    store->pages[p_idx].process_slot = process_slot;
     store->pages[p_idx].prot = (uint8_t)prot;
     store->pages[p_idx].mapped = mapped ? 1 : 0;
     store->pages[p_idx].parent = parent;
@@ -1403,6 +1413,7 @@ bool micros_vm_page_set_state(
         || !valid_slot(process_slot)
         || node >= MICROS_VM_RESIDENT_PAGE_CAPACITY
         || !store->pages[node].in_use
+        || store->pages[node].swap_slot != MICROS_VM_SWAP_SLOT_NONE
         || !micros_vm_prot_is_valid(prot)
         || (mapped ? prot == MICROS_VM_PROT_NONE : prot != MICROS_VM_PROT_NONE)
     ) {
@@ -1416,6 +1427,7 @@ bool micros_vm_page_set_state(
     } else if (!was_mapped && mapped) {
         --store->processes[process_slot].hidden_page_count;
         ++store->processes[process_slot].mapped_page_count;
+        page->in_use |= MICROS_VM_PAGE_FLAG_CLOCK_REF;
     }
     page->prot = (uint8_t)prot;
     page->mapped = mapped ? 1 : 0;
@@ -1431,6 +1443,7 @@ bool micros_vm_page_remove(
 )
 {
     uint16_t block_idx;
+    uint16_t swap_slot;
     bool was_mapped;
     uint64_t pa = 0;
     bool freed = false;
@@ -1444,20 +1457,31 @@ bool micros_vm_page_remove(
         return false;
     }
     block_idx = store->pages[node].phys_block;
+    swap_slot = store->pages[node].swap_slot;
     was_mapped = store->pages[node].mapped != 0;
     page_bst_unlink(store->pages, &store->processes[process_slot].page_root, node);
     free_page_node(store, node);
-    if (was_mapped) {
-        --store->processes[process_slot].mapped_page_count;
+    if (swap_slot != MICROS_VM_SWAP_SLOT_NONE) {
+        --store->processes[process_slot].swapped_page_count;
+        if (swap_slot < MICROS_VM_SWAP_MAX_SLOTS && store->swap_refcount[swap_slot] > 0U) {
+            --store->swap_refcount[swap_slot];
+            if (store->swap_refcount[swap_slot] == 0U && store->swap_used_slots > 0U) {
+                --store->swap_used_slots;
+            }
+        }
     } else {
-        --store->processes[process_slot].hidden_page_count;
-    }
-    if (block_idx < MICROS_VM_PHYS_BLOCK_CAPACITY && store->phys_blocks[block_idx].ref_count > 0) {
-        --store->phys_blocks[block_idx].ref_count;
-        if (store->phys_blocks[block_idx].ref_count == 0) {
-            pa = store->phys_blocks[block_idx].physical_address;
-            free_phys_block(store, block_idx);
-            freed = true;
+        if (was_mapped) {
+            --store->processes[process_slot].mapped_page_count;
+        } else {
+            --store->processes[process_slot].hidden_page_count;
+        }
+        if (block_idx < MICROS_VM_PHYS_BLOCK_CAPACITY && store->phys_blocks[block_idx].ref_count > 0) {
+            --store->phys_blocks[block_idx].ref_count;
+            if (store->phys_blocks[block_idx].ref_count == 0) {
+                pa = store->phys_blocks[block_idx].physical_address;
+                free_phys_block(store, block_idx);
+                freed = true;
+            }
         }
     }
     if (freed_physical_out != NULL) {
@@ -1467,6 +1491,231 @@ bool micros_vm_page_remove(
         *phys_block_freed_out = freed;
     }
     return true;
+}
+
+bool micros_vm_page_insert_swapped(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address,
+    uint16_t swap_slot,
+    uint16_t *node_out
+)
+{
+    uint16_t *root;
+    uint16_t cur;
+    uint16_t parent = MICROS_VM_NODE_NONE;
+    uint16_t p_idx;
+
+    if (
+        store == NULL
+        || !valid_slot(process_slot)
+        || !store->swap_active
+        || (virtual_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+        || virtual_address < MICROS_VM_DYNAMIC_BASE
+        || virtual_address >= MICROS_VM_DYNAMIC_LIMIT
+        || swap_slot >= store->swap_total_slots
+        || swap_slot >= MICROS_VM_SWAP_MAX_SLOTS
+        || store->swap_refcount[swap_slot] == 0U
+        || store->swap_refcount[swap_slot] == UINT16_MAX
+    ) {
+        return false;
+    }
+    root = &store->processes[process_slot].page_root;
+    cur = *root;
+    while (cur != MICROS_VM_NODE_NONE) {
+        parent = cur;
+        if (virtual_address == store->pages[cur].virtual_address) {
+            return false;
+        }
+        cur = virtual_address < store->pages[cur].virtual_address
+            ? store->pages[cur].left : store->pages[cur].right;
+    }
+    if (micros_vm_page_free_count(store) == 0) {
+        return false;
+    }
+    p_idx = alloc_page_node(store);
+    store->pages[p_idx].virtual_address = virtual_address;
+    store->pages[p_idx].phys_block = MICROS_VM_NODE_NONE;
+    store->pages[p_idx].swap_slot = swap_slot;
+    store->pages[p_idx].process_slot = process_slot;
+    store->pages[p_idx].prot = MICROS_VM_PROT_NONE;
+    store->pages[p_idx].mapped = 0;
+    store->pages[p_idx].in_use = MICROS_VM_PAGE_FLAG_IN_USE;
+    store->pages[p_idx].parent = parent;
+    if (parent == MICROS_VM_NODE_NONE) {
+        *root = p_idx;
+    } else if (virtual_address < store->pages[parent].virtual_address) {
+        store->pages[parent].left = p_idx;
+    } else {
+        store->pages[parent].right = p_idx;
+    }
+    page_rebalance_up(store->pages, root, parent);
+    ++store->swap_refcount[swap_slot];
+    ++store->processes[process_slot].swapped_page_count;
+    if (node_out != NULL) {
+        *node_out = p_idx;
+    }
+    return true;
+}
+
+bool micros_vm_page_mark_swapped(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint16_t swap_slot,
+    uint64_t *freed_physical_out
+)
+{
+    struct micros_vm_resident_page_node *page;
+    uint16_t block_idx;
+    uint64_t pa;
+
+    if (
+        store == NULL
+        || !valid_slot(process_slot)
+        || !store->swap_active
+        || node >= MICROS_VM_RESIDENT_PAGE_CAPACITY
+        || !store->pages[node].in_use
+        || store->pages[node].process_slot != process_slot
+        || store->pages[node].swap_slot != MICROS_VM_SWAP_SLOT_NONE
+        || (store->pages[node].in_use & MICROS_VM_PAGE_FLAG_MLOCKED) != 0U
+        || swap_slot >= store->swap_total_slots
+        || swap_slot >= MICROS_VM_SWAP_MAX_SLOTS
+        || store->swap_refcount[swap_slot] != 0U
+    ) {
+        return false;
+    }
+    page = &store->pages[node];
+    block_idx = page->phys_block;
+    if (
+        block_idx >= MICROS_VM_PHYS_BLOCK_CAPACITY
+        || store->phys_blocks[block_idx].ref_count != 1U
+        || (store->phys_blocks[block_idx].flags
+            & (MICROS_VM_PHYS_BLOCK_KERNEL_SHARED | MICROS_VM_PHYS_BLOCK_SHARED_RW)) != 0U
+    ) {
+        return false;
+    }
+    pa = store->phys_blocks[block_idx].physical_address;
+    if (page->mapped != 0) {
+        --store->processes[process_slot].mapped_page_count;
+    } else {
+        --store->processes[process_slot].hidden_page_count;
+    }
+    ++store->processes[process_slot].swapped_page_count;
+    store->phys_blocks[block_idx].ref_count = 0U;
+    free_phys_block(store, block_idx);
+    page->phys_block = MICROS_VM_NODE_NONE;
+    page->swap_slot = swap_slot;
+    page->prot = MICROS_VM_PROT_NONE;
+    page->mapped = 0;
+    page->in_use = MICROS_VM_PAGE_FLAG_IN_USE;
+    store->swap_refcount[swap_slot] = 1U;
+    ++store->swap_used_slots;
+    if (freed_physical_out != NULL) {
+        *freed_physical_out = pa;
+    }
+    return true;
+}
+
+bool micros_vm_page_restore_from_swap(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint64_t physical_address,
+    uint32_t prot,
+    bool mapped
+)
+{
+    struct micros_vm_resident_page_node *page;
+    uint16_t old_slot;
+    uint16_t b_idx;
+
+    if (
+        store == NULL
+        || !valid_slot(process_slot)
+        || node >= MICROS_VM_RESIDENT_PAGE_CAPACITY
+        || !store->pages[node].in_use
+        || store->pages[node].process_slot != process_slot
+        || store->pages[node].phys_block != MICROS_VM_NODE_NONE
+        || store->pages[node].swap_slot >= MICROS_VM_SWAP_MAX_SLOTS
+        || physical_address == 0U
+        || (physical_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0U
+        || !micros_vm_prot_is_valid(prot)
+        || (mapped ? prot == MICROS_VM_PROT_NONE : prot != MICROS_VM_PROT_NONE)
+        || micros_vm_block_free_count(store) == 0U
+    ) {
+        return false;
+    }
+    page = &store->pages[node];
+    old_slot = page->swap_slot;
+    if (store->swap_refcount[old_slot] == 0U) {
+        return false;
+    }
+    b_idx = alloc_phys_block(store, physical_address);
+    --store->swap_refcount[old_slot];
+    if (store->swap_refcount[old_slot] == 0U && store->swap_used_slots > 0U) {
+        --store->swap_used_slots;
+    }
+    --store->processes[process_slot].swapped_page_count;
+    if (mapped) {
+        ++store->processes[process_slot].mapped_page_count;
+    } else {
+        ++store->processes[process_slot].hidden_page_count;
+    }
+    page->phys_block = b_idx;
+    page->swap_slot = MICROS_VM_SWAP_SLOT_NONE;
+    page->prot = (uint8_t)prot;
+    page->mapped = mapped ? 1 : 0;
+    page->in_use = (uint8_t)(MICROS_VM_PAGE_FLAG_IN_USE | (mapped ? MICROS_VM_PAGE_FLAG_CLOCK_REF : 0U));
+    return true;
+}
+
+void micros_vm_page_set_mlocked(
+    struct micros_vm_region_store *store,
+    uint16_t node,
+    bool mlocked
+)
+{
+    if (store == NULL || node >= MICROS_VM_RESIDENT_PAGE_CAPACITY || !store->pages[node].in_use) {
+        return;
+    }
+    bool was = (store->pages[node].in_use & MICROS_VM_PAGE_FLAG_MLOCKED) != 0U;
+    if (mlocked && !was) {
+        store->pages[node].in_use |= (uint8_t)(MICROS_VM_PAGE_FLAG_MLOCKED | MICROS_VM_PAGE_FLAG_CLOCK_REF);
+        ++store->stat_mlocked_pages;
+    } else if (!mlocked && was) {
+        store->pages[node].in_use &= (uint8_t)~MICROS_VM_PAGE_FLAG_MLOCKED;
+        if (store->stat_mlocked_pages > 0U) {
+            --store->stat_mlocked_pages;
+        }
+    }
+}
+
+bool micros_vm_swap_alloc_slot(
+    struct micros_vm_region_store *store,
+    uint16_t *slot_out
+)
+{
+    if (
+        store == NULL
+        || slot_out == NULL
+        || !store->swap_active
+        || store->swap_total_slots == 0U
+        || store->swap_total_slots > MICROS_VM_SWAP_MAX_SLOTS
+        || store->swap_used_slots >= store->swap_total_slots
+    ) {
+        return false;
+    }
+    for (uint32_t i = 0U; i < store->swap_total_slots; ++i) {
+        uint16_t idx = (uint16_t)((store->swap_alloc_cursor + i) % store->swap_total_slots);
+
+        if (store->swap_refcount[idx] == 0U) {
+            store->swap_alloc_cursor = (uint16_t)((idx + 1U) % store->swap_total_slots);
+            *slot_out = idx;
+            return true;
+        }
+    }
+    return false;
 }
 
 uint16_t micros_vm_table_find(
@@ -1593,9 +1842,13 @@ bool micros_vm_table_remove(
 
 struct page_validate_ctx {
     const struct micros_vm_region_store *store;
+    uint16_t expected_slot;
     uint32_t mapped;
     uint32_t hidden;
+    uint32_t swapped;
+    uint64_t mlocked;
     uint16_t *block_refs;
+    uint16_t *swap_refs;
 };
 
 struct region_validate_ctx {
@@ -1683,7 +1936,29 @@ static bool check_page_node(
         node->virtual_address < MICROS_VM_DYNAMIC_BASE
         || node->virtual_address >= MICROS_VM_DYNAMIC_LIMIT
         || (node->virtual_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
-        || node->phys_block >= MICROS_VM_PHYS_BLOCK_CAPACITY
+        || node->process_slot != pctx->expected_slot
+        || (node->in_use & MICROS_VM_PAGE_FLAG_IN_USE) == 0U
+    ) {
+        return false;
+    }
+    if (node->swap_slot != MICROS_VM_SWAP_SLOT_NONE) {
+        if (
+            !pctx->store->swap_active
+            || node->phys_block != MICROS_VM_NODE_NONE
+            || node->swap_slot >= pctx->store->swap_total_slots
+            || node->swap_slot >= MICROS_VM_SWAP_MAX_SLOTS
+            || node->mapped != 0
+            || node->prot != MICROS_VM_PROT_NONE
+            || (node->in_use & MICROS_VM_PAGE_FLAG_MLOCKED) != 0U
+        ) {
+            return false;
+        }
+        ++pctx->swap_refs[node->swap_slot];
+        ++pctx->swapped;
+        return true;
+    }
+    if (
+        node->phys_block >= MICROS_VM_PHYS_BLOCK_CAPACITY
         || pctx->store->phys_blocks[node->phys_block].ref_count == 0
         || !micros_vm_prot_is_valid(node->prot)
         || (node->mapped ? node->prot == MICROS_VM_PROT_NONE : node->prot != MICROS_VM_PROT_NONE)
@@ -1693,6 +1968,9 @@ static bool check_page_node(
         return false;
     }
     ++pctx->block_refs[node->phys_block];
+    if ((node->in_use & MICROS_VM_PAGE_FLAG_MLOCKED) != 0U) {
+        ++pctx->mlocked;
+    }
     if (node->mapped) {
         ++pctx->mapped;
     } else {
@@ -1727,18 +2005,23 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
     uint32_t free_count;
     uint16_t cur;
     static uint16_t block_refs[MICROS_VM_PHYS_BLOCK_CAPACITY];
+    static uint16_t swap_refs[MICROS_VM_SWAP_MAX_SLOTS];
     uint32_t obj_refs[MICROS_VM_SHARED_OBJECT_CAPACITY];
+    uint64_t total_mlocked = 0;
+    uint32_t used_swap_counted = 0;
 
     if (store == NULL) {
         return false;
     }
     zero_bytes(block_refs, sizeof(block_refs));
+    zero_bytes(swap_refs, sizeof(swap_refs));
     zero_bytes(obj_refs, sizeof(obj_refs));
 
     for (uint16_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
         const struct micros_vm_process_dynamic *proc = &store->processes[slot];
         struct region_validate_ctx rctx = {store, obj_refs, 0, 0};
-        struct page_validate_ctx pctx = {store, 0, 0, block_refs};
+        struct page_validate_ctx pctx = {store, slot, 0, 0, 0, 0, block_refs, swap_refs};
+        uint32_t proc_pages = proc->mapped_page_count + proc->hidden_page_count + proc->swapped_page_count;
 
         if (!reg_validate_tree(store->regions, proc->region_root, proc->region_count, check_region_node, &rctx)) {
             return false;
@@ -1748,22 +2031,37 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
             return false;
         }
         if (!page_validate_tree(
-            store->pages, proc->page_root, proc->mapped_page_count + proc->hidden_page_count,
+            store->pages, proc->page_root, proc_pages,
             check_page_node, &pctx
         )) {
             return false;
         }
-        if (pctx.mapped != proc->mapped_page_count || pctx.hidden != proc->hidden_page_count) {
+        if (pctx.mapped != proc->mapped_page_count
+            || pctx.hidden != proc->hidden_page_count
+            || pctx.swapped != proc->swapped_page_count) {
             return false;
         }
         if (!tbl_validate_tree(store->tables, proc->table_root, proc->table_count, check_table_node, NULL)) {
             return false;
         }
         total_regions += proc->region_count;
-        total_pages += proc->mapped_page_count + proc->hidden_page_count;
+        total_pages += proc_pages;
         total_tables += proc->table_count;
+        total_mlocked += pctx.mlocked;
     }
-    if (total_regions != store->used_regions || total_pages != store->used_pages || total_tables != store->used_tables) {
+    if (total_regions != store->used_regions || total_pages != store->used_pages
+        || total_tables != store->used_tables || total_mlocked != store->stat_mlocked_pages) {
+        return false;
+    }
+    for (size_t i = 0; i < MICROS_VM_SWAP_MAX_SLOTS; ++i) {
+        if (store->swap_refcount[i] != swap_refs[i]) {
+            return false;
+        }
+        if (store->swap_refcount[i] != 0U) {
+            ++used_swap_counted;
+        }
+    }
+    if (used_swap_counted != store->swap_used_slots) {
         return false;
     }
     for (size_t i = 0; i < MICROS_VM_SHARED_OBJECT_CAPACITY; ++i) {

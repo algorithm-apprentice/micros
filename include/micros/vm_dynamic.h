@@ -60,6 +60,12 @@ enum {
 #define MICROS_VM_DYNAMIC_UNMAP_MAPPED UINT32_C(0)
 #define MICROS_VM_DYNAMIC_UNMAP_HIDDEN UINT32_C(1)
 
+#define MICROS_VM_DYNAMIC_EVICT_MAPPED UINT32_C(0)
+#define MICROS_VM_DYNAMIC_EVICT_HIDDEN UINT32_C(1)
+
+#define MICROS_VM_DYNAMIC_PROTECT_NORMAL UINT32_C(0)
+#define MICROS_VM_DYNAMIC_PROTECT_RECLAIM UINT32_C(1)
+
 #define MICROS_VM_DYNAMIC_FORK_SHARE_MAPPED UINT32_C(0)
 #define MICROS_VM_DYNAMIC_FORK_SHARE_HIDDEN UINT32_C(1)
 
@@ -80,9 +86,32 @@ enum {
 #define MICROS_VM_MESSAGE_QUERY_STATS UINT32_C(0x0005001b)
 #define MICROS_VM_MESSAGE_QUERY_MAPS UINT32_C(0x0005001c)
 #define MICROS_VM_MESSAGE_ASLR_CTL UINT32_C(0x0005001d)
+#define MICROS_VM_MESSAGE_SWAP_CTL UINT32_C(0x0005001e)
 
 #define MICROS_VM_ASLR_CTL_GET UINT32_C(0)
 #define MICROS_VM_ASLR_CTL_SET UINT32_C(1)
+
+#define MICROS_VM_SWAP_CTL_ON UINT32_C(1)
+#define MICROS_VM_SWAP_CTL_OFF UINT32_C(2)
+#define MICROS_VM_SWAP_CTL_GET_LIMIT UINT32_C(3)
+#define MICROS_VM_SWAP_CTL_SET_LIMIT UINT32_C(4)
+
+#define MICROS_VM_SWAP_MAX_SLOTS 512U
+#define MICROS_VM_SWAP_HEADER_VERSION UINT32_C(1)
+#define MICROS_VM_SWAP_MAGIC "MICROSSWP1"
+#define MICROS_VM_SWAP_MAGIC_OFFSET 4086U
+#define MICROS_VM_SWAP_MAGIC_LEN 10U
+
+struct micros_vm_swap_on_req {
+    uint32_t version;
+    uint32_t page_count;
+    uint32_t disk_blocks[MICROS_VM_SWAP_MAX_SLOTS];
+};
+
+_Static_assert(
+    sizeof(struct micros_vm_swap_on_req) == 8U + MICROS_VM_SWAP_MAX_SLOTS * 4U,
+    "VM swap_on_req ABI changed"
+);
 
 #define MICROS_VM_MAPS_VERSION UINT32_C(1)
 #define MICROS_VM_MAPS_MAX_ENTRIES 64U
@@ -109,6 +138,7 @@ enum micros_vm_dynamic_kernel_command {
     MICROS_VM_DYNAMIC_COW_SPLIT = 13,
     MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME = 14,
     MICROS_VM_DYNAMIC_READ_ENTROPY = 15,
+    MICROS_VM_DYNAMIC_EVICT_PAGE = 16,
 };
 
 enum micros_vm_user_result {
@@ -293,6 +323,13 @@ void micros_vm_user_encode_query_maps(
 void micros_vm_user_encode_aslr_ctl(
     uint32_t op,
     uint32_t mode,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_swap_ctl(
+    uint32_t op,
+    uint32_t grant_or_val,
+    uint32_t length,
     struct micros_ipc_message *message
 );
 

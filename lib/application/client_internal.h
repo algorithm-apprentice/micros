@@ -6,7 +6,9 @@
 #include <stdint.h>
 
 #include "micros/application_client.h"
+#include "micros/grant.h"
 #include "micros/ipc.h"
+#include "micros/runtime.h"
 
 void application_client_clear(void *storage, size_t size);
 void application_client_copy(
@@ -106,6 +108,45 @@ bool application_client_string_size(
     const char *string,
     size_t maximum,
     size_t *size
+);
+static inline void application_client_pin_buffer(
+    uintptr_t base,
+    size_t length,
+    uint32_t permissions
+)
+{
+    size_t offset = 0U;
+
+    if (base == 0U || length == 0U) {
+        return;
+    }
+    while (offset < length) {
+        volatile uint8_t *p = (volatile uint8_t *)(base + offset);
+
+        if ((permissions & MICROS_GRANT_PERMISSION_WRITE) != 0U) {
+            *p = *p;
+        } else {
+            (void)*p;
+        }
+        if (length - offset <= 4096U) {
+            break;
+        }
+        offset += 4096U;
+    }
+    {
+        volatile uint8_t *last = (volatile uint8_t *)(base + length - 1U);
+
+        if ((permissions & MICROS_GRANT_PERMISSION_WRITE) != 0U) {
+            *last = *last;
+        } else {
+            (void)*last;
+        }
+    }
+}
+
+micros_runtime_result_t application_client_runtime_call(
+    micros_endpoint_t endpoint,
+    struct micros_ipc_message *message
 );
 enum micros_application_client_error application_client_pm_call(
     struct micros_ipc_message *message

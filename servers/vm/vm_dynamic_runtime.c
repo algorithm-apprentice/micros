@@ -1,7 +1,9 @@
 #include "servers/vm/vm_dynamic_runtime.h"
 
+#include "lib/runtime/memory.h"
 #include "lib/runtime/raw_syscall.h"
 #include "lib/vm/vm_load_token.h"
+#include "micros/blk.h"
 #include "micros/runtime.h"
 #include "micros/spawn.h"
 #include "micros/sv39.h"
@@ -12,6 +14,8 @@
 
 static struct micros_vm_region_store vm_region_store;
 static uint8_t vm_populate_page[MICROS_VM_DYNAMIC_PAGE_SIZE];
+static uint8_t vm_swap_read_page[MICROS_VM_DYNAMIC_PAGE_SIZE];
+static uint8_t vm_swap_write_page[MICROS_VM_DYNAMIC_PAGE_SIZE];
 
 static size_t application_slot(micros_endpoint_t endpoint)
 {
@@ -605,6 +609,210 @@ static void rt_query_static_maps(
     }
 }
 
+static uint32_t rt_read_u32_le(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0]
+        | ((uint32_t)bytes[1] << 8)
+        | ((uint32_t)bytes[2] << 16)
+        | ((uint32_t)bytes[3] << 24);
+}
+
+static uint64_t rt_read_u64_le(const uint8_t *bytes)
+{
+    return (uint64_t)rt_read_u32_le(bytes)
+        | ((uint64_t)rt_read_u32_le(bytes + 4) << 32);
+}
+
+static void rt_write_u32_le(uint8_t *bytes, uint32_t value)
+{
+    bytes[0] = (uint8_t)(value & 0xffU);
+    bytes[1] = (uint8_t)((value >> 8) & 0xffU);
+    bytes[2] = (uint8_t)((value >> 16) & 0xffU);
+    bytes[3] = (uint8_t)((value >> 24) & 0xffU);
+}
+
+static void rt_write_u64_le(uint8_t *bytes, uint64_t value)
+{
+    rt_write_u32_le(bytes, (uint32_t)value);
+    rt_write_u32_le(bytes + 4, (uint32_t)(value >> 32));
+}
+
+static bool rt_blk_transfer(
+    micros_endpoint_t blk,
+    uint32_t block,
+    micros_grant_t grant,
+    uint32_t type
+)
+{
+    uint64_t lba = (uint64_t)block * MICROS_BLK_SECTORS_PER_BLOCK;
+    struct micros_ipc_message message;
+
+    vm_core_zero_bytes(&message, sizeof(message));
+    message.type = type;
+    rt_write_u32_le(message.payload, MICROS_BLK_PROTOCOL_VERSION);
+    rt_write_u32_le(message.payload + 4, 0U);
+    rt_write_u64_le(message.payload + 8, lba);
+    rt_write_u32_le(message.payload + 16, MICROS_BLK_SECTORS_PER_BLOCK);
+    rt_write_u32_le(message.payload + 20, grant);
+    return micros_runtime_call(blk, &message) == MICROS_SYSCALL_ABI_OK
+        && message.source == blk
+        && message.type == MICROS_BLK_MESSAGE_RESULT
+        && message.reply_token == 0
+        && rt_read_u32_le(message.payload) == MICROS_BLK_PROTOCOL_VERSION
+        && rt_read_u32_le(message.payload + 4) == type
+        && (int32_t)rt_read_u32_le(message.payload + 8) == MICROS_BLK_RESULT_OK
+        && rt_read_u32_le(message.payload + 12) == MICROS_BLK_SECTORS_PER_BLOCK
+        && rt_read_u64_le(message.payload + 16) == lba
+        && rt_read_u64_le(message.payload + 24) == MICROS_VM_DYNAMIC_PAGE_SIZE;
+}
+
+static bool rt_slot_to_endpoint(
+    void *context,
+    uint16_t process_slot,
+    micros_endpoint_t *endpoint_out
+)
+{
+    const struct micros_vm_service *service = context;
+    const struct micros_vm_mapping_record *record;
+
+    if (service == NULL || endpoint_out == NULL
+        || process_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+        return false;
+    }
+    record = &service->state->mapping_records[process_slot];
+    if (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE || record->process_generation == 0U) {
+        return false;
+    }
+    *endpoint_out = ((uint32_t)record->process_generation << MICROS_ENDPOINT_SLOT_BITS)
+        | (uint32_t)process_slot;
+    return true;
+}
+
+static enum micros_syscall_abi_result rt_age_page(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t virtual_address,
+    uint64_t physical_address
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_PROTECT_PAGE, endpoint, virtual_address, physical_address,
+        MICROS_VM_PROT_NONE, MICROS_VM_DYNAMIC_PROTECT_RECLAIM, 0,
+        MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_evict_page(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t flags
+)
+{
+    struct micros_vm_service *service = context;
+    struct micros_vm_state *state = service->state;
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_EVICT_PAGE, endpoint, virtual_address, physical_address,
+        flags, (uintptr_t)vm_populate_page, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    if (result == MICROS_SYSCALL_ABI_OK) {
+        uint64_t frame = 0;
+
+        if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
+            __builtin_trap();
+        }
+        if (state->boot_info->frame_states[frame] != MICROS_VM_LOCAL_FRAME_PROCESS_WIRED
+            || state->dynamic_wired_count == 0U) {
+            __builtin_trap();
+        }
+        state->boot_info->frame_states[frame] = MICROS_VM_LOCAL_FRAME_LOAD_RESERVED;
+        --state->dynamic_wired_count;
+    }
+    return (enum micros_syscall_abi_result)result;
+}
+
+static bool rt_swap_write_block(void *context, uint32_t disk_block)
+{
+    const struct micros_vm_service *service = context;
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    bool ok;
+
+    if (service == NULL || service->bindings.blk == 0U
+        || service->bindings.blk == MICROS_ENDPOINT_NONE) {
+        return false;
+    }
+    micros_runtime_memcpy(vm_swap_write_page, vm_populate_page, sizeof(vm_swap_write_page));
+    if (
+        micros_runtime_grant_create(
+            service->bindings.blk, (uintptr_t)vm_swap_write_page, sizeof(vm_swap_write_page),
+            MICROS_GRANT_PERMISSION_READ, &grant
+        ) != MICROS_SYSCALL_ABI_OK
+        || grant == MICROS_GRANT_NONE
+    ) {
+        vm_core_zero_bytes(vm_swap_write_page, sizeof(vm_swap_write_page));
+        return false;
+    }
+    ok = rt_blk_transfer(service->bindings.blk, disk_block, grant, MICROS_BLK_MESSAGE_WRITE);
+    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+        __builtin_trap();
+    }
+    vm_core_zero_bytes(vm_swap_write_page, sizeof(vm_swap_write_page));
+    if (ok) {
+        vm_core_zero_bytes(vm_populate_page, sizeof(vm_populate_page));
+    }
+    return ok;
+}
+
+static bool rt_swap_read_block(void *context, uint32_t disk_block)
+{
+    const struct micros_vm_service *service = context;
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    bool ok;
+
+    if (service == NULL || service->bindings.blk == 0U
+        || service->bindings.blk == MICROS_ENDPOINT_NONE) {
+        return false;
+    }
+    if (
+        micros_runtime_grant_create(
+            service->bindings.blk, (uintptr_t)vm_swap_read_page, sizeof(vm_swap_read_page),
+            MICROS_GRANT_PERMISSION_WRITE, &grant
+        ) != MICROS_SYSCALL_ABI_OK
+        || grant == MICROS_GRANT_NONE
+    ) {
+        return false;
+    }
+    ok = rt_blk_transfer(service->bindings.blk, disk_block, grant, MICROS_BLK_MESSAGE_READ);
+    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+        __builtin_trap();
+    }
+    if (!ok) {
+        vm_core_zero_bytes(vm_swap_read_page, sizeof(vm_swap_read_page));
+        return false;
+    }
+    micros_runtime_memcpy(vm_populate_page, vm_swap_read_page, sizeof(vm_populate_page));
+    vm_core_zero_bytes(vm_swap_read_page, sizeof(vm_swap_read_page));
+    return true;
+}
+
+static bool rt_copy_from_grant_bytes(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint32_t grant,
+    void *dst,
+    size_t length
+)
+{
+    (void)context;
+    return dst != NULL
+        && length != 0U
+        && micros_runtime_grant_copy_from(endpoint, grant, 0, (uintptr_t)dst, length)
+            == MICROS_SYSCALL_ABI_OK;
+}
+
 static const struct micros_vm_dynamic_backend runtime_backend = {
     .alloc_frame = rt_alloc_frame,
     .free_frame = rt_free_frame,
@@ -632,6 +840,12 @@ static const struct micros_vm_dynamic_backend runtime_backend = {
     .query_frame_stats = rt_query_frame_stats,
     .read_entropy_ticks = rt_read_entropy_ticks,
     .query_static_maps = rt_query_static_maps,
+    .slot_to_endpoint = rt_slot_to_endpoint,
+    .age_page = rt_age_page,
+    .evict_page = rt_evict_page,
+    .swap_write_block = rt_swap_write_block,
+    .swap_read_block = rt_swap_read_block,
+    .copy_from_grant_bytes = rt_copy_from_grant_bytes,
 };
 
 void micros_vm_dynamic_runtime_init(void)

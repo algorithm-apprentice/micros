@@ -407,6 +407,9 @@ static bool mount_is_busy(const struct micros_vfs_state *state, uint8_t mount_id
 
 static bool mount_has_active_writers(const struct micros_vfs_state *state, uint8_t mount_id)
 {
+    if (mount_id == 0U && state->swap_active) {
+        return true;
+    }
     for (size_t f = 0U; f < MICROS_VFS_OPEN_FILE_CAPACITY; ++f) {
         const struct micros_vfs_open_file *of = &state->open_files[f];
 
@@ -1162,6 +1165,403 @@ enum micros_vfs_core_error vfs_mount_handle_umount(
     if (state->dynamic_mount_count == 0U) {
         state->indirect_mount_mask = 0U;
     }
+    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+static uint32_t swap_read_u32_le(const uint8_t *b)
+{
+    return (uint32_t)b[0]
+        | ((uint32_t)b[1] << 8)
+        | ((uint32_t)b[2] << 16)
+        | ((uint32_t)b[3] << 24);
+}
+
+static uint64_t swap_read_u64_le(const uint8_t *b)
+{
+    return (uint64_t)swap_read_u32_le(b)
+        | ((uint64_t)swap_read_u32_le(b + 4) << 32);
+}
+
+static uint64_t swap_header_checksum(const uint8_t hdr[MICROS_VFS_TRANSFER_MAX])
+{
+    uint64_t h = UINT64_C(0xcbf29ce484222325);
+
+    for (size_t i = 0U; i < 16U; ++i) {
+        h ^= (uint64_t)hdr[i];
+        h *= UINT64_C(0x100000001b3);
+    }
+    for (size_t i = MICROS_VM_SWAP_MAGIC_OFFSET;
+         i < MICROS_VM_SWAP_MAGIC_OFFSET + MICROS_VM_SWAP_MAGIC_LEN; ++i) {
+        h ^= (uint64_t)hdr[i];
+        h *= UINT64_C(0x100000001b3);
+    }
+    return h;
+}
+
+static bool swap_validate_header(
+    const uint8_t hdr[MICROS_VFS_TRANSFER_MAX],
+    uint64_t file_size,
+    uint32_t *swap_pages_out
+)
+{
+    static const char magic[MICROS_VM_SWAP_MAGIC_LEN] = MICROS_VM_SWAP_MAGIC;
+    uint32_t ver = swap_read_u32_le(hdr + 0);
+    uint32_t page_size = swap_read_u32_le(hdr + 4);
+    uint32_t pages = swap_read_u32_le(hdr + 8);
+    uint32_t flags = swap_read_u32_le(hdr + 12);
+    uint64_t csum = swap_read_u64_le(hdr + 16);
+
+    for (size_t i = 0U; i < MICROS_VM_SWAP_MAGIC_LEN; ++i) {
+        if (hdr[MICROS_VM_SWAP_MAGIC_OFFSET + i] != (uint8_t)magic[i]) {
+            return false;
+        }
+    }
+    if (
+        ver != MICROS_VM_SWAP_HEADER_VERSION
+        || page_size != MICROS_VM_DYNAMIC_PAGE_SIZE
+        || pages == 0U
+        || pages > MICROS_VM_SWAP_MAX_SLOTS
+        || flags != 0U
+        || csum != swap_header_checksum(hdr)
+        || file_size < (uint64_t)(pages + 1U) * MICROS_VM_DYNAMIC_PAGE_SIZE
+    ) {
+        return false;
+    }
+    *swap_pages_out = pages;
+    return true;
+}
+
+static bool swap_node_open_writable(const struct micros_vfs_state *state, uint64_t node)
+{
+    for (size_t i = 0U; i < MICROS_VFS_OPEN_FILE_CAPACITY; ++i) {
+        const struct micros_vfs_open_file *f = &state->open_files[i];
+
+        if (f->state == MICROS_VFS_OPEN_FILE_ACTIVE
+            && f->kind == MICROS_VFS_OBJECT_RAMFS
+            && f->vnode > 0U && f->vnode <= MICROS_VFS_VNODE_CAPACITY
+            && state->vnodes[f->vnode - 1U].node == node
+            && (f->access & MICROS_VFS_ACCESS_WRITE) != 0U) {
+            return true;
+        }
+    }
+    for (size_t p = 0U; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
+        const struct micros_vfs_process_record *proc = &state->processes[p];
+
+        if (proc->state != MICROS_VFS_PROCESS_ACTIVE) {
+            continue;
+        }
+        for (size_t pin = 0U; pin < MICROS_VFS_MAP_PIN_CAPACITY; ++pin) {
+            uint16_t raw = proc->map_pins[pin];
+            uint16_t vref;
+
+            if ((raw & MICROS_VFS_MAP_PIN_WRITABLE) == 0U) {
+                continue;
+            }
+            vref = (uint16_t)(raw & MICROS_VFS_MAP_PIN_VNODE_MASK);
+            if (vref > 0U && vref <= MICROS_VFS_VNODE_CAPACITY
+                && state->vnodes[vref - 1U].node == node) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+enum micros_vfs_core_error vfs_mount_handle_swapon(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    static struct micros_vm_swap_on_req vm_req;
+    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
+    struct micros_vfs_ramfs_response target_resp = {0};
+    uint8_t target_mid = 0U;
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    enum micros_vfs_core_error error;
+    char saved_path[64];
+    int32_t priority = -2;
+    uint32_t swap_pages = 0U;
+    micros_grant_t hdr_grant = MICROS_GRANT_NONE;
+    micros_grant_t map_grant = MICROS_GRANT_NONE;
+
+    if (
+        request->descriptor != 0U || request->open_flags != 0U || request->mode != 0U
+        || request->target_descriptor != 0U || request->command != 0U
+        || request->seek_offset != 0 || request->count != 0U || request->flags != 0U
+        || (request->argument & ~UINT32_C(0xffff)) != 0U
+        || request->path_length < 2U || request->path_length > MICROS_VFS_PATH_MAX
+        || request->grant == 0U || request->grant == MICROS_GRANT_NONE
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if ((request->argument & UINT32_C(0x8000)) != 0U) {
+        priority = (int32_t)(request->argument & UINT32_C(0x7fff));
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (proc->euid != MICROS_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!state->mfs_root || io == NULL || io->vm_swap_ctl == NULL
+        || io->backend_grant_create == NULL || io->backend_grant_revoke == NULL
+        || io->ramfs_call == NULL) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->swap_active) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (vfs_mount_is_readonly(state, 0U)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = vfs_copy_application_path(state, request, io, &result);
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (state->client_page[0] != '/'
+        || !canonicalize_abs_path((const char *)state->client_page, saved_path, sizeof(saved_path))) {
+        mount_copy_str(saved_path, sizeof(saved_path), (const char *)state->client_page);
+    }
+    error = vfs_namespace_lookup_path_ex(
+        state, proc, state->client_page, request->path_length,
+        false, 0U, false, false, NULL, io, &target_resp, &result, &target_mid
+    );
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (
+        target_mid != 0U
+        || (target_resp.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+        || target_resp.file_size < 2U * MICROS_VM_DYNAMIC_PAGE_SIZE
+    ) {
+        if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (swap_node_open_writable(state, target_resp.node)) {
+        if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    /* Read block 0 swap header from MFS into backend_page. */
+    vfs_zero_bytes(state->backend_page, sizeof(state->backend_page));
+    enum micros_vfs_backend_grant_result gr = io->backend_grant_create(
+        io->context, state->ramfs_endpoint, state->backend_page,
+        MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_GRANT_PERMISSION_WRITE, &hdr_grant
+    );
+    if (gr != MICROS_VFS_BACKEND_GRANT_OK || hdr_grant == MICROS_GRANT_NONE) {
+        (void)vfs_putnode(state, io, target_resp.node, 1U);
+        vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    struct micros_vfs_ramfs_request read_req = {
+        .operation = MICROS_VFS_RAMFS_READ,
+        .node = target_resp.node,
+        .file_offset = 0U,
+        .file_size = target_resp.file_size,
+        .grant = hdr_grant,
+        .count = MICROS_VM_DYNAMIC_PAGE_SIZE,
+    };
+    struct micros_vfs_ramfs_response read_resp = {0};
+    enum micros_vfs_backend_status st = io->ramfs_call(io->context, &read_req, &read_resp);
+    (void)io->backend_grant_revoke(io->context, hdr_grant);
+    if (st != MICROS_VFS_BACKEND_OK) {
+        (void)vfs_putnode(state, io, target_resp.node, 1U);
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (read_resp.result != MICROS_RAMFS_RESULT_OK
+        || read_resp.count != MICROS_VM_DYNAMIC_PAGE_SIZE
+        || !swap_validate_header(state->backend_page, target_resp.file_size, &swap_pages)) {
+        if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    /* Ask MFS to verify zero sparse holes, pin inode, and return physical 4 KiB disk blocks. */
+    vfs_zero_bytes(state->backend_page, sizeof(state->backend_page));
+    gr = io->backend_grant_create(
+        io->context, state->ramfs_endpoint, state->backend_page,
+        swap_pages * 4U, MICROS_GRANT_PERMISSION_WRITE, &map_grant
+    );
+    if (gr != MICROS_VFS_BACKEND_GRANT_OK || map_grant == MICROS_GRANT_NONE) {
+        (void)vfs_putnode(state, io, target_resp.node, 1U);
+        vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    struct micros_vfs_ramfs_request map_req = {
+        .operation = MICROS_VFS_RAMFS_SWAP_MAP,
+        .node = target_resp.node,
+        .grant = map_grant,
+        .length = swap_pages * 4U,
+        .count = swap_pages,
+    };
+    struct micros_vfs_ramfs_response map_resp = {0};
+    st = io->ramfs_call(io->context, &map_req, &map_resp);
+    (void)io->backend_grant_revoke(io->context, map_grant);
+    if (st != MICROS_VFS_BACKEND_OK) {
+        (void)vfs_putnode(state, io, target_resp.node, 1U);
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (map_resp.result != MICROS_RAMFS_RESULT_OK) {
+        enum micros_vfs_result vr = map_resp.failure == MICROS_VFS_RESULT_BUSY
+            ? MICROS_VFS_RESULT_BUSY
+            : (map_resp.failure == MICROS_VFS_RESULT_IO
+                ? MICROS_VFS_RESULT_IO : MICROS_VFS_RESULT_MALFORMED);
+
+        if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, vr, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    vfs_zero_bytes(&vm_req, sizeof(vm_req));
+    vm_req.version = MICROS_VM_SWAP_HEADER_VERSION;
+    vm_req.page_count = swap_pages;
+    for (uint32_t i = 0U; i < swap_pages; ++i) {
+        vm_req.disk_blocks[i] = swap_read_u32_le(state->backend_page + (size_t)i * 4U);
+    }
+
+    uint32_t vm_pages = 0U;
+    result = io->vm_swap_ctl(io->context, MICROS_VM_SWAP_CTL_ON, &vm_req, 0U, &vm_pages);
+    if (result != MICROS_VFS_RESULT_OK) {
+        struct micros_vfs_ramfs_request unpin_req = {
+            .operation = MICROS_VFS_RAMFS_SWAP_UNPIN,
+            .node = target_resp.node,
+        };
+        struct micros_vfs_ramfs_response unpin_resp = {0};
+
+        (void)io->ramfs_call(io->context, &unpin_req, &unpin_resp);
+        if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    state->swap_active = true;
+    state->swap_priority = priority;
+    state->swap_pages = swap_pages;
+    state->swap_node = target_resp.node;
+    mount_copy_str(state->swap_path, sizeof(state->swap_path), saved_path);
+    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_mount_handle_swapoff(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
+    struct micros_vfs_ramfs_response target_resp = {0};
+    uint8_t target_mid = 0U;
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    enum micros_vfs_core_error error;
+
+    if (
+        request->descriptor != 0U || request->open_flags != 0U || request->mode != 0U
+        || request->target_descriptor != 0U || request->command != 0U || request->argument != 0U
+        || request->seek_offset != 0 || request->count != 0U || request->flags != 0U
+        || request->path_length < 2U || request->path_length > MICROS_VFS_PATH_MAX
+        || request->grant == 0U || request->grant == MICROS_GRANT_NONE
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (proc->euid != MICROS_CRED_UID_ROOT || vfs_process_is_chrooted(state, process_slot)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!state->mfs_root || io == NULL || io->vm_swap_ctl == NULL || io->ramfs_call == NULL) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!state->swap_active) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = vfs_copy_application_path(state, request, io, &result);
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    error = vfs_namespace_lookup_path_ex(
+        state, proc, state->client_page, request->path_length,
+        false, 0U, false, false, NULL, io, &target_resp, &result, &target_mid
+    );
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (target_mid != 0U || target_resp.node != state->swap_node) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    uint32_t unused_val = 0U;
+    result = io->vm_swap_ctl(io->context, MICROS_VM_SWAP_CTL_OFF, NULL, 0U, &unused_val);
+    if (result != MICROS_VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    struct micros_vfs_ramfs_request unpin_req = {
+        .operation = MICROS_VFS_RAMFS_SWAP_UNPIN,
+        .node = state->swap_node,
+    };
+    struct micros_vfs_ramfs_response unpin_resp = {0};
+
+    if (io->ramfs_call(io->context, &unpin_req, &unpin_resp) != MICROS_VFS_BACKEND_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (vfs_putnode(state, io, state->swap_node, 1U) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    state->swap_active = false;
+    state->swap_priority = 0;
+    state->swap_pages = 0U;
+    state->swap_node = 0U;
+    vfs_zero_bytes(state->swap_path, sizeof(state->swap_path));
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
     return MICROS_VFS_CORE_OK;
 }
