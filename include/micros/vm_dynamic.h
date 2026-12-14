@@ -123,6 +123,7 @@ enum micros_vm_user_result {
     MICROS_VM_USER_RESULT_NO_SPACE = -8,
     MICROS_VM_USER_RESULT_EXISTS = -9,
     MICROS_VM_USER_RESULT_NOT_MAPPED = -10,
+    MICROS_VM_USER_RESULT_SANDBOX = -11,
 };
 
 struct micros_vm_page_fault_info {

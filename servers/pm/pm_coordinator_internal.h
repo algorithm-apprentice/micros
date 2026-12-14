@@ -224,6 +224,33 @@ enum micros_pm_coordinator_error pm_cred_apply_exec_setid(
     uint64_t setid_mask,
     uint64_t owner_word
 );
+bool pm_sandbox_blocks_setid(const struct micros_pm_table *table, uint16_t slot);
+enum micros_pm_coordinator_error pm_sandbox_sync_peers(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    micros_endpoint_t target_endpoint,
+    const struct micros_pm_sandbox_state *sb
+);
+enum micros_pm_coordinator_error pm_sandbox_on_exec(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint16_t slot
+);
+enum micros_pm_coordinator_error pm_sandbox_drain_vfs_kills(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+);
+enum micros_pm_coordinator_error pm_sandbox_enforce_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response,
+    bool *blocked_out
+);
 enum micros_pm_coordinator_error pm_timer_interrupt_sleep(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

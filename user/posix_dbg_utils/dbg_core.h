@@ -230,6 +230,16 @@ struct dbg_perf_ops {
 
 const struct dbg_perf_ops *dbg_live_perf_ops(void);
 
+/* Sandbox ops (live POSIX on target, mockable in host tests) */
+struct dbg_sandbox_ops {
+    void *ctx;
+    int (*set_no_new_privs)(void *ctx);
+    int (*unveil_exec)(void *ctx, const char *path, const char *perms);
+    int (*unveil_lock_exec)(void *ctx);
+    int (*pledge)(void *ctx, const char *promises, const char *execpromises);
+    int (*exec_cmd)(void *ctx, const char *path, char *const argv[]);
+};
+
 /* Utility entrypoints & testable engines */
 int dbg_cmd_readelf(int argc, char **argv);
 int dbg_cmd_objdump(int argc, char **argv);
@@ -238,7 +248,14 @@ int dbg_cmd_mdb(int argc, char **argv);
 int dbg_cmd_perf(int argc, char **argv);
 int dbg_cmd_vmstat(int argc, char **argv);
 int dbg_cmd_ldd(int argc, char **argv);
+int dbg_cmd_sandbox(int argc, char **argv);
 int dbg_ldd_run(int argc, char **argv, FILE *out_stream, FILE *err_stream);
+int dbg_sandbox_run(
+    const struct dbg_sandbox_ops *ops,
+    int argc,
+    char **argv,
+    FILE *err_stream
+);
 
 int dbg_strace_run(
     const struct dbg_target_ops *ops,

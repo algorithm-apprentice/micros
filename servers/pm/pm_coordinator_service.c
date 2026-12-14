@@ -930,6 +930,10 @@ void pm_service_on_process_exit(
             &coordinator->table->ext[exited_process.slot],
             sizeof(coordinator->table->ext[exited_process.slot])
         );
+        pm_common_zero_bytes(
+            &coordinator->table->sandbox[exited_process.slot],
+            sizeof(coordinator->table->sandbox[exited_process.slot])
+        );
         pm_common_release_record(rec);
     }
 

@@ -157,7 +157,8 @@ enum micros_vm_service_error vm_service_release(
             service->state, backend, backend_context, request, result
         );
     }
-    if (request->command == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+    if (request->command == MICROS_VM_CONTROL_SYNC_RLIMIT
+        || request->command == MICROS_VM_CONTROL_SYNC_SANDBOX) {
         micros_endpoint_t ep = (micros_endpoint_t)request->arguments[0];
         size_t slot = ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
 
@@ -170,6 +171,14 @@ enum micros_vm_service_error vm_service_release(
         ) {
             *result = MICROS_VM_CONTROL_RESULT_STATE;
             return MICROS_VM_SERVICE_OK;
+        }
+        if (request->command == MICROS_VM_CONTROL_SYNC_SANDBOX) {
+            return backend->sync_sandbox(
+                backend_context, ep,
+                (uint32_t)request->arguments[1],
+                (uint32_t)request->arguments[2],
+                result
+            );
         }
         return backend->sync_rlimit(
             backend_context, ep, request->arguments[1], request->arguments[2], result

@@ -705,10 +705,27 @@ static enum micros_vfs_core_error maybe_resolve_elf_interp(
         *written_bytes = 0U;
     }
 
-    error = lookup_interp_path(
-        state, caller_proc, root_vnode, interp_path, interp_path_len + 1U,
-        io, &interp_lookup, result, &interp_mount_id
-    );
+    {
+        uint8_t saved_req = state->active_unveil_req;
+        uint8_t saved_sb = state->active_sandbox_flags;
+        bool is_default_ldso =
+            interp_path_len == 10U
+            && interp_path[0] == '/' && interp_path[1] == 'l' && interp_path[2] == 'i'
+            && interp_path[3] == 'b' && interp_path[4] == '/' && interp_path[5] == 'l'
+            && interp_path[6] == 'd' && interp_path[7] == '.' && interp_path[8] == 's'
+            && interp_path[9] == 'o';
+
+        state->active_unveil_req = MICROS_UNVEIL_EXEC;
+        if (is_default_ldso) {
+            state->active_sandbox_flags |= MICROS_VFS_ACTIVE_SB_SKIP_UNVEIL;
+        }
+        error = lookup_interp_path(
+            state, caller_proc, root_vnode, interp_path, interp_path_len + 1U,
+            io, &interp_lookup, result, &interp_mount_id
+        );
+        state->active_unveil_req = saved_req;
+        state->active_sandbox_flags = saved_sb;
+    }
     if (error != MICROS_VFS_CORE_OK || *result != MICROS_VFS_CONTROL_RESULT_OK) {
         vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
         return error;
@@ -1005,6 +1022,12 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
             return MICROS_VFS_CORE_OK;
         }
+        if (vfs_sandbox_unveil_is_active(state, caller_slot)
+            && (open_file->virt_flags & MICROS_VFS_OPEN_FLAG_UNVEIL_EXEC) == 0U) {
+            vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
+            return MICROS_VFS_CORE_OK;
+        }
         caller_proc = &state->processes[caller_slot];
         const struct micros_vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
 
@@ -1039,6 +1062,8 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         if (!request->trusted_init && vfs_find_process(state, request->parent_endpoint, &caller_slot)) {
             caller_proc = &state->processes[caller_slot];
         }
+        state->active_unveil_req = MICROS_UNVEIL_EXEC;
+        state->active_sandbox_flags = 0U;
         error = call_spawn_lookup(
             state,
             caller_proc,
@@ -1050,6 +1075,8 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
             &result,
             &exec_mount_id
         );
+        state->active_unveil_req = 0U;
+        state->active_sandbox_flags = 0U;
         if (error != MICROS_VFS_CORE_OK) {
             return error;
         }
@@ -1608,12 +1635,18 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
         child->has_ctty = true;
         child->umask = MICROS_VFS_DEFAULT_UMASK;
         vfs_rlimit_init_defaults(state, child_slot);
+        vfs_sandbox_init_process(state, child_slot);
         state->ctty_sid = 1;
         state->ctty_fg_pgid = 1;
     } else {
         size_t parent_slot;
 
         if (vfs_find_process(state, state->spawn.parent_endpoint, &parent_slot)) {
+            if (!vfs_sandbox_copy_for_spawn(state, child_slot, parent_slot)) {
+                vfs_zero_bytes(child, sizeof(*child));
+                vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
+                return MICROS_VFS_CORE_OK;
+            }
             child->pgid = state->processes[parent_slot].pgid;
             child->sid = state->processes[parent_slot].sid;
             child->has_ctty = state->processes[parent_slot].has_ctty;
@@ -1621,6 +1654,7 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
             vfs_rlimit_copy_process(state, child_slot, parent_slot);
         } else {
             vfs_rlimit_init_defaults(state, child_slot);
+            vfs_sandbox_init_process(state, child_slot);
         }
     }
     vfs_copy_bytes(
@@ -1638,7 +1672,8 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
     if (!state->spawn.trusted_init && state->spawn.executable_vnode != 0) {
         const struct micros_vfs_vnode *exec_node =
             &state->vnodes[state->spawn.executable_vnode - 1];
-        uint32_t setid = vfs_mount_is_nosuid(state, state->spawn.exec_mount_id)
+        uint32_t setid = (vfs_mount_is_nosuid(state, state->spawn.exec_mount_id)
+                          || vfs_sandbox_blocks_setid(state, child_slot))
             ? 0U
             : (exec_node->mode & (MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID));
 
@@ -1688,6 +1723,7 @@ enum micros_vfs_core_error vfs_spawn_revert_hidden(
             state->process_rlimits[revert_slot],
             sizeof(state->process_rlimits[revert_slot])
         );
+        vfs_sandbox_clear_process(state, revert_slot);
     }
     state->spawn.phase =
         MICROS_VFS_SPAWN_DESCRIPTORS_PREPARED;
@@ -1822,10 +1858,13 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
     }
     {
         const struct micros_vfs_vnode *exec_node = &state->vnodes[state->spawn.executable_vnode - 1];
-        uint32_t exec_setid = vfs_mount_is_nosuid(state, state->spawn.exec_mount_id)
+        uint32_t exec_setid = (vfs_mount_is_nosuid(state, state->spawn.exec_mount_id)
+                               || vfs_sandbox_blocks_setid(state, process_slot))
             ? 0U : (exec_node->mode & (MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID));
         uint32_t exec_uid = exec_node->uid;
         uint32_t exec_gid = exec_node->gid;
+
+        vfs_sandbox_on_exec(state, process_slot);
 
         vnode_slot = state->spawn.executable_vnode - 1;
         if (
@@ -1968,6 +2007,10 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         inc_vnodes[inc_vnode_count++] = vref;
     }
 
+    if (!vfs_sandbox_can_fork(state, parent_slot)) {
+        goto fork_rollback;
+    }
+
     child = &state->processes[child_slot];
     vfs_zero_bytes(child, sizeof(*child));
     child->state = MICROS_VFS_PROCESS_ACTIVE;
@@ -1982,6 +2025,7 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     child->has_ctty = parent->has_ctty;
     vfs_cred_copy_process(child, parent);
     vfs_rlimit_copy_process(state, child_slot, parent_slot);
+    vfs_sandbox_fork_process(state, child_slot, parent_slot);
     for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         uint16_t file_ref = parent->descriptors[descriptor];
 

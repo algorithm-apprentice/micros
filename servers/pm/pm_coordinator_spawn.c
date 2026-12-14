@@ -227,6 +227,10 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
     ) != MICROS_PM_MODEL_OK) {
         return PM_COORDINATOR_CORRUPT;
     }
+    if (!spawn->init && spawn->exec_setid != 0
+        && pm_sandbox_blocks_setid(spawn->coordinator->table, spawn->child.slot)) {
+        spawn->exec_setid = 0;
+    }
     if (!spawn->init && spawn->exec_setid != 0) {
         const struct micros_pm_process_record *parent =
             &spawn->coordinator->table->records[spawn->record->parent.slot];
@@ -259,6 +263,25 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
             if (pm_coordinator_vm_call(spawn, MICROS_VM_CONTROL_SYNC_RLIMIT, rlim_args, &result)
                 != PM_COORDINATOR_ADVANCED) {
                 return PM_COORDINATOR_CORRUPT;
+            }
+        }
+        {
+            const struct micros_pm_sandbox_state *csb =
+                &spawn->coordinator->table->sandbox[spawn->child.slot];
+
+            if (csb->flags != 0U || csb->promises != 0U) {
+                uint64_t sb_args[5] = {
+                    resources->prepared_endpoint,
+                    (uint64_t)csb->flags,
+                    (uint64_t)csb->promises,
+                    0,
+                    0,
+                };
+
+                if (pm_coordinator_vm_call(spawn, MICROS_VM_CONTROL_SYNC_SANDBOX, sb_args, &result)
+                    != PM_COORDINATOR_ADVANCED) {
+                    return PM_COORDINATOR_CORRUPT;
+                }
             }
         }
     }

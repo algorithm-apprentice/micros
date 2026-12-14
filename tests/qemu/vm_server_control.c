@@ -67,6 +67,19 @@ static enum micros_vm_service_error vm_server_sync_rlimit_wrapper(
     );
 }
 
+static enum micros_vm_service_error vm_server_sync_sandbox_wrapper(
+    void *context, micros_endpoint_t target_endpoint,
+    uint32_t sandbox_flags, uint32_t sandbox_promises,
+    enum micros_vm_control_result *result
+)
+{
+    struct micros_vm_service *service = context;
+
+    return micros_vm_dynamic_runtime_sync_sandbox(
+        service, target_endpoint, sandbox_flags, sandbox_promises, result
+    );
+}
+
 bool vm_server_configure_control(struct vm_server_context *context)
 {
     struct micros_vm_service_bindings bindings = {0};
@@ -117,6 +130,7 @@ bool vm_server_serve_control(
     backend.exec_swap = vm_server_exec_swap_wrapper;
     backend.fork_clone_dynamic = vm_server_fork_dynamic_wrapper;
     backend.sync_rlimit = vm_server_sync_rlimit_wrapper;
+    backend.sync_sandbox = vm_server_sync_sandbox_wrapper;
 
     if (
         context->control_mode != VM_SERVER_CONTROL_READY

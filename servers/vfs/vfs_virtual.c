@@ -1,4 +1,5 @@
 #include "servers/vfs/vfs_internal.h"
+#include "servers/vfs/vfs_sandbox.h"
 
 #include "lib/vfs/vfs_protocol.h"
 
@@ -835,6 +836,156 @@ static void parse_virtual_path(
         out->proc_endpoint = target_ep;
         return;
     }
+}
+
+bool vfs_virtual_canonicalize_path(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const uint8_t *path,
+    uint32_t length,
+    char *out,
+    size_t cap,
+    size_t *len_out,
+    bool *is_proc_out
+)
+{
+    struct vfs_virt_path vp;
+    const char *lit = NULL;
+    size_t pos = 0U;
+
+    if (out == NULL || cap < 2U || len_out == NULL) {
+        return false;
+    }
+    *len_out = 0U;
+    if (is_proc_out != NULL) {
+        *is_proc_out = false;
+    }
+    if (vfs_console_path_selected_for(state, process_slot, path, length)) {
+        lit = "/dev/console";
+    } else if (vfs_ctty_path_selected_for(state, process_slot, path, length)) {
+        lit = "/dev/tty";
+    } else if (vfs_pty_path_selected_for(state, process_slot, path, length)) {
+        size_t n = (length > 0U && path[length - 1U] == 0U) ? (size_t)(length - 1U) : (size_t)length;
+
+        if (n == 0U || n >= cap) {
+            return false;
+        }
+        vfs_copy_bytes(out, path, n);
+        out[n] = '\0';
+        *len_out = n;
+        return true;
+    }
+    if (lit != NULL) {
+        pos = append_str(out, cap - 1U, 0U, lit);
+        if (pos == 0U || lit[pos] != '\0') {
+            return false;
+        }
+        out[pos] = '\0';
+        *len_out = pos;
+        return true;
+    }
+
+    parse_virtual_path(state, process_slot, request, path, length, true, &vp);
+    if (!vp.is_virtual || vp.error != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    if (vp.kind == MICROS_VFS_OBJECT_CHARDEV) {
+        switch (vp.special) {
+        case MICROS_VFS_DEV_NULL: lit = "/dev/null"; break;
+        case MICROS_VFS_DEV_ZERO: lit = "/dev/zero"; break;
+        case MICROS_VFS_DEV_FULL: lit = "/dev/full"; break;
+        case MICROS_VFS_DEV_URANDOM: lit = "/dev/urandom"; break;
+        case MICROS_VFS_DEV_RANDOM: lit = "/dev/random"; break;
+        default: return false;
+        }
+        pos = append_str(out, cap - 1U, 0U, lit);
+        if (pos == 0U || lit[pos] != '\0') {
+            return false;
+        }
+        out[pos] = '\0';
+        *len_out = pos;
+        return true;
+    }
+    if (vp.virt_subkind != MICROS_VFS_VIRT_SUB_NONE) {
+        if (is_proc_out != NULL) {
+            *is_proc_out = true;
+        }
+        if (
+            state != NULL
+            && process_slot < MICROS_VFS_PROCESS_CAPACITY
+            && vp.proc_endpoint == state->processes[process_slot].endpoint
+        ) {
+            pos = append_str(out, cap - 1U, 0U, "/proc/self");
+        } else {
+            const struct micros_vfs_process_record *target =
+                lookup_live_proc_by_endpoint(state, vp.proc_endpoint, NULL);
+
+            if (target == NULL || target->semantic_pid == 0U) {
+                return false;
+            }
+            pos = append_str(out, cap - 1U, 0U, "/proc/");
+            pos = append_u64(out, cap - 1U, pos, target->semantic_pid);
+        }
+        const char *sub = "";
+        switch (vp.virt_subkind) {
+        case MICROS_VFS_VIRT_SUB_PID_DIR: sub = ""; break;
+        case MICROS_VFS_VIRT_SUB_PID_STATUS: sub = "/status"; break;
+        case MICROS_VFS_VIRT_SUB_PID_LIMITS: sub = "/limits"; break;
+        case MICROS_VFS_VIRT_SUB_PID_MAPS: sub = "/maps"; break;
+        default: return false;
+        }
+        size_t before = pos;
+        pos = append_str(out, cap - 1U, pos, sub);
+        if (sub[pos - before] != '\0') {
+            return false;
+        }
+        out[pos] = '\0';
+        *len_out = pos;
+        return true;
+    }
+
+    switch (vp.special) {
+    case MICROS_VFS_VIRT_DEV_DIR: lit = "/dev"; break;
+    case MICROS_VFS_VIRT_DEV_PTS_DIR: lit = "/dev/pts"; break;
+    case MICROS_VFS_VIRT_PROC_DIR: lit = "/proc"; break;
+    case MICROS_VFS_VIRT_PROC_SELF: lit = "/proc/self"; break;
+    case MICROS_VFS_VIRT_PROC_VERSION: lit = "/proc/version"; break;
+    case MICROS_VFS_VIRT_PROC_MOUNTS: lit = "/proc/mounts"; break;
+    case MICROS_VFS_VIRT_PROC_UPTIME: lit = "/proc/uptime"; break;
+    case MICROS_VFS_VIRT_PROC_CPUINFO: lit = "/proc/cpuinfo"; break;
+    case MICROS_VFS_VIRT_PROC_MEMINFO: lit = "/proc/meminfo"; break;
+    case MICROS_VFS_VIRT_PROC_SERVICES: lit = "/proc/services"; break;
+    case MICROS_VFS_VIRT_PROC_STAT: lit = "/proc/stat"; break;
+    case MICROS_VFS_VIRT_PROC_VMSTAT: lit = "/proc/vmstat"; break;
+    case MICROS_VFS_VIRT_PROC_NET_DIR: lit = "/proc/net"; break;
+    case MICROS_VFS_VIRT_PROC_NET_DEV: lit = "/proc/net/dev"; break;
+    case MICROS_VFS_VIRT_PROC_NET_TCP: lit = "/proc/net/tcp"; break;
+    case MICROS_VFS_VIRT_PROC_NET_UDP: lit = "/proc/net/udp"; break;
+    case MICROS_VFS_VIRT_PROC_NET_ARP: lit = "/proc/net/arp"; break;
+    case MICROS_VFS_VIRT_PROC_NET_ROUTE: lit = "/proc/net/route"; break;
+    case MICROS_VFS_VIRT_PROC_NET_FW: lit = "/proc/net/fw"; break;
+    case MICROS_VFS_VIRT_PROC_NET_CONNTRACK: lit = "/proc/net/conntrack"; break;
+    case MICROS_VFS_VIRT_PROC_NET_CTL: lit = "/proc/net/ctl"; break;
+    case MICROS_VFS_VIRT_PROC_PERF_DIR: lit = "/proc/perf"; break;
+    case MICROS_VFS_VIRT_PROC_PERF_STAT: lit = "/proc/perf/stat"; break;
+    case MICROS_VFS_VIRT_PROC_PERF_SAMPLES: lit = "/proc/perf/samples"; break;
+    case MICROS_VFS_VIRT_PROC_PERF_CTL: lit = "/proc/perf/ctl"; break;
+    case MICROS_VFS_VIRT_PROC_SYS_DIR: lit = "/proc/sys"; break;
+    case MICROS_VFS_VIRT_PROC_SYS_KERNEL_DIR: lit = "/proc/sys/kernel"; break;
+    case MICROS_VFS_VIRT_PROC_SYS_ASLR: lit = "/proc/sys/kernel/randomize_va_space"; break;
+    default: return false;
+    }
+    if (is_proc_out != NULL && vp.special >= MICROS_VFS_VIRT_PROC_DIR) {
+        *is_proc_out = true;
+    }
+    pos = append_str(out, cap - 1U, 0U, lit);
+    if (pos == 0U || lit[pos] != '\0') {
+        return false;
+    }
+    out[pos] = '\0';
+    *len_out = pos;
+    return true;
 }
 
 bool vfs_virtual_path_is_selected(
@@ -2176,6 +2327,22 @@ static size_t format_virtual_file(
         pos = append_u64(buf, cap, pos, open_fds);
         pos = append_str(buf, cap, pos, "\nHasCtty:\t");
         pos = append_u64(buf, cap, pos, proc->has_ctty ? 1U : 0U);
+        {
+            size_t pslot = (size_t)(proc - state->processes);
+            const struct micros_vfs_sandbox_state *sb = &state->sandbox[pslot];
+
+            pos = append_str(buf, cap, pos, "\nNoNewPrivs:\t");
+            pos = append_u64(buf, cap, pos, (sb->flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) != 0U ? 1U : 0U);
+            pos = append_str(buf, cap, pos, "\nSandbox:\tflags=");
+            pos = append_hex32(buf, cap, pos, sb->flags);
+            pos = append_str(buf, cap, pos, " pledge=");
+            pos = append_hex32(buf, cap, pos, sb->promises);
+            pos = append_str(buf, cap, pos, " unveil=");
+            pos = append_u64(buf, cap, pos, sb->unveil_count);
+            if ((sb->flags & MICROS_SANDBOX_FLAG_UNVEIL_LOCKED) != 0U) {
+                pos = append_str(buf, cap, pos, "/locked");
+            }
+        }
         pos = append_str(buf, cap, pos, "\n");
         return pos;
     }
@@ -3996,6 +4163,20 @@ enum micros_vfs_core_error vfs_virtual_transfer(
     }
     if (open_file->kind == MICROS_VFS_OBJECT_VIRTUAL) {
         if (request->type == MICROS_VFS_MESSAGE_WRITE) {
+            if (
+                open_file->virt_subkind == MICROS_VFS_VIRT_SUB_NONE
+                && (open_file->special == MICROS_VFS_VIRT_PROC_NET_CTL
+                    || open_file->special == MICROS_VFS_VIRT_PROC_PERF_CTL
+                    || open_file->special == MICROS_VFS_VIRT_PROC_SYS_ASLR)
+                && (state->sandbox[process_slot].flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+                && (state->sandbox[process_slot].promises & MICROS_PLEDGE_ADMIN) == 0U
+            ) {
+                enum micros_vfs_result sb_res =
+                    vfs_sandbox_trigger_pledge_violation(state, process_slot, io);
+
+                vfs_prepare_result(request, sb_res, action);
+                return MICROS_VFS_CORE_OK;
+            }
             if (
                 open_file->virt_subkind == MICROS_VFS_VIRT_SUB_NONE
                 && open_file->special == MICROS_VFS_VIRT_PROC_NET_CTL

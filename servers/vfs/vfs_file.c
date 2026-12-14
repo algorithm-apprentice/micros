@@ -3,6 +3,7 @@
 #include "lib/vm/vm_file_protocol.h"
 #include "micros/runtime.h"
 #include "servers/vfs/vfs_internal.h"
+#include "servers/vfs/vfs_sandbox.h"
 
 static uint32_t file_request_u32(const uint8_t *data)
 {
@@ -124,12 +125,14 @@ static bool start_file_mapping(
 
 static bool dispatch_application_file(
     struct micros_vfs_state *state, struct micros_vfs_file_pending *pending,
+    const struct micros_vfs_io *io,
     const struct micros_ipc_message *message, struct micros_vfs_service_reply_action *action
 )
 {
     struct micros_vfs_request request = {
         .source = message->source, .type = message->type, .reply_token = message->reply_token,
     };
+    struct micros_vfs_result_action sb_action = {0};
     uint64_t offset = 0;
     enum micros_vfs_result result = validate_file_application(message, &request, &offset);
     size_t process;
@@ -142,6 +145,9 @@ static bool dispatch_application_file(
     }
     if (!vfs_find_process(state, request.source, &process)) {
         return reply_file_application(&request, MICROS_VFS_RESULT_CALLER, action);
+    }
+    if (!vfs_sandbox_check_request(state, process, &request, io, &sb_action)) {
+        return reply_file_application(&request, sb_action.result, action);
     }
     if (message->type == MICROS_VFS_MESSAGE_MAP_FILE) {
         return start_file_mapping(state, pending, &request, process, offset, action);
@@ -278,7 +284,7 @@ bool micros_vfs_file_handle(
     if (message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION && message->source == state->vm_endpoint) {
         return complete_file_mapping(state, pending, io, page, message, action);
     }
-    return dispatch_application_file(state, pending, message, action);
+    return dispatch_application_file(state, pending, io, message, action);
 }
 
 bool micros_vfs_file_release_process(

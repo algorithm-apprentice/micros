@@ -98,7 +98,7 @@ struct micros_vm_process_dynamic {
     uint32_t table_count;
     uint32_t virtual_page_count;
     uint32_t private_anon_page_count;
-    uint32_t rlim_reserved;
+    uint32_t sandbox_flags;
     uint64_t next_hint;
     uint64_t shared_auth_key;
     uint64_t rlim_as_bytes;
@@ -107,7 +107,7 @@ struct micros_vm_process_dynamic {
     uint8_t shared_auth_active;
     uint8_t mcl_flags;
     uint8_t aslr_initialized;
-    uint8_t shared_auth_reserved[4];
+    uint32_t sandbox_promises;
 };
 
 struct micros_vm_region_store {

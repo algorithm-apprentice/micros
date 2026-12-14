@@ -386,6 +386,10 @@ static enum micros_vfs_core_error validate_processes(
                     state->process_rlimits[process_slot],
                     sizeof(state->process_rlimits[process_slot])
                 )
+                || !vfs_bytes_are_zero(
+                    &state->sandbox[process_slot],
+                    sizeof(state->sandbox[process_slot])
+                )
                 || !vfs_bytes_are_zero(&state->waiters[process_slot], sizeof(state->waiters[process_slot]))) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
@@ -518,9 +522,17 @@ static enum micros_vfs_core_error validate_open_file_shape(
     if (
         open_file->state != MICROS_VFS_OPEN_FILE_ACTIVE
         || (open_file->kind != MICROS_VFS_OBJECT_VIRTUAL
-            && ((open_file->kind != MICROS_VFS_OBJECT_PIPE && open_file->virt_subkind != 0)
-                || open_file->virt_flags != 0))
-        || (open_file->virt_flags & (uint8_t)~MICROS_VFS_VIRT_FLAG_EOF) != 0
+            && open_file->kind != MICROS_VFS_OBJECT_PIPE
+            && open_file->virt_subkind != 0)
+        || (open_file->kind == MICROS_VFS_OBJECT_VIRTUAL
+            && (open_file->virt_flags & (uint8_t)~MICROS_VFS_VIRT_FLAG_EOF) != 0)
+        || (open_file->kind == MICROS_VFS_OBJECT_RAMFS
+            && ((open_file->virt_flags & (uint8_t)~MICROS_VFS_OPEN_FLAG_UNVEIL_EXEC) != 0
+                || ((open_file->virt_flags & MICROS_VFS_OPEN_FLAG_UNVEIL_EXEC) != 0
+                    && (open_file->access & MICROS_VFS_ACCESS_EXEC) == 0)))
+        || (open_file->kind != MICROS_VFS_OBJECT_VIRTUAL
+            && open_file->kind != MICROS_VFS_OBJECT_RAMFS
+            && open_file->virt_flags != 0)
         || open_file->access == 0
         || (
             open_file->access
@@ -1690,7 +1702,7 @@ enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_sta
     if (error == MICROS_VFS_CORE_OK
         && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state)
             || !vfs_flock_state_is_valid(state) || !vfs_poll_state_is_valid(state)
-            || !vfs_socket_state_is_valid(state))) {
+            || !vfs_socket_state_is_valid(state) || !vfs_sandbox_validate_state(state))) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return error;

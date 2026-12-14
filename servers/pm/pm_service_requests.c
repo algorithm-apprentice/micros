@@ -374,6 +374,11 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_SANDBOX:
+        error = micros_pm_coordinator_sandbox_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     default:
         error = micros_pm_coordinator_spawn_request(
             &context->coordinator, backend, context, request, &response
@@ -433,6 +438,26 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
                 __builtin_trap();
             }
             return MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED;
+        }
+        {
+            struct micros_pm_coordinator_response sb_response;
+            bool sandbox_blocked = false;
+
+            if (pm_sandbox_enforce_request(
+                    &context->coordinator, backend, context, request, &sb_response, &sandbox_blocked
+                ) != MICROS_PM_COORDINATOR_OK) {
+                __builtin_trap();
+            }
+            if (sandbox_blocked) {
+                if (sb_response.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY) {
+                    *reply = sb_response.message;
+                }
+                if (pm_service_drain_pending_restarts(&context->coordinator, backend, context)
+                    != MICROS_PM_COORDINATOR_OK) {
+                    __builtin_trap();
+                }
+                return sb_response.kind;
+            }
         }
     }
     if (request->type == MICROS_PM_MESSAGE_PROCESS_LIST) {

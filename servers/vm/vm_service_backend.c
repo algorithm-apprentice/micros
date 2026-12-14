@@ -148,6 +148,23 @@ static enum micros_vm_service_error vm_backend_sync_rlimit_noop(
     return MICROS_VM_SERVICE_OK;
 }
 
+static enum micros_vm_service_error vm_backend_sync_sandbox_noop(
+    void *context, micros_endpoint_t target_endpoint,
+    uint32_t sandbox_flags, uint32_t sandbox_promises,
+    enum micros_vm_control_result *result
+)
+{
+    (void)context;
+    (void)target_endpoint;
+    (void)sandbox_flags;
+    (void)sandbox_promises;
+    if (result == NULL) {
+        return MICROS_VM_SERVICE_ERROR_ARGUMENT;
+    }
+    *result = MICROS_VM_CONTROL_RESULT_OK;
+    return MICROS_VM_SERVICE_OK;
+}
+
 const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
 {
     static const struct micros_vm_service_backend backend = {
@@ -164,6 +181,7 @@ const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
         .fork_clone_static = vm_backend_fork_clone_static,
         .fork_clone_dynamic = vm_backend_fork_clone_dynamic_noop,
         .sync_rlimit = vm_backend_sync_rlimit_noop,
+        .sync_sandbox = vm_backend_sync_sandbox_noop,
     };
 
     return &backend;

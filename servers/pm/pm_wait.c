@@ -558,6 +558,7 @@ enum micros_pm_model_error micros_pm_wait_reply_complete(
         );
         table->ext[parent.slot].wait_rusage_grant = 0;
         pm_common_zero_bytes(&table->ext[child_slot], sizeof(table->ext[child_slot]));
+        pm_common_zero_bytes(&table->sandbox[child_slot], sizeof(table->sandbox[child_slot]));
     }
     pm_common_clear_wait(&parent_record->wait);
     pm_common_release_record(child_record);

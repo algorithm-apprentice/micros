@@ -57,11 +57,13 @@ struct au_gr_tab {
 const char *au_passwd_path(void);
 const char *au_shadow_path(void);
 const char *au_group_path(void);
+const char *au_sudoers_path(void);
 uid_t au_real_uid(void);
 uid_t au_eff_uid(void);
 
 #ifdef MICROS_HOST_TEST
 void au_test_set_paths(const char *passwd_p, const char *shadow_p, const char *group_p);
+void au_test_set_sudoers_path(const char *sudoers_p);
 void au_test_set_uids(uid_t real_uid, uid_t eff_uid);
 #endif
 
@@ -120,5 +122,7 @@ int au_cmd_login(int argc, char **argv);
 int au_cmd_groupadd(int argc, char **argv);
 int au_cmd_useradd(int argc, char **argv);
 int au_cmd_userdel(int argc, char **argv);
+int au_cmd_sudo(int argc, char **argv);
+int au_cmd_visudo(int argc, char **argv);
 
 #endif

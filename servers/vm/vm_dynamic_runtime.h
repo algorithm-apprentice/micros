@@ -46,6 +46,14 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_sync_rlimit(
     enum micros_vm_control_result *result_out
 );
 
+enum micros_vm_service_error micros_vm_dynamic_runtime_sync_sandbox(
+    struct micros_vm_service *service,
+    micros_endpoint_t target_endpoint,
+    uint32_t sandbox_flags,
+    uint32_t sandbox_promises,
+    enum micros_vm_control_result *result_out
+);
+
 void micros_vm_dynamic_runtime_reset_rlimit(
     uint64_t load_token
 );

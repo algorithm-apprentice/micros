@@ -439,19 +439,23 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
         final_load_token = vm_result.output[0];
     }
 
-    /* Suppress setuid/setgid elevation when traced by a non-root tracer. */
+    /* Suppress setuid/setgid elevation when traced by a non-root tracer or sandboxed (NO_NEW_PRIVS). */
     if (exec_setid != 0
-        && pm_ptrace_is_traced(coordinator->table, caller.slot)
-        && !pm_ptrace_tracer_is_root(coordinator->table, caller.slot)) {
+        && ((pm_ptrace_is_traced(coordinator->table, caller.slot)
+             && !pm_ptrace_tracer_is_root(coordinator->table, caller.slot))
+            || pm_sandbox_blocks_setid(coordinator->table, caller.slot))) {
         exec_setid = 0;
     }
 
-    /* Apply setuid/setgid BEFORE resuming execution so VFS sees updated creds immediately. */
+    /* Apply setuid/setgid & exec sandbox transitions BEFORE resuming execution. */
     if (
         micros_pm_exec_complete(
             coordinator->table, caller, final_load_token,
             staging_mapping_generation, &new_command
         ) != MICROS_PM_MODEL_OK
+        || pm_sandbox_on_exec(
+            coordinator, backend, backend_context, caller.slot
+        ) != MICROS_PM_COORDINATOR_OK
         || pm_timer_rearm_kernel(coordinator, backend, backend_context) != MICROS_PM_COORDINATOR_OK
         || (exec_setid != 0
             && pm_cred_apply_exec_setid(

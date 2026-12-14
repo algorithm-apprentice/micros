@@ -232,6 +232,17 @@ int micros_posix_set_errno(int err)
     return -1;
 }
 
+#include "micros/sandbox.h"
+
+static void crt_trigger_sandbox_kill(void)
+{
+    struct micros_application_pm_result tmp = {0};
+
+    (void)micros_application_pm_sandbox(
+        MICROS_PM_SANDBOX_OP_KILL_SELF, 0U, 0U, 0U, NULL, NULL, NULL, &tmp
+    );
+}
+
 int micros_posix_fail_pm(
     enum micros_application_client_error err,
     enum micros_pm_result res
@@ -239,6 +250,9 @@ int micros_posix_fail_pm(
 {
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
+    }
+    if (res == MICROS_PM_RESULT_SANDBOX) {
+        crt_trigger_sandbox_kill();
     }
     return micros_posix_set_errno(micros_posix_errno_from_pm(res));
 }
@@ -251,6 +265,9 @@ int micros_posix_fail_vfs(
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
+    if (res == MICROS_VFS_RESULT_SANDBOX) {
+        crt_trigger_sandbox_kill();
+    }
     return micros_posix_set_errno(micros_posix_errno_from_vfs(res));
 }
 
@@ -261,6 +278,9 @@ int micros_posix_fail_vm(
 {
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
+    }
+    if (res == MICROS_VM_USER_RESULT_SANDBOX) {
+        crt_trigger_sandbox_kill();
     }
     return micros_posix_set_errno(micros_posix_errno_from_vm(res));
 }

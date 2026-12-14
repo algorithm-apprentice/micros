@@ -97,6 +97,7 @@ static enum micros_pm_model_error allocate_record(
     ++record->generation;
     pm_common_clear_record(record, MICROS_PM_PROCESS_SPAWNING);
     pm_common_zero_bytes(&table->ext[slot], sizeof(table->ext[slot]));
+    pm_common_zero_bytes(&table->sandbox[slot], sizeof(table->sandbox[slot]));
     if (init_candidate || pm_common_handle_is_none(parent)) {
         table->ext[slot].rlim_core_cur = 0;
         table->ext[slot].rlim_core_max = MICROS_PM_CORE_LIMIT_DEFAULT;
@@ -133,6 +134,11 @@ static enum micros_pm_model_error allocate_record(
         table->ext[slot].rlim_cpu_cur = table->ext[parent.slot].rlim_cpu_cur;
         table->ext[slot].rlim_cpu_max = table->ext[parent.slot].rlim_cpu_max;
         table->ext[slot].rlim_cpu_warn_count = 0;
+        table->sandbox[slot] = table->sandbox[parent.slot];
+        if ((table->sandbox[slot].flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
+            table->sandbox[slot].flags |= MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE;
+            table->sandbox[slot].promises = table->sandbox[slot].exec_promises;
+        }
     }
     record->pid = new_pid;
     record->parent = parent;
@@ -717,6 +723,7 @@ enum micros_pm_model_error micros_pm_fork_complete(
     ++record->generation;
     pm_common_clear_record(record, MICROS_PM_PROCESS_RUNNING);
     pm_common_zero_bytes(&table->ext[slot], sizeof(table->ext[slot]));
+    table->sandbox[slot] = table->sandbox[parent.slot];
     table->ext[slot].rlim_core_cur = table->ext[parent.slot].rlim_core_cur;
     table->ext[slot].rlim_core_max = table->ext[parent.slot].rlim_core_max;
     table->ext[slot].rlim_nofile_cur = table->ext[parent.slot].rlim_nofile_cur;

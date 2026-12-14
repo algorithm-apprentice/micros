@@ -15,6 +15,7 @@
 #include "micros/pm.h"
 #include "micros/ramfs.h"
 #include "micros/rs.h"
+#include "micros/sandbox.h"
 #include "micros/spawn.h"
 #include "micros/termios.h"
 #include "micros/tty.h"
@@ -45,6 +46,9 @@ enum {
     MICROS_VFS_TMPFS_BLOCK_CAPACITY = 64,
     MICROS_VFS_TMPFS_DIRECT_BLOCKS = 32,
     MICROS_VFS_TMPFS_DEFAULT_BYTES = 65536,
+    MICROS_VFS_UNVEIL_ENTRY_CAPACITY = 128,
+    MICROS_VFS_UNVEIL_PER_PROC_MAX = 16,
+    MICROS_VFS_UNVEIL_NAME_CAP = 48,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #define MICROS_VFS_TEST_MESSAGE_DRAIN UINT32_C(0x0004ff01)
@@ -352,6 +356,42 @@ struct micros_vfs_rlimit_pair {
     uint64_t max;
 };
 
+enum micros_vfs_unveil_kind {
+    MICROS_VFS_UNVEIL_KIND_FREE = 0,
+    MICROS_VFS_UNVEIL_KIND_DIR_NODE = 1,
+    MICROS_VFS_UNVEIL_KIND_PARENT_NAME = 2,
+    MICROS_VFS_UNVEIL_KIND_VIRTUAL_PREFIX = 3,
+};
+
+struct micros_vfs_sandbox_state {
+    uint32_t flags;
+    uint32_t promises;
+    uint32_t exec_promises;
+    uint8_t kill_pending;
+    uint8_t killed;
+    uint16_t unveil_count;
+};
+
+struct micros_vfs_unveil_entry {
+    uint64_t node;
+    uint8_t in_use;
+    uint8_t kind;
+    uint8_t mount_id;
+    uint8_t perms;
+    uint16_t owner_slot;
+    uint16_t name_len;
+    char name[MICROS_VFS_UNVEIL_NAME_CAP];
+};
+
+_Static_assert(
+    sizeof(struct micros_vfs_sandbox_state) == 16,
+    "micros_vfs_sandbox_state must stay compact"
+);
+_Static_assert(
+    sizeof(struct micros_vfs_unveil_entry) == 64,
+    "micros_vfs_unveil_entry must stay compact"
+);
+
 _Static_assert(
     sizeof(struct micros_vfs_process_record) == 216,
     "micros_vfs_process_record must remain tightly packed without unnamed padding"
@@ -384,7 +424,8 @@ struct micros_vfs_open_file {
     uint8_t virt_flags;
 };
 
-#define MICROS_VFS_VIRT_FLAG_EOF UINT8_C(0x01)
+#define MICROS_VFS_VIRT_FLAG_EOF         UINT8_C(0x01)
+#define MICROS_VFS_OPEN_FLAG_UNVEIL_EXEC UINT8_C(0x02)
 
 _Static_assert(
     sizeof(struct micros_vfs_open_file) == 24,
@@ -726,7 +767,10 @@ struct micros_vfs_state {
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t indirect_mount_mask;
-    uint16_t socket_reserved[2];
+    uint8_t active_unveil_req;
+    uint8_t active_sandbox_flags;
+    uint16_t unveil_used_count;
+    uint64_t tmp_dir_node_cached;
     enum micros_vfs_page_owner client_page_owner;
     enum micros_vfs_page_owner backend_page_owner;
     struct micros_vfs_pending_operation pending;
@@ -735,6 +779,11 @@ struct micros_vfs_state {
         processes[MICROS_VFS_PROCESS_CAPACITY];
     struct micros_vfs_rlimit_pair
         process_rlimits[MICROS_VFS_PROCESS_CAPACITY][MICROS_PM_RLIMIT_COUNT];
+    struct micros_vfs_sandbox_state
+        sandbox[MICROS_VFS_PROCESS_CAPACITY];
+    struct micros_vfs_unveil_entry
+        unveil_pool[MICROS_VFS_UNVEIL_ENTRY_CAPACITY];
+    uint8_t path_walk_comp_buf[MICROS_VFS_SYMLINK_MAX];
     struct micros_vfs_open_file
         open_files[MICROS_VFS_OPEN_FILE_CAPACITY];
     struct micros_vfs_vnode vnodes[MICROS_VFS_VNODE_CAPACITY];

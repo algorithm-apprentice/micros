@@ -18,6 +18,7 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_CHROOT:
     case MICROS_VFS_MESSAGE_MOUNT:
     case MICROS_VFS_MESSAGE_UMOUNT:
+    case MICROS_VFS_MESSAGE_UNVEIL:
     case MICROS_VFS_MESSAGE_PIPE:
     case MICROS_VFS_MESSAGE_DUP:
     case MICROS_VFS_MESSAGE_DUP2:
@@ -442,6 +443,8 @@ enum micros_vfs_core_error micros_vfs_handle_control(
         error = vfs_cred_handle_sync_clock(state, request, action);
     } else if (request->command == MICROS_VFS_CONTROL_SYNC_RLIMIT) {
         error = vfs_cred_handle_sync_rlimit(state, request, action);
+    } else if (request->command == MICROS_VFS_CONTROL_SYNC_SANDBOX) {
+        error = vfs_sandbox_handle_sync(state, request, action);
     } else {
         vfs_prepare_control_result(
             request,
@@ -638,6 +641,14 @@ static enum micros_vfs_core_error dispatch_application_request(
             io,
             action
         );
+    case MICROS_VFS_MESSAGE_UNVEIL:
+        return vfs_sandbox_handle_unveil(
+            state,
+            process_slot,
+            request,
+            io,
+            action
+        );
     case MICROS_VFS_MESSAGE_STAT:
         return vfs_namespace_handle_stat(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_UNLINK:
@@ -730,6 +741,11 @@ enum micros_vfs_core_error micros_vfs_handle_request(
     ) {
         return error;
     }
+    if (!vfs_sandbox_check_request(state, process_slot, request, io, action)) {
+        state->active_unveil_req = 0U;
+        state->active_sandbox_flags = 0U;
+        return MICROS_VFS_CORE_OK;
+    }
     error = dispatch_application_request(
         state,
         process_slot,
@@ -737,6 +753,8 @@ enum micros_vfs_core_error micros_vfs_handle_request(
         io,
         action
     );
+    state->active_unveil_req = 0U;
+    state->active_sandbox_flags = 0U;
     if (
         error == MICROS_VFS_CORE_OK
         && !vfs_state_header_is_valid(state)

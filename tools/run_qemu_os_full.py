@@ -105,7 +105,7 @@ def run_boot(args, disk, *, boot_number):
                 "httpget http://peer.micros.test/hello",
                 ("hello from micros",),
             ),
-            ("find /usr/include -type f | wc -l", ("81",)),
+            ("find /usr/include -type f | wc -l", ("82",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -708,12 +708,105 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'cat /proc/self/maps >/dev/null && { cat /proc/1/maps 2>/dev/null || echo MAPS1_ISO_OK; } && { echo 0 2>/dev/null >/proc/sys/kernel/randomize_va_space || echo ASLR1_PRM_OK; }'",
                 ("MAPS1_ISO_OK", "ASLR1_PRM_OK"),
             ),
+            # Stage N8 (ADR-0245): pledge/unveil/NO_NEW_PRIVS sandboxing (/bin/sandbox, <sys/sandbox.h>) and sudo/visudo (/etc/sudoers)
+            (
+                'visudo -c && { printf "bad syntax\\n" > /tmp/bs && chmod 0440 /tmp/bs && visudo -c -f /tmp/bs 2>/dev/null || echo VSBAD_OK; } && rm -f /tmp/bs',
+                ("/etc/sudoers: parsed OK", "VSBAD_OK"),
+            ),
+            (
+                "su alice -c 'visudo -c 2>/dev/null || echo VSP1_OK' && { cp /etc/sudoers /tmp/ws && chmod 0644 /tmp/ws && visudo -c -f /tmp/ws 2>/dev/null || echo VSW_OK; } && rm -f /tmp/ws",
+                ("VSP1_OK", "VSW_OK"),
+            ),
+            (
+                'chmod 0640 /etc/sudoers && printf "%%dev ALL=(ALL:ALL) ALL\\nalice ALL=(root) NOPASSWD: /bin/id\\n" >> /etc/sudoers && chmod 0440 /etc/sudoers && visudo -c',
+                ("/etc/sudoers: parsed OK",),
+            ),
+            (
+                "syslogd -q -n 4 -P /var/run/syslogd.pid & while [ ! -f /var/run/syslogd.pid ]; do :; done && su alice -c 'sudo -n /bin/id -u' && echo SUDO_NPW_OK",
+                ("0", "SUDO_NPW_OK"),
+            ),
+            (
+                'su alice -c \'sudo -n /bin/cat /etc/shadow 2>/dev/null || echo SUDO_NPW_DENY\' && su alice -c \'printf "secret2\\n" | LD_LIBRARY_PATH=/tmp sudo /bin/sh -c "echo \\$SUDO_USER:\\${LD_LIBRARY_PATH:-CLEAN}:\\$(id -u)"\'',
+                ("SUDO_NPW_DENY", "alice:CLEAN:0"),
+            ),
+            (
+                'su alice -c \'printf "w1\\nw2\\nw3\\n" | sudo /bin/echo NO 2>/dev/null || echo SUDO_BPW_OK\' && wait && su alice -c \'printf "secret2\\n" | sudo -l | grep -q NOPASSWD && echo SUDO_LST_OK\'',
+                ("SUDO_BPW_OK", "SUDO_LST_OK"),
+            ),
+            (
+                "grep -q 'COMMAND=/bin/id' /var/log/auth.log && rm -f /var/run/syslogd.pid /var/run/log && echo SUDO_AUD1_OK",
+                ("SUDO_AUD1_OK",),
+            ),
+            (
+                "su alice -c 'sandbox -N -- /bin/sudo -n /bin/id 2>/dev/null || echo NNP_SUDO_OK'",
+                ("NNP_SUDO_OK",),
+            ),
+            (
+                'sandbox -p "stdio" -- /bin/echo SB_STDIO_OK && { sandbox -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB_KILL=$?"; }',
+                ("SB_STDIO_OK", "SB_KILL=159"),
+            ),
+            (
+                'sandbox -e -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB_ERR=$?"',
+                ("SB_ERR=1",),
+            ),
+            (
+                "ln -s /etc/passwd /tmp/sbesc && sandbox -u /tmp:rwc -u /persist/out.txt:r -- /bin/cat /persist/out.txt && { sandbox -u /tmp:rwc -- /bin/cat /etc/passwd 2>/dev/null || echo UV1_DENY_OK; }",
+                ("ALPHA PERSISTED", "UV1_DENY_OK"),
+            ),
+            (
+                "{ sandbox -u /tmp:rwc -- /bin/cat /tmp/../etc/passwd 2>/dev/null || echo UV1_DOT_OK; } && { sandbox -u /tmp:rwc -- /bin/cat /tmp/sbesc 2>/dev/null || echo UV1_SYM_OK; } && rm -f /tmp/sbesc",
+                ("UV1_DOT_OK", "UV1_SYM_OK"),
+            ),
+            (
+                'sandbox -N -p "stdio rpath" -u /proc:r -- /bin/cat /proc/self/status | awk \'/^NoNewPrivs:\\t1$/{n=1} /^Sandbox:.*pledge=.*unveil=/{s=1} END{print "SB_PROC1=" n s}\'',
+                ("SB_PROC1=11",),
+            ),
+            (
+                "{ echo '#include <sys/sandbox.h>'; echo '#include <sys/mman.h>'; echo '#include <sys/socket.h>'; echo '#include <fcntl.h>'; } > /persist/sbdemo.c && echo SBD_S1_OK",
+                ("SBD_S1_OK",),
+            ),
+            (
+                "{ echo '#include <errno.h>'; echo '#include <stdio.h>'; echo '#include <unistd.h>'; echo '#include <string.h>'; } >> /persist/sbdemo.c && echo SBD_S2_OK",
+                ("SBD_S2_OK",),
+            ),
+            (
+                'echo \'int main(int c,char **v){if(c>1&&!strcmp(v[1],"kill")){if(pledge("stdio",0))return 2;open("/persist/out.txt",0);return 3;}\' >> /persist/sbdemo.c && echo SBD_S3_OK',
+                ("SBD_S3_OK",),
+            ),
+            (
+                "echo 'if(prctl(PR_GET_NO_NEW_PRIVS,0,0,0,0)!=0||prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)!=0||prctl(PR_GET_NO_NEW_PRIVS,0,0,0,0)!=1)return 4;' >> /persist/sbdemo.c && echo SBD_S4_OK",
+                ("SBD_S4_OK",),
+            ),
+            (
+                'echo \'if(unveil("/persist","r")||unveil(0,0)||unveil("/etc","r")!=-1||errno!=EPERM)return 5;\' >> /persist/sbdemo.c && echo SBD_S5_OK',
+                ("SBD_S5_OK",),
+            ),
+            (
+                'echo \'int f=open("/persist/out.txt",0);if(f<0)return 6;close(f);if(open("/etc/passwd",0)!=-1||errno!=ENOENT)return 7;\' >> /persist/sbdemo.c && echo SBD_S6_OK',
+                ("SBD_S6_OK",),
+            ),
+            (
+                'echo \'if(pledge("stdio rpath error",0)||pledge("stdio rpath proc",0)!=-1||errno!=EPERM)return 8;\' >> /persist/sbdemo.c && echo SBD_S7_OK',
+                ("SBD_S7_OK",),
+            ),
+            (
+                "echo 'if(mmap(0,4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0)!=MAP_FAILED||errno!=EACCES)return 9;' >> /persist/sbdemo.c && echo SBD_S8_OK",
+                ("SBD_S8_OK",),
+            ),
+            (
+                'echo \'if(socket(AF_INET,SOCK_STREAM,0)!=-1||errno!=EPERM||fork()!=-1||errno!=EPERM)return 10;printf("SBDEMO_OK=1\\n");return 0;}\' >> /persist/sbdemo.c && echo SBD_S9_OK',
+                ("SBD_S9_OK",),
+            ),
+            (
+                'c17 /persist/sbdemo.c -o /persist/sbdemo && /persist/sbdemo && { /persist/sbdemo kill 2>/dev/null; echo "SBD1_KILL=$?"; }',
+                ("SBDEMO_OK=1", "SBD1_KILL=159"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("168",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "469 4 RUN ps")),
+            ("ls /bin | wc -l", ("171",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "519 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -749,7 +842,7 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
-            ("find /usr/include/sys -type f | wc -l", ("23",)),
+            ("find /usr/include/sys -type f | wc -l", ("24",)),
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("test -c /dev/zero && test -c /dev/full && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -843,6 +936,7 @@ def run_boot(args, disk, *, boot_number):
                     "/etc/ssl/ca.pem",
                     "/etc/ssl/server.key",
                     "/etc/ssl/server.pem",
+                    "/etc/sudoers",
                     "/etc/syslog.conf",
                 ),
             ),
@@ -1269,12 +1363,69 @@ def run_boot(args, disk, *, boot_number):
                 "su alice -c 'cat /proc/self/maps >/dev/null && { cat /proc/1/maps 2>/dev/null || echo MAPS2_ISO_OK; } && { echo 0 2>/dev/null >/proc/sys/kernel/randomize_va_space || echo ASLR2_PRM_OK; }'",
                 ("MAPS2_ISO_OK", "ASLR2_PRM_OK"),
             ),
+            # Stage N8 (ADR-0245) Boot 2: persisted /etc/sudoers, auth.log audit trail, NO_NEW_PRIVS, /persist/sbdemo, and /bin/sandbox
+            (
+                "visudo -c && grep -q 'COMMAND=/bin/id' /var/log/auth.log && su alice -c 'sudo -n /bin/id -u' && echo SUDO2_OK",
+                ("/etc/sudoers: parsed OK", "0", "SUDO2_OK"),
+            ),
+            (
+                'su alice -c \'visudo -c 2>/dev/null || echo VSP2_OK\' && { printf "bad syntax\\n" > /tmp/bs2 && chmod 0440 /tmp/bs2 && visudo -c -f /tmp/bs2 2>/dev/null || echo VSBAD2_OK; } && rm -f /tmp/bs2',
+                ("VSP2_OK", "VSBAD2_OK"),
+            ),
+            (
+                "{ cp /etc/sudoers /tmp/ws2 && chmod 0644 /tmp/ws2 && visudo -c -f /tmp/ws2 2>/dev/null || echo VSW2_OK; } && rm -f /tmp/ws2",
+                ("VSW2_OK",),
+            ),
+            (
+                'su alice -c \'sudo -n /bin/cat /etc/shadow 2>/dev/null || echo SUDO2_NPW_DENY\' && su alice -c \'printf "secret2\\n" | LD_LIBRARY_PATH=/tmp sudo /bin/sh -c "echo \\$SUDO_USER:\\${LD_LIBRARY_PATH:-CLEAN}:\\$(id -u)"\'',
+                ("SUDO2_NPW_DENY", "alice:CLEAN:0"),
+            ),
+            (
+                'su alice -c \'printf "w1\\nw2\\nw3\\n" | sudo /bin/echo NO 2>/dev/null || echo SUDO2_BPW_OK\' && su alice -c \'printf "secret2\\n" | sudo -l | grep -q NOPASSWD && echo SUDO2_LST_OK\'',
+                ("SUDO2_BPW_OK", "SUDO2_LST_OK"),
+            ),
+            (
+                "sudo -u alice /bin/id -un && su alice -c 'sandbox -N -- /bin/sudo -n /bin/id 2>/dev/null || echo NNP2_SUDO_OK'",
+                ("alice", "NNP2_SUDO_OK"),
+            ),
+            (
+                'sandbox -p "stdio" -- /bin/echo SB2_STDIO_OK && { sandbox -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB2_KILL=$?"; }',
+                ("SB2_STDIO_OK", "SB2_KILL=159"),
+            ),
+            (
+                'sandbox -e -p "stdio" -- /bin/cat /etc/passwd 2>/dev/null; echo "SB2_ERR=$?"',
+                ("SB2_ERR=1",),
+            ),
+            (
+                "ln -s /etc/sudoers /tmp/sbesc2 && sandbox -u /tmp:rwc -u /persist:r -- /bin/cat /persist/out.txt && { sandbox -u /tmp:rwc -- /bin/cat /etc/sudoers 2>/dev/null || echo UV2_DENY_OK; }",
+                ("ALPHA PERSISTED", "UV2_DENY_OK"),
+            ),
+            (
+                "{ sandbox -u /tmp:rwc -- /bin/cat /tmp/../etc/sudoers 2>/dev/null || echo UV2_DOT_OK; } && { sandbox -u /tmp:rwc -- /bin/cat /tmp/sbesc2 2>/dev/null || echo UV2_SYM_OK; } && rm -f /tmp/sbesc2 /tmp/syslog",
+                ("UV2_DOT_OK", "UV2_SYM_OK"),
+            ),
+            (
+                "sandbox -u /tmp:rwc -u /persist:r -- /bin/touch /tmp/sb2_w && rm -f /tmp/sb2_w && { sandbox -u /persist:r -- /bin/touch /persist/ro_fail 2>/dev/null || echo UV2_RO_OK; }",
+                ("UV2_RO_OK",),
+            ),
+            (
+                'echo TMP2_VAL > /tmp/sb2_tmp && sandbox -e -p "stdio tmppath" -- /bin/cat /tmp/sb2_tmp && rm -f /tmp/sb2_tmp && { sandbox -e -p "stdio tmppath" -- /bin/cat /persist/out.txt 2>/dev/null || echo TMP2_DENY_OK; }',
+                ("TMP2_VAL", "TMP2_DENY_OK"),
+            ),
+            (
+                'sandbox -N -p "stdio rpath" -u /proc:r -- /bin/cat /proc/self/status | awk \'/^NoNewPrivs:\\t1$/{n=1} /^Sandbox:.*pledge=.*unveil=/{s=1} END{print "SB_PROC2=" n s}\'',
+                ("SB_PROC2=11",),
+            ),
+            (
+                '/persist/sbdemo && { /persist/sbdemo kill 2>/dev/null; echo "SBD2_KILL=$?"; }',
+                ("SBDEMO_OK=1", "SBD2_KILL=159"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("168",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "469 4 RUN ps")),
+            ("ls /bin | wc -l", ("171",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "519 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

@@ -1,4 +1,5 @@
 #include "servers/vfs/vfs_internal.h"
+#include "servers/vfs/vfs_sandbox.h"
 
 enum micros_vfs_core_error vfs_create_backend_grant(
     struct micros_vfs_state *state,
@@ -120,7 +121,8 @@ enum micros_vfs_core_error vfs_copy_application_path(
     }
     if (request->type != MICROS_VFS_MESSAGE_OPEN && request->type != MICROS_VFS_MESSAGE_STAT
         && request->type != MICROS_VFS_MESSAGE_ACCESS && request->type != MICROS_VFS_MESSAGE_READLINK
-        && request->type != MICROS_VFS_MESSAGE_STATVFS) {
+        && request->type != MICROS_VFS_MESSAGE_STATVFS
+        && request->type != MICROS_VFS_MESSAGE_UNVEIL) {
         size_t pslot = MICROS_VFS_PROCESS_CAPACITY;
         (void)vfs_find_process(state, request->source, &pslot);
         bool is_console_pty =
@@ -135,6 +137,16 @@ enum micros_vfs_core_error vfs_copy_application_path(
             );
         }
         if (is_console_pty || is_virt) {
+            if (
+                pslot < MICROS_VFS_PROCESS_CAPACITY
+                && !vfs_sandbox_check_virtual_path(
+                    state, pslot, request, state->client_page, request->path_length,
+                    state->active_unveil_req, io, result
+                )
+            ) {
+                state->client_page_owner = MICROS_VFS_PAGE_FREE;
+                return MICROS_VFS_CORE_OK;
+            }
             bool virt_dir = is_virt && vfs_virtual_path_is_dir(
                 state, pslot, request, state->client_page, request->path_length
             );

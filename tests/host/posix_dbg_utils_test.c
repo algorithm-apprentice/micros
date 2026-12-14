@@ -1460,6 +1460,107 @@ static bool test_ldd_and_readelf_dynamic(void)
     return true;
 }
 
+struct mock_sb_ctx {
+    bool nnp_called;
+    bool locked;
+    size_t unveil_count;
+    char unveil_paths[8][128];
+    char unveil_perms[8][8];
+    char pledge_cur[128];
+    char pledge_exec[128];
+    char exec_path[128];
+    int exec_argc;
+};
+
+static int msb_nnp(void *c) { ((struct mock_sb_ctx *)c)->nnp_called = true; return 0; }
+static int msb_unveil(void *c, const char *p, const char *m)
+{
+    struct mock_sb_ctx *s = (struct mock_sb_ctx *)c;
+    if (s->unveil_count < 8U) {
+        snprintf(s->unveil_paths[s->unveil_count], 128U, "%s", p);
+        snprintf(s->unveil_perms[s->unveil_count], 8U, "%s", m);
+        ++s->unveil_count;
+    }
+    return 0;
+}
+static int msb_lock(void *c) { ((struct mock_sb_ctx *)c)->locked = true; return 0; }
+static int msb_pledge(void *c, const char *cur, const char *ex)
+{
+    struct mock_sb_ctx *s = (struct mock_sb_ctx *)c;
+    snprintf(s->pledge_cur, sizeof(s->pledge_cur), "%s", cur);
+    snprintf(s->pledge_exec, sizeof(s->pledge_exec), "%s", ex);
+    return 0;
+}
+static int msb_exec(void *c, const char *path, char *const argv[])
+{
+    struct mock_sb_ctx *s = (struct mock_sb_ctx *)c;
+    snprintf(s->exec_path, sizeof(s->exec_path), "%s", path);
+    int n = 0;
+    while (argv[n] != NULL) ++n;
+    s->exec_argc = n;
+    return 0;
+}
+
+static bool test_sandbox_cli(void)
+{
+    struct mock_sb_ctx ctx;
+    struct dbg_sandbox_ops ops = {
+        .ctx = &ctx,
+        .set_no_new_privs = msb_nnp,
+        .unveil_exec = msb_unveil,
+        .unveil_lock_exec = msb_lock,
+        .pledge = msb_pledge,
+        .exec_cmd = msb_exec,
+    };
+    char tmpl[] = "/tmp/micros_sb_XXXXXX";
+    char *dir = mkdtemp(tmpl);
+    char bin[128];
+
+    CHECK(dir != NULL);
+    snprintf(bin, sizeof(bin), "%s/tool", dir);
+    FILE *f = fopen(bin, "wb");
+    CHECK(f != NULL);
+    fputs("#!/bin/sh\n", f);
+    fclose(f);
+    CHECK(chmod(bin, 0755) == 0);
+
+    memset(&ctx, 0, sizeof(ctx));
+    {
+        char *av[] = {"sandbox", "-N", "-e", "-p", "stdio rpath", "-u", "/tmp:rwc", "--", bin, "arg1", NULL};
+        CHECK(dbg_sandbox_run(&ops, 10, av, stderr) == 0);
+    }
+    CHECK(ctx.nnp_called && ctx.locked);
+    CHECK(ctx.unveil_count == 2U); /* /tmp:rwc + auto-unveiled bin:rx */
+    CHECK(strcmp(ctx.unveil_paths[0], "/tmp") == 0 && strcmp(ctx.unveil_perms[0], "rwc") == 0);
+    CHECK(strcmp(ctx.unveil_paths[1], bin) == 0 && strcmp(ctx.unveil_perms[1], "rx") == 0);
+    CHECK(strcmp(ctx.pledge_exec, "stdio rpath error") == 0);
+    CHECK(strcmp(ctx.exec_path, bin) == 0 && ctx.exec_argc == 2);
+
+    /* Invalid -u (missing colon) returns 2 */
+    {
+        char *av_bad[] = {"sandbox", "-u", "/tmp", "--", bin, NULL};
+        CHECK(dbg_sandbox_run(&ops, 5, av_bad, stderr) == 2);
+    }
+    /* Missing command returns 2 */
+    {
+        char *av_empty[] = {"sandbox", "-N", NULL};
+        CHECK(dbg_sandbox_run(&ops, 2, av_empty, stderr) == 2);
+    }
+    /* Oversized promise string (>= 256 bytes) fails closed (returns 1) */
+    {
+        char big_p[300];
+        memset(big_p, ' ', sizeof(big_p) - 1U);
+        memcpy(big_p, "stdio", 5U);
+        big_p[sizeof(big_p) - 1U] = '\0';
+        char *av_big[] = {"sandbox", "-p", big_p, "--", bin, NULL};
+        CHECK(dbg_sandbox_run(&ops, 5, av_big, stderr) == 1);
+    }
+
+    unlink(bin);
+    rmdir(dir);
+    return true;
+}
+
 int main(void)
 {
     if (!test_rv64_disas_and_next_pc()) {
@@ -1481,6 +1582,9 @@ int main(void)
         return 1;
     }
     if (!test_ldd_and_readelf_dynamic()) {
+        return 1;
+    }
+    if (!test_sandbox_cli()) {
         return 1;
     }
     printf("posix_dbg_utils_test: PASS\n");

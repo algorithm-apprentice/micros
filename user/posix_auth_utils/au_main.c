@@ -41,7 +41,7 @@ int main(int argc, char **argv)
 
     if (strcmp(prog, "autils") == 0) {
         if (argc < 2) {
-            (void)fprintf(stderr, "usage: autils <login|passwd|su|useradd|userdel|groupadd> [args...]\n");
+            (void)fprintf(stderr, "usage: autils <login|passwd|su|sudo|visudo|useradd|userdel|groupadd> [args...]\n");
             return 1;
         }
         prog = argv[1];
@@ -50,6 +50,8 @@ int main(int argc, char **argv)
     }
     if (strcmp(prog, "passwd") == 0) return au_cmd_passwd(argc, argv);
     if (strcmp(prog, "su") == 0) return au_cmd_su(argc, argv);
+    if (strcmp(prog, "sudo") == 0) return au_cmd_sudo(argc, argv);
+    if (strcmp(prog, "visudo") == 0) return au_cmd_visudo(argc, argv);
     if (strcmp(prog, "login") == 0) return au_cmd_login(argc, argv);
     if (strcmp(prog, "groupadd") == 0) return au_cmd_groupadd(argc, argv);
     if (strcmp(prog, "useradd") == 0) return au_cmd_useradd(argc, argv);

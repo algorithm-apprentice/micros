@@ -1,4 +1,5 @@
 #include "servers/vfs/vfs_internal.h"
+#include "servers/vfs/vfs_sandbox.h"
 
 static uint32_t vnet_rd32_le(const uint8_t *b)
 {
@@ -663,6 +664,14 @@ enum micros_vfs_core_error vfs_net_handle_socket(
         if (wire->fd_count > 0U) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (!vfs_sandbox_check_sendto(
+                state, process_slot, sock->domain, sock->sock_type,
+                wire->addr.family, io, &res
+            )) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, res, action);
             return MICROS_VFS_CORE_OK;
         }
         err = vnet_try_send_buf(state, sock, msg_flags, payload_len, io, &res, &v0);

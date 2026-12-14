@@ -1243,5 +1243,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
             return err;
         }
     }
+    if ((events & MICROS_VFS_PM_EVENT_SANDBOX) != 0) {
+        err = pm_sandbox_drain_vfs_kills(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+    }
     return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
 }

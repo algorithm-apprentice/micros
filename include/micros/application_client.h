@@ -986,4 +986,23 @@ enum micros_application_client_error micros_application_service_control(
     struct micros_application_pm_result *result
 );
 
+enum micros_application_client_error micros_application_pm_sandbox(
+    uint32_t op,
+    uint32_t subflags,
+    uint32_t promises,
+    uint32_t exec_promises,
+    uint32_t *flags_out,
+    uint32_t *promises_out,
+    uint32_t *exec_promises_out,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_vfs_unveil(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t perms,
+    uint32_t flags,
+    struct micros_application_vfs_result *result
+);
+
 #endif

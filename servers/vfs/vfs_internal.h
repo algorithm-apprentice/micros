@@ -2,6 +2,7 @@
 #define MICROS_SERVERS_VFS_INTERNAL_H
 
 #include "servers/vfs/vfs_core.h"
+#include "servers/vfs/vfs_sandbox.h"
 #include "micros/mfs.h"
 
 #define MICROS_VFS_RAMFS_ROOT_NODE \
@@ -241,6 +242,37 @@ bool vfs_virtual_path_is_dir(
     const struct micros_vfs_request *request,
     const uint8_t *path,
     uint32_t length
+);
+bool vfs_virtual_canonicalize_path(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const uint8_t *path,
+    uint32_t length,
+    char *out,
+    size_t cap,
+    size_t *len_out,
+    bool *is_proc_out
+);
+
+struct vfs_unveil_lookup_target {
+    bool has_parent;
+    uint8_t parent_mount_id;
+    uint64_t parent_node;
+    char leaf[MICROS_VFS_UNVEIL_NAME_CAP];
+    size_t leaf_len;
+};
+
+enum micros_vfs_core_error vfs_namespace_lookup_for_unveil(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_process_record *process,
+    const uint8_t *path,
+    uint32_t path_length,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_ramfs_response *response,
+    enum micros_vfs_result *result,
+    uint8_t *mount_id_out,
+    struct vfs_unveil_lookup_target *target_out
 );
 bool vfs_virtual_open_file_is_dir(const struct micros_vfs_open_file *file);
 bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file);
