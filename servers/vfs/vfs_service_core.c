@@ -91,7 +91,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_SYNC_RLIMIT
+        && command <= MICROS_VFS_CONTROL_SYNC_SANDBOX
     );
 }
 
@@ -995,6 +995,16 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.path_length = read_u32_le(&message->payload[12]);
         decoded.grant_offset = read_u64_le(&message->payload[16]);
         break;
+    case MICROS_VFS_MESSAGE_UNVEIL:
+        if (!bytes_are_zero(&message->payload[32], 16)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.grant = read_u32_le(&message->payload[8]);
+        decoded.path_length = read_u32_le(&message->payload[12]);
+        decoded.grant_offset = read_u64_le(&message->payload[16]);
+        decoded.mode = read_u32_le(&message->payload[24]);
+        decoded.command = read_u32_le(&message->payload[28]);
+        break;
     case MICROS_VFS_MESSAGE_CHDIR:
     case MICROS_VFS_MESSAGE_UNLINK:
     case MICROS_VFS_MESSAGE_RMDIR:
@@ -1403,6 +1413,7 @@ micros_vfs_service_decode_pm_control(
         }
         break;
     case MICROS_VFS_CONTROL_SYNC_RLIMIT:
+    case MICROS_VFS_CONTROL_SYNC_SANDBOX:
         if (!bytes_are_zero(&message->payload[32], 16)) {
             return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
         }
@@ -1557,6 +1568,15 @@ static bool pm_control_result_is_canonical(
             && result->request_size == 0
         );
     }
+    if (result->command == MICROS_VFS_CONTROL_SYNC_SANDBOX) {
+        return (
+            result->image_token == 0
+            && result->executable_grant == 0
+            && result->executable_size == 0
+            && result->request_grant == 0
+            && result->request_size == 0
+        );
+    }
     if (result->command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
         return (
             (result->image_token & ~MICROS_VFS_BG_JOB_FLAGS_MASK) == 0
@@ -1623,6 +1643,7 @@ static void encode_pm_control_result_payload(
         }
     } else if (
         result->command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
+        || result->command == MICROS_VFS_CONTROL_SYNC_SANDBOX
     ) {
         write_u64_le(
             &message->payload[16],

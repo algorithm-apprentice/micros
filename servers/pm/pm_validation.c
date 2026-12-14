@@ -398,6 +398,26 @@ static bool validation_wait_shape_is_valid(const struct micros_pm_wait_state *wa
             : pm_common_handle_is_none(wait->pending_child));
 }
 
+static bool validation_sandbox_is_valid(
+    const struct micros_pm_table *table,
+    uint16_t slot,
+    const struct micros_pm_process_record *record
+)
+{
+    const struct micros_pm_sandbox_state *sb = &table->sandbox[slot];
+
+    if (record->state == MICROS_PM_PROCESS_FREE || record->state == MICROS_PM_PROCESS_QUARANTINED) {
+        return sb->flags == 0U && sb->promises == 0U && sb->exec_promises == 0U
+            && sb->reserved == 0U;
+    }
+    return (sb->flags & ~MICROS_SANDBOX_FLAG_DEFINED_MASK) == 0U
+        && (sb->promises & ~MICROS_PLEDGE_DEFINED_MASK) == 0U
+        && (sb->exec_promises & ~MICROS_PLEDGE_DEFINED_MASK) == 0U
+        && ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U || sb->promises == 0U)
+        && ((sb->flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U || sb->exec_promises == 0U)
+        && sb->reserved == 0U;
+}
+
 bool pm_validation_record_is_valid(
     const struct micros_pm_table *table,
     uint16_t slot,
@@ -408,7 +428,8 @@ bool pm_validation_record_is_valid(
 
     if (!validation_reserved_fields_are_clear(record)
         || !validation_mapping_identity_is_valid(record)
-        || !pm_signal_record_is_valid(table, slot, record)) {
+        || !pm_signal_record_is_valid(table, slot, record)
+        || !validation_sandbox_is_valid(table, slot, record)) {
         return false;
     }
     if (record->state == MICROS_PM_PROCESS_FREE || record->state == MICROS_PM_PROCESS_QUARANTINED) {

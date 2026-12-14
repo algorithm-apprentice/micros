@@ -127,6 +127,7 @@ enum micros_pm_model_error micros_pm_spawn_rollback_begin(
         );
         pm_common_release_record(record);
         pm_common_zero_bytes(&table->ext[child.slot], sizeof(table->ext[child.slot]));
+        pm_common_zero_bytes(&table->sandbox[child.slot], sizeof(table->sandbox[child.slot]));
         pm_common_zero_bytes(&table->spawning, sizeof(table->spawning));
     } else {
         record->spawn.rollback_active = true;
@@ -239,6 +240,7 @@ enum micros_pm_model_error micros_pm_spawn_rollback_ack(
         );
         pm_common_release_record(record);
         pm_common_zero_bytes(&table->ext[child.slot], sizeof(table->ext[child.slot]));
+        pm_common_zero_bytes(&table->sandbox[child.slot], sizeof(table->sandbox[child.slot]));
         pm_common_zero_bytes(&table->spawning, sizeof(table->spawning));
     } else {
         populate_rollback_action(record, &committed);

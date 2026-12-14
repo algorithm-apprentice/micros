@@ -366,6 +366,20 @@ _Static_assert(
     "PM process ext sidecar must have zero unnamed padding"
 );
 
+#include "micros/sandbox.h"
+
+struct micros_pm_sandbox_state {
+    uint32_t flags;
+    uint32_t promises;
+    uint32_t exec_promises;
+    uint32_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_sandbox_state) == 16,
+    "PM sandbox state must have zero unnamed padding"
+);
+
 struct micros_pm_table {
     uint64_t initialization_magic;
     bool runtime_enabled;
@@ -395,6 +409,8 @@ struct micros_pm_table {
     struct micros_pm_sigqueue_entry
         sigqueue[MICROS_PM_SIGQUEUE_CAPACITY];
     uint64_t timer_sival[MICROS_PM_TIMER_CAPACITY];
+    struct micros_pm_sandbox_state
+        sandbox[MICROS_PM_PROCESS_CAPACITY];
 };
 
 _Static_assert(
@@ -402,7 +418,7 @@ _Static_assert(
     "PM process record must remain compact with zero unnamed padding"
 );
 _Static_assert(
-    sizeof(struct micros_pm_table) == 48608,
+    sizeof(struct micros_pm_table) == 49632,
     "PM table size changed unexpectedly"
 );
 

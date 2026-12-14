@@ -24,7 +24,7 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
 static bool result_is_defined(enum micros_pm_result result)
 {
     return (
-        result >= MICROS_PM_RESULT_DENIED
+        result >= MICROS_PM_RESULT_SANDBOX
         && result <= MICROS_PM_RESULT_OK
     );
 }
@@ -89,6 +89,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_SIGTIMEDWAIT
         && message->type != MICROS_PM_MESSAGE_PRIORITY
         && message->type != MICROS_PM_MESSAGE_SERVICE
+        && message->type != MICROS_PM_MESSAGE_SANDBOX
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -150,6 +151,38 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             || (flags == MICROS_PM_RLIMIT_GET && (rlim_cur != 0 || rlim_max != 0))
             || (flags == MICROS_PM_RLIMIT_SET && rlim_cur > rlim_max)
         ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_SANDBOX) {
+        uint32_t subflags = read_u32_le(&message->payload[8]);
+        uint32_t pad = read_u32_le(&message->payload[12]);
+        uint64_t v0 = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t v1 = pm_common_read_u64_le(&message->payload[24]);
+
+        if (
+            pad != 0U
+            || !pm_common_bytes_are_zero(&message->payload[32], 16)
+            || flags > MICROS_PM_SANDBOX_OP_KILL_SELF
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+        if (flags == MICROS_PM_SANDBOX_OP_PLEDGE) {
+            if (
+                subflags == 0U
+                || (subflags & ~MICROS_PM_SANDBOX_PLEDGE_OP_MASK) != 0U
+                || v0 > UINT32_MAX || v1 > UINT32_MAX
+                || (((uint32_t)v0) & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
+                || (((uint32_t)v1) & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
+                || ((subflags & MICROS_PM_SANDBOX_PLEDGE_SET_CUR) == 0U && v0 != 0U)
+                || ((subflags & MICROS_PM_SANDBOX_PLEDGE_SET_EXEC) == 0U && v1 != 0U)
+            ) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_SANDBOX_OP_SET_NO_NEW_PRIVS) {
+            if ((subflags & ~MICROS_PM_SANDBOX_NNP_IF_NONROOT) != 0U || v0 != 0U || v1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (subflags != 0U || v0 != 0U || v1 != 0U) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
     } else if (message->type == MICROS_PM_MESSAGE_PRIORITY) {
@@ -596,7 +629,8 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         decoded.grant = read_u32_le(&message->payload[24]);
     } else if (message->type == MICROS_PM_MESSAGE_GETRUSAGE) {
         decoded.grant = read_u32_le(&message->payload[8]);
-    } else if (message->type == MICROS_PM_MESSAGE_RLIMIT) {
+    } else if (message->type == MICROS_PM_MESSAGE_RLIMIT
+               || message->type == MICROS_PM_MESSAGE_SANDBOX) {
         decoded.time_arg0 = read_u32_le(&message->payload[8]);
         decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
         decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);

@@ -24,6 +24,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/sandbox.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
@@ -492,6 +493,12 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"logbf", (uintptr_t)logbf},
     {"nan", (uintptr_t)nan},
     {"nanf", (uintptr_t)nanf},
+    {"pledge", (uintptr_t)pledge},
+    {"unveil", (uintptr_t)unveil},
+    {"unveil_flags", (uintptr_t)unveil_flags},
+    {"prctl", (uintptr_t)prctl},
+    {"micros_set_no_new_privs", (uintptr_t)micros_set_no_new_privs},
+    {"micros_get_no_new_privs", (uintptr_t)micros_get_no_new_privs},
 };
 
 static uint32_t rd_u32(const uint8_t *p)

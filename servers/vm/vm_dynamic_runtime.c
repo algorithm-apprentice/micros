@@ -788,11 +788,56 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_sync_rlimit(
     return MICROS_VM_SERVICE_OK;
 }
 
+enum micros_vm_service_error micros_vm_dynamic_runtime_sync_sandbox(
+    struct micros_vm_service *service,
+    micros_endpoint_t target_endpoint,
+    uint32_t sandbox_flags,
+    uint32_t sandbox_promises,
+    enum micros_vm_control_result *result_out
+)
+{
+    size_t slot;
+    const struct micros_vm_mapping_record *record;
+
+    if (result_out == NULL) {
+        return MICROS_VM_SERVICE_ERROR_ARGUMENT;
+    }
+    if (
+        service == NULL
+        || target_endpoint == MICROS_ENDPOINT_NONE
+        || target_endpoint == MICROS_ENDPOINT_ANY
+    ) {
+        *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    slot = application_slot(target_endpoint);
+    if (slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+        *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    record = &service->state->mapping_records[slot];
+    if (
+        (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+            && record->phase != MICROS_VM_MAPPING_RECORD_FROZEN)
+        || record->process_generation != (target_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+    ) {
+        *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    if (!micros_vm_dynamic_set_sandbox(&vm_region_store, (uint16_t)slot, sandbox_flags, sandbox_promises)) {
+        *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
+        return MICROS_VM_SERVICE_OK;
+    }
+    *result_out = MICROS_VM_CONTROL_RESULT_OK;
+    return MICROS_VM_SERVICE_OK;
+}
+
 void micros_vm_dynamic_runtime_reset_rlimit(uint64_t load_token)
 {
     size_t slot = micros_vm_load_token_slot(load_token);
 
     if (slot < MICROS_PROCESS_CAPACITY) {
         (void)micros_vm_dynamic_set_rlimit(&vm_region_store, (uint16_t)slot, UINT64_MAX, UINT64_MAX);
+        (void)micros_vm_dynamic_set_sandbox(&vm_region_store, (uint16_t)slot, 0U, 0U);
     }
 }

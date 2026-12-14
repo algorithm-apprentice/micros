@@ -306,6 +306,130 @@ static int test_account_lifecycle_and_auth(const char *dir)
     return 0;
 }
 
+static int test_sudo_and_visudo(const char *dir)
+{
+    char ppath[256], spath[256], gpath[256], sudopath[256], badpath[256], cmdpath[256];
+    char alice_hash[AU_HASH_MAX];
+    FILE *f;
+
+    snprintf(ppath, sizeof(ppath), "%s/passwd2", dir);
+    snprintf(spath, sizeof(spath), "%s/shadow2", dir);
+    snprintf(gpath, sizeof(gpath), "%s/group2", dir);
+    snprintf(sudopath, sizeof(sudopath), "%s/sudoers", dir);
+    snprintf(badpath, sizeof(badpath), "%s/sudoers.bad", dir);
+    snprintf(cmdpath, sizeof(cmdpath), "%s/mytool", dir);
+
+    au_test_set_paths(ppath, spath, gpath);
+    au_test_set_sudoers_path(sudopath);
+    au_test_set_uids(0U, 0U);
+
+    CHECK(au_hash_password("alicepw", alice_hash, sizeof(alice_hash)));
+    f = fopen(ppath, "w"); CHECK(f != NULL);
+    fprintf(f, "root:x:0:0:root:/:/bin/sh\nalice:x:1000:1000:Alice:/home/alice:/bin/sh\nbob:x:1001:1001:Bob:/home/bob:/bin/sh\n");
+    fclose(f);
+    f = fopen(spath, "w"); CHECK(f != NULL);
+    fprintf(f, "root:!:0:0:99999:7:::\nalice:%s:0:0:99999:7:::\nbob:!:0:0:99999:7:::\n", alice_hash);
+    fclose(f);
+    f = fopen(gpath, "w"); CHECK(f != NULL);
+    fprintf(f, "root:x:0:root\ndev:x:1000:alice\nwheel:x:10:\nbob:x:1001:bob\n");
+    fclose(f);
+    f = fopen(cmdpath, "w"); CHECK(f != NULL);
+    fputs("#!/bin/sh\n", f);
+    fclose(f);
+    CHECK(chmod(cmdpath, 0755) == 0);
+
+    /* Valid sudoers: root ALL, %dev NOPASSWD on cmdpath hello, alice ALL (needs password) */
+    f = fopen(sudopath, "w"); CHECK(f != NULL);
+    fprintf(
+        f,
+        "# test sudoers\n"
+        "Defaults secure_path=\"/sbin:/bin\"\n"
+        "root ALL=(ALL:ALL) ALL\n"
+        "%%dev ALL=(root) NOPASSWD: %s hello\n"
+        "alice ALL=(root) %s world\n",
+        cmdpath, cmdpath
+    );
+    fclose(f);
+    CHECK(chmod(sudopath, 0440) == 0);
+
+    /* 1. visudo -c accepts valid 0440 sudoers */
+    {
+        char *av[] = {"visudo", "-c", "-q", "-f", sudopath, NULL};
+        CHECK(au_cmd_visudo(5, av) == 0);
+    }
+    /* 2. visudo -c rejects insecure mode 0644 */
+    CHECK(chmod(sudopath, 0644) == 0);
+    {
+        char *av[] = {"visudo", "-c", "-q", "-f", sudopath, NULL};
+        CHECK(au_cmd_visudo(5, av) != 0);
+    }
+    CHECK(chmod(sudopath, 0440) == 0);
+    /* 3. visudo -c rejects syntax error */
+    f = fopen(badpath, "w"); CHECK(f != NULL);
+    fprintf(f, "alice BAD_SYNTAX_NO_EQUALS\n");
+    fclose(f);
+    CHECK(chmod(badpath, 0440) == 0);
+    {
+        char *av[] = {"visudo", "-c", "-q", "-f", badpath, NULL};
+        CHECK(au_cmd_visudo(5, av) != 0);
+    }
+
+    /* 4. sudo as alice (ruid=1000, euid=0): NOPASSWD rule allows cmdpath hello with -n */
+    au_test_set_uids(1000U, 0U);
+    {
+        char *av[] = {"sudo", "-n", cmdpath, "hello", NULL};
+        CHECK(au_cmd_sudo(4, av) == 0);
+    }
+    /* 5. sudo -n fails on rule requiring password (cmdpath world) */
+    {
+        char *av[] = {"sudo", "-n", cmdpath, "world", NULL};
+        CHECK(au_cmd_sudo(4, av) != 0);
+    }
+    /* 6. sudo denies unlisted arguments (cmdpath evil) */
+    {
+        char *av[] = {"sudo", "-n", cmdpath, "evil", NULL};
+        CHECK(au_cmd_sudo(4, av) != 0);
+    }
+    /* 6b. Finding 3 regression: oversized argument MUST fail closed (no silent truncation bypass!) */
+    {
+        char big_arg[540];
+        memset(big_arg, 'A', sizeof(big_arg) - 1U);
+        big_arg[sizeof(big_arg) - 1U] = '\0';
+        char *av[] = {"sudo", "-n", cmdpath, "hello", big_arg, "/etc/shadow", NULL};
+        CHECK(au_cmd_sudo(6, av) != 0);
+    }
+    /* 6c. Finding 8c regression: sudo -E rejected on restricted single-command rule! */
+    {
+        char *av[] = {"sudo", "-n", "-E", cmdpath, "hello", NULL};
+        CHECK(au_cmd_sudo(5, av) != 0);
+    }
+    /* 6d. Finding 8a regression: symlinked sudoers rejected via O_NOFOLLOW! */
+    {
+        char sympath[256];
+        snprintf(sympath, sizeof(sympath), "%s/sudoers.sym", dir);
+        CHECK(symlink(sudopath, sympath) == 0);
+        char *av[] = {"visudo", "-c", "-q", "-f", sympath, NULL};
+        CHECK(au_cmd_visudo(5, av) != 0);
+        (void)unlink(sympath);
+    }
+    /* 7. sudo denies unlisted user bob */
+    au_test_set_uids(1001U, 0U);
+    {
+        char *av[] = {"sudo", "-n", cmdpath, "hello", NULL};
+        CHECK(au_cmd_sudo(4, av) != 0);
+    }
+    /* 8. sudo refuses to run if euid != 0 (simulating NO_NEW_PRIVS / MS_NOSUID!) */
+    au_test_set_uids(1000U, 1000U);
+    {
+        char *av[] = {"sudo", "-n", cmdpath, "hello", NULL};
+        CHECK(au_cmd_sudo(4, av) != 0);
+    }
+
+    (void)unlink(ppath); (void)unlink(spath); (void)unlink(gpath);
+    (void)unlink(sudopath); (void)unlink(badpath); (void)unlink(cmdpath);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_au_XXXXXX";
@@ -314,6 +438,7 @@ int main(void)
 
     CHECK(dir != NULL);
     if (test_account_lifecycle_and_auth(dir) != 0) rc = 1;
+    else if (test_sudo_and_visudo(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_auth_utils_test: PASS\n");

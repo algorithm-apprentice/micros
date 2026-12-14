@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "micros/perf.h"
+#include "micros/sandbox.h"
 
 enum {
     FAULT_CAUSE_INST_PAGE = 12,
@@ -488,6 +489,15 @@ static enum micros_vm_user_result handle_mmap(
     if (!micros_vm_prot_is_valid(req->prot)) {
         return MICROS_VM_USER_RESULT_ACCESS;
     }
+    if (
+        (store->processes[slot].sandbox_flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+        && (req->prot & MICROS_VM_PROT_EXEC) != 0U
+        && (store->processes[slot].sandbox_promises & MICROS_PLEDGE_PROT_EXEC) == 0U
+    ) {
+        return (store->processes[slot].sandbox_promises & MICROS_PLEDGE_ERROR) != 0U
+            ? MICROS_VM_USER_RESULT_ACCESS
+            : MICROS_VM_USER_RESULT_SANDBOX;
+    }
     if (req->length == 0 || (req->length & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0) {
         return MICROS_VM_USER_RESULT_RANGE;
     }
@@ -813,6 +823,15 @@ static enum micros_vm_user_result handle_mprotect(
 
     if (!micros_vm_prot_is_valid(req->prot)) {
         return MICROS_VM_USER_RESULT_ACCESS;
+    }
+    if (
+        (store->processes[slot].sandbox_flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U
+        && (req->prot & MICROS_VM_PROT_EXEC) != 0U
+        && (store->processes[slot].sandbox_promises & MICROS_PLEDGE_PROT_EXEC) == 0U
+    ) {
+        return (store->processes[slot].sandbox_promises & MICROS_PLEDGE_ERROR) != 0U
+            ? MICROS_VM_USER_RESULT_ACCESS
+            : MICROS_VM_USER_RESULT_SANDBOX;
     }
     if (!align_range_in_dynamic_window(req->address, req->length, &end, &pages)) {
         return MICROS_VM_USER_RESULT_RANGE;
@@ -1825,6 +1844,8 @@ static bool release_process_dynamic_state(
     if (!is_exec) {
         store->processes[process_slot].rlim_as_bytes = UINT64_MAX;
         store->processes[process_slot].rlim_data_bytes = UINT64_MAX;
+        store->processes[process_slot].sandbox_flags = 0U;
+        store->processes[process_slot].sandbox_promises = 0U;
     }
     return true;
 }
@@ -1934,6 +1955,8 @@ bool micros_vm_dynamic_clone_fork(
         store->processes[child_slot].aslr_initialized = parent->aslr_initialized;
         store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
         store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
+        store->processes[child_slot].sandbox_flags = parent->sandbox_flags;
+        store->processes[child_slot].sandbox_promises = parent->sandbox_promises;
         *result_out = MICROS_VM_CONTROL_RESULT_OK;
         return true;
     }
@@ -2112,6 +2135,8 @@ bool micros_vm_dynamic_clone_fork(
     store->processes[child_slot].mcl_flags = 0;
     store->processes[child_slot].rlim_as_bytes = parent->rlim_as_bytes;
     store->processes[child_slot].rlim_data_bytes = parent->rlim_data_bytes;
+    store->processes[child_slot].sandbox_flags = parent->sandbox_flags;
+    store->processes[child_slot].sandbox_promises = parent->sandbox_promises;
     *result_out = MICROS_VM_CONTROL_RESULT_OK;
     return true;
 }
@@ -2128,5 +2153,25 @@ bool micros_vm_dynamic_set_rlimit(
     }
     store->processes[process_slot].rlim_as_bytes = rlim_as_bytes;
     store->processes[process_slot].rlim_data_bytes = rlim_data_bytes;
+    return true;
+}
+
+bool micros_vm_dynamic_set_sandbox(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint32_t sandbox_flags,
+    uint32_t sandbox_promises
+)
+{
+    if (
+        store == NULL
+        || process_slot >= MICROS_PROCESS_CAPACITY
+        || (sandbox_flags & ~MICROS_SANDBOX_FLAG_DEFINED_MASK) != 0U
+        || (sandbox_promises & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
+    ) {
+        return false;
+    }
+    store->processes[process_slot].sandbox_flags = sandbox_flags;
+    store->processes[process_slot].sandbox_promises = sandbox_promises;
     return true;
 }

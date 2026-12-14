@@ -379,7 +379,7 @@ bool micros_vm_user_decode_reply(
         return false;
     }
     raw_result = (int32_t)read_u32_le(&message->payload[8]);
-    if (raw_result > MICROS_VM_USER_RESULT_OK || raw_result < MICROS_VM_USER_RESULT_NOT_MAPPED) {
+    if (raw_result > MICROS_VM_USER_RESULT_OK || raw_result < MICROS_VM_USER_RESULT_SANDBOX) {
         return false;
     }
     reply->command = read_u32_le(&message->payload[4]);

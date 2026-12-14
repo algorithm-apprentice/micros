@@ -67,6 +67,11 @@ struct micros_vm_service_backend {
         uint64_t rlim_as_bytes, uint64_t rlim_data_bytes,
         enum micros_vm_control_result *result
     );
+    enum micros_vm_service_error (*sync_sandbox)(
+        void *context, micros_endpoint_t target_endpoint,
+        uint32_t sandbox_flags, uint32_t sandbox_promises,
+        enum micros_vm_control_result *result
+    );
 };
 
 enum micros_vm_service_error micros_vm_service_initialize(

@@ -21,6 +21,7 @@
 static const char *g_au_passwd_path = "/etc/passwd";
 static const char *g_au_shadow_path = "/etc/shadow";
 static const char *g_au_group_path = "/etc/group";
+static const char *g_au_sudoers_path = "/etc/sudoers";
 static uid_t g_au_real_uid = 0;
 static uid_t g_au_eff_uid = 0;
 
@@ -29,6 +30,11 @@ void au_test_set_paths(const char *passwd_p, const char *shadow_p, const char *g
     g_au_passwd_path = passwd_p != NULL ? passwd_p : "/etc/passwd";
     g_au_shadow_path = shadow_p != NULL ? shadow_p : "/etc/shadow";
     g_au_group_path = group_p != NULL ? group_p : "/etc/group";
+}
+
+void au_test_set_sudoers_path(const char *sudoers_p)
+{
+    g_au_sudoers_path = sudoers_p != NULL ? sudoers_p : "/etc/sudoers";
 }
 
 void au_test_set_uids(uid_t real_uid, uid_t eff_uid)
@@ -40,12 +46,14 @@ void au_test_set_uids(uid_t real_uid, uid_t eff_uid)
 const char *au_passwd_path(void) { return g_au_passwd_path; }
 const char *au_shadow_path(void) { return g_au_shadow_path; }
 const char *au_group_path(void) { return g_au_group_path; }
+const char *au_sudoers_path(void) { return g_au_sudoers_path; }
 uid_t au_real_uid(void) { return g_au_real_uid; }
 uid_t au_eff_uid(void) { return g_au_eff_uid; }
 #else
 const char *au_passwd_path(void) { return "/etc/passwd"; }
 const char *au_shadow_path(void) { return "/etc/shadow"; }
 const char *au_group_path(void) { return "/etc/group"; }
+const char *au_sudoers_path(void) { return "/etc/sudoers"; }
 uid_t au_real_uid(void) { return getuid(); }
 uid_t au_eff_uid(void) { return geteuid(); }
 #endif

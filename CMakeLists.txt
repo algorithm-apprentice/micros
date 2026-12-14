@@ -840,6 +840,7 @@ set(
     servers/vfs/vfs_cred.c
     servers/vfs/vfs_process.c
     servers/vfs/vfs_elf_interp.c
+    servers/vfs/vfs_sandbox.c
     servers/vfs/vfs_spawn.c
 )
 set_source_files_properties(
@@ -1284,6 +1285,7 @@ set(
     servers/pm/pm_coordinator_cred.c
     servers/pm/pm_coordinator_timer.c
     servers/pm/pm_coordinator_rusage.c
+    servers/pm/pm_coordinator_sandbox.c
     servers/pm/pm_coordinator_ptrace.c
     servers/pm/pm_coordinator_shutdown.c
     servers/pm/pm_coordinator_service.c
@@ -3663,6 +3665,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_auth_utils/au_main.c
         user/posix_auth_utils/au_db.c
         user/posix_auth_utils/au_auth.c
+        user/posix_auth_utils/au_sudo.c
         user/posix_auth_utils/au_admin.c
     )
     target_compile_definitions(posix_auth_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
@@ -3762,6 +3765,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_dbg_utils/dbg_perf.c
         user/posix_dbg_utils/dbg_vmstat.c
         user/posix_dbg_utils/dbg_ldd.c
+        user/posix_dbg_utils/dbg_sandbox.c
     )
     target_compile_definitions(posix_dbg_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     add_executable(
@@ -3990,6 +3994,21 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/vfs_aslr_interp_test.c
     )
     add_executable(
+        sandbox_test
+        lib/runtime/memory.c
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_PM_CORE_SOURCES}
+        ${MICROS_PM_COORDINATOR_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        lib/vm/vm_dynamic_protocol.c
+        servers/vm/vm_aslr.c
+        servers/vm/vm_region.c
+        servers/vm/vm_dynamic.c
+        tests/host/vfs_core_test_fixture.c
+        tests/host/sandbox_test.c
+    )
+    add_executable(
         blk_core_test
         servers/blk/blk_core.c
         tests/host/blk_core_test.c
@@ -4097,6 +4116,7 @@ if(MICROS_BUILD_HOST_TESTS)
             perf_core_test
             vfs_perf_test
             vfs_aslr_interp_test
+            sandbox_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -4184,6 +4204,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME perf-core COMMAND perf_core_test)
     add_test(NAME vfs-perf COMMAND vfs_perf_test)
     add_test(NAME vfs-aslr-interp COMMAND vfs_aslr_interp_test)
+    add_test(NAME sandbox COMMAND sandbox_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -4542,6 +4563,7 @@ if(
             lib/posix/posix_statvfs.c
             lib/posix/posix_wait.c
             lib/posix/posix_resource.c
+            lib/posix/posix_sandbox.c
             lib/posix/posix_ptrace.c
             lib/posix/posix_reboot.c
             lib/posix/posix_sysinfo.c
@@ -5027,6 +5049,7 @@ if(
                 user/posix_auth_utils/au_main.c
                 user/posix_auth_utils/au_db.c
                 user/posix_auth_utils/au_auth.c
+                user/posix_auth_utils/au_sudo.c
                 user/posix_auth_utils/au_admin.c
             )
             target_compile_options(micros_posix_auth_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
@@ -5060,6 +5083,7 @@ if(
                 user/posix_dbg_utils/dbg_perf.c
                 user/posix_dbg_utils/dbg_vmstat.c
                 user/posix_dbg_utils/dbg_ldd.c
+                user/posix_dbg_utils/dbg_sandbox.c
             )
             target_compile_options(micros_posix_dbg_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5312,6 +5336,7 @@ if(
                     --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
                     --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"
                     --add-text "/etc/group=root:x:0:root\\n"
+                    --add-text "/etc/sudoers=# micros /etc/sudoers\\nDefaults secure_path=/sbin:/bin\\nroot ALL=(ALL:ALL) ALL\\n%wheel ALL=(ALL:ALL) ALL\\n"
                     --add-text "/etc/hostname=micros\\n"
                     --add-text "/etc/fstab=# device mountpoint fstype options dump pass\\nmfs / mfs rw 0 0\\nproc /proc proc ro 0 0\\ndevfs /dev devfs rw 0 0\\ntmpfs /run tmpfs size=64k,nosuid,nodev,noexec 0 0\\n"
                     --add-text "/etc/syslog.conf=auth,authpriv.* /var/log/auth.log\\ncron.* /var/log/cron.log\\n*.* /var/log/messages\\n"
@@ -5342,13 +5367,14 @@ if(
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown"
-                    --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
+                    --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
-                    --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd"
+                    --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd,/bin/sandbox"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"
                     --set-mode "/var/spool/cron/crontabs=1777"
                     --set-mode "/etc/shadow=0600"
+                    --set-mode "/etc/sudoers=0440"
                     --set-mode "/etc/rc=0755"
                     --set-mode "/etc/rc.shutdown=0755"
                     --set-mode "/etc/rc.d/syslogd=0755"

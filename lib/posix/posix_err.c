@@ -21,6 +21,7 @@ static const uint8_t pm_errno_map[] = {
     [-(int)MICROS_PM_RESULT_NOT_TTY] = MICROS_POSIX_ENOTTY,
     [-(int)MICROS_PM_RESULT_AGAIN] = MICROS_POSIX_EAGAIN,
     [-(int)MICROS_PM_RESULT_DENIED] = MICROS_POSIX_EACCES,
+    [-(int)MICROS_PM_RESULT_SANDBOX] = MICROS_POSIX_EPERM,
 };
 
 static const uint8_t vfs_errno_map[] = {
@@ -82,6 +83,7 @@ static const uint8_t vfs_errno_map[] = {
     [-(int)MICROS_VFS_RESULT_PERM] = MICROS_POSIX_EPERM,
     [-(int)MICROS_VFS_RESULT_FILE_TOO_LARGE] = MICROS_POSIX_EFBIG,
     [-(int)MICROS_VFS_RESULT_EXDEV] = MICROS_POSIX_EXDEV,
+    [-(int)MICROS_VFS_RESULT_SANDBOX] = MICROS_POSIX_EPERM,
 };
 
 static const uint8_t vm_errno_map[] = {
@@ -96,6 +98,7 @@ static const uint8_t vm_errno_map[] = {
     [-(int)MICROS_VM_USER_RESULT_NO_SPACE] = MICROS_POSIX_ENOMEM,
     [-(int)MICROS_VM_USER_RESULT_EXISTS] = MICROS_POSIX_EINVAL,
     [-(int)MICROS_VM_USER_RESULT_NOT_MAPPED] = MICROS_POSIX_ENOMEM,
+    [-(int)MICROS_VM_USER_RESULT_SANDBOX] = MICROS_POSIX_EPERM,
 };
 
 static inline int lookup_neg_map(int result, const uint8_t *map, size_t len)

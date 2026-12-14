@@ -1,4 +1,5 @@
 #include "servers/vfs/vfs_internal.h"
+#include "servers/vfs/vfs_sandbox.h"
 
 static uint32_t sock_be32_io(uint32_t v)
 {
@@ -441,6 +442,12 @@ static enum micros_vfs_core_error resolve_dgram_destination(
     *dst_ref_out = 0;
     *drop_quietly_out = false;
     *res_out = MICROS_VFS_RESULT_OK;
+    if (!vfs_sandbox_check_sendto(
+            state, process_slot, sock->domain, sock->sock_type,
+            has_dest ? dest_addr->family : MICROS_VFS_AF_UNSPEC, io, res_out
+        )) {
+        return MICROS_VFS_CORE_OK;
+    }
     if (sock->domain == MICROS_VFS_AF_UNIX) {
         if (has_dest) {
             if (dest_addr->family != MICROS_VFS_AF_UNIX) {

@@ -217,4 +217,11 @@ bool micros_vm_dynamic_set_rlimit(
     uint64_t rlim_data_bytes
 );
 
+bool micros_vm_dynamic_set_sandbox(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint32_t sandbox_flags,
+    uint32_t sandbox_promises
+);
+
 #endif

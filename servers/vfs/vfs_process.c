@@ -124,6 +124,7 @@ static enum micros_vfs_core_error release_process_owned_state(
         state->process_rlimits[process_slot],
         sizeof(state->process_rlimits[process_slot])
     );
+    vfs_sandbox_clear_process(state, process_slot);
     vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
     /* Removing a large waiting write may make the next write ready. Check
      * after closing descriptors, including any read end owned by the exiter. */

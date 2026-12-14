@@ -575,8 +575,16 @@ enum {
     CORE_TWO_PHDR_META = CORE_ELF_EHDR_SIZE + 2 * CORE_ELF_PHDR_SIZE + CORE_NOTE_TOTAL_SIZE, /* 516 */
 };
 
-static bool process_is_dumpable(const struct micros_pm_process_record *rec)
+static bool process_is_dumpable(
+    const struct micros_pm_table *table,
+    uint16_t slot,
+    const struct micros_pm_process_record *rec
+)
 {
+    if ((table->sandbox[slot].flags
+         & (MICROS_SANDBOX_FLAG_NO_NEW_PRIVS | MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE)) != 0U) {
+        return false;
+    }
     return !rec->reaper
         && rec->ruid == rec->euid
         && rec->ruid == rec->suid
@@ -624,7 +632,7 @@ bool pm_core_dump_try_write(
     rec = &table->records[process.slot];
     ext = &table->ext[process.slot];
     rlim = ext->rlim_core_cur;
-    if (!process_is_dumpable(rec) || rlim < CORE_MIN_SIZE) {
+    if (!process_is_dumpable(table, process.slot, rec) || rlim < CORE_MIN_SIZE) {
         return false;
     }
     if (!pm_common_handle_is_none(rec->parent)) {

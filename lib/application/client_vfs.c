@@ -1736,3 +1736,42 @@ enum micros_application_client_error micros_application_fstatvfs(
     }
     return error;
 }
+
+enum micros_application_client_error micros_application_vfs_unveil(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t perms,
+    uint32_t flags,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+    struct micros_application_vfs_result candidate;
+    size_t path_size = 0U;
+    enum micros_application_client_error error;
+
+    if (result == NULL || (path != NULL && client == NULL)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_UNVEIL;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[24], perms);
+    application_client_write_u32(&message.payload[28], flags);
+    if (path == NULL) {
+        return application_client_vfs_call(&message, message.type, result);
+    }
+    if (!application_client_string_size(path, MICROS_VFS_PATH_MAX, &path_size) || path_size < 2U) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_copy(client->page, path, path_size);
+    application_client_write_u32(&message.payload[12], (uint32_t)path_size);
+    error = application_client_vfs_grant_call(
+        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate
+    );
+    application_client_clear(client->page, path_size);
+    if (error == MICROS_APPLICATION_CLIENT_OK) {
+        *result = candidate;
+    }
+    return error;
+}
