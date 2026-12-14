@@ -109,8 +109,18 @@ pm_service_serve_process_list(
                 if (status != MICROS_SYSCALL_ABI_OK) {
                     result = MICROS_PM_RESULT_STATE;
                 } else {
-                    error = micros_pm_system_snapshot_build(
+                    struct micros_pm_process_handle viewer;
+                    uint64_t viewer_pid = 0;
+                    uint16_t viewer_slot = UINT16_MAX;
+
+                    if (micros_pm_find_running_by_endpoint(
+                            &context->process_table, decoded.source, &viewer, &viewer_pid
+                        ) == MICROS_PM_MODEL_OK) {
+                        viewer_slot = viewer.slot;
+                    }
+                    error = micros_pm_system_snapshot_build_for_caller(
                         &context->process_table,
+                        viewer_slot,
                         &pm_kernel_snapshot_scratch,
                         context->process_snapshot_page,
                         &record_count
@@ -127,8 +137,18 @@ pm_service_serve_process_list(
                 );
             }
         } else {
-            error = micros_pm_process_snapshot_build(
+            struct micros_pm_process_handle viewer;
+            uint64_t viewer_pid = 0;
+            uint16_t viewer_slot = UINT16_MAX;
+
+            if (micros_pm_find_running_by_endpoint(
+                    &context->process_table, decoded.source, &viewer, &viewer_pid
+                ) == MICROS_PM_MODEL_OK) {
+                viewer_slot = viewer.slot;
+            }
+            error = micros_pm_process_snapshot_build_for_caller(
                 &context->process_table,
+                viewer_slot,
                 context->process_snapshot_page,
                 &record_count
             );
@@ -376,6 +396,11 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
         break;
     case MICROS_PM_MESSAGE_SANDBOX:
         error = micros_pm_coordinator_sandbox_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
+    case MICROS_PM_MESSAGE_CONTAINER:
+        error = micros_pm_coordinator_container_request(
             &context->coordinator, backend, context, request, &response
         );
         break;

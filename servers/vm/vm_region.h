@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/container.h"
 #include "micros/kernel_objects.h"
 #include "micros/vm_dynamic.h"
 #include "servers/vm/vm_aslr.h"
@@ -121,6 +122,8 @@ struct micros_vm_process_dynamic {
     uint8_t mcl_flags;
     uint8_t aslr_initialized;
     uint32_t sandbox_promises;
+    uint8_t cgroup_id;
+    uint8_t reserved_cg[7];
 };
 
 struct micros_vm_region_store {
@@ -168,6 +171,9 @@ struct micros_vm_region_store {
     uint32_t reclaim_limit;
     uint32_t swap_disk_blocks[MICROS_VM_SWAP_MAX_SLOTS];
     uint16_t swap_refcount[MICROS_VM_SWAP_MAX_SLOTS];
+    uint32_t cgroup_pages_used[MICROS_CGROUP_CAPACITY];
+    uint32_t cgroup_pages_max[MICROS_CGROUP_CAPACITY];
+    uint32_t cgroup_oom_kills[MICROS_CGROUP_CAPACITY];
     struct micros_vm_aslr_state aslr;
     uint64_t fork_staging_tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2];
 };

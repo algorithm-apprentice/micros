@@ -376,5 +376,50 @@ void pm_service_on_shutdown(
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context
 );
+enum micros_pm_coordinator_error pm_container_sync_proc_before_activate(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    micros_endpoint_t child_endpoint,
+    uint64_t child_global_pid,
+    uint64_t child_ns_pid,
+    uint8_t uts_ns,
+    uint8_t pid_ns,
+    uint8_t cgroup_id,
+    bool sync_vm_cgroup,
+    uint8_t *mnt_ns_out
+);
+enum micros_pm_coordinator_error pm_container_sync_child_peers(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint16_t child_slot,
+    bool sync_vm_cgroup
+);
+enum micros_pm_coordinator_error pm_container_on_process_exit(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint8_t exited_pid_ns,
+    bool was_ns_init,
+    uint8_t exited_cgroup_id,
+    uint64_t cpu_usage_ns
+);
+enum micros_pm_coordinator_error pm_container_sync_cgroup_vfs(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint8_t cgroup_id
+);
+enum micros_pm_coordinator_error pm_container_sync_uts_vfs(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint8_t uts_id
+);
+uint8_t pm_container_effective_priority(
+    const struct micros_pm_table *table,
+    uint16_t slot
+);
 
 #endif

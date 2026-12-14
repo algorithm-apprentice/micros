@@ -934,6 +934,7 @@ void pm_service_on_process_exit(
             &coordinator->table->sandbox[exited_process.slot],
             sizeof(coordinator->table->sandbox[exited_process.slot])
         );
+        pm_container_release_slot(coordinator->table, exited_process.slot);
         pm_common_release_record(rec);
     }
 

@@ -110,10 +110,16 @@ static enum micros_pm_coordinator_error notify_parent_status_change(
         struct micros_ipc_message reply;
         micros_runtime_result_t status;
 
+        uint64_t vis_child_pid = pm_container_visible_pid(
+            coordinator->table, outcome.parent.slot, child_handle.slot
+        );
+        if (vis_child_pid == 0U) {
+            vis_child_pid = outcome.child_pid;
+        }
         if (
             micros_pm_build_result(
                 MICROS_PM_MESSAGE_WAIT, MICROS_PM_RESULT_OK,
-                outcome.child_pid, outcome.exit_kind, outcome.exit_code, &reply
+                vis_child_pid, outcome.exit_kind, outcome.exit_code, &reply
             ) != MICROS_PM_MODEL_OK
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
@@ -1048,11 +1054,19 @@ static enum micros_pm_coordinator_error handle_kill(
 
     if (request->target_scope == MICROS_PM_KILL_TARGET_PGID) {
         uint64_t target_pgid = request->child_pid == 0
-            ? table->records[caller.slot].pgid : request->child_pid;
+            ? table->records[caller.slot].pgid
+            : pm_container_resolve_pgrp_for_caller(table, caller.slot, request->child_pid);
         struct micros_ipc_message ok_reply;
         bool consumed = false;
         uint32_t matched = 0;
         uint32_t permitted = 0;
+
+        if (target_pgid == UINT64_MAX) {
+            return pm_coordinator_reply_response(
+                MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
+                0, MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
 
         if (
             micros_pm_build_result(
@@ -1109,7 +1123,9 @@ static enum micros_pm_coordinator_error handle_kill(
         for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
             const struct micros_pm_process_record *rec = &table->records[i];
 
-            if (rec->reaper || (rec->state != MICROS_PM_PROCESS_RUNNING
+            if (rec->reaper || pm_container_is_ns_init(table, i)
+                || pm_container_visible_pid(table, caller.slot, i) == 0U
+                || (rec->state != MICROS_PM_PROCESS_RUNNING
                 && rec->state != MICROS_PM_PROCESS_EXITING
                 && rec->state != MICROS_PM_PROCESS_ZOMBIE)) {
                 continue;
@@ -1211,7 +1227,7 @@ static enum micros_pm_coordinator_error handle_kill(
 
     if (request->child_pid == 0) {
         self_target = true;
-    } else if (!pm_signal_find_running_by_pid(table, request->child_pid, &target)) {
+    } else if (!pm_container_find_running_for_caller(table, caller.slot, request->child_pid, &target)) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
             0, MICROS_PM_EXIT_NONE, 0, response
@@ -1227,6 +1243,17 @@ static enum micros_pm_coordinator_error handle_kill(
     ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_ACCESS,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+    if (
+        !self_target
+        && table->container[caller.slot].pid_ns != 0U
+        && pm_container_is_ns_init(table, target.slot)
+        && (request->signal_number == MICROS_SIGKILL || request->signal_number == MICROS_SIGSTOP)
+    ) {
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_OK,
             0, MICROS_PM_EXIT_NONE, 0, response
         );
     }
@@ -1284,6 +1311,7 @@ static enum micros_pm_coordinator_error handle_kill(
         );
     }
 
+    sender_pid = pm_container_visible_pid(table, target.slot, caller.slot);
     err = pm_coordinator_post_signal_info(
         coordinator, backend, backend_context, target, request->signal_number,
         MICROS_SI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, NULL
@@ -1465,7 +1493,7 @@ static enum micros_pm_coordinator_error handle_sigqueue(
     bool died = false;
     enum micros_pm_coordinator_error err;
 
-    if (!pm_signal_find_running_by_pid(table, request->child_pid, &target)) {
+    if (!pm_container_find_running_for_caller(table, caller.slot, request->child_pid, &target)) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
             0, MICROS_PM_EXIT_NONE, 0, response
@@ -1480,6 +1508,17 @@ static enum micros_pm_coordinator_error handle_sigqueue(
     ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token, MICROS_PM_RESULT_ACCESS,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+    if (
+        !self_target
+        && table->container[caller.slot].pid_ns != 0U
+        && pm_container_is_ns_init(table, target.slot)
+        && (request->signal_number == MICROS_SIGKILL || request->signal_number == MICROS_SIGSTOP)
+    ) {
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token, MICROS_PM_RESULT_OK,
             0, MICROS_PM_EXIT_NONE, 0, response
         );
     }
@@ -1557,7 +1596,8 @@ static enum micros_pm_coordinator_error handle_sigqueue(
     err = pm_coordinator_post_signal_info(
         coordinator, backend, backend_context, target,
         request->signal_number, request->exit_code,
-        caller_rec->pid, caller_rec->ruid, request->time_val0,
+        pm_container_visible_pid(table, target.slot, caller.slot),
+        caller_rec->ruid, request->time_val0,
         true, false, &queue_full, &died, NULL
     );
     if (err != MICROS_PM_COORDINATOR_OK) {

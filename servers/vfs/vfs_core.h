@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "lib/tty/tty_ldisc.h"
+#include "micros/container.h"
 #include "micros/endpoint.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
@@ -39,7 +40,7 @@ enum {
     MICROS_VFS_SOCKET_DGRAM_MAX = 8,
     MICROS_VFS_SOCKET_RIGHTS_MAX = 8,
     MICROS_VFS_SOCKET_BACKLOG_MAX = 8,
-    MICROS_VFS_MOUNT_CAPACITY = 8,
+    MICROS_VFS_MOUNT_CAPACITY = 16,
     MICROS_VFS_TMPFS_CAPACITY = 4,
     MICROS_VFS_TMPFS_INODE_CAPACITY = 64,
     MICROS_VFS_TMPFS_DIRENT_CAPACITY = 128,
@@ -132,6 +133,8 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_SWAPS = 0x002b,
     MICROS_VFS_VIRT_PROC_SYS_VM_DIR = 0x002c,
     MICROS_VFS_VIRT_PROC_SYS_VM_RECLAIM = 0x002d,
+    MICROS_VFS_VIRT_PROC_SYS_HOSTNAME = 0x002e,
+    MICROS_VFS_VIRT_PROC_CGROUPS = 0x002f,
 };
 
 enum micros_vfs_virt_subkind {
@@ -140,6 +143,8 @@ enum micros_vfs_virt_subkind {
     MICROS_VFS_VIRT_SUB_PID_STATUS = 2,
     MICROS_VFS_VIRT_SUB_PID_LIMITS = 3,
     MICROS_VFS_VIRT_SUB_PID_MAPS = 4,
+    MICROS_VFS_VIRT_SUB_PID_NS = 5,
+    MICROS_VFS_VIRT_SUB_PID_CGROUP = 6,
 };
 
 enum micros_vfs_pending_state {
@@ -256,9 +261,18 @@ enum micros_vfs_waiter_kind {
 #define MICROS_VFS_TMPFS_NODE_TAG UINT64_C(0x8000000000000000)
 
 #define MICROS_VFS_MAP_PIN_WRITABLE UINT16_C(0x8000)
-#define MICROS_VFS_MAP_PIN_MOUNT_SHIFT 12U
-#define MICROS_VFS_MAP_PIN_MOUNT_MASK UINT16_C(0x7000)
-#define MICROS_VFS_MAP_PIN_VNODE_MASK UINT16_C(0x0fff)
+#define MICROS_VFS_MAP_PIN_MOUNT_SHIFT 11U
+#define MICROS_VFS_MAP_PIN_MOUNT_MASK UINT16_C(0x7800)
+#define MICROS_VFS_MAP_PIN_VNODE_MASK UINT16_C(0x07ff)
+
+_Static_assert(
+    MICROS_VFS_VNODE_CAPACITY <= MICROS_VFS_MAP_PIN_VNODE_MASK,
+    "vnode refs must fit in map_pin vnode bits"
+);
+_Static_assert(
+    MICROS_VFS_MOUNT_CAPACITY <= 16,
+    "mount ids must fit in 4 map_pin bits"
+);
 
 enum micros_vfs_mount_kind {
     MICROS_VFS_MOUNT_KIND_FREE = 0,
@@ -278,11 +292,34 @@ struct micros_vfs_mount {
     uint16_t mountpoint_vnode;
     uint16_t root_vnode;
     uint32_t max_bytes;
-    char source[32];
+    char source[31];
+    uint8_t ns_mask;
     char target[64];
 };
 
 _Static_assert(sizeof(struct micros_vfs_mount) == 128, "mount entry stays bounded");
+
+struct micros_vfs_container_proc {
+    uint64_t ns_pid;
+    uint8_t mnt_ns;
+    uint8_t pid_ns;
+    uint8_t uts_ns;
+    uint8_t cgroup_id;
+    uint32_t reserved;
+};
+
+struct micros_vfs_cgroup_view {
+    uint8_t in_use;
+    uint8_t pids_current;
+    uint16_t pids_max;
+    uint16_t cpu_weight;
+    uint16_t reserved;
+    uint32_t memory_max_pages;
+    char name[24];
+};
+
+_Static_assert(sizeof(struct micros_vfs_container_proc) == 16, "container_proc stays compact");
+_Static_assert(sizeof(struct micros_vfs_cgroup_view) == 36, "cgroup_view stays compact");
 
 struct micros_vfs_tmpfs_instance {
     uint8_t in_use;
@@ -772,7 +809,8 @@ struct micros_vfs_state {
     bool csprng_seeded;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
-    uint8_t indirect_mount_mask;
+    uint8_t mnt_ns_used_mask;
+    uint16_t indirect_mount_mask;
     uint8_t active_unveil_req;
     uint8_t active_sandbox_flags;
     uint16_t unveil_used_count;
@@ -792,6 +830,11 @@ struct micros_vfs_state {
         process_rlimits[MICROS_VFS_PROCESS_CAPACITY][MICROS_PM_RLIMIT_COUNT];
     struct micros_vfs_sandbox_state
         sandbox[MICROS_VFS_PROCESS_CAPACITY];
+    struct micros_vfs_container_proc
+        container[MICROS_VFS_PROCESS_CAPACITY];
+    char uts_hostnames[MICROS_UTS_NS_CAPACITY][MICROS_UTS_HOSTNAME_MAX];
+    struct micros_vfs_cgroup_view
+        cgroups[MICROS_CGROUP_CAPACITY];
     struct micros_vfs_unveil_entry
         unveil_pool[MICROS_VFS_UNVEIL_ENTRY_CAPACITY];
     uint8_t path_walk_comp_buf[MICROS_VFS_SYMLINK_MAX];

@@ -12,6 +12,11 @@ struct pm_snapshot_entry {
     uint64_t parent_pid;
 };
 
+struct pm_snapshot_sort_ctx {
+    const struct micros_pm_table *table;
+    uint16_t viewer_slot;
+};
+
 bool micros_pm_command_name_validate(
     const struct micros_pm_command_name *command
 )
@@ -135,11 +140,11 @@ static int pm_snapshot_compare_entries(
     void *context
 )
 {
-    const struct micros_pm_table *table = context;
+    const struct pm_snapshot_sort_ctx *ctx = context;
     const struct pm_snapshot_entry *a = left;
     const struct pm_snapshot_entry *b = right;
-    uint64_t pid_a = table->records[a->slot].pid;
-    uint64_t pid_b = table->records[b->slot].pid;
+    uint64_t pid_a = pm_container_visible_pid(ctx->table, ctx->viewer_slot, a->slot);
+    uint64_t pid_b = pm_container_visible_pid(ctx->table, ctx->viewer_slot, b->slot);
 
     if (pid_a < pid_b) {
         return -1;
@@ -163,10 +168,13 @@ static void pm_snapshot_write_u32(
 
 static void pm_snapshot_write_record(
     uint8_t *bytes,
-    const struct micros_pm_process_record *record,
+    const struct micros_pm_table *table,
+    uint16_t slot,
+    uint64_t visible_pid,
     uint64_t parent_pid
 )
 {
+    const struct micros_pm_process_record *record = &table->records[slot];
     size_t index;
 
     pm_snapshot_write_u32(
@@ -187,9 +195,9 @@ static void pm_snapshot_write_record(
     );
     pm_snapshot_write_u32(
         &bytes[12],
-        record->reaper ? MICROS_PM_PROCESS_FLAG_REAPER : 0
+        pm_container_is_ns_init(table, slot) ? MICROS_PM_PROCESS_FLAG_REAPER : 0
     );
-    pm_common_write_u64_le(&bytes[16], record->pid);
+    pm_common_write_u64_le(&bytes[16], visible_pid);
     pm_common_write_u64_le(&bytes[24], parent_pid);
     pm_snapshot_write_u32(&bytes[32], record->command.length);
     for (index = 0; index < record->command.length; ++index) {
@@ -197,8 +205,9 @@ static void pm_snapshot_write_record(
     }
 }
 
-enum micros_pm_model_error micros_pm_process_snapshot_build(
+enum micros_pm_model_error micros_pm_process_snapshot_build_for_caller(
     const struct micros_pm_table *table,
+    uint16_t viewer_slot,
     uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
     uint32_t *record_count
 )
@@ -217,6 +226,8 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         const struct micros_pm_process_record *record =
             &table->records[index];
+        uint64_t vis_pid;
+        uint64_t parent_pid = 0U;
 
         if (!pm_validation_record_is_valid(table, (uint16_t)index, record)) {
             return MICROS_PM_MODEL_ERROR_INVARIANT;
@@ -234,6 +245,10 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
         ) {
             continue;
         }
+        vis_pid = pm_container_visible_pid(table, viewer_slot, (uint16_t)index);
+        if (vis_pid == 0U) {
+            continue;
+        }
         if (
             count == MICROS_PM_PROCESS_RECORD_CAPACITY
             || !micros_pm_command_name_validate(&record->command)
@@ -241,34 +256,45 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
                 table,
                 (uint16_t)index,
                 record,
-                &entries[count].parent_pid
+                &parent_pid
             )
         ) {
             return MICROS_PM_MODEL_ERROR_INVARIANT;
         }
+        if (viewer_slot < MICROS_PM_PROCESS_CAPACITY
+            && table->container[viewer_slot].pid_ns != 0U) {
+            parent_pid = pm_common_handle_is_none(record->parent)
+                ? 0U
+                : pm_container_visible_pid(table, viewer_slot, record->parent.slot);
+        }
         entries[count].slot = (uint16_t)index;
         entries[count].reserved0 = 0;
         entries[count].reserved1 = 0;
+        entries[count].parent_pid = parent_pid;
         ++count;
     }
     if (busy) {
         return MICROS_PM_MODEL_ERROR_STATE;
     }
-    if (
-        micros_bounded_sort(
-            entries,
-            count,
-            sizeof(entries[0]),
-            pm_snapshot_compare_entries,
-            (void *)table
-        ) != MICROS_BOUNDED_SORT_OK
-    ) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+    {
+        struct pm_snapshot_sort_ctx sctx = {table, viewer_slot};
+
+        if (
+            micros_bounded_sort(
+                entries,
+                count,
+                sizeof(entries[0]),
+                pm_snapshot_compare_entries,
+                &sctx
+            ) != MICROS_BOUNDED_SORT_OK
+        ) {
+            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        }
     }
     for (index = 1; index < count; ++index) {
         if (
-            table->records[entries[index - 1].slot].pid
-                >= table->records[entries[index].slot].pid
+            pm_container_visible_pid(table, viewer_slot, entries[index - 1].slot)
+                >= pm_container_visible_pid(table, viewer_slot, entries[index].slot)
         ) {
             return MICROS_PM_MODEL_ERROR_INVARIANT;
         }
@@ -278,12 +304,25 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
     for (index = 0; index < count; ++index) {
         pm_snapshot_write_record(
             &page[index * MICROS_PM_PROCESS_RECORD_SIZE],
-            &table->records[entries[index].slot],
+            table,
+            entries[index].slot,
+            pm_container_visible_pid(table, viewer_slot, entries[index].slot),
             entries[index].parent_pid
         );
     }
     *record_count = count;
     return MICROS_PM_MODEL_OK;
+}
+
+enum micros_pm_model_error micros_pm_process_snapshot_build(
+    const struct micros_pm_table *table,
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
+    uint32_t *record_count
+)
+{
+    return micros_pm_process_snapshot_build_for_caller(
+        table, UINT16_MAX, page, record_count
+    );
 }
 
 static void pm_write_system_record(
@@ -327,8 +366,9 @@ static void pm_write_system_record(
     }
 }
 
-enum micros_pm_model_error micros_pm_system_snapshot_build(
+enum micros_pm_model_error micros_pm_system_snapshot_build_for_caller(
     const struct micros_pm_table *table,
+    uint16_t viewer_slot,
     const struct micros_kernel_system_snapshot *kernel_snapshot,
     uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
     uint32_t *record_count
@@ -340,6 +380,9 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
     uint32_t pm_count = 0;
     uint32_t out_count = 0;
     bool busy = false;
+    bool viewer_in_ns = (viewer_slot < MICROS_PM_PROCESS_CAPACITY
+        && table != NULL
+        && table->container[viewer_slot].pid_ns != 0U);
 
     if (table == NULL || kernel_snapshot == NULL || page == NULL || record_count == NULL) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
@@ -355,6 +398,8 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
 
     for (size_t index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         const struct micros_pm_process_record *record = &table->records[index];
+        uint64_t vis_pid;
+        uint64_t parent_pid = 0U;
 
         if (!pm_validation_record_is_valid(table, (uint16_t)index, record)) {
             return MICROS_PM_MODEL_ERROR_INVARIANT;
@@ -372,34 +417,48 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
         ) {
             continue;
         }
+        vis_pid = pm_container_visible_pid(table, viewer_slot, (uint16_t)index);
+        if (vis_pid == 0U) {
+            continue;
+        }
         if (
             pm_count == MICROS_PM_PROCESS_RECORD_CAPACITY
             || !micros_pm_command_name_validate(&record->command)
             || !pm_snapshot_parent_pid(
-                table, (uint16_t)index, record, &entries[pm_count].parent_pid
+                table, (uint16_t)index, record, &parent_pid
             )
         ) {
             return MICROS_PM_MODEL_ERROR_INVARIANT;
         }
+        if (viewer_in_ns) {
+            parent_pid = pm_common_handle_is_none(record->parent)
+                ? 0U
+                : pm_container_visible_pid(table, viewer_slot, record->parent.slot);
+        }
         entries[pm_count].slot = (uint16_t)index;
         entries[pm_count].reserved0 = 0;
         entries[pm_count].reserved1 = 0;
+        entries[pm_count].parent_pid = parent_pid;
         ++pm_count;
     }
     if (busy) {
         return MICROS_PM_MODEL_ERROR_STATE;
     }
-    if (
-        micros_bounded_sort(
-            entries, pm_count, sizeof(entries[0]), pm_snapshot_compare_entries, (void *)table
-        ) != MICROS_BOUNDED_SORT_OK
-    ) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+    {
+        struct pm_snapshot_sort_ctx sctx = {table, viewer_slot};
+
+        if (
+            micros_bounded_sort(
+                entries, pm_count, sizeof(entries[0]), pm_snapshot_compare_entries, &sctx
+            ) != MICROS_BOUNDED_SORT_OK
+        ) {
+            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        }
     }
     for (uint32_t index = 1; index < pm_count; ++index) {
         if (
-            table->records[entries[index - 1].slot].pid
-                >= table->records[entries[index].slot].pid
+            pm_container_visible_pid(table, viewer_slot, entries[index - 1].slot)
+                >= pm_container_visible_pid(table, viewer_slot, entries[index].slot)
         ) {
             return MICROS_PM_MODEL_ERROR_INVARIANT;
         }
@@ -420,10 +479,10 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
 
     pm_common_zero_bytes(page, MICROS_PM_PROCESS_LIST_BUFFER_SIZE);
 
-    /* 1. Emit live kernel/bootstrap system services (initialized non-application profiles) first. */
+    /* 1. Emit live kernel/bootstrap system services only for host PID namespace (pid_ns == 0). */
     for (
         uint32_t i = 0;
-        i < kernel_snapshot->record_count && out_count < MICROS_PM_PROCESS_RECORD_CAPACITY;
+        !viewer_in_ns && i < kernel_snapshot->record_count && out_count < MICROS_PM_PROCESS_RECORD_CAPACITY;
         ++i
     ) {
         const struct micros_kernel_process_info *krec = &kernel_snapshot->records[i];
@@ -492,7 +551,7 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
             }
         }
 
-        if (rec->reaper) {
+        if (pm_container_is_ns_init(table, entries[i].slot)) {
             uflags |= MICROS_PM_PROCESS_FLAG_REAPER;
         }
         if (rec->has_ctty) {
@@ -520,9 +579,9 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
             &page[out_count * MICROS_PM_SYSTEM_RECORD_SIZE],
             ustate,
             uflags,
-            (uint32_t)rec->pid,
+            (uint32_t)pm_container_visible_pid(table, viewer_slot, entries[i].slot),
             (uint32_t)entries[i].parent_pid,
-            (uint32_t)rec->pgid,
+            (uint32_t)pm_container_visible_global_id(table, viewer_slot, rec->pgid),
             rec->euid,
             rec->endpoint,
             prio,
@@ -538,4 +597,16 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
 
     *record_count = out_count;
     return MICROS_PM_MODEL_OK;
+}
+
+enum micros_pm_model_error micros_pm_system_snapshot_build(
+    const struct micros_pm_table *table,
+    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
+    uint32_t *record_count
+)
+{
+    return micros_pm_system_snapshot_build_for_caller(
+        table, UINT16_MAX, kernel_snapshot, page, record_count
+    );
 }

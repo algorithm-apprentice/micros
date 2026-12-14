@@ -90,6 +90,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_PRIORITY
         && message->type != MICROS_PM_MESSAGE_SERVICE
         && message->type != MICROS_PM_MESSAGE_SANDBOX
+        && message->type != MICROS_PM_MESSAGE_CONTAINER
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -183,6 +184,87 @@ enum micros_pm_protocol_status micros_pm_decode_request(
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
         } else if (subflags != 0U || v0 != 0U || v1 != 0U) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_CONTAINER) {
+        uint32_t arg0 = read_u32_le(&message->payload[8]);
+        uint32_t arg1 = read_u32_le(&message->payload[12]);
+        uint64_t val0 = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t val1 = pm_common_read_u64_le(&message->payload[24]);
+
+        if (!pm_common_bytes_are_zero(&message->payload[32], 16)
+            || flags < MICROS_PM_CONTAINER_UNSHARE
+            || flags > MICROS_PM_CONTAINER_CGROUP_QUERY) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+        switch (flags) {
+        case MICROS_PM_CONTAINER_UNSHARE:
+            if (arg0 == 0U || (arg0 & ~MICROS_CLONE_DEFINED_MASK) != 0U
+                || arg1 != 0U || val0 != 0U || val1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        case MICROS_PM_CONTAINER_SETNS: {
+            uint64_t ns_cap = 0U;
+
+            if (arg0 == MICROS_CLONE_NEWNS) {
+                ns_cap = MICROS_MNT_NS_CAPACITY;
+            } else if (arg0 == MICROS_CLONE_NEWUTS) {
+                ns_cap = MICROS_UTS_NS_CAPACITY;
+            } else if (arg0 == MICROS_CLONE_NEWPID) {
+                ns_cap = MICROS_PID_NS_CAPACITY;
+            } else {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            if (arg1 >= ns_cap || val0 != 0U || val1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        }
+        case MICROS_PM_CONTAINER_GET_INFO:
+            if (val0 != 0U || val1 != 0U
+                || (arg0 == 0U && arg1 != 0U)
+                || (arg0 != 0U && (arg0 == MICROS_GRANT_NONE || arg1 != MICROS_UTS_HOSTNAME_MAX))) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        case MICROS_PM_CONTAINER_SETHOSTNAME:
+            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+                || arg1 == 0U || arg1 >= MICROS_UTS_HOSTNAME_MAX
+                || val0 != 0U || val1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        case MICROS_PM_CONTAINER_CGROUP_CREATE:
+        case MICROS_PM_CONTAINER_CGROUP_DELETE:
+            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+                || arg1 == 0U || arg1 >= MICROS_CGROUP_NAME_MAX
+                || val0 != 0U || val1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        case MICROS_PM_CONTAINER_CGROUP_SET_LIMIT:
+            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+                || arg1 != sizeof(struct micros_cgroup_limit_wire)
+                || val0 != 0U || val1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        case MICROS_PM_CONTAINER_CGROUP_ATTACH:
+            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+                || arg1 == 0U || arg1 >= MICROS_CGROUP_NAME_MAX
+                || val1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        case MICROS_PM_CONTAINER_CGROUP_QUERY:
+            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+                || arg1 != sizeof(struct micros_cgroup_snapshot)
+                || val0 != 0U || val1 != 0U) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+            break;
+        default:
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
     } else if (message->type == MICROS_PM_MESSAGE_PRIORITY) {
@@ -634,6 +716,11 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         decoded.time_arg0 = read_u32_le(&message->payload[8]);
         decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
         decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
+    } else if (message->type == MICROS_PM_MESSAGE_CONTAINER) {
+        decoded.cred_a = read_u32_le(&message->payload[8]);
+        decoded.cred_b = read_u32_le(&message->payload[12]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
+        decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
     } else if (message->type == MICROS_PM_MESSAGE_PRIORITY) {
         decoded.time_arg0 = read_u32_le(&message->payload[8]);
         decoded.time_arg1 = read_u32_le(&message->payload[12]);
@@ -790,11 +877,16 @@ enum micros_pm_model_error micros_pm_build_result(
                 return MICROS_PM_MODEL_ERROR_ARGUMENT;
             }
         } else if (
+            request_type == MICROS_PM_MESSAGE_GETPGID
+            || request_type == MICROS_PM_MESSAGE_GETSID
+        ) {
+            if (exit_kind != MICROS_PM_EXIT_NONE || exit_code != 0) {
+                return MICROS_PM_MODEL_ERROR_ARGUMENT;
+            }
+        } else if (
             (request_type != MICROS_PM_MESSAGE_SPAWN
                 && request_type != MICROS_PM_MESSAGE_FORK
-                && request_type != MICROS_PM_MESSAGE_GETPGID
                 && request_type != MICROS_PM_MESSAGE_SETSID
-                && request_type != MICROS_PM_MESSAGE_GETSID
                 && request_type != MICROS_PM_MESSAGE_TCGETPGRP)
             || child_pid == 0
             || exit_kind != MICROS_PM_EXIT_NONE

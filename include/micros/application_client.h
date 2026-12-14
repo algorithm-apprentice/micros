@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/container.h"
 #include "micros/pm.h"
 #include "micros/signal.h"
 #include "micros/spawn.h"
@@ -1016,6 +1017,70 @@ enum micros_application_client_error micros_application_vfs_unveil(
     uint32_t perms,
     uint32_t flags,
     struct micros_application_vfs_result *result
+);
+
+struct micros_application_container_info {
+    uint64_t ns_pid;
+    uint64_t ns_ppid;
+    uint8_t uts_ns;
+    uint8_t pid_ns;
+    uint8_t mnt_ns;
+    uint8_t cgroup_id;
+    uint8_t pending_pid_ns;
+    uint8_t hostname_len;
+    uint16_t reserved;
+};
+
+enum micros_application_client_error micros_application_container_unshare(
+    uint32_t clone_flags,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_setns(
+    uint32_t nstype,
+    uint32_t ns_id,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_get_info(
+    struct micros_application_container_info *info_out,
+    char *hostname_out,
+    size_t hostname_cap,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_sethostname(
+    const char *name,
+    size_t len,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_cgroup_create(
+    const char *name,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_cgroup_delete(
+    const char *name,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_cgroup_set_limit(
+    const char *name,
+    uint32_t limit_kind,
+    uint64_t value,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_cgroup_attach(
+    const char *name,
+    uint64_t pid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_container_cgroup_query(
+    struct micros_cgroup_snapshot *snapshot_out,
+    struct micros_application_pm_result *result
 );
 
 #endif

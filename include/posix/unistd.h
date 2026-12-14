@@ -283,6 +283,7 @@ long pathconf(const char *path, int name);
 long fpathconf(int fd, int name);
 size_t confstr(int name, char *buf, size_t len);
 int gethostname(char *name, size_t namelen);
+int sethostname(const char *name, size_t len);
 int getentropy(void *buffer, size_t length);
 long gethostid(void);
 pid_t setpgrp(void);

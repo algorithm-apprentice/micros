@@ -243,7 +243,8 @@ static enum micros_vfs_result fcntl_descriptor(
 }
 
 static enum micros_vfs_result seek_file(
-    const struct micros_vfs_state *state, struct micros_vfs_open_file *file,
+    const struct micros_vfs_state *state, size_t process_slot,
+    struct micros_vfs_open_file *file,
     const struct micros_vfs_request *request, const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
 )
@@ -260,7 +261,7 @@ static enum micros_vfs_result seek_file(
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_CHARDEV:
     case MICROS_VFS_OBJECT_VIRTUAL:
-        return vfs_virtual_seek(state, file, request, io, action);
+        return vfs_virtual_seek(state, process_slot, file, request, io, action);
     case MICROS_VFS_OBJECT_RAMFS:
         node = &state->vnodes[file->vnode - 1];
         break;
@@ -303,7 +304,8 @@ static enum micros_vfs_result seek_file(
 }
 
 static enum micros_vfs_result stat_file(
-    struct micros_vfs_state *state, const struct micros_vfs_open_file *file,
+    struct micros_vfs_state *state, size_t process_slot,
+    const struct micros_vfs_open_file *file,
     const struct micros_vfs_request *request, const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action, enum micros_vfs_core_error *error
 )
@@ -357,7 +359,7 @@ static enum micros_vfs_result stat_file(
     }
     case MICROS_VFS_OBJECT_CHARDEV:
     case MICROS_VFS_OBJECT_VIRTUAL:
-        vfs_virtual_fstat(state, file, io, action);
+        vfs_virtual_fstat(state, process_slot, file, io, action);
         break;
     case MICROS_VFS_OBJECT_NONE:
     default:
@@ -651,10 +653,10 @@ enum micros_vfs_core_error vfs_descriptor_handle_request(
         result = fcntl_descriptor(&state->processes[process_slot], file, request, action);
         break;
     case MICROS_VFS_MESSAGE_LSEEK:
-        result = seek_file(state, file, request, io, action);
+        result = seek_file(state, process_slot, file, request, io, action);
         break;
     case MICROS_VFS_MESSAGE_FSTAT:
-        result = stat_file(state, file, request, io, action, &error);
+        result = stat_file(state, process_slot, file, request, io, action, &error);
         break;
     case MICROS_VFS_MESSAGE_FTRUNCATE:
         result = ftruncate_file(state, process_slot, file, request, io, &error);

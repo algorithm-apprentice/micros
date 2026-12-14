@@ -2,9 +2,12 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <sched.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/cgroup.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
 #include <sys/utsname.h>
@@ -21,14 +24,33 @@ static void psc_copy_field(char dst[65], const char *src)
     dst[len] = '\0';
 }
 
+static void psc_fetch_hostname(char dst[MICROS_UTS_HOSTNAME_MAX])
+{
+    struct micros_application_container_info info = {0};
+    struct micros_application_pm_result pm_res = {0};
+    int saved = errno;
+
+    memset(dst, 0, MICROS_UTS_HOSTNAME_MAX);
+    if (micros_application_container_get_info(&info, dst, MICROS_UTS_HOSTNAME_MAX, &pm_res)
+            != MICROS_APPLICATION_CLIENT_OK
+        || pm_res.result != MICROS_PM_RESULT_OK
+        || dst[0] == '\0') {
+        memcpy(dst, "micros", 7U);
+    }
+    errno = saved;
+}
+
 int uname(struct utsname *name)
 {
+    char host[MICROS_UTS_HOSTNAME_MAX];
+
     if (name == NULL) {
         errno = EINVAL;
         return -1;
     }
+    psc_fetch_hostname(host);
     psc_copy_field(name->sysname, "micros");
-    psc_copy_field(name->nodename, "micros");
+    psc_copy_field(name->nodename, host);
     psc_copy_field(name->release, "0.1.0");
     psc_copy_field(name->version, "micros 0.1.0");
     psc_copy_field(name->machine, "riscv64");
@@ -37,8 +59,8 @@ int uname(struct utsname *name)
 
 int gethostname(char *name, size_t namelen)
 {
-    static const char host[] = "micros";
-    size_t len = sizeof(host) - 1U;
+    char host[MICROS_UTS_HOSTNAME_MAX];
+    size_t len;
 
     if (name == NULL) {
         errno = EINVAL;
@@ -48,6 +70,8 @@ int gethostname(char *name, size_t namelen)
         errno = ENAMETOOLONG;
         return -1;
     }
+    psc_fetch_hostname(host);
+    len = strlen(host);
     if (len + 1U > namelen) {
         memcpy(name, host, namelen - 1U);
         name[namelen - 1U] = '\0';
@@ -56,6 +80,153 @@ int gethostname(char *name, size_t namelen)
     }
     memcpy(name, host, len + 1U);
     return 0;
+}
+
+static int psc_map_container_pm_error(
+    enum micros_application_client_error err,
+    enum micros_pm_result res,
+    bool busy_as_eexist
+)
+{
+    if (err != MICROS_APPLICATION_CLIENT_OK) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    switch (res) {
+    case MICROS_PM_RESULT_OK:
+        return 0;
+    case MICROS_PM_RESULT_ACCESS:
+    case MICROS_PM_RESULT_SANDBOX:
+        return micros_posix_set_errno(EPERM);
+    case MICROS_PM_RESULT_NOT_FOUND:
+        return micros_posix_set_errno(ENOENT);
+    case MICROS_PM_RESULT_BUSY:
+        return micros_posix_set_errno(busy_as_eexist ? EEXIST : EBUSY);
+    case MICROS_PM_RESULT_NO_SPACE:
+        return micros_posix_set_errno(ENOSPC);
+    default:
+        return micros_posix_set_errno(EINVAL);
+    }
+}
+
+int sethostname(const char *name, size_t len)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (name == NULL || len == 0U || len >= MICROS_UTS_HOSTNAME_MAX) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_container_sethostname(name, len, &res);
+    return psc_map_container_pm_error(err, res.result, false);
+}
+
+int unshare(int flags)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (flags <= 0 || ((uint32_t)flags & ~MICROS_CLONE_DEFINED_MASK) != 0U) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_container_unshare((uint32_t)flags, &res);
+    return psc_map_container_pm_error(err, res.result, false);
+}
+
+int setns(int ns_id, int nstype)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (ns_id < 0 || ns_id >= MICROS_UTS_NS_CAPACITY) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_container_setns((uint32_t)nstype, (uint32_t)ns_id, &res);
+    return psc_map_container_pm_error(err, res.result, false);
+}
+
+int cgroup_create(const char *name)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (name == NULL || name[0] == '\0') {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_container_cgroup_create(name, &res);
+    return psc_map_container_pm_error(err, res.result, true);
+}
+
+int cgroup_delete(const char *name)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (name == NULL || name[0] == '\0') {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_container_cgroup_delete(name, &res);
+    return psc_map_container_pm_error(err, res.result, false);
+}
+
+int cgroup_set_limit(const char *name, int limit_kind, uint64_t value)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (name == NULL || name[0] == '\0' || limit_kind <= 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_container_cgroup_set_limit(name, (uint32_t)limit_kind, value, &res);
+    return psc_map_container_pm_error(err, res.result, false);
+}
+
+int cgroup_attach(const char *name, pid_t pid)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (name == NULL || name[0] == '\0' || pid < 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_container_cgroup_attach(name, (uint64_t)pid, &res);
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_NO_SPACE) {
+        return micros_posix_set_errno(EAGAIN);
+    }
+    return psc_map_container_pm_error(err, res.result, false);
+}
+
+int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
+{
+    struct micros_cgroup_snapshot *snap;
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (entries == NULL && max_entries > 0U) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    snap = malloc(sizeof(*snap));
+    if (snap == NULL) {
+        return micros_posix_set_errno(ENOMEM);
+    }
+    err = micros_application_container_cgroup_query(snap, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        free(snap);
+        return psc_map_container_pm_error(err, res.result, false);
+    }
+    size_t n = snap->count;
+    if (n > MICROS_CGROUP_CAPACITY) {
+        n = MICROS_CGROUP_CAPACITY;
+    }
+    _Static_assert(
+        sizeof(struct cgroup_stat) == sizeof(struct micros_cgroup_stat_entry),
+        "struct cgroup_stat must match struct micros_cgroup_stat_entry"
+    );
+    size_t copy_n = n < max_entries ? n : max_entries;
+    for (size_t i = 0U; i < copy_n; ++i) {
+        memcpy(&entries[i], &snap->entries[i], sizeof(entries[i]));
+    }
+    free(snap);
+    return (int)n;
 }
 
 long sysconf(int name)

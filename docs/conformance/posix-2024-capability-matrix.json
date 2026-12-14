@@ -1782,12 +1782,14 @@
     },
     {
       "id": "POSIX-EXT-01",
-      "area": "Process Tracing (ptrace), System Shutdown (reboot/sync), Load Inspection (sysinfo), Dynamic Mounts (mount/umount), Process Sandboxing (pledge/unveil/prctl), and Elastic Virtual Memory Swap (swapon/swapoff)",
+      "area": "Process Tracing (ptrace), System Shutdown (reboot/sync), Load Inspection (sysinfo), Dynamic Mounts (mount/umount), Process Sandboxing (pledge/unveil/prctl), Elastic Virtual Memory Swap (swapon/swapoff), and OS Containers (unshare/setns/sethostname/cgroup_*)",
       "category": "minix_posix_extension",
       "status": "verified",
       "som_ids": ["SOM-12", "SOM-21", "SOM-22", "SOM-26", "SOM-27"],
-      "adrs": ["0183", "0184", "0185", "0241", "0245", "0247"],
+      "adrs": ["0183", "0184", "0185", "0241", "0245", "0247", "0248"],
       "headers": [
+        "include/posix/sched.h",
+        "include/posix/sys/cgroup.h",
         "include/posix/sys/mount.h",
         "include/posix/sys/ptrace.h",
         "include/posix/sys/reboot.h",
@@ -1798,6 +1800,17 @@
         "include/posix/unistd.h"
       ],
       "required_symbols": [
+        "CLONE_NEWNS",
+        "CLONE_NEWUTS",
+        "CLONE_NEWPID",
+        "unshare",
+        "setns",
+        "sethostname",
+        "cgroup_create",
+        "cgroup_delete",
+        "cgroup_set_limit",
+        "cgroup_attach",
+        "cgroup_stat",
         "mount",
         "umount",
         "umount2",
@@ -1840,10 +1853,11 @@
         "lib/posix/posix_ptrace.c",
         "lib/posix/posix_reboot.c",
         "lib/posix/posix_sandbox.c",
+        "lib/posix/posix_sysconf.c",
         "lib/posix/posix_sysinfo.c",
         "lib/posix/posix_unistd.c"
       ],
-      "native_tests": ["load-accounting", "mfs-core", "pm-coordinator", "rs-core", "sandbox", "sched-core", "vfs-core", "vfs-mfs", "vm-swap", "posix-libc", "posix-base-utils", "posix-tool-utils"],
+      "native_tests": ["container", "load-accounting", "mfs-core", "pm-coordinator", "rs-core", "sandbox", "sched-core", "vfs-core", "vfs-mfs", "vm-swap", "posix-libc", "posix-base-utils", "posix-tool-utils"],
       "qemu_workflows": ["test-qemu-ptrace-coredump", "test-qemu-shutdown", "test-qemu-sysinfo", "test-qemu-os-full"]
     }
   ],
@@ -2017,10 +2031,10 @@
     {
       "id": "POSIX-UT-10",
       "binary": "/bin/tutils",
-      "description": "Pure-POSIX binary/archive, compression, integrity, memory, monitor, power, containment, system-operations, MFS v2 filesystem administration, and swap administration utilities/daemons multi-call suite (/bin/ar, /bin/nm, /bin/strings, /bin/strip, /bin/gzip, /bin/gunzip, /bin/zcat, /bin/tar, /bin/sha256sum, /bin/base64, /bin/free, /bin/reboot, /bin/poweroff, /bin/halt, /bin/top, /bin/syslogd, /bin/crond, /bin/crontab, /bin/chroot, /bin/mkfs.mfs, /bin/fsck.mfs, /bin/shutdown, /bin/mkswap, /bin/swapon, /bin/swapoff) paired with static archive linking and native c17 -shared ELF64 shared libraries",
+      "description": "Pure-POSIX binary/archive, compression, integrity, memory, monitor, power, containment, system-operations, MFS v2 filesystem administration, swap administration, and OS container utilities/daemons multi-call suite (/bin/ar, /bin/nm, /bin/strings, /bin/strip, /bin/gzip, /bin/gunzip, /bin/zcat, /bin/tar, /bin/sha256sum, /bin/base64, /bin/free, /bin/reboot, /bin/poweroff, /bin/halt, /bin/top, /bin/syslogd, /bin/crond, /bin/crontab, /bin/chroot, /bin/mkfs.mfs, /bin/fsck.mfs, /bin/shutdown, /bin/mkswap, /bin/swapon, /bin/swapoff, /bin/hostname, /bin/unshare, /bin/cgctl) paired with static archive linking and native c17 -shared ELF64 shared libraries",
       "som_ids": ["SOM-19"],
-      "adrs": ["0221", "0226", "0229", "0230", "0234", "0235", "0236", "0237", "0247"],
-      "applets": ["ar", "nm", "strings", "strip", "gzip", "gunzip", "zcat", "tar", "sha256sum", "base64", "free", "reboot", "poweroff", "halt", "top", "syslogd", "crond", "crontab", "chroot", "mkfs.mfs", "fsck.mfs", "shutdown", "mkswap", "swapon", "swapoff"],
+      "adrs": ["0221", "0226", "0229", "0230", "0234", "0235", "0236", "0237", "0247", "0248"],
+      "applets": ["ar", "nm", "strings", "strip", "gzip", "gunzip", "zcat", "tar", "sha256sum", "base64", "free", "reboot", "poweroff", "halt", "top", "syslogd", "crond", "crontab", "chroot", "mkfs.mfs", "fsck.mfs", "shutdown", "mkswap", "swapon", "swapoff", "hostname", "unshare", "cgctl"],
       "implementations": ["user/posix_tool_utils/"],
       "native_tests": ["posix-tool-utils"],
       "qemu_workflows": ["test-qemu-os-full"]
@@ -2105,7 +2119,7 @@
     {
       "id": "FUT-01",
       "surface": "External Physical/VirtIO NIC Packet Driver Beyond Loopback Networking",
-      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server with stateful firewall, dynamic L3 routing, native WireGuard L3 encrypted VPN tunnel (wg0, Noise_IKpsk2, /proc/net/wg, /bin/wg), and /proc/net/ctl (ADR-0206, ADR-0242, ADR-0246, net-control, net-core, net-wg, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and all 175 POSIX utilities, elastic virtual memory (VM -> BLK demand-paged swap, Sv39 Clock reclamation, true mlock pinning, OOM killer, /bin/mkswap, /bin/swapon, /bin/swapoff), ChaCha20 ASLR, ELF64 PIE + DT_NEEDED dynamic linker (/lib/ld.so, /bin/ldd), pledge/unveil/NO_NEW_PRIVS sandboxing (/bin/sandbox), delegated sudo/visudo (/etc/sudoers), dynamic VFS mounts (tmpfs/bind/security flags), debugging and profiling tools (`perf`/`vmstat`), and network/VPN/SSH/SFTP/TLS/syslog/cron/fs-admin/rc-boot daemons via MFS hardlinks (ADR-0207, ADR-0214, ADR-0223, ADR-0224, ADR-0226, ADR-0229, ADR-0230, ADR-0231, ADR-0232, ADR-0233, ADR-0234, ADR-0235, ADR-0236, ADR-0237, ADR-0238, ADR-0239, ADR-0240, ADR-0241, ADR-0242, ADR-0243, ADR-0244, ADR-0245, ADR-0246, ADR-0247, build-os-full-image, test-qemu-os-full) are complete",
+      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204), 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp), VirtIO-Net MMIO v2 + isolated user-space NET TCP/IPv4/IPv6/RAW/DNS server with stateful firewall, dynamic L3 routing, native WireGuard L3 encrypted VPN tunnel (wg0, Noise_IKpsk2, /proc/net/wg, /bin/wg), and /proc/net/ctl (ADR-0206, ADR-0242, ADR-0246, net-control, net-core, net-wg, net-model, vfs-net, test-qemu-net), and the unified 11-service 4-hart SMP + persistent MFS + VirtIO-Net + DS/SCHED/RS full-POSIX OS image shipping /bin/sh and all 178 POSIX utilities, OS containers (UTS/PID/Mount namespaces, cgroups v2 pids.max/memory.max/cpu.weight, /bin/hostname, /bin/unshare, /bin/cgctl), elastic virtual memory (VM -> BLK demand-paged swap, Sv39 Clock reclamation, true mlock pinning, OOM killer, /bin/mkswap, /bin/swapon, /bin/swapoff), ChaCha20 ASLR, ELF64 PIE + DT_NEEDED dynamic linker (/lib/ld.so, /bin/ldd), pledge/unveil/NO_NEW_PRIVS sandboxing (/bin/sandbox), delegated sudo/visudo (/etc/sudoers), dynamic VFS mounts (tmpfs/bind/security flags), debugging and profiling tools (`perf`/`vmstat`), and network/VPN/SSH/SFTP/TLS/syslog/cron/fs-admin/rc-boot daemons via MFS hardlinks (ADR-0207, ADR-0214, ADR-0223, ADR-0224, ADR-0226, ADR-0229, ADR-0230, ADR-0231, ADR-0232, ADR-0233, ADR-0234, ADR-0235, ADR-0236, ADR-0237, ADR-0238, ADR-0239, ADR-0240, ADR-0241, ADR-0242, ADR-0243, ADR-0244, ADR-0245, ADR-0246, ADR-0247, ADR-0248, build-os-full-image, test-qemu-os-full) are complete",
       "classification": "future_platform_extension"
     }
   ],

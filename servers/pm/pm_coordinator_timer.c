@@ -823,13 +823,15 @@ static uint16_t pm_tmr_alloc_id(struct micros_pm_table *table, uint16_t slot)
 
 static const struct micros_pm_process_record *pm_tmr_find_running_pid(
     const struct micros_pm_table *table,
+    uint16_t caller_slot,
     uint32_t pid
 )
 {
     for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
         const struct micros_pm_process_record *rec = &table->records[i];
 
-        if (rec->state == MICROS_PM_PROCESS_RUNNING && rec->pid == (uint64_t)pid) {
+        if (rec->state == MICROS_PM_PROCESS_RUNNING
+            && pm_container_visible_pid(table, caller_slot, (uint16_t)i) == (uint64_t)pid) {
             return rec;
         }
     }
@@ -853,7 +855,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
 
     if (request->flags == MICROS_PM_CLOCK_GETCPUCLOCKID) {
         const struct micros_pm_process_record *target =
-            clock_id == 0U ? proc : pm_tmr_find_running_pid(table, clock_id);
+            clock_id == 0U ? proc : pm_tmr_find_running_pid(table, caller.slot, clock_id);
 
         response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = request->reply_token;
@@ -869,7 +871,9 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
             );
             return MICROS_PM_COORDINATOR_OK;
         }
-        if (target->pid == 0 || target->pid > MICROS_CLOCK_ID_MASK) {
+        uint16_t tslot = (uint16_t)(target - table->records);
+        uint64_t vis_pid = pm_container_visible_pid(table, caller.slot, tslot);
+        if (vis_pid == 0 || vis_pid > MICROS_CLOCK_ID_MASK) {
             pm_tmr_build_reply(
                 MICROS_PM_MESSAGE_CLOCK, MICROS_PM_RESULT_MALFORMED, 0, 0, 0, &response->message
             );
@@ -878,7 +882,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
         pm_tmr_build_reply(
             MICROS_PM_MESSAGE_CLOCK,
             MICROS_PM_RESULT_OK,
-            MICROS_CLOCK_PID_TAG | (uint32_t)target->pid,
+            MICROS_CLOCK_PID_TAG | (uint32_t)vis_pid,
             0,
             0,
             &response->message
@@ -888,7 +892,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
     if (request->flags == MICROS_PM_CLOCK_GETRES) {
         if ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG) {
             const struct micros_pm_process_record *target =
-                pm_tmr_find_running_pid(table, clock_id & MICROS_CLOCK_ID_MASK);
+                pm_tmr_find_running_pid(table, caller.slot, clock_id & MICROS_CLOCK_ID_MASK);
 
             if (target == NULL || (target != proc && !pm_cred_can_signal(proc, target, 0))) {
                 response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
@@ -914,7 +918,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
 
         if ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG) {
             const struct micros_pm_process_record *target =
-                pm_tmr_find_running_pid(table, clock_id & MICROS_CLOCK_ID_MASK);
+                pm_tmr_find_running_pid(table, caller.slot, clock_id & MICROS_CLOCK_ID_MASK);
 
             if (target == NULL || (target != proc && !pm_cred_can_signal(proc, target, 0))) {
                 response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;

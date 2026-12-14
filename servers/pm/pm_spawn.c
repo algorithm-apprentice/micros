@@ -147,6 +147,11 @@ static enum micros_pm_model_error allocate_record(
     record->spawn.parent_reply_token = parent_reply_token;
     record->spawn_stage = MICROS_PM_SPAWN_PM_RECORD_RESERVED;
 
+    if (init_candidate || pm_common_handle_is_none(parent)) {
+        pm_container_init_root_process(table, slot, new_pid);
+    } else {
+        pm_container_inherit_child(table, slot, parent.slot, new_pid);
+    }
     table->last_pid = new_pid;
     if (new_pid == UINT64_MAX) {
         table->pid_exhausted = true;
@@ -274,6 +279,9 @@ enum micros_pm_model_error micros_pm_begin_spawn_named(
     }
     if (parent_record->state != MICROS_PM_PROCESS_RUNNING) {
         return MICROS_PM_MODEL_ERROR_STATE;
+    }
+    if (!pm_container_can_fork(table, parent.slot)) {
+        return MICROS_PM_MODEL_ERROR_CAPACITY;
     }
     return allocate_record(
         table,
@@ -707,7 +715,7 @@ enum micros_pm_model_error micros_pm_fork_complete(
     if (parent_record->state != MICROS_PM_PROCESS_RUNNING) {
         return MICROS_PM_MODEL_ERROR_STATE;
     }
-    if (!pm_signal_can_fork(table, parent.slot)) {
+    if (!pm_signal_can_fork(table, parent.slot) || !pm_container_can_fork(table, parent.slot)) {
         return MICROS_PM_MODEL_ERROR_CAPACITY;
     }
     error = find_free_slot(table, &slot);
@@ -757,6 +765,7 @@ enum micros_pm_model_error micros_pm_fork_complete(
     record->sgid = parent_record->sgid;
     record->ngroups = parent_record->ngroups;
     record->nice_value = parent_record->nice_value;
+    pm_container_inherit_child(table, slot, parent.slot, child_pid);
     for (size_t g = 0; g < MICROS_CRED_GROUPS_MAX; ++g) {
         record->groups[g] = parent_record->groups[g];
     }

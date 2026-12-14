@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/cgroup.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
@@ -311,6 +312,14 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"geteuid", (uintptr_t)geteuid},
     {"getegid", (uintptr_t)getegid},
     {"gethostname", (uintptr_t)gethostname},
+    {"sethostname", (uintptr_t)sethostname},
+    {"unshare", (uintptr_t)unshare},
+    {"setns", (uintptr_t)setns},
+    {"cgroup_create", (uintptr_t)cgroup_create},
+    {"cgroup_delete", (uintptr_t)cgroup_delete},
+    {"cgroup_set_limit", (uintptr_t)cgroup_set_limit},
+    {"cgroup_attach", (uintptr_t)cgroup_attach},
+    {"cgroup_stat", (uintptr_t)cgroup_stat},
     {"mkstemp", (uintptr_t)mkstemp},
     {"mkdtemp", (uintptr_t)mkdtemp},
     {"sysinfo", (uintptr_t)sysinfo},

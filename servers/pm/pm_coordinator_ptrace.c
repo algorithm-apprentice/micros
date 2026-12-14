@@ -41,26 +41,6 @@ static bool ptrace_grant_failure_expected(micros_runtime_result_t status)
         || status == MICROS_SYSCALL_ABI_RANGE;
 }
 
-static bool ptrace_find_running_by_pid(
-    const struct micros_pm_table *table,
-    uint64_t pid,
-    struct micros_pm_process_handle *handle_out
-)
-{
-    if (pid == 0) {
-        return false;
-    }
-    for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        const struct micros_pm_process_record *rec = &table->records[i];
-
-        if (rec->state == MICROS_PM_PROCESS_RUNNING && rec->pid == pid) {
-            *handle_out = pm_common_record_handle(i, rec);
-            return true;
-        }
-    }
-    return false;
-}
-
 bool pm_ptrace_is_traced(const struct micros_pm_table *table, uint16_t slot)
 {
     return table != NULL && slot < MICROS_PM_PROCESS_CAPACITY
@@ -181,10 +161,16 @@ static enum micros_pm_coordinator_error ptrace_stop_internal(
         struct micros_ipc_message reply;
         micros_runtime_result_t status;
 
+        uint64_t vis_child_pid = pm_container_visible_pid(
+            table, tracer_handle.slot, target_handle.slot
+        );
+        if (vis_child_pid == 0U) {
+            vis_child_pid = outcome.child_pid;
+        }
         if (
             micros_pm_build_result(
                 MICROS_PM_MESSAGE_WAIT, MICROS_PM_RESULT_OK,
-                outcome.child_pid, outcome.exit_kind, outcome.exit_code, &reply
+                vis_child_pid, outcome.exit_kind, outcome.exit_code, &reply
             ) != MICROS_PM_MODEL_OK
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
@@ -561,7 +547,8 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
         return MICROS_PM_COORDINATOR_OK;
     }
 
-    if (!ptrace_find_running_by_pid(table, request.child_pid, &target_handle)) {
+    if (!pm_container_find_running_for_caller(table, caller_handle.slot, request.child_pid, &target_handle)
+        || table->records[target_handle.slot].state != MICROS_PM_PROCESS_RUNNING) {
         ptrace_build_reply(MICROS_PM_RESULT_NOT_FOUND, 0, &response->message);
         return MICROS_PM_COORDINATOR_OK;
     }
@@ -576,6 +563,8 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
         if (
             pm_common_handles_equal(caller_handle, target_handle)
             || target->reaper
+            || (table->container[caller_handle.slot].pid_ns != 0U
+                && pm_container_is_ns_init(table, target_handle.slot))
             || !ptrace_creds_allow(caller, target)
             || ptrace_has_cycle(table, caller_handle, target_handle)
         ) {

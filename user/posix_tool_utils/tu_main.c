@@ -574,7 +574,7 @@ int main(int argc, char **argv)
         if (argc < 2) {
             (void)fprintf(
                 stderr,
-                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs|shutdown|mkswap|swapon|swapoff> [args...]\n"
+                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs|shutdown|mkswap|swapon|swapoff|hostname|unshare|cgctl> [args...]\n"
             );
             return 1;
         }
@@ -607,6 +607,9 @@ int main(int argc, char **argv)
     if (strcmp(prog, "mkswap") == 0) return tu_cmd_mkswap(argc, argv);
     if (strcmp(prog, "swapon") == 0) return tu_cmd_swapon(argc, argv);
     if (strcmp(prog, "swapoff") == 0) return tu_cmd_swapoff(argc, argv);
+    if (strcmp(prog, "hostname") == 0) return tu_cmd_hostname(argc, argv);
+    if (strcmp(prog, "unshare") == 0) return tu_cmd_unshare(argc, argv);
+    if (strcmp(prog, "cgctl") == 0) return tu_cmd_cgctl(argc, argv);
     (void)fprintf(stderr, "tutils: unknown applet '%s'\n", prog);
     return 1;
 }

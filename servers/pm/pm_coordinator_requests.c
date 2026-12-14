@@ -84,11 +84,25 @@ static enum micros_pm_coordinator_error finish_public_spawn(
         *response = built;
         return MICROS_PM_COORDINATOR_OK;
     }
-    return build_spawn_response(
-        MICROS_PM_MESSAGE_SPAWN, spawn->parent_reply_token,
-        step == PM_COORDINATOR_ADVANCED ? MICROS_PM_RESULT_OK : spawn->rejection,
-        step == PM_COORDINATOR_ADVANCED ? spawn->pid : 0, response
-    );
+    {
+        uint64_t reply_pid = 0U;
+
+        if (step == PM_COORDINATOR_ADVANCED) {
+            uint16_t pslot = spawn->coordinator->table->records[spawn->child.slot].parent.slot;
+
+            reply_pid = pm_container_visible_pid(
+                spawn->coordinator->table, pslot, spawn->child.slot
+            );
+            if (reply_pid == 0U) {
+                reply_pid = spawn->pid;
+            }
+        }
+        return build_spawn_response(
+            MICROS_PM_MESSAGE_SPAWN, spawn->parent_reply_token,
+            step == PM_COORDINATOR_ADVANCED ? MICROS_PM_RESULT_OK : spawn->rejection,
+            reply_pid, response
+        );
+    }
 }
 
 static enum micros_pm_coordinator_error reserve_public_child(

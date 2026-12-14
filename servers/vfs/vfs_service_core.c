@@ -91,7 +91,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_SYNC_SANDBOX
+        && command <= MICROS_VFS_CONTROL_SYNC_CONTAINER
     );
 }
 
@@ -1436,6 +1436,12 @@ micros_vfs_service_decode_pm_control(
         decoded.semantic_pid = read_u64_le(&message->payload[16]);
         decoded.image_token = read_u64_le(&message->payload[24]);
         break;
+    case MICROS_VFS_CONTROL_SYNC_CONTAINER:
+        decoded.semantic_pid = read_u64_le(&message->payload[16]);
+        decoded.image_token = read_u64_le(&message->payload[24]);
+        decoded.descriptor_token = read_u64_le(&message->payload[32]);
+        decoded.extra = read_u64_le(&message->payload[40]);
+        break;
     }
     *request = decoded;
     return MICROS_VFS_CONTROL_PROTOCOL_OK;
@@ -1584,7 +1590,8 @@ static bool pm_control_result_is_canonical(
             && result->request_size == 0
         );
     }
-    if (result->command == MICROS_VFS_CONTROL_SYNC_SANDBOX) {
+    if (result->command == MICROS_VFS_CONTROL_SYNC_SANDBOX
+        || result->command == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
         return (
             result->image_token == 0
             && result->executable_grant == 0
@@ -1660,6 +1667,7 @@ static void encode_pm_control_result_payload(
     } else if (
         result->command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
         || result->command == MICROS_VFS_CONTROL_SYNC_SANDBOX
+        || result->command == MICROS_VFS_CONTROL_SYNC_CONTAINER
     ) {
         write_u64_le(
             &message->payload[16],

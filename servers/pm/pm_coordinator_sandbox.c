@@ -244,6 +244,12 @@ static uint32_t pm_message_required_promise(
 
         return flags == MICROS_PM_CLOCK_SETTIME ? MICROS_PLEDGE_ADMIN : MICROS_PLEDGE_STDIO;
     }
+    case MICROS_PM_MESSAGE_CONTAINER: {
+        uint32_t flags = sb_read_u32_le(&message->payload[4]);
+
+        return (flags == MICROS_PM_CONTAINER_GET_INFO || flags == MICROS_PM_CONTAINER_CGROUP_QUERY)
+            ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_ADMIN;
+    }
     default:
         return MICROS_PLEDGE_STDIO;
     }

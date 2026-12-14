@@ -284,6 +284,18 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
                 }
             }
         }
+        {
+            struct micros_pm_container_proc *ccp =
+                &spawn->coordinator->table->container[spawn->child.slot];
+
+            if (pm_container_sync_proc_before_activate(
+                    spawn->coordinator, spawn->backend, spawn->context,
+                    resources->prepared_endpoint, spawn->pid, ccp->ns_pid,
+                    ccp->uts_ns, ccp->pid_ns, ccp->cgroup_id, true, &ccp->mnt_ns
+                ) != MICROS_PM_COORDINATOR_OK) {
+                return PM_COORDINATOR_CORRUPT;
+            }
+        }
     }
     status = spawn->backend->activate(
         spawn->context, resources->kernel_transaction, resources->vm_load_token,
@@ -318,13 +330,19 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         return PM_COORDINATOR_CORRUPT;
     }
     if (!spawn->init) {
-        int8_t child_nice = spawn->coordinator->table->records[spawn->child.slot].nice_value;
-        if (child_nice != 0 && spawn->backend->set_priority != NULL) {
-            (void)spawn->backend->set_priority(
-                spawn->context,
-                plan.endpoint,
-                micros_pm_nice_to_kernel_priority(child_nice)
-            );
+        if (
+            pm_container_sync_child_peers(
+                spawn->coordinator, spawn->backend, spawn->context, spawn->child.slot, true
+            ) != MICROS_PM_COORDINATOR_OK
+        ) {
+            return PM_COORDINATOR_CORRUPT;
+        }
+        uint8_t child_prio = pm_container_effective_priority(
+            spawn->coordinator->table, spawn->child.slot
+        );
+        if (child_prio != MICROS_APPLICATION_SCHEDULER_PRIORITY
+            && spawn->backend->set_priority != NULL) {
+            (void)spawn->backend->set_priority(spawn->context, plan.endpoint, child_prio);
         }
     }
     return PM_COORDINATOR_ADVANCED;

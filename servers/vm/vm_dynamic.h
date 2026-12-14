@@ -257,4 +257,29 @@ bool micros_vm_dynamic_set_sandbox(
     uint32_t sandbox_promises
 );
 
+bool micros_vm_dynamic_cgroup_set_limit(
+    struct micros_vm_region_store *store,
+    uint8_t cgroup_id,
+    uint32_t memory_max_pages
+);
+
+bool micros_vm_dynamic_cgroup_attach(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint8_t new_cgroup_id
+);
+
+bool micros_vm_dynamic_cgroup_query(
+    const struct micros_vm_region_store *store,
+    uint8_t cgroup_id,
+    uint32_t *pages_used_out,
+    uint32_t *pages_max_out,
+    uint32_t *oom_kills_out
+);
+
+bool micros_vm_dynamic_cgroup_reset(
+    struct micros_vm_region_store *store,
+    uint8_t cgroup_id
+);
+
 #endif

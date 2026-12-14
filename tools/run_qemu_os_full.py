@@ -105,7 +105,7 @@ def run_boot(args, disk, *, boot_number):
                 "httpget http://peer.micros.test/hello",
                 ("hello from micros",),
             ),
-            ("find /usr/include -type f | wc -l", ("83",)),
+            ("find /usr/include -type f | wc -l", ("84",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -923,12 +923,97 @@ def run_boot(args, disk, *, boot_number):
                 'swapoff /persist/swapfile && free | grep -q "Swap:.*0.*0.*0" && { /persist/swapdemo oom 2>/dev/null; echo "SWP1_OOM=$?"; } && grep -q "^oom_kill [1-9]" /proc/vmstat && echo SWP1_DONE',
                 ("SWP1_OOM=137", "SWP1_DONE"),
             ),
+            # Stage N11 (ADR-0248) Boot 1: OS Containers (UTS/PID/Mount namespaces + Cgroup v2 + /bin/{hostname,unshare,cgctl})
+            (
+                "hostname && unshare -u --hostname box1 sh -c 'hostname; uname -n; cat /proc/sys/kernel/hostname' && hostname && cat /proc/sys/kernel/hostname",
+                ("micros", "box1", "box1", "box1", "micros", "micros"),
+            ),
+            (
+                "su alice -c 'hostname bad 2>/dev/null || echo HN_PERM' && su alice -c 'unshare -u true 2>/dev/null || echo UNSH_PERM' && su alice -c 'cgctl create bad 2>/dev/null || echo CG_PERM'",
+                ("HN_PERM", "UNSH_PERM", "CG_PERM"),
+            ),
+            (
+                "unshare -pf sh -c 'echo CPID=$$; readlink /proc/self; grep -q \"pid:\\[1\\]\" /proc/self/ns && ps > /tmp/cps && grep -c RUN /tmp/cps && rm /tmp/cps'",
+                ("CPID=1", "2", "2"),
+            ),
+            (
+                "unshare -pf sh -c 'sleep 30 & echo PID1_SPAWN' && echo PID1_CAS_OK",
+                ("PID1_SPAWN", "PID1_CAS_OK"),
+            ),
+            (
+                "mkdir -p /tmp/cpriv && unshare -m sh -c 'mount -t tmpfs priv /tmp/cpriv && echo secret > /tmp/cpriv/f && grep -q /tmp/cpriv /proc/mounts && cat /tmp/cpriv/f'",
+                ("secret",),
+            ),
+            (
+                "! test -f /tmp/cpriv/f && ! grep -q /tmp/cpriv /proc/mounts && rmdir /tmp/cpriv && echo MNT_CLEAN_OK",
+                ("MNT_CLEAN_OK",),
+            ),
+            (
+                "{ echo '#include <errno.h>'; echo '#include <sched.h>'; echo '#include <stdio.h>'; echo '#include <string.h>'; } > /persist/cgdemo.c && echo CGD1",
+                ("CGD1",),
+            ),
+            (
+                "{ echo '#include <sys/cgroup.h>'; echo '#include <sys/mman.h>'; echo '#include <sys/wait.h>'; echo '#include <unistd.h>'; } >> /persist/cgdemo.c && echo CGD1B",
+                ("CGD1B",),
+            ),
+            (
+                "echo 'static int do_pids(void){int p[2];if(pipe(p)<0)return 2;pid_t c1=fork();if(c1<0)return 3;if(c1==0){char b;close(p[1]);read(p[0],&b,1);_exit(0);}' >> /persist/cgdemo.c && echo CGD2",
+                ("CGD2",),
+            ),
+            (
+                "echo 'close(p[0]);pid_t c2=fork();int ok=(c2<0&&(errno==EAGAIN||errno==ENOMEM));close(p[1]);waitpid(c1,0,0);if(!ok)return 4;pid_t c3=fork();' >> /persist/cgdemo.c && echo CGD3",
+                ("CGD3",),
+            ),
+            (
+                "echo 'if(c3<0)return 5;if(c3==0)_exit(0);waitpid(c3,0,0);puts(\"CG_PIDS_OK\");return 0;}' >> /persist/cgdemo.c && echo CGD3B",
+                ("CGD3B",),
+            ),
+            (
+                "echo 'static int do_oom(void){int i;unsigned char *m=mmap(0,131072,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);if(m==MAP_FAILED)return 6;for(i=0;i<32;++i)m[i*4096]=(unsigned char)i;return 0;}' >> /persist/cgdemo.c && echo CGD4",
+                ("CGD4",),
+            ),
+            (
+                "echo 'static int do_setns(void){int a[2],b[2];char h[64];if(pipe(a)<0||pipe(b)<0)return 7;pid_t c=fork();if(c==0){close(a[0]);close(b[1]);if(unshare(CLONE_NEWUTS)<0||sethostname(\"nsbox\",5)<0)_exit(8);' >> /persist/cgdemo.c && echo CGD5",
+                ("CGD5",),
+            ),
+            (
+                "echo 'FILE *f=fopen(\"/proc/self/ns\",\"r\");int id=0;if(f){fscanf(f,\"uts:[%d]\",&id);fclose(f);}write(a[1],&id,sizeof(id));char x;read(b[0],&x,1);_exit(0);}' >> /persist/cgdemo.c && echo CGD6",
+                ("CGD6",),
+            ),
+            (
+                "echo 'close(a[1]);close(b[0]);int id=0;read(a[0],&id,sizeof(id));int r=setns(id,CLONE_NEWUTS);memset(h,0,sizeof(h));gethostname(h,sizeof(h));int ok=(r==0&&strcmp(h,\"nsbox\")==0);setns(0,CLONE_NEWUTS);' >> /persist/cgdemo.c && echo CGD7",
+                ("CGD7",),
+            ),
+            (
+                "echo 'memset(h,0,sizeof(h));gethostname(h,sizeof(h));ok=ok&&(strcmp(h,\"micros\")==0);close(b[1]);waitpid(c,0,0);if(!ok)return 9;puts(\"SETNS_OK\");return 0;}' >> /persist/cgdemo.c && echo CGD8",
+                ("CGD8",),
+            ),
+            (
+                "echo 'int main(int argc,char **argv){if(argc<2)return 1;if(!strcmp(argv[1],\"pids\"))return do_pids();if(!strcmp(argv[1],\"oom\"))return do_oom();if(!strcmp(argv[1],\"setns\"))return do_setns();return 1;}' >> /persist/cgdemo.c && echo CGD9",
+                ("CGD9",),
+            ),
+            (
+                "c17 -I/usr/include -o /persist/cgdemo /persist/cgdemo.c && echo CGD_BLD_OK",
+                ("CGD_BLD_OK",),
+            ),
+            (
+                "cgctl create box && cgctl set box pids.max 2 && cgctl set box cpu.weight 250 && cgctl list | grep -q 'box.*0.*2.*250' && grep -q 'box' /proc/cgroups && echo CG1_OK",
+                ("CG1_OK",),
+            ),
+            (
+                "cgctl run box /persist/cgdemo pids && cgctl set box memory.max 64k && { cgctl run box /persist/cgdemo oom 2>/dev/null; echo \"CG_OOM=$?\"; } && cgctl stat box | grep -q 'box.*64.*1.*250' && echo CG1_OOM_OK",
+                ("CG_PIDS_OK", "CG_OOM=137", "CG1_OOM_OK"),
+            ),
+            (
+                "cgctl set box pids.max max && cgctl set box memory.max max && unshare -mupf --hostname box1 --cgroup box sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && cgctl delete box && echo CONT1_DONE",
+                ("box1", "0::/box", "P=1", "SETNS_OK", "CONT1_DONE"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("175",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "584 4 RUN ps")),
+            ("ls /bin | wc -l", ("178",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "637 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -964,7 +1049,7 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
-            ("find /usr/include/sys -type f | wc -l", ("25",)),
+            ("find /usr/include/sys -type f | wc -l", ("26",)),
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("test -c /dev/zero && test -c /dev/full && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -1605,12 +1690,49 @@ def run_boot(args, disk, *, boot_number):
                 "swapon /persist/swapfile && swapon -s | grep -q /persist/swapfile && swapoff /persist/swapfile && echo SWP2_CYC_OK",
                 ("SWP2_CYC_OK",),
             ),
+            # Stage N11 (ADR-0248) Boot 2: Persisted /persist/cgdemo + full container & cgroup lifecycle
+            (
+                "hostname && unshare -u --hostname box2u sh -c 'hostname; uname -n; cat /proc/sys/kernel/hostname' && hostname && cat /proc/sys/kernel/hostname",
+                ("micros", "box2u", "box2u", "box2u", "micros", "micros"),
+            ),
+            (
+                "su alice -c 'hostname bad 2>/dev/null || echo HN2_PERM' && su alice -c 'unshare -u true 2>/dev/null || echo UNSH2_PERM' && su alice -c 'cgctl create bad 2>/dev/null || echo CG2_PERM'",
+                ("HN2_PERM", "UNSH2_PERM", "CG2_PERM"),
+            ),
+            (
+                "unshare -pf sh -c 'echo CPID2=$$; readlink /proc/self; grep -q \"pid:\\[1\\]\" /proc/self/ns && ps > /tmp/cps2 && grep -c RUN /tmp/cps2 && rm /tmp/cps2'",
+                ("CPID2=1", "2", "2"),
+            ),
+            (
+                "unshare -pf sh -c 'sleep 30 & echo PID1_SP2' && echo PID1_CAS2_OK",
+                ("PID1_SP2", "PID1_CAS2_OK"),
+            ),
+            (
+                "mkdir -p /tmp/cpriv2 && unshare -m sh -c 'mount -t tmpfs priv /tmp/cpriv2 && echo secret2 > /tmp/cpriv2/f && grep -q /tmp/cpriv2 /proc/mounts && cat /tmp/cpriv2/f'",
+                ("secret2",),
+            ),
+            (
+                "! test -f /tmp/cpriv2/f && ! grep -q /tmp/cpriv2 /proc/mounts && rmdir /tmp/cpriv2 && echo MNT2_CLN_OK",
+                ("MNT2_CLN_OK",),
+            ),
+            (
+                "cgctl create c2 && cgctl set c2 pids.max 2 && cgctl set c2 cpu.weight 200 && cgctl list | grep -q 'c2.*0.*2.*200' && grep -q 'c2' /proc/cgroups && echo CG2_CR_OK",
+                ("CG2_CR_OK",),
+            ),
+            (
+                "cgctl run c2 /persist/cgdemo pids && cgctl set c2 memory.max 64k && { cgctl run c2 /persist/cgdemo oom 2>/dev/null; echo \"CG2_OOM=$?\"; } && cgctl stat c2 | grep -q 'c2.*64.*1.*200' && echo CG2_OOM_OK",
+                ("CG_PIDS_OK", "CG2_OOM=137", "CG2_OOM_OK"),
+            ),
+            (
+                "cgctl set c2 pids.max max && cgctl set c2 memory.max max && unshare -mupf --hostname box2 --cgroup c2 sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && hostname && cgctl delete c2 && echo CONT2_DONE",
+                ("box2", "0::/c2", "P=1", "SETNS_OK", "micros", "CONT2_DONE"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("175",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "584 4 RUN ps")),
+            ("ls /bin | wc -l", ("178",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "637 4 RUN ps")),
             ("exit", (PASS,)),
         )
 
@@ -1632,7 +1754,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:

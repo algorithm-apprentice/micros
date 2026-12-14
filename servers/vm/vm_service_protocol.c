@@ -44,6 +44,10 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
             && arguments[2] <= UINT32_MAX
             && arguments[3] == 0 && arguments[4] == 0;
     }
+    if (request->command == MICROS_VM_CONTROL_SYNC_CGROUP) {
+        uint32_t sub_op = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
+        return sub_op >= 1U && sub_op <= 4U && arguments[3] == 0 && arguments[4] == 0;
+    }
     if (arguments[0] == 0 || arguments[1] == 0) {
         return false;
     }

@@ -1474,7 +1474,7 @@ static int test_c17_full_sdk_and_self_hosting(const char *dir)
     /* 2. Compile EVERY SINGLE ONE of the 82 real include/posix headers cleanly! */
     size_t hdr_cnt = 0U;
     CHECK(check_sdk_headers_rec(MICROS_TEST_INCLUDE_DIR, "", dir, &hdr_cnt) == 0);
-    CHECK(hdr_cnt == 82U);
+    CHECK(hdr_cnt == 83U);
 
     /* 3. Self-compile real production tu_deflate.c (1,120+ lines of RFC 1951 DEFLATE & CRC-32)
      *    against real include/posix headers and EXECUTE the c17-emitted RV64IM code in the emulator! */
