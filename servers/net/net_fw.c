@@ -852,6 +852,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             iface != MICROS_NET_IFACE_ANY
             && iface != MICROS_NET_IFACE_ETH0
             && iface != MICROS_NET_IFACE_LO
+            && iface != MICROS_NET_IFACE_WG0
         ) {
             return MICROS_VFS_RESULT_MALFORMED;
         }

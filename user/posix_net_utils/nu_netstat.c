@@ -215,15 +215,17 @@ static int print_iface_table(const char *prog, const char *filter_iface, bool sh
                                      iface, mtu, ipv4, rxp, rxb, rxd, txp, txb);
                     } else {
                         bool is_lo = strcmp(iface, "lo") == 0;
+                        bool is_wg = strcmp(iface, "wg0") == 0;
 
                         (void)printf(
                             "%s: flags=%s%s  mtu %s\n",
                             iface,
                             is_up ? "UP," : "DOWN,",
-                            is_lo ? "LOOPBACK,RUNNING" : "BROADCAST,RUNNING",
+                            is_lo ? "LOOPBACK,RUNNING"
+                                  : (is_wg ? "POINTOPOINT,NOARP,RUNNING" : "BROADCAST,RUNNING"),
                             mtu
                         );
-                        if (!is_lo) {
+                        if (!is_lo && !is_wg) {
                             (void)printf("        ether %s\n", mac);
                         }
                         if (strcmp(gw, "0.0.0.0") != 0 || strcmp(dns, "0.0.0.0") != 0) {

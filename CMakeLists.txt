@@ -1621,6 +1621,8 @@ set(
     servers/net/net_dhcp.c
     servers/net/net_route.c
     servers/net/net_fw.c
+    servers/net/net_wg_crypto.c
+    servers/net/net_wg.c
 )
 
 set(
@@ -3697,6 +3699,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_rlogind.c
         user/posix_net_utils/nu_netstat.c
         user/posix_net_utils/nu_fwctl.c
+        user/posix_net_utils/nu_wg.c
         user/posix_net_utils/nu_dig_ntp.c
         user/posix_ssh/ssh_hash.c
         user/posix_ssh/ssh_curve25519.c
@@ -3722,6 +3725,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_rlogind.c
         user/posix_net_utils/nu_netstat.c
         user/posix_net_utils/nu_fwctl.c
+        user/posix_net_utils/nu_wg.c
         user/posix_net_utils/nu_dig_ntp.c
         user/posix_ssh/ssh_hash.c
         user/posix_ssh/ssh_curve25519.c
@@ -3950,6 +3954,11 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/net_core_test.c
     )
     add_executable(
+        net_wg_test
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/net_wg_test.c
+    )
+    add_executable(
         net_model_test
         ${MICROS_NET_CORE_SOURCES}
         tests/host/net_model_test.c
@@ -4111,6 +4120,7 @@ if(MICROS_BUILD_HOST_TESTS)
             blk_control_test
             net_control_test
             net_core_test
+            net_wg_test
             net_model_test
             vfs_net_test
             perf_core_test
@@ -4199,6 +4209,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME net-control COMMAND net_control_test)
     add_test(NAME net-core COMMAND net_core_test)
+    add_test(NAME net-wg COMMAND net_wg_test)
     add_test(NAME net-model COMMAND net_model_test)
     add_test(NAME vfs-net COMMAND vfs_net_test)
     add_test(NAME perf-core COMMAND perf_core_test)
@@ -4267,6 +4278,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_control_test
         net_control_test
         net_core_test
+        net_wg_test
         net_model_test
         vfs_net_test
         perf_core_test
@@ -4332,6 +4344,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_control_test
         net_control_test
         net_core_test
+        net_wg_test
         net_model_test
         vfs_net_test
         perf_core_test
@@ -5014,6 +5027,7 @@ if(
                 user/posix_net_utils/nu_rlogind.c
                 user/posix_net_utils/nu_netstat.c
                 user/posix_net_utils/nu_fwctl.c
+                user/posix_net_utils/nu_wg.c
                 user/posix_net_utils/nu_dig_ntp.c
                 user/posix_ssh/ssh_hash.c
                 user/posix_ssh/ssh_curve25519.c
@@ -5318,6 +5332,7 @@ if(
                     --add-dir /etc/rc.d
                     --add-dir /etc/ssh
                     --add-dir /etc/ssl
+                    --add-dir /etc/wireguard
                     --add-dir /home
                     --add-dir /mnt
                     --add-dir /proc
@@ -5365,7 +5380,7 @@ if(
                     --add-hardlink "/lib/ld.so=/lib/crt0.elf"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
-                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl"
+                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
@@ -5375,6 +5390,7 @@ if(
                     --set-mode "/var/spool/cron/crontabs=1777"
                     --set-mode "/etc/shadow=0600"
                     --set-mode "/etc/sudoers=0440"
+                    --set-mode "/etc/wireguard=0700"
                     --set-mode "/etc/rc=0755"
                     --set-mode "/etc/rc.shutdown=0755"
                     --set-mode "/etc/rc.d/syslogd=0755"

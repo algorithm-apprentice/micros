@@ -47,6 +47,7 @@ static union {
     struct micros_net_route_snapshot routes;
     struct micros_net_fw_snapshot fw;
     struct micros_net_conntrack_snapshot ct;
+    struct micros_net_wg_snapshot wg;
     struct micros_net_config_req cfg;
     struct micros_perf_snapshot perf;
     struct micros_perf_sample_batch perf_batch;
@@ -331,6 +332,7 @@ static uint16_t match_proc_net_file(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "fw")) return MICROS_VFS_VIRT_PROC_NET_FW;
     if (bytes_eq_lit(comp, clen, "conntrack")) return MICROS_VFS_VIRT_PROC_NET_CONNTRACK;
     if (bytes_eq_lit(comp, clen, "ctl")) return MICROS_VFS_VIRT_PROC_NET_CTL;
+    if (bytes_eq_lit(comp, clen, "wg")) return MICROS_VFS_VIRT_PROC_NET_WG;
     return 0;
 }
 
@@ -967,6 +969,7 @@ bool vfs_virtual_canonicalize_path(
     case MICROS_VFS_VIRT_PROC_NET_FW: lit = "/proc/net/fw"; break;
     case MICROS_VFS_VIRT_PROC_NET_CONNTRACK: lit = "/proc/net/conntrack"; break;
     case MICROS_VFS_VIRT_PROC_NET_CTL: lit = "/proc/net/ctl"; break;
+    case MICROS_VFS_VIRT_PROC_NET_WG: lit = "/proc/net/wg"; break;
     case MICROS_VFS_VIRT_PROC_PERF_DIR: lit = "/proc/perf"; break;
     case MICROS_VFS_VIRT_PROC_PERF_STAT: lit = "/proc/perf/stat"; break;
     case MICROS_VFS_VIRT_PROC_PERF_SAMPLES: lit = "/proc/perf/samples"; break;
@@ -1069,7 +1072,7 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
                     || (file->special >= MICROS_VFS_VIRT_PROC_DIR
                         && file->special <= MICROS_VFS_VIRT_PROC_MEMINFO)
                     || (file->special >= MICROS_VFS_VIRT_PROC_SERVICES
-                        && file->special <= MICROS_VFS_VIRT_PROC_SYS_ASLR));
+                        && file->special <= MICROS_VFS_VIRT_PROC_NET_WG));
         } else if (
             file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR
             || file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
@@ -1375,8 +1378,175 @@ static const char *fw_iface_str(uint8_t iface)
     switch (iface) {
     case MICROS_NET_IFACE_ETH0: return "eth0";
     case MICROS_NET_IFACE_LO: return "lo";
+    case MICROS_NET_IFACE_WG0: return "wg0";
     default: return "any";
     }
+}
+
+static size_t append_b64_32(char *dst, size_t cap, size_t pos, const uint8_t in[32])
+{
+    static const char k_b64[64] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    for (size_t i = 0U; i < 30U; i += 3U) {
+        uint32_t v = ((uint32_t)in[i] << 16)
+            | ((uint32_t)in[i + 1U] << 8)
+            | (uint32_t)in[i + 2U];
+
+        if (pos < cap) dst[pos++] = k_b64[(v >> 18) & 63U];
+        if (pos < cap) dst[pos++] = k_b64[(v >> 12) & 63U];
+        if (pos < cap) dst[pos++] = k_b64[(v >> 6) & 63U];
+        if (pos < cap) dst[pos++] = k_b64[v & 63U];
+    }
+    uint32_t v = ((uint32_t)in[30] << 16) | ((uint32_t)in[31] << 8);
+
+    if (pos < cap) dst[pos++] = k_b64[(v >> 18) & 63U];
+    if (pos < cap) dst[pos++] = k_b64[(v >> 12) & 63U];
+    if (pos < cap) dst[pos++] = k_b64[(v >> 6) & 63U];
+    if (pos < cap) dst[pos++] = '=';
+    return pos;
+}
+
+static size_t format_proc_net_wg(
+    const struct micros_vfs_io *io,
+    char *buf,
+    size_t cap
+)
+{
+    size_t pos = 0U;
+    bool ok = false;
+
+    vfs_zero_bytes(&vfs_net_snap_scratch.wg, sizeof(vfs_net_snap_scratch.wg));
+    if (io != NULL && io->query_net_wg != NULL) {
+        ok = io->query_net_wg(io->context, &vfs_net_snap_scratch.wg);
+    }
+    const struct micros_net_wg_snapshot *wg = &vfs_net_snap_scratch.wg;
+
+    pos = append_str(buf, cap, pos, "wg0 ");
+    pos = append_str(
+        buf, cap, pos,
+        (ok && (wg->flags & MICROS_NET_WG_SNAP_LINK_UP) != 0U) ? "UP" : "DOWN"
+    );
+    pos = append_str(buf, cap, pos, " port=");
+    pos = append_u64(buf, cap, pos, ok ? wg->listen_port : 0U);
+    pos = append_str(buf, cap, pos, " mtu=");
+    pos = append_u64(buf, cap, pos, (ok && wg->mtu != 0U) ? wg->mtu : MICROS_NET_WG_MTU_DEFAULT);
+    pos = append_str(buf, cap, pos, " pub=");
+    if (ok && (wg->flags & MICROS_NET_WG_SNAP_HAS_PRIVKEY) != 0U) {
+        pos = append_b64_32(buf, cap, pos, wg->public_key);
+    } else {
+        pos = append_str(buf, cap, pos, "none");
+    }
+    pos = append_str(buf, cap, pos, " ipv4=");
+    pos = append_ipv4_be(buf, cap, pos, ok ? wg->ipv4_be : 0U);
+    pos = append_str(buf, cap, pos, " mask=");
+    pos = append_ipv4_be(buf, cap, pos, ok ? wg->netmask_be : 0U);
+    pos = append_str(buf, cap, pos, " ipv6=");
+    if (ok && !ipv6_is_all_zero(wg->ipv6)) {
+        pos = append_ipv6(buf, cap, pos, wg->ipv6);
+        pos = append_str(buf, cap, pos, "/");
+        pos = append_u64(buf, cap, pos, wg->ipv6_prefix_len != 0U ? wg->ipv6_prefix_len : 64U);
+    } else {
+        pos = append_str(buf, cap, pos, "-");
+    }
+    pos = append_str(buf, cap, pos, " peers=");
+    pos = append_u64(buf, cap, pos, ok ? wg->peer_count : 0U);
+    pos = append_str(buf, cap, pos, " rx_pkts=");
+    pos = append_u64(buf, cap, pos, ok ? wg->rx_packets : 0U);
+    pos = append_str(buf, cap, pos, " rx_bytes=");
+    pos = append_u64(buf, cap, pos, ok ? wg->rx_bytes : 0U);
+    pos = append_str(buf, cap, pos, " tx_pkts=");
+    pos = append_u64(buf, cap, pos, ok ? wg->tx_packets : 0U);
+    pos = append_str(buf, cap, pos, " tx_bytes=");
+    pos = append_u64(buf, cap, pos, ok ? wg->tx_bytes : 0U);
+    pos = append_str(buf, cap, pos, " rx_drops=");
+    pos = append_u64(buf, cap, pos, ok ? wg->rx_drops : 0U);
+    pos = append_str(buf, cap, pos, " handshakes=");
+    pos = append_u64(buf, cap, pos, ok ? wg->handshakes_ok : 0U);
+    pos = append_str(buf, cap, pos, " replay_drops=");
+    pos = append_u64(buf, cap, pos, ok ? wg->replay_drops : 0U);
+    pos = append_str(buf, cap, pos, " ckr_drops=");
+    pos = append_u64(buf, cap, pos, ok ? wg->ckr_drops : 0U);
+    pos = append_str(buf, cap, pos, "\n");
+    if (!ok) {
+        return pos;
+    }
+
+    uint8_t n = wg->peer_count <= MICROS_NET_WG_PEER_CAPACITY
+        ? wg->peer_count : MICROS_NET_WG_PEER_CAPACITY;
+
+    for (uint8_t i = 0U; i < n; ++i) {
+        const struct micros_net_wg_peer_info *p = &wg->peers[i];
+        size_t row_start = pos;
+
+        pos = append_str(buf, cap, pos, "peer ");
+        pos = append_b64_32(buf, cap, pos, p->public_key);
+        pos = append_str(buf, cap, pos, " endpoint=");
+        if (p->endpoint_family == 4U && p->endpoint_port != 0U) {
+            uint32_t ep4 = (uint32_t)p->endpoint_ip[0]
+                | ((uint32_t)p->endpoint_ip[1] << 8)
+                | ((uint32_t)p->endpoint_ip[2] << 16)
+                | ((uint32_t)p->endpoint_ip[3] << 24);
+
+            pos = append_ipv4_be(buf, cap, pos, ep4);
+            pos = append_str(buf, cap, pos, ":");
+            pos = append_u64(buf, cap, pos, p->endpoint_port);
+        } else if (p->endpoint_family == 6U && p->endpoint_port != 0U) {
+            pos = append_str(buf, cap, pos, "[");
+            pos = append_ipv6(buf, cap, pos, p->endpoint_ip);
+            pos = append_str(buf, cap, pos, "]:");
+            pos = append_u64(buf, cap, pos, p->endpoint_port);
+        } else {
+            pos = append_str(buf, cap, pos, "none");
+        }
+        pos = append_str(buf, cap, pos, " psk=");
+        pos = append_str(buf, cap, pos, p->has_psk != 0U ? "yes" : "no");
+        pos = append_str(buf, cap, pos, " session=");
+        pos = append_str(buf, cap, pos, p->has_session != 0U ? "up" : "none");
+        pos = append_str(buf, cap, pos, " keepalive=");
+        pos = append_u64(buf, cap, pos, p->keepalive_sec);
+        pos = append_str(buf, cap, pos, " handshake_ms=");
+        pos = append_u64(buf, cap, pos, p->latest_handshake_ms);
+        pos = append_str(buf, cap, pos, " rx_bytes=");
+        pos = append_u64(buf, cap, pos, p->rx_bytes);
+        pos = append_str(buf, cap, pos, " tx_bytes=");
+        pos = append_u64(buf, cap, pos, p->tx_bytes);
+        pos = append_str(buf, cap, pos, " rx_pkts=");
+        pos = append_u64(buf, cap, pos, p->rx_packets);
+        pos = append_str(buf, cap, pos, " tx_pkts=");
+        pos = append_u64(buf, cap, pos, p->tx_packets);
+        pos = append_str(buf, cap, pos, " allowed=");
+        uint8_t ac = p->allowed_count <= MICROS_NET_WG_ALLOWED_IPS_MAX
+            ? p->allowed_count : MICROS_NET_WG_ALLOWED_IPS_MAX;
+
+        if (ac == 0U) {
+            pos = append_str(buf, cap, pos, "none");
+        } else {
+            for (uint8_t j = 0U; j < ac; ++j) {
+                if (j > 0U) {
+                    pos = append_str(buf, cap, pos, ",");
+                }
+                if (p->allowed[j].family == 6U) {
+                    pos = append_ipv6(buf, cap, pos, p->allowed[j].ip);
+                } else {
+                    uint32_t a4 = (uint32_t)p->allowed[j].ip[0]
+                        | ((uint32_t)p->allowed[j].ip[1] << 8)
+                        | ((uint32_t)p->allowed[j].ip[2] << 16)
+                        | ((uint32_t)p->allowed[j].ip[3] << 24);
+
+                    pos = append_ipv4_be(buf, cap, pos, a4);
+                }
+                pos = append_str(buf, cap, pos, "/");
+                pos = append_u64(buf, cap, pos, p->allowed[j].prefix_len);
+            }
+        }
+        if (pos >= cap) {
+            pos = row_start;
+            break;
+        }
+        buf[pos++] = '\n';
+    }
+    return pos;
 }
 
 static size_t append_hex_u16_fixed4(char *dst, size_t cap, size_t pos, uint16_t val)
@@ -1927,6 +2097,9 @@ static size_t format_proc_net(
     size_t pos = 0U;
     bool has_net = false;
 
+    if (special == MICROS_VFS_VIRT_PROC_NET_WG) {
+        return format_proc_net_wg(io, buf, cap);
+    }
     if (special == MICROS_VFS_VIRT_PROC_NET_FW || special == MICROS_VFS_VIRT_PROC_NET_CONNTRACK) {
         return format_proc_net_fw_and_ct(special, io, buf, cap);
     }
@@ -1946,7 +2119,12 @@ static size_t format_proc_net(
                 size_t row_start = pos;
                 uint16_t rflags = (uint16_t)(r->flags & (MICROS_NET_RTF_UP | MICROS_NET_RTF_GATEWAY | MICROS_NET_RTF_HOST));
 
-                pos = append_str(buf, cap, pos, r->iface == MICROS_NET_IFACE_LO ? "lo " : "eth0 ");
+                pos = append_str(
+                    buf, cap, pos,
+                    r->iface == MICROS_NET_IFACE_LO
+                        ? "lo "
+                        : (r->iface == MICROS_NET_IFACE_WG0 ? "wg0 " : "eth0 ")
+                );
                 pos = append_ipv4_be(buf, cap, pos, r->dest_be);
                 pos = append_str(buf, cap, pos, " ");
                 pos = append_ipv4_be(buf, cap, pos, r->gateway_be);
@@ -2043,6 +2221,50 @@ static size_t format_proc_net(
                 pos = row_start;
             } else {
                 buf[pos++] = '\n';
+            }
+        }
+        if (io != NULL && io->query_net_wg != NULL) {
+            vfs_zero_bytes(&vfs_net_snap_scratch.wg, sizeof(vfs_net_snap_scratch.wg));
+            if (io->query_net_wg(io->context, &vfs_net_snap_scratch.wg)) {
+                const struct micros_net_wg_snapshot *wg = &vfs_net_snap_scratch.wg;
+                size_t row_start = pos;
+
+                pos = append_str(buf, cap, pos, "wg0 ");
+                pos = append_str(
+                    buf, cap, pos,
+                    (wg->flags & MICROS_NET_WG_SNAP_LINK_UP) != 0U ? "UP " : "DOWN "
+                );
+                pos = append_u64(buf, cap, pos, wg->mtu != 0U ? wg->mtu : MICROS_NET_WG_MTU_DEFAULT);
+                pos = append_str(buf, cap, pos, " 00:00:00:00:00:00 ");
+                pos = append_ipv4_be(buf, cap, pos, wg->ipv4_be);
+                pos = append_str(buf, cap, pos, " ");
+                pos = append_ipv4_be(buf, cap, pos, wg->netmask_be);
+                pos = append_str(buf, cap, pos, " 0.0.0.0 0.0.0.0 ");
+                if (!ipv6_is_all_zero(wg->ipv6)) {
+                    pos = append_ipv6(buf, cap, pos, wg->ipv6);
+                    pos = append_str(buf, cap, pos, "/");
+                    pos = append_u64(
+                        buf, cap, pos,
+                        wg->ipv6_prefix_len != 0U ? wg->ipv6_prefix_len : 64U
+                    );
+                } else {
+                    pos = append_str(buf, cap, pos, "-");
+                }
+                pos = append_str(buf, cap, pos, " - ");
+                pos = append_u64(buf, cap, pos, wg->rx_packets);
+                pos = append_str(buf, cap, pos, " ");
+                pos = append_u64(buf, cap, pos, wg->rx_bytes);
+                pos = append_str(buf, cap, pos, " ");
+                pos = append_u64(buf, cap, pos, wg->rx_drops);
+                pos = append_str(buf, cap, pos, " ");
+                pos = append_u64(buf, cap, pos, wg->tx_packets);
+                pos = append_str(buf, cap, pos, " ");
+                pos = append_u64(buf, cap, pos, wg->tx_bytes);
+                if (pos >= cap) {
+                    pos = row_start;
+                } else {
+                    buf[pos++] = '\n';
+                }
             }
         }
         return pos;
@@ -2522,6 +2744,7 @@ static size_t format_virtual_file(
         || special == MICROS_VFS_VIRT_PROC_NET_ROUTE
         || special == MICROS_VFS_VIRT_PROC_NET_FW
         || special == MICROS_VFS_VIRT_PROC_NET_CONNTRACK
+        || special == MICROS_VFS_VIRT_PROC_NET_WG
     ) {
         return format_proc_net(special, io, buf, cap);
     }
@@ -3327,6 +3550,7 @@ static bool get_virtual_dirent(
         {"route", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001d)},
         {"tcp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001a)},
         {"udp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001b)},
+        {"wg", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002a)},
     };
 
     if (file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR) {
@@ -3795,15 +4019,30 @@ static enum micros_vfs_core_error handle_proc_net_ctl_write(
         return MICROS_VFS_CORE_OK;
     }
     if (!vfs_net_ctl_parse(cmd_buf, (size_t)request->count, &vfs_net_snap_scratch.cfg)) {
+        for (volatile size_t zi = 0U; zi < sizeof(cmd_buf); ++zi) {
+            ((volatile uint8_t *)cmd_buf)[zi] = 0U;
+        }
+        for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
+            ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
+        }
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
+    for (volatile size_t zi = 0U; zi < sizeof(cmd_buf); ++zi) {
+        ((volatile uint8_t *)cmd_buf)[zi] = 0U;
+    }
     if (io->net_config == NULL) {
+        for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
+            ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
+        }
         vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
         return MICROS_VFS_CORE_OK;
     }
     enum micros_vfs_result nr = io->net_config(io->context, &vfs_net_snap_scratch.cfg, NULL);
 
+    for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
+        ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
+    }
     vfs_prepare_result(request, nr, action);
     if (nr == MICROS_VFS_RESULT_OK) {
         action->transferred_count = request->count;

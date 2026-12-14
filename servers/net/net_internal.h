@@ -127,6 +127,7 @@ bool net_ipv6_is_linklocal(const uint8_t ip[16]);
 bool net_ipv6_is_multicast(const uint8_t ip[16]);
 bool net_ipv4_is_loopback(uint32_t ip_be);
 bool net_ipv4_is_local(const struct micros_net_state *state, uint32_t ip_be);
+uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint32_t dst_be);
 bool net_ipv6_is_local(const struct micros_net_state *state, const uint8_t ip[16]);
 void net_make_v4mapped(uint32_t ip_be, uint8_t out[16]);
 uint32_t net_extract_v4mapped(const uint8_t ip[16]);
@@ -421,6 +422,10 @@ void net_dhcp_tick(
 /* Dynamic L3 Routing, Interface & ARP control (net_route.c) */
 void net_route_init(struct micros_net_state *state);
 void net_route_sync_system(struct micros_net_state *state);
+uint8_t net_route_peek_iface_v4(
+    const struct micros_net_state *state,
+    uint32_t dst_be
+);
 bool net_route_lookup_v4(
     struct micros_net_state *state,
     uint32_t dst_be,
@@ -474,6 +479,37 @@ bool net_fw_check_v6(
 );
 enum micros_vfs_result net_cfg_fw_dispatch(
     struct micros_net_state *state,
+    const struct micros_net_config_req *req,
+    uint32_t *val_out
+);
+
+/* WireGuard L3 VPN tunnel (wg0) */
+void net_wg_init(struct micros_net_state *state);
+bool net_wg_is_v6_routed(const struct micros_net_state *state, const uint8_t dst[16]);
+bool net_wg_tx_packet(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    const uint8_t *ip_pkt,
+    size_t len,
+    bool is_v6
+);
+bool net_wg_rx_udp(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint8_t src_family,
+    const uint8_t src_ip[16],
+    uint16_t src_port,
+    const uint8_t *payload,
+    size_t len
+);
+void net_wg_tick(
+    struct micros_net_state *state,
+    const struct micros_net_io *io
+);
+uint64_t net_wg_next_timeout_ms(const struct micros_net_state *state);
+enum micros_vfs_result net_cfg_wg_dispatch(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
     const struct micros_net_config_req *req,
     uint32_t *val_out
 );

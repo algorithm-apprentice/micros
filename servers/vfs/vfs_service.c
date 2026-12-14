@@ -791,6 +791,16 @@ static bool query_net_conntrack(
         && out->count <= MICROS_NET_CONNTRACK_CAPACITY;
 }
 
+static bool query_net_wg(
+    void *context,
+    struct micros_net_wg_snapshot *out
+)
+{
+    return query_net_subinfo(context, MICROS_NET_INFO_SUBKIND_WG, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->peer_count <= MICROS_NET_WG_PEER_CAPACITY;
+}
+
 static enum micros_vfs_result net_config(
     void *context,
     const struct micros_net_config_req *req,
@@ -1204,6 +1214,7 @@ void micros_service_main(void)
         .query_net_routes = query_net_routes,
         .query_net_fw = query_net_fw,
         .query_net_conntrack = query_net_conntrack,
+        .query_net_wg = query_net_wg,
         .net_config = net_config,
         .query_perf_snapshot = query_perf_snapshot,
         .perf_control = perf_control,

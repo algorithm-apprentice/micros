@@ -16,6 +16,10 @@ AF_UNIX SOCK_DGRAM socketpair (zero host ports, zero flakiness) and implements:
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import os
 import selectors
 import socket
 import struct
@@ -28,6 +32,20 @@ LEASE_IPV4 = bytes((10, 0, 2, 16))
 SUBNET_MASK = bytes((255, 255, 255, 0))
 PEER_IPV6 = socket.inet_pton(socket.AF_INET6, "fd00::2")
 PEER_LL6 = socket.inet_pton(socket.AF_INET6, "fe80::5054:ff:feaa:bb01")
+
+WG_TUNNEL_SENTINEL = b"WG0_TN"
+WG_PORT = 51820
+WG_PEER_IPV4 = bytes((10, 200, 0, 1))
+WG_PEER_IPV6 = socket.inet_pton(socket.AF_INET6, "fd10:200::1")
+WG_PEER_PRIV = bytes.fromhex(
+    "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb"
+)
+WG_PEER_PUB = bytes.fromhex(
+    "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
+)
+WG_PEER_PUB_B64 = base64.b64encode(WG_PEER_PUB).decode("ascii")
+WG_DEFAULT_PSK = bytes((0x5A,)) * 32
+WG_DEFAULT_PSK_B64 = base64.b64encode(WG_DEFAULT_PSK).decode("ascii")
 
 ETH_ARP = 0x0806
 ETH_IPV4 = 0x0800
@@ -69,6 +87,289 @@ def encode_dns_name(name: str) -> bytes:
     return bytes(out)
 
 
+_WG_CONSTRUCTION = b"Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s"
+_WG_IDENTIFIER = b"WireGuard v1 zx2c4 Jason@zx2c4.com"
+_WG_LABEL_MAC1 = b"mac1----"
+_P25519 = (1 << 255) - 19
+_P1305 = (1 << 130) - 5
+
+
+def _wg_blake2s(data: bytes, digest_size: int = 32, key: bytes = b"") -> bytes:
+    return hashlib.blake2s(data, digest_size=digest_size, key=key).digest()
+
+
+def _wg_hmac(key: bytes, msg: bytes) -> bytes:
+    return hmac.new(key, msg, hashlib.blake2s).digest()
+
+
+def _wg_kdf1(key: bytes, inp: bytes) -> bytes:
+    prk = _wg_hmac(key, inp)
+    return _wg_hmac(prk, b"\x01")
+
+
+def _wg_kdf2(key: bytes, inp: bytes) -> tuple[bytes, bytes]:
+    prk = _wg_hmac(key, inp)
+    t1 = _wg_hmac(prk, b"\x01")
+    t2 = _wg_hmac(prk, t1 + b"\x02")
+    return t1, t2
+
+
+def _wg_kdf3(key: bytes, inp: bytes) -> tuple[bytes, bytes, bytes]:
+    prk = _wg_hmac(key, inp)
+    t1 = _wg_hmac(prk, b"\x01")
+    t2 = _wg_hmac(prk, t1 + b"\x02")
+    t3 = _wg_hmac(prk, t2 + b"\x03")
+    return t1, t2, t3
+
+
+def _wg_x25519(scalar: bytes, point: bytes) -> bytes:
+    k_b = bytearray(scalar)
+    k_b[0] &= 248
+    k_b[31] &= 127
+    k_b[31] |= 64
+    k = int.from_bytes(k_b, "little")
+    u_b = bytearray(point)
+    u_b[31] &= 127
+    u = int.from_bytes(u_b, "little") % _P25519
+    x_1 = u
+    x_2, z_2 = 1, 0
+    x_3, z_3 = u, 1
+    swap = 0
+    for t in range(254, -1, -1):
+        k_t = (k >> t) & 1
+        swap ^= k_t
+        if swap:
+            x_2, x_3 = x_3, x_2
+            z_2, z_3 = z_3, z_2
+        swap = k_t
+        A = (x_2 + z_2) % _P25519
+        AA = (A * A) % _P25519
+        B = (x_2 - z_2) % _P25519
+        BB = (B * B) % _P25519
+        E = (AA - BB) % _P25519
+        C = (x_3 + z_3) % _P25519
+        D = (x_3 - z_3) % _P25519
+        DA = (D * A) % _P25519
+        CB = (C * B) % _P25519
+        x_3 = pow(DA + CB, 2, _P25519)
+        z_3 = (x_1 * pow(DA - CB, 2, _P25519)) % _P25519
+        x_2 = (AA * BB) % _P25519
+        z_2 = (E * (AA + 121665 * E)) % _P25519
+    if swap:
+        x_2, x_3 = x_3, x_2
+        z_2, z_3 = z_3, z_2
+    res = (x_2 * pow(z_2, _P25519 - 2, _P25519)) % _P25519
+    return res.to_bytes(32, "little")
+
+
+def _rotl32(v: int, n: int) -> int:
+    return ((v << n) | (v >> (32 - n))) & 0xFFFFFFFF
+
+
+def _chacha20_block(key: bytes, counter: int, wg_nonce: int) -> bytes:
+    st = list(
+        struct.unpack("<4I", b"expand 32-byte k")
+        + struct.unpack("<8I", key)
+        + (counter & 0xFFFFFFFF, 0, wg_nonce & 0xFFFFFFFF, (wg_nonce >> 32) & 0xFFFFFFFF)
+    )
+    x = list(st)
+    for _ in range(10):
+        for a, b, c, d in (
+            (0, 4, 8, 12),
+            (1, 5, 9, 13),
+            (2, 6, 10, 14),
+            (3, 7, 11, 15),
+            (0, 5, 10, 15),
+            (1, 6, 11, 12),
+            (2, 7, 8, 13),
+            (3, 4, 9, 14),
+        ):
+            x[a] = (x[a] + x[b]) & 0xFFFFFFFF
+            x[d] = _rotl32(x[d] ^ x[a], 16)
+            x[c] = (x[c] + x[d]) & 0xFFFFFFFF
+            x[b] = _rotl32(x[b] ^ x[c], 12)
+            x[a] = (x[a] + x[b]) & 0xFFFFFFFF
+            x[d] = _rotl32(x[d] ^ x[a], 8)
+            x[c] = (x[c] + x[d]) & 0xFFFFFFFF
+            x[b] = _rotl32(x[b] ^ x[c], 7)
+    return struct.pack("<16I", *((x[i] + st[i]) & 0xFFFFFFFF for i in range(16)))
+
+
+def _chacha20_xor(key: bytes, wg_nonce: int, data: bytes) -> bytes:
+    out = bytearray(len(data))
+    ctr = 1
+    for off in range(0, len(data), 64):
+        ks = _chacha20_block(key, ctr, wg_nonce)
+        ctr += 1
+        chunk = data[off : off + 64]
+        for i, b in enumerate(chunk):
+            out[off + i] = b ^ ks[i]
+    return bytes(out)
+
+
+def _poly1305_mac(otk: bytes, msg: bytes) -> bytes:
+    r = int.from_bytes(otk[:16], "little") & 0x0FFFFFFC0FFFFFFC0FFFFFFC0FFFFFFF
+    s = int.from_bytes(otk[16:32], "little")
+    acc = 0
+    for off in range(0, len(msg), 16):
+        blk = msg[off : off + 16]
+        n = int.from_bytes(blk + b"\x01", "little")
+        acc = ((acc + n) * r) % _P1305
+    return ((acc + s) & ((1 << 128) - 1)).to_bytes(16, "little")
+
+
+def _wg_aead_tag(key: bytes, counter: int, aad: bytes, ct: bytes) -> bytes:
+    otk = _chacha20_block(key, 0, counter)[:32]
+    pad1 = b"\x00" * ((16 - (len(aad) % 16)) % 16)
+    pad2 = b"\x00" * ((16 - (len(ct) % 16)) % 16)
+    mac_data = aad + pad1 + ct + pad2 + struct.pack("<QQ", len(aad), len(ct))
+    return _poly1305_mac(otk, mac_data)
+
+
+def _wg_aead_seal(key: bytes, counter: int, aad: bytes, pt: bytes) -> bytes:
+    ct = _chacha20_xor(key, counter, pt) if pt else b""
+    return ct + _wg_aead_tag(key, counter, aad, ct)
+
+
+def _wg_aead_open(key: bytes, counter: int, aad: bytes, ct_tag: bytes) -> bytes | None:
+    if len(ct_tag) < 16:
+        return None
+    ct, tag = ct_tag[:-16], ct_tag[-16:]
+    if not hmac.compare_digest(_wg_aead_tag(key, counter, aad, ct), tag):
+        return None
+    return _chacha20_xor(key, counter, ct) if ct else b""
+
+
+def _wg_mac1(pub: bytes, prefix: bytes) -> bytes:
+    mac_key = _wg_blake2s(_WG_LABEL_MAC1 + pub, 32)
+    return _wg_blake2s(prefix, 16, mac_key)
+
+
+class _WireGuardResponder:
+    """Independent pure-Python WireGuard Noise_IKpsk2 responder for QEMU E2E tests."""
+
+    def __init__(self, psk: bytes = WG_DEFAULT_PSK) -> None:
+        self.priv = WG_PEER_PRIV
+        self.pub = WG_PEER_PUB
+        self.psk = psk
+        self.next_idx = 0x70000001
+        self.sessions: dict[int, dict] = {}
+        self.last_tai64n: dict[bytes, bytes] = {}
+        self.active_sid: int | None = None
+        self.last_tx_wire: bytes | None = None
+
+    def handle_initiation(
+        self, src_mac: bytes, src_ip: bytes, sport: int, msg: bytes
+    ) -> bytes | None:
+        if len(msg) != 148 or msg[0] != 1 or msg[1:4] != b"\x00\x00\x00":
+            return None
+        if not hmac.compare_digest(_wg_mac1(self.pub, msg[:116]), msg[116:132]):
+            return None
+        sender_idx = struct.unpack("<I", msg[4:8])[0]
+        ephem_i = msg[8:40]
+
+        ck = _wg_blake2s(_WG_CONSTRUCTION, 32)
+        h = _wg_blake2s(ck + _WG_IDENTIFIER, 32)
+        h = _wg_blake2s(h + self.pub, 32)
+        ck = _wg_kdf1(ck, ephem_i)
+        h = _wg_blake2s(h + ephem_i, 32)
+
+        dh = _wg_x25519(self.priv, ephem_i)
+        if dh == b"\x00" * 32:
+            return None
+        ck, k = _wg_kdf2(ck, dh)
+        init_pub = _wg_aead_open(k, 0, h, msg[40:88])
+        if init_pub is None or init_pub == b"\x00" * 32:
+            return None
+        h = _wg_blake2s(h + msg[40:88], 32)
+
+        ss = _wg_x25519(self.priv, init_pub)
+        if ss == b"\x00" * 32:
+            return None
+        ck, k = _wg_kdf2(ck, ss)
+        tai = _wg_aead_open(k, 0, h, msg[88:116])
+        if tai is None or len(tai) != 12:
+            return None
+        h = _wg_blake2s(h + msg[88:116], 32)
+
+        prev_tai = self.last_tai64n.get(init_pub)
+        if prev_tai is not None and tai <= prev_tai:
+            return None
+        self.last_tai64n[init_pub] = tai
+
+        ephem_r_priv = os.urandom(32)
+        ephem_r_pub = _wg_x25519(ephem_r_priv, bytes((9,)) + b"\x00" * 31)
+        local_idx = self.next_idx
+        self.next_idx = (self.next_idx + 1) & 0xFFFFFFFF
+
+        ck = _wg_kdf1(ck, ephem_r_pub)
+        h = _wg_blake2s(h + ephem_r_pub, 32)
+        ck = _wg_kdf1(ck, _wg_x25519(ephem_r_priv, ephem_i))
+        ck = _wg_kdf1(ck, _wg_x25519(ephem_r_priv, init_pub))
+        ck, tau, k = _wg_kdf3(ck, self.psk)
+        h = _wg_blake2s(h + tau, 32)
+        enc_empty = _wg_aead_seal(k, 0, h, b"")
+        h = _wg_blake2s(h + enc_empty, 32)
+
+        resp_prefix = (
+            b"\x02\x00\x00\x00"
+            + struct.pack("<II", local_idx, sender_idx)
+            + ephem_r_pub
+            + enc_empty
+        )
+        mac1 = _wg_mac1(init_pub, resp_prefix)
+        resp = resp_prefix + mac1 + b"\x00" * 16
+
+        t_init_send, t_init_recv = _wg_kdf2(ck, b"")
+        self.sessions[local_idx] = {
+            "remote_idx": sender_idx,
+            "send_key": t_init_recv,
+            "recv_key": t_init_send,
+            "send_ctr": 0,
+            "src_mac": src_mac,
+            "src_ip": src_ip,
+            "sport": sport,
+        }
+        self.active_sid = local_idx
+        return resp
+
+    def handle_transport(
+        self, src_mac: bytes, src_ip: bytes, sport: int, msg: bytes
+    ) -> bytes | None:
+        if len(msg) < 32 or msg[0] != 4 or msg[1:4] != b"\x00\x00\x00":
+            return None
+        recv_idx, ctr = struct.unpack("<IQ", msg[4:16])
+        s = self.sessions.get(recv_idx)
+        if s is None:
+            return None
+        pt = _wg_aead_open(s["recv_key"], ctr, b"", msg[16:])
+        if pt is None:
+            return None
+        s["src_mac"] = src_mac
+        s["src_ip"] = src_ip
+        s["sport"] = sport
+        self.active_sid = recv_idx
+        return pt
+
+    def encrypt_packet(self, inner_pkt: bytes) -> tuple[bytes, bytes, int, bytes] | None:
+        if self.active_sid is None:
+            return None
+        s = self.sessions.get(self.active_sid)
+        if s is None:
+            return None
+        padded_len = (len(inner_pkt) + 15) & ~15
+        padded = inner_pkt + b"\x00" * (padded_len - len(inner_pkt))
+        ctr = s["send_ctr"]
+        s["send_ctr"] += 1
+        wire = (
+            b"\x04\x00\x00\x00"
+            + struct.pack("<IQ", s["remote_idx"], ctr)
+            + _wg_aead_seal(s["send_key"], ctr, b"", padded)
+        )
+        self.last_tx_wire = wire
+        return s["src_mac"], s["src_ip"], s["sport"], wire
+
+
 class VirtioNetPeer:
     def __init__(self) -> None:
         self._peer_sock, self._qemu_sock = socket.socketpair(
@@ -79,6 +380,7 @@ class VirtioNetPeer:
         self._thread: threading.Thread | None = None
         self._tcp: dict[tuple, dict] = {}
         self._client_tcp: dict[tuple, dict] = {}
+        self._wg = _WireGuardResponder()
         self._next_iss = 0x30405060
         self._next_cli_port = 55000
         self.stats = {
@@ -95,6 +397,9 @@ class VirtioNetPeer:
             "icmp6_replies": 0,
             "udp6_echoes": 0,
             "tcp6_accepts": 0,
+            "wg_handshakes": 0,
+            "wg_rx_packets": 0,
+            "wg_tx_packets": 0,
         }
 
     @property
@@ -149,7 +454,14 @@ class VirtioNetPeer:
         )
         csum = rfc1071_checksum(bytes(hdr))
         struct.pack_into("!H", hdr, 10, csum)
-        self._send_eth(dst_mac, ETH_IPV4, bytes(hdr) + payload)
+        pkt = bytes(hdr) + payload
+        if dst_mac == WG_TUNNEL_SENTINEL:
+            enc = self._wg.encrypt_packet(pkt)
+            if enc is not None:
+                self._send_udp4(enc[0], PEER_IPV4, enc[1], WG_PORT, enc[2], enc[3])
+                self.stats["wg_tx_packets"] += 1
+            return
+        self._send_eth(dst_mac, ETH_IPV4, pkt)
 
     def _send_ipv6(
         self,
@@ -169,7 +481,14 @@ class VirtioNetPeer:
             src_ip,
             dst_ip,
         )
-        self._send_eth(dst_mac, ETH_IPV6, hdr + payload)
+        pkt = hdr + payload
+        if dst_mac == WG_TUNNEL_SENTINEL:
+            enc = self._wg.encrypt_packet(pkt)
+            if enc is not None:
+                self._send_udp4(enc[0], PEER_IPV4, enc[1], WG_PORT, enc[2], enc[3])
+                self.stats["wg_tx_packets"] += 1
+            return
+        self._send_eth(dst_mac, ETH_IPV6, pkt)
 
     def _send_udp4(
         self,
@@ -790,6 +1109,28 @@ class VirtioNetPeer:
                 conn["snd_nxt"] = (conn["snd_nxt"] + 1) & 0xFFFFFFFF
             self._tcp.pop(key, None)
 
+    def _handle_wg(
+        self, src_mac: bytes, src_ip: bytes, sport: int, payload: bytes
+    ) -> None:
+        if len(payload) < 4:
+            return
+        mtype = payload[0]
+        if mtype == 1:
+            resp = self._wg.handle_initiation(src_mac, src_ip, sport, payload)
+            if resp is not None:
+                self._send_udp4(src_mac, PEER_IPV4, src_ip, WG_PORT, sport, resp)
+                self.stats["wg_handshakes"] += 1
+        elif mtype == 4:
+            inner = self._wg.handle_transport(src_mac, src_ip, sport, payload)
+            if inner is None or len(inner) == 0:
+                return
+            self.stats["wg_rx_packets"] += 1
+            ver = inner[0] >> 4
+            if ver == 4 and len(inner) >= 20:
+                self._handle_ipv4(WG_TUNNEL_SENTINEL, inner)
+            elif ver == 6 and len(inner) >= 40:
+                self._handle_ipv6(WG_TUNNEL_SENTINEL, inner)
+
     def _handle_ipv4(self, src_mac: bytes, packet: bytes) -> None:
         if len(packet) < 20:
             return
@@ -809,18 +1150,34 @@ class VirtioNetPeer:
             if ulen < 8 or ulen > len(payload):
                 return
             upayload = payload[8:ulen]
-            if dport == 67:
+            if dport == 67 and src_mac != WG_TUNNEL_SENTINEL:
                 self._handle_dhcp(src_mac, upayload)
+            elif dst_ip == PEER_IPV4 and dport == WG_PORT and src_mac != WG_TUNNEL_SENTINEL:
+                self._handle_wg(src_mac, src_ip, sport, upayload)
             elif dst_ip == DNS_IPV4 and dport == 53:
                 self._handle_dns(src_mac, src_ip, sport, upayload)
             elif dst_ip == PEER_IPV4 and dport == 123:
                 self._handle_ntp(src_mac, src_ip, sport, upayload)
-            elif dst_ip == PEER_IPV4 and dport == 7777:
+            elif dst_ip in (PEER_IPV4, WG_PEER_IPV4) and dport == 7777:
                 self._send_udp4(
-                    src_mac, PEER_IPV4, src_ip, 7777, sport, b"udp4:" + upayload
+                    src_mac, dst_ip, src_ip, 7777, sport, b"udp4:" + upayload
                 )
                 self.stats["udp4_echoes"] += 1
-        elif proto == 1 and dst_ip in (PEER_IPV4, DNS_IPV4) and len(payload) >= 8:
+            elif dst_ip == WG_PEER_IPV4 and dport == 7779 and src_mac == WG_TUNNEL_SENTINEL:
+                # Security probe (FIFO-ordered, zero-race): replay a prior valid Type 4 frame,
+                # inject an encrypted CKR-spoofed inner IPv4 packet, then send the final ack.
+                if self._wg.last_tx_wire is not None and self._wg.active_sid is not None:
+                    s = self._wg.sessions[self._wg.active_sid]
+                    self._send_udp4(
+                        s["src_mac"], PEER_IPV4, s["src_ip"], WG_PORT, s["sport"], self._wg.last_tx_wire
+                    )
+                spoof_icmp = bytearray(b"\x08\x00\x00\x00\x11\x22\x00\x01")
+                struct.pack_into("!H", spoof_icmp, 2, rfc1071_checksum(bytes(spoof_icmp)))
+                self._send_ipv4(
+                    WG_TUNNEL_SENTINEL, bytes((192, 168, 99, 99)), src_ip, 1, bytes(spoof_icmp)
+                )
+                self._send_udp4(src_mac, WG_PEER_IPV4, src_ip, 7779, sport, b"wg-sec-ok\n")
+        elif proto == 1 and dst_ip in (PEER_IPV4, DNS_IPV4, WG_PEER_IPV4) and len(payload) >= 8:
             if payload[0] == 8 and payload[1] == 0:
                 reply = bytearray(payload)
                 reply[0] = 0
@@ -830,7 +1187,7 @@ class VirtioNetPeer:
                 struct.pack_into("!H", reply, 2, csum)
                 self._send_ipv4(src_mac, dst_ip, src_ip, 1, bytes(reply))
                 self.stats["icmp4_replies"] += 1
-        elif proto == 6 and dst_ip == PEER_IPV4:
+        elif proto == 6 and dst_ip in (PEER_IPV4, WG_PEER_IPV4):
             self._handle_tcp(4, src_mac, src_ip, dst_ip, payload)
 
     def _handle_ipv6(self, src_mac: bytes, packet: bytes) -> None:
@@ -846,7 +1203,7 @@ class VirtioNetPeer:
 
         if next_hdr == 58 and len(payload) >= 8:
             itype = payload[0]
-            if itype == 135 and len(payload) >= 24:
+            if itype == 135 and len(payload) >= 24 and src_mac != WG_TUNNEL_SENTINEL:
                 target = payload[8:24]
                 if target in (PEER_IPV6, PEER_LL6):
                     na = bytearray(
@@ -856,24 +1213,24 @@ class VirtioNetPeer:
                     struct.pack_into("!H", na, 2, csum)
                     self._send_ipv6(src_mac, target, src_ip, 58, bytes(na), hop_limit=255)
                     self.stats["ndp_replies"] += 1
-            elif itype == 128 and payload[1] == 0 and dst_ip == PEER_IPV6:
+            elif itype == 128 and payload[1] == 0 and dst_ip in (PEER_IPV6, WG_PEER_IPV6):
                 reply = bytearray(payload)
                 reply[0] = 129
                 reply[2] = 0
                 reply[3] = 0
-                csum = ipv6_l4_checksum(PEER_IPV6, src_ip, 58, bytes(reply))
+                csum = ipv6_l4_checksum(dst_ip, src_ip, 58, bytes(reply))
                 struct.pack_into("!H", reply, 2, csum)
-                self._send_ipv6(src_mac, PEER_IPV6, src_ip, 58, bytes(reply))
+                self._send_ipv6(src_mac, dst_ip, src_ip, 58, bytes(reply))
                 self.stats["icmp6_replies"] += 1
-        elif next_hdr == 17 and dst_ip == PEER_IPV6 and len(payload) >= 8:
+        elif next_hdr == 17 and dst_ip in (PEER_IPV6, WG_PEER_IPV6) and len(payload) >= 8:
             sport, dport, ulen, _ = struct.unpack("!HHHH", payload[:8])
             if ulen >= 8 and ulen <= len(payload) and dport == 7778:
                 upayload = payload[8:ulen]
                 self._send_udp6(
-                    src_mac, PEER_IPV6, src_ip, 7778, sport, b"udp6:" + upayload
+                    src_mac, dst_ip, src_ip, 7778, sport, b"udp6:" + upayload
                 )
                 self.stats["udp6_echoes"] += 1
-        elif next_hdr == 6 and dst_ip == PEER_IPV6:
+        elif next_hdr == 6 and dst_ip in (PEER_IPV6, WG_PEER_IPV6):
             self._handle_tcp(6, src_mac, src_ip, dst_ip, payload)
 
     def handle_frame(self, frame: bytes) -> None:

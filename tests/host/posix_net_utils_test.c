@@ -1718,6 +1718,140 @@ static int test_stage_n5_fwctl_and_net_ctl(const char *dir)
     return 0;
 }
 
+static int test_stage_n9_wg_cli(const char *dir)
+{
+    char pnet[256], fwg[300], fctl[300], fconf[300], fkey[300];
+    char out[4096], ctl_got[512];
+
+    snprintf(pnet, sizeof(pnet), "%s/pnet_wg", dir);
+    CHECK(mkdir(pnet, 0755) == 0);
+    snprintf(fwg, sizeof(fwg), "%s/wg", pnet);
+    snprintf(fctl, sizeof(fctl), "%s/ctl", pnet);
+    snprintf(fconf, sizeof(fconf), "%s/wg0.conf", dir);
+    snprintf(fkey, sizeof(fkey), "%s/priv.key", dir);
+
+    const char *orig_root = nu_proc_net_root;
+
+    nu_proc_net_root = pnet;
+
+    /* 1. wg genkey, genpsk, and deterministic RFC 7748 wg pubkey */
+    {
+        char *av_gk[] = {"wg", "genkey", NULL};
+        CHECK(run_applet_io(nu_cmd_wg, 2, av_gk, NULL, out, sizeof(out)) == 0);
+        CHECK(strlen(out) == 45U && out[43] == '=' && out[44] == '\n');
+
+        char *av_gp[] = {"wg", "genpsk", NULL};
+        CHECK(run_applet_io(nu_cmd_wg, 2, av_gp, NULL, out, sizeof(out)) == 0);
+        CHECK(strlen(out) == 45U && out[43] == '=' && out[44] == '\n');
+
+        char *av_pk[] = {"wg", "pubkey", NULL};
+        CHECK(run_applet_io(nu_cmd_wg, 2, av_pk, "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=\n", out, sizeof(out)) == 0);
+        CHECK(strcmp(out, "hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=\n") == 0);
+
+        CHECK(run_applet_io(nu_cmd_wg, 2, av_pk, "badkey\n", out, sizeof(out)) == 1);
+    }
+
+    /* 2. wg show renders /proc/net/wg cleanly */
+    {
+        CHECK(write_text_file(
+            fwg,
+            "wg0 UP port=51820 mtu=1420 pub=hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo= "
+            "ipv4=10.200.0.2 mask=255.255.255.0 ipv6=fd10:200::2/64 peers=1 rx_pkts=4 rx_bytes=320 "
+            "tx_pkts=5 tx_bytes=400 rx_drops=0 handshakes=1 replay_drops=0 ckr_drops=0\n"
+            "peer 3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08= endpoint=10.0.2.2:51820 psk=yes "
+            "session=up keepalive=25 handshake_ms=1234 rx_bytes=320 tx_bytes=400 rx_pkts=4 tx_pkts=5 "
+            "allowed=10.200.0.0/24,fd10:200::/64\n"
+        ));
+        char *av_sh[] = {"wg", "show", "wg0", NULL};
+        CHECK(run_applet_io(nu_cmd_wg, 3, av_sh, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "interface: wg0") != NULL);
+        CHECK(strstr(out, "public key: hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=") != NULL);
+        CHECK(strstr(out, "preshared key: (hidden)") != NULL);
+        CHECK(strstr(out, "endpoint: 10.0.2.2:51820") != NULL);
+        CHECK(strstr(out, "latest handshake: 1234 ms (active)") != NULL);
+        CHECK(strstr(out, "persistent keepalive: every 25 seconds") != NULL);
+    }
+
+    /* 3. wg set & wg setconf emit valid /proc/net/ctl commands */
+    {
+        CHECK(write_text_file(fkey, "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=\n"));
+        char *av_sp[] = {"wg", "set", "wg0", "listen-port", "51821", NULL};
+        CHECK(run_applet_io(nu_cmd_wg, 5, av_sp, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "wg iface port 51821\n") == 0);
+
+        char *av_sk[] = {"wg", "set", "wg0", "private-key", fkey, NULL};
+        CHECK(run_applet_io(nu_cmd_wg, 5, av_sk, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "wg iface privkey dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=\n") == 0);
+
+        CHECK(write_text_file(
+            fconf,
+            "[Interface]\n"
+            "PrivateKey = dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=\n"
+            "ListenPort = 51820\n"
+            "Address = 10.200.0.2/24, fd10:200::2/64\n"
+            "MTU = 1420\n\n"
+            "[Peer]\n"
+            "PublicKey = 3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=\n"
+            "PresharedKey = WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=\n"
+            "Endpoint = 10.0.2.2:51820\n"
+            "AllowedIPs = 10.200.0.0/24, fd10:200::/64\n"
+            "PersistentKeepalive = 25\n"
+        ));
+        char *av_sc[] = {"wg", "setconf", "wg0", fconf, NULL};
+        CHECK(run_applet_io(nu_cmd_wg, 4, av_sc, NULL, out, sizeof(out)) == 0);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
+              && strcmp(ctl_got, "iface wg0 up\n") == 0);
+
+        /* Review regression F2: overlong 200-char endpoint + keepalive must not overflow stack */
+        char long_ep[210];
+
+        memset(long_ep, 'a', 200U);
+        long_ep[200] = '\0';
+        char *av_ovf[] = {
+            "wg", "set", "wg0", "peer", "3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=",
+            "endpoint", long_ep, "persistent-keepalive", "25", NULL
+        };
+        CHECK(run_applet_io(nu_cmd_wg, 9, av_ovf, NULL, out, sizeof(out)) == 2);
+
+        /* Review regression F9: bad preshared-key path fails BEFORE writing peer to /proc/net/ctl */
+        CHECK(write_text_file(fctl, "SENTINEL\n"));
+        char *av_bpsk[] = {
+            "wg", "set", "wg0", "peer", "3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=",
+            "preshared-key", "/nonexistent/micros_wg_psk.key", NULL
+        };
+        CHECK(run_applet_io(nu_cmd_wg, 7, av_bpsk, NULL, out, sizeof(out)) == 1);
+        CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got)) && strcmp(ctl_got, "SENTINEL\n") == 0);
+
+        /* Review regression F9: overlong config line & AllowedIPs field overflow rejected (no silent truncation) */
+        char big_line[300];
+
+        memset(big_line, 'x', 280U);
+        big_line[280] = '\n';
+        big_line[281] = '\0';
+        CHECK(write_text_file(fconf, big_line));
+        CHECK(run_applet_io(nu_cmd_wg, 4, av_sc, NULL, out, sizeof(out)) == 2);
+
+        CHECK(write_text_file(
+            fconf,
+            "[Peer]\n"
+            "PublicKey = 3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=\n"
+            "AllowedIPs = 10.1.0.0/24,10.2.0.0/24,10.3.0.0/24,10.4.0.0/24,10.5.0.0/24,10.6.0.0/24,10.7.0.0/24,10.8.0.0/24\n"
+            "AllowedIPs = 10.9.0.0/24,10.10.0.0/24,10.11.0.0/24,10.12.0.0/24,10.13.0.0/24,10.14.0.0/24,10.15.0.0/24,10.16.0.0/24\n"
+        ));
+        CHECK(run_applet_io(nu_cmd_wg, 4, av_sc, NULL, out, sizeof(out)) == 2);
+    }
+
+    nu_proc_net_root = orig_root;
+    (void)unlink(fwg);
+    (void)unlink(fctl);
+    (void)unlink(fconf);
+    (void)unlink(fkey);
+    (void)rmdir(pnet);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_nu_XXXXXX";
@@ -1733,6 +1867,7 @@ int main(void)
     else if (test_ifconfig_and_netstat(dir) != 0) rc = 1;
     else if (test_arp_route_dig_ntpdate(dir) != 0) rc = 1;
     else if (test_stage_n5_fwctl_and_net_ctl(dir) != 0) rc = 1;
+    else if (test_stage_n9_wg_cli(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_net_utils_test: PASS\n");
