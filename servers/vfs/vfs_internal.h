@@ -741,7 +741,11 @@ bool vfs_perf_ctl_parse(
     uint64_t *target_pid_out
 );
 
-void vfs_virtual_release(const struct micros_vfs_open_file *open_file);
+void vfs_virtual_release(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_open_file *slot_ptr,
+    const struct micros_vfs_open_file *closing
+);
 
 enum micros_vfs_core_error vfs_socket_handle(
     struct micros_vfs_state *state,
@@ -1370,6 +1374,124 @@ enum micros_vfs_core_error vfs_mount_handle_swapoff(
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
+);
+
+/* Stage N13 (ADR-0250): loopback block devices, MCRYPT1 encrypted volumes, secondary MFS v2 mounts. */
+bool vfs_blk_open_file_is_blkdev(const struct micros_vfs_open_file *file);
+bool vfs_blk_node_is_pinned(const struct micros_vfs_state *state, uint64_t node);
+bool vfs_blk_resolve_dev_path(
+    const struct micros_vfs_state *state,
+    const char *path,
+    bool *is_crypt_out,
+    uint8_t *slot_out
+);
+uint64_t vfs_blk_dev_size_bytes(
+    const struct micros_vfs_state *state,
+    bool is_crypt,
+    uint8_t slot
+);
+bool vfs_blk_dev_is_readonly(
+    const struct micros_vfs_state *state,
+    bool is_crypt,
+    uint8_t slot
+);
+bool vfs_blk_dev_is_mounted(
+    const struct micros_vfs_state *state,
+    bool is_crypt,
+    uint8_t slot
+);
+void vfs_blk_dev_set_mounted(
+    struct micros_vfs_state *state,
+    bool is_crypt,
+    uint8_t slot,
+    bool mounted
+);
+void vfs_blk_on_open(struct micros_vfs_state *state, uint8_t subkind, uint16_t slot);
+void vfs_blk_on_close(struct micros_vfs_state *state, uint8_t subkind, uint16_t slot);
+enum micros_vfs_result vfs_blk_read_block(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    bool is_crypt,
+    uint8_t slot,
+    uint64_t block_index,
+    uint8_t out_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+);
+enum micros_vfs_result vfs_blk_write_block(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    bool is_crypt,
+    uint8_t slot,
+    uint64_t block_index,
+    const uint8_t in_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+);
+enum micros_vfs_result vfs_blk_sync_dev(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    bool is_crypt,
+    uint8_t slot
+);
+enum micros_vfs_core_error vfs_blk_handle_rw(
+    struct micros_vfs_state *state,
+    struct micros_vfs_open_file *file,
+    bool is_write,
+    bool use_explicit_offset,
+    uint64_t explicit_offset,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_blk_handle_blkctl(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+size_t vfs_blk_format_proc_blk(
+    const struct micros_vfs_state *state,
+    char *buf,
+    size_t cap
+);
+enum micros_vfs_core_error vfs_blk_quiesce_all(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+bool vfs_blk_quiesce_unmounted(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+bool vfs_blk_mount_has_pinned(const struct micros_vfs_state *state, uint8_t mount_id);
+bool vfs_blk_state_is_valid(const struct micros_vfs_state *state);
+
+bool vfs_mfs_blk_node_is_valid(const struct micros_vfs_state *state, uint64_t node);
+enum micros_vfs_result vfs_mfs_blk_mount(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint8_t mount_id,
+    bool is_crypt,
+    uint8_t dev_slot,
+    bool readonly,
+    uint8_t *vol_slot_out,
+    uint64_t *root_node_out,
+    uint32_t *root_mode_out,
+    uint64_t *root_owner_out
+);
+enum micros_vfs_result vfs_mfs_blk_set_readonly(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint8_t vol_slot,
+    bool readonly
+);
+enum micros_vfs_result vfs_mfs_blk_unmount(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint8_t vol_slot
+);
+enum micros_vfs_backend_status vfs_mfs_blk_call(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    const struct micros_vfs_ramfs_request *req,
+    struct micros_vfs_ramfs_response *resp
 );
 
 #endif

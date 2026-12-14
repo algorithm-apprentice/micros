@@ -995,6 +995,7 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
     case MICROS_VFS_MESSAGE_MOUNT:
     case MICROS_VFS_MESSAGE_UMOUNT:
     case MICROS_VFS_MESSAGE_SWAPOFF:
+    case MICROS_VFS_MESSAGE_BLKCTL:
         if (!bytes_are_zero(&message->payload[24], 24)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }

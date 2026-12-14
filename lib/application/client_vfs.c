@@ -462,6 +462,39 @@ enum micros_application_client_error micros_application_swapoff(
     return path_call_at(client, false, 0, path, MICROS_VFS_MESSAGE_SWAPOFF, 0, 0, 0, result);
 }
 
+enum micros_application_client_error micros_application_blkctl(
+    struct micros_application_client *client,
+    struct micros_blkctl_wire *wire,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+    enum micros_application_client_error error;
+
+    if (client == NULL || wire == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_copy(client->page, wire, sizeof(*wire));
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_BLKCTL;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[12], (uint32_t)sizeof(*wire));
+    error = application_client_vfs_grant_call(
+        client, &message, 8, 0, sizeof(*wire),
+        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, result
+    );
+    if (error == MICROS_APPLICATION_CLIENT_OK && result->result == MICROS_VFS_RESULT_OK) {
+        application_client_copy(wire, client->page, sizeof(*wire));
+    }
+    {
+        volatile uint8_t *vp = (volatile uint8_t *)client->page;
+        for (size_t i = 0U; i < sizeof(*wire); ++i) {
+            vp[i] = 0U;
+        }
+    }
+    return error;
+}
+
 enum micros_application_client_error micros_application_mkfifoat(
     struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
     const char *path, uint32_t mode, struct micros_application_vfs_result *result

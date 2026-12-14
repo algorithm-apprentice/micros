@@ -212,6 +212,12 @@ uint64_t vfs_file_size_limit(const struct micros_vfs_state *state)
 uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t node)
 {
     if (vfs_node_is_tmpfs(node)) {
+        uint8_t mid = vfs_tmpfs_node_mount_id(node);
+
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
+            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+            return MICROS_MFS_FILE_SIZE_MAX;
+        }
         return (uint64_t)MICROS_VFS_TMPFS_DIRECT_BLOCKS * MICROS_VFS_TRANSFER_MAX;
     }
     return vfs_file_size_limit(state);
@@ -225,6 +231,12 @@ uint64_t vfs_directory_end(const struct micros_vfs_state *state)
 uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t node)
 {
     if (vfs_node_is_tmpfs(node)) {
+        uint8_t mid = vfs_tmpfs_node_mount_id(node);
+
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
+            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+            return MICROS_MFS_DIRECTORY_SLOTS_MAX;
+        }
         return UINT64_C(2) + (uint64_t)MICROS_VFS_TMPFS_DIRENT_CAPACITY;
     }
     return vfs_directory_end(state);
@@ -900,11 +912,7 @@ static enum micros_vfs_core_error validate_vnodes(
                     || vfs_mode_is_socket(vnode->mode))
                 && vnode->size != 0
             )
-            || vnode->size > (
-                vfs_node_is_tmpfs(vnode->node)
-                    ? ((uint64_t)MICROS_VFS_TMPFS_DIRECT_BLOCKS * MICROS_VFS_TRANSFER_MAX)
-                    : vfs_file_size_limit(state)
-            )
+            || vnode->size > vfs_node_file_size_limit(state, vnode->node)
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -1658,6 +1666,18 @@ static enum micros_vfs_core_error validate_state_core(
                 sizeof(state->sockets)
             )
             || !vfs_bytes_are_zero(
+                state->loops,
+                sizeof(state->loops)
+            )
+            || !vfs_bytes_are_zero(
+                state->crypts,
+                sizeof(state->crypts)
+            )
+            || !vfs_bytes_are_zero(
+                state->mfs_vols,
+                sizeof(state->mfs_vols)
+            )
+            || !vfs_bytes_are_zero(
                 &state->pending,
                 sizeof(state->pending)
             )
@@ -1702,7 +1722,8 @@ enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_sta
     if (error == MICROS_VFS_CORE_OK
         && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state)
             || !vfs_flock_state_is_valid(state) || !vfs_poll_state_is_valid(state)
-            || !vfs_socket_state_is_valid(state) || !vfs_sandbox_validate_state(state))) {
+            || !vfs_socket_state_is_valid(state) || !vfs_blk_state_is_valid(state)
+            || !vfs_sandbox_validate_state(state))) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return error;

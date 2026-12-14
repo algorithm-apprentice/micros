@@ -50,6 +50,7 @@ static uint8_t vfs_mode_to_dtype(uint32_t mode)
     case MICROS_RAMFS_MODE_DIRECTORY: return 4U;
     case MICROS_VFS_MODE_FIFO: return 1U;
     case MICROS_VFS_MODE_CHAR: return 2U;
+    case MICROS_VFS_MODE_BLOCK: return 6U;
     case MICROS_VFS_MODE_SYMLINK: return 10U;
     case MICROS_VFS_MODE_SOCK: return 12U;
     default: return 0U;
@@ -161,9 +162,7 @@ enum micros_vfs_core_error vfs_io_handle_close(
 
 static uint64_t io_node_file_size_limit(const struct micros_vfs_state *state, uint64_t node)
 {
-    return vfs_node_is_tmpfs(node)
-        ? ((uint64_t)MICROS_VFS_TMPFS_DIRECT_BLOCKS * MICROS_VFS_TRANSFER_MAX)
-        : vfs_file_size_limit(state);
+    return vfs_node_file_size_limit(state, node);
 }
 
 static enum micros_vfs_core_error prepare_regular_read_transfer(
@@ -319,7 +318,21 @@ static enum micros_vfs_core_error sync_regular_vnode(
     struct micros_vfs_ramfs_response resp = {0};
 
     *result_out = MICROS_VFS_RESULT_OK;
-    if (!state->mfs_root || vfs_node_is_tmpfs(vnode->node)) {
+    if (vfs_node_is_tmpfs(vnode->node)) {
+        uint8_t mid = vfs_tmpfs_node_mount_id(vnode->node);
+
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
+            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+            const struct micros_vfs_mfs_blk_vol *vol =
+                &state->mfs_vols[state->mounts[mid].tmpfs_slot];
+
+            *result_out = vfs_blk_sync_dev(
+                (struct micros_vfs_state *)state, io, vol->dev_is_crypt != 0U, vol->dev_slot
+            );
+        }
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!state->mfs_root) {
         return MICROS_VFS_CORE_OK;
     }
     if (
@@ -1744,6 +1757,28 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             if (res != MICROS_VFS_RESULT_OK) {
                 vfs_prepare_result(request, res, action);
                 return MICROS_VFS_CORE_OK;
+            }
+            if (vfs_blk_open_file_is_blkdev(open_file)) {
+                if ((open_file->access & (is_write ? MICROS_VFS_ACCESS_WRITE : MICROS_VFS_ACCESS_READ)) == 0) {
+                    vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
+                    return MICROS_VFS_CORE_OK;
+                }
+                enum micros_vfs_core_error berr = vfs_blk_handle_rw(
+                    state, open_file, is_write, true,
+                    (uint64_t)request->seek_offset, request, io, action
+                );
+                if (berr == MICROS_VFS_CORE_OK && is_write
+                    && action->result == MICROS_VFS_RESULT_OK
+                    && (request->argument & MICROS_VFS_MAP_IO_FSYNC) != 0U) {
+                    enum micros_vfs_result sres = vfs_blk_sync_dev(
+                        state, io, open_file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT,
+                        (uint8_t)open_file->special
+                    );
+                    if (sres != MICROS_VFS_RESULT_OK) {
+                        vfs_prepare_result(request, sres, action);
+                    }
+                }
+                return berr;
             }
             if (open_file->kind != MICROS_VFS_OBJECT_RAMFS) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SEEKABLE, action);

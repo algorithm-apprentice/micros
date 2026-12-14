@@ -1317,14 +1317,8 @@ static enum micros_vfs_result vm_swap_ctl(
 
 void micros_service_main(void)
 {
-    struct vfs_service_runtime runtime;
-    runtime_clear_bytes(&runtime, sizeof(runtime));
-    runtime.sched_endpoint = MICROS_ENDPOINT_NONE;
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST)
-    enum micros_vfs_trusted_result attach_result;
-    micros_endpoint_t application_endpoint;
-#endif
-    const struct micros_vfs_io io = {
+    static struct vfs_service_runtime runtime;
+    static const struct micros_vfs_io io = {
         .client_validate = client_validate,
         .client_copy = client_copy,
         .backend_grant_create = backend_grant_create,
@@ -1357,8 +1351,17 @@ void micros_service_main(void)
 #endif
         .context = &runtime,
     };
-    struct micros_ipc_message message;
+    static struct micros_ipc_message message;
+    static struct micros_vfs_service_reply_action action;
+    static struct micros_ipc_message next;
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST)
+    enum micros_vfs_trusted_result attach_result;
+    micros_endpoint_t application_endpoint;
+#endif
     bool configuration_is_valid;
+
+    runtime_clear_bytes(&runtime, sizeof(runtime));
+    runtime.sched_endpoint = MICROS_ENDPOINT_NONE;
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
     configuration_is_valid =
@@ -1440,8 +1443,6 @@ void micros_service_main(void)
         __builtin_trap();
     }
     for (;;) {
-        struct micros_vfs_service_reply_action action;
-        struct micros_ipc_message next;
         micros_runtime_result_t result;
 
 #ifdef MICROS_VFS_MFS_ROOT

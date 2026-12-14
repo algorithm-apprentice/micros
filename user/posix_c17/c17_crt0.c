@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/blkdev.h>
 #include <sys/cgroup.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -238,6 +239,8 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"close", (uintptr_t)close},
     {"read", (uintptr_t)read},
     {"write", (uintptr_t)write},
+    {"pread", (uintptr_t)pread},
+    {"pwrite", (uintptr_t)pwrite},
     {"lseek", (uintptr_t)lseek},
     {"dup", (uintptr_t)dup},
     {"dup2", (uintptr_t)dup2},
@@ -252,6 +255,13 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"umount2", (uintptr_t)umount2},
     {"swapon", (uintptr_t)swapon},
     {"swapoff", (uintptr_t)swapoff},
+    {"micros_loop_attach", (uintptr_t)micros_loop_attach},
+    {"micros_loop_detach", (uintptr_t)micros_loop_detach},
+    {"micros_loop_find_free", (uintptr_t)micros_loop_find_free},
+    {"micros_loop_status", (uintptr_t)micros_loop_status},
+    {"micros_crypt_open", (uintptr_t)micros_crypt_open},
+    {"micros_crypt_close", (uintptr_t)micros_crypt_close},
+    {"micros_crypt_status", (uintptr_t)micros_crypt_status},
     {"getcwd", (uintptr_t)getcwd},
     {"access", (uintptr_t)access},
     {"chmod", (uintptr_t)chmod},

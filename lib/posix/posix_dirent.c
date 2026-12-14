@@ -29,6 +29,7 @@ static unsigned char dir_mode_to_dtype(uint32_t mode)
     case S_IFDIR: return DT_DIR;
     case S_IFIFO: return DT_FIFO;
     case S_IFCHR: return DT_CHR;
+    case S_IFBLK: return DT_BLK;
     case S_IFLNK: return DT_LNK;
     case S_IFSOCK: return DT_SOCK;
     default: return DT_UNKNOWN;
