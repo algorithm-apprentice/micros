@@ -114,6 +114,23 @@ void net_udp_rx_v4(
         net_dhcp_rx(state, io, payload, payload_len);
     }
 
+    /* Intercept WireGuard UDP packets on wg0 listen_port (non-nested). */
+    if (
+        !state->wg.delivering
+        && state->wg.link_up
+        && state->wg.has_privkey
+        && state->wg.listen_port != 0U
+        && dst_port == state->wg.listen_port
+    ) {
+        uint8_t src_ip[16];
+
+        net_zero(src_ip, sizeof(src_ip));
+        net_ipv4_to_bytes(src_be, src_ip);
+        if (net_wg_rx_udp(state, io, 4U, src_ip, src_port, payload, payload_len)) {
+            return;
+        }
+    }
+
     int16_t best_slot = -1;
 
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
@@ -163,7 +180,6 @@ void net_udp_rx_v6(
     size_t len
 )
 {
-    (void)io;
     if (len < 8U) {
         ++state->stats_rx_drops;
         return;
@@ -185,6 +201,19 @@ void net_udp_rx_v6(
     }
     const uint8_t *payload = udp + 8;
     size_t payload_len = (size_t)ulen - 8U;
+
+    /* Intercept WireGuard UDP packets over IPv6 on wg0 listen_port (non-nested). */
+    if (
+        !state->wg.delivering
+        && state->wg.link_up
+        && state->wg.has_privkey
+        && state->wg.listen_port != 0U
+        && dst_port == state->wg.listen_port
+    ) {
+        if (net_wg_rx_udp(state, io, 6U, src, src_port, payload, payload_len)) {
+            return;
+        }
+    }
     int16_t best_slot = -1;
 
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
@@ -276,8 +305,15 @@ enum micros_vfs_result net_udp_send(
     }
 
     if (use_v4) {
-        uint32_t eff_mtu = (!net_ipv4_is_local(state, dst_v4_be) && state->cfg.mtu != 0U)
-            ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+        uint32_t eff_mtu = MICROS_NET_MTU_DEFAULT;
+
+        if (!net_ipv4_is_local(state, dst_v4_be)) {
+            if (net_route_peek_iface_v4(state, dst_v4_be) == MICROS_NET_IFACE_WG0) {
+                eff_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+            } else if (state->cfg.mtu != 0U) {
+                eff_mtu = state->cfg.mtu;
+            }
+        }
 
         if (8U + len > eff_mtu - 20U) {
             return MICROS_VFS_RESULT_MSG_SIZE;
@@ -291,9 +327,7 @@ enum micros_vfs_result net_udp_send(
         }
 
         if (src_v4 == 0U) {
-            src_v4 = net_ipv4_is_loopback(dst_v4_be)
-                ? net_ipv4_make(127U, 0U, 0U, 1U)
-                : state->cfg.ipv4_be;
+            src_v4 = net_ipv4_select_src(state, dst_v4_be);
         }
         uint8_t *udp = state->l4_tx_buf;
 
@@ -313,8 +347,15 @@ enum micros_vfs_result net_udp_send(
         return MICROS_VFS_RESULT_OK;
     }
 
-    uint32_t eff_mtu_v6 = (!net_ipv6_is_local(state, dst->ip) && state->cfg.mtu != 0U)
-        ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+    uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
+
+    if (!net_ipv6_is_local(state, dst->ip)) {
+        if (net_wg_is_v6_routed(state, dst->ip)) {
+            eff_mtu_v6 = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+        } else if (state->cfg.mtu != 0U) {
+            eff_mtu_v6 = state->cfg.mtu;
+        }
+    }
 
     if (8U + len > eff_mtu_v6 - 40U) {
         return MICROS_VFS_RESULT_MSG_SIZE;
@@ -467,8 +508,15 @@ enum micros_vfs_result net_raw_send(
             return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
         }
         uint32_t dst_be = net_ipv4_from_bytes(dst->ip);
-        uint32_t eff_mtu = (!net_ipv4_is_local(state, dst_be) && state->cfg.mtu != 0U)
-            ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+        uint32_t eff_mtu = MICROS_NET_MTU_DEFAULT;
+
+        if (!net_ipv4_is_local(state, dst_be)) {
+            if (net_route_peek_iface_v4(state, dst_be) == MICROS_NET_IFACE_WG0) {
+                eff_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+            } else if (state->cfg.mtu != 0U) {
+                eff_mtu = state->cfg.mtu;
+            }
+        }
 
         if (len > eff_mtu - 20U) {
             return MICROS_VFS_RESULT_MSG_SIZE;
@@ -485,8 +533,15 @@ enum micros_vfs_result net_raw_send(
         if (dst == NULL || dst->family != MICROS_VFS_AF_INET6) {
             return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
         }
-        uint32_t eff_mtu_v6 = (!net_ipv6_is_local(state, dst->ip) && state->cfg.mtu != 0U)
-            ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+        uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
+
+        if (!net_ipv6_is_local(state, dst->ip)) {
+            if (net_wg_is_v6_routed(state, dst->ip)) {
+                eff_mtu_v6 = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+            } else if (state->cfg.mtu != 0U) {
+                eff_mtu_v6 = state->cfg.mtu;
+            }
+        }
 
         if (len > eff_mtu_v6 - 40U) {
             return MICROS_VFS_RESULT_MSG_SIZE;

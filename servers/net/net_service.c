@@ -29,6 +29,7 @@ _Static_assert(
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_route_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_fw_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_conntrack_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_wg_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_config_req),
     "net_xfer_buf must hold all NET info snapshots and config requests"
 );
@@ -683,6 +684,15 @@ void micros_service_main(void)
                         micros_net_fill_conntrack_snapshot(&net_state, now_ms, snap);
                         count_v0 = snap->count;
                     }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_WG) {
+                    struct micros_net_wg_snapshot *snap =
+                        (struct micros_net_wg_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_wg_snapshot(&net_state, snap);
+                        count_v0 = snap->peer_count;
+                    }
                 }
                 if (want_len == 0U || glen != want_len) {
                     build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
@@ -717,6 +727,7 @@ void micros_service_main(void)
                 uint32_t v0 = 0U;
                 enum micros_vfs_result cr = micros_net_config(&net_state, &k_net_hw_io, creq, &v0);
 
+                net_wg_zero(creq, sizeof(*creq));
                 build_result(&reply, cr, v0, 0U);
             }
         } else {

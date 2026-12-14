@@ -29,6 +29,27 @@ static size_t tcp_mss_for(
 {
     uint32_t mtu = (state != NULL && state->cfg.mtu != 0U)
         ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+    if (state != NULL && s != NULL && state->wg.link_up) {
+        bool over_wg = false;
+
+        if (tcp_is_v6_wire(s)) {
+            over_wg = net_wg_is_v6_routed(state, s->peer.ip);
+        } else {
+            uint32_t peer_v4 = (s->domain == MICROS_VFS_AF_INET6 && net_ipv6_is_v4mapped(s->peer.ip))
+                ? net_extract_v4mapped(s->peer.ip)
+                : net_ipv4_from_bytes(s->peer.ip);
+
+            over_wg = (peer_v4 != 0U && net_route_peek_iface_v4(state, peer_v4) == MICROS_NET_IFACE_WG0);
+        }
+        if (over_wg) {
+            uint32_t wg_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+
+            if (wg_mtu < mtu) {
+                mtu = wg_mtu;
+            }
+        }
+    }
     size_t hdr = tcp_is_v6_wire(s) ? 60U : 40U;
     size_t max_mss = tcp_is_v6_wire(s) ? MICROS_NET_TCP_MSS_V6 : MICROS_NET_TCP_MSS_V4;
     size_t mss = mtu > hdr ? (size_t)(mtu - hdr) : 536U;
@@ -910,9 +931,7 @@ enum micros_vfs_result net_tcp_connect(
             s->bound = true;
         }
         if (net_ipv4_from_bytes(s->local.ip) == 0U) {
-            uint32_t s4 = net_ipv4_is_loopback(d4)
-                ? net_ipv4_make(127U, 0U, 0U, 1U)
-                : state->cfg.ipv4_be;
+            uint32_t s4 = net_ipv4_select_src(state, d4);
             net_ipv4_to_bytes(s4, s->local.ip);
         }
     } else {
@@ -935,9 +954,7 @@ enum micros_vfs_result net_tcp_connect(
         if (net_ipv6_is_zero(s->local.ip)) {
             if (net_ipv6_is_v4mapped(resolved_peer.ip)) {
                 uint32_t d4 = net_extract_v4mapped(resolved_peer.ip);
-                uint32_t s4 = net_ipv4_is_loopback(d4)
-                    ? net_ipv4_make(127U, 0U, 0U, 1U)
-                    : state->cfg.ipv4_be;
+                uint32_t s4 = net_ipv4_select_src(state, d4);
                 net_make_v4mapped(s4, s->local.ip);
             } else {
                 net_ipv6_select_src(state, resolved_peer.ip, s->local.ip);

@@ -7,6 +7,7 @@
 
 #include "micros/net.h"
 #include "micros/vfs.h"
+#include "servers/net/net_wg_crypto.h"
 
 enum {
     MICROS_NET_ARP_CAPACITY = 16,
@@ -245,6 +246,95 @@ struct micros_net_config {
     bool link_up;
 };
 
+struct micros_net_wg_allowed_ip {
+    uint8_t family; /* 4 or 6 */
+    uint8_t prefix_len;
+    uint8_t ip[16];
+};
+
+struct micros_net_wg_session {
+    bool valid;
+    bool is_initiator;
+    uint32_t local_index;
+    uint32_t remote_index;
+    uint8_t send_key[32];
+    uint8_t recv_key[32];
+    uint64_t send_counter;
+    uint64_t recv_max;
+    uint64_t replay_bitmap[33]; /* RFC 6479 2048-bit window + 64-bit redundant word */
+    uint64_t created_ms;
+};
+
+struct micros_net_wg_handshake {
+    bool in_progress;
+    uint32_t local_index;
+    uint8_t ephemeral_priv[32];
+    uint8_t chaining_key[32];
+    uint8_t hash[32];
+    uint64_t last_sent_ms;
+    uint8_t retries;
+};
+
+struct micros_net_wg_peer {
+    bool in_use;
+    bool has_psk;
+    bool has_ss;
+    bool has_tai64n;
+    uint8_t public_key[32];
+    uint8_t psk[32];
+    uint8_t precomputed_ss[32];
+    uint8_t last_tai64n[12];
+    uint8_t endpoint_family; /* 0, 4, or 6 */
+    uint16_t endpoint_port;
+    uint8_t endpoint_ip[16];
+    uint8_t allowed_count;
+    struct micros_net_wg_allowed_ip allowed[MICROS_NET_WG_ALLOWED_IPS_MAX];
+    uint16_t keepalive_sec;
+    struct micros_net_wg_handshake hs;
+    struct micros_net_wg_session cur;
+    struct micros_net_wg_session next;
+    struct micros_net_wg_session prev;
+    uint64_t latest_handshake_ms;
+    uint64_t last_tx_ms;
+    uint64_t last_rx_ms;
+    uint64_t rx_bytes;
+    uint64_t tx_bytes;
+    uint64_t rx_packets;
+    uint64_t tx_packets;
+    uint16_t staged_len;
+    bool staged_is_v6;
+    uint8_t staged_pkt[MICROS_NET_WG_MTU_MAX];
+};
+
+struct micros_net_wg_state {
+    bool link_up;
+    bool has_privkey;
+    bool encapsulating;
+    bool delivering;
+    uint32_t mtu;
+    uint32_t ipv4_be;
+    uint32_t netmask_be;
+    uint8_t ipv6[16];
+    uint8_t ipv6_prefix_len;
+    uint16_t listen_port;
+    uint32_t next_index;
+    uint32_t tai_bump;
+    uint8_t private_key[32];
+    uint8_t public_key[32];
+    struct net_wg_rng rng;
+    struct micros_net_wg_peer peers[MICROS_NET_WG_PEER_CAPACITY];
+    uint8_t tx_buf[MICROS_NET_MTU_DEFAULT];
+    uint8_t rx_buf[MICROS_NET_MTU_DEFAULT];
+    uint64_t stats_rx_packets;
+    uint64_t stats_rx_bytes;
+    uint64_t stats_tx_packets;
+    uint64_t stats_tx_bytes;
+    uint64_t stats_rx_drops;
+    uint64_t stats_handshakes_ok;
+    uint64_t stats_replay_drops;
+    uint64_t stats_ckr_drops;
+};
+
 struct micros_net_state {
     bool initialized;
     bool readiness_dirty;
@@ -259,6 +349,7 @@ struct micros_net_state {
     struct micros_net_pending_tx pending_tx[MICROS_NET_PENDING_TX_CAPACITY];
     struct micros_net_route_entry routes[MICROS_NET_ROUTE_CAPACITY];
     struct micros_net_fw_state fw;
+    struct micros_net_wg_state wg;
     struct micros_net_dhcp_state dhcp;
     struct micros_net_socket sockets[MICROS_NET_SOCKET_CAPACITY];
     uint8_t tx_frame_buf[MICROS_NET_ETH_FRAME_MAX];
@@ -461,6 +552,11 @@ void micros_net_fill_conntrack_snapshot(
     const struct micros_net_state *state,
     uint64_t now_ms,
     struct micros_net_conntrack_snapshot *out
+);
+
+void micros_net_fill_wg_snapshot(
+    const struct micros_net_state *state,
+    struct micros_net_wg_snapshot *out
 );
 
 enum micros_vfs_result micros_net_config(

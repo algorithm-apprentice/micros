@@ -151,7 +151,7 @@ static int fw_parse_and_add(uint32_t pos, int argc, char **argv, int start_idx)
         (void)fprintf(
             stderr,
             "usage: fwctl add|insert [pos] <in|out> <allow|drop|reject> "
-            "[ipv4|ipv6] [proto <tcp|udp|icmp|icmpv6>] [iface <eth0|lo|any>] "
+            "[ipv4|ipv6] [proto <tcp|udp|icmp|icmpv6>] [iface <eth0|lo|wg0|any>] "
             "[src <cidr>] [dst <cidr>] [sport <p|lo:hi>] [dport <p|lo:hi>] [syn] [nostate]\n"
         );
         return 2;

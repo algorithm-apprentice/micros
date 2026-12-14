@@ -21,6 +21,10 @@ enum {
     MICROS_NET_ROUTE_CAPACITY = 16,
     MICROS_NET_FW_RULE_CAPACITY = 32,
     MICROS_NET_CONNTRACK_CAPACITY = 32,
+    MICROS_NET_WG_PEER_CAPACITY = 4,
+    MICROS_NET_WG_ALLOWED_IPS_MAX = 4,
+    MICROS_NET_WG_MTU_DEFAULT = 1420,
+    MICROS_NET_WG_MTU_MAX = 1420,
 };
 
 /* Kernel NET_CONTROL syscall (operation 26) commands */
@@ -197,6 +201,7 @@ enum micros_net_info_subkind {
     MICROS_NET_INFO_SUBKIND_ROUTES = 1,
     MICROS_NET_INFO_SUBKIND_FW = 2,
     MICROS_NET_INFO_SUBKIND_CONNTRACK = 3,
+    MICROS_NET_INFO_SUBKIND_WG = 4,
 };
 
 /* Logical interface IDs */
@@ -204,6 +209,7 @@ enum micros_net_iface_id {
     MICROS_NET_IFACE_ANY = 0,
     MICROS_NET_IFACE_ETH0 = 1,
     MICROS_NET_IFACE_LO = 2,
+    MICROS_NET_IFACE_WG0 = 3,
 };
 
 /* IPv4 route flags (match /proc/net/route conventions) */
@@ -351,6 +357,71 @@ _Static_assert(
     "micros_net_conntrack_snapshot must be 2064 bytes"
 );
 
+/* WireGuard (wg0) public snapshot (private keys and PSKs are write-only and never exported) */
+#define MICROS_NET_WG_SNAP_LINK_UP     UINT32_C(0x00000001)
+#define MICROS_NET_WG_SNAP_HAS_PRIVKEY UINT32_C(0x00000002)
+
+struct micros_net_wg_allowed_ip_info {
+    uint8_t family;
+    uint8_t prefix_len;
+    uint8_t reserved[2];
+    uint8_t ip[16];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_wg_allowed_ip_info) == 20,
+    "micros_net_wg_allowed_ip_info must be 20 bytes"
+);
+
+struct micros_net_wg_peer_info {
+    uint8_t public_key[32];
+    uint8_t endpoint_ip[16];
+    uint16_t endpoint_port;
+    uint8_t endpoint_family;
+    uint8_t has_psk;
+    uint8_t has_session;
+    uint8_t allowed_count;
+    uint16_t keepalive_sec;
+    uint64_t latest_handshake_ms;
+    uint64_t rx_bytes;
+    uint64_t tx_bytes;
+    uint64_t rx_packets;
+    uint64_t tx_packets;
+    struct micros_net_wg_allowed_ip_info allowed[MICROS_NET_WG_ALLOWED_IPS_MAX];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_wg_peer_info) == 176,
+    "micros_net_wg_peer_info must be 176 bytes"
+);
+
+struct micros_net_wg_snapshot {
+    uint32_t version;
+    uint32_t flags;
+    uint32_t mtu;
+    uint32_t ipv4_be;
+    uint32_t netmask_be;
+    uint16_t listen_port;
+    uint8_t ipv6_prefix_len;
+    uint8_t peer_count;
+    uint8_t public_key[32];
+    uint8_t ipv6[16];
+    uint64_t rx_packets;
+    uint64_t rx_bytes;
+    uint64_t tx_packets;
+    uint64_t tx_bytes;
+    uint64_t rx_drops;
+    uint64_t handshakes_ok;
+    uint64_t replay_drops;
+    uint64_t ckr_drops;
+    struct micros_net_wg_peer_info peers[MICROS_NET_WG_PEER_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_wg_snapshot) == 840,
+    "micros_net_wg_snapshot must be 840 bytes"
+);
+
 /* MICROS_NET_MESSAGE_CONFIG commands */
 enum micros_net_config_cmd {
     MICROS_NET_CFG_IFACE_SET = 1,
@@ -365,7 +436,25 @@ enum micros_net_config_cmd {
     MICROS_NET_CFG_FW_FLUSH = 10,
     MICROS_NET_CFG_FW_ZERO = 11,
     MICROS_NET_CFG_CT_FLUSH = 12,
+    MICROS_NET_CFG_WG_SET_IFACE = 13,
+    MICROS_NET_CFG_WG_SET_PEER = 14,
+    MICROS_NET_CFG_WG_SET_PEER_PSK = 15,
+    MICROS_NET_CFG_WG_ADD_ALLOWED_IP = 16,
+    MICROS_NET_CFG_WG_DEL_PEER = 17,
+    MICROS_NET_CFG_WG_FLUSH = 18,
 };
+
+/* Flags for MICROS_NET_CFG_WG_SET_IFACE */
+#define MICROS_NET_WG_IFACE_SET_PRIVKEY UINT32_C(0x00000001)
+#define MICROS_NET_WG_IFACE_SET_PORT    UINT32_C(0x00000002)
+#define MICROS_NET_WG_IFACE_SET_ENTROPY UINT32_C(0x00000004)
+#define MICROS_NET_WG_IFACE_SET_IPV6    UINT32_C(0x00000008)
+
+/* Flags for MICROS_NET_CFG_WG_SET_PEER */
+#define MICROS_NET_WG_PEER_SET_ENDPOINT    UINT32_C(0x00000001)
+#define MICROS_NET_WG_PEER_SET_KEEPALIVE   UINT32_C(0x00000002)
+#define MICROS_NET_WG_PEER_REPLACE_ALLOWED UINT32_C(0x00000004)
+#define MICROS_NET_WG_PEER_INITIATE        UINT32_C(0x00000008)
 
 /* Flags for MICROS_NET_CFG_IFACE_SET */
 #define MICROS_NET_IFACE_SET_LINK_UP UINT32_C(0x00000001)
@@ -409,7 +498,8 @@ struct micros_net_config_req {
     uint16_t u16_d;
     uint8_t ip_a[16];
     uint8_t ip_b[16];
-    uint8_t reserved[48];
+    uint8_t key_a[32];
+    uint8_t reserved[16];
 };
 
 _Static_assert(

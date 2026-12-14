@@ -318,6 +318,13 @@ static bool harness_query_net_conntrack(void *ctx, struct micros_net_conntrack_s
     return true;
 }
 
+static bool harness_query_net_wg(void *ctx, struct micros_net_wg_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_wg_snapshot(&g_active_harness->net, out);
+    return true;
+}
+
 static enum micros_vfs_result harness_net_config(
     void *ctx,
     const struct micros_net_config_req *req,
@@ -349,6 +356,7 @@ static bool init_harness(struct vfs_net_harness *h)
     h->io.query_net_routes = harness_query_net_routes;
     h->io.query_net_fw = harness_query_net_fw;
     h->io.query_net_conntrack = harness_query_net_conntrack;
+    h->io.query_net_wg = harness_query_net_wg;
     h->io.net_config = harness_net_config;
     micros_net_init(&h->net, mac);
     h->clock_ms = 1000U;
@@ -873,6 +881,68 @@ static bool test_proc_net_ctl_and_telemetry(void)
     /* Malformed commands rejected cleanly with MALFORMED */
     CHECK(write_net_ctl(&h, root_ep, "bogus command\n", MICROS_VFS_RESULT_MALFORMED));
     CHECK(write_net_ctl(&h, root_ep, "fw add 0 in allow ipv4 tcp eth0 bad/99 any any 80 none\n", MICROS_VFS_RESULT_MALFORMED));
+
+    /* 3. Stage N9: WireGuard /proc/net/wg + /proc/net/ctl wg commands + secret non-disclosure */
+    {
+        /* RFC 7748 Alice private key & Bob public key in canonical Base64 */
+        const char *alice_sk_b64 = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=";
+        const char *alice_pk_b64 = "hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=";
+        const char *bob_pk_b64 = "3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=";
+        const char *psk_b64 = "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=";
+        char cmd[240];
+
+        CHECK(dispatch_path_req(&h, user_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/wg", MICROS_VFS_OPEN_WRITE, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_READ_ONLY);
+
+        snprintf(cmd, sizeof(cmd), "wg iface privkey %s port 51820\n", alice_sk_b64);
+        CHECK(write_net_ctl(&h, root_ep, cmd, MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "iface wg0 addr 10.200.0.2 mask 255.255.255.0 mtu 1420 up\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "wg ipv6 fd10:200::2/64\n", MICROS_VFS_RESULT_OK));
+        snprintf(cmd, sizeof(cmd), "wg peer %s endpoint 10.0.2.2:51820 keepalive 25 replace-allowed\n", bob_pk_b64);
+        CHECK(write_net_ctl(&h, root_ep, cmd, MICROS_VFS_RESULT_OK));
+        snprintf(cmd, sizeof(cmd), "wg psk %s %s\n", bob_pk_b64, psk_b64);
+        CHECK(write_net_ctl(&h, root_ep, cmd, MICROS_VFS_RESULT_OK));
+        snprintf(cmd, sizeof(cmd), "wg allow %s 10.200.0.0/24\n", bob_pk_b64);
+        CHECK(write_net_ctl(&h, root_ep, cmd, MICROS_VFS_RESULT_OK));
+        snprintf(cmd, sizeof(cmd), "wg allow %s fd10:200::/64\n", bob_pk_b64);
+        CHECK(write_net_ctl(&h, root_ep, cmd, MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "fw add 0 in allow ipv4 icmp wg0 any any any any none\n", MICROS_VFS_RESULT_OK));
+
+        /* Unprivileged user can read public /proc/net/wg, which MUST NEVER disclose privkey or PSK */
+        CHECK(read_proc_file(&h, user_ep, "/proc/net/wg", text, sizeof(text)));
+        CHECK(strstr(text, "wg0 UP port=51820 mtu=1420 pub=") != NULL);
+        CHECK(strstr(text, alice_pk_b64) != NULL);
+        CHECK(strstr(text, bob_pk_b64) != NULL);
+        CHECK(strstr(text, "endpoint=10.0.2.2:51820 psk=yes ") != NULL);
+        CHECK(strstr(text, "allowed=10.200.0.0/24,fd10:200::/64") != NULL);
+        CHECK(strstr(text, alice_sk_b64) == NULL);
+        CHECK(strstr(text, psk_b64) == NULL);
+
+        /* wg0 appears in /proc/net/dev, /proc/net/route, and /proc/net/fw */
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/dev", text, sizeof(text)));
+        CHECK(strstr(text, "wg0 UP 1420 00:00:00:00:00:00 10.200.0.2 255.255.255.0") != NULL);
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/route", text, sizeof(text)));
+        CHECK(strstr(text, "wg0 10.200.0.0 0.0.0.0 0001 ") != NULL);
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/fw", text, sizeof(text)));
+        CHECK(strstr(text, " wg0 ") != NULL);
+
+        /* Review regression F4: VFS state invariant holds while /proc/net/wg is open */
+        CHECK(dispatch_path_req(&h, user_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/wg", MICROS_VFS_OPEN_READ, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t wg_fd = act.descriptor;
+
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
+        req.source = user_ep;
+        req.descriptor = wg_fd;
+        CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Malformed wg Base64, endpoint, and IPv6 /0 rejected cleanly */
+        CHECK(write_net_ctl(&h, root_ep, "wg iface privkey not_a_valid_key\n", MICROS_VFS_RESULT_MALFORMED));
+        CHECK(write_net_ctl(&h, root_ep, "wg ipv6 fd10:200::2/0\n", MICROS_VFS_RESULT_MALFORMED));
+        CHECK(write_net_ctl(&h, root_ep, "wg peer 3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08= endpoint 10.0.2.2:0\n", MICROS_VFS_RESULT_MALFORMED));
+        CHECK(write_net_ctl(&h, root_ep, "wg flush\n", MICROS_VFS_RESULT_OK));
+    }
 
     /* Review regression: failed query_net_routes falls back without duplicating /proc/net/route header */
     {

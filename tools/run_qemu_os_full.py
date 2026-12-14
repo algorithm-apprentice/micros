@@ -801,12 +801,57 @@ def run_boot(args, disk, *, boot_number):
                 'c17 /persist/sbdemo.c -o /persist/sbdemo && /persist/sbdemo && { /persist/sbdemo kill 2>/dev/null; echo "SBD1_KILL=$?"; }',
                 ("SBDEMO_OK=1", "SBD1_KILL=159"),
             ),
+            # Stage N9 (ADR-0246) Boot 1: WireGuard L3 VPN tunnel (wg0), Noise_IKpsk2, /proc/net/wg, /bin/wg
+            (
+                'ls /proc/net | awk \'/^(arp|conntrack|ctl|dev|fw|route|tcp|udp|wg)$/{c++} END{print "PNET9=" c}\'',
+                ("PNET9=9",),
+            ),
+            (
+                "echo 'dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo=' | wg pubkey",
+                ("hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo=",),
+            ),
+            (
+                "K=$(wg genkey) && P=$(printf '%s\\n' \"$K\" | wg pubkey) && [ ${#K} -eq 44 ] && [ ${#P} -eq 44 ] && printf '[Interface]\\nPrivateKey = %s\\nListenPort = 51820\\n' \"$K\" > /etc/wireguard/wg0.conf && echo WG_K1_OK",
+                ("WG_K1_OK",),
+            ),
+            (
+                "printf 'Address = 10.200.0.2/24, fd10:200::2/64\\nMTU = 1420\\n[Peer]\\nPublicKey = 3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08=\\n' >> /etc/wireguard/wg0.conf && echo WG_C1_OK",
+                ("WG_C1_OK",),
+            ),
+            (
+                "printf 'PresharedKey = WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=\\nEndpoint = 10.0.2.2:51820\\nAllowedIPs = 10.200.0.0/24, fd10:200::/64\\n' >> /etc/wireguard/wg0.conf && chmod 0600 /etc/wireguard/wg0.conf && echo WG_C2_OK",
+                ("WG_C2_OK",),
+            ),
+            (
+                "wg setconf wg0 /etc/wireguard/wg0.conf && ifconfig wg0 | grep -q POINTOPOINT && route -n | grep -q '10\\.200\\.0\\.0.*wg0' && echo WG_UP1_OK",
+                ("WG_UP1_OK",),
+            ),
+            (
+                'ping -q -c 1 10.200.0.1 | grep -q "1 received" && echo "wg-v4" | nc -u -w 3 10.200.0.1 7777 && echo "wg-tcp" | nc -w 5 10.200.0.1 8080',
+                ("udp4:wg-v4", "WG-TCP"),
+            ),
+            (
+                'httpget http://10.200.0.1/hello && ping -q -6 -c 1 fd10:200::1 | grep -q "1 received" && echo WG_V6_OK',
+                ("hello from micros", "WG_V6_OK"),
+            ),
+            (
+                'echo "sec" | nc -u -w 3 10.200.0.1 7779 && awk \'/wg0 UP.*handshakes=[1-9].*replay_drops=[1-9].*ckr_drops=[1-9]/{o=1} /peer .*psk=yes session=up/{p=1} END{print "WG_SEC1=" o p}\' /proc/net/wg',
+                ("wg-sec-ok", "WG_SEC1=11"),
+            ),
+            (
+                'su alice -c \'wg show wg0 | grep -q "(hidden)" && { wg down wg0 2>/dev/null || echo WG_PRM1_OK; }\' && { grep -q WlpaWlpa /proc/net/wg || echo WG_NLEAK1_OK; }',
+                ("WG_PRM1_OK", "WG_NLEAK1_OK"),
+            ),
+            (
+                "fwctl enable && fwctl add out drop ipv4 icmp iface wg0 && { ping -q -c 1 -W 300 10.200.0.1 >/dev/null 2>&1 || echo WG_FW1_OK; } && fwctl flush && fwctl disable && wg down wg0 && echo WG_DN1_OK",
+                ("WG_FW1_OK", "WG_DN1_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("171",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "519 4 RUN ps")),
+            ("ls /bin | wc -l", ("172",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "560 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -938,6 +983,7 @@ def run_boot(args, disk, *, boot_number):
                     "/etc/ssl/server.pem",
                     "/etc/sudoers",
                     "/etc/syslog.conf",
+                    "/etc/wireguard/wg0.conf",
                 ),
             ),
             ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
@@ -1420,12 +1466,49 @@ def run_boot(args, disk, *, boot_number):
                 '/persist/sbdemo && { /persist/sbdemo kill 2>/dev/null; echo "SBD2_KILL=$?"; }',
                 ("SBDEMO_OK=1", "SBD2_KILL=159"),
             ),
+            # Stage N9 (ADR-0246) Boot 2: persisted /etc/wireguard/wg0.conf, Noise_IKpsk2, IPv4/IPv6/UDP/TCP/HTTP, anti-replay/CKR, wg set/remove/flush
+            (
+                "grep -q '^wg0 DOWN ' /proc/net/wg && wg setconf wg0 /etc/wireguard/wg0.conf && ifconfig wg0 | grep -q POINTOPOINT && route -n | grep -q '10\\.200\\.0\\.0.*wg0' && echo WG_UP2_OK",
+                ("WG_UP2_OK",),
+            ),
+            (
+                'ping -q -c 1 10.200.0.1 | grep -q "1 received" && httpget http://10.200.0.1/hello && echo "wg-v6-tcp" | nc -6 -w 5 fd10:200::1 8081',
+                ("hello from micros", "WG-V6-TCP"),
+            ),
+            (
+                'echo "wg-v4-2" | nc -u -w 3 10.200.0.1 7777 && echo "wg-v6-u" | nc -6 -u -w 3 fd10:200::1 7778 && ping -q -6 -c 1 fd10:200::1 | grep -q "1 received" && echo WG2_V6_OK',
+                ("udp4:wg-v4-2", "udp6:wg-v6-u", "WG2_V6_OK"),
+            ),
+            (
+                'echo "sec2" | nc -u -w 3 10.200.0.1 7779 && awk \'/wg0 UP.*handshakes=[1-9].*replay_drops=[1-9].*ckr_drops=[1-9]/{o=1} /peer .*psk=yes session=up/{p=1} END{print "WG_SEC2=" o p}\' /proc/net/wg',
+                ("wg-sec-ok", "WG_SEC2=11"),
+            ),
+            (
+                "wg set wg0 peer 3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08= persistent-keepalive 25 && wg show wg0 | grep -q 'every 25 seconds' && wg genpsk | awk 'length($0)==44{print \"WG_PSK2_OK\"}'",
+                ("WG_PSK2_OK",),
+            ),
+            (
+                "fwctl enable && fwctl add out drop ipv4 icmp iface wg0 && { ping -q -c 1 -W 300 10.200.0.1 >/dev/null 2>&1 || echo WG_FW2_OK; } && fwctl flush && fwctl disable && echo WG_FW2_CLN",
+                ("WG_FW2_OK", "WG_FW2_CLN"),
+            ),
+            (
+                "su alice -c 'cat /etc/wireguard/wg0.conf 2>/dev/null || echo WG_CONF_PRM2_OK' && su alice -c 'wg flush wg0 2>/dev/null || echo WG_FL_PRM2_OK'",
+                ("WG_CONF_PRM2_OK", "WG_FL_PRM2_OK"),
+            ),
+            (
+                "wg set wg0 peer 3p7bfXt9wbTTW2HC7OQ1Nz+DQ8hbeGdNrfx+FG+IK08= remove && grep -q 'peers=0 ' /proc/net/wg && wg flush wg0 && grep -q '^wg0 DOWN .*pub=none ' /proc/net/wg && ls /proc/net/wg >/dev/null && echo WG_FL2_OK",
+                ("WG_FL2_OK",),
+            ),
+            (
+                "wg show wg0 | grep -q 'state: DOWN' && echo WG_SH2_OK",
+                ("WG_SH2_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("171",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "519 4 RUN ps")),
+            ("ls /bin | wc -l", ("172",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "560 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

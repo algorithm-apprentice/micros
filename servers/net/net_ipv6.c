@@ -62,7 +62,9 @@ static void ipv6_handle_icmpv6(
         || type == NET_ICMPV6_NEIGHBOR_ADV
         || type == NET_ICMPV6_ROUTER_ADV
     ) {
-        net_ndp_rx(state, io, src, dst, icmp, len);
+        if (!state->wg.delivering) {
+            net_ndp_rx(state, io, src, dst, icmp, len);
+        }
         return;
     }
     if (type == NET_ICMPV6_ECHO_REQUEST && icmp[1] == 0U && len >= 8U) {
@@ -116,7 +118,9 @@ void net_ipv6_rx(
     if (!net_ipv6_is_local(state, dst) && !ipv6_is_our_solicited_mcast(state, dst)) {
         return;
     }
-    uint8_t iface = state->loop_draining ? MICROS_NET_IFACE_LO : MICROS_NET_IFACE_ETH0;
+    uint8_t iface = state->wg.delivering
+        ? MICROS_NET_IFACE_WG0
+        : (state->loop_draining ? MICROS_NET_IFACE_LO : MICROS_NET_IFACE_ETH0);
 
     if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_IN, iface, pkt, 40U + (size_t)payload_len)) {
         return;
@@ -187,6 +191,17 @@ bool net_ipv6_tx(
         }
         net_loopback_deliver(state, io, true, hdr, total_len);
         return true;
+    }
+    if (net_wg_is_v6_routed(state, dst)) {
+        uint32_t wg_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+
+        if (total_len > wg_mtu) {
+            return false;
+        }
+        if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_WG0, hdr, total_len)) {
+            return false;
+        }
+        return net_wg_tx_packet(state, io, hdr, total_len, true);
     }
     if (!state->cfg.link_up) {
         return false;
