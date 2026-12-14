@@ -404,6 +404,18 @@ micros_privilege_profile_allows_kernel_operation(
     ) ? MICROS_ENDPOINT_OK : MICROS_ENDPOINT_ERROR_UNAUTHORIZED;
 }
 
+#include "kernel/smp/smp_runtime.h"
+
+void micros_smp_domain_lock_acquire(uint32_t domain)
+{
+    (void)domain;
+}
+
+void micros_smp_domain_lock_release(uint32_t domain)
+{
+    (void)domain;
+}
+
 _Noreturn void micros_trap_panic_entry(
     uintptr_t hart_id,
     const char *reason,

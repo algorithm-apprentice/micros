@@ -146,4 +146,13 @@ micros_runtime_result_t micros_pm_control_set_priority(
     uint8_t priority
 );
 
+micros_runtime_result_t micros_pm_control_set_affinity(
+    uint32_t endpoint,
+    uint64_t cpu_mask
+);
+
+micros_runtime_result_t micros_pm_control_get_affinity(
+    uint32_t endpoint
+);
+
 #endif

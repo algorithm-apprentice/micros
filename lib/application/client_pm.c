@@ -2495,6 +2495,92 @@ enum micros_application_client_error micros_application_setpriority(
     );
 }
 
+static enum micros_application_client_error application_client_affinity_call(
+    uint32_t op,
+    uint64_t pid,
+    uint64_t cpu_mask,
+    uint64_t *mask_out,
+    struct micros_application_pm_result *result
+)
+{
+    struct micros_ipc_message message;
+    enum micros_application_client_error error;
+    int32_t service_result;
+
+    if (
+        result == NULL
+        || (op != MICROS_PM_AFFINITY_GET && op != MICROS_PM_AFFINITY_SET)
+        || (op == MICROS_PM_AFFINITY_SET && cpu_mask == 0U)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_AFFINITY;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], op);
+    application_client_write_u64(&message.payload[8], pid);
+    application_client_write_u64(&message.payload[16], op == MICROS_PM_AFFINITY_SET ? cpu_mask : 0U);
+    error = application_client_pm_call(&message);
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    service_result = (int32_t)application_client_read_u32(&message.payload[8]);
+    if (
+        message.source != micros_application_pm_endpoint
+        || message.type != MICROS_PM_MESSAGE_RESULT
+        || message.reply_token != 0
+        || application_client_read_u32(&message.payload[0]) != MICROS_PM_PROTOCOL_VERSION
+        || application_client_read_u32(&message.payload[4]) != MICROS_PM_MESSAGE_AFFINITY
+        || service_result < MICROS_PM_RESULT_SANDBOX
+        || service_result > MICROS_PM_RESULT_OK
+        || application_client_read_u32(&message.payload[12]) != 0
+        || !application_client_bytes_zero(&message.payload[24], 24)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    application_client_clear(result, sizeof(*result));
+    result->result = (enum micros_pm_result)service_result;
+    if (service_result == MICROS_PM_RESULT_OK) {
+        uint64_t val = application_client_read_u64(&message.payload[16]);
+
+        if (val == 0U) {
+            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        }
+        if (mask_out != NULL) {
+            *mask_out = val;
+        }
+    } else if (!application_client_bytes_zero(&message.payload[16], 8)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_get_affinity(
+    uint64_t pid,
+    uint64_t *mask_out,
+    struct micros_application_pm_result *result
+)
+{
+    if (mask_out == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return application_client_affinity_call(
+        MICROS_PM_AFFINITY_GET, pid, 0U, mask_out, result
+    );
+}
+
+enum micros_application_client_error micros_application_set_affinity(
+    uint64_t pid,
+    uint64_t cpu_mask,
+    uint64_t *effective_out,
+    struct micros_application_pm_result *result
+)
+{
+    return application_client_affinity_call(
+        MICROS_PM_AFFINITY_SET, pid, cpu_mask, effective_out, result
+    );
+}
+
 static size_t application_client_cstr_len(const char *s, size_t max_len)
 {
     size_t n = 0;

@@ -4,6 +4,8 @@
 #include "kernel/ipc/ipc_buffer_internal.h"
 #include "kernel/pm/pm_control_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
+#include "kernel/thread/thread_control_core.h"
+#include "micros/pm.h"
 #include "micros/user_execution.h"
 
 static enum micros_syscall_return handle_prepare_execution(
@@ -252,6 +254,40 @@ static enum micros_syscall_return handle_prepare_fork(
         &prepare,
         &binding
     );
+    {
+        const struct micros_endpoint_record *pep = NULL;
+        if (
+            micros_endpoint_resolve_active(
+                runtime->registry, runtime->objects, prepare.fork_parent_endpoint, &pep
+            ) == MICROS_ENDPOINT_OK
+            && pep != NULL
+            && pep->owner.slot < MICROS_PROCESS_CAPACITY
+            && prepare.process.slot < MICROS_PROCESS_CAPACITY
+            && prepare.thread.slot < MICROS_THREAD_CAPACITY
+        ) {
+            const struct micros_process *pproc = &runtime->objects->processes[pep->owner.slot];
+            struct micros_thread_handle fork_thread = {0, 0};
+            uint64_t inherited = pproc->default_cpu_affinity;
+
+            if (
+                micros_process_find_ipc_reply_thread_by_type(
+                    runtime->objects, pep->owner, runtime->state->endpoint,
+                    MICROS_PM_MESSAGE_FORK, &fork_thread
+                )
+                && fork_thread.slot < MICROS_THREAD_CAPACITY
+            ) {
+                inherited = runtime->objects->threads[fork_thread.slot].cpu_affinity_mask;
+            } else if (
+                pproc->live_thread_count == 1U
+                && pproc->sole_thread.generation != 0U
+                && pproc->sole_thread.slot < MICROS_THREAD_CAPACITY
+            ) {
+                inherited = runtime->objects->threads[pproc->sole_thread.slot].cpu_affinity_mask;
+            }
+            runtime->objects->processes[prepare.process.slot].default_cpu_affinity = inherited;
+            runtime->objects->threads[prepare.thread.slot].cpu_affinity_mask = inherited;
+        }
+    }
     micros_riscv_publish_instructions();
     micros_pm_control_output_commit_prevalidated(&output, &prepare.result);
     return micros_pm_control_syscall_return_result(

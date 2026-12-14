@@ -651,6 +651,93 @@ static enum micros_syscall_return handle_trace_syscall(
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
+static enum micros_syscall_return handle_set_affinity(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    const struct micros_endpoint_record *ep_rec = NULL;
+    struct micros_smp_quiesce_set qset;
+    enum micros_smp_quiesce_result qres;
+    uint64_t eff_mask = 0U;
+    bool ok;
+
+    if (
+        micros_endpoint_resolve_active(
+            runtime->registry, runtime->objects, request->endpoint, &ep_rec
+        ) != MICROS_ENDPOINT_OK
+        || ep_rec == NULL
+        || ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY
+        || runtime->objects->processes[ep_rec->owner.slot].privilege_profile
+            != MICROS_PRIVILEGE_PROFILE_APPLICATION
+    ) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    qset.count = 0U;
+    qres = micros_smp_quiesce_endpoint_all(
+        runtime->objects,
+        runtime->registry,
+        request->endpoint,
+        runtime->hart,
+        &qset
+    );
+    if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    ok = micros_smp_set_process_affinity(
+        runtime->objects,
+        ep_rec->owner,
+        request->affinity_mask,
+        runtime->hart,
+        &eff_mask
+    );
+    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+        micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+    }
+    if (!ok) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    runtime->frame->a0 = eff_mask;
+    return MICROS_SYSCALL_RETURN_NORMAL;
+}
+
+static enum micros_syscall_return handle_get_affinity(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    const struct micros_endpoint_record *ep_rec = NULL;
+    const struct micros_process *proc;
+    uint64_t raw_mask;
+    uint64_t eff_mask;
+
+    if (
+        micros_endpoint_resolve_active(
+            runtime->registry, runtime->objects, request->endpoint, &ep_rec
+        ) != MICROS_ENDPOINT_OK
+        || ep_rec == NULL
+        || ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY
+    ) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    proc = &runtime->objects->processes[ep_rec->owner.slot];
+    if (proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (
+        proc->live_thread_count == 1U
+        && proc->sole_thread.generation != 0U
+        && proc->sole_thread.slot < MICROS_THREAD_CAPACITY
+    ) {
+        raw_mask = runtime->objects->threads[proc->sole_thread.slot].cpu_affinity_mask;
+    } else {
+        raw_mask = proc->default_cpu_affinity;
+    }
+    eff_mask = micros_smp_affinity_effective_mask(raw_mask, micros_smp_online_slot_mask());
+    runtime->frame->a0 = eff_mask;
+    return MICROS_SYSCALL_RETURN_NORMAL;
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_trace(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -675,6 +762,10 @@ enum micros_syscall_return micros_pm_control_syscall_handle_trace(
         return handle_system_snapshot(runtime, request);
     case MICROS_PM_CONTROL_SET_PRIORITY:
         return handle_set_priority(runtime, request);
+    case MICROS_PM_CONTROL_SET_AFFINITY:
+        return handle_set_affinity(runtime, request);
+    case MICROS_PM_CONTROL_GET_AFFINITY:
+        return handle_get_affinity(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);
     }

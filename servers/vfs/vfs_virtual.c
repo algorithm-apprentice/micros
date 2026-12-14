@@ -54,6 +54,7 @@ static union {
     struct micros_perf_control_req perf_ctl;
     struct micros_vm_stats_snapshot vm_stats;
     struct micros_vm_maps_snapshot vm_maps;
+    struct micros_lockstat_snapshot lockstat;
 } vfs_net_snap_scratch;
 #define vfs_net_info_scratch (vfs_net_snap_scratch.info)
 
@@ -339,6 +340,7 @@ static uint16_t match_proc_static_file(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "vmstat")) return MICROS_VFS_VIRT_PROC_VMSTAT;
     if (bytes_eq_lit(comp, clen, "swaps")) return MICROS_VFS_VIRT_PROC_SWAPS;
     if (bytes_eq_lit(comp, clen, "cgroups")) return MICROS_VFS_VIRT_PROC_CGROUPS;
+    if (bytes_eq_lit(comp, clen, "lockstat")) return MICROS_VFS_VIRT_PROC_LOCKSTAT;
     return 0;
 }
 
@@ -1092,6 +1094,7 @@ bool vfs_virtual_canonicalize_path(
     case MICROS_VFS_VIRT_PROC_SYS_VM_RECLAIM: lit = "/proc/sys/vm/reclaim_limit"; break;
     case MICROS_VFS_VIRT_PROC_SYS_HOSTNAME: lit = "/proc/sys/kernel/hostname"; break;
     case MICROS_VFS_VIRT_PROC_CGROUPS: lit = "/proc/cgroups"; break;
+    case MICROS_VFS_VIRT_PROC_LOCKSTAT: lit = "/proc/lockstat"; break;
     default: return false;
     }
     if (is_proc_out != NULL && vp.special >= MICROS_VFS_VIRT_PROC_DIR) {
@@ -1189,7 +1192,7 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
                     || (file->special >= MICROS_VFS_VIRT_PROC_DIR
                         && file->special <= MICROS_VFS_VIRT_PROC_MEMINFO)
                     || (file->special >= MICROS_VFS_VIRT_PROC_SERVICES
-                        && file->special <= MICROS_VFS_VIRT_PROC_CGROUPS));
+                        && file->special <= MICROS_VFS_VIRT_PROC_LOCKSTAT));
         } else if (
             file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR
             || file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
@@ -2846,6 +2849,52 @@ static size_t format_virtual_file(
         }
         return pos;
     }
+    if (special == MICROS_VFS_VIRT_PROC_LOCKSTAT) {
+        static const char *const domain_names[MICROS_LOCK_DOMAIN_COUNT] = {
+            "kernel", "mm", "grant", "futex", "perf",
+            "rq0", "rq1", "rq2", "rq3", "rq4", "rq5", "rq6", "rq7",
+        };
+        bool ok = false;
+
+        vfs_zero_bytes(&vfs_net_snap_scratch.lockstat, sizeof(vfs_net_snap_scratch.lockstat));
+        if (io != NULL && io->query_lockstat != NULL) {
+            ok = io->query_lockstat(io->context, &vfs_net_snap_scratch.lockstat);
+        }
+        const struct micros_lockstat_snapshot *ls = &vfs_net_snap_scratch.lockstat;
+        uint32_t harts = (ok && ls->online_harts > 0U && ls->online_harts <= MICROS_LOCK_DOMAIN_RQ_COUNT)
+            ? ls->online_harts : 1U;
+
+        pos = append_str(buf, cap, pos, "#lock\trank\tacquisitions\tcontentions\tmax_spins\n");
+        for (uint32_t d = 0U; d < MICROS_LOCK_DOMAIN_COUNT; ++d) {
+            if (d >= MICROS_LOCK_DOMAIN_RQ_BASE && (d - MICROS_LOCK_DOMAIN_RQ_BASE) >= harts) {
+                continue;
+            }
+            pos = append_str(buf, cap, pos, domain_names[d]);
+            pos = append_str(buf, cap, pos, "\t");
+            pos = append_u64(buf, cap, pos, ls->locks[d].rank);
+            pos = append_str(buf, cap, pos, "\t");
+            pos = append_u64(buf, cap, pos, ls->locks[d].acquisitions);
+            pos = append_str(buf, cap, pos, "\t");
+            pos = append_u64(buf, cap, pos, ls->locks[d].contentions);
+            pos = append_str(buf, cap, pos, "\t");
+            pos = append_u64(buf, cap, pos, ls->locks[d].max_spins);
+            pos = append_str(buf, cap, pos, "\n");
+        }
+        pos = append_str(buf, cap, pos, "bkl_bypass_syscalls ");
+        pos = append_u64(buf, cap, pos, ls->bkl_bypass_syscalls);
+        pos = append_str(buf, cap, pos, "\nbkl_bypass_timers ");
+        pos = append_u64(buf, cap, pos, ls->bkl_bypass_timers);
+        pos = append_str(buf, cap, pos, "\nbkl_bypass_futex_wakes ");
+        pos = append_u64(buf, cap, pos, ls->bkl_bypass_futex_wakes);
+        pos = append_str(buf, cap, pos, "\naffinity_migrations ");
+        pos = append_u64(buf, cap, pos, ls->affinity_migrations);
+        pos = append_str(buf, cap, pos, "\nsteal_successes ");
+        pos = append_u64(buf, cap, pos, ls->steal_successes);
+        pos = append_str(buf, cap, pos, "\norder_violations ");
+        pos = append_u64(buf, cap, pos, ls->order_violations);
+        pos = append_str(buf, cap, pos, "\n");
+        return pos;
+    }
     if (special == MICROS_VFS_VIRT_PROC_SYS_ASLR) {
         uint32_t mode = 0U;
 
@@ -3850,6 +3899,7 @@ static bool get_virtual_dirent(
         {"vmstat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000022)},
         {"swaps", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002b)},
         {"cgroups", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002f)},
+        {"lockstat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000030)},
         {"perf", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000023)},
         {"sys", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
     };

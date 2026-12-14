@@ -3342,6 +3342,21 @@ static int mock_container_execvp(const char *file, char *const argv[])
     return -1;
 }
 
+static uint64_t mock_aff_mask = 0x0fU;
+static pid_t mock_aff_pid = -1;
+static int mock_getaff(pid_t pid, uint64_t *mask_out)
+{
+    mock_aff_pid = pid;
+    *mask_out = mock_aff_mask;
+    return 0;
+}
+static int mock_setaff(pid_t pid, uint64_t mask)
+{
+    mock_aff_pid = pid;
+    mock_aff_mask = mask;
+    return 0;
+}
+
 static int test_container_tools(void)
 {
     char out[1024];
@@ -3353,6 +3368,8 @@ static int test_container_tools(void)
     int (*orig_cgs)(const char *, int, uint64_t) = tu_cgroup_set_limit_fn;
     int (*orig_cga)(const char *, pid_t) = tu_cgroup_attach_fn;
     int (*orig_cgst)(struct cgroup_stat *, size_t) = tu_cgroup_stat_fn;
+    int (*orig_getaff)(pid_t, uint64_t *) = tu_getaffinity_mask_fn;
+    int (*orig_setaff)(pid_t, uint64_t) = tu_setaffinity_mask_fn;
     int (*orig_exec)(const char *, char *const[]) = tu_execvp_fn;
 
     tu_gethostname_fn = mock_gethostname;
@@ -3363,6 +3380,8 @@ static int test_container_tools(void)
     tu_cgroup_set_limit_fn = mock_cg_set;
     tu_cgroup_attach_fn = mock_cg_attach;
     tu_cgroup_stat_fn = mock_cg_stat;
+    tu_getaffinity_mask_fn = mock_getaff;
+    tu_setaffinity_mask_fn = mock_setaff;
     tu_execvp_fn = mock_container_execvp;
 
     /* 1. hostname [-s] [name] */
@@ -3424,6 +3443,34 @@ static int test_container_tools(void)
     char *av_del[] = {"cgctl", "delete", "web", NULL};
     CHECK(tu_cmd_cgctl(3, av_del) == 0);
 
+    /* 4. taskset [-c] [-p] mask/list pid/cmd */
+    mock_aff_mask = 0x0fU;
+    mock_aff_pid = -1;
+    char *av_ts1[] = {"taskset", "-p", "42", NULL};
+    CHECK(run_capture(tu_cmd_taskset, 3, av_ts1, NULL, out, sizeof(out)) == 0);
+    CHECK(mock_aff_pid == 42 && strstr(out, "pid 42's current affinity mask: f") != NULL);
+
+    char *av_ts2[] = {"taskset", "-pc", "42", NULL};
+    CHECK(run_capture(tu_cmd_taskset, 3, av_ts2, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "pid 42's current affinity list: 0-3") != NULL);
+
+    char *av_ts3[] = {"taskset", "-pc", "0-3:2", "42", NULL};
+    CHECK(run_capture(tu_cmd_taskset, 4, av_ts3, NULL, out, sizeof(out)) == 0);
+    CHECK(mock_aff_pid == 42 && mock_aff_mask == 0x05U);
+    CHECK(strstr(out, "pid 42's new affinity list: 0,2") != NULL);
+
+    mock_exec_cmd[0] = '\0';
+    char *av_ts4[] = {"taskset", "0xa", "/bin/true", NULL};
+    CHECK(tu_cmd_taskset(3, av_ts4) == 127);
+    CHECK(mock_aff_pid == 0 && mock_aff_mask == 0x0aU && strcmp(mock_exec_cmd, "/bin/true") == 0);
+
+    char *av_ts_b1[] = {"taskset", "0", "/bin/true", NULL};
+    CHECK(tu_cmd_taskset(3, av_ts_b1) != 0);
+    char *av_ts_b2[] = {"taskset", "-c", "3-1", "/bin/true", NULL};
+    CHECK(tu_cmd_taskset(4, av_ts_b2) != 0);
+    char *av_ts_b3[] = {"taskset", "-p", "0", NULL};
+    CHECK(tu_cmd_taskset(3, av_ts_b3) != 0);
+
     tu_gethostname_fn = orig_geth;
     tu_sethostname_fn = orig_seth;
     tu_unshare_fn = orig_unsh;
@@ -3432,6 +3479,8 @@ static int test_container_tools(void)
     tu_cgroup_set_limit_fn = orig_cgs;
     tu_cgroup_attach_fn = orig_cga;
     tu_cgroup_stat_fn = orig_cgst;
+    tu_getaffinity_mask_fn = orig_getaff;
+    tu_setaffinity_mask_fn = orig_setaff;
     tu_execvp_fn = orig_exec;
     return 0;
 }

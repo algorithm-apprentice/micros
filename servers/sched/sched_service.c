@@ -389,6 +389,15 @@ static int64_t backend_perf_drain(
     return micros_sched_control_perf_drain_syscall(batch_out, max_samples);
 }
 
+static int64_t backend_lockstat_query(
+    void *context,
+    struct micros_lockstat_snapshot *snap_out
+)
+{
+    (void)context;
+    return micros_sched_control_lockstat_syscall(snap_out);
+}
+
 static int64_t backend_grant_copy_to(
     void *context,
     micros_endpoint_t grantor,
@@ -473,6 +482,7 @@ void micros_service_main(void)
         .perf_query = backend_perf_query,
         .perf_control = backend_perf_control,
         .perf_drain = backend_perf_drain,
+        .lockstat_query = backend_lockstat_query,
     };
     struct micros_ipc_message message;
     struct micros_ipc_message reply;

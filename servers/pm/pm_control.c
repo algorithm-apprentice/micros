@@ -630,3 +630,42 @@ micros_runtime_result_t micros_pm_control_set_priority(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_set_affinity(
+    uint32_t endpoint,
+    uint64_t cpu_mask
+)
+{
+    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY || cpu_mask == 0U) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SET_AFFINITY,
+        endpoint,
+        cpu_mask,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_get_affinity(
+    uint32_t endpoint
+)
+{
+    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_GET_AFFINITY,
+        endpoint,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

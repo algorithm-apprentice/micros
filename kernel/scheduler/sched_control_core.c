@@ -3,6 +3,7 @@
 #include "kernel/thread/thread_control_core.h"
 #include "micros/bootstrap.h"
 #include "micros/load_info.h"
+#include "micros/lockstat.h"
 #include "micros/perf.h"
 #include "micros/scheduler_core.h"
 
@@ -362,6 +363,22 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         request->user_buffer = arguments->a1;
         request->user_buffer_size = arguments->a2;
         request->perf_max_samples = (uint32_t)arguments->a3;
+        return MICROS_SYSCALL_ABI_OK;
+    case MICROS_SCHED_CONTROL_LOCKSTAT:
+        if (
+            arguments->a1 == 0
+            || (arguments->a1 % _Alignof(struct micros_lockstat_snapshot)) != 0
+            || arguments->a2 != sizeof(struct micros_lockstat_snapshot)
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        request->command = MICROS_SCHED_CONTROL_LOCKSTAT;
+        request->user_buffer = arguments->a1;
+        request->user_buffer_size = arguments->a2;
         return MICROS_SYSCALL_ABI_OK;
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;

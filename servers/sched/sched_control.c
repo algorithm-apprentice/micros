@@ -147,3 +147,22 @@ micros_runtime_result_t micros_sched_control_perf_drain_syscall(
         MICROS_SYSCALL_ABI_SCHED_CONTROL
     );
 }
+
+micros_runtime_result_t micros_sched_control_lockstat_syscall(
+    struct micros_lockstat_snapshot *snap_out
+)
+{
+    if (snap_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_SCHED_CONTROL_LOCKSTAT,
+        (uintptr_t)snap_out,
+        sizeof(*snap_out),
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SCHED_CONTROL
+    );
+}

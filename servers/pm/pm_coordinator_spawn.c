@@ -322,6 +322,25 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
             child->sgid = child->egid;
         }
     }
+    if (!spawn->init && spawn->backend->get_affinity != NULL && spawn->backend->set_affinity != NULL) {
+        /* Apply inherited affinity BEFORE VM COMMIT_LOAD releases the child to U-mode
+         * so it never executes user instructions on a disallowed hart. */
+        const struct micros_pm_process_record *parent_rec =
+            &spawn->coordinator->table->records[spawn->record->parent.slot];
+        if (parent_rec->state == MICROS_PM_PROCESS_RUNNING && parent_rec->endpoint != 0U) {
+            micros_runtime_result_t pmask = spawn->backend->get_affinity(
+                spawn->context, parent_rec->endpoint
+            );
+            micros_runtime_result_t cmask = spawn->backend->get_affinity(
+                spawn->context, plan.endpoint
+            );
+            if (pmask > 0 && cmask > 0 && pmask != cmask) {
+                (void)spawn->backend->set_affinity(
+                    spawn->context, plan.endpoint, (uint64_t)pmask
+                );
+            }
+        }
+    }
     if (reply_token != spawn->parent_reply_token
         || pm_coordinator_vm_call(spawn, MICROS_VM_CONTROL_COMMIT_LOAD, vm_arguments, &result)
             != PM_COORDINATOR_ADVANCED

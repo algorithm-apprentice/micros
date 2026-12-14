@@ -10,6 +10,7 @@
 #include "micros/ipc.h"
 #include "micros/kernel_objects.h"
 #include "micros/load_info.h"
+#include "micros/lockstat.h"
 #include "micros/perf.h"
 #include "micros/sched.h"
 
@@ -72,6 +73,10 @@ struct micros_sched_backend {
         void *context,
         struct micros_perf_sample_batch *batch_out,
         uint32_t max_samples
+    );
+    int64_t (*lockstat_query)(
+        void *context,
+        struct micros_lockstat_snapshot *snap_out
     );
 };
 

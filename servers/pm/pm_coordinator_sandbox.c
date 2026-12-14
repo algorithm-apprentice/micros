@@ -194,6 +194,15 @@ static uint32_t pm_message_required_promise(
     case MICROS_PM_MESSAGE_SETSID:
     case MICROS_PM_MESSAGE_PRIORITY:
         return MICROS_PLEDGE_PROC;
+    case MICROS_PM_MESSAGE_AFFINITY: {
+        uint32_t flags = sb_read_u32_le(&message->payload[4]);
+        uint64_t pid = pm_common_read_u64_le(&message->payload[8]);
+
+        if (flags == MICROS_PM_AFFINITY_GET && (pid == 0U || pid == caller->pid)) {
+            return MICROS_PLEDGE_STDIO;
+        }
+        return MICROS_PLEDGE_PROC;
+    }
     case MICROS_PM_MESSAGE_RLIMIT: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
 

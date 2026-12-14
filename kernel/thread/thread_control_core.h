@@ -23,6 +23,7 @@ struct micros_thread_control_request {
     uint32_t futex_flags;
     uint64_t futex_timeout_ns;
     uint64_t target_thread_token;
+    uint64_t affinity_mask;
 };
 
 struct micros_futex_key {
@@ -81,6 +82,11 @@ bool micros_futex_cancel_thread(
 bool micros_futex_thread_is_waiting(
     const struct micros_futex_table *table,
     struct micros_thread_handle thread
+);
+
+bool micros_futex_has_waiter(
+    const struct micros_futex_table *table,
+    struct micros_futex_key key
 );
 
 size_t micros_futex_wake(

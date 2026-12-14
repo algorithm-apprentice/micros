@@ -598,6 +598,7 @@ void micros_pm_control_abort_prepared_commit_prevalidated(
     process->privilege_profile = 0;
     process->endpoint_lifecycle_consumed = false;
     process->exited_thread_cpu_ticks = 0;
+    process->default_cpu_affinity = 0;
     vm->mappings[plan->process.slot].phase =
         MICROS_VM_KERNEL_MAPPING_FROZEN;
     micros_pm_control_clear_bytes(&state->prepared, sizeof(state->prepared));

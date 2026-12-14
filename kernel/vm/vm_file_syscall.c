@@ -1,6 +1,7 @@
 #include "kernel/vm/vm_file_syscall.h"
 
 #include "arch/riscv64/mmu.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "kernel/vm/vm_handoff_syscall_internal.h"
@@ -151,15 +152,20 @@ static enum micros_syscall_abi_result file_page_transition(
     }
     if (install) {
         micros_vm_handoff_syscall_read_fixed_object_prevalidated(&source, (void *)(uintptr_t)physical);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_file_page_commit(endpoint->owner, frame, true);
         mapping->file_page = physical;
         *leaf = pte;
+        micros_riscv_publish_page_table_mm_locked();
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     } else {
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         *leaf = 0;
         mapping->file_page = 0;
+        micros_riscv_publish_page_table_mm_locked();
         micros_frame_ownership_runtime_file_page_commit(endpoint->owner, frame, false);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     }
-    micros_riscv_publish_page_table();
     return MICROS_SYSCALL_ABI_OK;
 }
 

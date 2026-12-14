@@ -438,6 +438,7 @@ void micros_pm_control_exec_finish_commit_prevalidated(
     staging->privilege_profile = 0;
     staging->endpoint_lifecycle_consumed = false;
     staging->exited_thread_cpu_ticks = 0;
+    staging->default_cpu_affinity = 0;
     --objects->live_process_count;
 
     kernel_object_clear_thread_ipc_state(thread);

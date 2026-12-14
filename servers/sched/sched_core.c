@@ -608,6 +608,7 @@ static void handle_query_load(
 static union {
     struct micros_perf_snapshot snap;
     struct micros_perf_sample_batch batch;
+    struct micros_lockstat_snapshot lockstat;
 } sched_perf_buf;
 
 static void handle_perf_query(
@@ -653,6 +654,51 @@ static void handle_perf_query(
         return;
     }
     format_reply(response, MICROS_SCHED_MESSAGE_PERF_QUERY, MICROS_SCHED_RESULT_OK, NULL);
+}
+
+static void handle_lockstat_query(
+    const struct micros_sched_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+)
+{
+    micros_grant_t grant;
+    uint32_t size;
+    int64_t status;
+
+    if (
+        read_u32_le(&request->payload[4]) != 0U
+        || !sched_bytes_are_zero(&request->payload[16], 32U)
+    ) {
+        format_reply(response, MICROS_SCHED_MESSAGE_LOCKSTAT, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    size = read_u32_le(&request->payload[12]);
+    if (grant == 0U || grant == MICROS_GRANT_NONE || size != sizeof(sched_perf_buf.lockstat)) {
+        format_reply(response, MICROS_SCHED_MESSAGE_LOCKSTAT, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    if (backend->lockstat_query == NULL || backend->grant_copy_to == NULL) {
+        format_reply(response, MICROS_SCHED_MESSAGE_LOCKSTAT, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    status = backend->lockstat_query(backend->context, &sched_perf_buf.lockstat);
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(
+            response, MICROS_SCHED_MESSAGE_LOCKSTAT, map_kernel_result(status), NULL
+        );
+        return;
+    }
+    status = backend->grant_copy_to(
+        backend->context, request->source, grant,
+        &sched_perf_buf.lockstat, sizeof(sched_perf_buf.lockstat)
+    );
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(response, MICROS_SCHED_MESSAGE_LOCKSTAT, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    format_reply(response, MICROS_SCHED_MESSAGE_LOCKSTAT, MICROS_SCHED_RESULT_OK, NULL);
 }
 
 static void handle_perf_control(
@@ -818,6 +864,9 @@ void micros_sched_handle_request(
         break;
     case MICROS_SCHED_MESSAGE_PERF_DRAIN:
         handle_perf_drain(backend, request, response);
+        break;
+    case MICROS_SCHED_MESSAGE_LOCKSTAT:
+        handle_lockstat_query(backend, request, response);
         break;
     default:
         format_reply(

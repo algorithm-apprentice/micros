@@ -176,6 +176,46 @@ enum micros_syscall_abi_result micros_thread_control_decode(
         req.target_thread_token = arguments->a1;
         req.output_address = arguments->a2;
         break;
+    case MICROS_THREAD_CONTROL_GETCPU:
+        if (
+            arguments->a1 != 0U
+            || arguments->a2 != 0U
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+            || arguments->a5 != 0U
+            || arguments->a6 != 0U
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        req.command = MICROS_THREAD_CONTROL_GETCPU;
+        break;
+    case MICROS_THREAD_CONTROL_SET_AFFINITY:
+        if (
+            arguments->a1 == 0U
+            || arguments->a2 != 0U
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+            || arguments->a5 != 0U
+            || arguments->a6 != 0U
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        req.command = MICROS_THREAD_CONTROL_SET_AFFINITY;
+        req.affinity_mask = arguments->a1;
+        break;
+    case MICROS_THREAD_CONTROL_GET_AFFINITY:
+        if (
+            arguments->a1 != 0U
+            || arguments->a2 != 0U
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+            || arguments->a5 != 0U
+            || arguments->a6 != 0U
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        req.command = MICROS_THREAD_CONTROL_GET_AFFINITY;
+        break;
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -259,7 +299,7 @@ bool micros_futex_wait_register(
     slot->key = key;
     slot->sequence = table->next_sequence++;
     slot->deadline_ticks = deadline_ticks;
-    ++table->active_count;
+    __atomic_store_n(&table->active_count, table->active_count + 1U, __ATOMIC_RELEASE);
     return true;
 }
 
@@ -283,7 +323,7 @@ bool micros_futex_cancel_thread(
     }
     zero_bytes(slot, sizeof(*slot));
     if (table->active_count > 0U) {
-        --table->active_count;
+        __atomic_store_n(&table->active_count, table->active_count - 1U, __ATOMIC_RELEASE);
     }
     return true;
 }
@@ -304,6 +344,24 @@ bool micros_futex_thread_is_waiting(
     }
     slot = &table->waiters[thread.slot];
     return slot->active && slot->thread.generation == thread.generation;
+}
+
+bool micros_futex_has_waiter(
+    const struct micros_futex_table *table,
+    struct micros_futex_key key
+)
+{
+    if (table == NULL || table->active_count == 0U) {
+        return false;
+    }
+    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+        const struct micros_futex_waiter *w = &table->waiters[i];
+
+        if (w->active && micros_futex_keys_equal(&w->key, &key)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 size_t micros_futex_wake(
@@ -341,7 +399,7 @@ size_t micros_futex_wake(
             woken_out[woken] = table->waiters[best_index].thread;
         }
         zero_bytes(&table->waiters[best_index], sizeof(table->waiters[best_index]));
-        --table->active_count;
+        __atomic_store_n(&table->active_count, table->active_count - 1U, __ATOMIC_RELEASE);
         ++woken;
         if (woken_out != NULL && woken >= woken_capacity) {
             break;
@@ -375,7 +433,7 @@ size_t micros_futex_expire_timeouts(
             expired_out[expired] = w->thread;
         }
         zero_bytes(w, sizeof(*w));
-        --table->active_count;
+        __atomic_store_n(&table->active_count, table->active_count - 1U, __ATOMIC_RELEASE);
         ++expired;
     }
     return expired;

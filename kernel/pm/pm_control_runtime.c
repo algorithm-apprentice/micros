@@ -10,6 +10,7 @@
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/pm/pm_control_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/frame_ownership_runtime.h"
@@ -350,26 +351,34 @@ enum micros_syscall_abi_result micros_pm_control_runtime_clock_read(
         total_ticks = process->exited_thread_cpu_ticks;
         for (size_t i = 0; i < count; ++i) {
             const struct micros_thread *thread = &objects->threads[threads[i].slot];
-            uint64_t t_ticks = thread->cpu_counter_ticks;
+            uint64_t t_ticks;
 
             if (
                 thread->scheduler_assigned
                 && thread->scheduler_hart.slot < MICROS_HART_CAPACITY
             ) {
-                const struct micros_hart *h = &objects->harts[thread->scheduler_hart.slot];
+                size_t th_slot = thread->scheduler_hart.slot;
+                const struct micros_hart *h = &objects->harts[th_slot];
+                uint64_t sample_now;
 
+                micros_smp_rq_lock(th_slot);
+                t_ticks = thread->cpu_counter_ticks;
+                sample_now = riscv_read_time();
                 if (
                     h->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
                     && h->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
                     && h->accounted_thread.slot == threads[i].slot
                     && h->accounted_thread.generation == threads[i].generation
-                    && now_counter > h->accounting_started_at
+                    && sample_now > h->accounting_started_at
                 ) {
-                    uint64_t live_delta = now_counter - h->accounting_started_at;
+                    uint64_t live_delta = sample_now - h->accounting_started_at;
 
                     t_ticks = UINT64_MAX - t_ticks < live_delta
                         ? UINT64_MAX : t_ticks + live_delta;
                 }
+                micros_smp_rq_unlock(th_slot);
+            } else {
+                t_ticks = thread->cpu_counter_ticks;
             }
             total_ticks = UINT64_MAX - total_ticks < t_ticks
                 ? UINT64_MAX : total_ticks + t_ticks;

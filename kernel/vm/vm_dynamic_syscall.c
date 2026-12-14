@@ -418,10 +418,12 @@ static enum micros_syscall_abi_result do_install_table(
         return MICROS_SYSCALL_ABI_STATE;
     }
     micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)table_pa, MICROS_SV39_PAGE_SIZE);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, true);
     middle_entries[middle_index] = table_pte;
     ++mapping->dynamic_table_count;
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -459,10 +461,12 @@ static enum micros_syscall_abi_result do_remove_table(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     middle_entries[middle_index] = 0;
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
     micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, false);
     --mapping->dynamic_table_count;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -579,6 +583,7 @@ static enum micros_syscall_abi_result do_map_page(
                 != MICROS_FRAME_OWNERSHIP_OK) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
             micros_frame_ownership_runtime_shared_rw_attach_commit(frame_index);
         } else {
             if (micros_frame_ownership_runtime_shared_rw_create_preflight(pa, &frame_index)
@@ -592,18 +597,20 @@ static enum micros_syscall_abi_result do_map_page(
                     &source_plan, (void *)(uintptr_t)pa
                 );
             }
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
             micros_frame_ownership_runtime_shared_rw_create_commit(frame_index);
         }
         if (prot != MICROS_VM_PROT_NONE) {
             l0_entries[leaf_index] = leaf_pte;
             ++mapping->shared_mapped_count;
-            micros_riscv_publish_page_table();
+            micros_riscv_publish_page_table_mm_locked();
             if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-                micros_riscv_publish_instructions();
+                micros_riscv_publish_instructions_mm_locked();
             }
         } else {
             ++mapping->shared_hidden_count;
         }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -638,19 +645,21 @@ static enum micros_syscall_abi_result do_map_page(
         micros_vm_handoff_syscall_read_fixed_object_prevalidated(
             &source_plan, (void *)(uintptr_t)pa
         );
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, MICROS_FRAME_OWNER_FREE, to_kind
         );
         if (prot != MICROS_VM_PROT_NONE) {
             l0_entries[leaf_index] = leaf_pte;
             ++mapping->dynamic_page_count;
-            micros_riscv_publish_page_table();
+            micros_riscv_publish_page_table_mm_locked();
             if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-                micros_riscv_publish_instructions();
+                micros_riscv_publish_instructions_mm_locked();
             }
         } else {
             ++mapping->hidden_page_count;
         }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -678,13 +687,15 @@ static enum micros_syscall_abi_result do_map_page(
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = leaf_pte;
         --mapping->shared_hidden_count;
         ++mapping->shared_mapped_count;
-        micros_riscv_publish_page_table();
+        micros_riscv_publish_page_table_mm_locked();
         if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-            micros_riscv_publish_instructions();
+            micros_riscv_publish_instructions_mm_locked();
         }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -701,6 +712,7 @@ static enum micros_syscall_abi_result do_map_page(
     if (!restore) {
         micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_dynamic_page_commit(
         process, frame_index, from_kind, MICROS_FRAME_OWNER_VM_WIRED
     );
@@ -709,10 +721,11 @@ static enum micros_syscall_abi_result do_map_page(
         --mapping->hidden_page_count;
     }
     ++mapping->dynamic_page_count;
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
     if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-        micros_riscv_publish_instructions();
+        micros_riscv_publish_instructions_mm_locked();
     }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -757,10 +770,12 @@ static enum micros_syscall_abi_result do_protect_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (new_prot == MICROS_VM_PROT_NONE) {
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
             l0_entries[leaf_index] = 0;
-            micros_riscv_publish_page_table();
+            micros_riscv_publish_page_table_mm_locked();
             --mapping->shared_mapped_count;
             ++mapping->shared_hidden_count;
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
         uint32_t sv39_perms = 0;
@@ -772,11 +787,13 @@ static enum micros_syscall_abi_result do_protect_page(
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = leaf_pte;
-        micros_riscv_publish_page_table();
+        micros_riscv_publish_page_table_mm_locked();
         if ((new_prot & MICROS_VM_PROT_EXEC) != 0) {
-            micros_riscv_publish_instructions();
+            micros_riscv_publish_instructions_mm_locked();
         }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -794,13 +811,15 @@ static enum micros_syscall_abi_result do_protect_page(
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = 0;
-        micros_riscv_publish_page_table();
+        micros_riscv_publish_page_table_mm_locked();
         micros_frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_VM_HIDDEN
         );
         --mapping->dynamic_page_count;
         ++mapping->hidden_page_count;
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -816,11 +835,13 @@ static enum micros_syscall_abi_result do_protect_page(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     l0_entries[leaf_index] = leaf_pte;
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
     if ((new_prot & MICROS_VM_PROT_EXEC) != 0) {
-        micros_riscv_publish_instructions();
+        micros_riscv_publish_instructions_mm_locked();
     }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -874,8 +895,10 @@ static enum micros_syscall_abi_result do_unmap_page(
                 != MICROS_FRAME_OWNERSHIP_OK) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
             micros_frame_ownership_runtime_shared_release_commit(frame_index);
             --mapping->shared_hidden_count;
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
         if (flags != MICROS_VM_DYNAMIC_UNMAP_MAPPED || mapping->shared_mapped_count == 0) {
@@ -894,10 +917,12 @@ static enum micros_syscall_abi_result do_unmap_page(
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = 0;
-        micros_riscv_publish_page_table();
+        micros_riscv_publish_page_table_mm_locked();
         micros_frame_ownership_runtime_shared_release_commit(frame_index);
         --mapping->shared_mapped_count;
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -922,10 +947,12 @@ static enum micros_syscall_abi_result do_unmap_page(
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
         );
         --mapping->hidden_page_count;
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
     if (flags != MICROS_VM_DYNAMIC_UNMAP_MAPPED || mapping->dynamic_page_count == 0) {
@@ -945,12 +972,14 @@ static enum micros_syscall_abi_result do_unmap_page(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     l0_entries[leaf_index] = 0;
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
     micros_frame_ownership_runtime_dynamic_page_commit(
         process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
     );
     --mapping->dynamic_page_count;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1028,10 +1057,12 @@ static enum micros_syscall_abi_result do_evict_page(
             &dst_plan, (const void *)(uintptr_t)expected_pa
         );
         micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)expected_pa, MICROS_SV39_PAGE_SIZE);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
         );
         --mapping->hidden_page_count;
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -1055,8 +1086,9 @@ static enum micros_syscall_abi_result do_evict_page(
         return MICROS_SYSCALL_ABI_STATE;
     }
     /* Strict SMP order: clear leaf PTE -> 4-hart remote TLB shootdown -> copy quiescent page -> zero -> free. */
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     l0_entries[leaf_index] = 0;
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
         &dst_plan, (const void *)(uintptr_t)expected_pa
     );
@@ -1065,6 +1097,7 @@ static enum micros_syscall_abi_result do_evict_page(
         process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
     );
     --mapping->dynamic_page_count;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1221,10 +1254,12 @@ static enum micros_syscall_abi_result do_fork_share_page(
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
             micros_frame_ownership_runtime_shared_rw_attach_commit(frame_index);
             child_l0[leaf_index] = parent_l0[leaf_index];
             ++child_mapping->shared_mapped_count;
-            micros_riscv_publish_page_table();
+            micros_riscv_publish_page_table_mm_locked();
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
         const uint64_t *parent_mid = (const uint64_t *)(uintptr_t)
@@ -1248,8 +1283,10 @@ static enum micros_syscall_abi_result do_fork_share_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
         }
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_shared_rw_attach_commit(frame_index);
         ++child_mapping->shared_hidden_count;
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
     if (
@@ -1284,6 +1321,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
         if (micros_sv39_make_leaf_pte(pa, ro_perms, &ro_pte) != MICROS_SV39_OK) {
             return MICROS_SYSCALL_ABI_STATE;
         }
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_shared_share_commit(frame_index, promoted, true);
         parent_l0[leaf_index] = ro_pte;
         child_l0[leaf_index] = ro_pte;
@@ -1292,7 +1330,8 @@ static enum micros_syscall_abi_result do_fork_share_page(
             ++parent_mapping->shared_mapped_count;
         }
         ++child_mapping->shared_mapped_count;
-        micros_riscv_publish_page_table();
+        micros_riscv_publish_page_table_mm_locked();
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -1317,12 +1356,14 @@ static enum micros_syscall_abi_result do_fork_share_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_shared_share_commit(frame_index, promoted, false);
     if (promoted) {
         --parent_mapping->hidden_page_count;
         ++parent_mapping->shared_hidden_count;
     }
     ++child_mapping->shared_hidden_count;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1385,6 +1426,7 @@ static enum micros_syscall_abi_result do_cow_split(
             (void *)(uintptr_t)new_pa, (const void *)(uintptr_t)old_pa, MICROS_SV39_PAGE_SIZE
         );
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_shared_split_commit(process, old_index, new_index);
     l0_entries[leaf_index] = leaf_pte;
     if (from_mapped) {
@@ -1393,10 +1435,11 @@ static enum micros_syscall_abi_result do_cow_split(
         --mapping->shared_hidden_count;
     }
     ++mapping->dynamic_page_count;
-    micros_riscv_publish_page_table();
+    micros_riscv_publish_page_table_mm_locked();
     if ((new_prot & MICROS_VM_PROT_EXEC) != 0) {
-        micros_riscv_publish_instructions();
+        micros_riscv_publish_instructions_mm_locked();
     }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 

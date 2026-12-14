@@ -42,6 +42,7 @@ static bool kernel_object_thread_scheduler_metadata_is_zero(
         && !thread->sched_event_queued
         && thread->scheduler_priority == 0
         && kernel_object_hart_handle_is_null(thread->scheduler_hart)
+        && thread->cpu_affinity_mask == 0
         && thread->quantum_counter_ticks == 0
         && thread->remaining_counter_ticks == 0
         && thread->cpu_counter_ticks == 0
@@ -67,6 +68,7 @@ void kernel_object_clear_thread_scheduler_metadata(
     thread->scheduler_priority = 0;
     thread->scheduler_hart.slot = 0;
     thread->scheduler_hart.generation = 0;
+    thread->cpu_affinity_mask = 0;
     thread->quantum_counter_ticks = 0;
     thread->remaining_counter_ticks = 0;
     thread->cpu_counter_ticks = 0;

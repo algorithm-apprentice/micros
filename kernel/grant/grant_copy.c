@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "arch/riscv64/interrupt.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "kernel/memory/user_address_space_internal.h"
 #include "micros/frame_ownership_runtime.h"
@@ -144,6 +145,7 @@ static enum micros_grant_error grant_copy_execute(
         return MICROS_GRANT_ERROR_RANGE;
     }
     saved_status = riscv_irq_save();
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     work.error = micros_grant_prepare_copy_authority(
         grant_registry,
         endpoint_registry,
@@ -156,6 +158,7 @@ static enum micros_grant_error grant_copy_execute(
         required_permission,
         &work.authority
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     if (work.error != MICROS_GRANT_OK) {
         goto done;
     }
@@ -296,6 +299,7 @@ enum micros_grant_error micros_grant_validate_range(
         return MICROS_GRANT_ERROR_RANGE;
     }
     saved_status = riscv_irq_save();
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     work.error = micros_grant_prepare_copy_authority(
         grant_registry,
         endpoint_registry,
@@ -308,6 +312,7 @@ enum micros_grant_error micros_grant_validate_range(
         required_permission,
         &work.authority
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     if (work.error != MICROS_GRANT_OK) {
         goto done;
     }

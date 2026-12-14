@@ -23,11 +23,43 @@ uint64_t micros_smp_other_harts_mask(
     uintptr_t self_hart_id
 );
 
+uint64_t micros_smp_affinity_effective_mask(
+    uint64_t affinity_mask,
+    uint64_t online_slot_mask
+);
+
+bool micros_smp_affinity_allows_slot(
+    uint64_t affinity_mask,
+    uint64_t online_slot_mask,
+    size_t slot
+);
+
+bool micros_smp_affinity_canonicalize(
+    uint64_t requested_mask,
+    uint64_t online_slot_mask,
+    uint64_t *stored_out,
+    uint64_t *effective_out
+);
+
+bool micros_smp_select_idle_hart_for_mask(
+    const struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    uint64_t allowed_mask,
+    size_t exclude_slot,
+    size_t *target_slot_out
+);
+
 bool micros_smp_select_idle_hart(
     const struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,
     size_t exclude_slot,
     size_t *target_slot_out
+);
+
+bool micros_smp_migrate_thread_to_hart(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle,
+    struct micros_hart_handle target_hart_handle
 );
 
 bool micros_smp_select_steal_candidate_filtered(

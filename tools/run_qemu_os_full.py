@@ -1008,12 +1008,89 @@ def run_boot(args, disk, *, boot_number):
                 "cgctl set box pids.max max && cgctl set box memory.max max && unshare -mupf --hostname box1 --cgroup box sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && cgctl delete box && echo CONT1_DONE",
                 ("box1", "0::/box", "P=1", "SETNS_OK", "CONT1_DONE"),
             ),
+            # Stage N12 (ADR-0249) Boot 1: Fine-grained rank-ordered SMP locks, BKL-free fast paths, /proc/lockstat, CPU affinity, and /bin/taskset
+            (
+                "{ echo '#include <errno.h>'; echo '#include <pthread.h>'; echo '#include <sched.h>'; echo '#include <stdio.h>'; echo '#include <string.h>'; } > /persist/smpdemo.c && echo SMPD1",
+                ("SMPD1",),
+            ),
+            (
+                "echo 'struct warg{int id;int ok;pthread_barrier_t *b4;}; static void *wrk(void *p){struct warg *w=p;cpu_set_t s;CPU_ZERO(&s);CPU_SET(w->id,&s);if(sched_setaffinity(0,sizeof(s),&s)!=0)return 0;' >> /persist/smpdemo.c && echo SMPD2",
+                ("SMPD2",),
+            ),
+            (
+                "echo 'pthread_barrier_t b1;pthread_barrier_init(&b1,0,1);pthread_barrier_wait(w->b4);int i;for(i=0;i<50;++i){if(sched_getcpu()!=w->id)return 0;pthread_barrier_wait(&b1);}' >> /persist/smpdemo.c && echo SMPD3",
+                ("SMPD3",),
+            ),
+            (
+                "echo 'pthread_barrier_wait(w->b4);pthread_barrier_destroy(&b1);w->ok=1;return 0;}' >> /persist/smpdemo.c && echo SMPD3B",
+                ("SMPD3B",),
+            ),
+            (
+                "echo 'static int do_pin(void){int c;cpu_set_t s,g;for(c=0;c<4;++c){CPU_ZERO(&s);CPU_SET(c,&s);if(sched_setaffinity(0,sizeof(s),&s)!=0)return 2;if(sched_getcpu()!=c)return 3;' >> /persist/smpdemo.c && echo SMPD4",
+                ("SMPD4",),
+            ),
+            (
+                "echo 'CPU_ZERO(&g);if(sched_getaffinity(0,sizeof(g),&g)!=0||!CPU_ISSET(c,&g)||CPU_COUNT(&g)!=1)return 4;}CPU_ZERO(&s);CPU_SET(9,&s);if(sched_setaffinity(0,sizeof(s),&s)==0||errno!=EINVAL)return 5;' >> /persist/smpdemo.c && echo SMPD5",
+                ("SMPD5",),
+            ),
+            (
+                "echo 'CPU_ZERO(&s);for(c=0;c<4;++c)CPU_SET(c,&s);if(sched_setaffinity(0,sizeof(s),&s)!=0)return 6;puts(\"PIN_OK\");return 0;}' >> /persist/smpdemo.c && echo SMPD6",
+                ("SMPD6",),
+            ),
+            (
+                "echo 'static int do_mt(void){pthread_t t[4];struct warg a[4];pthread_barrier_t b4;int i;pthread_barrier_init(&b4,0,4);' >> /persist/smpdemo.c && echo SMPD7",
+                ("SMPD7",),
+            ),
+            (
+                "echo 'for(i=0;i<4;++i){a[i].id=i;a[i].ok=0;a[i].b4=&b4;if(pthread_create(&t[i],0,wrk,&a[i])!=0)return 7;}' >> /persist/smpdemo.c && echo SMPD7B",
+                ("SMPD7B",),
+            ),
+            (
+                "echo 'for(i=0;i<4;++i){pthread_join(t[i],0);if(!a[i].ok)return 8;}pthread_barrier_destroy(&b4);puts(\"MT_AFF_OK\");return 0;}' >> /persist/smpdemo.c && echo SMPD8",
+                ("SMPD8",),
+            ),
+            (
+                "echo 'int main(int c,char **v){if(c<2)return 1;if(!strcmp(v[1],\"pin\"))return do_pin();if(!strcmp(v[1],\"mt\"))return do_mt();' >> /persist/smpdemo.c && echo SMPD9",
+                ("SMPD9",),
+            ),
+            (
+                "echo 'if(!strcmp(v[1],\"cpu\")){printf(\"CPU=%d\\n\",sched_getcpu());return 0;}' >> /persist/smpdemo.c && echo SMPD10",
+                ("SMPD10",),
+            ),
+            (
+                "echo 'if(!strcmp(v[1],\"mask\")){cpu_set_t g;CPU_ZERO(&g);if(sched_getaffinity(0,sizeof(g),&g)!=0)return 9;printf(\"MASK=0x%lx\\n\",g.__bits[0]);return 0;}return 1;}' >> /persist/smpdemo.c && echo SMPD11",
+                ("SMPD11",),
+            ),
+            (
+                "c17 -I/usr/include -lpthread /persist/smpdemo.c -o /persist/smpdemo && echo SMPD_BLD_OK",
+                ("SMPD_BLD_OK",),
+            ),
+            (
+                "/persist/smpdemo pin && /persist/smpdemo mt && taskset -c 2 /persist/smpdemo cpu && taskset -c 1,3 /bin/sh -c '/persist/smpdemo mask'",
+                ("PIN_OK", "MT_AFF_OK", "CPU=2", "MASK=0xa"),
+            ),
+            (
+                "taskset -p 1 && taskset -pc 1 && su alice -c 'taskset -pc 0 1 >/dev/null 2>&1 || echo TS_PERM_OK'",
+                ("pid 1's current affinity mask: f", "pid 1's current affinity list: 0-3", "TS_PERM_OK"),
+            ),
+            (
+                "sleep 30 & P=$!; taskset -pc 2 $P >/dev/null && taskset -pc $P | grep -q 'list: 2' && kill $P && wait && echo TS_PID_OK",
+                ("TS_PID_OK",),
+            ),
+            (
+                "awk '/^kernel\\t0\\t[1-9]/{k=1} /^mm\\t1\\t[1-9]/{m=1} /^grant\\t2\\t[1-9]/{g=1} /^futex\\t3\\t[1-9]/{f=1} /^perf\\t5\\t[1-9]/{p=1} /^bkl_bypass_timers [1-9]/{t=1} END{print \"LS1A=\" k m g f p t}' /proc/lockstat",
+                ("LS1A=111111",),
+            ),
+            (
+                "awk '/^rq0\\t4\\t[1-9]/{r0=1} /^rq3\\t4\\t[1-9]/{r3=1} /^bkl_bypass_syscalls [1-9]/{bs=1} /^bkl_bypass_futex_wakes [1-9]/{bf=1} /^affinity_migrations [1-9]/{am=1} /^order_violations 0$/{ov=1} END{print \"LS1B=\" r0 r3 bs bf am ov}' /proc/lockstat",
+                ("LS1B=111111",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("178",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "637 4 RUN ps")),
+            ("ls /bin | wc -l", ("179",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "653 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -1727,12 +1804,37 @@ def run_boot(args, disk, *, boot_number):
                 "cgctl set c2 pids.max max && cgctl set c2 memory.max max && unshare -mupf --hostname box2 --cgroup c2 sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && hostname && cgctl delete c2 && echo CONT2_DONE",
                 ("box2", "0::/c2", "P=1", "SETNS_OK", "micros", "CONT2_DONE"),
             ),
+            # Stage N12 (ADR-0249) Boot 2: Persisted /persist/smpdemo, 4-hart parallel pinning + BKL-free fast paths, /bin/taskset hex/list/pid, and /proc/lockstat
+            (
+                "/persist/smpdemo pin && /persist/smpdemo mt && taskset -c 3 /persist/smpdemo cpu && taskset -c 0,2 /bin/sh -c '/persist/smpdemo mask'",
+                ("PIN_OK", "MT_AFF_OK", "CPU=3", "MASK=0x5"),
+            ),
+            (
+                "taskset -p 1 && taskset -pc 1 && su alice -c 'taskset -pc 0 1 >/dev/null 2>&1 || echo TS2_PERM_OK'",
+                ("pid 1's current affinity mask: f", "pid 1's current affinity list: 0-3", "TS2_PERM_OK"),
+            ),
+            (
+                "sleep 30 & P=$!; taskset -pc 1 $P >/dev/null && taskset -pc $P | grep -q 'list: 1' && kill $P && wait && echo TS2_PID_OK",
+                ("TS2_PID_OK",),
+            ),
+            (
+                "taskset 0x6 /persist/smpdemo mask",
+                ("MASK=0x6",),
+            ),
+            (
+                "awk '/^kernel\\t0\\t[1-9]/{k=1} /^mm\\t1\\t[1-9]/{m=1} /^grant\\t2\\t[1-9]/{g=1} /^futex\\t3\\t[1-9]/{f=1} /^perf\\t5\\t[1-9]/{p=1} /^bkl_bypass_timers [1-9]/{t=1} END{print \"LS2A=\" k m g f p t}' /proc/lockstat",
+                ("LS2A=111111",),
+            ),
+            (
+                "awk '/^rq0\\t4\\t[1-9]/{r0=1} /^rq3\\t4\\t[1-9]/{r3=1} /^bkl_bypass_syscalls [1-9]/{bs=1} /^bkl_bypass_futex_wakes [1-9]/{bf=1} /^affinity_migrations [1-9]/{am=1} /^order_violations 0$/{ov=1} END{print \"LS2B=\" r0 r3 bs bf am ov}' /proc/lockstat",
+                ("LS2B=111111",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("178",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "637 4 RUN ps")),
+            ("ls /bin | wc -l", ("179",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "653 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

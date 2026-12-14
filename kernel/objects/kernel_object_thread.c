@@ -93,6 +93,7 @@ enum micros_kernel_object_error micros_thread_create(
         thread->owner = owner;
         kernel_object_clear_thread_scheduler_metadata(thread);
         kernel_object_clear_thread_ipc_state(thread);
+        thread->cpu_affinity_mask = process->default_cpu_affinity;
         thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
         ++process->live_thread_count;
         ++objects->live_thread_count;
@@ -225,5 +226,12 @@ enum micros_kernel_object_error micros_thread_release(
     --owner->live_thread_count;
     --objects->live_thread_count;
     owner->sole_thread = survivor;
+    if (
+        owner->live_thread_count == 1U
+        && survivor.generation != 0U
+        && survivor.slot < MICROS_THREAD_CAPACITY
+    ) {
+        owner->default_cpu_affinity = objects->threads[survivor.slot].cpu_affinity_mask;
+    }
     return MICROS_KERNEL_OBJECT_OK;
 }

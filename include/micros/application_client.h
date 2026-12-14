@@ -967,6 +967,19 @@ enum micros_application_client_error micros_application_setpriority(
     struct micros_application_pm_result *result
 );
 
+enum micros_application_client_error micros_application_get_affinity(
+    uint64_t pid,
+    uint64_t *mask_out,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_set_affinity(
+    uint64_t pid,
+    uint64_t cpu_mask,
+    uint64_t *effective_out,
+    struct micros_application_pm_result *result
+);
+
 enum micros_application_client_error micros_application_load_info(
     struct micros_load_info *info_out,
     struct micros_application_pm_result *result

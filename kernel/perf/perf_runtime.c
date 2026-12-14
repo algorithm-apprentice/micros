@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/platform.h"
 #include "kernel/perf/perf_core.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/kernel_object_runtime.h"
 
 static size_t perf_hart_slot(const struct micros_hart *hart)
@@ -20,41 +21,49 @@ void micros_perf_runtime_record_syscall(
     uint64_t syscall_op
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_syscall(
         micros_perf_runtime_state(),
         perf_hart_slot(hart),
         syscall_op
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_ext_irq(
     const struct micros_hart *hart
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_ext_irq(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_soft_irq(
     const struct micros_hart *hart
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_soft_irq(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_context_switch(
     const struct micros_hart *hart
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_context_switch(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_thread_enter(
@@ -62,41 +71,49 @@ void micros_perf_runtime_record_thread_enter(
     struct micros_thread_handle next_thread
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_thread_enter(
         micros_perf_runtime_state(),
         perf_hart_slot(hart),
         next_thread
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_idle_enter(
     const struct micros_hart *hart
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_idle_enter(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_page_fault(
     const struct micros_hart *hart
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_page_fault(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_tlb_shootdown(
     const struct micros_hart *hart
 )
 {
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_tlb_shootdown(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }
 
 void micros_perf_runtime_record_timer_tick(
@@ -139,6 +156,7 @@ void micros_perf_runtime_record_timer_tick(
         }
     }
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
     micros_perf_record_timer_tick(
         micros_perf_runtime_state(),
         hslot,
@@ -150,4 +168,5 @@ void micros_perf_runtime_record_timer_tick(
         tslot,
         sample_mode
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
 }

@@ -81,23 +81,77 @@ uint64_t micros_smp_other_harts_mask(
     return online_hart_id_mask & ~(UINT64_C(1) << (unsigned int)self_hart_id);
 }
 
-bool micros_smp_select_idle_hart(
+uint64_t micros_smp_affinity_effective_mask(
+    uint64_t affinity_mask,
+    uint64_t online_slot_mask
+)
+{
+    uint64_t eff;
+
+    if (online_slot_mask == 0U) {
+        return 0U;
+    }
+    eff = (affinity_mask == 0U) ? online_slot_mask : (affinity_mask & online_slot_mask);
+    return eff != 0U ? eff : online_slot_mask;
+}
+
+bool micros_smp_affinity_allows_slot(
+    uint64_t affinity_mask,
+    uint64_t online_slot_mask,
+    size_t slot
+)
+{
+    uint64_t eff;
+
+    if (slot >= MICROS_HART_CAPACITY) {
+        return false;
+    }
+    eff = micros_smp_affinity_effective_mask(affinity_mask, online_slot_mask);
+    return (eff & (UINT64_C(1) << slot)) != 0U;
+}
+
+bool micros_smp_affinity_canonicalize(
+    uint64_t requested_mask,
+    uint64_t online_slot_mask,
+    uint64_t *stored_out,
+    uint64_t *effective_out
+)
+{
+    uint64_t eff = requested_mask & online_slot_mask;
+
+    if (eff == 0U) {
+        return false;
+    }
+    if (stored_out != NULL) {
+        *stored_out = (eff == online_slot_mask) ? 0U : eff;
+    }
+    if (effective_out != NULL) {
+        *effective_out = eff;
+    }
+    return true;
+}
+
+bool micros_smp_select_idle_hart_for_mask(
     const struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,
+    uint64_t allowed_mask,
     size_t exclude_slot,
     size_t *target_slot_out
 )
 {
+    uint64_t eff_mask;
+
     if (objects == NULL || target_slot_out == NULL) {
         return false;
     }
+    eff_mask = micros_smp_affinity_effective_mask(allowed_mask, online_slot_mask);
     for (size_t slot = 0; slot < MICROS_HART_CAPACITY; ++slot) {
         const struct micros_hart *hart = &objects->harts[slot];
 
         if (slot == exclude_slot) {
             continue;
         }
-        if ((online_slot_mask & (UINT64_C(1) << slot)) == 0U) {
+        if ((eff_mask & (UINT64_C(1) << slot)) == 0U) {
             continue;
         }
         if (
@@ -111,6 +165,18 @@ bool micros_smp_select_idle_hart(
         }
     }
     return false;
+}
+
+bool micros_smp_select_idle_hart(
+    const struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    size_t exclude_slot,
+    size_t *target_slot_out
+)
+{
+    return micros_smp_select_idle_hart_for_mask(
+        objects, online_slot_mask, 0U, exclude_slot, target_slot_out
+    );
 }
 
 static bool smp_bitmap_test(const uint64_t *bitmap, size_t slot)
@@ -180,6 +246,9 @@ bool micros_smp_select_steal_candidate_filtered(
                     && thread->context_attached
                     && thread->runtime_flags == 0U
                     && thread->ready_linked
+                    && micros_smp_affinity_allows_slot(
+                        thread->cpu_affinity_mask, online_slot_mask, thief_slot
+                    )
                 ) {
                     if (!found || prio < best_prio || victim->ready_count > best_load) {
                         found = true;
@@ -272,6 +341,82 @@ bool micros_smp_steal_runnable_thread_filtered(
     scheduler_core_queue_enqueue_tail_prevalidated(objects, thief, candidate);
     if (stolen_out != NULL) {
         *stolen_out = candidate;
+    }
+    return true;
+}
+
+bool micros_smp_migrate_thread_to_hart(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle,
+    struct micros_hart_handle target_hart_handle
+)
+{
+    struct micros_thread *thread;
+    struct micros_hart *old_hart;
+    struct micros_hart *target_hart;
+    bool was_linked;
+
+    if (
+        objects == NULL
+        || thread_handle.generation == 0U
+        || thread_handle.slot >= MICROS_THREAD_CAPACITY
+        || target_hart_handle.generation == 0U
+        || target_hart_handle.slot >= MICROS_HART_CAPACITY
+    ) {
+        return false;
+    }
+    thread = &objects->threads[thread_handle.slot];
+    if (
+        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || thread->generation != thread_handle.generation
+        || !thread->scheduler_assigned
+        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.generation == 0U
+    ) {
+        return false;
+    }
+    if (
+        thread->scheduler_hart.slot == target_hart_handle.slot
+        && thread->scheduler_hart.generation == target_hart_handle.generation
+    ) {
+        return true;
+    }
+    old_hart = &objects->harts[thread->scheduler_hart.slot];
+    target_hart = &objects->harts[target_hart_handle.slot];
+    if (
+        old_hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || old_hart->generation != thread->scheduler_hart.generation
+        || target_hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || target_hart->generation != target_hart_handle.generation
+    ) {
+        return false;
+    }
+    if (
+        scheduler_core_thread_handles_equal(old_hart->current_thread, thread_handle)
+        || scheduler_core_thread_handles_equal(old_hart->accounted_thread, thread_handle)
+    ) {
+        return false;
+    }
+    was_linked = thread->ready_linked;
+    if (was_linked) {
+        if (
+            scheduler_core_preflight_tail_enqueue(
+                objects,
+                target_hart,
+                thread_handle,
+                thread->scheduler_priority
+            ) != MICROS_KERNEL_OBJECT_OK
+        ) {
+            return false;
+        }
+        if (scheduler_core_queue_dequeue(objects, old_hart, thread_handle)
+            != MICROS_KERNEL_OBJECT_OK) {
+            return false;
+        }
+    }
+    thread->scheduler_hart = target_hart_handle;
+    if (was_linked) {
+        scheduler_core_queue_enqueue_tail_prevalidated(objects, target_hart, thread_handle);
     }
     return true;
 }

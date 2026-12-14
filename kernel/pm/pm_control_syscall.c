@@ -77,6 +77,8 @@ static enum micros_syscall_return dispatch_command(
     case MICROS_PM_CONTROL_SYSTEM_SNAPSHOT:
     case MICROS_PM_CONTROL_SET_PRIORITY:
     case MICROS_PM_CONTROL_TRACE_SYSCALL:
+    case MICROS_PM_CONTROL_SET_AFFINITY:
+    case MICROS_PM_CONTROL_GET_AFFINITY:
         return micros_pm_control_syscall_handle_trace(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);
