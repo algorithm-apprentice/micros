@@ -105,7 +105,7 @@ def run_boot(args, disk, *, boot_number):
                 "httpget http://peer.micros.test/hello",
                 ("hello from micros",),
             ),
-            ("find /usr/include -type f | wc -l", ("84",)),
+            ("find /usr/include -type f | wc -l", ("85",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -1085,12 +1085,69 @@ def run_boot(args, disk, *, boot_number):
                 "awk '/^rq0\\t4\\t[1-9]/{r0=1} /^rq3\\t4\\t[1-9]/{r3=1} /^bkl_bypass_syscalls [1-9]/{bs=1} /^bkl_bypass_futex_wakes [1-9]/{bf=1} /^affinity_migrations [1-9]/{am=1} /^order_violations 0$/{ov=1} END{print \"LS1B=\" r0 r3 bs bf am ov}' /proc/lockstat",
                 ("LS1B=111111",),
             ),
+            # Stage N13 (ADR-0250) Boot 1: Loopback block devices (/dev/loop0), MCRYPT1 ChaCha20-Poly1305 AEAD encrypted volumes (/dev/mapper/vault), keyslots, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, and /bin/cryptsetup
+            (
+                "{ echo '#include <fcntl.h>'; echo '#include <stdio.h>'; echo '#include <string.h>'; echo '#include <sys/blkdev.h>'; echo '#include <unistd.h>'; } > /persist/blkdemo.c && echo BLKD1",
+                ("BLKD1",),
+            ),
+            (
+                "echo 'int main(int c,char **v){if(c==3&&!strcmp(v[1],\"tamper\")){int f=open(v[2],O_RDWR);unsigned char b=0;if(f<0||pread(f,&b,1,8192)!=1)return 1;' >> /persist/blkdemo.c && echo BLKD2",
+                ("BLKD2",),
+            ),
+            (
+                "echo 'b^=1;if(pwrite(f,&b,1,8192)!=1)return 1;close(f);return 0;}printf(\"FREE_LOOP=%d\\n\",micros_loop_find_free());return 0;}' >> /persist/blkdemo.c && echo BLKD3",
+                ("BLKD3",),
+            ),
+            (
+                "c17 -I/usr/include /persist/blkdemo.c -o /persist/blkdemo && /persist/blkdemo",
+                ("FREE_LOOP=0",),
+            ),
+            (
+                "dd if=/dev/zero of=/persist/vault.img bs=4096 count=72 2>/dev/null && losetup -f --show /persist/vault.img && test -b /dev/loop0 && { rm /persist/vault.img 2>/dev/null || echo LP1_PIN_OK; }",
+                ("/dev/loop0", "LP1_PIN_OK"),
+            ),
+            (
+                "su alice -c 'losetup -d /dev/loop0 2>/dev/null || echo LP1_PRM_OK' && grep -q 'loop0.*attached.*294912' /proc/blk && echo LP1_OK",
+                ("LP1_PRM_OK", "LP1_OK"),
+            ),
+            (
+                "echo alpha-pass > /tmp/k1 && echo beta-pass > /tmp/k2 && echo bad-pass > /tmp/kbad && echo K1_OK",
+                ("K1_OK",),
+            ),
+            (
+                "cryptsetup luksFormat -i 32 -q -d /tmp/k1 /dev/loop0 && cryptsetup luksDump /dev/loop0 | grep -q 'chacha20-poly1305' && cryptsetup luksAddKey -i 32 -d /tmp/k1 --new-key-file /tmp/k2 /dev/loop0 && echo CR1_FMT_OK",
+                ("Key slot 1 enabled.", "CR1_FMT_OK"),
+            ),
+            (
+                "{ cryptsetup luksOpen -d /tmp/kbad /dev/loop0 vault 2>/dev/null || echo CR1_BPW_OK; } && cryptsetup luksOpen -d /tmp/k1 /dev/loop0 vault && test -b /dev/mapper/vault && echo CR1_OPN1",
+                ("CR1_BPW_OK", "CR1_OPN1"),
+            ),
+            (
+                "cryptsetup status vault | grep -q active && grep -q 'vault.*active.*chacha20-poly1305' /proc/blk && echo CR1_OPN_OK",
+                ("CR1_OPN_OK",),
+            ),
+            (
+                "mkfs.mfs -q /dev/mapper/vault && mount -t mfs /dev/mapper/vault /mnt && grep -q '/dev/mapper/vault /mnt mfs rw' /proc/mounts && echo CR1_MNT_OK",
+                ("CR1_MNT_OK",),
+            ),
+            (
+                "mkdir /mnt/secrets && echo MCRYPT1_PERSIST_42 > /mnt/secrets/flag.txt && cat /mnt/secrets/flag.txt && { cryptsetup luksClose vault 2>/dev/null || echo CR1_BSY_OK; }",
+                ("MCRYPT1_PERSIST_42", "CR1_BSY_OK"),
+            ),
+            (
+                "umount /mnt && fsck.mfs -n -q /dev/mapper/vault && cryptsetup luksClose vault && cryptsetup luksKillSlot -d /tmp/k2 /dev/loop0 0",
+                ("Key slot 0 disabled.",),
+            ),
+            (
+                "losetup -d /dev/loop0 && rm -f /tmp/k1 /tmp/k2 /tmp/kbad && test ! -e /dev/loop0 && test ! -e /dev/mapper/vault && echo N13_B1_OK",
+                ("N13_B1_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("179",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "653 4 RUN ps")),
+            ("ls /bin | wc -l", ("181",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "682 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -1126,7 +1183,7 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
-            ("find /usr/include/sys -type f | wc -l", ("26",)),
+            ("find /usr/include/sys -type f | wc -l", ("27",)),
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("test -c /dev/zero && test -c /dev/full && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
@@ -1829,12 +1886,53 @@ def run_boot(args, disk, *, boot_number):
                 "awk '/^rq0\\t4\\t[1-9]/{r0=1} /^rq3\\t4\\t[1-9]/{r3=1} /^bkl_bypass_syscalls [1-9]/{bs=1} /^bkl_bypass_futex_wakes [1-9]/{bf=1} /^affinity_migrations [1-9]/{am=1} /^order_violations 0$/{ov=1} END{print \"LS2B=\" r0 r3 bs bf am ov}' /proc/lockstat",
                 ("LS2B=111111",),
             ),
+            # Stage N13 (ADR-0250) Boot 2: Cold-reboot keyslot-1 unlock, killed slot-0 rejection, persisted encrypted MFS mount, and live 1-bit ciphertext tamper EIO detection
+            (
+                "echo alpha-pass > /tmp/k1 && echo beta-pass > /tmp/k2 && echo K2_OK",
+                ("K2_OK",),
+            ),
+            (
+                "/persist/blkdemo && losetup /dev/loop0 /persist/vault.img && test -b /dev/loop0 && su alice -c 'cryptsetup luksOpen -d /tmp/k2 /dev/loop0 vault 2>/dev/null || echo CR2_PRM_OK'",
+                ("FREE_LOOP=0", "CR2_PRM_OK"),
+            ),
+            (
+                "{ cryptsetup luksOpen -d /tmp/k1 /dev/loop0 vault 2>/dev/null || echo CR2_K0_OK; } && cryptsetup luksOpen -d /tmp/k2 /dev/loop0 vault && test -b /dev/mapper/vault && echo CR2_OPN_OK",
+                ("CR2_K0_OK", "CR2_OPN_OK"),
+            ),
+            (
+                "fsck.mfs -n -q /dev/mapper/vault && mount -t mfs -o ro /dev/mapper/vault /mnt && cat /mnt/secrets/flag.txt && { touch /mnt/nope 2>/dev/null || echo CR2_RO_OK; }",
+                ("MCRYPT1_PERSIST_42", "CR2_RO_OK"),
+            ),
+            (
+                "umount /mnt && cryptsetup luksClose vault && losetup -d /dev/loop0 && echo CR2_PST_OK",
+                ("CR2_PST_OK",),
+            ),
+            (
+                "cp /persist/vault.img /tmp/tamper.img && losetup /dev/loop0 /tmp/tamper.img && cryptsetup luksOpen -d /tmp/k2 /dev/loop0 tvault && echo CR2_T1",
+                ("CR2_T1",),
+            ),
+            (
+                "dd if=/dev/mapper/tvault bs=4096 count=1 >/dev/null 2>&1 && /persist/blkdemo tamper /tmp/tamper.img && { dd if=/dev/mapper/tvault bs=4096 count=1 >/dev/null 2>&1 || echo TAMPER_EIO_OK; }",
+                ("TAMPER_EIO_OK",),
+            ),
+            (
+                "cryptsetup status tvault | grep -q 'auth_failures: 1' && grep -q 'tvault.*active.*chacha20-poly1305' /proc/blk && echo CR2_AF_OK",
+                ("CR2_AF_OK",),
+            ),
+            (
+                "cryptsetup luksClose tvault && losetup -d /dev/loop0 && rm -f /tmp/tamper.img /tmp/k1 /tmp/k2 && test ! -e /dev/loop0 && test ! -e /dev/mapper/tvault && echo CR2_TMP_OK",
+                ("CR2_TMP_OK",),
+            ),
+            (
+                "losetup -f && cryptsetup luksDump /persist/vault.img | grep -q 'Key Slot 0:     DISABLED' && grep -q '^#kind' /proc/blk && echo N13_B2_OK",
+                ("/dev/loop0", "N13_B2_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("179",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "653 4 RUN ps")),
+            ("ls /bin | wc -l", ("181",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "682 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

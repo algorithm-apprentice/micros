@@ -2395,6 +2395,40 @@ static void test_vfs_mfs_swap_and_proc(void)
         CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
               && action.result == MICROS_VFS_RESULT_OK);
 
+        /* Loopback-pinned /swapfile must reject swapon with BUSY! */
+        {
+            struct micros_blkctl_wire bw = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
+
+            memcpy(bw.path, "/swapfile", 10);
+            bw.path_len = 9U;
+            memcpy(real_client_buf, &bw, sizeof(bw));
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_BLKCTL, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 5431, .grant = 1, .path_length = sizeof(bw),
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.result == MICROS_VFS_RESULT_OK);
+
+            memcpy(real_client_buf, "/swapfile", 10);
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_SWAPON, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 5432, .grant = 1, .path_length = 10,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.result == MICROS_VFS_RESULT_BUSY);
+
+            memset(&bw, 0, sizeof(bw));
+            bw.op = MICROS_BLKCTL_LOOP_DETACH;
+            bw.index = 0U;
+            memcpy(real_client_buf, &bw, sizeof(bw));
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_BLKCTL, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 5433, .grant = 1, .path_length = sizeof(bw),
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.result == MICROS_VFS_RESULT_OK);
+        }
+
         /* Writable MAP_SHARED pin on /swapfile (even after FD closed!) must reject swapon with BUSY. */
         memcpy(real_client_buf, "/swapfile", 10);
         req = (struct micros_vfs_request){

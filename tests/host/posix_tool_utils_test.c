@@ -3485,6 +3485,196 @@ static int test_container_tools(void)
     return 0;
 }
 
+static struct micros_blkdev_status mock_loops[4];
+static bool mock_loop_used[4];
+static struct micros_blkdev_status mock_crypts[4];
+static bool mock_crypt_used[4];
+
+static int mock_loop_find(void)
+{
+    for (int i = 0; i < 4; ++i) {
+        if (!mock_loop_used[i]) return i;
+    }
+    errno = ENOSPC;
+    return -1;
+}
+
+static int mock_loop_attach(int idx, const char *path, unsigned int fl, int *assigned)
+{
+    if (idx < 0) idx = mock_loop_find();
+    if (idx < 0 || idx >= 4) { errno = EINVAL; return -1; }
+    if (mock_loop_used[idx]) { errno = EBUSY; return -1; }
+    mock_loop_used[idx] = true;
+    memset(&mock_loops[idx], 0, sizeof(mock_loops[idx]));
+    mock_loops[idx].flags = MICROS_BLKDEV_ACTIVE | fl;
+    mock_loops[idx].size_bytes = 262144U;
+    snprintf(mock_loops[idx].backing_path, sizeof(mock_loops[idx].backing_path), "%s", path);
+    if (assigned != NULL) *assigned = idx;
+    return 0;
+}
+
+static int mock_loop_detach(int idx)
+{
+    if (idx < 0 || idx >= 4 || !mock_loop_used[idx]) { errno = ENXIO; return -1; }
+    mock_loop_used[idx] = false;
+    memset(&mock_loops[idx], 0, sizeof(mock_loops[idx]));
+    return 0;
+}
+
+static int mock_loop_status(int idx, struct micros_blkdev_status *st)
+{
+    if (idx < 0 || idx >= 4 || !mock_loop_used[idx]) { errno = ENXIO; return -1; }
+    *st = mock_loops[idx];
+    return 0;
+}
+
+static int mock_crypt_open(const char *path, const char *name, const void *pw, size_t pwlen, unsigned int fl)
+{
+    (void)pw; (void)pwlen;
+    for (int i = 0; i < 4; ++i) {
+        if (!mock_crypt_used[i]) {
+            mock_crypt_used[i] = true;
+            memset(&mock_crypts[i], 0, sizeof(mock_crypts[i]));
+            mock_crypts[i].flags = MICROS_BLKDEV_ACTIVE | fl;
+            mock_crypts[i].sector_size = 4096U;
+            mock_crypts[i].data_blocks = 64U;
+            mock_crypts[i].size_bytes = 64U * 4096U;
+            snprintf(mock_crypts[i].name, sizeof(mock_crypts[i].name), "%s", name);
+            snprintf(mock_crypts[i].backing_path, sizeof(mock_crypts[i].backing_path), "%s", path);
+            return 0;
+        }
+    }
+    errno = ENOSPC;
+    return -1;
+}
+
+static int mock_crypt_close(const char *name)
+{
+    for (int i = 0; i < 4; ++i) {
+        if (mock_crypt_used[i] && strcmp(mock_crypts[i].name, name) == 0) {
+            mock_crypt_used[i] = false;
+            memset(&mock_crypts[i], 0, sizeof(mock_crypts[i]));
+            return 0;
+        }
+    }
+    errno = ENOENT;
+    return -1;
+}
+
+static int mock_crypt_status(const char *name, struct micros_blkdev_status *st)
+{
+    for (int i = 0; i < 4; ++i) {
+        if (mock_crypt_used[i] && strcmp(mock_crypts[i].name, name) == 0) {
+            *st = mock_crypts[i];
+            return 0;
+        }
+    }
+    errno = ENOENT;
+    return -1;
+}
+
+static int test_blk_tools(const char *dir)
+{
+    int (*orig_la)(int, const char *, unsigned int, int *) = tu_loop_attach_fn;
+    int (*orig_ld)(int) = tu_loop_detach_fn;
+    int (*orig_lf)(void) = tu_loop_find_free_fn;
+    int (*orig_ls)(int, struct micros_blkdev_status *) = tu_loop_status_fn;
+    int (*orig_co)(const char *, const char *, const void *, size_t, unsigned int) = tu_crypt_open_fn;
+    int (*orig_cc)(const char *) = tu_crypt_close_fn;
+    int (*orig_cs)(const char *, struct micros_blkdev_status *) = tu_crypt_status_fn;
+    char out[2048];
+    char img[320];
+    char kf1[320];
+    char kf2[320];
+
+    memset(mock_loop_used, 0, sizeof(mock_loop_used));
+    memset(mock_crypt_used, 0, sizeof(mock_crypt_used));
+    tu_loop_attach_fn = mock_loop_attach;
+    tu_loop_detach_fn = mock_loop_detach;
+    tu_loop_find_free_fn = mock_loop_find;
+    tu_loop_status_fn = mock_loop_status;
+    tu_crypt_open_fn = mock_crypt_open;
+    tu_crypt_close_fn = mock_crypt_close;
+    tu_crypt_status_fn = mock_crypt_status;
+
+    /* 1. losetup -f, -f --show, -a, -d, invalid device */
+    {
+        char *av_f[] = {"losetup", "-f", NULL};
+        CHECK(run_capture(tu_cmd_losetup, 2, av_f, NULL, out, sizeof(out)) == 0);
+        CHECK(strcmp(out, "/dev/loop0\n") == 0);
+
+        char *av_att[] = {"losetup", "-f", "--show", "/persist/d.img", NULL};
+        CHECK(run_capture(tu_cmd_losetup, 4, av_att, NULL, out, sizeof(out)) == 0);
+        CHECK(strcmp(out, "/dev/loop0\n") == 0);
+
+        char *av_a[] = {"losetup", "-a", NULL};
+        CHECK(run_capture(tu_cmd_losetup, 2, av_a, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "/dev/loop0: [rw] 262144 /persist/d.img") != NULL);
+
+        char *av_d[] = {"losetup", "-d", "/dev/loop0", NULL};
+        CHECK(run_capture(tu_cmd_losetup, 3, av_d, NULL, out, sizeof(out)) == 0);
+
+        char *av_bad[] = {"losetup", "-d", "/dev/null", NULL};
+        CHECK(run_capture(tu_cmd_losetup, 3, av_bad, NULL, out, sizeof(out)) != 0);
+    }
+
+    /* 2. cryptsetup luksFormat, luksDump, luksAddKey, luksKillSlot, luksOpen, status, luksClose */
+    snprintf(img, sizeof(img), "%s/crypt.img", dir);
+    snprintf(kf1, sizeof(kf1), "%s/key1.txt", dir);
+    snprintf(kf2, sizeof(kf2), "%s/key2.txt", dir);
+    {
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0600);
+        CHECK(fd >= 0 && ftruncate(fd, 16 * 4096) == 0);
+        close(fd);
+        CHECK(write_bytes(kf1, (const uint8_t *)"alpha-pass", 10U));
+        CHECK(write_bytes(kf2, (const uint8_t *)"beta-pass!", 10U));
+
+        char *av_fmt[] = {"cryptsetup", "luksFormat", "-i", "16", "-d", kf1, img, NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 7, av_fmt, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "Formatted MCRYPT1 volume") != NULL);
+
+        char *av_dmp[] = {"cryptsetup", "luksDump", img, NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 3, av_dmp, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "Cipher:         chacha20-poly1305") != NULL);
+        CHECK(strstr(out, "Key Slot 0:     ENABLED") != NULL);
+        CHECK(strstr(out, "Key Slot 1:     DISABLED") != NULL);
+
+        char *av_add[] = {"cryptsetup", "luksAddKey", "-i", "16", "-d", kf1, "--new-key-file", kf2, img, NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 9, av_add, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "Key slot 1 enabled.") != NULL);
+
+        char *av_kill[] = {"cryptsetup", "luksKillSlot", "-d", kf2, img, "0", NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 6, av_kill, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "Key slot 0 disabled.") != NULL);
+
+        /* Killing last active slot must fail! */
+        char *av_kill2[] = {"cryptsetup", "luksKillSlot", "-d", kf2, img, "1", NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 6, av_kill2, NULL, out, sizeof(out)) != 0);
+
+        char *av_opn[] = {"cryptsetup", "luksOpen", "-d", kf2, img, "vault", NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 6, av_opn, NULL, out, sizeof(out)) == 0);
+
+        char *av_st[] = {"cryptsetup", "status", "vault", NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 3, av_st, NULL, out, sizeof(out)) == 0);
+        CHECK(strstr(out, "/dev/mapper/vault is active.") != NULL);
+
+        char *av_cls[] = {"cryptsetup", "luksClose", "vault", NULL};
+        CHECK(run_capture(tu_cmd_cryptsetup, 3, av_cls, NULL, out, sizeof(out)) == 0);
+    }
+    (void)unlink(img);
+    (void)unlink(kf1);
+    (void)unlink(kf2);
+
+    tu_loop_attach_fn = orig_la;
+    tu_loop_detach_fn = orig_ld;
+    tu_loop_find_free_fn = orig_lf;
+    tu_loop_status_fn = orig_ls;
+    tu_crypt_open_fn = orig_co;
+    tu_crypt_close_fn = orig_cc;
+    tu_crypt_status_fn = orig_cs;
+    return 0;
+}
+
 int main(void)
 {
     atexit(cleanup_test_daemon);
@@ -3507,6 +3697,7 @@ int main(void)
     else if (test_shutdown_cli(dir) != 0) rc = 1;
     else if (test_swap_tools(dir) != 0) rc = 1;
     else if (test_container_tools() != 0) rc = 1;
+    else if (test_blk_tools(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

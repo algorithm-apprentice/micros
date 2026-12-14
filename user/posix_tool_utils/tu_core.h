@@ -194,8 +194,26 @@ int tu_cmd_swapon(int argc, char **argv);
 int tu_cmd_swapoff(int argc, char **argv);
 
 #ifdef __riscv
+#include <sys/blkdev.h>
 #include <sys/cgroup.h>
 #else
+#define MICROS_BLKDEV_RDONLY 0x00000001U
+#define MICROS_BLKDEV_MOUNTED 0x00000002U
+#define MICROS_BLKDEV_ACTIVE 0x00000004U
+struct micros_blkdev_status {
+    uint32_t flags;
+    uint32_t cipher_id;
+    uint32_t sector_size;
+    uint32_t reserved;
+    uint64_t size_bytes;
+    uint64_t data_blocks;
+    uint64_t tag_blocks;
+    uint64_t reads;
+    uint64_t writes;
+    uint64_t auth_failures;
+    char name[32];
+    char backing_path[128];
+};
 #ifndef CLONE_NEWNS
 #define CLONE_NEWNS  0x00020000
 #endif
@@ -240,6 +258,63 @@ int tu_cmd_hostname(int argc, char **argv);
 int tu_cmd_unshare(int argc, char **argv);
 int tu_cmd_cgctl(int argc, char **argv);
 int tu_cmd_taskset(int argc, char **argv);
+
+extern int (*tu_loop_attach_fn)(
+    int loop_index, const char *backing_path, unsigned int flags, int *assigned_index_out
+);
+extern int (*tu_loop_detach_fn)(int loop_index);
+extern int (*tu_loop_find_free_fn)(void);
+extern int (*tu_loop_status_fn)(int loop_index, struct micros_blkdev_status *status_out);
+extern int (*tu_crypt_open_fn)(
+    const char *backing_path, const char *map_name,
+    const void *passphrase, size_t passphrase_len, unsigned int flags
+);
+extern int (*tu_crypt_close_fn)(const char *map_name);
+extern int (*tu_crypt_status_fn)(const char *map_name, struct micros_blkdev_status *status_out);
+int tu_cmd_losetup(int argc, char **argv);
+int tu_cmd_cryptsetup(int argc, char **argv);
+
+void micros_mcrypt_zeroize(void *ptr, size_t len);
+int micros_mcrypt_format_block(
+    uint64_t backing_blocks,
+    uint32_t iterations,
+    const uint8_t uuid[16],
+    const uint8_t master_key[32],
+    const uint8_t salt[32],
+    const uint8_t nonce[12],
+    const uint8_t *pass,
+    size_t pass_len,
+    uint8_t header_block_out[4096],
+    uint64_t *data_blocks_out
+);
+int micros_mcrypt_inspect_block(
+    const uint8_t header_block[4096],
+    uint32_t *version_out,
+    uint32_t *sector_size_out,
+    uint64_t *backing_blocks_out,
+    uint64_t *tag_blocks_out,
+    uint64_t *data_blocks_out,
+    uint8_t uuid_out[16],
+    uint32_t slot_state_out[2],
+    uint32_t slot_iters_out[2]
+);
+int micros_mcrypt_add_keyslot_block(
+    uint8_t header_block[4096],
+    const uint8_t *existing_pass,
+    size_t existing_len,
+    const uint8_t *new_pass,
+    size_t new_len,
+    uint32_t new_iterations,
+    const uint8_t new_salt[32],
+    const uint8_t new_nonce[12],
+    uint32_t *new_slot_out
+);
+int micros_mcrypt_kill_keyslot_block(
+    uint8_t header_block[4096],
+    const uint8_t *existing_pass,
+    size_t existing_len,
+    uint32_t kill_slot
+);
 
 int tu_cmd_free(int argc, char **argv);
 int tu_cmd_reboot(int argc, char **argv);

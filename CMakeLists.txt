@@ -820,6 +820,9 @@ set(
     servers/vfs/vfs_transfer.c
     servers/vfs/vfs_tmpfs.c
     servers/vfs/vfs_mount.c
+    lib/blk/blk_crypt.c
+    servers/vfs/vfs_blk.c
+    servers/vfs/vfs_mfs_blk.c
     servers/vfs/vfs_namespace.c
     servers/vfs/vfs_io.c
     servers/vfs/vfs_descriptor.c
@@ -3663,6 +3666,8 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_tool_utils/tu_mfs.c
         user/posix_tool_utils/tu_swap.c
         user/posix_tool_utils/tu_container.c
+        user/posix_tool_utils/tu_blk.c
+        lib/blk/blk_crypt.c
     )
     target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     add_executable(
@@ -4058,6 +4063,16 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/vfs_core_test_fixture.c
         tests/host/smp_lock_test.c
     )
+    add_executable(
+        blk_crypt_test
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        tests/host/vfs_core_test_fixture.c
+        tests/host/blk_crypt_test.c
+    )
     target_link_libraries(smp_lock_test PRIVATE pthread)
     add_executable(
         blk_core_test
@@ -4178,6 +4193,7 @@ if(MICROS_BUILD_HOST_TESTS)
             sandbox_test
             container_test
             smp_lock_test
+            blk_crypt_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -4270,6 +4286,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME sandbox COMMAND sandbox_test)
     add_test(NAME container COMMAND container_test)
     add_test(NAME smp-lock COMMAND smp_lock_test)
+    add_test(NAME blk-crypt COMMAND blk_crypt_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -4340,6 +4357,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_perf_test
         container_test
         smp_lock_test
+        blk_crypt_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -4409,6 +4427,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_perf_test
         container_test
         smp_lock_test
+        blk_crypt_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -5117,7 +5136,9 @@ if(
                 user/posix_tool_utils/tu_chroot.c
                 user/posix_tool_utils/tu_mfs.c
                 user/posix_tool_utils/tu_swap.c
-        user/posix_tool_utils/tu_container.c
+                user/posix_tool_utils/tu_container.c
+                user/posix_tool_utils/tu_blk.c
+                lib/blk/blk_crypt.c
             )
             target_compile_options(micros_posix_tool_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5444,7 +5465,7 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/cgctl,/bin/taskset"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/cgctl,/bin/taskset,/bin/losetup,/bin/cryptsetup"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd,/bin/sandbox"
