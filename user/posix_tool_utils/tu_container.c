@@ -210,6 +210,8 @@ int tu_cmd_unshare(int argc, char **argv)
         } else if (strcmp(argv[i], "--pid") == 0) {
             flags |= CLONE_NEWPID;
             do_fork = true;
+        } else if (strcmp(argv[i], "--net") == 0) {
+            flags |= CLONE_NEWNET;
         } else if (strcmp(argv[i], "--fork") == 0) {
             do_fork = true;
         } else if (strcmp(argv[i], "--hostname") == 0) {
@@ -233,6 +235,7 @@ int tu_cmd_unshare(int argc, char **argv)
                 case 'm': flags |= CLONE_NEWNS; break;
                 case 'u': flags |= CLONE_NEWUTS; break;
                 case 'p': flags |= CLONE_NEWPID; do_fork = true; break;
+                case 'n': flags |= CLONE_NEWNET; break;
                 case 'f': do_fork = true; break;
                 default:
                     (void)fprintf(stderr, "unshare: unknown option '-%c'\n", argv[i][k]);
@@ -246,7 +249,7 @@ int tu_cmd_unshare(int argc, char **argv)
     if (flags == 0 && new_host == NULL && cgroup_name == NULL) {
         (void)fprintf(
             stderr,
-            "usage: unshare [-m] [-u] [-p] [-f] [--hostname NAME] [--cgroup NAME] [cmd [args...]]\n"
+            "usage: unshare [-m] [-u] [-p] [-n] [-f] [--hostname NAME] [--cgroup NAME] [cmd [args...]]\n"
         );
         return 1;
     }

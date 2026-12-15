@@ -27,26 +27,40 @@ static size_t tcp_mss_for(
     const struct micros_net_socket *s
 )
 {
-    uint32_t mtu = (state != NULL && state->cfg.mtu != 0U)
-        ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+    uint32_t mtu = MICROS_NET_MTU_DEFAULT;
 
-    if (state != NULL && s != NULL && state->wg.link_up) {
-        bool over_wg = false;
-
+    if (state != NULL && s != NULL) {
         if (tcp_is_v6_wire(s)) {
-            over_wg = net_wg_is_v6_routed(state, s->peer.ip);
+            uint8_t vslot = 0U;
+
+            if (net_veth_find_v6_egress(state, s->net_ns, s->peer.ip, &vslot)) {
+                if (state->veth[vslot].mtu != 0U) {
+                    mtu = state->veth[vslot].mtu;
+                }
+            } else if (s->net_ns == 0U && state->wg.link_up && net_wg_is_v6_routed(state, s->peer.ip)) {
+                mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+            } else if (s->net_ns == 0U && !net_ipv6_is_local(state, 0U, s->peer.ip) && state->cfg.mtu != 0U) {
+                mtu = state->cfg.mtu;
+            }
         } else {
             uint32_t peer_v4 = (s->domain == MICROS_VFS_AF_INET6 && net_ipv6_is_v4mapped(s->peer.ip))
                 ? net_extract_v4mapped(s->peer.ip)
                 : net_ipv4_from_bytes(s->peer.ip);
 
-            over_wg = (peer_v4 != 0U && net_route_peek_iface_v4(state, peer_v4) == MICROS_NET_IFACE_WG0);
-        }
-        if (over_wg) {
-            uint32_t wg_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+            if (peer_v4 != 0U && !net_ipv4_is_local(state, s->net_ns, peer_v4)) {
+                uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, peer_v4);
 
-            if (wg_mtu < mtu) {
-                mtu = wg_mtu;
+                if (MICROS_NET_IFACE_IS_VETH(pif)) {
+                    uint8_t vslot = MICROS_NET_IFACE_VETH_SLOT(pif);
+
+                    if (state->veth[vslot].mtu != 0U) {
+                        mtu = state->veth[vslot].mtu;
+                    }
+                } else if (s->net_ns == 0U && pif == MICROS_NET_IFACE_WG0 && state->wg.link_up) {
+                    mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+                } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
+                    mtu = state->cfg.mtu;
+                }
             }
         }
     }
@@ -71,6 +85,7 @@ static uint16_t tcp_rcv_wnd(const struct micros_net_socket *s)
 static void tcp_send_raw_v4(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint32_t src_be,
     uint16_t src_port,
     uint32_t dst_be,
@@ -111,12 +126,13 @@ static void tcp_send_raw_v4(
     }
     uint16_t ck = net_ipv4_l4_checksum(src_be, dst_be, MICROS_VFS_IPPROTO_TCP, tcp, seg_len);
     net_wr16(&tcp[16], ck);
-    (void)net_ipv4_tx(state, io, src_be, dst_be, MICROS_VFS_IPPROTO_TCP, ttl, tcp, seg_len);
+    (void)net_ipv4_tx(state, io, ns, src_be, dst_be, MICROS_VFS_IPPROTO_TCP, ttl, tcp, seg_len);
 }
 
 static void tcp_send_raw_v6(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     const uint8_t src[16],
     uint16_t src_port,
     const uint8_t dst[16],
@@ -157,7 +173,7 @@ static void tcp_send_raw_v6(
     }
     uint16_t ck = net_ipv6_l4_checksum(src, dst, MICROS_VFS_IPPROTO_TCP, tcp, seg_len);
     net_wr16(&tcp[16], ck);
-    (void)net_ipv6_tx(state, io, src, dst, MICROS_VFS_IPPROTO_TCP, ttl, tcp, seg_len);
+    (void)net_ipv6_tx(state, io, ns, src, dst, MICROS_VFS_IPPROTO_TCP, ttl, tcp, seg_len);
 }
 
 static void tcp_send_segment(
@@ -176,6 +192,7 @@ static void tcp_send_segment(
         tcp_send_raw_v6(
             state,
             io,
+            s->net_ns,
             s->local.ip,
             s->local.port,
             s->peer.ip,
@@ -200,6 +217,7 @@ static void tcp_send_segment(
         tcp_send_raw_v4(
             state,
             io,
+            s->net_ns,
             src_be,
             s->local.port,
             dst_be,
@@ -429,6 +447,7 @@ static void tcp_handle_listener_syn(
     c->domain = ls->domain;
     c->sock_type = MICROS_VFS_SOCK_STREAM;
     c->protocol = MICROS_VFS_IPPROTO_TCP;
+    c->net_ns = ls->net_ns;
     c->bound = true;
     c->connected = true;
     c->v6only = ls->v6only;
@@ -744,6 +763,7 @@ static void tcp_process_segment(
 void net_tcp_rx_v4(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint32_t src_be,
     uint32_t dst_be,
     const uint8_t *tcp,
@@ -773,17 +793,19 @@ void net_tcp_rx_v4(
     const uint8_t *payload = tcp + doff;
     size_t payload_len = len - doff;
 
-    /* 1. Exact 4-tuple active connection match */
+    /* 1. Exact 4-tuple active connection match within ns */
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        if (tcp_addr_matches_v4(&state->sockets[i], src_be, src_port, dst_be, dst_port, false)) {
+        if (state->sockets[i].net_ns == ns
+            && tcp_addr_matches_v4(&state->sockets[i], src_be, src_port, dst_be, dst_port, false)) {
             tcp_process_segment(state, io, i, seq, ack, flags, wnd, payload, payload_len);
             return;
         }
     }
-    /* 2. Listening socket match for SYN (not ACK/RST) */
+    /* 2. Listening socket match for SYN (not ACK/RST) within ns */
     if ((flags & (NET_TCP_SYN | NET_TCP_ACK | NET_TCP_RST)) == NET_TCP_SYN) {
         for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-            if (tcp_addr_matches_v4(&state->sockets[i], src_be, src_port, dst_be, dst_port, true)) {
+            if (state->sockets[i].net_ns == ns
+                && tcp_addr_matches_v4(&state->sockets[i], src_be, src_port, dst_be, dst_port, true)) {
                 uint8_t src_bytes[16];
                 uint8_t dst_bytes[16];
 
@@ -798,11 +820,11 @@ void net_tcp_rx_v4(
             }
         }
     }
-    /* 3. Unmatched non-RST segment -> reply with RST */
+    /* 3. Unmatched non-RST segment -> reply with RST in ns */
     if ((flags & NET_TCP_RST) == 0U) {
         if ((flags & NET_TCP_ACK) != 0U) {
             tcp_send_raw_v4(
-                state, io, dst_be, dst_port, src_be, src_port, ack, 0U, NET_TCP_RST, 0U, 0U, 64U,
+                state, io, ns, dst_be, dst_port, src_be, src_port, ack, 0U, NET_TCP_RST, 0U, 0U, 64U,
                 NULL, 0U
             );
         } else {
@@ -811,7 +833,7 @@ void net_tcp_rx_v4(
                 + ((flags & NET_TCP_FIN) != 0U ? 1U : 0U);
 
             tcp_send_raw_v4(
-                state, io, dst_be, dst_port, src_be, src_port, 0U, r_ack,
+                state, io, ns, dst_be, dst_port, src_be, src_port, 0U, r_ack,
                 NET_TCP_RST | NET_TCP_ACK, 0U, 0U, 64U, NULL, 0U
             );
         }
@@ -821,6 +843,7 @@ void net_tcp_rx_v4(
 void net_tcp_rx_v6(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
     const uint8_t *tcp,
@@ -851,14 +874,16 @@ void net_tcp_rx_v6(
     size_t payload_len = len - doff;
 
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        if (tcp_addr_matches_v6(&state->sockets[i], src, src_port, dst, dst_port, false)) {
+        if (state->sockets[i].net_ns == ns
+            && tcp_addr_matches_v6(&state->sockets[i], src, src_port, dst, dst_port, false)) {
             tcp_process_segment(state, io, i, seq, ack, flags, wnd, payload, payload_len);
             return;
         }
     }
     if ((flags & (NET_TCP_SYN | NET_TCP_ACK | NET_TCP_RST)) == NET_TCP_SYN) {
         for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-            if (tcp_addr_matches_v6(&state->sockets[i], src, src_port, dst, dst_port, true)) {
+            if (state->sockets[i].net_ns == ns
+                && tcp_addr_matches_v6(&state->sockets[i], src, src_port, dst, dst_port, true)) {
                 tcp_handle_listener_syn(
                     state, io, i, true, src, src_port, dst, dst_port, seq, wnd
                 );
@@ -869,7 +894,7 @@ void net_tcp_rx_v6(
     if ((flags & NET_TCP_RST) == 0U) {
         if ((flags & NET_TCP_ACK) != 0U) {
             tcp_send_raw_v6(
-                state, io, dst, dst_port, src, src_port, ack, 0U, NET_TCP_RST, 0U, 0U, 64U,
+                state, io, ns, dst, dst_port, src, src_port, ack, 0U, NET_TCP_RST, 0U, 0U, 64U,
                 NULL, 0U
             );
         } else {
@@ -878,7 +903,7 @@ void net_tcp_rx_v6(
                 + ((flags & NET_TCP_FIN) != 0U ? 1U : 0U);
 
             tcp_send_raw_v6(
-                state, io, dst, dst_port, src, src_port, 0U, r_ack,
+                state, io, ns, dst, dst_port, src, src_port, 0U, r_ack,
                 NET_TCP_RST | NET_TCP_ACK, 0U, 0U, 64U, NULL, 0U
             );
         }
@@ -920,8 +945,12 @@ enum micros_vfs_result net_tcp_connect(
             d4 = net_ipv4_make(127U, 0U, 0U, 1U);
             net_ipv4_to_bytes(d4, resolved_peer.ip);
         }
+        if (!net_ipv4_is_local(state, s->net_ns, d4)
+            && net_route_peek_iface_v4(state, s->net_ns, d4) == MICROS_NET_IFACE_ANY) {
+            return MICROS_VFS_RESULT_NET_UNREACH;
+        }
         if (!s->bound) {
-            uint16_t port = net_alloc_ephemeral_port(state, s->domain, s->sock_type, s->protocol);
+            uint16_t port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
 
             if (port == 0U) {
                 return MICROS_VFS_RESULT_ADDR_IN_USE;
@@ -931,7 +960,7 @@ enum micros_vfs_result net_tcp_connect(
             s->bound = true;
         }
         if (net_ipv4_from_bytes(s->local.ip) == 0U) {
-            uint32_t s4 = net_ipv4_select_src(state, d4);
+            uint32_t s4 = net_ipv4_select_src(state, s->net_ns, d4);
             net_ipv4_to_bytes(s4, s->local.ip);
         }
     } else {
@@ -941,8 +970,22 @@ enum micros_vfs_result net_tcp_connect(
         if (net_ipv6_is_zero(resolved_peer.ip)) {
             resolved_peer.ip[15] = 1U;
         }
+        if (net_ipv6_is_v4mapped(resolved_peer.ip)) {
+            uint32_t d4 = net_extract_v4mapped(resolved_peer.ip);
+
+            if (!net_ipv4_is_local(state, s->net_ns, d4)
+                && net_route_peek_iface_v4(state, s->net_ns, d4) == MICROS_NET_IFACE_ANY) {
+                return MICROS_VFS_RESULT_NET_UNREACH;
+            }
+        } else if (s->net_ns != 0U && !net_ipv6_is_local(state, s->net_ns, resolved_peer.ip)) {
+            uint8_t dummy_slot = 0U;
+
+            if (!net_veth_find_v6_egress(state, s->net_ns, resolved_peer.ip, &dummy_slot)) {
+                return MICROS_VFS_RESULT_NET_UNREACH;
+            }
+        }
         if (!s->bound) {
-            uint16_t port = net_alloc_ephemeral_port(state, s->domain, s->sock_type, s->protocol);
+            uint16_t port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
 
             if (port == 0U) {
                 return MICROS_VFS_RESULT_ADDR_IN_USE;
@@ -954,10 +997,10 @@ enum micros_vfs_result net_tcp_connect(
         if (net_ipv6_is_zero(s->local.ip)) {
             if (net_ipv6_is_v4mapped(resolved_peer.ip)) {
                 uint32_t d4 = net_extract_v4mapped(resolved_peer.ip);
-                uint32_t s4 = net_ipv4_select_src(state, d4);
+                uint32_t s4 = net_ipv4_select_src(state, s->net_ns, d4);
                 net_make_v4mapped(s4, s->local.ip);
             } else {
-                net_ipv6_select_src(state, resolved_peer.ip, s->local.ip);
+                net_ipv6_select_src(state, s->net_ns, resolved_peer.ip, s->local.ip);
             }
         }
     }

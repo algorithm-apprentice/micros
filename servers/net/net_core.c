@@ -148,35 +148,87 @@ bool net_ipv4_is_loopback(uint32_t ip_be)
     return (ip_be & 0xffU) == 127U;
 }
 
-bool net_ipv4_is_local(const struct micros_net_state *state, uint32_t ip_be)
+bool net_ipv4_is_local(const struct micros_net_state *state, uint8_t ns, uint32_t ip_be)
 {
-    return net_ipv4_is_loopback(ip_be)
-        || (state->cfg.ipv4_be != 0U && ip_be == state->cfg.ipv4_be)
-        || (state->wg.link_up && state->wg.ipv4_be != 0U && ip_be == state->wg.ipv4_be);
+    if (net_ipv4_is_loopback(ip_be)) {
+        return true;
+    }
+    if (ns == 0U) {
+        if ((state->cfg.ipv4_be != 0U && ip_be == state->cfg.ipv4_be)
+            || (state->wg.link_up && state->wg.ipv4_be != 0U && ip_be == state->wg.ipv4_be)) {
+            return true;
+        }
+    }
+    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
+        const struct micros_net_veth_ep *ep = &state->veth[i];
+
+        if (ep->in_use && ep->net_ns == ns && ep->link_up
+            && ep->ipv4_be != 0U && ep->ipv4_be == ip_be) {
+            return true;
+        }
+    }
+    return false;
 }
 
-uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint32_t dst_be)
+uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, uint32_t dst_be)
 {
     if (net_ipv4_is_loopback(dst_be)) {
         return net_ipv4_make(127U, 0U, 0U, 1U);
     }
-    if (
-        !state->wg.encapsulating
-        && state->wg.link_up
-        && state->wg.ipv4_be != 0U
-        && net_route_peek_iface_v4(state, dst_be) == MICROS_NET_IFACE_WG0
-    ) {
-        return state->wg.ipv4_be;
+    uint8_t iface = net_route_peek_iface_v4(state, ns, dst_be);
+
+    if (MICROS_NET_IFACE_IS_VETH(iface)) {
+        uint8_t slot = MICROS_NET_IFACE_VETH_SLOT(iface);
+
+        if (state->veth[slot].in_use && state->veth[slot].ipv4_be != 0U) {
+            return state->veth[slot].ipv4_be;
+        }
     }
-    return state->cfg.ipv4_be;
+    if (ns == 0U) {
+        if (
+            !state->wg.encapsulating
+            && state->wg.link_up
+            && state->wg.ipv4_be != 0U
+            && iface == MICROS_NET_IFACE_WG0
+        ) {
+            return state->wg.ipv4_be;
+        }
+        return state->cfg.ipv4_be;
+    }
+    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
+        const struct micros_net_veth_ep *ep = &state->veth[i];
+
+        if (ep->in_use && ep->net_ns == ns && ep->link_up && ep->ipv4_be != 0U) {
+            return ep->ipv4_be;
+        }
+    }
+    return 0U;
 }
 
-bool net_ipv6_is_local(const struct micros_net_state *state, const uint8_t ip[16])
+bool net_ipv6_is_local(const struct micros_net_state *state, uint8_t ns, const uint8_t ip[16])
 {
-    return net_ipv6_is_loopback(ip)
-        || net_eq(ip, state->cfg.ipv6_ll, 16U)
-        || (!net_ipv6_is_zero(state->cfg.ipv6_global) && net_eq(ip, state->cfg.ipv6_global, 16U))
-        || (state->wg.link_up && !net_ipv6_is_zero(state->wg.ipv6) && net_eq(ip, state->wg.ipv6, 16U));
+    if (net_ipv6_is_loopback(ip)) {
+        return true;
+    }
+    if (ns == 0U) {
+        if (net_eq(ip, state->cfg.ipv6_ll, 16U)
+            || (!net_ipv6_is_zero(state->cfg.ipv6_global) && net_eq(ip, state->cfg.ipv6_global, 16U))
+            || (state->wg.link_up && !net_ipv6_is_zero(state->wg.ipv6) && net_eq(ip, state->wg.ipv6, 16U))) {
+            return true;
+        }
+    }
+    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
+        const struct micros_net_veth_ep *ep = &state->veth[i];
+
+        if (!ep->in_use || ep->net_ns != ns || !ep->link_up) {
+            continue;
+        }
+        if ((!net_ipv6_is_zero(ep->ipv6) && net_eq(ip, ep->ipv6, 16U))
+            || (!net_ipv6_is_zero(ep->ipv6_ll) && net_eq(ip, ep->ipv6_ll, 16U))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void net_make_v4mapped(uint32_t ip_be, uint8_t out[16])
@@ -209,6 +261,7 @@ void net_make_eui64_linklocal(const uint8_t mac[6], uint8_t out[16])
 
 void net_ipv6_select_src(
     const struct micros_net_state *state,
+    uint8_t ns,
     const uint8_t dst[16],
     uint8_t src_out[16]
 )
@@ -218,26 +271,44 @@ void net_ipv6_select_src(
         src_out[15] = 1U;
         return;
     }
-    if (net_wg_is_v6_routed(state, dst) && !net_ipv6_is_zero(state->wg.ipv6)) {
-        net_copy(src_out, state->wg.ipv6, 16U);
+    uint8_t vslot = 0U;
+
+    if (net_veth_find_v6_egress(state, ns, dst, &vslot)) {
+        const struct micros_net_veth_ep *ep = &state->veth[vslot];
+
+        if (net_ipv6_is_linklocal(dst) || net_ipv6_is_zero(ep->ipv6)) {
+            net_copy(src_out, ep->ipv6_ll, 16U);
+        } else {
+            net_copy(src_out, ep->ipv6, 16U);
+        }
         return;
     }
-    if (net_ipv6_is_linklocal(dst) || net_ipv6_is_zero(state->cfg.ipv6_global)) {
-        net_copy(src_out, state->cfg.ipv6_ll, 16U);
+    if (ns == 0U) {
+        if (net_wg_is_v6_routed(state, dst) && !net_ipv6_is_zero(state->wg.ipv6)) {
+            net_copy(src_out, state->wg.ipv6, 16U);
+            return;
+        }
+        if (net_ipv6_is_linklocal(dst) || net_ipv6_is_zero(state->cfg.ipv6_global)) {
+            net_copy(src_out, state->cfg.ipv6_ll, 16U);
+            return;
+        }
+        net_copy(src_out, state->cfg.ipv6_global, 16U);
         return;
     }
-    net_copy(src_out, state->cfg.ipv6_global, 16U);
+    net_zero(src_out, 16U);
 }
 
-void net_loopback_deliver(
+void net_vqueue_deliver(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t dst_ns,
+    uint8_t rx_iface,
     bool is_v6,
     const uint8_t *pkt,
     size_t len
 )
 {
-    if (len == 0U || len > MICROS_NET_MTU_DEFAULT) {
+    if (len == 0U || len > MICROS_NET_MTU_DEFAULT || dst_ns >= MICROS_NET_NS_MAX) {
         return;
     }
     if (state->loop_count >= MICROS_NET_LOOP_QUEUE_CAPACITY) {
@@ -250,32 +321,58 @@ void net_loopback_deliver(
     net_copy(state->loop_queue[idx], pkt, len);
     state->loop_len[idx] = (uint16_t)len;
     state->loop_is_v6[idx] = is_v6;
+    state->loop_dst_ns[idx] = dst_ns;
+    state->loop_rx_iface[idx] = rx_iface;
     ++state->loop_count;
-    ++state->stats_lo_tx_packets;
-    state->stats_lo_tx_bytes += (uint64_t)len;
+    if (rx_iface == MICROS_NET_IFACE_LO) {
+        ++state->netns[dst_ns].lo_tx_packets;
+        state->netns[dst_ns].lo_tx_bytes += (uint64_t)len;
+        if (dst_ns == 0U) {
+            ++state->stats_lo_tx_packets;
+            state->stats_lo_tx_bytes += (uint64_t)len;
+        }
+    }
 
     if (state->loop_draining) {
         return;
     }
     state->loop_draining = true;
     bool prev_wg_deliv = state->wg.delivering;
+    uint32_t budget = 64U;
 
     state->wg.delivering = false;
-    while (state->loop_count > 0U) {
+    while (state->loop_count > 0U && budget > 0U) {
         uint8_t cur = state->loop_head;
         uint16_t clen = state->loop_len[cur];
         bool cv6 = state->loop_is_v6[cur];
+        uint8_t cns = state->loop_dst_ns[cur];
+        uint8_t cif = state->loop_rx_iface[cur];
 
         net_copy(state->loop_rx_cur, state->loop_queue[cur], clen);
         state->loop_head = (uint8_t)((state->loop_head + 1U) % MICROS_NET_LOOP_QUEUE_CAPACITY);
         --state->loop_count;
-        ++state->stats_lo_rx_packets;
-        state->stats_lo_rx_bytes += (uint64_t)clen;
-        if (cv6) {
-            net_ipv6_rx(state, io, state->loop_rx_cur, clen);
-        } else {
-            net_ipv4_rx(state, io, state->loop_rx_cur, clen);
+        --budget;
+        if (cif == MICROS_NET_IFACE_LO) {
+            ++state->netns[cns].lo_rx_packets;
+            state->netns[cns].lo_rx_bytes += (uint64_t)clen;
+            if (cns == 0U) {
+                ++state->stats_lo_rx_packets;
+                state->stats_lo_rx_bytes += (uint64_t)clen;
+            }
         }
+        if (cns >= MICROS_NET_NS_MAX || !state->netns[cns].in_use) {
+            continue;
+        }
+        if (cv6) {
+            net_ipv6_rx(state, io, cns, cif, state->loop_rx_cur, clen);
+        } else {
+            net_ipv4_rx(state, io, cns, cif, state->loop_rx_cur, clen);
+        }
+    }
+    if (state->loop_count > 0U) {
+        state->stats_rx_drops += state->loop_count;
+        state->loop_count = 0U;
+        state->loop_head = 0U;
     }
     state->wg.delivering = prev_wg_deliv;
     state->loop_draining = false;
@@ -364,6 +461,7 @@ void net_release_socket_slot(struct micros_net_state *state, uint16_t slot)
 
 bool net_port_in_use(
     const struct micros_net_state *state,
+    uint8_t ns,
     int16_t ignore_slot,
     uint16_t domain,
     uint16_t sock_type,
@@ -377,7 +475,8 @@ bool net_port_in_use(
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
         const struct micros_net_socket *s = &state->sockets[i];
 
-        if ((int16_t)i == ignore_slot || !s->in_use || !s->bound || s->local.port != port) {
+        if ((int16_t)i == ignore_slot || !s->in_use || s->net_ns != ns
+            || !s->bound || s->local.port != port) {
             continue;
         }
         if (s->sock_type != sock_type || s->protocol != protocol) {
@@ -426,6 +525,7 @@ bool net_port_in_use(
 
 uint16_t net_alloc_ephemeral_port(
     struct micros_net_state *state,
+    uint8_t ns,
     uint16_t domain,
     uint16_t sock_type,
     uint8_t protocol
@@ -442,7 +542,10 @@ uint16_t net_alloc_ephemeral_port(
         state->next_ephemeral_port = (port == MICROS_NET_EPHEMERAL_MAX)
             ? MICROS_NET_EPHEMERAL_MIN
             : (uint16_t)(port + 1U);
-        if (!net_port_in_use(state, -1, domain, sock_type, protocol, port, NULL, false, false)) {
+        if (ns == 0U && net_nat_port_in_use(state, protocol, port)) {
+            continue;
+        }
+        if (!net_port_in_use(state, ns, -1, domain, sock_type, protocol, port, NULL, false, false)) {
             return port;
         }
     }
@@ -582,6 +685,7 @@ void micros_net_init(
     state->cfg.ipv6_prefix_len = 64U;
     net_copy(state->cfg.gateway_v6, k_default_v6_gw, 16U);
     state->cfg.link_up = true;
+    net_ns_nat_init(state);
     net_route_init(state);
     net_fw_init(state);
     net_wg_init(state);
@@ -651,9 +755,9 @@ void micros_net_rx_frame(
     if (ethertype == NET_ETHERTYPE_ARP) {
         net_arp_rx(state, io, payload, payload_len);
     } else if (ethertype == NET_ETHERTYPE_IPV4) {
-        net_ipv4_rx(state, io, payload, payload_len);
+        net_ipv4_rx(state, io, 0U, MICROS_NET_IFACE_ETH0, payload, payload_len);
     } else if (ethertype == NET_ETHERTYPE_IPV6) {
-        net_ipv6_rx(state, io, payload, payload_len);
+        net_ipv6_rx(state, io, 0U, MICROS_NET_IFACE_ETH0, payload, payload_len);
     }
 }
 
@@ -669,6 +773,7 @@ void micros_net_tick(
     }
     net_l2_tick(state, now_ms);
     net_fw_tick(state, now_ms);
+    net_ns_nat_tick(state, now_ms);
     net_wg_tick(state, io);
     net_dhcp_tick(state, io);
     net_tcp_tick(state, io);
@@ -725,8 +830,9 @@ bool micros_net_consume_readiness_dirty(struct micros_net_state *state)
     return true;
 }
 
-enum micros_vfs_result micros_net_socket_create(
+enum micros_vfs_result micros_net_socket_create_ns(
     struct micros_net_state *state,
+    uint8_t net_ns,
     uint16_t domain,
     uint16_t sock_type,
     uint8_t protocol,
@@ -737,6 +843,9 @@ enum micros_vfs_result micros_net_socket_create(
     uint8_t resolved_proto = protocol;
 
     if (state == NULL || !state->initialized || handle_out == NULL) {
+        return MICROS_VFS_RESULT_STATE;
+    }
+    if (net_ns >= MICROS_NET_NS_MAX || !state->netns[net_ns].in_use) {
         return MICROS_VFS_RESULT_STATE;
     }
     if (domain != MICROS_VFS_AF_INET && domain != MICROS_VFS_AF_INET6) {
@@ -790,10 +899,23 @@ enum micros_vfs_result micros_net_socket_create(
     s->sock_type = sock_type;
     s->protocol = resolved_proto;
     s->is_root = is_root;
+    s->net_ns = net_ns;
     s->hdrincl = (sock_type == MICROS_VFS_SOCK_RAW && resolved_proto == MICROS_VFS_IPPROTO_RAW);
     s->local.family = domain;
     *handle_out = net_make_handle(s->generation, (uint16_t)slot);
     return MICROS_VFS_RESULT_OK;
+}
+
+enum micros_vfs_result micros_net_socket_create(
+    struct micros_net_state *state,
+    uint16_t domain,
+    uint16_t sock_type,
+    uint8_t protocol,
+    bool is_root,
+    uint32_t *handle_out
+)
+{
+    return micros_net_socket_create_ns(state, 0U, domain, sock_type, protocol, is_root, handle_out);
 }
 
 enum micros_vfs_result micros_net_socket_close(
@@ -837,15 +959,15 @@ enum micros_vfs_result micros_net_socket_bind(
     if (s->domain == MICROS_VFS_AF_INET) {
         uint32_t ip_be = net_ipv4_from_bytes(addr->ip);
 
-        if (ip_be != 0U && !net_ipv4_is_local(state, ip_be)) {
+        if (ip_be != 0U && !net_ipv4_is_local(state, s->net_ns, ip_be)) {
             return MICROS_VFS_RESULT_ADDR_NOT_AVAIL;
         }
     } else {
-        if (!net_ipv6_is_zero(addr->ip) && !net_ipv6_is_local(state, addr->ip)) {
+        if (!net_ipv6_is_zero(addr->ip) && !net_ipv6_is_local(state, s->net_ns, addr->ip)) {
             if (
                 s->v6only
                 || !net_ipv6_is_v4mapped(addr->ip)
-                || !net_ipv4_is_local(state, net_extract_v4mapped(addr->ip))
+                || !net_ipv4_is_local(state, s->net_ns, net_extract_v4mapped(addr->ip))
             ) {
                 return MICROS_VFS_RESULT_ADDR_NOT_AVAIL;
             }
@@ -855,13 +977,13 @@ enum micros_vfs_result micros_net_socket_bind(
 
     if (s->sock_type != MICROS_VFS_SOCK_RAW) {
         if (port == 0U) {
-            port = net_alloc_ephemeral_port(state, s->domain, s->sock_type, s->protocol);
+            port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
             if (port == 0U) {
                 return MICROS_VFS_RESULT_ADDR_IN_USE;
             }
         } else if (
             net_port_in_use(
-                state, (int16_t)slot, s->domain, s->sock_type, s->protocol,
+                state, s->net_ns, (int16_t)slot, s->domain, s->sock_type, s->protocol,
                 port, addr, s->reuseaddr, s->v6only
             )
         ) {
@@ -893,7 +1015,7 @@ enum micros_vfs_result micros_net_socket_listen(
         return MICROS_VFS_RESULT_MALFORMED;
     }
     if (!s->bound) {
-        uint16_t port = net_alloc_ephemeral_port(state, s->domain, s->sock_type, s->protocol);
+        uint16_t port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
 
         if (port == 0U) {
             return MICROS_VFS_RESULT_ADDR_IN_USE;
@@ -1420,8 +1542,9 @@ void micros_net_fill_poll_snapshot(
     }
 }
 
-void micros_net_fill_info_snapshot(
+void micros_net_fill_info_snapshot_ns(
     const struct micros_net_state *state,
+    uint8_t caller_ns,
     struct micros_net_info_snapshot *out
 )
 {
@@ -1430,32 +1553,37 @@ void micros_net_fill_info_snapshot(
     }
     net_zero(out, sizeof(*out));
     out->version = MICROS_NET_PROTOCOL_VERSION;
-    out->flags = (state->cfg.link_up ? MICROS_NET_SNAP_FLAG_LINK_UP : 0U)
-        | (state->dhcp.phase == MICROS_DHCP_BOUND ? MICROS_NET_SNAP_FLAG_DHCP_BOUND : 0U);
-    out->mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
-    out->ipv4_be = state->cfg.ipv4_be;
-    out->netmask_be = state->cfg.netmask_be;
-    out->gateway_v4_be = state->cfg.gateway_v4_be;
-    out->dns_v4_be = state->cfg.dns_v4_be;
-    net_copy(out->mac, state->cfg.mac, 6U);
-    out->ipv6_prefix_len = state->cfg.ipv6_prefix_len;
-    net_copy(out->ipv6_ll, state->cfg.ipv6_ll, 16U);
-    net_copy(out->ipv6_global, state->cfg.ipv6_global, 16U);
-    net_copy(out->gateway_v6, state->cfg.gateway_v6, 16U);
-    out->rx_packets = state->stats_rx_frames;
-    out->rx_bytes = state->stats_rx_bytes;
-    out->rx_drops = state->stats_rx_drops;
-    out->tx_packets = state->stats_tx_frames;
-    out->tx_bytes = state->stats_tx_bytes;
-    out->lo_rx_packets = state->stats_lo_rx_packets;
-    out->lo_rx_bytes = state->stats_lo_rx_bytes;
-    out->lo_tx_packets = state->stats_lo_tx_packets;
-    out->lo_tx_bytes = state->stats_lo_tx_bytes;
+    if (caller_ns >= MICROS_NET_NS_MAX || !state->netns[caller_ns].in_use) {
+        return;
+    }
+    if (caller_ns == 0U) {
+        out->flags = (state->cfg.link_up ? MICROS_NET_SNAP_FLAG_LINK_UP : 0U)
+            | (state->dhcp.phase == MICROS_DHCP_BOUND ? MICROS_NET_SNAP_FLAG_DHCP_BOUND : 0U);
+        out->mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+        out->ipv4_be = state->cfg.ipv4_be;
+        out->netmask_be = state->cfg.netmask_be;
+        out->gateway_v4_be = state->cfg.gateway_v4_be;
+        out->dns_v4_be = state->cfg.dns_v4_be;
+        net_copy(out->mac, state->cfg.mac, 6U);
+        out->ipv6_prefix_len = state->cfg.ipv6_prefix_len;
+        net_copy(out->ipv6_ll, state->cfg.ipv6_ll, 16U);
+        net_copy(out->ipv6_global, state->cfg.ipv6_global, 16U);
+        net_copy(out->gateway_v6, state->cfg.gateway_v6, 16U);
+        out->rx_packets = state->stats_rx_frames;
+        out->rx_bytes = state->stats_rx_bytes;
+        out->rx_drops = state->stats_rx_drops;
+        out->tx_packets = state->stats_tx_frames;
+        out->tx_bytes = state->stats_tx_bytes;
+    }
+    out->lo_rx_packets = state->netns[caller_ns].lo_rx_packets;
+    out->lo_rx_bytes = state->netns[caller_ns].lo_rx_bytes;
+    out->lo_tx_packets = state->netns[caller_ns].lo_tx_packets;
+    out->lo_tx_bytes = state->netns[caller_ns].lo_tx_bytes;
 
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
         const struct micros_net_socket *s = &state->sockets[i];
 
-        if (!s->in_use) {
+        if (!s->in_use || s->net_ns != caller_ns) {
             continue;
         }
         /* Hide internal unaccepted backlog children until accept(), and skip closed orphans. */
@@ -1480,21 +1608,31 @@ void micros_net_fill_info_snapshot(
             | (s->owner_closed ? MICROS_NET_SOCK_INFO_ORPHAN : 0U);
     }
 
-    for (uint16_t i = 0; i < MICROS_NET_ARP_CAPACITY && out->arp_count < MICROS_NET_ARP_SNAP_CAPACITY; ++i) {
-        const struct micros_net_arp_entry *e = &state->arp[i];
+    if (caller_ns == 0U) {
+        for (uint16_t i = 0; i < MICROS_NET_ARP_CAPACITY && out->arp_count < MICROS_NET_ARP_SNAP_CAPACITY; ++i) {
+            const struct micros_net_arp_entry *e = &state->arp[i];
 
-        if (!e->valid || e->ipv4_be == 0U) {
-            continue;
+            if (!e->valid || e->ipv4_be == 0U) {
+                continue;
+            }
+            struct micros_net_arp_info *dst = &out->arp[out->arp_count++];
+
+            dst->ipv4_be = e->ipv4_be;
+            net_copy(dst->mac, e->mac, 6U);
+            dst->flags = (uint16_t)(
+                MICROS_NET_ARP_FLAG_COMPLETE | (e->permanent ? MICROS_NET_ARP_FLAG_PERM : 0U)
+            );
+            dst->reserved = 0U;
         }
-        struct micros_net_arp_info *dst = &out->arp[out->arp_count++];
-
-        dst->ipv4_be = e->ipv4_be;
-        net_copy(dst->mac, e->mac, 6U);
-        dst->flags = (uint16_t)(
-            MICROS_NET_ARP_FLAG_COMPLETE | (e->permanent ? MICROS_NET_ARP_FLAG_PERM : 0U)
-        );
-        dst->reserved = 0U;
     }
+}
+
+void micros_net_fill_info_snapshot(
+    const struct micros_net_state *state,
+    struct micros_net_info_snapshot *out
+)
+{
+    micros_net_fill_info_snapshot_ns(state, 0U, out);
 }
 
 enum micros_vfs_result micros_net_config(
@@ -1513,6 +1651,9 @@ enum micros_vfs_result micros_net_config(
     if (req->version != MICROS_NET_PROTOCOL_VERSION) {
         return MICROS_VFS_RESULT_BAD_VERSION;
     }
+    if (req->caller_net_ns >= MICROS_NET_NS_MAX || !state->netns[req->caller_net_ns].in_use) {
+        return MICROS_VFS_RESULT_PERM;
+    }
     switch (req->cmd) {
     case MICROS_NET_CFG_IFACE_SET:
         return net_cfg_iface_set(state, req);
@@ -1521,10 +1662,19 @@ enum micros_vfs_result micros_net_config(
     case MICROS_NET_CFG_ROUTE_DEL:
         return net_cfg_route_del(state, req);
     case MICROS_NET_CFG_ARP_SET:
+        if (req->caller_net_ns != 0U) {
+            return MICROS_VFS_RESULT_PERM;
+        }
         return net_cfg_arp_set(state, io, req);
     case MICROS_NET_CFG_ARP_DEL:
+        if (req->caller_net_ns != 0U) {
+            return MICROS_VFS_RESULT_PERM;
+        }
         return net_cfg_arp_del(state, req);
     case MICROS_NET_CFG_ARP_FLUSH:
+        if (req->caller_net_ns != 0U) {
+            return MICROS_VFS_RESULT_PERM;
+        }
         return net_cfg_arp_flush(state, req);
     case MICROS_NET_CFG_FW_SET_STATE:
     case MICROS_NET_CFG_FW_RULE_ADD:
@@ -1532,6 +1682,9 @@ enum micros_vfs_result micros_net_config(
     case MICROS_NET_CFG_FW_FLUSH:
     case MICROS_NET_CFG_FW_ZERO:
     case MICROS_NET_CFG_CT_FLUSH:
+        if (req->caller_net_ns != 0U) {
+            return MICROS_VFS_RESULT_PERM;
+        }
         return net_cfg_fw_dispatch(state, req, val_out);
     case MICROS_NET_CFG_WG_SET_IFACE:
     case MICROS_NET_CFG_WG_SET_PEER:
@@ -1539,7 +1692,20 @@ enum micros_vfs_result micros_net_config(
     case MICROS_NET_CFG_WG_ADD_ALLOWED_IP:
     case MICROS_NET_CFG_WG_DEL_PEER:
     case MICROS_NET_CFG_WG_FLUSH:
+        if (req->caller_net_ns != 0U) {
+            return MICROS_VFS_RESULT_PERM;
+        }
         return net_cfg_wg_dispatch(state, io, req, val_out);
+    case MICROS_NET_CFG_NETNS_CREATE:
+    case MICROS_NET_CFG_NETNS_DESTROY:
+    case MICROS_NET_CFG_VETH_ADD:
+    case MICROS_NET_CFG_VETH_DEL:
+    case MICROS_NET_CFG_VETH_SET:
+    case MICROS_NET_CFG_NAT_SET:
+    case MICROS_NET_CFG_NAT_DNAT_ADD:
+    case MICROS_NET_CFG_NAT_DNAT_DEL:
+    case MICROS_NET_CFG_NAT_FLUSH:
+        return net_cfg_ns_nat_dispatch(state, io, req, val_out);
     default:
         return MICROS_VFS_RESULT_BAD_TYPE;
     }

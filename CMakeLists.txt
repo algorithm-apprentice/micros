@@ -1628,6 +1628,7 @@ set(
     servers/net/net_fw.c
     servers/net/net_wg_crypto.c
     servers/net/net_wg.c
+    servers/net/net_ns_nat.c
 )
 
 set(
@@ -3709,6 +3710,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_netstat.c
         user/posix_net_utils/nu_fwctl.c
         user/posix_net_utils/nu_wg.c
+        user/posix_net_utils/nu_ip.c
         user/posix_net_utils/nu_dig_ntp.c
         user/posix_ssh/ssh_hash.c
         user/posix_ssh/ssh_curve25519.c
@@ -3735,6 +3737,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_netstat.c
         user/posix_net_utils/nu_fwctl.c
         user/posix_net_utils/nu_wg.c
+        user/posix_net_utils/nu_ip.c
         user/posix_net_utils/nu_dig_ntp.c
         user/posix_ssh/ssh_hash.c
         user/posix_ssh/ssh_curve25519.c
@@ -3969,6 +3972,11 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/net_wg_test.c
     )
     add_executable(
+        net_ns_nat_test
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/net_ns_nat_test.c
+    )
+    add_executable(
         net_model_test
         ${MICROS_NET_CORE_SOURCES}
         tests/host/net_model_test.c
@@ -4185,6 +4193,7 @@ if(MICROS_BUILD_HOST_TESTS)
             net_control_test
             net_core_test
             net_wg_test
+            net_ns_nat_test
             net_model_test
             vfs_net_test
             perf_core_test
@@ -4278,6 +4287,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME net-control COMMAND net_control_test)
     add_test(NAME net-core COMMAND net_core_test)
     add_test(NAME net-wg COMMAND net_wg_test)
+    add_test(NAME net-ns-nat COMMAND net_ns_nat_test)
     add_test(NAME net-model COMMAND net_model_test)
     add_test(NAME vfs-net COMMAND vfs_net_test)
     add_test(NAME perf-core COMMAND perf_core_test)
@@ -4351,6 +4361,7 @@ if(MICROS_BUILD_HOST_TESTS)
         net_control_test
         net_core_test
         net_wg_test
+        net_ns_nat_test
         net_model_test
         vfs_net_test
         perf_core_test
@@ -4421,6 +4432,7 @@ if(MICROS_BUILD_HOST_TESTS)
         net_control_test
         net_core_test
         net_wg_test
+        net_ns_nat_test
         net_model_test
         vfs_net_test
         perf_core_test
@@ -5108,6 +5120,7 @@ if(
                 user/posix_net_utils/nu_netstat.c
                 user/posix_net_utils/nu_fwctl.c
                 user/posix_net_utils/nu_wg.c
+                user/posix_net_utils/nu_ip.c
                 user/posix_net_utils/nu_dig_ntp.c
                 user/posix_ssh/ssh_hash.c
                 user/posix_ssh/ssh_curve25519.c
@@ -5464,7 +5477,7 @@ if(
                     --add-hardlink "/lib/ld.so=/lib/crt0.elf"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
-                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg"
+                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg,/bin/ip"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/cgctl,/bin/taskset,/bin/losetup,/bin/cryptsetup"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"

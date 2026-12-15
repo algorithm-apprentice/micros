@@ -140,6 +140,8 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_CGROUPS = 0x002f,
     MICROS_VFS_VIRT_PROC_LOCKSTAT = 0x0030,
     MICROS_VFS_VIRT_PROC_BLK = 0x0031,
+    MICROS_VFS_VIRT_PROC_NET_NETNS = 0x0032,
+    MICROS_VFS_VIRT_PROC_NET_NAT = 0x0033,
 };
 
 enum micros_vfs_virt_subkind {
@@ -313,7 +315,8 @@ struct micros_vfs_container_proc {
     uint8_t pid_ns;
     uint8_t uts_ns;
     uint8_t cgroup_id;
-    uint32_t reserved;
+    uint8_t net_ns;
+    uint8_t reserved[3];
 };
 
 struct micros_vfs_cgroup_view {
@@ -727,6 +730,7 @@ struct micros_vfs_socket {
     uint8_t keepalive;
     uint8_t broadcast;
     uint8_t linger_onoff;
+    uint8_t net_ns;
     uint8_t reserved_flags[3];
     uint32_t linger_sec;
     int32_t so_error;
@@ -876,6 +880,7 @@ struct micros_vfs_state {
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t mnt_ns_used_mask;
+    uint8_t net_ns_used_mask;
     uint16_t indirect_mount_mask;
     uint8_t active_unveil_req;
     uint8_t active_sandbox_flags;
@@ -1158,6 +1163,18 @@ struct micros_vfs_io {
     );
     bool (*query_net_wg)(
         void *context, struct micros_net_wg_snapshot *out
+    );
+    bool (*query_net_info_ns)(
+        void *context, uint8_t caller_ns, struct micros_net_info_snapshot *out
+    );
+    bool (*query_net_routes_ns)(
+        void *context, uint8_t caller_ns, struct micros_net_route_snapshot *out
+    );
+    bool (*query_net_netns)(
+        void *context, uint8_t caller_ns, struct micros_net_netns_snapshot *out
+    );
+    bool (*query_net_nat)(
+        void *context, uint8_t caller_ns, struct micros_net_nat_snapshot *out
     );
     enum micros_vfs_result (*net_config)(
         void *context, const struct micros_net_config_req *req, uint32_t *val_out

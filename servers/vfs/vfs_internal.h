@@ -1336,6 +1336,11 @@ enum micros_vfs_core_error vfs_container_release_process(
     size_t process_slot,
     const struct micros_vfs_io *io
 );
+void vfs_container_release_net_ns_if_unused(
+    struct micros_vfs_state *state,
+    uint8_t ns,
+    const struct micros_vfs_io *io
+);
 
 enum micros_vfs_core_error vfs_container_handle_sync(
     struct micros_vfs_state *state,

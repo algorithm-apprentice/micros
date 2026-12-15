@@ -2,13 +2,15 @@
 
 static bool udp_socket_matches_v4(
     const struct micros_net_socket *s,
+    uint8_t ns,
     uint32_t src_be,
     uint16_t src_port,
     uint32_t dst_be,
     uint16_t dst_port
 )
 {
-    if (!s->in_use || s->owner_closed || s->sock_type != MICROS_VFS_SOCK_DGRAM || !s->bound) {
+    if (!s->in_use || s->owner_closed || s->net_ns != ns
+        || s->sock_type != MICROS_VFS_SOCK_DGRAM || !s->bound) {
         return false;
     }
     if (s->local.port != dst_port) {
@@ -50,6 +52,7 @@ static bool udp_socket_matches_v4(
 
 static bool udp_socket_matches_v6(
     const struct micros_net_socket *s,
+    uint8_t ns,
     const uint8_t src[16],
     uint16_t src_port,
     const uint8_t dst[16],
@@ -59,6 +62,7 @@ static bool udp_socket_matches_v6(
     if (
         !s->in_use
         || s->owner_closed
+        || s->net_ns != ns
         || s->sock_type != MICROS_VFS_SOCK_DGRAM
         || s->domain != MICROS_VFS_AF_INET6
         || !s->bound
@@ -83,6 +87,7 @@ static bool udp_socket_matches_v6(
 void net_udp_rx_v4(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint32_t src_be,
     uint32_t dst_be,
     const uint8_t *udp,
@@ -109,14 +114,15 @@ void net_udp_rx_v4(
     const uint8_t *payload = udp + 8;
     size_t payload_len = (size_t)ulen - 8U;
 
-    /* Intercept DHCPv4 responses (sport 67 -> dport 68) when DHCP client is active. */
-    if (dst_port == 68U && src_port == 67U && state->dhcp.phase != MICROS_DHCP_IDLE) {
+    /* Intercept DHCPv4 responses (sport 67 -> dport 68) on host netns 0. */
+    if (ns == 0U && dst_port == 68U && src_port == 67U && state->dhcp.phase != MICROS_DHCP_IDLE) {
         net_dhcp_rx(state, io, payload, payload_len);
     }
 
-    /* Intercept WireGuard UDP packets on wg0 listen_port (non-nested). */
+    /* Intercept WireGuard UDP packets on wg0 listen_port (host netns 0, non-nested). */
     if (
-        !state->wg.delivering
+        ns == 0U
+        && !state->wg.delivering
         && state->wg.link_up
         && state->wg.has_privkey
         && state->wg.listen_port != 0U
@@ -136,7 +142,7 @@ void net_udp_rx_v4(
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
         const struct micros_net_socket *s = &state->sockets[i];
 
-        if (!udp_socket_matches_v4(s, src_be, src_port, dst_be, dst_port)) {
+        if (!udp_socket_matches_v4(s, ns, src_be, src_port, dst_be, dst_port)) {
             continue;
         }
         if (best_slot < 0 || s->connected) {
@@ -174,6 +180,7 @@ void net_udp_rx_v4(
 void net_udp_rx_v6(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
     const uint8_t *udp,
@@ -202,9 +209,10 @@ void net_udp_rx_v6(
     const uint8_t *payload = udp + 8;
     size_t payload_len = (size_t)ulen - 8U;
 
-    /* Intercept WireGuard UDP packets over IPv6 on wg0 listen_port (non-nested). */
+    /* Intercept WireGuard UDP packets over IPv6 on wg0 listen_port (host netns 0, non-nested). */
     if (
-        !state->wg.delivering
+        ns == 0U
+        && !state->wg.delivering
         && state->wg.link_up
         && state->wg.has_privkey
         && state->wg.listen_port != 0U
@@ -219,7 +227,7 @@ void net_udp_rx_v6(
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
         const struct micros_net_socket *s = &state->sockets[i];
 
-        if (!udp_socket_matches_v6(s, src, src_port, dst, dst_port)) {
+        if (!udp_socket_matches_v6(s, ns, src, src_port, dst, dst_port)) {
             continue;
         }
         if (best_slot < 0 || s->connected) {
@@ -267,7 +275,7 @@ enum micros_vfs_result net_udp_send(
         return MICROS_VFS_RESULT_MALFORMED;
     }
     if (!s->bound) {
-        uint16_t port = net_alloc_ephemeral_port(state, s->domain, s->sock_type, s->protocol);
+        uint16_t port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
 
         if (port == 0U) {
             return MICROS_VFS_RESULT_ADDR_IN_USE;
@@ -307,10 +315,18 @@ enum micros_vfs_result net_udp_send(
     if (use_v4) {
         uint32_t eff_mtu = MICROS_NET_MTU_DEFAULT;
 
-        if (!net_ipv4_is_local(state, dst_v4_be)) {
-            if (net_route_peek_iface_v4(state, dst_v4_be) == MICROS_NET_IFACE_WG0) {
+        if (!net_ipv4_is_local(state, s->net_ns, dst_v4_be)) {
+            uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, dst_v4_be);
+
+            if (pif == MICROS_NET_IFACE_WG0) {
                 eff_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-            } else if (state->cfg.mtu != 0U) {
+            } else if (MICROS_NET_IFACE_IS_VETH(pif)) {
+                uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(pif);
+
+                if (state->veth[vs].mtu != 0U) {
+                    eff_mtu = state->veth[vs].mtu;
+                }
+            } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
                 eff_mtu = state->cfg.mtu;
             }
         }
@@ -327,7 +343,7 @@ enum micros_vfs_result net_udp_send(
         }
 
         if (src_v4 == 0U) {
-            src_v4 = net_ipv4_select_src(state, dst_v4_be);
+            src_v4 = net_ipv4_select_src(state, s->net_ns, dst_v4_be);
         }
         uint8_t *udp = state->l4_tx_buf;
 
@@ -340,7 +356,7 @@ enum micros_vfs_result net_udp_send(
         }
         uint16_t ck = net_ipv4_l4_checksum(src_v4, dst_v4_be, MICROS_VFS_IPPROTO_UDP, udp, 8U + len);
         net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-        if (!net_ipv4_tx(state, io, src_v4, dst_v4_be, MICROS_VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
+        if (!net_ipv4_tx(state, io, s->net_ns, src_v4, dst_v4_be, MICROS_VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
             return MICROS_VFS_RESULT_NET_UNREACH;
         }
         *sent_out = len;
@@ -349,10 +365,16 @@ enum micros_vfs_result net_udp_send(
 
     uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
 
-    if (!net_ipv6_is_local(state, dst->ip)) {
-        if (net_wg_is_v6_routed(state, dst->ip)) {
+    if (!net_ipv6_is_local(state, s->net_ns, dst->ip)) {
+        uint8_t vslot = 0U;
+
+        if (net_veth_find_v6_egress(state, s->net_ns, dst->ip, &vslot)) {
+            if (state->veth[vslot].mtu != 0U) {
+                eff_mtu_v6 = state->veth[vslot].mtu;
+            }
+        } else if (s->net_ns == 0U && net_wg_is_v6_routed(state, dst->ip)) {
             eff_mtu_v6 = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-        } else if (state->cfg.mtu != 0U) {
+        } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
             eff_mtu_v6 = state->cfg.mtu;
         }
     }
@@ -368,7 +390,7 @@ enum micros_vfs_result net_udp_send(
         dst_v6[15] = 1U; /* :: -> ::1 */
     }
     if (net_ipv6_is_zero(s->local.ip)) {
-        net_ipv6_select_src(state, dst_v6, src_v6);
+        net_ipv6_select_src(state, s->net_ns, dst_v6, src_v6);
     } else if (net_ipv6_is_v4mapped(s->local.ip)) {
         return MICROS_VFS_RESULT_NET_UNREACH;
     } else {
@@ -385,7 +407,7 @@ enum micros_vfs_result net_udp_send(
     }
     uint16_t ck = net_ipv6_l4_checksum(src_v6, dst_v6, MICROS_VFS_IPPROTO_UDP, udp, 8U + len);
     net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-    if (!net_ipv6_tx(state, io, src_v6, dst_v6, MICROS_VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
+    if (!net_ipv6_tx(state, io, s->net_ns, src_v6, dst_v6, MICROS_VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
         return MICROS_VFS_RESULT_NET_UNREACH;
     }
     *sent_out = len;
@@ -394,6 +416,7 @@ enum micros_vfs_result net_udp_send(
 
 void net_raw_rx_v4(
     struct micros_net_state *state,
+    uint8_t ns,
     uint32_t src_be,
     uint8_t proto,
     const uint8_t *ip_pkt,
@@ -412,6 +435,7 @@ void net_raw_rx_v4(
         if (
             !s->in_use
             || s->owner_closed
+            || s->net_ns != ns
             || s->sock_type != MICROS_VFS_SOCK_RAW
             || s->domain != MICROS_VFS_AF_INET
             || s->shut_rd
@@ -444,6 +468,7 @@ void net_raw_rx_v4(
 
 void net_raw_rx_v6(
     struct micros_net_state *state,
+    uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
     uint8_t next_hdr,
@@ -463,6 +488,7 @@ void net_raw_rx_v6(
         if (
             !s->in_use
             || s->owner_closed
+            || s->net_ns != ns
             || s->sock_type != MICROS_VFS_SOCK_RAW
             || s->domain != MICROS_VFS_AF_INET6
             || s->shut_rd
@@ -498,7 +524,7 @@ enum micros_vfs_result net_raw_send(
 
     if (s->domain == MICROS_VFS_AF_INET) {
         if (s->hdrincl || s->protocol == MICROS_VFS_IPPROTO_RAW) {
-            if (!net_ipv4_tx_raw_packet(state, io, data, len)) {
+            if (!net_ipv4_tx_raw_packet(state, io, s->net_ns, data, len)) {
                 return MICROS_VFS_RESULT_MALFORMED;
             }
             *sent_out = len;
@@ -510,10 +536,18 @@ enum micros_vfs_result net_raw_send(
         uint32_t dst_be = net_ipv4_from_bytes(dst->ip);
         uint32_t eff_mtu = MICROS_NET_MTU_DEFAULT;
 
-        if (!net_ipv4_is_local(state, dst_be)) {
-            if (net_route_peek_iface_v4(state, dst_be) == MICROS_NET_IFACE_WG0) {
+        if (!net_ipv4_is_local(state, s->net_ns, dst_be)) {
+            uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, dst_be);
+
+            if (pif == MICROS_NET_IFACE_WG0) {
                 eff_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-            } else if (state->cfg.mtu != 0U) {
+            } else if (MICROS_NET_IFACE_IS_VETH(pif)) {
+                uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(pif);
+
+                if (state->veth[vs].mtu != 0U) {
+                    eff_mtu = state->veth[vs].mtu;
+                }
+            } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
                 eff_mtu = state->cfg.mtu;
             }
         }
@@ -523,7 +557,7 @@ enum micros_vfs_result net_raw_send(
         }
         uint32_t src_be = s->bound ? net_ipv4_from_bytes(s->local.ip) : 0U;
 
-        if (!net_ipv4_tx(state, io, src_be, dst_be, s->protocol, s->ttl, data, len)) {
+        if (!net_ipv4_tx(state, io, s->net_ns, src_be, dst_be, s->protocol, s->ttl, data, len)) {
             return MICROS_VFS_RESULT_NET_UNREACH;
         }
         *sent_out = len;
@@ -535,10 +569,16 @@ enum micros_vfs_result net_raw_send(
         }
         uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
 
-        if (!net_ipv6_is_local(state, dst->ip)) {
-            if (net_wg_is_v6_routed(state, dst->ip)) {
+        if (!net_ipv6_is_local(state, s->net_ns, dst->ip)) {
+            uint8_t vslot = 0U;
+
+            if (net_veth_find_v6_egress(state, s->net_ns, dst->ip, &vslot)) {
+                if (state->veth[vslot].mtu != 0U) {
+                    eff_mtu_v6 = state->veth[vslot].mtu;
+                }
+            } else if (s->net_ns == 0U && net_wg_is_v6_routed(state, dst->ip)) {
                 eff_mtu_v6 = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-            } else if (state->cfg.mtu != 0U) {
+            } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
                 eff_mtu_v6 = state->cfg.mtu;
             }
         }
@@ -551,7 +591,7 @@ enum micros_vfs_result net_raw_send(
         if (s->bound && !net_ipv6_is_zero(s->local.ip)) {
             net_copy(src_v6, s->local.ip, 16U);
         } else {
-            net_ipv6_select_src(state, dst->ip, src_v6);
+            net_ipv6_select_src(state, s->net_ns, dst->ip, src_v6);
         }
         /* RFC 3542: kernel/stack fills ICMPv6 checksum at offset 2 automatically. */
         if (s->protocol == MICROS_VFS_IPPROTO_ICMPV6 && len >= 4U) {
@@ -562,11 +602,11 @@ enum micros_vfs_result net_raw_send(
                 src_v6, dst->ip, MICROS_VFS_IPPROTO_ICMPV6, state->l4_tx_buf, len
             );
             net_wr16(&state->l4_tx_buf[2], ck);
-            if (!net_ipv6_tx(state, io, src_v6, dst->ip, s->protocol, s->ttl, state->l4_tx_buf, len)) {
+            if (!net_ipv6_tx(state, io, s->net_ns, src_v6, dst->ip, s->protocol, s->ttl, state->l4_tx_buf, len)) {
                 return MICROS_VFS_RESULT_NET_UNREACH;
             }
         } else {
-            if (!net_ipv6_tx(state, io, src_v6, dst->ip, s->protocol, s->ttl, data, len)) {
+            if (!net_ipv6_tx(state, io, s->net_ns, src_v6, dst->ip, s->protocol, s->ttl, data, len)) {
                 return MICROS_VFS_RESULT_NET_UNREACH;
             }
         }

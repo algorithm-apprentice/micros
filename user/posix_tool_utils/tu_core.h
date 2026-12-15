@@ -223,6 +223,9 @@ struct micros_blkdev_status {
 #ifndef CLONE_NEWPID
 #define CLONE_NEWPID 0x20000000
 #endif
+#ifndef CLONE_NEWNET
+#define CLONE_NEWNET 0x40000000
+#endif
 #define CGROUP_LIMIT_PIDS_MAX   1
 #define CGROUP_LIMIT_MEMORY_MAX 2
 #define CGROUP_LIMIT_CPU_WEIGHT 3

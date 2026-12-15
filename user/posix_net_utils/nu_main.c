@@ -587,7 +587,7 @@ int main(int argc, char **argv)
         if (argc < 2 || argv[1] == NULL) {
             (void)fprintf(
                 stderr,
-                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind|ifconfig|netstat|certgen|arp|route|dig|ntpdate|fwctl|wg> [args...]\n"
+                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind|ifconfig|netstat|certgen|arp|route|dig|ntpdate|fwctl|wg|ip> [args...]\n"
             );
             return 1;
         }
@@ -610,6 +610,7 @@ int main(int argc, char **argv)
     if (strcmp(name, "ntpdate") == 0) return nu_cmd_ntpdate(argc, argv);
     if (strcmp(name, "fwctl") == 0) return nu_cmd_fwctl(argc, argv);
     if (strcmp(name, "wg") == 0) return nu_cmd_wg(argc, argv);
+    if (strcmp(name, "ip") == 0) return nu_cmd_ip(argc, argv);
     (void)fprintf(stderr, "nutils: unknown applet '%s'\n", name);
     return 1;
 }

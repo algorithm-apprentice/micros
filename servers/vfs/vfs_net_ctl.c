@@ -249,6 +249,98 @@ static bool ctl_parse_iface(const char *s, size_t len, bool allow_any, uint8_t *
     return false;
 }
 
+static bool ctl_copy_ifname(const char *s, size_t len, char dst[MICROS_NET_IFNAME_MAX])
+{
+    if (len == 0U || len >= MICROS_NET_IFNAME_MAX) {
+        return false;
+    }
+    char c0 = s[0];
+
+    if (!((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z'))) {
+        return false;
+    }
+    for (size_t i = 0U; i < len; ++i) {
+        char c = s[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9') || c == '_' || c == '-';
+
+        if (!ok) {
+            return false;
+        }
+        dst[i] = c;
+    }
+    dst[len] = '\0';
+    return true;
+}
+
+static bool ctl_parse_iface_or_name(
+    const char *s,
+    size_t len,
+    uint8_t *id_out,
+    char name_out[MICROS_NET_IFNAME_MAX]
+)
+{
+    if (!ctl_copy_ifname(s, len, name_out)) {
+        return false;
+    }
+    if (!ctl_parse_iface(s, len, false, id_out)) {
+        *id_out = MICROS_NET_IFACE_ANY;
+    }
+    return true;
+}
+
+static bool ctl_parse_ipv4_cidr(
+    const char *s,
+    size_t len,
+    uint32_t *ip_out,
+    uint8_t *pfx_out
+)
+{
+    size_t slash = 0U;
+
+    while (slash < len && s[slash] != '/') {
+        ++slash;
+    }
+    if (slash == 0U || slash + 1U >= len) {
+        return false;
+    }
+    uint32_t pfx = 0U;
+
+    if (!ctl_parse_ipv4(s, slash, ip_out)
+        || !ctl_parse_u32(s + slash + 1U, len - slash - 1U, 32U, &pfx)
+        || pfx == 0U) {
+        return false;
+    }
+    *pfx_out = (uint8_t)pfx;
+    return true;
+}
+
+static bool ctl_parse_ipv4_port(
+    const char *s,
+    size_t len,
+    uint32_t *ip_out,
+    uint16_t *port_out
+)
+{
+    size_t colon = 0U;
+
+    while (colon < len && s[colon] != ':') {
+        ++colon;
+    }
+    if (colon == 0U || colon + 1U >= len) {
+        return false;
+    }
+    uint32_t port = 0U;
+
+    if (!ctl_parse_ipv4(s, colon, ip_out)
+        || !ctl_parse_u32(s + colon + 1U, len - colon - 1U, 65535U, &port)
+        || port == 0U) {
+        return false;
+    }
+    *port_out = (uint16_t)port;
+    return true;
+}
+
 static int ctl_b64_val(char c)
 {
     if (c >= 'A' && c <= 'Z') {
@@ -564,12 +656,13 @@ bool vfs_net_ctl_parse(
         return false;
     }
 
-    /* iface <eth0|lo> <up|down|addr <ip>|mask <mask>|mtu <n>|dns <ip>>... */
+    /* iface <name> <up|down|addr <ip>|mask <mask>|mtu <n>|dns <ip>>... */
     if (ctl_tok_eq(t0, l0, "iface")) {
         const char *tif = NULL;
         size_t lif = 0U;
 
-        if (!ctl_next_tok(buf, len, &pos, &tif, &lif) || !ctl_parse_iface(tif, lif, false, &out->u8_a)) {
+        if (!ctl_next_tok(buf, len, &pos, &tif, &lif)
+            || !ctl_parse_iface_or_name(tif, lif, &out->u8_a, out->ifname)) {
             return false;
         }
         out->cmd = MICROS_NET_CFG_IFACE_SET;
@@ -649,7 +742,7 @@ bool vfs_net_ctl_parse(
                 && ctl_parse_ipv4(tm, lm, &out->ipv4_b)
                 && ctl_parse_ipv4(tg, lg, &out->ipv4_c)
                 && ctl_parse_u32(tmet, lmet, UINT16_MAX, &out->id_or_pos)
-                && ctl_parse_iface(tif, lif, false, &out->u8_a);
+                && ctl_parse_iface_or_name(tif, lif, &out->u8_a, out->ifname);
         }
         if (ctl_tok_eq(sub, lsub, "del")) {
             const char *td = NULL, *tm = NULL, *tg = NULL;
@@ -1061,6 +1154,249 @@ bool vfs_net_ctl_parse(
             if (!ctl_at_end(buf, len, pos)) return false;
             out->cmd = MICROS_NET_CFG_WG_FLUSH;
             return true;
+        }
+        return false;
+    }
+
+    /* veth add <name_a> <name_b> [netns <ns_b>] | veth del <name> | veth set <name> ... */
+    if (ctl_tok_eq(t0, l0, "veth")) {
+        const char *sub = NULL;
+        size_t lsub = 0U;
+
+        if (!ctl_next_tok(buf, len, &pos, &sub, &lsub)) {
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "add")) {
+            const char *ta = NULL, *tb = NULL, *tk = NULL, *tv = NULL;
+            size_t la = 0U, lb = 0U, lk = 0U, lv = 0U;
+            char name_a[MICROS_NET_IFNAME_MAX];
+            char name_b[MICROS_NET_IFNAME_MAX];
+            uint32_t ns_b = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &ta, &la)
+                || !ctl_next_tok(buf, len, &pos, &tb, &lb)
+                || !ctl_copy_ifname(ta, la, name_a)
+                || !ctl_copy_ifname(tb, lb, name_b)) {
+                return false;
+            }
+            if (ctl_next_tok(buf, len, &pos, &tk, &lk)) {
+                if (!ctl_tok_eq(tk, lk, "netns")
+                    || !ctl_next_tok(buf, len, &pos, &tv, &lv)
+                    || !ctl_parse_u32(tv, lv, MICROS_NET_NS_MAX - 1U, &ns_b)
+                    || !ctl_at_end(buf, len, pos)) {
+                    return false;
+                }
+            }
+            out->cmd = MICROS_NET_CFG_VETH_ADD;
+            out->u8_a = 0U;
+            out->u8_b = (uint8_t)ns_b;
+            vfs_copy_bytes(&out->key_a[0], name_a, la + 1U);
+            vfs_copy_bytes(&out->key_a[16], name_b, lb + 1U);
+            return true;
+        }
+        if (ctl_tok_eq(sub, lsub, "del")) {
+            const char *tn = NULL;
+            size_t ln = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &tn, &ln)
+                || !ctl_at_end(buf, len, pos)
+                || !ctl_copy_ifname(tn, ln, out->ifname)) {
+                return false;
+            }
+            out->cmd = MICROS_NET_CFG_VETH_DEL;
+            return true;
+        }
+        if (ctl_tok_eq(sub, lsub, "set")) {
+            const char *tn = NULL;
+            size_t ln = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &tn, &ln)
+                || !ctl_copy_ifname(tn, ln, out->ifname)) {
+                return false;
+            }
+            out->cmd = MICROS_NET_CFG_VETH_SET;
+            const char *tk = NULL;
+            size_t lk = 0U;
+
+            while (ctl_next_tok(buf, len, &pos, &tk, &lk)) {
+                if (ctl_tok_eq(tk, lk, "up")) {
+                    out->flags |= MICROS_NET_VETH_SET_LINK_UP;
+                    out->u8_a = 1U;
+                } else if (ctl_tok_eq(tk, lk, "down")) {
+                    out->flags |= MICROS_NET_VETH_SET_LINK_UP;
+                    out->u8_a = 0U;
+                } else if (ctl_tok_eq(tk, lk, "ip")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || !ctl_parse_ipv4_cidr(tv, lv, &out->ipv4_a, &out->u8_b)) {
+                        return false;
+                    }
+                    out->flags |= MICROS_NET_VETH_SET_IPV4;
+                } else if (ctl_tok_eq(tk, lk, "delip")) {
+                    out->flags |= MICROS_NET_VETH_DEL_IPV4;
+                } else if (ctl_tok_eq(tk, lk, "ip6")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+                    uint8_t fam = MICROS_NET_FW_AF_IPV6;
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || ctl_tok_eq(tv, lv, "any")
+                        || !ctl_parse_cidr(tv, lv, &fam, out->ip_a, &out->u8_d)) {
+                        return false;
+                    }
+                    out->flags |= MICROS_NET_VETH_SET_IPV6;
+                } else if (ctl_tok_eq(tk, lk, "delip6")) {
+                    out->flags |= MICROS_NET_VETH_DEL_IPV6;
+                } else if (ctl_tok_eq(tk, lk, "mtu")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || !ctl_parse_u32(tv, lv, 65535U, &out->mtu)) {
+                        return false;
+                    }
+                    out->flags |= MICROS_NET_VETH_SET_MTU;
+                } else if (ctl_tok_eq(tk, lk, "netns")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+                    uint32_t ns_val = 0U;
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || !ctl_parse_u32(tv, lv, MICROS_NET_NS_MAX - 1U, &ns_val)) {
+                        return false;
+                    }
+                    out->flags |= MICROS_NET_VETH_SET_NETNS;
+                    out->u8_c = (uint8_t)ns_val;
+                } else {
+                    return false;
+                }
+            }
+            return out->flags != 0U;
+        }
+        return false;
+    }
+
+    /* nat forward {on|off} | nat masq {on|off} | nat dnat add {tcp|udp} <port> <ip>:<port> | nat dnat del <idx> | nat flush [all|rules|entries] */
+    if (ctl_tok_eq(t0, l0, "nat")) {
+        const char *sub = NULL;
+        size_t lsub = 0U;
+
+        if (!ctl_next_tok(buf, len, &pos, &sub, &lsub)) {
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "forward")) {
+            const char *tv = NULL;
+            size_t lv = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &tv, &lv) || !ctl_at_end(buf, len, pos)) {
+                return false;
+            }
+            out->cmd = MICROS_NET_CFG_NAT_SET;
+            out->flags = MICROS_NET_NAT_SET_FORWARD;
+            if (ctl_tok_eq(tv, lv, "on") || ctl_tok_eq(tv, lv, "1")) {
+                out->u8_a = 1U;
+                return true;
+            }
+            if (ctl_tok_eq(tv, lv, "off") || ctl_tok_eq(tv, lv, "0")) {
+                out->u8_a = 0U;
+                return true;
+            }
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "masq")) {
+            const char *tv = NULL;
+            size_t lv = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &tv, &lv) || !ctl_at_end(buf, len, pos)) {
+                return false;
+            }
+            out->cmd = MICROS_NET_CFG_NAT_SET;
+            out->flags = MICROS_NET_NAT_SET_MASQ;
+            if (ctl_tok_eq(tv, lv, "on") || ctl_tok_eq(tv, lv, "1")) {
+                out->u8_b = 1U;
+                return true;
+            }
+            if (ctl_tok_eq(tv, lv, "off") || ctl_tok_eq(tv, lv, "0")) {
+                out->u8_b = 0U;
+                return true;
+            }
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "dnat")) {
+            const char *act = NULL;
+            size_t lact = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &act, &lact)) {
+                return false;
+            }
+            if (ctl_tok_eq(act, lact, "add")) {
+                const char *tp = NULL, *te = NULL, *td = NULL;
+                size_t lp = 0U, le = 0U, ld = 0U;
+                uint32_t ep = 0U;
+
+                if (!ctl_next_tok(buf, len, &pos, &tp, &lp)
+                    || !ctl_next_tok(buf, len, &pos, &te, &le)
+                    || !ctl_next_tok(buf, len, &pos, &td, &ld)
+                    || !ctl_at_end(buf, len, pos)) {
+                    return false;
+                }
+                if (ctl_tok_eq(tp, lp, "tcp")) {
+                    out->u8_a = MICROS_VFS_IPPROTO_TCP;
+                } else if (ctl_tok_eq(tp, lp, "udp")) {
+                    out->u8_a = MICROS_VFS_IPPROTO_UDP;
+                } else {
+                    return false;
+                }
+                if (!ctl_parse_u32(te, le, 65535U, &ep) || ep == 0U
+                    || !ctl_parse_ipv4_port(td, ld, &out->ipv4_a, &out->u16_b)) {
+                    return false;
+                }
+                out->cmd = MICROS_NET_CFG_NAT_DNAT_ADD;
+                out->u16_a = (uint16_t)ep;
+                return true;
+            }
+            if (ctl_tok_eq(act, lact, "del")) {
+                const char *ti = NULL;
+                size_t li = 0U;
+
+                if (!ctl_next_tok(buf, len, &pos, &ti, &li)
+                    || !ctl_at_end(buf, len, pos)
+                    || !ctl_parse_u32(ti, li, 255U, &out->id_or_pos)
+                    || out->id_or_pos == 0U) {
+                    return false;
+                }
+                out->cmd = MICROS_NET_CFG_NAT_DNAT_DEL;
+                return true;
+            }
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "flush")) {
+            const char *tk = NULL;
+            size_t lk = 0U;
+
+            out->cmd = MICROS_NET_CFG_NAT_FLUSH;
+            if (!ctl_next_tok(buf, len, &pos, &tk, &lk)) {
+                out->flags = MICROS_NET_NAT_FLUSH_RULES | MICROS_NET_NAT_FLUSH_ENTRIES;
+                return true;
+            }
+            if (!ctl_at_end(buf, len, pos)) {
+                return false;
+            }
+            if (ctl_tok_eq(tk, lk, "all")) {
+                out->flags = MICROS_NET_NAT_FLUSH_RULES | MICROS_NET_NAT_FLUSH_ENTRIES;
+                return true;
+            }
+            if (ctl_tok_eq(tk, lk, "rules")) {
+                out->flags = MICROS_NET_NAT_FLUSH_RULES;
+                return true;
+            }
+            if (ctl_tok_eq(tk, lk, "entries")) {
+                out->flags = MICROS_NET_NAT_FLUSH_ENTRIES;
+                return true;
+            }
+            return false;
         }
         return false;
     }

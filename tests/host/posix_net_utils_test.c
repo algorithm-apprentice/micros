@@ -1852,6 +1852,114 @@ static int test_stage_n9_wg_cli(const char *dir)
     return 0;
 }
 
+static int test_stage_n14_ip_cli(const char *dir)
+{
+    char pnet[256], fdev[300], frt[300], fnns[300], fnat[300], fctl[300];
+    char out[2048], ctl[256];
+
+    snprintf(pnet, sizeof(pnet), "%s/pnet_ip", dir);
+    CHECK(mkdir(pnet, 0755) == 0);
+    snprintf(fdev, sizeof(fdev), "%s/dev", pnet);
+    snprintf(frt, sizeof(frt), "%s/route", pnet);
+    snprintf(fnns, sizeof(fnns), "%s/netns", pnet);
+    snprintf(fnat, sizeof(fnat), "%s/nat", pnet);
+    snprintf(fctl, sizeof(fctl), "%s/ctl", pnet);
+
+    CHECK(write_text_file(
+        fdev,
+        "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
+        "lo UP 65536 00:00:00:00:00:00 127.0.0.1 255.0.0.0 0.0.0.0 0.0.0.0 ::1/128 - 1 2 0 1 2\n"
+        "veth0 UP 1500 02:4d:49:56:00:10 10.201.1.1 255.255.255.0 0.0.0.0 0.0.0.0 fd01:1::1/64 fe80::1/64 5 500 0 5 500\n"
+    ));
+    CHECK(write_text_file(
+        frt,
+        "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+        "eth0 0.0.0.0 10.201.1.1 0003 0 0 100 0.0.0.0 1500 0 0\n"
+    ));
+    CHECK(write_text_file(fnns, "ns id=0 ifaces=4 sockets=0 routes=2 lo_rx=0 lo_tx=0\n"));
+    CHECK(write_text_file(fnat, "nat ip_forward=1 masquerade=1 fwd_pkts=2 fwd_bytes=128 fwd_drops=0 snat_pkts=2 dnat_pkts=0 nat_drops=0\n"));
+
+    const char *orig_root = nu_proc_net_root;
+    nu_proc_net_root = pnet;
+
+    char *av_l[] = {"ip", "link", "show", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 3, av_l, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "veth0: <UP> mtu 1500") != NULL);
+
+    char *av_a[] = {"ip", "addr", "show", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 3, av_a, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "inet 10.201.1.1/24") != NULL && strstr(out, "inet6 fd01:1::1/64") != NULL);
+
+    char *av_r[] = {"ip", "route", "show", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 3, av_r, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "default via 10.201.1.1 dev eth0 metric 100") != NULL);
+
+    char *av_n[] = {"ip", "netns", "list", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 3, av_n, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "ns id=0 ") != NULL);
+
+    char *av_ns[] = {"ip", "nat", "show", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 3, av_ns, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "ip_forward=1 masquerade=1") != NULL);
+
+    /* Control commands emit exact /proc/net/ctl lines */
+    char *av_add[] = {"ip", "link", "add", "veth0", "type", "veth", "peer", "name", "eth0", "netns", "1", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 11, av_add, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth add veth0 eth0 netns 1\n") == 0);
+
+    char *av_aa[] = {"ip", "addr", "add", "10.201.1.2/24", "dev", "eth0", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_aa, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "iface eth0 addr 10.201.1.2 mask 255.255.255.0\n") == 0);
+
+    char *av_aa6[] = {"ip", "addr", "add", "fd01:1::2/64", "dev", "eth0", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_aa6, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth set eth0 ip6 fd01:1::2/64\n") == 0);
+
+    char *av_ls[] = {"ip", "link", "set", "eth0", "up", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 5, av_ls, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "iface eth0 up\n") == 0);
+
+    char *av_ra[] = {"ip", "route", "add", "default", "via", "10.201.1.1", "dev", "eth0", "metric", "100", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 10, av_ra, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "route add 0.0.0.0 0.0.0.0 10.201.1.1 100 eth0\n") == 0);
+
+    char *av_dn[] = {"ip", "nat", "dnat", "add", "tcp", "18080", "10.201.1.2:8080", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 7, av_dn, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "nat dnat add tcp 18080 10.201.1.2:8080\n") == 0);
+
+    /* Oversized control command must fail with rc=2 without truncating /proc/net/ctl */
+    char long_dev[260];
+    memset(long_dev, 'x', sizeof(long_dev) - 1U);
+    long_dev[sizeof(long_dev) - 1U] = '\0';
+    char *av_long[] = {"ip", "link", "del", long_dev, NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 4, av_long, NULL, out, sizeof(out)) == 2);
+
+    /* Pass 2 regression: container veth named "wg0" in ns=1 must NOT hijack host (ns=0) "ip addr add ... dev wg0"! */
+    CHECK(write_text_file(
+        fnns,
+        "ns id=0 sockets=1 routes=2 veths=1\n"
+        "ns id=1 sockets=0 routes=1 veths=1\n"
+        "veth slot=0 name=veth0 ns=0 peer=1 peer_ns=1 state=UP mtu=1500 ipv4=10.201.1.1/24 ipv6=-\n"
+        "veth slot=1 name=wg0 ns=1 peer=0 peer_ns=0 state=UP mtu=1500 ipv4=10.201.1.2/24 ipv6=-\n"
+    ));
+    char *av_wg_host[] = {"ip", "addr", "add", "fd00::1/64", "dev", "wg0", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_wg_host, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "wg ipv6 fd00::1/64\n") == 0);
+
+    CHECK(write_text_file(
+        fnns,
+        "ns id=1 sockets=0 routes=1 veths=1\n"
+        "veth slot=1 name=wg0 ns=1 peer=0 peer_ns=0 state=UP mtu=1500 ipv4=10.201.1.2/24 ipv6=-\n"
+    ));
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_wg_host, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth set wg0 ip6 fd00::1/64\n") == 0);
+
+    nu_proc_net_root = orig_root;
+    (void)unlink(fdev); (void)unlink(frt); (void)unlink(fnns); (void)unlink(fnat); (void)unlink(fctl);
+    (void)rmdir(pnet);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_nu_XXXXXX";
@@ -1868,6 +1976,7 @@ int main(void)
     else if (test_arp_route_dig_ntpdate(dir) != 0) rc = 1;
     else if (test_stage_n5_fwctl_and_net_ctl(dir) != 0) rc = 1;
     else if (test_stage_n9_wg_cli(dir) != 0) rc = 1;
+    else if (test_stage_n14_ip_cli(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_net_utils_test: PASS\n");

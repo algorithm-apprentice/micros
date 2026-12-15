@@ -415,7 +415,8 @@ struct micros_pm_container_proc {
     uint8_t pending_pid_ns;
     uint8_t mnt_ns;
     uint8_t cgroup_id;
-    uint8_t reserved[3];
+    uint8_t net_ns;
+    uint8_t reserved[2];
 };
 
 _Static_assert(

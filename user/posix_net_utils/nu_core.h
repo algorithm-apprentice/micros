@@ -93,6 +93,7 @@ int nu_cmd_arp(int argc, char **argv);
 int nu_cmd_route(int argc, char **argv);
 int nu_cmd_fwctl(int argc, char **argv);
 int nu_cmd_wg(int argc, char **argv);
+int nu_cmd_ip(int argc, char **argv);
 
 /* RFC 1035 DNS (/bin/dig) and RFC 5905 SNTP v4 (/bin/ntpdate) */
 enum {

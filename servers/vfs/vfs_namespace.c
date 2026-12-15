@@ -5427,6 +5427,10 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
         state->mnt_ns_used_mask = UINT8_C(0x01);
         for (size_t p = 0U; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
             state->container[p].mnt_ns = 0U;
+            state->container[p].net_ns = 0U;
+        }
+        for (uint8_t n = 1U; n < MICROS_NET_NS_CAPACITY; ++n) {
+            vfs_container_release_net_ns_if_unused(state, n, io);
         }
         if (io->ramfs_call(io->context, &umount_req, &umount_resp) != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;

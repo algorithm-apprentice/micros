@@ -30,6 +30,8 @@ _Static_assert(
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_fw_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_conntrack_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_wg_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_netns_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_nat_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_config_req),
     "net_xfer_buf must hold all NET info snapshots and config requests"
 );
@@ -244,9 +246,10 @@ static void handle_socket_message(
         uint16_t stype = (uint16_t)(arg0 & 0xffU);
         uint8_t proto = (uint8_t)((arg0 >> 16) & 0xffU);
         bool is_root = (arg0 & 0x8000U) != 0U;
+        uint8_t net_ns = (arg1 < MICROS_NET_NS_MAX) ? (uint8_t)arg1 : (uint8_t)MICROS_NET_NS_MAX;
         uint32_t new_h = 0U;
-        enum micros_vfs_result r = micros_net_socket_create(
-            &net_state, domain, stype, proto, is_root, &new_h
+        enum micros_vfs_result r = micros_net_socket_create_ns(
+            &net_state, net_ns, domain, stype, proto, is_root, &new_h
         );
         uint16_t pm = r == MICROS_VFS_RESULT_OK ? micros_net_socket_poll_mask(&net_state, new_h) : 0U;
 
@@ -637,16 +640,18 @@ void micros_service_main(void)
             micros_grant_t g = net_svc_rd32_le(&msg.payload[4]);
             uint32_t glen = net_svc_rd32_le(&msg.payload[8]);
             uint32_t subkind = net_svc_rd32_le(&msg.payload[12]);
+            uint32_t caller_ns_u32 = net_svc_rd32_le(&msg.payload[16]);
 
             if (ver != MICROS_NET_PROTOCOL_VERSION) {
                 build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
-            } else if (g == MICROS_GRANT_NONE) {
+            } else if (g == MICROS_GRANT_NONE || caller_ns_u32 >= MICROS_NET_NS_MAX) {
                 build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
             } else {
                 micros_net_tick(&net_state, &k_net_hw_io);
                 size_t want_len = 0U;
                 uint32_t count_v0 = 0U;
                 uint64_t now_ms = net_hw_now_ms(NULL);
+                uint8_t cns = (uint8_t)caller_ns_u32;
 
                 if (subkind == MICROS_NET_INFO_SUBKIND_MAIN) {
                     struct micros_net_info_snapshot *snap =
@@ -654,7 +659,7 @@ void micros_service_main(void)
 
                     want_len = sizeof(*snap);
                     if (glen == want_len) {
-                        micros_net_fill_info_snapshot(&net_state, snap);
+                        micros_net_fill_info_snapshot_ns(&net_state, cns, snap);
                         count_v0 = snap->socket_count;
                     }
                 } else if (subkind == MICROS_NET_INFO_SUBKIND_ROUTES) {
@@ -663,7 +668,7 @@ void micros_service_main(void)
 
                     want_len = sizeof(*snap);
                     if (glen == want_len) {
-                        micros_net_fill_route_snapshot(&net_state, snap);
+                        micros_net_fill_route_snapshot_ns(&net_state, cns, snap);
                         count_v0 = snap->count;
                     }
                 } else if (subkind == MICROS_NET_INFO_SUBKIND_FW) {
@@ -672,7 +677,12 @@ void micros_service_main(void)
 
                     want_len = sizeof(*snap);
                     if (glen == want_len) {
-                        micros_net_fill_fw_snapshot(&net_state, now_ms, snap);
+                        if (cns == 0U) {
+                            micros_net_fill_fw_snapshot(&net_state, now_ms, snap);
+                        } else {
+                            net_zero(snap, sizeof(*snap));
+                            snap->version = MICROS_NET_PROTOCOL_VERSION;
+                        }
                         count_v0 = snap->rule_count;
                     }
                 } else if (subkind == MICROS_NET_INFO_SUBKIND_CONNTRACK) {
@@ -681,7 +691,12 @@ void micros_service_main(void)
 
                     want_len = sizeof(*snap);
                     if (glen == want_len) {
-                        micros_net_fill_conntrack_snapshot(&net_state, now_ms, snap);
+                        if (cns == 0U) {
+                            micros_net_fill_conntrack_snapshot(&net_state, now_ms, snap);
+                        } else {
+                            net_zero(snap, sizeof(*snap));
+                            snap->version = MICROS_NET_PROTOCOL_VERSION;
+                        }
                         count_v0 = snap->count;
                     }
                 } else if (subkind == MICROS_NET_INFO_SUBKIND_WG) {
@@ -690,8 +705,31 @@ void micros_service_main(void)
 
                     want_len = sizeof(*snap);
                     if (glen == want_len) {
-                        micros_net_fill_wg_snapshot(&net_state, snap);
+                        if (cns == 0U) {
+                            micros_net_fill_wg_snapshot(&net_state, snap);
+                        } else {
+                            net_zero(snap, sizeof(*snap));
+                            snap->version = MICROS_NET_PROTOCOL_VERSION;
+                        }
                         count_v0 = snap->peer_count;
+                    }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_NETNS) {
+                    struct micros_net_netns_snapshot *snap =
+                        (struct micros_net_netns_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_netns_snapshot(&net_state, cns, snap);
+                        count_v0 = snap->veth_count;
+                    }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_NAT) {
+                    struct micros_net_nat_snapshot *snap =
+                        (struct micros_net_nat_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_nat_snapshot(&net_state, cns, now_ms, snap);
+                        count_v0 = snap->entry_count;
                     }
                 }
                 if (want_len == 0U || glen != want_len) {

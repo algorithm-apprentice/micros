@@ -2957,9 +2957,12 @@ enum micros_application_client_error micros_application_container_setns(
     struct micros_application_pm_result *result
 )
 {
+    uint32_t ns_cap = (nstype == MICROS_CLONE_NEWNET)
+        ? MICROS_NET_NS_CAPACITY : MICROS_UTS_NS_CAPACITY;
+
     if ((nstype != MICROS_CLONE_NEWNS && nstype != MICROS_CLONE_NEWUTS
-         && nstype != MICROS_CLONE_NEWPID)
-        || ns_id >= MICROS_UTS_NS_CAPACITY) {
+         && nstype != MICROS_CLONE_NEWPID && nstype != MICROS_CLONE_NEWNET)
+        || ns_id >= ns_cap) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return application_client_container_call(
