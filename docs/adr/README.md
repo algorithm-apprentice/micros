@@ -268,3 +268,4 @@ to make the project appear more consistent than it was.
 | [0250](0250-loopback-block-devices-and-authenticated-encrypted-volumes.md) | Loopback block devices (`/dev/loop*`), authenticated `MCRYPT1` encrypted volumes (`/dev/mapper/*`), secondary `mount -t mfs`, `/proc/blk`, and `/bin/{losetup,cryptsetup}` | Accepted |
 | [0251](0251-network-namespaces-veth-and-stateful-nat.md) | Network namespaces (`CLONE_NEWNET`), virtual Ethernet (`veth`) pairs, L3 IPv4 forwarding, stateful SNAT/DNAT NAT, `/proc/net/{netns,nat}`, and `/bin/ip` | Accepted |
 | [0252](0252-hosted-linux-github-actions-ci.md) | Hosted Ubuntu 24.04 Linux GitHub Actions CI (supersedes `ADR-0088` and `ADR-0089`) | Accepted |
+| [0253](0253-bkl-free-grant-and-ipc-fast-path-concurrency.md) | BKL-free kernel `GRANT` and fast-path `IPC` SMP concurrency (`MICROS_LOCK_DOMAIN_IPC`, `bkl_bypass_grants`/`bkl_bypass_ipc`) | Accepted |
