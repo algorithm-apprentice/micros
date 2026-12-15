@@ -3397,13 +3397,13 @@ static int test_container_tools(void)
     char *av_hset[] = {"hostname", "box1", NULL};
     CHECK(tu_cmd_hostname(2, av_hset) == 0 && strcmp(mock_host_buf, "box1") == 0);
 
-    /* 2. unshare -mu --hostname box2 --cgroup web /bin/true */
+    /* 2. unshare -mun --hostname box2 --cgroup web /bin/true */
     mock_unshare_calls = 0;
     mock_cg_calls = 0;
     mock_exec_cmd[0] = '\0';
-    char *av_u[] = {"unshare", "-mu", "--hostname", "box2", "--cgroup", "web", "/bin/true", NULL};
+    char *av_u[] = {"unshare", "-mun", "--hostname", "box2", "--cgroup", "web", "/bin/true", NULL};
     CHECK(tu_cmd_unshare(7, av_u) == 127);
-    CHECK(mock_unshare_calls == 1 && mock_unshare_flags == (CLONE_NEWNS | CLONE_NEWUTS));
+    CHECK(mock_unshare_calls == 1 && mock_unshare_flags == (CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWNET));
     CHECK(strcmp(mock_host_buf, "box2") == 0);
     CHECK(strcmp(mock_cg_last_name, "web") == 0 && mock_cg_last_pid == 0);
     CHECK(strcmp(mock_exec_cmd, "/bin/true") == 0);

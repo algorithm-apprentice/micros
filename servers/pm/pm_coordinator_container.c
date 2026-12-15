@@ -85,7 +85,8 @@ static uint64_t pack_container_ids(
         | ((uint64_t)cp->mnt_ns << 16)
         | ((uint64_t)cp->cgroup_id << 24)
         | ((uint64_t)cp->pending_pid_ns << 32)
-        | ((uint64_t)hlen << 40);
+        | ((uint64_t)hlen << 40)
+        | ((uint64_t)cp->net_ns << 48);
 }
 
 static enum micros_pm_coordinator_error sync_proc_to_vfs(
@@ -119,8 +120,14 @@ static enum micros_pm_coordinator_error sync_proc_to_vfs(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    if (vfs_res.output[0] < MICROS_MNT_NS_CAPACITY) {
-        cp->mnt_ns = (uint8_t)vfs_res.output[0];
+    uint8_t synced_mnt = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
+    uint8_t synced_net = (uint8_t)((vfs_res.output[0] >> 8) & UINT64_C(0xff));
+
+    if (synced_mnt < MICROS_MNT_NS_CAPACITY) {
+        cp->mnt_ns = synced_mnt;
+    }
+    if (synced_net < MICROS_NET_NS_CAPACITY) {
+        cp->net_ns = synced_net;
     }
     return MICROS_PM_COORDINATOR_OK;
 }
@@ -295,8 +302,8 @@ enum micros_pm_coordinator_error pm_container_sync_proc_before_activate(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    if (mnt_ns_out != NULL && vfs_res.output[0] < MICROS_MNT_NS_CAPACITY) {
-        *mnt_ns_out = (uint8_t)vfs_res.output[0];
+    if (mnt_ns_out != NULL && (vfs_res.output[0] & UINT64_C(0xff)) < MICROS_MNT_NS_CAPACITY) {
+        *mnt_ns_out = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
     }
     if (sync_vm_cgroup && cgroup_id != 0U) {
         if (sync_cgroup_to_vm(
@@ -687,6 +694,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
         uint8_t new_uts = MICROS_UTS_NS_CAPACITY;
         uint8_t new_pid = MICROS_PID_NS_CAPACITY;
         uint8_t new_mnt = cp->mnt_ns;
+        uint8_t new_net = cp->net_ns;
 
         /* Pre-allocate check for UTS and PID slots before touching VFS so failure is atomic. */
         if ((arg0 & MICROS_CLONE_NEWUTS) != 0U) {
@@ -713,10 +721,17 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 return MICROS_PM_COORDINATOR_OK;
             }
         }
-        if ((arg0 & MICROS_CLONE_NEWNS) != 0U && backend != NULL && backend->call != NULL) {
+        bool want_mnt = (arg0 & MICROS_CLONE_NEWNS) != 0U;
+        bool want_net = (arg0 & MICROS_CLONE_NEWNET) != 0U;
+
+        if ((want_mnt || want_net) && backend != NULL && backend->call != NULL) {
+            uint64_t vfs_op = want_mnt
+                ? MICROS_VFS_CONTAINER_UNSHARE_MNT
+                : MICROS_VFS_CONTAINER_UNSHARE_NET;
             uint64_t vfs_args[5] = {
-                MICROS_VFS_CONTAINER_UNSHARE_MNT | ((uint64_t)proc->endpoint << 32),
-                0U, 0U, 0U, 0U,
+                vfs_op | ((uint64_t)proc->endpoint << 32),
+                (want_mnt && want_net) ? UINT64_C(1) : UINT64_C(0),
+                0U, 0U, 0U,
             };
             struct micros_pm_coordinator_control_result vfs_res;
 
@@ -734,13 +749,36 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 build_container_reply(MICROS_PM_RESULT_NO_SPACE, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
-            if (vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
-                || vfs_res.output[0] >= MICROS_MNT_NS_CAPACITY) {
+            if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_STATE) {
+                build_container_reply(MICROS_PM_RESULT_STATE, 0U, 0U, 0U, &response->message);
+                return MICROS_PM_COORDINATOR_OK;
+            }
+            if (vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }
-            new_mnt = (uint8_t)vfs_res.output[0];
+            if (want_mnt && want_net) {
+                uint8_t m = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
+                uint8_t n = (uint8_t)((vfs_res.output[0] >> 8) & UINT64_C(0xff));
+
+                if (m >= MICROS_MNT_NS_CAPACITY || n >= MICROS_NET_NS_CAPACITY) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                new_mnt = m;
+                new_net = n;
+            } else if (want_mnt) {
+                if (vfs_res.output[0] >= MICROS_MNT_NS_CAPACITY) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                new_mnt = (uint8_t)vfs_res.output[0];
+            } else {
+                if (vfs_res.output[0] >= MICROS_NET_NS_CAPACITY) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                new_net = (uint8_t)vfs_res.output[0];
+            }
         }
         cp->mnt_ns = new_mnt;
+        cp->net_ns = new_net;
         if ((arg0 & MICROS_CLONE_NEWUTS) != 0U) {
             uint8_t old_uts = cp->uts_ns;
             bool old_uts_freed = false;
@@ -879,6 +917,34 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 }
             }
             cp->mnt_ns = (uint8_t)arg1;
+        } else if (arg0 == MICROS_CLONE_NEWNET) {
+            if (arg1 >= MICROS_NET_NS_CAPACITY) {
+                build_container_reply(MICROS_PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
+                return MICROS_PM_COORDINATOR_OK;
+            }
+            if (backend != NULL && backend->call != NULL) {
+                uint64_t vfs_args[5] = {
+                    MICROS_VFS_CONTAINER_SET_NET_NS | ((uint64_t)proc->endpoint << 32),
+                    arg1, 0U, 0U, 0U,
+                };
+                struct micros_pm_coordinator_control_result vfs_res;
+
+                if (pm_coordinator_vfs_exchange(
+                        coordinator, backend, backend_context,
+                        MICROS_VFS_CONTROL_SYNC_CONTAINER, vfs_args, &vfs_res
+                    ) != MICROS_PM_COORDINATOR_OK) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_ACCESS) {
+                    build_container_reply(MICROS_PM_RESULT_ACCESS, 0U, 0U, 0U, &response->message);
+                    return MICROS_PM_COORDINATOR_OK;
+                }
+                if (vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
+                    build_container_reply(MICROS_PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
+                    return MICROS_PM_COORDINATOR_OK;
+                }
+            }
+            cp->net_ns = (uint8_t)arg1;
         } else {
             build_container_reply(MICROS_PM_RESULT_MALFORMED, 0U, 0U, 0U, &response->message);
             return MICROS_PM_COORDINATOR_OK;

@@ -319,15 +319,15 @@ static bool wg_send_outer_udp(
         uint16_t ck = net_ipv4_l4_checksum(src_be, dst_be, MICROS_VFS_IPPROTO_UDP, udp, ulen);
 
         net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-        ok = net_ipv4_tx(state, io, src_be, dst_be, MICROS_VFS_IPPROTO_UDP, 64U, udp, ulen);
+        ok = net_ipv4_tx(state, io, 0U, src_be, dst_be, MICROS_VFS_IPPROTO_UDP, 64U, udp, ulen);
     } else if (dst_family == 6U) {
         uint8_t src6[16];
 
-        net_ipv6_select_src(state, dst_ip, src6);
+        net_ipv6_select_src(state, 0U, dst_ip, src6);
         uint16_t ck = net_ipv6_l4_checksum(src6, dst_ip, MICROS_VFS_IPPROTO_UDP, udp, ulen);
 
         net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-        ok = net_ipv6_tx(state, io, src6, dst_ip, MICROS_VFS_IPPROTO_UDP, 64U, udp, ulen);
+        ok = net_ipv6_tx(state, io, 0U, src6, dst_ip, MICROS_VFS_IPPROTO_UDP, 64U, udp, ulen);
     }
     state->wg.encapsulating = false;
     return ok;
@@ -874,7 +874,7 @@ static __attribute__((noinline)) void wg_handle_transport(
         bool prev_deliv = wg->delivering;
 
         wg->delivering = true;
-        net_ipv4_rx(state, io, wg->rx_buf, ip_len);
+        net_ipv4_rx(state, io, 0U, MICROS_NET_IFACE_WG0, wg->rx_buf, ip_len);
         wg->delivering = prev_deliv;
     } else if (ver == 6U) {
         if (pt_len < 40U) {
@@ -900,7 +900,7 @@ static __attribute__((noinline)) void wg_handle_transport(
         bool prev_deliv = wg->delivering;
 
         wg->delivering = true;
-        net_ipv6_rx(state, io, wg->rx_buf, ip6_len);
+        net_ipv6_rx(state, io, 0U, MICROS_NET_IFACE_WG0, wg->rx_buf, ip6_len);
         wg->delivering = prev_deliv;
     } else {
         ++wg->stats_rx_drops;

@@ -6,6 +6,7 @@
 #include "lib/spawn/spawn_request.h"
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
+#include "micros/container.h"
 #include "micros/grant.h"
 #include "micros/runtime.h"
 #include "micros/syscall_abi.h"
@@ -1104,6 +1105,8 @@ micros_runtime_result_t micros_runtime_call(
             && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION) {
             uint32_t mtype = message->type;
             uint32_t op = read_u32(message->payload + 4);
+            uint32_t req_arg0 = read_u32(message->payload + 8);
+            uint32_t req_arg1 = read_u32(message->payload + 12);
 
             valid = true;
             *message = (struct micros_ipc_message){0};
@@ -1135,6 +1138,12 @@ micros_runtime_result_t micros_runtime_call(
                 } else if (op == MICROS_PM_TIMER_SETTIME || op == MICROS_PM_TIMER_GETTIME) {
                     write_u64(message->payload + 16, UINT64_C(20000000));
                     write_u64(message->payload + 24, UINT64_C(10000000));
+                }
+            } else if (mtype == MICROS_PM_MESSAGE_CONTAINER) {
+                valid = (op == MICROS_PM_CONTAINER_UNSHARE && req_arg0 == MICROS_CLONE_NEWNET)
+                    || (op == MICROS_PM_CONTAINER_SETNS && req_arg0 == MICROS_CLONE_NEWNET && req_arg1 == 1U);
+                if (valid) {
+                    write_u32(message->payload + 8, (uint32_t)MICROS_PM_RESULT_OK);
                 }
             } else {
                 valid = false;
@@ -1523,6 +1532,15 @@ static bool test_pm_clients(void)
                 && micros_application_timer_getoverrun(7, &tr) == MICROS_APPLICATION_CLIENT_OK
                 && tr.value_u32 == 3
                 && micros_application_timer_delete(7, &tr) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_container_unshare(MICROS_CLONE_NEWNET, &result)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && result.result == MICROS_PM_RESULT_OK
+                && micros_application_container_setns(MICROS_CLONE_NEWNET, 1U, &result)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && result.result == MICROS_PM_RESULT_OK
+                && micros_application_container_setns(
+                    MICROS_CLONE_NEWNET, MICROS_NET_NS_CAPACITY, &result
+                ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             );
         }
     }

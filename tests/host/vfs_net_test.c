@@ -146,8 +146,8 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
     case MICROS_NET_SOCK_CREATE: {
         uint32_t nh = 0U;
 
-        res = micros_net_socket_create(
-            &h->net, (uint16_t)handle, (uint16_t)(arg0 & 0xffU),
+        res = micros_net_socket_create_ns(
+            &h->net, (uint8_t)arg1, (uint16_t)handle, (uint16_t)(arg0 & 0xffU),
             (uint8_t)((arg0 >> 16) & 0xffU), (arg0 & 0x8000U) != 0U, &nh
         );
         v0 = nh;
@@ -325,6 +325,34 @@ static bool harness_query_net_wg(void *ctx, struct micros_net_wg_snapshot *out)
     return true;
 }
 
+static bool harness_query_net_info_ns(void *ctx, uint8_t ns, struct micros_net_info_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_info_snapshot_ns(&g_active_harness->net, ns, out);
+    return true;
+}
+
+static bool harness_query_net_routes_ns(void *ctx, uint8_t ns, struct micros_net_route_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_route_snapshot_ns(&g_active_harness->net, ns, out);
+    return true;
+}
+
+static bool harness_query_net_netns(void *ctx, uint8_t ns, struct micros_net_netns_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_netns_snapshot(&g_active_harness->net, ns, out);
+    return true;
+}
+
+static bool harness_query_net_nat(void *ctx, uint8_t ns, struct micros_net_nat_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_nat_snapshot(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    return true;
+}
+
 static enum micros_vfs_result harness_net_config(
     void *ctx,
     const struct micros_net_config_req *req,
@@ -357,6 +385,10 @@ static bool init_harness(struct vfs_net_harness *h)
     h->io.query_net_fw = harness_query_net_fw;
     h->io.query_net_conntrack = harness_query_net_conntrack;
     h->io.query_net_wg = harness_query_net_wg;
+    h->io.query_net_info_ns = harness_query_net_info_ns;
+    h->io.query_net_routes_ns = harness_query_net_routes_ns;
+    h->io.query_net_netns = harness_query_net_netns;
+    h->io.query_net_nat = harness_query_net_nat;
     h->io.net_config = harness_net_config;
     micros_net_init(&h->net, mac);
     h->clock_ms = 1000U;
@@ -874,7 +906,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
     echo[2] = (uint8_t)(ck >> 8);
     echo[3] = (uint8_t)ck;
     struct micros_net_io nio = { .context = &h, .tx_frame = harness_net_tx, .now_ms = harness_net_now_ms };
-    CHECK(net_ipv4_tx(&h.net, &nio, 0U, net_ipv4_make(127, 0, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, echo, sizeof(echo)));
+    CHECK(net_ipv4_tx(&h.net, &nio, 0U, 0U, net_ipv4_make(127, 0, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, echo, sizeof(echo)));
     CHECK(read_proc_file(&h, root_ep, "/proc/net/conntrack", text, sizeof(text)));
     CHECK(strstr(text, "ipv4 icmp ESTABLISHED lo 127.0.0.1:66 127.0.0.1:0") != NULL);
 
@@ -947,11 +979,192 @@ static bool test_proc_net_ctl_and_telemetry(void)
     /* Review regression: failed query_net_routes falls back without duplicating /proc/net/route header */
     {
         bool (*orig_qr)(void *, struct micros_net_route_snapshot *) = h.io.query_net_routes;
+        bool (*orig_qr_ns)(void *, uint8_t, struct micros_net_route_snapshot *) = h.io.query_net_routes_ns;
+        h.io.query_net_routes_ns = NULL;
         h.io.query_net_routes = harness_query_net_routes_fail;
         CHECK(read_proc_file(&h, root_ep, "/proc/net/route", text, sizeof(text)));
         const char *hdr = strstr(text, "Iface Destination Gateway");
         CHECK(hdr != NULL && strstr(hdr + 1, "Iface Destination Gateway") == NULL);
         h.io.query_net_routes = orig_qr;
+        h.io.query_net_routes_ns = orig_qr_ns;
+    }
+
+    /* Stage N14: netns UNSHARE_NET, veth pair, namespace-scoped /proc/net, and NAT via /proc/net/ctl */
+    {
+        micros_endpoint_t ct_ep = (micros_endpoint_t)((3U << MICROS_ENDPOINT_SLOT_BITS) | 9U);
+        CHECK(micros_vfs_attach_console(&h.vfs.state, ct_ep, 0U, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+        struct micros_vfs_control_request ureq = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+            .source = h.vfs.state.pm_endpoint,
+            .reply_token = 91U,
+            .lifecycle_token = MICROS_VFS_CONTAINER_UNSHARE_NET | ((uint64_t)ct_ep << 32),
+        };
+        struct micros_vfs_control_result_action cact = {0};
+
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
+
+        /* Host creates veth0 <-> eth0 in netns 1, configures IPv4 & NAT via /proc/net/ctl */
+        CHECK(write_net_ctl(&h, root_ep, "veth add veth0 eth0 netns 1\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "veth set veth0 ip 10.201.1.1/24 up\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, ct_ep, "iface eth0 addr 10.201.1.2 mask 255.255.255.0 up\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, ct_ep, "route add 0.0.0.0 0.0.0.0 10.201.1.1 100 eth0\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "nat forward on\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "nat masq on\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "nat dnat add tcp 18080 10.201.1.2:8080\n", MICROS_VFS_RESULT_OK));
+
+        /* Container root denied host-only NAT and veth add */
+        CHECK(write_net_ctl(&h, ct_ep, "nat masq off\n", MICROS_VFS_RESULT_PERM));
+        CHECK(write_net_ctl(&h, ct_ep, "veth add a b\n", MICROS_VFS_RESULT_PERM));
+
+        /* Host /proc/net/dev sees lo, eth0, wg0, veth0; container /proc/net/dev sees lo & container eth0 (10.201.1.2), NOT host 10.0.2.15 or veth0! */
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/dev", text, sizeof(text)));
+        CHECK(strstr(text, "veth0 UP ") != NULL && strstr(text, "10.201.1.1") != NULL);
+        CHECK(read_proc_file(&h, ct_ep, "/proc/net/dev", text, sizeof(text)));
+        CHECK(strstr(text, "eth0 UP ") != NULL && strstr(text, "10.201.1.2") != NULL);
+        CHECK(strstr(text, "veth0") == NULL && strstr(text, "wg0") == NULL);
+
+        /* /proc/net/netns and /proc/net/nat telemetry */
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/netns", text, sizeof(text)));
+        CHECK(strstr(text, "ns id=1 ") != NULL && strstr(text, "name=veth0 ns=0 peer=eth0 peer_ns=1") != NULL);
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/nat", text, sizeof(text)));
+        CHECK(strstr(text, "nat ip_forward=1 masquerade=1 ") != NULL
+              && strstr(text, "dnat 1 id=1 proto=tcp ext_port=18080 dst=10.201.1.2:8080") != NULL);
+        /* Container /proc/net/nat hides host NAT rules */
+        CHECK(read_proc_file(&h, ct_ep, "/proc/net/nat", text, sizeof(text)));
+        CHECK(strstr(text, "ip_forward=0 masquerade=0") != NULL && strstr(text, "18080") == NULL);
+
+        /* Container /proc/net/route shows custom container veth name "eth0" */
+        CHECK(read_proc_file(&h, ct_ep, "/proc/net/route", text, sizeof(text)));
+        CHECK(strstr(text, "eth0 0.0.0.0 10.201.1.1") != NULL);
+
+        /* Detach ct_ep -> netns 1 and veth0 automatically reaped! */
+        CHECK(micros_vfs_detach(&h.vfs.state, ct_ep, &h.io, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+        CHECK((h.vfs.state.net_ns_used_mask & UINT8_C(0x02)) == 0U);
+        CHECK(!h.net.netns[1].in_use && !h.net.veth[0].in_use);
+        CHECK(write_net_ctl(&h, root_ep, "nat flush all\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "nat masq off\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, root_ep, "nat forward off\n", MICROS_VFS_RESULT_OK));
+    }
+
+    /* Stage N14 regression: open NET socket (and accepted child) pins net_ns after process exits! */
+    {
+        micros_endpoint_t ep_srv = (micros_endpoint_t)((4U << MICROS_ENDPOINT_SLOT_BITS) | 10U);
+        micros_endpoint_t ep_keep = (micros_endpoint_t)((4U << MICROS_ENDPOINT_SLOT_BITS) | 11U);
+        struct micros_vfs_control_result_action cact = {0};
+
+        CHECK(micros_vfs_attach_console(&h.vfs.state, ep_srv, 0U, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+        CHECK(micros_vfs_attach_console(&h.vfs.state, ep_keep, 0U, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+
+        /* ep_srv unshares into netns 1, creates/binds/listens a TCP socket;
+         * ep_keep joins netns 1, connects, ep_srv accepts child afd -> ep_keep exits,
+         * ep_srv returns to netns 0 and closes listener sfd -> afd STILL pins netns 1! */
+        struct micros_vfs_control_request ureq = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+            .source = h.vfs.state.pm_endpoint,
+            .reply_token = 95U,
+            .lifecycle_token = MICROS_VFS_CONTAINER_UNSHARE_NET | ((uint64_t)ep_srv << 32),
+        };
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
+
+        ureq.lifecycle_token = MICROS_VFS_CONTAINER_SET_NET_NS | ((uint64_t)ep_keep << 32);
+        ureq.semantic_pid = 1U;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+        struct micros_vfs_request sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        struct micros_vfs_result_action sact = {0};
+        sreq.source = ep_srv;
+        sreq.descriptor = MICROS_VFS_AF_INET;
+        sreq.command = MICROS_VFS_SOCKET_CREATE;
+        sreq.argument = MICROS_VFS_SOCK_STREAM;
+        CHECK(vfs_dispatch(&h, &sreq, &sact) && sact.result == MICROS_VFS_RESULT_OK);
+        uint32_t sfd = sact.descriptor;
+
+        struct micros_vfs_socket_wire w = {0};
+        micros_grant_t g = MICROS_GRANT_NONE;
+        w.addr.family = MICROS_VFS_AF_INET;
+        w.addr.port = bswap16(7123U);
+        w.addr.path[0] = 127U;
+        w.addr.path[3] = 1U;
+        CHECK(add_grant(&h, ep_srv, &w, sizeof(w), MICROS_GRANT_PERMISSION_READ, &g));
+        sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        sreq.source = ep_srv;
+        sreq.descriptor = sfd;
+        sreq.command = MICROS_VFS_SOCKET_BIND;
+        sreq.grant = g;
+        sreq.count = sizeof(w);
+        CHECK(vfs_dispatch(&h, &sreq, &sact) && sact.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+
+        sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        sreq.source = ep_srv;
+        sreq.descriptor = sfd;
+        sreq.command = MICROS_VFS_SOCKET_LISTEN;
+        sreq.argument = 4U;
+        CHECK(vfs_dispatch(&h, &sreq, &sact) && sact.result == MICROS_VFS_RESULT_OK);
+
+        sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        sreq.source = ep_keep;
+        sreq.descriptor = MICROS_VFS_AF_INET;
+        sreq.command = MICROS_VFS_SOCKET_CREATE;
+        sreq.argument = MICROS_VFS_SOCK_STREAM;
+        CHECK(vfs_dispatch(&h, &sreq, &sact) && sact.result == MICROS_VFS_RESULT_OK);
+        uint32_t cfd = sact.descriptor;
+
+        CHECK(add_grant(&h, ep_keep, &w, sizeof(w), MICROS_GRANT_PERMISSION_READ, &g));
+        sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        sreq.source = ep_keep;
+        sreq.descriptor = cfd;
+        sreq.command = MICROS_VFS_SOCKET_CONNECT;
+        sreq.grant = g;
+        sreq.count = sizeof(w);
+        CHECK(vfs_dispatch(&h, &sreq, &sact) && sact.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+
+        /* ep_srv returns to netns 0 BEFORE accept -> accepted child MUST inherit listener's netns 1! */
+        ureq.lifecycle_token = MICROS_VFS_CONTAINER_SET_NET_NS | ((uint64_t)ep_srv << 32);
+        ureq.semantic_pid = 0U;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+        memset(&w, 0, sizeof(w));
+        CHECK(add_grant(&h, ep_srv, &w, sizeof(w), MICROS_GRANT_PERMISSION_WRITE, &g));
+        sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        sreq.source = ep_srv;
+        sreq.descriptor = sfd;
+        sreq.command = MICROS_VFS_SOCKET_ACCEPT;
+        sreq.grant = g;
+        sreq.count = sizeof(w);
+        CHECK(vfs_dispatch(&h, &sreq, &sact) && sact.active && sact.result == MICROS_VFS_RESULT_OK);
+        uint32_t afd = sact.descriptor;
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+
+        /* Detach ep_keep (closes cfd + leaves netns 1) and close listener sfd -> afd STILL pins netns 1! */
+        CHECK(micros_vfs_detach(&h.vfs.state, ep_keep, &h.io, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+        struct micros_vfs_request creq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
+        creq.source = ep_srv;
+        creq.descriptor = sfd;
+        CHECK(vfs_dispatch(&h, &creq, &sact) && sact.result == MICROS_VFS_RESULT_OK);
+        CHECK((h.vfs.state.net_ns_used_mask & UINT8_C(0x02)) != 0U && h.net.netns[1].in_use);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+
+        /* Closing accepted child afd drops last reference to netns 1 -> netns 1 immediately reaped! */
+        creq.descriptor = afd;
+        CHECK(vfs_dispatch(&h, &creq, &sact) && sact.result == MICROS_VFS_RESULT_OK);
+        CHECK((h.vfs.state.net_ns_used_mask & UINT8_C(0x02)) == 0U && !h.net.netns[1].in_use);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+
+        CHECK(micros_vfs_detach(&h.vfs.state, ep_srv, &h.io, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
     }
 
     CHECK(micros_vfs_detach(&h.vfs.state, user_ep, &h.io, &trusted) == MICROS_VFS_CORE_OK

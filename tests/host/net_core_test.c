@@ -755,11 +755,11 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
 
     uint32_t nh = 0U;
     uint8_t rif = 0U;
-    CHECK(net_route_lookup_v4(n0, net_ipv4_make(192, 168, 50, 42), &nh, &rif));
+    CHECK(net_route_lookup_v4(n0, 0U, net_ipv4_make(192, 168, 50, 42), &nh, &rif));
     CHECK(nh == net_ipv4_make(10, 0, 2, 20) && rif == MICROS_NET_IFACE_ETH0);
-    CHECK(net_route_lookup_v4(n0, net_ipv4_make(192, 168, 50, 7), &nh, &rif));
+    CHECK(net_route_lookup_v4(n0, 0U, net_ipv4_make(192, 168, 50, 7), &nh, &rif));
     CHECK(nh == net_ipv4_make(10, 0, 2, 10) && rif == MICROS_NET_IFACE_ETH0);
-    CHECK(net_route_lookup_v4(n0, net_ipv4_make(8, 8, 8, 8), &nh, &rif));
+    CHECK(net_route_lookup_v4(n0, 0U, net_ipv4_make(8, 8, 8, 8), &nh, &rif));
     CHECK(nh == net_ipv4_make(10, 0, 2, 2) && rif == MICROS_NET_IFACE_ETH0);
 
     /* Delete loopback system route denied */
@@ -775,7 +775,7 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     req.ipv4_b = net_ipv4_make(255, 255, 255, 255);
     CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
     CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_NOT_FOUND);
-    CHECK(net_route_lookup_v4(n0, net_ipv4_make(192, 168, 50, 42), &nh, &rif));
+    CHECK(net_route_lookup_v4(n0, 0U, net_ipv4_make(192, 168, 50, 42), &nh, &rif));
     CHECK(nh == net_ipv4_make(10, 0, 2, 10));
 
     /* 3. Interface MTU and administrative down/up enforcement */
@@ -801,18 +801,18 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     CHECK(isnap.mtu == 1200U);
     uint8_t big_udp[1200];
     memset(big_udp, 0x41, sizeof(big_udp));
-    CHECK(!net_ipv4_tx(n0, io0, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 1185U));
-    CHECK(net_ipv4_tx(n0, io0, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 100U));
+    CHECK(!net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 1185U));
+    CHECK(net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 100U));
     lan_drain(lan);
 
     /* Bringing eth0 DOWN blocks eth0 routes & RX/TX while keeping loopback working */
     req.flags = MICROS_NET_IFACE_SET_LINK_UP;
     req.u8_b = 0U;
     CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
-    CHECK(!net_route_lookup_v4(n0, net_ipv4_make(10, 0, 2, 2), &nh, &rif));
-    CHECK(net_route_lookup_v4(n0, net_ipv4_make(127, 0, 0, 1), &nh, &rif) && rif == MICROS_NET_IFACE_LO);
-    CHECK(!net_ipv4_tx(n0, io0, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 32U));
-    CHECK(net_ipv4_tx(n0, io0, 0U, net_ipv4_make(127, 0, 0, 1), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 32U));
+    CHECK(!net_route_lookup_v4(n0, 0U, net_ipv4_make(10, 0, 2, 2), &nh, &rif));
+    CHECK(net_route_lookup_v4(n0, 0U, net_ipv4_make(127, 0, 0, 1), &nh, &rif) && rif == MICROS_NET_IFACE_LO);
+    CHECK(!net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 32U));
+    CHECK(net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(127, 0, 0, 1), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 32U));
     /* Bring eth0 back UP and restore MTU 1500 */
     req.flags = MICROS_NET_IFACE_SET_LINK_UP | MICROS_NET_IFACE_SET_MTU;
     req.u8_b = 1U;

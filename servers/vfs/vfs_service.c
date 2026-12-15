@@ -706,9 +706,10 @@ static bool query_control_plane(
     return true;
 }
 
-static bool query_net_subinfo(
+static bool query_net_subinfo_ns(
     const struct vfs_service_runtime *runtime,
     uint32_t subkind,
+    uint8_t caller_ns,
     void *out,
     size_t out_len
 )
@@ -717,7 +718,8 @@ static bool query_net_subinfo(
     struct micros_ipc_message msg;
     bool ok;
 
-    if (runtime == NULL || out == NULL || out_len == 0U || runtime->endpoints.net == 0U) {
+    if (runtime == NULL || out == NULL || out_len == 0U || runtime->endpoints.net == 0U
+        || caller_ns >= MICROS_NET_NS_MAX) {
         return false;
     }
     runtime_clear_bytes(out, out_len);
@@ -739,6 +741,7 @@ static bool query_net_subinfo(
     cp_write_u32_le(&msg.payload[4], grant);
     cp_write_u32_le(&msg.payload[8], (uint32_t)out_len);
     cp_write_u32_le(&msg.payload[12], subkind);
+    cp_write_u32_le(&msg.payload[16], (uint32_t)caller_ns);
 
     ok = micros_runtime_call(runtime->endpoints.net, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == runtime->endpoints.net
@@ -748,6 +751,16 @@ static bool query_net_subinfo(
         && (int32_t)cp_read_u32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK;
     (void)micros_runtime_grant_revoke(grant);
     return ok;
+}
+
+static bool query_net_subinfo(
+    const struct vfs_service_runtime *runtime,
+    uint32_t subkind,
+    void *out,
+    size_t out_len
+)
+{
+    return query_net_subinfo_ns(runtime, subkind, 0U, out, out_len);
 }
 
 static bool query_net_info(
@@ -799,6 +812,53 @@ static bool query_net_wg(
     return query_net_subinfo(context, MICROS_NET_INFO_SUBKIND_WG, out, sizeof(*out))
         && out->version == MICROS_NET_PROTOCOL_VERSION
         && out->peer_count <= MICROS_NET_WG_PEER_CAPACITY;
+}
+
+static bool query_net_info_ns(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_info_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_MAIN, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->socket_count <= MICROS_NET_SOCKET_CAPACITY
+        && out->arp_count <= MICROS_NET_ARP_SNAP_CAPACITY;
+}
+
+static bool query_net_routes_ns(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_route_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_ROUTES, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->count <= MICROS_NET_ROUTE_CAPACITY;
+}
+
+static bool query_net_netns(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_netns_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_NETNS, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->ns_count <= MICROS_NET_NS_MAX
+        && out->veth_count <= MICROS_NET_VETH_EP_CAPACITY;
+}
+
+static bool query_net_nat(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_nat_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_NAT, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->dnat_rule_count <= MICROS_NET_DNAT_RULE_CAPACITY
+        && out->entry_count <= MICROS_NET_NAT_ENTRY_CAPACITY;
 }
 
 static enum micros_vfs_result net_config(
@@ -1336,6 +1396,10 @@ void micros_service_main(void)
         .query_net_fw = query_net_fw,
         .query_net_conntrack = query_net_conntrack,
         .query_net_wg = query_net_wg,
+        .query_net_info_ns = query_net_info_ns,
+        .query_net_routes_ns = query_net_routes_ns,
+        .query_net_netns = query_net_netns,
+        .query_net_nat = query_net_nat,
         .net_config = net_config,
         .query_perf_snapshot = query_perf_snapshot,
         .query_lockstat = query_lockstat,

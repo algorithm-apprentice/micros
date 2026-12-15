@@ -25,6 +25,12 @@ enum {
     MICROS_NET_WG_ALLOWED_IPS_MAX = 4,
     MICROS_NET_WG_MTU_DEFAULT = 1420,
     MICROS_NET_WG_MTU_MAX = 1420,
+    MICROS_NET_NS_MAX = 4,
+    MICROS_NET_VETH_PAIR_CAPACITY = 4,
+    MICROS_NET_VETH_EP_CAPACITY = 8,
+    MICROS_NET_IFNAME_MAX = 15,
+    MICROS_NET_DNAT_RULE_CAPACITY = 16,
+    MICROS_NET_NAT_ENTRY_CAPACITY = 32,
 };
 
 /* Kernel NET_CONTROL syscall (operation 26) commands */
@@ -202,6 +208,8 @@ enum micros_net_info_subkind {
     MICROS_NET_INFO_SUBKIND_FW = 2,
     MICROS_NET_INFO_SUBKIND_CONNTRACK = 3,
     MICROS_NET_INFO_SUBKIND_WG = 4,
+    MICROS_NET_INFO_SUBKIND_NETNS = 5,
+    MICROS_NET_INFO_SUBKIND_NAT = 6,
 };
 
 /* Logical interface IDs */
@@ -210,7 +218,14 @@ enum micros_net_iface_id {
     MICROS_NET_IFACE_ETH0 = 1,
     MICROS_NET_IFACE_LO = 2,
     MICROS_NET_IFACE_WG0 = 3,
+    MICROS_NET_IFACE_VETH_BASE = 16,
 };
+
+#define MICROS_NET_IFACE_IS_VETH(id) \
+    ((id) >= MICROS_NET_IFACE_VETH_BASE \
+     && (id) < (MICROS_NET_IFACE_VETH_BASE + MICROS_NET_VETH_EP_CAPACITY))
+#define MICROS_NET_IFACE_VETH_SLOT(id) \
+    ((uint8_t)((id) - MICROS_NET_IFACE_VETH_BASE))
 
 /* IPv4 route flags (match /proc/net/route conventions) */
 #define MICROS_NET_RTF_UP UINT8_C(0x01)
@@ -442,7 +457,158 @@ enum micros_net_config_cmd {
     MICROS_NET_CFG_WG_ADD_ALLOWED_IP = 16,
     MICROS_NET_CFG_WG_DEL_PEER = 17,
     MICROS_NET_CFG_WG_FLUSH = 18,
+    MICROS_NET_CFG_NETNS_CREATE = 19,
+    MICROS_NET_CFG_NETNS_DESTROY = 20,
+    MICROS_NET_CFG_VETH_ADD = 21,
+    MICROS_NET_CFG_VETH_DEL = 22,
+    MICROS_NET_CFG_VETH_SET = 23,
+    MICROS_NET_CFG_NAT_SET = 24,
+    MICROS_NET_CFG_NAT_DNAT_ADD = 25,
+    MICROS_NET_CFG_NAT_DNAT_DEL = 26,
+    MICROS_NET_CFG_NAT_FLUSH = 27,
 };
+
+/* Flags for MICROS_NET_CFG_VETH_SET */
+#define MICROS_NET_VETH_SET_LINK_UP UINT32_C(0x00000001)
+#define MICROS_NET_VETH_SET_IPV4    UINT32_C(0x00000002)
+#define MICROS_NET_VETH_SET_IPV6    UINT32_C(0x00000004)
+#define MICROS_NET_VETH_SET_MTU     UINT32_C(0x00000008)
+#define MICROS_NET_VETH_SET_NETNS   UINT32_C(0x00000010)
+#define MICROS_NET_VETH_DEL_IPV4    UINT32_C(0x00000020)
+#define MICROS_NET_VETH_DEL_IPV6    UINT32_C(0x00000040)
+
+/* Flags for MICROS_NET_CFG_NAT_SET */
+#define MICROS_NET_NAT_SET_FORWARD  UINT32_C(0x00000001)
+#define MICROS_NET_NAT_SET_MASQ     UINT32_C(0x00000002)
+
+/* Flags for MICROS_NET_CFG_NAT_FLUSH */
+#define MICROS_NET_NAT_FLUSH_RULES   UINT32_C(0x00000001)
+#define MICROS_NET_NAT_FLUSH_ENTRIES UINT32_C(0x00000002)
+
+/* Network namespaces & veth snapshot (MICROS_NET_INFO_SUBKIND_NETNS) */
+struct micros_net_ns_info {
+    uint8_t id;
+    uint8_t in_use;
+    uint8_t iface_count;
+    uint8_t socket_count;
+    uint8_t route_count;
+    uint8_t reserved[3];
+    uint64_t lo_rx_packets;
+    uint64_t lo_tx_packets;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_ns_info) == 24,
+    "micros_net_ns_info must be 24 bytes"
+);
+
+struct micros_net_veth_info {
+    uint8_t slot;
+    uint8_t peer_slot;
+    uint8_t net_ns;
+    uint8_t peer_net_ns;
+    uint8_t link_up;
+    uint8_t peer_link_up;
+    uint8_t ipv4_prefix_len;
+    uint8_t ipv6_prefix_len;
+    uint32_t mtu;
+    uint32_t ipv4_be;
+    uint32_t netmask_be;
+    uint8_t mac[6];
+    uint8_t reserved[2];
+    uint8_t ipv6[16];
+    uint8_t ipv6_ll[16];
+    char name[16];
+    char peer_name[16];
+    uint64_t rx_packets;
+    uint64_t rx_bytes;
+    uint64_t rx_drops;
+    uint64_t tx_packets;
+    uint64_t tx_bytes;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_veth_info) == 136,
+    "micros_net_veth_info must be 136 bytes"
+);
+
+struct micros_net_netns_snapshot {
+    uint32_t version;
+    uint8_t caller_net_ns;
+    uint8_t ns_count;
+    uint8_t veth_count;
+    uint8_t reserved0;
+    struct micros_net_ns_info namespaces[MICROS_NET_NS_MAX];
+    struct micros_net_veth_info veths[MICROS_NET_VETH_EP_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_netns_snapshot) == 1192,
+    "micros_net_netns_snapshot must be 1192 bytes"
+);
+
+/* Stateful NAT snapshot (MICROS_NET_INFO_SUBKIND_NAT) */
+struct micros_net_dnat_rule_info {
+    uint32_t id;
+    uint8_t proto;
+    uint8_t reserved0;
+    uint16_t ext_port;
+    uint32_t dst_ip_be;
+    uint16_t dst_port;
+    uint16_t reserved1;
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_dnat_rule_info) == 32,
+    "micros_net_dnat_rule_info must be 32 bytes"
+);
+
+struct micros_net_nat_entry_info {
+    uint32_t id;
+    uint8_t is_dnat;
+    uint8_t proto;
+    uint8_t inner_ns;
+    uint8_t closing;
+    uint32_t orig_src_be;
+    uint32_t orig_dst_be;
+    uint32_t nat_ip_be;
+    uint16_t orig_sport;
+    uint16_t orig_dport;
+    uint16_t nat_port;
+    uint16_t reserved0;
+    uint32_t ttl_ms;
+    uint32_t reserved1;
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_nat_entry_info) == 56,
+    "micros_net_nat_entry_info must be 56 bytes"
+);
+
+struct micros_net_nat_snapshot {
+    uint32_t version;
+    uint8_t ip_forward;
+    uint8_t masquerade;
+    uint8_t dnat_rule_count;
+    uint8_t entry_count;
+    uint64_t fwd_packets;
+    uint64_t fwd_bytes;
+    uint64_t fwd_drops;
+    uint64_t snat_packets;
+    uint64_t dnat_packets;
+    uint64_t nat_drops;
+    struct micros_net_dnat_rule_info dnat_rules[MICROS_NET_DNAT_RULE_CAPACITY];
+    struct micros_net_nat_entry_info entries[MICROS_NET_NAT_ENTRY_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_nat_snapshot) == 2360,
+    "micros_net_nat_snapshot must be 2360 bytes"
+);
 
 /* Flags for MICROS_NET_CFG_WG_SET_IFACE */
 #define MICROS_NET_WG_IFACE_SET_PRIVKEY UINT32_C(0x00000001)
@@ -499,7 +665,8 @@ struct micros_net_config_req {
     uint8_t ip_a[16];
     uint8_t ip_b[16];
     uint8_t key_a[32];
-    uint8_t reserved[16];
+    uint8_t caller_net_ns;
+    char ifname[MICROS_NET_IFNAME_MAX];
 };
 
 _Static_assert(

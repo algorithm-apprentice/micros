@@ -404,11 +404,11 @@ static void fw_send_reject(
         return;
     }
     if (m->family == MICROS_NET_FW_AF_IPV4) {
-        if (!net_ipv4_is_local(state, net_ipv4_from_bytes(m->dst_ip))) {
+        if (!net_ipv4_is_local(state, 0U, net_ipv4_from_bytes(m->dst_ip))) {
             return;
         }
     } else if (m->family == MICROS_NET_FW_AF_IPV6) {
-        if (!net_ipv6_is_local(state, m->dst_ip)) {
+        if (!net_ipv6_is_local(state, 0U, m->dst_ip)) {
             return;
         }
     } else {
@@ -452,7 +452,7 @@ static void fw_send_reject(
             uint16_t ck = net_ipv4_l4_checksum(s_be, d_be, MICROS_VFS_IPPROTO_TCP, rst, sizeof(rst));
 
             net_wr16(&rst[16], ck);
-            if (net_ipv4_tx(state, io, s_be, d_be, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
+            if (net_ipv4_tx(state, io, 0U, s_be, d_be, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
                 ++state->fw.reject_sent;
             }
         } else {
@@ -461,7 +461,7 @@ static void fw_send_reject(
             );
 
             net_wr16(&rst[16], ck);
-            if (net_ipv6_tx(state, io, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
+            if (net_ipv6_tx(state, io, 0U, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
                 ++state->fw.reject_sent;
             }
         }
@@ -495,7 +495,7 @@ static void fw_send_reject(
         uint32_t d_be = net_ipv4_from_bytes(m->src_ip);
 
         state->fw_sending_reject = true;
-        if (net_ipv4_tx(state, io, s_be, d_be, MICROS_VFS_IPPROTO_ICMP, 64U, icmp, 8U + quote)) {
+        if (net_ipv4_tx(state, io, 0U, s_be, d_be, MICROS_VFS_IPPROTO_ICMP, 64U, icmp, 8U + quote)) {
             ++state->fw.reject_sent;
         }
         state->fw_sending_reject = false;
@@ -523,7 +523,7 @@ static void fw_send_reject(
 
         net_wr16(&icmp6[2], ck);
         state->fw_sending_reject = true;
-        if (net_ipv6_tx(state, io, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_ICMPV6, 64U, icmp6, 8U + quote)) {
+        if (net_ipv6_tx(state, io, 0U, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_ICMPV6, 64U, icmp6, 8U + quote)) {
             ++state->fw.reject_sent;
         }
         state->fw_sending_reject = false;

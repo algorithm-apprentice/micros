@@ -30,7 +30,7 @@ enum {
     NU_RLOGIND_MAX_REAP = 16,
     NU_RLOGIND_MAX_ATTEMPTS = 3,
     NU_RLOGIND_AUTH_TIMEOUT_SECS = 30,
-    NU_RLOGIND_EOF_GRACE_SECS = 10,
+    NU_RLOGIND_EOF_GRACE_SECS = 20,
     NU_RLOGIND_REAP_KILL_SECS = 2,
     NU_RLOGIND_N2P_CAP = 512,
     NU_RLOGIND_P2N_CAP = 2048,
@@ -1136,7 +1136,12 @@ int nu_cmd_rlogind(int argc, char **argv)
                     }
                 } else {
                     if ((ev & (POLLIN | POLLHUP | POLLERR)) != 0) {
+                        size_t prev_p2n = s->p2n_len;
+
                         session_read_pty(s);
+                        if (s->p2n_len > prev_p2n && s->eof_deadline != 0) {
+                            s->eof_deadline = now + NU_RLOGIND_EOF_GRACE_SECS;
+                        }
                         if (s->p2n_len > 0U) {
                             session_flush_p2n(srv, s, now);
                             if (s->state == RLOG_FREE) continue;

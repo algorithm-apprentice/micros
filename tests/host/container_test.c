@@ -518,7 +518,7 @@ static bool test_vfs_mount_ns_and_proc(void)
     CHECK(strcmp(text, "micros\n") == 0);
 
     CHECK(ct_vfs_read_file(&h, ep_b, "/proc/self/ns", text, sizeof(text)));
-    CHECK(strcmp(text, "uts:[1]\npid:[1]\nmnt:[1]\n") == 0);
+    CHECK(strcmp(text, "uts:[1]\npid:[1]\nmnt:[1]\nnet:[0]\n") == 0);
 
     CHECK(ct_vfs_read_file(&h, ep_b, "/proc/self/cgroup", text, sizeof(text)));
     CHECK(strcmp(text, "0::/web\n") == 0);
@@ -584,12 +584,42 @@ static bool test_vfs_mount_ns_and_proc(void)
         h.vfs.state.processes[pslot_a].root_vnode = saved_root_vnode;
     }
 
+    /* 2b. Atomic UNSHARE_NET + SET_NET_NS + combined UNSHARE_MNT|NET + exit cleanup */
+    {
+        struct micros_vfs_control_request nreq = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+            .source = h.vfs.state.pm_endpoint,
+            .reply_token = 77U,
+            .lifecycle_token = MICROS_VFS_CONTAINER_UNSHARE_NET | ((uint64_t)ep_b << 32),
+        };
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
+        CHECK(ct_vfs_read_file(&h, ep_b, "/proc/self/ns", text, sizeof(text)));
+        CHECK(strcmp(text, "uts:[1]\npid:[1]\nmnt:[1]\nnet:[1]\n") == 0);
+
+        /* ep_a joins netns 1 via SET_NET_NS, then returns to 0 */
+        nreq.lifecycle_token = MICROS_VFS_CONTAINER_SET_NET_NS | ((uint64_t)ep_a << 32);
+        nreq.semantic_pid = 1U;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        nreq.semantic_pid = 0U;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        /* Invalid/unused netns rejected with NOT_FOUND */
+        nreq.semantic_pid = 2U;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_NOT_FOUND);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    }
+
     /* PID-ns filtered /proc/<pid>: B sees itself as /proc/1 and CANNOT see host pid 2! */
     CHECK(ct_vfs_read_file(&h, ep_b, "/proc/1/status", text, sizeof(text)));
-    CHECK(strstr(text, "Pid:\t1\n") != NULL && strstr(text, "Cgroup:\tweb\n") != NULL);
+    CHECK(strstr(text, "Pid:\t1\n") != NULL && strstr(text, "NSnet:\t1\n") != NULL
+          && strstr(text, "Cgroup:\tweb\n") != NULL);
     CHECK(!ct_vfs_read_file(&h, ep_b, "/proc/2/status", text, sizeof(text)));
 
-    /* Exiting B automatically releases mnt_ns 1 AND destroys private tmpfs /pm! */
+    /* Exiting B automatically releases mnt_ns 1, net_ns 1, AND destroys private tmpfs /pm! */
     {
         struct micros_vfs_control_request ereq = {
             .version = MICROS_VFS_PROTOCOL_VERSION,
@@ -604,6 +634,7 @@ static bool test_vfs_mount_ns_and_proc(void)
         CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
     }
     CHECK((h.vfs.state.mnt_ns_used_mask & UINT8_C(0x02)) == 0U);
+    CHECK((h.vfs.state.net_ns_used_mask & UINT8_C(0x02)) == 0U);
     CHECK(h.vfs.state.dynamic_mount_count == 1U); /* only /hm remains */
     CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
     return true;
@@ -640,6 +671,80 @@ static micros_runtime_result_t pm_mock_grant_to(
     }
     memcpy(g_pm_grant.buf + off, (const void *)src, len);
     g_pm_grant.len = off + len;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t pm_mock_vfs_state_err_call(
+    void *ctx,
+    micros_endpoint_t target,
+    struct micros_ipc_message *message
+)
+{
+    int *count = ctx;
+    uint32_t cmd = rd32(&message->payload[4]);
+
+    ++(*count);
+    memset(message, 0, sizeof(*message));
+    message->source = target;
+    message->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
+    wr32(&message->payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    wr32(&message->payload[4], cmd);
+    wr32(&message->payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_STATE);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+struct pm_mock_vfs_ok_ctx {
+    int unshare_net_calls;
+    int unshare_mnt_net_calls;
+    int set_net_calls;
+    int sync_proc_calls;
+    uint8_t cur_mnt;
+    uint8_t cur_net;
+};
+
+static micros_runtime_result_t pm_mock_vfs_container_ok_call(
+    void *ctx,
+    micros_endpoint_t target,
+    struct micros_ipc_message *message
+)
+{
+    struct pm_mock_vfs_ok_ctx *st = ctx;
+    uint32_t cmd = rd32(&message->payload[4]);
+    uint32_t op = rd32(&message->payload[8]);
+    uint32_t arg1 = rd32(&message->payload[16]);
+    uint64_t out0 = 0U;
+
+    if (cmd == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
+        if (op == MICROS_VFS_CONTAINER_UNSHARE_MNT) {
+            st->cur_mnt = 2U;
+            if (arg1 == 1U) {
+                ++st->unshare_mnt_net_calls;
+                st->cur_net = 2U;
+                out0 = (uint64_t)st->cur_mnt | ((uint64_t)st->cur_net << 8);
+            } else {
+                out0 = st->cur_mnt;
+            }
+        } else if (op == MICROS_VFS_CONTAINER_UNSHARE_NET) {
+            ++st->unshare_net_calls;
+            st->cur_net = 1U;
+            out0 = st->cur_net;
+        } else if (op == MICROS_VFS_CONTAINER_SET_NET_NS) {
+            ++st->set_net_calls;
+            st->cur_net = (uint8_t)arg1;
+            out0 = st->cur_net;
+        } else if (op == MICROS_VFS_CONTAINER_SYNC_PROC) {
+            ++st->sync_proc_calls;
+            out0 = (uint64_t)st->cur_mnt | ((uint64_t)st->cur_net << 8);
+        }
+    }
+    memset(message, 0, sizeof(*message));
+    message->source = target;
+    message->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
+    wr32(&message->payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    wr32(&message->payload[4], cmd);
+    wr32(&message->payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_OK);
+    wr32(&message->payload[16], (uint32_t)(out0 & UINT64_C(0xffffffff)));
+    wr32(&message->payload[20], (uint32_t)(out0 >> 32));
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -982,6 +1087,103 @@ static bool test_pm_namespaces_and_cgroups(void)
         CHECK(table.pid_ns[fresh_pns].last_ns_pid == 0U);
         CHECK(pm_container_can_fork(&table, root_h.slot));
         CHECK(pm_container_predict_child_ns_pid(&table, root_h.slot, 999U) == 1U);
+    }
+    /* Stage N14: PM protocol decode + coordinator UNSHARE(CLONE_NEWNET), SETNS(CLONE_NEWNET), and VFS STATE failure rollback! */
+    {
+        struct micros_pm_request dec;
+
+        /* 1. pm_protocol decode accepts SETNS(CLONE_NEWNET, 1) and rejects out-of-range net_ns >= MICROS_NET_NS_CAPACITY */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = root_ep;
+        msg.type = MICROS_PM_MESSAGE_CONTAINER;
+        msg.reply_token = 84U;
+        wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        wr32(&msg.payload[4], MICROS_PM_CONTAINER_SETNS);
+        wr32(&msg.payload[8], MICROS_CLONE_NEWNET);
+        wr32(&msg.payload[12], 1U);
+        CHECK(micros_pm_decode_request(&msg, &dec) == MICROS_PM_PROTOCOL_OK);
+
+        wr32(&msg.payload[12], MICROS_NET_NS_CAPACITY);
+        CHECK(micros_pm_decode_request(&msg, &dec) == MICROS_PM_PROTOCOL_MALFORMED);
+
+        /* 2. Live PM->VFS IPC exchange (non-NULL backend.call -> real pm_coordinator_protocol.c build & decode!)
+         *    for UNSHARE(CLONE_NEWNET), UNSHARE(CLONE_NEWNS|CLONE_NEWNET), UNSHARE(CLONE_NEWNET|CLONE_NEWUTS),
+         *    and SETNS(1, CLONE_NEWNET) -> SETNS(0, CLONE_NEWNET)! */
+        struct pm_mock_vfs_ok_ctx ok_ctx = {0};
+        struct micros_pm_coordinator_backend ok_backend = backend;
+        ok_backend.call = pm_mock_vfs_container_ok_call;
+
+        /* 2a. unshare(CLONE_NEWNET) -> exercises UNSHARE_NET (op=7) */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = root_ep;
+        msg.type = MICROS_PM_MESSAGE_CONTAINER;
+        msg.reply_token = 840U;
+        wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        wr32(&msg.payload[4], MICROS_PM_CONTAINER_UNSHARE);
+        wr32(&msg.payload[8], MICROS_CLONE_NEWNET);
+        CHECK(micros_pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
+              == MICROS_PM_COORDINATOR_OK);
+        CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+        CHECK(table.container[root_h.slot].net_ns == 1U && ok_ctx.unshare_net_calls == 1);
+
+        /* 2b. unshare(CLONE_NEWNS | CLONE_NEWNET) -> exercises packed mnt_ns|(net_ns<<8) output[0] >= 256! */
+        wr32(&msg.payload[8], MICROS_CLONE_NEWNS | MICROS_CLONE_NEWNET);
+        CHECK(micros_pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
+              == MICROS_PM_COORDINATOR_OK);
+        CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+        CHECK(table.container[root_h.slot].mnt_ns == 2U
+              && table.container[root_h.slot].net_ns == 2U
+              && ok_ctx.unshare_mnt_net_calls == 1);
+
+        /* 2c. unshare(CLONE_NEWNET | CLONE_NEWUTS) -> exercises UNSHARE_NET + SYNC_PROC packed reply! */
+        wr32(&msg.payload[8], MICROS_CLONE_NEWNET | MICROS_CLONE_NEWUTS);
+        CHECK(micros_pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
+              == MICROS_PM_COORDINATOR_OK);
+        CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+        CHECK(table.container[root_h.slot].net_ns == 1U
+              && ok_ctx.unshare_net_calls == 2 && ok_ctx.sync_proc_calls == 1);
+
+        /* 2d. setns(1, CLONE_NEWNET) & setns(0, CLONE_NEWNET) -> exercises SET_NET_NS (op=8) */
+        wr32(&msg.payload[4], MICROS_PM_CONTAINER_SETNS);
+        wr32(&msg.payload[8], MICROS_CLONE_NEWNET);
+        wr32(&msg.payload[12], 1U);
+        CHECK(micros_pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
+              == MICROS_PM_COORDINATOR_OK);
+        CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+        CHECK(table.container[root_h.slot].net_ns == 1U && ok_ctx.set_net_calls == 1);
+        uint64_t packed = (uint64_t)rd32(&resp.message.payload[16])
+            | ((uint64_t)rd32(&resp.message.payload[20]) << 32);
+        CHECK(((packed >> 48) & UINT64_C(0xff)) == 1U);
+
+        wr32(&msg.payload[12], 0U);
+        CHECK(micros_pm_coordinator_container_request(&coord, &ok_backend, &ok_ctx, &msg, &resp)
+              == MICROS_PM_COORDINATOR_OK);
+        CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+        CHECK(table.container[root_h.slot].net_ns == 0U && ok_ctx.set_net_calls == 2);
+
+        /* 3. PM coordinator UNSHARE(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWUTS) when VFS returns STATE
+         *    -> returns PM_RESULT_STATE cleanly (no INVARIANT trap) and leaves uts_ns/mnt_ns/net_ns untouched! */
+        int err_calls = 0;
+        struct micros_pm_coordinator_backend err_backend = backend;
+        err_backend.call = pm_mock_vfs_state_err_call;
+        uint8_t saved_uts = table.container[root_h.slot].uts_ns;
+        uint8_t saved_mnt = table.container[root_h.slot].mnt_ns;
+        uint8_t saved_net = table.container[root_h.slot].net_ns;
+
+        memset(&msg, 0, sizeof(msg));
+        msg.source = root_ep;
+        msg.type = MICROS_PM_MESSAGE_CONTAINER;
+        msg.reply_token = 85U;
+        wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        wr32(&msg.payload[4], MICROS_PM_CONTAINER_UNSHARE);
+        wr32(&msg.payload[8], MICROS_CLONE_NEWNS | MICROS_CLONE_NEWNET | MICROS_CLONE_NEWUTS);
+        CHECK(micros_pm_coordinator_container_request(&coord, &err_backend, &err_calls, &msg, &resp)
+              == MICROS_PM_COORDINATOR_OK);
+        CHECK(err_calls == 1);
+        CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_STATE);
+        CHECK(table.container[root_h.slot].uts_ns == saved_uts
+              && table.container[root_h.slot].mnt_ns == saved_mnt
+              && table.container[root_h.slot].net_ns == saved_net);
     }
     CHECK(micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK);
     return true;

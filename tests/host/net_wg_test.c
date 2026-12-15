@@ -426,7 +426,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
     icmp_req[2] = (uint8_t)(ick >> 8);
     icmp_req[3] = (uint8_t)ick;
-    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
     (void)bus_pump(bus);
     CHECK(!bus->a.wg.peers[0].cur.valid);
     CHECK(!bus->b.wg.peers[0].cur.valid);
@@ -442,7 +442,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
     /* Capture Type 1 Handshake Initiation frame for TAI64N replay test */
     bus->capture_last_a_to_b = true;
-    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
     bus->capture_last_a_to_b = false;
     uint8_t saved_type1[MICROS_NET_ETH_FRAME_MAX];
     size_t saved_type1_len = bus->captured_len;
@@ -677,7 +677,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
         size_t q_before = bus->a_to_b.count;
 
-        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, net_ipv4_make(198, 51, 100, 7), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(198, 51, 100, 7), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
         CHECK(bus->a_to_b.count == q_before + 1U);
         bus->a_to_b.count = 0U;
     }
@@ -705,7 +705,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
         uint64_t fw_before = bus->b.fw.rules[0].packets;
 
-        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
         (void)bus_pump(bus);
         CHECK(bus->b.fw.rules[0].packets == fw_before + 1U);
         CHECK(bus->b_to_a.count == 0U);
@@ -723,7 +723,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
         bus->now_ms += 100000U;
         uint32_t old_idx = bus->a.wg.peers[0].cur.local_index;
 
-        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
         (void)bus_pump(bus);
         CHECK(bus->a.wg.stats_handshakes_ok >= 2U);
         CHECK(bus->a.wg.peers[0].prev.valid && bus->a.wg.peers[0].prev.local_index == old_idx);
@@ -769,7 +769,7 @@ static bool test_review_regressions(void)
 
     icmp_req[2] = (uint8_t)(ick >> 8);
     icmp_req[3] = (uint8_t)ick;
-    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
     (void)bus_pump(bus);
     CHECK(bus->a.wg.peers[0].cur.valid && bus->b.wg.peers[0].cur.valid);
 

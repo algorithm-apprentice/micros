@@ -55,6 +55,8 @@ static union {
     struct micros_net_fw_snapshot fw;
     struct micros_net_conntrack_snapshot ct;
     struct micros_net_wg_snapshot wg;
+    struct micros_net_netns_snapshot netns;
+    struct micros_net_nat_snapshot nat;
     struct micros_net_config_req cfg;
     struct micros_perf_snapshot perf;
     struct micros_perf_sample_batch perf_batch;
@@ -375,6 +377,8 @@ static uint16_t match_proc_net_file(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "conntrack")) return MICROS_VFS_VIRT_PROC_NET_CONNTRACK;
     if (bytes_eq_lit(comp, clen, "ctl")) return MICROS_VFS_VIRT_PROC_NET_CTL;
     if (bytes_eq_lit(comp, clen, "wg")) return MICROS_VFS_VIRT_PROC_NET_WG;
+    if (bytes_eq_lit(comp, clen, "netns")) return MICROS_VFS_VIRT_PROC_NET_NETNS;
+    if (bytes_eq_lit(comp, clen, "nat")) return MICROS_VFS_VIRT_PROC_NET_NAT;
     return 0;
 }
 
@@ -1202,6 +1206,8 @@ bool vfs_virtual_canonicalize_path(
     case MICROS_VFS_VIRT_PROC_NET_CONNTRACK: lit = "/proc/net/conntrack"; break;
     case MICROS_VFS_VIRT_PROC_NET_CTL: lit = "/proc/net/ctl"; break;
     case MICROS_VFS_VIRT_PROC_NET_WG: lit = "/proc/net/wg"; break;
+    case MICROS_VFS_VIRT_PROC_NET_NETNS: lit = "/proc/net/netns"; break;
+    case MICROS_VFS_VIRT_PROC_NET_NAT: lit = "/proc/net/nat"; break;
     case MICROS_VFS_VIRT_PROC_PERF_DIR: lit = "/proc/perf"; break;
     case MICROS_VFS_VIRT_PROC_PERF_STAT: lit = "/proc/perf/stat"; break;
     case MICROS_VFS_VIRT_PROC_PERF_SAMPLES: lit = "/proc/perf/samples"; break;
@@ -2381,8 +2387,237 @@ static size_t format_proc_perf_stat(
     return pos;
 }
 
+static char vfs_veth_route_names[MICROS_NET_VETH_EP_CAPACITY][16];
+
+static size_t format_proc_net_netns(
+    uint8_t caller_ns,
+    const struct micros_vfs_io *io,
+    char *buf,
+    size_t cap
+)
+{
+    size_t pos = 0U;
+
+    if (io == NULL || io->query_net_netns == NULL) {
+        pos = append_str(buf, cap, pos, "ns id=");
+        pos = append_u64(buf, cap, pos, caller_ns);
+        pos = append_str(buf, cap, pos, " ifaces=1 sockets=0 routes=1 lo_rx=0 lo_tx=0\n");
+        return pos;
+    }
+    vfs_zero_bytes(&vfs_net_snap_scratch.netns, sizeof(vfs_net_snap_scratch.netns));
+    if (!io->query_net_netns(io->context, caller_ns, &vfs_net_snap_scratch.netns)) {
+        return pos;
+    }
+    const struct micros_net_netns_snapshot *ns = &vfs_net_snap_scratch.netns;
+    uint32_t ncnt = ns->ns_count <= MICROS_NET_NS_MAX ? ns->ns_count : MICROS_NET_NS_MAX;
+
+    for (uint32_t i = 0U; i < ncnt; ++i) {
+        const struct micros_net_ns_info *ni = &ns->namespaces[i];
+        size_t row_start = pos;
+
+        pos = append_str(buf, cap, pos, "ns id=");
+        pos = append_u64(buf, cap, pos, ni->id);
+        pos = append_str(buf, cap, pos, " ifaces=");
+        pos = append_u64(buf, cap, pos, ni->iface_count);
+        pos = append_str(buf, cap, pos, " sockets=");
+        pos = append_u64(buf, cap, pos, ni->socket_count);
+        pos = append_str(buf, cap, pos, " routes=");
+        pos = append_u64(buf, cap, pos, ni->route_count);
+        pos = append_str(buf, cap, pos, " lo_rx=");
+        pos = append_u64(buf, cap, pos, ni->lo_rx_packets);
+        pos = append_str(buf, cap, pos, " lo_tx=");
+        pos = append_u64(buf, cap, pos, ni->lo_tx_packets);
+        if (pos >= cap) {
+            pos = row_start;
+            break;
+        }
+        buf[pos++] = '\n';
+    }
+    uint32_t vcnt = ns->veth_count <= MICROS_NET_VETH_EP_CAPACITY
+        ? ns->veth_count : MICROS_NET_VETH_EP_CAPACITY;
+
+    for (uint32_t i = 0U; i < vcnt; ++i) {
+        const struct micros_net_veth_info *vi = &ns->veths[i];
+        size_t row_start = pos;
+
+        pos = append_str(buf, cap, pos, "veth slot=");
+        pos = append_u64(buf, cap, pos, vi->slot);
+        pos = append_str(buf, cap, pos, " name=");
+        pos = append_str(buf, cap, pos, vi->name);
+        pos = append_str(buf, cap, pos, " ns=");
+        pos = append_u64(buf, cap, pos, vi->net_ns);
+        pos = append_str(buf, cap, pos, " peer=");
+        pos = append_str(buf, cap, pos, vi->peer_name[0] != '\0' ? vi->peer_name : "-");
+        pos = append_str(buf, cap, pos, " peer_ns=");
+        pos = append_u64(buf, cap, pos, vi->peer_net_ns);
+        pos = append_str(buf, cap, pos, " state=");
+        pos = append_str(buf, cap, pos, vi->link_up != 0U ? "UP" : "DOWN");
+        pos = append_str(buf, cap, pos, " peer_state=");
+        pos = append_str(buf, cap, pos, vi->peer_link_up != 0U ? "UP" : "DOWN");
+        pos = append_str(buf, cap, pos, " mtu=");
+        pos = append_u64(buf, cap, pos, vi->mtu != 0U ? vi->mtu : MICROS_NET_MTU_DEFAULT);
+        pos = append_str(buf, cap, pos, " mac=");
+        pos = append_mac(buf, cap, pos, vi->mac);
+        pos = append_str(buf, cap, pos, " ip=");
+        if (vi->ipv4_be != 0U) {
+            pos = append_ipv4_be(buf, cap, pos, vi->ipv4_be);
+            pos = append_str(buf, cap, pos, "/");
+            pos = append_u64(buf, cap, pos, vi->ipv4_prefix_len != 0U ? vi->ipv4_prefix_len : 24U);
+        } else {
+            pos = append_str(buf, cap, pos, "-");
+        }
+        pos = append_str(buf, cap, pos, " ip6=");
+        if (!ipv6_is_all_zero(vi->ipv6)) {
+            pos = append_ipv6(buf, cap, pos, vi->ipv6);
+            pos = append_str(buf, cap, pos, "/");
+            pos = append_u64(buf, cap, pos, vi->ipv6_prefix_len != 0U ? vi->ipv6_prefix_len : 64U);
+        } else {
+            pos = append_str(buf, cap, pos, "-");
+        }
+        pos = append_str(buf, cap, pos, " rx=");
+        pos = append_u64(buf, cap, pos, vi->rx_packets);
+        pos = append_str(buf, cap, pos, "/");
+        pos = append_u64(buf, cap, pos, vi->rx_bytes);
+        pos = append_str(buf, cap, pos, " tx=");
+        pos = append_u64(buf, cap, pos, vi->tx_packets);
+        pos = append_str(buf, cap, pos, "/");
+        pos = append_u64(buf, cap, pos, vi->tx_bytes);
+        pos = append_str(buf, cap, pos, " drops=");
+        pos = append_u64(buf, cap, pos, vi->rx_drops);
+        if (pos >= cap) {
+            pos = row_start;
+            break;
+        }
+        buf[pos++] = '\n';
+    }
+    return pos;
+}
+
+static const char *nat_proto_str(uint8_t proto)
+{
+    if (proto == MICROS_VFS_IPPROTO_TCP) return "tcp";
+    if (proto == MICROS_VFS_IPPROTO_UDP) return "udp";
+    if (proto == MICROS_VFS_IPPROTO_ICMP) return "icmp";
+    return "other";
+}
+
+static size_t format_proc_net_nat(
+    uint8_t caller_ns,
+    const struct micros_vfs_io *io,
+    char *buf,
+    size_t cap
+)
+{
+    size_t pos = 0U;
+
+    if (caller_ns != 0U || io == NULL || io->query_net_nat == NULL) {
+        return append_str(
+            buf, cap, pos,
+            "nat ip_forward=0 masquerade=0 fwd_pkts=0 fwd_bytes=0 fwd_drops=0 snat_pkts=0 dnat_pkts=0 nat_drops=0\n"
+        );
+    }
+    vfs_zero_bytes(&vfs_net_snap_scratch.nat, sizeof(vfs_net_snap_scratch.nat));
+    if (!io->query_net_nat(io->context, caller_ns, &vfs_net_snap_scratch.nat)) {
+        return append_str(
+            buf, cap, pos,
+            "nat ip_forward=0 masquerade=0 fwd_pkts=0 fwd_bytes=0 fwd_drops=0 snat_pkts=0 dnat_pkts=0 nat_drops=0\n"
+        );
+    }
+    const struct micros_net_nat_snapshot *ns = &vfs_net_snap_scratch.nat;
+
+    pos = append_str(buf, cap, pos, "nat ip_forward=");
+    pos = append_u64(buf, cap, pos, ns->ip_forward);
+    pos = append_str(buf, cap, pos, " masquerade=");
+    pos = append_u64(buf, cap, pos, ns->masquerade);
+    pos = append_str(buf, cap, pos, " fwd_pkts=");
+    pos = append_u64(buf, cap, pos, ns->fwd_packets);
+    pos = append_str(buf, cap, pos, " fwd_bytes=");
+    pos = append_u64(buf, cap, pos, ns->fwd_bytes);
+    pos = append_str(buf, cap, pos, " fwd_drops=");
+    pos = append_u64(buf, cap, pos, ns->fwd_drops);
+    pos = append_str(buf, cap, pos, " snat_pkts=");
+    pos = append_u64(buf, cap, pos, ns->snat_packets);
+    pos = append_str(buf, cap, pos, " dnat_pkts=");
+    pos = append_u64(buf, cap, pos, ns->dnat_packets);
+    pos = append_str(buf, cap, pos, " nat_drops=");
+    pos = append_u64(buf, cap, pos, ns->nat_drops);
+    pos = append_str(buf, cap, pos, "\n");
+
+    uint32_t rcnt = ns->dnat_rule_count <= MICROS_NET_DNAT_RULE_CAPACITY
+        ? ns->dnat_rule_count : MICROS_NET_DNAT_RULE_CAPACITY;
+
+    for (uint32_t i = 0U; i < rcnt; ++i) {
+        const struct micros_net_dnat_rule_info *r = &ns->dnat_rules[i];
+        size_t row_start = pos;
+
+        pos = append_str(buf, cap, pos, "dnat ");
+        pos = append_u64(buf, cap, pos, i + 1U);
+        pos = append_str(buf, cap, pos, " id=");
+        pos = append_u64(buf, cap, pos, r->id);
+        pos = append_str(buf, cap, pos, " proto=");
+        pos = append_str(buf, cap, pos, nat_proto_str(r->proto));
+        pos = append_str(buf, cap, pos, " ext_port=");
+        pos = append_u64(buf, cap, pos, r->ext_port);
+        pos = append_str(buf, cap, pos, " dst=");
+        pos = append_ipv4_be(buf, cap, pos, r->dst_ip_be);
+        pos = append_str(buf, cap, pos, ":");
+        pos = append_u64(buf, cap, pos, r->dst_port);
+        pos = append_str(buf, cap, pos, " pkts=");
+        pos = append_u64(buf, cap, pos, r->packets);
+        pos = append_str(buf, cap, pos, " bytes=");
+        pos = append_u64(buf, cap, pos, r->bytes);
+        if (pos >= cap) {
+            pos = row_start;
+            break;
+        }
+        buf[pos++] = '\n';
+    }
+
+    uint32_t ecnt = ns->entry_count <= MICROS_NET_NAT_ENTRY_CAPACITY
+        ? ns->entry_count : MICROS_NET_NAT_ENTRY_CAPACITY;
+
+    for (uint32_t i = 0U; i < ecnt; ++i) {
+        const struct micros_net_nat_entry_info *e = &ns->entries[i];
+        size_t row_start = pos;
+
+        pos = append_str(buf, cap, pos, "entry id=");
+        pos = append_u64(buf, cap, pos, e->id);
+        pos = append_str(buf, cap, pos, " type=");
+        pos = append_str(buf, cap, pos, e->is_dnat != 0U ? "dnat" : "snat");
+        pos = append_str(buf, cap, pos, " proto=");
+        pos = append_str(buf, cap, pos, nat_proto_str(e->proto));
+        pos = append_str(buf, cap, pos, " ns=");
+        pos = append_u64(buf, cap, pos, e->inner_ns);
+        pos = append_str(buf, cap, pos, " orig=");
+        pos = append_ipv4_be(buf, cap, pos, e->orig_src_be);
+        pos = append_str(buf, cap, pos, ":");
+        pos = append_u64(buf, cap, pos, e->orig_sport);
+        pos = append_str(buf, cap, pos, "->");
+        pos = append_ipv4_be(buf, cap, pos, e->orig_dst_be);
+        pos = append_str(buf, cap, pos, ":");
+        pos = append_u64(buf, cap, pos, e->orig_dport);
+        pos = append_str(buf, cap, pos, " nat=");
+        pos = append_ipv4_be(buf, cap, pos, e->nat_ip_be);
+        pos = append_str(buf, cap, pos, ":");
+        pos = append_u64(buf, cap, pos, e->nat_port);
+        pos = append_str(buf, cap, pos, " ttl_ms=");
+        pos = append_u64(buf, cap, pos, e->ttl_ms);
+        pos = append_str(buf, cap, pos, " pkts=");
+        pos = append_u64(buf, cap, pos, e->packets);
+        pos = append_str(buf, cap, pos, " bytes=");
+        pos = append_u64(buf, cap, pos, e->bytes);
+        if (pos >= cap) {
+            pos = row_start;
+            break;
+        }
+        buf[pos++] = '\n';
+    }
+    return pos;
+}
+
 static size_t format_proc_net(
     uint16_t special,
+    uint8_t caller_ns,
     const struct micros_vfs_io *io,
     char *buf,
     size_t cap
@@ -2391,15 +2626,55 @@ static size_t format_proc_net(
     size_t pos = 0U;
     bool has_net = false;
 
+    if (special == MICROS_VFS_VIRT_PROC_NET_NETNS) {
+        return format_proc_net_netns(caller_ns, io, buf, cap);
+    }
+    if (special == MICROS_VFS_VIRT_PROC_NET_NAT) {
+        return format_proc_net_nat(caller_ns, io, buf, cap);
+    }
     if (special == MICROS_VFS_VIRT_PROC_NET_WG) {
+        if (caller_ns != 0U) {
+            return append_str(
+                buf, cap, pos,
+                "wg0 DOWN mtu=1420 port=0 pub=none ip=0.0.0.0 mask=0.0.0.0 ip6=- peers=0 handshakes=0 replay_drops=0 ckr_drops=0 rx=0/0 tx=0/0 drops=0\n"
+            );
+        }
         return format_proc_net_wg(io, buf, cap);
     }
     if (special == MICROS_VFS_VIRT_PROC_NET_FW || special == MICROS_VFS_VIRT_PROC_NET_CONNTRACK) {
+        if (caller_ns != 0U) {
+            return special == MICROS_VFS_VIRT_PROC_NET_FW
+                ? append_str(buf, cap, pos, "fw enabled=0 in=allow out=allow skip_lo=1 rules=0 ct=0 default_in=0/0 default_out=0/0 reject_sent=0\n")
+                : append_str(buf, cap, pos, "id family proto state iface orig_ip orig_port reply_ip reply_port ttl_ms pkts bytes\n");
+        }
         return format_proc_net_fw_and_ct(special, io, buf, cap);
     }
-    if (special == MICROS_VFS_VIRT_PROC_NET_ROUTE && io != NULL && io->query_net_routes != NULL) {
+    if (special == MICROS_VFS_VIRT_PROC_NET_ROUTE
+        && io != NULL
+        && (io->query_net_routes_ns != NULL || (caller_ns == 0U && io->query_net_routes != NULL))) {
+        vfs_zero_bytes(vfs_veth_route_names, sizeof(vfs_veth_route_names));
+        if (io->query_net_netns != NULL) {
+            vfs_zero_bytes(&vfs_net_snap_scratch.netns, sizeof(vfs_net_snap_scratch.netns));
+            if (io->query_net_netns(io->context, caller_ns, &vfs_net_snap_scratch.netns)) {
+                uint32_t vc = vfs_net_snap_scratch.netns.veth_count <= MICROS_NET_VETH_EP_CAPACITY
+                    ? vfs_net_snap_scratch.netns.veth_count : MICROS_NET_VETH_EP_CAPACITY;
+
+                for (uint32_t vi = 0U; vi < vc; ++vi) {
+                    const struct micros_net_veth_info *ve = &vfs_net_snap_scratch.netns.veths[vi];
+
+                    if (ve->slot < MICROS_NET_VETH_EP_CAPACITY && ve->net_ns == caller_ns) {
+                        vfs_copy_bytes(vfs_veth_route_names[ve->slot], ve->name, 15U);
+                        vfs_veth_route_names[ve->slot][15] = '\0';
+                    }
+                }
+            }
+        }
         vfs_zero_bytes(&vfs_net_snap_scratch.routes, sizeof(vfs_net_snap_scratch.routes));
-        if (io->query_net_routes(io->context, &vfs_net_snap_scratch.routes)) {
+        bool got_rt = (io->query_net_routes_ns != NULL)
+            ? io->query_net_routes_ns(io->context, caller_ns, &vfs_net_snap_scratch.routes)
+            : io->query_net_routes(io->context, &vfs_net_snap_scratch.routes);
+
+        if (got_rt) {
             pos = append_str(
                 buf, cap, pos,
                 "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
@@ -2413,12 +2688,17 @@ static size_t format_proc_net(
                 size_t row_start = pos;
                 uint16_t rflags = (uint16_t)(r->flags & (MICROS_NET_RTF_UP | MICROS_NET_RTF_GATEWAY | MICROS_NET_RTF_HOST));
 
-                pos = append_str(
-                    buf, cap, pos,
-                    r->iface == MICROS_NET_IFACE_LO
-                        ? "lo "
-                        : (r->iface == MICROS_NET_IFACE_WG0 ? "wg0 " : "eth0 ")
-                );
+                if (r->iface == MICROS_NET_IFACE_LO) {
+                    pos = append_str(buf, cap, pos, "lo ");
+                } else if (r->iface == MICROS_NET_IFACE_WG0) {
+                    pos = append_str(buf, cap, pos, "wg0 ");
+                } else if (MICROS_NET_IFACE_IS_VETH(r->iface)
+                           && vfs_veth_route_names[MICROS_NET_IFACE_VETH_SLOT(r->iface)][0] != '\0') {
+                    pos = append_str(buf, cap, pos, vfs_veth_route_names[MICROS_NET_IFACE_VETH_SLOT(r->iface)]);
+                    pos = append_str(buf, cap, pos, " ");
+                } else {
+                    pos = append_str(buf, cap, pos, "eth0 ");
+                }
                 pos = append_ipv4_be(buf, cap, pos, r->dest_be);
                 pos = append_str(buf, cap, pos, " ");
                 pos = append_ipv4_be(buf, cap, pos, r->gateway_be);
@@ -2444,8 +2724,12 @@ static size_t format_proc_net(
     }
 
     vfs_zero_bytes(&vfs_net_info_scratch, sizeof(vfs_net_info_scratch));
-    if (io != NULL && io->query_net_info != NULL) {
-        has_net = io->query_net_info(io->context, &vfs_net_info_scratch);
+    if (io != NULL) {
+        if (io->query_net_info_ns != NULL) {
+            has_net = io->query_net_info_ns(io->context, caller_ns, &vfs_net_info_scratch);
+        } else if (caller_ns == 0U && io->query_net_info != NULL) {
+            has_net = io->query_net_info(io->context, &vfs_net_info_scratch);
+        }
     }
 
     if (special == MICROS_VFS_VIRT_PROC_NET_DEV) {
@@ -2466,7 +2750,7 @@ static size_t format_proc_net(
         pos = append_u64(buf, cap, pos, has_net ? vfs_net_info_scratch.lo_tx_bytes : 0U);
         pos = append_str(buf, cap, pos, "\n");
 
-        if (has_net) {
+        if (has_net && caller_ns == 0U) {
             const struct micros_net_info_snapshot *ns = &vfs_net_info_scratch;
             size_t row_start = pos;
 
@@ -2517,7 +2801,7 @@ static size_t format_proc_net(
                 buf[pos++] = '\n';
             }
         }
-        if (io != NULL && io->query_net_wg != NULL) {
+        if (caller_ns == 0U && io != NULL && io->query_net_wg != NULL) {
             vfs_zero_bytes(&vfs_net_snap_scratch.wg, sizeof(vfs_net_snap_scratch.wg));
             if (io->query_net_wg(io->context, &vfs_net_snap_scratch.wg)) {
                 const struct micros_net_wg_snapshot *wg = &vfs_net_snap_scratch.wg;
@@ -2557,6 +2841,66 @@ static size_t format_proc_net(
                 if (pos >= cap) {
                     pos = row_start;
                 } else {
+                    buf[pos++] = '\n';
+                }
+            }
+        }
+        if (io != NULL && io->query_net_netns != NULL) {
+            vfs_zero_bytes(&vfs_net_snap_scratch.netns, sizeof(vfs_net_snap_scratch.netns));
+            if (io->query_net_netns(io->context, caller_ns, &vfs_net_snap_scratch.netns)) {
+                const struct micros_net_netns_snapshot *nns = &vfs_net_snap_scratch.netns;
+                uint32_t vc = nns->veth_count <= MICROS_NET_VETH_EP_CAPACITY
+                    ? nns->veth_count : MICROS_NET_VETH_EP_CAPACITY;
+
+                for (uint32_t i = 0U; i < vc; ++i) {
+                    const struct micros_net_veth_info *vi = &nns->veths[i];
+
+                    if (vi->net_ns != caller_ns) {
+                        continue;
+                    }
+                    size_t row_start = pos;
+
+                    pos = append_str(buf, cap, pos, vi->name);
+                    pos = append_str(buf, cap, pos, vi->link_up != 0U ? " UP " : " DOWN ");
+                    pos = append_u64(buf, cap, pos, vi->mtu != 0U ? vi->mtu : MICROS_NET_MTU_DEFAULT);
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_mac(buf, cap, pos, vi->mac);
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_ipv4_be(buf, cap, pos, vi->ipv4_be);
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_ipv4_be(buf, cap, pos, vi->netmask_be);
+                    pos = append_str(buf, cap, pos, " 0.0.0.0 0.0.0.0 ");
+                    if (!ipv6_is_all_zero(vi->ipv6)) {
+                        pos = append_ipv6(buf, cap, pos, vi->ipv6);
+                        pos = append_str(buf, cap, pos, "/");
+                        pos = append_u64(
+                            buf, cap, pos,
+                            vi->ipv6_prefix_len != 0U ? vi->ipv6_prefix_len : 64U
+                        );
+                    } else {
+                        pos = append_str(buf, cap, pos, "-");
+                    }
+                    pos = append_str(buf, cap, pos, " ");
+                    if (!ipv6_is_all_zero(vi->ipv6_ll)) {
+                        pos = append_ipv6(buf, cap, pos, vi->ipv6_ll);
+                        pos = append_str(buf, cap, pos, "/64");
+                    } else {
+                        pos = append_str(buf, cap, pos, "-");
+                    }
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_u64(buf, cap, pos, vi->rx_packets);
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_u64(buf, cap, pos, vi->rx_bytes);
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_u64(buf, cap, pos, vi->rx_drops);
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_u64(buf, cap, pos, vi->tx_packets);
+                    pos = append_str(buf, cap, pos, " ");
+                    pos = append_u64(buf, cap, pos, vi->tx_bytes);
+                    if (pos >= cap) {
+                        pos = row_start;
+                        break;
+                    }
                     buf[pos++] = '\n';
                 }
             }
@@ -2826,6 +3170,8 @@ static size_t format_virtual_file(
         pos = append_u64(buf, cap, pos, cp->pid_ns);
         pos = append_str(buf, cap, pos, "]\nmnt:[");
         pos = append_u64(buf, cap, pos, cp->mnt_ns);
+        pos = append_str(buf, cap, pos, "]\nnet:[");
+        pos = append_u64(buf, cap, pos, cp->net_ns);
         pos = append_str(buf, cap, pos, "]\n");
         return pos;
     }
@@ -2931,6 +3277,8 @@ static size_t format_virtual_file(
             pos = append_u64(buf, cap, pos, cp->uts_ns);
             pos = append_str(buf, cap, pos, "\nNSmnt:\t");
             pos = append_u64(buf, cap, pos, cp->mnt_ns);
+            pos = append_str(buf, cap, pos, "\nNSnet:\t");
+            pos = append_u64(buf, cap, pos, cp->net_ns);
             pos = append_str(buf, cap, pos, "\nCgroup:\t");
             pos = append_str(buf, cap, pos, state->cgroups[cg].in_use != 0U ? state->cgroups[cg].name : "/");
         }
@@ -3262,8 +3610,13 @@ static size_t format_virtual_file(
         || special == MICROS_VFS_VIRT_PROC_NET_FW
         || special == MICROS_VFS_VIRT_PROC_NET_CONNTRACK
         || special == MICROS_VFS_VIRT_PROC_NET_WG
+        || special == MICROS_VFS_VIRT_PROC_NET_NETNS
+        || special == MICROS_VFS_VIRT_PROC_NET_NAT
     ) {
-        return format_proc_net(special, io, buf, cap);
+        uint8_t caller_net = caller_slot < MICROS_VFS_PROCESS_CAPACITY
+            ? state->container[caller_slot].net_ns : 0U;
+
+        return format_proc_net(special, caller_net, io, buf, cap);
     }
     return 0;
 }
@@ -4172,6 +4525,8 @@ static bool get_virtual_dirent(
         {"ctl", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0200), (UINT64_C(1) << 32) | UINT64_C(0x7f000020)},
         {"dev", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000019)},
         {"fw", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001e)},
+        {"nat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000033)},
+        {"netns", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000032)},
         {"route", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001d)},
         {"tcp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001a)},
         {"udp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001b)},
@@ -4730,6 +5085,7 @@ static enum micros_vfs_core_error handle_proc_net_ctl_write(
     for (volatile size_t zi = 0U; zi < sizeof(cmd_buf); ++zi) {
         ((volatile uint8_t *)cmd_buf)[zi] = 0U;
     }
+    vfs_net_snap_scratch.cfg.caller_net_ns = state->container[process_slot].net_ns;
     if (io->net_config == NULL) {
         for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
             ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;

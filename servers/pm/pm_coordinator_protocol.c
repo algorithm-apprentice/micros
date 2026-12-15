@@ -108,7 +108,7 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
         uint32_t op = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
 
         return op >= MICROS_VFS_CONTAINER_UNSHARE_MNT
-            && op <= MICROS_VFS_CONTAINER_SYNC_CGROUP;
+            && op <= MICROS_VFS_CONTAINER_SET_NET_NS;
     }
     if (command == MICROS_VFS_CONTROL_SYNC_CRED) {
         uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xff));
@@ -349,7 +349,12 @@ static bool vfs_success_output_is_valid(
             && outputs_are_zero(result->output, 1);
     }
     if (command == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
-        return result->output[0] < MICROS_MNT_NS_CAPACITY
+        uint64_t lo = result->output[0] & UINT64_C(0xff);
+        uint64_t hi = (result->output[0] >> 8) & UINT64_C(0xff);
+
+        return (result->output[0] >> 16) == 0U
+            && lo < MICROS_MNT_NS_CAPACITY
+            && hi < MICROS_NET_NS_CAPACITY
             && outputs_are_zero(result->output, 1);
     }
     if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {

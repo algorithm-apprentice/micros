@@ -214,6 +214,8 @@ enum micros_pm_protocol_status micros_pm_decode_request(
                 ns_cap = MICROS_UTS_NS_CAPACITY;
             } else if (arg0 == MICROS_CLONE_NEWPID) {
                 ns_cap = MICROS_PID_NS_CAPACITY;
+            } else if (arg0 == MICROS_CLONE_NEWNET) {
+                ns_cap = MICROS_NET_NS_CAPACITY;
             } else {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }

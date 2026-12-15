@@ -71,6 +71,7 @@ struct micros_net_socket {
     bool rx_eof;
     bool peer_reset;
     bool is_root;
+    uint8_t net_ns;
     uint8_t ttl;
     int32_t so_error;
     uint32_t sndbuf;
@@ -335,6 +336,81 @@ struct micros_net_wg_state {
     uint64_t stats_ckr_drops;
 };
 
+struct micros_net_ns_state {
+    bool in_use;
+    uint64_t lo_rx_packets;
+    uint64_t lo_rx_bytes;
+    uint64_t lo_tx_packets;
+    uint64_t lo_tx_bytes;
+};
+
+struct micros_net_veth_ep {
+    bool in_use;
+    bool link_up;
+    uint8_t net_ns;
+    uint8_t peer_slot;
+    uint8_t ipv4_prefix_len;
+    uint8_t ipv6_prefix_len;
+    uint32_t mtu;
+    uint32_t ipv4_be;
+    uint32_t netmask_be;
+    uint8_t mac[6];
+    uint8_t ipv6[16];
+    uint8_t ipv6_ll[16];
+    char name[16];
+    uint64_t rx_packets;
+    uint64_t rx_bytes;
+    uint64_t rx_drops;
+    uint64_t tx_packets;
+    uint64_t tx_bytes;
+};
+
+struct micros_net_dnat_rule {
+    bool in_use;
+    uint8_t proto;
+    uint16_t ext_port;
+    uint32_t id;
+    uint32_t dst_ip_be;
+    uint16_t dst_port;
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+struct micros_net_nat_entry {
+    bool in_use;
+    bool is_dnat;
+    bool closing;
+    uint8_t proto;
+    uint8_t inner_ns;
+    uint16_t orig_sport;
+    uint16_t orig_dport;
+    uint16_t nat_port;
+    uint32_t id;
+    uint32_t orig_src_be;
+    uint32_t orig_dst_be;
+    uint32_t nat_ip_be;
+    uint64_t expire_ms;
+    uint64_t packets;
+    uint64_t bytes;
+};
+
+struct micros_net_nat_state {
+    bool ip_forward;
+    bool masquerade;
+    uint16_t next_nat_port;
+    uint32_t next_dnat_id;
+    uint32_t next_nat_id;
+    uint64_t fwd_packets;
+    uint64_t fwd_bytes;
+    uint64_t fwd_drops;
+    uint64_t snat_packets;
+    uint64_t dnat_packets;
+    uint64_t nat_drops;
+    struct micros_net_dnat_rule dnat_rules[MICROS_NET_DNAT_RULE_CAPACITY];
+    struct micros_net_nat_entry entries[MICROS_NET_NAT_ENTRY_CAPACITY];
+    uint8_t fwd_buf[MICROS_NET_MTU_DEFAULT];
+};
+
 struct micros_net_state {
     bool initialized;
     bool readiness_dirty;
@@ -344,10 +420,13 @@ struct micros_net_state {
     uint16_t ipv4_id_seq;
     uint32_t tcp_isn_seq;
     uint32_t next_generation;
+    struct micros_net_ns_state netns[MICROS_NET_NS_MAX];
+    struct micros_net_veth_ep veth[MICROS_NET_VETH_EP_CAPACITY];
+    struct micros_net_nat_state nat;
     struct micros_net_arp_entry arp[MICROS_NET_ARP_CAPACITY];
     struct micros_net_ndp_entry ndp[MICROS_NET_NDP_CAPACITY];
     struct micros_net_pending_tx pending_tx[MICROS_NET_PENDING_TX_CAPACITY];
-    struct micros_net_route_entry routes[MICROS_NET_ROUTE_CAPACITY];
+    struct micros_net_route_entry ns_routes[MICROS_NET_NS_MAX][MICROS_NET_ROUTE_CAPACITY];
     struct micros_net_fw_state fw;
     struct micros_net_wg_state wg;
     struct micros_net_dhcp_state dhcp;
@@ -360,6 +439,8 @@ struct micros_net_state {
     uint8_t loop_queue[MICROS_NET_LOOP_QUEUE_CAPACITY][MICROS_NET_MTU_DEFAULT];
     uint16_t loop_len[MICROS_NET_LOOP_QUEUE_CAPACITY];
     bool loop_is_v6[MICROS_NET_LOOP_QUEUE_CAPACITY];
+    uint8_t loop_dst_ns[MICROS_NET_LOOP_QUEUE_CAPACITY];
+    uint8_t loop_rx_iface[MICROS_NET_LOOP_QUEUE_CAPACITY];
     uint8_t loop_head;
     uint8_t loop_count;
     bool loop_draining;
@@ -420,6 +501,16 @@ uint64_t micros_net_next_timeout_ms(
 bool micros_net_consume_readiness_dirty(struct micros_net_state *state);
 
 /* Socket operations (return MICROS_VFS_RESULT_* codes) */
+enum micros_vfs_result micros_net_socket_create_ns(
+    struct micros_net_state *state,
+    uint8_t net_ns,
+    uint16_t domain,
+    uint16_t sock_type,
+    uint8_t protocol,
+    bool is_root,
+    uint32_t *handle_out
+);
+
 enum micros_vfs_result micros_net_socket_create(
     struct micros_net_state *state,
     uint16_t domain,
@@ -532,14 +623,39 @@ void micros_net_fill_poll_snapshot(
     struct micros_net_poll_snapshot *out
 );
 
+void micros_net_fill_info_snapshot_ns(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    struct micros_net_info_snapshot *out
+);
+
 void micros_net_fill_info_snapshot(
     const struct micros_net_state *state,
     struct micros_net_info_snapshot *out
 );
 
+void micros_net_fill_route_snapshot_ns(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    struct micros_net_route_snapshot *out
+);
+
 void micros_net_fill_route_snapshot(
     const struct micros_net_state *state,
     struct micros_net_route_snapshot *out
+);
+
+void micros_net_fill_netns_snapshot(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    struct micros_net_netns_snapshot *out
+);
+
+void micros_net_fill_nat_snapshot(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    uint64_t now_ms,
+    struct micros_net_nat_snapshot *out
 );
 
 void micros_net_fill_fw_snapshot(

@@ -114,6 +114,7 @@ void pm_container_inherit_child(
     pm_common_zero_bytes(ccp, sizeof(*ccp));
     ccp->uts_ns = pcp->uts_ns;
     ccp->mnt_ns = pcp->mnt_ns;
+    ccp->net_ns = pcp->net_ns;
     ccp->cgroup_id = pcp->cgroup_id;
     ccp->pid_ns = target_pid_ns;
     ccp->pending_pid_ns = 0U;
@@ -464,10 +465,11 @@ bool pm_container_table_is_valid(const struct micros_pm_table *table)
             || cp->pending_pid_ns >= MICROS_PID_NS_CAPACITY
             || (cp->pending_pid_ns != 0U && table->pid_ns[cp->pending_pid_ns].in_use == 0U)
             || cp->mnt_ns >= MICROS_MNT_NS_CAPACITY
+            || cp->net_ns >= MICROS_NET_NS_CAPACITY
             || cp->cgroup_id >= MICROS_CGROUP_CAPACITY
             || table->cgroups[cp->cgroup_id].in_use == 0U
             || cp->ns_pid == 0U
-            || cp->reserved[0] != 0U || cp->reserved[1] != 0U || cp->reserved[2] != 0U) {
+            || cp->reserved[0] != 0U || cp->reserved[1] != 0U) {
             return false;
         }
         ++uts_refs[cp->uts_ns];

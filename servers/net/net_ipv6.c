@@ -43,6 +43,8 @@ static bool ipv6_is_our_solicited_mcast(
 static void ipv6_handle_icmpv6(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
+    uint8_t rx_iface,
     const uint8_t src[16],
     const uint8_t dst[16],
     const uint8_t *icmp,
@@ -62,7 +64,7 @@ static void ipv6_handle_icmpv6(
         || type == NET_ICMPV6_NEIGHBOR_ADV
         || type == NET_ICMPV6_ROUTER_ADV
     ) {
-        if (!state->wg.delivering) {
+        if (ns == 0U && rx_iface == MICROS_NET_IFACE_ETH0 && !state->wg.delivering) {
             net_ndp_rx(state, io, src, dst, icmp, len);
         }
         return;
@@ -73,10 +75,10 @@ static void ipv6_handle_icmpv6(
         if (len > MICROS_NET_MTU_DEFAULT - 40U) {
             return;
         }
-        if (net_ipv6_is_local(state, dst)) {
+        if (net_ipv6_is_local(state, ns, dst)) {
             net_copy(reply_src, dst, 16U);
         } else {
-            net_ipv6_select_src(state, src, reply_src);
+            net_ipv6_select_src(state, ns, src, reply_src);
         }
         net_copy(state->l4_tx_buf, icmp, len);
         state->l4_tx_buf[0] = NET_ICMPV6_ECHO_REPLY;
@@ -88,7 +90,7 @@ static void ipv6_handle_icmpv6(
         );
         net_wr16(&state->l4_tx_buf[2], ck);
         (void)net_ipv6_tx(
-            state, io, reply_src, src, MICROS_VFS_IPPROTO_ICMPV6, 64U, state->l4_tx_buf, len
+            state, io, ns, reply_src, src, MICROS_VFS_IPPROTO_ICMPV6, 64U, state->l4_tx_buf, len
         );
     }
 }
@@ -96,11 +98,13 @@ static void ipv6_handle_icmpv6(
 void net_ipv6_rx(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
+    uint8_t rx_iface,
     const uint8_t *pkt,
     size_t len
 )
 {
-    if (len < 40U) {
+    if (len < 40U || ns >= MICROS_NET_NS_MAX || !state->netns[ns].in_use) {
         ++state->stats_rx_drops;
         return;
     }
@@ -115,29 +119,26 @@ void net_ipv6_rx(
     const uint8_t *src = &pkt[8];
     const uint8_t *dst = &pkt[24];
 
-    if (!net_ipv6_is_local(state, dst) && !ipv6_is_our_solicited_mcast(state, dst)) {
+    if (!net_ipv6_is_local(state, ns, dst)
+        && !(ns == 0U && rx_iface == MICROS_NET_IFACE_ETH0 && ipv6_is_our_solicited_mcast(state, dst))) {
         return;
     }
-    uint8_t iface = state->wg.delivering
-        ? MICROS_NET_IFACE_WG0
-        : (state->loop_draining ? MICROS_NET_IFACE_LO : MICROS_NET_IFACE_ETH0);
-
-    if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_IN, iface, pkt, 40U + (size_t)payload_len)) {
+    if (ns == 0U && !net_fw_check_v6(state, io, MICROS_NET_FW_DIR_IN, rx_iface, pkt, 40U + (size_t)payload_len)) {
         return;
     }
     const uint8_t *payload = pkt + 40;
 
-    net_raw_rx_v6(state, src, dst, next_hdr, payload, payload_len);
+    net_raw_rx_v6(state, ns, src, dst, next_hdr, payload, payload_len);
 
     switch (next_hdr) {
     case MICROS_VFS_IPPROTO_ICMPV6:
-        ipv6_handle_icmpv6(state, io, src, dst, payload, payload_len);
+        ipv6_handle_icmpv6(state, io, ns, rx_iface, src, dst, payload, payload_len);
         break;
     case MICROS_VFS_IPPROTO_UDP:
-        net_udp_rx_v6(state, io, src, dst, payload, payload_len);
+        net_udp_rx_v6(state, io, ns, src, dst, payload, payload_len);
         break;
     case MICROS_VFS_IPPROTO_TCP:
-        net_tcp_rx_v6(state, io, src, dst, payload, payload_len);
+        net_tcp_rx_v6(state, io, ns, src, dst, payload, payload_len);
         break;
     default:
         break;
@@ -147,6 +148,7 @@ void net_ipv6_rx(
 bool net_ipv6_tx(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
     uint8_t next_hdr,
@@ -159,11 +161,12 @@ bool net_ipv6_tx(
     uint8_t eff_src[16];
     const uint8_t *next_hop;
 
-    if (total_len > MICROS_NET_MTU_DEFAULT || (payload_len > 0U && payload == NULL)) {
+    if (total_len > MICROS_NET_MTU_DEFAULT || (payload_len > 0U && payload == NULL)
+        || ns >= MICROS_NET_NS_MAX || !state->netns[ns].in_use) {
         return false;
     }
     if (src == NULL || net_ipv6_is_zero(src)) {
-        net_ipv6_select_src(state, dst, eff_src);
+        net_ipv6_select_src(state, ns, dst, eff_src);
     } else {
         net_copy(eff_src, src, 16U);
     }
@@ -185,12 +188,25 @@ bool net_ipv6_tx(
         net_copy(&hdr[40], payload, payload_len);
     }
 
-    if (net_ipv6_is_local(state, dst)) {
-        if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, hdr, total_len)) {
+    if (net_ipv6_is_local(state, ns, dst)) {
+        if (ns == 0U && !net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, hdr, total_len)) {
             return false;
         }
-        net_loopback_deliver(state, io, true, hdr, total_len);
+        net_vqueue_deliver(state, io, ns, MICROS_NET_IFACE_LO, true, hdr, total_len);
         return true;
+    }
+    uint8_t vslot = 0U;
+
+    if (net_veth_find_v6_egress(state, ns, dst, &vslot)) {
+        uint8_t viface = (uint8_t)(MICROS_NET_IFACE_VETH_BASE + vslot);
+
+        if (ns == 0U && !net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, viface, hdr, total_len)) {
+            return false;
+        }
+        return net_veth_tx_packet(state, io, vslot, hdr, total_len, true);
+    }
+    if (ns != 0U) {
+        return false;
     }
     if (net_wg_is_v6_routed(state, dst)) {
         uint32_t wg_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;

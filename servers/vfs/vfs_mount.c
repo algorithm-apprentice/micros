@@ -124,6 +124,7 @@ void vfs_mount_init_root(struct micros_vfs_state *state, uint64_t root_node)
     state->dynamic_mount_count = 0U;
     state->indirect_mount_mask = 0U;
     state->mnt_ns_used_mask = UINT8_C(0x01);
+    state->net_ns_used_mask = UINT8_C(0x01);
     state->mounts[0].kind = MICROS_VFS_MOUNT_KIND_ROOT;
     state->mounts[0].parent_mount_id = 0U;
     state->mounts[0].root_node = root_node;
@@ -501,6 +502,8 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
         || state->mounts[0].mountpoint_vnode != 0U
         || state->mounts[0].ns_mask != UINT8_C(0xff)
         || (state->mnt_ns_used_mask & UINT8_C(0x01)) == 0U
+        || (state->net_ns_used_mask & UINT8_C(0x01)) == 0U
+        || (state->net_ns_used_mask & (uint8_t)~((UINT8_C(1) << MICROS_NET_NS_CAPACITY) - 1U)) != 0U
         || (state->mounts[0].flags & ~MICROS_VFS_MOUNT_SECURITY_MASK) != 0U
     ) {
         return false;
@@ -513,10 +516,22 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
 
         if (cp->mnt_ns >= MICROS_MNT_NS_CAPACITY
             || (state->mnt_ns_used_mask & (uint8_t)(UINT8_C(1) << cp->mnt_ns)) == 0U
+            || cp->net_ns >= MICROS_NET_NS_CAPACITY
+            || (state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << cp->net_ns)) == 0U
             || cp->pid_ns >= MICROS_PID_NS_CAPACITY
             || cp->uts_ns >= MICROS_UTS_NS_CAPACITY
             || cp->cgroup_id >= MICROS_CGROUP_CAPACITY) {
             return false;
+        }
+    }
+    for (size_t s = 0U; s < MICROS_VFS_SOCKET_CAPACITY; ++s) {
+        if (state->sockets[s].state != MICROS_VFS_SOCK_FREE && state->sockets[s].net_handle != 0U) {
+            uint8_t sns = state->sockets[s].net_ns;
+
+            if (sns >= MICROS_NET_NS_CAPACITY
+                || (state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << sns)) == 0U) {
+                return false;
+            }
         }
     }
     for (uint8_t i = 1U; i < MICROS_VFS_MOUNT_CAPACITY; ++i) {
@@ -1962,6 +1977,57 @@ void vfs_container_copy_process(
     state->container[child_slot].ns_pid = child_semantic_pid;
 }
 
+static struct micros_net_config_req vfs_mount_netns_req;
+
+static bool vfs_netns_notify_net(
+    const struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint32_t cmd,
+    uint8_t ns
+)
+{
+    if (state == NULL || io == NULL || io->net_config == NULL || state->net_endpoint == 0U) {
+        return true;
+    }
+    vfs_zero_bytes(&vfs_mount_netns_req, sizeof(vfs_mount_netns_req));
+    vfs_mount_netns_req.version = MICROS_NET_PROTOCOL_VERSION;
+    vfs_mount_netns_req.cmd = cmd;
+    vfs_mount_netns_req.u8_a = ns;
+    vfs_mount_netns_req.caller_net_ns = 0U;
+    return io->net_config(io->context, &vfs_mount_netns_req, NULL) == MICROS_VFS_RESULT_OK;
+}
+
+void vfs_container_release_net_ns_if_unused(
+    struct micros_vfs_state *state,
+    uint8_t ns,
+    const struct micros_vfs_io *io
+)
+{
+    if (state == NULL || ns == 0U || ns >= MICROS_NET_NS_CAPACITY) {
+        return;
+    }
+    uint8_t bit = (uint8_t)(UINT8_C(1) << ns);
+
+    if ((state->net_ns_used_mask & bit) == 0U) {
+        return;
+    }
+    for (size_t p = 0U; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
+        if (state->processes[p].state == MICROS_VFS_PROCESS_ACTIVE
+            && state->container[p].net_ns == ns) {
+            return;
+        }
+    }
+    for (size_t s = 0U; s < MICROS_VFS_SOCKET_CAPACITY; ++s) {
+        if (state->sockets[s].state != MICROS_VFS_SOCK_FREE
+            && state->sockets[s].net_handle != 0U
+            && state->sockets[s].net_ns == ns) {
+            return;
+        }
+    }
+    state->net_ns_used_mask &= (uint8_t)~bit;
+    (void)vfs_netns_notify_net(state, io, MICROS_NET_CFG_NETNS_DESTROY, ns);
+}
+
 enum micros_vfs_core_error vfs_container_release_process(
     struct micros_vfs_state *state,
     size_t process_slot,
@@ -1971,10 +2037,12 @@ enum micros_vfs_core_error vfs_container_release_process(
     if (state == NULL || process_slot >= MICROS_VFS_PROCESS_CAPACITY) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
-    uint8_t old_ns = state->container[process_slot].mnt_ns;
+    uint8_t old_mnt = state->container[process_slot].mnt_ns;
+    uint8_t old_net = state->container[process_slot].net_ns;
 
     vfs_zero_bytes(&state->container[process_slot], sizeof(state->container[process_slot]));
-    return release_mnt_ns_if_unused(state, old_ns, io);
+    vfs_container_release_net_ns_if_unused(state, old_net, io);
+    return release_mnt_ns_if_unused(state, old_mnt, io);
 }
 
 static void unpack_u64_le_bytes(uint64_t v, char out[8])
@@ -2001,6 +2069,7 @@ enum micros_vfs_core_error vfs_container_handle_sync(
     switch (sub_op) {
     case MICROS_VFS_CONTAINER_UNSHARE_MNT: {
         size_t pslot = 0U;
+        bool also_net = (request->semantic_pid != 0U);
 
         if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
@@ -2023,6 +2092,26 @@ enum micros_vfs_core_error vfs_container_handle_sync(
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
             return MICROS_VFS_CORE_OK;
         }
+        uint8_t old_net = state->container[pslot].net_ns;
+        uint8_t new_net = old_net;
+
+        if (also_net) {
+            new_net = MICROS_NET_NS_CAPACITY;
+            for (uint8_t cand = 1U; cand < MICROS_NET_NS_CAPACITY; ++cand) {
+                if ((state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << cand)) == 0U) {
+                    new_net = cand;
+                    break;
+                }
+            }
+            if (new_net >= MICROS_NET_NS_CAPACITY) {
+                vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
+                return MICROS_VFS_CORE_OK;
+            }
+            if (!vfs_netns_notify_net(state, io, MICROS_NET_CFG_NETNS_CREATE, new_net)) {
+                vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+                return MICROS_VFS_CORE_OK;
+            }
+        }
         uint8_t old_bit = (uint8_t)(UINT8_C(1) << old_ns);
         uint8_t new_bit = (uint8_t)(UINT8_C(1) << new_ns);
 
@@ -2034,11 +2123,80 @@ enum micros_vfs_core_error vfs_container_handle_sync(
             }
         }
         state->container[pslot].mnt_ns = new_ns;
+        if (also_net) {
+            state->net_ns_used_mask |= (uint8_t)(UINT8_C(1) << new_net);
+            state->container[pslot].net_ns = new_net;
+            vfs_container_release_net_ns_if_unused(state, old_net, io);
+        }
         if (release_mnt_ns_if_unused(state, old_ns, io) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
-        action->descriptor_token = new_ns;
+        action->descriptor_token = also_net
+            ? ((uint64_t)new_ns | ((uint64_t)new_net << 8))
+            : (uint64_t)new_ns;
+        return MICROS_VFS_CORE_OK;
+    }
+    case MICROS_VFS_CONTAINER_UNSHARE_NET: {
+        size_t pslot = 0U;
+
+        if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (vfs_process_is_chrooted(state, pslot)) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        uint8_t old_net = state->container[pslot].net_ns;
+        uint8_t new_net = MICROS_NET_NS_CAPACITY;
+
+        for (uint8_t cand = 1U; cand < MICROS_NET_NS_CAPACITY; ++cand) {
+            if ((state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << cand)) == 0U) {
+                new_net = cand;
+                break;
+            }
+        }
+        if (new_net >= MICROS_NET_NS_CAPACITY) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (!vfs_netns_notify_net(state, io, MICROS_NET_CFG_NETNS_CREATE, new_net)) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        state->net_ns_used_mask |= (uint8_t)(UINT8_C(1) << new_net);
+        state->container[pslot].net_ns = new_net;
+        vfs_container_release_net_ns_if_unused(state, old_net, io);
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+        action->descriptor_token = new_net;
+        return MICROS_VFS_CORE_OK;
+    }
+    case MICROS_VFS_CONTAINER_SET_NET_NS: {
+        size_t pslot = 0U;
+        uint64_t target_ns = request->semantic_pid;
+
+        if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (vfs_process_is_chrooted(state, pslot)) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (target_ns >= MICROS_NET_NS_CAPACITY
+            || (state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << target_ns)) == 0U) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NOT_FOUND, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        uint8_t old_net = state->container[pslot].net_ns;
+
+        state->container[pslot].net_ns = (uint8_t)target_ns;
+        if (old_net != (uint8_t)target_ns) {
+            vfs_container_release_net_ns_if_unused(state, old_net, io);
+        }
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+        action->descriptor_token = target_ns;
         return MICROS_VFS_CORE_OK;
     }
     case MICROS_VFS_CONTAINER_SET_MNT_NS: {
@@ -2101,7 +2259,8 @@ enum micros_vfs_core_error vfs_container_handle_sync(
         state->container[pslot].pid_ns = pid_ns;
         state->container[pslot].cgroup_id = cgroup_id;
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
-        action->descriptor_token = state->container[pslot].mnt_ns;
+        action->descriptor_token = (uint64_t)state->container[pslot].mnt_ns
+            | ((uint64_t)state->container[pslot].net_ns << 8);
         return MICROS_VFS_CORE_OK;
     }
     case MICROS_VFS_CONTAINER_SYNC_HOST_LO:

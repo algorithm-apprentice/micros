@@ -219,8 +219,9 @@ enum micros_vfs_core_error vfs_net_handle_create(
     uint32_t arg0 = (sock_type & 0xffU)
         | ((proto & 0xffU) << 16)
         | (proc->euid == 0U ? 0x8000U : 0U);
+    uint8_t caller_net_ns = state->container[process_slot].net_ns;
     enum micros_vfs_core_error err = vnet_exchange(
-        state, io, MICROS_NET_SOCK_CREATE, domain, arg0, 0U, 0U, 0U, &res, &new_h, &v1
+        state, io, MICROS_NET_SOCK_CREATE, domain, arg0, caller_net_ns, 0U, 0U, &res, &new_h, &v1
     );
 
     if (err != MICROS_VFS_CORE_OK) {
@@ -245,6 +246,7 @@ enum micros_vfs_core_error vfs_net_handle_create(
         new_h,
         (uint16_t)(v1 >> 16)
     );
+    state->sockets[sock_slot].net_ns = caller_net_ns;
     state->open_files[file_slot] = (struct micros_vfs_open_file){
         .state = MICROS_VFS_OPEN_FILE_ACTIVE,
         .kind = MICROS_VFS_OBJECT_SOCKET,
@@ -367,6 +369,7 @@ static enum micros_vfs_core_error vnet_try_accept(
         child_h,
         (uint16_t)(v1 >> 16)
     );
+    state->sockets[new_sock].net_ns = sock->net_ns;
     state->sockets[new_sock].state = MICROS_VFS_SOCK_CONNECTED;
     state->open_files[new_file] = (struct micros_vfs_open_file){
         .state = MICROS_VFS_OPEN_FILE_ACTIVE,
@@ -1130,10 +1133,13 @@ void vfs_net_release_socket(
 )
 {
     uint32_t h = sock->net_handle;
+    uint8_t old_ns = sock->net_ns;
 
     sock->net_handle = 0U;
     sock->net_poll_mask = 0U;
+    sock->net_ns = 0U;
     vnet_close_handle(state, io, h);
+    vfs_container_release_net_ns_if_unused(state, old_ns, io);
 }
 
 void vfs_net_poll_masks(
