@@ -142,6 +142,8 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_BLK = 0x0031,
     MICROS_VFS_VIRT_PROC_NET_NETNS = 0x0032,
     MICROS_VFS_VIRT_PROC_NET_NAT = 0x0033,
+    MICROS_VFS_VIRT_PROC_NET_BRIDGE = 0x0034,
+    MICROS_VFS_VIRT_PROC_NET_ROUTE6 = 0x0035,
 };
 
 enum micros_vfs_virt_subkind {
@@ -1174,11 +1176,23 @@ struct micros_vfs_io {
     bool (*query_net_routes_ns)(
         void *context, uint8_t caller_ns, struct micros_net_route_snapshot *out
     );
+    bool (*query_net_routes6_ns)(
+        void *context, uint8_t caller_ns, struct micros_net_route6_snapshot *out
+    );
+    bool (*query_net_fw_ns)(
+        void *context, uint8_t caller_ns, struct micros_net_fw_snapshot *out
+    );
+    bool (*query_net_conntrack_ns)(
+        void *context, uint8_t caller_ns, struct micros_net_conntrack_snapshot *out
+    );
     bool (*query_net_netns)(
         void *context, uint8_t caller_ns, struct micros_net_netns_snapshot *out
     );
     bool (*query_net_nat)(
         void *context, uint8_t caller_ns, struct micros_net_nat_snapshot *out
+    );
+    bool (*query_net_bridge)(
+        void *context, uint8_t caller_ns, struct micros_net_bridge_snapshot *out
     );
     enum micros_vfs_result (*net_config)(
         void *context, const struct micros_net_config_req *req, uint32_t *val_out

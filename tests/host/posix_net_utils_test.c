@@ -2008,8 +2008,65 @@ static int test_stage_n14_ip_cli(const char *dir)
     CHECK(strstr(out, "BROADCAST,RUNNING") != NULL && strstr(out, "ether 02:00:00:00:00:09") != NULL
           && strstr(out, "POINTOPOINT") == NULL);
 
+    /* ADR-0255: ip bridge, ip link add/del type bridge, master/nomaster, ip -6 route, ip nat forward6. */
+    char fbr[256], fr6[256];
+    (void)snprintf(fbr, sizeof(fbr), "%s/bridge", pnet);
+    (void)snprintf(fr6, sizeof(fr6), "%s/ipv6_route", pnet);
+    CHECK(write_text_file(
+        fbr,
+        "bridge slot=0 name=br0 ns=0 state=UP mtu=1500 mac=02:4d:49:42:00:30 ip=10.202.0.1/24 ip6=fd02::1/64 ports=2 fdb=2 fdb_hits=5 floods=1 rx=0/0 tx=0/0 drops=0\n"
+    ));
+    CHECK(write_text_file(
+        fr6,
+        "Iface Dest Prefix Gateway Flags Use Metric MTU\n"
+        "eth0 :: 0 fd01:1::1 0003 0 100 1500\n"
+        "br0 fd02:: 64 :: 0001 0 0 1500\n"
+    ));
+
+    char *av_br_add[] = {"ip", "link", "add", "br0", "type", "bridge", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_br_add, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "bridge add br0\n") == 0);
+
+    char *av_br_m[] = {"ip", "link", "set", "veth1", "master", "br0", "up", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 7, av_br_m, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth set veth1 master br0 up\n") == 0);
+
+    char *av_br_nm[] = {"ip", "link", "set", "veth1", "nomaster", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 5, av_br_nm, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth set veth1 nomaster\n") == 0);
+
+    char *av_br_a6[] = {"ip", "addr", "add", "fd02::1/64", "dev", "br0", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_br_a6, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "bridge set br0 ip6 fd02::1/64\n") == 0);
+
+    char *av_br_sh[] = {"ip", "bridge", "show", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 3, av_br_sh, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "name=br0") != NULL && strstr(out, "fdb_hits=5") != NULL);
+
+    char *av_br_del[] = {"ip", "link", "del", "br0", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 4, av_br_del, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "bridge del br0\n") == 0);
+
+    char *av_r6_sh[] = {"ip", "-6", "route", "show", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 4, av_r6_sh, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "default via fd01:1::1 dev eth0 metric 100") != NULL
+          && strstr(out, "fd02::/64 dev br0 metric 0") != NULL);
+
+    char *av_r6_add[] = {"ip", "-6", "route", "add", "default", "via", "fd01:1::1", "dev", "eth0", "metric", "50", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 11, av_r6_add, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "route6 add default fd01:1::1 50 eth0\n") == 0);
+
+    char *av_r6_del[] = {"ip", "-6", "route", "del", "default", "via", "fd01:1::1", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 7, av_r6_del, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "route6 del default fd01:1::1\n") == 0);
+
+    char *av_f6[] = {"ip", "nat", "forward6", "on", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 4, av_f6, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "nat forward6 on\n") == 0);
+
     nu_proc_net_root = orig_root;
     (void)unlink(fdev); (void)unlink(frt); (void)unlink(fnns); (void)unlink(fnat); (void)unlink(fctl);
+    (void)unlink(fbr); (void)unlink(fr6);
     (void)rmdir(pnet);
     return 0;
 }

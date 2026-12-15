@@ -947,7 +947,7 @@ bool vfs_net_ctl_parse(
             } else {
                 return false;
             }
-            if (!ctl_parse_iface(t[5], l[5], true, &out->u8_e)) {
+            if (!ctl_parse_iface_or_name(t[5], l[5], true, &out->u8_e, out->ifname)) {
                 return false;
             }
             if (
@@ -1286,6 +1286,19 @@ bool vfs_net_ctl_parse(
                     }
                     out->flags |= MICROS_NET_VETH_SET_NETNS;
                     out->u8_c = (uint8_t)ns_val;
+                } else if (ctl_tok_eq(tk, lk, "master")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+                    char br_name[MICROS_NET_IFNAME_MAX];
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || !ctl_copy_ifname(tv, lv, br_name)) {
+                        return false;
+                    }
+                    vfs_copy_bytes(&out->key_a[0], br_name, lv + 1U);
+                    out->flags |= MICROS_NET_VETH_SET_MASTER;
+                } else if (ctl_tok_eq(tk, lk, "nomaster")) {
+                    out->flags |= MICROS_NET_VETH_DEL_MASTER;
                 } else {
                     return false;
                 }
@@ -1295,12 +1308,179 @@ bool vfs_net_ctl_parse(
         return false;
     }
 
-    /* nat forward {on|off} | nat masq {on|off} | nat dnat add {tcp|udp} <port> <ip>:<port> | nat dnat del <idx> | nat flush [all|rules|entries] */
+    /* bridge add <name> | bridge del <name> | bridge set <name> [up|down|ip <cidr>|delip|ip6 <cidr>|delip6|mtu <n>] */
+    if (ctl_tok_eq(t0, l0, "bridge")) {
+        const char *sub = NULL;
+        size_t lsub = 0U;
+
+        if (!ctl_next_tok(buf, len, &pos, &sub, &lsub)) {
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "add") || ctl_tok_eq(sub, lsub, "del")) {
+            const char *tn = NULL;
+            size_t ln = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &tn, &ln)
+                || !ctl_at_end(buf, len, pos)
+                || !ctl_copy_ifname(tn, ln, out->ifname)) {
+                return false;
+            }
+            out->cmd = ctl_tok_eq(sub, lsub, "add")
+                ? MICROS_NET_CFG_BRIDGE_ADD : MICROS_NET_CFG_BRIDGE_DEL;
+            return true;
+        }
+        if (ctl_tok_eq(sub, lsub, "set")) {
+            const char *tn = NULL;
+            size_t ln = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &tn, &ln)
+                || !ctl_copy_ifname(tn, ln, out->ifname)) {
+                return false;
+            }
+            out->cmd = MICROS_NET_CFG_BRIDGE_SET;
+            const char *tk = NULL;
+            size_t lk = 0U;
+
+            while (ctl_next_tok(buf, len, &pos, &tk, &lk)) {
+                if (ctl_tok_eq(tk, lk, "up")) {
+                    out->flags |= MICROS_NET_VETH_SET_LINK_UP;
+                    out->u8_a = 1U;
+                } else if (ctl_tok_eq(tk, lk, "down")) {
+                    out->flags |= MICROS_NET_VETH_SET_LINK_UP;
+                    out->u8_a = 0U;
+                } else if (ctl_tok_eq(tk, lk, "ip")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || !ctl_parse_ipv4_cidr(tv, lv, &out->ipv4_a, &out->u8_b)) {
+                        return false;
+                    }
+                    out->flags |= MICROS_NET_VETH_SET_IPV4;
+                } else if (ctl_tok_eq(tk, lk, "delip")) {
+                    out->flags |= MICROS_NET_VETH_DEL_IPV4;
+                } else if (ctl_tok_eq(tk, lk, "ip6")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+                    uint8_t fam = MICROS_NET_FW_AF_IPV6;
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || ctl_tok_eq(tv, lv, "any")
+                        || !ctl_parse_cidr(tv, lv, &fam, out->ip_a, &out->u8_d)) {
+                        return false;
+                    }
+                    out->flags |= MICROS_NET_VETH_SET_IPV6;
+                } else if (ctl_tok_eq(tk, lk, "delip6")) {
+                    out->flags |= MICROS_NET_VETH_DEL_IPV6;
+                } else if (ctl_tok_eq(tk, lk, "mtu")) {
+                    const char *tv = NULL;
+                    size_t lv = 0U;
+
+                    if (!ctl_next_tok(buf, len, &pos, &tv, &lv)
+                        || !ctl_parse_u32(tv, lv, 65535U, &out->mtu)) {
+                        return false;
+                    }
+                    out->flags |= MICROS_NET_VETH_SET_MTU;
+                } else {
+                    return false;
+                }
+            }
+            return out->flags != 0U;
+        }
+        return false;
+    }
+
+    /* route6 add <dest>/<pfx> <gw> <metric> <iface> | route6 del <dest>/<pfx> [<gw>] */
+    if (ctl_tok_eq(t0, l0, "route6")) {
+        const char *sub = NULL;
+        size_t lsub = 0U;
+
+        if (!ctl_next_tok(buf, len, &pos, &sub, &lsub)) {
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "add")) {
+            const char *td = NULL, *tg = NULL, *tm = NULL, *ti = NULL;
+            size_t ld = 0U, lg = 0U, lm = 0U, li = 0U;
+            uint8_t fam = MICROS_NET_FW_AF_IPV6;
+
+            if (!ctl_next_tok(buf, len, &pos, &td, &ld)
+                || !ctl_next_tok(buf, len, &pos, &tg, &lg)
+                || !ctl_next_tok(buf, len, &pos, &tm, &lm)
+                || !ctl_next_tok(buf, len, &pos, &ti, &li)
+                || !ctl_at_end(buf, len, pos)) {
+                return false;
+            }
+            if (ctl_tok_eq(td, ld, "default") || ctl_tok_eq(td, ld, "::/0")) {
+                vfs_zero_bytes(out->ip_a, 16U);
+                out->u8_b = 0U;
+            } else if (ctl_tok_eq(td, ld, "any")
+                       || !ctl_parse_cidr(td, ld, &fam, out->ip_a, &out->u8_b)) {
+                return false;
+            }
+            if (!ctl_tok_eq(tg, lg, "::") && !ctl_tok_eq(tg, lg, "none")) {
+                if (!ctl_parse_ipv6(tg, lg, out->ip_b)) {
+                    return false;
+                }
+            }
+            if (!ctl_parse_u32(tm, lm, 65535U, &out->id_or_pos)
+                || !ctl_parse_iface_or_name(ti, li, true, &out->u8_a, out->ifname)) {
+                return false;
+            }
+            out->cmd = MICROS_NET_CFG_ROUTE6_ADD;
+            return true;
+        }
+        if (ctl_tok_eq(sub, lsub, "del")) {
+            const char *td = NULL, *tg = NULL;
+            size_t ld = 0U, lg = 0U;
+            uint8_t fam = MICROS_NET_FW_AF_IPV6;
+
+            if (!ctl_next_tok(buf, len, &pos, &td, &ld)) {
+                return false;
+            }
+            if (ctl_tok_eq(td, ld, "default") || ctl_tok_eq(td, ld, "::/0")) {
+                vfs_zero_bytes(out->ip_a, 16U);
+                out->u8_b = 0U;
+            } else if (ctl_tok_eq(td, ld, "any")
+                       || !ctl_parse_cidr(td, ld, &fam, out->ip_a, &out->u8_b)) {
+                return false;
+            }
+            if (ctl_next_tok(buf, len, &pos, &tg, &lg)) {
+                if (!ctl_at_end(buf, len, pos) || !ctl_parse_ipv6(tg, lg, out->ip_b)) {
+                    return false;
+                }
+                out->flags = MICROS_NET_ROUTE_DEL_MATCH_GW;
+            }
+            out->cmd = MICROS_NET_CFG_ROUTE6_DEL;
+            return true;
+        }
+        return false;
+    }
+
+    /* nat forward {on|off} | nat forward6 {on|off} | nat masq {on|off} | ... */
     if (ctl_tok_eq(t0, l0, "nat")) {
         const char *sub = NULL;
         size_t lsub = 0U;
 
         if (!ctl_next_tok(buf, len, &pos, &sub, &lsub)) {
+            return false;
+        }
+        if (ctl_tok_eq(sub, lsub, "forward6")) {
+            const char *tv = NULL;
+            size_t lv = 0U;
+
+            if (!ctl_next_tok(buf, len, &pos, &tv, &lv) || !ctl_at_end(buf, len, pos)) {
+                return false;
+            }
+            out->cmd = MICROS_NET_CFG_NAT_SET;
+            out->flags = MICROS_NET_NAT_SET_FORWARD6;
+            if (ctl_tok_eq(tv, lv, "on") || ctl_tok_eq(tv, lv, "1")) {
+                out->u8_c = 1U;
+                return true;
+            }
+            if (ctl_tok_eq(tv, lv, "off") || ctl_tok_eq(tv, lv, "0")) {
+                out->u8_c = 0U;
+                return true;
+            }
             return false;
         }
         if (ctl_tok_eq(sub, lsub, "forward")) {
