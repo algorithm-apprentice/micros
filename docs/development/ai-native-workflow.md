@@ -283,11 +283,13 @@ not acquire another receipt ceremony merely because that feature exists.
 
 ## Evolution
 
-The Accepted
-[GitHub Actions contract](github-actions-ci.md) defines a separate hosted
-validation outcome and an explicit CI-publication review boundary.
-Implementation requires separate design merge and follows those review
-checkpoints. Ordinary runtime author-validation obligations are unchanged.
+Hosted GitHub Actions validation is governed by
+[ADR-0252](../adr/0252-hosted-linux-github-actions-ci.md) (superseding the
+historical pre-ADR-0147 macOS contracts in
+[github-actions-ci.md](github-actions-ci.md) and
+[parallel-ci-validation.md](parallel-ci-validation.md)). CI supplements, and
+does not replace, local test-first verification and independent review.
+Ordinary runtime author-validation obligations are unchanged.
 
 Existing deterministic presets, test targets and machine-readable results
 remain governed by the same Accepted ADRs and task contract. Hosted-CI status

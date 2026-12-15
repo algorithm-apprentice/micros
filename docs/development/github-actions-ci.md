@@ -1,5 +1,12 @@
 # GitHub Actions Validation
 
+> **Historical notice**: Both [ADR-0088](../adr/0088-github-actions-validation.md)
+> and [ADR-0089](../adr/0089-parallel-github-actions-validation.md) are
+> superseded by [ADR-0252](../adr/0252-hosted-linux-github-actions-ci.md), which
+> defines the replacement Ubuntu 24.04 Linux workflow in
+> `.github/workflows/ci.yml`. This document is retained for historical
+> provenance.
+
 ## Status and outcome
 
 This is the Accepted contract for `github-actions-design`, following merged

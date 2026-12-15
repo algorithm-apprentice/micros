@@ -103,8 +103,8 @@ to make the project appear more consistent than it was.
 | [0085](0085-stack-metadata-artifact-boundary.md) | Stack metadata artifact boundary | Accepted |
 | [0086](0086-finite-fatal-stack-context.md) | Finite fatal-stack context | Accepted |
 | [0087](0087-phase-bounded-vm-load-temporaries.md) | Phase-bounded VM load temporaries | Accepted |
-| [0088](0088-github-actions-validation.md) | GitHub Actions validation | Accepted |
-| [0089](0089-parallel-github-actions-validation.md) | Parallel GitHub Actions validation | Accepted |
+| [0088](0088-github-actions-validation.md) | GitHub Actions validation | Superseded |
+| [0089](0089-parallel-github-actions-validation.md) | Parallel GitHub Actions validation | Superseded |
 | [0090](0090-minix-word-based-runtime-memory.md) | MINIX word-based runtime copy and fill | Accepted |
 | [0091](0091-packed-evidence-identity-coverage.md) | Packed evidence identity coverage | Accepted |
 | [0092](0092-relocated-evidence-payload-bindings.md) | Relocated evidence payload bindings | Accepted |
@@ -267,3 +267,4 @@ to make the project appear more consistent than it was.
 | [0249](0249-fine-grained-smp-locks-and-cpu-affinity.md) | Fine-grained SMP kernel lock hierarchy, BKL-free multi-hart fast paths, `/proc/lockstat`, per-thread/process CPU affinity (`sched_setaffinity`/`sched_getaffinity`/`sched_getcpu`), and `/bin/taskset` | Accepted |
 | [0250](0250-loopback-block-devices-and-authenticated-encrypted-volumes.md) | Loopback block devices (`/dev/loop*`), authenticated `MCRYPT1` encrypted volumes (`/dev/mapper/*`), secondary `mount -t mfs`, `/proc/blk`, and `/bin/{losetup,cryptsetup}` | Accepted |
 | [0251](0251-network-namespaces-veth-and-stateful-nat.md) | Network namespaces (`CLONE_NEWNET`), virtual Ethernet (`veth`) pairs, L3 IPv4 forwarding, stateful SNAT/DNAT NAT, `/proc/net/{netns,nat}`, and `/bin/ip` | Accepted |
+| [0252](0252-hosted-linux-github-actions-ci.md) | Hosted Ubuntu 24.04 Linux GitHub Actions CI (supersedes `ADR-0088` and `ADR-0089`) | Accepted |

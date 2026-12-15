@@ -1,0 +1,211 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  docs-and-conformance:
+    name: Docs and POSIX Conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Install CPython 3.15
+        run: |
+          set -euo pipefail
+          uv python install 3.15 --managed-python
+          python_bin="$(readlink -f "$(uv python find 3.15 --managed-python)")"
+          test -x "$python_bin"
+          printf 'MICROS_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
+
+      - name: Run documentation, diff, and POSIX matrix checks
+        env:
+          OPENSSL_CONF: /dev/null
+          SSL_CERT_FILE: /dev/null
+          SSL_CERT_DIR: /dev/null
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          set -euo pipefail
+          "${MICROS_PYTHON}" -E -S -B tools/python_host_runtime.py --metadata
+          git diff --check
+          if [ -n "${PR_BASE_SHA}" ]; then
+            git diff --check "${PR_BASE_SHA}...HEAD"
+          fi
+          "${MICROS_PYTHON}" -E -S -B tools/check_docs.py
+          "${MICROS_PYTHON}" -E -S -B tools/check_posix_conformance.py
+
+  host-tests:
+    name: Host ASan/UBSan CTests and Python Suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install LLVM 18, CMake, and Ninja
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 libclang-rt-18-dev lld-18 llvm-18 cmake ninja-build
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Install CPython 3.15
+        run: |
+          set -euo pipefail
+          uv python install 3.15 --managed-python
+          python_bin="$(readlink -f "$(uv python find 3.15 --managed-python)")"
+          test -x "$python_bin"
+          printf 'MICROS_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
+
+      - name: Configure, build, and run all 111 host CTests plus fast Python suite
+        env:
+          OPENSSL_CONF: /dev/null
+          SSL_CERT_FILE: /dev/null
+          SSL_CERT_DIR: /dev/null
+          CLANG_NO_DEFAULT_CONFIG: "1"
+          MICROS_CLANG: /usr/lib/llvm-18/bin/clang
+          MICROS_LD_LLD: /usr/lib/llvm-18/bin/ld.lld
+          CC: /usr/lib/llvm-18/bin/clang
+        run: |
+          set -euo pipefail
+          "${MICROS_PYTHON}" -E -S -B tools/python_host_runtime.py --metadata
+          cmake --preset host-debug
+          cmake --build build/host-debug -j "$(nproc)"
+          ctest --test-dir build/host-debug --output-on-failure -j "$(nproc)"
+          "${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --tier fast
+
+      - name: Upload CTest failure log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-tests-log-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/host-debug/Testing/Temporary/LastTest.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  qemu-core:
+    name: RISC-V64 QEMU Core Gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install LLVM 18, CMake, Ninja, QEMU RISC-V64, and OpenSBI
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 lld-18 llvm-18 cmake ninja-build qemu-system-misc opensbi
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Install CPython 3.15
+        run: |
+          set -euo pipefail
+          uv python install 3.15 --managed-python
+          python_bin="$(readlink -f "$(uv python find 3.15 --managed-python)")"
+          test -x "$python_bin"
+          printf 'MICROS_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
+
+      - name: Run core RISC-V64 QEMU workflows
+        env:
+          OPENSSL_CONF: /dev/null
+          SSL_CERT_FILE: /dev/null
+          SSL_CERT_DIR: /dev/null
+          CLANG_NO_DEFAULT_CONFIG: "1"
+          MICROS_CLANG: /usr/lib/llvm-18/bin/clang
+          MICROS_LD_LLD: /usr/lib/llvm-18/bin/ld.lld
+          CC: /usr/lib/llvm-18/bin/clang
+        run: |
+          set -euo pipefail
+          export CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)"
+          "${MICROS_PYTHON}" -E -S -B tools/python_host_runtime.py --metadata
+          cmake --workflow --preset test-qemu-smoke
+          cmake --workflow --preset test-qemu-shell
+          cmake --workflow --preset test-qemu-posix-conformance
+          cmake --workflow --preset test-qemu-net
+          cmake --workflow --preset test-qemu-smp
+
+  qemu-os-full:
+    name: RISC-V64 QEMU Full OS (4-Hart Two-Boot)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install LLVM 18, CMake, Ninja, QEMU RISC-V64, and OpenSBI
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 lld-18 llvm-18 cmake ninja-build qemu-system-misc opensbi
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Install CPython 3.15
+        run: |
+          set -euo pipefail
+          uv python install 3.15 --managed-python
+          python_bin="$(readlink -f "$(uv python find 3.15 --managed-python)")"
+          test -x "$python_bin"
+          printf 'MICROS_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
+
+      - name: Run two-boot 4-hart full-POSIX OS workflow
+        env:
+          OPENSSL_CONF: /dev/null
+          SSL_CERT_FILE: /dev/null
+          SSL_CERT_DIR: /dev/null
+          CLANG_NO_DEFAULT_CONFIG: "1"
+          MICROS_CLANG: /usr/lib/llvm-18/bin/clang
+          MICROS_LD_LLD: /usr/lib/llvm-18/bin/ld.lld
+          CC: /usr/lib/llvm-18/bin/clang
+        run: |
+          set -euo pipefail
+          export CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)"
+          "${MICROS_PYTHON}" -E -S -B tools/python_host_runtime.py --metadata
+          cmake --workflow --preset test-qemu-os-full

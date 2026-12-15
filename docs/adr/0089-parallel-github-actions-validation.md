@@ -1,7 +1,8 @@
 # ADR-0089: Parallel GitHub Actions Validation
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-11-02
+- Superseded by: ADR-0252
 - Refines: ADR-0032, ADR-0033, ADR-0034, ADR-0064, ADR-0084, and ADR-0088
 - Supersedes in part: ADR-0088's single-job execution and report boundary;
   ADR-0084's all-configurations-before-observation ordering only for the
