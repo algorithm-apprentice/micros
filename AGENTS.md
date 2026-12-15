@@ -6,11 +6,12 @@ contributors follow the same engineering contract.
 ## Mission
 
 Deliver a clean, POSIX-compatible RISC-V64 microkernel operating system using
-MINIX structures and algorithms as the engineering reference. The immediate
-checkpoint is v0.1 as defined in [the roadmap](docs/roadmap.md): boot through
-OpenSBI on RISC-V64 QEMU `virt`, reach the interactive shell (`init`, `sh`,
-`echo`, `cat`, `ls`, `ps`), and pass native, QEMU, integration, and end-to-end
-tests.
+MINIX structures and algorithms as the engineering reference. Both the v0.1
+single-hart shell baseline (`test-qemu-shell`: `init`, `sh`, `echo`, `cat`,
+`ls`, `ps`) and the complete IEEE Std 1003.1-2024 + XSI 4-hart 11-service
+full-OS system (`test-qemu-os-full`, Milestones 0-12) are delivered and
+retained as regression baselines; active next-stage work follows Milestone 13+
+in [the roadmap](docs/roadmap.md).
 
 ## Active role
 
@@ -103,7 +104,8 @@ coherent outcome is delivered in **one pull request by default**.
 
 ## Architectural guardrails
 
-- Target RISC-V64 QEMU `virt`, OpenSBI, Sv39, one hart for v0.1.
+- Target RISC-V64 QEMU `virt`, OpenSBI, and Sv39 (preserving the single-hart
+  v0.1 baseline alongside the 4-hart SMP full-OS profile).
 - Use C17 plus narrowly scoped RISC-V assembly.
 - Keep process, thread, endpoint, and hart objects distinct.
 - Keep privileged policy out of the kernel unless an Accepted ADR defines a
@@ -112,8 +114,9 @@ coherent outcome is delivered in **one pull request by default**.
 - Use direct grants and the documented non-transitive data paths.
 - Preserve generation checks, privilege profiles, reply-token ownership, and
   prepared-address-space sealing.
-- Keep the v0.1 one-thread and one-hart limits as checked policy, not structural
-  equivalence.
+- Keep v0.1 single-thread / single-hart limits as checked profile policy, not
+  structural equivalence, and preserve rank-ordered SMP lock invariants on
+  multi-hart profiles.
 - Avoid quadratic or full-capacity scans on ordinary runtime hot paths.
 
 ## Repository behavior
