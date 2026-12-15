@@ -7,6 +7,7 @@ static const uint8_t k_domain_rank[MICROS_LOCK_DOMAIN_COUNT] = {
     [MICROS_LOCK_DOMAIN_MM] = (uint8_t)MICROS_LOCK_RANK_MM,
     [MICROS_LOCK_DOMAIN_GRANT] = (uint8_t)MICROS_LOCK_RANK_GRANT,
     [MICROS_LOCK_DOMAIN_FUTEX] = (uint8_t)MICROS_LOCK_RANK_FUTEX,
+    [MICROS_LOCK_DOMAIN_IPC] = (uint8_t)MICROS_LOCK_RANK_IPC,
     [MICROS_LOCK_DOMAIN_PERF] = (uint8_t)MICROS_LOCK_RANK_PERF,
     [MICROS_LOCK_DOMAIN_RQ_BASE + 0U] = (uint8_t)MICROS_LOCK_RANK_RQ,
     [MICROS_LOCK_DOMAIN_RQ_BASE + 1U] = (uint8_t)MICROS_LOCK_RANK_RQ,
@@ -45,6 +46,8 @@ void micros_smp_lock_table_init(struct micros_smp_lock_table *table)
     __atomic_store_n(&table->bkl_bypass_syscalls, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&table->bkl_bypass_timers, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&table->bkl_bypass_futex_wakes, 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&table->bkl_bypass_grants, 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&table->bkl_bypass_ipc, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&table->affinity_migrations, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&table->steal_successes, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&table->order_violations, 0U, __ATOMIC_RELAXED);
@@ -300,6 +303,20 @@ void micros_smp_lock_note_bkl_bypass_futex_wake(struct micros_smp_lock_table *ta
     }
 }
 
+void micros_smp_lock_note_bkl_bypass_grant(struct micros_smp_lock_table *table)
+{
+    if (table != NULL) {
+        (void)__atomic_fetch_add(&table->bkl_bypass_grants, 1U, __ATOMIC_RELAXED);
+    }
+}
+
+void micros_smp_lock_note_bkl_bypass_ipc(struct micros_smp_lock_table *table)
+{
+    if (table != NULL) {
+        (void)__atomic_fetch_add(&table->bkl_bypass_ipc, 1U, __ATOMIC_RELAXED);
+    }
+}
+
 void micros_smp_lock_note_affinity_migration(struct micros_smp_lock_table *table)
 {
     if (table != NULL) {
@@ -331,6 +348,8 @@ void micros_smp_lockstat_capture(
         out->bkl_bypass_syscalls = 0U;
         out->bkl_bypass_timers = 0U;
         out->bkl_bypass_futex_wakes = 0U;
+        out->bkl_bypass_grants = 0U;
+        out->bkl_bypass_ipc = 0U;
         out->affinity_migrations = 0U;
         out->steal_successes = 0U;
         out->order_violations = 0U;
@@ -346,6 +365,8 @@ void micros_smp_lockstat_capture(
     out->bkl_bypass_syscalls = __atomic_load_n(&table->bkl_bypass_syscalls, __ATOMIC_RELAXED);
     out->bkl_bypass_timers = __atomic_load_n(&table->bkl_bypass_timers, __ATOMIC_RELAXED);
     out->bkl_bypass_futex_wakes = __atomic_load_n(&table->bkl_bypass_futex_wakes, __ATOMIC_RELAXED);
+    out->bkl_bypass_grants = __atomic_load_n(&table->bkl_bypass_grants, __ATOMIC_RELAXED);
+    out->bkl_bypass_ipc = __atomic_load_n(&table->bkl_bypass_ipc, __ATOMIC_RELAXED);
     out->affinity_migrations = __atomic_load_n(&table->affinity_migrations, __ATOMIC_RELAXED);
     out->steal_successes = __atomic_load_n(&table->steal_successes, __ATOMIC_RELAXED);
     out->order_violations = __atomic_load_n(&table->order_violations, __ATOMIC_RELAXED);

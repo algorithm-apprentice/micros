@@ -88,6 +88,15 @@ static bool test_lock_hierarchy_and_inversions(void)
     CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 3U));
     CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 0U));
     CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_FUTEX));
+    /* IPC shares rank 3 with FUTEX: legal under GRANT(2) -> IPC(3) -> RQ(4),
+     * and mutually exclusive (cannot nest) with FUTEX(3) or invert into GRANT(2)/MM(1). */
+    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_IPC));
+    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_FUTEX));
+    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_GRANT));
+    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 2U));
+    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 2U));
+    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_IPC));
+    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_MM));
     CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_GRANT));
     CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_MM));
     CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_KERNEL));
@@ -107,6 +116,8 @@ static bool test_lock_hierarchy_and_inversions(void)
     micros_smp_lock_note_bkl_bypass_syscall(&tbl);
     micros_smp_lock_note_bkl_bypass_timer(&tbl);
     micros_smp_lock_note_bkl_bypass_futex_wake(&tbl);
+    micros_smp_lock_note_bkl_bypass_grant(&tbl);
+    micros_smp_lock_note_bkl_bypass_ipc(&tbl);
     micros_smp_lock_note_affinity_migration(&tbl);
     micros_smp_lock_note_steal_success(&tbl);
 
@@ -114,14 +125,19 @@ static bool test_lock_hierarchy_and_inversions(void)
     CHECK(snap.version == MICROS_LOCKSTAT_VERSION);
     CHECK(snap.size == sizeof(snap));
     CHECK(snap.online_harts == 4U);
-    CHECK(snap.order_violations == 5U);
+    CHECK(snap.order_violations == 8U);
     CHECK(snap.bkl_bypass_syscalls == 1U);
     CHECK(snap.bkl_bypass_timers == 1U);
     CHECK(snap.bkl_bypass_futex_wakes == 1U);
+    CHECK(snap.bkl_bypass_grants == 1U);
+    CHECK(snap.bkl_bypass_ipc == 1U);
     CHECK(snap.affinity_migrations == 1U);
     CHECK(snap.steal_successes == 1U);
     CHECK(snap.locks[MICROS_LOCK_DOMAIN_KERNEL].acquisitions == 1U);
+    CHECK(snap.locks[MICROS_LOCK_DOMAIN_IPC].acquisitions == 1U);
+    CHECK(snap.locks[MICROS_LOCK_DOMAIN_IPC].rank == MICROS_LOCK_RANK_IPC);
     CHECK(snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 1U].acquisitions == 1U);
+    CHECK(snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 2U].acquisitions == 2U);
     CHECK(snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 3U].acquisitions == 2U);
     return true;
 }
@@ -182,6 +198,33 @@ static void *stress_worker(void *arg)
                 ctx->ok = false;
                 return NULL;
             }
+        } else if ((iter & 7) == 3) {
+            /* BKL-free GRANT_COPY pattern: MM(1) -> GRANT(2). */
+            if (!micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_MM)
+                || !micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_GRANT)) {
+                ctx->ok = false;
+                return NULL;
+            }
+            ++ctx->shared_counters[6];
+            if (!micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_GRANT)
+                || !micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_MM)) {
+                ctx->ok = false;
+                return NULL;
+            }
+        } else if ((iter & 7) == 5) {
+            /* BKL-free IPC wake pattern: IPC(3) -> RQ[a](4). */
+            if (!micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_IPC)
+                || !micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_RQ_BASE + (uint32_t)a)) {
+                ctx->ok = false;
+                return NULL;
+            }
+            ++ctx->shared_counters[a];
+            ++ctx->shared_counters[7];
+            if (!micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_RQ_BASE + (uint32_t)a)
+                || !micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_IPC)) {
+                ctx->ok = false;
+                return NULL;
+            }
         }
     }
     return NULL;
@@ -191,7 +234,7 @@ static bool test_multithread_lock_stress(void)
 {
     struct micros_smp_lock_table tbl;
     struct micros_lockstat_snapshot snap;
-    uint64_t shared_counters[6] = {0};
+    uint64_t shared_counters[8] = {0};
     pthread_t th[4];
     struct stress_ctx ctx[4];
 
@@ -211,8 +254,13 @@ static bool test_multithread_lock_stress(void)
     CHECK(snap.order_violations == 0U);
     CHECK(shared_counters[4] == 4U * 750U);
     CHECK(shared_counters[5] == 4U * 375U);
+    CHECK(shared_counters[6] == 4U * 375U);
+    CHECK(shared_counters[7] == 4U * 375U);
     CHECK(snap.locks[MICROS_LOCK_DOMAIN_PERF].acquisitions == 4U * 750U);
     CHECK(snap.locks[MICROS_LOCK_DOMAIN_FUTEX].acquisitions == 4U * 375U);
+    CHECK(snap.locks[MICROS_LOCK_DOMAIN_MM].acquisitions == 4U * 375U);
+    CHECK(snap.locks[MICROS_LOCK_DOMAIN_GRANT].acquisitions == 4U * 375U);
+    CHECK(snap.locks[MICROS_LOCK_DOMAIN_IPC].acquisitions == 4U * 375U);
     CHECK(
         snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 0U].acquisitions
             + snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 1U].acquisitions
@@ -434,10 +482,14 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     g_mock_ls.bkl_bypass_syscalls = 42U;
     g_mock_ls.bkl_bypass_timers = 19U;
     g_mock_ls.bkl_bypass_futex_wakes = 77U;
+    g_mock_ls.bkl_bypass_grants = 310U;
+    g_mock_ls.bkl_bypass_ipc = 205U;
     g_mock_ls.affinity_migrations = 5U;
     g_mock_ls.steal_successes = 3U;
     g_mock_ls.order_violations = 0U;
     g_mock_ls.locks[MICROS_LOCK_DOMAIN_KERNEL].acquisitions = 100U;
+    g_mock_ls.locks[MICROS_LOCK_DOMAIN_IPC].acquisitions = 211U;
+    g_mock_ls.locks[MICROS_LOCK_DOMAIN_IPC].rank = MICROS_LOCK_RANK_IPC;
     g_mock_ls.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 2U].acquisitions = 88U;
     g_mock_ls.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 2U].rank = MICROS_LOCK_RANK_RQ;
 
@@ -503,9 +555,12 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
         memcpy(rbuf, gbytes, (size_t)ract.transferred_count);
         rbuf[ract.transferred_count] = '\0';
         const char *txt = (const char *)rbuf;
+        CHECK(strstr(txt, "ipc\t3\t211\t") != NULL);
         CHECK(strstr(txt, "bkl_bypass_syscalls 42\n") != NULL);
         CHECK(strstr(txt, "bkl_bypass_timers 19\n") != NULL);
         CHECK(strstr(txt, "bkl_bypass_futex_wakes 77\n") != NULL);
+        CHECK(strstr(txt, "bkl_bypass_grants 310\n") != NULL);
+        CHECK(strstr(txt, "bkl_bypass_ipc 205\n") != NULL);
         CHECK(strstr(txt, "affinity_migrations 5\n") != NULL);
         CHECK(strstr(txt, "order_violations 0\n") != NULL);
         CHECK(strstr(txt, "rq2\t4\t88\t") != NULL);
