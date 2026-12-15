@@ -31,14 +31,18 @@ live recovery:
      profiles: `MICROS_PRIVILEGE_PROFILE_NET` and
      `MICROS_PRIVILEGE_PROFILE_SCHED`.
    - Strictly when `bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED`, any
-     U-mode Sv39 page fault or exception (`micros_vm_dynamic_handle_user_page_fault`,
-     `micros_vm_dynamic_handle_user_exception` ->
+     U-mode synchronous trap (`micros_vm_dynamic_handle_user_page_fault` ->
      `micros_vm_dynamic_enqueue_pm_fault`) in a recoverable core service stops
-     the faulting service thread (`MICROS_THREAD_RTS_PAGEFAULT |
-     MICROS_THREAD_RTS_INACTIVE`), enqueues a `MICROS_PM_FAULT_EXIT_INFO`
+     the faulting service thread, enqueues a `MICROS_PM_FAULT_EXIT_INFO`
      record with the service's endpoint and RISC-V `scause`, delivers
-     `MICROS_KERNEL_EVENT_PM_FAULT_EXIT` to `PM`, and continues scheduling all
-     sibling services and user threads across all 4 harts without panicking.
+     `MICROS_KERNEL_EVENT_PM_FAULT_EXIT` to `PM`, detaches the thread from the
+     current hart, immediately tears down its PLIC IRQ routes, VirtIO-Net DMA
+     or `sched_control` attachment, grants, and endpoint (waking any blocked
+     `VFS`/`RS` callers with `DEAD_ENDPOINT` immediately and guaranteeing clean
+     fallback if `RS` `max_restarts` trips; deferred-closed on `FAULT_DEQUEUE`
+     if a foreign thread briefly holds a staged OK reply), and continues
+     scheduling all sibling services and user threads across all 4 harts
+     without panicking.
 
 2. **Atomic Kernel Core-Service Reincarnation Primitive
    (`MICROS_PM_CONTROL_SERVICE_REINCARNATE = 30`)**:
@@ -68,22 +72,24 @@ live recovery:
         immutable `.rodata` image, zero all stack pages, write updated
         `struct micros_bootstrap_service_config` with rotated `self_endpoint`
         (`generation + 1`) and `reserved[0] = MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED`,
-        rotate `frame_ownership` generation `G -> G + 1` via
+        and issue 4-hart Sv39 TLB and I-cache shootdowns before making the
+        new thread runnable.
+     5. Under `MM (1) -> GRANT (2) -> IPC (3) -> RQ (4, ascending)`: rotate
+        `frame_ownership` generation `G -> G + 1` via
         `micros_frame_ownership_runtime_rotate_process_generation()` (zero
-        frames allocated, zero frames leaked), and issue 4-hart Sv39 TLB and
-        I-cache shootdowns.
-     5. Under `GRANT (2) -> IPC (3) -> RQ (4, ascending)`: rotate
-        `process->generation` and `thread->generation`, reset `user_context`
-        to initial `{sepc = entry, sp = stack_top, sstatus = SPIE}`, clear
-        IPC/signal/fault state, publish the active rotated endpoint with the
-        exact immutable profile, update `bootstrap_state.bindings[]`, clear
-        `vm->faults[slot]`, enqueue the thread runnable, unquiesce, and kick
-        idle harts.
+        frames allocated, zero frames leaked), rotate `process->generation`
+        and `thread->generation`, reset `user_context` to initial
+        `{sepc = entry, sp = stack_top, sstatus = SPIE}`, clear IPC/signal
+        state, publish the active rotated endpoint with the exact immutable
+        profile, update `bootstrap_state.bindings[]`, compact any queued fault
+        slot out of `vm->pm_fault_queue[]` and clear `vm->faults[slot]`,
+        enqueue the thread runnable, unquiesce, and kick idle harts.
    - Reincarnated `NET` and `SCHED` observe
      `MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED` in `reserved[0]`, skip the
      bootstrap-only launcher `READY` call, re-initialize hardware/kernel
      attachments (`net_identify` + `irq_register` + `dhcp_start` for `NET`;
-     `sched_control_attach` + `DS` publication for `SCHED`), and enter their
+     `sched_control_attach` + periodic `sched.load.*` `DS` updates for `SCHED`,
+     leaving `"service.sched"` publication owned by `RS`), and enter their
      service loops immediately.
 
 3. **Automatic `PM` <-> `RS` <-> `DS` Core-Service Supervision**:
@@ -93,10 +99,12 @@ live recovery:
      immediately publishes `"service.net"` and `"service.sched"` in `DS` and
      lists both in `/proc/services`.
    - `PM` refuses `MICROS_PM_SERVICE_OP_DOWN` on core services
-     (`MICROS_PM_RESULT_ACCESS`), supports rolling `MICROS_PM_SERVICE_OP_RESTART`,
-     and routes hardware fault exits for core-service endpoints directly into
-     the existing two-phase `RS` `CRASH_REPORT` recovery loop using
-     `MICROS_PM_CONTROL_SERVICE_REINCARNATE`.
+     (`MICROS_PM_RESULT_ACCESS`), enforces the `max_restarts` budget on manual
+     `MICROS_PM_SERVICE_OP_RESTART` (refusing with `MICROS_PM_RESULT_STATE`
+     without killing a healthy service), and for both hardware fault exits and
+     rolling restarts invokes `MICROS_PM_CONTROL_SERVICE_REINCARNATE` before
+     a single atomic `RS` `CRASH_REPORT(old_ep, new_ep)` so `old_ep` is
+     guaranteed dead before `DS_PURGE_OWNER(old_ep)` and `DS_PUBLISH(new_ep)`.
    - `RS` refreshes its own cached `sched_endpoint` from `DS` `"service.sched"`
      whenever `SCHED` rotates.
 
@@ -106,13 +114,15 @@ live recovery:
      `MICROS_RS_EVENT_RESTART` from `RS`, or on a `MICROS_VFS_NET_EVENT_READY`
      notification from a newer generation in `NET`'s slot, `VFS` refreshes
      `net_endpoint`, cleanly invalidates stale `NET`-backed socket handles
-     (`MICROS_VFS_SOCK_CLOSED_PEER`, waking blocked socket/poll waiters with
-     `MICROS_VFS_RESULT_CONN_RESET` without panicking `VFS`), and transparently
-     retries stateless calls (`SOCKET_CREATE`, `INFO`, `CONFIG`, `POLL_MASKS`).
-   - Expose root-only (`euid == 0`) `"crash"` write commands on `/proc/net/ctl`
+     (`net_reset = 1`, `net_handle = 0`, waking blocked socket/poll waiters
+     with `MICROS_VFS_RESULT_CONN_RESET` without panicking `VFS`), and
+     transparently retries stateless calls (`SOCKET_CREATE`, `INFO`, `CONFIG`,
+     `POLL_MASKS`).
+   - Expose host-root-only (`euid == 0`, not chrooted, root PID/MNT/NET
+     namespaces) `"crash"` write commands on `/proc/net/ctl`
      (`MICROS_NET_CFG_INJECT_FAULT`) and `/proc/perf/ctl`
      (`MICROS_PERF_CTL_INJECT_FAULT`) so automated QEMU tests inject genuine
-     U-mode Sv39 store page faults (`*(volatile uint32_t *)0 = 1`) into live
+     U-mode Sv39 store page faults (explicit RISC-V `sw` store to VA `0`) into live
      `NET` and `SCHED` without adding any new IPC call edges.
 
 ## Consequences
