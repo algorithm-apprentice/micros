@@ -1,5 +1,11 @@
 # Parallel CI Validation
 
+> **Historical notice**: [ADR-0089](../adr/0089-parallel-github-actions-validation.md)
+> is superseded by [ADR-0252](../adr/0252-hosted-linux-github-actions-ci.md),
+> which defines the replacement Ubuntu 24.04 Linux workflow in
+> `.github/workflows/ci.yml`. This document is retained for historical
+> provenance.
+
 ## Status and boundary
 
 This Accepted contract corrects the serial CI design under

@@ -71,7 +71,7 @@ supersession boundary, not the original historical freeze.
 | Static/observed stack closure and future B13 admission | [Stack-bound evidence](architecture/stack-bound-evidence.md) |
 | Optional exact-context receipts and build classification | [Validation evidence](architecture/validation-evidence.md) |
 | Supported interpreter and closed host runtime | [Python runtime](architecture/python-host-runtime.md) |
-| Hosted execution design, not an operational-CI claim | [GitHub Actions](development/github-actions-ci.md), [parallel validation](development/parallel-ci-validation.md) |
+| Hosted Linux GitHub Actions CI (`ADR-0252`) and superseded historical designs | [ADR-0252](adr/0252-hosted-linux-github-actions-ci.md), [historical macOS design](development/github-actions-ci.md), [historical parallel design](development/parallel-ci-validation.md) |
 | Measurements and diagnosed cost | [Current overhead](research/current-validation-overhead.md), [earlier feedback cost](research/validation-feedback-cost.md) |
 
 ## Research

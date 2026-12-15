@@ -1,7 +1,8 @@
 # ADR-0088: GitHub Actions Validation
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-11-01
+- Superseded by: ADR-0252
 - Refines: ADR-0013, ADR-0032, ADR-0033, ADR-0034, ADR-0064, ADR-0065,
   ADR-0075, and ADR-0084
 - Supersedes in part: ADR-0034's timing of remote evidence before publication,
