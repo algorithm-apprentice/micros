@@ -17,12 +17,15 @@ struct micros_pm_coordinator_bindings {
     micros_endpoint_t vm;
     micros_endpoint_t vfs;
     micros_endpoint_t rs;
+    micros_endpoint_t net;
+    micros_endpoint_t sched;
 };
 
 struct micros_pm_supervised_service {
     bool in_use;
     bool active;
     bool stopping;
+    bool is_core_service;
     uint8_t state_policy;
     uint8_t max_restarts;
     uint8_t label_length;
@@ -163,6 +166,10 @@ struct micros_pm_coordinator_backend {
     );
     micros_runtime_result_t (*get_affinity)(
         void *context, micros_endpoint_t endpoint
+    );
+    micros_runtime_result_t (*reincarnate_core_service)(
+        void *context, micros_endpoint_t old_endpoint,
+        struct micros_pm_reincarnate_result *result
     );
     micros_runtime_result_t (*grant_create)(
         void *context, micros_endpoint_t grantee, uintptr_t base,
@@ -393,6 +400,12 @@ enum micros_pm_coordinator_error micros_pm_coordinator_service_request(
     void *backend_context,
     const struct micros_ipc_message *message,
     struct micros_pm_coordinator_response *response
+);
+
+enum micros_pm_coordinator_error micros_pm_coordinator_register_core_services(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
 );
 
 enum micros_pm_coordinator_error micros_pm_coordinator_sandbox_request(

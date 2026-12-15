@@ -22,6 +22,27 @@ static bool coordinator_bindings_are_valid(
                 && bindings->rs != bindings->vfs
             )
         )
+        && (
+            bindings->net == 0U
+            || (
+                pm_common_endpoint_is_concrete(bindings->net)
+                && bindings->net != bindings->self
+                && bindings->net != bindings->vm
+                && bindings->net != bindings->vfs
+                && bindings->net != bindings->rs
+            )
+        )
+        && (
+            bindings->sched == 0U
+            || (
+                pm_common_endpoint_is_concrete(bindings->sched)
+                && bindings->sched != bindings->self
+                && bindings->sched != bindings->vm
+                && bindings->sched != bindings->vfs
+                && bindings->sched != bindings->rs
+                && bindings->sched != bindings->net
+            )
+        )
     );
 }
 

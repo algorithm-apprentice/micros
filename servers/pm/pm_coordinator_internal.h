@@ -366,6 +366,10 @@ void pm_service_on_process_exit(
     struct micros_pm_process_handle exited_process,
     micros_endpoint_t exited_endpoint
 );
+bool pm_service_on_core_fault(
+    struct micros_pm_coordinator *coordinator,
+    micros_endpoint_t faulted_endpoint
+);
 enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

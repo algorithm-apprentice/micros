@@ -7,6 +7,8 @@
 #define SVC_TEST_PM_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2))
 #define SVC_TEST_VM_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1))
 #define SVC_TEST_VFS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5))
+#define SVC_TEST_NET_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+#define SVC_TEST_SCHED_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(9))
 #define SVC_TEST_RS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(10))
 #define SVC_TEST_INIT_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(12))
 #define SVC_TEST_ADMIN_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(13))
@@ -33,6 +35,11 @@ struct svc_test_env {
     size_t caller_len;
     micros_endpoint_t ds_web_endpoint;
     bool ds_web_published;
+    micros_endpoint_t ds_net_endpoint;
+    bool ds_net_published;
+    micros_endpoint_t ds_sched_endpoint;
+    bool ds_sched_published;
+    uint32_t core_reincarnate_calls;
     uint32_t rs_shutdown_calls;
     uint32_t system_shutdown_calls;
     bool fail_next_vfs_prepare;
@@ -101,6 +108,12 @@ static bool rs_ds_pub_ep_cb(
     if (key_len == 11 && memcmp(key, "service.web", 11) == 0) {
         env->ds_web_published = true;
         env->ds_web_endpoint = value;
+    } else if (key_len == 11 && memcmp(key, "service.net", 11) == 0) {
+        env->ds_net_published = true;
+        env->ds_net_endpoint = value;
+    } else if (key_len == 13 && memcmp(key, "service.sched", 13) == 0) {
+        env->ds_sched_published = true;
+        env->ds_sched_endpoint = value;
     }
     return true;
 }
@@ -111,6 +124,12 @@ static bool rs_ds_unpub_cb(void *ctx, const char *key, size_t key_len)
     if (key_len == 11 && memcmp(key, "service.web", 11) == 0) {
         env->ds_web_published = false;
         env->ds_web_endpoint = 0;
+    } else if (key_len == 11 && memcmp(key, "service.net", 11) == 0) {
+        env->ds_net_published = false;
+        env->ds_net_endpoint = 0;
+    } else if (key_len == 13 && memcmp(key, "service.sched", 13) == 0) {
+        env->ds_sched_published = false;
+        env->ds_sched_endpoint = 0;
     }
     return true;
 }
@@ -122,7 +141,31 @@ static bool rs_ds_purge_cb(void *ctx, micros_endpoint_t owner)
         env->ds_web_published = false;
         env->ds_web_endpoint = 0;
     }
+    if (env->ds_net_published && env->ds_net_endpoint == owner) {
+        env->ds_net_published = false;
+        env->ds_net_endpoint = 0;
+    }
+    if (env->ds_sched_published && env->ds_sched_endpoint == owner) {
+        env->ds_sched_published = false;
+        env->ds_sched_endpoint = 0;
+    }
     return true;
+}
+
+static micros_runtime_result_t mock_reincarnate_core(
+    void *ctx, micros_endpoint_t old_ep, struct micros_pm_reincarnate_result *res
+)
+{
+    struct svc_test_env *env = ctx;
+    uint32_t slot = old_ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    uint32_t gen = (old_ep >> MICROS_ENDPOINT_SLOT_BITS) + 1U;
+
+    ++env->core_reincarnate_calls;
+    memset(res, 0, sizeof(*res));
+    res->version = MICROS_PM_REINCARNATE_RESULT_VERSION;
+    res->size = MICROS_PM_REINCARNATE_RESULT_SIZE;
+    res->endpoint = (gen << MICROS_ENDPOINT_SLOT_BITS) | slot;
+    return MICROS_SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_reserve(void *ctx, struct micros_pm_reservation_result *res)
@@ -469,6 +512,7 @@ bool test_coordinator_service_supervision(void)
         .call = mock_call,
         .reply = mock_reply,
         .system_shutdown = mock_sys_shutdown,
+        .reincarnate_core_service = mock_reincarnate_core,
     };
     struct micros_ipc_message sealed;
     struct micros_pm_process_handle init_h, admin_h, user_h;
@@ -936,6 +980,62 @@ bool test_coordinator_service_supervision(void)
         micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+    );
+
+    /* 6.5. Core static services (NET & SCHED): registration, fault-exit reincarnation with
+     * DS endpoint rotation, rolling RESTART, and DOWN refusal. */
+    env.coordinator.bindings.net = SVC_TEST_NET_EP;
+    env.coordinator.bindings.sched = SVC_TEST_SCHED_EP;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_register_core_services(&env.coordinator, &backend, &env)
+            == MICROS_PM_COORDINATOR_OK
+        && env.ds_net_published && env.ds_net_endpoint == SVC_TEST_NET_EP
+        && env.ds_sched_published && env.ds_sched_endpoint == SVC_TEST_SCHED_EP
+    );
+    /* Core service hardware Sv39 page fault triggers automatic RS reincarnation + DS rotation. */
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &env.coordinator, &backend, &env, SVC_TEST_NET_EP, 15
+        ) == MICROS_PM_COORDINATOR_OK
+        && env.core_reincarnate_calls == 1U
+        && env.ds_net_published
+        && env.ds_net_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+    );
+    /* Core service DOWN is refused with ACCESS. */
+    memcpy(env.caller_buf, "net", 3);
+    env.caller_len = 3;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = SVC_TEST_ADMIN_EP;
+    msg.type = MICROS_PM_MESSAGE_SERVICE;
+    msg.reply_token = 10051;
+    wr_u32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    wr_u32(&msg.payload[4], MICROS_PM_SERVICE_OP_DOWN);
+    wr_u32(&msg.payload[8], 99U);
+    wr_u32(&msg.payload[12], 3U);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+    );
+    /* Core service rolling RESTART rotates generation again (gen 2 -> gen 3). */
+    wr_u32(&msg.payload[4], MICROS_PM_SERVICE_OP_RESTART);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && resp.message.payload[24] == MICROS_RS_STATE_RUNNING
+        && resp.message.payload[25] == 2U
+        && rd_u32(&resp.message.payload[32])
+            == ((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+        && env.ds_net_endpoint == ((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+    );
+    /* SCHED hardware fault rotates SCHED endpoint generation cleanly. */
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &env.coordinator, &backend, &env, SVC_TEST_SCHED_EP, 15
+        ) == MICROS_PM_COORDINATOR_OK
+        && env.ds_sched_published
+        && env.ds_sched_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(9))
     );
 
     /* 7. Re-UP then immediate SHUTDOWN notifies RS SHUTDOWN without triggering restart storm */

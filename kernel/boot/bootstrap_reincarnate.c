@@ -333,23 +333,40 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     }
 
     /* Step 2: Cancel grants, close old endpoint (unblocking callers with DEAD_ENDPOINT),
-     * cancel async/filter alarms, and detach from runqueue under GRANT -> IPC -> RQ. */
+     * cancel async/filter alarms, and detach from runqueue under GRANT -> IPC -> RQ.
+     * Wait briefly if a remote hart holds a transient staged reply from old_endpoint. */
     rq_mask = micros_smp_online_slot_mask();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    {
+        bool ready_to_close = false;
 
-    if (
-        scheduler_core_thread_is_current(objects, old_thread)
-        || any_foreign_thread_has_staged_source(objects, old_proc, old_endpoint)
-    ) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(objects, &qset, current_hart);
+        for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_rq_lock_mask(rq_mask);
+            if (
+                !scheduler_core_thread_is_current(objects, old_thread)
+                && !any_foreign_thread_has_staged_source(objects, old_proc, old_endpoint)
+            ) {
+                ready_to_close = true;
+                break;
+            }
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            if (!micros_smp_is_active()) {
+                break;
+            }
+            micros_smp_kernel_lock_release();
+            for (volatile int spin = 0; spin < 32; ++spin) {
+            }
+            micros_smp_kernel_lock_acquire();
         }
-        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        if (!ready_to_close) {
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(objects, &qset, current_hart);
+            }
+            return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        }
     }
 
     release_staged_inbound_on_dying_service(objects, old_thread);

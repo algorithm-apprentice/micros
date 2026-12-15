@@ -247,6 +247,14 @@ static micros_runtime_result_t service_backend_grant_revoke(void *context, micro
     return micros_runtime_grant_revoke(grant);
 }
 
+static micros_runtime_result_t service_backend_reincarnate_core_service(
+    void *context, micros_endpoint_t old_endpoint, struct micros_pm_reincarnate_result *result
+)
+{
+    (void)context;
+    return micros_pm_control_service_reincarnate(old_endpoint, result);
+}
+
 static micros_runtime_result_t service_backend_grant_copy(
     void *context, micros_endpoint_t grantor, micros_grant_t grant, size_t offset,
     uintptr_t local, size_t size
@@ -317,6 +325,7 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .set_priority = service_backend_set_priority,
         .set_affinity = service_backend_set_affinity,
         .get_affinity = service_backend_get_affinity,
+        .reincarnate_core_service = service_backend_reincarnate_core_service,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

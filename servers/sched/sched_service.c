@@ -112,13 +112,15 @@ static bool endpoint_is_canonical(micros_endpoint_t endpoint)
 
 static bool validate_configuration(
     micros_endpoint_t *controller_endpoint,
-    micros_endpoint_t *ds_endpoint
+    micros_endpoint_t *ds_endpoint,
+    bool *reincarnated_out
 )
 {
     size_t index;
     size_t other;
     micros_endpoint_t selected_controller = MICROS_ENDPOINT_NONE;
     micros_endpoint_t selected_ds = MICROS_ENDPOINT_NONE;
+    uint64_t flags = micros_bootstrap_service_config.reserved[0];
 
     if (
         controller_endpoint == NULL
@@ -186,8 +188,11 @@ static bool validate_configuration(
             return false;
         }
     }
+    if ((flags & ~MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U) {
+        return false;
+    }
     for (
-        index = 0;
+        index = 1;
         index < sizeof(micros_bootstrap_service_config.reserved)
                 / sizeof(micros_bootstrap_service_config.reserved[0]);
         ++index
@@ -213,6 +218,9 @@ static bool validate_configuration(
     }
     *controller_endpoint = selected_controller;
     *ds_endpoint = selected_ds;
+    if (reincarnated_out != NULL) {
+        *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
+    }
     return true;
 }
 
@@ -250,7 +258,7 @@ static bool publish_endpoint_to_ds(
     message.type = MICROS_DS_MESSAGE_PUBLISH;
     service_write_u32_le(&message.payload[0], MICROS_DS_PROTOCOL_VERSION);
     service_write_u32_le(&message.payload[4], MICROS_DS_TYPE_ENDPOINT);
-    service_write_u32_le(&message.payload[8], MICROS_DS_FLAG_PUBLIC);
+    service_write_u32_le(&message.payload[8], MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE);
     service_write_u32_le(&message.payload[12], key_grant);
     service_write_u32_le(&message.payload[16], (uint32_t)key_len);
     service_write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
@@ -374,6 +382,13 @@ static int64_t backend_perf_control(
 )
 {
     (void)context;
+    if (op == MICROS_PERF_CTL_INJECT_FAULT) {
+        /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
+        volatile uint32_t *null_fault = (volatile uint32_t *)(uintptr_t)0U;
+
+        *null_fault = UINT32_C(0xdeadc0de);
+        __builtin_trap();
+    }
     return micros_sched_control_perf_control_syscall(
         op, period_ticks, flags, target_endpoint
     );
@@ -487,9 +502,11 @@ void micros_service_main(void)
     struct micros_ipc_message message;
     struct micros_ipc_message reply;
 
+    bool reincarnated = false;
+
     if (
         sched_service_data != MICROS_SCHED_SERVICE_DATA_MAGIC
-        || !validate_configuration(&controller_endpoint, &ds_endpoint)
+        || !validate_configuration(&controller_endpoint, &ds_endpoint, &reincarnated)
         || !micros_sched_state_initialize(
             &sched_state,
             micros_bootstrap_service_config.self_endpoint,
@@ -502,7 +519,7 @@ void micros_service_main(void)
             ds_endpoint,
             micros_bootstrap_service_config.self_endpoint
         )
-        || !send_ready()
+        || (!reincarnated && !send_ready())
     ) {
         __builtin_trap();
     }
