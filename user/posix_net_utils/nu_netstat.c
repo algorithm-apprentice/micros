@@ -215,7 +215,8 @@ static int print_iface_table(const char *prog, const char *filter_iface, bool sh
                                      iface, mtu, ipv4, rxp, rxb, rxd, txp, txb);
                     } else {
                         bool is_lo = strcmp(iface, "lo") == 0;
-                        bool is_wg = strcmp(iface, "wg0") == 0;
+                        bool is_wg = strcmp(iface, "wg0") == 0
+                            && strcmp(mac, "00:00:00:00:00:00") == 0;
 
                         (void)printf(
                             "%s: flags=%s%s  mtu %s\n",
@@ -689,7 +690,7 @@ static int route_mutate(bool is_add, int argc, char **argv)
     const char *gw = "0.0.0.0";
     bool has_gw = false;
     const char *metric = "0";
-    const char *dev = "eth0";
+    const char *dev = "any";
     int i = 2;
 
     dest_buf[0] = '\0';

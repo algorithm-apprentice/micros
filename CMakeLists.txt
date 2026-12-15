@@ -4366,6 +4366,8 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_net_test
         perf_core_test
         vfs_perf_test
+        vfs_aslr_interp_test
+        sandbox_test
         container_test
         smp_lock_test
         blk_crypt_test
@@ -4437,6 +4439,8 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_net_test
         perf_core_test
         vfs_perf_test
+        vfs_aslr_interp_test
+        sandbox_test
         container_test
         smp_lock_test
         blk_crypt_test
@@ -5212,6 +5216,7 @@ if(
         endif()
         if(MICROS_BUILD_POSIX_CONFORMANCE_TEST)
             micros_discard_local_symbols(micros_init)
+            micros_discard_local_symbols(micros_shell)
             micros_add_posix_application(
                 micros_posix_conformance_workload
                 conftest
@@ -5386,7 +5391,7 @@ if(
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
         elseif(MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_FULL_OS)
-            # Retain ps (full OS gets echo/cat/ls and all 95 POSIX utilities via MFS hardlinks).
+            # Retain ps (full OS gets /bin/sh and all 183 /bin utilities via MFS hardlinks).
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
         elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_DEV_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST)
@@ -5478,7 +5483,7 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg,/bin/ip"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/cgctl,/bin/taskset,/bin/losetup,/bin/cryptsetup"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/nsenter,/bin/cgctl,/bin/taskset,/bin/losetup,/bin/cryptsetup"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd,/bin/sandbox"

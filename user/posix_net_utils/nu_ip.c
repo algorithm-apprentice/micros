@@ -8,6 +8,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+
+#ifdef __riscv
+#include <sched.h>
+int (*nu_setns_fn)(int ns_id, int nstype) = setns;
+#else
+#ifndef CLONE_NEWNET
+#define CLONE_NEWNET 0x40000000
+#endif
+static int nu_host_stub_setns(int ns_id, int nstype)
+{
+    (void)ns_id;
+    (void)nstype;
+    errno = ENOSYS;
+    return -1;
+}
+int (*nu_setns_fn)(int ns_id, int nstype) = nu_host_stub_setns;
+#endif
+int (*nu_execvp_fn)(const char *file, char *const argv[]) = execvp;
 
 static int ip_send_ctl_fmt(const char *fmt, ...)
 {
@@ -62,9 +81,10 @@ static void ip_usage(void)
         "  ip addr add <ip>/<prefix> dev <name>\n"
         "  ip addr del <ip>/<prefix> dev <name>\n"
         "  ip route [show]\n"
-        "  ip route add {<dest>[/<pfx>]|default} [via <gw>] dev <name> [metric <m>]\n"
+        "  ip route add {<dest>[/<pfx>]|default} [via <gw>] [dev <name>] [metric <m>]\n"
         "  ip route del {<dest>[/<pfx>]|default} [via <gw>]\n"
-        "  ip netns [list]\n"
+        "  ip netns [list|show]\n"
+        "  ip netns exec <id> <cmd> [args...]\n"
         "  ip nat [show|forward {on|off}|masq {on|off}|dnat add {tcp|udp} <port> <ip>:<port>|dnat del <idx>|flush [all|rules|entries]]\n"
     );
 }
@@ -469,7 +489,7 @@ static int ip_handle_route(int argc, char **argv)
             }
         }
         if (dev == NULL) {
-            dev = "eth0";
+            dev = "any";
         }
         return ip_send_ctl_fmt("route add %s %s %s %u %s\n", dest_ip, mask_ip, gw, metric, dev);
     }
@@ -493,6 +513,7 @@ static int ip_handle_route(int argc, char **argv)
                 if (!nu_ctl_arg_is_safe(gw)) return 2;
                 i += 2;
             } else if (strcmp(argv[i], "dev") == 0 && i + 1 < argc) {
+                if (!nu_ctl_arg_is_safe(argv[i + 1])) return 2;
                 i += 2;
             } else {
                 ip_usage();
@@ -510,6 +531,21 @@ static int ip_handle_route(int argc, char **argv)
 
 static int ip_handle_netns(int argc, char **argv)
 {
+    if (argc >= 3 && strcmp(argv[2], "exec") == 0) {
+        uint32_t nsid = 0U;
+
+        if (argc < 5 || !nu_parse_u32_range(argv[3], 0U, 3U, &nsid)) {
+            ip_usage();
+            return 2;
+        }
+        if (nu_setns_fn((int)nsid, CLONE_NEWNET) != 0) {
+            (void)fprintf(stderr, "ip: setns netns %u failed: %s\n", nsid, strerror(errno));
+            return 1;
+        }
+        (void)nu_execvp_fn(argv[4], &argv[4]);
+        (void)fprintf(stderr, "ip: exec '%s' failed: %s\n", argv[4], strerror(errno));
+        return 127;
+    }
     if (argc >= 3 && strcmp(argv[2], "list") != 0 && strcmp(argv[2], "show") != 0) {
         ip_usage();
         return 2;

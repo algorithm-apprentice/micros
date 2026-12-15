@@ -1361,6 +1361,12 @@ static int test_c17_full_sdk_and_self_hosting(const char *dir)
     CHECK(compile_and_run(
         "#include <stdio.h>\n"
         "#include <string.h>\n"
+        "#if !defined(__STDC_NO_COMPLEX__) || __STDC_NO_COMPLEX__ != 1\n"
+        "#error missing __STDC_NO_COMPLEX__\n"
+        "#endif\n"
+        "#if !defined(__STDC_NO_THREADS__) || __STDC_NO_THREADS__ != 1\n"
+        "#error missing __STDC_NO_THREADS__\n"
+        "#endif\n"
         "_Static_assert(sizeof(long) == 8, \"rv64 lp64\");\n"
         "struct inner { int a; int b[3]; };\n"
         "struct rec { int tag; union { int iv; long lv; }; struct inner in; };\n"

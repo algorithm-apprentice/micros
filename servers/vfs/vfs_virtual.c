@@ -1153,14 +1153,20 @@ bool vfs_virtual_canonicalize_path(
         ) {
             pos = append_str(out, cap - 1U, 0U, "/proc/self");
         } else {
+            size_t target_slot = 0U;
             const struct micros_vfs_process_record *target =
-                lookup_live_proc_by_endpoint(state, vp.proc_endpoint, NULL);
+                lookup_live_proc_by_endpoint(state, vp.proc_endpoint, &target_slot);
 
             if (target == NULL || target->semantic_pid == 0U) {
                 return false;
             }
+            uint64_t vis_pid = visible_pid_for_caller(state, process_slot, target_slot);
+
+            if (vis_pid == 0U) {
+                return false;
+            }
             pos = append_str(out, cap - 1U, 0U, "/proc/");
-            pos = append_u64(out, cap - 1U, pos, target->semantic_pid);
+            pos = append_u64(out, cap - 1U, pos, vis_pid);
         }
         const char *sub = "";
         switch (vp.virt_subkind) {
@@ -1322,7 +1328,7 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
                     || (file->special >= MICROS_VFS_VIRT_PROC_DIR
                         && file->special <= MICROS_VFS_VIRT_PROC_MEMINFO)
                     || (file->special >= MICROS_VFS_VIRT_PROC_SERVICES
-                        && file->special <= MICROS_VFS_VIRT_PROC_BLK));
+                        && file->special <= MICROS_VFS_VIRT_PROC_NET_NAT));
         } else if (file->virt_subkind == MICROS_VFS_VIRT_SUB_LOOP) {
             id_ok = file->vnode == 0 && file->special < MICROS_VFS_LOOP_CAPACITY;
         } else if (file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT) {
@@ -2633,21 +2639,10 @@ static size_t format_proc_net(
         return format_proc_net_nat(caller_ns, io, buf, cap);
     }
     if (special == MICROS_VFS_VIRT_PROC_NET_WG) {
-        if (caller_ns != 0U) {
-            return append_str(
-                buf, cap, pos,
-                "wg0 DOWN mtu=1420 port=0 pub=none ip=0.0.0.0 mask=0.0.0.0 ip6=- peers=0 handshakes=0 replay_drops=0 ckr_drops=0 rx=0/0 tx=0/0 drops=0\n"
-            );
-        }
-        return format_proc_net_wg(io, buf, cap);
+        return format_proc_net_wg(caller_ns == 0U ? io : NULL, buf, cap);
     }
     if (special == MICROS_VFS_VIRT_PROC_NET_FW || special == MICROS_VFS_VIRT_PROC_NET_CONNTRACK) {
-        if (caller_ns != 0U) {
-            return special == MICROS_VFS_VIRT_PROC_NET_FW
-                ? append_str(buf, cap, pos, "fw enabled=0 in=allow out=allow skip_lo=1 rules=0 ct=0 default_in=0/0 default_out=0/0 reject_sent=0\n")
-                : append_str(buf, cap, pos, "id family proto state iface orig_ip orig_port reply_ip reply_port ttl_ms pkts bytes\n");
-        }
-        return format_proc_net_fw_and_ct(special, io, buf, cap);
+        return format_proc_net_fw_and_ct(special, caller_ns == 0U ? io : NULL, buf, cap);
     }
     if (special == MICROS_VFS_VIRT_PROC_NET_ROUTE
         && io != NULL
@@ -3296,11 +3291,15 @@ static size_t format_virtual_file(
         return pos;
     }
     if (special == MICROS_VFS_VIRT_PROC_CGROUPS) {
+        bool scoped_cg = caller_slot < MICROS_VFS_PROCESS_CAPACITY
+            && state->container[caller_slot].pid_ns != 0U;
+        uint8_t caller_cg = scoped_cg ? state->container[caller_slot].cgroup_id : 0U;
+
         pos = append_str(buf, cap, pos, "#id\tname\tpids\tpids_max\tmem_max_k\tcpu_weight\n");
         for (size_t i = 0U; i < MICROS_CGROUP_CAPACITY; ++i) {
             const struct micros_vfs_cgroup_view *cg = &state->cgroups[i];
 
-            if (cg->in_use == 0U) {
+            if (cg->in_use == 0U || (scoped_cg && i != (size_t)caller_cg)) {
                 continue;
             }
             uint64_t pids_cur = cg->pids_current;

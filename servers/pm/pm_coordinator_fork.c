@@ -371,6 +371,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
 
     /* Phase 6 (Non-failing commit): Sync container VFS view, activate child, commit VM load, publish PM record. */
     uint8_t child_mnt_ns = coordinator->table->container[parent.slot].mnt_ns;
+    uint8_t child_net_ns = coordinator->table->container[parent.slot].net_ns;
     {
         const struct micros_pm_container_proc *pcp = &coordinator->table->container[parent.slot];
         uint8_t child_pns = pcp->pending_pid_ns != 0U ? pcp->pending_pid_ns : pcp->pid_ns;
@@ -381,7 +382,8 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
         if (pm_container_sync_proc_before_activate(
                 coordinator, backend, backend_context,
                 child_endpoint, child_pid, child_ns_pid,
-                pcp->uts_ns, child_pns, pcp->cgroup_id, false, &child_mnt_ns
+                pcp->uts_ns, child_pns, pcp->cgroup_id, false,
+                &child_mnt_ns, &child_net_ns
             ) != MICROS_PM_COORDINATOR_OK) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -415,6 +417,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     coordinator->table->container[child_handle.slot].mnt_ns = child_mnt_ns;
+    coordinator->table->container[child_handle.slot].net_ns = child_net_ns;
     if (
         pm_container_sync_child_peers(
             coordinator, backend, backend_context, child_handle.slot, false

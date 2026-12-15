@@ -3357,12 +3357,27 @@ static int mock_setaff(pid_t pid, uint64_t mask)
     return 0;
 }
 
+static int mock_setns_count = 0;
+static int mock_setns_ids[4];
+static int mock_setns_types[4];
+static int mock_setns(int ns_id, int nstype)
+{
+    if (mock_setns_count < 4) {
+        mock_setns_ids[mock_setns_count] = ns_id;
+        mock_setns_types[mock_setns_count] = nstype;
+    }
+    ++mock_setns_count;
+    return 0;
+}
+
 static int test_container_tools(void)
 {
     char out[1024];
     int (*orig_geth)(char *, size_t) = tu_gethostname_fn;
     int (*orig_seth)(const char *, size_t) = tu_sethostname_fn;
     int (*orig_unsh)(int) = tu_unshare_fn;
+    int (*orig_setns)(int, int) = tu_setns_fn;
+    const char *orig_proc_root = tu_nsenter_proc_root;
     int (*orig_cgc)(const char *) = tu_cgroup_create_fn;
     int (*orig_cgd)(const char *) = tu_cgroup_delete_fn;
     int (*orig_cgs)(const char *, int, uint64_t) = tu_cgroup_set_limit_fn;
@@ -3375,6 +3390,7 @@ static int test_container_tools(void)
     tu_gethostname_fn = mock_gethostname;
     tu_sethostname_fn = mock_sethostname;
     tu_unshare_fn = mock_unshare;
+    tu_setns_fn = mock_setns;
     tu_cgroup_create_fn = mock_cg_create;
     tu_cgroup_delete_fn = mock_cg_delete;
     tu_cgroup_set_limit_fn = mock_cg_set;
@@ -3407,6 +3423,68 @@ static int test_container_tools(void)
     CHECK(strcmp(mock_host_buf, "box2") == 0);
     CHECK(strcmp(mock_cg_last_name, "web") == 0 && mock_cg_last_pid == 0);
     CHECK(strcmp(mock_exec_cmd, "/bin/true") == 0);
+
+    /* 2b. unshare --hostname without -u must be rejected */
+    char *av_ubad[] = {"unshare", "-n", "--hostname", "bad", "/bin/true", NULL};
+    CHECK(tu_cmd_unshare(5, av_ubad) == 1);
+
+    /* 2c. unshare -p --cgroup web attaches child PID (> 0), NOT parent (0) -> pids.max=1 works! */
+    mock_unshare_calls = 0;
+    mock_cg_calls = 0;
+    mock_cg_last_pid = -1;
+    char *av_up[] = {"unshare", "-p", "--cgroup", "web", "/bin/true", NULL};
+    CHECK(tu_cmd_unshare(5, av_up) == 127);
+    CHECK(mock_unshare_calls == 1 && mock_unshare_flags == CLONE_NEWPID);
+    CHECK(mock_cg_calls == 1 && strcmp(mock_cg_last_name, "web") == 0 && mock_cg_last_pid > 0);
+
+    /* 2d. nsenter -t <pid> reading /proc/<pid>/ns and explicit -n=ID mode */
+    {
+        char proc_tmpl[] = "/tmp/micros_nsenter_XXXXXX";
+        char *pdir = mkdtemp(proc_tmpl);
+        char piddir[128], nsfile[160];
+
+        CHECK(pdir != NULL);
+        (void)snprintf(piddir, sizeof(piddir), "%s/42", pdir);
+        (void)snprintf(nsfile, sizeof(nsfile), "%s/42/ns", pdir);
+        CHECK(mkdir(piddir, 0755) == 0);
+        FILE *fp = fopen(nsfile, "w");
+        CHECK(fp != NULL);
+        (void)fputs("uts:[2]\npid:[3]\nmnt:[4]\nnet:[1]\n", fp);
+        (void)fclose(fp);
+
+        tu_nsenter_proc_root = pdir;
+        mock_setns_count = 0;
+        mock_exec_cmd[0] = '\0';
+        char *av_ne1[] = {"nsenter", "-t", "42", "-m", "-u", "-n", "/bin/true", NULL};
+        CHECK(tu_cmd_nsenter(7, av_ne1) == 127);
+        CHECK(mock_setns_count == 3);
+        CHECK(mock_setns_types[0] == CLONE_NEWNS && mock_setns_ids[0] == 4);
+        CHECK(mock_setns_types[1] == CLONE_NEWUTS && mock_setns_ids[1] == 2);
+        CHECK(mock_setns_types[2] == CLONE_NEWNET && mock_setns_ids[2] == 1);
+        CHECK(strcmp(mock_exec_cmd, "/bin/true") == 0);
+
+        mock_setns_count = 0;
+        mock_exec_cmd[0] = '\0';
+        char *av_ne2[] = {"nsenter", "-n=2", "/bin/true", NULL};
+        CHECK(tu_cmd_nsenter(3, av_ne2) == 127);
+        CHECK(mock_setns_count == 1 && mock_setns_types[0] == CLONE_NEWNET && mock_setns_ids[0] == 2);
+
+        char *av_ne_bad[] = {"nsenter", "-n", "/bin/true", NULL};
+        CHECK(tu_cmd_nsenter(3, av_ne_bad) == 1);
+
+        /* Review regression: malformed /proc/<pid>/ns missing a key returns 1 safely (NUL-terminated) */
+        fp = fopen(nsfile, "w");
+        CHECK(fp != NULL);
+        (void)fputs("uts:[2]\npid:[3]\n", fp);
+        (void)fclose(fp);
+        char *av_ne_mal[] = {"nsenter", "-t", "42", "-n", "/bin/true", NULL};
+        CHECK(tu_cmd_nsenter(5, av_ne_mal) == 1);
+
+        tu_nsenter_proc_root = orig_proc_root;
+        (void)unlink(nsfile);
+        (void)rmdir(piddir);
+        (void)rmdir(pdir);
+    }
 
     /* 3. cgctl create / set / attach / list / stat / delete */
     mock_cg_calls = 0;
@@ -3474,6 +3552,8 @@ static int test_container_tools(void)
     tu_gethostname_fn = orig_geth;
     tu_sethostname_fn = orig_seth;
     tu_unshare_fn = orig_unsh;
+    tu_setns_fn = orig_setns;
+    tu_nsenter_proc_root = orig_proc_root;
     tu_cgroup_create_fn = orig_cgc;
     tu_cgroup_delete_fn = orig_cgd;
     tu_cgroup_set_limit_fn = orig_cgs;

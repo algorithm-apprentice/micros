@@ -1167,6 +1167,74 @@ static bool test_proc_net_ctl_and_telemetry(void)
               && trusted == MICROS_VFS_TRUSTED_OK);
     }
 
+    /* Consistency closure regressions:
+     * (1) Open /proc/net/netns and /proc/net/nat fds pass micros_vfs_state_validate()
+     * (2) /proc/net/{wg,fw,conntrack} in netns 1 emit exact canonical schemas
+     * (3) "route add ... any" in netns 1 resolves to container's non-eth0 veth */
+    {
+        micros_endpoint_t ep_c = (micros_endpoint_t)((5U << MICROS_ENDPOINT_SLOT_BITS) | 10U);
+        struct micros_vfs_control_result_action cact = {0};
+
+        CHECK(micros_vfs_attach_console(&h.vfs.state, ep_c, 0U, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+        struct micros_vfs_control_request ureq = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+            .source = h.vfs.state.pm_endpoint,
+            .reply_token = 98U,
+            .lifecycle_token = MICROS_VFS_CONTAINER_UNSHARE_NET | ((uint64_t)ep_c << 32),
+        };
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
+
+        /* Hold both /proc/net/netns and /proc/net/nat open simultaneously and validate full VFS state! */
+        struct micros_vfs_result_action oact = {0};
+        CHECK(dispatch_path_req(&h, root_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/netns",
+                                MICROS_VFS_OPEN_READ, 0U, &oact)
+              && oact.result == MICROS_VFS_RESULT_OK);
+        uint32_t fd_nns = oact.descriptor;
+        CHECK(dispatch_path_req(&h, root_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/net/nat",
+                                MICROS_VFS_OPEN_READ, 0U, &oact)
+              && oact.result == MICROS_VFS_RESULT_OK);
+        uint32_t fd_nat = oact.descriptor;
+
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+
+        struct micros_vfs_request creq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
+        creq.source = root_ep;
+        creq.descriptor = fd_nns;
+        CHECK(vfs_dispatch(&h, &creq, &oact) && oact.result == MICROS_VFS_RESULT_OK);
+        creq.descriptor = fd_nat;
+        CHECK(vfs_dispatch(&h, &creq, &oact) && oact.result == MICROS_VFS_RESULT_OK);
+
+        /* Canonical /proc/net/{wg,fw,conntrack} schema check in netns 1 */
+        char pbuf[2048];
+        CHECK(read_proc_file(&h, ep_c, "/proc/net/wg", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "ipv4=0.0.0.0 ") != NULL && strstr(pbuf, "ipv6=- ") != NULL
+              && strstr(pbuf, "rx_pkts=0 ") != NULL && strstr(pbuf, "tx_bytes=0 ") != NULL);
+        CHECK(read_proc_file(&h, ep_c, "/proc/net/fw", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "in_policy=allow out_policy=allow ") != NULL
+              && strstr(pbuf, "conntrack=0 in_def_pkts=0 ") != NULL
+              && strstr(pbuf, "\nid dir action af proto iface ") != NULL);
+        CHECK(read_proc_file(&h, ep_c, "/proc/net/conntrack", pbuf, sizeof(pbuf)));
+        CHECK(strcmp(pbuf, "id af proto state iface orig reply ttl_ms pkts bytes\n") == 0);
+
+        /* "route add ... any" inside netns 1 resolves to container's non-eth0 veth ("veth_c") */
+        CHECK(write_net_ctl(&h, root_ep, "veth add veth_h veth_c netns 1\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, ep_c, "veth set veth_c ip 10.205.1.2/24 up\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_net_ctl(&h, ep_c, "route add 0.0.0.0 0.0.0.0 10.205.1.1 50 any\n", MICROS_VFS_RESULT_OK));
+        CHECK(read_proc_file(&h, ep_c, "/proc/net/route", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "veth_c 0.0.0.0 10.205.1.1 0003 ") != NULL);
+
+        /* Review regression: "iface any up" rejected at parser boundary, and veth named "any" reserved! */
+        CHECK(write_net_ctl(&h, root_ep, "iface any up\n", MICROS_VFS_RESULT_MALFORMED));
+        CHECK(write_net_ctl(&h, root_ep, "veth add any p0\n", MICROS_VFS_RESULT_EXISTS));
+
+        CHECK(micros_vfs_detach(&h.vfs.state, ep_c, &h.io, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    }
+
     CHECK(micros_vfs_detach(&h.vfs.state, user_ep, &h.io, &trusted) == MICROS_VFS_CORE_OK
           && trusted == MICROS_VFS_TRUSTED_OK);
     CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);

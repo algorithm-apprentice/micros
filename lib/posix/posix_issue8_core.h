@@ -136,4 +136,18 @@ char *micros_realpath_core(
     int *err_out
 );
 
+/* ---- Live /proc/net/dev interface list parser (<net/if.h>) ---- */
+
+enum {
+    MICROS_NET_DEV_IFACE_CAP = 16,
+    MICROS_NET_DEV_NAME_CAP = 16,
+};
+
+size_t micros_parse_proc_net_dev_ifaces_core(
+    const char *text,
+    size_t len,
+    char names_out[][MICROS_NET_DEV_NAME_CAP],
+    size_t max_names
+);
+
 #endif

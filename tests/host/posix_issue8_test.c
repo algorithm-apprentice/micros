@@ -395,13 +395,46 @@ static bool test_realpath_core(void)
     return true;
 }
 
+static bool test_net_dev_iface_parser(void)
+{
+    static const char host_dev[] =
+        "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
+        "lo UP 65536 00:00:00:00:00:00 127.0.0.1 255.0.0.0 0.0.0.0 0.0.0.0 ::1/128 - 4 400 0 4 400\n"
+        "eth0 UP 1500 52:54:00:12:34:56 10.0.2.16 255.255.255.0 10.0.2.2 10.0.2.3 - - 1 2 0 3 4\n"
+        "wg0 DOWN 1420 00:00:00:00:00:00 0.0.0.0 0.0.0.0 0.0.0.0 0.0.0.0 - - 0 0 0 0 0\n"
+        "veth0 UP 1500 02:00:00:00:00:01 10.201.1.1 255.255.255.0 0.0.0.0 0.0.0.0 - - 0 0 0 0 0\n";
+    static const char ns_dev[] =
+        "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
+        "lo UP 65536 00:00:00:00:00:00 127.0.0.1 255.0.0.0 0.0.0.0 0.0.0.0 ::1/128 - 0 0 0 0 0\n"
+        "veth_c UP 1500 02:00:00:00:00:02 10.201.1.2 255.255.255.0 0.0.0.0 0.0.0.0 - - 0 0 0 0 0\n";
+    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    size_t n = micros_parse_proc_net_dev_ifaces_core(
+        host_dev, strlen(host_dev), names, MICROS_NET_DEV_IFACE_CAP
+    );
+
+    CHECK(n == 4U);
+    CHECK(strcmp(names[0], "lo") == 0);
+    CHECK(strcmp(names[1], "eth0") == 0);
+    CHECK(strcmp(names[2], "wg0") == 0);
+    CHECK(strcmp(names[3], "veth0") == 0);
+
+    n = micros_parse_proc_net_dev_ifaces_core(
+        ns_dev, strlen(ns_dev), names, MICROS_NET_DEV_IFACE_CAP
+    );
+    CHECK(n == 2U);
+    CHECK(strcmp(names[0], "lo") == 0 && strcmp(names[1], "veth_c") == 0);
+    CHECK(micros_parse_proc_net_dev_ifaces_core("", 0U, names, 4U) == 0U);
+    return true;
+}
+
 int main(void)
 {
     if (!test_endian_and_uchar()
         || !test_strfmon_and_catalogs()
         || !test_strings_signals_and_qsort_r()
         || !test_qsort_r_and_aligned_alloc()
-        || !test_realpath_core()) {
+        || !test_realpath_core()
+        || !test_net_dev_iface_parser()) {
         return 1;
     }
     return 0;

@@ -2957,12 +2957,20 @@ enum micros_application_client_error micros_application_container_setns(
     struct micros_application_pm_result *result
 )
 {
-    uint32_t ns_cap = (nstype == MICROS_CLONE_NEWNET)
-        ? MICROS_NET_NS_CAPACITY : MICROS_UTS_NS_CAPACITY;
+    uint32_t ns_cap = 0U;
 
-    if ((nstype != MICROS_CLONE_NEWNS && nstype != MICROS_CLONE_NEWUTS
-         && nstype != MICROS_CLONE_NEWPID && nstype != MICROS_CLONE_NEWNET)
-        || ns_id >= ns_cap) {
+    if (nstype == MICROS_CLONE_NEWNS) {
+        ns_cap = MICROS_MNT_NS_CAPACITY;
+    } else if (nstype == MICROS_CLONE_NEWUTS) {
+        ns_cap = MICROS_UTS_NS_CAPACITY;
+    } else if (nstype == MICROS_CLONE_NEWPID) {
+        ns_cap = MICROS_PID_NS_CAPACITY;
+    } else if (nstype == MICROS_CLONE_NEWNET) {
+        ns_cap = MICROS_NET_NS_CAPACITY;
+    } else {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    if (ns_id >= ns_cap) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return application_client_container_call(
@@ -3014,6 +3022,7 @@ enum micros_application_client_error micros_application_container_get_info(
         info_out->cgroup_id = (uint8_t)((w2 >> 24) & UINT64_C(0xff));
         info_out->pending_pid_ns = (uint8_t)((w2 >> 32) & UINT64_C(0xff));
         info_out->hostname_len = (uint8_t)((w2 >> 40) & UINT64_C(0xff));
+        info_out->net_ns = (uint8_t)((w2 >> 48) & UINT64_C(0xff));
     }
     return error;
 }

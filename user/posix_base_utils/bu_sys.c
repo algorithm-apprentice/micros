@@ -954,7 +954,9 @@ int bu_cmd_getconf(int argc, char **argv)
     if (i >= argc) return 1;
     const char *name = argv[i];
     const char *path = (i + 1 < argc) ? argv[i + 1] : NULL;
-    const char *norm = (name[0] == '_' && strncmp(name + 1, "POSIX", 5) == 0) ? (name + 1) : name;
+    const char *norm = (name[0] == '_'
+        && (strncmp(name + 1, "POSIX", 5) == 0 || strncmp(name + 1, "XOPEN", 5) == 0))
+        ? (name + 1) : name;
 
     if (path != NULL) {
         static const char pc_names[] =
@@ -1018,29 +1020,106 @@ int bu_cmd_getconf(int argc, char **argv)
         }
     }
     {
-        static const char sc_names[] =
-            "POSIX_VERSION\0PAGESIZE\0PAGE_SIZE\0CLK_TCK\0OPEN_MAX\0ARG_MAX\0"
-            "CHILD_MAX\0LINE_MAX\0NGROUPS_MAX\0POSIX_THREADS\0POSIX_TIMERS\0"
-            "POSIX_ASYNCHRONOUS_IO\0POSIX_THREAD_SAFE_FUNCTIONS\0"
-            "POSIX_MESSAGE_PASSING\0POSIX_REALTIME_SIGNALS\0POSIX_SEMAPHORES\0"
-            "POSIX_SHELL\0POSIX2_VERSION\0"
-#ifdef _SC_V8_LP64_OFF64
-            "POSIX_V8_LP64_OFF64\0POSIX_V8_LPBIG_OFFBIG\0"
-            "POSIX_V8_ILP32_OFF32\0POSIX_V8_ILP32_OFFBIG\0"
+        static const struct {
+            const char *name;
+            int id;
+        } sc_table[] = {
+            {"POSIX_VERSION", _SC_VERSION},
+            {"POSIX2_VERSION", _SC_2_VERSION},
+            {"PAGESIZE", _SC_PAGESIZE},
+            {"PAGE_SIZE", _SC_PAGESIZE},
+            {"CLK_TCK", _SC_CLK_TCK},
+            {"OPEN_MAX", _SC_OPEN_MAX},
+            {"ARG_MAX", _SC_ARG_MAX},
+            {"CHILD_MAX", _SC_CHILD_MAX},
+            {"LINE_MAX", _SC_LINE_MAX},
+            {"NGROUPS_MAX", _SC_NGROUPS_MAX},
+            {"HOST_NAME_MAX", _SC_HOST_NAME_MAX},
+            {"LOGIN_NAME_MAX", _SC_LOGIN_NAME_MAX},
+            {"TTY_NAME_MAX", _SC_TTY_NAME_MAX},
+#ifdef _SC_SYMLOOP_MAX
+            {"SYMLOOP_MAX", _SC_SYMLOOP_MAX},
 #endif
-        ;
-        static const uint16_t sc_ids[] = {
-            _SC_VERSION, _SC_PAGESIZE, _SC_PAGESIZE, _SC_CLK_TCK, _SC_OPEN_MAX, _SC_ARG_MAX,
-            _SC_CHILD_MAX, _SC_LINE_MAX, _SC_NGROUPS_MAX, _SC_THREADS, _SC_TIMERS,
-            _SC_ASYNCHRONOUS_IO, _SC_THREAD_SAFE_FUNCTIONS,
-            _SC_MESSAGE_PASSING, _SC_REALTIME_SIGNALS, _SC_SEMAPHORES,
-            _SC_SHELL, _SC_2_VERSION,
+#ifdef _SC_IOV_MAX
+            {"IOV_MAX", _SC_IOV_MAX},
+#endif
+            {"STREAM_MAX", _SC_STREAM_MAX},
+            {"TZNAME_MAX", _SC_TZNAME_MAX},
+            {"GETGR_R_SIZE_MAX", _SC_GETGR_R_SIZE_MAX},
+            {"GETPW_R_SIZE_MAX", _SC_GETPW_R_SIZE_MAX},
+            {"SEM_NSEMS_MAX", _SC_SEM_NSEMS_MAX},
+            {"SEM_VALUE_MAX", _SC_SEM_VALUE_MAX},
+            {"MQ_OPEN_MAX", _SC_MQ_OPEN_MAX},
+            {"MQ_PRIO_MAX", _SC_MQ_PRIO_MAX},
+            {"RTSIG_MAX", _SC_RTSIG_MAX},
+            {"SIGQUEUE_MAX", _SC_SIGQUEUE_MAX},
+            {"TIMER_MAX", _SC_TIMER_MAX},
+            {"DELAYTIMER_MAX", _SC_DELAYTIMER_MAX},
+            {"AIO_MAX", _SC_AIO_MAX},
+            {"AIO_LISTIO_MAX", _SC_AIO_LISTIO_MAX},
+            {"AIO_PRIO_DELTA_MAX", _SC_AIO_PRIO_DELTA_MAX},
+            {"PTHREAD_KEYS_MAX", _SC_THREAD_KEYS_MAX},
+            {"PTHREAD_STACK_MIN", _SC_THREAD_STACK_MIN},
+            {"PTHREAD_THREADS_MAX", _SC_THREAD_THREADS_MAX},
+            {"PTHREAD_DESTRUCTOR_ITERATIONS", _SC_THREAD_DESTRUCTOR_ITERATIONS},
+            {"POSIX_JOB_CONTROL", _SC_JOB_CONTROL},
+            {"POSIX_SAVED_IDS", _SC_SAVED_IDS},
+            {"POSIX_THREADS", _SC_THREADS},
+            {"POSIX_THREAD_ATTR_STACKADDR", _SC_THREAD_ATTR_STACKADDR},
+            {"POSIX_THREAD_ATTR_STACKSIZE", _SC_THREAD_ATTR_STACKSIZE},
+            {"POSIX_THREAD_PROCESS_SHARED", _SC_THREAD_PROCESS_SHARED},
+            {"POSIX_THREAD_SAFE_FUNCTIONS", _SC_THREAD_SAFE_FUNCTIONS},
+            {"POSIX_TIMERS", _SC_TIMERS},
+            {"POSIX_MONOTONIC_CLOCK", _SC_MONOTONIC_CLOCK},
+            {"POSIX_CLOCK_SELECTION", _SC_CLOCK_SELECTION},
+            {"POSIX_TIMEOUTS", _SC_TIMEOUTS},
+            {"POSIX_MAPPED_FILES", _SC_MAPPED_FILES},
+            {"POSIX_MEMORY_PROTECTION", _SC_MEMORY_PROTECTION},
+            {"POSIX_SHARED_MEMORY_OBJECTS", _SC_SHARED_MEMORY_OBJECTS},
+            {"POSIX_SEMAPHORES", _SC_SEMAPHORES},
+            {"POSIX_MESSAGE_PASSING", _SC_MESSAGE_PASSING},
+            {"POSIX_FSYNC", _SC_FSYNC},
+            {"POSIX_BARRIERS", _SC_BARRIERS},
+            {"POSIX_SPIN_LOCKS", _SC_SPIN_LOCKS},
+            {"POSIX_READER_WRITER_LOCKS", _SC_READER_WRITER_LOCKS},
+            {"POSIX_REGEXP", _SC_REGEXP},
+            {"POSIX_SHELL", _SC_SHELL},
+            {"POSIX_REALTIME_SIGNALS", _SC_REALTIME_SIGNALS},
+            {"POSIX_ASYNCHRONOUS_IO", _SC_ASYNCHRONOUS_IO},
+            {"POSIX_CPUTIME", _SC_CPUTIME},
+            {"POSIX_THREAD_CPUTIME", _SC_THREAD_CPUTIME},
+            {"POSIX_SYNCHRONIZED_IO", _SC_SYNCHRONIZED_IO},
+            {"POSIX_SPAWN", _SC_SPAWN},
+            {"POSIX_MEMLOCK", _SC_MEMLOCK},
+            {"POSIX_MEMLOCK_RANGE", _SC_MEMLOCK_RANGE},
+            {"POSIX_PRIORITIZED_IO", _SC_PRIORITIZED_IO},
+            {"POSIX_RAW_SOCKETS", _SC_RAW_SOCKETS},
+            {"POSIX_IPV6", _SC_IPV6},
+            {"POSIX_TYPED_MEMORY_OBJECTS", _SC_TYPED_MEMORY_OBJECTS},
+            {"XOPEN_VERSION", _SC_XOPEN_VERSION},
+            {"XOPEN_UNIX", _SC_XOPEN_UNIX},
+            {"XOPEN_CRYPT", _SC_XOPEN_CRYPT},
+            {"XOPEN_SHM", _SC_XOPEN_SHM},
+#ifdef _SC_NPROCESSORS_ONLN
+            {"NPROCESSORS_ONLN", _SC_NPROCESSORS_ONLN},
+#endif
+#ifdef _SC_NPROCESSORS_CONF
+            {"NPROCESSORS_CONF", _SC_NPROCESSORS_CONF},
+#endif
 #ifdef _SC_V8_LP64_OFF64
-            _SC_V8_LP64_OFF64, _SC_V8_LPBIG_OFFBIG,
-            _SC_V8_ILP32_OFF32, _SC_V8_ILP32_OFFBIG,
+            {"POSIX_V8_LP64_OFF64", _SC_V8_LP64_OFF64},
+            {"POSIX_V8_LPBIG_OFFBIG", _SC_V8_LPBIG_OFFBIG},
+            {"POSIX_V8_ILP32_OFF32", _SC_V8_ILP32_OFF32},
+            {"POSIX_V8_ILP32_OFFBIG", _SC_V8_ILP32_OFFBIG},
 #endif
         };
-        int sid = getconf_lookup(sc_names, sc_ids, sizeof(sc_ids) / sizeof(sc_ids[0]), norm);
+        int sid = -1;
+        for (size_t si = 0U; si < sizeof(sc_table) / sizeof(sc_table[0]); ++si) {
+            if (strcmp(norm, sc_table[si].name) == 0) {
+                sid = sc_table[si].id;
+                break;
+            }
+        }
         if (sid >= 0) {
             errno = 0;
             long v = sysconf(sid);

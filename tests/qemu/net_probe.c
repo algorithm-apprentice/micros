@@ -74,14 +74,17 @@ static int test_net_if(void)
 
     CHECK(if_nametoindex("lo") == 1U, 10);
     CHECK(if_nametoindex("eth0") == 2U, 11);
-    CHECK(if_nametoindex("eth9") == 0U, 12);
-    CHECK(if_indextoname(1U, ifname) == ifname && strcmp(ifname, "lo") == 0, 13);
-    CHECK(if_indextoname(2U, ifname) == ifname && strcmp(ifname, "eth0") == 0, 14);
+    CHECK(if_nametoindex("wg0") == 3U, 12);
+    CHECK(if_nametoindex("eth9") == 0U, 13);
+    CHECK(if_indextoname(1U, ifname) == ifname && strcmp(ifname, "lo") == 0, 14);
+    CHECK(if_indextoname(2U, ifname) == ifname && strcmp(ifname, "eth0") == 0, 15);
+    CHECK(if_indextoname(3U, ifname) == ifname && strcmp(ifname, "wg0") == 0, 16);
     list = if_nameindex();
-    CHECK(list != NULL, 15);
-    CHECK(list[0].if_index == 1U && strcmp(list[0].if_name, "lo") == 0, 16);
-    CHECK(list[1].if_index == 2U && strcmp(list[1].if_name, "eth0") == 0, 17);
-    CHECK(list[2].if_index == 0U && list[2].if_name == NULL, 18);
+    CHECK(list != NULL, 17);
+    CHECK(list[0].if_index == 1U && strcmp(list[0].if_name, "lo") == 0, 18);
+    CHECK(list[1].if_index == 2U && strcmp(list[1].if_name, "eth0") == 0, 19);
+    CHECK(list[2].if_index == 3U && strcmp(list[2].if_name, "wg0") == 0, 20);
+    CHECK(list[3].if_index == 0U && list[3].if_name == NULL, 21);
     if_freenameindex(list);
     return 0;
 }

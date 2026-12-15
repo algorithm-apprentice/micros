@@ -136,8 +136,20 @@ int setns(int ns_id, int nstype)
 {
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
+    int ns_cap = 0;
 
-    if (ns_id < 0 || ns_id >= MICROS_UTS_NS_CAPACITY) {
+    if (nstype == CLONE_NEWNS) {
+        ns_cap = (int)MICROS_MNT_NS_CAPACITY;
+    } else if (nstype == CLONE_NEWUTS) {
+        ns_cap = (int)MICROS_UTS_NS_CAPACITY;
+    } else if (nstype == CLONE_NEWPID) {
+        ns_cap = (int)MICROS_PID_NS_CAPACITY;
+    } else if (nstype == CLONE_NEWNET) {
+        ns_cap = (int)MICROS_NET_NS_CAPACITY;
+    } else {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (ns_id < 0 || ns_id >= ns_cap) {
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_container_setns((uint32_t)nstype, (uint32_t)ns_id, &res);
