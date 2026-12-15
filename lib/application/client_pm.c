@@ -2338,7 +2338,8 @@ enum micros_application_client_error micros_application_shutdown(
     return application_client_pm_job_call(&message, result);
 }
 
-enum micros_application_client_error micros_application_load_info(
+static enum micros_application_client_error application_client_load_info_flags(
+    uint32_t flags,
     struct micros_load_info *info_out,
     struct micros_application_pm_result *result
 )
@@ -2372,6 +2373,7 @@ enum micros_application_client_error micros_application_load_info(
     application_client_clear(&message, sizeof(message));
     message.type = MICROS_PM_MESSAGE_LOAD_INFO;
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], flags);
     application_client_write_u32(&message.payload[8], grant);
     application_client_write_u32(&message.payload[12], MICROS_LOAD_INFO_SIZE);
     error = application_client_pm_call(&message);
@@ -2402,6 +2404,24 @@ enum micros_application_client_error micros_application_load_info(
     }
     *result = candidate;
     return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_load_info(
+    struct micros_load_info *info_out,
+    struct micros_application_pm_result *result
+)
+{
+    return application_client_load_info_flags(0U, info_out, result);
+}
+
+enum micros_application_client_error micros_application_sysconf_info(
+    struct micros_load_info *info_out,
+    struct micros_application_pm_result *result
+)
+{
+    return application_client_load_info_flags(
+        MICROS_PM_LOAD_INFO_FLAG_SYSCONF, info_out, result
+    );
 }
 
 static enum micros_application_client_error application_client_priority_call(

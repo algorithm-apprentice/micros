@@ -147,9 +147,14 @@ syscalls and zero new service-graph edges.
     and `MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS` (bit 1).
   - `PM` populates those bits dynamically in `MICROS_PM_MESSAGE_LOAD_INFO`
     based on live `NET` service presence (`bindings.net != 0` and, when
-    `RS`-supervised, the `"net"` core-service slot is `active`).
+    `RS`-supervised, the `"net"` core-service slot is `active`). Adding
+    `MICROS_PM_LOAD_INFO_FLAG_SYSCONF` (`0x1`) permits `pledge("stdio")`
+    callers to query only static/capability metadata (`version`, `size`,
+    `fixed_scale`, `history_capacity`, `online_harts`, `runtime_features`)
+    with all dynamic system telemetry zeroed, while full load telemetry
+    (`flags == 0`) continues to require `MICROS_PLEDGE_VMINFO`.
   - `lib/posix/posix_sysconf.c` implements `_SC_IPV6` and `_SC_RAW_SOCKETS`
-    via `psc_runtime_net_option()` (calling `micros_application_load_info()`):
+    via `psc_runtime_net_option()` (calling `micros_application_sysconf_info()`):
     returns `_POSIX_VERSION` (`202405L`) when `NET` is live, returns `-1`
     without modifying `errno` on 6-service loopback-only images or after
     terminal `NET` failure, works for unprivileged users, and stays allowed

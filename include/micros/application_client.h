@@ -991,6 +991,11 @@ enum micros_application_client_error micros_application_load_info(
     struct micros_application_pm_result *result
 );
 
+enum micros_application_client_error micros_application_sysconf_info(
+    struct micros_load_info *info_out,
+    struct micros_application_pm_result *result
+);
+
 struct micros_application_service_status {
     uint64_t pid;
     micros_endpoint_t endpoint;

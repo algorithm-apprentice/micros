@@ -297,6 +297,7 @@ static micros_runtime_result_t mock_pm_query_load(
     info_out->current_runnable = 2;
     info_out->sample_count = 7;
     info_out->avg_1m = 65536;
+    info_out->online_harts = 4;
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -393,6 +394,28 @@ static bool test_load_info_and_system_process_list(void)
         copied_load.runtime_features
             == (MICROS_RUNTIME_FEATURE_NET_IPV6 | MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS)
     );
+
+    /* 3b. MICROS_PM_LOAD_INFO_FLAG_SYSCONF returns static/capability metadata only and zeros telemetry. */
+    pm_test_write_u32_le(&request.payload[4], MICROS_PM_LOAD_INFO_FLAG_SYSCONF);
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    EXPECT_TRUE(
+        pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
+            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+    );
+    memcpy(&copied_load, snapshot.page, sizeof(copied_load));
+    EXPECT_TRUE(
+        copied_load.version == MICROS_LOAD_INFO_VERSION
+        && copied_load.size == MICROS_LOAD_INFO_SIZE
+        && copied_load.online_harts == 4U
+        && copied_load.runtime_features
+            == (MICROS_RUNTIME_FEATURE_NET_IPV6 | MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS)
+        && copied_load.current_runnable == 0U
+        && copied_load.sample_count == 0U
+        && copied_load.avg_1m == 0U
+    );
+    pm_test_write_u32_le(&request.payload[4], 0U);
 
     context.coordinator.supervised[0].in_use = true;
     context.coordinator.supervised[0].is_core_service = true;

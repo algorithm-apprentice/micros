@@ -257,10 +257,21 @@ pm_service_serve_load_info(
         if (backend->query_load == NULL) {
             result = MICROS_PM_RESULT_STATE;
         } else {
-            status = backend->query_load(backend_context, &info);
+            struct micros_load_info full_info;
+
+            pm_common_zero_bytes(&full_info, sizeof(full_info));
+            status = backend->query_load(backend_context, &full_info);
             if (status != MICROS_SYSCALL_ABI_OK) {
                 result = MICROS_PM_RESULT_STATE;
+            } else if ((decoded.flags & MICROS_PM_LOAD_INFO_FLAG_SYSCONF) != 0U) {
+                info.version = full_info.version;
+                info.size = full_info.size;
+                info.fixed_scale = full_info.fixed_scale;
+                info.history_capacity = full_info.history_capacity;
+                info.online_harts = full_info.online_harts;
+                info.runtime_features = pm_runtime_feature_flags(context);
             } else {
+                info = full_info;
                 info.runtime_features = pm_runtime_feature_flags(context);
             }
         }

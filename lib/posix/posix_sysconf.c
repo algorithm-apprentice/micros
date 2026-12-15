@@ -336,7 +336,7 @@ static long psc_runtime_net_option(uint64_t feature_bit)
     long result = -1;
 
     if (
-        micros_application_load_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+        micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
         && pm_res.result == MICROS_PM_RESULT_OK
         && (li.runtime_features & feature_bit) != 0U
     ) {
@@ -383,7 +383,7 @@ long sysconf(int name)
         struct micros_application_pm_result pm_res;
 
         if (
-            micros_application_load_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+            micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
             && pm_res.result == MICROS_PM_RESULT_OK
             && li.online_harts > 0U
         ) {
