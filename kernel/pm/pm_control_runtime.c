@@ -421,9 +421,12 @@ enum micros_syscall_abi_result micros_pm_control_runtime_timer_arm(
     if (now_counter >= target_counter) {
         struct micros_ipc_kernel_notification_plan plan;
 
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
         pm_timer_armed = false;
         pm_timer_deadline_counter = 0;
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
         if (
             micros_ipc_prepare_kernel_notification(
                 registry, objects, control_state.endpoint,
@@ -432,6 +435,7 @@ enum micros_syscall_abi_result micros_pm_control_runtime_timer_arm(
         ) {
             micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
         }
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return MICROS_SYSCALL_ABI_OK;
     }
@@ -460,14 +464,20 @@ void micros_pm_control_runtime_check_timer(uint64_t now_counter)
     if (objects == NULL || registry == NULL) {
         return;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    if (
-        micros_ipc_prepare_kernel_notification(
-            registry, objects, control_state.endpoint,
-            MICROS_KERNEL_EVENT_PM_TIMER, &plan
-        ) == MICROS_IPC_OK
-    ) {
-        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry, objects, control_state.endpoint,
+                MICROS_KERNEL_EVENT_PM_TIMER, &plan
+            ) == MICROS_IPC_OK
+        ) {
+            micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+        }
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }

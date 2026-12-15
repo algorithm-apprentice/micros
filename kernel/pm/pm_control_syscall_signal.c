@@ -101,31 +101,40 @@ static enum micros_syscall_return handle_signal_stage(
     if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
-    error = micros_pm_control_signal_stage_preflight(
-        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
-        request->endpoint, &delivery, &plan
-    );
-    if (error == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        error = micros_pm_control_signal_stage_preflight(
+            runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+            request->endpoint, &delivery, &plan
+        );
+        if (error == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
         }
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
-    }
-    if (error == MICROS_PM_CONTROL_ERROR_STATE) {
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+        if (error == MICROS_PM_CONTROL_ERROR_STATE) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
         }
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
-    }
-    if (error != MICROS_PM_CONTROL_OK) {
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+        if (error != MICROS_PM_CONTROL_OK) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+            micros_pm_control_syscall_fail(runtime);
         }
-        micros_pm_control_syscall_fail(runtime);
+        micros_smp_rq_lock_mask(rq_mask);
+        micros_pm_control_signal_stage_commit_prevalidated(runtime->objects, runtime->handoff, &plan);
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_pm_control_signal_stage_commit_prevalidated(runtime->objects, runtime->handoff, &plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     (void)micros_thread_control_cancel_futex_for_signal(
         runtime->objects, plan.thread, runtime->hart
     );
@@ -157,25 +166,33 @@ static enum micros_syscall_return handle_signal_stop(
     if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
-    error = micros_pm_control_signal_stop_preflight(
-        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
-        request->endpoint, request->signal_stop != 0, &plan
-    );
-    if (error == MICROS_PM_CONTROL_ERROR_STATE) {
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        error = micros_pm_control_signal_stop_preflight(
+            runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+            request->endpoint, request->signal_stop != 0, &plan
+        );
+        if (error == MICROS_PM_CONTROL_ERROR_STATE) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
         }
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
-    }
-    if (error != MICROS_PM_CONTROL_OK) {
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+        if (error != MICROS_PM_CONTROL_OK) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+            micros_pm_control_syscall_fail(runtime);
         }
-        micros_pm_control_syscall_fail(runtime);
+        micros_smp_rq_lock_mask(rq_mask);
+        micros_pm_control_signal_stop_commit_prevalidated(runtime->objects, &plan);
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_pm_control_signal_stop_commit_prevalidated(runtime->objects, &plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
         micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
@@ -215,28 +232,38 @@ static enum micros_syscall_return handle_signal_return(
     if (read_result != MICROS_SYSCALL_ABI_OK) {
         return micros_pm_control_syscall_return_result(runtime, read_result);
     }
-    error = micros_pm_control_signal_return_preflight(
-        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
-        request->endpoint, &frame, &plan
-    );
-    if (error == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        error = micros_pm_control_signal_return_preflight(
+            runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+            request->endpoint, &frame, &plan
+        );
+        if (error == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        }
+        if (error == MICROS_PM_CONTROL_ERROR_STATE) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        }
+        if (error != MICROS_PM_CONTROL_OK) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_pm_control_syscall_fail(runtime);
+        }
+        if (
+            micros_user_execution_validate_context(plan.thread, &plan.restored_context)
+                != MICROS_USER_EXECUTION_OK
+        ) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        }
+        micros_smp_rq_lock_mask(rq_mask);
+        micros_pm_control_signal_return_commit_prevalidated(runtime->objects, &plan);
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     }
-    if (error == MICROS_PM_CONTROL_ERROR_STATE) {
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
-    }
-    if (error != MICROS_PM_CONTROL_OK) {
-        micros_pm_control_syscall_fail(runtime);
-    }
-    if (
-        micros_user_execution_validate_context(plan.thread, &plan.restored_context)
-            != MICROS_USER_EXECUTION_OK
-    ) {
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
-    }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_pm_control_signal_return_commit_prevalidated(runtime->objects, &plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_output_commit_prevalidated(&output, &plan.result);
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
@@ -386,56 +413,73 @@ static enum micros_syscall_return handle_kill_begin(
             }
         }
     }
-    control_error = micros_pm_control_kill_begin_preflight(
-        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
-        request->endpoint, &begin
-    );
-    if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
-        const struct micros_endpoint_record *endpoint;
-
-        if (
-            micros_endpoint_resolve_active(
-                runtime->registry, runtime->objects, request->endpoint, &endpoint
-            ) == MICROS_ENDPOINT_OK
-            && endpoint->owner.slot < MICROS_PROCESS_CAPACITY
-            && runtime->handoff->faults[endpoint->owner.slot].endpoint == request->endpoint
-            && (runtime->handoff->faults[endpoint->owner.slot].state
-                    == MICROS_VM_FAULT_STATE_PENDING
-                || runtime->handoff->faults[endpoint->owner.slot].state
-                    == MICROS_VM_FAULT_STATE_CLAIMED)
-        ) {
-            runtime->handoff->faults[endpoint->owner.slot].flags |=
-                MICROS_VM_FAULT_FLAG_KILL_PENDING;
-        }
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
-        }
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
-    }
-    if (control_error != MICROS_PM_CONTROL_OK) {
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
-        }
-        micros_pm_control_syscall_fail(runtime);
-    }
-    if (
-        micros_pm_control_runtime_validate_active_mapping(
-            runtime->objects, runtime->ownership, runtime->handoff, begin.process
-        ) != MICROS_PM_CONTROL_OK
-    ) {
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
-        }
-        micros_pm_control_syscall_fail(runtime);
-    }
-    (void)micros_thread_control_cancel_futex_for_signal(
-        runtime->objects, begin.thread, runtime->hart
-    );
     {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
         bool close_ok;
 
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        control_error = micros_pm_control_kill_begin_preflight(
+            runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+            request->endpoint, &begin
+        );
+        if (
+            control_error == MICROS_PM_CONTROL_OK
+            && begin.thread.slot < MICROS_THREAD_CAPACITY
+            && (runtime->objects->threads[begin.thread.slot].runtime_flags
+                & MICROS_THREAD_RTS_FUTEX) != 0U
+        ) {
+            /* Cancel futex waiter outside IPC(3) so FUTEX(3) and IPC(3) never nest. */
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            (void)micros_thread_control_cancel_futex_for_signal(
+                runtime->objects, begin.thread, runtime->hart
+            );
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+            control_error = micros_pm_control_kill_begin_preflight(
+                runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+                request->endpoint, &begin
+            );
+        }
+        if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+            const struct micros_endpoint_record *endpoint;
+
+            if (
+                micros_endpoint_resolve_active(
+                    runtime->registry, runtime->objects, request->endpoint, &endpoint
+                ) == MICROS_ENDPOINT_OK
+                && endpoint->owner.slot < MICROS_PROCESS_CAPACITY
+                && runtime->handoff->faults[endpoint->owner.slot].endpoint == request->endpoint
+                && (runtime->handoff->faults[endpoint->owner.slot].state
+                        == MICROS_VM_FAULT_STATE_PENDING
+                    || runtime->handoff->faults[endpoint->owner.slot].state
+                        == MICROS_VM_FAULT_STATE_CLAIMED)
+            ) {
+                runtime->handoff->faults[endpoint->owner.slot].flags |=
+                    MICROS_VM_FAULT_FLAG_KILL_PENDING;
+            }
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        }
+        if (
+            control_error != MICROS_PM_CONTROL_OK
+            || micros_pm_control_runtime_validate_active_mapping(
+                runtime->objects, runtime->ownership, runtime->handoff, begin.process
+            ) != MICROS_PM_CONTROL_OK
+        ) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+            micros_pm_control_syscall_fail(runtime);
+        }
+        micros_smp_rq_lock_mask(rq_mask);
         micros_pm_control_kill_begin_commit_prevalidated(
             runtime->state, runtime->objects, runtime->registry, runtime->handoff, &begin
         );
@@ -444,6 +488,7 @@ static enum micros_syscall_return handle_kill_begin(
             && micros_ipc_filter_runtime_close_endpoint(request->endpoint)
             && micros_grant_ext_runtime_close_endpoint(request->endpoint)
         );
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         if (qres == MICROS_SMP_QUIESCE_ACTIVE) {

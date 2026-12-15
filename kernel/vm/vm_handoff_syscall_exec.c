@@ -1,4 +1,5 @@
 #include "kernel/vm/vm_handoff_syscall_internal.h"
+#include "kernel/smp/smp_runtime.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -160,9 +161,11 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exec_swap(
     }
 
     micros_user_address_space_commit_vm_exec_swap_prevalidated(&plans.address_plan);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(&plans.release_plan);
     micros_frame_ownership_runtime_vm_rebind_process_commit_prevalidated(&plans.rebind_plan);
     micros_vm_exec_swap_commit_prevalidated(state, &plans.action);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     micros_pm_control_exec_mark_swapped_prevalidated(pm, plans.action.final_load_token);
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
         &plans.output_plan, &plans.action.result

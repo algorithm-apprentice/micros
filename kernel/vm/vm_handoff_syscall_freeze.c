@@ -1,4 +1,5 @@
 #include "kernel/vm/vm_handoff_syscall_internal.h"
+#include "kernel/smp/smp_runtime.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -206,13 +207,17 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_freeze(
     micros_user_address_space_construct_vm_freeze_prevalidated(
         &plans.address
     );
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_vm_freeze_commit_prevalidated(
         &plans.ownership
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     micros_user_address_space_install_vm_freeze_prevalidated(
         &plans.address
     );
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_vm_load_freeze_commit_prevalidated(state, &plans.state);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
         &plans.output,
         &plans.state.result

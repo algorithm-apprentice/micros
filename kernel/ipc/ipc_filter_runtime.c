@@ -67,9 +67,15 @@ void micros_ipc_filter_runtime_check_alarms(uint64_t now_counter)
     if (registry == NULL || objects == NULL) {
         return;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    (void)micros_ipc_filter_check_alarms(
-        &authoritative_filter_registry, registry, objects, now_counter
-    );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        (void)micros_ipc_filter_check_alarms(
+            &authoritative_filter_registry, registry, objects, now_counter
+        );
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    }
 }

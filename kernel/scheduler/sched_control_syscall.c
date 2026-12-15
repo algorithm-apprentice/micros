@@ -167,6 +167,8 @@ void micros_sched_control_check_thread_quantum(
     if (registry == NULL) {
         return;
     }
+    uint64_t rq_mask = micros_smp_online_slot_mask();
+
     if (
         !micros_sched_control_prepare_thread_quantum(
             &sched_control_state,
@@ -174,6 +176,7 @@ void micros_sched_control_check_thread_quantum(
             thread_handle
         )
     ) {
+        micros_smp_rq_lock_mask(rq_mask);
         (void)micros_sched_control_detach(
             &sched_control_state,
             objects,
@@ -181,9 +184,11 @@ void micros_sched_control_check_thread_quantum(
             sched_control_state.sched_process,
             true
         );
+        micros_smp_rq_unlock_mask(rq_mask);
         return;
     }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_rq_lock_mask(rq_mask);
     ipc_error = micros_ipc_prepare_kernel_notification(
         registry,
         objects,
@@ -192,8 +197,10 @@ void micros_sched_control_check_thread_quantum(
         &plan
     );
     if (ipc_error != MICROS_IPC_OK) {
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         /* Failure agreement: SCHED is unreachable; restore kernel round-robin */
+        micros_smp_rq_lock_mask(rq_mask);
         (void)micros_sched_control_detach(
             &sched_control_state,
             objects,
@@ -201,6 +208,7 @@ void micros_sched_control_check_thread_quantum(
             sched_control_state.sched_process,
             true
         );
+        micros_smp_rq_unlock_mask(rq_mask);
         return;
     }
     result = micros_sched_control_on_thread_quantum(
@@ -210,7 +218,9 @@ void micros_sched_control_check_thread_quantum(
         &should_notify
     );
     if (result != MICROS_SYSCALL_ABI_OK) {
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
         (void)micros_sched_control_detach(
             &sched_control_state,
             objects,
@@ -218,6 +228,7 @@ void micros_sched_control_check_thread_quantum(
             sched_control_state.sched_process,
             true
         );
+        micros_smp_rq_unlock_mask(rq_mask);
         return;
     }
     micros_ipc_commit_kernel_notification_prevalidated(
@@ -225,6 +236,7 @@ void micros_sched_control_check_thread_quantum(
         objects,
         &plan
     );
+    micros_smp_rq_unlock_mask(rq_mask);
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }
 
@@ -234,6 +246,7 @@ void micros_sched_control_runtime_timer_tick(void)
     struct micros_endpoint_registry *registry;
     struct micros_ipc_kernel_notification_plan plan;
     bool should_balance = false;
+    uint64_t rq_mask;
 
     if (!sched_control_state.attached) {
         return;
@@ -247,7 +260,9 @@ void micros_sched_control_runtime_timer_tick(void)
     if (objects == NULL || registry == NULL) {
         return;
     }
+    rq_mask = micros_smp_online_slot_mask();
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_rq_lock_mask(rq_mask);
     if (
         micros_ipc_prepare_kernel_notification(
             registry,
@@ -257,7 +272,9 @@ void micros_sched_control_runtime_timer_tick(void)
             &plan
         ) != MICROS_IPC_OK
     ) {
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
         (void)micros_sched_control_detach(
             &sched_control_state,
             objects,
@@ -265,6 +282,7 @@ void micros_sched_control_runtime_timer_tick(void)
             sched_control_state.sched_process,
             true
         );
+        micros_smp_rq_unlock_mask(rq_mask);
         return;
     }
     micros_ipc_commit_kernel_notification_prevalidated(
@@ -272,6 +290,7 @@ void micros_sched_control_runtime_timer_tick(void)
         objects,
         &plan
     );
+    micros_smp_rq_unlock_mask(rq_mask);
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }
 
@@ -361,16 +380,22 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
                 break;
             }
         }
-        result = micros_sched_control_set_policy(
-            &sched_control_state,
-            objects,
-            registry,
-            context->process,
-            request.target_endpoint,
-            request.priority,
-            request.quantum_counter_ticks,
-            request.flags
-        );
+        {
+            uint64_t rq_mask = micros_smp_online_slot_mask();
+
+            micros_smp_rq_lock_mask(rq_mask);
+            result = micros_sched_control_set_policy(
+                &sched_control_state,
+                objects,
+                registry,
+                context->process,
+                request.target_endpoint,
+                request.priority,
+                request.quantum_counter_ticks,
+                request.flags
+            );
+            micros_smp_rq_unlock_mask(rq_mask);
+        }
         if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
             micros_smp_unquiesce_set(objects, &qset, hart);
         }
@@ -404,7 +429,10 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         }
         break;
     }
-    case MICROS_SCHED_CONTROL_DETACH:
+    case MICROS_SCHED_CONTROL_DETACH: {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_rq_lock_mask(rq_mask);
         result = micros_sched_control_detach(
             &sched_control_state,
             objects,
@@ -412,10 +440,12 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             context->process,
             false
         );
+        micros_smp_rq_unlock_mask(rq_mask);
         if (result == MICROS_SYSCALL_ABI_OK) {
             pending_user_timer_tick = false;
         }
         break;
+    }
     case MICROS_SCHED_CONTROL_QUERY_LOAD: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();

@@ -269,16 +269,23 @@ void micros_diagnostic_notify_pending(struct micros_hart *hart, struct micros_tr
     ) {
         panic_control(hart, frame);
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    if (
-        micros_ipc_prepare_kernel_notification(
-            registry, objects, state->endpoint, MICROS_KERNEL_EVENT_DIAGNOSTIC, &plan
-        ) != MICROS_IPC_OK
-    ) {
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry, objects, state->endpoint, MICROS_KERNEL_EVENT_DIAGNOSTIC, &plan
+            ) != MICROS_IPC_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            panic_control(hart, frame);
+        }
+        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        panic_control(hart, frame);
     }
-    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     micros_diagnostic_notification_committed();
 }

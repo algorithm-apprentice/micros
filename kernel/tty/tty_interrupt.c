@@ -110,25 +110,32 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch_claimed(
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     micros_tty_service_test_record_claim(hart, frame);
 #endif
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    if (
-        micros_ipc_prepare_kernel_notification(
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry,
+                objects,
+                state->endpoint,
+                MICROS_KERNEL_EVENT_TTY_IRQ,
+                &notification
+            ) != MICROS_IPC_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            fail_tty_interrupt(hart, frame, state);
+        }
+        micros_ipc_commit_kernel_notification_prevalidated(
             registry,
             objects,
-            state->endpoint,
-            MICROS_KERNEL_EVENT_TTY_IRQ,
             &notification
-        ) != MICROS_IPC_OK
-    ) {
+        );
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        fail_tty_interrupt(hart, frame, state);
     }
-    micros_ipc_commit_kernel_notification_prevalidated(
-        registry,
-        objects,
-        &notification
-    );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (
         !micros_plic_validate(MICROS_PLIC_ENABLED)
         || state->handoff.initialization_magic != claimed_handoff.initialization_magic

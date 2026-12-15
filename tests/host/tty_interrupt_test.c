@@ -410,6 +410,33 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
       : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
 }
 
+#include "kernel/smp/smp_runtime.h"
+
+uint64_t micros_smp_online_slot_mask(void)
+{
+    return UINT64_C(1);
+}
+
+void micros_smp_domain_lock_acquire(uint32_t domain)
+{
+    (void)domain;
+}
+
+void micros_smp_domain_lock_release(uint32_t domain)
+{
+    (void)domain;
+}
+
+void micros_smp_rq_lock_mask(uint64_t slot_mask)
+{
+    (void)slot_mask;
+}
+
+void micros_smp_rq_unlock_mask(uint64_t slot_mask)
+{
+    (void)slot_mask;
+}
+
 _Noreturn void micros_trap_panic_entry(
     uintptr_t hart_id,
     const char *reason,

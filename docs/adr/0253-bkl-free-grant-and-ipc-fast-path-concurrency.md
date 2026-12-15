@@ -50,10 +50,14 @@ serializing multi-hart service traffic.
      re-verifying caller state, resolving grant authority, translating both
      Sv39 spans via lock-free `micros_user_address_space_translate()`, and
      completing the `<= 4 KiB` copy linearly without acquiring `KERNEL`.
-   - Synchronize every BKL-side grant/endpoint mutation and reader:
-     `grant_copy.c` (`MM -> GRANT` for non-TTY spans), `vm_dynamic_syscall.c`
-     `target_page_is_reclaim_pinned()` (`GRANT`), and `pm_control` endpoint
-     publication/teardown + grant cancellation (`GRANT -> IPC`).
+   - Synchronize every BKL-side grant/endpoint/MM mutation and reader:
+     `grant_copy.c` (`KERNEL -> GRANT` on BKL copy, `MM -> GRANT` on BKL-free
+     copy/validate), `vm_handoff_syscall_{release,exec,freeze,fork}.c` (`MM`
+     around frame-ownership + VM commits), `vm_dynamic_syscall.c` reclaim aging
+     and eviction (`MM -> GRANT -> IPC` atomically across
+     `target_page_is_reclaim_pinned_locked()` and leaf PTE clear, releasing
+     `IPC` and `GRANT` before TLB shootdown), and `pm_control` endpoint
+     preflight/publication/teardown + grant cancellation (`GRANT -> IPC -> RQ`).
 
 3. **BKL-Free Fast-Path `IPC` (`kernel/ipc/ipc_fast_path.c`, `micros_ipc_try_bkl_free_ecall`)**:
    - Active strictly post-seal under SMP for non-blocking / immediately
@@ -76,13 +80,19 @@ serializing multi-hart service traffic.
    - Falls back cleanly to the BKL path for blocking waits, `CALL`,
      `REPLY_RECEIVE`, traced/signaled/quiesced callers, pending alarms, or
      same-hart wakes of a strictly higher-priority thread (preserving exact
-     priority preemption).
-   - Synchronize every BKL-side IPC/endpoint/filter/async mutation (`ipc_syscall.c`,
-     `ipc_async_syscall.c`, `ipc_filter_syscall.c`, `ipc_filter_runtime.c`,
-     `pm_control_syscall_*.c`, and all post-seal kernel-notification injections
-     in `irq_runtime.c`, `tty_interrupt.c`, `pm_control_runtime.c`,
-     `sched_control_syscall.c`, `vm_dynamic_syscall.c`, and
-     `diagnostic_control.c`) under `MICROS_LOCK_DOMAIN_IPC` (rank 3).
+     priority preemption), and re-validates `target->scheduler_hart`, quiesce
+     state (packed atomic 64-bit `(generation, refcount)` with release/acquire
+     ordering), and `target_hart->accounting_owner` after acquiring
+     `RQ[target]`.
+   - Synchronize every BKL-side IPC/endpoint/filter/async/thread/runqueue
+     mutation (`ipc_syscall.c`, `ipc_async_syscall.c`, `ipc_filter_syscall.c`,
+     `ipc_filter_runtime.c`, `thread_control_syscall.c`, `scheduler_completion.c`,
+     `scheduler_{interrupt,return,idle,context}.c`, `sched_control_syscall.c`,
+     `pm_control_syscall_*.c`, single-victim locked `micros_smp_try_steal_for_hart`,
+     and all post-seal kernel-notification injections in `irq_runtime.c`,
+     `tty_interrupt.c`, `pm_control_runtime.c`, `vm_dynamic_syscall.c`, and
+     `diagnostic_control.c`) under `MICROS_LOCK_DOMAIN_IPC` (rank 3) and
+     ascending per-hart `RQ[0..7]` locks (rank 4).
 
 ## Consequences
 

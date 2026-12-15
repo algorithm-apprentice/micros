@@ -190,40 +190,52 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
             break;
         }
         copy_from_spans((uint8_t *)entries, spans, span_count);
-        if (micros_user_execution_store_context(
-                context->current, (const struct micros_user_context *)frame
-            ) != MICROS_USER_EXECUTION_OK
-            || micros_scheduler_begin_current_ipc(objects, context->hart, &guard)
-                != MICROS_KERNEL_OBJECT_OK) {
-            MICROS_TRAP_PANIC(
-                hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-begin", frame
-            );
-        }
-        ipc_err = micros_ipc_senda_batch(
-            registry, async_reg, objects, context->current, entries, count, &accepted
-        );
-        if (ipc_err != MICROS_IPC_OK) {
-            if (micros_scheduler_rollback_current_ipc(objects, &guard)
+        {
+            uint64_t rq_mask = micros_smp_online_slot_mask();
+
+            micros_smp_rq_lock_mask(rq_mask);
+            if (micros_user_execution_store_context(
+                    context->current, (const struct micros_user_context *)frame
+                ) != MICROS_USER_EXECUTION_OK
+                || micros_scheduler_begin_current_ipc(objects, context->hart, &guard)
                     != MICROS_KERNEL_OBJECT_OK) {
+                micros_smp_rq_unlock_mask(rq_mask);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
                 MICROS_TRAP_PANIC(
-                    hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-rollback", frame
+                    hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-begin", frame
                 );
             }
-            frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
-            break;
-        }
-        copy_to_spans(spans, span_count, (const uint8_t *)entries);
-        frame->a0 = (uint64_t)accepted;
-        objects->threads[context->current.slot].user_context.a0 = (uint64_t)accepted;
-        if (micros_scheduler_commit_ipc_wake(
-                objects, context->current, MICROS_THREAD_RTS_INACTIVE
-            ) != MICROS_KERNEL_OBJECT_OK
-            || micros_scheduler_commit_current_ipc(objects, &guard)
-                != MICROS_KERNEL_OBJECT_OK) {
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            MICROS_TRAP_PANIC(
-                hart == NULL ? 0 : hart->hardware_id, "ipc-async-wake-return", frame
+            ipc_err = micros_ipc_senda_batch(
+                registry, async_reg, objects, context->current, entries, count, &accepted
             );
+            if (ipc_err != MICROS_IPC_OK) {
+                if (micros_scheduler_rollback_current_ipc(objects, &guard)
+                        != MICROS_KERNEL_OBJECT_OK) {
+                    micros_smp_rq_unlock_mask(rq_mask);
+                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                    MICROS_TRAP_PANIC(
+                        hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-rollback", frame
+                    );
+                }
+                micros_smp_rq_unlock_mask(rq_mask);
+                frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
+                break;
+            }
+            copy_to_spans(spans, span_count, (const uint8_t *)entries);
+            frame->a0 = (uint64_t)accepted;
+            objects->threads[context->current.slot].user_context.a0 = (uint64_t)accepted;
+            if (micros_scheduler_commit_ipc_wake(
+                    objects, context->current, MICROS_THREAD_RTS_INACTIVE
+                ) != MICROS_KERNEL_OBJECT_OK
+                || micros_scheduler_commit_current_ipc(objects, &guard)
+                    != MICROS_KERNEL_OBJECT_OK) {
+                micros_smp_rq_unlock_mask(rq_mask);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                MICROS_TRAP_PANIC(
+                    hart == NULL ? 0 : hart->hardware_id, "ipc-async-wake-return", frame
+                );
+            }
+            micros_smp_rq_unlock_mask(rq_mask);
         }
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return MICROS_SYSCALL_RETURN_CAPTURED;

@@ -159,33 +159,39 @@ static enum micros_syscall_return handle_exit_begin(
             }
         }
     }
-    control_error = micros_pm_control_exit_begin_preflight(
-        runtime->state,
-        runtime->objects,
-        runtime->registry,
-        runtime->handoff,
-        request->endpoint,
-        &begin
-    );
-    if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
-        return micros_pm_control_syscall_return_result(
-            runtime,
-            MICROS_SYSCALL_ABI_STATE
-        );
-    }
-    if (control_error != MICROS_PM_CONTROL_OK) {
-        micros_pm_control_syscall_fail(runtime);
-    }
-    if (micros_pm_control_runtime_validate_active_mapping(
-        runtime->objects, runtime->ownership, runtime->handoff, begin.process
-    ) != MICROS_PM_CONTROL_OK) {
-        micros_pm_control_syscall_fail(runtime);
-    }
     {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
         bool close_ok;
 
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        control_error = micros_pm_control_exit_begin_preflight(
+            runtime->state,
+            runtime->objects,
+            runtime->registry,
+            runtime->handoff,
+            request->endpoint,
+            &begin
+        );
+        if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            return micros_pm_control_syscall_return_result(
+                runtime,
+                MICROS_SYSCALL_ABI_STATE
+            );
+        }
+        if (
+            control_error != MICROS_PM_CONTROL_OK
+            || micros_pm_control_runtime_validate_active_mapping(
+                runtime->objects, runtime->ownership, runtime->handoff, begin.process
+            ) != MICROS_PM_CONTROL_OK
+        ) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            micros_pm_control_syscall_fail(runtime);
+        }
+        micros_smp_rq_lock_mask(rq_mask);
         micros_pm_control_exit_begin_commit_prevalidated(
             runtime->state,
             runtime->objects,
@@ -197,6 +203,7 @@ static enum micros_syscall_return handle_exit_begin(
             && micros_ipc_filter_runtime_close_endpoint(request->endpoint)
             && micros_grant_ext_runtime_close_endpoint(request->endpoint)
         );
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         if (!close_ok) {
@@ -226,29 +233,35 @@ static enum micros_syscall_return handle_exit_detach(
     struct micros_grant_registry *grant_registry = runtime->grants;
     enum micros_pm_control_error control_error;
 
-    control_error = micros_pm_control_exit_detach_preflight(
-        runtime->state,
-        runtime->objects,
-        runtime->registry,
-        runtime->handoff,
-        request->transaction,
-        request->endpoint,
-        &detach
-    );
-    if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
-        return micros_pm_control_syscall_return_result(
-            runtime,
-            MICROS_SYSCALL_ABI_STATE
-        );
-    }
-    if (control_error != MICROS_PM_CONTROL_OK || grant_registry == NULL) {
-        micros_pm_control_syscall_fail(runtime);
-    }
     {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
         bool detach_ok;
 
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        control_error = micros_pm_control_exit_detach_preflight(
+            runtime->state,
+            runtime->objects,
+            runtime->registry,
+            runtime->handoff,
+            request->transaction,
+            request->endpoint,
+            &detach
+        );
+        if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            return micros_pm_control_syscall_return_result(
+                runtime,
+                MICROS_SYSCALL_ABI_STATE
+            );
+        }
+        if (control_error != MICROS_PM_CONTROL_OK || grant_registry == NULL) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            micros_pm_control_syscall_fail(runtime);
+        }
+        micros_smp_rq_lock_mask(rq_mask);
         detach_ok = (
             micros_grant_prepare_endpoint_cancel(
                 grant_registry,
@@ -278,6 +291,7 @@ static enum micros_syscall_return handle_exit_detach(
                 &detach
             );
         }
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         if (!detach_ok || !micros_irq_runtime_detach_endpoint(request->endpoint)) {
@@ -298,6 +312,8 @@ static enum micros_syscall_return handle_release_exited_process(
     struct micros_pm_control_release_exited_plan release;
     enum micros_pm_control_error control_error;
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     control_error = micros_pm_control_release_exited_preflight(
         runtime->state,
         runtime->objects,
@@ -306,21 +322,23 @@ static enum micros_syscall_return handle_release_exited_process(
         &release
     );
     if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         return micros_pm_control_syscall_return_result(
             runtime,
             MICROS_SYSCALL_ABI_STATE
         );
     }
-    if (control_error != MICROS_PM_CONTROL_OK) {
+    if (
+        control_error != MICROS_PM_CONTROL_OK
+        || !micros_pm_control_runtime_slot_is_empty(
+            runtime->handoff, runtime->ownership, runtime->registry, runtime->grants, release.process.slot
+        )
+    ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         micros_pm_control_syscall_fail(runtime);
     }
-    if (!micros_pm_control_runtime_slot_is_empty(
-        runtime->handoff, runtime->ownership, runtime->registry, runtime->grants, release.process.slot
-    )) {
-        micros_pm_control_syscall_fail(runtime);
-    }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_release_exited_commit_prevalidated(
         runtime->state,
         runtime->objects,

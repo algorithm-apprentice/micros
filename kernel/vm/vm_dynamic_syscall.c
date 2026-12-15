@@ -172,7 +172,8 @@ static bool resolve_active_target(
     return true;
 }
 
-static bool target_page_is_reclaim_pinned(
+/* Caller MUST hold MICROS_LOCK_DOMAIN_GRANT (rank 2) and MICROS_LOCK_DOMAIN_IPC (rank 3). */
+static bool target_page_is_reclaim_pinned_locked(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle target_process,
     micros_endpoint_t target_endpoint,
@@ -182,9 +183,7 @@ static bool target_page_is_reclaim_pinned(
     const struct micros_grant_registry *grants = micros_grant_runtime_registry();
     const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
     uint64_t page_end = va + MICROS_SV39_PAGE_SIZE;
-    bool pinned = false;
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     if (grants != NULL && grants->active_count != 0U) {
         for (size_t i = 0U; i < MICROS_GRANT_CAPACITY; ++i) {
             const struct micros_grant_record *g = &grants->grants[i];
@@ -197,12 +196,11 @@ static bool target_page_is_reclaim_pinned(
                 ? UINT64_MAX : (g_base + (uint64_t)g->length);
 
             if (g_base < page_end && g_end > va) {
-                pinned = true;
-                break;
+                return true;
             }
         }
     }
-    if (!pinned && ext_grants != NULL && ext_grants->active_count != 0U) {
+    if (ext_grants != NULL && ext_grants->active_count != 0U) {
         uint64_t mask = ext_grants->active_mask;
 
         while (mask != 0U) {
@@ -226,17 +224,11 @@ static bool target_page_is_reclaim_pinned(
                 ? UINT64_MAX : (g_base + s->length);
 
             if (g_base < page_end && g_end > va) {
-                pinned = true;
-                break;
+                return true;
             }
         }
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-    if (pinned) {
-        return true;
-    }
     if (objects != NULL) {
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
         for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
             const struct micros_thread *t = &objects->threads[i];
 
@@ -253,8 +245,7 @@ static bool target_page_is_reclaim_pinned(
                     ? UINT64_MAX : (r_base + sizeof(struct micros_ipc_message));
 
                 if (r_base < page_end && r_end > va) {
-                    pinned = true;
-                    break;
+                    return true;
                 }
                 /* Also pin the active stack window above user_context.sp while blocked in IPC
                  * so PM's SIGRETURN frame read (and adjacent syscall stack state) cannot fault. */
@@ -265,25 +256,9 @@ static bool target_page_is_reclaim_pinned(
                         ? UINT64_MAX : (sp_base + sp_span);
 
                     if (sp_base < page_end && sp_end > va) {
-                        pinned = true;
-                        break;
+                        return true;
                     }
                 }
-            }
-        }
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        if (pinned) {
-            return true;
-        }
-        for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
-            const struct micros_thread *t = &objects->threads[i];
-
-            if (
-                t->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-                || t->owner.slot != target_process.slot
-                || t->owner.generation != target_process.generation
-            ) {
-                continue;
             }
             /* Keep the faulting thread's active stack page pinned while servicing its
              * own VM fault to prevent single-instruction stack/data ping-pong thrashing. */
@@ -297,6 +272,25 @@ static bool target_page_is_reclaim_pinned(
         }
     }
     return false;
+}
+
+static bool target_page_is_reclaim_pinned(
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle target_process,
+    micros_endpoint_t target_endpoint,
+    uint64_t va
+)
+{
+    bool pinned;
+
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    pinned = target_page_is_reclaim_pinned_locked(
+        objects, target_process, target_endpoint, va
+    );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    return pinned;
 }
 
 static bool resolve_reclaim_target(
@@ -756,8 +750,11 @@ static enum micros_syscall_abi_result do_map_page(
 }
 
 static enum micros_syscall_abi_result do_protect_page(
+    const struct micros_kernel_objects *objects,
     struct micros_vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
+    micros_endpoint_t target_endpoint,
+    bool reclaim_age,
     uint64_t va,
     uint64_t expected_pa,
     uint32_t new_prot
@@ -797,7 +794,21 @@ static enum micros_syscall_abi_result do_protect_page(
         }
         if (new_prot == MICROS_VM_PROT_NONE) {
             micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-            l0_entries[leaf_index] = 0;
+            if (reclaim_age) {
+                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+                if (target_page_is_reclaim_pinned_locked(objects, process, target_endpoint, va)) {
+                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+                    return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+                }
+                l0_entries[leaf_index] = 0;
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            } else {
+                l0_entries[leaf_index] = 0;
+            }
             micros_riscv_publish_page_table_mm_locked();
             --mapping->shared_mapped_count;
             ++mapping->shared_hidden_count;
@@ -838,7 +849,21 @@ static enum micros_syscall_abi_result do_protect_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        l0_entries[leaf_index] = 0;
+        if (reclaim_age) {
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+            if (target_page_is_reclaim_pinned_locked(objects, process, target_endpoint, va)) {
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+                return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+            }
+            l0_entries[leaf_index] = 0;
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        } else {
+            l0_entries[leaf_index] = 0;
+        }
         micros_riscv_publish_page_table_mm_locked();
         micros_frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_VM_HIDDEN
@@ -1111,9 +1136,20 @@ static enum micros_syscall_abi_result do_evict_page(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    /* Strict SMP order: clear leaf PTE -> 4-hart remote TLB shootdown -> copy quiescent page -> zero -> free. */
+    /* Strict SMP order: atomically verify reclaim pins + clear leaf PTE under MM->GRANT->IPC,
+     * then 4-hart remote TLB shootdown -> copy quiescent page -> zero -> free under MM. */
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    if (target_page_is_reclaim_pinned_locked(objects, process, target_endpoint, va)) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+    }
     l0_entries[leaf_index] = 0;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     micros_riscv_publish_page_table_mm_locked();
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
         &dst_plan, (const void *)(uintptr_t)expected_pa
@@ -1530,11 +1566,16 @@ bool micros_vm_dynamic_handle_user_page_fault(
                 ? (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)
                 : MICROS_THREAD_RTS_PAGEFAULT;
 
-        if (
-            micros_thread_runtime_flags_set(objects, current_thread, wait_flags)
-                != MICROS_KERNEL_OBJECT_OK
-        ) {
-            return false;
+        {
+            uint64_t rq_mask = micros_smp_online_slot_mask();
+            enum micros_kernel_object_error set_err;
+
+            micros_smp_rq_lock_mask(rq_mask);
+            set_err = micros_thread_runtime_flags_set(objects, current_thread, wait_flags);
+            micros_smp_rq_unlock_mask(rq_mask);
+            if (set_err != MICROS_KERNEL_OBJECT_OK) {
+                return false;
+            }
         }
         micros_perf_runtime_record_page_fault(hart);
         if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
@@ -1548,42 +1589,50 @@ bool micros_vm_dynamic_handle_user_page_fault(
     ) {
         return false;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    if (
-        micros_ipc_prepare_kernel_notification(
-            registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
-        ) != MICROS_IPC_OK
-    ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return false;
-    }
-    if (
-        micros_thread_runtime_flags_set(objects, current_thread, MICROS_THREAD_RTS_PAGEFAULT)
-            != MICROS_KERNEL_OBJECT_OK
-    ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return false;
-    }
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
 
-    if (objects->threads[current_thread.slot].page_faults < UINT32_MAX) {
-        ++objects->threads[current_thread.slot].page_faults;
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
+            ) != MICROS_IPC_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return false;
+        }
+        if (
+            micros_thread_runtime_flags_set(objects, current_thread, MICROS_THREAD_RTS_PAGEFAULT)
+                != MICROS_KERNEL_OBJECT_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return false;
+        }
+
+        if (objects->threads[current_thread.slot].page_faults < UINT32_MAX) {
+            ++objects->threads[current_thread.slot].page_faults;
+        }
+        ++vm->last_fault_token;
+        vm->faults[slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_PENDING,
+            .cause = (uint32_t)cause_code,
+            .endpoint = process->primary_endpoint,
+            .flags = 0,
+            .fault_token = vm->last_fault_token,
+            .fault_address = frame->stval,
+            .fault_pc = frame->sepc,
+            .fault_thread = current_thread,
+        };
+        tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
+        vm->vm_fault_queue[tail] = slot;
+        ++vm->vm_fault_count;
+        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     }
-    ++vm->last_fault_token;
-    vm->faults[slot] = (struct micros_vm_fault_record){
-        .state = MICROS_VM_FAULT_STATE_PENDING,
-        .cause = (uint32_t)cause_code,
-        .endpoint = process->primary_endpoint,
-        .flags = 0,
-        .fault_token = vm->last_fault_token,
-        .fault_address = frame->stval,
-        .fault_pc = frame->sepc,
-        .fault_thread = current_thread,
-    };
-    tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
-    vm->vm_fault_queue[tail] = slot;
-    ++vm->vm_fault_count;
-    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     micros_perf_runtime_record_page_fault(hart);
 
     if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
@@ -1640,8 +1689,15 @@ bool micros_vm_dynamic_enqueue_vm_fault(
                 ? (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)
                 : MICROS_THREAD_RTS_PAGEFAULT;
 
-        return micros_thread_runtime_flags_set(objects, thread_handle, wait_flags)
-            == MICROS_KERNEL_OBJECT_OK;
+        {
+            uint64_t rq_mask = micros_smp_online_slot_mask();
+            enum micros_kernel_object_error set_err;
+
+            micros_smp_rq_lock_mask(rq_mask);
+            set_err = micros_thread_runtime_flags_set(objects, thread_handle, wait_flags);
+            micros_smp_rq_unlock_mask(rq_mask);
+            return set_err == MICROS_KERNEL_OBJECT_OK;
+        }
     }
     if (
         vm->vm_fault_count >= MICROS_PROCESS_CAPACITY
@@ -1649,42 +1705,50 @@ bool micros_vm_dynamic_enqueue_vm_fault(
     ) {
         return false;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    if (
-        micros_ipc_prepare_kernel_notification(
-            registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
-        ) != MICROS_IPC_OK
-    ) {
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
+            ) != MICROS_IPC_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return false;
+        }
+        if (
+            micros_thread_runtime_flags_set(
+                objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT
+            ) != MICROS_KERNEL_OBJECT_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return false;
+        }
+        if (objects->threads[thread_handle.slot].page_faults < UINT32_MAX) {
+            ++objects->threads[thread_handle.slot].page_faults;
+        }
+        ++vm->last_fault_token;
+        vm->faults[slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_PENDING,
+            .cause = cause_code,
+            .endpoint = process->primary_endpoint,
+            .flags = 0,
+            .fault_token = vm->last_fault_token,
+            .fault_address = fault_address,
+            .fault_pc = fault_pc,
+            .fault_thread = thread_handle,
+        };
+        tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
+        vm->vm_fault_queue[tail] = slot;
+        ++vm->vm_fault_count;
+        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return false;
     }
-    if (
-        micros_thread_runtime_flags_set(
-            objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT
-        ) != MICROS_KERNEL_OBJECT_OK
-    ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return false;
-    }
-    if (objects->threads[thread_handle.slot].page_faults < UINT32_MAX) {
-        ++objects->threads[thread_handle.slot].page_faults;
-    }
-    ++vm->last_fault_token;
-    vm->faults[slot] = (struct micros_vm_fault_record){
-        .state = MICROS_VM_FAULT_STATE_PENDING,
-        .cause = cause_code,
-        .endpoint = process->primary_endpoint,
-        .flags = 0,
-        .fault_token = vm->last_fault_token,
-        .fault_address = fault_address,
-        .fault_pc = fault_pc,
-        .fault_thread = thread_handle,
-    };
-    tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
-    vm->vm_fault_queue[tail] = slot;
-    ++vm->vm_fault_count;
-    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return true;
 }
 
@@ -1737,42 +1801,58 @@ bool micros_vm_dynamic_enqueue_pm_fault(
         ) {
             vm->faults[slot].flags |= MICROS_VM_FAULT_FLAG_KILL_PENDING;
         }
-        return micros_thread_runtime_flags_set(
-                   objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-               ) == MICROS_KERNEL_OBJECT_OK;
+        {
+            uint64_t rq_mask = micros_smp_online_slot_mask();
+            enum micros_kernel_object_error set_err;
+
+            micros_smp_rq_lock_mask(rq_mask);
+            set_err = micros_thread_runtime_flags_set(
+                objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+            );
+            micros_smp_rq_unlock_mask(rq_mask);
+            return set_err == MICROS_KERNEL_OBJECT_OK;
+        }
     }
     if (vm->pm_fault_count >= MICROS_PROCESS_CAPACITY) {
         return false;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    if (
-        micros_ipc_prepare_kernel_notification(
-            registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
-        ) != MICROS_IPC_OK
-    ) {
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
+            ) != MICROS_IPC_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return false;
+        }
+        if (
+            micros_thread_runtime_flags_set(
+                objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+            ) != MICROS_KERNEL_OBJECT_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return false;
+        }
+        vm->faults[slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_KILLED,
+            .cause = cause_code,
+            .endpoint = process->primary_endpoint,
+            .fault_pc = thread->user_context.sepc,
+            .fault_thread = thread_handle,
+        };
+        tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
+        vm->pm_fault_queue[tail] = slot;
+        ++vm->pm_fault_count;
+        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return false;
     }
-    if (
-        micros_thread_runtime_flags_set(
-            objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-        ) != MICROS_KERNEL_OBJECT_OK
-    ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return false;
-    }
-    vm->faults[slot] = (struct micros_vm_fault_record){
-        .state = MICROS_VM_FAULT_STATE_KILLED,
-        .cause = cause_code,
-        .endpoint = process->primary_endpoint,
-        .fault_pc = thread->user_context.sepc,
-        .fault_thread = thread_handle,
-    };
-    tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
-    vm->pm_fault_queue[tail] = slot;
-    ++vm->pm_fault_count;
-    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return true;
 }
 
@@ -1935,11 +2015,19 @@ static enum micros_syscall_abi_result handle_fault_resume(
                 && (t->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
                 && (t->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0U
             ) {
-                if (
-                    micros_thread_runtime_flags_unset(
-                        objects, threads[i], MICROS_THREAD_RTS_PAGEFAULT
-                    ) != MICROS_KERNEL_OBJECT_OK
-                ) {
+                size_t rq_slot = t->scheduler_hart.slot;
+                enum micros_kernel_object_error unset_err;
+
+                if (rq_slot < MICROS_HART_CAPACITY) {
+                    micros_smp_rq_lock(rq_slot);
+                }
+                unset_err = micros_thread_runtime_flags_unset(
+                    objects, threads[i], MICROS_THREAD_RTS_PAGEFAULT
+                );
+                if (rq_slot < MICROS_HART_CAPACITY) {
+                    micros_smp_rq_unlock(rq_slot);
+                }
+                if (unset_err != MICROS_KERNEL_OBJECT_OK) {
                     return MICROS_SYSCALL_ABI_STATE;
                 }
                 micros_smp_notify_runnable_thread(objects, threads[i], current_hart);
@@ -1994,42 +2082,50 @@ static enum micros_syscall_abi_result handle_fault_kill(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    if (
-        micros_ipc_prepare_kernel_notification(
-            registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
-        ) != MICROS_IPC_OK
-    ) {
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
+            ) != MICROS_IPC_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        if (
+            micros_thread_runtime_flags_set(objects, fault_thread, MICROS_THREAD_RTS_INACTIVE)
+                != MICROS_KERNEL_OBJECT_OK
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        if (
+            objects->threads[fault_thread.slot].ipc_delivery_pending
+            && objects->threads[fault_thread.slot].ipc_inbound_message.reply_token == 0U
+        ) {
+            objects->threads[fault_thread.slot].ipc_receive_buffer = 0U;
+            objects->threads[fault_thread.slot].ipc_delivery_pending = false;
+            micros_vm_handoff_syscall_clear_bytes(
+                &objects->threads[fault_thread.slot].ipc_inbound_message,
+                sizeof(objects->threads[fault_thread.slot].ipc_inbound_message)
+            );
+            objects->threads[fault_thread.slot].ipc_staged_result = MICROS_IPC_OK;
+        }
+        vm->faults[slot].fault_thread = fault_thread;
+        vm->faults[slot].state = MICROS_VM_FAULT_STATE_KILLED;
+        vm->faults[slot].cause = cause != 0 ? cause : vm->faults[slot].cause;
+        tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
+        vm->pm_fault_queue[tail] = slot;
+        ++vm->pm_fault_count;
+        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return MICROS_SYSCALL_ABI_STATE;
     }
-    if (
-        micros_thread_runtime_flags_set(objects, fault_thread, MICROS_THREAD_RTS_INACTIVE)
-            != MICROS_KERNEL_OBJECT_OK
-    ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        return MICROS_SYSCALL_ABI_STATE;
-    }
-    if (
-        objects->threads[fault_thread.slot].ipc_delivery_pending
-        && objects->threads[fault_thread.slot].ipc_inbound_message.reply_token == 0U
-    ) {
-        objects->threads[fault_thread.slot].ipc_receive_buffer = 0U;
-        objects->threads[fault_thread.slot].ipc_delivery_pending = false;
-        micros_vm_handoff_syscall_clear_bytes(
-            &objects->threads[fault_thread.slot].ipc_inbound_message,
-            sizeof(objects->threads[fault_thread.slot].ipc_inbound_message)
-        );
-        objects->threads[fault_thread.slot].ipc_staged_result = MICROS_IPC_OK;
-    }
-    vm->faults[slot].fault_thread = fault_thread;
-    vm->faults[slot].state = MICROS_VM_FAULT_STATE_KILLED;
-    vm->faults[slot].cause = cause != 0 ? cause : vm->faults[slot].cause;
-    tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
-    vm->pm_fault_queue[tail] = slot;
-    ++vm->pm_fault_count;
-    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -2186,15 +2282,11 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
                                         false, &target_process, &mapping))
         ) {
             result = MICROS_SYSCALL_ABI_STATE;
-        } else if (
-            reclaim_age
-            && target_page_is_reclaim_pinned(
-                context->objects, target_process, (micros_endpoint_t)args->a1, args->a2
-            )
-        ) {
-            result = MICROS_SYSCALL_ABI_WOULD_BLOCK;
         } else {
-            result = do_protect_page(mapping, target_process, args->a2, args->a3, (uint32_t)args->a4);
+            result = do_protect_page(
+                context->objects, mapping, target_process, (micros_endpoint_t)args->a1,
+                reclaim_age, args->a2, args->a3, (uint32_t)args->a4
+            );
         }
         break;
     }
