@@ -104,7 +104,18 @@ bool trap_handle_supervisor_interrupt(
                         frame
                     );
                 }
-                hart->reschedule_pending = true;
+                {
+                    struct micros_hart_handle hh =
+                        micros_kernel_object_runtime_hart_handle(hart);
+
+                    if (hh.generation != 0U && hh.slot < MICROS_HART_CAPACITY) {
+                        micros_smp_rq_lock(hh.slot);
+                        hart->reschedule_pending = true;
+                        micros_smp_rq_unlock(hh.slot);
+                    } else {
+                        hart->reschedule_pending = true;
+                    }
+                }
             }
             return true;
         }

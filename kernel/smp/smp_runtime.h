@@ -37,6 +37,8 @@ void micros_smp_rq_lock(size_t rq_slot);
 void micros_smp_rq_unlock(size_t rq_slot);
 void micros_smp_rq_lock_two(size_t rq_a, size_t rq_b);
 void micros_smp_rq_unlock_two(size_t rq_a, size_t rq_b);
+void micros_smp_rq_lock_mask(uint64_t slot_mask);
+void micros_smp_rq_unlock_mask(uint64_t slot_mask);
 
 struct micros_user_context *micros_smp_return_context_for_hart(
     const struct micros_hart *hart

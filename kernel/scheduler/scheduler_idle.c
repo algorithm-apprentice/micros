@@ -46,6 +46,9 @@ static void commit_idle_accounting(
     const struct scheduler_accounting_commit *accounting
 )
 {
+    size_t slot = scheduler_runtime_hart_slot(hart);
+
+    micros_smp_rq_lock(slot);
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
     hart->accounted_thread =
@@ -55,6 +58,7 @@ static void commit_idle_accounting(
         MICROS_SCHEDULER_ACCOUNTING_IDLE,
         __ATOMIC_RELEASE
     );
+    micros_smp_rq_unlock(slot);
 }
 
 void micros_scheduler_idle_select(struct micros_hart *hart)
@@ -84,7 +88,10 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
     MICROS_OBJ02_RETURN_BEGIN(MICROS_OBJ02_RETURN_IDLE, hart->current_thread);
     micros_diagnostic_notify_pending(hart, NULL);
     for (;;) {
-        if (hart->ready_count == 0U && micros_smp_is_active()) {
+        if (
+            __atomic_load_n(&hart->ready_count, __ATOMIC_RELAXED) == 0U
+            && micros_smp_is_active()
+        ) {
             (void)micros_smp_try_steal_for_hart(objects, hart_handle);
         }
         micros_smp_rq_lock(hart_slot);
@@ -114,7 +121,9 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         ) {
             MICROS_OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
             prepare_idle_timer_accounting(runtime, hart, &accounting);
+            micros_smp_rq_lock(hart_slot);
             hart->reschedule_pending = false;
+            micros_smp_rq_unlock(hart_slot);
             commit_idle_accounting(hart, &accounting);
             micros_smp_dispatch_pending_work(objects, hart);
             micros_smp_kernel_lock_release();

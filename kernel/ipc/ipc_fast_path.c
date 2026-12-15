@@ -142,12 +142,22 @@ static bool ipc_fast_wake_target_common(
     micros_smp_rq_lock(target_slot);
     target_acct = __atomic_load_n(&target_hart->accounting_owner, __ATOMIC_ACQUIRE);
     if (
-        (target_slot != self_slot
+        target->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || target->generation != target_handle.generation
+        || !target->scheduler_assigned
+        || target->scheduler_hart.slot != target_slot
+        || target->scheduler_hart.generation != target_hart->generation
+        || (target_slot == self_slot
+            && target->scheduler_priority < caller_thread->scheduler_priority)
+        || micros_smp_thread_is_quiesced(target_handle)
+        || micros_smp_process_is_quiesced(target->owner)
+        || (target_slot != self_slot
             && target_acct != MICROS_SCHEDULER_ACCOUNTING_THREAD
             && target_acct != MICROS_SCHEDULER_ACCOUNTING_IDLE)
         || micros_scheduler_prepare_ipc_wake(
             objects, target_handle, expected_rts_flag, &wake_plan
         ) != MICROS_KERNEL_OBJECT_OK
+        || (wake_plan.resulting_flags == 0U && wake_plan.hart.slot != target_slot)
     ) {
         micros_smp_rq_unlock(target_slot);
         return false;

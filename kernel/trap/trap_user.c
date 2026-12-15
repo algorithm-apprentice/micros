@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "kernel/perf/perf_runtime.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
@@ -153,9 +154,18 @@ void trap_handle_user_trap(
 
     trap_capture_user_context(hart, frame);
     if (user_software) {
+        struct micros_hart_handle hh =
+            micros_kernel_object_runtime_hart_handle(hart);
+
         riscv_software_interrupt_clear();
         micros_perf_runtime_record_soft_irq(hart);
-        hart->reschedule_pending = true;
+        if (hh.generation != 0U && hh.slot < MICROS_HART_CAPACITY) {
+            micros_smp_rq_lock(hh.slot);
+            hart->reschedule_pending = true;
+            micros_smp_rq_unlock(hh.slot);
+        } else {
+            hart->reschedule_pending = true;
+        }
         if (
             micros_scheduler_select_user_return(hart, frame)
                 != MICROS_SCHEDULER_OK

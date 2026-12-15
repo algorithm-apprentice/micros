@@ -87,6 +87,15 @@ bool micros_smp_steal_runnable_thread_filtered(
     struct micros_thread_handle *stolen_out
 );
 
+bool micros_smp_steal_from_victim_filtered(
+    struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    struct micros_hart_handle thief_handle,
+    size_t victim_slot,
+    const uint64_t *quiesce_bitmap,
+    struct micros_thread_handle *stolen_out
+);
+
 bool micros_smp_steal_runnable_thread(
     struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,

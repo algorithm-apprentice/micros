@@ -6,6 +6,7 @@
 #include "arch/riscv64/scheduler_context.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/user_address_space.h"
@@ -222,6 +223,7 @@ void scheduler_runtime_enter_selected_thread(
                     : selected_thread->sys_counter_ticks + kernel_delta;
         }
     }
+    micros_smp_rq_lock(slot);
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
     hart->accounted_thread = selected;
@@ -230,6 +232,7 @@ void scheduler_runtime_enter_selected_thread(
         MICROS_SCHEDULER_ACCOUNTING_THREAD,
         __ATOMIC_RELEASE
     );
+    micros_smp_rq_unlock(slot);
 #ifdef MICROS_BUILD_SCHEDULER_TEST
     if (
         frame != NULL

@@ -40,11 +40,13 @@ enum micros_scheduler_error micros_scheduler_user_trap_enter(
     ) {
         return MICROS_SCHEDULER_ERROR_STATE;
     }
+    micros_smp_rq_lock(hart_handle.slot);
     error = micros_scheduler_account_user_trap(
         objects,
         hart_handle,
         riscv_read_time()
     );
+    micros_smp_rq_unlock(hart_handle.slot);
     return scheduler_runtime_map_object_error(error);
 }
 
@@ -235,6 +237,7 @@ micros_scheduler_enter_supervisor_interrupt(
     ) {
         return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
     }
+    micros_smp_rq_lock(hart_handle.slot);
     if (
         hart->accounting_owner
             == MICROS_SCHEDULER_ACCOUNTING_IDLE
@@ -244,6 +247,7 @@ micros_scheduler_enter_supervisor_interrupt(
             hart_handle,
             riscv_read_time()
         );
+        micros_smp_rq_unlock(hart_handle.slot);
         if (error != MICROS_KERNEL_OBJECT_OK) {
             return scheduler_runtime_map_object_error(error);
         }
@@ -251,7 +255,10 @@ micros_scheduler_enter_supervisor_interrupt(
         hart->accounting_owner
             != MICROS_SCHEDULER_ACCOUNTING_KERNEL
     ) {
+        micros_smp_rq_unlock(hart_handle.slot);
         return MICROS_SCHEDULER_ERROR_INVARIANT;
+    } else {
+        micros_smp_rq_unlock(hart_handle.slot);
     }
     return MICROS_SCHEDULER_OK;
 }
@@ -290,7 +297,16 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
         }
     }
     if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
-        hart->reschedule_pending = true;
+        struct micros_hart_handle hh =
+            micros_kernel_object_runtime_hart_handle(hart);
+
+        if (hh.generation != 0U && hh.slot < MICROS_HART_CAPACITY) {
+            micros_smp_rq_lock(hh.slot);
+            hart->reschedule_pending = true;
+            micros_smp_rq_unlock(hh.slot);
+        } else {
+            hart->reschedule_pending = true;
+        }
         if (hart == micros_kernel_object_runtime_boot_hart()) {
             micros_sched_control_runtime_timer_tick();
         }
