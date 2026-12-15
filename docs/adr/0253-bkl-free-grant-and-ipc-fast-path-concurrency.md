@@ -52,7 +52,8 @@ serializing multi-hart service traffic.
      completing the `<= 4 KiB` copy linearly without acquiring `KERNEL`.
    - Synchronize every BKL-side grant/endpoint/MM mutation and reader:
      `grant_copy.c` (`KERNEL -> GRANT` on BKL copy, `MM -> GRANT` on BKL-free
-     copy/validate), `vm_handoff_syscall_{release,exec,freeze,fork}.c` (`MM`
+     copy/validate), `grant_ext_syscall.c` (`GRANT` held across non-TTY
+     `VSAFECOPY`), `vm_handoff_syscall_{load,release,exec,freeze,fork}.c` (`MM`
      around frame-ownership + VM commits), `vm_dynamic_syscall.c` reclaim aging
      and eviction (`MM -> GRANT -> IPC` atomically across
      `target_page_is_reclaim_pinned_locked()` and leaf PTE clear, releasing

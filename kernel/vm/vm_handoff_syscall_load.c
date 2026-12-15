@@ -1,4 +1,5 @@
 #include "kernel/vm/vm_handoff_syscall_internal.h"
+#include "kernel/smp/smp_runtime.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -84,7 +85,9 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_begin(
         );
     }
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_vm_load_begin_commit_prevalidated(state, &load_plan);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
         &output_plan,
         &load_plan.result
@@ -118,6 +121,8 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_commit(
             state
         );
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_vm_load_commit_commit_prevalidated(state);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }

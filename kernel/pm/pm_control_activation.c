@@ -74,8 +74,11 @@ void micros_pm_control_activate_commit_prevalidated(
 
     registry->endpoints[plan->process.slot].state =
         MICROS_ENDPOINT_STATE_ACTIVE;
-    vm->mappings[plan->process.slot].phase =
-        MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT;
+    __atomic_store_n(
+        &vm->mappings[plan->process.slot].phase,
+        MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT,
+        __ATOMIC_RELEASE
+    );
     thread->runtime_flags = 0;
     thread->ready_linked = true;
     ++hart->ready_count;

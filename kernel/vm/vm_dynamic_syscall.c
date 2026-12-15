@@ -2413,7 +2413,9 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         ) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
             micros_frame_ownership_runtime_shared_release_commit(frame_index);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
             result = MICROS_SYSCALL_ABI_OK;
         }
         break;

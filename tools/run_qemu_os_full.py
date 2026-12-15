@@ -1086,8 +1086,8 @@ def run_boot(args, disk, *, boot_number):
                 ("LS1A=1111111",),
             ),
             (
-                "awk '/^rq0\\t4\\t[1-9]/{r0=1} /^rq3\\t4\\t[1-9]/{r3=1} /^bkl_bypass_syscalls [1-9]/{bs=1} /^bkl_bypass_futex_wakes [1-9]/{bf=1} /^bkl_bypass_grants [1-9]/{bg=1} /^bkl_bypass_ipc [1-9]/{bi=1} /^affinity_migrations [1-9]/{am=1} /^order_violations 0$/{ov=1} END{print \"LS1B=\" r0 r3 bs bf bg bi am ov}' /proc/lockstat",
-                ("LS1B=11111111",),
+                "awk '/^(rq0|rq3)\\t4\\t[1-9]/{r++} /^bkl_bypass_(syscalls|futex_wakes|grants|ipc) [1-9]/{b++} /^affinity_migrations [1-9]/{a=1} /^order_violations 0$/{o=1} END{print \"LS1B=\" r b a o}' /proc/lockstat",
+                ("LS1B=2411",),
             ),
             # Stage N13 (ADR-0250) Boot 1: Loopback block devices (/dev/loop0), MCRYPT1 ChaCha20-Poly1305 AEAD encrypted volumes (/dev/mapper/vault), keyslots, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, and /bin/cryptsetup
             (
@@ -1972,8 +1972,8 @@ def run_boot(args, disk, *, boot_number):
                 ("LS2A=1111111",),
             ),
             (
-                "awk '/^rq0\\t4\\t[1-9]/{r0=1} /^rq3\\t4\\t[1-9]/{r3=1} /^bkl_bypass_syscalls [1-9]/{bs=1} /^bkl_bypass_futex_wakes [1-9]/{bf=1} /^bkl_bypass_grants [1-9]/{bg=1} /^bkl_bypass_ipc [1-9]/{bi=1} /^affinity_migrations [1-9]/{am=1} /^order_violations 0$/{ov=1} END{print \"LS2B=\" r0 r3 bs bf bg bi am ov}' /proc/lockstat",
-                ("LS2B=11111111",),
+                "awk '/^(rq0|rq3)\\t4\\t[1-9]/{r++} /^bkl_bypass_(syscalls|futex_wakes|grants|ipc) [1-9]/{b++} /^affinity_migrations [1-9]/{a=1} /^order_violations 0$/{o=1} END{print \"LS2B=\" r b a o}' /proc/lockstat",
+                ("LS2B=2411",),
             ),
             # Stage N13 (ADR-0250) Boot 2: Cold-reboot keyslot-1 unlock, killed slot-0 rejection, persisted encrypted MFS mount, and live 1-bit ciphertext tamper EIO detection
             (
