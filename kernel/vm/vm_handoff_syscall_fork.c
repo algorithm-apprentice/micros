@@ -1,4 +1,5 @@
 #include "kernel/thread/thread_control_core.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_handoff_syscall_internal.h"
 
 #include <stdbool.h>
@@ -237,9 +238,13 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_fork_clone(
         );
     }
     micros_user_address_space_construct_vm_freeze_prevalidated(&plans->address);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_vm_fork_clone_commit_prevalidated(&plans->ownership);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     micros_user_address_space_install_vm_freeze_prevalidated(&plans->address);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_vm_fork_clone_commit_prevalidated(state, &plans->clone);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
         &plans->output, &plans->clone.freeze.result
     );

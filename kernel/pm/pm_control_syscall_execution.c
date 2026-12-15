@@ -35,35 +35,42 @@ static enum micros_syscall_return handle_prepare_execution(
     if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
-    control_error = micros_pm_control_prepare_preflight(
-        runtime->state,
-        runtime->objects,
-        runtime->registry,
-        runtime->handoff,
-        request->transaction,
-        request->load_token,
-        request->mapping_generation,
-        &prepare
-    );
-    if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
-        return micros_pm_control_syscall_return_result(
-            runtime,
-            MICROS_SYSCALL_ABI_STATE
+    {
+        bool slot_empty;
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        control_error = micros_pm_control_prepare_preflight(
+            runtime->state,
+            runtime->objects,
+            runtime->registry,
+            runtime->handoff,
+            request->transaction,
+            request->load_token,
+            request->mapping_generation,
+            &prepare
         );
-    }
-    if (control_error == MICROS_PM_CONTROL_ERROR_CAPACITY) {
-        return micros_pm_control_syscall_return_result(
-            runtime,
-            MICROS_SYSCALL_ABI_CAPACITY
-        );
-    }
-    if (control_error != MICROS_PM_CONTROL_OK) {
-        micros_pm_control_syscall_fail(runtime);
-    }
-    if (!micros_pm_control_runtime_endpoint_slot_is_empty(
-        runtime->registry, runtime->grants, prepare.process.slot
-    )) {
-        micros_pm_control_syscall_fail(runtime);
+        slot_empty = (control_error == MICROS_PM_CONTROL_OK)
+            && micros_pm_control_runtime_endpoint_slot_is_empty(
+                runtime->registry, runtime->grants, prepare.process.slot
+            );
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+            return micros_pm_control_syscall_return_result(
+                runtime,
+                MICROS_SYSCALL_ABI_STATE
+            );
+        }
+        if (control_error == MICROS_PM_CONTROL_ERROR_CAPACITY) {
+            return micros_pm_control_syscall_return_result(
+                runtime,
+                MICROS_SYSCALL_ABI_CAPACITY
+            );
+        }
+        if (control_error != MICROS_PM_CONTROL_OK || !slot_empty) {
+            micros_pm_control_syscall_fail(runtime);
+        }
     }
     execution_error =
         micros_user_execution_preflight_post_handoff(
@@ -88,6 +95,8 @@ static enum micros_syscall_return handle_prepare_execution(
     micros_user_execution_commit_post_handoff_prevalidated(
         &execution
     );
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_prepare_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -96,6 +105,8 @@ static enum micros_syscall_return handle_prepare_execution(
         &prepare,
         &binding
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     micros_riscv_publish_instructions();
     micros_pm_control_output_commit_prevalidated(
         &output,
@@ -115,6 +126,8 @@ static enum micros_syscall_return handle_abort_prepared(
     struct micros_pm_control_abort_prepared_plan abort;
     enum micros_pm_control_error control_error;
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     control_error = micros_pm_control_abort_prepared_preflight(
         runtime->state,
         runtime->objects,
@@ -127,12 +140,16 @@ static enum micros_syscall_return handle_abort_prepared(
         &abort
     );
     if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         return micros_pm_control_syscall_return_result(
             runtime,
             MICROS_SYSCALL_ABI_STATE
         );
     }
     if (control_error != MICROS_PM_CONTROL_OK) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         micros_pm_control_syscall_fail(runtime);
     }
     micros_pm_control_abort_prepared_commit_prevalidated(
@@ -142,6 +159,8 @@ static enum micros_syscall_return handle_abort_prepared(
         runtime->handoff,
         &abort
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK
@@ -174,35 +193,42 @@ static enum micros_syscall_return handle_prepare_fork(
     if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
-    control_error = micros_pm_control_prepare_fork_preflight(
-        runtime->state,
-        runtime->objects,
-        runtime->registry,
-        runtime->handoff,
-        request->transaction,
-        request->load_token,
-        request->mapping_generation,
-        request->endpoint,
-        request->child_pid,
-        &prepare
-    );
-    if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
-        return micros_pm_control_syscall_return_result(
-            runtime, MICROS_SYSCALL_ABI_STATE
+    {
+        bool slot_empty;
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        control_error = micros_pm_control_prepare_fork_preflight(
+            runtime->state,
+            runtime->objects,
+            runtime->registry,
+            runtime->handoff,
+            request->transaction,
+            request->load_token,
+            request->mapping_generation,
+            request->endpoint,
+            request->child_pid,
+            &prepare
         );
-    }
-    if (control_error == MICROS_PM_CONTROL_ERROR_CAPACITY) {
-        return micros_pm_control_syscall_return_result(
-            runtime, MICROS_SYSCALL_ABI_CAPACITY
-        );
-    }
-    if (control_error != MICROS_PM_CONTROL_OK) {
-        micros_pm_control_syscall_fail(runtime);
-    }
-    if (!micros_pm_control_runtime_endpoint_slot_is_empty(
-        runtime->registry, runtime->grants, prepare.process.slot
-    )) {
-        micros_pm_control_syscall_fail(runtime);
+        slot_empty = (control_error == MICROS_PM_CONTROL_OK)
+            && micros_pm_control_runtime_endpoint_slot_is_empty(
+                runtime->registry, runtime->grants, prepare.process.slot
+            );
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+            return micros_pm_control_syscall_return_result(
+                runtime, MICROS_SYSCALL_ABI_STATE
+            );
+        }
+        if (control_error == MICROS_PM_CONTROL_ERROR_CAPACITY) {
+            return micros_pm_control_syscall_return_result(
+                runtime, MICROS_SYSCALL_ABI_CAPACITY
+            );
+        }
+        if (control_error != MICROS_PM_CONTROL_OK || !slot_empty) {
+            micros_pm_control_syscall_fail(runtime);
+        }
     }
     execution_error = micros_user_execution_preflight_post_handoff_fork(
         prepare.process,
@@ -246,6 +272,8 @@ static enum micros_syscall_return handle_prepare_fork(
     );
     micros_ipc_buffer_commit_write(&reply_buffer, &prepare.fork_child_reply);
     micros_user_execution_commit_post_handoff_prevalidated(&execution);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_prepare_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -254,6 +282,8 @@ static enum micros_syscall_return handle_prepare_fork(
         &prepare,
         &binding
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     {
         const struct micros_endpoint_record *pep = NULL;
         if (

@@ -229,10 +229,12 @@ static enum micros_syscall_return handle_rusage_read(
     if (span_res != MICROS_SYSCALL_ABI_OK) {
         return micros_pm_control_syscall_return_result(runtime, span_res);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     err = micros_pm_control_rusage_read_snapshot(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
         runtime->ownership, request->endpoint, &snapshot
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (err == MICROS_PM_CONTROL_ERROR_STATE) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
@@ -271,10 +273,12 @@ static enum micros_syscall_return handle_trace_regs(
     if (write) {
         copy_from_spans((uint8_t *)&in_ctx, pm_spans, pm_span_count);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     err = micros_pm_control_trace_regs_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
         request->endpoint, write, write ? &in_ctx : NULL, &plan
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
     }
@@ -330,10 +334,12 @@ static enum micros_syscall_return handle_trace_mem(
             return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
         }
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     err = micros_pm_control_trace_mem_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
         request->endpoint, mode, request->trace_address, request->trace_length, &plan
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
         result = MICROS_SYSCALL_ABI_ARGUMENT;
         goto done;
@@ -387,23 +393,35 @@ static enum micros_syscall_return handle_trace_resume(
     struct micros_pm_control_trace_resume_plan plan;
     enum micros_pm_control_error err;
 
-    err = micros_pm_control_trace_resume_preflight(
-        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
-        request->endpoint, &plan
-    );
-    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
-    }
-    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
-        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
-    }
-    if (err != MICROS_PM_CONTROL_OK) {
-        micros_pm_control_syscall_fail(runtime);
-    }
-    if (micros_pm_control_trace_resume_commit_prevalidated(
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+        enum micros_pm_control_error commit_err;
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        err = micros_pm_control_trace_resume_preflight(
+            runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+            request->endpoint, &plan
+        );
+        if (err != MICROS_PM_CONTROL_OK) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+                return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+            }
+            if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+                return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+            }
+            micros_pm_control_syscall_fail(runtime);
+        }
+        commit_err = micros_pm_control_trace_resume_commit_prevalidated(
             runtime->objects, runtime->handoff, &plan
-        ) != MICROS_PM_CONTROL_OK) {
-        micros_pm_control_syscall_fail(runtime);
+        );
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        if (commit_err != MICROS_PM_CONTROL_OK) {
+            micros_pm_control_syscall_fail(runtime);
+        }
     }
     micros_smp_kick_idle_hart(runtime->hart);
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
@@ -584,15 +602,23 @@ static enum micros_syscall_return handle_set_priority(
     if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
-    err = micros_pm_control_set_priority_apply(
-        runtime->state,
-        runtime->objects,
-        runtime->registry,
-        runtime->handoff,
-        sealed,
-        request->endpoint,
-        (uint8_t)request->priority
-    );
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_rq_lock_mask(rq_mask);
+        err = micros_pm_control_set_priority_apply(
+            runtime->state,
+            runtime->objects,
+            runtime->registry,
+            runtime->handoff,
+            sealed,
+            request->endpoint,
+            (uint8_t)request->priority
+        );
+        micros_smp_rq_unlock_mask(rq_mask);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    }
     if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
         micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
@@ -628,6 +654,7 @@ static enum micros_syscall_return handle_trace_syscall(
     if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     err = micros_pm_control_trace_syscall_apply(
         runtime->state,
         runtime->objects,
@@ -636,6 +663,7 @@ static enum micros_syscall_return handle_trace_syscall(
         request->endpoint,
         request->trace_write != 0U
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
         micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }

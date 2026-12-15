@@ -310,6 +310,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
     micros_user_address_space_commit_vm_teardown_prevalidated(
         &plans.address_plan
     );
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
         &plans.ownership_plan
     );
@@ -317,6 +318,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
         state,
         plans.action.process
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
     return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }

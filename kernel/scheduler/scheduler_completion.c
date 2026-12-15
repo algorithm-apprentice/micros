@@ -7,6 +7,7 @@
 #include "micros/user_address_space.h"
 #include "micros/vm_dynamic.h"
 #include "kernel/endpoint/endpoint_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/trap/trap_internal.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
 
@@ -33,10 +34,12 @@ preflight_selected_completion(
         return SCHEDULER_COMPLETION_INVARIANT;
     }
     scheduler_runtime_clear_bytes(completion, sizeof(*completion));
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (!resolved->ipc_delivery_pending) {
-        return micros_thread_ipc_state_is_clear(resolved)
-            ? SCHEDULER_COMPLETION_OK
-            : SCHEDULER_COMPLETION_INVARIANT;
+        bool clear = micros_thread_ipc_state_is_clear(resolved);
+
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        return clear ? SCHEDULER_COMPLETION_OK : SCHEDULER_COMPLETION_INVARIANT;
     }
     MICROS_IPC01_COMPLETION_BEGIN(selected);
     registry = micros_ipc_runtime_registry();
@@ -50,6 +53,7 @@ preflight_selected_completion(
             &completion->abi_result
         )
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         MICROS_IPC01_COMPLETION_END(false, 0, 0, 0);
         return SCHEDULER_COMPLETION_INVARIANT;
     }
@@ -60,6 +64,7 @@ preflight_selected_completion(
     completion->owner = resolved->owner;
     completion->receive_buffer = resolved->ipc_receive_buffer;
     completion->message = resolved->ipc_inbound_message;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (completion->receive_buffer == 0) {
         MICROS_IPC01_COMPLETION_END(true, completion->abi_result, 0, completion->message.reply_token);
         return SCHEDULER_COMPLETION_OK;
@@ -96,6 +101,7 @@ static enum scheduler_completion_error commit_selected_completion(
     if (!completion->pending) {
         return SCHEDULER_COMPLETION_OK;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (completion->receive_buffer != 0) {
         micros_ipc_buffer_commit_write(
             &completion->buffer_plan,
@@ -118,6 +124,7 @@ static enum scheduler_completion_error commit_selected_completion(
         sizeof(completion->thread->ipc_inbound_message)
     );
     completion->thread->ipc_staged_result = MICROS_IPC_OK;
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return SCHEDULER_COMPLETION_OK;
 }
 
@@ -187,7 +194,12 @@ bool scheduler_runtime_preflight_completion(
     if (error == SCHEDULER_COMPLETION_INVALID_BUFFER && objects != NULL) {
         struct micros_thread *thread = &objects->threads[selected.slot];
         const struct micros_process *process = NULL;
+        bool can_route = false;
+        struct micros_process_handle owner = {0, 0};
+        uint64_t receive_buffer = 0U;
+        uint64_t user_sepc = 0U;
 
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
         if (
             selected.slot < MICROS_THREAD_CAPACITY
             && thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
@@ -198,9 +210,15 @@ bool scheduler_runtime_preflight_completion(
                 == MICROS_KERNEL_OBJECT_OK
             && process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
         ) {
-            uint64_t fault_va = find_unwritable_buffer_page(
-                thread->owner, thread->ipc_receive_buffer
-            );
+            can_route = true;
+            owner = thread->owner;
+            receive_buffer = thread->ipc_receive_buffer;
+            user_sepc = thread->user_context.sepc;
+        }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+
+        if (can_route) {
+            uint64_t fault_va = find_unwritable_buffer_page(owner, receive_buffer);
 
             /* Application sibling thread whose dynamic stack/heap IPC receive buffer became
              * COW read-only after fork() (or unmapped/mprotected): route to VM to COW-split
@@ -209,24 +227,26 @@ bool scheduler_runtime_preflight_completion(
                 fault_va >= MICROS_VM_DYNAMIC_BASE
                 && fault_va < MICROS_VM_DYNAMIC_LIMIT
                 && micros_vm_dynamic_enqueue_vm_fault(
-                    thread->owner,
+                    owner,
                     selected,
                     fault_va,
-                    thread->user_context.sepc,
+                    user_sepc,
                     MICROS_EXCEPTION_STORE_PAGE_FAULT
                 )
             ) {
                 return false;
             }
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
             thread->ipc_receive_buffer = 0U;
             thread->ipc_delivery_pending = false;
             scheduler_runtime_clear_bytes(
                 &thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message)
             );
             thread->ipc_staged_result = MICROS_IPC_OK;
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
             if (
                 micros_vm_dynamic_enqueue_pm_fault(
-                    thread->owner, selected, MICROS_EXCEPTION_STORE_PAGE_FAULT
+                    owner, selected, MICROS_EXCEPTION_STORE_PAGE_FAULT
                 )
             ) {
                 return false;

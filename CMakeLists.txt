@@ -943,6 +943,7 @@ set(
     kernel/ipc/ipc_syscall_result.c
     kernel/ipc/ipc_syscall_request.c
     kernel/ipc/ipc_syscall.c
+    kernel/ipc/ipc_fast_path.c
 )
 
 set(

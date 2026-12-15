@@ -158,7 +158,7 @@ bool micros_smp_select_idle_hart_for_mask(
             hart->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
             && hart->trap_installed
             && hart->current_thread.generation == 0U
-            && hart->ready_count == 0U
+            && __atomic_load_n(&hart->ready_count, __ATOMIC_RELAXED) == 0U
         ) {
             *target_slot_out = slot;
             return true;
@@ -187,6 +187,72 @@ static bool smp_bitmap_test(const uint64_t *bitmap, size_t slot)
     return (bitmap[slot / 64U] & (UINT64_C(1) << (slot % 64U))) != 0U;
 }
 
+static bool select_steal_candidate_from_victim(
+    const struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    size_t thief_slot,
+    size_t slot,
+    const uint64_t *quiesce_bitmap,
+    uint8_t *prio_out,
+    struct micros_thread_handle *thread_out
+)
+{
+    const struct micros_hart *victim;
+
+    if (
+        objects == NULL
+        || slot >= MICROS_HART_CAPACITY
+        || slot == thief_slot
+        || (online_slot_mask & (UINT64_C(1) << slot)) == 0U
+    ) {
+        return false;
+    }
+    victim = &objects->harts[slot];
+    if (victim->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE || victim->ready_count == 0U) {
+        return false;
+    }
+    /* Do not steal the sole queued thread from a hart that is not running another thread. */
+    if (victim->current_thread.generation == 0U && victim->ready_count < 2U) {
+        return false;
+    }
+    for (uint8_t prio = 0; prio < MICROS_SCHEDULER_PRIORITY_COUNT; ++prio) {
+        struct micros_thread_handle cursor = victim->ready_head[prio];
+        size_t steps = 0U;
+
+        while (cursor.generation != 0U && steps < MICROS_THREAD_CAPACITY) {
+            const struct micros_thread *thread;
+
+            ++steps;
+            if (cursor.slot >= MICROS_THREAD_CAPACITY) {
+                break;
+            }
+            thread = &objects->threads[cursor.slot];
+            if (
+                !smp_bitmap_test(quiesce_bitmap, cursor.slot)
+                && !scheduler_core_thread_handles_equal(cursor, victim->current_thread)
+                && !scheduler_core_thread_handles_equal(cursor, victim->accounted_thread)
+                && thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                && thread->generation == cursor.generation
+                && thread->scheduler_assigned
+                && thread->context_attached
+                && thread->runtime_flags == 0U
+                && thread->ready_linked
+                && micros_smp_affinity_allows_slot(
+                    thread->cpu_affinity_mask, online_slot_mask, thief_slot
+                )
+            ) {
+                if (prio_out != NULL) {
+                    *prio_out = prio;
+                }
+                *thread_out = cursor;
+                return true;
+            }
+            cursor = thread->ready_next;
+        }
+    }
+    return false;
+}
+
 bool micros_smp_select_steal_candidate_filtered(
     const struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,
@@ -206,61 +272,24 @@ bool micros_smp_select_steal_candidate_filtered(
         return false;
     }
     for (size_t slot = 0; slot < MICROS_HART_CAPACITY; ++slot) {
-        const struct micros_hart *victim = &objects->harts[slot];
+        uint8_t prio = MICROS_SCHEDULER_PRIORITY_COUNT;
+        struct micros_thread_handle candidate = {0, 0};
 
-        if (slot == thief_slot) {
+        if (!select_steal_candidate_from_victim(
+                objects, online_slot_mask, thief_slot, slot, quiesce_bitmap, &prio, &candidate
+            )) {
             continue;
         }
-        if ((online_slot_mask & (UINT64_C(1) << slot)) == 0U) {
-            continue;
-        }
-        if (victim->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE || victim->ready_count == 0U) {
-            continue;
-        }
-        /* Do not steal the sole queued thread from a hart that is not running another thread. */
-        if (victim->current_thread.generation == 0U && victim->ready_count < 2U) {
-            continue;
-        }
-        for (uint8_t prio = 0; prio < MICROS_SCHEDULER_PRIORITY_COUNT; ++prio) {
-            struct micros_thread_handle cursor = victim->ready_head[prio];
-            size_t steps = 0U;
-
-            if (found && prio > best_prio) {
-                break;
-            }
-            while (cursor.generation != 0U && steps < MICROS_THREAD_CAPACITY) {
-                const struct micros_thread *thread;
-
-                ++steps;
-                if (cursor.slot >= MICROS_THREAD_CAPACITY) {
-                    break;
-                }
-                thread = &objects->threads[cursor.slot];
-                if (
-                    !smp_bitmap_test(quiesce_bitmap, cursor.slot)
-                    && !scheduler_core_thread_handles_equal(cursor, victim->current_thread)
-                    && !scheduler_core_thread_handles_equal(cursor, victim->accounted_thread)
-                    && thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-                    && thread->generation == cursor.generation
-                    && thread->scheduler_assigned
-                    && thread->context_attached
-                    && thread->runtime_flags == 0U
-                    && thread->ready_linked
-                    && micros_smp_affinity_allows_slot(
-                        thread->cpu_affinity_mask, online_slot_mask, thief_slot
-                    )
-                ) {
-                    if (!found || prio < best_prio || victim->ready_count > best_load) {
-                        found = true;
-                        best_prio = prio;
-                        best_load = victim->ready_count;
-                        best_victim = slot;
-                        best_thread = cursor;
-                    }
-                    break;
-                }
-                cursor = thread->ready_next;
-            }
+        if (
+            !found
+            || prio < best_prio
+            || (prio == best_prio && objects->harts[slot].ready_count > best_load)
+        ) {
+            found = true;
+            best_prio = prio;
+            best_load = objects->harts[slot].ready_count;
+            best_victim = slot;
+            best_thread = candidate;
         }
     }
     if (!found) {
@@ -284,6 +313,81 @@ bool micros_smp_select_steal_candidate(
     );
 }
 
+static bool steal_selected_candidate(
+    struct micros_kernel_objects *objects,
+    struct micros_hart_handle thief_handle,
+    size_t victim_slot,
+    struct micros_thread_handle candidate,
+    struct micros_thread_handle *stolen_out
+)
+{
+    struct micros_hart *victim = &objects->harts[victim_slot];
+    struct micros_hart *thief = &objects->harts[thief_handle.slot];
+    struct micros_thread *thread = &objects->threads[candidate.slot];
+
+    if (
+        scheduler_core_preflight_tail_enqueue(
+            objects,
+            thief,
+            candidate,
+            thread->scheduler_priority
+        ) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return false;
+    }
+    if (scheduler_core_queue_dequeue(objects, victim, candidate) != MICROS_KERNEL_OBJECT_OK) {
+        return false;
+    }
+    thread->scheduler_hart = thief_handle;
+    scheduler_core_queue_enqueue_tail_prevalidated(objects, thief, candidate);
+    if (stolen_out != NULL) {
+        *stolen_out = candidate;
+    }
+    return true;
+}
+
+bool micros_smp_steal_from_victim_filtered(
+    struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    struct micros_hart_handle thief_handle,
+    size_t victim_slot,
+    const uint64_t *quiesce_bitmap,
+    struct micros_thread_handle *stolen_out
+)
+{
+    struct micros_thread_handle candidate = {0, 0};
+    struct micros_hart *thief;
+
+    if (
+        objects == NULL
+        || thief_handle.slot >= MICROS_HART_CAPACITY
+        || thief_handle.generation == 0U
+        || victim_slot >= MICROS_HART_CAPACITY
+        || victim_slot == thief_handle.slot
+    ) {
+        return false;
+    }
+    thief = &objects->harts[thief_handle.slot];
+    if (
+        thief->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || thief->generation != thief_handle.generation
+    ) {
+        return false;
+    }
+    if (!select_steal_candidate_from_victim(
+            objects,
+            online_slot_mask,
+            thief_handle.slot,
+            victim_slot,
+            quiesce_bitmap,
+            NULL,
+            &candidate
+        )) {
+        return false;
+    }
+    return steal_selected_candidate(objects, thief_handle, victim_slot, candidate, stolen_out);
+}
+
 bool micros_smp_steal_runnable_thread_filtered(
     struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,
@@ -294,9 +398,7 @@ bool micros_smp_steal_runnable_thread_filtered(
 {
     size_t victim_slot = 0U;
     struct micros_thread_handle candidate = {0, 0};
-    struct micros_hart *victim;
     struct micros_hart *thief;
-    struct micros_thread *thread;
 
     if (
         objects == NULL
@@ -322,27 +424,7 @@ bool micros_smp_steal_runnable_thread_filtered(
         )) {
         return false;
     }
-    victim = &objects->harts[victim_slot];
-    thread = &objects->threads[candidate.slot];
-    if (
-        scheduler_core_preflight_tail_enqueue(
-            objects,
-            thief,
-            candidate,
-            thread->scheduler_priority
-        ) != MICROS_KERNEL_OBJECT_OK
-    ) {
-        return false;
-    }
-    if (scheduler_core_queue_dequeue(objects, victim, candidate) != MICROS_KERNEL_OBJECT_OK) {
-        return false;
-    }
-    thread->scheduler_hart = thief_handle;
-    scheduler_core_queue_enqueue_tail_prevalidated(objects, thief, candidate);
-    if (stolen_out != NULL) {
-        *stolen_out = candidate;
-    }
-    return true;
+    return steal_selected_candidate(objects, thief_handle, victim_slot, candidate, stolen_out);
 }
 
 bool micros_smp_migrate_thread_to_hart(

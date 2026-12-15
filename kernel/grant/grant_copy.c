@@ -144,6 +144,8 @@ static enum micros_grant_error grant_copy_execute(
     if (!grant_copy_local_range_is_valid(local_address, length)) {
         return MICROS_GRANT_ERROR_RANGE;
     }
+    bool holding_grant = true;
+
     saved_status = riscv_irq_save();
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     work.error = micros_grant_prepare_copy_authority(
@@ -158,7 +160,6 @@ static enum micros_grant_error grant_copy_execute(
         required_permission,
         &work.authority
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     if (work.error != MICROS_GRANT_OK) {
         goto done;
     }
@@ -192,6 +193,26 @@ static enum micros_grant_error grant_copy_execute(
         work.error = MICROS_GRANT_ERROR_INVARIANT;
         goto done;
     }
+    if (
+        work.device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        && (
+            micros_tty_device_range_intersects(
+                &work.device_authority,
+                work.authority.grantor,
+                work.authority.remote_address,
+                length
+            )
+            || micros_tty_device_range_intersects(
+                &work.device_authority,
+                work.authority.grantee,
+                local_address,
+                length
+            )
+        )
+    ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        holding_grant = false;
+    }
 
     if (!grant_copy_prepare_participant_plans(
         &work, local_address, length, required_permission
@@ -220,6 +241,9 @@ static enum micros_grant_error grant_copy_execute(
     );
 
 done:
+    if (holding_grant) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    }
     riscv_irq_restore(saved_status);
     return work.error;
 }
@@ -391,4 +415,280 @@ enum micros_grant_error micros_grant_copy_to(
         length,
         MICROS_GRANT_PERMISSION_WRITE
     );
+}
+
+static bool grant_bkl_free_caller_still_eligible(
+    const struct micros_kernel_objects *objects,
+    struct micros_thread_handle caller_thread,
+    struct micros_process_handle grantee
+)
+{
+    const struct micros_thread *thread;
+    const struct micros_process *process;
+
+    if (
+        caller_thread.generation == 0U
+        || caller_thread.slot >= MICROS_THREAD_CAPACITY
+        || grantee.generation == 0U
+        || grantee.slot >= MICROS_PROCESS_CAPACITY
+    ) {
+        return false;
+    }
+    thread = &objects->threads[caller_thread.slot];
+    process = &objects->processes[grantee.slot];
+    return (
+        thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && thread->generation == caller_thread.generation
+        && thread->owner.slot == grantee.slot
+        && thread->owner.generation == grantee.generation
+        && thread->syscall_trace_flags == 0U
+        && !thread->signal_frame_pending
+        && !micros_smp_thread_is_quiesced(caller_thread)
+        && process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && process->generation == grantee.generation
+        && !micros_smp_process_is_quiesced(grantee)
+    );
+}
+
+bool micros_grant_copy_try_bkl_free(
+    const struct micros_grant_registry *grant_registry,
+    const struct micros_endpoint_registry *endpoint_registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_thread_handle caller_thread,
+    struct micros_process_handle grantee,
+    micros_endpoint_t grantor_endpoint,
+    micros_grant_t grant,
+    size_t grant_offset,
+    uintptr_t local_address,
+    size_t length,
+    uint32_t required_permission,
+    enum micros_grant_error *error_out
+)
+{
+    struct grant_copy_execution work;
+    work.remote_plan = (struct micros_grant_copy_range_plan){0};
+    work.local_plan = (struct micros_grant_copy_range_plan){0};
+
+    if (
+        error_out == NULL
+        || grant_registry == NULL
+        || endpoint_registry == NULL
+        || objects == NULL
+        || grantor_endpoint == MICROS_ENDPOINT_NONE
+        || grantor_endpoint == MICROS_ENDPOINT_ANY
+        || (
+            required_permission != MICROS_GRANT_PERMISSION_READ
+            && required_permission != MICROS_GRANT_PERMISSION_WRITE
+        )
+    ) {
+        if (error_out != NULL) {
+            *error_out = MICROS_GRANT_ERROR_ARGUMENT;
+            return true;
+        }
+        return false;
+    }
+    if (length > MICROS_GRANT_COPY_MAX || !grant_copy_local_range_is_valid(local_address, length)) {
+        *error_out = MICROS_GRANT_ERROR_RANGE;
+        return true;
+    }
+    work.ledger = micros_frame_ownership_runtime_ledger();
+    if (work.ledger == NULL || work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return false;
+    }
+    work.device_status = micros_tty_handoff_runtime_inspect_device_binding(
+        objects, &work.device_authority
+    );
+    if (work.device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+        return false;
+    }
+
+    /* Strict ascending lock order: MM (rank 1) -> GRANT (rank 2). */
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    if (!grant_bkl_free_caller_still_eligible(objects, caller_thread, grantee)) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        return false;
+    }
+    work.error = micros_grant_prepare_copy_authority(
+        grant_registry,
+        endpoint_registry,
+        objects,
+        grantee,
+        grantor_endpoint,
+        grant,
+        grant_offset,
+        length,
+        required_permission,
+        &work.authority
+    );
+    if (work.error != MICROS_GRANT_OK) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
+            return false;
+        }
+        *error_out = work.error;
+        return true;
+    }
+    if (length == 0U) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        *error_out = MICROS_GRANT_OK;
+        return true;
+    }
+    if (
+        work.device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        && (
+            micros_tty_device_range_intersects(
+                &work.device_authority, work.authority.grantor,
+                work.authority.remote_address, length
+            )
+            || micros_tty_device_range_intersects(
+                &work.device_authority, work.authority.grantee,
+                local_address, length
+            )
+        )
+    ) {
+        /* TTY UART device-leaf validation acquires scratch MM internally; fall back to BKL. */
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        return false;
+    }
+    work.device_status = MICROS_TTY_DEVICE_AUTHORITY_NONE;
+    if (!grant_copy_prepare_participant_plans(&work, local_address, length, required_permission)) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
+            return false;
+        }
+        *error_out = work.error;
+        return true;
+    }
+    if (required_permission == MICROS_GRANT_PERMISSION_READ) {
+        work.source_plan = &work.remote_plan;
+        work.destination_plan = &work.local_plan;
+    } else {
+        work.source_plan = &work.local_plan;
+        work.destination_plan = &work.remote_plan;
+    }
+    work.error = micros_grant_copy_plan_validate(work.source_plan, work.destination_plan, length);
+    if (work.error == MICROS_GRANT_OK) {
+        micros_grant_copy_commit(work.source_plan, work.destination_plan, length);
+    }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
+        return false;
+    }
+    *error_out = work.error;
+    return true;
+}
+
+bool micros_grant_validate_range_try_bkl_free(
+    const struct micros_grant_registry *grant_registry,
+    const struct micros_endpoint_registry *endpoint_registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_thread_handle caller_thread,
+    struct micros_process_handle grantee,
+    micros_endpoint_t grantor_endpoint,
+    micros_grant_t grant,
+    size_t grant_offset,
+    size_t length,
+    uint32_t required_permission,
+    enum micros_grant_error *error_out
+)
+{
+    struct grant_copy_validation work;
+    work.remote_plan = (struct micros_grant_copy_range_plan){0};
+
+    if (
+        error_out == NULL
+        || grant_registry == NULL
+        || endpoint_registry == NULL
+        || objects == NULL
+        || grantor_endpoint == MICROS_ENDPOINT_NONE
+        || grantor_endpoint == MICROS_ENDPOINT_ANY
+        || (
+            required_permission != MICROS_GRANT_PERMISSION_READ
+            && required_permission != MICROS_GRANT_PERMISSION_WRITE
+        )
+    ) {
+        if (error_out != NULL) {
+            *error_out = MICROS_GRANT_ERROR_ARGUMENT;
+            return true;
+        }
+        return false;
+    }
+    if (length > MICROS_GRANT_COPY_MAX) {
+        *error_out = MICROS_GRANT_ERROR_RANGE;
+        return true;
+    }
+    work.ledger = micros_frame_ownership_runtime_ledger();
+    if (work.ledger == NULL || work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return false;
+    }
+    work.device_status = micros_tty_handoff_runtime_inspect_device_binding(
+        objects, &work.device_authority
+    );
+    if (work.device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+        return false;
+    }
+
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    if (!grant_bkl_free_caller_still_eligible(objects, caller_thread, grantee)) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        return false;
+    }
+    work.error = micros_grant_prepare_copy_authority(
+        grant_registry,
+        endpoint_registry,
+        objects,
+        grantee,
+        grantor_endpoint,
+        grant,
+        grant_offset,
+        length,
+        required_permission,
+        &work.authority
+    );
+    if (work.error != MICROS_GRANT_OK || length == 0U) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
+            return false;
+        }
+        *error_out = work.error;
+        return true;
+    }
+    if (
+        work.device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        && micros_tty_device_range_intersects(
+            &work.device_authority, work.authority.grantor,
+            work.authority.remote_address, length
+        )
+    ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        return false;
+    }
+    work.error = grant_copy_plan_range(
+        work.authority.grantor,
+        work.authority.remote_address,
+        length,
+        required_permission == MICROS_GRANT_PERMISSION_READ
+            ? MICROS_SV39_PERMISSION_READ
+            : MICROS_SV39_PERMISSION_WRITE,
+        NULL,
+        &work.remote_plan
+    );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
+        return false;
+    }
+    *error_out = work.error;
+    return true;
 }

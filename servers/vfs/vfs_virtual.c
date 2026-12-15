@@ -3340,7 +3340,7 @@ static size_t format_virtual_file(
     }
     if (special == MICROS_VFS_VIRT_PROC_LOCKSTAT) {
         static const char *const domain_names[MICROS_LOCK_DOMAIN_COUNT] = {
-            "kernel", "mm", "grant", "futex", "perf",
+            "kernel", "mm", "grant", "futex", "ipc", "perf",
             "rq0", "rq1", "rq2", "rq3", "rq4", "rq5", "rq6", "rq7",
         };
         bool ok = false;
@@ -3375,6 +3375,10 @@ static size_t format_virtual_file(
         pos = append_u64(buf, cap, pos, ls->bkl_bypass_timers);
         pos = append_str(buf, cap, pos, "\nbkl_bypass_futex_wakes ");
         pos = append_u64(buf, cap, pos, ls->bkl_bypass_futex_wakes);
+        pos = append_str(buf, cap, pos, "\nbkl_bypass_grants ");
+        pos = append_u64(buf, cap, pos, ls->bkl_bypass_grants);
+        pos = append_str(buf, cap, pos, "\nbkl_bypass_ipc ");
+        pos = append_u64(buf, cap, pos, ls->bkl_bypass_ipc);
         pos = append_str(buf, cap, pos, "\naffinity_migrations ");
         pos = append_u64(buf, cap, pos, ls->affinity_migrations);
         pos = append_str(buf, cap, pos, "\nsteal_successes ");

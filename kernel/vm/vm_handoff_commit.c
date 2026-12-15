@@ -131,7 +131,10 @@ void micros_vm_load_commit_commit_prevalidated(
     struct micros_vm_handoff_state *state
 )
 {
-    state->mappings[state->load.process.slot].phase =
-        MICROS_VM_KERNEL_MAPPING_ACTIVE;
+    __atomic_store_n(
+        &state->mappings[state->load.process.slot].phase,
+        MICROS_VM_KERNEL_MAPPING_ACTIVE,
+        __ATOMIC_RELEASE
+    );
     micros_vm_handoff_clear_bytes(&state->load, sizeof(state->load));
 }

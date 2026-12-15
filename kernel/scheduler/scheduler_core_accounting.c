@@ -24,8 +24,11 @@ enum micros_kernel_object_error micros_scheduler_accounting_initialize(
     ) {
         return MICROS_KERNEL_OBJECT_ERROR_STATE;
     }
-    hart->accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_KERNEL,
+        __ATOMIC_RELEASE
+    );
     hart->accounting_started_at = counter;
     hart->accounted_thread = scheduler_core_null_thread_handle();
     return MICROS_KERNEL_OBJECT_OK;
@@ -97,8 +100,11 @@ enum micros_kernel_object_error micros_scheduler_account_user_trap(
         UINT64_MAX - thread->cpu_counter_ticks < delta
             ? UINT64_MAX
             : thread->cpu_counter_ticks + delta;
-    hart->accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_KERNEL,
+        __ATOMIC_RELEASE
+    );
     hart->accounting_started_at = counter;
     hart->accounted_thread = scheduler_core_null_thread_handle();
     return MICROS_KERNEL_OBJECT_OK;
@@ -139,8 +145,11 @@ enum micros_kernel_object_error micros_scheduler_account_idle_trap(
         return MICROS_KERNEL_OBJECT_ERROR_OVERFLOW;
     }
     hart->idle_counter_ticks += delta;
-    hart->accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_KERNEL,
+        __ATOMIC_RELEASE
+    );
     hart->accounting_started_at = counter;
     return MICROS_KERNEL_OBJECT_OK;
 }
@@ -207,8 +216,11 @@ enum micros_kernel_object_error micros_scheduler_account_enter_thread(
                 ? UINT64_MAX
                 : mutable_thread->sys_counter_ticks + delta;
     }
-    hart->accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_THREAD;
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_THREAD,
+        __ATOMIC_RELEASE
+    );
     hart->accounting_started_at = counter;
     hart->accounted_thread = thread_handle;
     return MICROS_KERNEL_OBJECT_OK;
@@ -245,8 +257,11 @@ enum micros_kernel_object_error micros_scheduler_account_enter_idle(
         return MICROS_KERNEL_OBJECT_ERROR_OVERFLOW;
     }
     hart->kernel_counter_ticks += delta;
-    hart->accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_IDLE;
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_IDLE,
+        __ATOMIC_RELEASE
+    );
     hart->accounting_started_at = counter;
     return MICROS_KERNEL_OBJECT_OK;
 }

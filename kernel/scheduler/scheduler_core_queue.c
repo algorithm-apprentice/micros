@@ -178,7 +178,8 @@ static bool other_hart_is_in_kernel(
         if (
             other != target_hart
             && other->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-            && other->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            && __atomic_load_n(&other->accounting_owner, __ATOMIC_ACQUIRE)
+                == MICROS_SCHEDULER_ACCOUNTING_KERNEL
         ) {
             return true;
         }

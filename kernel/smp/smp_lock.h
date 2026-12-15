@@ -28,6 +28,8 @@ struct micros_smp_lock_table {
     _Alignas(64) uint64_t bkl_bypass_syscalls;
     uint64_t bkl_bypass_timers;
     uint64_t bkl_bypass_futex_wakes;
+    uint64_t bkl_bypass_grants;
+    uint64_t bkl_bypass_ipc;
     uint64_t affinity_migrations;
     uint64_t steal_successes;
     uint64_t order_violations;
@@ -84,6 +86,8 @@ bool micros_smp_rq_unlock_pair(
 void micros_smp_lock_note_bkl_bypass_syscall(struct micros_smp_lock_table *table);
 void micros_smp_lock_note_bkl_bypass_timer(struct micros_smp_lock_table *table);
 void micros_smp_lock_note_bkl_bypass_futex_wake(struct micros_smp_lock_table *table);
+void micros_smp_lock_note_bkl_bypass_grant(struct micros_smp_lock_table *table);
+void micros_smp_lock_note_bkl_bypass_ipc(struct micros_smp_lock_table *table);
 void micros_smp_lock_note_affinity_migration(struct micros_smp_lock_table *table);
 void micros_smp_lock_note_steal_success(struct micros_smp_lock_table *table);
 
