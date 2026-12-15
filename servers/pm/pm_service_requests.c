@@ -193,6 +193,40 @@ pm_service_serve_process_list(
     return MICROS_PM_COORDINATOR_RESPONSE_REPLY;
 }
 
+static uint64_t pm_runtime_feature_flags(const struct pm_service_context *context)
+{
+    uint64_t flags = 0U;
+
+    if (context == NULL) {
+        return 0U;
+    }
+    if (context->coordinator.bindings.net != 0U) {
+        bool net_live = true;
+
+        for (size_t i = 0U; i < MICROS_PM_SUPERVISED_CAPACITY; ++i) {
+            const struct micros_pm_supervised_service *s =
+                &context->coordinator.supervised[i];
+
+            if (
+                s->in_use
+                && s->is_core_service
+                && s->label_length == 3U
+                && s->label[0] == 'n'
+                && s->label[1] == 'e'
+                && s->label[2] == 't'
+            ) {
+                net_live = s->active && s->last_endpoint != 0U;
+                break;
+            }
+        }
+        if (net_live) {
+            flags |= MICROS_RUNTIME_FEATURE_NET_IPV6
+                | MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS;
+        }
+    }
+    return flags;
+}
+
 enum micros_pm_coordinator_response_kind
 pm_service_serve_load_info(
     struct pm_service_context *context,
@@ -226,6 +260,8 @@ pm_service_serve_load_info(
             status = backend->query_load(backend_context, &info);
             if (status != MICROS_SYSCALL_ABI_OK) {
                 result = MICROS_PM_RESULT_STATE;
+            } else {
+                info.runtime_features = pm_runtime_feature_flags(context);
             }
         }
     }

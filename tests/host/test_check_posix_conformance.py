@@ -251,6 +251,52 @@ class PosixConformanceMatrixTest(unittest.TestCase):
             errors = check_posix_conformance.validate_repository(root)
             self.assertTrue(any("_POSIX_UNTRACKED" in e for e in errors))
 
+    def test_validates_runtime_determined_zero_macros_and_rejects_static_return(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            matrix = build_minimal_repo(root)
+            unistd = root / "include/posix/unistd.h"
+            unistd.write_text(
+                unistd.read_text(encoding="ascii")
+                + "#define _POSIX_IPV6 0\n#define _SC_IPV6 46\n",
+                encoding="ascii",
+            )
+            (root / "lib/posix/posix_sysconf.c").write_text(
+                "static long query_ipv6(void) { return -1; }\n"
+                "long sysconf(int name) {\n"
+                "    switch (name) {\n"
+                "    case _SC_VERSION: return _POSIX_VERSION;\n"
+                "    case _SC_2_VERSION: return _POSIX2_VERSION;\n"
+                "    case _SC_SHELL: return _POSIX_SHELL;\n"
+                "    case _SC_IPV6: return query_ipv6();\n"
+                "    case _SC_SPAWN: return -1;\n"
+                "    default: errno = EINVAL; return -1;\n"
+                "    }\n"
+                "}\n",
+                encoding="ascii",
+            )
+            matrix["profile"]["runtime_macros"] = {
+                "_POSIX_IPV6": {"value": 0, "sysconf": "_SC_IPV6"},
+            }
+            write_matrix_and_markdown(root, matrix)
+            self.assertEqual(check_posix_conformance.validate_repository(root), [])
+
+            (root / "lib/posix/posix_sysconf.c").write_text(
+                "long sysconf(int name) {\n"
+                "    switch (name) {\n"
+                "    case _SC_VERSION: return _POSIX_VERSION;\n"
+                "    case _SC_2_VERSION: return _POSIX2_VERSION;\n"
+                "    case _SC_SHELL: return _POSIX_SHELL;\n"
+                "    case _SC_IPV6: return -1;\n"
+                "    case _SC_SPAWN: return -1;\n"
+                "    default: errno = EINVAL; return -1;\n"
+                "    }\n"
+                "}\n",
+                encoding="ascii",
+            )
+            errors = check_posix_conformance.validate_repository(root)
+            self.assertTrue(any("_SC_IPV6" in e and "runtime query call" in e for e in errors))
+
     def test_detects_premature_complete_claim_while_nyi_remains(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

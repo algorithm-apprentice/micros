@@ -6735,6 +6735,13 @@ if(
                 PRIVATE
                     MICROS_BUILD_INIT_SHELL=1
             )
+            if(MICROS_BUILD_NET_TEST)
+                target_compile_definitions(
+                    micros_pm_service
+                    PRIVATE
+                        MICROS_BUILD_NET_TEST=1
+                )
+            endif()
             set(
                 MICROS_INIT_SHELL_FIXTURE_SOURCE
                 "${CMAKE_BINARY_DIR}/generated/init_shell_fixture.c"

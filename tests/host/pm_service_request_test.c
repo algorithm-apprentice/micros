@@ -373,7 +373,41 @@ static bool test_load_info_and_system_process_list(void)
         && snapshot.call_count == 1
     );
     memcpy(&copied_load, snapshot.page, sizeof(copied_load));
-    EXPECT_TRUE(copied_load.current_runnable == 2 && copied_load.sample_count == 7);
+    EXPECT_TRUE(
+        copied_load.current_runnable == 2
+        && copied_load.sample_count == 7
+        && copied_load.runtime_features == 0U
+    );
+
+    /* 3. Live NET binding exposes runtime IPv6 + RAW_SOCKETS capability flags; RS FAILED clears them. */
+    context.coordinator.bindings.net = UINT32_C(0x00001007);
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    EXPECT_TRUE(
+        pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
+            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+    );
+    memcpy(&copied_load, snapshot.page, sizeof(copied_load));
+    EXPECT_TRUE(
+        copied_load.runtime_features
+            == (MICROS_RUNTIME_FEATURE_NET_IPV6 | MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS)
+    );
+
+    context.coordinator.supervised[0].in_use = true;
+    context.coordinator.supervised[0].is_core_service = true;
+    context.coordinator.supervised[0].active = false;
+    context.coordinator.supervised[0].label_length = 3U;
+    memcpy(context.coordinator.supervised[0].label, "net", 4U);
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    EXPECT_TRUE(
+        pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
+            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+    );
+    memcpy(&copied_load, snapshot.page, sizeof(copied_load));
+    EXPECT_TRUE(copied_load.runtime_features == 0U);
     return true;
 }
 

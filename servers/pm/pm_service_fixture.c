@@ -276,6 +276,14 @@ void pm_service_configure_coordinator(struct pm_service_context *context)
             bindings.sched = micros_bootstrap_service_config.services[9].endpoint;
         }
     }
+#ifdef MICROS_BUILD_NET_TEST
+    else if (
+        micros_bootstrap_service_config.service_count >= 7U
+        && micros_bootstrap_service_config.services[6].service_id == 7U
+    ) {
+        bindings.net = micros_bootstrap_service_config.services[6].endpoint;
+    }
+#endif
     if (
         micros_bootstrap_service_config.services[1].service_id != 2
         || micros_bootstrap_service_config.services[5].service_id != 6

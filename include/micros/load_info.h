@@ -21,6 +21,10 @@ enum {
 #define MICROS_LOAD_EXP_5M UINT64_C(65514)
 #define MICROS_LOAD_EXP_15M UINT64_C(65529)
 
+/* Live runtime capability bits reported by PM in micros_load_info.runtime_features (ADR-0255). */
+#define MICROS_RUNTIME_FEATURE_NET_IPV6        UINT64_C(0x0000000000000001)
+#define MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS UINT64_C(0x0000000000000002)
+
 struct micros_load_info {
     uint32_t version;
     uint32_t size;
@@ -42,7 +46,8 @@ struct micros_load_info {
     uint32_t online_harts;
     uint64_t total_frames;
     uint64_t free_frames;
-    uint64_t reserved1[2];
+    uint64_t runtime_features;
+    uint64_t reserved1;
     uint16_t history[MICROS_LOAD_HISTORY_SLOTS];
 };
 

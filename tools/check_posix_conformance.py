@@ -196,6 +196,7 @@ def parse_sysconf_body(sysconf_path: Path) -> tuple[dict[str, tuple[str, bool]],
 def render_markdown(matrix: dict, adr_index: dict[str, tuple[str, str]] | None = None) -> str:
     profile = matrix["profile"]
     claimed = profile["claimed_macros"]
+    runtime_macros = profile.get("runtime_macros", {})
     unclaimed = profile["unclaimed_macros"]
     adr_id = matrix["conformance_adr"]
     adr_file = adr_index[adr_id][0] if (adr_index and adr_id in adr_index) else f"{adr_id}.md"
@@ -236,6 +237,10 @@ def render_markdown(matrix: dict, adr_index: dict[str, tuple[str, str]] | None =
     for macro, info in claimed.items():
         val = f"{info['value']}L" if info["value"] >= 100000 else str(info["value"])
         lines.append(f"| `{macro}` | `{val}` | `{info['sysconf']}` | Claimed |")
+    for macro, info in runtime_macros.items():
+        lines.append(
+            f"| `{macro}` | `{info['value']}` | `{info['sysconf']}` | Runtime-determined (`sysconf()`, `202405L` with live `NET`, `-1` without `NET`) |"
+        )
     for macro, info in unclaimed.items():
         lines.append(
             f"| `{macro}` | `({info['value']})` | `{info['sysconf']}` | Explicitly unclaimed (`-1`) |"
@@ -427,10 +432,16 @@ def validate_repository(root: Path, *, check_markdown_sync: bool = True) -> list
             errors.append("profile: _XOPEN_UNIX missing from unistd.h despite xopen_unix_claimed=true")
 
     claimed_macros = profile.get("claimed_macros", {})
+    runtime_macros = profile.get("runtime_macros", {})
     unclaimed_macros = profile.get("unclaimed_macros", {})
-    overlap = set(claimed_macros) & set(unclaimed_macros)
-    if overlap:
-        errors.append(f"profile: macros present in both claimed and unclaimed: {sorted(overlap)}")
+    overlap_cu = set(claimed_macros) & set(unclaimed_macros)
+    overlap_cr = set(claimed_macros) & set(runtime_macros)
+    overlap_ru = set(runtime_macros) & set(unclaimed_macros)
+    if overlap_cu or overlap_cr or overlap_ru:
+        errors.append(
+            f"profile: macros present in multiple macro groups: "
+            f"{sorted(overlap_cu | overlap_cr | overlap_ru)}"
+        )
 
     if claimed_macros.get("_POSIX_VERSION", {}).get("value") != profile.get("posix_version"):
         errors.append("profile: posix_version does not match claimed_macros._POSIX_VERSION.value")
@@ -442,12 +453,18 @@ def validate_repository(root: Path, *, check_markdown_sync: bool = True) -> list
             "lib/posix/posix_sysconf.c: sysconf() default branch must set errno = EINVAL and return -1"
         )
 
-    for group_name, entries in (("claimed_macros", claimed_macros), ("unclaimed_macros", unclaimed_macros)):
+    for group_name, entries in (
+        ("claimed_macros", claimed_macros),
+        ("runtime_macros", runtime_macros),
+        ("unclaimed_macros", unclaimed_macros),
+    ):
         for macro, info in entries.items():
             expected_val = info.get("value")
             sc_name = info.get("sysconf")
             if group_name == "claimed_macros" and (not isinstance(expected_val, int) or expected_val <= 0):
                 errors.append(f"profile.{group_name}.{macro}: claimed macro value must be > 0")
+            if group_name == "runtime_macros" and expected_val != 0:
+                errors.append(f"profile.{group_name}.{macro}: runtime macro value must be 0")
             if group_name == "unclaimed_macros" and expected_val != -1:
                 errors.append(f"profile.{group_name}.{macro}: unclaimed macro value must be -1")
             actual_val = unistd_macros.get(macro)
@@ -464,12 +481,19 @@ def validate_repository(root: Path, *, check_markdown_sync: bool = True) -> list
                 )
             else:
                 ret_expr, sets_errno = case_info
-                expected_exprs = {macro, str(expected_val), f"{expected_val}L"}
-                if ret_expr not in expected_exprs:
-                    errors.append(
-                        f"profile.{group_name}.{macro}: sysconf({sc_name}) returns '{ret_expr}', "
-                        f"expected one of {sorted(expected_exprs)}"
-                    )
+                if group_name == "runtime_macros":
+                    if not ret_expr or ret_expr in {"-1", "0", "0L", macro} or "(" not in ret_expr:
+                        errors.append(
+                            f"profile.{group_name}.{macro}: sysconf({sc_name}) returns '{ret_expr}', "
+                            f"expected a runtime query call expression"
+                        )
+                else:
+                    expected_exprs = {macro, str(expected_val), f"{expected_val}L"}
+                    if ret_expr not in expected_exprs:
+                        errors.append(
+                            f"profile.{group_name}.{macro}: sysconf({sc_name}) returns '{ret_expr}', "
+                            f"expected one of {sorted(expected_exprs)}"
+                        )
                 if sets_errno:
                     errors.append(
                         f"profile.{group_name}.{macro}: sysconf({sc_name}) must not modify errno"
@@ -480,7 +504,7 @@ def validate_repository(root: Path, *, check_markdown_sync: bool = True) -> list
         if (name.startswith("_POSIX_") or name.startswith("_POSIX2_") or name.startswith("_XOPEN_"))
         and name not in EXCLUDED_UNISTD_POSIX_MACROS
     }
-    matrix_posix_feature_macros = set(claimed_macros) | set(unclaimed_macros)
+    matrix_posix_feature_macros = set(claimed_macros) | set(runtime_macros) | set(unclaimed_macros)
     uncovered_posix_macros = sorted(unistd_posix_feature_macros - matrix_posix_feature_macros)
     if uncovered_posix_macros:
         errors.append(
