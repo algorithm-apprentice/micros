@@ -78,12 +78,26 @@ static bool same_vfs(
     const struct micros_vfs_state *a, const struct micros_vfs_state *b
 )
 {
+    size_t net_ep_off = offsetof(struct micros_vfs_state, net_endpoint);
+    size_t after_net_off = net_ep_off + sizeof(a->net_endpoint);
+    size_t tty_req_off = offsetof(struct micros_vfs_state, next_tty_request_id);
     size_t metadata = offsetof(struct micros_vfs_state, client_page_owner);
     size_t pages = offsetof(struct micros_vfs_state, client_page);
+    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+    bool net_ep_ok = a->net_endpoint == b->net_endpoint
+        || (a->net_endpoint != 0U
+            && b->net_endpoint != 0U
+            && (a->net_endpoint & slot_mask) == (b->net_endpoint & slot_mask)
+            && (b->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+                >= (a->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS));
 
     return (
-        micros_elf_spawn_resource_bytes_equal(
-            a, b, offsetof(struct micros_vfs_state, next_tty_request_id)
+        micros_elf_spawn_resource_bytes_equal(a, b, net_ep_off)
+        && net_ep_ok
+        && micros_elf_spawn_resource_bytes_equal(
+            (const uint8_t *)a + after_net_off,
+            (const uint8_t *)b + after_net_off,
+            tty_req_off - after_net_off
         )
         && b->next_tty_request_id >= a->next_tty_request_id
         && b->last_image_token >= a->last_image_token

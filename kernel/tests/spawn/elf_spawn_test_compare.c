@@ -32,37 +32,87 @@ bool micros_elf_spawn_resource_bytes_equal(
     return true;
 }
 
+static bool profile_is_reincarnatable(uint32_t profile)
+{
+    return profile == MICROS_PRIVILEGE_PROFILE_NET
+        || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
+}
+
+static bool same_or_rotated_endpoint(
+    micros_endpoint_t a,
+    micros_endpoint_t b,
+    bool allow_rotation
+)
+{
+    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+
+    if (a == b) {
+        return true;
+    }
+    if (!allow_rotation || a == 0U || b == 0U) {
+        return false;
+    }
+    return (a & slot_mask) == (b & slot_mask)
+        && (b >> MICROS_ENDPOINT_SLOT_BITS) >= (a >> MICROS_ENDPOINT_SLOT_BITS);
+}
+
 static bool same_process(
     const struct micros_process *a, const struct micros_process *b
 )
 {
+    bool allow_rotation = a->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && b->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && a->privilege_profile == b->privilege_profile
+        && profile_is_reincarnatable(a->privilege_profile);
+
     return (
         a->slot_state == b->slot_state
         && (a->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-            || a->generation == b->generation)
+            || (allow_rotation ? b->generation >= a->generation : a->generation == b->generation))
         && a->live_thread_count == b->live_thread_count
         && a->address_space_root == b->address_space_root
-        && a->primary_endpoint == b->primary_endpoint
+        && same_or_rotated_endpoint(a->primary_endpoint, b->primary_endpoint, allow_rotation)
         && a->privilege_profile == b->privilege_profile
         && a->endpoint_lifecycle_consumed == b->endpoint_lifecycle_consumed
         && a->sole_thread.slot == b->sole_thread.slot
-        && a->sole_thread.generation == b->sole_thread.generation
+        && (allow_rotation
+            ? b->sole_thread.generation >= a->sole_thread.generation
+            : a->sole_thread.generation == b->sole_thread.generation)
     );
 }
 
 #define SAME_HANDLE(a, b) ((a).slot == (b).slot && (a).generation == (b).generation)
 
 static bool same_thread(
+    const struct micros_kernel_objects *obj_a,
+    const struct micros_kernel_objects *obj_b,
     const struct micros_thread *a,
     const struct micros_thread *b,
     bool multi_hart
 )
 {
+    bool allow_rotation = a->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && b->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && a->owner.slot == b->owner.slot
+        && a->owner.slot < MICROS_PROCESS_CAPACITY
+        && obj_a->processes[a->owner.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && obj_b->processes[b->owner.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && obj_a->processes[a->owner.slot].privilege_profile
+            == obj_b->processes[b->owner.slot].privilege_profile
+        && profile_is_reincarnatable(obj_a->processes[a->owner.slot].privilege_profile);
+
     return (
         a->slot_state == b->slot_state
         && (a->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-            || a->generation == b->generation)
-        && SAME_HANDLE(a->owner, b->owner)
+            || (allow_rotation
+                ? (b->generation >= a->generation
+                   && b->generation == obj_b->processes[b->owner.slot].sole_thread.generation)
+                : a->generation == b->generation))
+        && (allow_rotation
+            ? (a->owner.slot == b->owner.slot
+               && b->owner.generation >= a->owner.generation
+               && b->owner.generation == obj_b->processes[b->owner.slot].generation)
+            : SAME_HANDLE(a->owner, b->owner))
         && a->context_attached == b->context_attached
         && a->kernel_stack_bottom == b->kernel_stack_bottom
         && a->kernel_stack_top == b->kernel_stack_top
@@ -142,6 +192,8 @@ static bool same_hart(
 }
 
 static bool same_endpoints(
+    const struct micros_kernel_objects *obj_a,
+    const struct micros_kernel_objects *obj_b,
     const struct micros_endpoint_record *a,
     const struct micros_endpoint_record *b
 )
@@ -149,13 +201,40 @@ static bool same_endpoints(
     size_t i;
 
     for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        bool allow_rotation = obj_a->processes[i].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && obj_b->processes[i].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && obj_a->processes[i].privilege_profile == obj_b->processes[i].privilege_profile
+            && profile_is_reincarnatable(obj_a->processes[i].privilege_profile);
+        bool owner_ok = allow_rotation
+            ? (a[i].owner.slot == b[i].owner.slot
+               && b[i].owner.generation >= a[i].owner.generation
+               && b[i].owner.generation == obj_b->processes[i].generation)
+            : SAME_HANDLE(a[i].owner, b[i].owner);
+        bool rx_head_ok = allow_rotation
+            ? (a[i].receiver_head.slot == b[i].receiver_head.slot
+               && (a[i].receiver_head.generation == b[i].receiver_head.generation
+                   || (a[i].receiver_head.generation != 0U
+                       && b[i].receiver_head.generation >= a[i].receiver_head.generation
+                       && b[i].receiver_head.generation
+                           == obj_b->processes[i].sole_thread.generation)))
+            : SAME_HANDLE(a[i].receiver_head, b[i].receiver_head);
+        bool rx_tail_ok = allow_rotation
+            ? (a[i].receiver_tail.slot == b[i].receiver_tail.slot
+               && (a[i].receiver_tail.generation == b[i].receiver_tail.generation
+                   || (a[i].receiver_tail.generation != 0U
+                       && b[i].receiver_tail.generation >= a[i].receiver_tail.generation
+                       && b[i].receiver_tail.generation
+                           == obj_b->processes[i].sole_thread.generation)))
+            : SAME_HANDLE(a[i].receiver_tail, b[i].receiver_tail);
+
         if (
             a[i].state != b[i].state
-            || !SAME_HANDLE(a[i].owner, b[i].owner)
-            || a[i].value != b[i].value
+            || !owner_ok
+            || !same_or_rotated_endpoint(a[i].value, b[i].value, allow_rotation)
+            || (allow_rotation && b[i].value != obj_b->processes[i].primary_endpoint)
             || !SAME_HANDLE(a[i].sender_head, b[i].sender_head)
-            || !SAME_HANDLE(a[i].receiver_head, b[i].receiver_head)
-            || !SAME_HANDLE(a[i].receiver_tail, b[i].receiver_tail)
+            || !rx_head_ok
+            || !rx_tail_ok
             || a[i].pending_notification_sources != b[i].pending_notification_sources
             || a[i].pending_kernel_events != b[i].pending_kernel_events
             || !micros_elf_spawn_resource_bytes_equal(
@@ -198,7 +277,7 @@ static bool same_objects(
         }
     }
     for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
-        if (!same_thread(&a->threads[index], &b->threads[index], multi_hart)) {
+        if (!same_thread(a, b, &a->threads[index], &b->threads[index], multi_hart)) {
             return false;
         }
     }
@@ -319,23 +398,54 @@ static bool same_grants(
 }
 
 static bool same_frame_owners(
-    const struct micros_frame_ownership *a, const struct micros_frame_ownership *b
+    const struct micros_kernel_objects *obj_a,
+    const struct micros_kernel_objects *obj_b,
+    const struct micros_frame_ownership *a,
+    const struct micros_frame_ownership *b
 )
 {
     size_t count = a->managed_frame_count;
 
-    return (
-        count <= MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
-        && micros_elf_spawn_resource_bytes_equal(
+    if (
+        count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || !micros_elf_spawn_resource_bytes_equal(
             a, b, offsetof(struct micros_frame_ownership, owners)
         )
-        && micros_elf_spawn_resource_bytes_equal(
-            a->owners, b->owners, count * sizeof(a->owners[0])
-        )
-        && micros_elf_spawn_resource_bytes_equal(
+        || !micros_elf_spawn_resource_bytes_equal(
             a->handoff_targets, b->handoff_targets, count
         )
-    );
+    ) {
+        return false;
+    }
+    for (size_t f = 0; f < count; ++f) {
+        const struct micros_frame_owner *oa = &a->owners[f];
+        const struct micros_frame_owner *ob = &b->owners[f];
+
+        if (micros_elf_spawn_resource_bytes_equal(oa, ob, sizeof(*oa))) {
+            continue;
+        }
+        if (
+            (oa->kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+             || oa->kind == MICROS_FRAME_OWNER_PROCESS_USER
+             || oa->kind == MICROS_FRAME_OWNER_VM_WIRED)
+            && oa->kind == ob->kind
+            && oa->slot == ob->slot
+            && oa->reserved == ob->reserved
+            && oa->slot < MICROS_PROCESS_CAPACITY
+            && obj_a->processes[oa->slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && obj_b->processes[ob->slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && obj_a->processes[oa->slot].privilege_profile
+                == obj_b->processes[ob->slot].privilege_profile
+            && profile_is_reincarnatable(obj_a->processes[oa->slot].privilege_profile)
+            && oa->generation == obj_a->processes[oa->slot].generation
+            && ob->generation == obj_b->processes[ob->slot].generation
+            && ob->generation >= oa->generation
+        ) {
+            continue;
+        }
+        return false;
+    }
+    return true;
 }
 
 static bool same_vm_mapping(
@@ -467,10 +577,15 @@ bool micros_elf_spawn_same_kernel_resources(
         && SAME(&baseline->endpoints, &current->endpoints, profile_count)
         && current->endpoints.last_reply_token >= baseline->endpoints.last_reply_token
         && SAME(&baseline->endpoints, &current->endpoints, profiles)
-        && same_endpoints(baseline->endpoints.endpoints, current->endpoints.endpoints)
+        && same_endpoints(
+            &baseline->objects, &current->objects,
+            baseline->endpoints.endpoints, current->endpoints.endpoints
+        )
         && same_grants(&baseline->grants, &current->grants)
         && SAME(baseline, current, allocator)
-        && same_frame_owners(&baseline->ownership, &current->ownership)
+        && same_frame_owners(
+            &baseline->objects, &current->objects, &baseline->ownership, &current->ownership
+        )
         && same_kernel_vm(&baseline->vm, &current->vm)
         && same_kernel_pm(&baseline->pm, &current->pm)
         && baseline->table_count <= MICROS_ELF_SPAWN_TABLE_CAPACITY

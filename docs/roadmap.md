@@ -499,13 +499,14 @@ protocol, or authority boundary changes.
    concurrently across harts without acquiring the Big Kernel Lock, verified
    via `bkl_bypass_grants`, `bkl_bypass_ipc`, and `order_violations 0` in
    `/proc/lockstat` on 4-hart QEMU.
-3. **Live `RS` reincarnation of static core services**: extend `RS` + `DS` +
-   `VFS` beyond dynamic user daemons (`/sbin/service up`,
-   [ADR-0228](adr/0228-live-rs-self-healing-service-supervision.md)) to
-   demonstrate real crash injection, `RS` automatic restart, `DS` endpoint
-   generation rotation, and transparent `VFS` reconnection for isolated core
-   services (starting with `NET` and `SCHED`) without kernel reboot or sibling
-   service loss.
+3. **Live `RS` reincarnation of static core services (Complete, [ADR-0254](adr/0254-live-rs-core-service-reincarnation.md))**:
+   extended `RS` + `DS` + `PM` + `VFS` + kernel post-seal fault containment
+   (`MICROS_PM_CONTROL_SERVICE_REINCARNATE`) beyond dynamic user daemons
+   (`/sbin/service up`, [ADR-0228](adr/0228-live-rs-self-healing-service-supervision.md))
+   to perform live U-mode Sv39 crash injection, `RS` automatic reincarnation
+   and rolling restarts, `DS` endpoint generation rotation, and transparent
+   `VFS` reconnection with `ECONNRESET` stale-socket reset for isolated core
+   services `NET` and `SCHED` without kernel reboot or sibling service loss.
 4. **Symmetric per-netns networking and runtime POSIX network queries**: add L2
    virtual bridge support and IPv6 forwarding across `veth`/netns boundaries,
    evaluate and close root-only netns control asymmetries (`ARP`/`FW`/`WG`
