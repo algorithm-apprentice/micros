@@ -239,6 +239,13 @@ micros_frame_ownership_count_process(
 );
 
 enum micros_frame_ownership_error
+micros_frame_ownership_rotate_process_generation(
+    struct micros_frame_ownership *ownership,
+    struct micros_process_handle old_process,
+    uint32_t new_generation
+);
+
+enum micros_frame_ownership_error
 micros_frame_ownership_release_process_set(
     struct micros_frame_ownership *ownership,
     struct micros_process_handle process,

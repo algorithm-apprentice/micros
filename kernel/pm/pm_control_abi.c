@@ -565,6 +565,24 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         candidate.command = MICROS_PM_CONTROL_GET_AFFINITY;
         candidate.endpoint = (uint32_t)arguments->a1;
         result = MICROS_SYSCALL_ABI_OK;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_SERVICE_REINCARNATE) {
+        if (
+            arguments->a1 > UINT32_MAX
+            || arguments->a1 == MICROS_ENDPOINT_NONE
+            || arguments->a1 == MICROS_ENDPOINT_ANY
+            || arguments->a2 == 0
+            || (arguments->a2 % 8) != 0
+            || arguments->a3 != MICROS_PM_REINCARNATE_RESULT_SIZE
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate.command = MICROS_PM_CONTROL_SERVICE_REINCARNATE;
+        candidate.endpoint = (uint32_t)arguments->a1;
+        candidate.output_address = arguments->a2;
+        result = MICROS_SYSCALL_ABI_OK;
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

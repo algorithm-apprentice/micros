@@ -1505,6 +1505,12 @@ static enum micros_syscall_abi_result do_cow_split(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static bool profile_is_recoverable_core_service(uint32_t profile)
+{
+    return profile == MICROS_PRIVILEGE_PROFILE_NET
+        || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
+}
+
 bool micros_vm_dynamic_handle_user_page_fault(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -1541,8 +1547,25 @@ bool micros_vm_dynamic_handle_user_page_fault(
            ) != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
         || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
+        return false;
+    }
+    if (profile_is_recoverable_core_service(process->privilege_profile)) {
+        if (
+            (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+            || !micros_vm_dynamic_enqueue_pm_fault(
+                thread->owner, current_thread, (uint32_t)cause_code
+            )
+        ) {
+            return false;
+        }
+        micros_perf_runtime_record_page_fault(hart);
+        if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
+            MICROS_TRAP_PANIC(hart->hardware_id, "core-service-fault-return", frame);
+        }
+        return true;
+    }
+    if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
         return false;
     }
 
@@ -1778,13 +1801,20 @@ bool micros_vm_dynamic_enqueue_pm_fault(
         || objects == NULL
         || registry == NULL
         || slot >= MICROS_PROCESS_CAPACITY
-        || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
-        || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
         || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
         || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, owner)
     ) {
+        return false;
+    }
+    if (process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+        if (
+            vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+            || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
+        ) {
+            return false;
+        }
+    } else if (!profile_is_recoverable_core_service(process->privilege_profile)) {
         return false;
     }
     if (vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE) {

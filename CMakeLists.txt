@@ -1503,6 +1503,7 @@ set(
     kernel/boot/bootstrap_preparation_image.c
     kernel/boot/bootstrap_preparation_rollback.c
     kernel/boot/bootstrap_runtime_validation.c
+    kernel/boot/bootstrap_reincarnate.c
     kernel/boot/bootstrap_diagnostics.c
 )
 

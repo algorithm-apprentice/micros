@@ -267,6 +267,26 @@ static bool test_exit_decodes(void)
     arguments.a4 = 0;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
 
+    /* SERVICE_REINCARNATE decode */
+    {
+        struct micros_syscall_arguments reinc = {
+            .a0 = MICROS_PM_CONTROL_SERVICE_REINCARNATE,
+            .a1 = UINT32_C(0x00000107),
+            .a2 = UINT64_C(0x40001000),
+            .a3 = MICROS_PM_REINCARNATE_RESULT_SIZE,
+            .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+        };
+
+        EXPECT_TRUE(
+            micros_pm_control_decode(&reinc, &request) == MICROS_SYSCALL_ABI_OK
+            && request.command == MICROS_PM_CONTROL_SERVICE_REINCARNATE
+            && request.endpoint == reinc.a1
+            && request.output_address == reinc.a2
+        );
+        reinc.a3 = 16;
+        EXPECT_TRUE(decode_failure_preserves_request(reinc));
+    }
+
     /* PREPARE_FORK decode */
     arguments = (struct micros_syscall_arguments){
         .a0 = MICROS_PM_CONTROL_PREPARE_FORK,

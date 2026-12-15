@@ -1,5 +1,6 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
+#include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/ipc/ipc_async_runtime.h"
@@ -394,6 +395,68 @@ static enum micros_syscall_return handle_fault_dequeue(
     );
 }
 
+static enum micros_syscall_return handle_service_reincarnate(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_pm_control_output_plan output;
+    struct micros_pm_reincarnate_result result;
+    enum micros_pm_control_output_error output_error;
+    micros_endpoint_t new_endpoint = MICROS_ENDPOINT_NONE;
+    enum micros_syscall_abi_result status;
+
+    output_error = micros_pm_control_syscall_prepare_output(
+        runtime,
+        request->output_address,
+        &output
+    );
+    if (output_error == MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
+        return micros_pm_control_syscall_return_result(
+            runtime,
+            MICROS_SYSCALL_ABI_MEMORY_FAULT
+        );
+    }
+    if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (
+        runtime->state->active_transaction != 0
+        || runtime->state->prepared.token != 0
+        || runtime->state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || runtime->state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
+    ) {
+        return micros_pm_control_syscall_return_result(
+            runtime,
+            MICROS_SYSCALL_ABI_STATE
+        );
+    }
+    status = micros_bootstrap_runtime_reincarnate_core_service(
+        runtime->objects,
+        runtime->registry,
+        runtime->grants,
+        runtime->handoff,
+        runtime->hart,
+        request->endpoint,
+        &new_endpoint
+    );
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, status);
+    }
+    result = (struct micros_pm_reincarnate_result){
+        .version = MICROS_PM_REINCARNATE_RESULT_VERSION,
+        .size = MICROS_PM_REINCARNATE_RESULT_SIZE,
+        .endpoint = new_endpoint,
+        .reserved0 = 0U,
+        .reserved1 = {0U, 0U},
+    };
+    micros_pm_control_output_commit_prevalidated(&output, &result);
+    return micros_pm_control_syscall_return_result(
+        runtime,
+        MICROS_SYSCALL_ABI_OK
+    );
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_exit(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -413,6 +476,9 @@ enum micros_syscall_return micros_pm_control_syscall_handle_exit(
     }
     if (request->command == MICROS_PM_CONTROL_FAULT_DEQUEUE) {
         return handle_fault_dequeue(runtime, request);
+    }
+    if (request->command == MICROS_PM_CONTROL_SERVICE_REINCARNATE) {
+        return handle_service_reincarnate(runtime, request);
     }
     micros_pm_control_syscall_fail(runtime);
 }

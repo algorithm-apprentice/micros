@@ -53,6 +53,34 @@ void micros_sched_control_runtime_cancel_thread_event(
     );
 }
 
+void micros_sched_control_runtime_force_detach_endpoint(
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    micros_endpoint_t endpoint
+)
+{
+    uint64_t rq_mask;
+
+    if (
+        !sched_control_state.attached
+        || sched_control_state.sched_endpoint != endpoint
+        || objects == NULL
+    ) {
+        return;
+    }
+    rq_mask = micros_smp_online_slot_mask();
+    micros_smp_rq_lock_mask(rq_mask);
+    (void)micros_sched_control_detach(
+        &sched_control_state,
+        objects,
+        registry,
+        sched_control_state.sched_process,
+        true
+    );
+    micros_smp_rq_unlock_mask(rq_mask);
+    pending_user_timer_tick = false;
+}
+
 void micros_sched_control_note_user_timer_tick(void)
 {
     if (sched_control_state.attached) {
