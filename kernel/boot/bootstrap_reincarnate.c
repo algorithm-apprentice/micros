@@ -223,6 +223,154 @@ static bool restore_service_writable_memory(
     return true;
 }
 
+bool micros_bootstrap_runtime_teardown_faulted_core_service(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_grant_registry *grants,
+    const struct micros_hart *current_hart,
+    struct micros_process_handle proc_handle,
+    struct micros_thread_handle thread_handle,
+    micros_endpoint_t old_endpoint,
+    uint8_t profile_id
+)
+{
+    struct micros_grant_cancel_plan grant_plan;
+    uint64_t rq_mask;
+    struct micros_thread *thread;
+    bool closed = false;
+
+    if (
+        objects == NULL
+        || registry == NULL
+        || grants == NULL
+        || !profile_is_recoverable_core(profile_id)
+        || proc_handle.slot >= MICROS_PROCESS_CAPACITY
+        || thread_handle.slot >= MICROS_THREAD_CAPACITY
+        || old_endpoint == MICROS_ENDPOINT_NONE
+        || old_endpoint == MICROS_ENDPOINT_ANY
+    ) {
+        return false;
+    }
+
+    /* Immediately detach PLIC IRQ routes and reset VirtIO-Net DMA or sched_control fallback
+     * so hardware and round-robin scheduling are never stranded even if max_restarts trips. */
+    (void)micros_irq_runtime_detach_endpoint(old_endpoint);
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
+        micros_net_control_runtime_reset();
+    } else if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
+        micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
+    }
+
+    /* Close old_endpoint immediately under GRANT -> IPC -> RQ to wake blocked callers (VFS/RS)
+     * with DEAD_ENDPOINT and prevent cross-service PM -> VFS -> NET/SCHED -> PM deadlocks. */
+    rq_mask = micros_smp_online_slot_mask();
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_rq_lock_mask(rq_mask);
+
+    thread = &objects->threads[thread_handle.slot];
+    if (
+        registry->endpoints[proc_handle.slot].state == MICROS_ENDPOINT_STATE_ACTIVE
+        && registry->endpoints[proc_handle.slot].value == old_endpoint
+        && thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && thread->generation == thread_handle.generation
+        && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0U
+        && !thread->ready_linked
+        && !scheduler_core_thread_is_current(objects, thread_handle)
+        && !any_foreign_thread_has_staged_source(objects, proc_handle, old_endpoint)
+    ) {
+        release_staged_inbound_on_dying_service(objects, thread_handle);
+        thread->runtime_flags =
+            (thread->runtime_flags & MICROS_THREAD_RTS_IPC_MASK) | MICROS_THREAD_RTS_INACTIVE;
+        closed = (
+            micros_grant_prepare_endpoint_cancel(
+                grants, registry, objects, old_endpoint, &grant_plan
+            ) == MICROS_GRANT_OK
+            && micros_ipc_endpoint_close(registry, objects, old_endpoint) == MICROS_IPC_OK
+            && micros_grant_commit_endpoint_cancel(grants, &grant_plan) == MICROS_GRANT_OK
+            && micros_ipc_async_runtime_close_endpoint(old_endpoint)
+            && micros_ipc_filter_runtime_close_endpoint(old_endpoint)
+            && micros_grant_ext_runtime_close_endpoint(old_endpoint)
+        );
+    }
+
+    micros_smp_rq_unlock_mask(rq_mask);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+
+    if (closed && current_hart != NULL) {
+        micros_smp_kick_all_other_harts(current_hart);
+    }
+    return closed;
+}
+
+void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_grant_registry *grants,
+    const struct micros_hart *current_hart,
+    micros_endpoint_t old_endpoint
+)
+{
+    struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
+    const struct micros_bootstrap_binding *binding = NULL;
+    uint8_t profile_id;
+
+    if (
+        objects == NULL
+        || registry == NULL
+        || grants == NULL
+        || runtime->bootstrap_state.phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || old_endpoint == MICROS_ENDPOINT_NONE
+        || old_endpoint == MICROS_ENDPOINT_ANY
+    ) {
+        return;
+    }
+    for (size_t i = 0U; i < runtime->bootstrap_state.entry_count; ++i) {
+        if (runtime->bootstrap_state.bindings[i].endpoint == old_endpoint) {
+            binding = &runtime->bootstrap_state.bindings[i];
+            break;
+        }
+    }
+    if (binding == NULL || binding->manifest_index >= MICROS_BOOTSTRAP_SERVICE_CAPACITY) {
+        return;
+    }
+    profile_id = runtime->bootstrap_state.manifest.entries[binding->manifest_index].profile_id;
+    if (!profile_is_recoverable_core(profile_id)) {
+        return;
+    }
+    if (
+        binding->process.slot >= MICROS_PROCESS_CAPACITY
+        || registry->endpoints[binding->process.slot].state != MICROS_ENDPOINT_STATE_ACTIVE
+        || registry->endpoints[binding->process.slot].value != old_endpoint
+    ) {
+        return;
+    }
+    /* Retry briefly on SMP if a remote hart is finishing a transient staged reply from
+     * old_endpoint (e.g. INJECT_FAULT OK reply to VFS immediately before faulting). */
+    for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
+        if (
+            micros_bootstrap_runtime_teardown_faulted_core_service(
+                objects, registry, grants, current_hart,
+                binding->process, binding->thread, old_endpoint, profile_id
+            )
+            || registry->endpoints[binding->process.slot].state != MICROS_ENDPOINT_STATE_ACTIVE
+        ) {
+            return;
+        }
+        if (!micros_smp_is_active()) {
+            return;
+        }
+        if (current_hart != NULL) {
+            micros_smp_kick_all_other_harts(current_hart);
+        }
+        micros_smp_kernel_lock_release();
+        for (volatile int spin = 0; spin < 32; ++spin) {
+        }
+        micros_smp_kernel_lock_acquire();
+    }
+}
+
 enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
@@ -242,7 +390,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     struct micros_thread_handle new_thread;
     micros_endpoint_t new_endpoint = MICROS_ENDPOINT_NONE;
     struct micros_smp_quiesce_set qset;
-    enum micros_smp_quiesce_result qres;
+    enum micros_smp_quiesce_result qres = MICROS_SMP_QUIESCE_NOT_NEEDED;
     struct micros_grant_cancel_plan grant_plan;
     uint64_t rq_mask;
     uint64_t saved_sstatus;
@@ -250,6 +398,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     struct micros_process *proc;
     struct micros_thread *thread;
     struct micros_hart *target_hart;
+    bool already_closed = false;
 
     if (
         objects == NULL
@@ -300,11 +449,18 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     }
     proc = &objects->processes[old_proc.slot];
     thread = &objects->threads[old_thread.slot];
+    already_closed = (
+        registry->endpoints[old_proc.slot].state == MICROS_ENDPOINT_STATE_FREE
+        && proc->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && proc->privilege_profile == 0U
+        && proc->endpoint_lifecycle_consumed
+    );
     if (
         proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
         || proc->generation != old_proc.generation
-        || proc->primary_endpoint != old_endpoint
-        || proc->privilege_profile != profile_id
+        || (!already_closed
+            && (proc->primary_endpoint != old_endpoint
+                || proc->privilege_profile != profile_id))
         || proc->live_thread_count != 1U
         || thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != old_thread.generation
@@ -322,96 +478,127 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         return MICROS_SYSCALL_ABI_STATE;
     }
 
-    /* Step 1: Quiesce the core service across all online harts (KERNEL only held). */
+    rq_mask = micros_smp_online_slot_mask();
     qset.count = 0U;
     qset.process_locked = false;
-    qres = micros_smp_quiesce_endpoint_all(
-        objects, registry, old_endpoint, current_hart, &qset
-    );
-    if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
-        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
-    }
 
-    /* Step 2: Cancel grants, close old endpoint (unblocking callers with DEAD_ENDPOINT),
-     * cancel async/filter alarms, and detach from runqueue under GRANT -> IPC -> RQ.
-     * Wait briefly if a remote hart holds a transient staged reply from old_endpoint. */
-    rq_mask = micros_smp_online_slot_mask();
-    {
-        bool ready_to_close = false;
-
-        for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_rq_lock_mask(rq_mask);
-            if (
-                !scheduler_core_thread_is_current(objects, old_thread)
-                && !any_foreign_thread_has_staged_source(objects, old_proc, old_endpoint)
-            ) {
-                ready_to_close = true;
-                break;
-            }
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-            if (!micros_smp_is_active()) {
-                break;
-            }
-            micros_smp_kernel_lock_release();
-            for (volatile int spin = 0; spin < 32; ++spin) {
-            }
-            micros_smp_kernel_lock_acquire();
-        }
-        if (!ready_to_close) {
-            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                micros_smp_unquiesce_set(objects, &qset, current_hart);
-            }
+    if (!already_closed) {
+        /* Step 1: Quiesce the live core service across all online harts (KERNEL only held). */
+        qres = micros_smp_quiesce_endpoint_all(
+            objects, registry, old_endpoint, current_hart, &qset
+        );
+        if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
             return MICROS_SYSCALL_ABI_WOULD_BLOCK;
         }
-    }
 
-    release_staged_inbound_on_dying_service(objects, old_thread);
-    if (thread->ready_linked) {
-        if (
-            scheduler_core_queue_dequeue(
-                objects, &objects->harts[thread->scheduler_hart.slot], old_thread
-            ) != MICROS_KERNEL_OBJECT_OK
-        ) {
+        /* Step 2: Cancel grants, close old endpoint (unblocking callers with DEAD_ENDPOINT),
+         * cancel async/filter alarms, and detach from runqueue under GRANT -> IPC -> RQ.
+         * Wait briefly if a remote hart holds a transient staged reply from old_endpoint. */
+        {
+            bool ready_to_close = false;
+
+            for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
+                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+                micros_smp_rq_lock_mask(rq_mask);
+                if (
+                    registry->endpoints[old_proc.slot].state == MICROS_ENDPOINT_STATE_FREE
+                    && proc->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+                    && !scheduler_core_thread_is_current(objects, old_thread)
+                    && !thread->ready_linked
+                ) {
+                    already_closed = true;
+                    ready_to_close = true;
+                    break;
+                }
+                if (
+                    !scheduler_core_thread_is_current(objects, old_thread)
+                    && !any_foreign_thread_has_staged_source(objects, old_proc, old_endpoint)
+                ) {
+                    ready_to_close = true;
+                    break;
+                }
+                micros_smp_rq_unlock_mask(rq_mask);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                if (!micros_smp_is_active()) {
+                    break;
+                }
+                micros_smp_kernel_lock_release();
+                for (volatile int spin = 0; spin < 32; ++spin) {
+                }
+                micros_smp_kernel_lock_acquire();
+            }
+            if (!ready_to_close) {
+                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                    micros_smp_unquiesce_set(objects, &qset, current_hart);
+                }
+                return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+            }
+        }
+
+        if (!already_closed) {
+            release_staged_inbound_on_dying_service(objects, old_thread);
+            if (thread->ready_linked) {
+                if (
+                    scheduler_core_queue_dequeue(
+                        objects, &objects->harts[thread->scheduler_hart.slot], old_thread
+                    ) != MICROS_KERNEL_OBJECT_OK
+                ) {
+                    micros_smp_rq_unlock_mask(rq_mask);
+                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                        micros_smp_unquiesce_set(objects, &qset, current_hart);
+                    }
+                    return MICROS_SYSCALL_ABI_STATE;
+                }
+            }
+            thread->runtime_flags =
+                (thread->runtime_flags & MICROS_THREAD_RTS_IPC_MASK) | MICROS_THREAD_RTS_INACTIVE;
+
+            {
+                bool close_ok = (
+                    micros_grant_prepare_endpoint_cancel(
+                        grants, registry, objects, old_endpoint, &grant_plan
+                    ) == MICROS_GRANT_OK
+                    && micros_ipc_endpoint_close(registry, objects, old_endpoint) == MICROS_IPC_OK
+                    && micros_grant_commit_endpoint_cancel(grants, &grant_plan) == MICROS_GRANT_OK
+                    && micros_ipc_async_runtime_close_endpoint(old_endpoint)
+                    && micros_ipc_filter_runtime_close_endpoint(old_endpoint)
+                    && micros_grant_ext_runtime_close_endpoint(old_endpoint)
+                );
+
+                micros_smp_rq_unlock_mask(rq_mask);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                if (!close_ok) {
+                    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                        micros_smp_unquiesce_set(objects, &qset, current_hart);
+                    }
+                    return MICROS_SYSCALL_ABI_STATE;
+                }
+            }
+        } else {
             micros_smp_rq_unlock_mask(rq_mask);
             micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
             micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                micros_smp_unquiesce_set(objects, &qset, current_hart);
-            }
-            return MICROS_SYSCALL_ABI_STATE;
         }
-    }
-    thread->runtime_flags =
-        (thread->runtime_flags & MICROS_THREAD_RTS_IPC_MASK) | MICROS_THREAD_RTS_INACTIVE;
-
-    {
-        bool close_ok = (
-            micros_grant_prepare_endpoint_cancel(
-                grants, registry, objects, old_endpoint, &grant_plan
-            ) == MICROS_GRANT_OK
-            && micros_ipc_endpoint_close(registry, objects, old_endpoint) == MICROS_IPC_OK
-            && micros_grant_commit_endpoint_cancel(grants, &grant_plan) == MICROS_GRANT_OK
-            && micros_ipc_async_runtime_close_endpoint(old_endpoint)
-            && micros_ipc_filter_runtime_close_endpoint(old_endpoint)
-            && micros_grant_ext_runtime_close_endpoint(old_endpoint)
-        );
-
+    } else {
+        /* Faulted core service was already closed in trap handler; confirm it is off all harts. */
+        micros_smp_rq_lock_mask(rq_mask);
+        if (
+            scheduler_core_thread_is_current(objects, old_thread)
+            || thread->ready_linked
+            || (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0U
+        ) {
+            micros_smp_rq_unlock_mask(rq_mask);
+            return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        }
         micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        if (!close_ok) {
-            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                micros_smp_unquiesce_set(objects, &qset, current_hart);
-            }
-            return MICROS_SYSCALL_ABI_STATE;
-        }
     }
 
-    /* Step 3: Detach PLIC IRQ routes and reset kernel-side device/scheduler attachment. */
+    /* Step 3: Idempotently detach PLIC IRQ routes and reset kernel-side device/scheduler state. */
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
     if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
         micros_net_control_runtime_reset();
@@ -419,10 +606,10 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
 
-    /* Step 4 & 5: Under MM(1), restore writable data/BSS/stack + patched service config;
-     * then under MM(1) -> GRANT(2) -> IPC(3) -> RQ(4), atomically rotate frame ownership,
-     * process/thread generations, initial context, active endpoint, and enqueue runnable;
-     * then shoot down remote TLBs/I-caches under MM(1) alone. */
+    /* Step 4 & 5: Under MM(1), restore writable data/BSS/stack + patched service config and
+     * shoot down remote TLBs/I-caches; then under MM(1) -> GRANT(2) -> IPC(3) -> RQ(4),
+     * atomically rotate frame ownership, process/thread generations, initial context, active
+     * endpoint, clear any queued/claimed fault entry, and enqueue runnable. */
     saved_sstatus =
         (thread->user_context.sstatus & ~(uint64_t)MICROS_RISCV_SSTATUS_SPP)
         | MICROS_RISCV_SSTATUS_SPIE;
@@ -506,8 +693,8 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     runtime->preparation_records[binding_index].thread = new_thread;
     runtime->preparation_records[binding_index].endpoint = new_endpoint;
 
-    /* Clear any claimed fault record and old quiesce state before enqueueing new_thread. */
-    bootstrap_runtime_clear_bytes(&vm->faults[new_proc.slot], sizeof(vm->faults[new_proc.slot]));
+    /* Remove any queued or claimed fault record and old quiesce state before enqueueing. */
+    micros_vm_handoff_remove_pm_fault_slot(vm, new_proc.slot);
     micros_smp_clear_quiesced_thread(old_thread);
 
     /* Enqueue reincarnated core service runnable on its assigned hart. */

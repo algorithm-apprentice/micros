@@ -235,3 +235,41 @@ bool micros_vm_handoff_pop_pm_fault_exit(
     };
     return true;
 }
+
+void micros_vm_handoff_remove_pm_fault_slot(
+    struct micros_vm_handoff_state *state,
+    uint16_t target_slot
+)
+{
+    uint16_t write_offset = 0U;
+
+    if (state == NULL || target_slot >= MICROS_PROCESS_CAPACITY) {
+        return;
+    }
+    for (uint16_t i = 0U; i < state->pm_fault_count; ++i) {
+        uint16_t src = (uint16_t)((state->pm_fault_head + i) % MICROS_PROCESS_CAPACITY);
+        uint16_t queued = state->pm_fault_queue[src];
+
+        if (queued == target_slot) {
+            continue;
+        }
+        if (write_offset != i) {
+            uint16_t dst = (uint16_t)(
+                (state->pm_fault_head + write_offset) % MICROS_PROCESS_CAPACITY
+            );
+
+            state->pm_fault_queue[dst] = queued;
+        }
+        ++write_offset;
+    }
+    for (uint16_t i = write_offset; i < state->pm_fault_count; ++i) {
+        uint16_t clear_idx = (uint16_t)((state->pm_fault_head + i) % MICROS_PROCESS_CAPACITY);
+
+        state->pm_fault_queue[clear_idx] = 0U;
+    }
+    state->pm_fault_count = write_offset;
+    if (state->pm_fault_count == 0U) {
+        state->pm_fault_head = 0U;
+    }
+    state->faults[target_slot] = (struct micros_vm_fault_record){0};
+}

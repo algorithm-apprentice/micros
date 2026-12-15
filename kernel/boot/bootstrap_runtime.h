@@ -74,6 +74,25 @@ void micros_bootstrap_runtime_record_failure(
 
 void micros_bootstrap_runtime_check_deadline(uint64_t now);
 
+bool micros_bootstrap_runtime_teardown_faulted_core_service(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_grant_registry *grants,
+    const struct micros_hart *current_hart,
+    struct micros_process_handle proc_handle,
+    struct micros_thread_handle thread_handle,
+    micros_endpoint_t old_endpoint,
+    uint8_t profile_id
+);
+
+void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_grant_registry *grants,
+    const struct micros_hart *current_hart,
+    micros_endpoint_t old_endpoint
+);
+
 enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,

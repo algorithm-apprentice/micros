@@ -572,18 +572,34 @@ static bool test_fault_killed_exit_path(
         child_endpoint, &begin
     ) == MICROS_PM_CONTROL_ERROR_STATE);
 
-    /* Enqueue fault kill -> pop via PM -> now EXIT_BEGIN succeeds and clears RTS_PAGEFAULT! */
-    context->vm.faults[context->child.slot] = (struct micros_vm_fault_record){
-        .state = MICROS_VM_FAULT_STATE_KILLED,
-        .cause = 15,
-        .endpoint = child_endpoint,
-        .fault_token = 77,
-        .fault_address = UINT64_C(0x40200000),
-        .fault_pc = UINT64_C(0x40000100),
-    };
-    context->vm.pm_fault_queue[0] = context->child.slot;
-    context->vm.pm_fault_head = 0;
-    context->vm.pm_fault_count = 1;
+    /* Enqueue a queued core-service fault ahead of child's fault, remove it via
+     * micros_vm_handoff_remove_pm_fault_slot (reincarnation cleanup), and verify child pops cleanly! */
+    {
+        uint16_t core_slot = (context->child.slot == 7U) ? 8U : 7U;
+
+        context->vm.faults[core_slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_KILLED,
+            .cause = 15,
+            .endpoint = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | core_slot,
+        };
+        context->vm.faults[context->child.slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_KILLED,
+            .cause = 15,
+            .endpoint = child_endpoint,
+            .fault_token = 77,
+            .fault_address = UINT64_C(0x40200000),
+            .fault_pc = UINT64_C(0x40000100),
+        };
+        context->vm.pm_fault_queue[0] = core_slot;
+        context->vm.pm_fault_queue[1] = context->child.slot;
+        context->vm.pm_fault_head = 0;
+        context->vm.pm_fault_count = 2;
+        micros_vm_handoff_remove_pm_fault_slot(&context->vm, core_slot);
+        EXPECT_TRUE(
+            context->vm.pm_fault_count == 1
+            && context->vm.faults[core_slot].state == MICROS_VM_FAULT_STATE_NONE
+        );
+    }
     EXPECT_TRUE(micros_vm_handoff_pop_pm_fault_exit(&context->vm, &info));
     EXPECT_TRUE(info.version == MICROS_PM_FAULT_EXIT_INFO_VERSION
         && info.size == MICROS_PM_FAULT_EXIT_INFO_SIZE

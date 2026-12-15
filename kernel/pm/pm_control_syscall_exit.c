@@ -389,6 +389,13 @@ static enum micros_syscall_return handle_fault_dequeue(
         );
     }
     micros_pm_control_output_commit_prevalidated(&output, &info);
+    micros_bootstrap_runtime_teardown_faulted_core_endpoint(
+        runtime->objects,
+        runtime->registry,
+        runtime->grants,
+        runtime->hart,
+        info.endpoint
+    );
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK
