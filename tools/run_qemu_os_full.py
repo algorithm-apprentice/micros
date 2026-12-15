@@ -1005,7 +1005,11 @@ def run_boot(args, disk, *, boot_number):
                 ("CG_PIDS_OK", "CG_OOM=137", "CG1_OOM_OK"),
             ),
             (
-                "cgctl set box pids.max max && cgctl set box memory.max max && unshare -mupf --hostname box1 --cgroup box sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && cgctl delete box && echo CONT1_DONE",
+                "cgctl set box memory.max max && cgctl set box pids.max 1 && unshare -pf --cgroup box /bin/true && echo CG_P1_OK",
+                ("CG_P1_OK",),
+            ),
+            (
+                "cgctl set box pids.max max && unshare -mupf --hostname box1 --cgroup box sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && cgctl delete box && echo CONT1_DONE",
                 ("box1", "0::/box", "P=1", "SETNS_OK", "CONT1_DONE"),
             ),
             # Stage N12 (ADR-0249) Boot 1: Fine-grained rank-ordered SMP locks, BKL-free fast paths, /proc/lockstat, CPU affinity, and /bin/taskset
@@ -1152,7 +1156,7 @@ def run_boot(args, disk, *, boot_number):
                 ("CTN2",),
             ),
             (
-                "{ echo 'ip addr add 10.201.1.2/24 dev eth0 && ip addr add fd01:1::2/64 dev eth0'; echo 'ip link set eth0 up && ip route add default via 10.201.1.1 dev eth0'; } >> /persist/ct_net.sh && echo CTN3",
+                "{ echo 'ip addr add 10.201.1.2/24 dev eth0 && ip addr add fd01:1::2/64 dev eth0'; echo 'ip link set eth0 up && ip route add default via 10.201.1.1'; } >> /persist/ct_net.sh && echo CTN3",
                 ("CTN3",),
             ),
             (
@@ -1188,6 +1192,14 @@ def run_boot(args, disk, *, boot_number):
                 ("N14_VETH_OK",),
             ),
             (
+                "ip netns exec 1 ip addr show | grep -q '10\\.201\\.1\\.2/24' && nsenter -n=1 fwctl status | grep -q 'in=allow' && nsenter -n=1 wg show wg0 | grep -q 'state: DOWN' && echo N14_NSE_OK",
+                ("N14_NSE_OK",),
+            ),
+            (
+                "getconf _POSIX_SPAWN | grep -q 202405 && getconf _XOPEN_UNIX | grep -q 1 && echo GC_CONS_OK",
+                ("GC_CONS_OK",),
+            ),
+            (
                 "ping -q -c 1 10.201.1.2 | grep -q '1 received' && ping -q -6 -c 1 fd01:1::2 | grep -q '1 received' && httpget http://10.201.1.2:8080/out.txt",
                 ("ALPHA PERSISTED",),
             ),
@@ -1219,8 +1231,8 @@ def run_boot(args, disk, *, boot_number):
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("182",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "728 4 RUN ps")),
+            ("ls /bin | wc -l", ("183",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "741 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -1931,7 +1943,11 @@ def run_boot(args, disk, *, boot_number):
                 ("CG_PIDS_OK", "CG2_OOM=137", "CG2_OOM_OK"),
             ),
             (
-                "cgctl set c2 pids.max max && cgctl set c2 memory.max max && unshare -mupf --hostname box2 --cgroup c2 sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && hostname && cgctl delete c2 && echo CONT2_DONE",
+                "cgctl set c2 memory.max max && cgctl set c2 pids.max 1 && unshare -pf --cgroup c2 /bin/true && echo CG2_P1_OK",
+                ("CG2_P1_OK",),
+            ),
+            (
+                "cgctl set c2 pids.max max && unshare -mupf --hostname box2 --cgroup c2 sh -c 'hostname; cat /proc/self/cgroup; echo P=$$' && /persist/cgdemo setns && hostname && cgctl delete c2 && echo CONT2_DONE",
                 ("box2", "0::/c2", "P=1", "SETNS_OK", "micros", "CONT2_DONE"),
             ),
             # Stage N12 (ADR-0249) Boot 2: Persisted /persist/smpdemo, 4-hart parallel pinning + BKL-free fast paths, /bin/taskset hex/list/pid, and /proc/lockstat
@@ -2022,6 +2038,14 @@ def run_boot(args, disk, *, boot_number):
                 ("N14_VETH_OK",),
             ),
             (
+                "ip netns exec 1 ip addr show | grep -q '10\\.201\\.1\\.2/24' && nsenter -n=1 fwctl status | grep -q 'in=allow' && nsenter -n=1 wg show wg0 | grep -q 'state: DOWN' && echo N14_NSE_OK",
+                ("N14_NSE_OK",),
+            ),
+            (
+                "getconf _POSIX_SPAWN | grep -q 202405 && getconf _XOPEN_UNIX | grep -q 1 && echo GC_CONS_OK",
+                ("GC_CONS_OK",),
+            ),
+            (
                 "ping -q -c 1 10.201.1.2 | grep -q '1 received' && ping -q -6 -c 1 fd01:1::2 | grep -q '1 received' && httpget http://10.201.1.2:8080/out.txt",
                 ("ALPHA PERSISTED",),
             ),
@@ -2053,8 +2077,8 @@ def run_boot(args, disk, *, boot_number):
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("182",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "728 4 RUN ps")),
+            ("ls /bin | wc -l", ("183",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "741 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

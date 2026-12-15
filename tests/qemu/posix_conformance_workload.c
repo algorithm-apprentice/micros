@@ -3455,12 +3455,13 @@ int main(int argc, char **argv)
         (void)fprintf(stderr, "workload_spawn_sub failed\n");
         return 1;
     }
-    if (!workload_xsi_sysv_sub(scratch_dir)) {
-        (void)fprintf(stderr, "workload_xsi_sysv_sub failed\n");
-        return 1;
-    }
+    /* Run ftw/syslog/utmpx before SysV IPC keeps the 2-block /.sysv_reg mapped until exit. */
     if (!workload_xsi_ftw_syslog_utmpx_sub(scratch_dir)) {
         (void)fprintf(stderr, "workload_xsi_ftw_syslog_utmpx_sub failed\n");
+        return 1;
+    }
+    if (!workload_xsi_sysv_sub(scratch_dir)) {
+        (void)fprintf(stderr, "workload_xsi_sysv_sub failed\n");
         return 1;
     }
     if (!workload_xsi_full_sub(scratch_dir)) {
