@@ -15,9 +15,12 @@ and passes its automated QEMU serial end-to-end gate (`test-qemu-shell`); see
 
 A small supervisor-mode kernel owns traps, scheduling mechanisms, page-table
 activation, IPC, endpoint privileges, direct grants and bootstrap mechanisms.
-Separate VM, PM, TTY, RAMFS and VFS services own user-space policy. Process,
-thread, endpoint and hart identities remain distinct even though v0.1 checks
-a one-thread-per-process, one-hart policy.
+Separate VM, PM, TTY, RAMFS and VFS services own user-space policy in the v0.1
+profile (expanding to 11 user-space services with DS, SCHED, RS, BLK, MFS and
+NET in the persistent full-OS profile). Process, thread, endpoint and hart
+identities remain distinct; v0.1 checks a one-thread-per-process, one-hart
+policy, while the post-v0.1 SMP profile supports 4-hart RISC-V64 SMP and 1:1
+kernel-scheduled POSIX threads (`ADR-0204`, `ADR-0205`, `ADR-0249`).
 
 The [system overview](docs/architecture/system-overview.md) explains ownership,
 boot and runtime interactions. The
@@ -68,15 +71,18 @@ For a persistent root disk, see [booting the MFS root](docs/development/building
 ## Scope
 
 Networking, persistent storage, full process/thread/signal semantics and the
-complete POSIX userland are staged outcomes, not permanent omissions.
-The [staged-omission manifest](docs/research/posix-staged-omission-manifest.md)
-owns their replacement points; [ADR-0081](docs/adr/0081-complete-posix-compatible-system-goal.md)
+complete POSIX.1-2024 + XSI userland are implemented and verified (`28/28` SOMs
+complete, `conformance_scope: "posix_2024_complete"`, `_XOPEN_UNIX = 1`, and
+the 11-service 4-hart SMP `test-qemu-os-full` gate). The
+[staged-omission manifest](docs/research/posix-staged-omission-manifest.md)
+tracks their closure; [ADR-0081](docs/adr/0081-complete-posix-compatible-system-goal.md)
 defines final compatibility.
 
 Permanent non-goals are MINIX source/binary/syscall-number compatibility,
 copying MINIX or NetBSD source, and claiming production hardening or formal
-verification without separate evidence. SMP and physical hardware are
-optional later platform work, not prerequisites for POSIX source compatibility.
+verification without separate evidence. Physical RISC-V hardware remains
+optional future platform work beyond QEMU `virt`, not a prerequisite for POSIX
+source compatibility.
 
 Development is documentation-first, test-first and independently reviewed,
 one dependency-ready outcome at a time. Accepted decisions and their history

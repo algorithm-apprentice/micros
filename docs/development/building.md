@@ -142,7 +142,7 @@ The host portion is also directly available from the repository root:
 ```bash
 "${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --tier fast
 "${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --tier full
-"${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --test test_kernel_address_space_source_layout.KernelAddressSpaceSourceLayoutTest.test_current_scratch_storage_has_one_owner
+"${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --test test_check_posix_conformance.PosixConformanceMatrixTest.test_repository_matrix_passes
 "${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --tier full --list
 ```
 
@@ -152,234 +152,44 @@ test's start, outcome and duration, then the slowest ten. Workflow execution
 forwards those records live while retaining exact raw logs and source-drift
 checks. Only explicit receipt modes collect reusable profiles.
 
-Direct `python -m unittest` remains available for isolated proof-engine tests
-and cold-path diagnosis. Use the owned runner for a source-heavy selected
-suite when its shared checked view is intended. No test result substitutes
-for the affected QEMU component or cross-service integration gate.
+Direct `python -m unittest` remains available for isolated host Python tests
+and cold-path diagnosis. No host test result substitutes for the affected QEMU
+component or cross-service integration gate.
 
-The COPY01 native fixture also requires the explicit compiler environment
-documented under [runtime memory evidence](#runtime-memory-work-and-authority-evidence).
-
-The EV02 native evidence has two focused targets. Configure the existing host
-graph, build both variants, and select their CTests with:
+Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), the
+retired pre-v0.1 lexical-offset `selected_*` observation orchestrators and
+frozen source-layout locks were replaced by direct contract-first CTests
+(`endpoint-profile`, `ipc-model`, `grant-ext`, `bootstrap-control`,
+`vm-core`, `pm-coordinator`, `tty-core`, `vfs-core`, `net-ns-nat`, etc.) and
+compiler-native `-Wframe-larger-than=` frame bounds. The EV02 work-count
+regression CTests remain part of `test-unit-fast` and `test-unit`:
 
 ```bash
 cmake --preset host-debug
 cmake --build build/host-debug --target work_counts_test work_observation_disabled_test
 ctest --test-dir build/host-debug --output-on-failure -R '^(work-counts|work-observation-disabled)$'
-"${MICROS_PYTHON}" -E -S -B -m unittest tests.host.test_work_count_evidence
 ```
-
-Both tests remain part of `test-unit-fast` and complete `test-unit`; targeted
-iteration is not final author validation.
-
-For selected endpoint/IPC validation, build the ordinary/observed pair and
-the existing endpoint/IPC semantic cases:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target endpoint_test selected_ipc_validation_ordinary selected_ipc_validation_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^(endpoint-profile|selected-ipc-validation)$'
-```
-
-The selected-IPC work pair is included by complete `test-unit`, not the fast
-loop. Its current-source, collector, semantic and work checks do not replace
-the independent IPC model or actual syscall/completion target evidence.
-The same pair includes IPC02 chain/index-lifetime cases. Add `--verbose` to
-that focused CTest command to see the validated `MICROS_IPC02_WORK` hop,
-bitmap, index and cold-repair summaries; no second producer is required.
-`MICROS_IPC03_WORK` in that same output reports direct token-related table
-visits and selected indexed reads. It uses the same native pair, not a new
-workflow.
-`MICROS_IPC04_WORK` reports actual head-only sender append, bounded malformed
-walk, selected receive and full-capacity close work, with scheduler request
-records shown separately from endpoint/IPC records.
-
-For selected grant validation, use the existing observation engine's dedicated
-ordinary/observed pair:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target selected_grant_validation_ordinary selected_grant_validation_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^selected-grant-validation$'
-```
-
-This pair is included by complete `test-unit`, not the fast loop. It retains
-current-source and executable identity, independent semantic/work checks and
-ordinary/observed agreement; it does not replace the grant model or real
-grant, syscall, device and cross-service evidence.
-It executes the actual captured C adapter and copy/TTY orchestration, with
-native-only IRQ, memory-boundary and panic backends. Add `--verbose` to the
-CTest command for per-case audit, grant/index-record and indexed-read work.
-The same pair includes GRANT02 free-head allocation and sparse cancellation
-prepare/commit cases, including exact poisoned-witness preservation and
-commit after endpoint close. It adds no separate workflow.
-
-GRANT03 adds retained-span geometry and primitive transfer records under
-`MICROS_GRANT03_WORK_SUMMARY`, including real maximum-length copy and
-no-copy failure cases. The existing `test-qemu-grant` workflow also runs
-the grant driver's closed `--target` artifact check after its accepted
-guest. That check proves the actual kernel's linked word-copy provider and
-prints `MICROS_GRANT03_TARGET_PASS`; it launches no additional guest.
-After that build, an artifact-only diagnostic can be repeated directly:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B tools/check_selected_grant_validation.py --target
-```
-
-This checks only the fixed grant kernel and does not replace the guest's
-behavioral acceptance or the complete PR plan.
-
-For indexed bootstrap lookup/transition work, use the same observation
-engine's ordinary/observed pair:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target indexed_bootstrap_ordinary indexed_bootstrap_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^indexed-bootstrap$'
-```
-
-The pair belongs to complete `test-unit`, not the fast loop. It measures
-selected bootstrap lookup/copy and audit-free ordinary control work;
-explicit complete diagnostics retain positive audit controls.
-Transfer summaries compose BOOT and RUNTIME primitive units and bytes,
-so delegation to the shared provider cannot turn a byte check into zero.
-It also runs the actual deadline/diagnostic code with injected counter
-values, real TTY deadline predicates and bounded output/panic backends.
-It does not replace the original bootstrap model or actual launcher,
-deadline, service-composition and stack gates.
-
-The existing `test-qemu-bootstrap-launcher` and `test-qemu-tty` workflows
-also report their actual captured bootstrap command work from the same
-guest, after their original semantic completion. They require zero complete
-command audits and exact selected context/UART query counts; scalar memory
-geometry admission is measured separately. Native address-space cases
-exercise the actual read-only UART path and selected VM/TTY role boundaries.
-The bootstrap-launcher workflow additionally binds all seven bootstrap
-copy/clear helpers to their actual linked shared provider and proves its
-non-stack eight-byte copy and four-byte fill transfers. This uses the same
-accepted guest and existing artifact proof engines. The provider remains
-uninstrumented in that kernel; BOOT02's separate command collector stays
-within its existing scope.
-
-TTY01's slow current-source ordinary/observed pair, extended by TTY02,
-remains part of complete `test-unit`:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target selected_tty_ordinary selected_tty_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^selected-tty$'
-```
-
-Add `--verbose` for its per-case audit, canonical probe, loop, IIR/LSR,
-THR, grant-copy and pre-acknowledgment summaries. The 61 cases cover actual
-IRQ orchestration, both rings, selected failures, first-LF transport and
-request lifetimes; the pair does not replay the
-original TTY model or replace hardware evidence. `test-qemu-tty` additionally
-checks the same accepted guest's linked IRQ/completion, acknowledgment and
-bounded transmitter-start closure after the original bootstrap witness,
-without another guest or deadline. See the
-[selected TTY contract](../architecture/selected-tty-input.md) and
-[output/lifetime evidence](../architecture/tty-output-and-request-lifetimes.md#current-implementation-and-evidence).
 
 ## Validation planning
 
-The [PM01 selected-admission contract](../architecture/selected-pm-validation.md)
-has one slow native ordinary/observed pair. It measures actual PM lifecycle,
-coordinator and service-admission code, plus kernel command preparation.
-[PM03](../architecture/selected-kernel-pm-control.md) extends its actual
-measured closure to all portable PM-control owners and complete-auditor
-providers; scalar metadata and selected work remain separate from diagnosis:
+Contract-first native CTests cover every kernel and service subsystem directly
+(111 CTests total: 105 fast + 6 slow randomized models). Build and run focused
+native subsets during iteration, and run full `test-unit` plus the affected
+QEMU workflows before review:
 
 ```bash
 cmake --preset host-debug
-cmake --build build/host-debug --target selected_pm_ordinary selected_pm_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^selected-pm$'
+cmake --build build/host-debug
+ctest --test-dir build/host-debug --output-on-failure -R '^(endpoint-profile|vm-core|pm-coordinator|tty-core|vfs-core|vfs-net|net-ns-nat|container)$'
 ```
 
-PM02 extends this same pair with first-slot and direct original-parent
-ordering. `MICROS_PM01_WORK_SUMMARY` adds `wait_selector_visits`, distinct
-from selected record/endpoint probes and the retained affected-scope
-preflight. No new native executable or target telemetry is introduced.
-PM03 retains those cases while verifying zero ordinary world audits, exact
-allocation prefixes and direct sole-thread selection, with positive complete-
-diagnostic controls. [PM04](../architecture/pm-memory-transfers.md#current-implementation-and-evidence)
-adds actual shared copy/fill cases to the same pair; its contract owns the
-current source/capture inventory.
-The summary keeps `kernel_metadata_probes`, `kernel_selection` and
-`kernel_world_audits` separate rather than relabeling metadata as search work.
-`copied_bytes`, `cleared_bytes`, `copy_units` and `clear_units` report actual
-primitive movement; wrapper estimates and extra-owner movement are rejected.
-
-The original `test-qemu-elf-spawn` guest also checks real kernel allocation
-history and the actual linked PM/backend ordinary call closure. It retains
-the existing VM report and resource scenarios, with no additional guest or
-target telemetry. Both `test-qemu-pm-service` and `test-qemu-elf-spawn` also
-check their actual linked kernel operation-13 closure after the original
-guest evidence passes. The existing memory fixture covers the new
-read-only complete child certificate; none of these checks launches a
-second guest.
-Those same PM/kernel images also prove PM04's actual delegated helper edges
-and wide provider. The PM component additionally checks its conditional
-service copy/fill helpers without adding them to ordinary ELF-spawn.
-
-The VM corrections' focused full-tier native pair uses the existing complete
-VM fixtures and actual service/kernel C, with ordinary/observed agreement
-and independent selected-page, prefix, stack and whole-set work bounds:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target selected_vm_ordinary selected_vm_test
-ctest --test-dir build/host-debug --output-on-failure -R '^selected-vm$'
-```
-
-That same pair includes [VM05 movement](../architecture/vm-memory-transfers.md):
-all fifteen helper boundaries, full-page/128-KiB/boot-object spans, exact
-RUNTIME-owned units/bytes, zero lengths, canaries and incompatible-residue
-fallback. Add `--verbose` to the CTest command for the actual copy/clear
-unit and byte fields in `MICROS_VM01_WORK_SUMMARY`.
-
-The existing `test-qemu-elf-spawn` workflow also owns VM01's dynamic
-operation-12 and VM-service work capture. Its two complete producer
-snapshots come from that same guest, after the original rollback,
-exit/wait and resource checks; no second guest is launched.
-The host requires all seven kernel and four service command classes,
-zero ordinary complete VM/BOOT/PM audits, VM02's five selected root
-certificates without root enumeration, and VM03's one ELF plan plus three
-constant stack decode/plan passes per load. Actual linked planner/decoder
-entries supply the latter counts. Cold handoff/TTY validation is
-outside that capture. Source/producer ownership and the original stack,
-image and serial boundaries remain required.
-Its same-guest artifact check also proves VM05's actual helper/provider
-edges and eight-/four-byte transfers in both kernel and VM images.
-The shared provider stays uninstrumented in that target; no second guest
-or global runtime work collector is introduced.
-
-VM04 reuses these same producers for current-bitmap/cache allocation.
-The original three minimal loads require 24 cache entries and no fallback
-search-word visits. Native boundary/maximal bitmap cases separately
-exercise actual descending word search, and the composed reference retains
-its full mixed transition count. Allocator hints may change on release;
-the resource oracle still compares exact frame availability, mappings,
-inputs and boot state and rejects malformed consumed hints.
-
-For VM06's canonical page transport and failure boundaries:
+For VM bootstrap geometry and canonical page transport boundaries:
 
 ```bash
 cmake --preset host-debug
 cmake --build build/host-debug --target vm_bootstrap_test
 ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^vm-bootstrap$'
 ```
-
-This existing suite checks minimum/maximal geometry, exact bytes/digest,
-write/backpatch/readback failures and final-page canaries.
-The existing selected-address-space suite owns the real native scratch
-composition and binding guards. `test-qemu-address-space-handoff` supplies
-real multi-block destination/ownership, corruption and phase evidence;
-`test-qemu-vm-handoff` and `test-qemu-elf-spawn` retain their original guests.
-ELF-spawn's same-guest artifact check additionally rejects any persistent
-writable storage in the snapshot source family. No new guest or CTest is
-introduced.
 
 Generate a changed-path plan with:
 
@@ -576,99 +386,54 @@ semantic, boundary, canary, typed-object, protected-page, work and compiler/IR
 evidence. Historical byte-loop execution and the COPY01 author journal are
 retired by [ADR-0123](../adr/0123-current-contract-validation.md).
 
-Use the supported explicit environment and the existing native compiler cache:
+Use the supported explicit environment and the contract-first native/QEMU gates
+([ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md)):
 
 ```bash
 cmake --preset host-debug
-"${MICROS_PYTHON}" -E -S -B -m unittest tests.host.test_runtime_memory
+cmake --build build/host-debug --target runtime_test
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^user-runtime$'
 cmake --workflow --preset test-qemu-user-runtime
 ```
 
-The user-runtime workflow also proves the actual linked memory object,
-ELF/map/recipe identity and non-stack wide transfers. It uses its existing
-guest result, not a second guest. The current evidence ownership and retained
-finite source/machine bindings are documented in
-[current-contract validation](../architecture/current-contract-validation.md).
-
 ## Bootstrap allocation work and authority evidence
 
-MEM01's current native fixture uses actual current source and retains its
-semantic, rollback, work-bound and ordinary/observed agreement checks.
-The [Accepted allocation contract](../architecture/bootstrap-allocation.md)
-still owns lowest-address selection, range safety and cursor coherence.
-There is no historical-source build, author selector or retirement journal.
+MEM01's [Accepted allocation contract](../architecture/bootstrap-allocation.md)
+owns lowest-address selection, range safety and cursor coherence, verified by
+the native allocator/ownership CTests and the real QEMU allocator gate:
 
 ```bash
 cmake --preset host-debug
-cmake --build build/host-debug --target frame_allocator_test frame_ownership_test bootstrap_allocation_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^(frame-allocator|frame-ownership|bootstrap-allocation)$'
-"${MICROS_PYTHON}" -E -S -B -m unittest tests.host.test_bootstrap_allocation
+cmake --build build/host-debug --target frame_allocator_test frame_ownership_test
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^(frame-allocator|frame-ownership)$'
 cmake --workflow --preset test-qemu-frame-allocator
 ```
 
-Generated observations remain test-only, primitive-bound and reversible.
-Ordinary products contain no collector. Source, generated inputs, executables
-and tools are checked before and after the current execution.
-
 ## Kernel mapping work and authority evidence
 
-MEM02 retains largest legal leaves, checked table identities, independent
-native work/semantic oracles and real 128/256 MiB MMU evidence under its
-[Accepted contract](../architecture/kernel-mapping-topology.md).
-The ordinary MMU workflow now owns its required mapping records and actual
-ELF/load-probe proof, including the original faults and clean shutdown.
+MEM02 retains largest legal leaves, checked table identities, and real
+128/256 MiB MMU evidence under its
+[Accepted contract](../architecture/kernel-mapping-topology.md):
 
 ```bash
 cmake --preset host-debug
-cmake --build build/host-debug --target kernel_mapping_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^kernel-mapping$'
-"${MICROS_PYTHON}" -E -S -B -m unittest tests.host.test_kernel_mapping
+cmake --build build/host-debug --target sv39_test
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^sv39-encoding$'
 cmake --workflow --preset test-qemu-mmu
 ```
 
-The current native product is not paired with an ancestor implementation.
-Required current cases, ordinary collector absence, primitive coverage,
-work bounds and input/product drift rejection remain.
-
 ## Selected ownership work and authority evidence
 
-The five selected-memory/object/return orchestrators retain their complete
-current cases and channels:
-
-| CTest | Current executions |
-| --- | --- |
-| `selected-ownership` | Five observation slices and one ordinary control |
-| `selected-address-space` | Three observation slices and one ordinary control |
-| `selected-release-handoff` | Four observation slices and one ordinary control |
-| `object-hart-validation` | Two observation channels and one ordinary control; 171 cases |
-| `common-scheduler-return` | Work and ordinary controls; 180 records |
-
-Build the native graph before selecting them:
+Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), the
+retired lexical-offset `selected_*` observation orchestrators were replaced by
+the direct contract-first kernel/scheduler/VM/PM/VFS CTests and QEMU component
+gates:
 
 ```bash
 cmake --preset host-debug
-cmake --build build/host-debug
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^(selected-ownership|selected-address-space|selected-release-handoff|object-hart-validation|common-scheduler-return)$'
+cmake --build build/host-debug --target frame_ownership_test kernel_objects_test scheduler_test
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^(frame-ownership|kernel-objects|scheduler-core)$'
 ```
-
-These are full-tier evidence, not additions to the fast loop. They execute
-actual current products and preserve semantic/error, output-preservation,
-complete-audit, work/storage, collector-linkage and composition checks.
-Independent fixed-reference fields retain their provenance without compiling
-old implementations or replaying predecessor claims.
-
-The corresponding user-address-space, address-space-handoff and scheduler
-workflows validate the required current witnesses from their existing guest
-results. The scheduler retains its exact 1/2/1 context-validation counts.
-The pre-exec Python-launcher regression remains directly runnable:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B tools/run_host_tests.py --test test_selected_ownership.SelectedOwnershipNativeTest.test_launcher_rejects_consumed_environment_before_interpreter_exec
-```
-
-Actual Red and focused Green still precede one sufficient final planner run.
-Do not invoke the retired `--red`, `--green` or `--recertify` interfaces or run
-a second B01-B12/B14 transaction for evidence already supplied by that plan.
 
 ## Standalone images and v0.1 shell
 
@@ -693,12 +458,13 @@ artifact checks.
 | `cmake --workflow --preset test-qemu-ipc-async` | Boots four isolated Sv39 U-mode processes to verify `SENDNB` (operation 21) and bounded kernel `SENDA` (operation 22: mixed batches, `DONT_QUEUE`, `CAPACITY` backpressure, `CANCEL`/`CANCEL_DEST`, `STATUS`, notification/sync/async receive precedence, `REPLY_RECEIVE` async pop, endpoint-close reclamation, and exact baseline cleanup) |
 | `cmake --workflow --preset test-qemu-ipc-filter` | Boots four isolated Sv39 U-mode processes (`RS`, `PEER`, `NOISE`, `UNPRIV`) to verify `IPC_FILTER` (operation 23: privilege enforcement, blacklist/whitelist chains across sync `SEND`/`SENDNB`, `SENDA`, and `NOTIFY`, unfiltered `REPLY` bypass, `micros_runtime_receive_timed()` timely match and real hardware-timer `TIMED_OUT` expiry, endpoint-close filter/alarm reclamation, and exact baseline cleanup) |
 | `cmake --workflow --preset test-qemu-grant-ext` | Boots four isolated Sv39 U-mode processes (`OWNER`, `DELEGATOR`, `TRUSTED`, `WORKER`) to verify `GRANT_EXT` (operation 24: `GRANT_MAGIC`/`GRANT_WILDCARD` privilege gating, depth-5 indirect delegation and cycle detection, `MAGIC`/`ANY` grants, real Sv39 `CPF_TRY` remote-fault marking and `REVOKE_FAULTED`, full and partial-progress `VSAFECOPY`, endpoint-close reclamation, and exact baseline cleanup) |
-| `cmake --workflow --preset build-mfs-service-image` | Standalone `micros-mfs-service.elf`; complete footprint and external stack within 64 pages |
+| `cmake --workflow --preset build-mfs-service-image` | Standalone `micros-mfs-service.elf`; complete footprint and external stack within 128 pages |
 | `cmake --workflow --preset test-qemu-mfs` | Stops the first RISC-V64 QEMU instance at the guest's durable dirty-volume marker; boots a second on the same image to check data and metadata, orphan recovery, and clean unmount/remount |
 | `cmake --workflow --preset build-mfs-root-image` | Builds the bootable seven-service kernel, checked service and application ELFs, and the initial MFS disk |
 | `cmake --workflow --preset test-qemu-mfs-root` | Rejects a blank disk without formatting it, checks descriptor I/O and private file mappings through VFS, and verifies persistence and ownership balance across two cold boots |
-| `cmake --workflow --preset build-os-full-image` | Builds the unified 11-service resilient kernel (`launcher`, `vm`, `pm`, `tty`, `blk`, `vfs`, `mfs`, `net`, `ds`, `sched`, `rs`), checked service ELFs, and the 8 MiB persistent MFS v2 root disk (1024 inodes, double-indirect files, LRU block cache, 256-vnode hashed VFS) shipping `/bin/sh` (`user/posix_sh/`), `/bin/ps`, all eleven multi-call POSIX suites (`/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`, `/bin/dutils`, `/bin/lyutils`, `/bin/nutils`, `/bin/tutils`, `4755` `/bin/autils`, `/bin/sshutils`, `/bin/dbgutils`) with all 182 `/bin/<cmd>` entries/hardlinks, the native RISC-V64 C17 compiler (`/bin/c17`, `/bin/cc`, `/lib/ld.so`, `/lib/crt0.elf`), all 79 real `/usr/include/*.h` POSIX.1-2024 headers plus `<sys/blkdev.h>`, `<sys/cgroup.h>`, `<sys/mount.h>`, `<sys/sandbox.h>`, and `<sys/swap.h>`, `/dev`, `/proc`, `/mnt`, and `/run` mountpoints (`devfs`/`procfs` including ChaCha20 CSPRNG `/dev/urandom`, `/dev/loop0..3`, `/dev/mapper/*`, live `/proc/blk`, `/proc/mounts`, `/proc/<pid>/maps`, `/proc/sys/kernel/randomize_va_space`, `/proc/sys/vm/reclaim_limit`, `/proc/swaps`, `/proc/stat`, `/proc/vmstat`, `/proc/perf/{stat,samples,ctl}`, `/proc/services`, and `/proc/net/{arp,conntrack,ctl,dev,fw,nat,netns,route,tcp,udp,wg}`, plus `/etc/fstab`-mounted quota-bounded `tmpfs` on `/run`), `0600` `/etc/shadow`, `0440` `/etc/sudoers`, `/etc/ssh`, `/etc/ssl`, `/etc/wireguard`, `/etc/fstab`, `/etc/syslog.conf`, `/etc/rc`, `/etc/rc.conf`, `/etc/rc.shutdown`, `/etc/rc.d/*`, `/var/{log,run,spool/cron/crontabs}`, `1777` `/tmp`, and standard `/etc` configuration files ([ADR-0207](../adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md), [ADR-0214](../adr/0214-unified-full-posix-os-userland.md), [ADR-0215](../adr/0215-native-riscv64-c17-compiler-and-self-hosting.md), [ADR-0216](../adr/0216-posix-lex-and-yacc-utilities.md), [ADR-0218](../adr/0218-posix-networking-utilities-suite.md), [ADR-0219](../adr/0219-scaled-mfs-v2-block-cache-and-sdk.md), [ADR-0220](../adr/0220-vfs-character-devices-and-procfs.md), [ADR-0221](../adr/0221-binary-toolchain-archives-and-shared-libraries.md), [ADR-0222](../adr/0222-multi-user-authentication-and-account-admin-utilities.md), [ADR-0223](../adr/0223-unified-11-service-resilient-control-plane.md), [ADR-0224](../adr/0224-network-daemons-httpd-and-rlogind.md), [ADR-0225](../adr/0225-c17-ieee754-floating-point-and-math-exports.md), [ADR-0226](../adr/0226-gzip-deflate-and-shell-line-editing.md), [ADR-0227](../adr/0227-c17-full-sdk-selfhosting-and-c17-features.md), [ADR-0228](../adr/0228-live-rs-self-healing-service-supervision.md), [ADR-0229](../adr/0229-modern-unix-essentials-and-live-memory-telemetry.md), [ADR-0230](../adr/0230-proc-net-and-system-introspection-utilities.md), [ADR-0231](../adr/0231-chacha20-csprng-and-modern-ssh2-suite.md), [ADR-0232](../adr/0232-pure-posix-tls13-x509-and-https.md), [ADR-0233](../adr/0233-pure-posix-sftp-v3-and-scp.md), [ADR-0234](../adr/0234-system-operations-syslogd-crond-and-crontab.md), [ADR-0235](../adr/0235-vfs-chroot-and-sticky-directory-protections.md), [ADR-0236](../adr/0236-mfs-v2-administration-mkfs-and-fsck.md), [ADR-0237](../adr/0237-shebang-exec-rc-boot-and-graceful-shutdown.md), [ADR-0238](../adr/0238-proc-net-arp-route-dig-and-ntpdate.md), [ADR-0239](../adr/0239-cross-service-rlimit-enforcement-and-ulimit.md), [ADR-0240](../adr/0240-live-syscall-tracing-wx-text-patching-and-debugging-toolchain.md), [ADR-0241](../adr/0241-dynamic-vfs-mounts-tmpfs-bind-and-mount-security.md), [ADR-0242](../adr/0242-net-stateful-firewall-dynamic-routing-and-ctl.md), [ADR-0243](../adr/0243-kernel-perf-profiler-and-live-vm-sched-telemetry.md), [ADR-0244](../adr/0244-chacha20-aslr-pie-executables-and-dynamic-linker.md), [ADR-0245](../adr/0245-pledge-unveil-sandboxing-and-sudo-delegation.md), [ADR-0246](../adr/0246-wireguard-l3-vpn-tunnel-and-wg-utility.md), [ADR-0247](../adr/0247-elastic-virtual-memory-swap-clock-reclaim-and-oom.md), [ADR-0248](../adr/0248-os-containers-namespaces-and-cgroups.md), [ADR-0249](../adr/0249-fine-grained-smp-locks-and-cpu-affinity.md), [ADR-0250](../adr/0250-loopback-block-devices-and-authenticated-encrypted-volumes.md), [ADR-0251](../adr/0251-network-namespaces-veth-and-stateful-nat.md)) |
-| `cmake --workflow --preset test-qemu-os-full` | Boots the unified 11-service self-hosting full-POSIX OS image twice on 4-hart QEMU `virt -smp 4` with a shared 8 MiB persistent MFS v2 disk and VirtIO-Net peer; verifies lifted 127-page ELF loading (`/sbin/osfulltest`), 28-arg/24-env `fork`+`execve`, 4-hart concurrent SMP pthreads + MFS `MAP_SHARED` & `<ndbm.h>` persistence + VirtIO-Net dual-stack TCPv4/UDPv6/RAW ICMP/DNS/HTTP, all 14 POSIX shell/utility/compiler/generator/networking/toolchain/auth/SSH/debugging suites (including multi-file `make` + `c17`/`cc`, `yacc -d` + `lex` + `c17 -ly -ll`, `ar`/`nm`/`strings`/`strip` + `-shared -fPIC` `dlopen`, `readelf`/`objdump`/`strace`/`mdb`/`perf`/`vmstat`/`ldd`/`sandbox` live breakpoint+single-step, `ET_CORE` crash analysis, ChaCha20 ASLR + ELF64 PIE `/lib/ld.so` + `DT_NEEDED`/Full RELRO/`AT_SECURE` verification, `pledge`/`unveil`/`NO_NEW_PRIVS` sandboxing + `sudo`/`visudo` `/etc/sudoers` delegation, and 4-hart statistical CPU/VM/syscall profiling, `useradd`/`passwd`/`su`/`sudo`/`visudo`/`login`, `host`/`ping`/`nc`/`httpget`/`ifconfig`/`netstat`/`arp`/`route`/`dig`/`ntpdate`/`fwctl`/`wg` over IPv4 & IPv6 (including encrypted WireGuard `wg0` L3 VPN tunnels), live multi-client `httpd` and authenticated TCP-to-PTY `rlogind` over both loopback and external VirtIO-Net, and live encrypted SSH-2 & SFTP v3 `ssh-keygen`/`sshd`/`ssh`/`sftp`/`scp` with persisted Ed25519 keys and `known_hosts` plus TLS 1.3 HTTPS `certgen`/`httpd --tls`/`httpget https://` with persisted X.509v3 Ed25519 CA and leaf certificates, plus `RS`-supervised `syslogd`, `logger`, `crontab`, and `crond` over `/var/run/log`, plus VFS `chroot(2)` jails and sticky-directory hardlink/symlink/regular protections, plus on-target `mkfs.mfs`/`fsck.mfs` volume formatting, corruption detection, and repair, plus native `#!` shebang execution, PID-1 `/etc/rc` boot orchestration, `/etc/rc.d/*` services, `/etc/rc.shutdown`, and `/bin/shutdown`), the 79-header on-disk `/usr/include` SDK, live `/dev` (`null`/`zero`/`full`/`urandom`) and `/proc` (`version`/`mounts`/`meminfo`/`swaps`/`sys/vm/reclaim_limit`/`stat`/`vmstat`/`perf/*`/`services`/`self/status`/`self/limits`), elastic virtual memory (`/bin/mkswap`/`/bin/swapon`/`/bin/swapoff`, `>8 MiB` `VM -> BLK` swapfile overcommit, Sv39 Clock hot/cold reclamation, true `mlock` pinning, zero-I/O `fork()` of swapped pages, `SIGKILL` OOM killer, and reboot persistence), OS containers (UTS/PID/Mount namespaces, cgroup v2 `pids.max`/`memory.max` OOM/`cpu.weight`, `/bin/hostname`, `/bin/unshare`, `/bin/cgctl`, `<sys/cgroup.h>`), cross-service enforced POSIX resource limits (`RLIMIT_NOFILE`, `RLIMIT_FSIZE`/`SIGXFSZ`, `RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_CPU`/`SIGXCPU`) and `/bin/sh` `ulimit`, + `ps -e` verification of `DS`/`SCHED`/`RS`, reboot binary + mtime (`make -q`) persistence, and exact resource baseline restoration |
+| `cmake --workflow --preset test-qemu-net` | Boots the isolated user-space `NET` service over VirtIO-Net MMIO v2 and Layer-2 peer (`tools/qemu_smoke_net_peer.py`), verifying `<net/if.h>` live interface indices (`lo`/`eth0`/`wg0`), DHCPv4, ARP, dual-stack TCP/UDP/RAW IPv4/IPv6, RFC 1035 DNS, and exact baseline restoration ([ADR-0206](../adr/0206-virtio-net-user-space-tcpip-ipv6-raw-sockets.md)) |
+| `cmake --workflow --preset build-os-full-image` | Builds the unified 11-service resilient kernel (`launcher`, `vm`, `pm`, `tty`, `blk`, `vfs`, `mfs`, `net`, `ds`, `sched`, `rs`), checked service ELFs, and the 8 MiB persistent MFS v2 root disk (1024 inodes, double-indirect files, LRU block cache, 256-vnode hashed VFS) shipping `/bin/sh` (`user/posix_sh/`), `/bin/ps`, all eleven multi-call POSIX suites (`/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`, `/bin/dutils`, `/bin/lyutils`, `/bin/nutils`, `/bin/tutils`, `4755` `/bin/autils`, `/bin/sshutils`, `/bin/dbgutils`) with all 183 `/bin/<cmd>` entries/hardlinks, the native RISC-V64 C17 compiler (`/bin/c17`, `/bin/cc`, `/lib/ld.so`, `/lib/crt0.elf`), all 84 `include/posix/` headers (76 POSIX.1-2024/XSI + 8 `sys/*` extension headers; 85 files installed in `/usr/include` including `micros/load_info.h`), `/dev`, `/proc`, `/mnt`, and `/run` mountpoints (`devfs`/`procfs` including ChaCha20 CSPRNG `/dev/urandom`, `/dev/random`, `/dev/loop0..3`, `/dev/mapper/*`, live `/proc/blk`, `/proc/lockstat`, `/proc/cgroups`, `/proc/version`, `/proc/uptime`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/mounts`, `/proc/<pid>/{status,limits,maps,ns,cgroup}`, `/proc/sys/kernel/{hostname,randomize_va_space}`, `/proc/sys/vm/reclaim_limit`, `/proc/swaps`, `/proc/stat`, `/proc/vmstat`, `/proc/perf/{stat,samples,ctl}`, `/proc/services`, and `/proc/net/{arp,conntrack,ctl,dev,fw,nat,netns,route,tcp,udp,wg}`, plus `/etc/fstab`-mounted quota-bounded `tmpfs` on `/run`), `0600` `/etc/shadow`, `0440` `/etc/sudoers`, `/etc/ssh`, `/etc/ssl`, `/etc/wireguard`, `/etc/fstab`, `/etc/syslog.conf`, `/etc/rc`, `/etc/rc.conf`, `/etc/rc.shutdown`, `/etc/rc.d/*`, `/var/{log,run,spool/cron/crontabs}`, `1777` `/tmp`, and standard `/etc` configuration files ([ADR-0207](../adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md)..[ADR-0251](../adr/0251-network-namespaces-veth-and-stateful-nat.md)) |
+| `cmake --workflow --preset test-qemu-os-full` | Boots the unified 11-service self-hosting full-POSIX OS image twice on 4-hart QEMU `virt -smp 4` with a shared 8 MiB persistent MFS v2 disk and VirtIO-Net peer; verifies lifted 127-page ELF loading (`/sbin/osfulltest`), 28-arg/24-env `fork`+`execve`, 4-hart concurrent SMP pthreads + MFS `MAP_SHARED` & `<ndbm.h>` persistence + VirtIO-Net dual-stack TCPv4/UDPv6/RAW ICMP/DNS/HTTP, all 14 POSIX shell/utility matrix rows (13 pure-POSIX suites + `/bin/ps`, 183 `/bin` entries, including multi-file `make` + `c17`/`cc`, `yacc -d` + `lex` + `c17 -ly -ll`, `ar`/`nm`/`strings`/`strip` + `-shared -fPIC` `dlopen`, `readelf`/`objdump`/`strace`/`mdb`/`perf`/`vmstat`/`ldd`/`sandbox`, `useradd`/`passwd`/`su`/`sudo`/`visudo`/`login`, `host`/`ping`/`nc`/`httpget`/`ifconfig`/`netstat`/`arp`/`route`/`dig`/`ntpdate`/`fwctl`/`wg`/`ip`, live `httpd` + `rlogind`, SSH-2/SFTP v3, TLS 1.3 HTTPS, `RS`-supervised `syslogd`/`crond`, `chroot`, `mkfs.mfs`/`fsck.mfs`, `#!` shebang + `/etc/rc` boot), the 84-header `include/posix/` on-disk `/usr/include` SDK (85 installed files), live `/dev` and `/proc` (`blk`, `lockstat`, `cgroups`, `net/*`, `perf/*`, `stat`, `vmstat`, `swaps`, `services`, `<pid>/*`), elastic virtual memory (`mkswap`/`swapon`/`swapoff`, Sv39 Clock reclaim, `mlock`, OOM), OS containers & network namespaces (`CLONE_NEWNS`/`NEWUTS`/`NEWPID`/`NEWNET`, `veth`, L3 forwarding, stateful SNAT/DNAT, cgroups v2, `/bin/{hostname,unshare,nsenter,cgctl,ip}`), fine-grained rank-ordered SMP locks & CPU affinity (`/proc/lockstat`, `/bin/taskset`), loopback & `MCRYPT1` ChaCha20-Poly1305 AEAD encrypted volumes (`/dev/loop0`, `/dev/mapper/vault`, secondary `mount -t mfs`, `/bin/{losetup,cryptsetup}`), cross-service `rlimit`/`ulimit`, cold-reboot persistence, and exact resource baseline restoration |
 | `cmake --workflow --preset test-qemu-vm-fault` | Boots the production shell and verifies multi-L0 demand-zero `mmap`, grants over mapped buffers, `mprotect`/`PROT_NONE` preservation, partial `munmap`, fatal user fault containment (`MICROS_PM_EXIT_FAULT`), and baseline resource equality |
 | `cmake --workflow --preset test-qemu-vfs-posix` | Boots production init and shell, streams 8 KiB through a child's pipe-backed stdout, checks EOF, broken pipe, descriptor flags, seek and metadata, and compares the resource baseline |
 | `cmake --workflow --preset test-qemu-exec` | Boots production init and shell, runs `/sbin/exectest` to verify failed `exec` rollback, dynamic `mmap`/`PROT_NONE` teardown, `FD_CLOEXEC` pipe EOF, preserved PID/descriptors/offset, chained `exec` into `/bin/ps` with updated command name, and exact baseline resource restoration |
@@ -708,16 +474,19 @@ artifact checks.
 | `cmake --workflow --preset test-qemu-credentials` | Boots production init and shell, runs `/sbin/credtest` to verify UID/GID/supplementary-group transitions, `umask`, `chmod`/`fchmod`, `chown`/`fchown`, `access` real vs effective IDs, directory traversal/SGID/sticky-bit enforcement, set-UID/set-GID `exec`, cross-process `kill` authorization, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-timers` | Boots production init and shell, runs `/sbin/timertest` to verify `clock_gettime`/`clock_settime`/`clock_getres`, per-process CPU time, relative and absolute `nanosleep`/`clock_nanosleep` with `EINTR` remainder, periodic `setitimer`/`alarm` (`exec` preservation, `fork` clearing), POSIX `timer_*` expiration ordering, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-termios` | Runs `/sbin/termiostest` from the production shell and checks UART termios and timed reads, PTY paired I/O, `/dev/tty`, foreground input signals, session hangup, and exact baseline restoration |
-| `cmake --workflow --preset test-qemu-pthread` | Boots production init and shell, runs `/sbin/pthreadtest` to verify POSIX threads (`pthread_create`/`join`/`exit`/`detach`, custom/guarded stacks, per-thread `errno`, `pthread_once`, TLS keys and multi-pass destructors, `NORMAL`/`ERRORCHECK`/`RECURSIVE`/timed and `PTHREAD_PROCESS_SHARED` mutexes, condvars, rwlocks, reusable barriers, spinlocks, cancellation + LIFO cleanup handlers, thread-aware pipe I/O and sleeps, `pthread_sigmask`/`pthread_kill`, `pthread_atfork`, and exact baseline resource restoration) |
+| `cmake --workflow --preset test-qemu-pthread` | Boots production init and shell, runs `/sbin/pthreadtest` to verify 1:1 kernel-scheduled POSIX threads and kernel futexes ([ADR-0205](../adr/0205-kernel-scheduled-threads-and-multi-hart-pthreads.md): `pthread_create`/`join`/`exit`/`detach`, custom/guarded stacks, per-thread `errno`, `pthread_once`, TLS keys and multi-pass destructors, `NORMAL`/`ERRORCHECK`/`RECURSIVE`/timed and `PTHREAD_PROCESS_SHARED` mutexes, condvars, rwlocks, reusable barriers, spinlocks, cancellation + LIFO cleanup handlers, thread-aware pipe I/O and sleeps, `pthread_sigmask`/`pthread_kill`, `pthread_atfork`, and exact baseline resource restoration) |
 | `cmake --workflow --preset test-qemu-sockets` | Boots production init and shell, runs `/sbin/socktest` (pure standard POSIX C) to verify `AF_UNIX` (`socketpair`, `S_IFSOCK`, `SCM_RIGHTS` FD passing across `fork`, `SOCK_DGRAM`), `AF_INET` loopback TCP/UDP (nonblocking `EINPROGRESS`/`SO_ERROR`, `SO_REUSEADDR`, `TCP_NODELAY`, 3 KiB streaming, half-close, `ECONNRESET`, `SIGPIPE`/`MSG_NOSIGNAL`, `fork`+`exec` inheritance, `SO_RCVTIMEO`), `<arpa/inet.h>`/`<netdb.h>`, mixed `poll`/`select`, `EINTR` on `accept`, multithreaded `<pthread.h>` TCP server/client, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-ptrace-coredump` | Boots production init and shell, runs `/sbin/ptracetest` (pure standard POSIX C) to verify `PTRACE_TRACEME`/`ATTACH`/`DETACH`/`CONT`/`KILL`/`PEEKDATA`/`POKEDATA`/`GETREGS`/`SETREGS` across real RISC-V64 `ebreak` and `exec` `SIGTRAP` stops, tracer-exit auto-detach cleanup, cumulative `getrusage`/`times`/`wait4`, `ITIMER_VIRTUAL`/`ITIMER_PROF` (`SIGVTALRM`/`SIGPROF`), real `SIGSEGV` RISC-V64 ELF64 `ET_CORE` (`PT_NOTE` `NT_PRSTATUS` + `PT_LOAD` stack snapshot) and `WCOREDUMP`, `RLIMIT_CORE = 0`, symlink `O_NOFOLLOW` refusal, non-root `rlim_max` and non-dumpable set-UID checks, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-shutdown` | Boots production init and shell, runs `/sbin/shutdowntest` (pure standard POSIX C) across two QEMU runs to verify non-root `EPERM` and invalid `EINVAL` rejection, `sync()`, orderly `RB_POWER_OFF` (`SIGTERM` graceful exit + `SIG_IGN` grace-timer `SIGKILL` escalation + VFS/TTY quiesce + OpenSBI `SBI_RESET_TYPE_SHUTDOWN`), and live `RB_AUTOBOOT | RB_NOSYNC` (`SBI_RESET_TYPE_COLD_REBOOT` cold-resetting QEMU into a verified second boot and clean poweroff) |
 | `cmake --workflow --preset test-qemu-sysinfo` | Boots production init and shell, runs `/sbin/sysinfotest` (pure standard POSIX C) to verify live `getloadinfo()`, `sysinfo()`, and soft-float-free `getloadavg()` across a deterministic 2-child CPU load burst (verifying `current_runnable`, `sample_count`, `history[]`, and 1m/5m/15m load averages), coherent system-wide `/bin/ps -e`/`-ef`/`-p 1 -o` listing live bootstrap services and user processes alongside unchanged 0-arg `/bin/ps`, and exact baseline resource restoration |
-| `cmake --workflow --preset test-qemu-smp` | Boots production init and shell on 4 RISC-V64 harts (`-smp 4`, OpenSBI HSM/sIPI/RFENCE) and runs `/sbin/smptest` (pure standard POSIX C) to verify `sysconf(_SC_NPROCESSORS_*) == 4`, true 4-hart parallel atomic barrier + 4000-handoff ring ping-pong + 200,000 contended `amoadd`, concurrent `fork()`/COW/`mprotect()` remote Sv39 TLB shootdowns, cross-hart `SIGUSR1`/`SIGKILL` quiescing of a hot U-mode spinner, and exact baseline resource restoration |
+| `cmake --workflow --preset test-qemu-smp` | Boots production init and shell on 4 RISC-V64 harts (`-smp 4`, OpenSBI HSM/sIPI/RFENCE) and runs `/sbin/smptest` (pure standard POSIX C) to verify `sysconf(_SC_NPROCESSORS_*) == 4`, true 4-hart parallel atomic barrier + 4000-handoff ring ping-pong + 200,000 contended `amoadd`, concurrent `fork()`/COW/`mprotect()` remote Sv39 TLB shootdowns, 4-hart in-process 1:1 kernel-scheduled pthreads & kernel-futex synchronization ([ADR-0205](../adr/0205-kernel-scheduled-threads-and-multi-hart-pthreads.md)), cross-hart `SIGUSR1`/`SIGKILL` quiescing of a hot U-mode spinner, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-posix-libc` | Boots production init and shell, runs `/sbin/posixtest` and `/sbin/sysdbtest` (pure standard POSIX C with zero `micros/*.h` includes) to verify public POSIX headers, `errno`, `malloc`/`mmap`, `stdio`, VFS/dir/fcntl/stat, `fork`/`execvp`/`waitpid`, `sigaction(SA_SIGINFO)`, clocks/timers, `<locale.h>`, `<sys/utsname.h>`, `sysconf`/`pathconf`/`gethostname`, `<fnmatch.h>`, `<glob.h>`, `<regex.h>`, `<pwd.h>`, `<grp.h>`, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-posix-shell` | Boots production init with the pure standard POSIX C shell (`user/posix_sh/`) as `/bin/sh` and verifies quoting, expansions, pipelines, redirections, control flow, globbing, subshells, scripts/`-c`, `read`, `trap`, background jobs/`wait`, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-posix-utils` | Boots production init with `user/posix_sh/` as `/bin/sh` and `user/posix_utils/` as `/bin/putils`, verifies the multi-call POSIX utilities suite across filesystem mutations, text-processing pipelines, `argv[0]` basename dispatch, identity/env/sleep, recursive `rm -rf`, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-posix-ext-utils` | Boots production init and shell with `user/posix_ext_utils/` as `/bin/xutils` and runs `/sbin/xutilstest` (pure standard POSIX C17) to verify `sed`, `awk`, `find`, `xargs`, `diff`, `pax` (`ustar` and `cpio`), symlink `argv[0]` basename dispatch, and exact baseline resource restoration |
+| `cmake --workflow --preset test-qemu-posix-lang-utils` | Boots production init and shell with `user/posix_lang_utils/` as `/bin/lutils` to verify `ed`, `bc`, `m4`, `gencat`, `msgfmt`, `xgettext`, `gettext`, `ngettext`, `<libintl.h>` `.mo` catalogs, and exact baseline resource restoration ([ADR-0196](../adr/0196-complete-posix-2024-base-utilities-and-full-conformance.md), [ADR-0203](../adr/0203-posix-2024-libintl-message-utilities-and-complete-conformance.md)) |
+| `cmake --workflow --preset test-qemu-posix-base-utils` | Boots production init and shell with `user/posix_base_utils/` as `/bin/butils` to verify the 50 mandatory Base utilities including service-backed `df`/`nice`/`renice`/`mount`/`umount` and exact baseline resource restoration ([ADR-0196](../adr/0196-complete-posix-2024-base-utilities-and-full-conformance.md), [ADR-0197](../adr/0197-statvfs-process-priority-and-complete-posix-2024-conformance.md), [ADR-0241](../adr/0241-dynamic-vfs-mounts-tmpfs-bind-and-mount-security.md)) |
+| `cmake --workflow --preset test-qemu-posix-dev-utils` | Boots production init and shell with `user/posix_dev_utils/` as `/bin/dutils` to verify `make`, `vi`, and `ex` and exact baseline resource restoration ([ADR-0213](../adr/0213-posix-optional-dev-and-editor-utilities.md)) |
 | `cmake --workflow --preset test-qemu-posix-conformance` | Boots production init and shell and runs `/sbin/conftest` (`tests/qemu/posix_conformance_workload.c`, unchanged pure standard POSIX C17 also run on host Linux via `posix-conformance-workload` CTest) to verify multithreaded TCP/pipe service, multiprocess COW `fork` + `shm_open`/`mmap` + named semaphores + `fcntl(F_SETLKW)` locks + `getrusage`, priority `<mqueue.h>`, `<regex.h>`/`<fnmatch.h>`, `CLOCK_MONOTONIC`/`nanosleep`, `_POSIX_*`/`sysconf(_SC_*)` consistency, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-dlfcn` | Boots production init and shell with real RISC-V64 `.so` shared libraries under `/lib/` and runs `/sbin/dltest` (pure standard POSIX C17) to verify `<dlfcn.h>` (`dlopen`, `dlsym`, `dlclose`, `dlerror`, `dladdr`) over W^X Sv39 VM pages with `DT_NEEDED`, RELRO, `fence.i`, constructors/destructors, `RTLD_LOCAL`/`RTLD_GLOBAL`/`RTLD_DEFAULT`/`RTLD_NEXT`, thread-local `dlerror()`, and exact baseline resource restoration |
 | `cmake --workflow --preset test-qemu-math` | Boots production init and shell and runs `/sbin/mathtest` (pure standard POSIX C17) to verify RV64IMAC IEEE-754 soft-float arithmetic, per-thread `<fenv.h>` rounding modes and exception flags, `<math.h>`, `strtod`/`strtof`, `snprintf` `%f`/`%e`/`%g`/`%a`, `*scanf`, and Issue 8 Base headers/libc utilities with exact baseline resource restoration |

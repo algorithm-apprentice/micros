@@ -21,14 +21,17 @@ Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md):
 - The 37 completed correction nodes through `TTY02` (#294) closed the critical
   kernel, memory, IPC, grant, bootstrap, VM, PM, and TTY hot-path findings.
 - Production v0.1 (`Node Q`: `init`, `sh`, `echo`, `cat`, `ls`, `ps`) is
-  unblocked immediately and fixes all seven B13 findings (`B13-F001` through
-  `B13-F007`) directly.
-- All 72 pre-node-Q B01-B12 baseline findings are now closed (`TTY03` and
-  `RAM01`-`RAM05` under [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md),
+  complete (`test-qemu-shell`) and fixed all seven B13 findings (`B13-F001`
+  through `B13-F007`) directly.
+- All 72 pre-node-Q B01-B12 baseline findings (`TTY03` and `RAM01`-`RAM05` under
+  [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md),
   `VFS01`-`VFS05` under [ADR-0209](../adr/0209-vfs-hot-path-and-endpoint-indexing-closure.md),
-  and `LIFE01`-`LIFE02` under [ADR-0210](../adr/0210-lifecycle-plan-reuse-and-streaming-elf-loader.md));
-  the `BASE01`, `STACK13`, and `RECERT01` acceptance-only barriers remain
-  non-blocking backlog items under ADR-0147's single-PR delivery model.
+  and `LIFE01`-`LIFE02` under [ADR-0210](../adr/0210-lifecycle-plan-reuse-and-streaming-elf-loader.md))
+  plus the post-node staged finding `B04-F005` (`IPC05` / `SOM-24` under
+  [ADR-0181](../adr/0181-receiver-owned-ipc-filters-and-timed-receive.md)) are
+  now closed (**80/80 audited runtime findings closed**); only the three
+  acceptance-only barriers (`BASE01`, `STACK13`, `RECERT01`) remain
+  non-blocking historical backlog items under ADR-0147's single-PR delivery model.
 
 ## Current correction progress
 
@@ -76,18 +79,20 @@ completes its required evidence and independent review before merge.
 | TTY03, RAM01-RAM05 | [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md) | B09-F007, B10-F001..F006 | Shared TTY/RAMFS runtime block transfers, O(1) RAMFS hot-path header checks, per-directory child lists, retained allocation origins, MINIX error precedence, and O(e log e) seed duplicate validation (`tty-core`, `tty-service-core`, `ramfs-seed`, `ramfs-core`, `ramfs-model`, `test-qemu-tty`, `test-qemu-ramfs`, `test-qemu-shell`) |
 | VFS01-VFS05 | [ADR-0209](../adr/0209-vfs-hot-path-and-endpoint-indexing-closure.md) | B11-F001..F006 | Diagnostic-only full VFS validation with O(1) runtime header checks, direct endpoint-slot process indexing, MINIX release-time `> 256` vnode ref cleanup, shared runtime block movement and exact spawn-buffer clears, linear O(A)/O(D+M) spawn/fork descriptor preparation, and release-before-publish `chdir`/`fchdir` order (`vfs-core`, `vfs-model`, `vfs-service-core`, `vfs-mfs`, `vfs-net`, `elf-spawn-model`, `test-qemu-vfs`, `test-qemu-shell`, `test-qemu-os-full`) |
 | LIFE01-LIFE02 | [ADR-0210](../adr/0210-lifecycle-plan-reuse-and-streaming-elf-loader.md) | B12-F001, B12-F002 | Retained VFS spawn descriptor-action plan without stage re-decoding, single-pass VM stack build, header-only 232-byte ELF planning, and reusable 4 KiB page-streaming VM ELF loader eliminating VM's 512 KiB duplicate executable buffer (`spawn-abi`, `vm-core`, `vfs-core`, `elf-spawn-model`, `test-qemu-elf-spawn`, `test-qemu-exec`, `test-qemu-fork`, `test-qemu-shell`, `test-qemu-os-full`) |
+| NODE00-NODE03 | [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) / v0.1 `Node Q` | B13-F001..F007 | Production `init`, `sh`, `echo`, `cat`, `ls`, `ps` fixing all 7 B13 findings (`micros_bounded_sort`, stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot; `bounded-sort`, `init-shell-user`, `shell-resource`, `test-qemu-shell`) |
+| IPC05 (`SOM-24`) | [ADR-0181](../adr/0181-receiver-owned-ipc-filters-and-timed-receive.md) | B04-F005 | Receiver-owned blacklist/whitelist `IPC_FILTER` (syscall 23) and per-endpoint receive alarms (`micros_runtime_receive_timed`; `ipc-filter`, `user-runtime`, `endpoint-profile`, `ipc-async`, `ipc-model`, `test-qemu-ipc-filter`) |
 
-Of the original 79 pre-node finding records, these outcomes close 72:
-three evidence-foundation records and sixty-nine runtime records (**100% of
-all B01-B12 pre-node-Q foundation blocking findings**).
-**7 remain in the original pre-node table: the seven B13 records (addressed
-in production v0.1).** The separately staged post-node B04-F005 (SOM-24) is
-not included in that pre-node count.
+Of the original 80 audited finding records (79 pre-node + 1 post-node `B04-F005`),
+these outcomes close **all 80/80 runtime findings**: three evidence-foundation
+records (`B14`), sixty-nine B01-B12 runtime records, all seven B13 records
+(closed in production v0.1 `Node Q`), and `B04-F005` (`IPC05` / `SOM-24`,
+closed in [ADR-0181](../adr/0181-receiver-owned-ipc-filters-and-timed-receive.md)).
+Zero open runtime findings remain.
 
-All nine B02 findings, the pre-node B04 findings, six B05, four B06,
-six B07, six B08, all seven B09, all six B10, all six B11, and both B12
-runtime findings are closed; B04-F005 retains its post-node staged
-replacement point. VM06 removes the permanent kernel transport duplicate
+All nine B02 findings, all B04 findings (including `B04-F005`/`SOM-24` closed
+by [ADR-0181](../adr/0181-receiver-owned-ipc-filters-and-timed-receive.md)),
+six B05, four B06, six B07, six B08, all seven B09, all six B10, all six B11,
+both B12, and all seven B13 runtime findings are closed. VM06 removes the permanent kernel transport duplicate
 without changing the VM wire, memory policy or handoff authority. PM01
 removes repeated ordinary PM audits and linear caller lookup, and rotates
 both independent reservation allocators without changing wait policy. PM02
