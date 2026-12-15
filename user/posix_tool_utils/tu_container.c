@@ -4,6 +4,8 @@
 #include "user/posix_tool_utils/tu_core.h"
 
 #include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +46,10 @@ static int riscv_setaffinity_mask(pid_t pid, uint64_t mask)
 }
 #else
 static int host_stub_unshare(int flags) { (void)flags; errno = ENOSYS; return -1; }
+static int host_stub_setns(int ns_id, int nstype)
+{
+    (void)ns_id; (void)nstype; errno = ENOSYS; return -1;
+}
 static int host_stub_cg_create(const char *n) { (void)n; errno = ENOSYS; return -1; }
 static int host_stub_cg_delete(const char *n) { (void)n; errno = ENOSYS; return -1; }
 static int host_stub_cg_set(const char *n, int k, uint64_t v)
@@ -70,8 +76,10 @@ static int host_stub_setaffinity(pid_t p, uint64_t m)
 
 int (*tu_gethostname_fn)(char *name, size_t namelen) = gethostname;
 int (*tu_sethostname_fn)(const char *name, size_t len) = sethostname;
+const char *tu_nsenter_proc_root = "/proc";
 #ifdef __riscv
 int (*tu_unshare_fn)(int flags) = unshare;
+int (*tu_setns_fn)(int ns_id, int nstype) = setns;
 int (*tu_cgroup_create_fn)(const char *name) = cgroup_create;
 int (*tu_cgroup_delete_fn)(const char *name) = cgroup_delete;
 int (*tu_cgroup_set_limit_fn)(const char *name, int kind, uint64_t value) = cgroup_set_limit;
@@ -81,6 +89,7 @@ int (*tu_getaffinity_mask_fn)(pid_t pid, uint64_t *mask_out) = riscv_getaffinity
 int (*tu_setaffinity_mask_fn)(pid_t pid, uint64_t mask) = riscv_setaffinity_mask;
 #else
 int (*tu_unshare_fn)(int flags) = host_stub_unshare;
+int (*tu_setns_fn)(int ns_id, int nstype) = host_stub_setns;
 int (*tu_cgroup_create_fn)(const char *name) = host_stub_cg_create;
 int (*tu_cgroup_delete_fn)(const char *name) = host_stub_cg_delete;
 int (*tu_cgroup_set_limit_fn)(const char *name, int kind, uint64_t value) = host_stub_cg_set;
@@ -253,8 +262,12 @@ int tu_cmd_unshare(int argc, char **argv)
         );
         return 1;
     }
+    if (new_host != NULL && (flags & CLONE_NEWUTS) == 0) {
+        (void)fprintf(stderr, "unshare: --hostname requires -u/--uts\n");
+        return 1;
+    }
 
-    if (cgroup_name != NULL && tu_cgroup_attach_fn(cgroup_name, 0) != 0) {
+    if (!do_fork && cgroup_name != NULL && tu_cgroup_attach_fn(cgroup_name, 0) != 0) {
         (void)fprintf(stderr, "unshare: cgroup_attach '%s': %s\n",
                       cgroup_name, strerror(errno));
         return 1;
@@ -273,18 +286,54 @@ int tu_cmd_unshare(int argc, char **argv)
     char **cmd_argv = (i < argc) ? &argv[i] : default_cmd;
 
     if (do_fork) {
+        int sync_p[2] = {-1, -1};
+
+        if (cgroup_name != NULL && pipe(sync_p) != 0) {
+            (void)fprintf(stderr, "unshare: pipe failed: %s\n", strerror(errno));
+            return 1;
+        }
         pid_t pid = fork();
         if (pid < 0) {
+            if (sync_p[0] >= 0) {
+                (void)close(sync_p[0]);
+                (void)close(sync_p[1]);
+            }
             (void)fprintf(stderr, "unshare: fork failed: %s\n", strerror(errno));
             return 1;
         }
         if (pid > 0) {
+            int attach_err = 0;
+
+            if (cgroup_name != NULL) {
+                (void)close(sync_p[0]);
+                if (tu_cgroup_attach_fn(cgroup_name, pid) != 0) {
+                    attach_err = errno != 0 ? errno : EPERM;
+                    (void)fprintf(stderr, "unshare: cgroup_attach '%s': %s\n",
+                                  cgroup_name, strerror(attach_err));
+                } else {
+                    struct sigaction ign, old_pipe;
+                    bool had_pipe = false;
+                    char go = 'G';
+
+                    memset(&ign, 0, sizeof(ign));
+                    ign.sa_handler = SIG_IGN;
+                    had_pipe = (sigaction(SIGPIPE, &ign, &old_pipe) == 0);
+                    while (write(sync_p[1], &go, 1U) < 0 && errno == EINTR) {}
+                    if (had_pipe) {
+                        (void)sigaction(SIGPIPE, &old_pipe, NULL);
+                    }
+                }
+                (void)close(sync_p[1]);
+            }
             int status = 0;
             while (waitpid(pid, &status, 0) < 0) {
                 if (errno != EINTR) {
                     (void)fprintf(stderr, "unshare: waitpid failed: %s\n", strerror(errno));
                     return 1;
                 }
+            }
+            if (attach_err != 0) {
+                return 1;
             }
             if (WIFEXITED(status)) {
                 return WEXITSTATUS(status);
@@ -294,10 +343,263 @@ int tu_cmd_unshare(int argc, char **argv)
             }
             return 1;
         }
+        if (cgroup_name != NULL) {
+            char go = 0;
+            ssize_t nr;
+
+            (void)close(sync_p[1]);
+            do {
+                nr = read(sync_p[0], &go, 1U);
+            } while (nr < 0 && errno == EINTR);
+            (void)close(sync_p[0]);
+            if (nr != 1 || go != 'G') {
+                _exit(1);
+            }
+        }
     }
 
     (void)tu_execvp_fn(cmd_argv[0], cmd_argv);
     (void)fprintf(stderr, "unshare: exec '%s' failed: %s\n", cmd_argv[0], strerror(errno));
+    if (do_fork) {
+        _exit(127);
+    }
+    return 127;
+}
+
+static bool nsenter_parse_id(const char *s, int *out)
+{
+    uint64_t val = 0U;
+
+    if (!parse_u64_strict_size(s, false, &val) || strcmp(s, "max") == 0 || val > 64U) {
+        return false;
+    }
+    *out = (int)val;
+    return true;
+}
+
+static bool nsenter_read_proc_ns(pid_t pid, int *uts_id, int *pid_id, int *mnt_id, int *net_id)
+{
+    char path[128];
+    int pn = snprintf(path, sizeof(path), "%s/%ld/ns", tu_nsenter_proc_root, (long)pid);
+
+    if (pn <= 0 || (size_t)pn >= sizeof(path)) {
+        return false;
+    }
+    int fd = open(path, O_RDONLY);
+
+    if (fd < 0) {
+        return false;
+    }
+    char buf[128];
+    size_t total = 0U;
+
+    while (total + 1U < sizeof(buf)) {
+        ssize_t n = read(fd, buf + total, sizeof(buf) - 1U - total);
+
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            (void)close(fd);
+            return false;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += (size_t)n;
+    }
+    (void)close(fd);
+    buf[total] = '\0';
+
+    int u = -1, p = -1, m = -1, n = -1;
+    const char *t;
+
+    if ((t = strstr(buf, "uts:[")) != NULL) (void)sscanf(t, "uts:[%d]", &u);
+    if ((t = strstr(buf, "pid:[")) != NULL) (void)sscanf(t, "pid:[%d]", &p);
+    if ((t = strstr(buf, "mnt:[")) != NULL) (void)sscanf(t, "mnt:[%d]", &m);
+    if ((t = strstr(buf, "net:[")) != NULL) (void)sscanf(t, "net:[%d]", &n);
+    if (u < 0 || p < 0 || m < 0 || n < 0) {
+        return false;
+    }
+    *uts_id = u;
+    *pid_id = p;
+    *mnt_id = m;
+    *net_id = n;
+    return true;
+}
+
+static void nsenter_usage(void)
+{
+    (void)fprintf(
+        stderr,
+        "usage: nsenter [-t PID] [-m[=ID]] [-u[=ID]] [-p[=ID]] [-n[=ID]] [-f] [cmd [args...]]\n"
+    );
+}
+
+int tu_cmd_nsenter(int argc, char **argv)
+{
+    pid_t target_pid = 0;
+    bool want_mnt = false, want_uts = false, want_pid = false, want_net = false;
+    int mnt_id = -1, uts_id = -1, pid_id = -1, net_id = -1;
+    bool do_fork = false;
+    int i = 1;
+
+    while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+        if (strcmp(argv[i], "--") == 0) {
+            ++i;
+            break;
+        }
+        if (strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--target") == 0) {
+            uint64_t pv = 0U;
+            if (i + 1 >= argc || !parse_u64_strict_size(argv[i + 1], false, &pv)
+                || strcmp(argv[i + 1], "max") == 0 || pv == 0U || pv > 2147483647U) {
+                (void)fprintf(stderr, "nsenter: invalid target PID\n");
+                return 1;
+            }
+            target_pid = (pid_t)pv;
+            i += 2;
+            continue;
+        }
+        if (strcmp(argv[i], "--fork") == 0) {
+            do_fork = true;
+            ++i;
+            continue;
+        }
+        if (strncmp(argv[i], "--mount", 7U) == 0 && (argv[i][7] == '\0' || argv[i][7] == '=')) {
+            want_mnt = true;
+            if (argv[i][7] == '=' && !nsenter_parse_id(argv[i] + 8, &mnt_id)) {
+                (void)fprintf(stderr, "nsenter: invalid mount ns id\n");
+                return 1;
+            }
+            ++i;
+            continue;
+        }
+        if (strncmp(argv[i], "--uts", 5U) == 0 && (argv[i][5] == '\0' || argv[i][5] == '=')) {
+            want_uts = true;
+            if (argv[i][5] == '=' && !nsenter_parse_id(argv[i] + 6, &uts_id)) {
+                (void)fprintf(stderr, "nsenter: invalid uts ns id\n");
+                return 1;
+            }
+            ++i;
+            continue;
+        }
+        if (strncmp(argv[i], "--pid", 5U) == 0 && (argv[i][5] == '\0' || argv[i][5] == '=')) {
+            want_pid = true;
+            do_fork = true;
+            if (argv[i][5] == '=' && !nsenter_parse_id(argv[i] + 6, &pid_id)) {
+                (void)fprintf(stderr, "nsenter: invalid pid ns id\n");
+                return 1;
+            }
+            ++i;
+            continue;
+        }
+        if (strncmp(argv[i], "--net", 5U) == 0 && (argv[i][5] == '\0' || argv[i][5] == '=')) {
+            want_net = true;
+            if (argv[i][5] == '=' && !nsenter_parse_id(argv[i] + 6, &net_id)) {
+                (void)fprintf(stderr, "nsenter: invalid net ns id\n");
+                return 1;
+            }
+            ++i;
+            continue;
+        }
+        if (argv[i][1] == '-') {
+            (void)fprintf(stderr, "nsenter: unknown option '%s'\n", argv[i]);
+            return 1;
+        }
+        if (argv[i][2] == '=' && (argv[i][1] == 'm' || argv[i][1] == 'u'
+                                  || argv[i][1] == 'p' || argv[i][1] == 'n')) {
+            int parsed = -1;
+            if (!nsenter_parse_id(argv[i] + 3, &parsed)) {
+                (void)fprintf(stderr, "nsenter: invalid namespace id '%s'\n", argv[i] + 3);
+                return 1;
+            }
+            if (argv[i][1] == 'm') { want_mnt = true; mnt_id = parsed; }
+            else if (argv[i][1] == 'u') { want_uts = true; uts_id = parsed; }
+            else if (argv[i][1] == 'p') { want_pid = true; pid_id = parsed; do_fork = true; }
+            else { want_net = true; net_id = parsed; }
+            ++i;
+            continue;
+        }
+        for (size_t k = 1U; argv[i][k] != '\0'; ++k) {
+            switch (argv[i][k]) {
+            case 'm': want_mnt = true; break;
+            case 'u': want_uts = true; break;
+            case 'p': want_pid = true; do_fork = true; break;
+            case 'n': want_net = true; break;
+            case 'f': do_fork = true; break;
+            default:
+                (void)fprintf(stderr, "nsenter: unknown option '-%c'\n", argv[i][k]);
+                return 1;
+            }
+        }
+        ++i;
+    }
+
+    if (!want_mnt && !want_uts && !want_pid && !want_net) {
+        nsenter_usage();
+        return 1;
+    }
+
+    bool need_proc = (want_mnt && mnt_id < 0) || (want_uts && uts_id < 0)
+        || (want_pid && pid_id < 0) || (want_net && net_id < 0);
+    if (need_proc) {
+        if (target_pid <= 0) {
+            (void)fprintf(stderr, "nsenter: -t PID or explicit =ID required\n");
+            return 1;
+        }
+        int pu = -1, pp = -1, pm = -1, pn = -1;
+        if (!nsenter_read_proc_ns(target_pid, &pu, &pp, &pm, &pn)) {
+            (void)fprintf(stderr, "nsenter: cannot read namespaces for pid %ld\n", (long)target_pid);
+            return 1;
+        }
+        if (want_mnt && mnt_id < 0) mnt_id = pm;
+        if (want_uts && uts_id < 0) uts_id = pu;
+        if (want_pid && pid_id < 0) pid_id = pp;
+        if (want_net && net_id < 0) net_id = pn;
+    }
+
+    if (want_mnt && tu_setns_fn(mnt_id, CLONE_NEWNS) != 0) {
+        (void)fprintf(stderr, "nsenter: setns mount %d: %s\n", mnt_id, strerror(errno));
+        return 1;
+    }
+    if (want_uts && tu_setns_fn(uts_id, CLONE_NEWUTS) != 0) {
+        (void)fprintf(stderr, "nsenter: setns uts %d: %s\n", uts_id, strerror(errno));
+        return 1;
+    }
+    if (want_net && tu_setns_fn(net_id, CLONE_NEWNET) != 0) {
+        (void)fprintf(stderr, "nsenter: setns net %d: %s\n", net_id, strerror(errno));
+        return 1;
+    }
+    if (want_pid && tu_setns_fn(pid_id, CLONE_NEWPID) != 0) {
+        (void)fprintf(stderr, "nsenter: setns pid %d: %s\n", pid_id, strerror(errno));
+        return 1;
+    }
+
+    char *default_cmd[2] = {"/bin/sh", NULL};
+    char **cmd_argv = (i < argc) ? &argv[i] : default_cmd;
+
+    if (do_fork) {
+        pid_t pid = fork();
+        if (pid < 0) {
+            (void)fprintf(stderr, "nsenter: fork failed: %s\n", strerror(errno));
+            return 1;
+        }
+        if (pid > 0) {
+            int status = 0;
+            while (waitpid(pid, &status, 0) < 0) {
+                if (errno != EINTR) {
+                    (void)fprintf(stderr, "nsenter: waitpid failed: %s\n", strerror(errno));
+                    return 1;
+                }
+            }
+            if (WIFEXITED(status)) return WEXITSTATUS(status);
+            if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+            return 1;
+        }
+    }
+
+    (void)tu_execvp_fn(cmd_argv[0], cmd_argv);
+    (void)fprintf(stderr, "nsenter: exec '%s' failed: %s\n", cmd_argv[0], strerror(errno));
     if (do_fork) {
         _exit(127);
     }

@@ -1672,7 +1672,7 @@ static int test_stage_n5_fwctl_and_net_ctl(const char *dir)
         char *av_ra[] = {"route", "add", "-net", "192.168.50.0/24", "gw", "10.0.2.2", "metric", "20", NULL};
         CHECK(run_applet_io(nu_cmd_route, 8, av_ra, NULL, out, sizeof(out)) == 0);
         CHECK(read_file_str(fctl, ctl_got, sizeof(ctl_got))
-              && strcmp(ctl_got, "route add 192.168.50.0 255.255.255.0 10.0.2.2 20 eth0\n") == 0);
+              && strcmp(ctl_got, "route add 192.168.50.0 255.255.255.0 10.0.2.2 20 any\n") == 0);
 
         char *av_rd[] = {"route", "del", "-host", "192.168.50.42", NULL};
         CHECK(run_applet_io(nu_cmd_route, 4, av_rd, NULL, out, sizeof(out)) == 0);
@@ -1852,6 +1852,25 @@ static int test_stage_n9_wg_cli(const char *dir)
     return 0;
 }
 
+static int mock_nu_setns_id = -1;
+static int mock_nu_setns_type = 0;
+static char mock_nu_exec_cmd[64];
+
+static int mock_nu_setns(int ns_id, int nstype)
+{
+    mock_nu_setns_id = ns_id;
+    mock_nu_setns_type = nstype;
+    return 0;
+}
+
+static int mock_nu_execvp(const char *file, char *const argv[])
+{
+    (void)argv;
+    (void)snprintf(mock_nu_exec_cmd, sizeof(mock_nu_exec_cmd), "%s", file);
+    errno = ENOENT;
+    return -1;
+}
+
 static int test_stage_n14_ip_cli(const char *dir)
 {
     char pnet[256], fdev[300], frt[300], fnns[300], fnat[300], fctl[300];
@@ -1953,6 +1972,41 @@ static int test_stage_n14_ip_cli(const char *dir)
     ));
     CHECK(run_applet_io(nu_cmd_ip, 6, av_wg_host, NULL, out, sizeof(out)) == 0);
     CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth set wg0 ip6 fd00::1/64\n") == 0);
+
+    /* Consistency regressions:
+     * (1) ip route add without explicit dev emits "any" (namespace-aware default)
+     * (2) ip netns exec <id> <cmd> invokes setns(id, CLONE_NEWNET) + execvp
+     * (3) ifconfig renders container veth named "wg0" (non-zero MAC) as BROADCAST Ethernet, not POINTOPOINT */
+    char *av_ra_any[] = {"ip", "route", "add", "default", "via", "10.201.1.1", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_ra_any, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl))
+          && strcmp(ctl, "route add 0.0.0.0 0.0.0.0 10.201.1.1 0 any\n") == 0);
+
+    int (*orig_setns)(int, int) = nu_setns_fn;
+    int (*orig_execvp)(const char *, char *const[]) = nu_execvp_fn;
+    nu_setns_fn = mock_nu_setns;
+    nu_execvp_fn = mock_nu_execvp;
+    mock_nu_setns_id = -1;
+    mock_nu_setns_type = 0;
+    mock_nu_exec_cmd[0] = '\0';
+    char *av_exec[] = {"ip", "netns", "exec", "1", "/bin/true", NULL};
+    CHECK(nu_cmd_ip(5, av_exec) == 127);
+    CHECK(mock_nu_setns_id == 1 && mock_nu_setns_type == 0x40000000
+          && strcmp(mock_nu_exec_cmd, "/bin/true") == 0);
+    char *av_exec_bad[] = {"ip", "netns", "exec", "9", "/bin/true", NULL};
+    CHECK(nu_cmd_ip(5, av_exec_bad) == 2);
+    nu_setns_fn = orig_setns;
+    nu_execvp_fn = orig_execvp;
+
+    CHECK(write_text_file(
+        fdev,
+        "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
+        "wg0 UP 1500 02:00:00:00:00:09 10.201.1.2 255.255.255.0 0.0.0.0 0.0.0.0 - - 0 0 0 0 0\n"
+    ));
+    char *av_if_veth_wg[] = {"ifconfig", "wg0", NULL};
+    CHECK(run_applet_io(nu_cmd_ifconfig, 2, av_if_veth_wg, NULL, out, sizeof(out)) == 0);
+    CHECK(strstr(out, "BROADCAST,RUNNING") != NULL && strstr(out, "ether 02:00:00:00:00:09") != NULL
+          && strstr(out, "POINTOPOINT") == NULL);
 
     nu_proc_net_root = orig_root;
     (void)unlink(fdev); (void)unlink(frt); (void)unlink(fnns); (void)unlink(fnat); (void)unlink(fctl);

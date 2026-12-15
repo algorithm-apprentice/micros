@@ -366,6 +366,14 @@ static void test_sys_utils(void)
         EXPECT_TRUE(strncmp(out, want_path, strlen(want_path)) == 0 && out[strlen(want_path)] == '\n');
         char *av3[] = {"getconf", "_POSIX_VERSION", NULL};
         EXPECT_TRUE(run_io(bu_cmd_getconf, av3, 2, NULL, out, sizeof(out)) == 0 && atoi(out) > 200000);
+        char *av_gc4[] = {"getconf", "_POSIX_SPAWN", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_getconf, av_gc4, 2, NULL, out, sizeof(out)) == 0);
+        char *av_gc5[] = {"getconf", "_POSIX_FSYNC", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_getconf, av_gc5, 2, NULL, out, sizeof(out)) == 0);
+        char *av_gc6[] = {"getconf", "_XOPEN_UNIX", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_getconf, av_gc6, 2, NULL, out, sizeof(out)) == 0);
+        char *av_gc7[] = {"getconf", "HOST_NAME_MAX", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_getconf, av_gc7, 2, NULL, out, sizeof(out)) == 0 && atoi(out) >= 64);
         char *av4[] = {"locale", "-a", NULL};
         EXPECT_TRUE(run_io(bu_cmd_locale, av4, 2, NULL, out, sizeof(out)) == 0 && strstr(out, "C.UTF-8") != NULL);
         char *av5[] = {"localedef", "-f", "UTF-8", "C.UTF-8", NULL};

@@ -250,6 +250,8 @@ struct cgroup_stat {
 extern int (*tu_gethostname_fn)(char *name, size_t namelen);
 extern int (*tu_sethostname_fn)(const char *name, size_t len);
 extern int (*tu_unshare_fn)(int flags);
+extern int (*tu_setns_fn)(int ns_id, int nstype);
+extern const char *tu_nsenter_proc_root;
 extern int (*tu_cgroup_create_fn)(const char *name);
 extern int (*tu_cgroup_delete_fn)(const char *name);
 extern int (*tu_cgroup_set_limit_fn)(const char *name, int kind, uint64_t value);
@@ -259,6 +261,7 @@ extern int (*tu_getaffinity_mask_fn)(pid_t pid, uint64_t *mask_out);
 extern int (*tu_setaffinity_mask_fn)(pid_t pid, uint64_t mask);
 int tu_cmd_hostname(int argc, char **argv);
 int tu_cmd_unshare(int argc, char **argv);
+int tu_cmd_nsenter(int argc, char **argv);
 int tu_cmd_cgctl(int argc, char **argv);
 int tu_cmd_taskset(int argc, char **argv);
 

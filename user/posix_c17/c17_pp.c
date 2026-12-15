@@ -1887,6 +1887,8 @@ char *c17_preprocess(
         {"__STDC__", "1"},
         {"__STDC_VERSION__", "201710L"},
         {"__STDC_HOSTED__", "1"},
+        {"__STDC_NO_COMPLEX__", "1"},
+        {"__STDC_NO_THREADS__", "1"},
         {"__riscv", "1"},
         {"__riscv_xlen", "64"},
         {"__LP64__", "1"},

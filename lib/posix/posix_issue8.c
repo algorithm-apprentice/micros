@@ -333,33 +333,62 @@ int catclose(nl_catd catd)
 
 /* ---- <net/if.h> ---- */
 
-static bool net_eth0_present(void)
+static size_t net_load_ifaces(char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP])
 {
-    struct micros_application_vfs_result res = {0};
+    int saved_errno = errno;
+    int fd = open("/proc/net/dev", O_RDONLY | O_CLOEXEC);
 
-    if (
-        micros_application_socket_call(
-            NULL, MICROS_VFS_AF_INET6, MICROS_VFS_SOCKET_CREATE, MICROS_VFS_SOCK_DGRAM,
-            0U, 0U, &res
-        ) == MICROS_APPLICATION_CLIENT_OK
-        && res.result == MICROS_VFS_RESULT_OK
-    ) {
-        (void)micros_application_close(res.descriptor, &res);
-        return true;
+    if (fd >= 0) {
+        enum { NET_DEV_BUF_CAP = 4096 };
+        char *buf = (char *)malloc(NET_DEV_BUF_CAP);
+        size_t count = 0U;
+
+        if (buf != NULL) {
+            size_t total = 0U;
+
+            while (total + 1U < NET_DEV_BUF_CAP) {
+                ssize_t n = read(fd, buf + total, NET_DEV_BUF_CAP - 1U - total);
+
+                if (n < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    break;
+                }
+                if (n == 0) {
+                    break;
+                }
+                total += (size_t)n;
+            }
+            buf[total] = '\0';
+            count = micros_parse_proc_net_dev_ifaces_core(
+                buf, total, names, MICROS_NET_DEV_IFACE_CAP
+            );
+            free(buf);
+        }
+        (void)close(fd);
+        errno = saved_errno;
+        if (count > 0U) {
+            return count;
+        }
     }
-    return false;
+    errno = saved_errno;
+    memcpy(names[0], "lo", 3U);
+    return 1U;
 }
 
 unsigned int if_nametoindex(const char *ifname)
 {
-    if (ifname == NULL) {
+    if (ifname == NULL || ifname[0] == '\0') {
         return 0U;
     }
-    if (strcmp(ifname, "lo") == 0) {
-        return 1U;
-    }
-    if (strcmp(ifname, "eth0") == 0 && net_eth0_present()) {
-        return 2U;
+    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    size_t count = net_load_ifaces(names);
+
+    for (size_t i = 0U; i < count; ++i) {
+        if (strcmp(names[i], ifname) == 0) {
+            return (unsigned int)(i + 1U);
+        }
     }
     return 0U;
 }
@@ -370,12 +399,17 @@ char *if_indextoname(unsigned int ifindex, char *ifname)
         errno = EINVAL;
         return NULL;
     }
-    if (ifindex == 1U) {
-        memcpy(ifname, "lo", 3U);
-        return ifname;
-    }
-    if (ifindex == 2U && net_eth0_present()) {
-        memcpy(ifname, "eth0", 5U);
+    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    size_t count = net_load_ifaces(names);
+
+    if (ifindex >= 1U && (size_t)ifindex <= count) {
+        size_t nlen = strlen(names[ifindex - 1U]);
+
+        if (nlen >= IF_NAMESIZE) {
+            nlen = IF_NAMESIZE - 1U;
+        }
+        memcpy(ifname, names[ifindex - 1U], nlen);
+        ifname[nlen] = '\0';
         return ifname;
     }
     errno = ENXIO;
@@ -384,42 +418,29 @@ char *if_indextoname(unsigned int ifindex, char *ifname)
 
 struct if_nameindex *if_nameindex(void)
 {
-    bool has_eth0 = net_eth0_present();
-    size_t count = has_eth0 ? 3U : 2U;
-    struct if_nameindex *list = (struct if_nameindex *)calloc(count, sizeof(*list));
-    char *lo;
+    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    size_t count = net_load_ifaces(names);
+    struct if_nameindex *list = (struct if_nameindex *)calloc(count + 1U, sizeof(*list));
 
     if (list == NULL) {
         errno = ENOBUFS;
         return NULL;
     }
-    lo = (char *)malloc(3U);
-    if (lo == NULL) {
-        free(list);
-        errno = ENOBUFS;
-        return NULL;
-    }
-    memcpy(lo, "lo", 3U);
-    list[0].if_index = 1U;
-    list[0].if_name = lo;
-    if (has_eth0) {
-        char *eth0 = (char *)malloc(5U);
+    for (size_t i = 0U; i < count; ++i) {
+        size_t nlen = strlen(names[i]);
+        char *copy = (char *)malloc(nlen + 1U);
 
-        if (eth0 == NULL) {
-            free(lo);
-            free(list);
+        if (copy == NULL) {
+            if_freenameindex(list);
             errno = ENOBUFS;
             return NULL;
         }
-        memcpy(eth0, "eth0", 5U);
-        list[1].if_index = 2U;
-        list[1].if_name = eth0;
-        list[2].if_index = 0U;
-        list[2].if_name = NULL;
-    } else {
-        list[1].if_index = 0U;
-        list[1].if_name = NULL;
+        memcpy(copy, names[i], nlen + 1U);
+        list[i].if_index = (unsigned int)(i + 1U);
+        list[i].if_name = copy;
     }
+    list[count].if_index = 0U;
+    list[count].if_name = NULL;
     return list;
 }
 

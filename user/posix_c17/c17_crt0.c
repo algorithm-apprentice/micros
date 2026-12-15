@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -328,6 +329,10 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"sched_getaffinity", (uintptr_t)sched_getaffinity},
     {"unshare", (uintptr_t)unshare},
     {"setns", (uintptr_t)setns},
+    {"if_nametoindex", (uintptr_t)if_nametoindex},
+    {"if_indextoname", (uintptr_t)if_indextoname},
+    {"if_nameindex", (uintptr_t)if_nameindex},
+    {"if_freenameindex", (uintptr_t)if_freenameindex},
     {"cgroup_create", (uintptr_t)cgroup_create},
     {"cgroup_delete", (uintptr_t)cgroup_delete},
     {"cgroup_set_limit", (uintptr_t)cgroup_set_limit},

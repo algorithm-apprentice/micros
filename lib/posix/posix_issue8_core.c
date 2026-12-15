@@ -1376,3 +1376,59 @@ fail:
     }
     return NULL;
 }
+
+size_t micros_parse_proc_net_dev_ifaces_core(
+    const char *text,
+    size_t len,
+    char names_out[][MICROS_NET_DEV_NAME_CAP],
+    size_t max_names
+)
+{
+    if (text == NULL || names_out == NULL || max_names == 0U || len == 0U) {
+        return 0U;
+    }
+    size_t count = 0U;
+    size_t pos = 0U;
+    bool skipped_header = false;
+
+    while (pos < len && count < max_names) {
+        size_t line_start = pos;
+
+        while (pos < len && text[pos] != '\n') {
+            ++pos;
+        }
+        size_t line_end = pos;
+
+        if (pos < len && text[pos] == '\n') {
+            ++pos;
+        }
+        while (line_start < line_end
+               && (text[line_start] == ' ' || text[line_start] == '\t' || text[line_start] == '\r')) {
+            ++line_start;
+        }
+        if (line_start >= line_end) {
+            continue;
+        }
+        size_t tok_end = line_start;
+
+        while (tok_end < line_end && text[tok_end] != ' ' && text[tok_end] != '\t'
+               && text[tok_end] != '\r' && text[tok_end] != ':') {
+            ++tok_end;
+        }
+        size_t tlen = tok_end - line_start;
+
+        if (!skipped_header) {
+            skipped_header = true;
+            if (tlen == 5U && memcmp(text + line_start, "iface", 5U) == 0) {
+                continue;
+            }
+        }
+        if (tlen == 0U || tlen >= MICROS_NET_DEV_NAME_CAP) {
+            continue;
+        }
+        memcpy(names_out[count], text + line_start, tlen);
+        names_out[count][tlen] = '\0';
+        ++count;
+    }
+    return count;
+}

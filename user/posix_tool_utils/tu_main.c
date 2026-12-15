@@ -609,6 +609,7 @@ int main(int argc, char **argv)
     if (strcmp(prog, "swapoff") == 0) return tu_cmd_swapoff(argc, argv);
     if (strcmp(prog, "hostname") == 0) return tu_cmd_hostname(argc, argv);
     if (strcmp(prog, "unshare") == 0) return tu_cmd_unshare(argc, argv);
+    if (strcmp(prog, "nsenter") == 0) return tu_cmd_nsenter(argc, argv);
     if (strcmp(prog, "cgctl") == 0) return tu_cmd_cgctl(argc, argv);
     if (strcmp(prog, "taskset") == 0) return tu_cmd_taskset(argc, argv);
     if (strcmp(prog, "losetup") == 0) return tu_cmd_losetup(argc, argv);
