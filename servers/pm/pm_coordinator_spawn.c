@@ -291,7 +291,8 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
             if (pm_container_sync_proc_before_activate(
                     spawn->coordinator, spawn->backend, spawn->context,
                     resources->prepared_endpoint, spawn->pid, ccp->ns_pid,
-                    ccp->uts_ns, ccp->pid_ns, ccp->cgroup_id, true, &ccp->mnt_ns
+                    ccp->uts_ns, ccp->pid_ns, ccp->cgroup_id, true,
+                    &ccp->mnt_ns, &ccp->net_ns
                 ) != MICROS_PM_COORDINATOR_OK) {
                 return PM_COORDINATOR_CORRUPT;
             }

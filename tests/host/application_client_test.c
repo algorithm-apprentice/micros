@@ -1141,9 +1141,22 @@ micros_runtime_result_t micros_runtime_call(
                 }
             } else if (mtype == MICROS_PM_MESSAGE_CONTAINER) {
                 valid = (op == MICROS_PM_CONTAINER_UNSHARE && req_arg0 == MICROS_CLONE_NEWNET)
-                    || (op == MICROS_PM_CONTAINER_SETNS && req_arg0 == MICROS_CLONE_NEWNET && req_arg1 == 1U);
+                    || (op == MICROS_PM_CONTAINER_SETNS && req_arg0 == MICROS_CLONE_NEWNET && req_arg1 == 1U)
+                    || (op == MICROS_PM_CONTAINER_GET_INFO && req_arg0 == 0U);
                 if (valid) {
                     write_u32(message->payload + 8, (uint32_t)MICROS_PM_RESULT_OK);
+                    if (op == MICROS_PM_CONTAINER_GET_INFO) {
+                        uint64_t packed = UINT64_C(1)
+                            | (UINT64_C(2) << 8)
+                            | (UINT64_C(3) << 16)
+                            | (UINT64_C(4) << 24)
+                            | (UINT64_C(5) << 32)
+                            | (UINT64_C(6) << 40)
+                            | (UINT64_C(2) << 48);
+                        write_u64(message->payload + 16, 10U);
+                        write_u64(message->payload + 24, 1U);
+                        write_u64(message->payload + 32, packed);
+                    }
                 }
             } else {
                 valid = false;
@@ -1541,6 +1554,17 @@ static bool test_pm_clients(void)
                 && micros_application_container_setns(
                     MICROS_CLONE_NEWNET, MICROS_NET_NS_CAPACITY, &result
                 ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            );
+            struct micros_application_container_info cinfo = {0};
+            EXPECT_TRUE(
+                micros_application_container_get_info(&cinfo, NULL, 0U, &result)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && result.result == MICROS_PM_RESULT_OK
+                && cinfo.ns_pid == 10U && cinfo.ns_ppid == 1U
+                && cinfo.uts_ns == 1U && cinfo.pid_ns == 2U
+                && cinfo.mnt_ns == 3U && cinfo.cgroup_id == 4U
+                && cinfo.pending_pid_ns == 5U && cinfo.hostname_len == 6U
+                && cinfo.net_ns == 2U
             );
         }
     }

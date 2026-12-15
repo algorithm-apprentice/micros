@@ -77,7 +77,7 @@ static bool ns_ifname_conflicts(
     int ignore_slot
 )
 {
-    if (ns_str_eq(name, "lo")) {
+    if (ns_str_eq(name, "lo") || ns_str_eq(name, "any")) {
         return true;
     }
     if (ns == 0U && (ns_str_eq(name, "eth0") || ns_str_eq(name, "wg0"))) {

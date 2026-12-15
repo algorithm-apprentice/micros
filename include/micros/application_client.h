@@ -1047,7 +1047,8 @@ struct micros_application_container_info {
     uint8_t cgroup_id;
     uint8_t pending_pid_ns;
     uint8_t hostname_len;
-    uint16_t reserved;
+    uint8_t net_ns;
+    uint8_t reserved;
 };
 
 enum micros_application_client_error micros_application_container_unshare(

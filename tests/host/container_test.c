@@ -552,9 +552,54 @@ static bool test_vfs_mount_ns_and_proc(void)
         }
     }
 
-    CHECK(ct_vfs_read_file(&h, ep_b, "/proc/cgroups", text, sizeof(text)));
+    /* Host (pid_ns 0) sees all cgroups; container (pid_ns 1) sees only its own cgroup */
+    CHECK(ct_vfs_read_file(&h, ep_a, "/proc/cgroups", text, sizeof(text)));
     CHECK(strstr(text, "0\t/\t1\tmax\tmax\t100\n") != NULL);
     CHECK(strstr(text, "\tweb\t1\t4\t256\t200\n") != NULL);
+    CHECK(ct_vfs_read_file(&h, ep_b, "/proc/cgroups", text, sizeof(text)));
+    CHECK(strstr(text, "\tweb\t1\t4\t256\t200\n") != NULL);
+    CHECK(strstr(text, "0\t/\t") == NULL);
+
+    /* Consistency regression: vfs_virtual_canonicalize_path in pid_ns 1 uses ns_pid (not global semantic_pid)! */
+    {
+        micros_endpoint_t ep_b2 = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 22U);
+        enum micros_vfs_trusted_result tr = MICROS_VFS_TRUSTED_OK;
+
+        CHECK(micros_vfs_attach_console(&h.vfs.state, ep_b2, 0U, &tr) == MICROS_VFS_CORE_OK
+              && tr == MICROS_VFS_TRUSTED_OK);
+        size_t slot_b = 0U, slot_b2 = 0U;
+        for (size_t i = 0U; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+            if (h.vfs.state.processes[i].state == MICROS_VFS_PROCESS_ACTIVE) {
+                if (h.vfs.state.processes[i].endpoint == ep_b) slot_b = i;
+                if (h.vfs.state.processes[i].endpoint == ep_b2) slot_b2 = i;
+            }
+        }
+        h.vfs.state.processes[slot_b2].semantic_pid = 99U;
+        struct micros_vfs_control_request sreq2 = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+            .source = h.vfs.state.pm_endpoint,
+            .reply_token = 69U,
+            .lifecycle_token = MICROS_VFS_CONTAINER_SYNC_PROC | ((uint64_t)ep_b2 << 32),
+            .semantic_pid = 2U,
+            .image_token = UINT64_C(1) | (UINT64_C(1) << 8) | (UINT64_C(1) << 16),
+        };
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &sreq2, &h.io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+        char canon[64];
+        size_t clen = 0U;
+        bool is_proc = false;
+        struct micros_vfs_request creq = {0};
+        creq.source = ep_b;
+        CHECK(vfs_virtual_canonicalize_path(
+            &h.vfs.state, slot_b, &creq, (const uint8_t *)"/proc/2/status", 15U,
+            canon, sizeof(canon), &clen, &is_proc
+        ));
+        CHECK(is_proc && strcmp(canon, "/proc/2/status") == 0);
+        CHECK(micros_vfs_detach(&h.vfs.state, ep_b2, &h.io, &tr) == MICROS_VFS_CORE_OK
+              && tr == MICROS_VFS_TRUSTED_OK);
+    }
 
     /* Chrooted process cannot UNSHARE_MNT or SET_MNT_NS (returns ACCESS -> EPERM). */
     {

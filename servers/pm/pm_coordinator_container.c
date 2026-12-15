@@ -275,7 +275,8 @@ enum micros_pm_coordinator_error pm_container_sync_proc_before_activate(
     uint8_t pid_ns,
     uint8_t cgroup_id,
     bool sync_vm_cgroup,
-    uint8_t *mnt_ns_out
+    uint8_t *mnt_ns_out,
+    uint8_t *net_ns_out
 )
 {
     if (backend == NULL || backend->call == NULL) {
@@ -304,6 +305,10 @@ enum micros_pm_coordinator_error pm_container_sync_proc_before_activate(
     }
     if (mnt_ns_out != NULL && (vfs_res.output[0] & UINT64_C(0xff)) < MICROS_MNT_NS_CAPACITY) {
         *mnt_ns_out = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
+    }
+    if (net_ns_out != NULL
+        && ((vfs_res.output[0] >> 8) & UINT64_C(0xff)) < MICROS_NET_NS_CAPACITY) {
+        *net_ns_out = (uint8_t)((vfs_res.output[0] >> 8) & UINT64_C(0xff));
     }
     if (sync_vm_cgroup && cgroup_id != 0U) {
         if (sync_cgroup_to_vm(

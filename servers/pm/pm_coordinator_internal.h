@@ -387,7 +387,8 @@ enum micros_pm_coordinator_error pm_container_sync_proc_before_activate(
     uint8_t pid_ns,
     uint8_t cgroup_id,
     bool sync_vm_cgroup,
-    uint8_t *mnt_ns_out
+    uint8_t *mnt_ns_out,
+    uint8_t *net_ns_out
 );
 enum micros_pm_coordinator_error pm_container_sync_child_peers(
     struct micros_pm_coordinator *coordinator,

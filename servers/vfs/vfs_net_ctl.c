@@ -276,10 +276,19 @@ static bool ctl_copy_ifname(const char *s, size_t len, char dst[MICROS_NET_IFNAM
 static bool ctl_parse_iface_or_name(
     const char *s,
     size_t len,
+    bool allow_any,
     uint8_t *id_out,
     char name_out[MICROS_NET_IFNAME_MAX]
 )
 {
+    if (ctl_tok_eq(s, len, "any")) {
+        if (!allow_any) {
+            return false;
+        }
+        *id_out = MICROS_NET_IFACE_ANY;
+        name_out[0] = '\0';
+        return true;
+    }
     if (!ctl_copy_ifname(s, len, name_out)) {
         return false;
     }
@@ -662,7 +671,7 @@ bool vfs_net_ctl_parse(
         size_t lif = 0U;
 
         if (!ctl_next_tok(buf, len, &pos, &tif, &lif)
-            || !ctl_parse_iface_or_name(tif, lif, &out->u8_a, out->ifname)) {
+            || !ctl_parse_iface_or_name(tif, lif, false, &out->u8_a, out->ifname)) {
             return false;
         }
         out->cmd = MICROS_NET_CFG_IFACE_SET;
@@ -742,7 +751,7 @@ bool vfs_net_ctl_parse(
                 && ctl_parse_ipv4(tm, lm, &out->ipv4_b)
                 && ctl_parse_ipv4(tg, lg, &out->ipv4_c)
                 && ctl_parse_u32(tmet, lmet, UINT16_MAX, &out->id_or_pos)
-                && ctl_parse_iface_or_name(tif, lif, &out->u8_a, out->ifname);
+                && ctl_parse_iface_or_name(tif, lif, true, &out->u8_a, out->ifname);
         }
         if (ctl_tok_eq(sub, lsub, "del")) {
             const char *td = NULL, *tm = NULL, *tg = NULL;
