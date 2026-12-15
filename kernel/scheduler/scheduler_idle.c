@@ -48,10 +48,13 @@ static void commit_idle_accounting(
 {
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
-    hart->accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_IDLE;
     hart->accounted_thread =
         (struct micros_thread_handle){0, 0};
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_IDLE,
+        __ATOMIC_RELEASE
+    );
 }
 
 void micros_scheduler_idle_select(struct micros_hart *hart)

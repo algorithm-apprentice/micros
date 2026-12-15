@@ -1548,24 +1548,26 @@ bool micros_vm_dynamic_handle_user_page_fault(
     ) {
         return false;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (
         micros_ipc_prepare_kernel_notification(
             registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
         ) != MICROS_IPC_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return false;
     }
     if (
         micros_thread_runtime_flags_set(objects, current_thread, MICROS_THREAD_RTS_PAGEFAULT)
             != MICROS_KERNEL_OBJECT_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return false;
     }
 
     if (objects->threads[current_thread.slot].page_faults < UINT32_MAX) {
         ++objects->threads[current_thread.slot].page_faults;
     }
-    micros_perf_runtime_record_page_fault(hart);
     ++vm->last_fault_token;
     vm->faults[slot] = (struct micros_vm_fault_record){
         .state = MICROS_VM_FAULT_STATE_PENDING,
@@ -1581,6 +1583,8 @@ bool micros_vm_dynamic_handle_user_page_fault(
     vm->vm_fault_queue[tail] = slot;
     ++vm->vm_fault_count;
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_perf_runtime_record_page_fault(hart);
 
     if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
         MICROS_TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
@@ -1645,11 +1649,13 @@ bool micros_vm_dynamic_enqueue_vm_fault(
     ) {
         return false;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (
         micros_ipc_prepare_kernel_notification(
             registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
         ) != MICROS_IPC_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return false;
     }
     if (
@@ -1657,6 +1663,7 @@ bool micros_vm_dynamic_enqueue_vm_fault(
             objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return false;
     }
     if (objects->threads[thread_handle.slot].page_faults < UINT32_MAX) {
@@ -1677,6 +1684,7 @@ bool micros_vm_dynamic_enqueue_vm_fault(
     vm->vm_fault_queue[tail] = slot;
     ++vm->vm_fault_count;
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return true;
 }
 
@@ -1736,11 +1744,13 @@ bool micros_vm_dynamic_enqueue_pm_fault(
     if (vm->pm_fault_count >= MICROS_PROCESS_CAPACITY) {
         return false;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (
         micros_ipc_prepare_kernel_notification(
             registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
         ) != MICROS_IPC_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return false;
     }
     if (
@@ -1748,6 +1758,7 @@ bool micros_vm_dynamic_enqueue_pm_fault(
             objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return false;
     }
     vm->faults[slot] = (struct micros_vm_fault_record){
@@ -1761,6 +1772,7 @@ bool micros_vm_dynamic_enqueue_pm_fault(
     vm->pm_fault_queue[tail] = slot;
     ++vm->pm_fault_count;
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return true;
 }
 
@@ -1982,17 +1994,20 @@ static enum micros_syscall_abi_result handle_fault_kill(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (
         micros_ipc_prepare_kernel_notification(
             registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
         ) != MICROS_IPC_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (
         micros_thread_runtime_flags_set(objects, fault_thread, MICROS_THREAD_RTS_INACTIVE)
             != MICROS_KERNEL_OBJECT_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (
@@ -2014,6 +2029,7 @@ static enum micros_syscall_abi_result handle_fault_kill(
     vm->pm_fault_queue[tail] = slot;
     ++vm->pm_fault_count;
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return MICROS_SYSCALL_ABI_OK;
 }
 

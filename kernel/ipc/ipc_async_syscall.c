@@ -6,6 +6,7 @@
 #include "arch/riscv64/trap_context.h"
 #include "kernel/ipc/ipc_async.h"
 #include "kernel/ipc/ipc_async_runtime.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
@@ -157,6 +158,7 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     switch (arguments->a0) {
     case MICROS_IPC_SENDA_SUBMIT: {
         struct micros_ipc_async_entry entries[MICROS_IPC_ASYNC_BATCH_MAX];
@@ -218,10 +220,12 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
             ) != MICROS_KERNEL_OBJECT_OK
             || micros_scheduler_commit_current_ipc(objects, &guard)
                 != MICROS_KERNEL_OBJECT_OK) {
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
             MICROS_TRAP_PANIC(
                 hart == NULL ? 0 : hart->hardware_id, "ipc-async-wake-return", frame
             );
         }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return MICROS_SYSCALL_RETURN_CAPTURED;
     }
     case MICROS_IPC_SENDA_CANCEL: {
@@ -296,5 +300,6 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
         break;
     }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return MICROS_SYSCALL_RETURN_NORMAL;
 }

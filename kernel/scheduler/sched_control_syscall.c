@@ -183,6 +183,7 @@ void micros_sched_control_check_thread_quantum(
         );
         return;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     ipc_error = micros_ipc_prepare_kernel_notification(
         registry,
         objects,
@@ -191,6 +192,7 @@ void micros_sched_control_check_thread_quantum(
         &plan
     );
     if (ipc_error != MICROS_IPC_OK) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         /* Failure agreement: SCHED is unreachable; restore kernel round-robin */
         (void)micros_sched_control_detach(
             &sched_control_state,
@@ -208,6 +210,7 @@ void micros_sched_control_check_thread_quantum(
         &should_notify
     );
     if (result != MICROS_SYSCALL_ABI_OK) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         (void)micros_sched_control_detach(
             &sched_control_state,
             objects,
@@ -222,6 +225,7 @@ void micros_sched_control_check_thread_quantum(
         objects,
         &plan
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }
 
 void micros_sched_control_runtime_timer_tick(void)
@@ -243,6 +247,7 @@ void micros_sched_control_runtime_timer_tick(void)
     if (objects == NULL || registry == NULL) {
         return;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (
         micros_ipc_prepare_kernel_notification(
             registry,
@@ -252,6 +257,7 @@ void micros_sched_control_runtime_timer_tick(void)
             &plan
         ) != MICROS_IPC_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         (void)micros_sched_control_detach(
             &sched_control_state,
             objects,
@@ -266,6 +272,7 @@ void micros_sched_control_runtime_timer_tick(void)
         objects,
         &plan
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }
 
 enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(

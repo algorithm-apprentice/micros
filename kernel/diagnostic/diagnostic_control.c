@@ -7,6 +7,7 @@
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/memory/user_address_space_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/trap/syscall.h"
 #include "kernel/tty/tty_control_core.h"
 #include "kernel/tty/tty_handoff_runtime.h"
@@ -265,12 +266,19 @@ void micros_diagnostic_notify_pending(struct micros_hart *hart, struct micros_tr
     if (
         registry == NULL || objects == NULL
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects) != MICROS_TTY_HANDOFF_OK
-        || micros_ipc_prepare_kernel_notification(
-            registry, objects, state->endpoint, MICROS_KERNEL_EVENT_DIAGNOSTIC, &plan
-        ) != MICROS_IPC_OK
     ) {
         panic_control(hart, frame);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    if (
+        micros_ipc_prepare_kernel_notification(
+            registry, objects, state->endpoint, MICROS_KERNEL_EVENT_DIAGNOSTIC, &plan
+        ) != MICROS_IPC_OK
+    ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        panic_control(hart, frame);
+    }
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     micros_diagnostic_notification_committed();
 }

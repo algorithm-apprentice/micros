@@ -138,10 +138,13 @@ static _Noreturn void publish_idle_return(
     );
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
-    hart->accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_IDLE;
     hart->accounted_thread =
         (struct micros_thread_handle){0, 0};
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_IDLE,
+        __ATOMIC_RELEASE
+    );
     micros_perf_runtime_record_idle_enter(hart);
     micros_scheduler_idle_pivot(hart);
 }

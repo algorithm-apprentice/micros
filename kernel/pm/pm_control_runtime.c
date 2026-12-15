@@ -423,6 +423,7 @@ enum micros_syscall_abi_result micros_pm_control_runtime_timer_arm(
 
         pm_timer_armed = false;
         pm_timer_deadline_counter = 0;
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
         if (
             micros_ipc_prepare_kernel_notification(
                 registry, objects, control_state.endpoint,
@@ -431,6 +432,7 @@ enum micros_syscall_abi_result micros_pm_control_runtime_timer_arm(
         ) {
             micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
         }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return MICROS_SYSCALL_ABI_OK;
     }
     pm_timer_armed = true;
@@ -458,6 +460,7 @@ void micros_pm_control_runtime_check_timer(uint64_t now_counter)
     if (objects == NULL || registry == NULL) {
         return;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (
         micros_ipc_prepare_kernel_notification(
             registry, objects, control_state.endpoint,
@@ -466,4 +469,5 @@ void micros_pm_control_runtime_check_timer(uint64_t now_counter)
     ) {
         micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
     }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }

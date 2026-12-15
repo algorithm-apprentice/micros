@@ -224,8 +224,12 @@ void scheduler_runtime_enter_selected_thread(
     }
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
-    hart->accounting_owner = MICROS_SCHEDULER_ACCOUNTING_THREAD;
     hart->accounted_thread = selected;
+    __atomic_store_n(
+        &hart->accounting_owner,
+        MICROS_SCHEDULER_ACCOUNTING_THREAD,
+        __ATOMIC_RELEASE
+    );
 #ifdef MICROS_BUILD_SCHEDULER_TEST
     if (
         frame != NULL

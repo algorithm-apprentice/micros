@@ -1,4 +1,5 @@
 #include "kernel/irq/irq_runtime.h"
+#include "kernel/smp/smp_runtime.h"
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/trap_context.h"
@@ -77,14 +78,17 @@ static bool rt_notify_endpoint(
     if (registry == NULL || objects == NULL) {
         return false;
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (
         micros_ipc_prepare_kernel_notification(
             registry, objects, endpoint, event_mask, &plan
         ) != MICROS_IPC_OK
     ) {
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return false;
     }
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     return true;
 }
 
