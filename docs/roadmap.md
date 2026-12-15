@@ -13,14 +13,15 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-Milestones 0 through 12 are **complete** and verified by `111` host ASan/UBSan
-CTests (`105` fast + `6` slow), `tools/check_docs.py` (`251` ADRs),
-`tools/check_posix_conformance.py` (`35` pure-POSIX targets), and RISC-V64 QEMU
-gates from the single-hart v0.1 shell baseline (`test-qemu-shell`) to the
-two-boot 4-hart 11-service persistent full-POSIX OS (`test-qemu-os-full`). All
-`28/28` staged omissions (`SOM-01`..`SOM-28`) and all `80/80` audited MINIX
-baseline runtime findings are closed. Active development now proceeds into
-[Milestone 13](#milestone-13-engineering-gates-bkl-free-microkernel-concurrency-core-service-recovery-and-symmetric-networking).
+Milestones 0 through 13 are **complete** and verified by `111` host ASan/UBSan
+CTests (`105` fast + `6` slow), `tools/check_docs.py` (`255` ADRs),
+`tools/check_posix_conformance.py` (`35` pure-POSIX targets), hosted Ubuntu
+24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates from the single-hart
+v0.1 shell baseline (`test-qemu-shell`) to the two-boot 4-hart 11-service
+persistent full-POSIX OS (`test-qemu-os-full`). All `28/28` staged omissions
+(`SOM-01`..`SOM-28`) and all `80/80` audited MINIX baseline runtime findings
+are closed. Active development now proceeds into
+[Milestone 14](#milestone-14-true-stage-2-self-hosting-source-level-debugging-third-party-c-ecosystem-and-fpu-decision).
 
 Detailed per-PR history and interface specs remain in Git history and the
 Accepted [ADRs](adr/README.md); this table tracks the live architectural
@@ -33,15 +34,16 @@ boundaries and owning verification gates.
 | Storage, VFS, dynamic mounts & encrypted volumes | Complete | VirtIO-MMIO `BLK`, scaled journaled `MFS` v2 (`1024` inodes, double-indirect, LRU block cache, `/bin/{mkfs,fsck}.mfs`), hashed `256`-vnode `VFS` with `/dev` and `/proc`, dynamic mounts (`tmpfs`, `MS_BIND`, secondary `mount -t mfs`, `MS_RDONLY`/`NOEXEC`/`NOSUID`/`NODEV`/`REMOUNT`), `chroot(2)` & sticky-dir hardening, loopback devices (`/dev/loop0..3`), and `MCRYPT1` ChaCha20-Poly1305 AEAD encrypted volumes (`/dev/mapper/*`, `/bin/{losetup,cryptsetup}`) ([ADR-0151](adr/0151-virtio-block-layer-and-user-block-service.md)..[ADR-0154](adr/0154-asynchronous-file-backed-vm.md), [ADR-0219](adr/0219-scaled-mfs-v2-block-cache-and-sdk.md), [ADR-0220](adr/0220-vfs-character-devices-and-procfs.md), [ADR-0235](adr/0235-vfs-chroot-and-sticky-directory-protections.md), [ADR-0236](adr/0236-mfs-v2-administration-mkfs-and-fsck.md), [ADR-0241](adr/0241-dynamic-vfs-mounts-tmpfs-bind-and-mount-security.md), [ADR-0250](adr/0250-loopback-block-devices-and-authenticated-encrypted-volumes.md)) | `blk-core`, `blk-crypt`, `mfs-core`, `vfs-core`, `vfs-mfs`, `test-qemu-blk`, `test-qemu-mfs`, `test-qemu-mfs-root`, `test-qemu-os-full` | [System overview](architecture/system-overview.md) |
 | POSIX.1-2024 + XSI conformance | Complete | `conformance_scope: "posix_2024_complete"`, `_XOPEN_UNIX = 1`, `28/28` SOMs complete, `84` `include/posix/` headers (`76` POSIX/XSI + `8` `sys/*` extensions; `85` files installed in `/usr/include` including `micros/load_info.h`), `28` System Interfaces families, `35` complete Option Groups (zero `subprofile_gaps`, zero `not_yet_implemented` rows), `13` pure-POSIX `user/posix_*` suites + `/bin/ps` (`14` matrix rows, `183` `/bin` entries), and `35` verified pure-POSIX targets ([ADR-0081](adr/0081-complete-posix-compatible-system-goal.md), [ADR-0155](adr/0155-dynamic-vm-regions-and-user-page-faults.md)..[ADR-0203](adr/0203-posix-2024-libintl-message-utilities-and-complete-conformance.md), [ADR-0211](adr/0211-posix-2024-optional-system-option-groups.md)..[ADR-0217](adr/0217-full-xsi-xopen-unix-closure.md)) | `check_posix_conformance.py`, `posix-*`, `test-qemu-posix-conformance`, `test-qemu-posix-{libc,shell,utils,ext-utils,lang-utils,base-utils,dev-utils}`, `test-qemu-{dlfcn,math,rt-signals,aio,termios,pthread,sockets}` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
 | Multi-hart SMP, elastic VM & containers | Complete | 4-hart OpenSBI HSM/IPI/RFENCE SMP, 1:1 preemptive kernel-scheduled pthreads & futexes, 6-rank kernel lock hierarchy with BKL-free `THREAD_CONTROL`, direct `GRANT`, fast-path `IPC` (`NOTIFY`/`REPLY`/`SENDNB`/immediate `SEND`/`RECEIVE`), and timer paths (`/proc/lockstat` v2), CPU affinity (`/bin/taskset`), `VM -> BLK` demand-paged swapfile overcommit, Sv39 Clock reclaim, `mlock` pinning, deterministic OOM killer (`/bin/{mkswap,swapon,swapoff}`), UTS/PID/Mount/Network namespaces, and cgroups v2 (`pids.max`, `memory.max`, `cpu.weight`, `/bin/{hostname,unshare,nsenter,cgctl}`) ([ADR-0204](adr/0204-multi-hart-smp-microkernel-foundation.md), [ADR-0205](adr/0205-kernel-scheduled-threads-and-multi-hart-pthreads.md), [ADR-0247](adr/0247-elastic-virtual-memory-swap-clock-reclaim-and-oom.md)..[ADR-0249](adr/0249-fine-grained-smp-locks-and-cpu-affinity.md), [ADR-0251](adr/0251-network-namespaces-veth-and-stateful-nat.md), [ADR-0253](adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md)) | `smp-core`, `smp-lock`, `thread-control`, `vm-swap`, `container`, `test-qemu-smp`, `test-qemu-pthread`, `test-qemu-os-full` | [System overview](architecture/system-overview.md) |
-| Networking, VPN, NetNS & security services | Complete | VirtIO-Net MMIO v2 + isolated user-space `NET` dual-stack IPv4/IPv6/TCP/UDP/RAW/DNS server, stateful firewall + conntrack (`fwctl`), dynamic L3 routing, WireGuard L3 VPN (`wg0`, `Noise_IKpsk2`, `/bin/wg`), network namespaces (`CLONE_NEWNET`), `veth` pairs, L3 forwarding, stateful SNAT/DNAT NAT (`/bin/ip`), TLS 1.3 + X.509v3 (`certgen`, `httpd --tls`, `httpget https://`), SSH-2 + SFTP v3 + `scp` (`/bin/sshutils`), `rlogind`, `syslogd`/`crond`, multi-user `/etc/shadow` + `sudo`/`visudo`, and `pledge`/`unveil`/`NO_NEW_PRIVS` (`/bin/sandbox`) ([ADR-0206](adr/0206-virtio-net-user-space-tcpip-ipv6-raw-sockets.md), [ADR-0218](adr/0218-posix-networking-utilities-suite.md), [ADR-0222](adr/0222-multi-user-authentication-and-account-admin-utilities.md), [ADR-0224](adr/0224-network-daemons-httpd-and-rlogind.md), [ADR-0230](adr/0230-proc-net-and-system-introspection-utilities.md)..[ADR-0234](adr/0234-system-operations-syslogd-crond-and-crontab.md), [ADR-0238](adr/0238-proc-net-arp-route-dig-and-ntpdate.md), [ADR-0242](adr/0242-net-stateful-firewall-dynamic-routing-and-ctl.md), [ADR-0245](adr/0245-pledge-unveil-sandboxing-and-sudo-delegation.md), [ADR-0246](adr/0246-wireguard-l3-vpn-tunnel-and-wg-utility.md), [ADR-0251](adr/0251-network-namespaces-veth-and-stateful-nat.md)) | `net-control`, `net-core`, `net-wg`, `net-ns-nat`, `net-model`, `vfs-net`, `sandbox`, `posix-{net,tls,ssh,auth,tool}-utils`, `test-qemu-net`, `test-qemu-os-full` | [System overview](architecture/system-overview.md) |
+| Networking, VPN, NetNS & security services | Complete | VirtIO-Net MMIO v2 + isolated user-space `NET` dual-stack IPv4/IPv6/TCP/UDP/RAW/DNS server, per-netns stateful firewall + conntrack (`fwctl`), dynamic IPv4/IPv6 L3 routing & RFC 4443 IPv6 forwarding, WireGuard L3 VPN (`wg0`, `Noise_IKpsk2`, `/bin/wg`), network namespaces (`CLONE_NEWNET`), `veth` pairs, L2 virtual bridges + FDB (`/proc/net/bridge`), stateful SNAT/DNAT NAT (`/bin/ip`), live runtime `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)`, TLS 1.3 + X.509v3 (`certgen`, `httpd --tls`, `httpget https://`), SSH-2 + SFTP v3 + `scp` (`/bin/sshutils`), `rlogind`, `syslogd`/`crond`, multi-user `/etc/shadow` + `sudo`/`visudo`, and `pledge`/`unveil`/`NO_NEW_PRIVS` (`/bin/sandbox`) ([ADR-0206](adr/0206-virtio-net-user-space-tcpip-ipv6-raw-sockets.md), [ADR-0218](adr/0218-posix-networking-utilities-suite.md), [ADR-0222](adr/0222-multi-user-authentication-and-account-admin-utilities.md), [ADR-0224](adr/0224-network-daemons-httpd-and-rlogind.md), [ADR-0230](adr/0230-proc-net-and-system-introspection-utilities.md)..[ADR-0234](adr/0234-system-operations-syslogd-crond-and-crontab.md), [ADR-0238](adr/0238-proc-net-arp-route-dig-and-ntpdate.md), [ADR-0242](adr/0242-net-stateful-firewall-dynamic-routing-and-ctl.md), [ADR-0245](adr/0245-pledge-unveil-sandboxing-and-sudo-delegation.md), [ADR-0246](adr/0246-wireguard-l3-vpn-tunnel-and-wg-utility.md), [ADR-0251](adr/0251-network-namespaces-veth-and-stateful-nat.md), [ADR-0255](adr/0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md)) | `net-control`, `net-core`, `net-wg`, `net-ns-nat`, `net-model`, `vfs-net`, `sandbox`, `posix-{net,tls,ssh,auth,tool}-utils`, `test-qemu-net`, `test-qemu-os-full` | [System overview](architecture/system-overview.md) |
 | Self-hosting toolchain, ASLR/PIE & debugging | Complete | Native RV64 C17 compiler (`/bin/c17`, `/bin/cc`, `/lib/crt0.elf`, `/lib/ld.so`) with soft-float `float`/`double`, `<math.h>` exports, `.a` archives, `-shared -fPIC` `.so`, default ELF64 PIE + `DT_NEEDED` + Full RELRO under ChaCha20 ASLR, `lex`/`yacc`, `ar`/`nm`/`strings`/`strip`/`gzip`/`tar`, `#!` + `/etc/rc` boot, VT100 shell editing/history, cross-service `rlimit`/`ulimit`, `PTRACE_SYSCALL`/W^X `PTRACE_POKETEXT`, statistical `perf` profiler, and `/bin/{strace,readelf,objdump,mdb,perf,vmstat,ldd}` ([ADR-0207](adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md), [ADR-0215](adr/0215-native-riscv64-c17-compiler-and-self-hosting.md), [ADR-0216](adr/0216-posix-lex-and-yacc-utilities.md), [ADR-0221](adr/0221-binary-toolchain-archives-and-shared-libraries.md), [ADR-0225](adr/0225-c17-ieee754-floating-point-and-math-exports.md)..[ADR-0227](adr/0227-c17-full-sdk-selfhosting-and-c17-features.md), [ADR-0229](adr/0229-modern-unix-essentials-and-live-memory-telemetry.md), [ADR-0237](adr/0237-shebang-exec-rc-boot-and-graceful-shutdown.md), [ADR-0239](adr/0239-cross-service-rlimit-enforcement-and-ulimit.md), [ADR-0240](adr/0240-live-syscall-tracing-wx-text-patching-and-debugging-toolchain.md), [ADR-0243](adr/0243-kernel-perf-profiler-and-live-vm-sched-telemetry.md), [ADR-0244](adr/0244-chacha20-aslr-pie-executables-and-dynamic-linker.md)) | `posix-c17`, `posix-lex-yacc`, `posix-dbg-utils`, `vfs-aslr-interp`, `perf-core`, `vfs-perf`, `test-qemu-ptrace-coredump`, `test-qemu-os-full` | [Testing strategy](testing-strategy.md) |
 | MINIX baseline & verification model | Complete | All 80/80 audited baseline findings (69 B01-B12 + 3 B14 + 7 B13 + B04-F005) are closed; only three acceptance-only barrier nodes (`BASE01`, `STACK13`, `RECERT01`) remain non-blocking historical backlog under [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), which retired brittle lexical-offset probes and replaced the custom stack prover with compiler-native `-Wframe-larger-than` | `check_docs.py`, `test-unit` (`111/111` CTests + host Python suites) | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Active milestone (Milestone 13) | In progress | 1. Hosted Ubuntu 24.04 Linux GitHub Actions CI (**Complete**, [ADR-0252](adr/0252-hosted-linux-github-actions-ci.md)); 2. BKL-free `GRANT` and IPC fast-path SMP concurrency (**Complete**, [ADR-0253](adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md)); 3. Live `RS` reincarnation of core static services (`NET`/`SCHED`) with transparent `VFS` reconnect (**Complete**, [ADR-0254](adr/0254-live-rs-core-service-reincarnation.md)); 4. Symmetric per-netns bridge/FW/IPv6 forwarding and live `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` (**Next**) | `.github/workflows/ci.yml`, `smp-lock`, `test-qemu-smp`, `test-qemu-os-full` | [Milestone 13](#milestone-13-engineering-gates-bkl-free-microkernel-concurrency-core-service-recovery-and-symmetric-networking) |
+| Milestone 13 (CI, SMP, RS recovery & symmetric net) | Complete | 1. Hosted Ubuntu 24.04 Linux GitHub Actions CI ([ADR-0252](adr/0252-hosted-linux-github-actions-ci.md)); 2. BKL-free `GRANT` and IPC fast-path SMP concurrency ([ADR-0253](adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md)); 3. Live `RS` reincarnation of core static services (`NET`/`SCHED`) with transparent `VFS` reconnect ([ADR-0254](adr/0254-live-rs-core-service-reincarnation.md)); 4. Symmetric per-netns L2 bridges/FW/IPv6 forwarding and live `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` ([ADR-0255](adr/0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md)) | `.github/workflows/ci.yml`, `smp-lock`, `net-ns-nat`, `test-qemu-smp`, `test-qemu-net`, `test-qemu-posix-conformance`, `test-qemu-os-full` | [Milestone 13](#milestone-13-engineering-gates-bkl-free-microkernel-concurrency-core-service-recovery-and-symmetric-networking) |
+| Active milestone (Milestone 14) | Next | `/bin/c17` struct-by-value/bitfields/optimizer, DWARF `.debug_line` + `/bin/mdb` source-level debugging, stage-2 self-hosting + third-party C build, and hardware-FPU vs `RV64IMAC` ADR | `posix-c17`, `posix-dbg-utils`, `test-qemu-os-full` | [Milestone 14](#milestone-14-true-stage-2-self-hosting-source-level-debugging-third-party-c-ecosystem-and-fpu-decision) |
 
 Milestone checklists below are acceptance requirements, not claims that a
-milestone is complete because code or a design exists. Milestones 0 through 12
+milestone is complete because code or a design exists. Milestones 0 through 13
 have passed their acceptance gates and remain retained regression baselines;
-Milestones 13 through 15 define the active and future engineering sequence.
+Milestones 14 and 15 define the active and future engineering sequence.
 Exact historical commands, trees and reviews remain in Git history and the
 original PRs.
 
@@ -479,9 +481,8 @@ through [ADR-0251](adr/0251-network-namespaces-veth-and-stateful-nat.md)).
 
 ## Milestone 13: engineering gates, BKL-free microkernel concurrency, core-service recovery, and symmetric networking
 
-Status: **Active next milestone**. Each deliverable ships in its own coherent,
-dependency-ready PR with an ADR whenever a cross-service ABI, kernel lock
-protocol, or authority boundary changes.
+Status: **Complete** ([ADR-0252](adr/0252-hosted-linux-github-actions-ci.md)
+through [ADR-0255](adr/0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md)).
 
 ### Deliverables
 
@@ -507,12 +508,15 @@ protocol, or authority boundary changes.
    and rolling restarts, `DS` endpoint generation rotation, and transparent
    `VFS` reconnection with `ECONNRESET` stale-socket reset for isolated core
    services `NET` and `SCHED` without kernel reboot or sibling service loss.
-4. **Symmetric per-netns networking and runtime POSIX network queries**: add L2
-   virtual bridge support and IPv6 forwarding across `veth`/netns boundaries,
-   evaluate and close root-only netns control asymmetries (`ARP`/`FW`/`WG`
-   policy), and make `_POSIX_IPV6` / `_POSIX_RAW_SOCKETS` + `sysconf(_SC_IPV6)`
-   / `sysconf(_SC_RAW_SOCKETS)` accurately reflect live `NET` service presence
-   across both minimal loopback and full-OS profiles.
+4. **Symmetric per-netns networking and runtime POSIX network queries (Complete, [ADR-0255](adr/0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md))**:
+   added L2 virtual bridges with 16-entry FDB aging (`/proc/net/bridge`,
+   `/bin/ip link add ... type bridge`, `master`/`nomaster`, `ip bridge`),
+   per-netns IPv6 LPM routing + RFC 4443 IPv6 L3 forwarding (`/proc/net/ipv6_route`,
+   `/bin/ip -6 route`, `ip nat forward6`), symmetric per-netns stateful firewall
+   and conntrack (`fwctl` with arbitrary `veth`/`bridge` names while keeping
+   host `eth0` ARP, `wg0`, and `eth0` NAT host-only), and runtime-determined
+   `_POSIX_IPV6 0` / `_POSIX_RAW_SOCKETS 0` + live `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)`
+   via `MICROS_PM_LOAD_INFO_FLAG_SYSCONF` (allowed under `pledge("stdio")`).
 
 ### Exit criteria
 
@@ -529,7 +533,9 @@ protocol, or authority boundary changes.
 
 ## Milestone 14: true stage-2 self-hosting, source-level debugging, third-party C ecosystem, and FPU decision
 
-Status: **Planned** (after Milestone 13).
+Status: **Active next milestone**. Each deliverable ships in its own coherent,
+dependency-ready PR with an ADR whenever a cross-service ABI, toolchain ABI, or
+privilege/FPU boundary changes.
 
 ### Deliverables
 
