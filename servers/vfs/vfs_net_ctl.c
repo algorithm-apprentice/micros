@@ -665,6 +665,14 @@ bool vfs_net_ctl_parse(
         return false;
     }
 
+    if (ctl_tok_eq(t0, l0, "crash")) {
+        if (!ctl_at_end(buf, len, pos)) {
+            return false;
+        }
+        out->cmd = MICROS_NET_CFG_INJECT_FAULT;
+        return true;
+    }
+
     /* iface <name> <up|down|addr <ip>|mask <mask>|mtu <n>|dns <ip>>... */
     if (ctl_tok_eq(t0, l0, "iface")) {
         const char *tif = NULL;

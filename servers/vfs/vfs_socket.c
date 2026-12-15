@@ -440,7 +440,7 @@ enum micros_vfs_core_error vfs_socket_release(
     if (sock->open_refs != 0) {
         return MICROS_VFS_CORE_OK;
     }
-    if (sock->net_handle != 0U) {
+    if (sock->net_handle != 0U || sock->net_reset != 0U) {
         vfs_net_release_socket(state, sock, io);
         vfs_zero_bytes(sock, sizeof(*sock));
         return vfs_poll_wake(state, io);
@@ -498,7 +498,7 @@ void vfs_socket_poll_masks(
     *got_out = false;
     *got_hup = false;
     *got_err = false;
-    if (sock->net_handle != 0U) {
+    if (sock->net_handle != 0U || sock->net_reset != 0U) {
         vfs_net_poll_masks(sock, want_in, want_out, got_in, got_out, got_hup, got_err);
         return;
     }
@@ -1608,7 +1608,7 @@ enum micros_vfs_core_error vfs_socket_handle(
     uint16_t sock_ref = open_file->socket;
     struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1];
 
-    if (sock->net_handle != 0U) {
+    if (sock->net_handle != 0U || sock->net_reset != 0U) {
         return vfs_net_handle_socket(
             state, process_slot, open_file, sock, sock_ref, request, io, action
         );
@@ -1706,10 +1706,12 @@ bool vfs_socket_state_is_valid(const struct micros_vfs_state *state)
         }
         if (sock->state > MICROS_VFS_SOCK_CLOSED_PEER
             || (sock->domain != MICROS_VFS_AF_UNIX && sock->domain != MICROS_VFS_AF_INET
-                && !(sock->net_handle != 0U && sock->domain == MICROS_VFS_AF_INET6))
+                && !((sock->net_handle != 0U || sock->net_reset != 0U)
+                     && sock->domain == MICROS_VFS_AF_INET6))
             || (sock->sock_type != MICROS_VFS_SOCK_STREAM
                 && sock->sock_type != MICROS_VFS_SOCK_DGRAM
-                && !(sock->net_handle != 0U && sock->sock_type == MICROS_VFS_SOCK_RAW))
+                && !((sock->net_handle != 0U || sock->net_reset != 0U)
+                     && sock->sock_type == MICROS_VFS_SOCK_RAW))
             || sock->rx_head >= MICROS_VFS_SOCKET_BUF_SIZE
             || sock->rx_count > MICROS_VFS_SOCKET_BUF_SIZE
             || sock->dgram_head >= MICROS_VFS_SOCKET_DGRAM_MAX

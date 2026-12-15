@@ -41,6 +41,10 @@ enum micros_vfs_core_error vfs_create_backend_grant(
         *result = MICROS_VFS_RESULT_NO_SPACE;
         return MICROS_VFS_CORE_OK;
     }
+    if (grant_result == MICROS_VFS_BACKEND_GRANT_DEAD_ENDPOINT) {
+        *result = MICROS_VFS_RESULT_CONN_RESET;
+        return MICROS_VFS_CORE_OK;
+    }
     if (
         grant_result != MICROS_VFS_BACKEND_GRANT_OK
         || *grant == MICROS_GRANT_NONE
