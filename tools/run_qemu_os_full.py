@@ -1142,12 +1142,85 @@ def run_boot(args, disk, *, boot_number):
                 "losetup -d /dev/loop0 && rm -f /tmp/k1 /tmp/k2 /tmp/kbad && test ! -e /dev/loop0 && test ! -e /dev/mapper/vault && echo N13_B1_OK",
                 ("N13_B1_OK",),
             ),
+            # Stage N14 (ADR-0251) Boot 1: Network namespaces (CLONE_NEWNET / unshare -n), veth pairs, dual-stack IPv4/IPv6 cross-ns traffic, L3 forwarding, stateful SNAT/masquerade & DNAT port forwarding, /proc/net/{netns,nat}, and /bin/ip
+            (
+                "{ echo '#!/bin/sh'; echo 'grep -q \"net:\\[1\\]\" /proc/self/ns || exit 11'; echo '! grep -q eth0 /proc/net/dev || exit 12'; } > /persist/ct_net.sh && echo CTN1",
+                ("CTN1",),
+            ),
+            (
+                "{ echo 'httpd -p 8080 -d /persist -q -P /tmp/h1.pid &'; echo 'while [ ! -f /tmp/h1.pid ]; do :; done'; echo 'while [ ! -f /tmp/c1.go ]; do :; done'; } >> /persist/ct_net.sh && echo CTN2",
+                ("CTN2",),
+            ),
+            (
+                "{ echo 'ip addr add 10.201.1.2/24 dev eth0 && ip addr add fd01:1::2/64 dev eth0'; echo 'ip link set eth0 up && ip route add default via 10.201.1.1 dev eth0'; } >> /persist/ct_net.sh && echo CTN3",
+                ("CTN3",),
+            ),
+            (
+                "{ echo 'echo RDY > /tmp/c1.rdy'; echo 'while [ ! -f /tmp/c1.snat ]; do :; done'; echo 'ping -q -c 1 10.0.2.2 >/dev/null || exit 13'; } >> /persist/ct_net.sh && echo CTN4",
+                ("CTN4",),
+            ),
+            (
+                "{ echo 'echo ct-snat | nc -w 5 10.0.2.2 8080 > /tmp/c1.out'; echo 'httpget http://10.0.2.2/hello >> /tmp/c1.out'; } >> /persist/ct_net.sh && echo CTN5",
+                ("CTN5",),
+            ),
+            (
+                "echo 'ip nat masq off 2>/dev/null || echo C1_PRM_OK >> /tmp/c1.out' >> /persist/ct_net.sh && echo CTN5B",
+                ("CTN5B",),
+            ),
+            (
+                "{ echo 'echo DONE > /tmp/c1.done'; echo 'while [ ! -f /tmp/c1.stop ]; do :; done'; echo 'read HP < /tmp/h1.pid; kill $HP && wait'; } >> /persist/ct_net.sh && chmod 755 /persist/ct_net.sh && echo CTN6",
+                ("CTN6",),
+            ),
+            (
+                "httpd -p 8080 -d /persist -q -P /tmp/h0.pid & while [ ! -f /tmp/h0.pid ]; do :; done && echo N14_H0_OK",
+                ("N14_H0_OK",),
+            ),
+            (
+                "unshare -n /persist/ct_net.sh & while [ ! -f /tmp/h1.pid ]; do :; done && echo N14_DUAL8080",
+                ("N14_DUAL8080",),
+            ),
+            (
+                "ip link add veth0 type veth peer name eth0 netns 1 && ip addr add 10.201.1.1/24 dev veth0 && ip addr add fd01:1::1/64 dev veth0 && ip link set veth0 up && echo GO > /tmp/c1.go",
+                (),
+            ),
+            (
+                "while [ ! -f /tmp/c1.rdy ]; do :; done && ip netns list | grep -q 'peer=eth0 peer_ns=1' && ip addr show | grep -q '10\\.201\\.1\\.1/24' && echo N14_VETH_OK",
+                ("N14_VETH_OK",),
+            ),
+            (
+                "ping -q -c 1 10.201.1.2 | grep -q '1 received' && ping -q -6 -c 1 fd01:1::2 | grep -q '1 received' && httpget http://10.201.1.2:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                'ip nat forward on && ip nat masq on && ip nat dnat add tcp 18080 10.201.1.2:8080 && echo "PROBE_HTTP 18080" | nc -w 10 10.0.2.2 8082',
+                ("EXT_HTTP_OK",),
+            ),
+            (
+                "echo SNAT > /tmp/c1.snat && while [ ! -f /tmp/c1.done ]; do :; done && cat /tmp/c1.out",
+                ("CT-SNAT", "hello from micros", "C1_PRM_OK"),
+            ),
+            (
+                'ip nat show | awk \'/ip_forward=1 masquerade=1.*snat_pkts=[1-9].*dnat_pkts=[1-9]/{o=1} /dnat 1 .*ext_port=18080/{d=1} END{print "N14_NAT=" o d}\'',
+                ("N14_NAT=11",),
+            ),
+            (
+                "su alice -c 'unshare -n true 2>/dev/null || echo N14_UPRM' && su alice -c 'ip nat masq off 2>/dev/null || echo N14_NPRM'",
+                ("N14_UPRM", "N14_NPRM"),
+            ),
+            (
+                "echo STOP > /tmp/c1.stop && read H0 < /tmp/h0.pid && kill $H0 && wait && ip nat flush && ip nat masq off && ip nat forward off && echo N14_STOP_OK",
+                ("N14_STOP_OK",),
+            ),
+            (
+                "! grep -q 'ns id=1' /proc/net/netns && ! grep -q veth0 /proc/net/dev && rm -f /tmp/h0.pid /tmp/h1.pid /tmp/c1.* && echo N14_B1_OK",
+                ("N14_B1_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("181",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "682 4 RUN ps")),
+            ("ls /bin | wc -l", ("182",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "728 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -1927,12 +2000,61 @@ def run_boot(args, disk, *, boot_number):
                 "losetup -f && cryptsetup luksDump /persist/vault.img | grep -q 'Key Slot 0:     DISABLED' && grep -q '^#kind' /proc/blk && echo N13_B2_OK",
                 ("/dev/loop0", "N13_B2_OK"),
             ),
+            # Stage N14 (ADR-0251) Boot 2: Cold-reboot verification of persisted /persist/ct_net.sh, isolated netns, veth IPv4/IPv6, SNAT, DNAT, and baseline cleanup
+            (
+                "test -x /persist/ct_net.sh && ip link show >/dev/null && echo N14_B2_START",
+                ("N14_B2_START",),
+            ),
+            (
+                "httpd -p 8080 -d /persist -q -P /tmp/h0.pid & while [ ! -f /tmp/h0.pid ]; do :; done && echo N14_H0_OK",
+                ("N14_H0_OK",),
+            ),
+            (
+                "unshare -n /persist/ct_net.sh & while [ ! -f /tmp/h1.pid ]; do :; done && echo N14_DUAL8080",
+                ("N14_DUAL8080",),
+            ),
+            (
+                "ip link add veth0 type veth peer name eth0 netns 1 && ip addr add 10.201.1.1/24 dev veth0 && ip addr add fd01:1::1/64 dev veth0 && ip link set veth0 up && echo GO > /tmp/c1.go",
+                (),
+            ),
+            (
+                "while [ ! -f /tmp/c1.rdy ]; do :; done && ip netns list | grep -q 'peer=eth0 peer_ns=1' && ip addr show | grep -q '10\\.201\\.1\\.1/24' && echo N14_VETH_OK",
+                ("N14_VETH_OK",),
+            ),
+            (
+                "ping -q -c 1 10.201.1.2 | grep -q '1 received' && ping -q -6 -c 1 fd01:1::2 | grep -q '1 received' && httpget http://10.201.1.2:8080/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                'ip nat forward on && ip nat masq on && ip nat dnat add tcp 18080 10.201.1.2:8080 && echo "PROBE_HTTP 18080" | nc -w 10 10.0.2.2 8082',
+                ("EXT_HTTP_OK",),
+            ),
+            (
+                "echo SNAT > /tmp/c1.snat && while [ ! -f /tmp/c1.done ]; do :; done && cat /tmp/c1.out",
+                ("CT-SNAT", "hello from micros", "C1_PRM_OK"),
+            ),
+            (
+                'ip nat show | awk \'/ip_forward=1 masquerade=1.*snat_pkts=[1-9].*dnat_pkts=[1-9]/{o=1} /dnat 1 .*ext_port=18080/{d=1} END{print "N14_NAT=" o d}\'',
+                ("N14_NAT=11",),
+            ),
+            (
+                "su alice -c 'unshare -n true 2>/dev/null || echo N14_UPRM' && su alice -c 'ip nat masq off 2>/dev/null || echo N14_NPRM'",
+                ("N14_UPRM", "N14_NPRM"),
+            ),
+            (
+                "echo STOP > /tmp/c1.stop && read H0 < /tmp/h0.pid && kill $H0 && wait && ip nat flush && ip nat masq off && ip nat forward off && echo N14_STOP_OK",
+                ("N14_STOP_OK",),
+            ),
+            (
+                "! grep -q 'ns id=1' /proc/net/netns && ! grep -q veth0 /proc/net/dev && rm -f /tmp/h0.pid /tmp/h1.pid /tmp/c1.* && echo N14_B2_OK",
+                ("N14_B2_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("181",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "682 4 RUN ps")),
+            ("ls /bin | wc -l", ("182",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "728 4 RUN ps")),
             ("exit", (PASS,)),
         )
 
@@ -1954,7 +2076,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
-    parser.add_argument("--timeout", type=int, default=1200)
+    parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:
