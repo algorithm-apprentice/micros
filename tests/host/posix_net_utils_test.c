@@ -2013,8 +2013,14 @@ static int test_stage_n14_ip_cli(const char *dir)
     (void)snprintf(fbr, sizeof(fbr), "%s/bridge", pnet);
     (void)snprintf(fr6, sizeof(fr6), "%s/ipv6_route", pnet);
     CHECK(write_text_file(
+        fnns,
+        "ns id=0 sockets=0 routes=2 veths=1\n"
+        "veth slot=0 name=veth1 ns=0 peer=1 peer_ns=1 state=UP mtu=1500 ipv4=10.201.1.1/24 ipv6=-\n"
+    ));
+    CHECK(write_text_file(
         fbr,
         "bridge slot=0 name=br0 ns=0 state=UP mtu=1500 mac=02:4d:49:42:00:30 ip=10.202.0.1/24 ip6=fd02::1/64 ports=2 fdb=2 fdb_hits=5 floods=1 rx=0/0 tx=0/0 drops=0\n"
+        "bridge slot=1 name=veth1 ns=1 state=UP mtu=1500 mac=02:4d:49:42:00:31 ip=- ip6=- ports=0 fdb=0 fdb_hits=0 floods=0 rx=0/0 tx=0/0 drops=0\n"
     ));
     CHECK(write_text_file(
         fr6,
@@ -2046,6 +2052,14 @@ static int test_stage_n14_ip_cli(const char *dir)
     char *av_br_del[] = {"ip", "link", "del", "br0", NULL};
     CHECK(run_applet_io(nu_cmd_ip, 4, av_br_del, NULL, out, sizeof(out)) == 0);
     CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "bridge del br0\n") == 0);
+
+    /* Finding 8 regression: foreign-ns bridge named "veth1" (ns=1) must NOT hijack host netns 0 veth1! */
+    char *av_v1_del[] = {"ip", "link", "del", "veth1", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 4, av_v1_del, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth del veth1\n") == 0);
+    char *av_v1_a6[] = {"ip", "addr", "add", "fd02::9/64", "dev", "veth1", NULL};
+    CHECK(run_applet_io(nu_cmd_ip, 6, av_v1_a6, NULL, out, sizeof(out)) == 0);
+    CHECK(read_file_str(fctl, ctl, sizeof(ctl)) && strcmp(ctl, "veth set veth1 ip6 fd02::9/64\n") == 0);
 
     char *av_r6_sh[] = {"ip", "-6", "route", "show", NULL};
     CHECK(run_applet_io(nu_cmd_ip, 4, av_r6_sh, NULL, out, sizeof(out)) == 0);

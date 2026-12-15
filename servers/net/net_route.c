@@ -457,7 +457,8 @@ static bool route_iface_is_up(const struct micros_net_state *state, uint8_t ns, 
 
         return state->veth[slot].in_use
             && state->veth[slot].net_ns == ns
-            && state->veth[slot].link_up;
+            && state->veth[slot].link_up
+            && state->veth[slot].master_bridge >= MICROS_NET_BRIDGE_CAPACITY;
     }
     if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
         uint8_t slot = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
@@ -571,20 +572,78 @@ static uint8_t route6_find_linklocal_iface(
         }
         uint8_t ps = ep->peer_slot;
 
-        if (ps < MICROS_NET_VETH_EP_CAPACITY && state->veth[ps].in_use
-            && net_eq(dst, state->veth[ps].ipv6_ll, 16U)) {
-            if (ep->master_bridge < MICROS_NET_BRIDGE_CAPACITY
-                && state->bridges[ep->master_bridge].in_use
-                && state->bridges[ep->master_bridge].link_up) {
-                return (uint8_t)(MICROS_NET_IFACE_BRIDGE_BASE + ep->master_bridge);
+        if (ps >= MICROS_NET_VETH_EP_CAPACITY || !state->veth[ps].in_use) {
+            continue;
+        }
+        if (ep->master_bridge < MICROS_NET_BRIDGE_CAPACITY) {
+            if (net_eq(dst, state->veth[ps].ipv6_ll, 16U)) {
+                if (state->bridges[ep->master_bridge].in_use
+                    && state->bridges[ep->master_bridge].link_up) {
+                    return (uint8_t)(MICROS_NET_IFACE_BRIDGE_BASE + ep->master_bridge);
+                }
             }
+            continue;
+        }
+        if (net_eq(dst, state->veth[ps].ipv6_ll, 16U)) {
             return (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+        }
+        uint8_t pbr = state->veth[ps].master_bridge;
+
+        if (pbr < MICROS_NET_BRIDGE_CAPACITY
+            && state->bridges[pbr].in_use
+            && state->bridges[pbr].link_up) {
+            if (net_eq(dst, state->bridges[pbr].ipv6_ll, 16U)) {
+                return (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+            }
+            for (uint8_t q = 0U; q < MICROS_NET_VETH_EP_CAPACITY; ++q) {
+                if (q == ps || !state->veth[q].in_use || !state->veth[q].link_up
+                    || state->veth[q].master_bridge != pbr) {
+                    continue;
+                }
+                uint8_t qp = state->veth[q].peer_slot;
+
+                if (qp < MICROS_NET_VETH_EP_CAPACITY && state->veth[qp].in_use
+                    && net_eq(dst, state->veth[qp].ipv6_ll, 16U)) {
+                    return (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+                }
+            }
         }
     }
     if (ns == 0U && state->cfg.link_up) {
         return MICROS_NET_IFACE_ETH0;
     }
     return MICROS_NET_IFACE_ANY;
+}
+
+uint32_t net_iface_mtu(
+    const struct micros_net_state *state,
+    uint8_t ns,
+    uint8_t iface
+)
+{
+    if (state == NULL) {
+        return MICROS_NET_MTU_DEFAULT;
+    }
+    if (iface == MICROS_NET_IFACE_WG0) {
+        return state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+    }
+    if (MICROS_NET_IFACE_IS_VETH(iface)) {
+        uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(iface);
+
+        return state->veth[vs].mtu != 0U ? state->veth[vs].mtu : MICROS_NET_MTU_DEFAULT;
+    }
+    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
+        uint8_t bs = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
+
+        return state->bridges[bs].mtu != 0U ? state->bridges[bs].mtu : MICROS_NET_MTU_DEFAULT;
+    }
+    if (iface == MICROS_NET_IFACE_LO) {
+        return MICROS_NET_MTU_DEFAULT;
+    }
+    if (ns == 0U && state->cfg.mtu != 0U) {
+        return state->cfg.mtu;
+    }
+    return MICROS_NET_MTU_DEFAULT;
 }
 
 uint8_t net_route6_peek_iface(

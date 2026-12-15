@@ -43,6 +43,23 @@ static int ip_send_ctl_fmt(const char *fmt, ...)
     return nu_write_proc_net_ctl("ip", cmd);
 }
 
+static unsigned ip_get_self_ns(void)
+{
+    size_t len = 0U;
+    char *raw = nu_read_proc_net_file("netns", &len);
+    unsigned self_ns = 0U;
+
+    if (raw != NULL) {
+        const char *ns_hdr = strstr(raw, "ns id=");
+
+        if (ns_hdr != NULL) {
+            (void)sscanf(ns_hdr, "ns id=%u", &self_ns);
+        }
+        free(raw);
+    }
+    return self_ns;
+}
+
 static bool ip_dev_is_veth(const char *dev)
 {
     size_t len = 0U;
@@ -77,8 +94,9 @@ static bool ip_dev_is_bridge(const char *dev)
     if (raw == NULL) {
         return false;
     }
+    unsigned self_ns = ip_get_self_ns();
     char needle[48];
-    int nw = snprintf(needle, sizeof(needle), " name=%s ", dev);
+    int nw = snprintf(needle, sizeof(needle), " name=%s ns=%u ", dev, self_ns);
 
     if (nw > 0 && (size_t)nw < sizeof(needle) && strstr(raw, needle) != NULL) {
         found = true;

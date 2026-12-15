@@ -27,11 +27,13 @@ static _Alignas(struct micros_net_info_snapshot) uint8_t net_xfer_buf[MICROS_VFS
 _Static_assert(
     sizeof(net_xfer_buf) >= sizeof(struct micros_net_info_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_route_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_route6_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_fw_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_conntrack_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_wg_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_netns_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_nat_snapshot)
+        && sizeof(net_xfer_buf) >= sizeof(struct micros_net_bridge_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct micros_net_config_req),
     "net_xfer_buf must hold all NET info snapshots and config requests"
 );

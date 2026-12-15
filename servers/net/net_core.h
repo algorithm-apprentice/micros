@@ -497,6 +497,7 @@ struct micros_net_state {
     uint8_t loop_head;
     uint8_t loop_count;
     bool loop_draining;
+    uint8_t bridge_tx_depth;
     uint64_t stats_rx_frames;
     uint64_t stats_rx_bytes;
     uint64_t stats_tx_frames;

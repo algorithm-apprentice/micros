@@ -318,17 +318,7 @@ enum micros_vfs_result net_udp_send(
         if (!net_ipv4_is_local(state, s->net_ns, dst_v4_be)) {
             uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, dst_v4_be);
 
-            if (pif == MICROS_NET_IFACE_WG0) {
-                eff_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-            } else if (MICROS_NET_IFACE_IS_VETH(pif)) {
-                uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(pif);
-
-                if (state->veth[vs].mtu != 0U) {
-                    eff_mtu = state->veth[vs].mtu;
-                }
-            } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
-                eff_mtu = state->cfg.mtu;
-            }
+            eff_mtu = net_iface_mtu(state, s->net_ns, pif);
         }
 
         if (8U + len > eff_mtu - 20U) {
@@ -366,17 +356,9 @@ enum micros_vfs_result net_udp_send(
     uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
 
     if (!net_ipv6_is_local(state, s->net_ns, dst->ip)) {
-        uint8_t vslot = 0U;
+        uint8_t pif = net_route6_peek_iface(state, s->net_ns, dst->ip);
 
-        if (net_veth_find_v6_egress(state, s->net_ns, dst->ip, &vslot)) {
-            if (state->veth[vslot].mtu != 0U) {
-                eff_mtu_v6 = state->veth[vslot].mtu;
-            }
-        } else if (s->net_ns == 0U && net_wg_is_v6_routed(state, dst->ip)) {
-            eff_mtu_v6 = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-        } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
-            eff_mtu_v6 = state->cfg.mtu;
-        }
+        eff_mtu_v6 = net_iface_mtu(state, s->net_ns, pif);
     }
 
     if (8U + len > eff_mtu_v6 - 40U) {
@@ -539,17 +521,7 @@ enum micros_vfs_result net_raw_send(
         if (!net_ipv4_is_local(state, s->net_ns, dst_be)) {
             uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, dst_be);
 
-            if (pif == MICROS_NET_IFACE_WG0) {
-                eff_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-            } else if (MICROS_NET_IFACE_IS_VETH(pif)) {
-                uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(pif);
-
-                if (state->veth[vs].mtu != 0U) {
-                    eff_mtu = state->veth[vs].mtu;
-                }
-            } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
-                eff_mtu = state->cfg.mtu;
-            }
+            eff_mtu = net_iface_mtu(state, s->net_ns, pif);
         }
 
         if (len > eff_mtu - 20U) {
@@ -570,17 +542,9 @@ enum micros_vfs_result net_raw_send(
         uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
 
         if (!net_ipv6_is_local(state, s->net_ns, dst->ip)) {
-            uint8_t vslot = 0U;
+            uint8_t pif = net_route6_peek_iface(state, s->net_ns, dst->ip);
 
-            if (net_veth_find_v6_egress(state, s->net_ns, dst->ip, &vslot)) {
-                if (state->veth[vslot].mtu != 0U) {
-                    eff_mtu_v6 = state->veth[vslot].mtu;
-                }
-            } else if (s->net_ns == 0U && net_wg_is_v6_routed(state, dst->ip)) {
-                eff_mtu_v6 = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-            } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
-                eff_mtu_v6 = state->cfg.mtu;
-            }
+            eff_mtu_v6 = net_iface_mtu(state, s->net_ns, pif);
         }
 
         if (len > eff_mtu_v6 - 40U) {

@@ -613,6 +613,35 @@ void net_fw_reset_ns(struct micros_net_state *state, uint8_t ns)
     fw->next_ct_id = 0U;
 }
 
+void net_fw_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t iface)
+{
+    if (state == NULL || ns >= MICROS_NET_NS_MAX || iface == MICROS_NET_IFACE_ANY) {
+        return;
+    }
+    struct micros_net_fw_state *fw = &state->fw[ns];
+    uint16_t write_idx = 0U;
+
+    for (uint16_t i = 0U; i < fw->rule_count && i < MICROS_NET_FW_RULE_CAPACITY; ++i) {
+        if (fw->rules[i].iface == iface) {
+            continue;
+        }
+        if (write_idx != i) {
+            fw->rules[write_idx] = fw->rules[i];
+        }
+        ++write_idx;
+    }
+    for (uint16_t i = write_idx; i < fw->rule_count && i < MICROS_NET_FW_RULE_CAPACITY; ++i) {
+        net_zero(&fw->rules[i], sizeof(fw->rules[i]));
+    }
+    fw->rule_count = write_idx;
+
+    for (size_t i = 0U; i < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
+        if (fw->conntrack[i].in_use && fw->conntrack[i].iface == iface) {
+            net_zero(&fw->conntrack[i], sizeof(fw->conntrack[i]));
+        }
+    }
+}
+
 void net_fw_init(struct micros_net_state *state)
 {
     if (state == NULL) {

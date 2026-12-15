@@ -163,6 +163,7 @@ bool net_ipv4_is_local(const struct micros_net_state *state, uint8_t ns, uint32_
         const struct micros_net_veth_ep *ep = &state->veth[i];
 
         if (ep->in_use && ep->net_ns == ns && ep->link_up
+            && ep->master_bridge >= MICROS_NET_BRIDGE_CAPACITY
             && ep->ipv4_be != 0U && ep->ipv4_be == ip_be) {
             return true;
         }
@@ -213,7 +214,9 @@ uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, u
     for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
         const struct micros_net_veth_ep *ep = &state->veth[i];
 
-        if (ep->in_use && ep->net_ns == ns && ep->link_up && ep->ipv4_be != 0U) {
+        if (ep->in_use && ep->net_ns == ns && ep->link_up
+            && ep->master_bridge >= MICROS_NET_BRIDGE_CAPACITY
+            && ep->ipv4_be != 0U) {
             return ep->ipv4_be;
         }
     }
@@ -242,7 +245,8 @@ bool net_ipv6_is_local(const struct micros_net_state *state, uint8_t ns, const u
     for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
         const struct micros_net_veth_ep *ep = &state->veth[i];
 
-        if (!ep->in_use || ep->net_ns != ns || !ep->link_up) {
+        if (!ep->in_use || ep->net_ns != ns || !ep->link_up
+            || ep->master_bridge < MICROS_NET_BRIDGE_CAPACITY) {
             continue;
         }
         if ((!net_ipv6_is_zero(ep->ipv6) && net_eq(ip, ep->ipv6, 16U))
@@ -341,7 +345,9 @@ void net_ipv6_select_src(
     for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
         const struct micros_net_veth_ep *ep = &state->veth[i];
 
-        if (ep->in_use && ep->net_ns == ns && ep->link_up && !net_ipv6_is_zero(ep->ipv6)) {
+        if (ep->in_use && ep->net_ns == ns && ep->link_up
+            && ep->master_bridge >= MICROS_NET_BRIDGE_CAPACITY
+            && !net_ipv6_is_zero(ep->ipv6)) {
             net_copy(src_out, ep->ipv6, 16U);
             return;
         }
@@ -357,42 +363,12 @@ void net_ipv6_select_src(
     net_zero(src_out, 16U);
 }
 
-void net_vqueue_deliver(
+void net_vqueue_drain(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    uint8_t dst_ns,
-    uint8_t rx_iface,
-    bool is_v6,
-    const uint8_t *pkt,
-    size_t len
+    const struct micros_net_io *io
 )
 {
-    if (len == 0U || len > MICROS_NET_MTU_DEFAULT || dst_ns >= MICROS_NET_NS_MAX) {
-        return;
-    }
-    if (state->loop_count >= MICROS_NET_LOOP_QUEUE_CAPACITY) {
-        ++state->stats_rx_drops;
-        return;
-    }
-    uint8_t idx = (uint8_t)((state->loop_head + state->loop_count)
-        % MICROS_NET_LOOP_QUEUE_CAPACITY);
-
-    net_copy(state->loop_queue[idx], pkt, len);
-    state->loop_len[idx] = (uint16_t)len;
-    state->loop_is_v6[idx] = is_v6;
-    state->loop_dst_ns[idx] = dst_ns;
-    state->loop_rx_iface[idx] = rx_iface;
-    ++state->loop_count;
-    if (rx_iface == MICROS_NET_IFACE_LO) {
-        ++state->netns[dst_ns].lo_tx_packets;
-        state->netns[dst_ns].lo_tx_bytes += (uint64_t)len;
-        if (dst_ns == 0U) {
-            ++state->stats_lo_tx_packets;
-            state->stats_lo_tx_bytes += (uint64_t)len;
-        }
-    }
-
-    if (state->loop_draining) {
+    if (state == NULL || state->loop_draining || state->loop_count == 0U) {
         return;
     }
     state->loop_draining = true;
@@ -435,6 +411,47 @@ void net_vqueue_deliver(
     }
     state->wg.delivering = prev_wg_deliv;
     state->loop_draining = false;
+}
+
+void net_vqueue_deliver(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint8_t dst_ns,
+    uint8_t rx_iface,
+    bool is_v6,
+    const uint8_t *pkt,
+    size_t len
+)
+{
+    if (len == 0U || len > MICROS_NET_MTU_DEFAULT || dst_ns >= MICROS_NET_NS_MAX) {
+        return;
+    }
+    if (state->loop_count >= MICROS_NET_LOOP_QUEUE_CAPACITY) {
+        ++state->stats_rx_drops;
+        return;
+    }
+    uint8_t idx = (uint8_t)((state->loop_head + state->loop_count)
+        % MICROS_NET_LOOP_QUEUE_CAPACITY);
+
+    net_copy(state->loop_queue[idx], pkt, len);
+    state->loop_len[idx] = (uint16_t)len;
+    state->loop_is_v6[idx] = is_v6;
+    state->loop_dst_ns[idx] = dst_ns;
+    state->loop_rx_iface[idx] = rx_iface;
+    ++state->loop_count;
+    if (rx_iface == MICROS_NET_IFACE_LO) {
+        ++state->netns[dst_ns].lo_tx_packets;
+        state->netns[dst_ns].lo_tx_bytes += (uint64_t)len;
+        if (dst_ns == 0U) {
+            ++state->stats_lo_tx_packets;
+            state->stats_lo_tx_bytes += (uint64_t)len;
+        }
+    }
+
+    if (state->loop_draining) {
+        return;
+    }
+    net_vqueue_drain(state, io);
 }
 
 uint32_t net_make_handle(uint32_t generation, uint16_t slot)

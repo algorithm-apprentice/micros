@@ -1284,6 +1284,338 @@ static void test_symmetric_per_netns_fw_and_host_boundaries(void)
     free(lan);
 }
 
+static void test_adr_0255_review_regressions(void)
+{
+    struct virt_lan *lan = calloc(1U, sizeof(*lan));
+    struct node_ctx ctx[2];
+    struct micros_net_io io[2];
+
+    CHECK(lan != NULL);
+    init_two_node_lan(lan, ctx, io);
+    struct micros_net_state *host = &lan->nodes[0];
+    struct micros_net_config_req req;
+
+    /* 1. Finding 1: reject enslaving both ends of same-ns veth to same bridge,
+     *    and bound synchronous recursion across a 2-bridge loop (br0 <-> br1). */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_ADD;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_ADD;
+    memcpy(req.ifname, "br1", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    for (int b = 0; b < 2; ++b) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.cmd = MICROS_NET_CFG_BRIDGE_SET;
+        req.flags = MICROS_NET_VETH_SET_LINK_UP | MICROS_NET_VETH_SET_IPV4;
+        req.u8_a = 1U;
+        req.ipv4_a = net_ipv4_make(10, 204, (uint8_t)b, 1);
+        req.u8_b = 24U;
+        memcpy(req.ifname, b == 0 ? "br0" : "br1", 3U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+
+    CHECK(cfg_veth_add(host, &io[0], "la0", "lb0", 0U, 0U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "la1", "lb1", 0U, 0U) == MICROS_VFS_RESULT_OK);
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_VETH_SET;
+    req.flags = MICROS_NET_VETH_SET_MASTER | MICROS_NET_VETH_SET_LINK_UP;
+    req.u8_a = 1U;
+    memcpy(req.ifname, "la0", 3U);
+    memcpy(req.key_a, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    /* Peer lb0 onto same br0 MUST be rejected! */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_VETH_SET;
+    req.flags = MICROS_NET_VETH_SET_MASTER;
+    memcpy(req.ifname, "lb0", 3U);
+    memcpy(req.key_a, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_MALFORMED);
+
+    /* Wire a 2-bridge loop: la0->br0, lb0->br1, la1->br0, lb1->br1 plus member targets on both
+     * bridges so bridge_find_dst_member_mac matches and exercises the exact L2 flood loop! */
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 2U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "lt0", "eth0", 1U, 0U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "lt1", "eth0", 2U, 0U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_set_v4(host, &io[0], 1U, "eth0", net_ipv4_make(10, 204, 0, 99), 24U, true) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_set_v4(host, &io[0], 2U, "eth0", net_ipv4_make(10, 204, 0, 99), 24U, true) == MICROS_VFS_RESULT_OK);
+    const struct { const char *ep; const char *br; } loop_links[5] = {
+        {"lb0", "br1"}, {"la1", "br0"}, {"lb1", "br1"}, {"lt0", "br0"}, {"lt1", "br1"},
+    };
+    for (int i = 0; i < 5; ++i) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.cmd = MICROS_NET_CFG_VETH_SET;
+        req.flags = MICROS_NET_VETH_SET_MASTER | MICROS_NET_VETH_SET_LINK_UP;
+        req.u8_a = 1U;
+        memcpy(req.ifname, loop_links[i].ep, 3U);
+        memcpy(req.key_a, loop_links[i].br, 3U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+    uint32_t hu = 0U;
+    CHECK(micros_net_socket_create_ns(host, 0U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &hu) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr loop_dst = make_v4(10, 204, 0, 99, 7000U);
+    size_t sent = 0U, got = 0U;
+    CHECK(micros_net_socket_send(host, &io[0], hu, (const uint8_t *)"LOOP", 4U, 0U, &loop_dst, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(host->bridge_tx_depth == 0U);
+    CHECK(host->bridges[0].rx_drops > 0U || host->bridges[1].rx_drops > 0U);
+
+    /* Clean up loop topology. */
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 2U) == MICROS_VFS_RESULT_OK);
+    for (int i = 0; i < 2; ++i) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.cmd = MICROS_NET_CFG_VETH_DEL;
+        memcpy(req.ifname, i == 0 ? "la0" : "la1", 3U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.cmd = MICROS_NET_CFG_BRIDGE_DEL;
+        memcpy(req.ifname, i == 0 ? "br0" : "br1", 3U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+
+    /* 2. Finding 2 + 6 + 7: 3-port bridge flood with synchronous reply from port 0 does not
+     *    corrupt flooded payload to port 2; IPv6 link-local works over UP bridge and drops on DOWN bridge;
+     *    bridge MTU 1280 returns MSG_SIZE for oversized IPv4 & IPv6 UDP datagrams. */
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 2U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 3U) == MICROS_VFS_RESULT_OK);
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_ADD;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    uint8_t br_v6[16] = {0xfd, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_SET;
+    req.flags = MICROS_NET_VETH_SET_LINK_UP | MICROS_NET_VETH_SET_IPV4
+        | MICROS_NET_VETH_SET_IPV6 | MICROS_NET_VETH_SET_MTU;
+    req.u8_a = 1U;
+    req.ipv4_a = net_ipv4_make(10, 205, 0, 1);
+    req.u8_b = 24U;
+    memcpy(req.ip_a, br_v6, 16U);
+    req.u8_d = 64U;
+    req.mtu = 1280U;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    const char *vnames[3] = {"v1", "v2", "v3"};
+    for (uint8_t ns = 1U; ns <= 3U; ++ns) {
+        uint8_t cv6[16] = {0xfd, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (uint8_t)(ns + 1U)};
+
+        CHECK(cfg_veth_add(host, &io[0], vnames[ns - 1U], "eth0", ns, 0U) == MICROS_VFS_RESULT_OK);
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.cmd = MICROS_NET_CFG_VETH_SET;
+        req.flags = MICROS_NET_VETH_SET_MASTER | MICROS_NET_VETH_SET_LINK_UP;
+        req.u8_a = 1U;
+        memcpy(req.ifname, vnames[ns - 1U], 2U);
+        memcpy(req.key_a, "br0", 3U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.caller_net_ns = ns;
+        req.cmd = MICROS_NET_CFG_VETH_SET;
+        req.flags = MICROS_NET_VETH_SET_LINK_UP | MICROS_NET_VETH_SET_IPV4 | MICROS_NET_VETH_SET_IPV6;
+        req.u8_a = 1U;
+        req.ipv4_a = net_ipv4_make(10, 205, 0, (uint8_t)(ns + 1U));
+        req.u8_b = 24U;
+        memcpy(req.ip_a, cv6, 16U);
+        req.u8_d = 64U;
+        memcpy(req.ifname, "eth0", 4U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Enable FW REJECT on ns 1 so port 0 generates a synchronous ICMP/TCP reply during flood! */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 1U;
+    req.cmd = MICROS_NET_CFG_FW_SET_STATE;
+    req.flags = MICROS_NET_FW_SET_ENABLED | MICROS_NET_FW_SET_IN_POLICY;
+    req.u8_a = 1U;
+    req.u8_b = MICROS_NET_FW_ACT_REJECT;
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    /* Flood from host to ns 3 (FDB empty -> floods v1, v2, v3): ns 3 MUST receive exact payload! */
+    uint32_t u3 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 3U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &u3) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr b9003 = make_v4(0, 0, 0, 0, 9003U);
+    CHECK(micros_net_socket_bind(host, u3, &b9003) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr d3 = make_v4(10, 205, 0, 4, 9003U);
+    static const uint8_t flood_msg[] = "FLOOD-INTEGRITY-OK-1234567890";
+    uint8_t rxbuf[64];
+    CHECK(micros_net_socket_send(host, &io[0], hu, flood_msg, sizeof(flood_msg) - 1U, 0U, &d3, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], u3, rxbuf, sizeof(rxbuf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got == sizeof(flood_msg) - 1U && memcmp(rxbuf, flood_msg, got) == 0);
+
+    /* Finding 7: bridge MTU 1280 returns MSG_SIZE for oversized IPv4 & IPv6 UDP sends. */
+    uint8_t big[1300];
+    memset(big, 0x5a, sizeof(big));
+    CHECK(micros_net_socket_send(host, &io[0], hu, big, 1260U, 0U, &d3, &sent) == MICROS_VFS_RESULT_MSG_SIZE);
+    uint32_t hu6 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 0U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &hu6) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr d3_v6 = {0};
+    d3_v6.family = MICROS_VFS_AF_INET6;
+    d3_v6.port = 9003U;
+    d3_v6.ip[0] = 0xfd; d3_v6.ip[1] = 0x04; d3_v6.ip[15] = 4U;
+    CHECK(micros_net_socket_send(host, &io[0], hu6, big, 1240U, 0U, &d3_v6, &sent) == MICROS_VFS_RESULT_MSG_SIZE);
+
+    /* Finding 6: IPv6 link-local ping host br0 -> ns 2 AND ns 2 -> ns 3 succeeds over UP bridge. */
+    uint32_t hr6 = 0U, r2 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 0U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMPV6, true, &hr6) == MICROS_VFS_RESULT_OK);
+    uint8_t echo6[12] = {128U, 0U, 0U, 0U, 0U, 7U, 0U, 1U, 'L', 'L', 'O', 'K'};
+    struct micros_net_addr ns2_ll = {0}, ns3_ll = {0};
+    ns2_ll.family = MICROS_VFS_AF_INET6;
+    memcpy(ns2_ll.ip, host->veth[3].ipv6_ll, 16U); /* v2 peer is slot 3 (ns 2 eth0) */
+    ns3_ll.family = MICROS_VFS_AF_INET6;
+    memcpy(ns3_ll.ip, host->veth[5].ipv6_ll, 16U); /* v3 peer is slot 5 (ns 3 eth0) */
+    CHECK(micros_net_socket_send(host, &io[0], hr6, echo6, sizeof(echo6), 0U, &ns2_ll, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], hr6, rxbuf, sizeof(rxbuf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got >= 12U && rxbuf[0] == 129U && memcmp(&rxbuf[8], "LLOK", 4U) == 0);
+    CHECK(micros_net_socket_create_ns(host, 2U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMPV6, true, &r2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_send(host, &io[0], r2, echo6, sizeof(echo6), 0U, &ns3_ll, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], r2, rxbuf, sizeof(rxbuf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got >= 12U && rxbuf[0] == 129U && memcmp(&rxbuf[8], "LLOK", 4U) == 0);
+
+    /* Taking br0 DOWN must NOT fall through to direct veth TX for link-local! */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_SET;
+    req.flags = MICROS_NET_VETH_SET_LINK_UP;
+    req.u8_a = 0U;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(net_route6_peek_iface(host, 0U, ns2_ll.ip) != (uint8_t)(MICROS_NET_IFACE_VETH_BASE + 2U));
+
+    /* 3. Finding 5: numeric u8_a pointing to foreign/unused veth or bridge rejected in route6_add. */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 2U;
+    req.cmd = MICROS_NET_CFG_ROUTE6_ADD;
+    req.u8_a = (uint8_t)(MICROS_NET_IFACE_VETH_BASE + 0U); /* v1 belongs to ns 0! */
+    req.u8_b = 64U;
+    req.ip_a[0] = 0xfd; req.ip_a[1] = 0x09;
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_NOT_FOUND);
+    req.u8_a = (uint8_t)(MICROS_NET_IFACE_BRIDGE_BASE + 0U); /* br0 belongs to ns 0! */
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_NOT_FOUND);
+
+    /* 4. Finding 3: deleting bridge or veth purges stale FW rules & conntrack entries in state->fw[ns]. */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 0U;
+    req.cmd = MICROS_NET_CFG_FW_RULE_ADD;
+    req.u8_a = MICROS_NET_FW_DIR_IN;
+    req.u8_b = MICROS_NET_FW_ACT_DROP;
+    req.u8_c = MICROS_NET_FW_AF_IPV4;
+    req.u8_d = MICROS_VFS_IPPROTO_ICMP;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 0U;
+    req.cmd = MICROS_NET_CFG_FW_RULE_ADD;
+    req.u8_a = MICROS_NET_FW_DIR_IN;
+    req.u8_b = MICROS_NET_FW_ACT_DROP;
+    req.u8_c = MICROS_NET_FW_AF_IPV4;
+    req.u8_d = MICROS_VFS_IPPROTO_UDP;
+    memcpy(req.ifname, "v1", 2U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(host->fw[0].rule_count == 2U);
+
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_DEL;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(host->fw[0].rule_count == 1U); /* br0 rule purged, v1 rule remains */
+
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_VETH_DEL;
+    memcpy(req.ifname, "v1", 2U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(host->fw[0].rule_count == 0U); /* v1 rule purged! */
+
+    /* 5. RFC 4443 ICMPv6 Packet Too Big (Type 2, Code 0, MTU=1280) on L3 IPv6 forwarding. */
+    uint8_t r6_h2[16] = {0xfd, 0x05, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    uint8_t r6_c2[16] = {0xfd, 0x05, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+    uint8_t r6_h3[16] = {0xfd, 0x05, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    uint8_t r6_c3[16] = {0xfd, 0x05, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+
+    const struct { uint8_t ns; const char *name; const uint8_t *ip; uint32_t mtu; } ptb_cfg[4] = {
+        {0U, "v2", r6_h2, 1500U}, {2U, "eth0", r6_c2, 1500U},
+        {0U, "v3", r6_h3, 1280U}, {3U, "eth0", r6_c3, 1280U},
+    };
+    for (int i = 0; i < 4; ++i) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.caller_net_ns = ptb_cfg[i].ns;
+        req.cmd = MICROS_NET_CFG_VETH_SET;
+        req.flags = MICROS_NET_VETH_SET_LINK_UP | MICROS_NET_VETH_SET_IPV6 | MICROS_NET_VETH_SET_MTU;
+        req.u8_a = 1U;
+        memcpy(req.ip_a, ptb_cfg[i].ip, 16U);
+        req.u8_d = 64U;
+        req.mtu = ptb_cfg[i].mtu;
+        memcpy(req.ifname, ptb_cfg[i].name, strlen(ptb_cfg[i].name));
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 2U;
+    req.cmd = MICROS_NET_CFG_ROUTE6_ADD;
+    req.u8_b = 0U;
+    memcpy(req.ip_b, r6_h2, 16U);
+    memcpy(req.ifname, "eth0", 4U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_NAT_SET;
+    req.flags = MICROS_NET_NAT_SET_FORWARD6;
+    req.u8_c = 1U;
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    uint32_t u2_v6 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 2U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &u2_v6) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr d_c3 = {0};
+    d_c3.family = MICROS_VFS_AF_INET6;
+    d_c3.port = 9999U;
+    memcpy(d_c3.ip, r6_c3, 16U);
+    /* 1300-byte UDP payload (1348-byte IPv6 pkt) fits on ns 2 (1500) but exceeds v3 (1280) -> PTB! */
+    CHECK(micros_net_socket_send(host, &io[0], u2_v6, big, 1300U, 0U, &d_c3, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], r2, rxbuf, sizeof(rxbuf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got >= 8U && rxbuf[0] == 2U && rxbuf[1] == 0U);
+    uint32_t ptb_mtu = ((uint32_t)rxbuf[4] << 24) | ((uint32_t)rxbuf[5] << 16)
+        | ((uint32_t)rxbuf[6] << 8) | (uint32_t)rxbuf[7];
+    CHECK(ptb_mtu == 1280U);
+
+    CHECK(micros_net_socket_close(host, &io[0], hu) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], hu6) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], hr6) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], r2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], u3) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], u2_v6) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 2U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 3U) == MICROS_VFS_RESULT_OK);
+    check_invariants(host);
+    free(lan);
+}
+
 int main(void)
 {
     test_netns_isolation_and_veth();
@@ -1292,6 +1624,7 @@ int main(void)
     test_l2_virtual_bridge_and_fdb();
     test_ipv6_forwarding_and_routing();
     test_symmetric_per_netns_fw_and_host_boundaries();
+    test_adr_0255_review_regressions();
     test_randomized_netns_nat_model();
     (void)printf("net_ns_nat_test: ALL PASS\n");
     return 0;

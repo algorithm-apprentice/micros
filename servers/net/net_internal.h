@@ -262,6 +262,10 @@ void net_l2_tick(
 );
 
 /* Virtual delivery queue (loopback & cross-netns veth) */
+void net_vqueue_drain(
+    struct micros_net_state *state,
+    const struct micros_net_io *io
+);
 void net_vqueue_deliver(
     struct micros_net_state *state,
     const struct micros_net_io *io,
@@ -463,6 +467,11 @@ uint8_t net_route6_peek_iface(
     uint8_t ns,
     const uint8_t dst[16]
 );
+uint32_t net_iface_mtu(
+    const struct micros_net_state *state,
+    uint8_t ns,
+    uint8_t iface
+);
 bool net_route6_lookup(
     struct micros_net_state *state,
     uint8_t ns,
@@ -507,6 +516,7 @@ enum micros_vfs_result net_cfg_arp_flush(
 /* Stateful packet filter & connection tracking (net_fw.c) */
 void net_fw_init(struct micros_net_state *state);
 void net_fw_reset_ns(struct micros_net_state *state, uint8_t ns);
+void net_fw_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t iface);
 void net_fw_tick(struct micros_net_state *state, uint64_t now_ms);
 bool net_fw_check_v4(
     struct micros_net_state *state,
