@@ -435,6 +435,9 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         }
         return MICROS_SYSCALL_ABI_STATE;
     }
+    /* Publish restored writable pages and I-cache coherency before making new_thread runnable. */
+    micros_riscv_publish_page_table_mm_locked();
+    micros_riscv_publish_instructions_mm_locked();
 
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
@@ -454,9 +457,11 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         return MICROS_SYSCALL_ABI_STATE;
     }
 
-    /* Rotate process & thread handles atomically with frame ownership. */
+    /* Rotate process & thread handles atomically with frame ownership and restore immutable profile. */
     proc->generation = new_proc.generation;
     proc->primary_endpoint = new_endpoint;
+    proc->privilege_profile = profile_id;
+    proc->endpoint_lifecycle_consumed = true;
     proc->sole_thread = new_thread;
 
     thread->generation = new_thread.generation;
@@ -501,8 +506,9 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     runtime->preparation_records[binding_index].thread = new_thread;
     runtime->preparation_records[binding_index].endpoint = new_endpoint;
 
-    /* Clear any claimed fault record for this service slot. */
+    /* Clear any claimed fault record and old quiesce state before enqueueing new_thread. */
     bootstrap_runtime_clear_bytes(&vm->faults[new_proc.slot], sizeof(vm->faults[new_proc.slot]));
+    micros_smp_clear_quiesced_thread(old_thread);
 
     /* Enqueue reincarnated core service runnable on its assigned hart. */
     target_hart = &objects->harts[thread->scheduler_hart.slot];
@@ -511,13 +517,9 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     micros_smp_rq_unlock_mask(rq_mask);
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-
-    micros_riscv_publish_page_table_mm_locked();
-    micros_riscv_publish_instructions_mm_locked();
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
 
-    /* Step 6: Clear old quiesce state and kick harts to run the new incarnation. */
-    micros_smp_clear_quiesced_thread(old_thread);
+    /* Step 6: Release process quiesce lock and kick harts to run the new incarnation. */
     if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
         micros_smp_unquiesce_set(objects, &qset, current_hart);
     }

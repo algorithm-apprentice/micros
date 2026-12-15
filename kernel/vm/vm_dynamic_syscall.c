@@ -1529,13 +1529,6 @@ bool micros_vm_dynamic_handle_user_page_fault(
     uint16_t tail;
 
     if (
-        cause_code != MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
-        && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
-        && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
-    ) {
-        return false;
-    }
-    if (
         bootstrap == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm == NULL
@@ -1559,11 +1552,24 @@ bool micros_vm_dynamic_handle_user_page_fault(
         ) {
             return false;
         }
-        micros_perf_runtime_record_page_fault(hart);
+        if (
+            cause_code == MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
+            || cause_code == MICROS_EXCEPTION_LOAD_PAGE_FAULT
+            || cause_code == MICROS_EXCEPTION_STORE_PAGE_FAULT
+        ) {
+            micros_perf_runtime_record_page_fault(hart);
+        }
         if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
             MICROS_TRAP_PANIC(hart->hardware_id, "core-service-fault-return", frame);
         }
         return true;
+    }
+    if (
+        cause_code != MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
+        && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
+        && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
+    ) {
+        return false;
     }
     if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
         return false;

@@ -384,9 +384,12 @@ static int64_t backend_perf_control(
     (void)context;
     if (op == MICROS_PERF_CTL_INJECT_FAULT) {
         /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
-        volatile uint32_t *null_fault = (volatile uint32_t *)(uintptr_t)0U;
+#if defined(__riscv)
+        uintptr_t fault_va = 0U;
+        uint32_t fault_val = UINT32_C(0xdeadc0de);
 
-        *null_fault = UINT32_C(0xdeadc0de);
+        __asm__ volatile("sw %0, 0(%1)" :: "r"(fault_val), "r"(fault_va) : "memory");
+#endif
         __builtin_trap();
     }
     return micros_sched_control_perf_control_syscall(
