@@ -649,10 +649,24 @@ static int run_rlimit_enforcement_checks(void)
         rl.rlim_max = 5;
         if (setrlimit(RLIMIT_CPU, &rl) != 0) _exit(32);
         {
+            struct timespec t0 = {0, 0};
+            struct timespec tn = {0, 0};
             volatile uint64_t spin = 0;
 
-            for (uint64_t iter = 0; iter < UINT64_C(5000000) && rlim_got_xcpu == 0; ++iter) {
+            (void)clock_gettime(CLOCK_MONOTONIC, &t0);
+            for (uint64_t iter = 0; rlim_got_xcpu == 0; ++iter) {
                 spin += iter;
+                if ((iter & UINT64_C(0xffff)) == UINT64_C(0xffff)) {
+                    int64_t dsec;
+                    int64_t dnsec;
+
+                    (void)clock_gettime(CLOCK_MONOTONIC, &tn);
+                    dsec = (int64_t)tn.tv_sec - (int64_t)t0.tv_sec;
+                    dnsec = (int64_t)tn.tv_nsec - (int64_t)t0.tv_nsec;
+                    if (dsec > 2 || (dsec == 2 && dnsec >= 0)) {
+                        break;
+                    }
+                }
             }
             (void)spin;
         }
