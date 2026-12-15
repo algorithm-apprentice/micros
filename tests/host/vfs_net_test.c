@@ -29,6 +29,8 @@ struct vfs_net_harness {
     uint32_t net_calls;
     uint32_t net_close_calls;
     bool fail_next_net_call;
+    bool fail_next_socket_call;
+    bool force_poll_in;
     micros_endpoint_t ds_net_endpoint;
     uint32_t net_fault_injected;
     uint32_t perf_fault_injected;
@@ -117,6 +119,10 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         h->fail_next_net_call = false;
         return false;
     }
+    if (h->fail_next_socket_call && msg->type == MICROS_NET_MESSAGE_SOCKET) {
+        h->fail_next_socket_call = false;
+        return false;
+    }
     if (msg->type == MICROS_NET_MESSAGE_CLOSE) {
         ++h->net_close_calls;
         uint32_t handle = rd32_le(&msg->payload[4]);
@@ -132,6 +138,12 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         struct micros_net_poll_snapshot snap;
 
         micros_net_fill_poll_snapshot(&h->net, &snap);
+        if (h->force_poll_in) {
+            h->force_poll_in = false;
+            for (uint32_t k = 0U; k < snap.count; ++k) {
+                snap.events[k] |= MICROS_NET_POLL_IN;
+            }
+        }
         memcpy(h->vfs.state.client_page, &snap, sizeof(snap));
         memset(msg, 0, sizeof(*msg));
         msg->type = MICROS_NET_MESSAGE_RESULT;
@@ -1555,7 +1567,65 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     req.descriptor = fresh_fd;
     CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
 
-    /* 5. /proc/net/ctl and /proc/perf/ctl root-only "crash" parsing & permission checks. */
+    /* 4.5. Regression (Finding 2): NET dies mid-vnet_wake_socket_waiters() on a blocked ACCEPT
+     * waiter -> must NOT double-unlink (&sockets[-1] OOB write) or double-reply! */
+    {
+        micros_endpoint_t net_gen6 = (micros_endpoint_t)((6U << MICROS_ENDPOINT_SLOT_BITS) | 7U);
+
+        req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        req.source = root_ep;
+        req.descriptor = MICROS_VFS_AF_INET;
+        req.command = MICROS_VFS_SOCKET_CREATE;
+        req.argument = MICROS_VFS_SOCK_STREAM;
+        CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t wfd = act.descriptor;
+
+        memset(&sw, 0, sizeof(sw));
+        sw.addr.family = MICROS_VFS_AF_INET;
+        sw.addr.port = bswap16(9091U);
+        sw.addr.ipv4 = UINT32_C(0x0100007f);
+        CHECK(add_grant(&h, root_ep, &sw, sizeof(sw), MICROS_GRANT_PERMISSION_READ, &g));
+        req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        req.source = root_ep;
+        req.descriptor = wfd;
+        req.command = MICROS_VFS_SOCKET_BIND;
+        req.grant = g;
+        req.count = sizeof(sw);
+        CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+
+        req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        req.source = root_ep;
+        req.descriptor = wfd;
+        req.command = MICROS_VFS_SOCKET_LISTEN;
+        req.argument = 4U;
+        CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        req.source = root_ep;
+        req.descriptor = wfd;
+        req.command = MICROS_VFS_SOCKET_ACCEPT;
+        req.reply_token = 777U;
+        CHECK(vfs_dispatch(&h, &req, &act) && !act.active);
+
+        size_t replies_before = h.vfs.fixture.async_reply_count;
+        h.ds_net_endpoint = net_gen6;
+        h.force_poll_in = true;
+        h.fail_next_socket_call = true;
+        CHECK(micros_vfs_handle_net_notification(&h.vfs.state, &h.io) == MICROS_VFS_CORE_OK);
+        CHECK(h.vfs.state.net_endpoint == net_gen6);
+        CHECK(h.vfs.fixture.async_reply_count == replies_before + 1U
+              && h.vfs.fixture.async_replies[replies_before].reply_token == 777U
+              && h.vfs.fixture.async_replies[replies_before].result == MICROS_VFS_RESULT_CONN_RESET);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+
+        req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
+        req.source = root_ep;
+        req.descriptor = wfd;
+        CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* 5. /proc/net/ctl and /proc/perf/ctl root-only "crash" parsing & container permission checks. */
     CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "crash\n", MICROS_VFS_RESULT_OK));
     CHECK(h.net_fault_injected == 1U);
     CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "crash extra\n", MICROS_VFS_RESULT_MALFORMED));
@@ -1567,6 +1637,23 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     CHECK(write_proc_ctl(&h, root_ep, "/proc/perf/ctl", "crash extra\n", MICROS_VFS_RESULT_MALFORMED));
     CHECK(write_proc_ctl(&h, user_ep, "/proc/perf/ctl", "crash\n", MICROS_VFS_RESULT_ACCESS));
     CHECK(h.perf_fault_injected == 1U);
+
+    /* Root in a non-root PID namespace must be denied "crash" on both /proc/net/ctl and /proc/perf/ctl. */
+    {
+        size_t root_slot = 0U;
+
+        for (size_t i = 0U; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+            if (h.vfs.state.processes[i].endpoint == root_ep) {
+                root_slot = i;
+                break;
+            }
+        }
+        h.vfs.state.container[root_slot].pid_ns = 1U;
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "crash\n", MICROS_VFS_RESULT_PERM));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/perf/ctl", "crash\n", MICROS_VFS_RESULT_PERM));
+        CHECK(h.net_fault_injected == 1U && h.perf_fault_injected == 1U);
+        h.vfs.state.container[root_slot].pid_ns = 0U;
+    }
 
     CHECK(micros_vfs_detach(&h.vfs.state, user_ep, &h.io, &trusted) == MICROS_VFS_CORE_OK
           && trusted == MICROS_VFS_TRUSTED_OK);

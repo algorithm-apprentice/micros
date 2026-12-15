@@ -1382,7 +1382,9 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
                     MICROS_GRANT_PERMISSION_WRITE, sizeof(struct micros_vfs_socket_wire),
                     &gopt_res, &v0, &v1
                 );
-                if (gopt_res == MICROS_VFS_RESULT_OK) {
+                if (sock->net_reset != 0U || gopt_res == MICROS_VFS_RESULT_CONN_RESET) {
+                    conn_res = MICROS_VFS_RESULT_CONN_RESET;
+                } else if (gopt_res == MICROS_VFS_RESULT_OK) {
                     int32_t soerr = (int32_t)((struct micros_vfs_socket_wire *)state->client_page)->opt_val[0];
 
                     conn_res = soerr != 0 ? (enum micros_vfs_result)soerr : MICROS_VFS_RESULT_CONN_REFUSED;
@@ -1446,6 +1448,9 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
 
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (serr != MICROS_VFS_CORE_OK) return serr;
+        if (sock->net_reset != 0U) {
+            break;
+        }
         if (sres == MICROS_VFS_RESULT_AGAIN) {
             break;
         }
@@ -1483,6 +1488,9 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
             );
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (aerr != MICROS_VFS_CORE_OK) return aerr;
+            if (sock->net_reset != 0U) {
+                break;
+            }
             if (ares == MICROS_VFS_RESULT_AGAIN) {
                 break;
             }
@@ -1527,6 +1535,10 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
         if (rerr != MICROS_VFS_CORE_OK) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return rerr;
+        }
+        if (sock->net_reset != 0U) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            break;
         }
         if (rres == MICROS_VFS_RESULT_AGAIN) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;

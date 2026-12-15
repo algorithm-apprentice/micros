@@ -724,15 +724,20 @@ void micros_service_main(void)
         reply_token = message.reply_token;
         micros_rs_handle_request(&rs_state, &backend, &message, &reply);
         rs_svc_clear_bytes(&next, sizeof(next));
-        if (
-            micros_runtime_reply_receive(
+        {
+            micros_runtime_result_t rr = micros_runtime_reply_receive(
                 reply_token,
                 &reply,
                 MICROS_ENDPOINT_ANY,
                 &next
-            ) != MICROS_SYSCALL_ABI_OK
-        ) {
-            __builtin_trap();
+            );
+
+            if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
+                rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &next);
+            }
+            if (rr != MICROS_SYSCALL_ABI_OK) {
+                __builtin_trap();
+            }
         }
         message = next;
     }

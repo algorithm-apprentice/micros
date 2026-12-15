@@ -1017,7 +1017,7 @@ bool test_coordinator_service_supervision(void)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
     );
-    /* Core service rolling RESTART rotates generation again (gen 2 -> gen 3). */
+    /* Core service rolling RESTART rotates generation again (gen 2 -> gen 3, gen 3 -> gen 4, gen 4 -> gen 5). */
     wr_u32(&msg.payload[4], MICROS_PM_SERVICE_OP_RESTART);
     COORDINATOR_EXPECT(
         micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
@@ -1029,6 +1029,49 @@ bool test_coordinator_service_supervision(void)
             == ((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
         && env.ds_net_endpoint == ((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
     );
+    /* Reach max_restarts = 4 (restarts=3/4, then 4/4); manual OP_RESTART beyond budget is
+     * refused with STATE without tripping RS to FAILED while the core service stays live. */
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && resp.message.payload[25] == 3U
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && resp.message.payload[25] == 4U
+        && env.ds_net_endpoint == ((UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+    );
+    {
+        uint32_t calls_before = env.core_reincarnate_calls;
+
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_STATE
+            && env.core_reincarnate_calls == calls_before
+            && env.ds_net_published
+            && env.ds_net_endpoint == ((UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+        );
+        /* A genuine 5th hardware fault trips RS to FAILED cleanly without calling reincarnate. */
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_fault_exit(
+                &env.coordinator, &backend, &env,
+                ((UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7)), 15
+            ) == MICROS_PM_COORDINATOR_OK
+            && env.core_reincarnate_calls == calls_before
+            && !env.ds_net_published
+        );
+        wr_u32(&msg.payload[4], MICROS_PM_SERVICE_OP_QUERY);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.message.payload[24] == MICROS_RS_STATE_FAILED
+            && resp.message.payload[25] == 5U
+        );
+    }
     /* SCHED hardware fault rotates SCHED endpoint generation cleanly. */
     COORDINATOR_EXPECT(
         micros_pm_coordinator_fault_exit(

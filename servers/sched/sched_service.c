@@ -518,11 +518,12 @@ void micros_service_main(void)
         || micros_sched_control_attach_syscall(
             MICROS_SCHED_CONFIGURED_BALANCE_TICKS
         ) != MICROS_SYSCALL_ABI_OK
-        || !publish_endpoint_to_ds(
-            ds_endpoint,
-            micros_bootstrap_service_config.self_endpoint
-        )
-        || (!reincarnated && !send_ready())
+        || (!reincarnated
+            && (!publish_endpoint_to_ds(
+                    ds_endpoint,
+                    micros_bootstrap_service_config.self_endpoint
+                )
+                || !send_ready()))
     ) {
         __builtin_trap();
     }
@@ -659,15 +660,20 @@ void micros_service_main(void)
 #endif
         micros_sched_handle_request(&sched_state, &backend, &message, &reply);
         clear_bytes(&next, sizeof(next));
-        if (
-            micros_runtime_reply_receive(
+        {
+            micros_runtime_result_t rr = micros_runtime_reply_receive(
                 reply_token,
                 &reply,
                 MICROS_ENDPOINT_ANY,
                 &next
-            ) != MICROS_SYSCALL_ABI_OK
-        ) {
-            __builtin_trap();
+            );
+
+            if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
+                rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &next);
+            }
+            if (rr != MICROS_SYSCALL_ABI_OK) {
+                __builtin_trap();
+            }
         }
         message = next;
     }

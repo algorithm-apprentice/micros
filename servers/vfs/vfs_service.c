@@ -825,6 +825,8 @@ static micros_endpoint_t resolve_core_endpoint_via_ds_rs(
             ? (micros_endpoint_t)val
             : MICROS_ENDPOINT_NONE;
     }
+    unsigned stale_running_polls = 0U;
+
     for (unsigned iter = 0U; iter < 4096U; ++iter) {
         uint8_t rs_state = 0U;
         micros_endpoint_t rs_ep = MICROS_ENDPOINT_NONE;
@@ -851,7 +853,12 @@ static micros_endpoint_t resolve_core_endpoint_via_ds_rs(
             && stale_ep != 0U
             && stale_ep != MICROS_ENDPOINT_NONE
         ) {
-            break;
+            /* Kernel fault teardown closes old_endpoint before PM calls RS CRASH_REPORT;
+             * allow a bounded poll window for PM -> RS rotation, then break promptly so a
+             * concurrent PM -> VFS caller is never starved. */
+            if (++stale_running_polls >= 256U) {
+                break;
+            }
         }
     }
     if (

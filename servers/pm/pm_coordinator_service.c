@@ -823,9 +823,14 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
     }
     if (slot->is_core_service) {
         enum micros_pm_coordinator_error err;
+        uint32_t prev_inst = slot->last_instance_id;
 
-        if (slot->last_endpoint == 0U || backend->reincarnate_core_service == NULL) {
-            return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, NULL, response);
+        if (
+            slot->last_endpoint == 0U
+            || backend->reincarnate_core_service == NULL
+            || slot->last_restart_count >= slot->max_restarts
+        ) {
+            return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, slot, response);
         }
         slot->pending_crash_reason = MICROS_RS_CRASH_MANUAL;
         slot->pending_reincarnate = true;
@@ -834,7 +839,13 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }
-        return svc_reply(request->reply_token, MICROS_PM_RESULT_OK, slot, response);
+        return svc_reply(
+            request->reply_token,
+            (slot->active && slot->last_instance_id > prev_inst)
+                ? MICROS_PM_RESULT_OK : MICROS_PM_RESULT_STATE,
+            slot,
+            response
+        );
     }
     if (slot->current_pid == 0U) {
         return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, NULL, response);
@@ -1141,30 +1152,27 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                 continue;
             }
 
-            /* Phase 1: Report dead incarnation to RS (purges DS/SCHED, enforces max_restarts). */
-            if (
-                !svc_rs_crash_report(
-                    coordinator, backend, backend_context, slot,
-                    reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
-                )
-                || rs_res != MICROS_RS_RESULT_OK
-            ) {
-                slot->active = false;
-                slot->last_rs_state = MICROS_RS_STATE_FAILED;
-                continue;
-            }
-
-            slot->last_rs_state = rs_reply.payload[12];
-            slot->last_restart_count = rs_reply.payload[14];
-            slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
-            if (slot->last_rs_state != MICROS_RS_STATE_RESTARTING) {
-                /* Crash-loop circuit breaker tripped (MICROS_RS_STATE_FAILED). */
-                slot->active = false;
-                continue;
-            }
-
-            /* Phase 2: Spawn (or kernel-reincarnate core service) and bind rotated endpoint into RS. */
             if (slot->is_core_service) {
+                if (slot->last_restart_count >= slot->max_restarts) {
+                    /* Restart budget exhausted: report terminal crash so RS purges DS and marks FAILED. */
+                    if (
+                        svc_rs_crash_report(
+                            coordinator, backend, backend_context, slot,
+                            reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
+                        )
+                        && rs_res == MICROS_RS_RESULT_OK
+                    ) {
+                        slot->last_rs_state = rs_reply.payload[12];
+                        slot->last_restart_count = rs_reply.payload[14];
+                        slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
+                    } else {
+                        slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                    }
+                    slot->active = false;
+                    continue;
+                }
+                /* Reincarnate FIRST so exited_endpoint is guaranteed closed before RS runs
+                 * DS_PURGE_OWNER(exited_endpoint) + DS_PUBLISH(new_ep) in one atomic CRASH_REPORT. */
                 struct micros_pm_reincarnate_result reinc;
                 micros_runtime_result_t rstat = MICROS_SYSCALL_ABI_STATE;
                 micros_endpoint_t new_ep = MICROS_ENDPOINT_NONE;
@@ -1187,8 +1195,19 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                     || reinc.endpoint == MICROS_ENDPOINT_NONE
                     || reinc.endpoint == exited_endpoint
                 ) {
-                    slot->active = false;
-                    slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                    if (reason == MICROS_RS_CRASH_MANUAL) {
+                        /* Old core service stayed live; preserve slot so RS is not left inconsistent. */
+                        slot->last_endpoint = exited_endpoint;
+                    } else {
+                        int32_t down_res = 0;
+                        bool down_ok = svc_rs_down(
+                            coordinator, backend, backend_context, slot, &down_res
+                        );
+
+                        slot->active = false;
+                        slot->last_rs_state = (down_ok && down_res == MICROS_RS_RESULT_OK)
+                            ? MICROS_RS_STATE_STOPPED : MICROS_RS_STATE_FAILED;
+                    }
                     continue;
                 }
                 new_ep = reinc.endpoint;
@@ -1209,6 +1228,30 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                 slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
                 continue;
             }
+
+            /* Phase 1: Report dead dynamic incarnation to RS (purges DS/SCHED, enforces max_restarts). */
+            if (
+                !svc_rs_crash_report(
+                    coordinator, backend, backend_context, slot,
+                    reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
+                )
+                || rs_res != MICROS_RS_RESULT_OK
+            ) {
+                slot->active = false;
+                slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                continue;
+            }
+
+            slot->last_rs_state = rs_reply.payload[12];
+            slot->last_restart_count = rs_reply.payload[14];
+            slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
+            if (slot->last_rs_state != MICROS_RS_STATE_RESTARTING) {
+                /* Crash-loop circuit breaker tripped (MICROS_RS_STATE_FAILED). */
+                slot->active = false;
+                continue;
+            }
+
+            /* Phase 2: Spawn fresh dynamic incarnation and bind rotated endpoint into RS. */
             {
                 struct micros_pm_process_handle new_child;
                 uint64_t new_pid = 0U;

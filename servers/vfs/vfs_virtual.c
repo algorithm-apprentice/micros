@@ -5092,7 +5092,9 @@ static enum micros_vfs_core_error handle_proc_net_ctl_write(
     if (
         vfs_net_snap_scratch.cfg.cmd == MICROS_NET_CFG_INJECT_FAULT
         && (vfs_process_is_chrooted(state, process_slot)
-            || state->container[process_slot].net_ns != 0U)
+            || state->container[process_slot].net_ns != 0U
+            || state->container[process_slot].pid_ns != 0U
+            || state->container[process_slot].mnt_ns != 0U)
     ) {
         for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
             ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
@@ -5344,7 +5346,8 @@ static enum micros_vfs_core_error handle_proc_perf_ctl_write(
     if (
         vfs_net_snap_scratch.perf_ctl.op == MICROS_PERF_CTL_INJECT_FAULT
         && (state->container[process_slot].pid_ns != 0U
-            || state->container[process_slot].net_ns != 0U)
+            || state->container[process_slot].net_ns != 0U
+            || state->container[process_slot].mnt_ns != 0U)
     ) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
         return MICROS_VFS_CORE_OK;
