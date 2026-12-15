@@ -182,7 +182,9 @@ static bool target_page_is_reclaim_pinned(
     const struct micros_grant_registry *grants = micros_grant_runtime_registry();
     const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
     uint64_t page_end = va + MICROS_SV39_PAGE_SIZE;
+    bool pinned = false;
 
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
     if (grants != NULL && grants->active_count != 0U) {
         for (size_t i = 0U; i < MICROS_GRANT_CAPACITY; ++i) {
             const struct micros_grant_record *g = &grants->grants[i];
@@ -195,11 +197,12 @@ static bool target_page_is_reclaim_pinned(
                 ? UINT64_MAX : (g_base + (uint64_t)g->length);
 
             if (g_base < page_end && g_end > va) {
-                return true;
+                pinned = true;
+                break;
             }
         }
     }
-    if (ext_grants != NULL && ext_grants->active_count != 0U) {
+    if (!pinned && ext_grants != NULL && ext_grants->active_count != 0U) {
         uint64_t mask = ext_grants->active_mask;
 
         while (mask != 0U) {
@@ -223,11 +226,17 @@ static bool target_page_is_reclaim_pinned(
                 ? UINT64_MAX : (g_base + s->length);
 
             if (g_base < page_end && g_end > va) {
-                return true;
+                pinned = true;
+                break;
             }
         }
     }
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    if (pinned) {
+        return true;
+    }
     if (objects != NULL) {
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
         for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
             const struct micros_thread *t = &objects->threads[i];
 
@@ -244,7 +253,8 @@ static bool target_page_is_reclaim_pinned(
                     ? UINT64_MAX : (r_base + sizeof(struct micros_ipc_message));
 
                 if (r_base < page_end && r_end > va) {
-                    return true;
+                    pinned = true;
+                    break;
                 }
                 /* Also pin the active stack window above user_context.sp while blocked in IPC
                  * so PM's SIGRETURN frame read (and adjacent syscall stack state) cannot fault. */
@@ -255,9 +265,25 @@ static bool target_page_is_reclaim_pinned(
                         ? UINT64_MAX : (sp_base + sp_span);
 
                     if (sp_base < page_end && sp_end > va) {
-                        return true;
+                        pinned = true;
+                        break;
                     }
                 }
+            }
+        }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        if (pinned) {
+            return true;
+        }
+        for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
+            const struct micros_thread *t = &objects->threads[i];
+
+            if (
+                t->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                || t->owner.slot != target_process.slot
+                || t->owner.generation != target_process.generation
+            ) {
+                continue;
             }
             /* Keep the faulting thread's active stack page pinned while servicing its
              * own VM fault to prevent single-instruction stack/data ping-pong thrashing. */

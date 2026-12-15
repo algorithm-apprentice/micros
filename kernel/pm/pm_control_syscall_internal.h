@@ -7,6 +7,7 @@
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/pm/pm_control_syscall.h"
 #include "kernel/pm/pm_control_syscall_core.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "micros/frame_ownership.h"
 

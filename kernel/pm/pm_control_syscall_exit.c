@@ -181,16 +181,27 @@ static enum micros_syscall_return handle_exit_begin(
     ) != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
-    micros_pm_control_exit_begin_commit_prevalidated(
-        runtime->state,
-        runtime->objects,
-        runtime->registry,
-        &begin
-    );
-    if (!micros_ipc_async_runtime_close_endpoint(request->endpoint)
-        || !micros_ipc_filter_runtime_close_endpoint(request->endpoint)
-        || !micros_grant_ext_runtime_close_endpoint(request->endpoint)) {
-        micros_pm_control_syscall_fail(runtime);
+    {
+        bool close_ok;
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        micros_pm_control_exit_begin_commit_prevalidated(
+            runtime->state,
+            runtime->objects,
+            runtime->registry,
+            &begin
+        );
+        close_ok = (
+            micros_ipc_async_runtime_close_endpoint(request->endpoint)
+            && micros_ipc_filter_runtime_close_endpoint(request->endpoint)
+            && micros_grant_ext_runtime_close_endpoint(request->endpoint)
+        );
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        if (!close_ok) {
+            micros_pm_control_syscall_fail(runtime);
+        }
     }
     if (runtime->handoff->faults[begin.process.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED) {
         runtime->handoff->faults[begin.process.slot] = (struct micros_vm_fault_record){0};
@@ -230,42 +241,49 @@ static enum micros_syscall_return handle_exit_detach(
             MICROS_SYSCALL_ABI_STATE
         );
     }
-    if (
-        control_error != MICROS_PM_CONTROL_OK
-        || grant_registry == NULL
-        || micros_grant_prepare_endpoint_cancel(
-            grant_registry,
-            runtime->registry,
-            runtime->objects,
-            request->endpoint,
-            &grants
-        ) != MICROS_GRANT_OK
-    ) {
+    if (control_error != MICROS_PM_CONTROL_OK || grant_registry == NULL) {
         micros_pm_control_syscall_fail(runtime);
     }
-    if (
-        micros_ipc_endpoint_close(
-            runtime->registry,
-            runtime->objects,
-            request->endpoint
-        ) != MICROS_IPC_OK
-        || micros_grant_commit_endpoint_cancel(
-            grant_registry,
-            &grants
-        ) != MICROS_GRANT_OK
-        || !micros_ipc_async_runtime_close_endpoint(request->endpoint)
-        || !micros_ipc_filter_runtime_close_endpoint(request->endpoint)
-        || !micros_grant_ext_runtime_close_endpoint(request->endpoint)
-        || !micros_irq_runtime_detach_endpoint(request->endpoint)
-    ) {
-        micros_pm_control_syscall_fail(runtime);
+    {
+        bool detach_ok;
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        detach_ok = (
+            micros_grant_prepare_endpoint_cancel(
+                grant_registry,
+                runtime->registry,
+                runtime->objects,
+                request->endpoint,
+                &grants
+            ) == MICROS_GRANT_OK
+            && micros_ipc_endpoint_close(
+                runtime->registry,
+                runtime->objects,
+                request->endpoint
+            ) == MICROS_IPC_OK
+            && micros_grant_commit_endpoint_cancel(
+                grant_registry,
+                &grants
+            ) == MICROS_GRANT_OK
+            && micros_ipc_async_runtime_close_endpoint(request->endpoint)
+            && micros_ipc_filter_runtime_close_endpoint(request->endpoint)
+            && micros_grant_ext_runtime_close_endpoint(request->endpoint)
+        );
+        if (detach_ok) {
+            micros_pm_control_exit_detach_commit_prevalidated(
+                runtime->state,
+                runtime->objects,
+                runtime->handoff,
+                &detach
+            );
+        }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        if (!detach_ok || !micros_irq_runtime_detach_endpoint(request->endpoint)) {
+            micros_pm_control_syscall_fail(runtime);
+        }
     }
-    micros_pm_control_exit_detach_commit_prevalidated(
-        runtime->state,
-        runtime->objects,
-        runtime->handoff,
-        &detach
-    );
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK
@@ -301,11 +319,15 @@ static enum micros_syscall_return handle_release_exited_process(
     )) {
         micros_pm_control_syscall_fail(runtime);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_release_exited_commit_prevalidated(
         runtime->state,
         runtime->objects,
         &release
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK

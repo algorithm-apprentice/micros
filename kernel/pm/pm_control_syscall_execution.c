@@ -88,6 +88,8 @@ static enum micros_syscall_return handle_prepare_execution(
     micros_user_execution_commit_post_handoff_prevalidated(
         &execution
     );
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_prepare_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -96,6 +98,8 @@ static enum micros_syscall_return handle_prepare_execution(
         &prepare,
         &binding
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     micros_riscv_publish_instructions();
     micros_pm_control_output_commit_prevalidated(
         &output,
@@ -135,6 +139,8 @@ static enum micros_syscall_return handle_abort_prepared(
     if (control_error != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_abort_prepared_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -142,6 +148,8 @@ static enum micros_syscall_return handle_abort_prepared(
         runtime->handoff,
         &abort
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK
@@ -246,6 +254,8 @@ static enum micros_syscall_return handle_prepare_fork(
     );
     micros_ipc_buffer_commit_write(&reply_buffer, &prepare.fork_child_reply);
     micros_user_execution_commit_post_handoff_prevalidated(&execution);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_prepare_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -254,6 +264,8 @@ static enum micros_syscall_return handle_prepare_fork(
         &prepare,
         &binding
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     {
         const struct micros_endpoint_record *pep = NULL;
         if (

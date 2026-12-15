@@ -29,6 +29,8 @@ micros_pm_control_syscall_handle_activation(
     if (control_error != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     micros_pm_control_activate_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -36,6 +38,8 @@ micros_pm_control_syscall_handle_activation(
         runtime->handoff,
         &activate
     );
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK

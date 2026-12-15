@@ -150,32 +150,43 @@ static enum micros_syscall_return handle_exec_begin(
         || micros_pm_control_runtime_validate_vm_reservation(
             runtime->state, runtime->objects, runtime->ownership, runtime->handoff
         ) != MICROS_PM_CONTROL_OK
-        || micros_grant_prepare_endpoint_cancel(
-            grant_registry,
-            runtime->registry,
-            runtime->objects,
-            begin.caller_endpoint,
-            &grants
-        ) != MICROS_GRANT_OK
     ) {
         micros_pm_control_syscall_fail(runtime);
     }
-    if (
-        micros_grant_commit_endpoint_cancel(grant_registry, &grants)
-            != MICROS_GRANT_OK
-        || !micros_grant_ext_runtime_close_endpoint(begin.caller_endpoint)
-    ) {
-        micros_pm_control_syscall_fail(runtime);
+    {
+        bool cancel_ok;
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        cancel_ok = (
+            micros_grant_prepare_endpoint_cancel(
+                grant_registry,
+                runtime->registry,
+                runtime->objects,
+                begin.caller_endpoint,
+                &grants
+            ) == MICROS_GRANT_OK
+            && micros_grant_commit_endpoint_cancel(grant_registry, &grants)
+                == MICROS_GRANT_OK
+            && micros_grant_ext_runtime_close_endpoint(begin.caller_endpoint)
+        );
+        if (cancel_ok) {
+            micros_sched_control_runtime_cancel_thread_event(
+                runtime->objects,
+                begin.caller_endpoint
+            );
+            micros_pm_control_exec_begin_commit_prevalidated(
+                runtime->state,
+                runtime->objects,
+                &begin
+            );
+        }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        if (!cancel_ok) {
+            micros_pm_control_syscall_fail(runtime);
+        }
     }
-    micros_sched_control_runtime_cancel_thread_event(
-        runtime->objects,
-        begin.caller_endpoint
-    );
-    micros_pm_control_exec_begin_commit_prevalidated(
-        runtime->state,
-        runtime->objects,
-        &begin
-    );
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK
@@ -223,28 +234,39 @@ static enum micros_syscall_return handle_exec_finish(
         || micros_pm_control_runtime_validate_active_mapping(
             runtime->objects, runtime->ownership, runtime->handoff, finish.caller
         ) != MICROS_PM_CONTROL_OK
-        || micros_grant_prepare_endpoint_cancel(
-            grant_registry,
-            runtime->registry,
-            runtime->objects,
-            finish.caller_endpoint,
-            &grants
-        ) != MICROS_GRANT_OK
     ) {
         micros_pm_control_syscall_fail(runtime);
     }
-    if (
-        micros_grant_commit_endpoint_cancel(grant_registry, &grants)
-            != MICROS_GRANT_OK
-        || !micros_grant_ext_runtime_close_endpoint(finish.caller_endpoint)
-    ) {
-        micros_pm_control_syscall_fail(runtime);
+    {
+        bool finish_ok;
+
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        finish_ok = (
+            micros_grant_prepare_endpoint_cancel(
+                grant_registry,
+                runtime->registry,
+                runtime->objects,
+                finish.caller_endpoint,
+                &grants
+            ) == MICROS_GRANT_OK
+            && micros_grant_commit_endpoint_cancel(grant_registry, &grants)
+                == MICROS_GRANT_OK
+            && micros_grant_ext_runtime_close_endpoint(finish.caller_endpoint)
+        );
+        if (finish_ok) {
+            micros_pm_control_exec_finish_commit_prevalidated(
+                runtime->state,
+                runtime->objects,
+                &finish
+            );
+        }
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        if (!finish_ok) {
+            micros_pm_control_syscall_fail(runtime);
+        }
     }
-    micros_pm_control_exec_finish_commit_prevalidated(
-        runtime->state,
-        runtime->objects,
-        &finish
-    );
     return micros_pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK

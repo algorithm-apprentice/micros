@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "arch/riscv64/platform.h"
+#include "kernel/grant/grant_syscall.h"
 #include "kernel/scheduler/scheduler_runtime_internal.h"
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_syscall.h"
@@ -71,7 +72,10 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
         if (
             interrupt_route == MICROS_TRAP_INTERRUPT_NONE
             && cause_code == MICROS_EXCEPTION_USER_ECALL
-            && micros_thread_control_try_bkl_free_ecall(hart, frame)
+            && (
+                micros_thread_control_try_bkl_free_ecall(hart, frame)
+                || micros_grant_try_bkl_free_ecall(hart, frame)
+            )
         ) {
             micros_smp_exit_to_user_unlocked(
                 hart, (const struct micros_user_context *)frame
