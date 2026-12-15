@@ -31,4 +31,10 @@ void micros_sched_control_runtime_cancel_thread_event(
     micros_endpoint_t target_endpoint
 );
 
+void micros_sched_control_runtime_force_detach_endpoint(
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    micros_endpoint_t endpoint
+);
+
 #endif

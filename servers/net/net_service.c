@@ -90,8 +90,13 @@ static const struct micros_net_io k_net_hw_io = {
     .now_ms = net_hw_now_ms,
 };
 
-static bool net_svc_validate_config(micros_endpoint_t *vfs_ep_out)
+static bool net_svc_validate_config(
+    micros_endpoint_t *vfs_ep_out,
+    bool *reincarnated_out
+)
 {
+    uint64_t flags = micros_bootstrap_service_config.reserved[0];
+
     if (
         net_service_data != MICROS_NET_SERVICE_DATA_MAGIC
         || micros_bootstrap_service_config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -101,6 +106,10 @@ static bool net_svc_validate_config(micros_endpoint_t *vfs_ep_out)
         || micros_bootstrap_service_config.self_endpoint == 0U
         || micros_bootstrap_service_config.service_count < MICROS_NET_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.service_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || (flags & ~MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
+        || micros_bootstrap_service_config.reserved[1] != 0U
+        || micros_bootstrap_service_config.reserved[2] != 0U
+        || micros_bootstrap_service_config.reserved[3] != 0U
     ) {
         return false;
     }
@@ -121,6 +130,9 @@ static bool net_svc_validate_config(micros_endpoint_t *vfs_ep_out)
         }
     }
     *vfs_ep_out = micros_bootstrap_service_config.services[MICROS_VFS_SERVICE_ID - 1U].endpoint;
+    if (reincarnated_out != NULL) {
+        *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
+    }
     return *vfs_ep_out != 0U;
 }
 
@@ -517,7 +529,9 @@ void micros_service_main(void)
     struct micros_ipc_message msg;
     struct micros_ipc_message reply;
 
-    if (!net_svc_validate_config(&vfs_ep)) {
+    bool reincarnated = false;
+
+    if (!net_svc_validate_config(&vfs_ep, &reincarnated)) {
         __builtin_trap();
     }
     net_zero(&dev_info, sizeof(dev_info));
@@ -533,10 +547,13 @@ void micros_service_main(void)
             &irq_hook
         );
     }
-    if (!net_svc_send_ready()) {
+    if (!reincarnated && !net_svc_send_ready()) {
         __builtin_trap();
     }
     micros_net_dhcp_start(&net_state, &k_net_hw_io);
+    if (reincarnated) {
+        (void)micros_runtime_notify(vfs_ep, MICROS_VFS_NET_EVENT_READY);
+    }
 
     for (;;) {
         bool rx_more = net_svc_drain_rx();
@@ -761,6 +778,16 @@ void micros_service_main(void)
                 ) != MICROS_SYSCALL_ABI_OK
             ) {
                 build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+            } else if (creq->version == MICROS_NET_PROTOCOL_VERSION
+                && creq->cmd == MICROS_NET_CFG_INJECT_FAULT) {
+                /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
+#if defined(__riscv)
+                uintptr_t fault_va = 0U;
+                uint32_t fault_val = UINT32_C(0xdeadc0de);
+
+                __asm__ volatile("sw %0, 0(%1)" :: "r"(fault_val), "r"(fault_va) : "memory");
+#endif
+                __builtin_trap();
             } else {
                 uint32_t v0 = 0U;
                 enum micros_vfs_result cr = micros_net_config(&net_state, &k_net_hw_io, creq, &v0);

@@ -75,6 +75,10 @@ int main(void)
             "keeps post-handoff VM preflight atomic",
             frame_ownership_test_post_handoff_vm_ownership_preflight_is_atomic,
         },
+        {
+            "rotates process generation preserving frame counts",
+            frame_ownership_test_rotates_process_generation_preserving_counts,
+        },
     };
     struct frame_ownership_test_context *context = frame_ownership_test_context();
     size_t index;

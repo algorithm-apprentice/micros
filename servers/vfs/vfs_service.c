@@ -39,6 +39,7 @@ static volatile uint64_t
 struct vfs_service_runtime {
     struct micros_vfs_service_endpoints endpoints;
     micros_endpoint_t sched_endpoint;
+    const struct micros_vfs_io *io;
 #ifdef MICROS_VFS_MFS_ROOT
     struct micros_vfs_mfs mfs;
     struct micros_vfs_file_pending file;
@@ -265,9 +266,15 @@ static enum micros_vfs_backend_grant_result backend_grant_create(
     micros_grant_t *grant
 )
 {
-    const struct vfs_service_runtime *runtime = context;
+    struct vfs_service_runtime *runtime = context;
+    micros_endpoint_t net_ep = vfs_state.net_endpoint != 0U
+        ? vfs_state.net_endpoint
+        : (runtime != NULL ? runtime->endpoints.net : 0U);
     micros_runtime_result_t result;
 
+    if (runtime != NULL && net_ep != 0U) {
+        runtime->endpoints.net = net_ep;
+    }
     if (
         runtime == NULL
         || grant == NULL
@@ -277,7 +284,7 @@ static enum micros_vfs_backend_grant_result backend_grant_create(
             endpoint != runtime->endpoints.ramfs
             && endpoint != runtime->endpoints.tty
             && endpoint != runtime->endpoints.vm
-            && (runtime->endpoints.net == 0U || endpoint != runtime->endpoints.net)
+            && (net_ep == 0U || endpoint != net_ep)
         )
         || (
             permission != MICROS_GRANT_PERMISSION_READ
@@ -314,6 +321,14 @@ static enum micros_vfs_backend_grant_result backend_grant_create(
     }
     if (result == MICROS_SYSCALL_ABI_CAPACITY) {
         return MICROS_VFS_BACKEND_GRANT_CAPACITY;
+    }
+    if (
+        net_ep != 0U
+        && endpoint == net_ep
+        && (result == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
+            || result == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING)
+    ) {
+        return MICROS_VFS_BACKEND_GRANT_DEAD_ENDPOINT;
     }
     return MICROS_VFS_BACKEND_GRANT_INVARIANT;
 }
@@ -513,13 +528,17 @@ static bool vm_populate_shared(
 
 static bool net_call(void *context, struct micros_ipc_message *message)
 {
-    const struct vfs_service_runtime *runtime = context;
+    struct vfs_service_runtime *runtime = context;
+    micros_endpoint_t net_ep = vfs_state.net_endpoint != 0U
+        ? vfs_state.net_endpoint
+        : (runtime != NULL ? runtime->endpoints.net : 0U);
 
-    if (runtime == NULL || runtime->endpoints.net == 0U || message == NULL) {
+    if (runtime == NULL || net_ep == 0U || message == NULL) {
         return false;
     }
-    return micros_runtime_call(runtime->endpoints.net, message) == MICROS_SYSCALL_ABI_OK
-        && message->source == runtime->endpoints.net
+    runtime->endpoints.net = net_ep;
+    return micros_runtime_call(net_ep, message) == MICROS_SYSCALL_ABI_OK
+        && message->source == net_ep
         && message->reply_token == 0U;
 }
 
@@ -706,29 +725,37 @@ static bool query_control_plane(
     return true;
 }
 
-static bool query_net_subinfo_ns(
-    const struct vfs_service_runtime *runtime,
-    uint32_t subkind,
-    uint8_t caller_ns,
-    void *out,
-    size_t out_len
+static bool cp_rs_query_service(
+    micros_endpoint_t rs_endpoint,
+    const char *label,
+    size_t label_len,
+    uint8_t *state_out,
+    micros_endpoint_t *endpoint_out
 )
 {
     micros_grant_t grant = MICROS_GRANT_NONE;
     struct micros_ipc_message msg;
     bool ok;
 
-    if (runtime == NULL || out == NULL || out_len == 0U || runtime->endpoints.net == 0U
-        || caller_ns >= MICROS_NET_NS_MAX) {
+    if (
+        rs_endpoint == 0U
+        || label == NULL
+        || label_len == 0U
+        || label_len > MICROS_RS_LABEL_MAX_LENGTH
+        || label_len > sizeof(vfs_cp_scratch)
+    ) {
         return false;
     }
-    runtime_clear_bytes(out, out_len);
+    runtime_clear_bytes(vfs_cp_scratch, label_len);
+    for (size_t i = 0U; i < label_len; ++i) {
+        vfs_cp_scratch[i] = (uint8_t)label[i];
+    }
     if (
         micros_runtime_grant_create(
-            runtime->endpoints.net,
-            (uintptr_t)out,
-            out_len,
-            MICROS_GRANT_PERMISSION_WRITE,
+            rs_endpoint,
+            (uintptr_t)vfs_cp_scratch,
+            label_len,
+            MICROS_GRANT_PERMISSION_READ,
             &grant
         ) != MICROS_SYSCALL_ABI_OK
         || grant == MICROS_GRANT_NONE
@@ -736,25 +763,269 @@ static bool query_net_subinfo_ns(
         return false;
     }
     runtime_clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_NET_MESSAGE_INFO;
-    cp_write_u32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
-    cp_write_u32_le(&msg.payload[4], grant);
-    cp_write_u32_le(&msg.payload[8], (uint32_t)out_len);
-    cp_write_u32_le(&msg.payload[12], subkind);
-    cp_write_u32_le(&msg.payload[16], (uint32_t)caller_ns);
+    msg.type = MICROS_RS_MESSAGE_QUERY;
+    cp_write_u32_le(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    cp_write_u32_le(&msg.payload[4], 0U);
+    cp_write_u32_le(&msg.payload[8], grant);
+    cp_write_u32_le(&msg.payload[12], (uint32_t)label_len);
 
-    ok = micros_runtime_call(runtime->endpoints.net, &msg) == MICROS_SYSCALL_ABI_OK
-        && msg.source == runtime->endpoints.net
-        && msg.type == MICROS_NET_MESSAGE_RESULT
+    ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+        && msg.source == rs_endpoint
+        && msg.type == MICROS_RS_MESSAGE_RESULT
         && msg.reply_token == 0U
-        && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION
-        && (int32_t)cp_read_u32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK;
+        && cp_read_u32_le(&msg.payload[0]) == MICROS_RS_PROTOCOL_VERSION
+        && cp_read_u32_le(&msg.payload[4]) == MICROS_RS_MESSAGE_QUERY
+        && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_RS_RESULT_OK;
     (void)micros_runtime_grant_revoke(grant);
-    return ok;
+    if (!ok) {
+        return false;
+    }
+    if (state_out != NULL) {
+        *state_out = msg.payload[12];
+    }
+    if (endpoint_out != NULL) {
+        *endpoint_out = cp_read_u32_le(&msg.payload[16]);
+    }
+    return true;
+}
+
+static bool endpoint_err_is_stale(micros_runtime_result_t r)
+{
+    return r == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
+        || r == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING;
+}
+
+static micros_endpoint_t resolve_core_endpoint_via_ds_rs(
+    const struct vfs_service_runtime *runtime,
+    const char *ds_key,
+    size_t ds_key_len,
+    const char *rs_label,
+    size_t rs_label_len,
+    micros_endpoint_t stale_ep
+)
+{
+    uint64_t val = 0U;
+
+    if (runtime == NULL || runtime->endpoints.ds == 0U) {
+        return MICROS_ENDPOINT_NONE;
+    }
+    if (
+        cp_ds_retrieve_scalar(
+            runtime->endpoints.ds, ds_key, ds_key_len, MICROS_DS_TYPE_ENDPOINT,
+            &val, NULL
+        )
+        && val != 0U
+        && val <= UINT32_MAX
+        && (micros_endpoint_t)val != stale_ep
+    ) {
+        return (micros_endpoint_t)val;
+    }
+    if (runtime->endpoints.rs == 0U) {
+        return (val != 0U && val <= UINT32_MAX && (micros_endpoint_t)val != stale_ep)
+            ? (micros_endpoint_t)val
+            : MICROS_ENDPOINT_NONE;
+    }
+    unsigned stale_running_polls = 0U;
+
+    for (unsigned iter = 0U; iter < 4096U; ++iter) {
+        uint8_t rs_state = 0U;
+        micros_endpoint_t rs_ep = MICROS_ENDPOINT_NONE;
+
+        if (!cp_rs_query_service(
+                runtime->endpoints.rs, rs_label, rs_label_len, &rs_state, &rs_ep
+            )) {
+            break;
+        }
+        if (
+            rs_state == MICROS_RS_STATE_RUNNING
+            && rs_ep != 0U
+            && rs_ep != MICROS_ENDPOINT_NONE
+            && rs_ep != stale_ep
+        ) {
+            return rs_ep;
+        }
+        if (rs_state == MICROS_RS_STATE_FAILED || rs_state == MICROS_RS_STATE_STOPPED) {
+            return MICROS_ENDPOINT_NONE;
+        }
+        if (
+            rs_state == MICROS_RS_STATE_RUNNING
+            && rs_ep == stale_ep
+            && stale_ep != 0U
+            && stale_ep != MICROS_ENDPOINT_NONE
+        ) {
+            /* Kernel fault teardown closes old_endpoint before PM calls RS CRASH_REPORT;
+             * allow a bounded poll window for PM -> RS rotation, then break promptly so a
+             * concurrent PM -> VFS caller is never starved. */
+            if (++stale_running_polls >= 256U) {
+                break;
+            }
+        }
+    }
+    if (
+        cp_ds_retrieve_scalar(
+            runtime->endpoints.ds, ds_key, ds_key_len, MICROS_DS_TYPE_ENDPOINT,
+            &val, NULL
+        )
+        && val != 0U
+        && val <= UINT32_MAX
+        && (micros_endpoint_t)val != stale_ep
+    ) {
+        return (micros_endpoint_t)val;
+    }
+    return MICROS_ENDPOINT_NONE;
+}
+
+static micros_endpoint_t resolve_net_endpoint(
+    struct vfs_service_runtime *runtime,
+    bool force_refresh,
+    micros_endpoint_t stale_ep
+)
+{
+    micros_endpoint_t cur_ep;
+
+    if (runtime == NULL) {
+        return MICROS_ENDPOINT_NONE;
+    }
+    cur_ep = vfs_state.net_endpoint != 0U
+        ? vfs_state.net_endpoint : runtime->endpoints.net;
+    if (
+        !force_refresh
+        && cur_ep != 0U
+        && cur_ep != MICROS_ENDPOINT_NONE
+        && cur_ep != stale_ep
+    ) {
+        runtime->endpoints.net = cur_ep;
+        return cur_ep;
+    }
+    if (runtime->endpoints.ds == 0U) {
+        return (cur_ep != 0U && cur_ep != stale_ep) ? cur_ep : MICROS_ENDPOINT_NONE;
+    }
+    {
+        micros_endpoint_t ep = resolve_core_endpoint_via_ds_rs(
+            runtime, "service.net", 11U, "net", 3U, stale_ep
+        );
+
+        if (ep != 0U && ep != MICROS_ENDPOINT_NONE) {
+            runtime->endpoints.net = ep;
+            return ep;
+        }
+    }
+    return MICROS_ENDPOINT_NONE;
+}
+
+static void sync_vfs_net_endpoint(
+    struct vfs_service_runtime *runtime,
+    micros_endpoint_t new_ep
+)
+{
+    if (runtime == NULL || new_ep == 0U || new_ep == MICROS_ENDPOINT_NONE) {
+        return;
+    }
+    runtime->endpoints.net = new_ep;
+    if (vfs_state.net_endpoint != new_ep) {
+        (void)micros_vfs_handle_net_endpoint_rotated(&vfs_state, new_ep, runtime->io);
+    }
+}
+
+static micros_endpoint_t net_refresh_endpoint(void *context, bool force_refresh)
+{
+    struct vfs_service_runtime *runtime = context;
+    micros_endpoint_t cur_ep;
+
+    if (runtime == NULL) {
+        return MICROS_ENDPOINT_NONE;
+    }
+    cur_ep = vfs_state.net_endpoint != 0U
+        ? vfs_state.net_endpoint : runtime->endpoints.net;
+    if (!force_refresh) {
+        uint64_t val = 0U;
+
+        if (
+            runtime->endpoints.ds != 0U
+            && cp_ds_retrieve_scalar(
+                runtime->endpoints.ds, "service.net", 11U, MICROS_DS_TYPE_ENDPOINT,
+                &val, NULL
+            )
+            && val != 0U
+            && val <= UINT32_MAX
+        ) {
+            runtime->endpoints.net = (micros_endpoint_t)val;
+            return runtime->endpoints.net;
+        }
+        return cur_ep;
+    }
+    return resolve_net_endpoint(runtime, true, cur_ep);
+}
+
+static bool query_net_subinfo_ns(
+    struct vfs_service_runtime *runtime,
+    uint32_t subkind,
+    uint8_t caller_ns,
+    void *out,
+    size_t out_len
+)
+{
+    micros_endpoint_t stale_ep = MICROS_ENDPOINT_NONE;
+
+    if (runtime == NULL || out == NULL || out_len == 0U
+        || (runtime->endpoints.net == 0U && vfs_state.net_endpoint == 0U)
+        || caller_ns >= MICROS_NET_NS_MAX) {
+        return false;
+    }
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        micros_endpoint_t net_ep = resolve_net_endpoint(runtime, attempt > 0, stale_ep);
+        micros_grant_t grant = MICROS_GRANT_NONE;
+        struct micros_ipc_message msg;
+        micros_runtime_result_t gres;
+        micros_runtime_result_t call_res;
+        bool ok;
+
+        if (net_ep == 0U || net_ep == MICROS_ENDPOINT_NONE) {
+            return false;
+        }
+        sync_vfs_net_endpoint(runtime, net_ep);
+        runtime_clear_bytes(out, out_len);
+        gres = micros_runtime_grant_create(
+            net_ep,
+            (uintptr_t)out,
+            out_len,
+            MICROS_GRANT_PERMISSION_WRITE,
+            &grant
+        );
+        if (endpoint_err_is_stale(gres)) {
+            stale_ep = net_ep;
+            continue;
+        }
+        if (gres != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE) {
+            return false;
+        }
+        runtime_clear_bytes(&msg, sizeof(msg));
+        msg.type = MICROS_NET_MESSAGE_INFO;
+        cp_write_u32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+        cp_write_u32_le(&msg.payload[4], grant);
+        cp_write_u32_le(&msg.payload[8], (uint32_t)out_len);
+        cp_write_u32_le(&msg.payload[12], subkind);
+        cp_write_u32_le(&msg.payload[16], (uint32_t)caller_ns);
+
+        call_res = micros_runtime_call(net_ep, &msg);
+        (void)micros_runtime_grant_revoke(grant);
+        if (endpoint_err_is_stale(call_res)) {
+            stale_ep = net_ep;
+            continue;
+        }
+        ok = call_res == MICROS_SYSCALL_ABI_OK
+            && msg.source == net_ep
+            && msg.type == MICROS_NET_MESSAGE_RESULT
+            && msg.reply_token == 0U
+            && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION
+            && (int32_t)cp_read_u32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK;
+        return ok;
+    }
+    return false;
 }
 
 static bool query_net_subinfo(
-    const struct vfs_service_runtime *runtime,
+    struct vfs_service_runtime *runtime,
     uint32_t subkind,
     void *out,
     size_t out_len
@@ -867,62 +1138,98 @@ static enum micros_vfs_result net_config(
     uint32_t *val_out
 )
 {
-    const struct vfs_service_runtime *runtime = context;
-    micros_grant_t grant = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    struct vfs_service_runtime *runtime = context;
+    micros_endpoint_t stale_ep = MICROS_ENDPOINT_NONE;
+    bool is_fault;
 
     if (val_out != NULL) {
         *val_out = 0U;
     }
-    if (runtime == NULL || req == NULL || runtime->endpoints.net == 0U) {
+    if (
+        runtime == NULL
+        || req == NULL
+        || (runtime->endpoints.net == 0U && vfs_state.net_endpoint == 0U)
+    ) {
         return MICROS_VFS_RESULT_NOT_SUPPORTED;
     }
-    if (
-        micros_runtime_grant_create(
-            runtime->endpoints.net,
+    is_fault = (req->cmd == MICROS_NET_CFG_INJECT_FAULT);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        micros_endpoint_t net_ep = resolve_net_endpoint(
+            runtime, is_fault || attempt > 0, stale_ep
+        );
+        micros_grant_t grant = MICROS_GRANT_NONE;
+        struct micros_ipc_message msg;
+        micros_runtime_result_t gres;
+        micros_runtime_result_t call_res;
+        bool ok;
+
+        if (net_ep == 0U || net_ep == MICROS_ENDPOINT_NONE) {
+            return MICROS_VFS_RESULT_NOT_SUPPORTED;
+        }
+        sync_vfs_net_endpoint(runtime, net_ep);
+        gres = micros_runtime_grant_create(
+            net_ep,
             (uintptr_t)req,
             sizeof(*req),
             MICROS_GRANT_PERMISSION_READ,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
-    ) {
-        return MICROS_VFS_RESULT_GRANT;
-    }
-    runtime_clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_NET_MESSAGE_CONFIG;
-    cp_write_u32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
-    cp_write_u32_le(&msg.payload[4], grant);
-    cp_write_u32_le(&msg.payload[8], (uint32_t)sizeof(*req));
+        );
+        if (endpoint_err_is_stale(gres)) {
+            stale_ep = net_ep;
+            continue;
+        }
+        if (gres != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE) {
+            return MICROS_VFS_RESULT_GRANT;
+        }
+        runtime_clear_bytes(&msg, sizeof(msg));
+        msg.type = MICROS_NET_MESSAGE_CONFIG;
+        cp_write_u32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+        cp_write_u32_le(&msg.payload[4], grant);
+        cp_write_u32_le(&msg.payload[8], (uint32_t)sizeof(*req));
 
-    bool ok = micros_runtime_call(runtime->endpoints.net, &msg) == MICROS_SYSCALL_ABI_OK
-        && msg.source == runtime->endpoints.net
-        && msg.type == MICROS_NET_MESSAGE_RESULT
-        && msg.reply_token == 0U
-        && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION;
-    (void)micros_runtime_grant_revoke(grant);
-    if (!ok) {
-        return MICROS_VFS_RESULT_IO;
+        call_res = micros_runtime_call(net_ep, &msg);
+        (void)micros_runtime_grant_revoke(grant);
+        if (endpoint_err_is_stale(call_res)) {
+            if (is_fault) {
+                micros_endpoint_t new_ep = resolve_net_endpoint(runtime, true, net_ep);
+
+                if (new_ep != 0U && new_ep != MICROS_ENDPOINT_NONE && new_ep != net_ep) {
+                    sync_vfs_net_endpoint(runtime, new_ep);
+                } else {
+                    (void)micros_vfs_reset_net_sockets(&vfs_state, runtime->io);
+                }
+                return MICROS_VFS_RESULT_OK;
+            }
+            stale_ep = net_ep;
+            continue;
+        }
+        ok = call_res == MICROS_SYSCALL_ABI_OK
+            && msg.source == net_ep
+            && msg.type == MICROS_NET_MESSAGE_RESULT
+            && msg.reply_token == 0U
+            && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION;
+        if (!ok) {
+            return MICROS_VFS_RESULT_IO;
+        }
+        if (val_out != NULL) {
+            *val_out = cp_read_u32_le(&msg.payload[8]);
+        }
+        return (enum micros_vfs_result)(int32_t)cp_read_u32_le(&msg.payload[4]);
     }
-    if (val_out != NULL) {
-        *val_out = cp_read_u32_le(&msg.payload[8]);
-    }
-    return (enum micros_vfs_result)(int32_t)cp_read_u32_le(&msg.payload[4]);
+    return MICROS_VFS_RESULT_IO;
 }
 
 static bool sched_err_is_stale(micros_runtime_result_t r)
 {
-    return r == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || r == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING;
+    return endpoint_err_is_stale(r);
 }
 
 static micros_endpoint_t resolve_sched_endpoint(
     struct vfs_service_runtime *runtime,
-    bool force_refresh
+    bool force_refresh,
+    micros_endpoint_t stale_ep
 )
 {
-    uint64_t val = 0U;
-
     if (runtime == NULL || runtime->endpoints.ds == 0U) {
         return MICROS_ENDPOINT_NONE;
     }
@@ -930,20 +1237,13 @@ static micros_endpoint_t resolve_sched_endpoint(
         !force_refresh
         && runtime->sched_endpoint != 0U
         && runtime->sched_endpoint != MICROS_ENDPOINT_NONE
+        && runtime->sched_endpoint != stale_ep
     ) {
         return runtime->sched_endpoint;
     }
-    runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
-    if (
-        cp_ds_retrieve_scalar(
-            runtime->endpoints.ds, "service.sched", 13U, MICROS_DS_TYPE_ENDPOINT,
-            &val, NULL
-        )
-        && val != 0U
-        && val <= UINT32_MAX
-    ) {
-        runtime->sched_endpoint = (micros_endpoint_t)val;
-    }
+    runtime->sched_endpoint = resolve_core_endpoint_via_ds_rs(
+        runtime, "service.sched", 13U, "sched", 5U, stale_ep
+    );
     return runtime->sched_endpoint;
 }
 
@@ -954,11 +1254,13 @@ static bool query_perf_snapshot(
 {
     struct vfs_service_runtime *runtime = context;
 
+    micros_endpoint_t stale_ep = MICROS_ENDPOINT_NONE;
+
     if (runtime == NULL || out == NULL) {
         return false;
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
-        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0);
+        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0, stale_ep);
         micros_grant_t grant = MICROS_GRANT_NONE;
         struct micros_ipc_message msg;
         micros_runtime_result_t call_res;
@@ -974,6 +1276,7 @@ static bool query_perf_snapshot(
 
         if (sched_err_is_stale(gres)) {
             runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            stale_ep = sched;
             continue;
         }
         if (gres != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE) {
@@ -989,6 +1292,7 @@ static bool query_perf_snapshot(
         (void)micros_runtime_grant_revoke(grant);
         if (sched_err_is_stale(call_res)) {
             runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            stale_ep = sched;
             continue;
         }
         return call_res == MICROS_SYSCALL_ABI_OK
@@ -1011,11 +1315,13 @@ static bool query_lockstat(
 {
     struct vfs_service_runtime *runtime = context;
 
+    micros_endpoint_t stale_ep = MICROS_ENDPOINT_NONE;
+
     if (runtime == NULL || out == NULL) {
         return false;
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
-        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0);
+        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0, stale_ep);
         struct micros_ipc_message msg;
         micros_grant_t grant = MICROS_GRANT_NONE;
         micros_runtime_result_t call_res;
@@ -1030,6 +1336,7 @@ static bool query_lockstat(
 
         if (sched_err_is_stale(gres)) {
             runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            stale_ep = sched;
             continue;
         }
         if (gres != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE) {
@@ -1045,6 +1352,7 @@ static bool query_lockstat(
         (void)micros_runtime_grant_revoke(grant);
         if (sched_err_is_stale(call_res)) {
             runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            stale_ep = sched;
             continue;
         }
         return call_res == MICROS_SYSCALL_ABI_OK
@@ -1066,12 +1374,17 @@ static enum micros_vfs_result perf_control(
 )
 {
     struct vfs_service_runtime *runtime = context;
+    micros_endpoint_t stale_ep = MICROS_ENDPOINT_NONE;
+    bool is_fault;
 
     if (runtime == NULL || req == NULL) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
+    is_fault = (req->op == MICROS_PERF_CTL_INJECT_FAULT);
     for (int attempt = 0; attempt < 2; ++attempt) {
-        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0);
+        micros_endpoint_t sched = resolve_sched_endpoint(
+            runtime, is_fault || attempt > 0, stale_ep
+        );
         struct micros_ipc_message msg;
         micros_runtime_result_t call_res;
 
@@ -1088,6 +1401,11 @@ static enum micros_vfs_result perf_control(
         call_res = micros_runtime_call(sched, &msg);
         if (sched_err_is_stale(call_res)) {
             runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            if (is_fault) {
+                (void)resolve_sched_endpoint(runtime, true, sched);
+                return MICROS_VFS_RESULT_OK;
+            }
+            stale_ep = sched;
             continue;
         }
         if (
@@ -1121,6 +1439,8 @@ static bool drain_perf_samples(
 {
     struct vfs_service_runtime *runtime = context;
 
+    micros_endpoint_t stale_ep = MICROS_ENDPOINT_NONE;
+
     if (
         runtime == NULL
         || out == NULL
@@ -1130,7 +1450,7 @@ static bool drain_perf_samples(
         return false;
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
-        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0);
+        micros_endpoint_t sched = resolve_sched_endpoint(runtime, attempt > 0, stale_ep);
         micros_grant_t grant = MICROS_GRANT_NONE;
         struct micros_ipc_message msg;
         micros_runtime_result_t call_res;
@@ -1146,6 +1466,7 @@ static bool drain_perf_samples(
 
         if (sched_err_is_stale(gres)) {
             runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            stale_ep = sched;
             continue;
         }
         if (gres != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE) {
@@ -1161,6 +1482,7 @@ static bool drain_perf_samples(
         (void)micros_runtime_grant_revoke(grant);
         if (sched_err_is_stale(call_res)) {
             runtime->sched_endpoint = MICROS_ENDPOINT_NONE;
+            stale_ep = sched;
             continue;
         }
         return call_res == MICROS_SYSCALL_ABI_OK
@@ -1390,6 +1712,7 @@ void micros_service_main(void)
         .vm_authorize_shared = vm_authorize_shared,
         .vm_populate_shared = vm_populate_shared,
         .net_call = net_call,
+        .net_refresh_endpoint = net_refresh_endpoint,
         .query_control_plane = query_control_plane,
         .query_net_info = query_net_info,
         .query_net_routes = query_net_routes,
@@ -1426,6 +1749,7 @@ void micros_service_main(void)
 
     runtime_clear_bytes(&runtime, sizeof(runtime));
     runtime.sched_endpoint = MICROS_ENDPOINT_NONE;
+    runtime.io = &io;
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
     configuration_is_valid =
@@ -1469,6 +1793,7 @@ void micros_service_main(void)
         __builtin_trap();
     }
     vfs_state.net_endpoint = runtime.endpoints.net;
+    vfs_state.rs_endpoint = runtime.endpoints.rs;
 #ifdef MICROS_VFS_MFS_ROOT
     runtime.mfs = (struct micros_vfs_mfs){
         .io = &io,

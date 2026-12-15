@@ -57,6 +57,7 @@ static enum micros_syscall_return dispatch_command(
     case MICROS_PM_CONTROL_EXIT_DETACH:
     case MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS:
     case MICROS_PM_CONTROL_FAULT_DEQUEUE:
+    case MICROS_PM_CONTROL_SERVICE_REINCARNATE:
         return micros_pm_control_syscall_handle_exit(runtime, request);
     case MICROS_PM_CONTROL_EXEC_BEGIN:
     case MICROS_PM_CONTROL_EXEC_FINISH:

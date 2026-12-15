@@ -830,3 +830,76 @@ bool frame_ownership_test_post_handoff_vm_ownership_preflight_is_atomic(
         && rebind_vm_process_frames(context, &fixture)
     );
 }
+
+bool frame_ownership_test_rotates_process_generation_preserving_counts(
+    struct frame_ownership_test_context *context
+)
+{
+    struct vm_atomic_fixture fixture;
+    struct micros_frame_vm_freeze_plan freeze;
+    struct micros_process_handle proc = {.slot = 7, .generation = 1};
+    struct micros_process_handle rotated = {.slot = 7, .generation = 2};
+    uint64_t owned_before;
+    uint64_t free_before;
+    uint64_t pt_before;
+    uint64_t wired_before;
+    uint64_t count = 0;
+
+    if (!initialize_vm_atomic_fixture(context, &fixture)) {
+        return false;
+    }
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_vm_freeze_preflight(
+            &context->ownership,
+            proc,
+            fixture.data_frames,
+            sizeof(fixture.data_frames) / sizeof(fixture.data_frames[0]),
+            fixture.table_frames,
+            &freeze
+        )
+    );
+    micros_frame_ownership_vm_freeze_commit_prevalidated(&context->ownership, &freeze);
+
+    owned_before = context->ownership.owned_frame_count;
+    free_before = context->allocator.free_frame_count;
+    pt_before = context->ownership.owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE];
+    wired_before = context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+
+    /* Non-increasing generation and wrong generation must be rejected without mutation. */
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT,
+        micros_frame_ownership_rotate_process_generation(&context->ownership, proc, 1U)
+    );
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
+        micros_frame_ownership_rotate_process_generation(&context->ownership, rotated, 3U)
+    );
+
+    /* Valid generation rotation updates all table + wired frames in place with zero count drift. */
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_rotate_process_generation(&context->ownership, proc, 2U)
+    );
+    EXPECT_TRUE(
+        context->ownership.owned_frame_count == owned_before
+        && context->allocator.free_frame_count == free_before
+        && context->ownership.owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE] == pt_before
+        && context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_WIRED] == wired_before
+        && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
+    );
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_count_process(&context->ownership, proc, &count)
+    );
+    EXPECT_TRUE(count == 0U);
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_count_process(&context->ownership, rotated, &count)
+    );
+    EXPECT_TRUE(
+        count == (sizeof(fixture.data_frames) / sizeof(fixture.data_frames[0]))
+            + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+    );
+    return true;
+}

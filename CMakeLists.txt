@@ -1503,6 +1503,7 @@ set(
     kernel/boot/bootstrap_preparation_image.c
     kernel/boot/bootstrap_preparation_rollback.c
     kernel/boot/bootstrap_runtime_validation.c
+    kernel/boot/bootstrap_reincarnate.c
     kernel/boot/bootstrap_diagnostics.c
 )
 
@@ -3986,6 +3987,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_net_test
         lib/runtime/memory.c
         ${MICROS_VFS_PORTABLE_SOURCES}
+        servers/vfs/vfs_service_core.c
         ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_VFS_TEST_FIXTURE_SOURCES}
         tests/host/vfs_core_test_fixture.c

@@ -271,6 +271,7 @@ enum micros_pm_control_command {
     MICROS_PM_CONTROL_TRACE_SYSCALL = 27,
     MICROS_PM_CONTROL_SET_AFFINITY = 28,
     MICROS_PM_CONTROL_GET_AFFINITY = 29,
+    MICROS_PM_CONTROL_SERVICE_REINCARNATE = 30,
 };
 
 struct micros_pm_process_handle {
@@ -309,6 +310,24 @@ struct micros_pm_fault_exit_info {
     uint32_t cause;
     uint64_t reserved[2];
 };
+
+enum {
+    MICROS_PM_REINCARNATE_RESULT_VERSION = 1,
+    MICROS_PM_REINCARNATE_RESULT_SIZE = 32,
+};
+
+struct micros_pm_reincarnate_result {
+    uint32_t version;
+    uint32_t size;
+    uint32_t endpoint;
+    uint32_t reserved0;
+    uint64_t reserved1[2];
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_reincarnate_result) == MICROS_PM_REINCARNATE_RESULT_SIZE,
+    "PM reincarnate result ABI must be 32 bytes"
+);
 
 struct micros_pm_clock_info {
     uint32_t version;

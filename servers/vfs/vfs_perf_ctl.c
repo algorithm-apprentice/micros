@@ -183,6 +183,13 @@ bool vfs_perf_ctl_parse(
         req_out->op = MICROS_PERF_CTL_RESET;
         return true;
     }
+    if (perf_tok_eq(tok, tlen, "crash")) {
+        if (perf_tok_next(buf, len, &pos, &tok, &tlen)) {
+            return false;
+        }
+        req_out->op = MICROS_PERF_CTL_INJECT_FAULT;
+        return true;
+    }
     if (!perf_tok_eq(tok, tlen, "start")) {
         return false;
     }

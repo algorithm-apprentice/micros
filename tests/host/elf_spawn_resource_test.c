@@ -423,5 +423,61 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
     current->services.uart.output_tail = 7;
     CHECK(micros_elf_spawn_same_kernel_resources(&baseline->kernel, &current->kernel));
     CHECK(micros_elf_spawn_same_service_resources(&baseline->services, &current->services));
+
+    /* ADR-0254: generation rotation on reincarnated NET/SCHED services is accepted strictly
+     * when process, thread, endpoint, frame-ownership, and VFS net_endpoint stay consistent;
+     * generation regression or rotation on non-reincarnatable profiles is rejected. */
+    reset_resources();
+    {
+        struct micros_elf_spawn_resources *base = &resource_context.baseline;
+        struct micros_elf_spawn_resources *cur = &resource_context.current;
+
+        base->kernel.objects.processes[7].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+        base->kernel.objects.processes[7].generation = 1;
+        base->kernel.objects.processes[7].primary_endpoint =
+            (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
+        base->kernel.objects.processes[7].privilege_profile = MICROS_PRIVILEGE_PROFILE_NET;
+        base->kernel.objects.processes[7].sole_thread = (struct micros_thread_handle){7, 1};
+        base->kernel.objects.threads[7].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+        base->kernel.objects.threads[7].generation = 1;
+        base->kernel.objects.threads[7].owner = (struct micros_process_handle){7, 1};
+        base->kernel.endpoints.endpoints[7].state = MICROS_ENDPOINT_STATE_ACTIVE;
+        base->kernel.endpoints.endpoints[7].owner = (struct micros_process_handle){7, 1};
+        base->kernel.endpoints.endpoints[7].value =
+            (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
+        base->kernel.endpoints.endpoints[7].receiver_head = (struct micros_thread_handle){7, 1};
+        base->kernel.endpoints.endpoints[7].receiver_tail = (struct micros_thread_handle){7, 1};
+        base->kernel.ownership.owners[2] = (struct micros_frame_owner){
+            .generation = 1, .slot = 7, .kind = MICROS_FRAME_OWNER_PROCESS_USER, .reserved = 0
+        };
+        base->services.vfs.net_endpoint = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
+        *cur = *base;
+
+        cur->kernel.objects.processes[7].generation = 3;
+        cur->kernel.objects.processes[7].primary_endpoint =
+            (UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
+        cur->kernel.objects.processes[7].sole_thread.generation = 3;
+        cur->kernel.objects.threads[7].generation = 3;
+        cur->kernel.objects.threads[7].owner.generation = 3;
+        cur->kernel.endpoints.endpoints[7].owner.generation = 3;
+        cur->kernel.endpoints.endpoints[7].value =
+            (UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
+        cur->kernel.endpoints.endpoints[7].receiver_head.generation = 3;
+        cur->kernel.endpoints.endpoints[7].receiver_tail.generation = 3;
+        cur->kernel.ownership.owners[2].generation = 3;
+        cur->services.vfs.net_endpoint = (UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
+        CHECK(micros_elf_spawn_same_kernel_resources(&base->kernel, &cur->kernel));
+        CHECK(micros_elf_spawn_same_service_resources(&base->services, &cur->services));
+        /* Generation regression (cur -> base) must be rejected. */
+        CHECK(!micros_elf_spawn_same_kernel_resources(&cur->kernel, &base->kernel));
+        CHECK(!micros_elf_spawn_same_service_resources(&cur->services, &base->services));
+        /* Stale frame owner generation mismatch must be rejected. */
+        cur->kernel.ownership.owners[2].generation = 2;
+        CHECK(!micros_elf_spawn_same_kernel_resources(&base->kernel, &cur->kernel));
+        cur->kernel.ownership.owners[2].generation = 3;
+        /* Rotation on a non-reincarnatable process (slot 6 APPLICATION) must be rejected. */
+        cur->kernel.objects.processes[6].generation = 2;
+        CHECK(!micros_elf_spawn_same_kernel_resources(&base->kernel, &cur->kernel));
+    }
     return true;
 }

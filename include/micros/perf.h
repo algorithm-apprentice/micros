@@ -33,6 +33,7 @@ enum micros_perf_control_op {
     MICROS_PERF_CTL_START = 1,
     MICROS_PERF_CTL_STOP = 2,
     MICROS_PERF_CTL_RESET = 3,
+    MICROS_PERF_CTL_INJECT_FAULT = 4,
 };
 
 struct micros_perf_hart_info {

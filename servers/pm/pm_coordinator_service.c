@@ -763,6 +763,10 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
     if (request->flags == MICROS_PM_SERVICE_OP_DOWN) {
         int32_t rs_res = 0;
 
+        if (slot->is_core_service) {
+            return svc_reply(request->reply_token, MICROS_PM_RESULT_ACCESS, NULL, response);
+        }
+
         if (coordinator->bindings.rs != 0U && slot->last_rs_state != MICROS_RS_STATE_STOPPED) {
             (void)svc_rs_down(coordinator, backend, backend_context, slot, &rs_res);
         }
@@ -814,8 +818,36 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
         || coordinator->shutdown_phase != MICROS_PM_SHUTDOWN_PHASE_IDLE
         || !slot->active
         || slot->stopping
-        || slot->current_pid == 0U
     ) {
+        return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, NULL, response);
+    }
+    if (slot->is_core_service) {
+        enum micros_pm_coordinator_error err;
+        uint32_t prev_inst = slot->last_instance_id;
+
+        if (
+            slot->last_endpoint == 0U
+            || backend->reincarnate_core_service == NULL
+            || slot->last_restart_count >= slot->max_restarts
+        ) {
+            return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, slot, response);
+        }
+        slot->pending_crash_reason = MICROS_RS_CRASH_MANUAL;
+        slot->pending_reincarnate = true;
+        coordinator->pending_reincarnate = true;
+        err = pm_service_drain_pending_restarts(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        return svc_reply(
+            request->reply_token,
+            (slot->active && slot->last_instance_id > prev_inst)
+                ? MICROS_PM_RESULT_OK : MICROS_PM_RESULT_STATE,
+            slot,
+            response
+        );
+    }
+    if (slot->current_pid == 0U) {
         return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, NULL, response);
     }
     {
@@ -892,6 +924,113 @@ enum micros_pm_coordinator_error micros_pm_coordinator_service_request(
         return svc_handle_up(coordinator, backend, backend_context, &request, response);
     }
     return svc_handle_label_op(coordinator, backend, backend_context, &request, response);
+}
+
+static enum micros_pm_coordinator_error svc_register_one_core(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const char *label,
+    size_t label_len,
+    micros_endpoint_t endpoint
+)
+{
+    struct micros_pm_supervised_service *slot;
+    struct micros_ipc_message rs_reply;
+    int32_t rs_res = 0;
+
+    if (endpoint == 0U || endpoint == MICROS_ENDPOINT_NONE) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    if (svc_find_by_label(coordinator, label, label_len) != NULL) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    slot = svc_find_free_slot(coordinator);
+    if (slot == NULL) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    pm_common_zero_bytes(slot, sizeof(*slot));
+    slot->in_use = true;
+    slot->active = true;
+    slot->is_core_service = true;
+    slot->state_policy = MICROS_RS_POLICY_DISCARD;
+    slot->max_restarts = 4U;
+    slot->label_length = (uint8_t)label_len;
+    for (size_t i = 0U; i < label_len; ++i) {
+        slot->label[i] = label[i];
+    }
+    if (
+        !svc_rs_up(
+            coordinator, backend, backend_context, slot, endpoint, &rs_reply, &rs_res
+        )
+        || rs_res != MICROS_RS_RESULT_OK
+    ) {
+        pm_common_zero_bytes(slot, sizeof(*slot));
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    slot->last_endpoint = endpoint;
+    slot->last_rs_state = rs_reply.payload[12];
+    slot->last_restart_count = rs_reply.payload[14];
+    slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
+    return MICROS_PM_COORDINATOR_OK;
+}
+
+enum micros_pm_coordinator_error micros_pm_coordinator_register_core_services(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+)
+{
+    enum micros_pm_coordinator_error err;
+
+    if (coordinator == NULL || backend == NULL) {
+        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+    }
+    if (pm_coordinator_validate_instance(coordinator) != MICROS_PM_COORDINATOR_OK) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    if (coordinator->bindings.rs == 0U) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    err = svc_register_one_core(
+        coordinator, backend, backend_context, "net", 3U, coordinator->bindings.net
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    return svc_register_one_core(
+        coordinator, backend, backend_context, "sched", 5U, coordinator->bindings.sched
+    );
+}
+
+bool pm_service_on_core_fault(
+    struct micros_pm_coordinator *coordinator,
+    micros_endpoint_t faulted_endpoint
+)
+{
+    if (coordinator == NULL || faulted_endpoint == 0U) {
+        return false;
+    }
+    for (size_t i = 0U; i < MICROS_PM_SUPERVISED_CAPACITY; ++i) {
+        struct micros_pm_supervised_service *s = &coordinator->supervised[i];
+
+        if (s->in_use && s->is_core_service && s->last_endpoint == faulted_endpoint) {
+            if (
+                s->active
+                && !s->stopping
+                && coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_IDLE
+                && coordinator->bindings.rs != 0U
+            ) {
+                if (s->pending_crash_reason == 0U) {
+                    s->pending_crash_reason = MICROS_RS_CRASH_FAULT;
+                }
+                s->pending_reincarnate = true;
+                coordinator->pending_reincarnate = true;
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 void pm_service_on_process_exit(
@@ -1013,7 +1152,84 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                 continue;
             }
 
-            /* Phase 1: Report dead incarnation to RS (purges DS/SCHED, enforces max_restarts). */
+            if (slot->is_core_service) {
+                if (slot->last_restart_count >= slot->max_restarts) {
+                    /* Restart budget exhausted: report terminal crash so RS purges DS and marks FAILED. */
+                    if (
+                        svc_rs_crash_report(
+                            coordinator, backend, backend_context, slot,
+                            reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
+                        )
+                        && rs_res == MICROS_RS_RESULT_OK
+                    ) {
+                        slot->last_rs_state = rs_reply.payload[12];
+                        slot->last_restart_count = rs_reply.payload[14];
+                        slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
+                    } else {
+                        slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                    }
+                    slot->active = false;
+                    continue;
+                }
+                /* Reincarnate FIRST so exited_endpoint is guaranteed closed before RS runs
+                 * DS_PURGE_OWNER(exited_endpoint) + DS_PUBLISH(new_ep) in one atomic CRASH_REPORT. */
+                struct micros_pm_reincarnate_result reinc;
+                micros_runtime_result_t rstat = MICROS_SYSCALL_ABI_STATE;
+                micros_endpoint_t new_ep = MICROS_ENDPOINT_NONE;
+
+                pm_common_zero_bytes(&reinc, sizeof(reinc));
+                if (backend->reincarnate_core_service != NULL) {
+                    for (unsigned retry = 0U; retry < 8U; ++retry) {
+                        rstat = backend->reincarnate_core_service(
+                            backend_context, exited_endpoint, &reinc
+                        );
+                        if (rstat != MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+                            break;
+                        }
+                    }
+                }
+                if (
+                    rstat != MICROS_SYSCALL_ABI_OK
+                    || reinc.version != MICROS_PM_REINCARNATE_RESULT_VERSION
+                    || reinc.size != MICROS_PM_REINCARNATE_RESULT_SIZE
+                    || reinc.endpoint == MICROS_ENDPOINT_NONE
+                    || reinc.endpoint == exited_endpoint
+                ) {
+                    if (reason == MICROS_RS_CRASH_MANUAL) {
+                        /* Old core service stayed live; preserve slot so RS is not left inconsistent. */
+                        slot->last_endpoint = exited_endpoint;
+                    } else {
+                        int32_t down_res = 0;
+                        bool down_ok = svc_rs_down(
+                            coordinator, backend, backend_context, slot, &down_res
+                        );
+
+                        slot->active = false;
+                        slot->last_rs_state = (down_ok && down_res == MICROS_RS_RESULT_OK)
+                            ? MICROS_RS_STATE_STOPPED : MICROS_RS_STATE_FAILED;
+                    }
+                    continue;
+                }
+                new_ep = reinc.endpoint;
+                if (
+                    !svc_rs_crash_report(
+                        coordinator, backend, backend_context, slot,
+                        reason, exited_endpoint, new_ep, &rs_reply, &rs_res
+                    )
+                    || rs_res != MICROS_RS_RESULT_OK
+                ) {
+                    slot->active = false;
+                    slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                    continue;
+                }
+                slot->last_endpoint = new_ep;
+                slot->last_rs_state = rs_reply.payload[12];
+                slot->last_restart_count = rs_reply.payload[14];
+                slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
+                continue;
+            }
+
+            /* Phase 1: Report dead dynamic incarnation to RS (purges DS/SCHED, enforces max_restarts). */
             if (
                 !svc_rs_crash_report(
                     coordinator, backend, backend_context, slot,
@@ -1035,7 +1251,7 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                 continue;
             }
 
-            /* Phase 2: Spawn fresh incarnation and bind rotated endpoint into RS. */
+            /* Phase 2: Spawn fresh dynamic incarnation and bind rotated endpoint into RS. */
             {
                 struct micros_pm_process_handle new_child;
                 uint64_t new_pid = 0U;

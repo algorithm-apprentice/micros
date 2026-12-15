@@ -2303,17 +2303,73 @@ enum micros_vfs_service_error micros_vfs_service_handle_message(
         return publish_control_result(&control_result, action);
     }
     if (message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
-        if (state->net_endpoint != 0U && message->source == state->net_endpoint) {
+        uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+
+        if (
+            state->net_endpoint != 0U
+            && endpoint_is_canonical(message->source)
+            && (message->source & slot_mask) == (state->net_endpoint & slot_mask)
+        ) {
             uint64_t events = read_u64_le(&message->payload[0]);
+            uint32_t src_gen = message->source >> MICROS_ENDPOINT_SLOT_BITS;
+            uint32_t cur_gen = state->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS;
 
             if (
                 message->reply_token != 0
                 || events == 0
                 || (events & ~MICROS_VFS_NET_EVENT_READY) != 0
                 || !bytes_are_zero(&message->payload[8], 40)
-                || micros_vfs_handle_net_notification(state, io) != MICROS_VFS_CORE_OK
             ) {
                 return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+            }
+            if (src_gen < cur_gen) {
+                return MICROS_VFS_SERVICE_OK;
+            }
+            if (src_gen > cur_gen) {
+                if (
+                    micros_vfs_handle_net_endpoint_rotated(
+                        state, message->source, io
+                    ) != MICROS_VFS_CORE_OK
+                ) {
+                    return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+                }
+            }
+            if (micros_vfs_handle_net_notification(state, io) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+            }
+            return MICROS_VFS_SERVICE_OK;
+        }
+        if (state->rs_endpoint != 0U && message->source == state->rs_endpoint) {
+            uint64_t events = read_u64_le(&message->payload[0]);
+
+            if (
+                message->reply_token != 0
+                || events == 0
+                || !bytes_are_zero(&message->payload[8], 40)
+            ) {
+                return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+            }
+            if (
+                (events & MICROS_RS_EVENT_RESTART) != 0U
+                && state->net_endpoint != 0U
+                && io->net_refresh_endpoint != NULL
+            ) {
+                micros_endpoint_t refreshed = io->net_refresh_endpoint(io->context, false);
+
+                if (
+                    endpoint_is_canonical(refreshed)
+                    && (refreshed & slot_mask) == (state->net_endpoint & slot_mask)
+                    && (refreshed >> MICROS_ENDPOINT_SLOT_BITS)
+                        > (state->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+                ) {
+                    if (
+                        micros_vfs_handle_net_endpoint_rotated(
+                            state, refreshed, io
+                        ) != MICROS_VFS_CORE_OK
+                    ) {
+                        return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+                    }
+                }
             }
             return MICROS_VFS_SERVICE_OK;
         }

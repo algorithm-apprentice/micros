@@ -194,6 +194,7 @@ enum micros_vfs_client_result {
 enum micros_vfs_backend_grant_result {
     MICROS_VFS_BACKEND_GRANT_OK = 0,
     MICROS_VFS_BACKEND_GRANT_CAPACITY,
+    MICROS_VFS_BACKEND_GRANT_DEAD_ENDPOINT,
     MICROS_VFS_BACKEND_GRANT_INVARIANT,
 };
 
@@ -731,7 +732,8 @@ struct micros_vfs_socket {
     uint8_t broadcast;
     uint8_t linger_onoff;
     uint8_t net_ns;
-    uint8_t reserved_flags[3];
+    uint8_t net_reset;
+    uint8_t reserved_flags[2];
     uint32_t linger_sec;
     int32_t so_error;
     uint32_t sndbuf;
@@ -863,6 +865,7 @@ struct micros_vfs_state {
     micros_endpoint_t ramfs_endpoint; /* Selected root filesystem endpoint. */
     micros_endpoint_t tty_endpoint;
     micros_endpoint_t net_endpoint; /* Optional isolated NET server endpoint (0 if absent). */
+    micros_endpoint_t rs_endpoint; /* Optional RS endpoint for supervision notifications (0 if absent). */
     bool mfs_root;
     bool console_tostop;
     uint8_t poll_waiter_count;
@@ -1146,6 +1149,7 @@ struct micros_vfs_io {
         uint64_t file_page_index, int32_t *vm_result
     );
     bool (*net_call)(void *context, struct micros_ipc_message *message);
+    micros_endpoint_t (*net_refresh_endpoint)(void *context, bool force_refresh);
     bool (*query_control_plane)(
         void *context, struct micros_vfs_control_plane_status *out
     );
@@ -1274,6 +1278,17 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
 
 enum micros_vfs_core_error micros_vfs_handle_net_notification(
     struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+
+enum micros_vfs_core_error micros_vfs_reset_net_sockets(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+
+enum micros_vfs_core_error micros_vfs_handle_net_endpoint_rotated(
+    struct micros_vfs_state *state,
+    micros_endpoint_t new_endpoint,
     const struct micros_vfs_io *io
 );
 

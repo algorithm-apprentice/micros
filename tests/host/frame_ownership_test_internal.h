@@ -138,4 +138,8 @@ bool frame_ownership_test_post_handoff_vm_ownership_preflight_is_atomic(
     struct frame_ownership_test_context *context
 );
 
+bool frame_ownership_test_rotates_process_generation_preserving_counts(
+    struct frame_ownership_test_context *context
+);
+
 #endif

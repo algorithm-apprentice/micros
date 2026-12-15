@@ -6,6 +6,10 @@
 
 #include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/boot/bootstrap_image.h"
+#include "micros/syscall_abi.h"
+
+struct micros_grant_registry;
+struct micros_vm_handoff_state;
 
 struct micros_bootstrap_scheduler_policy {
     uint32_t service_id;
@@ -69,5 +73,34 @@ void micros_bootstrap_runtime_record_failure(
 );
 
 void micros_bootstrap_runtime_check_deadline(uint64_t now);
+
+bool micros_bootstrap_runtime_teardown_faulted_core_service(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_grant_registry *grants,
+    const struct micros_hart *current_hart,
+    struct micros_process_handle proc_handle,
+    struct micros_thread_handle thread_handle,
+    micros_endpoint_t old_endpoint,
+    uint8_t profile_id
+);
+
+void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_grant_registry *grants,
+    const struct micros_hart *current_hart,
+    micros_endpoint_t old_endpoint
+);
+
+enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_grant_registry *grants,
+    struct micros_vm_handoff_state *vm,
+    struct micros_hart *current_hart,
+    micros_endpoint_t old_endpoint,
+    micros_endpoint_t *new_endpoint_out
+);
 
 #endif

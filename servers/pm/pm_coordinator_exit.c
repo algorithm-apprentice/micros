@@ -352,6 +352,9 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
+    if (pm_service_on_core_fault(coordinator, endpoint)) {
+        return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
+    }
     pm_common_zero_bytes(&exit, sizeof(exit));
     model_error = micros_pm_find_running_by_endpoint(
         coordinator->table, endpoint, &exit.process, &pid

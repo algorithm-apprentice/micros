@@ -155,4 +155,9 @@ micros_runtime_result_t micros_pm_control_get_affinity(
     uint32_t endpoint
 );
 
+micros_runtime_result_t micros_pm_control_service_reincarnate(
+    uint32_t endpoint,
+    struct micros_pm_reincarnate_result *result
+);
+
 #endif

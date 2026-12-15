@@ -552,6 +552,11 @@ bool micros_vm_handoff_pop_pm_fault_exit(
     struct micros_pm_fault_exit_info *info
 );
 
+void micros_vm_handoff_remove_pm_fault_slot(
+    struct micros_vm_handoff_state *state,
+    uint16_t target_slot
+);
+
 enum micros_vm_self_fault_action micros_vm_self_fault_classify(
     enum micros_bootstrap_phase bootstrap_phase,
     enum micros_bootstrap_service_state service_state

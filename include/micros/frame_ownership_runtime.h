@@ -234,4 +234,10 @@ void micros_frame_ownership_runtime_shared_rw_attach_commit(
     uint64_t index
 );
 
+enum micros_frame_ownership_error
+micros_frame_ownership_runtime_rotate_process_generation(
+    struct micros_process_handle old_process,
+    uint32_t new_generation
+);
+
 #endif

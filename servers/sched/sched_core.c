@@ -721,7 +721,7 @@ static void handle_perf_control(
     period_ticks = read_u32_le(&request->payload[8]);
     flags = read_u32_le(&request->payload[12]);
     target_endpoint = (micros_endpoint_t)read_u32_le(&request->payload[16]);
-    if (op < MICROS_PERF_CTL_START || op > MICROS_PERF_CTL_RESET) {
+    if (op < MICROS_PERF_CTL_START || op > MICROS_PERF_CTL_INJECT_FAULT) {
         format_reply(response, MICROS_SCHED_MESSAGE_PERF_CONTROL, MICROS_SCHED_RESULT_MALFORMED, NULL);
         return;
     }

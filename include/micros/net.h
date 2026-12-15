@@ -466,6 +466,7 @@ enum micros_net_config_cmd {
     MICROS_NET_CFG_NAT_DNAT_ADD = 25,
     MICROS_NET_CFG_NAT_DNAT_DEL = 26,
     MICROS_NET_CFG_NAT_FLUSH = 27,
+    MICROS_NET_CFG_INJECT_FAULT = 28,
 };
 
 /* Flags for MICROS_NET_CFG_VETH_SET */

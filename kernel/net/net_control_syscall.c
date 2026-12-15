@@ -62,6 +62,15 @@ static const struct micros_virtio_mmio_ops k_riscv_virtio_net_ops = {
 
 void micros_net_control_runtime_reset(void)
 {
+    if (net_control_state.device.initialized && net_control_state.device.mmio_base != 0U) {
+        riscv_net_mmio_write32(
+            NULL,
+            net_control_state.device.mmio_base,
+            MICROS_VIRTIO_MMIO_REG_STATUS,
+            0U
+        );
+        riscv_net_fence(NULL);
+    }
     micros_net_control_reset(&net_control_state);
 }
 

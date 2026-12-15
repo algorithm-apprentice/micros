@@ -341,6 +341,79 @@ static bool rs_backend_ds_publish_scalar(
     return ok;
 }
 
+static bool rs_key_is_service_sched(const char *key, size_t key_len)
+{
+    static const char k_sched[] = "service.sched";
+
+    if (key_len != sizeof(k_sched) - 1U) {
+        return false;
+    }
+    for (size_t i = 0U; i < key_len; ++i) {
+        if (key[i] != k_sched[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool rs_backend_ds_retrieve_sched(struct rs_service_env *env)
+{
+    static const char k_sched[] = "service.sched";
+    const size_t key_len = sizeof(k_sched) - 1U;
+    micros_grant_t key_grant = MICROS_GRANT_NONE;
+    struct micros_ipc_message message;
+    bool ok;
+
+    if (env == NULL || env->ds_endpoint == MICROS_ENDPOINT_NONE) {
+        return false;
+    }
+    rs_svc_clear_bytes(rs_ds_key_buffer, sizeof(rs_ds_key_buffer));
+    for (size_t i = 0U; i < key_len; ++i) {
+        rs_ds_key_buffer[i] = (uint8_t)k_sched[i];
+    }
+    if (
+        micros_runtime_grant_create(
+            env->ds_endpoint,
+            (uintptr_t)rs_ds_key_buffer,
+            key_len,
+            MICROS_GRANT_PERMISSION_READ,
+            &key_grant
+        ) != MICROS_SYSCALL_ABI_OK
+    ) {
+        return false;
+    }
+    rs_svc_clear_bytes(&message, sizeof(message));
+    message.type = MICROS_DS_MESSAGE_RETRIEVE;
+    rs_svc_write_u32_le(&message.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    rs_svc_write_u32_le(&message.payload[4], 0U);
+    rs_svc_write_u32_le(&message.payload[8], key_grant);
+    rs_svc_write_u32_le(&message.payload[12], (uint32_t)key_len);
+    rs_svc_write_u32_le(&message.payload[16], MICROS_GRANT_NONE);
+    rs_svc_write_u32_le(&message.payload[20], 0U);
+    ok = micros_runtime_call(env->ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+        && message.source == env->ds_endpoint
+        && message.type == MICROS_DS_MESSAGE_RESULT
+        && message.reply_token == 0U
+        && rs_svc_read_u32_le(&message.payload[0]) == MICROS_DS_PROTOCOL_VERSION
+        && rs_svc_read_u32_le(&message.payload[4]) == MICROS_DS_MESSAGE_RETRIEVE
+        && (int32_t)rs_svc_read_u32_le(&message.payload[8]) == MICROS_DS_RESULT_OK
+        && rs_svc_read_u32_le(&message.payload[12]) == MICROS_DS_TYPE_ENDPOINT;
+    (void)micros_runtime_grant_revoke(key_grant);
+    if (!ok) {
+        return false;
+    }
+    {
+        uint32_t ep_lo = rs_svc_read_u32_le(&message.payload[40]);
+        uint32_t ep_hi = rs_svc_read_u32_le(&message.payload[44]);
+
+        if (ep_hi != 0U || !rs_svc_endpoint_is_canonical(ep_lo)) {
+            return false;
+        }
+        env->sched_endpoint = ep_lo;
+        return true;
+    }
+}
+
 static bool rs_backend_ds_publish_endpoint(
     void *context,
     const char *key,
@@ -350,11 +423,10 @@ static bool rs_backend_ds_publish_endpoint(
     bool replace_owner
 )
 {
-    const struct rs_service_env *env = context;
+    struct rs_service_env *env = context;
     uint32_t flags = MICROS_DS_FLAG_PUBLIC
         | (replace_owner ? MICROS_DS_FLAG_REPLACE_OWNER : 0);
-
-    return rs_backend_ds_publish_scalar(
+    bool ok = rs_backend_ds_publish_scalar(
         env,
         key,
         key_len,
@@ -363,6 +435,11 @@ static bool rs_backend_ds_publish_endpoint(
         replace_owner ? owner : MICROS_ENDPOINT_NONE,
         (uint64_t)value
     );
+
+    if (ok && env != NULL && rs_key_is_service_sched(key, key_len) && rs_svc_endpoint_is_canonical(value)) {
+        env->sched_endpoint = value;
+    }
+    return ok;
 }
 
 static bool rs_backend_ds_publish_u64(
@@ -472,28 +549,41 @@ static bool rs_backend_sched_start(
     uint64_t quantum
 )
 {
-    const struct rs_service_env *env = context;
+    struct rs_service_env *env = context;
     struct micros_ipc_message message;
 
     if (env->sched_endpoint == MICROS_ENDPOINT_NONE) {
         return true;
     }
-    rs_svc_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_SCHED_MESSAGE_START;
-    rs_svc_write_u32_le(&message.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
-    rs_svc_write_u32_le(&message.payload[8], target);
-    message.payload[12] = max_prio;
-    message.payload[13] = init_prio;
-    rs_svc_write_u64_le(&message.payload[16], quantum);
-    return micros_runtime_call(env->sched_endpoint, &message)
-            == MICROS_SYSCALL_ABI_OK
-        && message.source == env->sched_endpoint
-        && message.type == MICROS_SCHED_MESSAGE_RESULT
-        && rs_svc_read_u32_le(&message.payload[0])
-            == MICROS_SCHED_PROTOCOL_VERSION
-        && rs_svc_read_u32_le(&message.payload[4]) == MICROS_SCHED_MESSAGE_START
-        && (int32_t)rs_svc_read_u32_le(&message.payload[8])
-            == MICROS_SCHED_RESULT_OK;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        micros_runtime_result_t status;
+
+        rs_svc_clear_bytes(&message, sizeof(message));
+        message.type = MICROS_SCHED_MESSAGE_START;
+        rs_svc_write_u32_le(&message.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        rs_svc_write_u32_le(&message.payload[8], target);
+        message.payload[12] = max_prio;
+        message.payload[13] = init_prio;
+        rs_svc_write_u64_le(&message.payload[16], quantum);
+        status = micros_runtime_call(env->sched_endpoint, &message);
+        if (
+            attempt == 0
+            && (status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
+                || status == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING)
+            && rs_backend_ds_retrieve_sched(env)
+        ) {
+            continue;
+        }
+        return status == MICROS_SYSCALL_ABI_OK
+            && message.source == env->sched_endpoint
+            && message.type == MICROS_SCHED_MESSAGE_RESULT
+            && rs_svc_read_u32_le(&message.payload[0])
+                == MICROS_SCHED_PROTOCOL_VERSION
+            && rs_svc_read_u32_le(&message.payload[4]) == MICROS_SCHED_MESSAGE_START
+            && (int32_t)rs_svc_read_u32_le(&message.payload[8])
+                == MICROS_SCHED_RESULT_OK;
+    }
+    return false;
 }
 
 static bool rs_backend_sched_stop(
@@ -501,32 +591,45 @@ static bool rs_backend_sched_stop(
     micros_endpoint_t target
 )
 {
-    const struct rs_service_env *env = context;
+    struct rs_service_env *env = context;
     struct micros_ipc_message message;
     int32_t res;
 
     if (env->sched_endpoint == MICROS_ENDPOINT_NONE) {
         return true;
     }
-    rs_svc_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_SCHED_MESSAGE_STOP;
-    rs_svc_write_u32_le(&message.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
-    rs_svc_write_u32_le(&message.payload[8], target);
-    if (
-        micros_runtime_call(env->sched_endpoint, &message)
-            != MICROS_SYSCALL_ABI_OK
-        || message.source != env->sched_endpoint
-        || message.type != MICROS_SCHED_MESSAGE_RESULT
-        || rs_svc_read_u32_le(&message.payload[0])
-            != MICROS_SCHED_PROTOCOL_VERSION
-        || rs_svc_read_u32_le(&message.payload[4]) != MICROS_SCHED_MESSAGE_STOP
-    ) {
-        return false;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        micros_runtime_result_t status;
+
+        rs_svc_clear_bytes(&message, sizeof(message));
+        message.type = MICROS_SCHED_MESSAGE_STOP;
+        rs_svc_write_u32_le(&message.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        rs_svc_write_u32_le(&message.payload[8], target);
+        status = micros_runtime_call(env->sched_endpoint, &message);
+        if (
+            attempt == 0
+            && (status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
+                || status == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING)
+            && rs_backend_ds_retrieve_sched(env)
+        ) {
+            continue;
+        }
+        if (
+            status != MICROS_SYSCALL_ABI_OK
+            || message.source != env->sched_endpoint
+            || message.type != MICROS_SCHED_MESSAGE_RESULT
+            || rs_svc_read_u32_le(&message.payload[0])
+                != MICROS_SCHED_PROTOCOL_VERSION
+            || rs_svc_read_u32_le(&message.payload[4]) != MICROS_SCHED_MESSAGE_STOP
+        ) {
+            return false;
+        }
+        res = (int32_t)rs_svc_read_u32_le(&message.payload[8]);
+        return res == MICROS_SCHED_RESULT_OK
+            || res == MICROS_SCHED_RESULT_DEAD
+            || res == MICROS_SCHED_RESULT_NOT_FOUND;
     }
-    res = (int32_t)rs_svc_read_u32_le(&message.payload[8]);
-    return res == MICROS_SCHED_RESULT_OK
-        || res == MICROS_SCHED_RESULT_DEAD
-        || res == MICROS_SCHED_RESULT_NOT_FOUND;
+    return false;
 }
 
 static bool rs_backend_copy_to_caller(
@@ -621,15 +724,20 @@ void micros_service_main(void)
         reply_token = message.reply_token;
         micros_rs_handle_request(&rs_state, &backend, &message, &reply);
         rs_svc_clear_bytes(&next, sizeof(next));
-        if (
-            micros_runtime_reply_receive(
+        {
+            micros_runtime_result_t rr = micros_runtime_reply_receive(
                 reply_token,
                 &reply,
                 MICROS_ENDPOINT_ANY,
                 &next
-            ) != MICROS_SYSCALL_ABI_OK
-        ) {
-            __builtin_trap();
+            );
+
+            if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
+                rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &next);
+            }
+            if (rr != MICROS_SYSCALL_ABI_OK) {
+                __builtin_trap();
+            }
         }
         message = next;
     }

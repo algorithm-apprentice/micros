@@ -1227,12 +1227,61 @@ def run_boot(args, disk, *, boot_number):
                 "! grep -q 'ns id=1' /proc/net/netns && ! grep -q veth0 /proc/net/dev && rm -f /tmp/h0.pid /tmp/h1.pid /tmp/c1.* && echo N14_B1_OK",
                 ("N14_B1_OK",),
             ),
+            # Stage N15 (ADR-0254) Boot 1: Live RS core-service reincarnation (NET & SCHED), DS endpoint rotation, and VFS reconnect
+            (
+                "awk '/^service net state=running .*instance=1 restarts=0\\/4$/{n=1} /^service sched state=running .*instance=1 restarts=0\\/4$/{s=1} END{print \"N15_REG=\" n s}' /proc/services",
+                ("N15_REG=11",),
+            ),
+            (
+                "{ /sbin/service down net 2>/dev/null || echo N15_NDN; } && { /sbin/service down sched 2>/dev/null || echo N15_SDN; }",
+                ("N15_NDN", "N15_SDN"),
+            ),
+            (
+                "su alice -c '{ echo crash 2>/dev/null >/proc/net/ctl || echo N15_AP1; } && { echo crash 2>/dev/null >/proc/perf/ctl || echo N15_AP2; }'",
+                ("N15_AP1", "N15_AP2"),
+            ),
+            (
+                "awk '/^service net /{print $4} /^service sched /{print $4}' /proc/services > /tmp/n15.ep && echo N15_EP0",
+                ("N15_EP0",),
+            ),
+            (
+                "httpd -p 18889 -d /persist -q -P /tmp/rs_h.pid & while [ ! -f /tmp/rs_h.pid ]; do :; done && httpget http://127.0.0.1:18889/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "echo crash > /proc/net/ctl && read HP < /tmp/rs_h.pid && kill $HP && wait && rm -f /tmp/rs_h.pid && echo N15_NCRASH_OK",
+                ("N15_NCRASH_OK",),
+            ),
+            (
+                "awk 'NR==FNR{a[NR]=$1;next} /^service net state=running /{o=($4!=a[1]&&$5==\"instance=2\"&&$6==\"restarts=1/4\")} END{print \"N15_N1=\" o+0}' /tmp/n15.ep /proc/services",
+                ("N15_N1=1",),
+            ),
+            (
+                'ping -q -c 1 10.0.2.2 >/dev/null && echo "after-crash" | nc 10.0.2.2 8080 && httpget http://10.0.2.2/hello',
+                ("AFTER-CRASH", "hello from micros"),
+            ),
+            (
+                "/sbin/service restart net | grep -q 'state=running .*instance=3 restarts=2/4' && ping -q -c 1 10.0.2.2 >/dev/null && ping -q -6 -c 1 fd00::2 >/dev/null && echo N15_NRST_OK",
+                ("N15_NRST_OK",),
+            ),
+            (
+                "echo crash > /proc/perf/ctl && perf stat -- /bin/true >/dev/null && grep -q '^order_violations 0$' /proc/lockstat && echo N15_SCRASH_OK",
+                ("N15_SCRASH_OK",),
+            ),
+            (
+                "awk 'NR==FNR{a[NR]=$1;next} /^sched online /{d=$3} /^service sched state=running /{o=($4!=a[2]&&$4==d&&$5==\"instance=2\"&&$6==\"restarts=1/4\")} END{print \"N15_S1=\" o+0}' /tmp/n15.ep /proc/services",
+                ("N15_S1=1",),
+            ),
+            (
+                "/sbin/service restart sched | grep -q 'state=running .*instance=3 restarts=2/4' && grep -q '^order_violations 0$' /proc/lockstat && rm -f /tmp/n15.ep && echo N15_SRST_OK",
+                ("N15_SRST_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "741 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "766 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -2073,12 +2122,61 @@ def run_boot(args, disk, *, boot_number):
                 "! grep -q 'ns id=1' /proc/net/netns && ! grep -q veth0 /proc/net/dev && rm -f /tmp/h0.pid /tmp/h1.pid /tmp/c1.* && echo N14_B2_OK",
                 ("N14_B2_OK",),
             ),
+            # Stage N15 (ADR-0254) Boot 2: Cold-reboot verification of live RS core-service reincarnation (NET & SCHED), DS rotation, and VFS reconnect
+            (
+                "awk '/^service net state=running .*instance=1 restarts=0\\/4$/{n=1} /^service sched state=running .*instance=1 restarts=0\\/4$/{s=1} END{print \"N15_REG=\" n s}' /proc/services",
+                ("N15_REG=11",),
+            ),
+            (
+                "{ /sbin/service down net 2>/dev/null || echo N15_NDN; } && { /sbin/service down sched 2>/dev/null || echo N15_SDN; }",
+                ("N15_NDN", "N15_SDN"),
+            ),
+            (
+                "su alice -c '{ echo crash 2>/dev/null >/proc/net/ctl || echo N15_AP1; } && { echo crash 2>/dev/null >/proc/perf/ctl || echo N15_AP2; }'",
+                ("N15_AP1", "N15_AP2"),
+            ),
+            (
+                "awk '/^service net /{print $4} /^service sched /{print $4}' /proc/services > /tmp/n15.ep && echo N15_EP0",
+                ("N15_EP0",),
+            ),
+            (
+                "httpd -p 18889 -d /persist -q -P /tmp/rs_h.pid & while [ ! -f /tmp/rs_h.pid ]; do :; done && httpget http://127.0.0.1:18889/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "echo crash > /proc/net/ctl && read HP < /tmp/rs_h.pid && kill $HP && wait && rm -f /tmp/rs_h.pid && echo N15_NCRASH_OK",
+                ("N15_NCRASH_OK",),
+            ),
+            (
+                "awk 'NR==FNR{a[NR]=$1;next} /^service net state=running /{o=($4!=a[1]&&$5==\"instance=2\"&&$6==\"restarts=1/4\")} END{print \"N15_N1=\" o+0}' /tmp/n15.ep /proc/services",
+                ("N15_N1=1",),
+            ),
+            (
+                'ping -q -c 1 10.0.2.2 >/dev/null && echo "after-crash" | nc 10.0.2.2 8080 && httpget http://10.0.2.2/hello',
+                ("AFTER-CRASH", "hello from micros"),
+            ),
+            (
+                "/sbin/service restart net | grep -q 'state=running .*instance=3 restarts=2/4' && ping -q -c 1 10.0.2.2 >/dev/null && ping -q -6 -c 1 fd00::2 >/dev/null && echo N15_NRST_OK",
+                ("N15_NRST_OK",),
+            ),
+            (
+                "echo crash > /proc/perf/ctl && perf stat -- /bin/true >/dev/null && grep -q '^order_violations 0$' /proc/lockstat && echo N15_SCRASH_OK",
+                ("N15_SCRASH_OK",),
+            ),
+            (
+                "awk 'NR==FNR{a[NR]=$1;next} /^sched online /{d=$3} /^service sched state=running /{o=($4!=a[2]&&$4==d&&$5==\"instance=2\"&&$6==\"restarts=1/4\")} END{print \"N15_S1=\" o+0}' /tmp/n15.ep /proc/services",
+                ("N15_S1=1",),
+            ),
+            (
+                "/sbin/service restart sched | grep -q 'state=running .*instance=3 restarts=2/4' && grep -q '^order_violations 0$' /proc/lockstat && rm -f /tmp/n15.ep && echo N15_SRST_OK",
+                ("N15_SRST_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "741 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "766 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

@@ -100,9 +100,14 @@ void micros_service_main(void)
 #if defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_INIT_SHELL)
                     if (
                         context->coordinator_mode == PM_SERVICE_COORDINATOR_READY
-                        && micros_pm_coordinator_sync_clock(
-                            &context->coordinator, pm_service_backend_get(), context
-                        ) != MICROS_PM_COORDINATOR_OK
+                        && (
+                            micros_pm_coordinator_sync_clock(
+                                &context->coordinator, pm_service_backend_get(), context
+                            ) != MICROS_PM_COORDINATOR_OK
+                            || micros_pm_coordinator_register_core_services(
+                                &context->coordinator, pm_service_backend_get(), context
+                            ) != MICROS_PM_COORDINATOR_OK
+                        )
                     ) {
                         __builtin_trap();
                     }
@@ -140,6 +145,12 @@ void micros_service_main(void)
                 ) {
                     __builtin_trap();
                 }
+            } else if (
+                context->coordinator_mode == PM_SERVICE_COORDINATOR_READY
+                && context->coordinator.bindings.rs != 0U
+                && message.source == context->coordinator.bindings.rs
+            ) {
+                /* RS dependency notifications (UP/RESTART/DOWN/FAILED) are observational for PM. */
             } else {
                 __builtin_trap();
             }

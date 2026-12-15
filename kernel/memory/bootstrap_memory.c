@@ -1541,6 +1541,23 @@ void micros_frame_ownership_runtime_shared_rw_attach_commit(uint64_t index)
     ++ownership->owners[index].generation;
 }
 
+enum micros_frame_ownership_error
+micros_frame_ownership_runtime_rotate_process_generation(
+    struct micros_process_handle old_process,
+    uint32_t new_generation
+)
+{
+    if (!ownership_runtime_ready) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
+    }
+    if (riscv_irq_is_enabled()) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    }
+    return micros_frame_ownership_rotate_process_generation(
+        &bootstrap_ownership, old_process, new_generation
+    );
+}
+
 enum micros_kernel_object_error
 micros_frame_ownership_runtime_release_process(
     struct micros_kernel_objects *objects,

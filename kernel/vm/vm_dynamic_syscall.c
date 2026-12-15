@@ -2,8 +2,10 @@
 
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/grant/grant_ext.h"
 #include "kernel/grant/grant_ext_runtime.h"
+#include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/perf/perf_runtime.h"
 #include "kernel/smp/smp_runtime.h"
@@ -1505,6 +1507,12 @@ static enum micros_syscall_abi_result do_cow_split(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static bool profile_is_recoverable_core_service(uint32_t profile)
+{
+    return profile == MICROS_PRIVILEGE_PROFILE_NET
+        || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
+}
+
 bool micros_vm_dynamic_handle_user_page_fault(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -1523,13 +1531,6 @@ bool micros_vm_dynamic_handle_user_page_fault(
     uint16_t tail;
 
     if (
-        cause_code != MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
-        && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
-        && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
-    ) {
-        return false;
-    }
-    if (
         bootstrap == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm == NULL
@@ -1541,8 +1542,64 @@ bool micros_vm_dynamic_handle_user_page_fault(
            ) != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
         || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
+        return false;
+    }
+    if (profile_is_recoverable_core_service(process->privilege_profile)) {
+        struct micros_hart_handle hart_handle =
+            micros_kernel_object_runtime_hart_handle(hart);
+        struct micros_process_handle fault_owner = thread->owner;
+        micros_endpoint_t fault_endpoint = process->primary_endpoint;
+        uint8_t fault_profile = (uint8_t)process->privilege_profile;
+        struct micros_grant_registry *grants = micros_grant_runtime_authoritative_registry();
+
+        if (
+            (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+            || !micros_vm_dynamic_enqueue_pm_fault(
+                fault_owner, current_thread, (uint32_t)cause_code
+            )
+        ) {
+            return false;
+        }
+        if (
+            cause_code == MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
+            || cause_code == MICROS_EXCEPTION_LOAD_PAGE_FAULT
+            || cause_code == MICROS_EXCEPTION_STORE_PAGE_FAULT
+        ) {
+            micros_perf_runtime_record_page_fault(hart);
+        }
+        /* Detach the faulted core-service thread from this hart BEFORE tearing down its
+         * endpoint so ipc_endpoint_close() sees !current_thread and runs even when no
+         * other thread was runnable yet (preventing publish_idle_return() from skipping
+         * teardown and immediately waking VFS/RS callers with DEAD_ENDPOINT). */
+        micros_smp_rq_lock(hart_handle.slot);
+        hart->current_thread = (struct micros_thread_handle){0U, 0U};
+        hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
+        hart->trap.primary_stack_top = hart->idle_primary_stack_top;
+        micros_smp_rq_unlock(hart_handle.slot);
+
+        if (grants != NULL) {
+            (void)micros_bootstrap_runtime_teardown_faulted_core_service(
+                objects, registry, grants, hart,
+                fault_owner, current_thread, fault_endpoint, fault_profile
+            );
+        }
+        if (
+            micros_scheduler_select_captured_user_return(hart, frame)
+                != MICROS_SCHEDULER_OK
+        ) {
+            MICROS_TRAP_PANIC(hart->hardware_id, "core-service-fault-return", frame);
+        }
+        return true;
+    }
+    if (
+        cause_code != MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
+        && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
+        && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
+    ) {
+        return false;
+    }
+    if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
         return false;
     }
 
@@ -1778,13 +1835,20 @@ bool micros_vm_dynamic_enqueue_pm_fault(
         || objects == NULL
         || registry == NULL
         || slot >= MICROS_PROCESS_CAPACITY
-        || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
-        || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
         || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
         || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, owner)
     ) {
+        return false;
+    }
+    if (process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+        if (
+            vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+            || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
+        ) {
+            return false;
+        }
+    } else if (!profile_is_recoverable_core_service(process->privilege_profile)) {
         return false;
     }
     if (vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE) {

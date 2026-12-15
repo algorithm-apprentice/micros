@@ -5089,6 +5089,19 @@ static enum micros_vfs_core_error handle_proc_net_ctl_write(
         ((volatile uint8_t *)cmd_buf)[zi] = 0U;
     }
     vfs_net_snap_scratch.cfg.caller_net_ns = state->container[process_slot].net_ns;
+    if (
+        vfs_net_snap_scratch.cfg.cmd == MICROS_NET_CFG_INJECT_FAULT
+        && (vfs_process_is_chrooted(state, process_slot)
+            || state->container[process_slot].net_ns != 0U
+            || state->container[process_slot].pid_ns != 0U
+            || state->container[process_slot].mnt_ns != 0U)
+    ) {
+        for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
+            ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (io->net_config == NULL) {
         for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
             ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
@@ -5328,6 +5341,15 @@ static enum micros_vfs_core_error handle_proc_perf_ctl_write(
     }
     if (!vfs_perf_ctl_parse(cmd_buf, (size_t)request->count, &vfs_net_snap_scratch.perf_ctl, &target_pid)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (
+        vfs_net_snap_scratch.perf_ctl.op == MICROS_PERF_CTL_INJECT_FAULT
+        && (state->container[process_slot].pid_ns != 0U
+            || state->container[process_slot].net_ns != 0U
+            || state->container[process_slot].mnt_ns != 0U)
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
         return MICROS_VFS_CORE_OK;
     }
     if (vfs_net_snap_scratch.perf_ctl.op == MICROS_PERF_CTL_START && target_pid != 0U) {

@@ -669,3 +669,27 @@ micros_runtime_result_t micros_pm_control_get_affinity(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_service_reincarnate(
+    uint32_t endpoint,
+    struct micros_pm_reincarnate_result *result
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || result == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SERVICE_REINCARNATE,
+        endpoint,
+        (uint64_t)(uintptr_t)result,
+        MICROS_PM_REINCARNATE_RESULT_SIZE,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

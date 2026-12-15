@@ -162,7 +162,28 @@ static bool binding_matches_objects(
         || !process_handles_equal(thread->owner, binding->process)
         || !thread->context_attached
         || process->address_space_root != binding->root
-        || process->primary_endpoint != binding->endpoint
+    ) {
+        return false;
+    }
+    if (
+        state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && (manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_NET
+            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_SCHED)
+        && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && process->privilege_profile == 0U
+        && process->endpoint_lifecycle_consumed
+        && registry->endpoints[binding->process.slot].state == MICROS_ENDPOINT_STATE_FREE
+        && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0U
+        && !thread->ready_linked
+        && thread->scheduler_assigned
+        && thread->scheduler_preemptible == binding->scheduler_preemptible
+        && thread->scheduler_priority < MICROS_SCHEDULER_PRIORITY_COUNT
+        && thread->quantum_counter_ticks != 0
+    ) {
+        return true;
+    }
+    if (
+        process->primary_endpoint != binding->endpoint
         || micros_endpoint_resolve_internal(
             registry,
             objects,

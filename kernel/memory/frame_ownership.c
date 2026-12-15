@@ -878,3 +878,65 @@ void micros_frame_ownership_index_remove_prevalidated(
     ownership->owner_links[frame_index] = (struct micros_frame_owner_links){0, 0};
     --index->count;
 }
+
+enum micros_frame_ownership_error
+micros_frame_ownership_rotate_process_generation(
+    struct micros_frame_ownership *ownership,
+    struct micros_process_handle old_process,
+    uint32_t new_generation
+)
+{
+    struct micros_process_frame_index index;
+    uint32_t cursor;
+    uint32_t visited = 0U;
+
+    if (
+        ownership == NULL
+        || !micros_frame_process_handle_is_valid(old_process)
+        || new_generation == 0U
+        || new_generation <= old_process.generation
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+    }
+    if (ownership->initialization_magic != MICROS_FRAME_OWNERSHIP_MAGIC) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
+    }
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    }
+    index = ownership->process_frames[old_process.slot];
+    if (index.count == 0U || index.head == 0U) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+    }
+    /* Preflight pass: verify every frame in this process's index list before mutating any. */
+    cursor = index.head;
+    while (cursor != 0U) {
+        struct micros_frame_owner owner;
+
+        if (cursor > ownership->managed_frame_count || visited >= index.count) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        }
+        owner = ownership->owners[cursor - 1U];
+        if (
+            owner.slot != old_process.slot
+            || owner.generation != old_process.generation
+            || owner.reserved != 0U
+            || (owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+                && owner.kind != MICROS_FRAME_OWNER_VM_WIRED)
+        ) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        }
+        ++visited;
+        cursor = ownership->owner_links[cursor - 1U].next;
+    }
+    if (visited != index.count) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    /* Commit pass: rotate generation in place, preserving all owner counts exactly. */
+    cursor = index.head;
+    while (cursor != 0U) {
+        ownership->owners[cursor - 1U].generation = new_generation;
+        cursor = ownership->owner_links[cursor - 1U].next;
+    }
+    return MICROS_FRAME_OWNERSHIP_OK;
+}
