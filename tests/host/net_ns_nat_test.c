@@ -842,7 +842,7 @@ static void test_pass1_review_regressions(void)
         net_wr16(&bogus_reply[24], 0x1234U);
         net_wr16(&bogus_reply[22], net_ipv4_checksum(&bogus_reply[20], 8U));
         uint64_t nd_before = host->nat.nat_drops;
-        CHECK(net_nat_forward_v4(host, &io[0], MICROS_NET_IFACE_VETH_BASE, bogus_reply, sizeof(bogus_reply)));
+        CHECK(net_nat_forward_v4(host, &io[0], 0U, MICROS_NET_IFACE_VETH_BASE, bogus_reply, sizeof(bogus_reply)));
         CHECK(host->nat.nat_drops == nd_before + 1U);
 
         /* Pass 2 regression: container spoofing host eth0 IP (10.0.2.16) must be dropped, NOT forwarded bypassing SNAT! */
@@ -861,7 +861,7 @@ static void test_pass1_review_regressions(void)
         memcpy(&host_spoof[28], "SPOF", 4U);
         net_wr16(&host_spoof[26], net_ipv4_l4_checksum(net_ipv4_make(10, 0, 2, 16), net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, &host_spoof[20], 12U));
         uint64_t fd_before = host->nat.fwd_drops;
-        CHECK(net_nat_forward_v4(host, &io[0], MICROS_NET_IFACE_VETH_BASE, host_spoof, sizeof(host_spoof)));
+        CHECK(net_nat_forward_v4(host, &io[0], 0U, MICROS_NET_IFACE_VETH_BASE, host_spoof, sizeof(host_spoof)));
         CHECK(host->nat.fwd_drops == fd_before + 1U);
         lan_drain(lan, io);
         CHECK(micros_net_socket_recv(ext, &io[1], ext_u, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_AGAIN);
@@ -898,11 +898,400 @@ static void test_pass1_review_regressions(void)
     free(lan);
 }
 
+static void test_l2_virtual_bridge_and_fdb(void)
+{
+    struct virt_lan *lan = calloc(1U, sizeof(*lan));
+    struct node_ctx ctx[2];
+    struct micros_net_io io[2];
+
+    CHECK(lan != NULL);
+    init_two_node_lan(lan, ctx, io);
+    struct micros_net_state *host = &lan->nodes[0];
+
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 2U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "veth1", "eth0", 1U, 0U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "veth2", "eth0", 2U, 0U) == MICROS_VFS_RESULT_OK);
+
+    /* Create br0 in netns 0 with 10.202.0.1/24 & fd02::1/64 and bring UP. */
+    struct micros_net_config_req req;
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_ADD;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_EXISTS);
+
+    uint8_t br_v6[16] = {0xfd, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    uint8_t c1_v6[16] = {0xfd, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+    uint8_t c2_v6[16] = {0xfd, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
+
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_SET;
+    req.flags = MICROS_NET_VETH_SET_LINK_UP | MICROS_NET_VETH_SET_IPV4 | MICROS_NET_VETH_SET_IPV6;
+    req.u8_a = 1U;
+    req.ipv4_a = net_ipv4_make(10, 202, 0, 1);
+    req.u8_b = 24U;
+    memcpy(req.ip_a, br_v6, 16U);
+    req.u8_d = 64U;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    /* Attach veth1 & veth2 to master br0 and bring UP. */
+    const char *ports[2] = {"veth1", "veth2"};
+    for (int i = 0; i < 2; ++i) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.cmd = MICROS_NET_CFG_VETH_SET;
+        req.flags = MICROS_NET_VETH_SET_MASTER | MICROS_NET_VETH_SET_LINK_UP;
+        req.u8_a = 1U;
+        memcpy(req.ifname, ports[i], 5U);
+        memcpy(req.key_a, "br0", 4U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Configure Container 1 (10.202.0.2/24, fd02::2/64) and Container 2 (10.202.0.3/24, fd02::3/64). */
+    CHECK(cfg_veth_set_v4(host, &io[0], 1U, "eth0", net_ipv4_make(10, 202, 0, 2), 24U, true) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_set_v4(host, &io[0], 2U, "eth0", net_ipv4_make(10, 202, 0, 3), 24U, true) == MICROS_VFS_RESULT_OK);
+    for (uint8_t ns = 1U; ns <= 2U; ++ns) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.caller_net_ns = ns;
+        req.cmd = MICROS_NET_CFG_VETH_SET;
+        req.flags = MICROS_NET_VETH_SET_IPV6;
+        memcpy(req.ip_a, ns == 1U ? c1_v6 : c2_v6, 16U);
+        req.u8_d = 64U;
+        memcpy(req.ifname, "eth0", 4U);
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Notice ip_forward == 0 and ipv6_forward == 0: L2 bridge switches C1 <-> C2 directly! */
+    CHECK(!host->netns[0].ip_forward && !host->netns[0].ipv6_forward);
+
+    /* 1. IPv4 UDP C1 -> C2 (initial flood, learns C1 MAC) and C2 -> C1 (learns C2 MAC, FDB hit!). */
+    uint32_t u1 = 0U, u2 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 1U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &u1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create_ns(host, 2U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &u2) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr a1 = make_v4(0, 0, 0, 0, 5001U);
+    struct micros_net_addr a2 = make_v4(0, 0, 0, 0, 5002U);
+    CHECK(micros_net_socket_bind(host, u1, &a1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(host, u2, &a2) == MICROS_VFS_RESULT_OK);
+
+    struct micros_net_addr d2 = make_v4(10, 202, 0, 3, 5002U);
+    struct micros_net_addr d1 = make_v4(10, 202, 0, 2, 5001U);
+    size_t sent = 0U, got = 0U;
+    uint8_t buf[64];
+    CHECK(micros_net_socket_send(host, &io[0], u1, (const uint8_t *)"BR-V4-1", 7U, 0U, &d2, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], u2, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got == 7U && memcmp(buf, "BR-V4-1", 7U) == 0);
+
+    CHECK(micros_net_socket_send(host, &io[0], u2, (const uint8_t *)"BR-V4-2", 7U, 0U, &d1, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], u1, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got == 7U && memcmp(buf, "BR-V4-2", 7U) == 0);
+
+    /* 2. IPv6 UDP C1 -> C2 over br0 (both MACs already in FDB -> pure unicast FDB hits!). */
+    uint32_t v6_1 = 0U, v6_2 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 1U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &v6_1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create_ns(host, 2U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &v6_2) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr b6_1, b6_2, dst6_2;
+    memset(&b6_1, 0, sizeof(b6_1)); b6_1.family = MICROS_VFS_AF_INET6; b6_1.port = 6001U;
+    memset(&b6_2, 0, sizeof(b6_2)); b6_2.family = MICROS_VFS_AF_INET6; b6_2.port = 6002U;
+    memset(&dst6_2, 0, sizeof(dst6_2)); dst6_2.family = MICROS_VFS_AF_INET6; dst6_2.port = 6002U; memcpy(dst6_2.ip, c2_v6, 16U);
+    CHECK(micros_net_socket_bind(host, v6_1, &b6_1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(host, v6_2, &b6_2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_send(host, &io[0], v6_1, (const uint8_t *)"BR-V6", 5U, 0U, &dst6_2, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], v6_2, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got == 5U && memcmp(buf, "BR-V6", 5U) == 0);
+
+    /* 3. Host netns 0 <-> Container 1 via br0 L3 IPv4 address (10.202.0.1). */
+    uint32_t hu = 0U;
+    CHECK(micros_net_socket_create_ns(host, 0U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &hu) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr ha = make_v4(0, 0, 0, 0, 5050U);
+    CHECK(micros_net_socket_bind(host, hu, &ha) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_send(host, &io[0], hu, (const uint8_t *)"HOST-BR", 7U, 0U, &d1, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], u1, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got == 7U && memcmp(buf, "HOST-BR", 7U) == 0);
+
+    struct micros_net_bridge_snapshot bsnap;
+    micros_net_fill_bridge_snapshot(host, 0U, lan->clock_ms, &bsnap);
+    CHECK(bsnap.bridge_count == 1U
+          && bsnap.bridges[0].port_count == 2U
+          && bsnap.bridges[0].fdb_count == 2U
+          && bsnap.bridges[0].flood_packets >= 1U
+          && bsnap.bridges[0].fdb_hits >= 3U);
+
+    /* 4. FDB aging after 31s clears stale entries cleanly. */
+    lan->clock_ms += 31000U;
+    micros_net_tick(host, &io[0]);
+    micros_net_fill_bridge_snapshot(host, 0U, lan->clock_ms, &bsnap);
+    CHECK(bsnap.bridges[0].fdb_count == 0U);
+
+    /* 5. nomaster detach + bridge del + netns destroy leave zero dangling state. */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_VETH_SET;
+    req.flags = MICROS_NET_VETH_DEL_MASTER;
+    memcpy(req.ifname, "veth1", 5U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(host->veth[0].master_bridge == MICROS_NET_BRIDGE_NONE);
+
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_BRIDGE_DEL;
+    memcpy(req.ifname, "br0", 3U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(!host->bridges[0].in_use && host->veth[2].master_bridge == MICROS_NET_BRIDGE_NONE);
+
+    CHECK(micros_net_socket_close(host, &io[0], u1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], u2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], v6_1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], v6_2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], hu) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 2U) == MICROS_VFS_RESULT_OK);
+    check_invariants(host);
+    free(lan);
+}
+
+static void test_ipv6_forwarding_and_routing(void)
+{
+    struct virt_lan *lan = calloc(1U, sizeof(*lan));
+    struct node_ctx ctx[2];
+    struct micros_net_io io[2];
+
+    CHECK(lan != NULL);
+    init_two_node_lan(lan, ctx, io);
+    struct micros_net_state *host = &lan->nodes[0];
+
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 2U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "veth1", "eth0", 1U, 0U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "veth2", "eth0", 2U, 0U) == MICROS_VFS_RESULT_OK);
+
+    /* Two distinct IPv6 subnets: fd01:1::/64 (netns 1) and fd01:2::/64 (netns 2) via host netns 0. */
+    uint8_t h1[16] = {0xfd, 0x01, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    uint8_t c1[16] = {0xfd, 0x01, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+    uint8_t h2[16] = {0xfd, 0x01, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    uint8_t c2[16] = {0xfd, 0x01, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+    struct micros_net_config_req req;
+
+    const struct { uint8_t ns; const char *name; const uint8_t *ip; } v6cfg[4] = {
+        {0U, "veth1", h1}, {1U, "eth0", c1}, {0U, "veth2", h2}, {2U, "eth0", c2},
+    };
+    for (int i = 0; i < 4; ++i) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.caller_net_ns = v6cfg[i].ns;
+        req.cmd = MICROS_NET_CFG_VETH_SET;
+        req.flags = MICROS_NET_VETH_SET_LINK_UP | MICROS_NET_VETH_SET_IPV6;
+        req.u8_a = 1U;
+        memcpy(req.ip_a, v6cfg[i].ip, 16U);
+        req.u8_d = 64U;
+        memcpy(req.ifname, v6cfg[i].name, strlen(v6cfg[i].name));
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Add static IPv6 default routes ::/0 via h1/h2 inside netns 1 and netns 2. */
+    for (uint8_t ns = 1U; ns <= 2U; ++ns) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.caller_net_ns = ns;
+        req.cmd = MICROS_NET_CFG_ROUTE6_ADD;
+        req.u8_b = 0U; /* ::/0 */
+        memcpy(req.ip_b, ns == 1U ? h1 : h2, 16U);
+        memcpy(req.ifname, "eth0", 4U);
+        req.id_or_pos = 100U;
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+    }
+
+    struct micros_net_route6_snapshot r6s;
+    micros_net_fill_route6_snapshot_ns(host, 1U, &r6s);
+    CHECK(r6s.count >= 3U); /* ::1/128, fd01:1::/64, ::/0 */
+
+    /* With ipv6_forward == 0, C1 -> C2 MUST NOT forward. */
+    uint32_t s1 = 0U, s2 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 1U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &s1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create_ns(host, 2U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &s2) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr b1, b2, dst2;
+    memset(&b1, 0, sizeof(b1)); b1.family = MICROS_VFS_AF_INET6; b1.port = 7001U;
+    memset(&b2, 0, sizeof(b2)); b2.family = MICROS_VFS_AF_INET6; b2.port = 7002U;
+    memset(&dst2, 0, sizeof(dst2)); dst2.family = MICROS_VFS_AF_INET6; dst2.port = 7002U; memcpy(dst2.ip, c2, 16U);
+    CHECK(micros_net_socket_bind(host, s1, &b1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(host, s2, &b2) == MICROS_VFS_RESULT_OK);
+
+    size_t sent = 0U, got = 0U;
+    uint8_t buf[160];
+    CHECK(micros_net_socket_send(host, &io[0], s1, (const uint8_t *)"DROP6", 5U, 0U, &dst2, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], s2, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_AGAIN);
+
+    /* Enable ipv6_forward in netns 0 -> C1 <-> C2 IPv6 UDP forwards cleanly across subnets! */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.cmd = MICROS_NET_CFG_NAT_SET;
+    req.flags = MICROS_NET_NAT_SET_FORWARD6;
+    req.u8_c = 1U;
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    CHECK(micros_net_socket_send(host, &io[0], s1, (const uint8_t *)"FWD6-OK", 7U, 0U, &dst2, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], s2, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got == 7U && memcmp(buf, "FWD6-OK", 7U) == 0);
+
+    /* Hop-limit == 1 -> dropped with RFC 4443 ICMPv6 Time Exceeded (Type 3, Code 0) delivered to C1! */
+    uint32_t raw1 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 1U, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMPV6, true, &raw1) == MICROS_VFS_RESULT_OK);
+    uint8_t hl1_pkt[48];
+    memset(hl1_pkt, 0, sizeof(hl1_pkt));
+    hl1_pkt[0] = 0x60U;
+    net_wr16(&hl1_pkt[4], 8U);
+    hl1_pkt[6] = MICROS_VFS_IPPROTO_ICMPV6;
+    hl1_pkt[7] = 1U; /* hop_limit = 1 */
+    memcpy(&hl1_pkt[8], c1, 16U);
+    memcpy(&hl1_pkt[24], c2, 16U);
+    hl1_pkt[40] = NET_ICMPV6_ECHO_REQUEST;
+    net_wr16(&hl1_pkt[42], net_ipv6_l4_checksum(c1, c2, MICROS_VFS_IPPROTO_ICMPV6, &hl1_pkt[40], 8U));
+    CHECK(net_ipv6_forward(host, &io[0], 0U, MICROS_NET_IFACE_VETH_BASE, hl1_pkt, sizeof(hl1_pkt)));
+    CHECK(micros_net_socket_recv(host, &io[0], raw1, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got >= 48U && buf[0] == NET_ICMPV6_TIME_EXCEEDED && buf[1] == 0U);
+
+    struct micros_net_nat_snapshot nsnap;
+    micros_net_fill_nat_snapshot(host, 0U, lan->clock_ms, &nsnap);
+    CHECK(nsnap.ipv6_forward == 1U && nsnap.v6_fwd_packets >= 1U && nsnap.v6_fwd_drops >= 1U);
+
+    /* Delete static route6 cleanly. */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 1U;
+    req.cmd = MICROS_NET_CFG_ROUTE6_DEL;
+    req.u8_b = 0U;
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    CHECK(micros_net_socket_close(host, &io[0], s1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], s2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], raw1) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 2U) == MICROS_VFS_RESULT_OK);
+    check_invariants(host);
+    free(lan);
+}
+
+static void test_symmetric_per_netns_fw_and_host_boundaries(void)
+{
+    struct virt_lan *lan = calloc(1U, sizeof(*lan));
+    struct node_ctx ctx[2];
+    struct micros_net_io io[2];
+
+    CHECK(lan != NULL);
+    init_two_node_lan(lan, ctx, io);
+    struct micros_net_state *host = &lan->nodes[0];
+
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_CREATE, 2U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "veth1", "eth0", 1U, 0U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_add(host, &io[0], "veth2", "eth0", 2U, 0U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_set_v4(host, &io[0], 0U, "veth1", net_ipv4_make(10, 203, 1, 1), 24U, true) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_set_v4(host, &io[0], 1U, "eth0", net_ipv4_make(10, 203, 1, 2), 24U, true) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_set_v4(host, &io[0], 0U, "veth2", net_ipv4_make(10, 203, 2, 1), 24U, true) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_veth_set_v4(host, &io[0], 2U, "eth0", net_ipv4_make(10, 203, 2, 2), 24U, true) == MICROS_VFS_RESULT_OK);
+
+    /* 1. Enable FW inside netns 1 and add drop rule on netns 1's veth named "eth0" for UDP dport 9001. */
+    struct micros_net_config_req req;
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 1U;
+    req.cmd = MICROS_NET_CFG_FW_SET_STATE;
+    req.flags = MICROS_NET_FW_SET_ENABLED;
+    req.u8_a = 1U;
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 1U;
+    req.cmd = MICROS_NET_CFG_FW_RULE_ADD;
+    req.u8_a = MICROS_NET_FW_DIR_IN;
+    req.u8_b = MICROS_NET_FW_ACT_DROP;
+    req.u8_c = MICROS_NET_FW_AF_IPV4;
+    req.u8_d = MICROS_VFS_IPPROTO_UDP;
+    req.u16_c = 9001U;
+    req.u16_d = 9001U;
+    memcpy(req.ifname, "eth0", 4U);
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_OK);
+
+    /* Host netns 0 and netns 2 FW remain disabled & empty; netns 1 has 1 rule on its veth! */
+    struct micros_net_fw_snapshot fws0, fws1, fws2;
+    micros_net_fill_fw_snapshot_ns(host, 0U, lan->clock_ms, &fws0);
+    micros_net_fill_fw_snapshot_ns(host, 1U, lan->clock_ms, &fws1);
+    micros_net_fill_fw_snapshot_ns(host, 2U, lan->clock_ms, &fws2);
+    CHECK(fws0.enabled == 0U && fws0.rule_count == 0U);
+    CHECK(fws1.enabled == 1U && fws1.rule_count == 1U && MICROS_NET_IFACE_IS_VETH(fws1.rules[0].iface));
+    CHECK(fws2.enabled == 0U && fws2.rule_count == 0U);
+
+    /* Verify UDP 9001 into netns 1 is DROPPED while UDP 9001 into netns 2 SUCCEEDS! */
+    uint32_t hs = 0U, s1 = 0U, s2 = 0U;
+    CHECK(micros_net_socket_create_ns(host, 0U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &hs) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create_ns(host, 1U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &s1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create_ns(host, 2U, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &s2) == MICROS_VFS_RESULT_OK);
+    struct micros_net_addr b = make_v4(0, 0, 0, 0, 9001U);
+    CHECK(micros_net_socket_bind(host, s1, &b) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(host, s2, &b) == MICROS_VFS_RESULT_OK);
+
+    struct micros_net_addr d1 = make_v4(10, 203, 1, 2, 9001U);
+    struct micros_net_addr d2 = make_v4(10, 203, 2, 2, 9001U);
+    size_t sent = 0U, got = 0U;
+    uint8_t buf[32];
+    CHECK(micros_net_socket_send(host, &io[0], hs, (const uint8_t *)"BLK", 3U, 0U, &d1, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], s1, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_AGAIN);
+    CHECK(micros_net_socket_send(host, &io[0], hs, (const uint8_t *)"OK2", 3U, 0U, &d2, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_recv(host, &io[0], s2, buf, sizeof(buf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(got == 3U && memcmp(buf, "OK2", 3U) == 0);
+
+    micros_net_fill_fw_snapshot_ns(host, 1U, lan->clock_ms, &fws1);
+    CHECK(fws1.rules[0].packets == 1U);
+
+    /* 2. Host-only physical NIC / VPN / NAT boundaries stay strictly PERM from netns 1! */
+    const enum micros_net_config_cmd host_only_cmds[] = {
+        MICROS_NET_CFG_ARP_SET,
+        MICROS_NET_CFG_ARP_DEL,
+        MICROS_NET_CFG_ARP_FLUSH,
+        MICROS_NET_CFG_WG_FLUSH,
+        MICROS_NET_CFG_NAT_DNAT_ADD,
+        MICROS_NET_CFG_NAT_FLUSH,
+        MICROS_NET_CFG_VETH_ADD,
+    };
+    for (size_t i = 0U; i < sizeof(host_only_cmds) / sizeof(host_only_cmds[0]); ++i) {
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_NET_PROTOCOL_VERSION;
+        req.caller_net_ns = 1U;
+        req.cmd = (uint32_t)host_only_cmds[i];
+        CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_PERM);
+    }
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_NET_PROTOCOL_VERSION;
+    req.caller_net_ns = 1U;
+    req.cmd = MICROS_NET_CFG_NAT_SET;
+    req.flags = MICROS_NET_NAT_SET_MASQ;
+    req.u8_b = 1U;
+    CHECK(micros_net_config(host, &io[0], &req, NULL) == MICROS_VFS_RESULT_PERM);
+
+    /* 3. Destroying netns 1 resets its firewall cleanly. */
+    CHECK(micros_net_socket_close(host, &io[0], hs) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], s1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(host, &io[0], s2) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 1U) == MICROS_VFS_RESULT_OK);
+    CHECK(cfg_netns(host, &io[0], MICROS_NET_CFG_NETNS_DESTROY, 2U) == MICROS_VFS_RESULT_OK);
+    CHECK(!host->fw[1].enabled && host->fw[1].rule_count == 0U);
+    check_invariants(host);
+    free(lan);
+}
+
 int main(void)
 {
     test_netns_isolation_and_veth();
     test_stateful_snat_and_dnat();
     test_pass1_review_regressions();
+    test_l2_virtual_bridge_and_fdb();
+    test_ipv6_forwarding_and_routing();
+    test_symmetric_per_netns_fw_and_host_boundaries();
     test_randomized_netns_nat_model();
     (void)printf("net_ns_nat_test: ALL PASS\n");
     return 0;

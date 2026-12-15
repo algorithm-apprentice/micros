@@ -6369,7 +6369,7 @@ if(
             TARGET micros_net_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 96 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 112 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )

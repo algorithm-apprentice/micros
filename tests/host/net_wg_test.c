@@ -703,11 +703,11 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
         r.u8_e = MICROS_NET_IFACE_WG0;
         CHECK(cfg_apply(&bus->b, &io_b, &r));
 
-        uint64_t fw_before = bus->b.fw.rules[0].packets;
+        uint64_t fw_before = bus->b.fw[0].rules[0].packets;
 
         CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
         (void)bus_pump(bus);
-        CHECK(bus->b.fw.rules[0].packets == fw_before + 1U);
+        CHECK(bus->b.fw[0].rules[0].packets == fw_before + 1U);
         CHECK(bus->b_to_a.count == 0U);
     }
 

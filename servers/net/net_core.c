@@ -167,6 +167,14 @@ bool net_ipv4_is_local(const struct micros_net_state *state, uint8_t ns, uint32_
             return true;
         }
     }
+    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
+        const struct micros_net_bridge *br = &state->bridges[b];
+
+        if (br->in_use && br->net_ns == ns && br->link_up
+            && br->ipv4_be != 0U && br->ipv4_be == ip_be) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -182,6 +190,13 @@ uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, u
 
         if (state->veth[slot].in_use && state->veth[slot].ipv4_be != 0U) {
             return state->veth[slot].ipv4_be;
+        }
+    }
+    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
+        uint8_t slot = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
+
+        if (state->bridges[slot].in_use && state->bridges[slot].ipv4_be != 0U) {
+            return state->bridges[slot].ipv4_be;
         }
     }
     if (ns == 0U) {
@@ -200,6 +215,13 @@ uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, u
 
         if (ep->in_use && ep->net_ns == ns && ep->link_up && ep->ipv4_be != 0U) {
             return ep->ipv4_be;
+        }
+    }
+    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
+        const struct micros_net_bridge *br = &state->bridges[b];
+
+        if (br->in_use && br->net_ns == ns && br->link_up && br->ipv4_be != 0U) {
+            return br->ipv4_be;
         }
     }
     return 0U;
@@ -225,6 +247,17 @@ bool net_ipv6_is_local(const struct micros_net_state *state, uint8_t ns, const u
         }
         if ((!net_ipv6_is_zero(ep->ipv6) && net_eq(ip, ep->ipv6, 16U))
             || (!net_ipv6_is_zero(ep->ipv6_ll) && net_eq(ip, ep->ipv6_ll, 16U))) {
+            return true;
+        }
+    }
+    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
+        const struct micros_net_bridge *br = &state->bridges[b];
+
+        if (!br->in_use || br->net_ns != ns || !br->link_up) {
+            continue;
+        }
+        if ((!net_ipv6_is_zero(br->ipv6) && net_eq(ip, br->ipv6, 16U))
+            || (!net_ipv6_is_zero(br->ipv6_ll) && net_eq(ip, br->ipv6_ll, 16U))) {
             return true;
         }
     }
@@ -271,10 +304,10 @@ void net_ipv6_select_src(
         src_out[15] = 1U;
         return;
     }
-    uint8_t vslot = 0U;
+    uint8_t iface = net_route6_peek_iface(state, ns, dst);
 
-    if (net_veth_find_v6_egress(state, ns, dst, &vslot)) {
-        const struct micros_net_veth_ep *ep = &state->veth[vslot];
+    if (MICROS_NET_IFACE_IS_VETH(iface)) {
+        const struct micros_net_veth_ep *ep = &state->veth[MICROS_NET_IFACE_VETH_SLOT(iface)];
 
         if (net_ipv6_is_linklocal(dst) || net_ipv6_is_zero(ep->ipv6)) {
             net_copy(src_out, ep->ipv6_ll, 16U);
@@ -283,8 +316,18 @@ void net_ipv6_select_src(
         }
         return;
     }
+    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
+        const struct micros_net_bridge *br = &state->bridges[MICROS_NET_IFACE_BRIDGE_SLOT(iface)];
+
+        if (net_ipv6_is_linklocal(dst) || net_ipv6_is_zero(br->ipv6)) {
+            net_copy(src_out, br->ipv6_ll, 16U);
+        } else {
+            net_copy(src_out, br->ipv6, 16U);
+        }
+        return;
+    }
     if (ns == 0U) {
-        if (net_wg_is_v6_routed(state, dst) && !net_ipv6_is_zero(state->wg.ipv6)) {
+        if (iface == MICROS_NET_IFACE_WG0 && !net_ipv6_is_zero(state->wg.ipv6)) {
             net_copy(src_out, state->wg.ipv6, 16U);
             return;
         }
@@ -294,6 +337,22 @@ void net_ipv6_select_src(
         }
         net_copy(src_out, state->cfg.ipv6_global, 16U);
         return;
+    }
+    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
+        const struct micros_net_veth_ep *ep = &state->veth[i];
+
+        if (ep->in_use && ep->net_ns == ns && ep->link_up && !net_ipv6_is_zero(ep->ipv6)) {
+            net_copy(src_out, ep->ipv6, 16U);
+            return;
+        }
+    }
+    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
+        const struct micros_net_bridge *br = &state->bridges[b];
+
+        if (br->in_use && br->net_ns == ns && br->link_up && !net_ipv6_is_zero(br->ipv6)) {
+            net_copy(src_out, br->ipv6, 16U);
+            return;
+        }
     }
     net_zero(src_out, 16U);
 }
@@ -726,6 +785,7 @@ void micros_net_set_ipv6(
     if (gateway != NULL) {
         net_copy(state->cfg.gateway_v6, gateway, 16U);
     }
+    net_route_sync_system(state);
 }
 
 void micros_net_rx_frame(
@@ -1661,6 +1721,10 @@ enum micros_vfs_result micros_net_config(
         return net_cfg_route_add(state, req);
     case MICROS_NET_CFG_ROUTE_DEL:
         return net_cfg_route_del(state, req);
+    case MICROS_NET_CFG_ROUTE6_ADD:
+        return net_cfg_route6_add(state, req);
+    case MICROS_NET_CFG_ROUTE6_DEL:
+        return net_cfg_route6_del(state, req);
     case MICROS_NET_CFG_ARP_SET:
         if (req->caller_net_ns != 0U) {
             return MICROS_VFS_RESULT_PERM;
@@ -1682,9 +1746,6 @@ enum micros_vfs_result micros_net_config(
     case MICROS_NET_CFG_FW_FLUSH:
     case MICROS_NET_CFG_FW_ZERO:
     case MICROS_NET_CFG_CT_FLUSH:
-        if (req->caller_net_ns != 0U) {
-            return MICROS_VFS_RESULT_PERM;
-        }
         return net_cfg_fw_dispatch(state, req, val_out);
     case MICROS_NET_CFG_WG_SET_IFACE:
     case MICROS_NET_CFG_WG_SET_PEER:
@@ -1701,6 +1762,9 @@ enum micros_vfs_result micros_net_config(
     case MICROS_NET_CFG_VETH_ADD:
     case MICROS_NET_CFG_VETH_DEL:
     case MICROS_NET_CFG_VETH_SET:
+    case MICROS_NET_CFG_BRIDGE_ADD:
+    case MICROS_NET_CFG_BRIDGE_DEL:
+    case MICROS_NET_CFG_BRIDGE_SET:
     case MICROS_NET_CFG_NAT_SET:
     case MICROS_NET_CFG_NAT_DNAT_ADD:
     case MICROS_NET_CFG_NAT_DNAT_DEL:

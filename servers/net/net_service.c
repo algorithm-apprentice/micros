@@ -694,12 +694,7 @@ void micros_service_main(void)
 
                     want_len = sizeof(*snap);
                     if (glen == want_len) {
-                        if (cns == 0U) {
-                            micros_net_fill_fw_snapshot(&net_state, now_ms, snap);
-                        } else {
-                            net_zero(snap, sizeof(*snap));
-                            snap->version = MICROS_NET_PROTOCOL_VERSION;
-                        }
+                        micros_net_fill_fw_snapshot_ns(&net_state, cns, now_ms, snap);
                         count_v0 = snap->rule_count;
                     }
                 } else if (subkind == MICROS_NET_INFO_SUBKIND_CONNTRACK) {
@@ -708,12 +703,7 @@ void micros_service_main(void)
 
                     want_len = sizeof(*snap);
                     if (glen == want_len) {
-                        if (cns == 0U) {
-                            micros_net_fill_conntrack_snapshot(&net_state, now_ms, snap);
-                        } else {
-                            net_zero(snap, sizeof(*snap));
-                            snap->version = MICROS_NET_PROTOCOL_VERSION;
-                        }
+                        micros_net_fill_conntrack_snapshot_ns(&net_state, cns, now_ms, snap);
                         count_v0 = snap->count;
                     }
                 } else if (subkind == MICROS_NET_INFO_SUBKIND_WG) {
@@ -747,6 +737,24 @@ void micros_service_main(void)
                     if (glen == want_len) {
                         micros_net_fill_nat_snapshot(&net_state, cns, now_ms, snap);
                         count_v0 = snap->entry_count;
+                    }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_BRIDGE) {
+                    struct micros_net_bridge_snapshot *snap =
+                        (struct micros_net_bridge_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_bridge_snapshot(&net_state, cns, now_ms, snap);
+                        count_v0 = snap->bridge_count;
+                    }
+                } else if (subkind == MICROS_NET_INFO_SUBKIND_ROUTES6) {
+                    struct micros_net_route6_snapshot *snap =
+                        (struct micros_net_route6_snapshot *)net_xfer_buf;
+
+                    want_len = sizeof(*snap);
+                    if (glen == want_len) {
+                        micros_net_fill_route6_snapshot_ns(&net_state, cns, snap);
+                        count_v0 = snap->count;
                     }
                 }
                 if (want_len == 0U || glen != want_len) {

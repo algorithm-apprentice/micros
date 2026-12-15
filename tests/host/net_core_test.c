@@ -1132,19 +1132,19 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         net_wr16(&bad_syn[22], 8080U);
         bad_syn[32] = 0x50U;
         bad_syn[33] = NET_TCP_SYN | NET_TCP_FIN;
-        CHECK(!net_fw_check_v4(n0, io0, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
+        CHECK(!net_fw_check_v4(n0, io0, 0U, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
         bad_syn[33] = NET_TCP_SYN | NET_TCP_RST;
-        CHECK(!net_fw_check_v4(n0, io0, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
+        CHECK(!net_fw_check_v4(n0, io0, 0U, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
 
         /* (c) Spoofed src 0.0.0.0 and 224.0.0.1 must NOT increment reject_sent */
-        uint64_t rej_before = n0->fw.reject_sent;
+        uint64_t rej_before = n0->fw[0].reject_sent;
         bad_syn[33] = NET_TCP_SYN;
         bad_syn[12] = 0U; bad_syn[13] = 0U; bad_syn[14] = 0U; bad_syn[15] = 0U;
         net_wr16(&bad_syn[22], 9999U);
-        CHECK(!net_fw_check_v4(n0, io0, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
+        CHECK(!net_fw_check_v4(n0, io0, 0U, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
         bad_syn[12] = 224U; bad_syn[15] = 1U;
-        CHECK(!net_fw_check_v4(n0, io0, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
-        CHECK(n0->fw.reject_sent == rej_before);
+        CHECK(!net_fw_check_v4(n0, io0, 0U, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, bad_syn, sizeof(bad_syn)));
+        CHECK(n0->fw[0].reject_sent == rej_before);
 
         /* (d) Loopback conntrack entry does NOT match packet arriving on eth0 */
         memset(&req, 0, sizeof(req));
@@ -1161,12 +1161,12 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         lo_syn[32] = 0x50U;
         lo_syn[33] = NET_TCP_SYN;
         /* Allowed on OUTPUT lo (out_policy = ALLOW) -> creates lo conntrack entry */
-        CHECK(net_fw_check_v4(n0, io0, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, lo_syn, sizeof(lo_syn)));
+        CHECK(net_fw_check_v4(n0, io0, 0U, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, lo_syn, sizeof(lo_syn)));
         /* Spoofed reverse packet arriving on eth0 must NOT match lo conntrack entry */
         net_wr16(&lo_syn[20], 9999U);
         net_wr16(&lo_syn[22], 41111U);
         lo_syn[33] = NET_TCP_SYN | NET_TCP_ACK;
-        CHECK(!net_fw_check_v4(n0, io0, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, lo_syn, sizeof(lo_syn)));
+        CHECK(!net_fw_check_v4(n0, io0, 0U, MICROS_NET_FW_DIR_IN, MICROS_NET_IFACE_ETH0, lo_syn, sizeof(lo_syn)));
 
         /* (e) Loopback dest on eth0 rejected; user default gw preserved in cfg across micros_net_set_ipv4 */
         memset(&req, 0, sizeof(req));
@@ -1205,7 +1205,7 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         CHECK(micros_net_socket_close(n0, io0, uh) == MICROS_VFS_RESULT_OK);
 
         /* (g) Rule ID wraparound skips 0 */
-        n0->fw.next_rule_id = UINT32_MAX;
+        n0->fw[0].next_rule_id = UINT32_MAX;
         uint32_t wid = 0U;
         memset(&req, 0, sizeof(req));
         req.version = MICROS_NET_PROTOCOL_VERSION;

@@ -13,6 +13,8 @@
 #define NET_ICMP_TIME_EXCEEDED UINT8_C(11)
 
 #define NET_ICMPV6_DEST_UNREACH UINT8_C(1)
+#define NET_ICMPV6_PKT_TOO_BIG UINT8_C(2)
+#define NET_ICMPV6_TIME_EXCEEDED UINT8_C(3)
 #define NET_ICMPV6_ECHO_REQUEST UINT8_C(128)
 #define NET_ICMPV6_ECHO_REPLY UINT8_C(129)
 #define NET_ICMPV6_ROUTER_SOL UINT8_C(133)
@@ -456,6 +458,18 @@ bool net_route_lookup_v4(
     uint32_t *next_hop_out,
     uint8_t *iface_out
 );
+uint8_t net_route6_peek_iface(
+    const struct micros_net_state *state,
+    uint8_t ns,
+    const uint8_t dst[16]
+);
+bool net_route6_lookup(
+    struct micros_net_state *state,
+    uint8_t ns,
+    const uint8_t dst[16],
+    uint8_t next_hop_out[16],
+    uint8_t *iface_out
+);
 enum micros_vfs_result net_cfg_iface_set(
     struct micros_net_state *state,
     const struct micros_net_config_req *req
@@ -465,6 +479,14 @@ enum micros_vfs_result net_cfg_route_add(
     const struct micros_net_config_req *req
 );
 enum micros_vfs_result net_cfg_route_del(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req
+);
+enum micros_vfs_result net_cfg_route6_add(
+    struct micros_net_state *state,
+    const struct micros_net_config_req *req
+);
+enum micros_vfs_result net_cfg_route6_del(
     struct micros_net_state *state,
     const struct micros_net_config_req *req
 );
@@ -484,10 +506,12 @@ enum micros_vfs_result net_cfg_arp_flush(
 
 /* Stateful packet filter & connection tracking (net_fw.c) */
 void net_fw_init(struct micros_net_state *state);
+void net_fw_reset_ns(struct micros_net_state *state, uint8_t ns);
 void net_fw_tick(struct micros_net_state *state, uint64_t now_ms);
 bool net_fw_check_v4(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint8_t dir,
     uint8_t iface,
     const uint8_t *ip_pkt,
@@ -496,6 +520,7 @@ bool net_fw_check_v4(
 bool net_fw_check_v6(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint8_t dir,
     uint8_t iface,
     const uint8_t *ip_pkt,
@@ -553,10 +578,24 @@ bool net_veth_find_by_name(
     const char *name,
     uint8_t *slot_out
 );
+bool net_bridge_find_by_name(
+    const struct micros_net_state *state,
+    uint8_t ns,
+    const char *name,
+    uint8_t *slot_out
+);
 bool net_veth_tx_packet(
     struct micros_net_state *state,
     const struct micros_net_io *io,
     uint8_t ep_slot,
+    const uint8_t *ip_pkt,
+    size_t len,
+    bool is_v6
+);
+bool net_bridge_tx_packet(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint8_t br_slot,
     const uint8_t *ip_pkt,
     size_t len,
     bool is_v6
@@ -582,6 +621,15 @@ bool net_nat_prerouting_v4(
 bool net_nat_forward_v4(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
+    uint8_t rx_iface,
+    const uint8_t *pkt,
+    size_t len
+);
+bool net_ipv6_forward(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint8_t ns,
     uint8_t rx_iface,
     const uint8_t *pkt,
     size_t len

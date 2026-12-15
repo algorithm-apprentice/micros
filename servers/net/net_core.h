@@ -179,6 +179,18 @@ struct micros_net_route_entry {
     uint32_t use_count;
 };
 
+struct micros_net_route6_entry {
+    bool in_use;
+    bool is_system;
+    uint8_t iface;
+    uint8_t prefix_len;
+    uint8_t flags;
+    uint16_t metric;
+    uint8_t dest[16];
+    uint8_t gateway[16];
+    uint32_t use_count;
+};
+
 struct micros_net_fw_rule {
     uint32_t id;
     uint8_t dir;
@@ -338,10 +350,18 @@ struct micros_net_wg_state {
 
 struct micros_net_ns_state {
     bool in_use;
+    bool ip_forward;
+    bool ipv6_forward;
     uint64_t lo_rx_packets;
     uint64_t lo_rx_bytes;
     uint64_t lo_tx_packets;
     uint64_t lo_tx_bytes;
+    uint64_t fwd_packets;
+    uint64_t fwd_bytes;
+    uint64_t fwd_drops;
+    uint64_t v6_fwd_packets;
+    uint64_t v6_fwd_bytes;
+    uint64_t v6_fwd_drops;
 };
 
 struct micros_net_veth_ep {
@@ -349,6 +369,7 @@ struct micros_net_veth_ep {
     bool link_up;
     uint8_t net_ns;
     uint8_t peer_slot;
+    uint8_t master_bridge;
     uint8_t ipv4_prefix_len;
     uint8_t ipv6_prefix_len;
     uint32_t mtu;
@@ -363,6 +384,36 @@ struct micros_net_veth_ep {
     uint64_t rx_drops;
     uint64_t tx_packets;
     uint64_t tx_bytes;
+};
+
+struct micros_net_bridge_fdb_entry {
+    bool in_use;
+    uint8_t port_slot;
+    uint8_t mac[6];
+    uint64_t last_seen_ms;
+};
+
+struct micros_net_bridge {
+    bool in_use;
+    bool link_up;
+    uint8_t net_ns;
+    uint8_t ipv4_prefix_len;
+    uint8_t ipv6_prefix_len;
+    uint32_t mtu;
+    uint32_t ipv4_be;
+    uint32_t netmask_be;
+    uint8_t mac[6];
+    uint8_t ipv6[16];
+    uint8_t ipv6_ll[16];
+    char name[16];
+    uint64_t rx_packets;
+    uint64_t rx_bytes;
+    uint64_t rx_drops;
+    uint64_t tx_packets;
+    uint64_t tx_bytes;
+    uint64_t fdb_hits;
+    uint64_t flood_packets;
+    struct micros_net_bridge_fdb_entry fdb[MICROS_NET_BRIDGE_FDB_CAPACITY];
 };
 
 struct micros_net_dnat_rule {
@@ -422,12 +473,14 @@ struct micros_net_state {
     uint32_t next_generation;
     struct micros_net_ns_state netns[MICROS_NET_NS_MAX];
     struct micros_net_veth_ep veth[MICROS_NET_VETH_EP_CAPACITY];
+    struct micros_net_bridge bridges[MICROS_NET_BRIDGE_CAPACITY];
     struct micros_net_nat_state nat;
     struct micros_net_arp_entry arp[MICROS_NET_ARP_CAPACITY];
     struct micros_net_ndp_entry ndp[MICROS_NET_NDP_CAPACITY];
     struct micros_net_pending_tx pending_tx[MICROS_NET_PENDING_TX_CAPACITY];
     struct micros_net_route_entry ns_routes[MICROS_NET_NS_MAX][MICROS_NET_ROUTE_CAPACITY];
-    struct micros_net_fw_state fw;
+    struct micros_net_route6_entry ns_routes_v6[MICROS_NET_NS_MAX][MICROS_NET_ROUTE6_CAPACITY];
+    struct micros_net_fw_state fw[MICROS_NET_NS_MAX];
     struct micros_net_wg_state wg;
     struct micros_net_dhcp_state dhcp;
     struct micros_net_socket sockets[MICROS_NET_SOCKET_CAPACITY];
@@ -658,10 +711,37 @@ void micros_net_fill_nat_snapshot(
     struct micros_net_nat_snapshot *out
 );
 
+void micros_net_fill_route6_snapshot_ns(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    struct micros_net_route6_snapshot *out
+);
+
+void micros_net_fill_bridge_snapshot(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    uint64_t now_ms,
+    struct micros_net_bridge_snapshot *out
+);
+
+void micros_net_fill_fw_snapshot_ns(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    uint64_t now_ms,
+    struct micros_net_fw_snapshot *out
+);
+
 void micros_net_fill_fw_snapshot(
     const struct micros_net_state *state,
     uint64_t now_ms,
     struct micros_net_fw_snapshot *out
+);
+
+void micros_net_fill_conntrack_snapshot_ns(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
+    uint64_t now_ms,
+    struct micros_net_conntrack_snapshot *out
 );
 
 void micros_net_fill_conntrack_snapshot(

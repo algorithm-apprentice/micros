@@ -15,10 +15,11 @@ enum {
     MICROS_NET_MTU_MAX = 1500,
     MICROS_NET_SERVICE_ID = 7,
     MICROS_NET_PROCESS_SLOT = 6,
-    MICROS_NET_RESIDENT_PAGE_LIMIT = 96,
+    MICROS_NET_RESIDENT_PAGE_LIMIT = 112,
     MICROS_NET_SOCKET_CAPACITY = 24,
     MICROS_NET_POLL_CAPACITY = 24,
     MICROS_NET_ROUTE_CAPACITY = 16,
+    MICROS_NET_ROUTE6_CAPACITY = 8,
     MICROS_NET_FW_RULE_CAPACITY = 32,
     MICROS_NET_CONNTRACK_CAPACITY = 32,
     MICROS_NET_WG_PEER_CAPACITY = 4,
@@ -28,6 +29,9 @@ enum {
     MICROS_NET_NS_MAX = 4,
     MICROS_NET_VETH_PAIR_CAPACITY = 4,
     MICROS_NET_VETH_EP_CAPACITY = 8,
+    MICROS_NET_BRIDGE_CAPACITY = 2,
+    MICROS_NET_BRIDGE_FDB_CAPACITY = 16,
+    MICROS_NET_BRIDGE_NONE = 255,
     MICROS_NET_IFNAME_MAX = 15,
     MICROS_NET_DNAT_RULE_CAPACITY = 16,
     MICROS_NET_NAT_ENTRY_CAPACITY = 32,
@@ -210,6 +214,8 @@ enum micros_net_info_subkind {
     MICROS_NET_INFO_SUBKIND_WG = 4,
     MICROS_NET_INFO_SUBKIND_NETNS = 5,
     MICROS_NET_INFO_SUBKIND_NAT = 6,
+    MICROS_NET_INFO_SUBKIND_BRIDGE = 7,
+    MICROS_NET_INFO_SUBKIND_ROUTES6 = 8,
 };
 
 /* Logical interface IDs */
@@ -219,6 +225,7 @@ enum micros_net_iface_id {
     MICROS_NET_IFACE_LO = 2,
     MICROS_NET_IFACE_WG0 = 3,
     MICROS_NET_IFACE_VETH_BASE = 16,
+    MICROS_NET_IFACE_BRIDGE_BASE = 24,
 };
 
 #define MICROS_NET_IFACE_IS_VETH(id) \
@@ -226,6 +233,11 @@ enum micros_net_iface_id {
      && (id) < (MICROS_NET_IFACE_VETH_BASE + MICROS_NET_VETH_EP_CAPACITY))
 #define MICROS_NET_IFACE_VETH_SLOT(id) \
     ((uint8_t)((id) - MICROS_NET_IFACE_VETH_BASE))
+#define MICROS_NET_IFACE_IS_BRIDGE(id) \
+    ((id) >= MICROS_NET_IFACE_BRIDGE_BASE \
+     && (id) < (MICROS_NET_IFACE_BRIDGE_BASE + MICROS_NET_BRIDGE_CAPACITY))
+#define MICROS_NET_IFACE_BRIDGE_SLOT(id) \
+    ((uint8_t)((id) - MICROS_NET_IFACE_BRIDGE_BASE))
 
 /* IPv4 route flags (match /proc/net/route conventions) */
 #define MICROS_NET_RTF_UP UINT8_C(0x01)
@@ -467,20 +479,28 @@ enum micros_net_config_cmd {
     MICROS_NET_CFG_NAT_DNAT_DEL = 26,
     MICROS_NET_CFG_NAT_FLUSH = 27,
     MICROS_NET_CFG_INJECT_FAULT = 28,
+    MICROS_NET_CFG_BRIDGE_ADD = 29,
+    MICROS_NET_CFG_BRIDGE_DEL = 30,
+    MICROS_NET_CFG_BRIDGE_SET = 31,
+    MICROS_NET_CFG_ROUTE6_ADD = 32,
+    MICROS_NET_CFG_ROUTE6_DEL = 33,
 };
 
-/* Flags for MICROS_NET_CFG_VETH_SET */
-#define MICROS_NET_VETH_SET_LINK_UP UINT32_C(0x00000001)
-#define MICROS_NET_VETH_SET_IPV4    UINT32_C(0x00000002)
-#define MICROS_NET_VETH_SET_IPV6    UINT32_C(0x00000004)
-#define MICROS_NET_VETH_SET_MTU     UINT32_C(0x00000008)
-#define MICROS_NET_VETH_SET_NETNS   UINT32_C(0x00000010)
-#define MICROS_NET_VETH_DEL_IPV4    UINT32_C(0x00000020)
-#define MICROS_NET_VETH_DEL_IPV6    UINT32_C(0x00000040)
+/* Flags for MICROS_NET_CFG_VETH_SET and MICROS_NET_CFG_BRIDGE_SET */
+#define MICROS_NET_VETH_SET_LINK_UP    UINT32_C(0x00000001)
+#define MICROS_NET_VETH_SET_IPV4       UINT32_C(0x00000002)
+#define MICROS_NET_VETH_SET_IPV6       UINT32_C(0x00000004)
+#define MICROS_NET_VETH_SET_MTU        UINT32_C(0x00000008)
+#define MICROS_NET_VETH_SET_NETNS      UINT32_C(0x00000010)
+#define MICROS_NET_VETH_DEL_IPV4       UINT32_C(0x00000020)
+#define MICROS_NET_VETH_DEL_IPV6       UINT32_C(0x00000040)
+#define MICROS_NET_VETH_SET_MASTER     UINT32_C(0x00000080)
+#define MICROS_NET_VETH_DEL_MASTER     UINT32_C(0x00000100)
 
 /* Flags for MICROS_NET_CFG_NAT_SET */
 #define MICROS_NET_NAT_SET_FORWARD  UINT32_C(0x00000001)
 #define MICROS_NET_NAT_SET_MASQ     UINT32_C(0x00000002)
+#define MICROS_NET_NAT_SET_FORWARD6 UINT32_C(0x00000004)
 
 /* Flags for MICROS_NET_CFG_NAT_FLUSH */
 #define MICROS_NET_NAT_FLUSH_RULES   UINT32_C(0x00000001)
@@ -516,7 +536,8 @@ struct micros_net_veth_info {
     uint32_t ipv4_be;
     uint32_t netmask_be;
     uint8_t mac[6];
-    uint8_t reserved[2];
+    uint8_t master_bridge;
+    uint8_t reserved;
     uint8_t ipv6[16];
     uint8_t ipv6_ll[16];
     char name[16];
@@ -596,9 +617,14 @@ struct micros_net_nat_snapshot {
     uint8_t masquerade;
     uint8_t dnat_rule_count;
     uint8_t entry_count;
+    uint8_t ipv6_forward;
+    uint8_t reserved0[7];
     uint64_t fwd_packets;
     uint64_t fwd_bytes;
     uint64_t fwd_drops;
+    uint64_t v6_fwd_packets;
+    uint64_t v6_fwd_bytes;
+    uint64_t v6_fwd_drops;
     uint64_t snat_packets;
     uint64_t dnat_packets;
     uint64_t nat_drops;
@@ -607,8 +633,98 @@ struct micros_net_nat_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_nat_snapshot) == 2360,
-    "micros_net_nat_snapshot must be 2360 bytes"
+    sizeof(struct micros_net_nat_snapshot) == 2392,
+    "micros_net_nat_snapshot must be 2392 bytes"
+);
+
+/* L2 virtual bridge snapshot (MICROS_NET_INFO_SUBKIND_BRIDGE, ADR-0255) */
+struct micros_net_bridge_fdb_info {
+    uint8_t mac[6];
+    uint8_t port_slot;
+    uint8_t reserved;
+    uint32_t age_ms;
+    uint32_t reserved1;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_bridge_fdb_info) == 16,
+    "micros_net_bridge_fdb_info must be 16 bytes"
+);
+
+struct micros_net_bridge_info {
+    uint8_t slot;
+    uint8_t net_ns;
+    uint8_t link_up;
+    uint8_t ipv4_prefix_len;
+    uint8_t ipv6_prefix_len;
+    uint8_t port_count;
+    uint8_t fdb_count;
+    uint8_t reserved0;
+    uint32_t mtu;
+    uint32_t ipv4_be;
+    uint32_t netmask_be;
+    uint32_t port_mask;
+    uint8_t mac[6];
+    uint8_t reserved1[2];
+    uint8_t ipv6[16];
+    uint8_t ipv6_ll[16];
+    char name[16];
+    uint64_t rx_packets;
+    uint64_t rx_bytes;
+    uint64_t rx_drops;
+    uint64_t tx_packets;
+    uint64_t tx_bytes;
+    uint64_t fdb_hits;
+    uint64_t flood_packets;
+    struct micros_net_bridge_fdb_info fdb[MICROS_NET_BRIDGE_FDB_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_bridge_info) == 392,
+    "micros_net_bridge_info must be 392 bytes"
+);
+
+struct micros_net_bridge_snapshot {
+    uint32_t version;
+    uint8_t caller_net_ns;
+    uint8_t bridge_count;
+    uint8_t reserved0[2];
+    struct micros_net_bridge_info bridges[MICROS_NET_BRIDGE_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_bridge_snapshot) == 792,
+    "micros_net_bridge_snapshot must be 792 bytes"
+);
+
+/* Per-namespace IPv6 route snapshot (MICROS_NET_INFO_SUBKIND_ROUTES6, ADR-0255) */
+struct micros_net_route6_info {
+    uint8_t dest[16];
+    uint8_t gateway[16];
+    uint32_t use_count;
+    uint16_t metric;
+    uint16_t mtu;
+    uint8_t flags;
+    uint8_t iface;
+    uint8_t prefix_len;
+    uint8_t reserved[5];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_route6_info) == 48,
+    "micros_net_route6_info must be 48 bytes"
+);
+
+struct micros_net_route6_snapshot {
+    uint32_t version;
+    uint32_t count;
+    uint32_t reserved[2];
+    struct micros_net_route6_info routes[MICROS_NET_ROUTE6_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_route6_snapshot) == 400,
+    "micros_net_route6_snapshot must be 400 bytes"
 );
 
 /* Flags for MICROS_NET_CFG_WG_SET_IFACE */
