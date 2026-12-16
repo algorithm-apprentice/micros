@@ -1337,12 +1337,69 @@ def run_boot(args, disk, *, boot_number):
                 'read H2 < /tmp/n16_h2.pid && kill $H2 && echo STOP > /tmp/n16.stop && wait && ip nat forward6 off && rm -f /tmp/n16* && ! grep -q "ns id=1" /proc/net/netns && ! grep -q "name=br0" /proc/net/bridge && echo N16_CLN_OK',
                 ("N16_CLN_OK",),
             ),
+            # Stage N17 (ADR-0256) Boot 1: /bin/c17 RV64 LP64 struct-by-value ABI (div/ldiv/imaxdiv interop), bitfields, nested designators, and -O1 peephole optimizer
+            (
+                '{ echo "#include <stdlib.h>"; echo "#include <inttypes.h>"; echo "#include <stdbool.h>"; echo "#include <stdio.h>"; } > /persist/m14_1.c && echo M14_S1',
+                ("M14_S1",),
+            ),
+            (
+                '{ echo "struct s3{unsigned char a,b,c;}; struct s16{long q,r;}; struct s24{long a,b,c;};"; echo "struct bf{unsigned int a:3;int c:4;bool ok:1;unsigned int :0;unsigned int d:7;};"; } >> /persist/m14_1.c && echo M14_S2',
+                ("M14_S2",),
+            ),
+            (
+                'echo "struct s3 f3(struct s3 x){x.a+=1;x.b+=2;x.c+=3;return x;} struct s24 f24(struct s24 x){x.a+=1;x.b+=2;x.c+=3;return x;}" >> /persist/m14_1.c && echo M14_S3',
+                ("M14_S3",),
+            ),
+            (
+                'echo "long sp(long a,long b,long c,long d,long e,long f,long g,struct s16 s){return a+g+s.q*10+s.r;}" >> /persist/m14_1.c && echo M14_S4',
+                ("M14_S4",),
+            ),
+            (
+                'echo "struct P{int x,y;}; struct B{struct P p[2];int z;} gb={.p[0].y=10,20,30,40}; int gm[][2]={[0][1]=1,2,3};" >> /persist/m14_1.c && echo M14_S5',
+                ("M14_S5",),
+            ),
+            (
+                'echo "int main(void){div_t d=div(-17,5);ldiv_t l=ldiv(10000000007L,1000L);imaxdiv_t im=imaxdiv(1234567890123LL,1000000LL);" >> /persist/m14_1.c && echo M14_S6',
+                ("M14_S6",),
+            ),
+            (
+                'echo "int k1=(d.quot==-3&&d.rem==-2&&l.quot==10000000L&&l.rem==7L&&im.quot==1234567LL&&im.rem==890123LL);" >> /persist/m14_1.c && echo M14_S7',
+                ("M14_S7",),
+            ),
+            (
+                'echo "struct s3 a3={1,2,3};struct s24 a24={10,20,30};struct s16 s16v={4,5};" >> /persist/m14_1.c && echo M14_S8',
+                ("M14_S8",),
+            ),
+            (
+                'echo "int k2=(f3(a3).c==6&&a3.c==3&&f24(a24).b==22&&a24.b==20&&sp(1,2,3,4,5,6,7,s16v)==53);" >> /persist/m14_1.c && echo M14_S9',
+                ("M14_S9",),
+            ),
+            (
+                'echo "struct bf f={5,-3,1,99};f.c++;f.d+=1;int k3=(sizeof(struct bf)==8&&f.a==5&&f.c==-2&&f.ok==1&&f.d==100);" >> /persist/m14_1.c && echo M14_S10',
+                ("M14_S10",),
+            ),
+            (
+                'echo "struct B lb={.p[0].y=10,20,30,40};int k4=(sizeof(gm)==16&&gm[1][1]==3&&gb.z==40&&lb.p[1].x==20&&lb.z==40);" >> /persist/m14_1.c && echo M14_S11',
+                ("M14_S11",),
+            ),
+            (
+                'echo "printf(\\"M14_1_OK=%d%d%d%d\\\\n\\",k1,k2,k3,k4);return (k1&&k2&&k3&&k4)?0:1;}" >> /persist/m14_1.c && echo M14_S12',
+                ("M14_S12",),
+            ),
+            (
+                "c17 -O0 -c /persist/m14_1.c -o /tmp/m14_0.o && c17 -O1 -c /persist/m14_1.c -o /tmp/m14_1.o && c17 -O0 /tmp/m14_0.o -o /tmp/m14_0 && c17 -O1 /tmp/m14_1.o -o /persist/m14_1 && echo M14_BLD_OK",
+                ("M14_BLD_OK",),
+            ),
+            (
+                'S0=$(wc -c < /tmp/m14_0.o); S1=$(wc -c < /tmp/m14_1.o); [ "$S1" -lt "$S0" ] && /tmp/m14_0 && /persist/m14_1 && rm -f /tmp/m14_0.o /tmp/m14_1.o /tmp/m14_0 && echo M14_B1_OK',
+                ("M14_1_OK=1111", "M14_1_OK=1111", "M14_B1_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "831 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "842 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -2293,12 +2350,21 @@ def run_boot(args, disk, *, boot_number):
                 'read H2 < /tmp/n16_h2.pid && kill $H2 && echo STOP > /tmp/n16.stop && wait && ip nat forward6 off && rm -f /tmp/n16* && ! grep -q "ns id=1" /proc/net/netns && ! grep -q "name=br0" /proc/net/bridge && echo N16_CLN_OK',
                 ("N16_CLN_OK",),
             ),
+            # Stage N17 (ADR-0256) Boot 2: Cold-reboot verification of persisted /bin/c17 binary + -O0/-O1 size & parity
+            (
+                "/persist/m14_1 && c17 -O0 -c /persist/m14_1.c -o /tmp/m14_0.o && c17 -O1 -c /persist/m14_1.c -o /tmp/m14_1.o && c17 -O0 /tmp/m14_0.o -o /tmp/m14_0 && echo M14_B2_BLD",
+                ("M14_1_OK=1111", "M14_B2_BLD"),
+            ),
+            (
+                'S0=$(wc -c < /tmp/m14_0.o); S1=$(wc -c < /tmp/m14_1.o); [ "$S1" -lt "$S0" ] && /tmp/m14_0 && /persist/m14_1 && rm -f /tmp/m14_0.o /tmp/m14_1.o /tmp/m14_0 && echo M14_B2_OK',
+                ("M14_1_OK=1111", "M14_1_OK=1111", "M14_B2_OK"),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "831 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "842 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

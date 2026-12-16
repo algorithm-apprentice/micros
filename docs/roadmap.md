@@ -14,7 +14,7 @@ ordering, and the milestone exit criteria below control completion.
 ## Current status
 
 Milestones 0 through 13 are **complete** and verified by `111` host ASan/UBSan
-CTests (`105` fast + `6` slow), `tools/check_docs.py` (`255` ADRs),
+CTests (`105` fast + `6` slow), `tools/check_docs.py` (`256` ADRs),
 `tools/check_posix_conformance.py` (`35` pure-POSIX targets), hosted Ubuntu
 24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates from the single-hart
 v0.1 shell baseline (`test-qemu-shell`) to the two-boot 4-hart 11-service
@@ -38,7 +38,7 @@ boundaries and owning verification gates.
 | Self-hosting toolchain, ASLR/PIE & debugging | Complete | Native RV64 C17 compiler (`/bin/c17`, `/bin/cc`, `/lib/crt0.elf`, `/lib/ld.so`) with soft-float `float`/`double`, `<math.h>` exports, `.a` archives, `-shared -fPIC` `.so`, default ELF64 PIE + `DT_NEEDED` + Full RELRO under ChaCha20 ASLR, `lex`/`yacc`, `ar`/`nm`/`strings`/`strip`/`gzip`/`tar`, `#!` + `/etc/rc` boot, VT100 shell editing/history, cross-service `rlimit`/`ulimit`, `PTRACE_SYSCALL`/W^X `PTRACE_POKETEXT`, statistical `perf` profiler, and `/bin/{strace,readelf,objdump,mdb,perf,vmstat,ldd}` ([ADR-0207](adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md), [ADR-0215](adr/0215-native-riscv64-c17-compiler-and-self-hosting.md), [ADR-0216](adr/0216-posix-lex-and-yacc-utilities.md), [ADR-0221](adr/0221-binary-toolchain-archives-and-shared-libraries.md), [ADR-0225](adr/0225-c17-ieee754-floating-point-and-math-exports.md)..[ADR-0227](adr/0227-c17-full-sdk-selfhosting-and-c17-features.md), [ADR-0229](adr/0229-modern-unix-essentials-and-live-memory-telemetry.md), [ADR-0237](adr/0237-shebang-exec-rc-boot-and-graceful-shutdown.md), [ADR-0239](adr/0239-cross-service-rlimit-enforcement-and-ulimit.md), [ADR-0240](adr/0240-live-syscall-tracing-wx-text-patching-and-debugging-toolchain.md), [ADR-0243](adr/0243-kernel-perf-profiler-and-live-vm-sched-telemetry.md), [ADR-0244](adr/0244-chacha20-aslr-pie-executables-and-dynamic-linker.md)) | `posix-c17`, `posix-lex-yacc`, `posix-dbg-utils`, `vfs-aslr-interp`, `perf-core`, `vfs-perf`, `test-qemu-ptrace-coredump`, `test-qemu-os-full` | [Testing strategy](testing-strategy.md) |
 | MINIX baseline & verification model | Complete | All 80/80 audited baseline findings (69 B01-B12 + 3 B14 + 7 B13 + B04-F005) are closed; only three acceptance-only barrier nodes (`BASE01`, `STACK13`, `RECERT01`) remain non-blocking historical backlog under [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), which retired brittle lexical-offset probes and replaced the custom stack prover with compiler-native `-Wframe-larger-than` | `check_docs.py`, `test-unit` (`111/111` CTests + host Python suites) | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
 | Milestone 13 (CI, SMP, RS recovery & symmetric net) | Complete | 1. Hosted Ubuntu 24.04 Linux GitHub Actions CI ([ADR-0252](adr/0252-hosted-linux-github-actions-ci.md)); 2. BKL-free `GRANT` and IPC fast-path SMP concurrency ([ADR-0253](adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md)); 3. Live `RS` reincarnation of core static services (`NET`/`SCHED`) with transparent `VFS` reconnect ([ADR-0254](adr/0254-live-rs-core-service-reincarnation.md)); 4. Symmetric per-netns L2 bridges/FW/IPv6 forwarding and live `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` ([ADR-0255](adr/0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md)) | `.github/workflows/ci.yml`, `smp-lock`, `net-ns-nat`, `test-qemu-smp`, `test-qemu-net`, `test-qemu-posix-conformance`, `test-qemu-os-full` | [Milestone 13](#milestone-13-engineering-gates-bkl-free-microkernel-concurrency-core-service-recovery-and-symmetric-networking) |
-| Active milestone (Milestone 14) | Next | `/bin/c17` struct-by-value/bitfields/optimizer, DWARF `.debug_line` + `/bin/mdb` source-level debugging, stage-2 self-hosting + third-party C build, and hardware-FPU vs `RV64IMAC` ADR | `posix-c17`, `posix-dbg-utils`, `test-qemu-os-full` | [Milestone 14](#milestone-14-true-stage-2-self-hosting-source-level-debugging-third-party-c-ecosystem-and-fpu-decision) |
+| Active milestone (Milestone 14) | In progress | 1. `/bin/c17` RV64 LP64 struct-by-value ABI, bitfields, nested designator continuation, and `-O1` peephole optimizer (**Complete**, [ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md)); 2. DWARF `.debug_line` + `/bin/mdb` source-level debugging (**Next**); 3. On-target stage-2 self-hosting + third-party POSIX C build; 4. Hardware-FPU vs `RV64IMAC` ADR | `posix-c17`, `posix-dbg-utils`, `test-qemu-os-full` | [Milestone 14](#milestone-14-true-stage-2-self-hosting-source-level-debugging-third-party-c-ecosystem-and-fpu-decision) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Milestones 0 through 13
@@ -539,10 +539,15 @@ privilege/FPU boundary changes.
 
 ### Deliverables
 
-- `/bin/c17` language and codegen closure: pass/return `struct`/`union` by
-  value (unlocking standard interfaces such as `div`/`ldiv`/`imaxdiv` and real
-  third-party C code), undesignated initializers after nested designators,
-  bitfields, and basic peephole/register optimization;
+- **1. `/bin/c17` language and codegen closure (Complete, [ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md))**:
+  implemented official RISC-V LP64 psABI pass/return `struct`/`union` by value
+  (`1..8` B in `a0`, `9..16` B in `a0:a1` with `a7`/stack split and `_Alignas(16)`
+  alignment, `>16` B hidden `sret` + caller copy, variadic `va_arg` aggregates,
+  and `div`/`ldiv`/`lldiv`/`imaxdiv` exports in `/lib/crt0.elf`), C17 bitfields
+  (RV64 LP64 layout, signed/unsigned/`_Bool`/`:0`/unnamed, compound assign,
+  local/global initializers), C17 6.7.9p17-20 cursor-stack undesignated
+  initializers after nested designators, and `-O0`/`-O1` direct-operand +
+  basic-block RV64 peephole optimization;
 - DWARF `.debug_line` emission in `/bin/c17` and source-level
   breakpoints/stepping (`list`, `next`, file:line backtraces) in `/bin/mdb`;
 - real on-target stage-1 -> stage-2 self-compilation of `/bin/c17` (or a
