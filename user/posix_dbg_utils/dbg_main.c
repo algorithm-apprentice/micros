@@ -405,6 +405,7 @@ bool dbg_elf_parse(const uint8_t *buf, size_t len, struct dbg_elf *out)
         elf_parse_pt_dynamic_syms(out);
     }
     elf_parse_core_notes(out);
+    dbg_dwarf_parse_lines(out);
     return true;
 }
 
@@ -427,6 +428,7 @@ void dbg_elf_free(struct dbg_elf *elf)
     if (elf == NULL) {
         return;
     }
+    dbg_dwarf_free(elf);
     for (size_t i = 0U; i < elf->sym_count; ++i) {
         free(elf->syms[i].name);
     }
@@ -435,6 +437,22 @@ void dbg_elf_free(struct dbg_elf *elf)
     free(elf->phdrs);
     free(elf->raw);
     memset(elf, 0, sizeof(*elf));
+}
+
+const char *dbg_elf_interp(const struct dbg_elf *elf)
+{
+    if (elf == NULL || elf->raw == NULL || elf->phdrs == NULL) {
+        return NULL;
+    }
+    for (uint16_t i = 0U; i < elf->phnum; ++i) {
+        const struct dbg_elf_phdr *p = &elf->phdrs[i];
+        if (p->type == DBG_PT_INTERP && p->filesz >= 2U
+            && p->offset <= elf->raw_len && p->filesz <= elf->raw_len - p->offset
+            && elf->raw[p->offset + p->filesz - 1U] == '\0') {
+            return (const char *)(elf->raw + p->offset);
+        }
+    }
+    return NULL;
 }
 
 const char *dbg_elf_shname(const struct dbg_elf *elf, uint32_t name_off)

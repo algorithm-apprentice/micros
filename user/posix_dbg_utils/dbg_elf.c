@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *elf_type_name(uint16_t t)
@@ -288,6 +289,26 @@ static void readelf_print_notes(const struct dbg_elf *elf)
     }
 }
 
+static void readelf_print_debug_line(const struct dbg_elf *elf)
+{
+    printf("\nDecoded dump of debug contents of section .debug_line:\n");
+    if (elf->dwarf_line_count == 0U) {
+        printf("  (none)\n");
+        return;
+    }
+    printf("  File name                                Line number    Starting address    Stmt\n");
+    for (size_t i = 0U; i < elf->dwarf_line_count; ++i) {
+        const struct dbg_line_entry *e = &elf->dwarf_lines[i];
+        const char *fn = e->file_idx < elf->dwarf_file_count ? elf->dwarf_files[e->file_idx] : "?";
+        if (e->end_seq) {
+            printf("  %-40s %11s    0x%016" PRIx64 "    [end]\n", fn, "-", e->addr);
+        } else {
+            printf("  %-40s %11u    0x%016" PRIx64 "    %s\n",
+                   fn, e->line, e->addr, e->is_stmt ? "x" : "");
+        }
+    }
+}
+
 int dbg_cmd_readelf(int argc, char **argv)
 {
     bool show_h = false;
@@ -296,6 +317,7 @@ int dbg_cmd_readelf(int argc, char **argv)
     bool show_s = false;
     bool show_n = false;
     bool show_d = false;
+    bool show_wL = false;
     int first_file = argc;
 
     for (int i = 1; i < argc; ++i) {
@@ -308,6 +330,10 @@ int dbg_cmd_readelf(int argc, char **argv)
             }
             if (strcmp(a, "--dynamic") == 0) {
                 show_d = true;
+                continue;
+            }
+            if (strcmp(a, "--debug-dump=decodedline") == 0 || strcmp(a, "-wL") == 0) {
+                show_wL = true;
                 continue;
             }
             for (const char *p = a + 1; *p != '\0'; ++p) {
@@ -330,18 +356,20 @@ int dbg_cmd_readelf(int argc, char **argv)
         }
     }
     if (first_file >= argc) {
-        fprintf(stderr, "usage: readelf [-hlSsnda] <file...>\n");
+        fprintf(stderr, "usage: readelf [-hlSsnda] [-wL|--debug-dump=decodedline] <file...>\n");
         return 2;
     }
-    if (!show_h && !show_l && !show_S && !show_s && !show_n && !show_d) {
+    if (!show_h && !show_l && !show_S && !show_s && !show_n && !show_d && !show_wL) {
         show_h = true;
     }
     int rc = 0;
+    struct dbg_elf *elf = (struct dbg_elf *)calloc(1U, sizeof(*elf));
+    if (elf == NULL) {
+        return 1;
+    }
 
     for (int i = first_file; i < argc; ++i) {
-        struct dbg_elf elf;
-
-        if (!dbg_elf_load(argv[i], &elf)) {
+        if (!dbg_elf_load(argv[i], elf)) {
             fprintf(stderr, "readelf: cannot read ELF64 file '%s'\n", argv[i]);
             rc = 1;
             continue;
@@ -349,14 +377,16 @@ int dbg_cmd_readelf(int argc, char **argv)
         if (argc - first_file > 1) {
             printf("\nFile: %s\n", argv[i]);
         }
-        if (show_h) readelf_print_header(&elf);
-        if (show_l) readelf_print_phdrs(&elf);
-        if (show_S) readelf_print_shdrs(&elf);
-        if (show_s) readelf_print_syms(&elf);
-        if (show_d) readelf_print_dynamic(&elf);
-        if (show_n) readelf_print_notes(&elf);
-        dbg_elf_free(&elf);
+        if (show_h) readelf_print_header(elf);
+        if (show_l) readelf_print_phdrs(elf);
+        if (show_S) readelf_print_shdrs(elf);
+        if (show_s) readelf_print_syms(elf);
+        if (show_d) readelf_print_dynamic(elf);
+        if (show_n) readelf_print_notes(elf);
+        if (show_wL) readelf_print_debug_line(elf);
+        dbg_elf_free(elf);
     }
+    free(elf);
     return rc;
 }
 
@@ -458,63 +488,65 @@ int dbg_cmd_objdump(int argc, char **argv)
         return 2;
     }
     int rc = 0;
+    struct dbg_elf *elf = (struct dbg_elf *)calloc(1U, sizeof(*elf));
+    if (elf == NULL) {
+        return 1;
+    }
 
     for (int i = first_file; i < argc; ++i) {
-        struct dbg_elf elf;
-
-        if (!dbg_elf_load(argv[i], &elf)) {
+        if (!dbg_elf_load(argv[i], elf)) {
             fprintf(stderr, "objdump: cannot read ELF64 file '%s'\n", argv[i]);
             rc = 1;
             continue;
         }
         printf("\n%s:     file format elf64-littleriscv\n", argv[i]);
         if (opt_f) {
-            printf("architecture: riscv:rv64, flags 0x%08x\n", elf.flags);
-            printf("start address 0x%016" PRIx64 "\n", elf.entry);
+            printf("architecture: riscv:rv64, flags 0x%08x\n", elf->flags);
+            printf("start address 0x%016" PRIx64 "\n", elf->entry);
         }
         if (opt_h) {
-            readelf_print_shdrs(&elf);
+            readelf_print_shdrs(elf);
         }
         if (opt_t) {
-            readelf_print_syms(&elf);
+            readelf_print_syms(elf);
         }
         if (opt_s) {
-            for (uint16_t k = 0U; k < elf.shnum; ++k) {
-                const struct dbg_elf_shdr *sh = &elf.shdrs[k];
+            for (uint16_t k = 0U; k < elf->shnum; ++k) {
+                const struct dbg_elf_shdr *sh = &elf->shdrs[k];
 
                 if (sh->type == DBG_SHT_NULL || sh->type == DBG_SHT_NOBITS || sh->size == 0U
-                    || sh->offset > elf.raw_len || sh->size > elf.raw_len - sh->offset) {
+                    || sh->offset > elf->raw_len || sh->size > elf->raw_len - sh->offset) {
                     continue;
                 }
                 objdump_hex_dump(
-                    dbg_elf_shname(&elf, sh->name_off), sh->addr,
-                    elf.raw + sh->offset, (size_t)sh->size
+                    dbg_elf_shname(elf, sh->name_off), sh->addr,
+                    elf->raw + sh->offset, (size_t)sh->size
                 );
             }
         }
         if (opt_d) {
             bool did_any = false;
 
-            for (uint16_t k = 0U; k < elf.shnum; ++k) {
-                const struct dbg_elf_shdr *sh = &elf.shdrs[k];
+            for (uint16_t k = 0U; k < elf->shnum; ++k) {
+                const struct dbg_elf_shdr *sh = &elf->shdrs[k];
 
                 if ((sh->flags & DBG_SHF_EXECINSTR) == 0U || sh->size == 0U
-                    || sh->offset > elf.raw_len || sh->size > elf.raw_len - sh->offset) {
+                    || sh->offset > elf->raw_len || sh->size > elf->raw_len - sh->offset) {
                     continue;
                 }
                 objdump_disas_range(
-                    &elf, dbg_elf_shname(&elf, sh->name_off), sh->addr,
-                    elf.raw + sh->offset, (size_t)sh->size
+                    elf, dbg_elf_shname(elf, sh->name_off), sh->addr,
+                    elf->raw + sh->offset, (size_t)sh->size
                 );
                 did_any = true;
             }
             if (!did_any) {
-                for (uint16_t k = 0U; k < elf.phnum; ++k) {
-                    const struct dbg_elf_phdr *ph = &elf.phdrs[k];
+                for (uint16_t k = 0U; k < elf->phnum; ++k) {
+                    const struct dbg_elf_phdr *ph = &elf->phdrs[k];
 
                     if (ph->type != DBG_PT_LOAD || (ph->flags & DBG_PF_X) == 0U
-                        || ph->filesz == 0U || ph->offset > elf.raw_len
-                        || ph->filesz > elf.raw_len - ph->offset
+                        || ph->filesz == 0U || ph->offset > elf->raw_len
+                        || ph->filesz > elf->raw_len - ph->offset
                         || ph->filesz > UINT64_MAX - ph->vaddr) {
                         continue;
                     }
@@ -523,8 +555,8 @@ int dbg_cmd_objdump(int argc, char **argv)
                     uint64_t fn_min = UINT64_MAX;
                     uint64_t fn_max = 0U;
 
-                    for (size_t si = 0U; si < elf.sym_count; ++si) {
-                        const struct dbg_sym *s = &elf.syms[si];
+                    for (size_t si = 0U; si < elf->sym_count; ++si) {
+                        const struct dbg_sym *s = &elf->syms[si];
 
                         if (s->shndx == 0U || (s->info & 0xfU) != 2U) {
                             continue;
@@ -547,14 +579,15 @@ int dbg_cmd_objdump(int argc, char **argv)
                         end_va = fn_max;
                     }
                     objdump_disas_range(
-                        &elf, "PT_LOAD(X)", start_va,
-                        elf.raw + ph->offset + (start_va - ph->vaddr),
+                        elf, "PT_LOAD(X)", start_va,
+                        elf->raw + ph->offset + (start_va - ph->vaddr),
                         (size_t)(end_va - start_va)
                     );
                 }
             }
         }
-        dbg_elf_free(&elf);
+        dbg_elf_free(elf);
     }
+    free(elf);
     return rc;
 }

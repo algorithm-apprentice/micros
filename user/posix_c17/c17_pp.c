@@ -1522,7 +1522,8 @@ static bool pp_process_text(
 
 static bool pp_handle_include(
     struct pp_state *pp,
-    const char *cur_file,
+    const char *phys_file,
+    const char *diag_file,
     int line,
     const char *arg,
     int depth,
@@ -1530,7 +1531,7 @@ static bool pp_handle_include(
 )
 {
     if (depth >= PP_MAX_INCLUDE_DEPTH) {
-        pp_error(pp, cur_file, line, "include depth exceeded");
+        pp_error(pp, diag_file, line, "include depth exceeded");
         return false;
     }
     while (*arg == ' ' || *arg == '\t') ++arg;
@@ -1544,13 +1545,13 @@ static bool pp_handle_include(
     } else if (*arg == '"') {
         ++arg;
     } else {
-        pp_error(pp, cur_file, line, "malformed #include");
+        pp_error(pp, diag_file, line, "malformed #include");
         return false;
     }
     const char *end = strchr(arg, endc);
 
     if (end == NULL || end == arg) {
-        pp_error(pp, cur_file, line, "unterminated #include");
+        pp_error(pp, diag_file, line, "unterminated #include");
         return false;
     }
     char *iname = c17_strndup(arg, (size_t)(end - arg));
@@ -1562,13 +1563,13 @@ static bool pp_handle_include(
     char *loaded = NULL;
     char *resolved = NULL;
 
-    /* 1. For "..." try directory of current source file first. */
-    if (!angled && cur_file != NULL) {
-        const char *sl = strrchr(cur_file, '/');
+    /* 1. For "..." try directory of physical current source file first (unaffected by #line). */
+    if (!angled && phys_file != NULL) {
+        const char *sl = strrchr(phys_file, '/');
         struct c17_buf pathb = {0};
 
         if (sl != NULL) {
-            (void)c17_buf_append(&pathb, cur_file, (size_t)(sl - cur_file + 1));
+            (void)c17_buf_append(&pathb, phys_file, (size_t)(sl - phys_file + 1));
         }
         (void)c17_buf_puts(&pathb, iname);
         if (pathb.data != NULL) {
@@ -1629,7 +1630,7 @@ static bool pp_handle_include(
     if (loaded == NULL) {
         char msg[192];
         (void)snprintf(msg, sizeof(msg), "header not found: %s", iname);
-        pp_error(pp, cur_file, line, msg);
+        pp_error(pp, diag_file, line, msg);
         free(iname);
         return false;
     }
@@ -1731,6 +1732,23 @@ static bool pp_handle_define(struct pp_state *pp, const char *file, int line, co
     return ok;
 }
 
+static bool pp_emit_line_marker(struct c17_buf *out, int line, const char *file)
+{
+    char nb[32];
+    const char *fn = file != NULL ? file : "<input>";
+
+    if (line < 1) line = 1;
+    (void)snprintf(nb, sizeof(nb), "#line %d \"", line);
+    if (!c17_buf_puts(out, nb)) return false;
+    for (const char *p = fn; *p != '\0'; ++p) {
+        if (*p == '\\' || *p == '"') {
+            if (!c17_buf_putc(out, '\\')) return false;
+        }
+        if (!c17_buf_putc(out, (uint8_t)*p)) return false;
+    }
+    return c17_buf_puts(out, "\"\n");
+}
+
 static bool pp_process_text(
     struct pp_state *pp,
     const char *file,
@@ -1745,8 +1763,21 @@ static bool pp_process_text(
         pp_error(pp, file, 1, "out of memory");
         return false;
     }
+    char *cur_file = c17_strdup(file != NULL ? file : "<input>");
+    if (cur_file == NULL) {
+        free(clean);
+        pp_error(pp, file, 1, "out of memory");
+        return false;
+    }
     const char *p = clean;
     int line_no = 1;
+
+    if (!pp_emit_line_marker(out, line_no, cur_file)) {
+        free(cur_file);
+        free(clean);
+        pp->failed = true;
+        return false;
+    }
 
     while (*p != '\0' && !pp->failed) {
         const char *ls = p;
@@ -1755,6 +1786,7 @@ static bool pp_process_text(
         char *lcopy = c17_strndup(ls, llen);
 
         if (lcopy == NULL) {
+            free(cur_file);
             free(clean);
             return false;
         }
@@ -1762,6 +1794,7 @@ static bool pp_process_text(
         while (*t == ' ' || *t == '\t') ++t;
 
         if (*t == '#') {
+            bool emitted_nl = false;
             ++t;
             while (*t == ' ' || *t == '\t') ++t;
             const char *ds = t;
@@ -1770,7 +1803,7 @@ static bool pp_process_text(
 
             if (dl == 5U && memcmp(ds, "ifdef", 5U) == 0) {
                 if (pp->cond_depth >= PP_MAX_COND_DEPTH) {
-                    pp_error(pp, file, line_no, "conditional nesting too deep");
+                    pp_error(pp, cur_file, line_no, "conditional nesting too deep");
                 } else {
                     while (*t == ' ' || *t == '\t') ++t;
                     const char *ns = t;
@@ -1783,7 +1816,7 @@ static bool pp_process_text(
                 }
             } else if (dl == 6U && memcmp(ds, "ifndef", 6U) == 0) {
                 if (pp->cond_depth >= PP_MAX_COND_DEPTH) {
-                    pp_error(pp, file, line_no, "conditional nesting too deep");
+                    pp_error(pp, cur_file, line_no, "conditional nesting too deep");
                 } else {
                     while (*t == ' ' || *t == '\t') ++t;
                     const char *ns = t;
@@ -1796,20 +1829,20 @@ static bool pp_process_text(
                 }
             } else if (dl == 2U && memcmp(ds, "if", 2U) == 0) {
                 if (pp->cond_depth >= PP_MAX_COND_DEPTH) {
-                    pp_error(pp, file, line_no, "conditional nesting too deep");
+                    pp_error(pp, cur_file, line_no, "conditional nesting too deep");
                 } else {
                     bool par = pp_active(pp);
-                    bool cond = par && pp_eval_if(pp, t, file, line_no);
+                    bool cond = par && pp_eval_if(pp, t, cur_file, line_no);
                     pp->conds[pp->cond_depth++] = (struct pp_cond){
                         .parent_active = par, .this_active = cond, .any_taken = cond, .seen_else = false
                     };
                 }
             } else if (dl == 4U && memcmp(ds, "elif", 4U) == 0) {
                 if (pp->cond_depth == 0U || pp->conds[pp->cond_depth - 1U].seen_else) {
-                    pp_error(pp, file, line_no, "unexpected #elif");
+                    pp_error(pp, cur_file, line_no, "unexpected #elif");
                 } else {
                     struct pp_cond *c = &pp->conds[pp->cond_depth - 1U];
-                    if (c->parent_active && !c->any_taken && pp_eval_if(pp, t, file, line_no)) {
+                    if (c->parent_active && !c->any_taken && pp_eval_if(pp, t, cur_file, line_no)) {
                         c->this_active = true;
                         c->any_taken = true;
                     } else {
@@ -1818,7 +1851,7 @@ static bool pp_process_text(
                 }
             } else if (dl == 4U && memcmp(ds, "else", 4U) == 0) {
                 if (pp->cond_depth == 0U || pp->conds[pp->cond_depth - 1U].seen_else) {
-                    pp_error(pp, file, line_no, "unexpected #else");
+                    pp_error(pp, cur_file, line_no, "unexpected #else");
                 } else {
                     struct pp_cond *c = &pp->conds[pp->cond_depth - 1U];
                     c->seen_else = true;
@@ -1827,28 +1860,67 @@ static bool pp_process_text(
                 }
             } else if (dl == 5U && memcmp(ds, "endif", 5U) == 0) {
                 if (pp->cond_depth == 0U) {
-                    pp_error(pp, file, line_no, "unexpected #endif");
+                    pp_error(pp, cur_file, line_no, "unexpected #endif");
                 } else {
                     --pp->cond_depth;
                 }
             } else if (pp_active(pp)) {
                 if (dl == 6U && memcmp(ds, "define", 6U) == 0) {
-                    (void)pp_handle_define(pp, file, line_no, t);
+                    (void)pp_handle_define(pp, cur_file, line_no, t);
                 } else if (dl == 5U && memcmp(ds, "undef", 5U) == 0) {
                     while (*t == ' ' || *t == '\t') ++t;
                     const char *ns = t;
                     while (pp_is_ident_char(*t)) ++t;
                     pp_undef_macro(pp, ns, (size_t)(t - ns));
                 } else if (dl == 7U && memcmp(ds, "include", 7U) == 0) {
-                    (void)pp_handle_include(pp, file, line_no, t, depth, out);
+                    if (pp_handle_include(pp, file, cur_file, line_no, t, depth, out)) {
+                        if (!pp_emit_line_marker(out, line_no + 1, cur_file)) {
+                            pp->failed = true;
+                        }
+                        emitted_nl = true;
+                    }
+                } else if (dl == 4U && memcmp(ds, "line", 4U) == 0) {
+                    struct c17_buf exp = {0};
+                    if (pp_expand_line(pp, t, cur_file, line_no, 0, &exp)) {
+                        const char *q = exp.data != NULL ? (const char *)exp.data : "";
+                        while (*q == ' ' || *q == '\t') ++q;
+                        char *ep = NULL;
+                        long nl_val = strtol(q, &ep, 10);
+                        if (ep != q && nl_val >= 1 && nl_val <= 2000000000L) {
+                            q = ep;
+                            while (*q == ' ' || *q == '\t') ++q;
+                            if (*q == '"') {
+                                ++q;
+                                struct c17_buf fb = {0};
+                                while (*q != '\0' && *q != '"') {
+                                    if (*q == '\\' && q[1] != '\0') ++q;
+                                    (void)c17_buf_putc(&fb, (uint8_t)*q++);
+                                }
+                                if (*q == '"' && fb.len > 0U && c17_buf_putc(&fb, 0U)) {
+                                    free(cur_file);
+                                    cur_file = (char *)fb.data;
+                                    fb.data = NULL;
+                                }
+                                c17_buf_free(&fb);
+                            }
+                            line_no = (int)nl_val - 1;
+                            if (!pp_emit_line_marker(out, (int)nl_val, cur_file)) {
+                                pp->failed = true;
+                            }
+                            emitted_nl = true;
+                        }
+                    }
+                    c17_buf_free(&exp);
                 } else if (dl == 5U && memcmp(ds, "error", 5U) == 0) {
                     while (*t == ' ' || *t == '\t') ++t;
-                    pp_error(pp, file, line_no, *t != '\0' ? t : "#error");
+                    pp_error(pp, cur_file, line_no, *t != '\0' ? t : "#error");
                 }
             }
-            (void)c17_buf_putc(out, '\n');
+            if (!emitted_nl) {
+                (void)c17_buf_putc(out, '\n');
+            }
         } else if (pp_active(pp)) {
-            if (!pp_expand_line(pp, lcopy, file, line_no, 0, out) || !c17_buf_putc(out, '\n')) {
+            if (!pp_expand_line(pp, lcopy, cur_file, line_no, 0, out) || !c17_buf_putc(out, '\n')) {
                 pp->failed = true;
             }
         } else {
@@ -1861,6 +1933,7 @@ static bool pp_process_text(
         p = nl + 1;
         ++line_no;
     }
+    free(cur_file);
     free(clean);
     return !pp->failed;
 }

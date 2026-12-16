@@ -1564,6 +1564,18 @@ int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
     return 0;
 }
 
+/* SVR4/GDB-style debugger rendezvous called once PIE + DT_NEEDED objects are mapped and protected. */
+__attribute__((noinline)) void _dl_debug_state(uintptr_t load_bias, uintptr_t entry_addr);
+__attribute__((noinline)) void _dl_debug_state(uintptr_t load_bias, uintptr_t entry_addr)
+{
+#if defined(__riscv) || defined(__x86_64__) || defined(__aarch64__)
+    __asm__ volatile("" : "+r"(load_bias), "+r"(entry_addr) :: "memory");
+#else
+    (void)load_bias;
+    (void)entry_addr;
+#endif
+}
+
 int micros_dl_exec_pie(
     const struct micros_dl_exec_opts *opts,
     int prog_argc,
@@ -1688,6 +1700,8 @@ int micros_dl_exec_pie(
 #if defined(__riscv)
     __asm__ volatile("fence.i" ::: "memory");
 #endif
+    entry_addr = dl_objects[root_slot].load_bias + (uintptr_t)dl_objects[root_slot].plan.entry_vaddr;
+    _dl_debug_state(dl_objects[root_slot].load_bias, entry_addr);
     micros_posix_dlfcn_exit_hook = dl_exit_fini_all;
 
     for (size_t i = 0; i < batch->new_count; ++i) {
@@ -1703,7 +1717,6 @@ int micros_dl_exec_pie(
         dl_run_constructors(&dl_objects[batch->new_slots[i]]);
     }
 
-    entry_addr = dl_objects[root_slot].load_bias + (uintptr_t)dl_objects[root_slot].plan.entry_vaddr;
     free(batch);
 
     int (*pie_main)(int, char **) = (int (*)(int, char **))entry_addr;

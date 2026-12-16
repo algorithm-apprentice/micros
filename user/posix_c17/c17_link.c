@@ -28,6 +28,11 @@ void c17_obj_free(struct c17_obj *obj)
     }
     free(obj->syms);
     free(obj->relocs);
+    for (size_t i = 0U; i < obj->debug_file_count; ++i) {
+        free(obj->debug_files[i]);
+    }
+    free(obj->debug_files);
+    free(obj->lines);
     memset(obj, 0, sizeof(*obj));
 }
 
@@ -37,6 +42,8 @@ bool c17_obj_serialize(const struct c17_obj *obj, struct c17_buf *out)
 {
     struct c17_buf strtab = {0};
     uint32_t *name_offs = NULL;
+    uint32_t *dfile_offs = NULL;
+    bool has_dbg = (obj->debug_file_count > 0U && obj->line_count > 0U);
 
     if (!c17_buf_putc(&strtab, 0U)) {
         return false;
@@ -57,6 +64,24 @@ bool c17_obj_serialize(const struct c17_obj *obj, struct c17_buf *out)
             }
         }
     }
+    if (has_dbg) {
+        dfile_offs = (uint32_t *)calloc(obj->debug_file_count, sizeof(*dfile_offs));
+        if (dfile_offs == NULL) {
+            free(name_offs);
+            c17_buf_free(&strtab);
+            return false;
+        }
+        for (size_t i = 0U; i < obj->debug_file_count; ++i) {
+            dfile_offs[i] = (uint32_t)strtab.len;
+            const char *fn = obj->debug_files[i] != NULL ? obj->debug_files[i] : "";
+            if (!c17_buf_append(&strtab, fn, strlen(fn) + 1U)) {
+                free(dfile_offs);
+                free(name_offs);
+                c17_buf_free(&strtab);
+                return false;
+            }
+        }
+    }
 
     bool ok = c17_buf_put_u32(out, C17_OBJ_MAGIC)
         && c17_buf_put_u32(out, C17_OBJ_VERSION)
@@ -67,7 +92,7 @@ bool c17_obj_serialize(const struct c17_obj *obj, struct c17_buf *out)
         && c17_buf_put_u32(out, (uint32_t)obj->sym_count)
         && c17_buf_put_u32(out, (uint32_t)obj->reloc_count)
         && c17_buf_put_u32(out, (uint32_t)strtab.len)
-        && c17_buf_put_u32(out, 0U);
+        && c17_buf_put_u32(out, has_dbg ? C17_OBJ_FLAG_DEBUG_LINE : 0U);
 
     if (ok && obj->text.len > 0U) ok = c17_buf_append(out, obj->text.data, obj->text.len);
     if (ok && obj->rodata.len > 0U) ok = c17_buf_append(out, obj->rodata.data, obj->rodata.len);
@@ -91,6 +116,22 @@ bool c17_obj_serialize(const struct c17_obj *obj, struct c17_buf *out)
     if (ok) {
         ok = c17_buf_append(out, strtab.data, strtab.len);
     }
+    if (ok && has_dbg) {
+        ok = c17_buf_put_u32(out, (uint32_t)obj->debug_file_count)
+            && c17_buf_put_u32(out, (uint32_t)obj->line_count);
+        for (size_t i = 0U; ok && i < obj->debug_file_count; ++i) {
+            ok = c17_buf_put_u32(out, dfile_offs[i]);
+        }
+        for (size_t i = 0U; ok && i < obj->line_count; ++i) {
+            ok = c17_buf_put_u64(out, obj->lines[i].offset)
+                && c17_buf_put_u32(out, obj->lines[i].file_idx)
+                && c17_buf_put_u32(out, obj->lines[i].line)
+                && c17_buf_putc(out, obj->lines[i].is_stmt)
+                && c17_buf_putc(out, 0U)
+                && c17_buf_put_u16(out, 0U);
+        }
+    }
+    free(dfile_offs);
     free(name_offs);
     c17_buf_free(&strtab);
     return ok;
@@ -116,6 +157,12 @@ bool c17_obj_deserialize(
     uint32_t sym_cnt = c17_read_u32(bytes + 24U);
     uint32_t rel_cnt = c17_read_u32(bytes + 28U);
     uint32_t str_sz = c17_read_u32(bytes + 32U);
+    uint32_t flags = c17_read_u32(bytes + 36U);
+
+    if ((flags & ~C17_OBJ_FLAG_DEBUG_LINE) != 0U) {
+        lnk_err(err_buf, err_cap, "unsupported C17O object flags");
+        return false;
+    }
 
     uint64_t off = 40U;
 
@@ -227,6 +274,78 @@ bool c17_obj_deserialize(
             out->relocs[i].sym_idx = sidx;
             out->relocs[i].offset = roff;
             out->relocs[i].addend = (int64_t)c17_read_u64(rp + 16U);
+        }
+    }
+    if ((flags & C17_OBJ_FLAG_DEBUG_LINE) != 0U) {
+        uint64_t off_dbg = off_str + str_sz;
+        if (off_dbg > size || size - off_dbg < 8U) {
+            c17_obj_free(out);
+            lnk_err(err_buf, err_cap, "truncated debug info in C17O object");
+            return false;
+        }
+        uint32_t df_cnt = c17_read_u32(bytes + off_dbg);
+        uint32_t ln_cnt = c17_read_u32(bytes + off_dbg + 4U);
+        uint64_t off_df = off_dbg + 8U;
+        if ((uint64_t)df_cnt > (size - off_df) / 4U) {
+            c17_obj_free(out);
+            lnk_err(err_buf, err_cap, "truncated debug file table in C17O object");
+            return false;
+        }
+        uint64_t off_ln = off_df + (uint64_t)df_cnt * 4U;
+        if ((uint64_t)ln_cnt > (size - off_ln) / 20U) {
+            c17_obj_free(out);
+            lnk_err(err_buf, err_cap, "truncated debug line table in C17O object");
+            return false;
+        }
+        const char *strtab = (const char *)(bytes + off_str);
+        if (df_cnt > 0U) {
+            out->debug_files = (char **)calloc(df_cnt, sizeof(char *));
+            if (out->debug_files == NULL) {
+                c17_obj_free(out);
+                return false;
+            }
+            out->debug_file_cap = df_cnt;
+            for (uint32_t i = 0U; i < df_cnt; ++i) {
+                uint32_t noff = c17_read_u32(bytes + off_df + (uint64_t)i * 4U);
+                if (noff >= str_sz || strtab[noff] == '\0') {
+                    c17_obj_free(out);
+                    lnk_err(err_buf, err_cap, "bad debug filename offset in C17O object");
+                    return false;
+                }
+                out->debug_files[i] = c17_strdup(strtab + noff);
+                out->debug_file_count = i + 1U;
+                if (out->debug_files[i] == NULL) {
+                    c17_obj_free(out);
+                    return false;
+                }
+            }
+        }
+        if (ln_cnt > 0U) {
+            out->lines = (struct c17_obj_line *)calloc(ln_cnt, sizeof(*out->lines));
+            if (out->lines == NULL) {
+                c17_obj_free(out);
+                return false;
+            }
+            out->line_cap = ln_cnt;
+            out->line_count = ln_cnt;
+            for (uint32_t i = 0U; i < ln_cnt; ++i) {
+                const uint8_t *lp = bytes + off_ln + (uint64_t)i * 20U;
+                uint64_t loff = c17_read_u64(lp);
+                uint32_t fidx = c17_read_u32(lp + 8U);
+                uint32_t lnum = c17_read_u32(lp + 12U);
+                uint8_t st = lp[16];
+                if (loff >= text_sz || (loff & 1U) != 0U || fidx == 0U || fidx > df_cnt || lnum == 0U) {
+                    c17_obj_free(out);
+                    lnk_err(err_buf, err_cap, "bad debug line entry in C17O object");
+                    return false;
+                }
+                out->lines[i] = (struct c17_obj_line){
+                    .offset = loff,
+                    .file_idx = fidx,
+                    .line = lnum,
+                    .is_stmt = st != 0U ? 1U : 0U,
+                };
+            }
         }
     }
     return true;
@@ -354,14 +473,255 @@ static bool lnk_emit_dyn(struct c17_buf *b, uint64_t tag, uint64_t val)
     return c17_buf_put_u64(b, tag) && c17_buf_put_u64(b, val);
 }
 
+static bool lnk_emit_shdr(
+    struct c17_buf *b,
+    uint32_t name_off,
+    uint32_t type,
+    uint64_t flags,
+    uint64_t addr,
+    uint64_t offset,
+    uint64_t size,
+    uint32_t link,
+    uint32_t info,
+    uint64_t addralign,
+    uint64_t entsize
+)
+{
+    return c17_buf_put_u32(b, name_off)
+        && c17_buf_put_u32(b, type)
+        && c17_buf_put_u64(b, flags)
+        && c17_buf_put_u64(b, addr)
+        && c17_buf_put_u64(b, offset)
+        && c17_buf_put_u64(b, size)
+        && c17_buf_put_u32(b, link)
+        && c17_buf_put_u32(b, info)
+        && c17_buf_put_u64(b, addralign)
+        && c17_buf_put_u64(b, entsize);
+}
+
+static bool dwarf_put_uleb128(struct c17_buf *b, uint64_t v)
+{
+    do {
+        uint8_t byte = (uint8_t)(v & 0x7fU);
+        v >>= 7;
+        if (v != 0U) byte |= 0x80U;
+        if (!c17_buf_putc(b, byte)) return false;
+    } while (v != 0U);
+    return true;
+}
+
+static bool dwarf_put_sleb128(struct c17_buf *b, int64_t v)
+{
+    bool more = true;
+    while (more) {
+        uint8_t byte = (uint8_t)((uint64_t)v & 0x7fU);
+        v >>= 7;
+        if ((v == 0 && (byte & 0x40U) == 0U) || (v == -1 && (byte & 0x40U) != 0U)) {
+            more = false;
+        } else {
+            byte |= 0x80U;
+        }
+        if (!c17_buf_putc(b, byte)) return false;
+    }
+    return true;
+}
+
+/* Encode per-object line entries as DWARF v4 .debug_line with exact per-object sequences
+ * (so non-debug objects and PLT stubs are never misattributed to neighboring -g objects). */
+static __attribute__((noinline)) bool lnk_build_dwarf_line(
+    const struct c17_obj *objs,
+    size_t obj_count,
+    const uint64_t *o_text_base,
+    uint64_t text_base_va,
+    uint64_t code_text_len,
+    struct c17_buf *out
+)
+{
+    size_t total_rows = 0U;
+    for (size_t oi = 0U; oi < obj_count; ++oi) {
+        if (objs[oi].debug_file_count > 0U && objs[oi].line_count > 0U && objs[oi].text.len > 0U) {
+            total_rows += objs[oi].line_count;
+        }
+    }
+    if (total_rows == 0U || code_text_len == 0U) {
+        return true;
+    }
+
+    const char **mfiles = NULL;
+    size_t mf_count = 0U;
+    size_t mf_cap = 0U;
+    uint32_t **fmaps = (uint32_t **)calloc(obj_count, sizeof(*fmaps));
+    bool ok = (fmaps != NULL);
+
+    /* Collect deduplicated file table across all debug-bearing objects. */
+    for (size_t oi = 0U; ok && oi < obj_count; ++oi) {
+        const struct c17_obj *o = &objs[oi];
+        if (o->debug_file_count == 0U || o->line_count == 0U || o->text.len == 0U) continue;
+        fmaps[oi] = (uint32_t *)calloc(o->debug_file_count, sizeof(uint32_t));
+        if (fmaps[oi] == NULL) {
+            ok = false;
+            break;
+        }
+        for (size_t fi = 0U; ok && fi < o->debug_file_count; ++fi) {
+            const char *fn = (o->debug_files[fi] != NULL && o->debug_files[fi][0] != '\0')
+                ? o->debug_files[fi] : "<input>";
+            uint32_t found = 0U;
+            for (size_t k = 0U; k < mf_count; ++k) {
+                if (strcmp(mfiles[k], fn) == 0) {
+                    found = (uint32_t)(k + 1U);
+                    break;
+                }
+            }
+            if (found == 0U) {
+                if (mf_count >= mf_cap) {
+                    size_t nc = mf_cap == 0U ? 16U : mf_cap * 2U;
+                    const char **nf = (const char **)realloc(mfiles, nc * sizeof(*nf));
+                    if (nf == NULL) {
+                        ok = false;
+                        break;
+                    }
+                    mfiles = nf;
+                    mf_cap = nc;
+                }
+                mfiles[mf_count++] = fn;
+                found = (uint32_t)mf_count;
+            }
+            fmaps[oi][fi] = found;
+        }
+    }
+
+    if (ok && mf_count > 0U) {
+        static const uint8_t std_op_lens[12] = {0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1};
+        size_t base = out->len;
+
+        ok = c17_buf_put_u32(out, 0U)     /* unit_length placeholder */
+            && c17_buf_put_u16(out, 4U)   /* DWARF version 4 */
+            && c17_buf_put_u32(out, 0U)   /* header_length placeholder */
+            && c17_buf_putc(out, 2U)      /* minimum_instruction_length (RV64IMAC) */
+            && c17_buf_putc(out, 1U)      /* maximum_operations_per_instruction */
+            && c17_buf_putc(out, 1U)      /* default_is_stmt */
+            && c17_buf_putc(out, (uint8_t)(int8_t)-5) /* line_base */
+            && c17_buf_putc(out, 14U)     /* line_range */
+            && c17_buf_putc(out, 13U)     /* opcode_base */
+            && c17_buf_append(out, std_op_lens, 12U)
+            && c17_buf_putc(out, 0U);     /* include_directories terminator */
+
+        for (size_t fi = 0U; ok && fi < mf_count; ++fi) {
+            ok = c17_buf_append(out, mfiles[fi], strlen(mfiles[fi]) + 1U)
+                && c17_buf_putc(out, 0U)  /* dir_index = 0 */
+                && c17_buf_putc(out, 0U)  /* mtime = 0 */
+                && c17_buf_putc(out, 0U); /* size = 0 */
+        }
+        if (ok) ok = c17_buf_putc(out, 0U); /* file_names terminator */
+
+        if (ok) {
+            uint32_t hdr_len = (uint32_t)(out->len - base - 10U);
+            c17_write_u32(out->data + base + 6U, hdr_len);
+        }
+
+        bool any_seq = false;
+        for (size_t oi = 0U; ok && oi < obj_count; ++oi) {
+            const struct c17_obj *o = &objs[oi];
+            if (fmaps[oi] == NULL) continue;
+
+            uint64_t obj_start = text_base_va + o_text_base[oi];
+            uint64_t obj_end = obj_start + o->text.len;
+            uint64_t cur_addr = 0U;
+            uint32_t cur_file = 1U;
+            uint32_t cur_line = 1U;
+            uint8_t cur_stmt = 1U;
+            bool have_addr = false;
+
+            for (size_t li = 0U; ok && li < o->line_count; ++li) {
+                uint32_t raw_fidx = o->lines[li].file_idx;
+                uint64_t loff = o->lines[li].offset;
+                uint32_t lnum = o->lines[li].line;
+                if (raw_fidx == 0U || raw_fidx > o->debug_file_count || lnum == 0U) continue;
+                if (loff >= o->text.len || (loff & 1U) != 0U) continue;
+
+                uint64_t addr = obj_start + loff;
+                uint32_t fidx = fmaps[oi][raw_fidx - 1U];
+                uint8_t st = o->lines[li].is_stmt != 0U ? 1U : 0U;
+
+                if (!have_addr || addr < cur_addr) {
+                    if (have_addr) {
+                        ok = c17_buf_putc(out, 0U) && c17_buf_putc(out, 1U) && c17_buf_putc(out, 1U);
+                        cur_file = 1U;
+                        cur_line = 1U;
+                        cur_stmt = 1U;
+                    }
+                    if (ok) {
+                        ok = c17_buf_putc(out, 0U) && c17_buf_putc(out, 9U) && c17_buf_putc(out, 2U)
+                            && c17_buf_put_u64(out, addr);
+                    }
+                    cur_addr = addr;
+                    have_addr = true;
+                }
+                if (ok && fidx != cur_file) {
+                    ok = c17_buf_putc(out, 4U) && dwarf_put_uleb128(out, fidx);
+                    cur_file = fidx;
+                }
+                if (ok && st != cur_stmt) {
+                    ok = c17_buf_putc(out, 6U); /* DW_LNS_negate_stmt */
+                    cur_stmt = st;
+                }
+                if (ok) {
+                    int64_t dl = (int64_t)lnum - (int64_t)cur_line;
+                    uint64_t da = (addr - cur_addr) / 2U;
+                    if (dl >= -5 && dl <= 8 && da <= 16U) {
+                        uint8_t sop = (uint8_t)(13 + (dl + 5) + 14 * (int64_t)da);
+                        ok = c17_buf_putc(out, sop);
+                    } else {
+                        if (dl != 0) ok = c17_buf_putc(out, 3U) && dwarf_put_sleb128(out, dl);
+                        if (ok && da != 0U) ok = c17_buf_putc(out, 2U) && dwarf_put_uleb128(out, da);
+                        if (ok) ok = c17_buf_putc(out, 1U); /* DW_LNS_copy */
+                    }
+                    cur_line = lnum;
+                    cur_addr = addr;
+                }
+            }
+            if (ok && have_addr) {
+                if (obj_end > cur_addr) {
+                    ok = c17_buf_putc(out, 2U) && dwarf_put_uleb128(out, (obj_end - cur_addr) / 2U);
+                }
+                if (ok) {
+                    ok = c17_buf_putc(out, 0U) && c17_buf_putc(out, 1U) && c17_buf_putc(out, 1U);
+                }
+                any_seq = true;
+            }
+        }
+        if (ok && any_seq) {
+            uint32_t ulen = (uint32_t)(out->len - base - 4U);
+            c17_write_u32(out->data + base, ulen);
+        } else if (ok) {
+            out->len = base;
+        }
+    }
+
+    if (fmaps != NULL) {
+        for (size_t oi = 0U; oi < obj_count; ++oi) free(fmaps[oi]);
+        free(fmaps);
+    }
+    free(mfiles);
+    return ok;
+}
+
 struct lnk_dyn_emit_ctx {
     bool is_pie;
     const char *interp_path;
     uint64_t entry_va;
+    const struct c17_obj *objs;
+    size_t obj_count;
+    const uint64_t *o_text_base;
+    const uint64_t *o_ro_base;
+    const uint64_t *o_data_base;
+    const uint64_t *o_bss_base;
     const struct c17_buf *m_text;
+    uint64_t code_text_len;
     const struct c17_buf *m_rodata;
     const struct c17_buf *m_got;
     const struct c17_buf *m_data;
+    const struct c17_buf *m_debug_line;
     uint64_t m_bss;
     uint64_t text_base_va;
     uint64_t text_pages;
@@ -396,8 +756,16 @@ struct lnk_dyn_emit_ctx {
     size_t efix_cnt;
 };
 
+static uint64_t lnk_text_sym_size(const struct lnk_dyn_emit_ctx *e, uint64_t start_off);
+static __attribute__((noinline)) bool lnk_emit_elf_sections(
+    struct c17_buf *out,
+    size_t elf_start,
+    const struct lnk_dyn_emit_ctx *e
+);
+
 static __attribute__((noinline)) bool lnk_emit_dyn_elf(struct c17_buf *out, const struct lnk_dyn_emit_ctx *e)
 {
+    size_t elf_start = out->len;
     uint64_t rw_filesz = e->relro_pages + e->m_data->len;
     uint64_t rw_memsz = lnk_align_up(e->relro_pages + e->m_data->len + e->m_bss, 8U);
     uint16_t phnum = (uint16_t)((e->is_pie ? 6U : 4U) + (e->relro_pages > 0U ? 1U : 0U));
@@ -461,22 +829,15 @@ static __attribute__((noinline)) bool lnk_emit_dyn_elf(struct c17_buf *out, cons
 
         if (g->defined) {
             if (g->section == C17_SEC_TEXT) {
-                uint64_t end_off = e->m_text->len;
-                for (size_t oj = 0U; oj < e->gcount; ++oj) {
-                    if (e->globs[oj].defined && e->globs[oj].section == C17_SEC_TEXT
-                        && e->globs[oj].offset > g->offset && e->globs[oj].offset < end_off) {
-                        end_off = e->globs[oj].offset;
-                    }
-                }
                 st_shndx = 1U;
                 st_val = e->text_base_va + g->offset;
-                st_sz = end_off > g->offset ? (end_off - g->offset) : 4U;
+                st_sz = lnk_text_sym_size(e, g->offset);
             } else if (g->section == C17_SEC_RODATA) {
                 st_shndx = 2U; st_val = e->ro_va + g->offset; st_sz = 0U;
             } else if (g->section == C17_SEC_DATA) {
                 st_shndx = 3U; st_val = e->rw_data_va + g->offset; st_sz = 0U;
             } else {
-                st_shndx = 3U; st_val = e->bss_va + g->offset; st_sz = 0U;
+                st_shndx = 4U; st_val = e->bss_va + g->offset; st_sz = 0U;
             }
         }
         ok = c17_buf_put_u32(out, e->dyn_noffs[gi])
@@ -569,6 +930,178 @@ static __attribute__((noinline)) bool lnk_emit_dyn_elf(struct c17_buf *out, cons
         if (ok) ok = lnk_pad_to(out, (size_t)e->rw_data_va);
     }
     if (ok && e->m_data->len > 0U) ok = c17_buf_append(out, e->m_data->data, e->m_data->len);
+    if (ok) ok = lnk_emit_elf_sections(out, elf_start, e);
+    return ok;
+}
+
+static uint64_t lnk_text_sym_size(const struct lnk_dyn_emit_ctx *e, uint64_t start_off)
+{
+    uint64_t end_off = e->code_text_len > 0U ? e->code_text_len : e->m_text->len;
+    for (size_t oj = 0U; oj < e->gcount; ++oj) {
+        if (e->globs[oj].defined && e->globs[oj].section == C17_SEC_TEXT
+            && e->globs[oj].offset > start_off && e->globs[oj].offset < end_off) {
+            end_off = e->globs[oj].offset;
+        }
+    }
+    for (size_t oi = 0U; oi < e->obj_count; ++oi) {
+        for (size_t si = 0U; si < e->objs[oi].sym_count; ++si) {
+            const struct c17_obj_sym *s = &e->objs[oi].syms[si];
+            if (s->binding != C17_BIND_LOCAL || s->section != C17_SEC_TEXT) continue;
+            if (s->name == NULL || strncmp(s->name, ".L", 2U) == 0) continue;
+            uint64_t off = e->o_text_base[oi] + s->value;
+            if (off > start_off && off < end_off) {
+                end_off = off;
+            }
+        }
+    }
+    return end_off > start_off ? (end_off - start_off) : 4U;
+}
+
+static __attribute__((noinline)) bool lnk_emit_elf_sections(
+    struct c17_buf *out,
+    size_t elf_start,
+    const struct lnk_dyn_emit_ctx *e
+)
+{
+    struct c17_buf symtab = {0};
+    struct c17_buf strtab = {0};
+    struct c17_buf shstrtab = {0};
+    bool ok = c17_buf_putc(&strtab, 0U) && c17_buf_putc(&shstrtab, 0U);
+    uint8_t zsym[24] = {0};
+
+    if (ok) ok = c17_buf_append(&symtab, zsym, 24U);
+    uint32_t first_global = 1U;
+
+    /* 1. All STB_LOCAL defined user symbols (static functions & static data) first per ELF64. */
+    for (size_t oi = 0U; ok && oi < e->obj_count; ++oi) {
+        for (size_t si = 0U; ok && si < e->objs[oi].sym_count; ++si) {
+            const struct c17_obj_sym *s = &e->objs[oi].syms[si];
+            if (s->binding != C17_BIND_LOCAL || s->section == C17_SEC_UNDEF) continue;
+            if (s->name == NULL || s->name[0] == '\0' || strncmp(s->name, ".L", 2U) == 0) continue;
+
+            uint32_t noff = (uint32_t)strtab.len;
+            ok = c17_buf_append(&strtab, s->name, strlen(s->name) + 1U);
+            if (!ok) break;
+
+            uint8_t st_type = (s->section == C17_SEC_TEXT) ? 2U : 1U;
+            uint16_t st_shndx = (uint16_t)(s->section + 1U);
+            uint64_t st_val = 0U;
+            uint64_t st_sz = 0U;
+            if (s->section == C17_SEC_TEXT) {
+                uint64_t off = e->o_text_base[oi] + s->value;
+                st_val = e->text_base_va + off;
+                st_sz = lnk_text_sym_size(e, off);
+            } else if (s->section == C17_SEC_RODATA) {
+                st_val = e->ro_va + e->o_ro_base[oi] + s->value;
+            } else if (s->section == C17_SEC_DATA) {
+                st_val = e->rw_data_va + e->o_data_base[oi] + s->value;
+            } else {
+                st_val = e->bss_va + e->o_bss_base[oi] + s->value;
+            }
+            ok = c17_buf_put_u32(&symtab, noff)
+                && c17_buf_putc(&symtab, st_type) /* STB_LOCAL = 0 */
+                && c17_buf_putc(&symtab, 0U)
+                && c17_buf_put_u16(&symtab, st_shndx)
+                && c17_buf_put_u64(&symtab, st_val)
+                && c17_buf_put_u64(&symtab, st_sz);
+            ++first_global;
+        }
+    }
+
+    /* 2. All STB_GLOBAL symbols. */
+    for (size_t gi = 0U; ok && gi < e->gcount; ++gi) {
+        const struct lnk_global *g = &e->globs[gi];
+        uint32_t noff = (uint32_t)strtab.len;
+        ok = c17_buf_append(&strtab, g->name, strlen(g->name) + 1U);
+        if (!ok) break;
+
+        uint8_t st_type = !g->defined ? 0U : (g->section == C17_SEC_TEXT ? 2U : 1U);
+        uint8_t st_info = (uint8_t)((1U << 4) | st_type);
+        uint16_t st_shndx = 0U;
+        uint64_t st_val = 0U;
+        uint64_t st_sz = 0U;
+        if (g->defined) {
+            if (g->section == C17_SEC_TEXT) {
+                st_shndx = 1U;
+                st_val = e->text_base_va + g->offset;
+                st_sz = lnk_text_sym_size(e, g->offset);
+            } else if (g->section == C17_SEC_RODATA) {
+                st_shndx = 2U; st_val = e->ro_va + g->offset;
+            } else if (g->section == C17_SEC_DATA) {
+                st_shndx = 3U; st_val = e->rw_data_va + g->offset;
+            } else {
+                st_shndx = 4U; st_val = e->bss_va + g->offset;
+            }
+        }
+        ok = c17_buf_put_u32(&symtab, noff)
+            && c17_buf_putc(&symtab, st_info)
+            && c17_buf_putc(&symtab, 0U)
+            && c17_buf_put_u16(&symtab, st_shndx)
+            && c17_buf_put_u64(&symtab, st_val)
+            && c17_buf_put_u64(&symtab, st_sz);
+    }
+
+    bool has_dbg = (e->m_debug_line != NULL && e->m_debug_line->len > 0U);
+    uint32_t n_text = 0U, n_ro = 0U, n_data = 0U, n_bss = 0U;
+    uint32_t n_dynsym = 0U, n_dynstr = 0U, n_symtab = 0U, n_strtab = 0U;
+    uint32_t n_dbg = 0U, n_shstr = 0U;
+
+    if (ok) {
+        n_text = (uint32_t)shstrtab.len;   ok = c17_buf_append(&shstrtab, ".text", 6U);
+        n_ro = (uint32_t)shstrtab.len;     if (ok) ok = c17_buf_append(&shstrtab, ".rodata", 8U);
+        n_data = (uint32_t)shstrtab.len;   if (ok) ok = c17_buf_append(&shstrtab, ".data", 6U);
+        n_bss = (uint32_t)shstrtab.len;    if (ok) ok = c17_buf_append(&shstrtab, ".bss", 5U);
+        n_dynsym = (uint32_t)shstrtab.len; if (ok) ok = c17_buf_append(&shstrtab, ".dynsym", 8U);
+        n_dynstr = (uint32_t)shstrtab.len; if (ok) ok = c17_buf_append(&shstrtab, ".dynstr", 8U);
+        n_symtab = (uint32_t)shstrtab.len; if (ok) ok = c17_buf_append(&shstrtab, ".symtab", 8U);
+        n_strtab = (uint32_t)shstrtab.len; if (ok) ok = c17_buf_append(&shstrtab, ".strtab", 8U);
+        if (has_dbg) {
+            n_dbg = (uint32_t)shstrtab.len;
+            if (ok) ok = c17_buf_append(&shstrtab, ".debug_line", 12U);
+        }
+        n_shstr = (uint32_t)shstrtab.len;  if (ok) ok = c17_buf_append(&shstrtab, ".shstrtab", 10U);
+    }
+
+    uint64_t symtab_off = 0U, strtab_off = 0U, dbg_off = 0U, shstr_off = 0U, sh_off = 0U;
+    if (ok) ok = c17_buf_align(out, 8U);
+    if (ok) { symtab_off = out->len - elf_start; ok = c17_buf_append(out, symtab.data, symtab.len); }
+    if (ok) { strtab_off = out->len - elf_start; ok = c17_buf_append(out, strtab.data, strtab.len); }
+    if (ok && has_dbg) {
+        dbg_off = out->len - elf_start;
+        ok = c17_buf_append(out, e->m_debug_line->data, e->m_debug_line->len);
+    }
+    if (ok) { shstr_off = out->len - elf_start; ok = c17_buf_append(out, shstrtab.data, shstrtab.len); }
+    if (ok) ok = c17_buf_align(out, 8U);
+    if (ok) {
+        sh_off = out->len - elf_start;
+        uint64_t dynstr_off = e->dynsym_off + e->nchain * 24U;
+        ok = lnk_emit_shdr(out, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U)
+            && lnk_emit_shdr(out, n_text, 1U, 6U, e->text_base_va, e->text_base_va, e->m_text->len, 0U, 0U, 4U, 0U)
+            && lnk_emit_shdr(out, n_ro, 1U, 2U, e->ro_va, e->ro_va, e->m_rodata->len, 0U, 0U, 8U, 0U)
+            && lnk_emit_shdr(out, n_data, 1U, 3U, e->rw_data_va, e->rw_data_va, e->m_data->len, 0U, 0U, 16U, 0U)
+            && lnk_emit_shdr(out, n_bss, 8U, 3U, e->bss_va, e->rw_data_va + e->m_data->len, e->m_bss, 0U, 0U, 16U, 0U)
+            && lnk_emit_shdr(out, n_dynsym, 11U, 2U, e->ro_va + e->dynsym_off, e->ro_va + e->dynsym_off, e->nchain * 24U, 6U, 1U, 8U, 24U)
+            && lnk_emit_shdr(out, n_dynstr, 3U, 2U, e->ro_va + dynstr_off, e->ro_va + dynstr_off, e->dynstr->len, 0U, 0U, 1U, 0U)
+            && lnk_emit_shdr(out, n_symtab, 2U, 0U, 0U, symtab_off, symtab.len, 8U, first_global, 8U, 24U)
+            && lnk_emit_shdr(out, n_strtab, 3U, 0U, 0U, strtab_off, strtab.len, 0U, 0U, 1U, 0U);
+        if (ok && has_dbg) {
+            ok = lnk_emit_shdr(out, n_dbg, 1U, 0U, 0U, dbg_off, e->m_debug_line->len, 0U, 0U, 1U, 0U);
+        }
+        if (ok) {
+            ok = lnk_emit_shdr(out, n_shstr, 3U, 0U, 0U, shstr_off, shstrtab.len, 0U, 0U, 1U, 0U);
+        }
+    }
+    if (ok) {
+        uint16_t shnum = has_dbg ? 11U : 10U;
+        uint16_t shstrndx = (uint16_t)(shnum - 1U);
+        c17_write_u64(out->data + elf_start + 40U, sh_off);
+        c17_write_u16(out->data + elf_start + 60U, shnum);
+        c17_write_u16(out->data + elf_start + 62U, shstrndx);
+    }
+
+    c17_buf_free(&symtab);
+    c17_buf_free(&strtab);
+    c17_buf_free(&shstrtab);
     return ok;
 }
 
@@ -770,6 +1303,8 @@ static bool c17_link_core(
         }
         main_off = main_g->offset;
     }
+
+    uint64_t code_text_len = m_text.len;
 
     /* Pass 2: collect external symbols needing GOT slots / PLT trampolines. */
     size_t abs64_total = 0U;
@@ -1075,17 +1610,31 @@ static bool c17_link_core(
             ifix, ifix_cnt, efix, efix_cnt
         );
     } else {
+        struct c17_buf m_debug_line = {0};
+        if (!lnk_build_dwarf_line(objs, obj_count, o_text_base, text_base_va, code_text_len, &m_debug_line)) {
+            c17_buf_free(&m_debug_line);
+            goto cleanup;
+        }
         struct lnk_dyn_emit_ctx *ectx = (struct lnk_dyn_emit_ctx *)calloc(1U, sizeof(*ectx));
         if (ectx == NULL) {
+            c17_buf_free(&m_debug_line);
             goto cleanup;
         }
         ectx->is_pie = is_pie;
         ectx->interp_path = interp_path;
         ectx->entry_va = text_base_va + main_off;
+        ectx->objs = objs;
+        ectx->obj_count = obj_count;
+        ectx->o_text_base = o_text_base;
+        ectx->o_ro_base = o_ro_base;
+        ectx->o_data_base = o_data_base;
+        ectx->o_bss_base = o_bss_base;
         ectx->m_text = &m_text;
+        ectx->code_text_len = code_text_len;
         ectx->m_rodata = &m_rodata;
         ectx->m_got = &m_got;
         ectx->m_data = &m_data;
+        ectx->m_debug_line = &m_debug_line;
         ectx->m_bss = m_bss;
         ectx->text_base_va = text_base_va;
         ectx->text_pages = text_pages;
@@ -1120,6 +1669,7 @@ static bool c17_link_core(
         ectx->efix_cnt = efix_cnt;
         ok = lnk_emit_dyn_elf(payload_out, ectx);
         free(ectx);
+        c17_buf_free(&m_debug_line);
     }
 
 cleanup:

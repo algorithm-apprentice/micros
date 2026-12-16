@@ -64,6 +64,7 @@ struct c17_tok {
     const char *pos;
     size_t len;
     int line;
+    uint16_t file_id;
     int64_t ival;
     bool is_unsigned;
     bool is_long;
@@ -261,6 +262,7 @@ static struct c17_node *new_node(struct c17_parser *ps, enum c17_node_kind kind,
     n->kind = kind;
     n->type = ty;
     n->line = ps->tok != NULL ? ps->tok->line : 1;
+    n->file_id = ps->tok != NULL ? ps->tok->file_id : 0U;
     n->arena_next = ps->tu->node_arena;
     ps->tu->node_arena = n;
     return n;
@@ -476,21 +478,98 @@ static int lex_escape(const char **pp)
     return ch;
 }
 
-static struct c17_tok *tokenize(const char *src, char *err_buf, size_t err_cap)
+static uint16_t tu_intern_file(struct c17_tu *tu, const char *path)
+{
+    if (tu == NULL || path == NULL || path[0] == '\0') {
+        return 0U;
+    }
+    for (size_t i = 0U; i < tu->file_count; ++i) {
+        if (strcmp(tu->files[i], path) == 0) {
+            return (uint16_t)(i + 1U);
+        }
+    }
+    if (tu->file_count >= 65535U) {
+        return 0U;
+    }
+    if (tu->file_count >= tu->file_cap) {
+        size_t nc = tu->file_cap == 0U ? 8U : tu->file_cap * 2U;
+        char **nf = (char **)realloc(tu->files, nc * sizeof(*nf));
+        if (nf == NULL) {
+            return 0U;
+        }
+        tu->files = nf;
+        tu->file_cap = nc;
+    }
+    char *dup = c17_strdup(path);
+    if (dup == NULL) {
+        return 0U;
+    }
+    tu->files[tu->file_count++] = dup;
+    return (uint16_t)tu->file_count;
+}
+
+static struct c17_tok *tokenize(
+    struct c17_tu *tu,
+    const char *src,
+    char *err_buf,
+    size_t err_cap
+)
 {
     struct c17_tok head = {0};
     struct c17_tok *cur = &head;
     const char *p = src;
     int line = 1;
+    uint16_t cur_file_id = 0U;
+    bool at_bol = true;
 
     while (*p != '\0') {
-        if (*p == '\n') { ++line; ++p; continue; }
+        if (*p == '\n') { ++line; ++p; at_bol = true; continue; }
         if (isspace((unsigned char)*p)) { ++p; continue; }
+        if (at_bol && *p == '#') {
+            bool updated_line = false;
+            ++p;
+            while (*p == ' ' || *p == '\t') ++p;
+            if (strncmp(p, "line", 4U) == 0 && (p[4] == ' ' || p[4] == '\t')) {
+                p += 4;
+                while (*p == ' ' || *p == '\t') ++p;
+            }
+            if (isdigit((unsigned char)*p)) {
+                char *ep = NULL;
+                long nl_val = strtol(p, &ep, 10);
+                if (ep != p && nl_val >= 1 && nl_val <= 2000000000L) {
+                    line = (int)nl_val;
+                    updated_line = true;
+                    p = ep;
+                    while (*p == ' ' || *p == '\t') ++p;
+                    if (*p == '"') {
+                        ++p;
+                        struct c17_buf fb = {0};
+                        while (*p != '\0' && *p != '\n' && *p != '"') {
+                            if (*p == '\\' && p[1] != '\0' && p[1] != '\n') ++p;
+                            (void)c17_buf_putc(&fb, (uint8_t)*p++);
+                        }
+                        if (*p == '"' && fb.len > 0U && c17_buf_putc(&fb, 0U)) {
+                            cur_file_id = tu_intern_file(tu, (const char *)fb.data);
+                        }
+                        c17_buf_free(&fb);
+                    }
+                }
+            }
+            while (*p != '\0' && *p != '\n') ++p;
+            if (*p == '\n') {
+                ++p;
+                if (!updated_line) ++line;
+            }
+            at_bol = true;
+            continue;
+        }
+        at_bol = false;
 
         struct c17_tok *t = (struct c17_tok *)calloc(1U, sizeof(*t));
         if (t == NULL) goto fail;
         t->pos = p;
         t->line = line;
+        t->file_id = cur_file_id;
 
         if (*p == '\'') {
             ++p;
@@ -694,6 +773,7 @@ static struct c17_tok *tokenize(const char *src, char *err_buf, size_t err_cap)
     if (eof == NULL) goto fail;
     eof->kind = TK_EOF;
     eof->line = line;
+    eof->file_id = cur_file_id;
     cur->next = eof;
     return head.next;
 
@@ -3420,6 +3500,8 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
     while (!ps->failed && !consume(ps, ";")) {
         if (!first) expect(ps, ",");
         first = false;
+        int decl_line = ps->tok->line;
+        uint16_t decl_file = ps->tok->file_id;
         char *nm = NULL;
         struct c17_type *ty = parse_declarator(ps, base, &nm);
 
@@ -3491,6 +3573,7 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
         free(nm);
 
         if (consume(ps, "=")) {
+            struct c17_node *prev_tail = tail;
             struct c17_node *vn = new_node(ps, ND_VAR, ty);
             struct c17_node *z = NULL;
             vn->var = lv;
@@ -3503,6 +3586,11 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
             parse_local_init_rec(ps, vn, ty, &head, &tail);
             if (z != NULL) {
                 z->type = lv->type;
+            }
+            for (struct c17_node *s = prev_tail != NULL ? prev_tail->next : head;
+                 s != NULL; s = s->next) {
+                s->line = decl_line;
+                s->file_id = decl_file;
             }
         }
     }
@@ -3532,7 +3620,7 @@ static struct c17_node *parse_compound_stmt(struct c17_parser *ps, bool create_s
     return blk;
 }
 
-static struct c17_node *parse_stmt(struct c17_parser *ps)
+static struct c17_node *parse_stmt_inner(struct c17_parser *ps)
 {
     if (tok_eq(ps->tok, "{")) {
         return parse_compound_stmt(ps, true);
@@ -3695,6 +3783,19 @@ static struct c17_node *parse_stmt(struct c17_parser *ps)
     return new_unary(ps, ND_EXPR_STMT, e, ps->ty_void);
 }
 
+static struct c17_node *parse_stmt(struct c17_parser *ps)
+{
+    int st_line = ps->tok != NULL ? ps->tok->line : 1;
+    uint16_t st_file = ps->tok != NULL ? ps->tok->file_id : 0U;
+    struct c17_node *n = parse_stmt_inner(ps);
+
+    if (n != NULL && n->kind != ND_BLOCK) {
+        n->line = st_line;
+        n->file_id = st_file;
+    }
+    return n;
+}
+
 /* ---------- Top-Level Translation Unit Parser ---------- */
 
 static void parse_top_level(struct c17_parser *ps)
@@ -3718,6 +3819,8 @@ static void parse_top_level(struct c17_parser *ps)
             expect(ps, ",");
         }
         first = false;
+        int decl_line = ps->tok->line;
+        uint16_t decl_file = ps->tok->file_id;
         char *nm = NULL;
         struct c17_type *ty = parse_declarator(ps, base, &nm);
 
@@ -3762,6 +3865,8 @@ static void parse_top_level(struct c17_parser *ps)
                 }
                 fn->name = nm;
                 fn->type = ty;
+                fn->line = decl_line;
+                fn->file_id = decl_file;
                 fn->is_static = is_static;
                 fn->is_variadic = ty->is_variadic;
                 ps->cur_func = fn;
@@ -3884,16 +3989,19 @@ static void parse_top_level(struct c17_parser *ps)
 
 struct c17_tu *c17_parse(const char *pp_text, char *err_buf, size_t err_cap)
 {
-    struct c17_tok *toks = tokenize(pp_text, err_buf, err_cap);
+    struct c17_tu *tu = (struct c17_tu *)calloc(1U, sizeof(*tu));
+    if (tu == NULL) {
+        return NULL;
+    }
+    struct c17_tok *toks = tokenize(tu, pp_text, err_buf, err_cap);
     if (toks == NULL) {
+        c17_tu_free(tu);
         return NULL;
     }
     struct c17_parser *ps = (struct c17_parser *)calloc(1U, sizeof(*ps));
-    struct c17_tu *tu = (struct c17_tu *)calloc(1U, sizeof(*tu));
 
-    if (ps == NULL || tu == NULL) {
-        free(ps);
-        free(tu);
+    if (ps == NULL) {
+        c17_tu_free(tu);
         for (struct c17_tok *t = toks; t != NULL; ) {
             struct c17_tok *nx = t->next;
             free(t->str_val);
@@ -4003,5 +4111,9 @@ void c17_tu_free(struct c17_tu *tu)
         free(t);
         t = nx;
     }
+    for (size_t i = 0U; i < tu->file_count; ++i) {
+        free(tu->files[i]);
+    }
+    free(tu->files);
     free(tu);
 }

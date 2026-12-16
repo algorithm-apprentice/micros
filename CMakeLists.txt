@@ -3776,6 +3776,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_dbg_utils_test
         tests/host/posix_dbg_utils_test.c
         user/posix_dbg_utils/dbg_main.c
+        user/posix_dbg_utils/dbg_dwarf.c
         user/posix_dbg_utils/dbg_rv64_disas.c
         user/posix_dbg_utils/dbg_elf.c
         user/posix_dbg_utils/dbg_strace.c
@@ -4597,6 +4598,7 @@ if(
                         --keep-symbol=micros_runtime_raw_syscall
                         --keep-symbol=micros_init_shell_report
                         --keep-symbol=micros_bootstrap_service_config
+                        --keep-symbol=_dl_debug_state
                         "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.stripped"
                     COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target}>.stripped" "$<TARGET_FILE:${target}>"
                     COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_FILE:${target}>.stripped"
@@ -4751,6 +4753,7 @@ if(
                         --keep-symbol=micros_runtime_raw_syscall
                         --keep-symbol=micros_init_shell_report
                         --keep-symbol=micros_bootstrap_service_config
+                        --keep-symbol=_dl_debug_state
                         "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.stripped"
                     COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target}>.stripped" "$<TARGET_FILE:${target}>"
                     COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_FILE:${target}>.stripped"
@@ -5194,6 +5197,7 @@ if(
                 micros_posix_dbg_utils
                 dbgutils
                 user/posix_dbg_utils/dbg_main.c
+                user/posix_dbg_utils/dbg_dwarf.c
                 user/posix_dbg_utils/dbg_rv64_disas.c
                 user/posix_dbg_utils/dbg_elf.c
                 user/posix_dbg_utils/dbg_strace.c

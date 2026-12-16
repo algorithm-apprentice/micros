@@ -772,3 +772,39 @@ uint64_t dbg_rv64_next_pc(
     }
     return pc + 4U;
 }
+
+bool dbg_rv64_is_call(
+    const uint8_t *bytes,
+    size_t avail,
+    size_t *insn_len_out
+)
+{
+    if (bytes == NULL || avail < 2U) {
+        return false;
+    }
+    uint16_t lo = dbg_r16(bytes);
+
+    if ((lo & 3U) != 3U) {
+        if (insn_len_out != NULL) *insn_len_out = 2U;
+        /* c.jalr rs1 (op=2, f3=4, bit12=1, rs1!=0, rs2=0) */
+        return (lo & 3U) == 2U && ((lo >> 13) & 7U) == 4U
+            && ((lo >> 12) & 1U) == 1U && ((lo >> 2) & 31U) == 0U
+            && ((lo >> 7) & 31U) != 0U;
+    }
+    if (avail < 4U) {
+        return false;
+    }
+    if (insn_len_out != NULL) *insn_len_out = 4U;
+    uint32_t insn = dbg_r32(bytes);
+    unsigned opcode = insn & 0x7fU;
+    unsigned rd = (insn >> 7) & 31U;
+    unsigned f3 = (insn >> 12) & 7U;
+
+    if (opcode == 0x6fU && rd == 1U) { /* jal ra, imm */
+        return true;
+    }
+    if (opcode == 0x67U && f3 == 0U && rd == 1U) { /* jalr ra, imm(rs1) */
+        return true;
+    }
+    return false;
+}
