@@ -324,6 +324,15 @@ bool c17_codegen(
     size_t err_cap
 );
 
+bool c17_codegen_opt(
+    const struct c17_tu *tu,
+    struct c17_obj *obj_out,
+    struct c17_buf *asm_out, /* optional: non-NULL to emit RV64 assembly text */
+    int opt_level,           /* 0 = unoptimized (-O0), >=1 = direct-operand + peephole (-O1+) */
+    char *err_buf,
+    size_t err_cap
+);
+
 void c17_obj_free(struct c17_obj *obj);
 bool c17_obj_serialize(const struct c17_obj *obj, struct c17_buf *out);
 bool c17_obj_deserialize(const uint8_t *bytes, size_t size, struct c17_obj *out, char *err_buf, size_t err_cap);

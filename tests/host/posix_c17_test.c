@@ -1984,6 +1984,89 @@ static int test_c17_bitfields_and_nested_designators(void)
     return 0;
 }
 
+static int test_c17_peephole_optimizer(const char *dir)
+{
+    const char *workload =
+        "struct pair { int a, b; };\n"
+        "struct bf { unsigned int x : 5; int y : 6; };\n"
+        "unsigned int mix32(unsigned int a, unsigned int b) {\n"
+        "  unsigned int acc = 0U;\n"
+        "  for (unsigned int i = 0U; i < 64U; ++i) {\n"
+        "    unsigned int t = ((a + 7U) * 8U) ^ ((b - 3U) >> 2U);\n"
+        "    acc += (t & 0x3ffU) | ((i << 3U) & 0xffU);\n"
+        "    a = a + b + 1U;\n"
+        "    b = (b ^ a) - 5U;\n"
+        "  }\n"
+        "  return acc;\n"
+        "}\n"
+        "long signed_ops(int x, long y) {\n"
+        "  int a = (x + 12) - 5;\n"
+        "  int b = (a * 4) >> 1;\n"
+        "  long c = ((y + 100L) * 16L) - (long)b;\n"
+        "  struct bf f = { 9U, -11 };\n"
+        "  f.x += 4U; f.y -= 2;\n"
+        "  struct pair p = { a + (int)f.x, b + f.y };\n"
+        "  return c + p.a + p.b;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  unsigned int m = mix32(12345U, 67890U);\n"
+        "  long s = signed_ops(-25, 1000L);\n"
+        "  return (int)((m ^ (unsigned int)s) & 0x7fffffffU);\n"
+        "}\n";
+    char err[256] = {0};
+    struct c17_tu *tu = c17_parse(workload, err, sizeof(err));
+    CHECK(tu != NULL);
+
+    struct c17_obj o0 = {0}, o1 = {0};
+    struct c17_buf p0 = {0}, p1 = {0};
+    CHECK(c17_codegen_opt(tu, &o0, NULL, 0, err, sizeof(err)));
+    CHECK(c17_codegen_opt(tu, &o1, NULL, 1, err, sizeof(err)));
+    c17_tu_free(tu);
+
+    /* -O1 must materially shrink .text (>= 30% reduction on register/immediate-heavy code). */
+    CHECK(o1.text.len > 0U && o0.text.len > 0U);
+    CHECK(o1.text.len * 10U <= o0.text.len * 7U);
+
+    CHECK(c17_link_payload(&o0, 1U, &p0, err, sizeof(err)));
+    CHECK(c17_link_payload(&o1, 1U, &p1, err, sizeof(err)));
+    c17_obj_free(&o0);
+    c17_obj_free(&o1);
+
+    int64_t rv0 = 0, rv1 = 0;
+    CHECK(run_c17b_in_emu(p0.data, p0.len, &rv0, NULL, 0U) == 0);
+    CHECK(run_c17b_in_emu(p1.data, p1.len, &rv1, NULL, 0U) == 0);
+    CHECK(rv0 == rv1 && rv0 != 0);
+    c17_buf_free(&p0);
+    c17_buf_free(&p1);
+
+    /* Verify CLI -O0 vs -O1 object size reduction and -S -O1 direct immediate codegen. */
+    char cpath[256], o0p[256], o1p[256], spath[256];
+    snprintf(cpath, sizeof(cpath), "%s/optchk.c", dir);
+    snprintf(o0p, sizeof(o0p), "%s/opt0.o", dir);
+    snprintf(o1p, sizeof(o1p), "%s/opt1.o", dir);
+    snprintf(spath, sizeof(spath), "%s/opt1.s", dir);
+    const char *s_src = "int f(int a, int b) { int c = (a + 7) * 8; return (c - b) & 255; }\n";
+    CHECK(c17_write_file(cpath, (const uint8_t *)s_src, strlen(s_src), 0644));
+    char *av0[] = {"c17", "-O0", "-c", cpath, "-o", o0p, NULL};
+    char *av1[] = {"c17", "-O1", "-c", cpath, "-o", o1p, NULL};
+    char *avs[] = {"c17", "-O1", "-S", cpath, "-o", spath, NULL};
+    CHECK(c17_cmd_main(6, av0) == 0);
+    CHECK(c17_cmd_main(6, av1) == 0);
+    CHECK(c17_cmd_main(6, avs) == 0);
+
+    size_t sz0 = 0U, sz1 = 0U, ssz = 0U;
+    uint8_t *r0 = c17_read_file(o0p, &sz0);
+    uint8_t *r1 = c17_read_file(o1p, &sz1);
+    uint8_t *rs = c17_read_file(spath, &ssz);
+    CHECK(r0 != NULL && r1 != NULL && rs != NULL);
+    CHECK(sz1 < sz0);
+    CHECK(strstr((const char *)rs, "slliw a0, a0, 3") != NULL);
+    CHECK(strstr((const char *)rs, "andi a0, a0, 255") != NULL);
+    free(r0); free(r1); free(rs);
+    (void)unlink(cpath); (void)unlink(o0p); (void)unlink(o1p); (void)unlink(spath);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -2003,6 +2086,7 @@ int main(void)
     else if (test_c17_pie_dt_needed_and_relro(dir) != 0) rc = 1;
     else if (test_c17_struct_by_value_abi() != 0) rc = 1;
     else if (test_c17_bitfields_and_nested_designators() != 0) rc = 1;
+    else if (test_c17_peephole_optimizer(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;
