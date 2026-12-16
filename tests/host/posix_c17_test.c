@@ -2426,8 +2426,12 @@ static int test_c17_multiline_macros(void)
         "      4);\n"
         "  int y = PAIR\n"
         "      (5, 6);\n"
+        "  int z = PAIR\n"
+        "  /* comment-only line between macro name and '(' */\n"
+        "\n"
+        "      (7, 8);\n"
         "  int ln = __LINE__;\n"
-        "  return (x == 37 && y == 56 && ln == 16) ? 143 : ln;\n"
+        "  return (x == 37 && y == 56 && z == 78 && ln == 20) ? 143 : ln;\n"
         "}\n";
     CHECK(compile_and_run(src, &rv, NULL, 0U) == 0);
     CHECK(rv == 143);

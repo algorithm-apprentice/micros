@@ -488,17 +488,9 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         cur_sp >= (uintptr_t)MICROS_APPLICATION_STACK_BASE + 512U
         && cur_sp <= (uintptr_t)MICROS_APPLICATION_STACK_TOP
     ) {
-        bool mapped_stack = (
-            micros_application_mmap(
-                0, stack_total,
-                MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-                MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
-                &stack_res
-            ) == MICROS_APPLICATION_CLIENT_OK
-            && stack_res.result == MICROS_VM_USER_RESULT_OK
-        );
-        if (!mapped_stack) {
-            stack_total = CRT_MAIN_STACK_FALLBACK_TOTAL;
+        bool mapped_stack = false;
+        for (int attempt = 0; attempt < 2 && !mapped_stack; ++attempt) {
+            stack_total = attempt == 0 ? CRT_MAIN_STACK_TOTAL : CRT_MAIN_STACK_FALLBACK_TOTAL;
             mapped_stack = (
                 micros_application_mmap(
                     0, stack_total,

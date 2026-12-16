@@ -290,6 +290,48 @@ static bool test_allocator_unit_and_randomized(void)
             && alloc.mapped_bytes == 0U
             && pages.live_bytes == 0U
         );
+
+        /* Review regression (Finding 1): >16 smaller free blocks at the head of a bin must not
+         * cause false OOM when a fitting block sits deeper in the same bin and mmap fails. */
+        {
+            void *b[19];
+            void *g[19];
+            void *drain[128];
+            size_t drain_n = 0U;
+
+            b[0] = micros_posix_alloc_malloc(&alloc, 240U);
+            g[0] = micros_posix_alloc_malloc(&alloc, 16U);
+            EXPECT_TRUE(b[0] != NULL && g[0] != NULL);
+            for (size_t i = 1U; i < 19U; ++i) {
+                b[i] = micros_posix_alloc_malloc(&alloc, 128U);
+                g[i] = micros_posix_alloc_malloc(&alloc, 16U);
+                EXPECT_TRUE(b[i] != NULL && g[i] != NULL);
+            }
+            /* Drain all higher bins (>= bin 4) so higher == 0 when probing bin 3. */
+            while ((alloc.free_mask & ~UINT32_C(0x0f)) != 0U && drain_n < 128U) {
+                drain[drain_n] = micros_posix_alloc_malloc(&alloc, 256U);
+                EXPECT_TRUE(drain[drain_n] != NULL);
+                ++drain_n;
+            }
+            EXPECT_TRUE((alloc.free_mask & ~UINT32_C(0x0f)) == 0U);
+            /* Free b[0] (240B) first, then 18 smaller (128B) blocks LIFO ahead of it in bin 3. */
+            for (size_t i = 0U; i < 19U; ++i) {
+                micros_posix_alloc_free(&alloc, b[i]);
+            }
+            pages.max_single_bytes = 1U;
+            void *hit = micros_posix_alloc_malloc(&alloc, 240U);
+            pages.max_single_bytes = 0U;
+            EXPECT_TRUE(hit == b[0] && micros_posix_alloc_validate(&alloc));
+            micros_posix_alloc_free(&alloc, hit);
+            for (size_t i = 0U; i < drain_n; ++i) micros_posix_alloc_free(&alloc, drain[i]);
+            for (size_t i = 0U; i < 19U; ++i) micros_posix_alloc_free(&alloc, g[i]);
+            EXPECT_TRUE(
+                micros_posix_alloc_validate(&alloc)
+                && alloc.active_allocations == 0U
+                && alloc.mapped_bytes == 0U
+                && pages.live_bytes == 0U
+            );
+        }
     }
     return true;
 }

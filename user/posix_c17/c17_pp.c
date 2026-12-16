@@ -1756,7 +1756,7 @@ static bool pp_has_open_func_macro(struct pp_state *pp, const char *s, const cha
                 while (*q == ' ' || *q == '\t') ++q;
                 if (*q == '\0' && next_line != NULL) {
                     const char *nq = next_line;
-                    while (*nq == ' ' || *nq == '\t') ++nq;
+                    while (*nq == ' ' || *nq == '\t' || *nq == '\n') ++nq;
                     if (*nq == '(') {
                         return true;
                     }

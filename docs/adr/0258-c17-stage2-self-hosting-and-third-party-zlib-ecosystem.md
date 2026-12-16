@@ -43,7 +43,7 @@ privilege bits**:
 
 - **Allocator (`lib/posix/posix_core.h`, `lib/posix/posix_alloc.c`)**:
   - Replace the single flat free list with `10` power-of-two segregated free
-    bins (`16, 32, 64, 128, 256, 512, 1024, 2048, 4096, >4096` bytes) indexed
+    bins (`16, 32, 64, 128, 256, 512, 1024, 2048, 4096, >=8192` bytes) indexed
     by a `uint32_t free_mask` bitmask so common allocations are O(1) without
     linear scans; validate all bin invariants in `micros_posix_alloc_validate()`.
   - Use geometric chunk growth (`16 KiB -> 32 KiB -> 64 KiB -> 256 KiB ->

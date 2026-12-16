@@ -67,29 +67,27 @@ static const struct pa_free_links *pa_free_links_const(
 
 static unsigned pa_bin_for_size(size_t size)
 {
-    if (size < 32U) return 0U;
-    if (size < 64U) return 1U;
-    if (size < 128U) return 2U;
-    if (size < 256U) return 3U;
-    if (size < 512U) return 4U;
-    if (size < 1024U) return 5U;
-    if (size < 2048U) return 6U;
-    if (size < 4096U) return 7U;
-    if (size < 8192U) return 8U;
-    return 9U;
+    unsigned bin = 0U;
+    size_t limit = 32U;
+
+    while (bin < MICROS_POSIX_ALLOC_BINS - 1U && size >= limit) {
+        limit <<= 1;
+        ++bin;
+    }
+    return bin;
 }
 
 static size_t pa_next_chunk_size(const struct micros_posix_allocator *alloc, size_t min_needed)
 {
     size_t csize = PA_CHUNK_MIN;
+    size_t thresh = 1U;
 
-    if (alloc->mapped_bytes >= 1048576U) csize = PA_CHUNK_MAX;
-    else if (alloc->mapped_bytes >= 262144U) csize = 262144U;
-    else if (alloc->mapped_bytes >= 65536U) csize = 65536U;
-    else if (alloc->mapped_bytes > 0U) csize = 32768U;
-
+    while (csize < PA_CHUNK_MAX && alloc->mapped_bytes >= thresh) {
+        csize <<= 1;
+        thresh = csize << 1;
+    }
     while (csize < min_needed && csize < PA_CHUNK_MAX) {
-        csize *= 2U;
+        csize <<= 1;
     }
     return csize < min_needed ? min_needed : csize;
 }
@@ -229,20 +227,66 @@ static void pa_release_chunk(
     }
 }
 
-static void *pa_claim_free_block(
+static void pa_join_next(
+    struct micros_posix_alloc_block *blk,
+    struct micros_posix_alloc_block *nxt
+)
+{
+    blk->size += sizeof(*nxt) + nxt->size;
+    blk->next = nxt->next;
+    if (nxt->next != NULL) {
+        nxt->next->prev = blk;
+    }
+    nxt->magic = 0;
+}
+
+static void pa_merge_next_free(
+    struct micros_posix_allocator *alloc,
+    struct micros_posix_alloc_block *blk
+)
+{
+    struct micros_posix_alloc_block *nxt = blk->next;
+
+    if (nxt != NULL && (nxt->flags & PA_FLAG_FREE) != 0) {
+        pa_free_list_remove(alloc, nxt);
+        pa_join_next(blk, nxt);
+    }
+}
+
+static struct micros_posix_alloc_block *pa_scan_bin(
+    struct micros_posix_alloc_block **cursor,
+    size_t aligned,
+    unsigned max_probes
+)
+{
+    struct micros_posix_alloc_block *blk = *cursor;
+    unsigned probe = 0U;
+
+    while (blk != NULL && (max_probes == 0U || probe < max_probes)) {
+        if (blk->size >= aligned) {
+            *cursor = blk;
+            return blk;
+        }
+        blk = pa_free_links_of(blk)->next_free;
+        ++probe;
+    }
+    *cursor = blk;
+    return NULL;
+}
+
+static void pa_split_tail(
     struct micros_posix_allocator *alloc,
     struct micros_posix_alloc_block *blk,
     size_t aligned
 )
 {
-    pa_free_list_remove(alloc, blk);
-    if (blk->size >= aligned + sizeof(struct micros_posix_alloc_block) + PA_ALIGN) {
+    if (blk->size >= aligned + sizeof(*blk) + PA_ALIGN) {
         struct micros_posix_alloc_block *split = (struct micros_posix_alloc_block *)(
-            (uint8_t *)blk + sizeof(struct micros_posix_alloc_block) + aligned
+            (uint8_t *)blk + sizeof(*blk) + aligned
         );
         split->magic = PA_MAGIC_BLOCK;
         split->flags = PA_FLAG_FREE;
-        split->size = blk->size - aligned - sizeof(struct micros_posix_alloc_block);
+        split->size = blk->size - aligned - sizeof(*blk);
         split->chunk = blk->chunk;
         split->prev = blk;
         split->next = blk->next;
@@ -252,11 +296,22 @@ static void *pa_claim_free_block(
         }
         blk->next = split;
         blk->size = aligned;
+        pa_merge_next_free(alloc, split);
         pa_free_list_insert(alloc, split);
     }
+}
+
+static void *pa_claim_free_block(
+    struct micros_posix_allocator *alloc,
+    struct micros_posix_alloc_block *blk,
+    size_t aligned
+)
+{
+    pa_free_list_remove(alloc, blk);
+    pa_split_tail(alloc, blk, aligned);
     blk->flags &= ~PA_FLAG_FREE;
     ++alloc->active_allocations;
-    return (uint8_t *)blk + sizeof(struct micros_posix_alloc_block);
+    return (uint8_t *)blk + sizeof(*blk);
 }
 
 void *micros_posix_alloc_malloc(struct micros_posix_allocator *alloc, size_t size)
@@ -303,59 +358,47 @@ void *micros_posix_alloc_malloc(struct micros_posix_allocator *alloc, size_t siz
     }
 
     unsigned bin = pa_bin_for_size(aligned);
-    unsigned probe = 0U;
+    struct micros_posix_alloc_block *found;
 
-    for (blk = alloc->free_bins[bin];
-         blk != NULL && probe < 16U;
-         blk = pa_free_links_of(blk)->next_free, ++probe) {
-        if (blk->size >= aligned) {
-            return pa_claim_free_block(alloc, blk, aligned);
-        }
-    }
-    if (bin + 1U < MICROS_POSIX_ALLOC_BINS) {
+    blk = alloc->free_bins[bin];
+    found = pa_scan_bin(&blk, aligned, bin + 1U < MICROS_POSIX_ALLOC_BINS ? 16U : 0U);
+    if (found == NULL && bin + 1U < MICROS_POSIX_ALLOC_BINS) {
         uint32_t higher = alloc->free_mask & ~((UINT32_C(1) << (bin + 1U)) - 1U);
         if (higher != 0U) {
             unsigned hb = bin + 1U;
-            while (hb < MICROS_POSIX_ALLOC_BINS && (higher & (UINT32_C(1) << hb)) == 0U) {
+            while ((higher & (UINT32_C(1) << hb)) == 0U) {
                 ++hb;
             }
-            if (hb < MICROS_POSIX_ALLOC_BINS && alloc->free_bins[hb] != NULL) {
-                return pa_claim_free_block(alloc, alloc->free_bins[hb], aligned);
+            found = alloc->free_bins[hb];
+        }
+    }
+    if (found == NULL) {
+        size_t min_csize = pa_align_up(
+            sizeof(struct micros_posix_alloc_chunk)
+                + sizeof(struct micros_posix_alloc_block)
+                + aligned,
+            PA_PAGE_SIZE
+        );
+        if (min_csize < PA_CHUNK_MIN) {
+            min_csize = PA_CHUNK_MIN;
+        }
+        size_t csize = pa_next_chunk_size(alloc, min_csize);
+        chunk = NULL;
+        while (chunk == NULL) {
+            chunk = pa_alloc_chunk(alloc, csize, false);
+            if (chunk != NULL || csize <= min_csize) {
+                break;
+            }
+            csize >>= 1;
+            if (csize < min_csize) {
+                csize = min_csize;
             }
         }
-    } else {
-        for (; blk != NULL; blk = pa_free_links_of(blk)->next_free) {
-            if (blk->size >= aligned) {
-                return pa_claim_free_block(alloc, blk, aligned);
-            }
-        }
+        /* Finish scanning the target bin before reporting OOM so >16 smaller entries cannot
+         * mask a fitting free block under tight RLIMIT_AS/RLIMIT_DATA. */
+        found = chunk != NULL ? chunk->first_block : pa_scan_bin(&blk, aligned, 0U);
     }
-
-    size_t min_csize = pa_align_up(
-        sizeof(struct micros_posix_alloc_chunk)
-            + sizeof(struct micros_posix_alloc_block)
-            + aligned,
-        PA_PAGE_SIZE
-    );
-    if (min_csize < PA_CHUNK_MIN) {
-        min_csize = PA_CHUNK_MIN;
-    }
-    size_t csize = pa_next_chunk_size(alloc, min_csize);
-    chunk = NULL;
-    while (chunk == NULL) {
-        chunk = pa_alloc_chunk(alloc, csize, false);
-        if (chunk != NULL || csize <= min_csize) {
-            break;
-        }
-        csize /= 2U;
-        if (csize < min_csize) {
-            csize = min_csize;
-        }
-    }
-    if (chunk == NULL) {
-        return NULL;
-    }
-    return pa_claim_free_block(alloc, chunk->first_block, aligned);
+    return found != NULL ? pa_claim_free_block(alloc, found, aligned) : NULL;
 }
 
 void *micros_posix_alloc_calloc(struct micros_posix_allocator *alloc, size_t nmemb, size_t size)
@@ -457,27 +500,12 @@ void micros_posix_alloc_free(struct micros_posix_allocator *alloc, void *ptr)
         return;
     }
     blk->flags |= PA_FLAG_FREE;
-    if (blk->next != NULL && (blk->next->flags & PA_FLAG_FREE) != 0) {
-        struct micros_posix_alloc_block *nxt = blk->next;
-
-        pa_free_list_remove(alloc, nxt);
-        blk->size += sizeof(struct micros_posix_alloc_block) + nxt->size;
-        blk->next = nxt->next;
-        if (nxt->next != NULL) {
-            nxt->next->prev = blk;
-        }
-        nxt->magic = 0;
-    }
+    pa_merge_next_free(alloc, blk);
     if (blk->prev != NULL && (blk->prev->flags & PA_FLAG_FREE) != 0) {
         struct micros_posix_alloc_block *prv = blk->prev;
 
         pa_free_list_remove(alloc, prv);
-        prv->size += sizeof(struct micros_posix_alloc_block) + blk->size;
-        prv->next = blk->next;
-        if (blk->next != NULL) {
-            blk->next->prev = prv;
-        }
-        blk->magic = 0;
+        pa_join_next(prv, blk);
         blk = prv;
     }
     if (blk->prev == NULL && blk->next == NULL && (blk->flags & PA_FLAG_FREE) != 0) {
@@ -490,6 +518,7 @@ void micros_posix_alloc_free(struct micros_posix_allocator *alloc, void *ptr)
 void *micros_posix_alloc_realloc(struct micros_posix_allocator *alloc, void *ptr, size_t size)
 {
     struct micros_posix_alloc_block *blk;
+    size_t aligned;
     size_t copy_len;
     void *fresh;
 
@@ -500,84 +529,24 @@ void *micros_posix_alloc_realloc(struct micros_posix_allocator *alloc, void *ptr
         micros_posix_alloc_free(alloc, ptr);
         return NULL;
     }
-    blk = (struct micros_posix_alloc_block *)(
-        (uint8_t *)ptr - sizeof(struct micros_posix_alloc_block)
-    );
+    blk = (struct micros_posix_alloc_block *)((uint8_t *)ptr - sizeof(*blk));
     if (blk->magic != PA_MAGIC_BLOCK || (blk->flags & PA_FLAG_FREE) != 0) {
         return NULL;
     }
+    aligned = pa_align_up(size, PA_ALIGN);
     if (size <= blk->size) {
-        size_t aligned = pa_align_up(size, PA_ALIGN);
-
-        if (
-            (blk->flags & PA_FLAG_LARGE) == 0
-            && aligned != 0
-            && blk->size >= aligned + sizeof(struct micros_posix_alloc_block) + PA_ALIGN
-        ) {
-            struct micros_posix_alloc_block *split = (struct micros_posix_alloc_block *)(
-                (uint8_t *)blk + sizeof(struct micros_posix_alloc_block) + aligned
-            );
-            split->magic = PA_MAGIC_BLOCK;
-            split->flags = PA_FLAG_FREE;
-            split->size = blk->size - aligned - sizeof(struct micros_posix_alloc_block);
-            split->chunk = blk->chunk;
-            split->prev = blk;
-            split->next = blk->next;
-            split->reserved = 0;
-            if (blk->next != NULL) {
-                blk->next->prev = split;
-            }
-            blk->next = split;
-            blk->size = aligned;
-            if (split->next != NULL && (split->next->flags & PA_FLAG_FREE) != 0) {
-                struct micros_posix_alloc_block *nxt = split->next;
-
-                pa_free_list_remove(alloc, nxt);
-                split->size += sizeof(struct micros_posix_alloc_block) + nxt->size;
-                split->next = nxt->next;
-                if (nxt->next != NULL) {
-                    nxt->next->prev = split;
-                }
-                nxt->magic = 0;
-            }
-            pa_free_list_insert(alloc, split);
+        if ((blk->flags & PA_FLAG_LARGE) == 0 && aligned != 0U) {
+            pa_split_tail(alloc, blk, aligned);
         }
         return ptr;
     }
     /* In-place forward coalescing growth when the immediately following block is free. */
-    if ((blk->flags & PA_FLAG_LARGE) == 0 && blk->next != NULL
-        && (blk->next->flags & PA_FLAG_FREE) != 0) {
-        size_t aligned = pa_align_up(size, PA_ALIGN);
-        size_t combined = blk->size + sizeof(struct micros_posix_alloc_block) + blk->next->size;
-        if (aligned != 0U && combined >= aligned) {
-            struct micros_posix_alloc_block *nxt = blk->next;
-            pa_free_list_remove(alloc, nxt);
-            blk->size = combined;
-            blk->next = nxt->next;
-            if (nxt->next != NULL) {
-                nxt->next->prev = blk;
-            }
-            nxt->magic = 0;
-            if (blk->size >= aligned + sizeof(struct micros_posix_alloc_block) + PA_ALIGN) {
-                struct micros_posix_alloc_block *split = (struct micros_posix_alloc_block *)(
-                    (uint8_t *)blk + sizeof(struct micros_posix_alloc_block) + aligned
-                );
-                split->magic = PA_MAGIC_BLOCK;
-                split->flags = PA_FLAG_FREE;
-                split->size = blk->size - aligned - sizeof(struct micros_posix_alloc_block);
-                split->chunk = blk->chunk;
-                split->prev = blk;
-                split->next = blk->next;
-                split->reserved = 0;
-                if (blk->next != NULL) {
-                    blk->next->prev = split;
-                }
-                blk->next = split;
-                blk->size = aligned;
-                pa_free_list_insert(alloc, split);
-            }
-            return ptr;
-        }
+    if ((blk->flags & PA_FLAG_LARGE) == 0 && aligned != 0U && blk->next != NULL
+        && (blk->next->flags & PA_FLAG_FREE) != 0
+        && blk->size + sizeof(*blk) + blk->next->size >= aligned) {
+        pa_merge_next_free(alloc, blk);
+        pa_split_tail(alloc, blk, aligned);
+        return ptr;
     }
     fresh = micros_posix_alloc_malloc(alloc, size);
     if (fresh == NULL) {
@@ -646,6 +615,9 @@ bool micros_posix_alloc_validate(const struct micros_posix_allocator *alloc)
         if (sum_bytes != chunk->mapped_size) {
             return false;
         }
+    }
+    if ((alloc->free_mask >> MICROS_POSIX_ALLOC_BINS) != 0U) {
+        return false;
     }
     for (unsigned bin = 0U; bin < MICROS_POSIX_ALLOC_BINS; ++bin) {
         bool has_bit = (alloc->free_mask & (UINT32_C(1) << bin)) != 0U;
