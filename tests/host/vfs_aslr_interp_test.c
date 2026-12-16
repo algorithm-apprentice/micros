@@ -1,6 +1,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "lib/spawn/spawn_request.h"
@@ -727,6 +728,72 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         CHECK(micros_vfs_handle_request(&h.vfs.state, &close_req, &h.io, &act) == MICROS_VFS_CORE_OK);
         CHECK(act.result == MICROS_VFS_RESULT_OK);
         CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    }
+
+    /*
+     * 4. Oversized (> MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) PT_INTERP PIE (e.g., self-hosted
+     *    /persist/c17_s2) probes only the leading 4 KiB header page and delegates loading to
+     *    /lib/ld.so without growing VFS's static executable buffer; oversized static ET_EXEC
+     *    without PT_INTERP still returns MICROS_VFS_CONTROL_RESULT_TOO_BIG.
+     */
+    {
+        size_t big_sz = MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1U;
+        uint8_t *big_buf = (uint8_t *)calloc(1U, big_sz);
+        const char *bargv[] = {"big_pie", "--version"};
+
+        CHECK(big_buf != NULL);
+        CHECK(build_pie_elf(big_buf, 512U, 3U, 0x1d8U, "/lib/ld.so", false) > 0U);
+        h.vfs.state.mfs_root = true;
+        CHECK(vfs_test_fixture_add_root_file_with_mode(
+            &h.vfs.fixture, "big_pie", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+            big_buf, big_sz
+        ));
+        CHECK(micros_spawn_request_build(
+            spawn_req, sizeof(spawn_req), "/big_pie", bargv, 2U, NULL, 0U, NULL, 0U, &spawn_sz
+        ) == MICROS_SPAWN_REQUEST_BUILD_OK);
+        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
+        creq.reply_token = 105U;
+        creq.lifecycle_token = 4U;
+        creq.extra = 0U;
+        creq.request_grant = req_grant;
+        creq.request_size = (uint32_t)spawn_sz;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
+        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(cact.executable_size == interp_sz);
+        CHECK(micros_spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
+              == MICROS_SPAWN_REQUEST_OK);
+        CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.path.offset], "/lib/ld.so") == 0);
+        CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[2].offset], "/big_pie") == 0);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+
+        abreq.reply_token = 106U;
+        abreq.lifecycle_token = 4U;
+        abreq.image_token = cact.image_token;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+
+        /* Oversized ET_EXEC without PT_INTERP must still fail with TOO_BIG and zeroed state. */
+        memset(big_buf, 0, 512U);
+        CHECK(build_pie_elf(big_buf, 512U, 2U, 0x40000000U, NULL, false) > 0U);
+        CHECK(vfs_test_fixture_add_root_file_with_mode(
+            &h.vfs.fixture, "big_static", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+            big_buf, big_sz
+        ));
+        CHECK(micros_spawn_request_build(
+            spawn_req, sizeof(spawn_req), "/big_static", bargv, 1U, NULL, 0U, NULL, 0U, &spawn_sz
+        ) == MICROS_SPAWN_REQUEST_BUILD_OK);
+        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
+        creq.reply_token = 107U;
+        creq.lifecycle_token = 5U;
+        creq.request_grant = req_grant;
+        creq.request_size = (uint32_t)spawn_sz;
+        CHECK(micros_vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
+        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_TOO_BIG);
+        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        free(big_buf);
     }
 
     return true;

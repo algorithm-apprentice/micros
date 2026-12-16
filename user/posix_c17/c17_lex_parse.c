@@ -60,20 +60,54 @@ enum c17_tok_kind {
 };
 
 struct c17_tok {
-    enum c17_tok_kind kind;
-    const char *pos;
-    size_t len;
-    int line;
+    uint8_t kind;        /* enum c17_tok_kind */
+    uint8_t is_unsigned : 1;
+    uint8_t is_long : 1;
+    uint8_t is_float : 1;
+    uint8_t is_double : 1;
     uint16_t file_id;
-    int64_t ival;
-    bool is_unsigned;
-    bool is_long;
-    bool is_float;
-    bool is_double;
-    char *str_val;
-    size_t str_len;
+    int32_t line;
+    const char *pos;
+    uint32_t len;
+    uint32_t str_len;
+    union {
+        int64_t ival;
+        char *str_val;
+    };
     struct c17_tok *next;
 };
+
+struct c17_tok_slab {
+    struct c17_tok_slab *next;
+    size_t used;
+    struct c17_tok toks[512];
+};
+
+static struct c17_tok *tok_slab_alloc(struct c17_tok_slab **slabs_io)
+{
+    struct c17_tok_slab *s = *slabs_io;
+    if (s == NULL || s->used >= 512U) {
+        s = (struct c17_tok_slab *)calloc(1U, sizeof(*s));
+        if (s == NULL) return NULL;
+        s->next = *slabs_io;
+        *slabs_io = s;
+    }
+    return &s->toks[s->used++];
+}
+
+static void tok_slabs_free(struct c17_tok_slab *slabs)
+{
+    while (slabs != NULL) {
+        struct c17_tok_slab *nx = slabs->next;
+        for (size_t i = 0U; i < slabs->used; ++i) {
+            if (slabs->toks[i].kind == TK_STR) {
+                free(slabs->toks[i].str_val);
+            }
+        }
+        free(slabs);
+        slabs = nx;
+    }
+}
 
 /* ---------- Parser Scopes & State ---------- */
 
@@ -101,7 +135,7 @@ struct c17_scope {
 struct c17_parser {
     struct c17_tu *tu;
     struct c17_tok *tok;
-    struct c17_tok *tok_head;
+    struct c17_tok_slab *tok_slabs;
     struct c17_scope *scope;
     struct c17_func *cur_func;
     struct c17_node *cur_switch;
@@ -253,18 +287,22 @@ static bool ty_same_generic(const struct c17_type *a, const struct c17_type *b)
 
 static struct c17_node *new_node(struct c17_parser *ps, enum c17_node_kind kind, struct c17_type *ty)
 {
-    struct c17_node *n = (struct c17_node *)calloc(1U, sizeof(*n));
-
-    if (n == NULL) {
-        p_err(ps, "out of memory");
-        return NULL;
+    struct c17_node_slab *s = ps->tu->node_slabs;
+    if (s == NULL || s->used >= 256U) {
+        s = (struct c17_node_slab *)calloc(1U, sizeof(*s));
+        if (s == NULL) {
+            p_err(ps, "out of memory");
+            return NULL;
+        }
+        s->next = ps->tu->node_slabs;
+        ps->tu->node_slabs = s;
     }
-    n->kind = kind;
+    struct c17_node *n = &s->nodes[s->used++];
+
+    n->kind = (uint8_t)kind;
     n->type = ty;
     n->line = ps->tok != NULL ? ps->tok->line : 1;
     n->file_id = ps->tok != NULL ? ps->tok->file_id : 0U;
-    n->arena_next = ps->tu->node_arena;
-    ps->tu->node_arena = n;
     return n;
 }
 
@@ -510,6 +548,7 @@ static uint16_t tu_intern_file(struct c17_tu *tu, const char *path)
 
 static struct c17_tok *tokenize(
     struct c17_tu *tu,
+    struct c17_tok_slab **slabs_out,
     const char *src,
     char *err_buf,
     size_t err_cap
@@ -517,6 +556,7 @@ static struct c17_tok *tokenize(
 {
     struct c17_tok head = {0};
     struct c17_tok *cur = &head;
+    struct c17_tok_slab *slabs = NULL;
     const char *p = src;
     int line = 1;
     uint16_t cur_file_id = 0U;
@@ -565,7 +605,7 @@ static struct c17_tok *tokenize(
         }
         at_bol = false;
 
-        struct c17_tok *t = (struct c17_tok *)calloc(1U, sizeof(*t));
+        struct c17_tok *t = tok_slab_alloc(&slabs);
         if (t == NULL) goto fail;
         t->pos = p;
         t->line = line;
@@ -581,14 +621,13 @@ static struct c17_tok *tokenize(
                 ch = (unsigned char)*p++;
             }
             if (*p != '\'') {
-                free(t);
                 if (err_buf != NULL && err_cap > 0U) (void)snprintf(err_buf, err_cap, "line %d: unterminated char literal", line);
                 goto fail;
             }
             ++p;
             t->kind = TK_NUM;
             t->ival = ch;
-            t->len = (size_t)(p - t->pos);
+            t->len = (uint32_t)(p - t->pos);
             cur->next = t;
             cur = t;
             continue;
@@ -601,15 +640,14 @@ static struct c17_tok *tokenize(
                     if (*p == '\\' && p[1] != '\0') {
                         ++p;
                         int ch = lex_escape(&p);
-                        if (!c17_buf_putc(&sb, (uint8_t)ch)) { c17_buf_free(&sb); free(t); goto fail; }
+                        if (!c17_buf_putc(&sb, (uint8_t)ch)) { c17_buf_free(&sb); goto fail; }
                     } else {
                         if (*p == '\n') ++line;
-                        if (!c17_buf_putc(&sb, (uint8_t)*p++)) { c17_buf_free(&sb); free(t); goto fail; }
+                        if (!c17_buf_putc(&sb, (uint8_t)*p++)) { c17_buf_free(&sb); goto fail; }
                     }
                 }
                 if (*p != '"') {
                     c17_buf_free(&sb);
-                    free(t);
                     if (err_buf != NULL && err_cap > 0U) (void)snprintf(err_buf, err_cap, "line %d: unterminated string literal", line);
                     goto fail;
                 }
@@ -628,11 +666,11 @@ static struct c17_tok *tokenize(
                 }
                 break;
             }
-            if (!c17_buf_putc(&sb, 0U)) { c17_buf_free(&sb); free(t); goto fail; }
+            if (!c17_buf_putc(&sb, 0U)) { c17_buf_free(&sb); goto fail; }
             t->kind = TK_STR;
             t->str_val = (char *)sb.data;
-            t->str_len = sb.len; /* includes NUL terminator */
-            t->len = (size_t)(p - t->pos);
+            t->str_len = (uint32_t)sb.len; /* includes NUL terminator */
+            t->len = (uint32_t)(p - t->pos);
             cur->next = t;
             cur = t;
             continue;
@@ -660,7 +698,6 @@ static struct c17_tok *tokenize(
                 char *end = NULL;
                 double dv = strtod(p, &end);
                 if (end == p) {
-                    free(t);
                     if (err_buf != NULL && err_cap > 0U) {
                         (void)snprintf(err_buf, err_cap, "line %d: invalid floating constant", line);
                     }
@@ -769,21 +806,17 @@ static struct c17_tok *tokenize(
         cur = t;
     }
 
-    struct c17_tok *eof = (struct c17_tok *)calloc(1U, sizeof(*eof));
+    struct c17_tok *eof = tok_slab_alloc(&slabs);
     if (eof == NULL) goto fail;
     eof->kind = TK_EOF;
     eof->line = line;
     eof->file_id = cur_file_id;
     cur->next = eof;
+    *slabs_out = slabs;
     return head.next;
 
 fail:
-    for (struct c17_tok *t = head.next; t != NULL; ) {
-        struct c17_tok *nx = t->next;
-        free(t->str_val);
-        free(t);
-        t = nx;
-    }
+    tok_slabs_free(slabs);
     return NULL;
 }
 
@@ -3993,7 +4026,8 @@ struct c17_tu *c17_parse(const char *pp_text, char *err_buf, size_t err_cap)
     if (tu == NULL) {
         return NULL;
     }
-    struct c17_tok *toks = tokenize(tu, pp_text, err_buf, err_cap);
+    struct c17_tok_slab *tok_slabs = NULL;
+    struct c17_tok *toks = tokenize(tu, &tok_slabs, pp_text, err_buf, err_cap);
     if (toks == NULL) {
         c17_tu_free(tu);
         return NULL;
@@ -4002,17 +4036,12 @@ struct c17_tu *c17_parse(const char *pp_text, char *err_buf, size_t err_cap)
 
     if (ps == NULL) {
         c17_tu_free(tu);
-        for (struct c17_tok *t = toks; t != NULL; ) {
-            struct c17_tok *nx = t->next;
-            free(t->str_val);
-            free(t);
-            t = nx;
-        }
+        tok_slabs_free(tok_slabs);
         return NULL;
     }
     ps->tu = tu;
     ps->tok = toks;
-    ps->tok_head = toks;
+    ps->tok_slabs = tok_slabs;
     ps->err_buf = err_buf;
     ps->err_cap = err_cap;
 
@@ -4043,12 +4072,7 @@ struct c17_tu *c17_parse(const char *pp_text, char *err_buf, size_t err_cap)
         leave_scope(ps);
     }
 
-    for (struct c17_tok *t = ps->tok_head; t != NULL; ) {
-        struct c17_tok *nx = t->next;
-        free(t->str_val);
-        free(t);
-        t = nx;
-    }
+    tok_slabs_free(ps->tok_slabs);
     bool failed = ps->failed;
     free(ps);
     if (failed) {
@@ -4087,11 +4111,15 @@ void c17_tu_free(struct c17_tu *tu)
         free(v);
         v = nx;
     }
-    for (struct c17_node *n = tu->node_arena; n != NULL; ) {
-        struct c17_node *nx = n->arena_next;
-        free(n->label_name);
-        free(n);
-        n = nx;
+    for (struct c17_node_slab *s = tu->node_slabs; s != NULL; ) {
+        struct c17_node_slab *nx = s->next;
+        for (size_t i = 0U; i < s->used; ++i) {
+            if (s->nodes[i].kind == ND_GOTO || s->nodes[i].kind == ND_LABEL) {
+                free(s->nodes[i].label_name);
+            }
+        }
+        free(s);
+        s = nx;
     }
     for (struct c17_type *t = tu->type_arena; t != NULL; ) {
         struct c17_type *nx = t->arena_next;

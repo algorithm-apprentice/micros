@@ -57,17 +57,36 @@ privilege bits**:
     if `RLIMIT_AS` rejects `256 KiB`, preserving zero extra physical frame cost
     for small processes under Sv39 demand paging.
 
-### 2. ISO C17 Multi-Line Function-Like Macro Invocations in `/bin/c17`
+### 2. Compact `/bin/c17` Slab Arenas, Multi-Line Macros, and VFS `PT_INTERP` Prefix Probing
 
-- In `user/posix_c17/c17_pp.c` (`pp_process_text()`), detect when an active
-  non-directive source line ends with an unclosed function-like macro
-  invocation (tracking string/char literals and nested parentheses while
-  ignoring non-macro identifiers).
-- Join subsequent physical lines (separated by spaces) until parentheses balance
-  (bounded by `PP_MAX_MULTILINE_MACRO_LINES = 64`), expand the complete
-  invocation, and emit a `#line` marker afterwards so DWARF line numbers
-  remain exact on all following lines. Unterminated invocations reaching EOF
-  still emit the exact diagnostic error on the opening line.
+- **Compact AST/token slab arenas (`user/posix_c17/c17_core.h`,
+  `user/posix_c17/c17_lex_parse.c`)**:
+  - Compact `struct c17_node` (disjoint unions for statement/expression fields,
+    `256`-node slabs) and `struct c17_tok` (`512`-token slabs), cutting peak
+    compiler heap footprint by ~3x on `c17_lex_parse.c` (`145 KiB`) so Stage-1,
+    Stage-2, and Stage-3 builds fit comfortably inside VM's dynamic
+    resident-page budget on `128 MiB` QEMU.
+- **Multi-line function-like macro invocations (`user/posix_c17/c17_pp.c`)**:
+  - In `pp_process_text()`, detect when an active non-directive source line ends
+    with an unclosed function-like macro invocation (tracking string/char
+    literals and nested parentheses while ignoring non-macro identifiers).
+  - Join subsequent physical lines (separated by spaces) until parentheses
+    balance (bounded by `64` continuation lines, stopping before `#`
+    directives), expand the complete invocation, and emit a `#line` marker
+    afterwards so DWARF line numbers remain exact on all following lines.
+    Unterminated invocations reaching EOF still emit the diagnostic error on
+    the opening line.
+- **VFS `PT_INTERP` 4 KiB header-prefix probing (`servers/vfs/vfs_spawn.c`)**:
+  - Static ELF images transferred directly to VM remain bounded by
+    `MICROS_APPLICATION_EXECUTABLE_SIZE_MAX` (`512 KiB`).
+  - For executables larger than `512 KiB` (such as self-hosted
+    `/persist/c17_s2` at ~`548 KiB`), VFS reads only the leading
+    `MICROS_VFS_TRANSFER_MAX` (`4 KiB`) page to probe for a valid `ET_DYN`
+    `PT_INTERP` header; when present, VFS rewrites the request to `/lib/ld.so`
+    (which already maps dynamic PIE images up to `MICROS_DL_MAX_IMAGE_SIZE =
+    4 MiB`) without growing VFS's static executable buffer or changing any
+    PM/VM IPC ABI. Oversized static/non-`PT_INTERP` executables still return
+    `MICROS_VFS_CONTROL_RESULT_TOO_BIG` with full rollback.
 
 ### 3. On-Target Sources, Unmodified Upstream `zlib 1.3.1`, and 3-Stage Verification
 
