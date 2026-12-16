@@ -1276,12 +1276,73 @@ def run_boot(args, disk, *, boot_number):
                 "/sbin/service restart sched | grep -q 'state=running .*instance=3 restarts=2/4' && grep -q '^order_violations 0$' /proc/lockstat && rm -f /tmp/n15.ep && echo N15_SRST_OK",
                 ("N15_SRST_OK",),
             ),
+            # Stage N16 (ADR-0255) Boot 1: Runtime sysconf(_SC_IPV6/_SC_RAW_SOCKETS), L2 virtual bridge + FDB, per-netns FW, and IPv6 L3 forwarding
+            (
+                'getconf _POSIX_IPV6 && getconf _POSIX_RAW_SOCKETS && sandbox -p stdio -- /bin/getconf _POSIX_IPV6 && su alice -c "getconf _POSIX_RAW_SOCKETS" && { sandbox -e -p stdio -- /bin/uptime 2>/dev/null || echo N16_VM_DENY; }',
+                ("202405", "202405", "202405", "202405", "N16_VM_DENY"),
+            ),
+            (
+                'unshare -n sh -c "echo x >/tmp/n16_1.r; while [ ! -f /tmp/n16.stop ]; do :; done" & while [ ! -f /tmp/n16_1.r ]; do :; done && echo N16_NS1_OK',
+                ("N16_NS1_OK",),
+            ),
+            (
+                'unshare -n sh -c "echo x >/tmp/n16_2.r; while [ ! -f /tmp/n16.stop ]; do :; done" & while [ ! -f /tmp/n16_2.r ]; do :; done && echo N16_NS2_OK',
+                ("N16_NS2_OK",),
+            ),
+            (
+                "ip link add br0 type bridge && ip addr add 10.202.0.1/24 dev br0 && ip addr add fd02::1/64 dev br0 && ip link set br0 up && echo N16_BR0_OK",
+                ("N16_BR0_OK",),
+            ),
+            (
+                "ip link add veth1 type veth peer name eth0 netns 1 && ip link add veth2 type veth peer name eth0 netns 2 && ip link set veth1 master br0 up && ip link set veth2 master br0 up && echo N16_VETH_OK",
+                ("N16_VETH_OK",),
+            ),
+            (
+                'nsenter -n=1 sh -c "ip addr add 10.202.0.2/24 dev eth0 && ip addr add fd02::2/64 dev eth0 && ip link set eth0 up" && echo N16_IP1_OK',
+                ("N16_IP1_OK",),
+            ),
+            (
+                'nsenter -n=2 sh -c "ip addr add 10.202.0.3/24 dev eth0 && ip addr add fd02::3/64 dev eth0 && ip link set eth0 up" && echo N16_IP2_OK',
+                ("N16_IP2_OK",),
+            ),
+            (
+                'nsenter -n=2 httpd -p 8089 -d /etc -q -P /tmp/n16_h2.pid & while [ ! -f /tmp/n16_h2.pid ]; do :; done && nsenter -n=1 sh -c "ping -q -c 2 10.202.0.3 >/dev/null && ping -q -6 -c 2 fd02::3 >/dev/null && httpget http://10.202.0.3:8089/hostname"',
+                ("micros",),
+            ),
+            (
+                'ip bridge show | awk \'/bridge .*name=br0 .*ports=2 fdb=2 fdb_hits=[1-9]/{b=1} /fdb bridge=br0 .*port=veth[12]/{f++} END{ok=(f>=2); print "N16_FDB=" b ok}\'',
+                ("N16_FDB=11",),
+            ),
+            (
+                'nsenter -n=1 sh -c "fwctl enable && fwctl add in drop ipv4 icmp iface eth0" && { ping -q -c 1 -W 200 10.202.0.2 >/dev/null || echo N16_FW1_BLK; } && ping -q -c 1 10.202.0.3 >/dev/null && echo N16_FW_ISO',
+                ("N16_FW1_BLK", "N16_FW_ISO"),
+            ),
+            (
+                'fwctl status | grep -q "firewall: disabled" && nsenter -n=1 sh -c "{ arp -s 10.0.2.99 52:54:00:11:22:33 2>/dev/null || echo N16_ARP_PRM; } && { wg flush wg0 2>/dev/null || echo N16_WG_PRM; } && fwctl flush && fwctl disable"',
+                ("N16_ARP_PRM", "N16_WG_PRM"),
+            ),
+            (
+                "ip link set veth1 nomaster && ip link set veth2 nomaster && ip link del br0 && ip addr add fd01:1::1/64 dev veth1 && ip addr add fd01:2::1/64 dev veth2 && ip nat forward6 on && echo N16_V6R_OK",
+                ("N16_V6R_OK",),
+            ),
+            (
+                'nsenter -n=1 sh -c "ip addr add fd01:1::2/64 dev eth0 && ip -6 route add default via fd01:1::1 dev eth0" && nsenter -n=2 sh -c "ip addr add fd01:2::2/64 dev eth0 && ip -6 route add default via fd01:2::1 dev eth0" && echo N16_V6C_OK',
+                ("N16_V6C_OK",),
+            ),
+            (
+                'nsenter -n=1 sh -c "ping -q -6 -c 1 fd01:2::2 >/dev/null && ip -6 route show | grep -q \'default via fd01:1::1\'" && ip nat show | grep -q "ipv6_forward=1 v6_fwd_pkts=[1-9]" && echo N16_FWD6_OK',
+                ("N16_FWD6_OK",),
+            ),
+            (
+                'read H2 < /tmp/n16_h2.pid && kill $H2 && echo STOP > /tmp/n16.stop && wait && ip nat forward6 off && rm -f /tmp/n16* && ! grep -q "ns id=1" /proc/net/netns && ! grep -q "name=br0" /proc/net/bridge && echo N16_CLN_OK',
+                ("N16_CLN_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "766 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "831 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -2171,12 +2232,73 @@ def run_boot(args, disk, *, boot_number):
                 "/sbin/service restart sched | grep -q 'state=running .*instance=3 restarts=2/4' && grep -q '^order_violations 0$' /proc/lockstat && rm -f /tmp/n15.ep && echo N15_SRST_OK",
                 ("N15_SRST_OK",),
             ),
+            # Stage N16 (ADR-0255) Boot 2: Cold-reboot verification of runtime sysconf, L2 bridge + FDB, per-netns FW, and IPv6 L3 forwarding
+            (
+                'getconf _POSIX_IPV6 && getconf _POSIX_RAW_SOCKETS && sandbox -p stdio -- /bin/getconf _POSIX_IPV6 && su alice -c "getconf _POSIX_RAW_SOCKETS" && { sandbox -e -p stdio -- /bin/uptime 2>/dev/null || echo N16_VM_DENY; }',
+                ("202405", "202405", "202405", "202405", "N16_VM_DENY"),
+            ),
+            (
+                'unshare -n sh -c "echo x >/tmp/n16_1.r; while [ ! -f /tmp/n16.stop ]; do :; done" & while [ ! -f /tmp/n16_1.r ]; do :; done && echo N16_NS1_OK',
+                ("N16_NS1_OK",),
+            ),
+            (
+                'unshare -n sh -c "echo x >/tmp/n16_2.r; while [ ! -f /tmp/n16.stop ]; do :; done" & while [ ! -f /tmp/n16_2.r ]; do :; done && echo N16_NS2_OK',
+                ("N16_NS2_OK",),
+            ),
+            (
+                "ip link add br0 type bridge && ip addr add 10.202.0.1/24 dev br0 && ip addr add fd02::1/64 dev br0 && ip link set br0 up && echo N16_BR0_OK",
+                ("N16_BR0_OK",),
+            ),
+            (
+                "ip link add veth1 type veth peer name eth0 netns 1 && ip link add veth2 type veth peer name eth0 netns 2 && ip link set veth1 master br0 up && ip link set veth2 master br0 up && echo N16_VETH_OK",
+                ("N16_VETH_OK",),
+            ),
+            (
+                'nsenter -n=1 sh -c "ip addr add 10.202.0.2/24 dev eth0 && ip addr add fd02::2/64 dev eth0 && ip link set eth0 up" && echo N16_IP1_OK',
+                ("N16_IP1_OK",),
+            ),
+            (
+                'nsenter -n=2 sh -c "ip addr add 10.202.0.3/24 dev eth0 && ip addr add fd02::3/64 dev eth0 && ip link set eth0 up" && echo N16_IP2_OK',
+                ("N16_IP2_OK",),
+            ),
+            (
+                'nsenter -n=2 httpd -p 8089 -d /etc -q -P /tmp/n16_h2.pid & while [ ! -f /tmp/n16_h2.pid ]; do :; done && nsenter -n=1 sh -c "ping -q -c 2 10.202.0.3 >/dev/null && ping -q -6 -c 2 fd02::3 >/dev/null && httpget http://10.202.0.3:8089/hostname"',
+                ("micros",),
+            ),
+            (
+                'ip bridge show | awk \'/bridge .*name=br0 .*ports=2 fdb=2 fdb_hits=[1-9]/{b=1} /fdb bridge=br0 .*port=veth[12]/{f++} END{ok=(f>=2); print "N16_FDB=" b ok}\'',
+                ("N16_FDB=11",),
+            ),
+            (
+                'nsenter -n=1 sh -c "fwctl enable && fwctl add in drop ipv4 icmp iface eth0" && { ping -q -c 1 -W 200 10.202.0.2 >/dev/null || echo N16_FW1_BLK; } && ping -q -c 1 10.202.0.3 >/dev/null && echo N16_FW_ISO',
+                ("N16_FW1_BLK", "N16_FW_ISO"),
+            ),
+            (
+                'fwctl status | grep -q "firewall: disabled" && nsenter -n=1 sh -c "{ arp -s 10.0.2.99 52:54:00:11:22:33 2>/dev/null || echo N16_ARP_PRM; } && { wg flush wg0 2>/dev/null || echo N16_WG_PRM; } && fwctl flush && fwctl disable"',
+                ("N16_ARP_PRM", "N16_WG_PRM"),
+            ),
+            (
+                "ip link set veth1 nomaster && ip link set veth2 nomaster && ip link del br0 && ip addr add fd01:1::1/64 dev veth1 && ip addr add fd01:2::1/64 dev veth2 && ip nat forward6 on && echo N16_V6R_OK",
+                ("N16_V6R_OK",),
+            ),
+            (
+                'nsenter -n=1 sh -c "ip addr add fd01:1::2/64 dev eth0 && ip -6 route add default via fd01:1::1 dev eth0" && nsenter -n=2 sh -c "ip addr add fd01:2::2/64 dev eth0 && ip -6 route add default via fd01:2::1 dev eth0" && echo N16_V6C_OK',
+                ("N16_V6C_OK",),
+            ),
+            (
+                'nsenter -n=1 sh -c "ping -q -6 -c 1 fd01:2::2 >/dev/null && ip -6 route show | grep -q \'default via fd01:1::1\'" && ip nat show | grep -q "ipv6_forward=1 v6_fwd_pkts=[1-9]" && echo N16_FWD6_OK',
+                ("N16_FWD6_OK",),
+            ),
+            (
+                'read H2 < /tmp/n16_h2.pid && kill $H2 && echo STOP > /tmp/n16.stop && wait && ip nat forward6 off && rm -f /tmp/n16* && ! grep -q "ns id=1" /proc/net/netns && ! grep -q "name=br0" /proc/net/bridge && echo N16_CLN_OK',
+                ("N16_CLN_OK",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "766 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "831 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

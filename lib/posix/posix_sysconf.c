@@ -328,6 +328,24 @@ int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
     return (int)n;
 }
 
+static long psc_runtime_net_option(uint64_t feature_bit)
+{
+    struct micros_load_info li;
+    struct micros_application_pm_result pm_res = {0};
+    int saved = errno;
+    long result = -1;
+
+    if (
+        micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+        && pm_res.result == MICROS_PM_RESULT_OK
+        && (li.runtime_features & feature_bit) != 0U
+    ) {
+        result = _POSIX_VERSION;
+    }
+    errno = saved;
+    return result;
+}
+
 long sysconf(int name)
 {
     switch (name) {
@@ -365,7 +383,7 @@ long sysconf(int name)
         struct micros_application_pm_result pm_res;
 
         if (
-            micros_application_load_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+            micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
             && pm_res.result == MICROS_PM_RESULT_OK
             && li.online_harts > 0U
         ) {
@@ -494,9 +512,11 @@ long sysconf(int name)
         return _XOPEN_CRYPT;
     case _SC_XOPEN_SHM:
         return _XOPEN_SHM;
-    case _SC_PRIORITIZED_IO:
     case _SC_RAW_SOCKETS:
+        return psc_runtime_net_option(MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS);
     case _SC_IPV6:
+        return psc_runtime_net_option(MICROS_RUNTIME_FEATURE_NET_IPV6);
+    case _SC_PRIORITIZED_IO:
     case _SC_TYPED_MEMORY_OBJECTS:
     case _SC_V8_ILP32_OFF32:
     case _SC_V8_ILP32_OFFBIG:

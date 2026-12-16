@@ -413,6 +413,7 @@ void net_ndp_rx(
             opt += olen;
             opt_rem -= olen;
         }
+        net_route_sync_system(state);
     }
 }
 

@@ -59,9 +59,9 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `_XOPEN_UNIX` | `1` | `_SC_XOPEN_UNIX` | Claimed |
 | `_XOPEN_CRYPT` | `1` | `_SC_XOPEN_CRYPT` | Claimed |
 | `_XOPEN_SHM` | `1` | `_SC_XOPEN_SHM` | Claimed |
+| `_POSIX_RAW_SOCKETS` | `0` | `_SC_RAW_SOCKETS` | Runtime-determined (`sysconf()`, `202405L` with live `NET`, `-1` without `NET`) |
+| `_POSIX_IPV6` | `0` | `_SC_IPV6` | Runtime-determined (`sysconf()`, `202405L` with live `NET`, `-1` without `NET`) |
 | `_POSIX_PRIORITIZED_IO` | `(-1)` | `_SC_PRIORITIZED_IO` | Explicitly unclaimed (`-1`) |
-| `_POSIX_RAW_SOCKETS` | `(-1)` | `_SC_RAW_SOCKETS` | Explicitly unclaimed (`-1`) |
-| `_POSIX_IPV6` | `(-1)` | `_SC_IPV6` | Explicitly unclaimed (`-1`) |
 | `_POSIX_TYPED_MEMORY_OBJECTS` | `(-1)` | `_SC_TYPED_MEMORY_OBJECTS` | Explicitly unclaimed (`-1`) |
 | `_POSIX_V8_ILP32_OFF32` | `(-1)` | `_SC_V8_ILP32_OFF32` | Explicitly unclaimed (`-1`) |
 | `_POSIX_V8_ILP32_OFFBIG` | `(-1)` | `_SC_V8_ILP32_OFFBIG` | Explicitly unclaimed (`-1`) |
@@ -164,7 +164,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | --- | --- | --- | --- |
 | `OPT-01` | `unclaimed_optional` | Prioritized I/O (PIO) | Optional IEEE Std 1003.1-2024 Option Group PIO (_POSIX_PRIORITIZED_IO = -1); Synchronized I/O (SIO: fdatasync, O_DSYNC, O_RSYNC, O_SYNC, aio_fsync(O_DSYNC)) is claimed and verified per ADR-0211 |
 | `OPT-02` | `unclaimed_optional` | Typed Memory Objects (TYM) | Optional IEEE Std 1003.1-2024 Option Group TYM (_POSIX_TYPED_MEMORY_OBJECTS = -1); POSIX Spawn (SPN) and Memory Locking (ML, MLR) are claimed and verified per ADR-0211 |
-| `OPT-03` | `unclaimed_optional` | IPv6 Socket Transport and Raw Sockets | Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (implemented and verified via isolated user-space NET service in ADR-0206, ADR-0207, ADR-0223, net-core, net-model, vfs-net, test-qemu-net, and unified 11-service test-qemu-os-full; _POSIX_IPV6 = -1 and _POSIX_RAW_SOCKETS = -1 remain unclaimed in the default 6-service loopback-only conformance image) |
+| `OPT-03` | `unclaimed_optional` | IPv6 Socket Transport and Raw Sockets | Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (runtime-determined per ADR-0255: _POSIX_IPV6 = 0 and _POSIX_RAW_SOCKETS = 0 in <unistd.h>; sysconf(_SC_IPV6) and sysconf(_SC_RAW_SOCKETS) return 202405L when isolated user-space NET is live in test-qemu-net and test-qemu-os-full, and -1 without modifying errno in the 6-service loopback-only conformance image; verified in ADR-0206, ADR-0207, ADR-0223, ADR-0255, net-core, net-model, vfs-net, pm-service-requests, test-qemu-net, test-qemu-posix-conformance, and test-qemu-os-full) |
 | `OPT-05` | `unclaimed_optional` | Remaining Optional Batch Utility (uucp) | Optional IEEE Std 1003.1-2024 obsolete batch utility uucp; Software Development (SD), C-Language Development (CD), and User Portability (UP) utilities are implemented and self-hosting verified: make/vi/ex in /bin/dutils (ADR-0213, POSIX-UT-06), native RISC-V64 C17 compiler /bin/c17 + /bin/cc + /lib/crt0.elf (ADR-0215, ADR-0221, POSIX-UT-07), lex/yacc in /bin/lyutils (ADR-0216, POSIX-UT-08), and binary/archive utilities ar/nm/strings/strip in /bin/tutils (ADR-0221, POSIX-UT-10) |
 | `COND-01` | `conditionally_inapplicable` | Complex Arithmetic (<complex.h>) | Conditionally optional per ISO C17 __STDC_NO_COMPLEX__ and IEEE Std 1003.1-2024 |
 | `COND-02` | `conditionally_inapplicable` | Strict IEC 60559 Floating-Point Semantics (ISO C Annex F) | Conditionally optional per ISO C17 / IEEE Std 1003.1-2024 when __STDC_IEC_559__ is not defined |

@@ -6369,7 +6369,7 @@ if(
             TARGET micros_net_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 96 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 112 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
@@ -6735,6 +6735,13 @@ if(
                 PRIVATE
                     MICROS_BUILD_INIT_SHELL=1
             )
+            if(MICROS_BUILD_NET_TEST)
+                target_compile_definitions(
+                    micros_pm_service
+                    PRIVATE
+                        MICROS_BUILD_NET_TEST=1
+                )
+            endif()
             set(
                 MICROS_INIT_SHELL_FIXTURE_SOURCE
                 "${CMAKE_BINARY_DIR}/generated/init_shell_fixture.c"

@@ -379,13 +379,21 @@ static int test_raw_icmp4_and_icmp6(void)
     CHECK(memcmp(rx + 8, "ping6", 5U) == 0, 119);
     CHECK(close(r6) == 0, 120);
 
-    /* 3. Non-root SOCK_RAW must fail with EPERM */
+    /* 3. Live sysconf(_SC_IPV6) / sysconf(_SC_RAW_SOCKETS) and non-root SOCK_RAW EPERM */
+    errno = 0;
+    CHECK(sysconf(_SC_IPV6) == _POSIX_VERSION && errno == 0, 1201);
+    CHECK(sysconf(_SC_RAW_SOCKETS) == _POSIX_VERSION && errno == 0, 1202);
     pid_t pid = fork();
 
     CHECK(pid >= 0, 121);
     if (pid == 0) {
         if (setuid(1000) != 0) {
             _exit(2);
+        }
+        errno = 0;
+        if (sysconf(_SC_IPV6) != _POSIX_VERSION || errno != 0
+            || sysconf(_SC_RAW_SOCKETS) != _POSIX_VERSION || errno != 0) {
+            _exit(5);
         }
         errno = 0;
         int bad = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);

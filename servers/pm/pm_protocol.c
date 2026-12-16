@@ -690,7 +690,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         uint32_t req_size = read_u32_le(&message->payload[12]);
 
         if (
-            flags != 0
+            (flags & ~MICROS_PM_LOAD_INFO_FLAG_SYSCONF) != 0U
             || grant == 0
             || grant == MICROS_GRANT_NONE
             || req_size != MICROS_LOAD_INFO_SIZE

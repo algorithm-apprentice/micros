@@ -119,11 +119,14 @@ void net_ipv6_rx(
     const uint8_t *src = &pkt[8];
     const uint8_t *dst = &pkt[24];
 
-    if (!net_ipv6_is_local(state, ns, dst)
-        && !(ns == 0U && rx_iface == MICROS_NET_IFACE_ETH0 && ipv6_is_our_solicited_mcast(state, dst))) {
+    if (!net_fw_check_v6(state, io, ns, MICROS_NET_FW_DIR_IN, rx_iface, pkt, 40U + (size_t)payload_len)) {
         return;
     }
-    if (ns == 0U && !net_fw_check_v6(state, io, MICROS_NET_FW_DIR_IN, rx_iface, pkt, 40U + (size_t)payload_len)) {
+    if (!net_ipv6_is_local(state, ns, dst)
+        && !(ns == 0U && rx_iface == MICROS_NET_IFACE_ETH0 && ipv6_is_our_solicited_mcast(state, dst))) {
+        if (state->netns[ns].ipv6_forward && rx_iface != MICROS_NET_IFACE_LO) {
+            (void)net_ipv6_forward(state, io, ns, rx_iface, pkt, 40U + (size_t)payload_len);
+        }
         return;
     }
     const uint8_t *payload = pkt + 40;
@@ -189,37 +192,79 @@ bool net_ipv6_tx(
     }
 
     if (net_ipv6_is_local(state, ns, dst)) {
-        if (ns == 0U && !net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, hdr, total_len)) {
+        if (!net_fw_check_v6(state, io, ns, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, hdr, total_len)) {
             return false;
         }
         net_vqueue_deliver(state, io, ns, MICROS_NET_IFACE_LO, true, hdr, total_len);
         return true;
     }
-    uint8_t vslot = 0U;
+    uint8_t nh_buf[16];
+    uint8_t rt_iface = MICROS_NET_IFACE_ANY;
 
-    if (net_veth_find_v6_egress(state, ns, dst, &vslot)) {
-        uint8_t viface = (uint8_t)(MICROS_NET_IFACE_VETH_BASE + vslot);
+    if (net_route6_lookup(state, ns, dst, nh_buf, &rt_iface)) {
+        if (rt_iface == MICROS_NET_IFACE_LO) {
+            if (!net_fw_check_v6(state, io, ns, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_LO, hdr, total_len)) {
+                return false;
+            }
+            net_vqueue_deliver(state, io, ns, MICROS_NET_IFACE_LO, true, hdr, total_len);
+            return true;
+        }
+        if (MICROS_NET_IFACE_IS_VETH(rt_iface)) {
+            uint8_t vslot = MICROS_NET_IFACE_VETH_SLOT(rt_iface);
+            uint32_t vmtu = state->veth[vslot].mtu != 0U ? state->veth[vslot].mtu : MICROS_NET_MTU_DEFAULT;
 
-        if (ns == 0U && !net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, viface, hdr, total_len)) {
-            return false;
+            if (total_len > vmtu) {
+                return false;
+            }
+            if (!net_fw_check_v6(state, io, ns, MICROS_NET_FW_DIR_OUT, rt_iface, hdr, total_len)) {
+                return false;
+            }
+            return net_veth_tx_packet(state, io, vslot, hdr, total_len, true);
         }
-        return net_veth_tx_packet(state, io, vslot, hdr, total_len, true);
-    }
-    if (ns != 0U) {
-        return false;
-    }
-    if (net_wg_is_v6_routed(state, dst)) {
-        uint32_t wg_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+        if (MICROS_NET_IFACE_IS_BRIDGE(rt_iface)) {
+            uint8_t bslot = MICROS_NET_IFACE_BRIDGE_SLOT(rt_iface);
+            uint32_t bmtu = state->bridges[bslot].mtu != 0U ? state->bridges[bslot].mtu : MICROS_NET_MTU_DEFAULT;
 
-        if (total_len > wg_mtu) {
-            return false;
+            if (total_len > bmtu) {
+                return false;
+            }
+            if (!net_fw_check_v6(state, io, ns, MICROS_NET_FW_DIR_OUT, rt_iface, hdr, total_len)) {
+                return false;
+            }
+            return net_bridge_tx_packet(state, io, bslot, hdr, total_len, true);
         }
-        if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_WG0, hdr, total_len)) {
-            return false;
+        if (rt_iface == MICROS_NET_IFACE_WG0 && ns == 0U) {
+            uint32_t wg_mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+
+            if (total_len > wg_mtu) {
+                return false;
+            }
+            if (!net_fw_check_v6(state, io, 0U, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_WG0, hdr, total_len)) {
+                return false;
+            }
+            return net_wg_tx_packet(state, io, hdr, total_len, true);
         }
-        return net_wg_tx_packet(state, io, hdr, total_len, true);
+        if (rt_iface == MICROS_NET_IFACE_ETH0 && ns == 0U) {
+            if (!state->cfg.link_up) {
+                return false;
+            }
+            uint32_t mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+
+            if (total_len > mtu) {
+                return false;
+            }
+            if (!net_fw_check_v6(state, io, 0U, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_ETH0, hdr, total_len)) {
+                return false;
+            }
+            next_hop = !net_eq(nh_buf, dst, 16U)
+                ? nh_buf
+                : (ipv6_on_link(state, dst)
+                    ? dst
+                    : (!net_ipv6_is_zero(state->cfg.gateway_v6) ? state->cfg.gateway_v6 : dst));
+            return net_ndp_send_or_queue(state, io, next_hop, hdr, total_len);
+        }
     }
-    if (!state->cfg.link_up) {
+    if (ns != 0U || !state->cfg.link_up) {
         return false;
     }
     uint32_t mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
@@ -227,7 +272,7 @@ bool net_ipv6_tx(
     if (total_len > mtu) {
         return false;
     }
-    if (!net_fw_check_v6(state, io, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_ETH0, hdr, total_len)) {
+    if (!net_fw_check_v6(state, io, 0U, MICROS_NET_FW_DIR_OUT, MICROS_NET_IFACE_ETH0, hdr, total_len)) {
         return false;
     }
     next_hop = ipv6_on_link(state, dst)

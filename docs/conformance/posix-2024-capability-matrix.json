@@ -48,10 +48,12 @@
       "_XOPEN_CRYPT": { "value": 1, "sysconf": "_SC_XOPEN_CRYPT" },
       "_XOPEN_SHM": { "value": 1, "sysconf": "_SC_XOPEN_SHM" }
     },
+    "runtime_macros": {
+      "_POSIX_RAW_SOCKETS": { "value": 0, "sysconf": "_SC_RAW_SOCKETS" },
+      "_POSIX_IPV6": { "value": 0, "sysconf": "_SC_IPV6" }
+    },
     "unclaimed_macros": {
       "_POSIX_PRIORITIZED_IO": { "value": -1, "sysconf": "_SC_PRIORITIZED_IO" },
-      "_POSIX_RAW_SOCKETS": { "value": -1, "sysconf": "_SC_RAW_SOCKETS" },
-      "_POSIX_IPV6": { "value": -1, "sysconf": "_SC_IPV6" },
       "_POSIX_TYPED_MEMORY_OBJECTS": { "value": -1, "sysconf": "_SC_TYPED_MEMORY_OBJECTS" },
       "_POSIX_V8_ILP32_OFF32": { "value": -1, "sysconf": "_SC_V8_ILP32_OFF32" },
       "_POSIX_V8_ILP32_OFFBIG": { "value": -1, "sysconf": "_SC_V8_ILP32_OFFBIG" }
@@ -2109,7 +2111,7 @@
     {
       "id": "OPT-03",
       "surface": "IPv6 Socket Transport and Raw Sockets",
-      "posix_condition": "Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (implemented and verified via isolated user-space NET service in ADR-0206, ADR-0207, ADR-0223, net-core, net-model, vfs-net, test-qemu-net, and unified 11-service test-qemu-os-full; _POSIX_IPV6 = -1 and _POSIX_RAW_SOCKETS = -1 remain unclaimed in the default 6-service loopback-only conformance image)",
+      "posix_condition": "Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (runtime-determined per ADR-0255: _POSIX_IPV6 = 0 and _POSIX_RAW_SOCKETS = 0 in <unistd.h>; sysconf(_SC_IPV6) and sysconf(_SC_RAW_SOCKETS) return 202405L when isolated user-space NET is live in test-qemu-net and test-qemu-os-full, and -1 without modifying errno in the 6-service loopback-only conformance image; verified in ADR-0206, ADR-0207, ADR-0223, ADR-0255, net-core, net-model, vfs-net, pm-service-requests, test-qemu-net, test-qemu-posix-conformance, and test-qemu-os-full)",
       "classification": "unclaimed_optional"
     },
     {

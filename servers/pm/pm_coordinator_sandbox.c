@@ -242,8 +242,13 @@ static uint32_t pm_message_required_promise(
     case MICROS_PM_MESSAGE_TIOCSCTTY:
         return MICROS_PLEDGE_TTY;
     case MICROS_PM_MESSAGE_PROCESS_LIST:
-    case MICROS_PM_MESSAGE_LOAD_INFO:
         return MICROS_PLEDGE_VMINFO;
+    case MICROS_PM_MESSAGE_LOAD_INFO: {
+        uint32_t flags = sb_read_u32_le(&message->payload[4]);
+
+        return flags == MICROS_PM_LOAD_INFO_FLAG_SYSCONF
+            ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_VMINFO;
+    }
     case MICROS_PM_MESSAGE_PTRACE:
     case MICROS_PM_MESSAGE_SHUTDOWN:
     case MICROS_PM_MESSAGE_SERVICE:

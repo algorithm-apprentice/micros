@@ -377,6 +377,34 @@ static bool harness_query_net_nat(void *ctx, uint8_t ns, struct micros_net_nat_s
     return true;
 }
 
+static bool harness_query_net_routes6_ns(void *ctx, uint8_t ns, struct micros_net_route6_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_route6_snapshot_ns(&g_active_harness->net, ns, out);
+    return true;
+}
+
+static bool harness_query_net_fw_ns(void *ctx, uint8_t ns, struct micros_net_fw_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_fw_snapshot_ns(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    return true;
+}
+
+static bool harness_query_net_conntrack_ns(void *ctx, uint8_t ns, struct micros_net_conntrack_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_conntrack_snapshot_ns(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    return true;
+}
+
+static bool harness_query_net_bridge(void *ctx, uint8_t ns, struct micros_net_bridge_snapshot *out)
+{
+    (void)ctx;
+    micros_net_fill_bridge_snapshot(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    return true;
+}
+
 static micros_endpoint_t harness_net_refresh(void *ctx, bool force_refresh)
 {
     (void)ctx;
@@ -447,8 +475,12 @@ static bool init_harness(struct vfs_net_harness *h)
     h->io.query_net_wg = harness_query_net_wg;
     h->io.query_net_info_ns = harness_query_net_info_ns;
     h->io.query_net_routes_ns = harness_query_net_routes_ns;
+    h->io.query_net_routes6_ns = harness_query_net_routes6_ns;
+    h->io.query_net_fw_ns = harness_query_net_fw_ns;
+    h->io.query_net_conntrack_ns = harness_query_net_conntrack_ns;
     h->io.query_net_netns = harness_query_net_netns;
     h->io.query_net_nat = harness_query_net_nat;
+    h->io.query_net_bridge = harness_query_net_bridge;
     h->io.net_config = harness_net_config;
     micros_net_init(&h->net, mac);
     h->clock_ms = 1000U;
@@ -1653,6 +1685,64 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
         CHECK(write_proc_ctl(&h, root_ep, "/proc/perf/ctl", "crash\n", MICROS_VFS_RESULT_PERM));
         CHECK(h.net_fault_injected == 1U && h.perf_fault_injected == 1U);
         h.vfs.state.container[root_slot].pid_ns = 0U;
+    }
+
+    /* 6. ADR-0255: /proc/net/{bridge,ipv6_route,dev,nat,fw,ctl} symmetric per-netns tests. */
+    {
+        size_t root_slot = 0U;
+        char pbuf[2048];
+
+        for (size_t i = 0U; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+            if (h.vfs.state.processes[i].endpoint == root_ep) {
+                root_slot = i;
+                break;
+            }
+        }
+        struct micros_net_config_req nreq;
+        memset(&nreq, 0, sizeof(nreq));
+        nreq.version = MICROS_NET_PROTOCOL_VERSION;
+        nreq.cmd = MICROS_NET_CFG_NETNS_CREATE;
+        nreq.u8_a = 1U;
+        CHECK(harness_net_config(&h, &nreq, NULL) == MICROS_VFS_RESULT_OK);
+
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "bridge add br0\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "bridge set br0 up ip 10.202.0.1/24 ip6 fd02::1/64\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "veth add veth1 eth0 netns 1\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "veth set veth1 master br0 up\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "nat forward6 on\n", MICROS_VFS_RESULT_OK));
+
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/bridge", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "bridge slot=0 name=br0 ns=0 state=UP") != NULL
+              && strstr(pbuf, "ip=10.202.0.1/24") != NULL
+              && strstr(pbuf, "ip6=fd02::1/64") != NULL
+              && strstr(pbuf, "ports=1") != NULL);
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/dev", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "\nbr0 UP 1500 ") != NULL);
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/nat", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "ipv6_forward=1") != NULL);
+
+        /* Switch caller to netns 1: add IPv6 route & per-netns FW rule on netns 1's veth "eth0"! */
+        h.vfs.state.container[root_slot].net_ns = 1U;
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "veth set eth0 up ip6 fd02::2/64\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "route6 add ::/0 fd02::1 100 eth0\n", MICROS_VFS_RESULT_OK));
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/ipv6_route", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "eth0 :: 0 fd02::1 ") != NULL && strstr(pbuf, "fd02:: 64 ") != NULL);
+
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "fw enable\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "fw add 0 in drop ipv4 icmp eth0 any any any any none\n", MICROS_VFS_RESULT_OK));
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/fw", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "fw enabled=1 ") != NULL && strstr(pbuf, "1 in drop ipv4 icmp eth0 ") != NULL);
+
+        /* Back to host netns 0: host FW stays completely untouched (enabled=0 rules=0)! */
+        h.vfs.state.container[root_slot].net_ns = 0U;
+        CHECK(read_proc_file(&h, root_ep, "/proc/net/fw", pbuf, sizeof(pbuf)));
+        CHECK(strstr(pbuf, "fw enabled=0 ") != NULL && strstr(pbuf, "rules=0 ") != NULL);
+
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "veth set veth1 nomaster\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "bridge del br0\n", MICROS_VFS_RESULT_OK));
+        CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "nat forward6 off\n", MICROS_VFS_RESULT_OK));
+        nreq.cmd = MICROS_NET_CFG_NETNS_DESTROY;
+        CHECK(harness_net_config(&h, &nreq, NULL) == MICROS_VFS_RESULT_OK);
     }
 
     CHECK(micros_vfs_detach(&h.vfs.state, user_ep, &h.io, &trusted) == MICROS_VFS_CORE_OK

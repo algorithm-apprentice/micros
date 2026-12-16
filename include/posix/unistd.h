@@ -159,10 +159,12 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _XOPEN_CRYPT 1
 #define _XOPEN_SHM 1
 
+/* Runtime-determined POSIX.1-2024 optional groups queried via sysconf() (ADR-0255). */
+#define _POSIX_RAW_SOCKETS 0
+#define _POSIX_IPV6 0
+
 /* Explicitly unclaimed optional groups (ADR-0188, ADR-0211). */
 #define _POSIX_PRIORITIZED_IO (-1)
-#define _POSIX_RAW_SOCKETS (-1)
-#define _POSIX_IPV6 (-1)
 #define _POSIX_TYPED_MEMORY_OBJECTS (-1)
 #define _POSIX_V8_ILP32_OFF32 (-1)
 #define _POSIX_V8_ILP32_OFFBIG (-1)

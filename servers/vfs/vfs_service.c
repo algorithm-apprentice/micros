@@ -1108,6 +1108,50 @@ static bool query_net_routes_ns(
         && out->count <= MICROS_NET_ROUTE_CAPACITY;
 }
 
+static bool query_net_routes6_ns(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_route6_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_ROUTES6, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->count <= MICROS_NET_ROUTE6_CAPACITY;
+}
+
+static bool query_net_fw_ns(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_fw_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_FW, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->rule_count <= MICROS_NET_FW_RULE_CAPACITY;
+}
+
+static bool query_net_conntrack_ns(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_conntrack_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_CONNTRACK, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->count <= MICROS_NET_CONNTRACK_CAPACITY;
+}
+
+static bool query_net_bridge(
+    void *context,
+    uint8_t caller_ns,
+    struct micros_net_bridge_snapshot *out
+)
+{
+    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_BRIDGE, caller_ns, out, sizeof(*out))
+        && out->version == MICROS_NET_PROTOCOL_VERSION
+        && out->bridge_count <= MICROS_NET_BRIDGE_CAPACITY;
+}
+
 static bool query_net_netns(
     void *context,
     uint8_t caller_ns,
@@ -1721,8 +1765,12 @@ void micros_service_main(void)
         .query_net_wg = query_net_wg,
         .query_net_info_ns = query_net_info_ns,
         .query_net_routes_ns = query_net_routes_ns,
+        .query_net_routes6_ns = query_net_routes6_ns,
+        .query_net_fw_ns = query_net_fw_ns,
+        .query_net_conntrack_ns = query_net_conntrack_ns,
         .query_net_netns = query_net_netns,
         .query_net_nat = query_net_nat,
+        .query_net_bridge = query_net_bridge,
         .net_config = net_config,
         .query_perf_snapshot = query_perf_snapshot,
         .query_lockstat = query_lockstat,

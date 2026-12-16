@@ -31,16 +31,10 @@ static size_t tcp_mss_for(
 
     if (state != NULL && s != NULL) {
         if (tcp_is_v6_wire(s)) {
-            uint8_t vslot = 0U;
+            if (!net_ipv6_is_local(state, s->net_ns, s->peer.ip)) {
+                uint8_t pif = net_route6_peek_iface(state, s->net_ns, s->peer.ip);
 
-            if (net_veth_find_v6_egress(state, s->net_ns, s->peer.ip, &vslot)) {
-                if (state->veth[vslot].mtu != 0U) {
-                    mtu = state->veth[vslot].mtu;
-                }
-            } else if (s->net_ns == 0U && state->wg.link_up && net_wg_is_v6_routed(state, s->peer.ip)) {
-                mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-            } else if (s->net_ns == 0U && !net_ipv6_is_local(state, 0U, s->peer.ip) && state->cfg.mtu != 0U) {
-                mtu = state->cfg.mtu;
+                mtu = net_iface_mtu(state, s->net_ns, pif);
             }
         } else {
             uint32_t peer_v4 = (s->domain == MICROS_VFS_AF_INET6 && net_ipv6_is_v4mapped(s->peer.ip))
@@ -50,17 +44,7 @@ static size_t tcp_mss_for(
             if (peer_v4 != 0U && !net_ipv4_is_local(state, s->net_ns, peer_v4)) {
                 uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, peer_v4);
 
-                if (MICROS_NET_IFACE_IS_VETH(pif)) {
-                    uint8_t vslot = MICROS_NET_IFACE_VETH_SLOT(pif);
-
-                    if (state->veth[vslot].mtu != 0U) {
-                        mtu = state->veth[vslot].mtu;
-                    }
-                } else if (s->net_ns == 0U && pif == MICROS_NET_IFACE_WG0 && state->wg.link_up) {
-                    mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
-                } else if (s->net_ns == 0U && state->cfg.mtu != 0U) {
-                    mtu = state->cfg.mtu;
-                }
+                mtu = net_iface_mtu(state, s->net_ns, pif);
             }
         }
     }
@@ -978,9 +962,7 @@ enum micros_vfs_result net_tcp_connect(
                 return MICROS_VFS_RESULT_NET_UNREACH;
             }
         } else if (s->net_ns != 0U && !net_ipv6_is_local(state, s->net_ns, resolved_peer.ip)) {
-            uint8_t dummy_slot = 0U;
-
-            if (!net_veth_find_v6_egress(state, s->net_ns, resolved_peer.ip, &dummy_slot)) {
+            if (net_route6_peek_iface(state, s->net_ns, resolved_peer.ip) == MICROS_NET_IFACE_ANY) {
                 return MICROS_VFS_RESULT_NET_UNREACH;
             }
         }

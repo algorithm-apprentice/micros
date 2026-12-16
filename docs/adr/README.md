@@ -270,3 +270,4 @@ to make the project appear more consistent than it was.
 | [0252](0252-hosted-linux-github-actions-ci.md) | Hosted Ubuntu 24.04 Linux GitHub Actions CI (supersedes `ADR-0088` and `ADR-0089`) | Accepted |
 | [0253](0253-bkl-free-grant-and-ipc-fast-path-concurrency.md) | BKL-free kernel `GRANT` and fast-path `IPC` SMP concurrency (`MICROS_LOCK_DOMAIN_IPC`, `bkl_bypass_grants`/`bkl_bypass_ipc`) | Accepted |
 | [0254](0254-live-rs-core-service-reincarnation.md) | Live `RS` reincarnation of core static services (`NET`, `SCHED`) with `DS` endpoint rotation and transparent `VFS` reconnect | Accepted |
+| [0255](0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md) | Symmetric per-netns networking (L2 virtual bridges, IPv6 L3 forwarding, per-netns stateful firewall) and runtime POSIX `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` | Accepted |

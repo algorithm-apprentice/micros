@@ -182,7 +182,7 @@ static bool fw_extract_l4(
 }
 
 static bool fw_ct_lookup_and_update(
-    struct micros_net_state *state,
+    struct micros_net_fw_state *fw,
     uint8_t dir,
     const struct fw_pkt_meta *m,
     uint64_t now_ms
@@ -191,7 +191,7 @@ static bool fw_ct_lookup_and_update(
     size_t alen = m->family == MICROS_NET_FW_AF_IPV6 ? 16U : 4U;
 
     for (size_t i = 0; i < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
-        struct micros_net_ct_entry *ct = &state->fw.conntrack[i];
+        struct micros_net_ct_entry *ct = &fw->conntrack[i];
 
         if (!ct->in_use) {
             continue;
@@ -243,7 +243,7 @@ static bool fw_ct_lookup_and_update(
 }
 
 static void fw_ct_create(
-    struct micros_net_state *state,
+    struct micros_net_fw_state *fw,
     uint8_t dir,
     const struct fw_pkt_meta *m,
     uint64_t now_ms
@@ -275,7 +275,7 @@ static void fw_ct_create(
     size_t evict_any = 0U;
 
     for (size_t i = 0; i < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
-        struct micros_net_ct_entry *ct = &state->fw.conntrack[i];
+        struct micros_net_ct_entry *ct = &fw->conntrack[i];
 
         if (!ct->in_use || now_ms >= ct->expire_ms) {
             ct->in_use = false;
@@ -301,16 +301,16 @@ static void fw_ct_create(
         }
         if (ct->ct_state == MICROS_NET_CT_CLOSING) {
             if (evict_closing == MICROS_NET_CONNTRACK_CAPACITY
-                || ct->expire_ms < state->fw.conntrack[evict_closing].expire_ms) {
+                || ct->expire_ms < fw->conntrack[evict_closing].expire_ms) {
                 evict_closing = i;
             }
         } else if (ct->ct_state == MICROS_NET_CT_NEW) {
             if (evict_new == MICROS_NET_CONNTRACK_CAPACITY
-                || ct->expire_ms < state->fw.conntrack[evict_new].expire_ms) {
+                || ct->expire_ms < fw->conntrack[evict_new].expire_ms) {
                 evict_new = i;
             }
         }
-        if (ct->expire_ms < state->fw.conntrack[evict_any].expire_ms) {
+        if (ct->expire_ms < fw->conntrack[evict_any].expire_ms) {
             evict_any = i;
         }
     }
@@ -324,14 +324,14 @@ static void fw_ct_create(
         }
     }
 
-    struct micros_net_ct_entry *dst = &state->fw.conntrack[slot];
+    struct micros_net_ct_entry *dst = &fw->conntrack[slot];
 
     net_zero(dst, sizeof(*dst));
     dst->in_use = true;
-    if (++state->fw.next_ct_id == 0U) {
-        state->fw.next_ct_id = 1U;
+    if (++fw->next_ct_id == 0U) {
+        fw->next_ct_id = 1U;
     }
-    dst->id = state->fw.next_ct_id;
+    dst->id = fw->next_ct_id;
     dst->family = m->family;
     dst->proto = m->proto;
     dst->ct_state = MICROS_NET_CT_NEW;
@@ -396,19 +396,22 @@ static bool fw_rule_matches(
 static void fw_send_reject(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     const struct fw_pkt_meta *m,
     const uint8_t *ip_pkt
 )
 {
+    struct micros_net_fw_state *fw = &state->fw[ns];
+
     if (io == NULL || m->is_bcast_or_mcast || m->src_invalid || state->fw_sending_reject) {
         return;
     }
     if (m->family == MICROS_NET_FW_AF_IPV4) {
-        if (!net_ipv4_is_local(state, 0U, net_ipv4_from_bytes(m->dst_ip))) {
+        if (!net_ipv4_is_local(state, ns, net_ipv4_from_bytes(m->dst_ip))) {
             return;
         }
     } else if (m->family == MICROS_NET_FW_AF_IPV6) {
-        if (!net_ipv6_is_local(state, 0U, m->dst_ip)) {
+        if (!net_ipv6_is_local(state, ns, m->dst_ip)) {
             return;
         }
     } else {
@@ -452,8 +455,8 @@ static void fw_send_reject(
             uint16_t ck = net_ipv4_l4_checksum(s_be, d_be, MICROS_VFS_IPPROTO_TCP, rst, sizeof(rst));
 
             net_wr16(&rst[16], ck);
-            if (net_ipv4_tx(state, io, 0U, s_be, d_be, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
-                ++state->fw.reject_sent;
+            if (net_ipv4_tx(state, io, ns, s_be, d_be, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
+                ++fw->reject_sent;
             }
         } else {
             uint16_t ck = net_ipv6_l4_checksum(
@@ -461,8 +464,8 @@ static void fw_send_reject(
             );
 
             net_wr16(&rst[16], ck);
-            if (net_ipv6_tx(state, io, 0U, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
-                ++state->fw.reject_sent;
+            if (net_ipv6_tx(state, io, ns, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
+                ++fw->reject_sent;
             }
         }
         state->fw_sending_reject = false;
@@ -495,8 +498,8 @@ static void fw_send_reject(
         uint32_t d_be = net_ipv4_from_bytes(m->src_ip);
 
         state->fw_sending_reject = true;
-        if (net_ipv4_tx(state, io, 0U, s_be, d_be, MICROS_VFS_IPPROTO_ICMP, 64U, icmp, 8U + quote)) {
-            ++state->fw.reject_sent;
+        if (net_ipv4_tx(state, io, ns, s_be, d_be, MICROS_VFS_IPPROTO_ICMP, 64U, icmp, 8U + quote)) {
+            ++fw->reject_sent;
         }
         state->fw_sending_reject = false;
         return;
@@ -523,8 +526,8 @@ static void fw_send_reject(
 
         net_wr16(&icmp6[2], ck);
         state->fw_sending_reject = true;
-        if (net_ipv6_tx(state, io, 0U, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_ICMPV6, 64U, icmp6, 8U + quote)) {
-            ++state->fw.reject_sent;
+        if (net_ipv6_tx(state, io, ns, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_ICMPV6, 64U, icmp6, 8U + quote)) {
+            ++fw->reject_sent;
         }
         state->fw_sending_reject = false;
     }
@@ -533,21 +536,23 @@ static void fw_send_reject(
 static bool fw_eval_common(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint8_t dir,
     const struct fw_pkt_meta *m,
     const uint8_t *ip_pkt
 )
 {
+    struct micros_net_fw_state *fw = &state->fw[ns];
     uint64_t now_ms = fw_now_ms(io);
 
     /* Fast path: existing conntrack flow passes in either direction. */
-    if (fw_ct_lookup_and_update(state, dir, m, now_ms)) {
+    if (fw_ct_lookup_and_update(fw, dir, m, now_ms)) {
         return true;
     }
 
     /* Ordered first-match rule evaluation. */
-    for (uint16_t i = 0; i < state->fw.rule_count; ++i) {
-        struct micros_net_fw_rule *r = &state->fw.rules[i];
+    for (uint16_t i = 0; i < fw->rule_count; ++i) {
+        struct micros_net_fw_rule *r = &fw->rules[i];
 
         if (!fw_rule_matches(r, dir, m)) {
             continue;
@@ -556,40 +561,85 @@ static bool fw_eval_common(
         r->bytes += (uint64_t)m->ip_len;
         if (r->action == MICROS_NET_FW_ACT_ALLOW) {
             if ((r->flags & MICROS_NET_FW_RULE_NOSTATE) == 0U) {
-                fw_ct_create(state, dir, m, now_ms);
+                fw_ct_create(fw, dir, m, now_ms);
             }
             return true;
         }
         if (dir == MICROS_NET_FW_DIR_IN) {
             ++state->stats_rx_drops;
             if (r->action == MICROS_NET_FW_ACT_REJECT) {
-                fw_send_reject(state, io, m, ip_pkt);
+                fw_send_reject(state, io, ns, m, ip_pkt);
             }
         }
         return false;
     }
 
     /* Default chain policy. */
-    uint8_t policy = dir == MICROS_NET_FW_DIR_IN ? state->fw.in_policy : state->fw.out_policy;
+    uint8_t policy = dir == MICROS_NET_FW_DIR_IN ? fw->in_policy : fw->out_policy;
 
     if (dir == MICROS_NET_FW_DIR_IN) {
-        ++state->fw.default_in_packets;
-        state->fw.default_in_bytes += (uint64_t)m->ip_len;
+        ++fw->default_in_packets;
+        fw->default_in_bytes += (uint64_t)m->ip_len;
     } else {
-        ++state->fw.default_out_packets;
-        state->fw.default_out_bytes += (uint64_t)m->ip_len;
+        ++fw->default_out_packets;
+        fw->default_out_bytes += (uint64_t)m->ip_len;
     }
     if (policy == MICROS_NET_FW_ACT_ALLOW) {
-        fw_ct_create(state, dir, m, now_ms);
+        fw_ct_create(fw, dir, m, now_ms);
         return true;
     }
     if (dir == MICROS_NET_FW_DIR_IN) {
         ++state->stats_rx_drops;
         if (policy == MICROS_NET_FW_ACT_REJECT) {
-            fw_send_reject(state, io, m, ip_pkt);
+            fw_send_reject(state, io, ns, m, ip_pkt);
         }
     }
     return false;
+}
+
+void net_fw_reset_ns(struct micros_net_state *state, uint8_t ns)
+{
+    if (state == NULL || ns >= MICROS_NET_NS_MAX) {
+        return;
+    }
+    struct micros_net_fw_state *fw = &state->fw[ns];
+
+    net_zero(fw, sizeof(*fw));
+    fw->enabled = false;
+    fw->skip_lo = true;
+    fw->in_policy = MICROS_NET_FW_ACT_ALLOW;
+    fw->out_policy = MICROS_NET_FW_ACT_ALLOW;
+    fw->next_rule_id = 0U;
+    fw->next_ct_id = 0U;
+}
+
+void net_fw_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t iface)
+{
+    if (state == NULL || ns >= MICROS_NET_NS_MAX || iface == MICROS_NET_IFACE_ANY) {
+        return;
+    }
+    struct micros_net_fw_state *fw = &state->fw[ns];
+    uint16_t write_idx = 0U;
+
+    for (uint16_t i = 0U; i < fw->rule_count && i < MICROS_NET_FW_RULE_CAPACITY; ++i) {
+        if (fw->rules[i].iface == iface) {
+            continue;
+        }
+        if (write_idx != i) {
+            fw->rules[write_idx] = fw->rules[i];
+        }
+        ++write_idx;
+    }
+    for (uint16_t i = write_idx; i < fw->rule_count && i < MICROS_NET_FW_RULE_CAPACITY; ++i) {
+        net_zero(&fw->rules[i], sizeof(fw->rules[i]));
+    }
+    fw->rule_count = write_idx;
+
+    for (size_t i = 0U; i < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
+        if (fw->conntrack[i].in_use && fw->conntrack[i].iface == iface) {
+            net_zero(&fw->conntrack[i], sizeof(fw->conntrack[i]));
+        }
+    }
 }
 
 void net_fw_init(struct micros_net_state *state)
@@ -597,13 +647,9 @@ void net_fw_init(struct micros_net_state *state)
     if (state == NULL) {
         return;
     }
-    net_zero(&state->fw, sizeof(state->fw));
-    state->fw.enabled = false;
-    state->fw.skip_lo = true;
-    state->fw.in_policy = MICROS_NET_FW_ACT_ALLOW;
-    state->fw.out_policy = MICROS_NET_FW_ACT_ALLOW;
-    state->fw.next_rule_id = 0U;
-    state->fw.next_ct_id = 0U;
+    for (uint8_t ns = 0U; ns < MICROS_NET_NS_MAX; ++ns) {
+        net_fw_reset_ns(state, ns);
+    }
     state->fw_sending_reject = false;
 }
 
@@ -612,9 +658,16 @@ void net_fw_tick(struct micros_net_state *state, uint64_t now_ms)
     if (state == NULL) {
         return;
     }
-    for (size_t i = 0; i < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
-        if (state->fw.conntrack[i].in_use && now_ms >= state->fw.conntrack[i].expire_ms) {
-            state->fw.conntrack[i].in_use = false;
+    for (uint8_t ns = 0U; ns < MICROS_NET_NS_MAX; ++ns) {
+        if (!state->netns[ns].in_use) {
+            continue;
+        }
+        struct micros_net_fw_state *fw = &state->fw[ns];
+
+        for (size_t i = 0; i < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
+            if (fw->conntrack[i].in_use && now_ms >= fw->conntrack[i].expire_ms) {
+                fw->conntrack[i].in_use = false;
+            }
         }
     }
 }
@@ -646,16 +699,18 @@ static bool fw_ipv4_is_directed_bcast(
 bool net_fw_check_v4(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint8_t dir,
     uint8_t iface,
     const uint8_t *ip_pkt,
     size_t ip_len
 )
 {
-    if (state == NULL || !state->fw.enabled || state->fw_sending_reject) {
+    if (state == NULL || ns >= MICROS_NET_NS_MAX || !state->netns[ns].in_use
+        || !state->fw[ns].enabled || state->fw_sending_reject) {
         return true;
     }
-    if (state->fw.skip_lo && iface == MICROS_NET_IFACE_LO) {
+    if (state->fw[ns].skip_lo && iface == MICROS_NET_IFACE_LO) {
         return true;
     }
     if (ip_pkt == NULL || ip_len < 20U) {
@@ -681,11 +736,11 @@ bool net_fw_check_v4(
 
     m.is_bcast_or_mcast = (dst_be == UINT32_C(0xffffffff))
         || ((ip_pkt[16] & 0xf0U) == 0xe0U)
-        || fw_ipv4_is_directed_bcast(state, dst_be);
+        || (ns == 0U && fw_ipv4_is_directed_bcast(state, dst_be));
     m.src_invalid = (src_be == 0U)
         || (src_be == UINT32_C(0xffffffff))
         || ((ip_pkt[12] & 0xf0U) == 0xe0U)
-        || fw_ipv4_is_directed_bcast(state, src_be);
+        || (ns == 0U && fw_ipv4_is_directed_bcast(state, src_be));
 
     if (!fw_extract_l4(&m, ip_pkt + ihl, ip_len - ihl)) {
         if (dir == MICROS_NET_FW_DIR_IN) {
@@ -693,9 +748,10 @@ bool net_fw_check_v4(
         }
         return false;
     }
-    /* Exempt active DHCPv4 negotiation responses on INPUT. */
+    /* Exempt active DHCPv4 negotiation responses on host eth0 INPUT. */
     if (
-        dir == MICROS_NET_FW_DIR_IN
+        ns == 0U
+        && dir == MICROS_NET_FW_DIR_IN
         && m.proto == MICROS_VFS_IPPROTO_UDP
         && m.sport == 67U
         && m.dport == 68U
@@ -704,22 +760,24 @@ bool net_fw_check_v4(
     ) {
         return true;
     }
-    return fw_eval_common(state, io, dir, &m, ip_pkt);
+    return fw_eval_common(state, io, ns, dir, &m, ip_pkt);
 }
 
 bool net_fw_check_v6(
     struct micros_net_state *state,
     const struct micros_net_io *io,
+    uint8_t ns,
     uint8_t dir,
     uint8_t iface,
     const uint8_t *ip_pkt,
     size_t ip_len
 )
 {
-    if (state == NULL || !state->fw.enabled || state->fw_sending_reject) {
+    if (state == NULL || ns >= MICROS_NET_NS_MAX || !state->netns[ns].in_use
+        || !state->fw[ns].enabled || state->fw_sending_reject) {
         return true;
     }
-    if (state->fw.skip_lo && iface == MICROS_NET_IFACE_LO) {
+    if (state->fw[ns].skip_lo && iface == MICROS_NET_IFACE_LO) {
         return true;
     }
     if (ip_pkt == NULL || ip_len < 40U) {
@@ -754,7 +812,7 @@ bool net_fw_check_v6(
     ) {
         return true;
     }
-    return fw_eval_common(state, io, dir, &m, ip_pkt);
+    return fw_eval_common(state, io, ns, dir, &m, ip_pkt);
 }
 
 static bool fw_valid_action(uint8_t a)
@@ -779,6 +837,13 @@ enum micros_vfs_result net_cfg_fw_dispatch(
     uint32_t *val_out
 )
 {
+    uint8_t ns = req->caller_net_ns;
+
+    if (ns >= MICROS_NET_NS_MAX || !state->netns[ns].in_use) {
+        return MICROS_VFS_RESULT_PERM;
+    }
+    struct micros_net_fw_state *fw = &state->fw[ns];
+
     switch (req->cmd) {
     case MICROS_NET_CFG_FW_SET_STATE: {
         uint32_t allowed = MICROS_NET_FW_SET_ENABLED
@@ -802,16 +867,16 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             return MICROS_VFS_RESULT_MALFORMED;
         }
         if ((req->flags & MICROS_NET_FW_SET_ENABLED) != 0U) {
-            state->fw.enabled = req->u8_a != 0U;
+            fw->enabled = req->u8_a != 0U;
         }
         if ((req->flags & MICROS_NET_FW_SET_IN_POLICY) != 0U) {
-            state->fw.in_policy = req->u8_b;
+            fw->in_policy = req->u8_b;
         }
         if ((req->flags & MICROS_NET_FW_SET_OUT_POLICY) != 0U) {
-            state->fw.out_policy = req->u8_c;
+            fw->out_policy = req->u8_c;
         }
         if ((req->flags & MICROS_NET_FW_SET_SKIP_LO) != 0U) {
-            state->fw.skip_lo = req->u8_d != 0U;
+            fw->skip_lo = req->u8_d != 0U;
         }
         return MICROS_VFS_RESULT_OK;
     }
@@ -829,7 +894,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
         uint16_t dp_min = req->u16_c;
         uint16_t dp_max = req->u16_d;
 
-        if (state->fw.rule_count >= MICROS_NET_FW_RULE_CAPACITY) {
+        if (fw->rule_count >= MICROS_NET_FW_RULE_CAPACITY) {
             return MICROS_VFS_RESULT_NO_SPACE;
         }
         if (dir != MICROS_NET_FW_DIR_IN && dir != MICROS_NET_FW_DIR_OUT) {
@@ -848,13 +913,30 @@ enum micros_vfs_result net_cfg_fw_dispatch(
         if (!fw_valid_proto(proto)) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if (
-            iface != MICROS_NET_IFACE_ANY
-            && iface != MICROS_NET_IFACE_ETH0
-            && iface != MICROS_NET_IFACE_LO
-            && iface != MICROS_NET_IFACE_WG0
-        ) {
-            return MICROS_VFS_RESULT_MALFORMED;
+        if (req->ifname[0] != '\0') {
+            iface = net_resolve_iface_name(state, ns, req->ifname, MICROS_NET_IFACE_ANY);
+            if (iface == MICROS_NET_IFACE_ANY) {
+                return MICROS_VFS_RESULT_NOT_FOUND;
+            }
+        } else {
+            bool iface_ok = (iface == MICROS_NET_IFACE_ANY || iface == MICROS_NET_IFACE_LO);
+
+            if (ns == 0U && (iface == MICROS_NET_IFACE_ETH0 || iface == MICROS_NET_IFACE_WG0)) {
+                iface_ok = true;
+            }
+            if (MICROS_NET_IFACE_IS_VETH(iface)) {
+                uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(iface);
+
+                iface_ok = state->veth[vs].in_use && state->veth[vs].net_ns == ns;
+            }
+            if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
+                uint8_t bs = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
+
+                iface_ok = state->bridges[bs].in_use && state->bridges[bs].net_ns == ns;
+            }
+            if (!iface_ok) {
+                return MICROS_VFS_RESULT_MALFORMED;
+            }
         }
         if ((req->flags & ~(uint32_t)(MICROS_NET_FW_RULE_NOSTATE | MICROS_NET_FW_RULE_TCP_SYN)) != 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
@@ -894,24 +976,24 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             return MICROS_VFS_RESULT_MALFORMED;
         }
 
-        size_t insert_idx = state->fw.rule_count;
+        size_t insert_idx = fw->rule_count;
 
         if (req->id_or_pos != 0U) {
-            if (req->id_or_pos > (uint32_t)state->fw.rule_count + 1U) {
+            if (req->id_or_pos > (uint32_t)fw->rule_count + 1U) {
                 return MICROS_VFS_RESULT_RANGE;
             }
             insert_idx = (size_t)(req->id_or_pos - 1U);
-            for (size_t k = state->fw.rule_count; k > insert_idx; --k) {
-                state->fw.rules[k] = state->fw.rules[k - 1U];
+            for (size_t k = fw->rule_count; k > insert_idx; --k) {
+                fw->rules[k] = fw->rules[k - 1U];
             }
         }
         struct micros_net_fw_rule r;
 
         net_zero(&r, sizeof(r));
-        if (++state->fw.next_rule_id == 0U) {
-            state->fw.next_rule_id = 1U;
+        if (++fw->next_rule_id == 0U) {
+            fw->next_rule_id = 1U;
         }
-        r.id = state->fw.next_rule_id;
+        r.id = fw->next_rule_id;
         r.dir = dir;
         r.action = action;
         r.family = family;
@@ -932,8 +1014,8 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             net_copy(r.dst_ip, req->ip_b, 16U);
             fw_mask_ip(r.dst_ip, dst_pfx, family);
         }
-        state->fw.rules[insert_idx] = r;
-        ++state->fw.rule_count;
+        fw->rules[insert_idx] = r;
+        ++fw->rule_count;
         if (val_out != NULL) {
             *val_out = r.id;
         }
@@ -943,43 +1025,44 @@ enum micros_vfs_result net_cfg_fw_dispatch(
         if (req->id_or_pos == 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        for (uint16_t i = 0; i < state->fw.rule_count; ++i) {
-            if (state->fw.rules[i].id == req->id_or_pos) {
-                for (uint16_t k = i; k + 1U < state->fw.rule_count; ++k) {
-                    state->fw.rules[k] = state->fw.rules[k + 1U];
+        for (uint16_t i = 0; i < fw->rule_count; ++i) {
+            if (fw->rules[i].id == req->id_or_pos) {
+                for (uint16_t k = i; k + 1U < fw->rule_count; ++k) {
+                    fw->rules[k] = fw->rules[k + 1U];
                 }
-                --state->fw.rule_count;
-                net_zero(&state->fw.rules[state->fw.rule_count], sizeof(state->fw.rules[0]));
+                --fw->rule_count;
+                net_zero(&fw->rules[fw->rule_count], sizeof(fw->rules[0]));
                 return MICROS_VFS_RESULT_OK;
             }
         }
         return MICROS_VFS_RESULT_NOT_FOUND;
     }
     case MICROS_NET_CFG_FW_FLUSH:
-        state->fw.rule_count = 0U;
-        net_zero(state->fw.rules, sizeof(state->fw.rules));
+        fw->rule_count = 0U;
+        net_zero(fw->rules, sizeof(fw->rules));
         return MICROS_VFS_RESULT_OK;
     case MICROS_NET_CFG_FW_ZERO:
-        state->fw.default_in_packets = 0U;
-        state->fw.default_in_bytes = 0U;
-        state->fw.default_out_packets = 0U;
-        state->fw.default_out_bytes = 0U;
-        state->fw.reject_sent = 0U;
-        for (uint16_t i = 0; i < state->fw.rule_count; ++i) {
-            state->fw.rules[i].packets = 0U;
-            state->fw.rules[i].bytes = 0U;
+        fw->default_in_packets = 0U;
+        fw->default_in_bytes = 0U;
+        fw->default_out_packets = 0U;
+        fw->default_out_bytes = 0U;
+        fw->reject_sent = 0U;
+        for (uint16_t i = 0; i < fw->rule_count; ++i) {
+            fw->rules[i].packets = 0U;
+            fw->rules[i].bytes = 0U;
         }
         return MICROS_VFS_RESULT_OK;
     case MICROS_NET_CFG_CT_FLUSH:
-        net_zero(state->fw.conntrack, sizeof(state->fw.conntrack));
+        net_zero(fw->conntrack, sizeof(fw->conntrack));
         return MICROS_VFS_RESULT_OK;
     default:
         return MICROS_VFS_RESULT_BAD_TYPE;
     }
 }
 
-void micros_net_fill_fw_snapshot(
+void micros_net_fill_fw_snapshot_ns(
     const struct micros_net_state *state,
+    uint8_t caller_ns,
     uint64_t now_ms,
     struct micros_net_fw_snapshot *out
 )
@@ -989,28 +1072,33 @@ void micros_net_fill_fw_snapshot(
     }
     net_zero(out, sizeof(*out));
     out->version = MICROS_NET_PROTOCOL_VERSION;
-    out->enabled = state->fw.enabled ? 1U : 0U;
-    out->in_policy = state->fw.in_policy;
-    out->out_policy = state->fw.out_policy;
-    out->skip_lo = state->fw.skip_lo ? 1U : 0U;
-    out->rule_count = state->fw.rule_count;
-    out->default_in_packets = state->fw.default_in_packets;
-    out->default_in_bytes = state->fw.default_in_bytes;
-    out->default_out_packets = state->fw.default_out_packets;
-    out->default_out_bytes = state->fw.default_out_bytes;
-    out->reject_sent = state->fw.reject_sent;
+    if (caller_ns >= MICROS_NET_NS_MAX || !state->netns[caller_ns].in_use) {
+        return;
+    }
+    const struct micros_net_fw_state *fw = &state->fw[caller_ns];
+
+    out->enabled = fw->enabled ? 1U : 0U;
+    out->in_policy = fw->in_policy;
+    out->out_policy = fw->out_policy;
+    out->skip_lo = fw->skip_lo ? 1U : 0U;
+    out->rule_count = fw->rule_count;
+    out->default_in_packets = fw->default_in_packets;
+    out->default_in_bytes = fw->default_in_bytes;
+    out->default_out_packets = fw->default_out_packets;
+    out->default_out_bytes = fw->default_out_bytes;
+    out->reject_sent = fw->reject_sent;
 
     uint16_t active_ct = 0U;
 
     for (size_t i = 0; i < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
-        if (state->fw.conntrack[i].in_use && now_ms < state->fw.conntrack[i].expire_ms) {
+        if (fw->conntrack[i].in_use && now_ms < fw->conntrack[i].expire_ms) {
             ++active_ct;
         }
     }
     out->conntrack_count = active_ct;
 
-    for (uint16_t i = 0; i < state->fw.rule_count && i < MICROS_NET_FW_RULE_CAPACITY; ++i) {
-        const struct micros_net_fw_rule *s = &state->fw.rules[i];
+    for (uint16_t i = 0; i < fw->rule_count && i < MICROS_NET_FW_RULE_CAPACITY; ++i) {
+        const struct micros_net_fw_rule *s = &fw->rules[i];
         struct micros_net_fw_rule_info *d = &out->rules[i];
 
         d->id = s->id;
@@ -1034,8 +1122,18 @@ void micros_net_fill_fw_snapshot(
     }
 }
 
-void micros_net_fill_conntrack_snapshot(
+void micros_net_fill_fw_snapshot(
     const struct micros_net_state *state,
+    uint64_t now_ms,
+    struct micros_net_fw_snapshot *out
+)
+{
+    micros_net_fill_fw_snapshot_ns(state, 0U, now_ms, out);
+}
+
+void micros_net_fill_conntrack_snapshot_ns(
+    const struct micros_net_state *state,
+    uint8_t caller_ns,
     uint64_t now_ms,
     struct micros_net_conntrack_snapshot *out
 )
@@ -1045,8 +1143,13 @@ void micros_net_fill_conntrack_snapshot(
     }
     net_zero(out, sizeof(*out));
     out->version = MICROS_NET_PROTOCOL_VERSION;
+    if (caller_ns >= MICROS_NET_NS_MAX || !state->netns[caller_ns].in_use) {
+        return;
+    }
+    const struct micros_net_fw_state *fw = &state->fw[caller_ns];
+
     for (size_t i = 0; i < MICROS_NET_CONNTRACK_CAPACITY && out->count < MICROS_NET_CONNTRACK_CAPACITY; ++i) {
-        const struct micros_net_ct_entry *s = &state->fw.conntrack[i];
+        const struct micros_net_ct_entry *s = &fw->conntrack[i];
 
         if (!s->in_use || now_ms >= s->expire_ms) {
             continue;
@@ -1068,4 +1171,13 @@ void micros_net_fill_conntrack_snapshot(
         d->packets = s->packets;
         d->bytes = s->bytes;
     }
+}
+
+void micros_net_fill_conntrack_snapshot(
+    const struct micros_net_state *state,
+    uint64_t now_ms,
+    struct micros_net_conntrack_snapshot *out
+)
+{
+    micros_net_fill_conntrack_snapshot_ns(state, 0U, now_ms, out);
 }

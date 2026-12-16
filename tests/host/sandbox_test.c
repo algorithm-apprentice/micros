@@ -747,6 +747,19 @@ static bool test_pm_sandbox_policy(void)
     CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
     CHECK(blocked);
 
+    /* LOAD_INFO: full telemetry (flags=0) requires VMINFO -> blocked; SYSCONF subset allowed under STDIO! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = proc_ep;
+    msg.type = MICROS_PM_MESSAGE_LOAD_INFO;
+    msg.reply_token = 44U;
+    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[4], 0U);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    CHECK(blocked);
+    wr32(&msg.payload[4], MICROS_PM_LOAD_INFO_FLAG_SYSCONF);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    CHECK(!blocked);
+
     /* SIGQUEUE payload layout: si_code at [8..11], target_pid at [16..23] */
     memset(&msg, 0, sizeof(msg));
     msg.source = proc_ep;
