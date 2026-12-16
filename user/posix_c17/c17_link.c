@@ -708,10 +708,10 @@ static bool c17_link_core(
 
     /* Pass 1: merge sections and collect global symbol definitions. */
     for (size_t oi = 0U; oi < obj_count; ++oi) {
-        if (!c17_buf_align(&m_text, 4U) || !c17_buf_align(&m_rodata, 8U) || !c17_buf_align(&m_data, 8U)) {
+        if (!c17_buf_align(&m_text, 4U) || !c17_buf_align(&m_rodata, 8U) || !c17_buf_align(&m_data, 16U)) {
             goto cleanup;
         }
-        m_bss = lnk_align_up(m_bss, 8U);
+        m_bss = lnk_align_up(m_bss, 16U);
         o_text_base[oi] = m_text.len;
         o_ro_base[oi] = m_rodata.len;
         o_data_base[oi] = m_data.len;
@@ -896,7 +896,7 @@ static bool c17_link_core(
 
     uint64_t data_va = ro_va + ro_pages;
     uint64_t rw_data_va = data_va + relro_pages;
-    if (!c17_buf_align(&m_data, 8U)) goto cleanup;
+    if (!c17_buf_align(&m_data, 16U)) goto cleanup;
     uint64_t bss_va = rw_data_va + m_data.len;
 
     /* Emit PLT stubs and GOT external fixups. */

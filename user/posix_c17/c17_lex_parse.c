@@ -3436,6 +3436,11 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
         if (is_extern || ty->kind == TY_FUNC) {
             if (ty->kind == TY_FUNC && explicit_align != 0U) {
                 p_err(ps, "_Alignas cannot be applied to function");
+            } else if (explicit_align != 0U) {
+                size_t nat_al = ty->align > 0U ? ty->align : 1U;
+                if (explicit_align < nat_al) {
+                    p_err(ps, "_Alignas cannot reduce alignment");
+                }
             }
             struct c17_sym_bind *sb = scope_find_sym(ps, nm, false);
             if (sb == NULL) {
