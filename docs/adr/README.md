@@ -273,3 +273,4 @@ to make the project appear more consistent than it was.
 | [0255](0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md) | Symmetric per-netns networking (L2 virtual bridges, IPv6 L3 forwarding, per-netns stateful firewall) and runtime POSIX `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` | Accepted |
 | [0256](0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md) | `/bin/c17` RISC-V LP64 struct-by-value ABI, bitfields, nested designator continuation, and RV64 peephole optimization | Accepted |
 | [0257](0257-c17-dwarf-debug-line-and-mdb-source-debugging.md) | `/bin/c17` DWARF v4 `.debug_line` emission, `/lib/ld.so` `_dl_debug_state` PIE ASLR rendezvous, and `/bin/mdb` source-level debugging | Accepted |
+| [0258](0258-c17-stage2-self-hosting-and-third-party-zlib-ecosystem.md) | On-target Stage-1 -> Stage-2 -> Stage-3 `/bin/c17` self-hosting, scalable userland allocator, multi-line macros, and unmodified `zlib 1.3.1` build | Accepted |
