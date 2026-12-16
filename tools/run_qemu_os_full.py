@@ -1394,12 +1394,42 @@ def run_boot(args, disk, *, boot_number):
                 'S0=$(wc -c < /tmp/m14_0.o); S1=$(wc -c < /tmp/m14_1.o); [ "$S1" -lt "$S0" ] && /tmp/m14_0 && /persist/m14_1 && rm -f /tmp/m14_0.o /tmp/m14_1.o /tmp/m14_0 && echo M14_B1_OK',
                 ("M14_1_OK=1111", "M14_1_OK=1111", "M14_B1_OK"),
             ),
+            # Stage N18 (ADR-0257) Boot 1: /bin/c17 -g DWARF v4 .debug_line + /lib/ld.so PIE ASLR rendezvous + /bin/mdb source debugging
+            (
+                '{ echo "#include <stdio.h>"; echo "static int helper(int x) {"; echo "  int y = x + 10;"; echo "  return y * 2;"; echo "}"; } > /persist/m14_2.c && echo M142_S1',
+                ("M142_S1",),
+            ),
+            (
+                '{ echo "int main(void) {"; echo "  int a = helper(5);"; echo "  int b = helper(a);"; echo "  printf(\\"M14_2_RUN=%d\\\\n\\", b);"; echo "  return b == 80 ? 0 : 1;"; echo "}"; } >> /persist/m14_2.c && echo M142_S2',
+                ("M142_S2",),
+            ),
+            (
+                'c17 -g -O1 /persist/m14_2.c -o /persist/m14_2 && readelf -S /persist/m14_2 | grep -q "\\.debug_line" && readelf -wL /persist/m14_2 | grep -q "/persist/m14_2.c" && echo M142_ELF_OK',
+                ("M142_ELF_OK",),
+            ),
+            (
+                'mdb -b -ex "b m14_2.c:3" -ex run -ex bt -ex list -ex finish -ex "del 1" -ex next -ex next -ex c /persist/m14_2 && echo M142_B1_OK',
+                (
+                    "Breakpoint 1 hit at ",
+                    "<helper+0x",
+                    "at /persist/m14_2.c:3",
+                    "#0  ",
+                    "#1  ",
+                    "at /persist/m14_2.c:7",
+                    "=>    3\t  int y = x + 10;",
+                    "at /persist/m14_2.c:8",
+                    "at /persist/m14_2.c:9",
+                    "M14_2_RUN=80",
+                    "exited with status 0",
+                    "M142_B1_OK",
+                ),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "842 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "849 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -2359,12 +2389,32 @@ def run_boot(args, disk, *, boot_number):
                 'S0=$(wc -c < /tmp/m14_0.o); S1=$(wc -c < /tmp/m14_1.o); [ "$S1" -lt "$S0" ] && /tmp/m14_0 && /persist/m14_1 && rm -f /tmp/m14_0.o /tmp/m14_1.o /tmp/m14_0 && echo M14_B2_OK',
                 ("M14_1_OK=1111", "M14_1_OK=1111", "M14_B2_OK"),
             ),
+            # Stage N18 (ADR-0257) Boot 2: Cold-reboot DWARF persistence + fresh ASLR PIE start/step/bt verification
+            (
+                'readelf -S /persist/m14_2 | grep -q "\\.debug_line" && readelf -wL /persist/m14_2 | grep -q "/persist/m14_2.c" && /persist/m14_2 && echo M142_B2_ELF',
+                ("M14_2_RUN=80", "M142_B2_ELF"),
+            ),
+            (
+                "mdb -b -ex start -ex step -ex step -ex bt -ex c /persist/m14_2 && echo M142_B2_OK",
+                (
+                    "<main> at /persist/m14_2.c:6",
+                    "at /persist/m14_2.c:7",
+                    "<helper+0x",
+                    "at /persist/m14_2.c:3",
+                    "#0  ",
+                    "#1  ",
+                    "at /persist/m14_2.c:7",
+                    "M14_2_RUN=80",
+                    "exited with status 0",
+                    "M142_B2_OK",
+                ),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "842 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "849 4 RUN ps")),
             ("exit", (PASS,)),
         )
 
