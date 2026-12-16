@@ -123,6 +123,14 @@ struct dbg_core_prstatus {
     struct dbg_regs regs;
 };
 
+struct dbg_line_entry {
+    uint64_t addr;
+    uint32_t file_idx; /* 0-based index into dbg_elf.dwarf_files */
+    uint32_t line;
+    bool is_stmt;
+    bool end_seq;
+};
+
 struct dbg_elf {
     uint8_t *raw;
     size_t raw_len;
@@ -143,6 +151,10 @@ struct dbg_elf {
     struct dbg_elf_shdr *shdrs;
     struct dbg_sym *syms;
     size_t sym_count;
+    char **dwarf_files;
+    size_t dwarf_file_count;
+    struct dbg_line_entry *dwarf_lines;
+    size_t dwarf_line_count;
     struct dbg_core_prstatus core;
 };
 
@@ -189,6 +201,26 @@ bool dbg_elf_read_vaddr(
     uint8_t *out,
     size_t len
 );
+const char *dbg_elf_interp(const struct dbg_elf *elf);
+
+/* DWARF v2/v3/v4 .debug_line decoder & queries */
+void dbg_dwarf_parse_lines(struct dbg_elf *elf);
+void dbg_dwarf_free(struct dbg_elf *elf);
+bool dbg_elf_find_line_by_addr(
+    const struct dbg_elf *elf,
+    uint64_t addr,
+    const char **file_out,
+    uint32_t *line_out,
+    bool *is_stmt_out
+);
+bool dbg_elf_find_addr_by_line(
+    const struct dbg_elf *elf,
+    const char *file_query,
+    uint32_t line,
+    uint64_t *addr_out,
+    const char **file_out,
+    uint32_t *line_out
+);
 
 /* RV64IMAC disassembler & next-PC evaluator */
 uint64_t dbg_regs_get_gpr(const struct dbg_regs *regs, unsigned regno);
@@ -207,6 +239,11 @@ uint64_t dbg_rv64_next_pc(
     const uint8_t *bytes,
     size_t avail,
     const struct dbg_regs *regs
+);
+bool dbg_rv64_is_call(
+    const uint8_t *bytes,
+    size_t avail,
+    size_t *insn_len_out
 );
 
 /* Live ptrace ops provider (implemented in dbg_main.c) */

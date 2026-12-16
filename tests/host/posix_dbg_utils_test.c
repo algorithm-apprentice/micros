@@ -1561,6 +1561,490 @@ static bool test_sandbox_cli(void)
     return true;
 }
 
+static uint32_t enc_j_ra(int32_t off)
+{
+    uint32_t u = (uint32_t)off;
+    uint32_t b20 = (u >> 20) & 1U;
+    uint32_t b10_1 = (u >> 1) & 0x3ffU;
+    uint32_t b11 = (u >> 11) & 1U;
+    uint32_t b19_12 = (u >> 12) & 0xffU;
+    return (b20 << 31) | (b10_1 << 21) | (b11 << 20) | (b19_12 << 12) | (1U << 7) | 0x6fU;
+}
+
+struct mock_pie_ctx {
+    struct dbg_regs regs;
+    uint8_t ld_text[64];
+    uint64_t ld_base;
+    uint8_t pie_text[256];
+    uint64_t pie_bias;
+    uint64_t pie_entry;
+    uint8_t stack[512];
+    uint64_t stack_base;
+    bool running;
+    bool first_stop;
+};
+
+static uint8_t *mp_resolve(struct mock_pie_ctx *m, uint64_t addr, size_t len)
+{
+    if (addr >= m->ld_base && addr + len <= m->ld_base + sizeof(m->ld_text)) {
+        return m->ld_text + (addr - m->ld_base);
+    }
+    if (addr >= m->pie_bias + 0x180U && addr + len <= m->pie_bias + 0x180U + sizeof(m->pie_text)) {
+        return m->pie_text + (addr - (m->pie_bias + 0x180U));
+    }
+    if (addr >= m->stack_base && addr + len <= m->stack_base + sizeof(m->stack)) {
+        return m->stack + (addr - m->stack_base);
+    }
+    return NULL;
+}
+
+static int mp_getregs(void *c, pid_t pid, struct dbg_regs *r)
+{
+    (void)pid;
+    *r = ((struct mock_pie_ctx *)c)->regs;
+    return 0;
+}
+
+static int mp_setregs(void *c, pid_t pid, const struct dbg_regs *r)
+{
+    (void)pid;
+    ((struct mock_pie_ctx *)c)->regs = *r;
+    return 0;
+}
+
+static int mp_peek(void *c, pid_t pid, uint64_t addr, uint64_t *out, bool text)
+{
+    (void)pid; (void)text;
+    uint8_t *p = mp_resolve((struct mock_pie_ctx *)c, addr, 8U);
+    if (p == NULL) return -1;
+    *out = dbg_r64(p);
+    return 0;
+}
+
+static int mp_poke(void *c, pid_t pid, uint64_t addr, uint64_t word, bool text)
+{
+    (void)pid; (void)text;
+    uint8_t *p = mp_resolve((struct mock_pie_ctx *)c, addr, 8U);
+    if (p == NULL) return -1;
+    dbg_w64(p, word);
+    return 0;
+}
+
+static pid_t mp_spawn(void *c, char *const argv[])
+{
+    struct mock_pie_ctx *m = (struct mock_pie_ctx *)c;
+    (void)argv;
+    m->running = true;
+    m->first_stop = true;
+    memset(&m->regs, 0, sizeof(m->regs));
+    m->regs.sepc = m->ld_base;
+    m->regs.sp = m->stack_base + sizeof(m->stack) - 16U;
+    m->regs.s0 = m->regs.sp;
+    return 99;
+}
+
+static int mp_cont(void *c, pid_t pid, int sig, bool sc)
+{
+    (void)c; (void)pid; (void)sig; (void)sc;
+    return 0;
+}
+
+static int mp_kill(void *c, pid_t pid)
+{
+    (void)pid;
+    ((struct mock_pie_ctx *)c)->running = false;
+    return 0;
+}
+
+static pid_t mp_wait(void *c, pid_t pid, int *ws)
+{
+    struct mock_pie_ctx *m = (struct mock_pie_ctx *)c;
+    if (!m->running) { *ws = 0; return pid; }
+    if (m->first_stop) {
+        m->first_stop = false;
+        *ws = (SIGTRAP << 8) | 0x7f;
+        return pid;
+    }
+    for (int steps = 0; steps < 128; ++steps) {
+        uint8_t *ip = mp_resolve(m, m->regs.sepc, 4U);
+        if (ip == NULL) { *ws = (SIGSEGV << 8) | 0x7f; return pid; }
+        if (dbg_r16(ip) == 0x9002U) {
+            *ws = (SIGTRAP << 8) | 0x7f;
+            return pid;
+        }
+        /* Simulated ld.so _start -> calls _dl_debug_state(pie_bias, pie_entry) -> jumps to pie_entry */
+        if (m->regs.sepc == m->ld_base) {
+            m->regs.a0 = m->pie_bias;
+            m->regs.a1 = m->pie_entry;
+            m->regs.ra = m->ld_base + 12U;
+            m->regs.sepc = m->ld_base + 8U;
+            continue;
+        }
+        if (m->regs.sepc == m->ld_base + 12U) {
+            m->regs.a0 = 0U;
+            m->regs.ra = 0U;
+            m->regs.sepc = m->pie_entry;
+            continue;
+        }
+        uint32_t insn = dbg_r32(ip);
+        uint32_t op = insn & 0x7fU;
+        if (insn == 0xff010113U) { m->regs.sp -= 16U; m->regs.sepc += 4U; }
+        else if (insn == 0x01010113U) { m->regs.sp += 16U; m->regs.sepc += 4U; }
+        else if (insn == 0x01010413U) { m->regs.s0 = m->regs.sp + 16U; m->regs.sepc += 4U; }
+        else if (insn == 0x00113423U) { /* sd ra, 8(sp) */
+            uint8_t *sp = mp_resolve(m, m->regs.sp + 8U, 8U);
+            if (sp == NULL) { *ws = (SIGSEGV << 8) | 0x7f; return pid; }
+            dbg_w64(sp, m->regs.ra);
+            m->regs.sepc += 4U;
+        } else if (insn == 0x00813023U) { /* sd s0, 0(sp) */
+            uint8_t *sp = mp_resolve(m, m->regs.sp, 8U);
+            if (sp == NULL) { *ws = (SIGSEGV << 8) | 0x7f; return pid; }
+            dbg_w64(sp, m->regs.s0);
+            m->regs.sepc += 4U;
+        } else if (insn == 0x00813083U) { /* ld ra, 8(sp) */
+            uint8_t *sp = mp_resolve(m, m->regs.sp + 8U, 8U);
+            if (sp == NULL) { *ws = (SIGSEGV << 8) | 0x7f; return pid; }
+            m->regs.ra = dbg_r64(sp);
+            m->regs.sepc += 4U;
+        } else if (insn == 0x00013403U) { /* ld s0, 0(sp) */
+            uint8_t *sp = mp_resolve(m, m->regs.sp, 8U);
+            if (sp == NULL) { *ws = (SIGSEGV << 8) | 0x7f; return pid; }
+            m->regs.s0 = dbg_r64(sp);
+            m->regs.sepc += 4U;
+        } else if (insn == 0x00150513U) { m->regs.a0 += 1U; m->regs.sepc += 4U; }
+        else if (insn == 0x00250513U) { m->regs.a0 += 2U; m->regs.sepc += 4U; }
+        else if (op == 0x6fU) { /* jal ra, off */
+            uint32_t imm = (((insn >> 31) & 1U) << 20)
+                | (((insn >> 12) & 0xffU) << 12)
+                | (((insn >> 20) & 1U) << 11)
+                | (((insn >> 21) & 0x3ffU) << 1);
+            int64_t sext_off = (imm & (1U << 20))
+                ? (int64_t)(int32_t)(imm | ~((uint32_t)0x1fffffU)) : (int64_t)imm;
+            m->regs.ra = m->regs.sepc + 4U;
+            m->regs.sepc = (uint64_t)((int64_t)m->regs.sepc + sext_off);
+        } else if (insn == 0x00008067U) { /* ret */
+            if (m->regs.ra == 0U) {
+                m->running = false;
+                *ws = ((int)(m->regs.a0 & 0xffU)) << 8;
+                return pid;
+            }
+            m->regs.sepc = m->regs.ra;
+        } else {
+            m->regs.sepc += 4U;
+        }
+    }
+    *ws = 0;
+    return pid;
+}
+
+static bool test_dwarf_and_mdb_source_debugging(void)
+{
+    /* 1. Verify dbg_rv64_is_call on RV64I + RVC instructions */
+    {
+        uint8_t b4[4], b2[2];
+        size_t len = 0U;
+        dbg_w32(b4, enc_j_ra(16));
+        CHECK(dbg_rv64_is_call(b4, 4U, &len) && len == 4U);
+        dbg_w32(b4, 0x0000006fU); /* j +0 (rd=zero) */
+        CHECK(!dbg_rv64_is_call(b4, 4U, &len));
+        dbg_w32(b4, 0x000300e7U); /* jalr ra, 0(t1) */
+        CHECK(dbg_rv64_is_call(b4, 4U, &len) && len == 4U);
+        dbg_w32(b4, 0x00008067U); /* ret (rd=zero) */
+        CHECK(!dbg_rv64_is_call(b4, 4U, &len));
+        dbg_w16(b2, 0x9502U); /* c.jalr a0 */
+        CHECK(dbg_rv64_is_call(b2, 2U, &len) && len == 2U);
+        dbg_w16(b2, 0x8082U); /* c.jr ra */
+        CHECK(!dbg_rv64_is_call(b2, 2U, &len));
+    }
+
+    char tmpl[] = "/tmp/micros_dw_XXXXXX";
+    char *dir = mkdtemp(tmpl);
+    CHECK(dir != NULL);
+
+    char src_path[160], ld_path[160], pie_path[160], out_path[160];
+    snprintf(src_path, sizeof(src_path), "%s/demo.c", dir);
+    snprintf(ld_path, sizeof(ld_path), "%s/ld.so", dir);
+    snprintf(pie_path, sizeof(pie_path), "%s/demo", dir);
+    snprintf(out_path, sizeof(out_path), "%s/mdb.out", dir);
+
+    /* Write source file matching our DWARF line table */
+    FILE *sf = fopen(src_path, "wb");
+    CHECK(sf != NULL);
+    fputs("/* demo */\n"
+          "static int helper(int x) {\n"
+          "  int y = x + 1;\n"
+          "  return y;\n"
+          "}\n"
+          "int main(void) {\n"
+          "  int a = helper(0);\n"
+          "  int b = helper(a);\n"
+          "  int c = b + 2;\n"
+          "  return c;\n"
+          "}\n", sf);
+    fclose(sf);
+
+    /* Build synthetic mock ld.so ELF64 ET_EXEC exporting _dl_debug_state at 0x40001008 */
+    {
+        uint8_t ld[1024];
+        memset(ld, 0, sizeof(ld));
+        ld[0] = 0x7fU; ld[1] = 'E'; ld[2] = 'L'; ld[3] = 'F'; ld[4] = 2U; ld[5] = 1U; ld[6] = 1U;
+        dbg_w16(ld + 16, DBG_ET_EXEC); dbg_w16(ld + 18, DBG_EM_RISCV); dbg_w32(ld + 20, 1U);
+        dbg_w64(ld + 24, UINT64_C(0x40001000));
+        dbg_w64(ld + 40, 0x200U); /* e_shoff */
+        dbg_w16(ld + 52, 64U); dbg_w16(ld + 54, 56U); dbg_w16(ld + 56, 0U);
+        dbg_w16(ld + 58, 64U); dbg_w16(ld + 60, 4U); dbg_w16(ld + 62, 3U);
+        /* .symtab at 0x100 (2 entries = 48B), .strtab at 0x140, .shstrtab at 0x180 */
+        dbg_w32(ld + 0x100 + 24, 1U); ld[0x100 + 24 + 4] = 0x12U; dbg_w16(ld + 0x100 + 24 + 6, 1U);
+        dbg_w64(ld + 0x100 + 24 + 8, UINT64_C(0x40001008)); dbg_w64(ld + 0x100 + 24 + 16, 4U);
+        memcpy(ld + 0x140, "\0_dl_debug_state\0", 17U);
+        memcpy(ld + 0x180, "\0.symtab\0.strtab\0.shstrtab\0", 27U);
+        /* Shdrs: [0] NULL, [1] .symtab, [2] .strtab, [3] .shstrtab */
+        dbg_w32(ld + 0x240, 1U); dbg_w32(ld + 0x244, DBG_SHT_SYMTAB);
+        dbg_w64(ld + 0x258, 0x100U); dbg_w64(ld + 0x260, 48U); dbg_w32(ld + 0x268, 2U); dbg_w32(ld + 0x26c, 1U); dbg_w64(ld + 0x278, 24U);
+        dbg_w32(ld + 0x280, 9U); dbg_w32(ld + 0x284, DBG_SHT_STRTAB);
+        dbg_w64(ld + 0x298, 0x140U); dbg_w64(ld + 0x2a0, 32U);
+        dbg_w32(ld + 0x2c0, 17U); dbg_w32(ld + 0x2c4, DBG_SHT_STRTAB);
+        dbg_w64(ld + 0x2d8, 0x180U); dbg_w64(ld + 0x2e0, 27U);
+        FILE *lf = fopen(ld_path, "wb");
+        CHECK(lf != NULL && fwrite(ld, 1U, sizeof(ld), lf) == sizeof(ld));
+        fclose(lf);
+    }
+
+    /* Build synthetic PIE ET_DYN with PT_INTERP -> ld_path, .symtab (helper@0x180, main@0x200),
+     * and standard DWARF v4 .debug_line with include_directories + file_names! */
+    uint8_t pie[4096];
+    memset(pie, 0, sizeof(pie));
+    {
+        size_t interp_off = 64U + 2U * 56U;
+        size_t interp_len = strlen(ld_path) + 1U;
+        pie[0] = 0x7fU; pie[1] = 'E'; pie[2] = 'L'; pie[3] = 'F'; pie[4] = 2U; pie[5] = 1U; pie[6] = 1U;
+        dbg_w16(pie + 16, DBG_ET_DYN); dbg_w16(pie + 18, DBG_EM_RISCV); dbg_w32(pie + 20, 1U);
+        dbg_w64(pie + 24, 0x200U); /* e_entry = main */
+        dbg_w64(pie + 32, 64U);    /* e_phoff */
+        dbg_w64(pie + 40, 0x900U); /* e_shoff */
+        dbg_w16(pie + 52, 64U); dbg_w16(pie + 54, 56U); dbg_w16(pie + 56, 2U);
+        dbg_w16(pie + 58, 64U); dbg_w16(pie + 60, 6U); dbg_w16(pie + 62, 5U);
+        /* Phdr[0]: PT_INTERP */
+        dbg_w32(pie + 64, DBG_PT_INTERP); dbg_w32(pie + 68, DBG_PF_R);
+        dbg_w64(pie + 72, interp_off); dbg_w64(pie + 80, interp_off); dbg_w64(pie + 88, interp_off);
+        dbg_w64(pie + 96, interp_len); dbg_w64(pie + 104, interp_len); dbg_w64(pie + 112, 1U);
+        /* Phdr[1]: PT_LOAD [0, 0x400) RX */
+        dbg_w32(pie + 120, DBG_PT_LOAD); dbg_w32(pie + 124, DBG_PF_R | DBG_PF_X);
+        dbg_w64(pie + 152, 0x400U); dbg_w64(pie + 160, 0x400U); dbg_w64(pie + 168, 4096U);
+        memcpy(pie + interp_off, ld_path, interp_len);
+
+        /* .text: helper@0x180, main@0x200 */
+        dbg_w32(pie + 0x180, 0xff010113U); /* addi sp, sp, -16 */
+        dbg_w32(pie + 0x184, 0x00113423U); /* sd ra, 8(sp) */
+        dbg_w32(pie + 0x188, 0x00813023U); /* sd s0, 0(sp) */
+        dbg_w32(pie + 0x18c, 0x01010413U); /* addi s0, sp, 16 */
+        dbg_w32(pie + 0x190, 0x00150513U); /* addi a0, a0, 1   (line 3) */
+        dbg_w32(pie + 0x194, 0x00813083U); /* ld ra, 8(sp)     (line 4) */
+        dbg_w32(pie + 0x198, 0x00013403U); /* ld s0, 0(sp) */
+        dbg_w32(pie + 0x19c, 0x01010113U); /* addi sp, sp, 16 */
+        dbg_w32(pie + 0x1a0, 0x00008067U); /* ret */
+
+        dbg_w32(pie + 0x200, 0xff010113U); /* addi sp, sp, -16 */
+        dbg_w32(pie + 0x204, 0x00113423U); /* sd ra, 8(sp) */
+        dbg_w32(pie + 0x208, 0x00813023U); /* sd s0, 0(sp) */
+        dbg_w32(pie + 0x20c, 0x01010413U); /* addi s0, sp, 16 */
+        dbg_w32(pie + 0x210, enc_j_ra(-144)); /* jal ra, helper (line 7) */
+        dbg_w32(pie + 0x214, enc_j_ra(-148)); /* jal ra, helper (line 8) */
+        dbg_w32(pie + 0x218, 0x00250513U); /* addi a0, a0, 2   (line 9) */
+        dbg_w32(pie + 0x21c, 0x00813083U); /* ld ra, 8(sp)     (line 10) */
+        dbg_w32(pie + 0x220, 0x00013403U); /* ld s0, 0(sp) */
+        dbg_w32(pie + 0x224, 0x01010113U); /* addi sp, sp, 16 */
+        dbg_w32(pie + 0x228, 0x00008067U); /* ret */
+
+        /* .symtab at 0x400 (3 entries: NULL, local helper@0x180, global main@0x200) */
+        dbg_w32(pie + 0x400 + 24, 1U); pie[0x400 + 24 + 4] = 0x02U; dbg_w16(pie + 0x400 + 24 + 6, 1U);
+        dbg_w64(pie + 0x400 + 24 + 8, 0x180U); dbg_w64(pie + 0x400 + 24 + 16, 36U);
+        dbg_w32(pie + 0x400 + 48, 8U); pie[0x400 + 48 + 4] = 0x12U; dbg_w16(pie + 0x400 + 48 + 6, 1U);
+        dbg_w64(pie + 0x400 + 48 + 8, 0x200U); dbg_w64(pie + 0x400 + 48 + 16, 44U);
+        memcpy(pie + 0x480, "\0helper\0main\0", 13U);
+
+        /* DWARF v4 .debug_line at 0x500 using include_directories = {dir}, file_names = {"demo.c", dir=1} */
+        uint8_t *dl = pie + 0x500;
+        size_t p = 0U;
+        p += 4U; /* unit_length */
+        dbg_w16(dl + p, 4U); p += 2U;
+        p += 4U; /* header_length */
+        dl[p++] = 2U; dl[p++] = 1U; dl[p++] = 1U; dl[p++] = (uint8_t)(int8_t)-5; dl[p++] = 14U; dl[p++] = 13U;
+        static const uint8_t slens[12] = {0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1};
+        memcpy(dl + p, slens, 12U); p += 12U;
+        memcpy(dl + p, dir, strlen(dir) + 1U); p += strlen(dir) + 1U;
+        dl[p++] = 0U; /* end include_directories */
+        memcpy(dl + p, "demo.c", 7U); p += 7U;
+        dl[p++] = 1U; dl[p++] = 0U; dl[p++] = 0U; /* dir_idx=1, mtime=0, size=0 */
+        dl[p++] = 0U; /* end file_names */
+        dbg_w32(dl + 6U, (uint32_t)(p - 10U));
+
+        /* Program rows:
+         * 0x180 line 2 (is_stmt=0), 0x190 line 3 (is_stmt=1), 0x194 line 4 (is_stmt=1),
+         * 0x200 line 6 (is_stmt=0), 0x210 line 7 (is_stmt=1), 0x214 line 8, 0x218 line 9, 0x21c line 10, 0x22c end_seq */
+        dl[p++] = 0U; dl[p++] = 9U; dl[p++] = 2U; dbg_w64(dl + p, 0x180U); p += 8U;
+        dl[p++] = 6U; /* negate_stmt -> 0 */
+        dl[p++] = 3U; dl[p++] = 1U; /* line += 1 -> 2 */
+        dl[p++] = 1U; /* copy */
+        dl[p++] = 6U; /* negate_stmt -> 1 */
+        dl[p++] = 2U; dl[p++] = 8U; /* pc += 16 -> 0x190 */
+        dl[p++] = 3U; dl[p++] = 1U; /* line -> 3 */
+        dl[p++] = 1U;
+        dl[p++] = 2U; dl[p++] = 2U; /* pc += 4 -> 0x194 */
+        dl[p++] = 3U; dl[p++] = 1U; /* line -> 4 */
+        dl[p++] = 1U;
+        dl[p++] = 6U; /* negate_stmt -> 0 */
+        dl[p++] = 9U; dbg_w16(dl + p, 0x6cU); p += 2U; /* fixed_advance_pc -> 0x200 */
+        dl[p++] = 3U; dl[p++] = 2U; /* line -> 6 */
+        dl[p++] = 1U;
+        dl[p++] = 6U; /* negate_stmt -> 1 */
+        dl[p++] = (uint8_t)(13 + (1 + 5) + 14 * 8); /* special: da=8(+16 -> 0x210), dl=+1(line 7) */
+        dl[p++] = (uint8_t)(13 + (1 + 5) + 14 * 2); /* special: da=2(+4 -> 0x214), dl=+1(line 8) */
+        dl[p++] = (uint8_t)(13 + (1 + 5) + 14 * 2); /* special: da=2(+4 -> 0x218), dl=+1(line 9) */
+        dl[p++] = (uint8_t)(13 + (1 + 5) + 14 * 2); /* special: da=2(+4 -> 0x21c), dl=+1(line 10) */
+        dl[p++] = 2U; dl[p++] = 8U; /* pc += 16 -> 0x22c */
+        dl[p++] = 0U; dl[p++] = 1U; dl[p++] = 1U; /* DW_LNE_end_sequence */
+        dbg_w32(dl, (uint32_t)(p - 4U));
+        size_t dl_len = p;
+
+        memcpy(pie + 0x800, "\0.text\0.symtab\0.strtab\0.debug_line\0.shstrtab\0", 46U);
+        /* Section headers at 0x900: [0] NULL, [1] .text, [2] .symtab, [3] .strtab, [4] .debug_line, [5] .shstrtab */
+        uint8_t *sh = pie + 0x900;
+        dbg_w32(sh + 64, 1U); dbg_w32(sh + 68, DBG_SHT_PROGBITS); dbg_w64(sh + 72, 6U);
+        dbg_w64(sh + 80, 0x180U); dbg_w64(sh + 88, 0x180U); dbg_w64(sh + 96, 0xacU);
+        dbg_w32(sh + 128, 7U); dbg_w32(sh + 132, DBG_SHT_SYMTAB);
+        dbg_w64(sh + 152, 0x400U); dbg_w64(sh + 160, 72U); dbg_w32(sh + 168, 3U); dbg_w32(sh + 172, 2U); dbg_w64(sh + 184, 24U);
+        dbg_w32(sh + 192, 15U); dbg_w32(sh + 196, DBG_SHT_STRTAB);
+        dbg_w64(sh + 216, 0x480U); dbg_w64(sh + 224, 16U);
+        dbg_w32(sh + 256, 23U); dbg_w32(sh + 260, DBG_SHT_PROGBITS);
+        dbg_w64(sh + 280, 0x500U); dbg_w64(sh + 288, dl_len);
+        dbg_w32(sh + 320, 35U); dbg_w32(sh + 324, DBG_SHT_STRTAB);
+        dbg_w64(sh + 344, 0x800U); dbg_w64(sh + 352, 46U);
+
+        FILE *pf = fopen(pie_path, "wb");
+        CHECK(pf != NULL && fwrite(pie, 1U, sizeof(pie), pf) == sizeof(pie));
+        fclose(pf);
+    }
+
+    /* 2. Direct DWARF decoder assertions (exact, basename, next-stmt, out-of-range, malformed) */
+    {
+        struct dbg_elf elf;
+        const char *rf = NULL;
+        uint32_t rl = 0U;
+        uint64_t ra = 0U;
+        bool is_st = false;
+
+        CHECK(dbg_elf_load(pie_path, &elf));
+        CHECK(elf.dwarf_file_count == 1U && strcmp(elf.dwarf_files[0], src_path) == 0);
+        CHECK(dbg_elf_find_line_by_addr(&elf, 0x190U, &rf, &rl, &is_st));
+        CHECK(strcmp(rf, src_path) == 0 && rl == 3U && is_st);
+        CHECK(dbg_elf_find_line_by_addr(&elf, 0x184U, &rf, &rl, &is_st));
+        CHECK(rl == 2U && !is_st);
+        CHECK(!dbg_elf_find_line_by_addr(&elf, 0x22cU, &rf, &rl, NULL)); /* at end_seq */
+        CHECK(dbg_elf_find_addr_by_line(&elf, "demo.c", 3U, &ra, &rf, &rl) && ra == 0x190U && rl == 3U);
+        CHECK(dbg_elf_find_addr_by_line(&elf, "demo.c", 5U, &ra, &rf, &rl) && ra == 0x210U && rl == 7U);
+        dbg_elf_free(&elf);
+
+        /* Corrupt .debug_line unit_length must fail gracefully without OOB */
+        uint8_t bad_pie[sizeof(pie)];
+        memcpy(bad_pie, pie, sizeof(pie));
+        dbg_w32(bad_pie + 0x500, 0x7fffffffU);
+        CHECK(dbg_elf_parse(bad_pie, sizeof(bad_pie), &elf));
+        CHECK(elf.dwarf_line_count == 0U);
+        dbg_elf_free(&elf);
+    }
+
+    /* 3. Live PIE ASLR mdb test: b demo.c:3 -> run -> bt -> list -> finish -> del 1 -> next -> c */
+    struct mock_pie_ctx ctx;
+    struct dbg_target_ops ops = {
+        .ctx = &ctx,
+        .getregs = mp_getregs,
+        .setregs = mp_setregs,
+        .peek = mp_peek,
+        .poke = mp_poke,
+        .cont = mp_cont,
+        .kill_target = mp_kill,
+        .wait_stop = mp_wait,
+        .spawn_traced = mp_spawn,
+    };
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.ld_base = UINT64_C(0x40001000);
+    dbg_w32(ctx.ld_text + 0U, 0x00000013U); /* nop */
+    dbg_w32(ctx.ld_text + 8U, 0x00008067U); /* _dl_debug_state: ret */
+    dbg_w32(ctx.ld_text + 12U, 0x00000013U);
+    ctx.pie_bias = UINT64_C(0x40a12000);
+    ctx.pie_entry = ctx.pie_bias + 0x200U;
+    ctx.stack_base = UINT64_C(0x7fff0000);
+    memcpy(ctx.pie_text, pie + 0x180U, 0x100U);
+
+    FILE *of = fopen(out_path, "wb+");
+    CHECK(of != NULL);
+    {
+        char *av[] = {
+            "mdb", "-b",
+            "-ex", "b demo.c:3",
+            "-ex", "run",
+            "-ex", "bt",
+            "-ex", "list",
+            "-ex", "finish",
+            "-ex", "del 1",
+            "-ex", "next",
+            "-ex", "c",
+            pie_path, NULL,
+        };
+        CHECK(dbg_mdb_run(&ops, 19, av, stdin, of) == 0);
+    }
+    rewind(of);
+    char buf[4096];
+    size_t n = fread(buf, 1U, sizeof(buf) - 1U, of);
+    buf[n] = '\0';
+    fclose(of);
+
+    CHECK(strstr(buf, "Breakpoint 1 hit at 0x0000000040a12190 <helper+0x10> at ") != NULL);
+    CHECK(strstr(buf, "demo.c:3") != NULL);
+    CHECK(strstr(buf, "#0  0x0000000040a12190 <helper+0x10> at ") != NULL);
+    CHECK(strstr(buf, "#1  0x0000000040a12210 <main+0x10> at ") != NULL);
+    CHECK(strstr(buf, "demo.c:7") != NULL);
+    CHECK(strstr(buf, "=>    3\t  int y = x + 1;") != NULL);
+    CHECK(strstr(buf, "0x0000000040a12214 <main+0x14> at ") != NULL); /* finish landed on line 8 */
+    CHECK(strstr(buf, "demo.c:8") != NULL);
+    CHECK(strstr(buf, "0x0000000040a12218 <main+0x18> at ") != NULL); /* next stepped over 2nd helper() to line 9 */
+    CHECK(strstr(buf, "demo.c:9") != NULL);
+    CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
+
+    /* 4. Live PIE ASLR start + step into helper (skipping !is_stmt prologue!) */
+    memset(ctx.stack, 0, sizeof(ctx.stack));
+    memcpy(ctx.pie_text, pie + 0x180U, 0x100U);
+    of = fopen(out_path, "wb+");
+    CHECK(of != NULL);
+    {
+        char *av[] = {
+            "mdb", "-b",
+            "-ex", "start",
+            "-ex", "step",
+            "-ex", "step",
+            "-ex", "c",
+            pie_path, NULL,
+        };
+        CHECK(dbg_mdb_run(&ops, 11, av, stdin, of) == 0);
+    }
+    rewind(of);
+    n = fread(buf, 1U, sizeof(buf) - 1U, of);
+    buf[n] = '\0';
+    fclose(of);
+    CHECK(strstr(buf, "0x0000000040a12200 <main> at ") != NULL);       /* start stopped at PIE main */
+    CHECK(strstr(buf, "0x0000000040a12210 <main+0x10> at ") != NULL);  /* 1st step -> line 7 */
+    CHECK(strstr(buf, "0x0000000040a12190 <helper+0x10> at ") != NULL);/* 2nd step -> inside helper line 3 (past prologue!) */
+    CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
+
+    unlink(src_path);
+    unlink(ld_path);
+    unlink(pie_path);
+    unlink(out_path);
+    rmdir(dir);
+    return true;
+}
+
 int main(void)
 {
     if (!test_rv64_disas_and_next_pc()) {
@@ -1585,6 +2069,9 @@ int main(void)
         return 1;
     }
     if (!test_sandbox_cli()) {
+        return 1;
+    }
+    if (!test_dwarf_and_mdb_source_debugging()) {
         return 1;
     }
     printf("posix_dbg_utils_test: PASS\n");
