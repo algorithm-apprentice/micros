@@ -2710,7 +2710,13 @@ static void parse_local_init_rec(
         return;
     }
     if ((ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION) && consume(ps, "{")) {
-        struct c17_linit_frame stack[C17_INIT_MAX_DEPTH];
+        struct c17_linit_frame *stack = (struct c17_linit_frame *)calloc(
+            C17_INIT_MAX_DEPTH, sizeof(*stack)
+        );
+        if (stack == NULL) {
+            p_err(ps, "out of memory");
+            return;
+        }
         size_t depth = 1U;
         size_t max_len = 0U;
 
@@ -2850,6 +2856,7 @@ static void parse_local_init_rec(
             if (!consume(ps, ",")) break;
         }
         expect(ps, "}");
+        free(stack);
         if (ty->kind == TY_ARRAY && ty->array_incomplete) {
             ty->array_len = max_len;
             ty->size = max_len * ty->base->size;
@@ -3104,7 +3111,13 @@ static void parse_global_init_rec(
         return;
     }
     if ((ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION) && consume(ps, "{")) {
-        struct c17_ginit_frame stack[C17_INIT_MAX_DEPTH];
+        struct c17_ginit_frame *stack = (struct c17_ginit_frame *)calloc(
+            C17_INIT_MAX_DEPTH, sizeof(*stack)
+        );
+        if (stack == NULL) {
+            p_err(ps, "out of memory");
+            return;
+        }
         size_t depth = 1U;
         size_t max_len = 0U;
 
@@ -3249,6 +3262,7 @@ static void parse_global_init_rec(
             if (!consume(ps, ",")) break;
         }
         expect(ps, "}");
+        free(stack);
         if (ty->kind == TY_ARRAY && ty->array_incomplete) {
             ty->array_len = max_len;
             ty->size = max_len * ty->base->size;
