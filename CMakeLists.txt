@@ -5435,8 +5435,19 @@ if(
                 file(GLOB_RECURSE MICROS_POSIX_SDK_HEADERS CONFIGURE_DEPENDS
                     "${CMAKE_CURRENT_SOURCE_DIR}/include/posix/*.h"
                 )
+                file(GLOB MICROS_ZLIB_SOURCES CONFIGURE_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/*"
+                )
+                set(MICROS_C17_SELFHOST_SOURCES
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_core.h"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_pp.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_lex_parse.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_codegen.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_link.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_main.c"
+                )
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
-                    --disk-blocks 2048
+                    --disk-blocks 4096
                     --add-dir /dev
                     --add-dir /etc/rc.d
                     --add-dir /etc/ssh
@@ -5449,6 +5460,10 @@ if(
                     --add-dir /run
                     --add-dir /tmp
                     --add-dir /usr/bin
+                    --add-dir /usr/src
+                    --add-dir /usr/src/c17
+                    --add-dir /usr/src/c17/user
+                    --add-dir /usr/src/c17/user/posix_c17
                     --add-dir /var/log
                     --add-dir /var/run
                     --add-dir /var/spool/cron/crontabs
@@ -5456,6 +5471,13 @@ if(
                     --add-tree "/usr/include=${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
                     --add-dir /usr/include/micros
                     --add-file "/usr/include/micros/load_info.h=${CMAKE_CURRENT_SOURCE_DIR}/include/micros/load_info.h"
+                    --add-file "/usr/src/c17/user/posix_c17/c17_core.h=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_core.h"
+                    --add-file "/usr/src/c17/user/posix_c17/c17_pp.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_pp.c"
+                    --add-file "/usr/src/c17/user/posix_c17/c17_lex_parse.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_lex_parse.c"
+                    --add-file "/usr/src/c17/user/posix_c17/c17_codegen.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_codegen.c"
+                    --add-file "/usr/src/c17/user/posix_c17/c17_link.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_link.c"
+                    --add-file "/usr/src/c17/user/posix_c17/c17_main.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_main.c"
+                    --add-tree "/usr/src/zlib=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib"
                     --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
                     --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
                     --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"
@@ -5554,6 +5576,8 @@ if(
                         "${MICROS_USERLAND_SEED_IMAGE}"
                         ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
                         ${MICROS_POSIX_SDK_HEADERS}
+                        ${MICROS_C17_SELFHOST_SOURCES}
+                        ${MICROS_ZLIB_SOURCES}
                         "${CMAKE_CURRENT_SOURCE_DIR}/include/micros/load_info.h"
                         ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
