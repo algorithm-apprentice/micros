@@ -67,6 +67,7 @@ struct cg_state {
     size_t loop_depth;
 
     int next_lbl_id;
+    int opt_level;
     char *err_buf;
     size_t err_cap;
     bool failed;
@@ -498,27 +499,190 @@ static void cg_fp_to_bool_a0(struct cg_state *cg, const struct c17_type *ty)
     emit_op(cg, "sltu", 0x33U, R_A0, 3U, R_ZERO, R_A0, 0x00U);
 }
 
+static void cg_load_scalar_off(
+    struct cg_state *cg,
+    uint32_t dst,
+    uint32_t base,
+    int32_t off,
+    const struct c17_type *ty
+)
+{
+    if (ty == NULL || ty->kind == TY_ARRAY || ty->kind == TY_FUNC
+        || ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_VOID) {
+        if (off != 0 || dst != base) emit_addi(cg, dst, base, off);
+        return;
+    }
+    if (ty->kind == TY_BOOL || (ty->kind == TY_CHAR && ty->is_unsigned)) {
+        emit_ld_off(cg, dst, 4U, base, off); /* lbu */
+    } else if (ty->kind == TY_CHAR) {
+        emit_ld_off(cg, dst, 0U, base, off); /* lb */
+    } else if (ty->kind == TY_SHORT && ty->is_unsigned) {
+        emit_ld_off(cg, dst, 5U, base, off); /* lhu */
+    } else if (ty->kind == TY_SHORT) {
+        emit_ld_off(cg, dst, 1U, base, off); /* lh */
+    } else if (ty->kind == TY_FLOAT || (ty->kind == TY_INT && ty->is_unsigned)) {
+        emit_ld_off(cg, dst, 6U, base, off); /* lwu */
+    } else if (ty->kind == TY_INT) {
+        emit_ld_off(cg, dst, 2U, base, off); /* lw */
+    } else {
+        emit_ld_off(cg, dst, 3U, base, off); /* ld */
+    }
+}
+
+static bool cg_is_direct_local_scalar(const struct c17_node *n, int32_t *off_out)
+{
+    if (n == NULL || n->kind != ND_VAR || n->var == NULL || !n->var->is_local
+        || n->type == NULL || n->type->kind == TY_ARRAY || n->type->kind == TY_FUNC
+        || n->type->kind == TY_STRUCT || n->type->kind == TY_UNION || n->type->kind == TY_VOID) {
+        return false;
+    }
+    if (n->var->stack_off < -2048 || n->var->stack_off > 2047) {
+        return false;
+    }
+    if (off_out != NULL) *off_out = (int32_t)n->var->stack_off;
+    return true;
+}
+
+static void cg_store_scalar_off(
+    struct cg_state *cg,
+    uint32_t base,
+    uint32_t src,
+    int32_t off,
+    const struct c17_type *ty
+)
+{
+    if (ty == NULL || ty->kind == TY_VOID) return;
+    if (ty->kind == TY_BOOL) {
+        emit_sltiu(cg, src, src, 1);
+        emit_xori(cg, src, src, 1);
+        emit_st_off(cg, 0U, base, src, off);
+    } else if (ty->size == 1U) {
+        emit_st_off(cg, 0U, base, src, off);
+    } else if (ty->size == 2U) {
+        emit_st_off(cg, 1U, base, src, off);
+    } else if (ty->size == 4U) {
+        emit_st_off(cg, 2U, base, src, off);
+    } else {
+        emit_st_off(cg, 3U, base, src, off);
+    }
+}
+
 static void cg_load_from_a0(struct cg_state *cg, const struct c17_type *ty)
 {
     if (ty == NULL || ty->kind == TY_ARRAY || ty->kind == TY_FUNC
         || ty->kind == TY_STRUCT || ty->kind == TY_UNION || ty->kind == TY_VOID) {
         return; /* Address stays in a0 */
     }
-    if (ty->kind == TY_BOOL || (ty->kind == TY_CHAR && ty->is_unsigned)) {
-        emit_ld_off(cg, R_A0, 4U, R_A0, 0); /* lbu */
-    } else if (ty->kind == TY_CHAR) {
-        emit_ld_off(cg, R_A0, 0U, R_A0, 0); /* lb */
-    } else if (ty->kind == TY_SHORT && ty->is_unsigned) {
-        emit_ld_off(cg, R_A0, 5U, R_A0, 0); /* lhu */
-    } else if (ty->kind == TY_SHORT) {
-        emit_ld_off(cg, R_A0, 1U, R_A0, 0); /* lh */
-    } else if (ty->kind == TY_FLOAT || (ty->kind == TY_INT && ty->is_unsigned)) {
-        emit_ld_off(cg, R_A0, 6U, R_A0, 0); /* lwu */
-    } else if (ty->kind == TY_INT) {
-        emit_ld_off(cg, R_A0, 2U, R_A0, 0); /* lw */
-    } else {
-        emit_ld_off(cg, R_A0, 3U, R_A0, 0); /* ld */
+    cg_load_scalar_off(cg, R_A0, R_A0, 0, ty);
+}
+
+/* Copy `size` bytes from src (R_T3) to dst (R_T0) without touching a0..a7 or clobbering t0. */
+static void cg_memcpy_t3_to_t0(struct cg_state *cg, size_t size)
+{
+    if (size == 0U) return;
+    size_t l_loop = cg_new_label(cg, NULL);
+    size_t l_done = cg_new_label(cg, NULL);
+    emit_li(cg, R_T1, (int64_t)size);
+    emit_addi(cg, R_T2, R_T0, 0); /* dst cursor */
+    cg_define_label(cg, l_loop);
+    emit_jz(cg, R_T1, l_done);
+    emit_ld_off(cg, R_T4, 4U, R_T3, 0); /* lbu t4, 0(t3) */
+    emit_st_off(cg, 0U, R_T2, R_T4, 0); /* sb t4, 0(t2) */
+    emit_addi(cg, R_T2, R_T2, 1);
+    emit_addi(cg, R_T3, R_T3, 1);
+    emit_addi(cg, R_T1, R_T1, -1);
+    emit_j(cg, l_loop);
+    cg_define_label(cg, l_done);
+}
+
+/* Load 1..8 bytes little-endian from (base + byte_off) into dst without over-reading. */
+static void cg_load_bytes_to_reg(
+    struct cg_state *cg,
+    uint32_t dst,
+    uint32_t base,
+    int32_t byte_off,
+    size_t count,
+    uint32_t tmp1,
+    uint32_t tmp2
+)
+{
+    if (count == 0U) {
+        emit_addi(cg, dst, R_ZERO, 0);
+        return;
     }
+    if (count == 8U) { emit_ld_off(cg, dst, 3U, base, byte_off); return; }
+    if (count == 4U) { emit_ld_off(cg, dst, 6U, base, byte_off); return; }
+    if (count == 2U) { emit_ld_off(cg, dst, 5U, base, byte_off); return; }
+    if (count == 1U) { emit_ld_off(cg, dst, 4U, base, byte_off); return; }
+    emit_ld_off(cg, tmp1, 4U, base, byte_off + (int32_t)(count - 1U));
+    for (size_t b = count - 1U; b > 0U; --b) {
+        emit_slli(cg, tmp1, tmp1, 8);
+        emit_ld_off(cg, tmp2, 4U, base, byte_off + (int32_t)(b - 1U));
+        emit_op(cg, "or", 0x33U, tmp1, 6U, tmp1, tmp2, 0x00U);
+    }
+    emit_addi(cg, dst, tmp1, 0);
+}
+
+/* Store low 1..8 bytes little-endian of src to (base + byte_off) without over-writing or clobbering src. */
+static void cg_store_reg_to_bytes(
+    struct cg_state *cg,
+    uint32_t src,
+    uint32_t base,
+    int32_t byte_off,
+    size_t count,
+    uint32_t tmp
+)
+{
+    if (count == 0U) return;
+    if (count == 8U) { emit_st_off(cg, 3U, base, src, byte_off); return; }
+    if (count == 4U) { emit_st_off(cg, 2U, base, src, byte_off); return; }
+    if (count == 2U) { emit_st_off(cg, 1U, base, src, byte_off); return; }
+    if (count == 1U) { emit_st_off(cg, 0U, base, src, byte_off); return; }
+    emit_addi(cg, tmp, src, 0);
+    for (size_t b = 0U; b < count; ++b) {
+        emit_st_off(cg, 0U, base, tmp, byte_off + (int32_t)b);
+        if (b + 1U < count) emit_srli(cg, tmp, tmp, 8);
+    }
+}
+
+static void cg_ld_u64_off_any(
+    struct cg_state *cg, uint32_t rd, uint32_t base, int64_t off, uint32_t scratch
+)
+{
+    if (off >= -2048LL && off <= 2047LL) {
+        emit_ld_off(cg, rd, 3U, base, (int32_t)off);
+        return;
+    }
+    emit_add_imm(cg, scratch, base, off, scratch);
+    emit_ld_off(cg, rd, 3U, scratch, 0);
+}
+
+static void cg_st_u64_off_any(
+    struct cg_state *cg, uint32_t base, uint32_t rs, int64_t off, uint32_t scratch
+)
+{
+    if (off >= -2048LL && off <= 2047LL) {
+        emit_st_off(cg, 3U, base, rs, (int32_t)off);
+        return;
+    }
+    emit_add_imm(cg, scratch, base, off, scratch);
+    emit_st_off(cg, 3U, scratch, rs, 0);
+}
+
+static void cg_load_bf_unit(struct cg_state *cg, uint32_t dst, uint32_t base, size_t unit_sz)
+{
+    if (unit_sz == 1U) emit_ld_off(cg, dst, 4U, base, 0);      /* lbu */
+    else if (unit_sz == 2U) emit_ld_off(cg, dst, 5U, base, 0); /* lhu */
+    else if (unit_sz == 4U) emit_ld_off(cg, dst, 6U, base, 0); /* lwu */
+    else emit_ld_off(cg, dst, 3U, base, 0);                    /* ld */
+}
+
+static void cg_store_bf_unit(struct cg_state *cg, uint32_t base, uint32_t src, size_t unit_sz)
+{
+    if (unit_sz == 1U) emit_st_off(cg, 0U, base, src, 0);      /* sb */
+    else if (unit_sz == 2U) emit_st_off(cg, 1U, base, src, 0); /* sh */
+    else if (unit_sz == 4U) emit_st_off(cg, 2U, base, src, 0); /* sw */
+    else emit_st_off(cg, 3U, base, src, 0);                    /* sd */
 }
 
 /* Store value in a0 to address in t0. */
@@ -528,20 +692,8 @@ static void cg_store_a0_to_t0(struct cg_state *cg, const struct c17_type *ty)
     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
         /* Copy ty->size bytes from src(a0) to dst(t0). */
         if (ty->size == 0U) return;
-        size_t l_loop = cg_new_label(cg, NULL);
-        size_t l_done = cg_new_label(cg, NULL);
-        emit_li(cg, R_T1, (int64_t)ty->size);
-        emit_addi(cg, R_T2, R_T0, 0); /* dst cursor */
-        emit_addi(cg, R_T3, R_A0, 0); /* src cursor */
-        cg_define_label(cg, l_loop);
-        emit_jz(cg, R_T1, l_done);
-        emit_ld_off(cg, R_T4, 4U, R_T3, 0); /* lbu t4, 0(t3) */
-        emit_st_off(cg, 0U, R_T2, R_T4, 0); /* sb t4, 0(t2) */
-        emit_addi(cg, R_T2, R_T2, 1);
-        emit_addi(cg, R_T3, R_T3, 1);
-        emit_addi(cg, R_T1, R_T1, -1);
-        emit_j(cg, l_loop);
-        cg_define_label(cg, l_done);
+        emit_addi(cg, R_T3, R_A0, 0);
+        cg_memcpy_t3_to_t0(cg, ty->size);
         emit_addi(cg, R_A0, R_T0, 0);
         return;
     }
@@ -683,6 +835,16 @@ static void cg_addr(struct cg_state *cg, const struct c17_node *n)
         cg_expr(cg, n->lhs);
         cg_addr(cg, n->rhs);
         return;
+    case ND_CALL:
+    case ND_TERNARY:
+    case ND_VA_ARG:
+    case ND_ASSIGN:
+        if (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION)) {
+            cg_expr(cg, n);
+            return;
+        }
+        cg_err(cg, "expression is not an lvalue");
+        return;
     case ND_STMT_EXPR:
         if (!n->is_lvalue) {
             cg_err(cg, "expression is not an lvalue");
@@ -703,6 +865,175 @@ static void cg_addr(struct cg_state *cg, const struct c17_node *n)
     }
 }
 
+struct cg_call_scratch {
+    const struct c17_node *arg_arr[32];
+    int64_t slot_pos[68];
+};
+
+static void cg_call(struct cg_state *cg, const struct c17_node *n)
+{
+    struct cg_call_scratch *sc = (struct cg_call_scratch *)calloc(1U, sizeof(*sc));
+    if (sc == NULL) {
+        cg_err(cg, "out of memory");
+        return;
+    }
+    size_t argc = 0U;
+
+    for (const struct c17_node *a = n->args; a != NULL; a = a->next) {
+        if (argc >= 32U) {
+            free(sc);
+            cg_err(cg, "too many call arguments (max 32)");
+            return;
+        }
+        sc->arg_arr[argc++] = a;
+    }
+    bool is_direct = (n->lhs->kind == ND_VAR && n->lhs->var != NULL && n->lhs->var->is_func);
+    bool ret_agg = (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION));
+    bool ret_sret = (ret_agg && n->type->size > 16U);
+
+    const struct c17_type *ft = n->lhs->type;
+    if (ft != NULL && ft->kind == TY_PTR && ft->base != NULL && ft->base->kind == TY_FUNC) {
+        ft = ft->base;
+    }
+    size_t fixed_params = 0U;
+    bool callee_variadic = false;
+    if (ft != NULL && ft->kind == TY_FUNC && ft->is_variadic) {
+        callee_variadic = true;
+        for (const struct c17_param *pm = ft->params; pm != NULL; pm = pm->next) {
+            ++fixed_params;
+        }
+    }
+
+    size_t nslots = 0U;
+    int64_t pushed_bytes = 0;
+    int64_t fn_pos = 0;
+
+    if (!is_direct) {
+        cg_expr(cg, n->lhs);
+        emit_push(cg, R_A0);
+        pushed_bytes += 16;
+        fn_pos = pushed_bytes;
+    }
+    if (ret_sret) {
+        if (n->ret_var == NULL) {
+            free(sc);
+            cg_err(cg, "missing return temporary for struct/union call");
+            return;
+        }
+        emit_add_imm(cg, R_A0, R_S0, (int64_t)n->ret_var->stack_off, R_T0);
+        emit_push(cg, R_A0);
+        pushed_bytes += 16;
+        sc->slot_pos[nslots++] = pushed_bytes;
+    }
+    for (size_t i = 0U; i < argc; ++i) {
+        const struct c17_type *aty = sc->arg_arr[i]->type;
+        if (aty != NULL && (aty->kind == TY_STRUCT || aty->kind == TY_UNION)) {
+            size_t sz = aty->size;
+            if (sz == 0U) {
+                cg_expr(cg, sc->arg_arr[i]);
+                continue;
+            }
+            if (sz <= 8U) {
+                if (nslots >= 66U) { free(sc); cg_err(cg, "too many call argument slots"); return; }
+                cg_expr(cg, sc->arg_arr[i]);
+                cg_load_bytes_to_reg(cg, R_A0, R_A0, 0, sz, R_T3, R_T4);
+                emit_push(cg, R_A0);
+                pushed_bytes += 16;
+                sc->slot_pos[nslots++] = pushed_bytes;
+            } else if (sz <= 16U) {
+                bool is_va_arg = (callee_variadic && i >= fixed_params);
+                if (aty->align >= 16U && (is_va_arg || nslots >= 8U) && (nslots & 1U) != 0U) {
+                    if (nslots >= 66U) { free(sc); cg_err(cg, "too many call argument slots"); return; }
+                    sc->slot_pos[nslots++] = -1;
+                }
+                if (nslots + 2U > 66U) { free(sc); cg_err(cg, "too many call argument slots"); return; }
+                cg_expr(cg, sc->arg_arr[i]);
+                emit_addi(cg, R_T2, R_A0, 0);
+                emit_ld_off(cg, R_T0, 3U, R_T2, 0);
+                cg_load_bytes_to_reg(cg, R_T1, R_T2, 8, sz - 8U, R_T3, R_T4);
+                emit_push(cg, R_T0);
+                pushed_bytes += 16;
+                sc->slot_pos[nslots++] = pushed_bytes;
+                emit_push(cg, R_T1);
+                pushed_bytes += 16;
+                sc->slot_pos[nslots++] = pushed_bytes;
+            } else {
+                if (nslots >= 66U) { free(sc); cg_err(cg, "too many call argument slots"); return; }
+                cg_expr(cg, sc->arg_arr[i]);
+                int64_t cbytes = (int64_t)((sz + 15U) & ~((size_t)15U));
+                emit_addi(cg, R_T3, R_A0, 0);
+                emit_add_imm(cg, R_SP, R_SP, -cbytes, R_T0);
+                pushed_bytes += cbytes;
+                emit_addi(cg, R_T0, R_SP, 0);
+                cg_memcpy_t3_to_t0(cg, sz);
+                emit_push(cg, R_T0);
+                pushed_bytes += 16;
+                sc->slot_pos[nslots++] = pushed_bytes;
+            }
+        } else {
+            if (nslots >= 66U) { free(sc); cg_err(cg, "too many call argument slots"); return; }
+            cg_expr(cg, sc->arg_arr[i]);
+            emit_push(cg, R_A0);
+            pushed_bytes += 16;
+            sc->slot_pos[nslots++] = pushed_bytes;
+        }
+    }
+
+    size_t stack_slots = nslots > 8U ? (nslots - 8U) : 0U;
+    size_t reg_slots = nslots < 8U ? nslots : 8U;
+    int64_t out_bytes = (int64_t)(((stack_slots * 8U) + 15U) & ~((size_t)15U));
+
+    if (pushed_bytes > 0 || out_bytes > 0) {
+        emit_addi(cg, R_T2, R_SP, 0);
+    }
+    if (out_bytes > 0) {
+        emit_add_imm(cg, R_SP, R_SP, -out_bytes, R_T0);
+        for (size_t j = 0U; j < stack_slots; ++j) {
+            int64_t sp_slot = sc->slot_pos[8U + j];
+            if (sp_slot < 0) {
+                emit_addi(cg, R_T0, R_ZERO, 0);
+            } else {
+                cg_ld_u64_off_any(cg, R_T0, R_T2, pushed_bytes - sp_slot, R_T3);
+            }
+            cg_st_u64_off_any(cg, R_SP, R_T0, (int64_t)(j * 8U), R_T3);
+        }
+    }
+    for (size_t i = 0U; i < reg_slots; ++i) {
+        if (sc->slot_pos[i] < 0) {
+            emit_addi(cg, (uint32_t)(R_A0 + i), R_ZERO, 0);
+        } else {
+            cg_ld_u64_off_any(cg, (uint32_t)(R_A0 + i), R_T2, pushed_bytes - sc->slot_pos[i], R_T3);
+        }
+    }
+    if (!is_direct) {
+        cg_ld_u64_off_any(cg, R_T1, R_T2, pushed_bytes - fn_pos, R_T3);
+    }
+    free(sc);
+    if (is_direct) {
+        emit_direct_call(cg, n->lhs->var->name);
+    } else {
+        cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
+        cg_asm(cg, "  jalr ra, 0(t1)\n");
+    }
+    if (out_bytes + pushed_bytes > 0) {
+        emit_add_imm(cg, R_SP, R_SP, out_bytes + pushed_bytes, R_T0);
+    }
+    if (ret_agg) {
+        if (n->ret_var == NULL) {
+            cg_err(cg, "missing return temporary for struct/union call");
+            return;
+        }
+        emit_add_imm(cg, R_T0, R_S0, (int64_t)n->ret_var->stack_off, R_T2);
+        if (n->type->size >= 1U && n->type->size <= 8U) {
+            cg_store_reg_to_bytes(cg, R_A0, R_T0, 0, n->type->size, R_T3);
+        } else if (n->type->size >= 9U && n->type->size <= 16U) {
+            emit_st_off(cg, 3U, R_T0, R_A0, 0);
+            cg_store_reg_to_bytes(cg, R_A1, R_T0, 8, n->type->size - 8U, R_T3);
+        }
+        emit_addi(cg, R_A0, R_T0, 0);
+    }
+}
+
 static void cg_expr(struct cg_state *cg, const struct c17_node *n)
 {
     if (n == NULL || cg->failed) return;
@@ -714,12 +1045,35 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_STR:
         emit_sym_addr(cg, R_A0, n->str_label, 0);
         return;
-    case ND_VAR:
+    case ND_VAR: {
+        int32_t loff = 0;
+        if (cg->opt_level >= 1 && cg_is_direct_local_scalar(n, &loff)) {
+            cg_load_scalar_off(cg, R_A0, R_S0, loff, n->type);
+            return;
+        }
         cg_addr(cg, n);
         cg_load_from_a0(cg, n->type);
         return;
+    }
     case ND_MEMBER:
         cg_addr(cg, n);
+        if (n->member != NULL && n->member->is_bitfield) {
+            const struct c17_member *bm = n->member;
+            cg_load_bf_unit(cg, R_A0, R_A0, bm->type->size);
+            if (bm->type->kind == TY_BOOL) {
+                if (bm->bit_offset > 0U) emit_srli(cg, R_A0, R_A0, (int32_t)bm->bit_offset);
+                emit_andi(cg, R_A0, R_A0, 1);
+            } else {
+                int32_t lsh = 64 - (int32_t)(bm->bit_offset + bm->bit_width);
+                int32_t rsh = 64 - (int32_t)bm->bit_width;
+                if (lsh > 0) emit_slli(cg, R_A0, R_A0, lsh);
+                if (rsh > 0) {
+                    if (bm->type->is_unsigned) emit_srli(cg, R_A0, R_A0, rsh);
+                    else emit_srai(cg, R_A0, R_A0, rsh);
+                }
+            }
+            return;
+        }
         cg_load_from_a0(cg, n->type);
         return;
     case ND_ADDR:
@@ -758,6 +1112,51 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         emit_sltiu(cg, R_A0, R_A0, 1);
         return;
     case ND_ASSIGN:
+        if (n->lhs->kind == ND_MEMBER && n->lhs->member != NULL && n->lhs->member->is_bitfield) {
+            const struct c17_member *bm = n->lhs->member;
+            cg_addr(cg, n->lhs);
+            emit_push(cg, R_A0);
+            cg_expr(cg, n->rhs);
+            emit_pop(cg, R_T0);
+            if (bm->type->kind == TY_BOOL) {
+                emit_sltiu(cg, R_A0, R_A0, 1);
+                emit_xori(cg, R_A0, R_A0, 1);
+            }
+            uint64_t fmask = bm->bit_width >= 64U
+                ? UINT64_MAX : ((UINT64_C(1) << bm->bit_width) - 1U);
+            uint64_t smask = fmask << bm->bit_offset;
+            if (bm->bit_width < 64U) {
+                int32_t sh = 64 - (int32_t)bm->bit_width;
+                emit_slli(cg, R_T2, R_A0, sh);
+                emit_srli(cg, R_T2, R_T2, sh);
+            } else {
+                emit_addi(cg, R_T2, R_A0, 0);
+            }
+            if (bm->bit_offset > 0U) {
+                emit_slli(cg, R_T2, R_T2, (int32_t)bm->bit_offset);
+            }
+            cg_load_bf_unit(cg, R_T1, R_T0, bm->type->size);
+            emit_li(cg, R_T3, (int64_t)(~smask));
+            emit_op(cg, "and", 0x33U, R_T1, 7U, R_T1, R_T3, 0x00U);
+            emit_op(cg, "or", 0x33U, R_T1, 6U, R_T1, R_T2, 0x00U);
+            cg_store_bf_unit(cg, R_T0, R_T1, bm->type->size);
+            if (bm->type->kind != TY_BOOL && bm->bit_width < 64U) {
+                int32_t sh = 64 - (int32_t)bm->bit_width;
+                emit_slli(cg, R_A0, R_A0, sh);
+                if (bm->type->is_unsigned) emit_srli(cg, R_A0, R_A0, sh);
+                else emit_srai(cg, R_A0, R_A0, sh);
+            }
+            return;
+        }
+        {
+            int32_t loff = 0;
+            if (cg->opt_level >= 1 && cg_is_direct_local_scalar(n->lhs, &loff)) {
+                cg_expr(cg, n->rhs);
+                cg_store_scalar_off(cg, R_S0, R_A0, loff, n->lhs->type);
+                cg_cast_a0(cg, n->lhs->type, n->lhs->type);
+                return;
+            }
+        }
         cg_addr(cg, n->lhs);
         emit_push(cg, R_A0);
         cg_expr(cg, n->rhs);
@@ -823,113 +1222,144 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         }
         return;
     case ND_VA_START: {
-        /* Set ap = s0 + va_area_off + cur_func->param_count * 8. */
+        /* Set ap = s0 + va_area_off + cur_func->va_start_slots * 8. */
         cg_addr(cg, n->lhs);
         emit_push(cg, R_A0);
-        int64_t off = (int64_t)cg->cur_func->va_area_off + (int64_t)(cg->cur_func->param_count * 8U);
+        int64_t off = (int64_t)cg->cur_func->va_area_off + (int64_t)(cg->cur_func->va_start_slots * 8U);
         emit_add_imm(cg, R_A0, R_S0, off, R_T0);
         emit_pop(cg, R_T0);
         emit_st_off(cg, 3U, R_T0, R_A0, 0);
         return;
     }
     case ND_VA_ARG: {
-        /* Load current ap ptr, advance *ap += 8, then dereference old ptr as n->type. */
+        /* Load current ap ptr, advance *ap per RV64 LP64 psABI, return value/address in a0. */
         cg_addr(cg, n->lhs);
         emit_addi(cg, R_T0, R_A0, 0);      /* t0 = &ap */
         emit_ld_off(cg, R_A0, 3U, R_T0, 0); /* a0 = ap */
+        if (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION)) {
+            size_t sz = n->type->size;
+            if (sz == 0U) {
+                return;
+            }
+            if (sz <= 8U) {
+                emit_addi(cg, R_T1, R_A0, 8);
+                emit_st_off(cg, 3U, R_T0, R_T1, 0);
+                return; /* a0 = address of struct in va_area/stack */
+            }
+            if (sz <= 16U) {
+                if (n->type->align >= 16U) {
+                    emit_addi(cg, R_A0, R_A0, 15);
+                    emit_andi(cg, R_A0, R_A0, -16);
+                }
+                emit_addi(cg, R_T1, R_A0, 16);
+                emit_st_off(cg, 3U, R_T0, R_T1, 0);
+                return; /* a0 = address of 2-slot struct */
+            }
+            /* >16B struct passed by reference pointer in 1 slot. */
+            emit_addi(cg, R_T1, R_A0, 8);
+            emit_st_off(cg, 3U, R_T0, R_T1, 0);
+            emit_ld_off(cg, R_A0, 3U, R_A0, 0);
+            return;
+        }
         emit_addi(cg, R_T1, R_A0, 8);       /* t1 = ap + 8 */
         emit_st_off(cg, 3U, R_T0, R_T1, 0); /* ap = t1 */
         cg_load_from_a0(cg, n->type);
         return;
     }
-    case ND_CALL: {
-        const struct c17_node *arg_arr[32];
-        size_t argc = 0U;
-
-        for (const struct c17_node *a = n->args; a != NULL; a = a->next) {
-            if (argc >= 32U) {
-                cg_err(cg, "too many call arguments (max 32)");
-                return;
-            }
-            arg_arr[argc++] = a;
-        }
-        bool is_direct = (n->lhs->kind == ND_VAR && n->lhs->var != NULL && n->lhs->var->is_func);
-
-        /* Evaluate indirect callee pointer first if needed and push on stack. */
-        if (!is_direct) {
-            cg_expr(cg, n->lhs);
-            emit_push(cg, R_A0);
-        }
-        /* Evaluate all arguments and push each as a 16-byte stack slot. */
-        for (size_t i = 0U; i < argc; ++i) {
-            cg_expr(cg, arg_arr[i]);
-            emit_push(cg, R_A0);
-        }
-        /* Allocate aligned outgoing stack-arg block if argc > 8. */
-        size_t stack_args = argc > 8U ? (argc - 8U) : 0U;
-        size_t reg_args = argc < 8U ? argc : 8U;
-        int32_t out_bytes = (int32_t)(((stack_args * 8U) + 15U) & ~15U);
-
-        /* Pop evaluated args from our temp stack (in reverse order) into a0..a7 / temp buffer. */
-        /* Note: temp push layout from sp: arg[argc-1] at 0(sp), arg[argc-2] at 16(sp), ... */
-        /* Copy stack args (>8) into a newly reserved area below sp if needed, or pack in-place. */
-        if (stack_args == 0U) {
-            for (size_t i = reg_args; i > 0U; --i) {
-                emit_pop(cg, (uint32_t)(R_A0 + (i - 1U)));
-            }
-            if (!is_direct) {
-                emit_pop(cg, R_T1);
-            }
-            if (is_direct) {
-                emit_direct_call(cg, n->lhs->var->name);
-            } else {
-                cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
-                cg_asm(cg, "  jalr ra, 0(t1)\n");
-            }
-        } else {
-            /* Reserve out_bytes below current temp pushes, copy args[8..argc-1], load a0..a7. */
-            /* Move temp-pushed args into final frame: sp -= out_bytes, copy stack args, etc. */
-            /* Even cleaner: sp currently has argc * 16 bytes (+16 if indirect).
-             * Compute t2 = sp (start of pushed slots), allocate out_bytes below sp,
-             * copy arg[8+j] from t2 + (argc - 1 - (8+j))*16 to sp + 8*j,
-             * load a0..a7 from t2 + (argc - 1 - i)*16, load t1 if indirect, call, then restore sp! */
-            emit_addi(cg, R_T2, R_SP, 0);
-            emit_addi(cg, R_SP, R_SP, -out_bytes);
-            for (size_t j = 0U; j < stack_args; ++j) {
-                int32_t src_off = (int32_t)((argc - 1U - (8U + j)) * 16U);
-                emit_ld_off(cg, R_T0, 3U, R_T2, src_off);
-                emit_st_off(cg, 3U, R_SP, R_T0, (int32_t)(j * 8U));
-            }
-            for (size_t i = 0U; i < 8U; ++i) {
-                int32_t src_off = (int32_t)((argc - 1U - i) * 16U);
-                emit_ld_off(cg, (uint32_t)(R_A0 + i), 3U, R_T2, src_off);
-            }
-            if (!is_direct) {
-                emit_ld_off(cg, R_T1, 3U, R_T2, (int32_t)(argc * 16U));
-            }
-            if (is_direct) {
-                emit_direct_call(cg, n->lhs->var->name);
-            } else {
-                cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
-                cg_asm(cg, "  jalr ra, 0(t1)\n");
-            }
-            int32_t total_pop = out_bytes + (int32_t)((argc + (is_direct ? 0U : 1U)) * 16U);
-            emit_add_imm(cg, R_SP, R_SP, (int64_t)total_pop, R_T0);
-        }
+    case ND_CALL:
+        cg_call(cg, n);
         return;
-    }
     default:
         break;
     }
 
-    /* Binary arithmetic / bitwise / comparison operators: eval lhs -> push, eval rhs -> t1, pop -> t0. */
-    cg_expr(cg, n->lhs);
-    emit_push(cg, R_A0);
-    cg_expr(cg, n->rhs);
-    emit_addi(cg, R_T1, R_A0, 0);
-    emit_pop(cg, R_T0);
+    /* Binary arithmetic / bitwise / comparison operators. */
+    bool is_fp_bin = (cg_is_fp(n->lhs->type) || cg_is_fp(n->rhs->type));
+    bool is32 = (n->type != NULL && n->type->size == 4U);
+    bool is_u = (n->type != NULL && n->type->is_unsigned);
+    int32_t rhs_loff = 0;
 
-    if (cg_is_fp(n->lhs->type) || cg_is_fp(n->rhs->type)) {
+    if (cg->opt_level >= 1 && !is_fp_bin && n->rhs->kind == ND_NUM) {
+        int64_t imm = n->rhs->val;
+        cg_expr(cg, n->lhs);
+        if (n->kind == ND_ADD && imm >= -2048LL && imm <= 2047LL) {
+            if (is32) {
+                emit_addiw(cg, R_A0, R_A0, (int32_t)imm);
+                if (is_u) cg_cast_a0(cg, n->type, n->type);
+            } else if (imm != 0) {
+                emit_addi(cg, R_A0, R_A0, (int32_t)imm);
+            }
+            return;
+        }
+        if (n->kind == ND_SUB && imm >= -2047LL && imm <= 2048LL) {
+            if (is32) {
+                emit_addiw(cg, R_A0, R_A0, (int32_t)(-imm));
+                if (is_u) cg_cast_a0(cg, n->type, n->type);
+            } else if (imm != 0) {
+                emit_addi(cg, R_A0, R_A0, (int32_t)(-imm));
+            }
+            return;
+        }
+        if ((n->kind == ND_BITAND || n->kind == ND_BITOR || n->kind == ND_BITXOR)
+            && imm >= -2048LL && imm <= 2047LL) {
+            if (n->kind == ND_BITAND) emit_andi(cg, R_A0, R_A0, (int32_t)imm);
+            else if (n->kind == ND_BITOR) emit_ori(cg, R_A0, R_A0, (int32_t)imm);
+            else emit_xori(cg, R_A0, R_A0, (int32_t)imm);
+            if (is32) cg_cast_a0(cg, n->type, n->type);
+            return;
+        }
+        if ((n->kind == ND_SHL || n->kind == ND_SHR)
+            && imm >= 0 && imm < (is32 ? 32LL : 64LL)) {
+            if (is32) {
+                if (n->kind == ND_SHL) {
+                    cg_emit_u32(cg, enc_i(0x1bU, R_A0, 1U, R_A0, (int32_t)imm));
+                    cg_asm(cg, "  slliw a0, a0, %d\n", (int)imm);
+                } else {
+                    cg_emit_u32(cg, enc_i(0x1bU, R_A0, 5U, R_A0, (int32_t)(imm | (is_u ? 0LL : 0x400LL))));
+                    cg_asm(cg, "  %s a0, a0, %d\n", is_u ? "srliw" : "sraiw", (int)imm);
+                }
+                if (is_u) cg_cast_a0(cg, n->type, n->type);
+            } else {
+                if (n->kind == ND_SHL) emit_slli(cg, R_A0, R_A0, (int32_t)imm);
+                else if (is_u) emit_srli(cg, R_A0, R_A0, (int32_t)imm);
+                else emit_srai(cg, R_A0, R_A0, (int32_t)imm);
+            }
+            return;
+        }
+        if (n->kind == ND_MUL && imm > 0 && (((uint64_t)imm) & ((uint64_t)imm - 1U)) == 0U) {
+            int32_t sh = 0;
+            uint64_t uv = (uint64_t)imm;
+            while (uv > 1U) { uv >>= 1U; ++sh; }
+            if (is32 && sh < 32) {
+                if (sh > 0) {
+                    cg_emit_u32(cg, enc_i(0x1bU, R_A0, 1U, R_A0, sh));
+                    cg_asm(cg, "  slliw a0, a0, %d\n", (int)sh);
+                } else {
+                    emit_addiw(cg, R_A0, R_A0, 0);
+                }
+                if (is_u) cg_cast_a0(cg, n->type, n->type);
+                return;
+            }
+            if (!is32 && sh < 64) {
+                if (sh > 0) emit_slli(cg, R_A0, R_A0, sh);
+                return;
+            }
+        }
+        emit_addi(cg, R_T0, R_A0, 0);
+        emit_li(cg, R_T1, imm);
+    } else if (cg->opt_level >= 1 && !is_fp_bin && cg_is_direct_local_scalar(n->rhs, &rhs_loff)) {
+        cg_expr(cg, n->lhs);
+        emit_addi(cg, R_T0, R_A0, 0);
+        cg_load_scalar_off(cg, R_T1, R_S0, rhs_loff, n->rhs->type);
+    } else {
+        cg_expr(cg, n->lhs);
+        emit_push(cg, R_A0);
+        cg_expr(cg, n->rhs);
+        emit_addi(cg, R_T1, R_A0, 0);
+        emit_pop(cg, R_T0);
+    }
+
+    if (is_fp_bin) {
         bool is_f32 = (n->lhs->type != NULL && n->lhs->type->kind == TY_FLOAT
                        && n->rhs->type != NULL && n->rhs->type->kind == TY_FLOAT);
         emit_addi(cg, R_A0, R_T0, 0);
@@ -962,8 +1392,6 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         }
     }
 
-    bool is32 = (n->type != NULL && n->type->size == 4U);
-    bool is_u = (n->type != NULL && n->type->is_unsigned);
     bool lhs_ptr = n->lhs->type != NULL && (n->lhs->type->kind == TY_PTR || n->lhs->type->kind == TY_ARRAY);
     bool rhs_ptr = n->rhs->type != NULL && (n->rhs->type->kind == TY_PTR || n->rhs->type->kind == TY_ARRAY);
     bool lhs_u64 = n->lhs->type != NULL && n->lhs->type->size == 8U && n->lhs->type->is_unsigned;
@@ -1106,7 +1534,23 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         if (n->lhs != NULL) {
             cg_expr(cg, n->lhs);
             if (cg->cur_func->type != NULL && cg->cur_func->type->base != NULL) {
-                cg_cast_a0(cg, n->lhs->type, cg->cur_func->type->base);
+                const struct c17_type *rty = cg->cur_func->type->base;
+                if (rty->kind == TY_STRUCT || rty->kind == TY_UNION) {
+                    if (rty->size >= 1U && rty->size <= 8U) {
+                        cg_load_bytes_to_reg(cg, R_A0, R_A0, 0, rty->size, R_T3, R_T4);
+                    } else if (rty->size >= 9U && rty->size <= 16U) {
+                        emit_addi(cg, R_T2, R_A0, 0);
+                        emit_ld_off(cg, R_A0, 3U, R_T2, 0);
+                        cg_load_bytes_to_reg(cg, R_A1, R_T2, 8, rty->size - 8U, R_T3, R_T4);
+                    } else if (rty->size > 16U) {
+                        emit_addi(cg, R_T3, R_A0, 0);
+                        cg_ld_u64_off_any(cg, R_T0, R_S0, (int64_t)cg->cur_func->sret_off, R_T2);
+                        cg_memcpy_t3_to_t0(cg, rty->size);
+                        emit_addi(cg, R_A0, R_T0, 0);
+                    }
+                } else {
+                    cg_cast_a0(cg, n->lhs->type, rty);
+                }
             }
         }
         emit_j(cg, cg->ret_lbl);
@@ -1224,12 +1668,274 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
     }
 }
 
+/* ---------- Post-Emission Basic-Block RV64 Peephole Pass ---------- */
+
+static int32_t rv_imm_i(uint32_t insn)
+{
+    return (int32_t)insn >> 20;
+}
+
+static int32_t rv_imm_s(uint32_t insn)
+{
+    uint32_t packed = (insn & UINT32_C(0xfe000000)) | ((insn & UINT32_C(0x00000f80)) << 13);
+    return (int32_t)packed >> 20;
+}
+
+static bool rv_is_addi(uint32_t insn, uint32_t *rd, uint32_t *rs1, int32_t *imm)
+{
+    if ((insn & 0x7fU) != 0x13U || ((insn >> 12) & 0x7U) != 0U) return false;
+    *rd = (insn >> 7) & 0x1fU;
+    *rs1 = (insn >> 15) & 0x1fU;
+    *imm = rv_imm_i(insn);
+    return true;
+}
+
+static bool rv_is_sext_w_producer(uint32_t insn, uint32_t rd_want)
+{
+    if (rd_want == 0U) return false;
+    uint32_t op = insn & 0x7fU;
+    uint32_t rd = (insn >> 7) & 0x1fU;
+    uint32_t f3 = (insn >> 12) & 0x7U;
+    if (rd != rd_want) return false;
+    if (op == 0x1bU || op == 0x3bU) return true;
+    if (op == 0x03U && f3 == 2U) return true; /* lw */
+    return false;
+}
+
+static void cg_peephole_optimize(struct cg_state *cg)
+{
+    struct c17_obj *o = cg->obj;
+
+    for (int pass = 0; pass < 4 && !cg->failed; ++pass) {
+        size_t n = o->text.len / 4U;
+        if (n < 2U) break;
+
+        uint32_t *insns = (uint32_t *)malloc(n * sizeof(uint32_t));
+        uint8_t *pinned = (uint8_t *)calloc(n + 1U, 1U);
+        uint8_t *is_target = (uint8_t *)calloc(n + 1U, 1U);
+        uint8_t *deleted = (uint8_t *)calloc(n + 1U, 1U);
+        size_t *jfix_at = (size_t *)malloc(n * sizeof(size_t));
+        size_t *map = (size_t *)malloc((n + 1U) * sizeof(size_t));
+
+        if (insns == NULL || pinned == NULL || is_target == NULL
+            || deleted == NULL || jfix_at == NULL || map == NULL) {
+            free(insns); free(pinned); free(is_target);
+            free(deleted); free(jfix_at); free(map);
+            return;
+        }
+        for (size_t i = 0U; i < n; ++i) {
+            insns[i] = c17_read_u32(o->text.data + i * 4U);
+            jfix_at[i] = (size_t)-1;
+        }
+        for (size_t i = 0U; i < cg->lbl_count; ++i) {
+            if (cg->labels[i].defined && cg->labels[i].offset / 4U <= n) {
+                is_target[cg->labels[i].offset / 4U] = 1U;
+            }
+        }
+        for (size_t i = 0U; i < o->sym_count; ++i) {
+            if (o->syms[i].section == C17_SEC_TEXT && o->syms[i].value / 4U <= n) {
+                is_target[o->syms[i].value / 4U] = 1U;
+            }
+        }
+        for (size_t i = 0U; i < o->reloc_count; ++i) {
+            if (o->relocs[i].section == C17_SEC_TEXT) {
+                size_t ri = (size_t)(o->relocs[i].offset / 4U);
+                if (ri < n) pinned[ri] = 1U;
+                if (ri + 1U < n) pinned[ri + 1U] = 1U;
+            }
+        }
+        for (size_t i = 0U; i < cg->jfix_count; ++i) {
+            size_t ji = cg->jfixes[i].insn_off / 4U;
+            if (ji < n) {
+                pinned[ji] = 1U;
+                jfix_at[ji] = i;
+                if (ji > 0U && (insns[ji - 1U] & 0x7fU) == 0x63U) {
+                    pinned[ji - 1U] = 1U;
+                }
+            }
+        }
+        for (size_t i = 0U; i < n; ++i) {
+            uint32_t op = insns[i] & 0x7fU;
+            if (op == 0x63U || op == 0x67U || op == 0x6fU) {
+                pinned[i] = 1U;
+            }
+            if (op == 0x63U && i + 2U <= n) {
+                is_target[i + 2U] = 1U;
+            }
+        }
+
+        bool changed = false;
+        for (size_t i = 0U; i < n; ++i) {
+            if (deleted[i]) continue;
+
+            /* Rule 7: Fall-through unconditional j L where L == i + 1 (not preceded by B-branch). */
+            if (jfix_at[i] != (size_t)-1) {
+                size_t ji = jfix_at[i];
+                size_t lidx = cg->jfixes[ji].label_idx;
+                if (lidx < cg->lbl_count && cg->labels[lidx].defined
+                    && cg->labels[lidx].offset == (i + 1U) * 4U
+                    && (i == 0U || (insns[i - 1U] & 0x7fU) != 0x63U)) {
+                    deleted[i] = 1U;
+                    cg->jfixes[ji].label_idx = (size_t)-1;
+                    changed = true;
+                    continue;
+                }
+            }
+            if (pinned[i]) continue;
+
+            /* Rule 1: Dead no-op addi rd, rd, 0. */
+            uint32_t rd1 = 0U, rs1 = 0U;
+            int32_t imm1 = 0;
+            if (rv_is_addi(insns[i], &rd1, &rs1, &imm1) && rd1 == rs1 && imm1 == 0) {
+                deleted[i] = 1U;
+                changed = true;
+                continue;
+            }
+
+            /* Rule 3: Immediate push-pop fold:
+             *   addi sp, sp, -16; sd rs, 0(sp); ld rd, 0(sp); addi sp, sp, 16 -> mv rd, rs (or nop). */
+            if (i + 3U < n
+                && !pinned[i + 1U] && !pinned[i + 2U] && !pinned[i + 3U]
+                && !is_target[i + 1U] && !is_target[i + 2U] && !is_target[i + 3U]
+                && rv_is_addi(insns[i], &rd1, &rs1, &imm1)
+                && rd1 == R_SP && rs1 == R_SP && imm1 == -16) {
+                uint32_t i1 = insns[i + 1U];
+                uint32_t i2 = insns[i + 2U];
+                uint32_t rd3 = 0U, rs3 = 0U;
+                int32_t imm3 = 0;
+                if ((i1 & 0x7fU) == 0x23U && ((i1 >> 12) & 0x7U) == 3U
+                    && ((i1 >> 15) & 0x1fU) == R_SP && rv_imm_s(i1) == 0
+                    && (i2 & 0x7fU) == 0x03U && ((i2 >> 12) & 0x7U) == 3U
+                    && ((i2 >> 15) & 0x1fU) == R_SP && rv_imm_i(i2) == 0
+                    && rv_is_addi(insns[i + 3U], &rd3, &rs3, &imm3)
+                    && rd3 == R_SP && rs3 == R_SP && imm3 == 16) {
+                    uint32_t src = (i1 >> 20) & 0x1fU;
+                    uint32_t dst = (i2 >> 7) & 0x1fU;
+                    if (src != R_SP && dst != R_SP) {
+                        if (dst == src) {
+                            deleted[i] = 1U;
+                        } else {
+                            insns[i] = enc_i(0x13U, dst, 0U, src, 0);
+                        }
+                        deleted[i + 1U] = 1U;
+                        deleted[i + 2U] = 1U;
+                        deleted[i + 3U] = 1U;
+                        changed = true;
+                        i += 3U;
+                        continue;
+                    }
+                }
+            }
+
+            if (i + 1U < n && !pinned[i + 1U] && !is_target[i + 1U]) {
+                uint32_t rd2 = 0U, rs2 = 0U;
+                int32_t imm2 = 0;
+
+                /* Rule 2: Consecutive addi sp, sp, K1; addi sp, sp, K2. */
+                if (rv_is_addi(insns[i], &rd1, &rs1, &imm1)
+                    && rd1 == R_SP && rs1 == R_SP
+                    && rv_is_addi(insns[i + 1U], &rd2, &rs2, &imm2)
+                    && rd2 == R_SP && rs2 == R_SP) {
+                    int32_t sum = imm1 + imm2;
+                    if (sum >= -2048 && sum <= 2047) {
+                        if (sum == 0) {
+                            deleted[i] = 1U;
+                        } else {
+                            insns[i] = enc_i(0x13U, R_SP, 0U, R_SP, sum);
+                        }
+                        deleted[i + 1U] = 1U;
+                        changed = true;
+                        ++i;
+                        continue;
+                    }
+                }
+
+                /* Rule 4: sd rs, off(s0); ld rs, off(s0) -> drop redundant reload. */
+                if ((insns[i] & 0x7fU) == 0x23U && ((insns[i] >> 12) & 0x7U) == 3U
+                    && ((insns[i] >> 15) & 0x1fU) == R_S0
+                    && (insns[i + 1U] & 0x7fU) == 0x03U && ((insns[i + 1U] >> 12) & 0x7U) == 3U
+                    && ((insns[i + 1U] >> 15) & 0x1fU) == R_S0
+                    && ((insns[i] >> 20) & 0x1fU) == ((insns[i + 1U] >> 7) & 0x1fU)
+                    && rv_imm_s(insns[i]) == rv_imm_i(insns[i + 1U])) {
+                    deleted[i + 1U] = 1U;
+                    changed = true;
+                    ++i;
+                    continue;
+                }
+
+                /* Rule 5: Redundant sext.w (addiw rd, rd, 0) after 32-bit sign-extending op. */
+                if ((insns[i + 1U] & 0x7fU) == 0x1bU && ((insns[i + 1U] >> 12) & 0x7U) == 0U
+                    && rv_imm_i(insns[i + 1U]) == 0
+                    && ((insns[i + 1U] >> 7) & 0x1fU) == ((insns[i + 1U] >> 15) & 0x1fU)
+                    && rv_is_sext_w_producer(insns[i], (insns[i + 1U] >> 7) & 0x1fU)) {
+                    deleted[i + 1U] = 1U;
+                    changed = true;
+                    ++i;
+                    continue;
+                }
+
+                /* Rule 6: Redundant back-and-forth mv r2, r1; mv r1, r2 -> drop second. */
+                if (rv_is_addi(insns[i], &rd1, &rs1, &imm1) && imm1 == 0 && rd1 != 0U && rs1 != 0U
+                    && rv_is_addi(insns[i + 1U], &rd2, &rs2, &imm2) && imm2 == 0
+                    && rd2 == rs1 && rs2 == rd1) {
+                    deleted[i + 1U] = 1U;
+                    changed = true;
+                    ++i;
+                    continue;
+                }
+            }
+        }
+
+        if (changed) {
+            size_t dst = 0U;
+            for (size_t i = 0U; i < n; ++i) {
+                map[i] = dst;
+                if (!deleted[i]) {
+                    c17_write_u32(o->text.data + dst * 4U, insns[i]);
+                    ++dst;
+                }
+            }
+            map[n] = dst;
+            o->text.len = dst * 4U;
+
+            for (size_t i = 0U; i < cg->lbl_count; ++i) {
+                if (cg->labels[i].defined) {
+                    cg->labels[i].offset = map[cg->labels[i].offset / 4U] * 4U;
+                }
+            }
+            size_t nj = 0U;
+            for (size_t i = 0U; i < cg->jfix_count; ++i) {
+                if (cg->jfixes[i].label_idx == (size_t)-1) continue;
+                cg->jfixes[nj] = cg->jfixes[i];
+                cg->jfixes[nj].insn_off = map[cg->jfixes[nj].insn_off / 4U] * 4U;
+                ++nj;
+            }
+            cg->jfix_count = nj;
+            for (size_t i = 0U; i < o->sym_count; ++i) {
+                if (o->syms[i].section == C17_SEC_TEXT) {
+                    o->syms[i].value = (uint64_t)(map[o->syms[i].value / 4U] * 4U);
+                }
+            }
+            for (size_t i = 0U; i < o->reloc_count; ++i) {
+                if (o->relocs[i].section == C17_SEC_TEXT) {
+                    o->relocs[i].offset = (uint64_t)(map[o->relocs[i].offset / 4U] * 4U);
+                }
+            }
+        }
+
+        free(insns); free(pinned); free(is_target);
+        free(deleted); free(jfix_at); free(map);
+        if (!changed) break;
+    }
+}
+
 /* ---------- Translation Unit Codegen ---------- */
 
-bool c17_codegen(
+bool c17_codegen_opt(
     const struct c17_tu *tu,
     struct c17_obj *obj_out,
     struct c17_buf *asm_out,
+    int opt_level,
     char *err_buf,
     size_t err_cap
 )
@@ -1242,6 +1948,7 @@ bool c17_codegen(
     }
     cg->obj = obj_out;
     cg->asm_out = asm_out;
+    cg->opt_level = opt_level;
     cg->err_buf = err_buf;
     cg->err_cap = err_cap;
 
@@ -1263,6 +1970,7 @@ bool c17_codegen(
         if (g->is_func || !g->is_defined) continue;
         size_t sz = g->type->size > 0U ? g->type->size : 1U;
         size_t al = g->type->align > 0U ? g->type->align : 1U;
+        if (g->explicit_align > al) al = g->explicit_align;
         uint8_t bind = g->is_static ? C17_BIND_LOCAL : C17_BIND_GLOBAL;
 
         if (g->has_init) {
@@ -1319,21 +2027,75 @@ bool c17_codegen(
                 emit_st_off(cg, 3U, R_S0, (uint32_t)(R_A0 + r), fn->va_area_off + r * 8);
             }
         }
-        /* Copy parameters into their local stack slots. */
+        /* Save hidden sret pointer (a0) for >16B struct/union returns. */
+        size_t slot = 0U;
+        if (fn->type != NULL && fn->type->base != NULL
+            && (fn->type->base->kind == TY_STRUCT || fn->type->base->kind == TY_UNION)
+            && fn->type->base->size > 16U) {
+            cg_st_u64_off_any(cg, R_S0, R_A0, (int64_t)fn->sret_off, R_T0);
+            slot = 1U;
+        }
+        /* Copy parameters into their local stack slots per RV64 LP64 psABI (without clobbering a0..a7). */
         for (size_t i = 0U; i < fn->param_count; ++i) {
             struct c17_var *pv = fn->params[i];
+            const struct c17_type *pty = pv->type;
             emit_add_imm(cg, R_T0, R_S0, (int64_t)pv->stack_off, R_T2);
-            if (i < 8U) {
-                if (pv->type->size == 1U) emit_st_off(cg, 0U, R_T0, (uint32_t)(R_A0 + i), 0);
-                else if (pv->type->size == 2U) emit_st_off(cg, 1U, R_T0, (uint32_t)(R_A0 + i), 0);
-                else if (pv->type->size == 4U) emit_st_off(cg, 2U, R_T0, (uint32_t)(R_A0 + i), 0);
-                else emit_st_off(cg, 3U, R_T0, (uint32_t)(R_A0 + i), 0);
+            if (pty->kind == TY_STRUCT || pty->kind == TY_UNION) {
+                size_t sz = pty->size;
+                if (sz == 0U) {
+                    continue;
+                }
+                if (sz <= 8U) {
+                    uint32_t src_reg = R_T1;
+                    if (slot < 8U) {
+                        src_reg = (uint32_t)(R_A0 + slot);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    cg_store_reg_to_bytes(cg, src_reg, R_T0, 0, sz, R_T3);
+                    ++slot;
+                } else if (sz <= 16U) {
+                    if (pty->align >= 16U && slot >= 8U && (slot & 1U) != 0U) {
+                        ++slot;
+                    }
+                    uint32_t r0 = R_T1;
+                    if (slot < 8U) {
+                        r0 = (uint32_t)(R_A0 + slot);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    emit_st_off(cg, 3U, R_T0, r0, 0);
+                    ++slot;
+                    uint32_t r1 = R_T1;
+                    if (slot < 8U) {
+                        r1 = (uint32_t)(R_A0 + slot);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    cg_store_reg_to_bytes(cg, r1, R_T0, 8, sz - 8U, R_T3);
+                    ++slot;
+                } else {
+                    /* >16B struct/union: caller passed pointer to copy in 1 slot. */
+                    if (slot < 8U) {
+                        emit_addi(cg, R_T3, (uint32_t)(R_A0 + slot), 0);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T3, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    cg_memcpy_t3_to_t0(cg, sz);
+                    ++slot;
+                }
             } else {
-                emit_ld_off(cg, R_T1, 3U, R_S0, (int32_t)((i - 8U) * 8U));
-                if (pv->type->size == 1U) emit_st_off(cg, 0U, R_T0, R_T1, 0);
-                else if (pv->type->size == 2U) emit_st_off(cg, 1U, R_T0, R_T1, 0);
-                else if (pv->type->size == 4U) emit_st_off(cg, 2U, R_T0, R_T1, 0);
-                else emit_st_off(cg, 3U, R_T0, R_T1, 0);
+                uint32_t src_reg = R_T1;
+                if (slot < 8U) {
+                    src_reg = (uint32_t)(R_A0 + slot);
+                } else {
+                    cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                }
+                if (pty->size == 1U) emit_st_off(cg, 0U, R_T0, src_reg, 0);
+                else if (pty->size == 2U) emit_st_off(cg, 1U, R_T0, src_reg, 0);
+                else if (pty->size == 4U) emit_st_off(cg, 2U, R_T0, src_reg, 0);
+                else emit_st_off(cg, 3U, R_T0, src_reg, 0);
+                ++slot;
             }
         }
 
@@ -1350,6 +2112,11 @@ bool c17_codegen(
         emit_addi(cg, R_SP, R_SP, init_frame);
         cg_emit_u32(cg, enc_i(0x67U, R_ZERO, 0U, R_RA, 0)); /* ret */
         cg_asm(cg, "  ret\n");
+    }
+
+    /* 3b. Basic-block RV64 peephole optimization pass (before jump backpatching). */
+    if (!cg->failed && cg->opt_level >= 1 && cg->asm_out == NULL) {
+        cg_peephole_optimize(cg);
     }
 
     /* 4. Patch all local jump targets in .text. */
@@ -1381,4 +2148,15 @@ bool c17_codegen(
         c17_obj_free(obj_out);
     }
     return ok;
+}
+
+bool c17_codegen(
+    const struct c17_tu *tu,
+    struct c17_obj *obj_out,
+    struct c17_buf *asm_out,
+    char *err_buf,
+    size_t err_cap
+)
+{
+    return c17_codegen_opt(tu, obj_out, asm_out, 1, err_buf, err_cap);
 }

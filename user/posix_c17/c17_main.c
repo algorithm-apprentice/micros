@@ -374,6 +374,7 @@ int c17_cmd_main(int argc, char **argv)
     bool mode_pie = false;
     bool mode_no_pie = false;
     bool mode_static = false;
+    int opt_level = 1;
     bool explicit_crt0 = false;
     bool use_rpath = false;
     bool link_libl = false;
@@ -508,7 +509,15 @@ int c17_cmd_main(int argc, char **argv)
             inputs[in_count++] = (struct c17_in_item){.kind = C17_IN_LIB, .arg = a + 2};
             continue;
         }
-        if (strncmp(a, "-O", 2) == 0 || strcmp(a, "-g") == 0 || strncmp(a, "-W", 2) == 0
+        if (strcmp(a, "-O0") == 0) {
+            opt_level = 0;
+            continue;
+        }
+        if (strncmp(a, "-O", 2) == 0) {
+            opt_level = 1;
+            continue;
+        }
+        if (strcmp(a, "-g") == 0 || strncmp(a, "-W", 2) == 0
             || strncmp(a, "-std=", 5) == 0
             || strcmp(a, "-fPIC") == 0 || strcmp(a, "-fpic") == 0
             || strcmp(a, "-fPIE") == 0 || strcmp(a, "-fpie") == 0
@@ -717,7 +726,9 @@ int c17_cmd_main(int argc, char **argv)
             break;
         }
         struct c17_buf asm_buf = {0};
-        bool ok = c17_codegen(tu, &objs[obj_count], mode_S ? &asm_buf : NULL, err, sizeof(err));
+        bool ok = c17_codegen_opt(
+            tu, &objs[obj_count], mode_S ? &asm_buf : NULL, opt_level, err, sizeof(err)
+        );
         c17_tu_free(tu);
         if (!ok) {
             c17_buf_free(&asm_buf);

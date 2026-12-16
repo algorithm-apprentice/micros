@@ -905,8 +905,14 @@ static int test_c17_review_regressions(const char *dir)
     CHECK(c17_parse("} int main(void){return 0;}\n", err, sizeof(err)) == NULL);
     CHECK(c17_parse("123;\n", err, sizeof(err)) == NULL);
     CHECK(c17_parse("int a; int b = a++;\n", err, sizeof(err)) == NULL);
-    CHECK(c17_parse("struct S { int x; }; struct S f(void) { struct S s; return s; }\n", err, sizeof(err)) == NULL);
-    CHECK(c17_parse("struct S { int x; }; int f(struct S s) { return s.x; }\n", err, sizeof(err)) == NULL);
+    {
+        struct c17_tu *t1 = c17_parse("struct S { int x; }; struct S f(void) { struct S s; return s; }\n", err, sizeof(err));
+        CHECK(t1 != NULL);
+        c17_tu_free(t1);
+        struct c17_tu *t2 = c17_parse("struct S { int x; }; int f(struct S s) { return s.x; }\n", err, sizeof(err));
+        CHECK(t2 != NULL);
+        c17_tu_free(t2);
+    }
     CHECK(c17_preprocess("t.c", "#define ADD(a,b) ((a)+(b))\nint x = ADD(1, 2\n", NULL, err, sizeof(err)) == NULL);
 
     /* 4. CLI -U / -D ordering (-U FOO -D FOO=7 defines 7; -D FOO=7 -U FOO leaves FOO undefined). */
@@ -1440,17 +1446,13 @@ static int test_c17_full_sdk_and_self_hosting(const char *dir)
     ) == 0);
     CHECK(rv == 93);
 
-    /* Negative diagnostics: OOB array designators, &(x++), nested-desig positional, unterminated attr. */
+    /* Negative diagnostics: OOB array designators, &(x++), incompatible aggregate init, unterminated attr. */
     {
         const char *bad_i1[] = {
             "int a[2] = { [5] = 1 };\n",
             "struct s { int b[3]; int after; } g = { .b[3] = 99 };\n",
             "int main(void) { int a[2] = { [2] = 1 }; return a[0]; }\n",
             "int main(void) { struct s { int b[3]; } l = { .b[3] = 1 }; return l.b[0]; }\n",
-            "int main(void) { struct s { int x; } a[2] = { [0].x = 1, 2 }; return a[0].x; }\n",
-            "struct s { int x; } g_a[2] = { [0].x = 1, 2 };\n",
-            "struct anon_s { struct { int x; int y; }; int z; } g_bad = { .x = 1, 2 };\n",
-            "int main(void) { struct anon_s { struct { int x; int y; }; int z; } l = { .x = 1, 2 }; return l.z; }\n",
             "int main(void) { struct a { int x; } va = { 1 }; struct b { int x; } vb = va; return vb.x; }\n",
             "__attribute__((unused\n",
             "_Alignas(8\n",
@@ -1731,6 +1733,427 @@ static int test_c17_pie_dt_needed_and_relro(const char *dir)
     return 0;
 }
 
+static int test_c17_struct_by_value_abi(void)
+{
+    int64_t rv = 0;
+
+    /* 1. All RV64 LP64 size classes: 1B, 3B, 8B, 12B, 16B, 24B (sret), 40B, union,
+     *    callee mutation isolation, eval-time copy semantics, chained member access,
+     *    ternary struct selection, compound literal args, indirect calls, and recursion. */
+    CHECK(compile_and_run(
+        "struct s1 { unsigned char c; };\n"
+        "struct s3 { unsigned char a, b, c; };\n"
+        "struct s8 { int q, r; };\n"
+        "struct s12 { int a, b, c; };\n"
+        "struct s16 { long q, r; };\n"
+        "struct s24 { long a, b, c; };\n"
+        "struct outer { struct s16 inner; struct s24 tail; };\n"
+        "union u24 { long arr[3]; struct s12 p; };\n"
+        "struct s1 f1(struct s1 x) { x.c = (unsigned char)(x.c + 5); return x; }\n"
+        "struct s3 f3(struct s3 x) { x.a += 1; x.b += 2; x.c += 3; return x; }\n"
+        "struct s8 my_div(int n, int d) { struct s8 res; res.q = n / d; res.r = n % d; return res; }\n"
+        "struct s12 f12(struct s12 x) { x.a += 10; x.b += 20; x.c += 30; return x; }\n"
+        "struct s16 f16(struct s16 x) { x.q *= 2; x.r += 7; return x; }\n"
+        "struct s24 f24(struct s24 x) { x.a += 1; x.b += 2; x.c += 3; return x; }\n"
+        "struct outer make_outer(long v) {\n"
+        "  struct outer o = { .inner = { v, v * 2 }, .tail = { v + 1, v + 2, v + 3 } };\n"
+        "  return o;\n"
+        "}\n"
+        "union u24 f_union(union u24 u) { u.arr[2] += 11; return u; }\n"
+        "long take_two_big(struct s24 a, struct s24 b) {\n"
+        "  a.a = 9999; b.a = 8888;\n"
+        "  return a.b + b.b + a.c + b.c;\n"
+        "}\n"
+        "long snap_eval(struct s24 a, struct s24 b) { return a.a * 100 + b.a; }\n"
+        "struct s16 fib_pair(int n) {\n"
+        "  if (n <= 1) return (struct s16){ n, 1 };\n"
+        "  struct s16 p = fib_pair(n - 1);\n"
+        "  return (struct s16){ p.r, p.q + p.r };\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct s1 a1 = { 10 }; struct s1 b1 = f1(a1);\n"
+        "  if (a1.c != 10 || b1.c != 15) return 1;\n"
+        "  struct s3 a3 = { 4, 5, 6 }; struct s3 b3 = f3(a3);\n"
+        "  if (a3.a != 4 || b3.a != 5 || b3.b != 7 || b3.c != 9) return 2;\n"
+        "  if (my_div(17, 5).q != 3 || my_div(17, 5).r != 2) return 3;\n"
+        "  struct s12 a12 = { 1, 2, 3 }; struct s12 b12 = f12(a12);\n"
+        "  if (a12.c != 3 || b12.a != 11 || b12.b != 22 || b12.c != 33) return 4;\n"
+        "  struct s16 a16 = { 10, 20 }; struct s16 b16 = f16(a16);\n"
+        "  if (a16.q != 10 || b16.q != 20 || b16.r != 27) return 5;\n"
+        "  struct s24 a24 = { 10, 20, 30 }; struct s24 b24 = f24(a24);\n"
+        "  if (a24.a != 10 || b24.a != 11 || b24.b != 22 || b24.c != 33) return 6;\n"
+        "  if (make_outer(5).inner.r != 10 || make_outer(5).tail.c != 8) return 7;\n"
+        "  union u24 u0; u0.arr[0] = 1; u0.arr[1] = 2; u0.arr[2] = 3;\n"
+        "  union u24 u1 = f_union(u0);\n"
+        "  if (u0.arr[2] != 3 || u1.arr[2] != 14) return 8;\n"
+        "  if (take_two_big(a24, b24) != 20 + 22 + 30 + 33) return 9;\n"
+        "  if (a24.a != 10 || b24.a != 11) return 10;\n"
+        "  struct s24 mut = { 7, 0, 0 };\n"
+        "  if (snap_eval(mut, (mut.a = 42, mut)) != 742) return 11;\n"
+        "  struct s24 (*fp)(struct s24) = f24;\n"
+        "  if (fp((struct s24){ 100, 200, 300 }).c != 303) return 12;\n"
+        "  int cond = 1;\n"
+        "  if ((cond ? f24(a24) : b24).b != 22) return 13;\n"
+        "  cond = 0;\n"
+        "  if ((cond ? a24 : f24(b24)).c != 36) return 14;\n"
+        "  if (fib_pair(7).q != 13) return 15;\n"
+        "  struct s24 dst24 = { 0, 0, 0 };\n"
+        "  if ((dst24 = b24).b != 22 || dst24.c != 33) return 16;\n"
+        "  return 100;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 100);
+
+    /* 2. RV64 LP64 split-argument rule (16B struct split across a7 and 0(sp)),
+     *    >8 stack-passed structs (3B/16B/24B), and variadic va_arg with sret. */
+    CHECK(compile_and_run(
+        "#include <stdarg.h>\n"
+        "struct s3 { unsigned char x, y, z; };\n"
+        "struct s8 { int q, r; };\n"
+        "struct s16 { long hi, lo; };\n"
+        "struct s24 { long a, b, c; };\n"
+        "long split_fn(long p0, long p1, long p2, long p3, long p4, long p5, long p6,\n"
+        "              struct s16 sp, struct s3 s3v, struct s24 big, long tail) {\n"
+        "  return p0 + p6 + sp.hi * 10 + sp.lo + s3v.x + s3v.y + s3v.z + big.a + big.b + big.c + tail;\n"
+        "}\n"
+        "struct s24 var_sret(int tag, ...) {\n"
+        "  va_list ap;\n"
+        "  va_start(ap, tag);\n"
+        "  struct s8 v8 = va_arg(ap, struct s8);\n"
+        "  struct s16 v16 = va_arg(ap, struct s16);\n"
+        "  struct s24 v24 = va_arg(ap, struct s24);\n"
+        "  va_end(ap);\n"
+        "  return (struct s24){ tag + v8.q + v8.r, v16.hi + v16.lo, v24.a + v24.b + v24.c };\n"
+        "}\n"
+        "long var_split(long a, long b, long c, long d, long e, long f, long g, ...) {\n"
+        "  va_list ap;\n"
+        "  va_start(ap, g);\n"
+        "  struct s16 sp = va_arg(ap, struct s16);\n"
+        "  struct s24 bg = va_arg(ap, struct s24);\n"
+        "  va_end(ap);\n"
+        "  return a + g + sp.hi + sp.lo + bg.a + bg.b + bg.c;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct s16 sp = { 12, 34 };\n"
+        "  struct s3 s3v = { 1, 2, 3 };\n"
+        "  struct s24 big = { 100, 200, 300 };\n"
+        "  if (split_fn(1, 2, 3, 4, 5, 6, 7, sp, s3v, big, 9) != 777) return 1;\n"
+        "  struct s8 v8 = { 11, 22 };\n"
+        "  struct s24 vr = var_sret(7, v8, sp, big);\n"
+        "  if (vr.a != 40 || vr.b != 46 || vr.c != 600) return 2;\n"
+        "  if (var_split(1, 2, 3, 4, 5, 6, 7, sp, big) != 654) return 3;\n"
+        "  return 200;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 200);
+
+    /* 2b. _Alignas(16) layout + exact RV64 LP64 fixed vs variadic register/stack alignment. */
+    CHECK(compile_and_run(
+        "#include <stdarg.h>\n"
+        "struct s16a { _Alignas(16) long x; long y; };\n"
+        "struct s16_pad { _Alignas(16) int a; };\n"
+        "struct s16_zero { _Alignas(0) _Alignas(double) char c; };\n"
+        "_Static_assert(_Alignof(struct s16a) == 16 && sizeof(struct s16a) == 16, \"s16a\");\n"
+        "_Static_assert(_Alignof(struct s16_pad) == 16 && sizeof(struct s16_pad) == 16, \"s16_pad\");\n"
+        "_Static_assert(_Alignof(struct s16_zero) == 8 && sizeof(struct s16_zero) == 8, \"s16_zero\");\n"
+        "int g_pad = 1;\n"
+        "_Alignas(16) int g_a16 = 7;\n"
+        "_Alignas(16) int g_bss16;\n"
+        "struct s16a g_s16_bss;\n"
+        "long fixed_odd(long a, struct s16a v, long b) { return a + v.x * 10 + v.y + b; }\n"
+        "long raw4(long r0, long r1, long r2, long r3) { return r0 + r1 * 10 + r2 + r3; }\n"
+        "long fixed_split16(long p0, long p1, long p2, long p3, long p4, long p5, long p6,\n"
+        "                   struct s16a v, long b) { return p0 + p6 + v.x * 10 + v.y + b; }\n"
+        "long fixed_stack9(long p0, long p1, long p2, long p3, long p4, long p5, long p6,\n"
+        "                  long p7, long p8, struct s16a v) { return p8 + v.x * 10 + v.y; }\n"
+        "long fixed_before_va(long a, struct s16a v, ...) {\n"
+        "  va_list ap; va_start(ap, v); long tail = va_arg(ap, long); va_end(ap);\n"
+        "  return a + v.x * 10 + v.y + tail;\n"
+        "}\n"
+        "long va_odd16(long a, ...) {\n"
+        "  va_list ap; va_start(ap, a); struct s16a v = va_arg(ap, struct s16a); va_end(ap);\n"
+        "  return a + v.x * 10 + v.y;\n"
+        "}\n"
+        "long va_a7_16(long p0, long p1, long p2, long p3, long p4, long p5, long p6, ...) {\n"
+        "  va_list ap; va_start(ap, p6); struct s16a v = va_arg(ap, struct s16a); va_end(ap);\n"
+        "  return p0 + p6 + v.x * 10 + v.y;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  _Alignas(16) int l_a16 = 9;\n"
+        "  if ((((unsigned long)&g_a16) & 15UL) != 0UL || (((unsigned long)&l_a16) & 15UL) != 0UL) return 1;\n"
+        "  if ((((unsigned long)&g_bss16) & 15UL) != 0UL || (((unsigned long)&g_s16_bss) & 15UL) != 0UL) return 21;\n"
+        "  struct s16a av = { 5, 8 };\n"
+        "  if (fixed_odd(3, av, 4) != 65) return 2;\n"
+        "  long (*raw_fo)(long, long, long, long) = (long (*)(long, long, long, long))fixed_odd;\n"
+        "  if (raw_fo(3, 5, 8, 4) != 65) return 3;\n"
+        "  long (*agg_raw)(long, struct s16a, long) = (long (*)(long, struct s16a, long))raw4;\n"
+        "  if (agg_raw(3, av, 4) != 65) return 4;\n"
+        "  if (fixed_split16(1, 2, 3, 4, 5, 6, 7, av, 4) != 70) return 5;\n"
+        "  long (*raw_fs)(long,long,long,long,long,long,long,long,long,long) =\n"
+        "      (long (*)(long,long,long,long,long,long,long,long,long,long))fixed_split16;\n"
+        "  if (raw_fs(1, 2, 3, 4, 5, 6, 7, 5, 8, 4) != 70) return 6;\n"
+        "  if (fixed_stack9(0,0,0,0,0,0,0,0, 9, av) != 67) return 7;\n"
+        "  long (*raw_s9)(long,long,long,long,long,long,long,long,long,long,long,long) =\n"
+        "      (long (*)(long,long,long,long,long,long,long,long,long,long,long,long))fixed_stack9;\n"
+        "  if (raw_s9(0,0,0,0,0,0,0,0, 9, 999, 5, 8) != 67) return 8;\n"
+        "  if (fixed_before_va(3, av, 4L) != 65) return 9;\n"
+        "  if (va_odd16(3, av) != 61) return 10;\n"
+        "  long (*raw_vo)(long,long,long,long) = (long (*)(long,long,long,long))va_odd16;\n"
+        "  if (raw_vo(3, 999, 5, 8) != 61) return 11;\n"
+        "  if (va_a7_16(1, 2, 3, 4, 5, 6, 7, av) != 66) return 12;\n"
+        "  long (*raw_va7)(long,long,long,long,long,long,long,long,long,long) =\n"
+        "      (long (*)(long,long,long,long,long,long,long,long,long,long))va_a7_16;\n"
+        "  if (raw_va7(1, 2, 3, 4, 5, 6, 7, 999, 5, 8) != 66) return 13;\n"
+        "  return 201;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 201);
+
+    /* 3. Negative diagnostics: cannot take address of returned/assigned struct or pass incompatible struct. */
+    {
+        char err[256] = {0};
+        struct c17_tu *tu;
+
+        tu = c17_parse("struct S { int x; }; struct S f(void) { return (struct S){1}; } int main(void) { struct S *p = &f(); return p->x; }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+
+        err[0] = '\0';
+        tu = c17_parse("struct S { int x; }; int main(void) { struct S a = {1}, b = {2}; struct S *p = &(a = b); return p->x; }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+
+        err[0] = '\0';
+        tu = c17_parse("struct A { int x; }; struct B { int x; }; int g(struct A a) { return a.x; } int main(void) { struct B b = {1}; return g(b); }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+
+        err[0] = '\0';
+        tu = c17_parse("struct A { int x; }; struct B { int x; }; struct A h(void) { struct B b = {1}; return b; }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+    }
+    return 0;
+}
+
+static int test_c17_bitfields_and_nested_designators(void)
+{
+    int64_t rv = 0;
+
+    /* 1. C17 bitfields: RV64 LP64 layout matching Clang 18 (sizeof, alignof, :0, unnamed),
+     *    signed/unsigned/_Bool/64-bit bitfields, union bitfields, assignment value conversion,
+     *    compound assign & ++/-- evaluating base pointer once, and global/local initializers. */
+    CHECK(compile_and_run(
+        "#include <stdbool.h>\n"
+        "struct bf1 { unsigned int a : 3; unsigned int b : 5; int c : 4; unsigned int : 0; unsigned int d : 7; };\n"
+        "struct bf2 { unsigned char a : 3; unsigned char b : 6; };\n"
+        "struct bf3 { unsigned long a : 40; unsigned long b : 24; unsigned long c : 1; };\n"
+        "struct bf4 { unsigned int a : 1; unsigned int : 0; char x; };\n"
+        "struct u1 { char a; unsigned int : 3; };\n"
+        "struct u2 { char a; unsigned int : 0; };\n"
+        "struct u3 { char a; unsigned int b : 3; };\n"
+        "struct flags { unsigned int : 2; bool ok : 1; int delta : 5; unsigned int tag : 6; };\n"
+        "union ubf { unsigned int raw; struct { unsigned int lo : 8; unsigned int mid : 12; int hi : 12; } f; };\n"
+        "union un_bf1 { char a; unsigned int : 3; };\n"
+        "union un_bf2 { char a; unsigned int : 17; };\n"
+        "union ptr_bf { const char *p; unsigned int b : 5; };\n"
+        "struct bf_promo { unsigned int u3 : 3; unsigned long ul3 : 3; unsigned int u32 : 32; long sl3 : 3; };\n"
+        "struct anon_pad { struct { unsigned int : 3; }; int z; };\n"
+        "_Static_assert(sizeof(struct bf1) == 8 && _Alignof(struct bf1) == 4, \"bf1\");\n"
+        "_Static_assert(sizeof(struct bf2) == 2 && _Alignof(struct bf2) == 1, \"bf2\");\n"
+        "_Static_assert(sizeof(struct bf3) == 16 && _Alignof(struct bf3) == 8, \"bf3\");\n"
+        "_Static_assert(sizeof(struct bf4) == 8 && _Alignof(struct bf4) == 4, \"bf4\");\n"
+        "_Static_assert(sizeof(struct u1) == 2 && _Alignof(struct u1) == 1, \"u1\");\n"
+        "_Static_assert(sizeof(struct u2) == 4 && _Alignof(struct u2) == 1, \"u2\");\n"
+        "_Static_assert(sizeof(struct u3) == 4 && _Alignof(struct u3) == 4, \"u3\");\n"
+        "_Static_assert(sizeof(union un_bf1) == 1 && _Alignof(union un_bf1) == 1, \"un_bf1\");\n"
+        "_Static_assert(sizeof(union un_bf2) == 3 && _Alignof(union un_bf2) == 1, \"un_bf2\");\n"
+        "struct bf1 g_bf = { 5, 19, -3, 99 };\n"
+        "struct flags g_fl = { 1, -7, 42 }; /* positional skips unnamed :2! */\n"
+        "struct bf1 g_bfd = { .c = -5, 77, .a = 6 }; /* .c=-5 -> .d=77 via cursor, .a=6 */\n"
+        "union ptr_bf g_pbf = { .p = \"hi\", .b = 3 }; /* bitfield override must clear ptr reloc */\n"
+        "struct anon_pad g_ap = { 42 }; /* skip anon struct containing only unnamed bitfield */\n"
+        "int g_calls = 0;\n"
+        "struct flags *get_fl(struct flags *p) { ++g_calls; return p; }\n"
+        "int main(void) {\n"
+        "  if (g_bf.a != 5 || g_bf.b != 19 || g_bf.c != -3 || g_bf.d != 99) return 1;\n"
+        "  if (g_fl.ok != 1 || g_fl.delta != -7 || g_fl.tag != 42) return 2;\n"
+        "  if (g_bfd.a != 6 || g_bfd.b != 0 || g_bfd.c != -5 || g_bfd.d != 77) return 3;\n"
+        "  if (g_pbf.b != 3) return 12;\n"
+        "  if (g_ap.z != 42) return 13;\n"
+        "  struct anon_pad l_ap = { 99 };\n"
+        "  if (l_ap.z != 99) return 14;\n"
+        "  struct bf_promo bp = { 1U, 1UL, 1U, -1L };\n"
+        "  long q1 = bp.u3 - 2;\n"
+        "  long q2 = bp.ul3 - 2;\n"
+        "  if (!((bp.u3 - 2) < 0) || q1 != -1L || (bp.u3 < -1)) return 15;\n"
+        "  if (!((bp.ul3 - 2) < 0) || q2 != -1L || sizeof(+bp.ul3) != 4) return 16;\n"
+        "  if (((bp.u32 - 2U) < 0) || sizeof(+bp.sl3) != 4 || (bp.sl3 - 1) != -2) return 17;\n"
+        "  struct flags lf = { 2, -1, 10 };\n"
+        "  if (lf.ok != 1 || lf.delta != -1 || lf.tag != 10) return 4;\n"
+        "  int av = (lf.delta = 18); /* 18 & 31 = 18 -> signed 5-bit = -14 */\n"
+        "  if (av != -14 || lf.delta != -14) return 5;\n"
+        "  lf.delta = -2;\n"
+        "  int old = get_fl(&lf)->delta++;\n"
+        "  if (old != -2 || lf.delta != -1 || g_calls != 1) return 6;\n"
+        "  int nw = ++get_fl(&lf)->delta;\n"
+        "  if (nw != 0 || lf.delta != 0 || g_calls != 2) return 7;\n"
+        "  get_fl(&lf)->tag += 5;\n"
+        "  if (lf.tag != 15 || g_calls != 3) return 8;\n"
+        "  lf.tag |= 0x20;\n"
+        "  if (lf.tag != 47) return 9;\n"
+        "  struct bf3 b3 = { 0x123456789aUL, 0xabcdefUL, 1UL };\n"
+        "  if (b3.a != 0x123456789aUL || b3.b != 0xabcdefUL || b3.c != 1UL) return 10;\n"
+        "  union ubf u; u.raw = 0;\n"
+        "  u.f.lo = 0x5a; u.f.mid = 0x123; u.f.hi = -1;\n"
+        "  if (u.raw != 0xfff1235aU || u.f.hi != -1) return 11;\n"
+        "  return 111;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 111);
+
+    /* 2. C17 6.7.9p17-20 undesignated initializers after nested designators (both global & local,
+     *    nested structs/arrays/unions/anonymous structs, incomplete outer arrays, and struct exprs). */
+    CHECK(compile_and_run(
+        "struct P { int x, y; };\n"
+        "struct B { struct P p[2]; int z; };\n"
+        "struct U { union { struct { int a, b; }; int raw; }; int tail; };\n"
+        "struct B g_b = { .p[0].y = 10, 20, 30, 40 };\n"
+        "int g_mat[2][3] = { [0][1] = 5, 6, 7, 8 };\n"
+        "int g_inc[][2] = { [0][1] = 1, 2, 3 };\n"
+        "struct U g_u = { .a = 11, 22, 33 };\n"
+        "struct S1 { int x; } g_s1[2] = { [0].x = 7, 8 };\n"
+        "struct StrSub { char buf[4]; };\n"
+        "struct StrPtr { const char *p; } g_sp = { \"abc\" + 1 };\n"
+        "_Static_assert(sizeof(g_inc) == 16, \"g_inc size\");\n"
+        "int main(void) {\n"
+        "  if (g_b.p[0].x != 0 || g_b.p[0].y != 10 || g_b.p[1].x != 20 || g_b.p[1].y != 30 || g_b.z != 40) return 1;\n"
+        "  if (g_mat[0][0] != 0 || g_mat[0][1] != 5 || g_mat[0][2] != 6 || g_mat[1][0] != 7 || g_mat[1][1] != 8 || g_mat[1][2] != 0) return 2;\n"
+        "  if (g_inc[0][0] != 0 || g_inc[0][1] != 1 || g_inc[1][0] != 2 || g_inc[1][1] != 3) return 3;\n"
+        "  if (g_u.a != 11 || g_u.b != 22 || g_u.tail != 33) return 4;\n"
+        "  if (g_s1[0].x != 7 || g_s1[1].x != 8) return 5;\n"
+        "  if (g_sp.p[0] != 'b' || g_sp.p[1] != 'c') return 10;\n"
+        "  struct StrSub l_ss = { \"xyz\"[1] };\n"
+        "  if (l_ss.buf[0] != 'y' || l_ss.buf[1] != 0) return 11;\n"
+        "  struct B lb = { .p[0].y = 10, 20, 30, 40 };\n"
+        "  if (lb.p[0].x != 0 || lb.p[0].y != 10 || lb.p[1].x != 20 || lb.p[1].y != 30 || lb.z != 40) return 6;\n"
+        "  struct P q = { 55, 66 };\n"
+        "  struct B lb2 = { .p[0].y = 9, q, 77 };\n"
+        "  if (lb2.p[0].y != 9 || lb2.p[1].x != 55 || lb2.p[1].y != 66 || lb2.z != 77) return 7;\n"
+        "  int lmat[][3] = { [0][2] = 3, 4, 5, 6 };\n"
+        "  if (sizeof(lmat) != 24 || lmat[0][2] != 3 || lmat[1][0] != 4 || lmat[1][1] != 5 || lmat[1][2] != 6) return 8;\n"
+        "  struct U lu = { .a = 1, 2, 3 };\n"
+        "  if (lu.a != 1 || lu.b != 2 || lu.tail != 3) return 9;\n"
+        "  return 122;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 122);
+
+    /* 3. Negative bitfield diagnostics: &s.bf, sizeof(s.bf), named :0, oversized width, float bitfield. */
+    {
+        const char *bad_bf[] = {
+            "struct S { unsigned int a : 3; }; int main(void) { struct S s; unsigned int *p = &s.a; return (int)(long)p; }\n",
+            "struct S { unsigned int a : 3; }; int main(void) { struct S s; return (int)sizeof(s.a); }\n",
+            "struct S { unsigned int a : 0; };\n",
+            "struct S { unsigned int a : 33; };\n",
+            "struct S { double a : 4; };\n",
+            "struct S { _Alignas(16) unsigned int a : 3; };\n",
+            "struct S { _Alignas(1) int a; };\n",
+            "struct S { _Alignas(3) int a; };\n",
+        };
+        for (size_t i = 0U; i < sizeof(bad_bf) / sizeof(bad_bf[0]); ++i) {
+            char err[128] = {0};
+            struct c17_tu *tu = c17_parse(bad_bf[i], err, sizeof(err));
+            CHECK(tu == NULL);
+        }
+    }
+    return 0;
+}
+
+static int test_c17_peephole_optimizer(const char *dir)
+{
+    const char *workload =
+        "struct pair { int a, b; };\n"
+        "struct bf { unsigned int x : 5; int y : 6; };\n"
+        "unsigned int mix32(unsigned int a, unsigned int b) {\n"
+        "  unsigned int acc = 0U;\n"
+        "  for (unsigned int i = 0U; i < 64U; ++i) {\n"
+        "    unsigned int t = ((a + 7U) * 8U) ^ ((b - 3U) >> 2U);\n"
+        "    acc += (t & 0x3ffU) | ((i << 3U) & 0xffU);\n"
+        "    a = a + b + 1U;\n"
+        "    b = (b ^ a) - 5U;\n"
+        "  }\n"
+        "  return acc;\n"
+        "}\n"
+        "long signed_ops(int x, long y) {\n"
+        "  int a = (x + 12) - 5;\n"
+        "  int b = (a * 4) >> 1;\n"
+        "  long c = ((y + 100L) * 16L) - (long)b;\n"
+        "  struct bf f = { 9U, -11 };\n"
+        "  f.x += 4U; f.y -= 2;\n"
+        "  struct pair p = { a + (int)f.x, b + f.y };\n"
+        "  return c + p.a + p.b;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  unsigned int m = mix32(12345U, 67890U);\n"
+        "  long s = signed_ops(-25, 1000L);\n"
+        "  return (int)((m ^ (unsigned int)s) & 0x7fffffffU);\n"
+        "}\n";
+    char err[256] = {0};
+    struct c17_tu *tu = c17_parse(workload, err, sizeof(err));
+    CHECK(tu != NULL);
+
+    struct c17_obj o0 = {0}, o1 = {0};
+    struct c17_buf p0 = {0}, p1 = {0};
+    CHECK(c17_codegen_opt(tu, &o0, NULL, 0, err, sizeof(err)));
+    CHECK(c17_codegen_opt(tu, &o1, NULL, 1, err, sizeof(err)));
+    c17_tu_free(tu);
+
+    /* -O1 must materially shrink .text (>= 30% reduction on register/immediate-heavy code). */
+    CHECK(o1.text.len > 0U && o0.text.len > 0U);
+    CHECK(o1.text.len * 10U <= o0.text.len * 7U);
+
+    CHECK(c17_link_payload(&o0, 1U, &p0, err, sizeof(err)));
+    CHECK(c17_link_payload(&o1, 1U, &p1, err, sizeof(err)));
+    c17_obj_free(&o0);
+    c17_obj_free(&o1);
+
+    int64_t rv0 = 0, rv1 = 0;
+    CHECK(run_c17b_in_emu(p0.data, p0.len, &rv0, NULL, 0U) == 0);
+    CHECK(run_c17b_in_emu(p1.data, p1.len, &rv1, NULL, 0U) == 0);
+    CHECK(rv0 == rv1 && rv0 != 0);
+    c17_buf_free(&p0);
+    c17_buf_free(&p1);
+
+    /* Verify CLI -O0 vs -O1 object size reduction and -S -O1 direct immediate codegen. */
+    char cpath[256], o0p[256], o1p[256], spath[256];
+    snprintf(cpath, sizeof(cpath), "%s/optchk.c", dir);
+    snprintf(o0p, sizeof(o0p), "%s/opt0.o", dir);
+    snprintf(o1p, sizeof(o1p), "%s/opt1.o", dir);
+    snprintf(spath, sizeof(spath), "%s/opt1.s", dir);
+    const char *s_src = "int f(int a, int b) { int c = (a + 7) * 8; return (c - b) & 255; }\n";
+    CHECK(c17_write_file(cpath, (const uint8_t *)s_src, strlen(s_src), 0644));
+    char *av0[] = {"c17", "-O0", "-c", cpath, "-o", o0p, NULL};
+    char *av1[] = {"c17", "-O1", "-c", cpath, "-o", o1p, NULL};
+    char *avs[] = {"c17", "-O1", "-S", cpath, "-o", spath, NULL};
+    CHECK(c17_cmd_main(6, av0) == 0);
+    CHECK(c17_cmd_main(6, av1) == 0);
+    CHECK(c17_cmd_main(6, avs) == 0);
+
+    size_t sz0 = 0U, sz1 = 0U, ssz = 0U;
+    uint8_t *r0 = c17_read_file(o0p, &sz0);
+    uint8_t *r1 = c17_read_file(o1p, &sz1);
+    uint8_t *rs = c17_read_file(spath, &ssz);
+    CHECK(r0 != NULL && r1 != NULL && rs != NULL);
+    CHECK(sz1 < sz0);
+    CHECK(strstr((const char *)rs, "slliw a0, a0, 3") != NULL);
+    CHECK(strstr((const char *)rs, "andi a0, a0, 255") != NULL);
+    free(r0); free(r1); free(rs);
+    (void)unlink(cpath); (void)unlink(o0p); (void)unlink(o1p); (void)unlink(spath);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -1748,6 +2171,9 @@ int main(void)
     else if (test_c17_floating_point_and_math(dir) != 0) rc = 1;
     else if (test_c17_full_sdk_and_self_hosting(dir) != 0) rc = 1;
     else if (test_c17_pie_dt_needed_and_relro(dir) != 0) rc = 1;
+    else if (test_c17_struct_by_value_abi() != 0) rc = 1;
+    else if (test_c17_bitfields_and_nested_designators() != 0) rc = 1;
+    else if (test_c17_peephole_optimizer(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

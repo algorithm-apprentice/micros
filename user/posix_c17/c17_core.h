@@ -107,6 +107,9 @@ struct c17_member {
     char *name;
     struct c17_type *type;
     size_t offset;
+    bool is_bitfield;
+    uint8_t bit_offset;
+    uint8_t bit_width;
     struct c17_member *next;
 };
 
@@ -201,6 +204,7 @@ struct c17_var {
     bool is_defined;
     bool is_func;
     int stack_off;          /* negative offset from s0 for locals */
+    size_t explicit_align;  /* _Alignas(...) override, 0 if none */
     uint8_t *init_data;     /* for globals/statics */
     size_t init_size;
     bool has_init;
@@ -242,6 +246,7 @@ struct c17_node {
     struct c17_node *default_case;
     int case_label_id;
     bool is_lvalue;
+    struct c17_var *ret_var; /* anonymous local temp for struct/union-returning ND_CALL */
     struct c17_node *arena_next;
 };
 
@@ -255,6 +260,8 @@ struct c17_func {
     struct c17_var *locals;
     int stack_size;
     int va_area_off; /* offset from s0 where a0..a7 are saved for variadic funcs */
+    size_t va_start_slots; /* number of fixed 8-byte arg slots (incl. sret & 2-slot structs) */
+    int sret_off; /* offset from s0 holding hidden return pointer for >16B struct/union returns */
     struct c17_node *body;
     struct c17_func *next;
 };
@@ -314,6 +321,15 @@ bool c17_codegen(
     const struct c17_tu *tu,
     struct c17_obj *obj_out,
     struct c17_buf *asm_out, /* optional: non-NULL to emit RV64 assembly text */
+    char *err_buf,
+    size_t err_cap
+);
+
+bool c17_codegen_opt(
+    const struct c17_tu *tu,
+    struct c17_obj *obj_out,
+    struct c17_buf *asm_out, /* optional: non-NULL to emit RV64 assembly text */
+    int opt_level,           /* 0 = unoptimized (-O0), >=1 = direct-operand + peephole (-O1+) */
     char *err_buf,
     size_t err_cap
 );

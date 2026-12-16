@@ -271,3 +271,4 @@ to make the project appear more consistent than it was.
 | [0253](0253-bkl-free-grant-and-ipc-fast-path-concurrency.md) | BKL-free kernel `GRANT` and fast-path `IPC` SMP concurrency (`MICROS_LOCK_DOMAIN_IPC`, `bkl_bypass_grants`/`bkl_bypass_ipc`) | Accepted |
 | [0254](0254-live-rs-core-service-reincarnation.md) | Live `RS` reincarnation of core static services (`NET`, `SCHED`) with `DS` endpoint rotation and transparent `VFS` reconnect | Accepted |
 | [0255](0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md) | Symmetric per-netns networking (L2 virtual bridges, IPv6 L3 forwarding, per-netns stateful firewall) and runtime POSIX `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` | Accepted |
+| [0256](0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md) | `/bin/c17` RISC-V LP64 struct-by-value ABI, bitfields, nested designator continuation, and RV64 peephole optimization | Accepted |
