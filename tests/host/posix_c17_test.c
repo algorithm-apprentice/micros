@@ -2154,6 +2154,157 @@ static int test_c17_peephole_optimizer(const char *dir)
     return 0;
 }
 
+static int test_c17_dwarf_debug_line(const char *dir)
+{
+    char hpath[256], apath[256], bpath[256], aobj[256], bobj[256], epath[256], npath[256];
+    snprintf(hpath, sizeof(hpath), "%s/dbg_h.h", dir);
+    snprintf(apath, sizeof(apath), "%s/dbg_a.c", dir);
+    snprintf(bpath, sizeof(bpath), "%s/dbg_b.c", dir);
+    snprintf(aobj, sizeof(aobj), "%s/dbg_a.o", dir);
+    snprintf(bobj, sizeof(bobj), "%s/dbg_b.o", dir);
+    snprintf(epath, sizeof(epath), "%s/dbg_pie", dir);
+    snprintf(npath, sizeof(npath), "%s/nodbg_pie", dir);
+
+    const char *h_src =
+        "static int inc_in_hdr(int v) {\n"
+        "  int t = v + 1;\n"
+        "  return t;\n"
+        "}\n";
+    const char *a_src =
+        "#include \"dbg_h.h\"\n"
+        "static int local_mul(int x) {\n"
+        "  int y = inc_in_hdr(x);\n"
+        "  return y * 3;\n"
+        "}\n"
+        "int compute(int n) {\n"
+        "  int r = local_mul(n);\n"
+        "  return r + 2;\n"
+        "}\n";
+    const char *b_src =
+        "extern int compute(int n);\n"
+        "#line 500 \"gen_main.c\"\n"
+        "int main(void) {\n"
+        "  int a = compute(4);\n"
+        "  return a - 17;\n"
+        "}\n";
+
+    CHECK(c17_write_file(hpath, (const uint8_t *)h_src, strlen(h_src), 0644));
+    CHECK(c17_write_file(apath, (const uint8_t *)a_src, strlen(a_src), 0644));
+    CHECK(c17_write_file(bpath, (const uint8_t *)b_src, strlen(b_src), 0644));
+
+    /* Compile separately with -g -O1 (exercising C17O debug serialization + peephole remap). */
+    char *av_a[] = {"c17", "-g", "-O1", "-c", apath, "-o", aobj, NULL};
+    char *av_b[] = {"c17", "-g", "-O1", "-c", bpath, "-o", bobj, NULL};
+    char *av_l[] = {"c17", aobj, bobj, "-o", epath, NULL};
+    char *av_n[] = {"c17", "-g0", apath, bpath, "-o", npath, NULL};
+    CHECK(c17_cmd_main(7, av_a) == 0);
+    CHECK(c17_cmd_main(7, av_b) == 0);
+    CHECK(c17_cmd_main(5, av_l) == 0);
+    CHECK(c17_cmd_main(6, av_n) == 0);
+
+    /* Inspect C17O debug flag and deserialization round-trip. */
+    size_t osz = 0U;
+    uint8_t *oraw = c17_read_file(aobj, &osz);
+    CHECK(oraw != NULL && osz >= 40U);
+    CHECK(c17_read_u32(oraw + 36U) == C17_OBJ_FLAG_DEBUG_LINE);
+    struct c17_obj dobj = {0};
+    char err[256] = {0};
+    CHECK(c17_obj_deserialize(oraw, osz, &dobj, err, sizeof(err)));
+    CHECK(dobj.debug_file_count >= 2U); /* dbg_a.c and dbg_h.h */
+    CHECK(dobj.line_count >= 6U);
+    c17_obj_free(&dobj);
+
+    /* Negative: unknown C17O flag rejected; truncated debug tail rejected. */
+    oraw[36] = 0x02U;
+    CHECK(!c17_obj_deserialize(oraw, osz, &dobj, err, sizeof(err)));
+    oraw[36] = 0x01U;
+    CHECK(!c17_obj_deserialize(oraw, osz - 4U, &dobj, err, sizeof(err)));
+    free(oraw);
+
+    /* Inspect linked ELF64 PIE: must have 11 sections including .symtab (with static local_mul)
+     * and valid DWARF v4 .debug_line containing dbg_a.c, dbg_h.h, and gen_main.c! */
+    size_t esz = 0U;
+    uint8_t *eraw = c17_read_file(epath, &esz);
+    CHECK(eraw != NULL && esz > 64U);
+    uint64_t shoff = c17_read_u64(eraw + 40U);
+    uint16_t shnum = c17_read_u16(eraw + 60U);
+    uint16_t shstrndx = c17_read_u16(eraw + 62U);
+    CHECK(shoff > 0U && shnum == 11U && shstrndx == 10U);
+    CHECK(shoff + (uint64_t)shnum * 64U <= esz);
+
+    uint64_t shstr_off = c17_read_u64(eraw + shoff + (uint64_t)shstrndx * 64U + 24U);
+    uint64_t shstr_sz = c17_read_u64(eraw + shoff + (uint64_t)shstrndx * 64U + 32U);
+    CHECK(shstr_off + shstr_sz <= esz);
+
+    bool found_dbg = false, found_symtab = false, found_local_mul = false, found_main = false;
+    uint64_t dbg_off = 0U, dbg_sz = 0U;
+    uint64_t sym_off = 0U, sym_sz = 0U, str_off = 0U, str_sz = 0U;
+    uint32_t sym_info = 0U;
+
+    for (uint16_t i = 0U; i < shnum; ++i) {
+        const uint8_t *sh = eraw + shoff + (uint64_t)i * 64U;
+        uint32_t noff = c17_read_u32(sh);
+        CHECK(noff < shstr_sz);
+        const char *sname = (const char *)(eraw + shstr_off + noff);
+        if (strcmp(sname, ".debug_line") == 0) {
+            found_dbg = true;
+            dbg_off = c17_read_u64(sh + 24U);
+            dbg_sz = c17_read_u64(sh + 32U);
+        } else if (strcmp(sname, ".symtab") == 0) {
+            found_symtab = true;
+            sym_off = c17_read_u64(sh + 24U);
+            sym_sz = c17_read_u64(sh + 32U);
+            sym_info = c17_read_u32(sh + 44U);
+        } else if (strcmp(sname, ".strtab") == 0) {
+            str_off = c17_read_u64(sh + 24U);
+            str_sz = c17_read_u64(sh + 32U);
+        }
+    }
+    CHECK(found_dbg && found_symtab && dbg_sz >= 32U && dbg_off + dbg_sz <= esz);
+    CHECK(sym_info >= 2U); /* at least NULL + static local_mul / inc_in_hdr before globals */
+
+    for (uint64_t so = 0U; so + 24U <= sym_sz; so += 24U) {
+        uint32_t noff = c17_read_u32(eraw + sym_off + so);
+        uint8_t sinfo = eraw[sym_off + so + 4U];
+        if (noff < str_sz) {
+            const char *nm = (const char *)(eraw + str_off + noff);
+            if (strcmp(nm, "local_mul") == 0 && (sinfo >> 4) == 0U) found_local_mul = true;
+            if (strcmp(nm, "main") == 0 && (sinfo >> 4) == 1U) found_main = true;
+        }
+    }
+    CHECK(found_local_mul && found_main);
+
+    /* Check DWARF v4 .debug_line prologue & filenames. */
+    const uint8_t *dl = eraw + dbg_off;
+    CHECK(c17_read_u32(dl) == (uint32_t)(dbg_sz - 4U));
+    CHECK(c17_read_u16(dl + 4U) == 4U);
+    uint32_t hdr_len = c17_read_u32(dl + 6U);
+    CHECK(10U + hdr_len < dbg_sz);
+    CHECK(dl[10] == 2U && dl[11] == 1U && dl[12] == 1U && dl[15] == 13U);
+    /* End of program must be DW_LNE_end_sequence (0x00, 0x01, 0x01). */
+    CHECK(dl[dbg_sz - 3U] == 0U && dl[dbg_sz - 2U] == 1U && dl[dbg_sz - 1U] == 1U);
+    /* Verify all 3 source filenames appear inside the header file table. */
+    bool has_a = false, has_h = false, has_gen = false;
+    for (size_t k = 28U; k + 8U < 10U + hdr_len; ++k) {
+        if (memcmp(dl + k, "dbg_a.c", 8U) == 0) has_a = true;
+        if (memcmp(dl + k, "dbg_h.h", 8U) == 0) has_h = true;
+        if (memcmp(dl + k, "gen_main.c", 11U) == 0) has_gen = true;
+    }
+    CHECK(has_a && has_h && has_gen);
+    free(eraw);
+
+    /* Non-debug (-g0) PIE must omit .debug_line (shnum == 10). */
+    size_t nsz = 0U;
+    uint8_t *nraw = c17_read_file(npath, &nsz);
+    CHECK(nraw != NULL && nsz > 64U);
+    CHECK(c17_read_u16(nraw + 60U) == 10U);
+    free(nraw);
+
+    (void)unlink(hpath); (void)unlink(apath); (void)unlink(bpath);
+    (void)unlink(aobj); (void)unlink(bobj); (void)unlink(epath); (void)unlink(npath);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -2174,6 +2325,7 @@ int main(void)
     else if (test_c17_struct_by_value_abi() != 0) rc = 1;
     else if (test_c17_bitfields_and_nested_designators() != 0) rc = 1;
     else if (test_c17_peephole_optimizer(dir) != 0) rc = 1;
+    else if (test_c17_dwarf_debug_line(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

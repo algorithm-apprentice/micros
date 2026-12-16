@@ -10,6 +10,7 @@
 
 #define C17_OBJ_MAGIC UINT32_C(0x4F373143) /* "C17O" */
 #define C17_OBJ_VERSION UINT32_C(1)
+#define C17_OBJ_FLAG_DEBUG_LINE UINT32_C(1)
 #define C17_BIN_MAGIC "MICROS_C17_BIN01"
 #define C17_BIN_VERSION UINT32_C(1)
 #define C17_ANCHOR_MAGIC "MICROS_C17_ANCH"
@@ -224,6 +225,7 @@ struct c17_node {
     enum c17_node_kind kind;
     struct c17_type *type;
     int line;
+    uint16_t file_id;
 
     struct c17_node *lhs;
     struct c17_node *rhs;
@@ -253,6 +255,8 @@ struct c17_node {
 struct c17_func {
     char *name;
     struct c17_type *type;
+    int line;
+    uint16_t file_id;
     bool is_static;
     bool is_variadic;
     struct c17_var *params[32];
@@ -277,12 +281,22 @@ struct c17_tu {
     struct c17_func *funcs;
     struct c17_var *globals;
     struct c17_rodata_item *rodata;
+    char **files;
+    size_t file_count;
+    size_t file_cap;
     struct c17_type *type_arena;
     struct c17_node *node_arena;
     struct c17_var *var_arena;
 };
 
 /* ---------- Object representation (C17O) ---------- */
+
+struct c17_obj_line {
+    uint64_t offset;
+    uint32_t file_idx; /* 1-based index into obj->debug_files */
+    uint32_t line;
+    uint8_t is_stmt;
+};
 
 struct c17_obj_sym {
     char *name;
@@ -310,6 +324,12 @@ struct c17_obj {
     struct c17_obj_reloc *relocs;
     size_t reloc_count;
     size_t reloc_cap;
+    char **debug_files;
+    size_t debug_file_count;
+    size_t debug_file_cap;
+    struct c17_obj_line *lines;
+    size_t line_count;
+    size_t line_cap;
 };
 
 /* ---------- Pipeline entry points ---------- */
@@ -330,6 +350,16 @@ bool c17_codegen_opt(
     struct c17_obj *obj_out,
     struct c17_buf *asm_out, /* optional: non-NULL to emit RV64 assembly text */
     int opt_level,           /* 0 = unoptimized (-O0), >=1 = direct-operand + peephole (-O1+) */
+    char *err_buf,
+    size_t err_cap
+);
+
+bool c17_codegen_ex(
+    const struct c17_tu *tu,
+    struct c17_obj *obj_out,
+    struct c17_buf *asm_out, /* optional: non-NULL to emit RV64 assembly text */
+    int opt_level,           /* 0 = unoptimized (-O0), >=1 = direct-operand + peephole (-O1+) */
+    bool emit_debug,         /* true under -g: record DWARF line table entries */
     char *err_buf,
     size_t err_cap
 );

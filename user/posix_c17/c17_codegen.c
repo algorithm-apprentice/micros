@@ -68,6 +68,10 @@ struct cg_state {
 
     int next_lbl_id;
     int opt_level;
+    bool emit_debug;
+    uint32_t last_dbg_file;
+    uint32_t last_dbg_line;
+    uint8_t last_dbg_stmt;
     char *err_buf;
     size_t err_cap;
     bool failed;
@@ -1501,6 +1505,53 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     }
 }
 
+static void cg_record_line(struct cg_state *cg, uint16_t file_id, int line, bool is_stmt)
+{
+    if (!cg->emit_debug || cg->failed || file_id == 0U || line <= 0) {
+        return;
+    }
+    struct c17_obj *o = cg->obj;
+    uint64_t off = (uint64_t)o->text.len;
+    uint32_t fidx = (uint32_t)file_id;
+    uint32_t ln = (uint32_t)line;
+    uint8_t st = is_stmt ? 1U : 0U;
+
+    if (fidx > o->debug_file_count) {
+        return;
+    }
+    if (o->line_count > 0U && o->lines[o->line_count - 1U].offset == off) {
+        o->lines[o->line_count - 1U].file_idx = fidx;
+        o->lines[o->line_count - 1U].line = ln;
+        o->lines[o->line_count - 1U].is_stmt = st;
+        cg->last_dbg_file = fidx;
+        cg->last_dbg_line = ln;
+        cg->last_dbg_stmt = st;
+        return;
+    }
+    if (cg->last_dbg_file == fidx && cg->last_dbg_line == ln && cg->last_dbg_stmt == st) {
+        return;
+    }
+    if (o->line_count >= o->line_cap) {
+        size_t nc = o->line_cap == 0U ? 64U : o->line_cap * 2U;
+        struct c17_obj_line *nl = (struct c17_obj_line *)realloc(o->lines, nc * sizeof(*nl));
+        if (nl == NULL) {
+            cg_err(cg, "out of memory");
+            return;
+        }
+        o->lines = nl;
+        o->line_cap = nc;
+    }
+    o->lines[o->line_count++] = (struct c17_obj_line){
+        .offset = off,
+        .file_idx = fidx,
+        .line = ln,
+        .is_stmt = st,
+    };
+    cg->last_dbg_file = fidx;
+    cg->last_dbg_line = ln;
+    cg->last_dbg_stmt = st;
+}
+
 static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
 {
     if (n == NULL || cg->failed) return;
@@ -1512,9 +1563,11 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         }
         return;
     case ND_EXPR_STMT:
+        cg_record_line(cg, n->file_id, n->line, true);
         cg_expr(cg, n->lhs);
         return;
     case ND_INIT_ZERO: {
+        cg_record_line(cg, n->file_id, n->line, true);
         size_t sz = n->type != NULL ? n->type->size : 0U;
         if (sz == 0U || n->var == NULL) return;
         size_t l_loop = cg_new_label(cg, NULL);
@@ -1531,6 +1584,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         return;
     }
     case ND_RETURN:
+        cg_record_line(cg, n->file_id, n->line, true);
         if (n->lhs != NULL) {
             cg_expr(cg, n->lhs);
             if (cg->cur_func->type != NULL && cg->cur_func->type->base != NULL) {
@@ -1556,6 +1610,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         emit_j(cg, cg->ret_lbl);
         return;
     case ND_IF: {
+        cg_record_line(cg, n->file_id, n->line, true);
         size_t l_else = cg_new_label(cg, NULL);
         size_t l_end = cg_new_label(cg, NULL);
         cg_cond_to_bool(cg, n->cond);
@@ -1575,6 +1630,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         if (cg->loop_depth >= 64U) { cg_err(cg, "loop nesting too deep"); return; }
         cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = l_cond, .has_cont = true};
         cg_define_label(cg, l_cond);
+        cg_record_line(cg, n->file_id, n->line, true);
         cg_cond_to_bool(cg, n->cond);
         emit_jz(cg, R_A0, l_end);
         cg_stmt(cg, n->body);
@@ -1592,6 +1648,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         cg_define_label(cg, l_body);
         cg_stmt(cg, n->body);
         cg_define_label(cg, l_cond);
+        if (n->cond != NULL) cg_record_line(cg, n->cond->file_id, n->cond->line, true);
         cg_cond_to_bool(cg, n->cond);
         emit_jnz(cg, R_A0, l_body);
         cg_define_label(cg, l_end);
@@ -1603,22 +1660,28 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         size_t l_cont = cg_new_label(cg, NULL);
         size_t l_end = cg_new_label(cg, NULL);
         if (cg->loop_depth >= 64U) { cg_err(cg, "loop nesting too deep"); return; }
+        cg_record_line(cg, n->file_id, n->line, true);
         if (n->init_b != NULL) cg_stmt(cg, n->init_b);
         cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = l_cont, .has_cont = true};
         cg_define_label(cg, l_cond);
         if (n->cond != NULL) {
+            cg_record_line(cg, n->cond->file_id, n->cond->line, true);
             cg_cond_to_bool(cg, n->cond);
             emit_jz(cg, R_A0, l_end);
         }
         cg_stmt(cg, n->body);
         cg_define_label(cg, l_cont);
-        if (n->inc_b != NULL) cg_expr(cg, n->inc_b);
+        if (n->inc_b != NULL) {
+            cg_record_line(cg, n->inc_b->file_id, n->inc_b->line, true);
+            cg_expr(cg, n->inc_b);
+        }
         emit_j(cg, l_cond);
         cg_define_label(cg, l_end);
         --cg->loop_depth;
         return;
     }
     case ND_SWITCH: {
+        cg_record_line(cg, n->file_id, n->line, true);
         size_t l_end = cg_new_label(cg, NULL);
         if (cg->loop_depth >= 64U) { cg_err(cg, "switch nesting too deep"); return; }
         cg_expr(cg, n->cond);
@@ -1643,10 +1706,12 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         cg_stmt(cg, n->body);
         return;
     case ND_BREAK:
+        cg_record_line(cg, n->file_id, n->line, true);
         if (cg->loop_depth == 0U) { cg_err(cg, "break outside loop/switch"); return; }
         emit_j(cg, cg->loops[cg->loop_depth - 1U].break_lbl);
         return;
     case ND_CONTINUE:
+        cg_record_line(cg, n->file_id, n->line, true);
         for (size_t i = cg->loop_depth; i > 0U; --i) {
             if (cg->loops[i - 1U].has_cont) {
                 emit_j(cg, cg->loops[i - 1U].cont_lbl);
@@ -1656,6 +1721,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         cg_err(cg, "continue outside loop");
         return;
     case ND_GOTO:
+        cg_record_line(cg, n->file_id, n->line, true);
         emit_j(cg, cg_user_label(cg, n->label_name));
         return;
     case ND_LABEL:
@@ -1921,6 +1987,24 @@ static void cg_peephole_optimize(struct cg_state *cg)
                     o->relocs[i].offset = (uint64_t)(map[o->relocs[i].offset / 4U] * 4U);
                 }
             }
+            size_t nl = 0U;
+            for (size_t i = 0U; i < o->line_count; ++i) {
+                size_t old_idx = (size_t)(o->lines[i].offset / 4U);
+                uint64_t noff = old_idx <= n ? (uint64_t)(map[old_idx] * 4U) : o->text.len;
+                if (noff >= o->text.len) continue;
+                struct c17_obj_line row = o->lines[i];
+                row.offset = noff;
+                if (nl > 0U && o->lines[nl - 1U].offset == noff) {
+                    o->lines[nl - 1U] = row;
+                } else if (nl > 0U && o->lines[nl - 1U].file_idx == row.file_idx
+                           && o->lines[nl - 1U].line == row.line
+                           && o->lines[nl - 1U].is_stmt == row.is_stmt) {
+                    continue;
+                } else {
+                    o->lines[nl++] = row;
+                }
+            }
+            o->line_count = nl;
         }
 
         free(insns); free(pinned); free(is_target);
@@ -1931,11 +2015,12 @@ static void cg_peephole_optimize(struct cg_state *cg)
 
 /* ---------- Translation Unit Codegen ---------- */
 
-bool c17_codegen_opt(
+bool c17_codegen_ex(
     const struct c17_tu *tu,
     struct c17_obj *obj_out,
     struct c17_buf *asm_out,
     int opt_level,
+    bool emit_debug,
     char *err_buf,
     size_t err_cap
 )
@@ -1949,8 +2034,26 @@ bool c17_codegen_opt(
     cg->obj = obj_out;
     cg->asm_out = asm_out;
     cg->opt_level = opt_level;
+    cg->emit_debug = emit_debug;
     cg->err_buf = err_buf;
     cg->err_cap = err_cap;
+
+    if (emit_debug && tu->file_count > 0U) {
+        obj_out->debug_files = (char **)calloc(tu->file_count, sizeof(char *));
+        if (obj_out->debug_files == NULL) {
+            cg_err(cg, "out of memory");
+        } else {
+            obj_out->debug_file_cap = tu->file_count;
+            for (size_t i = 0U; i < tu->file_count; ++i) {
+                obj_out->debug_files[i] = c17_strdup(tu->files[i]);
+                if (obj_out->debug_files[i] == NULL) {
+                    cg_err(cg, "out of memory");
+                    break;
+                }
+                obj_out->debug_file_count = i + 1U;
+            }
+        }
+    }
 
     /* 1. Emit .rodata string literals. */
     if (tu->rodata != NULL) {
@@ -2007,6 +2110,10 @@ bool c17_codegen_opt(
 
         cg->cur_func = fn;
         cg->ret_lbl = cg_new_label(cg, NULL);
+        cg->last_dbg_file = 0U;
+        cg->last_dbg_line = 0U;
+        cg->last_dbg_stmt = 0U;
+        cg_record_line(cg, fn->file_id, fn->line, false);
 
         /* Prologue: save ra & s0, set s0 = caller sp, allocate frame.
          * For variadic functions, reserve an 80-byte initial block so a0..a7 sit at
@@ -2150,6 +2257,18 @@ bool c17_codegen_opt(
     return ok;
 }
 
+bool c17_codegen_opt(
+    const struct c17_tu *tu,
+    struct c17_obj *obj_out,
+    struct c17_buf *asm_out,
+    int opt_level,
+    char *err_buf,
+    size_t err_cap
+)
+{
+    return c17_codegen_ex(tu, obj_out, asm_out, opt_level, false, err_buf, err_cap);
+}
+
 bool c17_codegen(
     const struct c17_tu *tu,
     struct c17_obj *obj_out,
@@ -2158,5 +2277,5 @@ bool c17_codegen(
     size_t err_cap
 )
 {
-    return c17_codegen_opt(tu, obj_out, asm_out, 1, err_buf, err_cap);
+    return c17_codegen_ex(tu, obj_out, asm_out, 1, false, err_buf, err_cap);
 }
