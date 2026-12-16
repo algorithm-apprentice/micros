@@ -107,6 +107,9 @@ struct c17_member {
     char *name;
     struct c17_type *type;
     size_t offset;
+    bool is_bitfield;
+    uint8_t bit_offset;
+    uint8_t bit_width;
     struct c17_member *next;
 };
 

@@ -1446,17 +1446,13 @@ static int test_c17_full_sdk_and_self_hosting(const char *dir)
     ) == 0);
     CHECK(rv == 93);
 
-    /* Negative diagnostics: OOB array designators, &(x++), nested-desig positional, unterminated attr. */
+    /* Negative diagnostics: OOB array designators, &(x++), incompatible aggregate init, unterminated attr. */
     {
         const char *bad_i1[] = {
             "int a[2] = { [5] = 1 };\n",
             "struct s { int b[3]; int after; } g = { .b[3] = 99 };\n",
             "int main(void) { int a[2] = { [2] = 1 }; return a[0]; }\n",
             "int main(void) { struct s { int b[3]; } l = { .b[3] = 1 }; return l.b[0]; }\n",
-            "int main(void) { struct s { int x; } a[2] = { [0].x = 1, 2 }; return a[0].x; }\n",
-            "struct s { int x; } g_a[2] = { [0].x = 1, 2 };\n",
-            "struct anon_s { struct { int x; int y; }; int z; } g_bad = { .x = 1, 2 };\n",
-            "int main(void) { struct anon_s { struct { int x; int y; }; int z; } l = { .x = 1, 2 }; return l.z; }\n",
             "int main(void) { struct a { int x; } va = { 1 }; struct b { int x; } vb = va; return vb.x; }\n",
             "__attribute__((unused\n",
             "_Alignas(8\n",
@@ -1879,6 +1875,115 @@ static int test_c17_struct_by_value_abi(void)
     return 0;
 }
 
+static int test_c17_bitfields_and_nested_designators(void)
+{
+    int64_t rv = 0;
+
+    /* 1. C17 bitfields: RV64 LP64 layout matching Clang 18 (sizeof, alignof, :0, unnamed),
+     *    signed/unsigned/_Bool/64-bit bitfields, union bitfields, assignment value conversion,
+     *    compound assign & ++/-- evaluating base pointer once, and global/local initializers. */
+    CHECK(compile_and_run(
+        "#include <stdbool.h>\n"
+        "struct bf1 { unsigned int a : 3; unsigned int b : 5; int c : 4; unsigned int : 0; unsigned int d : 7; };\n"
+        "struct bf2 { unsigned char a : 3; unsigned char b : 6; };\n"
+        "struct bf3 { unsigned long a : 40; unsigned long b : 24; unsigned long c : 1; };\n"
+        "struct bf4 { unsigned int a : 1; unsigned int : 0; char x; };\n"
+        "struct u1 { char a; unsigned int : 3; };\n"
+        "struct u2 { char a; unsigned int : 0; };\n"
+        "struct u3 { char a; unsigned int b : 3; };\n"
+        "struct flags { unsigned int : 2; bool ok : 1; int delta : 5; unsigned int tag : 6; };\n"
+        "union ubf { unsigned int raw; struct { unsigned int lo : 8; unsigned int mid : 12; int hi : 12; } f; };\n"
+        "_Static_assert(sizeof(struct bf1) == 8 && _Alignof(struct bf1) == 4, \"bf1\");\n"
+        "_Static_assert(sizeof(struct bf2) == 2 && _Alignof(struct bf2) == 1, \"bf2\");\n"
+        "_Static_assert(sizeof(struct bf3) == 16 && _Alignof(struct bf3) == 8, \"bf3\");\n"
+        "_Static_assert(sizeof(struct bf4) == 8 && _Alignof(struct bf4) == 4, \"bf4\");\n"
+        "_Static_assert(sizeof(struct u1) == 2 && _Alignof(struct u1) == 1, \"u1\");\n"
+        "_Static_assert(sizeof(struct u2) == 4 && _Alignof(struct u2) == 1, \"u2\");\n"
+        "_Static_assert(sizeof(struct u3) == 4 && _Alignof(struct u3) == 4, \"u3\");\n"
+        "struct bf1 g_bf = { 5, 19, -3, 99 };\n"
+        "struct flags g_fl = { 1, -7, 42 }; /* positional skips unnamed :2! */\n"
+        "struct bf1 g_bfd = { .c = -5, 77, .a = 6 }; /* .c=-5 -> .d=77 via cursor, .a=6 */\n"
+        "int g_calls = 0;\n"
+        "struct flags *get_fl(struct flags *p) { ++g_calls; return p; }\n"
+        "int main(void) {\n"
+        "  if (g_bf.a != 5 || g_bf.b != 19 || g_bf.c != -3 || g_bf.d != 99) return 1;\n"
+        "  if (g_fl.ok != 1 || g_fl.delta != -7 || g_fl.tag != 42) return 2;\n"
+        "  if (g_bfd.a != 6 || g_bfd.b != 0 || g_bfd.c != -5 || g_bfd.d != 77) return 3;\n"
+        "  struct flags lf = { 2, -1, 10 };\n"
+        "  if (lf.ok != 1 || lf.delta != -1 || lf.tag != 10) return 4;\n"
+        "  int av = (lf.delta = 18); /* 18 & 31 = 18 -> signed 5-bit = -14 */\n"
+        "  if (av != -14 || lf.delta != -14) return 5;\n"
+        "  lf.delta = -2;\n"
+        "  int old = get_fl(&lf)->delta++;\n"
+        "  if (old != -2 || lf.delta != -1 || g_calls != 1) return 6;\n"
+        "  int nw = ++get_fl(&lf)->delta;\n"
+        "  if (nw != 0 || lf.delta != 0 || g_calls != 2) return 7;\n"
+        "  get_fl(&lf)->tag += 5;\n"
+        "  if (lf.tag != 15 || g_calls != 3) return 8;\n"
+        "  lf.tag |= 0x20;\n"
+        "  if (lf.tag != 47) return 9;\n"
+        "  struct bf3 b3 = { 0x123456789aUL, 0xabcdefUL, 1UL };\n"
+        "  if (b3.a != 0x123456789aUL || b3.b != 0xabcdefUL || b3.c != 1UL) return 10;\n"
+        "  union ubf u; u.raw = 0;\n"
+        "  u.f.lo = 0x5a; u.f.mid = 0x123; u.f.hi = -1;\n"
+        "  if (u.raw != 0xfff1235aU || u.f.hi != -1) return 11;\n"
+        "  return 111;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 111);
+
+    /* 2. C17 6.7.9p17-20 undesignated initializers after nested designators (both global & local,
+     *    nested structs/arrays/unions/anonymous structs, incomplete outer arrays, and struct exprs). */
+    CHECK(compile_and_run(
+        "struct P { int x, y; };\n"
+        "struct B { struct P p[2]; int z; };\n"
+        "struct U { union { struct { int a, b; }; int raw; }; int tail; };\n"
+        "struct B g_b = { .p[0].y = 10, 20, 30, 40 };\n"
+        "int g_mat[2][3] = { [0][1] = 5, 6, 7, 8 };\n"
+        "int g_inc[][2] = { [0][1] = 1, 2, 3 };\n"
+        "struct U g_u = { .a = 11, 22, 33 };\n"
+        "struct S1 { int x; } g_s1[2] = { [0].x = 7, 8 };\n"
+        "_Static_assert(sizeof(g_inc) == 16, \"g_inc size\");\n"
+        "int main(void) {\n"
+        "  if (g_b.p[0].x != 0 || g_b.p[0].y != 10 || g_b.p[1].x != 20 || g_b.p[1].y != 30 || g_b.z != 40) return 1;\n"
+        "  if (g_mat[0][0] != 0 || g_mat[0][1] != 5 || g_mat[0][2] != 6 || g_mat[1][0] != 7 || g_mat[1][1] != 8 || g_mat[1][2] != 0) return 2;\n"
+        "  if (g_inc[0][0] != 0 || g_inc[0][1] != 1 || g_inc[1][0] != 2 || g_inc[1][1] != 3) return 3;\n"
+        "  if (g_u.a != 11 || g_u.b != 22 || g_u.tail != 33) return 4;\n"
+        "  if (g_s1[0].x != 7 || g_s1[1].x != 8) return 5;\n"
+        "  struct B lb = { .p[0].y = 10, 20, 30, 40 };\n"
+        "  if (lb.p[0].x != 0 || lb.p[0].y != 10 || lb.p[1].x != 20 || lb.p[1].y != 30 || lb.z != 40) return 6;\n"
+        "  struct P q = { 55, 66 };\n"
+        "  struct B lb2 = { .p[0].y = 9, q, 77 };\n"
+        "  if (lb2.p[0].y != 9 || lb2.p[1].x != 55 || lb2.p[1].y != 66 || lb2.z != 77) return 7;\n"
+        "  int lmat[][3] = { [0][2] = 3, 4, 5, 6 };\n"
+        "  if (sizeof(lmat) != 24 || lmat[0][2] != 3 || lmat[1][0] != 4 || lmat[1][1] != 5 || lmat[1][2] != 6) return 8;\n"
+        "  struct U lu = { .a = 1, 2, 3 };\n"
+        "  if (lu.a != 1 || lu.b != 2 || lu.tail != 3) return 9;\n"
+        "  return 122;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 122);
+
+    /* 3. Negative bitfield diagnostics: &s.bf, sizeof(s.bf), named :0, oversized width, float bitfield. */
+    {
+        const char *bad_bf[] = {
+            "struct S { unsigned int a : 3; }; int main(void) { struct S s; unsigned int *p = &s.a; return (int)(long)p; }\n",
+            "struct S { unsigned int a : 3; }; int main(void) { struct S s; return (int)sizeof(s.a); }\n",
+            "struct S { unsigned int a : 0; };\n",
+            "struct S { unsigned int a : 33; };\n",
+            "struct S { double a : 4; };\n",
+        };
+        for (size_t i = 0U; i < sizeof(bad_bf) / sizeof(bad_bf[0]); ++i) {
+            char err[128] = {0};
+            struct c17_tu *tu = c17_parse(bad_bf[i], err, sizeof(err));
+            CHECK(tu == NULL);
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -1897,6 +2002,7 @@ int main(void)
     else if (test_c17_full_sdk_and_self_hosting(dir) != 0) rc = 1;
     else if (test_c17_pie_dt_needed_and_relro(dir) != 0) rc = 1;
     else if (test_c17_struct_by_value_abi() != 0) rc = 1;
+    else if (test_c17_bitfields_and_nested_designators() != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

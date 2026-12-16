@@ -614,6 +614,22 @@ static void cg_st_u64_off_any(
     emit_st_off(cg, 3U, scratch, rs, 0);
 }
 
+static void cg_load_bf_unit(struct cg_state *cg, uint32_t dst, uint32_t base, size_t unit_sz)
+{
+    if (unit_sz == 1U) emit_ld_off(cg, dst, 4U, base, 0);      /* lbu */
+    else if (unit_sz == 2U) emit_ld_off(cg, dst, 5U, base, 0); /* lhu */
+    else if (unit_sz == 4U) emit_ld_off(cg, dst, 6U, base, 0); /* lwu */
+    else emit_ld_off(cg, dst, 3U, base, 0);                    /* ld */
+}
+
+static void cg_store_bf_unit(struct cg_state *cg, uint32_t base, uint32_t src, size_t unit_sz)
+{
+    if (unit_sz == 1U) emit_st_off(cg, 0U, base, src, 0);      /* sb */
+    else if (unit_sz == 2U) emit_st_off(cg, 1U, base, src, 0); /* sh */
+    else if (unit_sz == 4U) emit_st_off(cg, 2U, base, src, 0); /* sw */
+    else emit_st_off(cg, 3U, base, src, 0);                    /* sd */
+}
+
 /* Store value in a0 to address in t0. */
 static void cg_store_a0_to_t0(struct cg_state *cg, const struct c17_type *ty)
 {
@@ -810,6 +826,23 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         return;
     case ND_MEMBER:
         cg_addr(cg, n);
+        if (n->member != NULL && n->member->is_bitfield) {
+            const struct c17_member *bm = n->member;
+            cg_load_bf_unit(cg, R_A0, R_A0, bm->type->size);
+            if (bm->type->kind == TY_BOOL) {
+                if (bm->bit_offset > 0U) emit_srli(cg, R_A0, R_A0, (int32_t)bm->bit_offset);
+                emit_andi(cg, R_A0, R_A0, 1);
+            } else {
+                int32_t lsh = 64 - (int32_t)(bm->bit_offset + bm->bit_width);
+                int32_t rsh = 64 - (int32_t)bm->bit_width;
+                if (lsh > 0) emit_slli(cg, R_A0, R_A0, lsh);
+                if (rsh > 0) {
+                    if (bm->type->is_unsigned) emit_srli(cg, R_A0, R_A0, rsh);
+                    else emit_srai(cg, R_A0, R_A0, rsh);
+                }
+            }
+            return;
+        }
         cg_load_from_a0(cg, n->type);
         return;
     case ND_ADDR:
@@ -848,6 +881,42 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         emit_sltiu(cg, R_A0, R_A0, 1);
         return;
     case ND_ASSIGN:
+        if (n->lhs->kind == ND_MEMBER && n->lhs->member != NULL && n->lhs->member->is_bitfield) {
+            const struct c17_member *bm = n->lhs->member;
+            cg_addr(cg, n->lhs);
+            emit_push(cg, R_A0);
+            cg_expr(cg, n->rhs);
+            emit_pop(cg, R_T0);
+            if (bm->type->kind == TY_BOOL) {
+                emit_sltiu(cg, R_A0, R_A0, 1);
+                emit_xori(cg, R_A0, R_A0, 1);
+            }
+            uint64_t fmask = bm->bit_width >= 64U
+                ? UINT64_MAX : ((UINT64_C(1) << bm->bit_width) - 1U);
+            uint64_t smask = fmask << bm->bit_offset;
+            if (bm->bit_width < 64U) {
+                int32_t sh = 64 - (int32_t)bm->bit_width;
+                emit_slli(cg, R_T2, R_A0, sh);
+                emit_srli(cg, R_T2, R_T2, sh);
+            } else {
+                emit_addi(cg, R_T2, R_A0, 0);
+            }
+            if (bm->bit_offset > 0U) {
+                emit_slli(cg, R_T2, R_T2, (int32_t)bm->bit_offset);
+            }
+            cg_load_bf_unit(cg, R_T1, R_T0, bm->type->size);
+            emit_li(cg, R_T3, (int64_t)(~smask));
+            emit_op(cg, "and", 0x33U, R_T1, 7U, R_T1, R_T3, 0x00U);
+            emit_op(cg, "or", 0x33U, R_T1, 6U, R_T1, R_T2, 0x00U);
+            cg_store_bf_unit(cg, R_T0, R_T1, bm->type->size);
+            if (bm->type->kind != TY_BOOL && bm->bit_width < 64U) {
+                int32_t sh = 64 - (int32_t)bm->bit_width;
+                emit_slli(cg, R_A0, R_A0, sh);
+                if (bm->type->is_unsigned) emit_srli(cg, R_A0, R_A0, sh);
+                else emit_srai(cg, R_A0, R_A0, sh);
+            }
+            return;
+        }
         cg_addr(cg, n->lhs);
         emit_push(cg, R_A0);
         cg_expr(cg, n->rhs);
