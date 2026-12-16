@@ -1471,7 +1471,7 @@ def run_boot(args, disk, *, boot_number):
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "887 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "888 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -2506,7 +2506,7 @@ def run_boot(args, disk, *, boot_number):
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "887 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "888 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

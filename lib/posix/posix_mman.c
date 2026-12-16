@@ -638,6 +638,9 @@ int mprotect(void *addr, size_t length, int prot)
         return micros_posix_fail_vm(err, res.result);
     }
     mmn_update_prot_range(start, start + aligned, prot);
+    if ((prot & PROT_EXEC) != 0) {
+        __asm__ volatile("fence.i" ::: "memory");
+    }
     return 0;
 }
 
