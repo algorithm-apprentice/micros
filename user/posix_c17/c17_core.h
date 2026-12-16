@@ -242,6 +242,7 @@ struct c17_node {
     struct c17_node *default_case;
     int case_label_id;
     bool is_lvalue;
+    struct c17_var *ret_var; /* anonymous local temp for struct/union-returning ND_CALL */
     struct c17_node *arena_next;
 };
 
@@ -255,6 +256,8 @@ struct c17_func {
     struct c17_var *locals;
     int stack_size;
     int va_area_off; /* offset from s0 where a0..a7 are saved for variadic funcs */
+    size_t va_start_slots; /* number of fixed 8-byte arg slots (incl. sret & 2-slot structs) */
+    int sret_off; /* offset from s0 holding hidden return pointer for >16B struct/union returns */
     struct c17_node *body;
     struct c17_func *next;
 };

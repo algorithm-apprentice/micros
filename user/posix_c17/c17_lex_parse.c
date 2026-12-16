@@ -2047,10 +2047,6 @@ static struct c17_node *parse_postfix(struct c17_parser *ps)
                 ft = ft->base;
             }
             struct c17_type *ret_ty = (ft->kind == TY_FUNC && ft->base != NULL) ? ft->base : ps->ty_int;
-            if (ret_ty->kind == TY_STRUCT || ret_ty->kind == TY_UNION) {
-                p_err(ps, "returning struct/union by value is not supported");
-                return new_num(ps, 0, ps->ty_int);
-            }
             struct c17_node ahead = {0};
             struct c17_node *acur = &ahead;
             struct c17_param *pm = (ft->kind == TY_FUNC) ? ft->params : NULL;
@@ -2059,14 +2055,18 @@ static struct c17_node *parse_postfix(struct c17_parser *ps)
                 for (;;) {
                     struct c17_node *arg = parse_assign(ps);
                     if (arg != NULL && arg->type != NULL) {
-                        if (arg->type->kind == TY_STRUCT || arg->type->kind == TY_UNION) {
-                            p_err(ps, "passing struct/union by value is not supported");
-                        } else if (pm != NULL && pm->type != NULL) {
+                        if (pm != NULL && pm->type != NULL) {
                             if (pm->type->kind == TY_STRUCT || pm->type->kind == TY_UNION) {
-                                p_err(ps, "passing struct/union by value is not supported");
+                                if (arg->type != pm->type) {
+                                    p_err(ps, "incompatible struct/union argument type");
+                                }
+                            } else if (arg->type->kind == TY_STRUCT || arg->type->kind == TY_UNION) {
+                                p_err(ps, "passing struct/union to non-aggregate parameter");
                             } else if (ty_is_arith(pm->type) || pm->type->kind == TY_PTR) {
                                 arg = cast_if_diff(ps, arg, pm->type);
                             }
+                        } else if (arg->type->kind == TY_STRUCT || arg->type->kind == TY_UNION) {
+                            /* Struct/union passed to variadic or unprototyped function: pass as-is. */
                         } else if (ty_is_int(arg->type) && arg->type->size < 4U) {
                             /* Default argument promotion for variadic/unprototyped calls. */
                             arg = new_cast(ps, arg, ps->ty_int);
@@ -2086,6 +2086,9 @@ static struct c17_node *parse_postfix(struct c17_parser *ps)
             struct c17_node *call = new_node(ps, ND_CALL, ret_ty);
             call->lhs = n;
             call->args = ahead.next;
+            if ((ret_ty->kind == TY_STRUCT || ret_ty->kind == TY_UNION) && ps->cur_func != NULL) {
+                call->ret_var = new_temp_local(ps, ret_ty);
+            }
             n = call;
             continue;
         }
@@ -2166,8 +2169,8 @@ static struct c17_node *parse_unary(struct c17_parser *ps)
     }
     if (consume(ps, "&")) {
         struct c17_node *x = parse_cast(ps);
-        if (x->type->kind == TY_ARRAY) {
-            return new_unary(ps, ND_ADDR, x, ptr_to(ps, x->type));
+        if (x->kind == ND_CALL || x->kind == ND_TERNARY || x->kind == ND_VA_ARG) {
+            p_err(ps, "cannot take address of non-lvalue expression");
         }
         return new_unary(ps, ND_ADDR, x, ptr_to(ps, x->type));
     }
@@ -2401,9 +2404,20 @@ static struct c17_node *parse_ternary(struct c17_parser *ps)
             p_err(ps, "incompatible operand types in '?:'");
             return new_num(ps, 0, ps->ty_int);
         }
-        struct c17_type *rt = (t->type->kind == TY_VOID || f->type->kind == TY_VOID)
-            ? ps->ty_void
-            : (ty_is_ptr_like(t->type) ? t->type : (ty_is_ptr_like(f->type) ? f->type : ty_common(ps, t->type, f->type)));
+        struct c17_type *rt = NULL;
+        if (t->type->kind == TY_VOID || f->type->kind == TY_VOID) {
+            rt = ps->ty_void;
+        } else if (t->type->kind == TY_STRUCT || t->type->kind == TY_UNION
+                   || f->type->kind == TY_STRUCT || f->type->kind == TY_UNION) {
+            if (t->type != f->type) {
+                p_err(ps, "incompatible struct/union types in '?:'");
+                return new_num(ps, 0, ps->ty_int);
+            }
+            rt = t->type;
+        } else {
+            rt = ty_is_ptr_like(t->type) ? t->type
+                : (ty_is_ptr_like(f->type) ? f->type : ty_common(ps, t->type, f->type));
+        }
         if (ty_is_fp(rt)) {
             t = cast_if_diff(ps, t, rt);
             f = cast_if_diff(ps, f, rt);
@@ -3146,6 +3160,13 @@ static struct c17_node *parse_stmt(struct c17_parser *ps)
         if (!consume(ps, ";")) {
             n->lhs = parse_expr(ps);
             expect(ps, ";");
+            if (ps->cur_func != NULL && ps->cur_func->type != NULL && ps->cur_func->type->base != NULL) {
+                struct c17_type *rt = ps->cur_func->type->base;
+                if ((rt->kind == TY_STRUCT || rt->kind == TY_UNION)
+                    && (n->lhs == NULL || n->lhs->type != rt)) {
+                    p_err(ps, "incompatible struct/union return type");
+                }
+            }
         }
         return n;
     }
@@ -3343,11 +3364,6 @@ static void parse_top_level(struct c17_parser *ps)
                 fv->type = ty;
             }
             if (tok_eq(ps->tok, "{")) {
-                if (ty->base != NULL && (ty->base->kind == TY_STRUCT || ty->base->kind == TY_UNION)) {
-                    free(nm);
-                    p_err(ps, "returning struct/union by value is not supported");
-                    return;
-                }
                 fv->is_defined = true;
                 struct c17_func *fn = (struct c17_func *)calloc(1U, sizeof(*fn));
                 if (fn == NULL) {
@@ -3362,11 +3378,12 @@ static void parse_top_level(struct c17_parser *ps)
                 ps->cur_func = fn;
                 enter_scope(ps);
                 size_t pi = 0U;
+                size_t va_slots = 0U;
+                if (ty->base != NULL && (ty->base->kind == TY_STRUCT || ty->base->kind == TY_UNION)
+                    && ty->base->size > 16U) {
+                    va_slots = 1U; /* hidden sret pointer in a0 */
+                }
                 for (struct c17_param *pm = ty->params; pm != NULL; pm = pm->next) {
-                    if (pm->type != NULL && (pm->type->kind == TY_STRUCT || pm->type->kind == TY_UNION)) {
-                        p_err(ps, "struct/union parameter by value is not supported");
-                        break;
-                    }
                     if (pi >= 32U) {
                         p_err(ps, "too many function parameters (max 32)");
                         break;
@@ -3378,8 +3395,21 @@ static void parse_top_level(struct c17_parser *ps)
                         struct c17_sym_bind *psb = scope_add_sym(ps, pm->name);
                         if (psb != NULL) psb->var = pv;
                     }
+                    if (pm->type != NULL && (pm->type->kind == TY_STRUCT || pm->type->kind == TY_UNION)) {
+                        if (pm->type->size == 0U) {
+                            /* 0 slots */
+                        } else if (pm->type->size <= 8U || pm->type->size > 16U) {
+                            ++va_slots;
+                        } else {
+                            if (pm->type->align >= 16U && (va_slots & 1U) != 0U) ++va_slots;
+                            va_slots += 2U;
+                        }
+                    } else {
+                        ++va_slots;
+                    }
                 }
                 fn->param_count = pi;
+                fn->va_start_slots = va_slots;
                 fn->body = parse_compound_stmt(ps, false);
                 leave_scope(ps);
                 ps->cur_func = NULL;
@@ -3388,6 +3418,12 @@ static void parse_top_level(struct c17_parser *ps)
                  * [s0-72] = saved ra, [s0-80] = saved s0; locals start below -80 (or -16). */
                 int off = fn->is_variadic ? 80 : 16;
                 fn->va_area_off = -64;
+                if (ty->base != NULL && (ty->base->kind == TY_STRUCT || ty->base->kind == TY_UNION)
+                    && ty->base->size > 16U) {
+                    off += 8;
+                    off = (int)align_sz((size_t)off, 8U);
+                    fn->sret_off = -off;
+                }
                 for (struct c17_var *lv = fn->locals; lv != NULL; lv = lv->next) {
                     size_t sz = lv->type->size > 0U ? lv->type->size : 8U;
                     size_t al = lv->type->align > 0U ? lv->type->align : 8U;

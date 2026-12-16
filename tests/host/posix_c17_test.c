@@ -905,8 +905,14 @@ static int test_c17_review_regressions(const char *dir)
     CHECK(c17_parse("} int main(void){return 0;}\n", err, sizeof(err)) == NULL);
     CHECK(c17_parse("123;\n", err, sizeof(err)) == NULL);
     CHECK(c17_parse("int a; int b = a++;\n", err, sizeof(err)) == NULL);
-    CHECK(c17_parse("struct S { int x; }; struct S f(void) { struct S s; return s; }\n", err, sizeof(err)) == NULL);
-    CHECK(c17_parse("struct S { int x; }; int f(struct S s) { return s.x; }\n", err, sizeof(err)) == NULL);
+    {
+        struct c17_tu *t1 = c17_parse("struct S { int x; }; struct S f(void) { struct S s; return s; }\n", err, sizeof(err));
+        CHECK(t1 != NULL);
+        c17_tu_free(t1);
+        struct c17_tu *t2 = c17_parse("struct S { int x; }; int f(struct S s) { return s.x; }\n", err, sizeof(err));
+        CHECK(t2 != NULL);
+        c17_tu_free(t2);
+    }
     CHECK(c17_preprocess("t.c", "#define ADD(a,b) ((a)+(b))\nint x = ADD(1, 2\n", NULL, err, sizeof(err)) == NULL);
 
     /* 4. CLI -U / -D ordering (-U FOO -D FOO=7 defines 7; -D FOO=7 -U FOO leaves FOO undefined). */
@@ -1731,6 +1737,148 @@ static int test_c17_pie_dt_needed_and_relro(const char *dir)
     return 0;
 }
 
+static int test_c17_struct_by_value_abi(void)
+{
+    int64_t rv = 0;
+
+    /* 1. All RV64 LP64 size classes: 1B, 3B, 8B, 12B, 16B, 24B (sret), 40B, union,
+     *    callee mutation isolation, eval-time copy semantics, chained member access,
+     *    ternary struct selection, compound literal args, indirect calls, and recursion. */
+    CHECK(compile_and_run(
+        "struct s1 { unsigned char c; };\n"
+        "struct s3 { unsigned char a, b, c; };\n"
+        "struct s8 { int q, r; };\n"
+        "struct s12 { int a, b, c; };\n"
+        "struct s16 { long q, r; };\n"
+        "struct s24 { long a, b, c; };\n"
+        "struct outer { struct s16 inner; struct s24 tail; };\n"
+        "union u24 { long arr[3]; struct s12 p; };\n"
+        "struct s1 f1(struct s1 x) { x.c = (unsigned char)(x.c + 5); return x; }\n"
+        "struct s3 f3(struct s3 x) { x.a += 1; x.b += 2; x.c += 3; return x; }\n"
+        "struct s8 my_div(int n, int d) { struct s8 res; res.q = n / d; res.r = n % d; return res; }\n"
+        "struct s12 f12(struct s12 x) { x.a += 10; x.b += 20; x.c += 30; return x; }\n"
+        "struct s16 f16(struct s16 x) { x.q *= 2; x.r += 7; return x; }\n"
+        "struct s24 f24(struct s24 x) { x.a += 1; x.b += 2; x.c += 3; return x; }\n"
+        "struct outer make_outer(long v) {\n"
+        "  struct outer o = { .inner = { v, v * 2 }, .tail = { v + 1, v + 2, v + 3 } };\n"
+        "  return o;\n"
+        "}\n"
+        "union u24 f_union(union u24 u) { u.arr[2] += 11; return u; }\n"
+        "long take_two_big(struct s24 a, struct s24 b) {\n"
+        "  a.a = 9999; b.a = 8888;\n"
+        "  return a.b + b.b + a.c + b.c;\n"
+        "}\n"
+        "long snap_eval(struct s24 a, struct s24 b) { return a.a * 100 + b.a; }\n"
+        "struct s16 fib_pair(int n) {\n"
+        "  if (n <= 1) return (struct s16){ n, 1 };\n"
+        "  struct s16 p = fib_pair(n - 1);\n"
+        "  return (struct s16){ p.r, p.q + p.r };\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct s1 a1 = { 10 }; struct s1 b1 = f1(a1);\n"
+        "  if (a1.c != 10 || b1.c != 15) return 1;\n"
+        "  struct s3 a3 = { 4, 5, 6 }; struct s3 b3 = f3(a3);\n"
+        "  if (a3.a != 4 || b3.a != 5 || b3.b != 7 || b3.c != 9) return 2;\n"
+        "  if (my_div(17, 5).q != 3 || my_div(17, 5).r != 2) return 3;\n"
+        "  struct s12 a12 = { 1, 2, 3 }; struct s12 b12 = f12(a12);\n"
+        "  if (a12.c != 3 || b12.a != 11 || b12.b != 22 || b12.c != 33) return 4;\n"
+        "  struct s16 a16 = { 10, 20 }; struct s16 b16 = f16(a16);\n"
+        "  if (a16.q != 10 || b16.q != 20 || b16.r != 27) return 5;\n"
+        "  struct s24 a24 = { 10, 20, 30 }; struct s24 b24 = f24(a24);\n"
+        "  if (a24.a != 10 || b24.a != 11 || b24.b != 22 || b24.c != 33) return 6;\n"
+        "  if (make_outer(5).inner.r != 10 || make_outer(5).tail.c != 8) return 7;\n"
+        "  union u24 u0; u0.arr[0] = 1; u0.arr[1] = 2; u0.arr[2] = 3;\n"
+        "  union u24 u1 = f_union(u0);\n"
+        "  if (u0.arr[2] != 3 || u1.arr[2] != 14) return 8;\n"
+        "  if (take_two_big(a24, b24) != 20 + 22 + 30 + 33) return 9;\n"
+        "  if (a24.a != 10 || b24.a != 11) return 10;\n"
+        "  struct s24 mut = { 7, 0, 0 };\n"
+        "  if (snap_eval(mut, (mut.a = 42, mut)) != 742) return 11;\n"
+        "  struct s24 (*fp)(struct s24) = f24;\n"
+        "  if (fp((struct s24){ 100, 200, 300 }).c != 303) return 12;\n"
+        "  int cond = 1;\n"
+        "  if ((cond ? f24(a24) : b24).b != 22) return 13;\n"
+        "  cond = 0;\n"
+        "  if ((cond ? a24 : f24(b24)).c != 36) return 14;\n"
+        "  if (fib_pair(7).q != 13) return 15;\n"
+        "  return 100;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 100);
+
+    /* 2. RV64 LP64 split-argument rule (16B struct split across a7 and 0(sp)),
+     *    >8 stack-passed structs (3B/16B/24B), _Alignas(16) even-register alignment,
+     *    and variadic va_arg with 8B, 16B (split across a7/stack!), and 24B structs + sret. */
+    CHECK(compile_and_run(
+        "#include <stdarg.h>\n"
+        "struct s3 { unsigned char x, y, z; };\n"
+        "struct s8 { int q, r; };\n"
+        "struct s16 { long hi, lo; };\n"
+        "struct s16a { _Alignas(16) long x; long y; };\n"
+        "struct s24 { long a, b, c; };\n"
+        "long split_fn(long p0, long p1, long p2, long p3, long p4, long p5, long p6,\n"
+        "              struct s16 sp, struct s3 s3v, struct s24 big, long tail) {\n"
+        "  return p0 + p6 + sp.hi * 10 + sp.lo + s3v.x + s3v.y + s3v.z + big.a + big.b + big.c + tail;\n"
+        "}\n"
+        "long align16_fn(long a, struct s16a v, long b) { return a + v.x * 10 + v.y + b; }\n"
+        "struct s24 var_sret(int tag, ...) {\n"
+        "  va_list ap;\n"
+        "  va_start(ap, tag);\n"
+        "  struct s8 v8 = va_arg(ap, struct s8);\n"
+        "  struct s16 v16 = va_arg(ap, struct s16);\n"
+        "  struct s24 v24 = va_arg(ap, struct s24);\n"
+        "  va_end(ap);\n"
+        "  return (struct s24){ tag + v8.q + v8.r, v16.hi + v16.lo, v24.a + v24.b + v24.c };\n"
+        "}\n"
+        "long var_split(long a, long b, long c, long d, long e, long f, long g, ...) {\n"
+        "  va_list ap;\n"
+        "  va_start(ap, g);\n"
+        "  struct s16 sp = va_arg(ap, struct s16);\n"
+        "  struct s24 bg = va_arg(ap, struct s24);\n"
+        "  va_end(ap);\n"
+        "  return a + g + sp.hi + sp.lo + bg.a + bg.b + bg.c;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  struct s16 sp = { 12, 34 };\n"
+        "  struct s3 s3v = { 1, 2, 3 };\n"
+        "  struct s24 big = { 100, 200, 300 };\n"
+        "  long r1 = split_fn(1, 2, 3, 4, 5, 6, 7, sp, s3v, big, 9);\n"
+        "  /* 1 + 7 + 120 + 34 + 6 + 600 + 9 = 777 */\n"
+        "  if (r1 != 777) return 1;\n"
+        "  struct s16a av = { 5, 8 };\n"
+        "  if (align16_fn(3, av, 4) != 65) return 2;\n"
+        "  struct s8 v8 = { 11, 22 };\n"
+        "  struct s24 vr = var_sret(7, v8, sp, big);\n"
+        "  if (vr.a != 40 || vr.b != 46 || vr.c != 600) return 3;\n"
+        "  long r2 = var_split(1, 2, 3, 4, 5, 6, 7, sp, big);\n"
+        "  /* 1 + 7 + 12 + 34 + 600 = 654 */\n"
+        "  if (r2 != 654) return 4;\n"
+        "  return 200;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 200);
+
+    /* 3. Negative diagnostics: cannot take address of returned struct or pass incompatible struct. */
+    {
+        char err[256] = {0};
+        struct c17_tu *tu;
+
+        tu = c17_parse("struct S { int x; }; struct S f(void) { return (struct S){1}; } int main(void) { struct S *p = &f(); return p->x; }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+
+        err[0] = '\0';
+        tu = c17_parse("struct A { int x; }; struct B { int x; }; int g(struct A a) { return a.x; } int main(void) { struct B b = {1}; return g(b); }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+
+        err[0] = '\0';
+        tu = c17_parse("struct A { int x; }; struct B { int x; }; struct A h(void) { struct B b = {1}; return b; }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+    }
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -1748,6 +1896,7 @@ int main(void)
     else if (test_c17_floating_point_and_math(dir) != 0) rc = 1;
     else if (test_c17_full_sdk_and_self_hosting(dir) != 0) rc = 1;
     else if (test_c17_pie_dt_needed_and_relro(dir) != 0) rc = 1;
+    else if (test_c17_struct_by_value_abi() != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

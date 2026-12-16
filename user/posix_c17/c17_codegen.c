@@ -521,6 +521,99 @@ static void cg_load_from_a0(struct cg_state *cg, const struct c17_type *ty)
     }
 }
 
+/* Copy `size` bytes from src (R_T3) to dst (R_T0) without touching a0..a7 or clobbering t0. */
+static void cg_memcpy_t3_to_t0(struct cg_state *cg, size_t size)
+{
+    if (size == 0U) return;
+    size_t l_loop = cg_new_label(cg, NULL);
+    size_t l_done = cg_new_label(cg, NULL);
+    emit_li(cg, R_T1, (int64_t)size);
+    emit_addi(cg, R_T2, R_T0, 0); /* dst cursor */
+    cg_define_label(cg, l_loop);
+    emit_jz(cg, R_T1, l_done);
+    emit_ld_off(cg, R_T4, 4U, R_T3, 0); /* lbu t4, 0(t3) */
+    emit_st_off(cg, 0U, R_T2, R_T4, 0); /* sb t4, 0(t2) */
+    emit_addi(cg, R_T2, R_T2, 1);
+    emit_addi(cg, R_T3, R_T3, 1);
+    emit_addi(cg, R_T1, R_T1, -1);
+    emit_j(cg, l_loop);
+    cg_define_label(cg, l_done);
+}
+
+/* Load 1..8 bytes little-endian from (base + byte_off) into dst without over-reading. */
+static void cg_load_bytes_to_reg(
+    struct cg_state *cg,
+    uint32_t dst,
+    uint32_t base,
+    int32_t byte_off,
+    size_t count,
+    uint32_t tmp1,
+    uint32_t tmp2
+)
+{
+    if (count == 0U) {
+        emit_addi(cg, dst, R_ZERO, 0);
+        return;
+    }
+    if (count == 8U) { emit_ld_off(cg, dst, 3U, base, byte_off); return; }
+    if (count == 4U) { emit_ld_off(cg, dst, 6U, base, byte_off); return; }
+    if (count == 2U) { emit_ld_off(cg, dst, 5U, base, byte_off); return; }
+    if (count == 1U) { emit_ld_off(cg, dst, 4U, base, byte_off); return; }
+    emit_ld_off(cg, tmp1, 4U, base, byte_off + (int32_t)(count - 1U));
+    for (size_t b = count - 1U; b > 0U; --b) {
+        emit_slli(cg, tmp1, tmp1, 8);
+        emit_ld_off(cg, tmp2, 4U, base, byte_off + (int32_t)(b - 1U));
+        emit_op(cg, "or", 0x33U, tmp1, 6U, tmp1, tmp2, 0x00U);
+    }
+    emit_addi(cg, dst, tmp1, 0);
+}
+
+/* Store low 1..8 bytes little-endian of src to (base + byte_off) without over-writing or clobbering src. */
+static void cg_store_reg_to_bytes(
+    struct cg_state *cg,
+    uint32_t src,
+    uint32_t base,
+    int32_t byte_off,
+    size_t count,
+    uint32_t tmp
+)
+{
+    if (count == 0U) return;
+    if (count == 8U) { emit_st_off(cg, 3U, base, src, byte_off); return; }
+    if (count == 4U) { emit_st_off(cg, 2U, base, src, byte_off); return; }
+    if (count == 2U) { emit_st_off(cg, 1U, base, src, byte_off); return; }
+    if (count == 1U) { emit_st_off(cg, 0U, base, src, byte_off); return; }
+    emit_addi(cg, tmp, src, 0);
+    for (size_t b = 0U; b < count; ++b) {
+        emit_st_off(cg, 0U, base, tmp, byte_off + (int32_t)b);
+        if (b + 1U < count) emit_srli(cg, tmp, tmp, 8);
+    }
+}
+
+static void cg_ld_u64_off_any(
+    struct cg_state *cg, uint32_t rd, uint32_t base, int64_t off, uint32_t scratch
+)
+{
+    if (off >= -2048LL && off <= 2047LL) {
+        emit_ld_off(cg, rd, 3U, base, (int32_t)off);
+        return;
+    }
+    emit_add_imm(cg, scratch, base, off, scratch);
+    emit_ld_off(cg, rd, 3U, scratch, 0);
+}
+
+static void cg_st_u64_off_any(
+    struct cg_state *cg, uint32_t base, uint32_t rs, int64_t off, uint32_t scratch
+)
+{
+    if (off >= -2048LL && off <= 2047LL) {
+        emit_st_off(cg, 3U, base, rs, (int32_t)off);
+        return;
+    }
+    emit_add_imm(cg, scratch, base, off, scratch);
+    emit_st_off(cg, 3U, scratch, rs, 0);
+}
+
 /* Store value in a0 to address in t0. */
 static void cg_store_a0_to_t0(struct cg_state *cg, const struct c17_type *ty)
 {
@@ -528,20 +621,8 @@ static void cg_store_a0_to_t0(struct cg_state *cg, const struct c17_type *ty)
     if (ty->kind == TY_STRUCT || ty->kind == TY_UNION) {
         /* Copy ty->size bytes from src(a0) to dst(t0). */
         if (ty->size == 0U) return;
-        size_t l_loop = cg_new_label(cg, NULL);
-        size_t l_done = cg_new_label(cg, NULL);
-        emit_li(cg, R_T1, (int64_t)ty->size);
-        emit_addi(cg, R_T2, R_T0, 0); /* dst cursor */
-        emit_addi(cg, R_T3, R_A0, 0); /* src cursor */
-        cg_define_label(cg, l_loop);
-        emit_jz(cg, R_T1, l_done);
-        emit_ld_off(cg, R_T4, 4U, R_T3, 0); /* lbu t4, 0(t3) */
-        emit_st_off(cg, 0U, R_T2, R_T4, 0); /* sb t4, 0(t2) */
-        emit_addi(cg, R_T2, R_T2, 1);
-        emit_addi(cg, R_T3, R_T3, 1);
-        emit_addi(cg, R_T1, R_T1, -1);
-        emit_j(cg, l_loop);
-        cg_define_label(cg, l_done);
+        emit_addi(cg, R_T3, R_A0, 0);
+        cg_memcpy_t3_to_t0(cg, ty->size);
         emit_addi(cg, R_A0, R_T0, 0);
         return;
     }
@@ -683,6 +764,15 @@ static void cg_addr(struct cg_state *cg, const struct c17_node *n)
         cg_expr(cg, n->lhs);
         cg_addr(cg, n->rhs);
         return;
+    case ND_CALL:
+    case ND_TERNARY:
+    case ND_VA_ARG:
+        if (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION)) {
+            cg_expr(cg, n);
+            return;
+        }
+        cg_err(cg, "expression is not an lvalue");
+        return;
     case ND_STMT_EXPR:
         if (!n->is_lvalue) {
             cg_err(cg, "expression is not an lvalue");
@@ -823,20 +913,45 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         }
         return;
     case ND_VA_START: {
-        /* Set ap = s0 + va_area_off + cur_func->param_count * 8. */
+        /* Set ap = s0 + va_area_off + cur_func->va_start_slots * 8. */
         cg_addr(cg, n->lhs);
         emit_push(cg, R_A0);
-        int64_t off = (int64_t)cg->cur_func->va_area_off + (int64_t)(cg->cur_func->param_count * 8U);
+        int64_t off = (int64_t)cg->cur_func->va_area_off + (int64_t)(cg->cur_func->va_start_slots * 8U);
         emit_add_imm(cg, R_A0, R_S0, off, R_T0);
         emit_pop(cg, R_T0);
         emit_st_off(cg, 3U, R_T0, R_A0, 0);
         return;
     }
     case ND_VA_ARG: {
-        /* Load current ap ptr, advance *ap += 8, then dereference old ptr as n->type. */
+        /* Load current ap ptr, advance *ap per RV64 LP64 psABI, return value/address in a0. */
         cg_addr(cg, n->lhs);
         emit_addi(cg, R_T0, R_A0, 0);      /* t0 = &ap */
         emit_ld_off(cg, R_A0, 3U, R_T0, 0); /* a0 = ap */
+        if (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION)) {
+            size_t sz = n->type->size;
+            if (sz == 0U) {
+                return;
+            }
+            if (sz <= 8U) {
+                emit_addi(cg, R_T1, R_A0, 8);
+                emit_st_off(cg, 3U, R_T0, R_T1, 0);
+                return; /* a0 = address of struct in va_area/stack */
+            }
+            if (sz <= 16U) {
+                if (n->type->align >= 16U) {
+                    emit_addi(cg, R_A0, R_A0, 15);
+                    emit_andi(cg, R_A0, R_A0, -16);
+                }
+                emit_addi(cg, R_T1, R_A0, 16);
+                emit_st_off(cg, 3U, R_T0, R_T1, 0);
+                return; /* a0 = address of 2-slot struct */
+            }
+            /* >16B struct passed by reference pointer in 1 slot. */
+            emit_addi(cg, R_T1, R_A0, 8);
+            emit_st_off(cg, 3U, R_T0, R_T1, 0);
+            emit_ld_off(cg, R_A0, 3U, R_A0, 0);
+            return;
+        }
         emit_addi(cg, R_T1, R_A0, 8);       /* t1 = ap + 8 */
         emit_st_off(cg, 3U, R_T0, R_T1, 0); /* ap = t1 */
         cg_load_from_a0(cg, n->type);
@@ -854,67 +969,140 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
             arg_arr[argc++] = a;
         }
         bool is_direct = (n->lhs->kind == ND_VAR && n->lhs->var != NULL && n->lhs->var->is_func);
+        bool ret_agg = (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION));
+        bool ret_sret = (ret_agg && n->type->size > 16U);
+
+        int64_t slot_pos[68];
+        size_t nslots = 0U;
+        int64_t pushed_bytes = 0;
+        int64_t fn_pos = 0;
 
         /* Evaluate indirect callee pointer first if needed and push on stack. */
         if (!is_direct) {
             cg_expr(cg, n->lhs);
             emit_push(cg, R_A0);
+            pushed_bytes += 16;
+            fn_pos = pushed_bytes;
         }
-        /* Evaluate all arguments and push each as a 16-byte stack slot. */
-        for (size_t i = 0U; i < argc; ++i) {
-            cg_expr(cg, arg_arr[i]);
+        /* Hidden sret pointer goes in slot 0 (a0) for >16B struct/union returns. */
+        if (ret_sret) {
+            if (n->ret_var == NULL) {
+                cg_err(cg, "missing return temporary for struct/union call");
+                return;
+            }
+            emit_add_imm(cg, R_A0, R_S0, (int64_t)n->ret_var->stack_off, R_T0);
             emit_push(cg, R_A0);
+            pushed_bytes += 16;
+            slot_pos[nslots++] = pushed_bytes;
         }
-        /* Allocate aligned outgoing stack-arg block if argc > 8. */
-        size_t stack_args = argc > 8U ? (argc - 8U) : 0U;
-        size_t reg_args = argc < 8U ? argc : 8U;
-        int32_t out_bytes = (int32_t)(((stack_args * 8U) + 15U) & ~15U);
+        /* Evaluate all arguments left-to-right and materialize exact RV64 LP64 8-byte slots. */
+        for (size_t i = 0U; i < argc; ++i) {
+            const struct c17_type *aty = arg_arr[i]->type;
+            if (aty != NULL && (aty->kind == TY_STRUCT || aty->kind == TY_UNION)) {
+                size_t sz = aty->size;
+                if (sz == 0U) {
+                    cg_expr(cg, arg_arr[i]);
+                    continue;
+                }
+                if (sz <= 8U) {
+                    if (nslots >= 66U) { cg_err(cg, "too many call argument slots"); return; }
+                    cg_expr(cg, arg_arr[i]);
+                    cg_load_bytes_to_reg(cg, R_A0, R_A0, 0, sz, R_T3, R_T4);
+                    emit_push(cg, R_A0);
+                    pushed_bytes += 16;
+                    slot_pos[nslots++] = pushed_bytes;
+                } else if (sz <= 16U) {
+                    if (aty->align >= 16U && (nslots & 1U) != 0U) {
+                        if (nslots >= 66U) { cg_err(cg, "too many call argument slots"); return; }
+                        slot_pos[nslots++] = -1; /* even-slot alignment padding */
+                    }
+                    if (nslots + 2U > 66U) { cg_err(cg, "too many call argument slots"); return; }
+                    cg_expr(cg, arg_arr[i]);
+                    emit_addi(cg, R_T2, R_A0, 0);
+                    emit_ld_off(cg, R_T0, 3U, R_T2, 0);
+                    cg_load_bytes_to_reg(cg, R_T1, R_T2, 8, sz - 8U, R_T3, R_T4);
+                    emit_push(cg, R_T0);
+                    pushed_bytes += 16;
+                    slot_pos[nslots++] = pushed_bytes;
+                    emit_push(cg, R_T1);
+                    pushed_bytes += 16;
+                    slot_pos[nslots++] = pushed_bytes;
+                } else {
+                    /* >16B struct/union: copy into private caller stack area, pass pointer in 1 slot. */
+                    if (nslots >= 66U) { cg_err(cg, "too many call argument slots"); return; }
+                    cg_expr(cg, arg_arr[i]);
+                    int64_t cbytes = (int64_t)((sz + 15U) & ~((size_t)15U));
+                    emit_addi(cg, R_T3, R_A0, 0);
+                    emit_add_imm(cg, R_SP, R_SP, -cbytes, R_T0);
+                    pushed_bytes += cbytes;
+                    emit_addi(cg, R_T0, R_SP, 0);
+                    cg_memcpy_t3_to_t0(cg, sz);
+                    emit_push(cg, R_T0);
+                    pushed_bytes += 16;
+                    slot_pos[nslots++] = pushed_bytes;
+                }
+            } else {
+                if (nslots >= 66U) { cg_err(cg, "too many call argument slots"); return; }
+                cg_expr(cg, arg_arr[i]);
+                emit_push(cg, R_A0);
+                pushed_bytes += 16;
+                slot_pos[nslots++] = pushed_bytes;
+            }
+        }
 
-        /* Pop evaluated args from our temp stack (in reverse order) into a0..a7 / temp buffer. */
-        /* Note: temp push layout from sp: arg[argc-1] at 0(sp), arg[argc-2] at 16(sp), ... */
-        /* Copy stack args (>8) into a newly reserved area below sp if needed, or pack in-place. */
-        if (stack_args == 0U) {
-            for (size_t i = reg_args; i > 0U; --i) {
-                emit_pop(cg, (uint32_t)(R_A0 + (i - 1U)));
-            }
-            if (!is_direct) {
-                emit_pop(cg, R_T1);
-            }
-            if (is_direct) {
-                emit_direct_call(cg, n->lhs->var->name);
-            } else {
-                cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
-                cg_asm(cg, "  jalr ra, 0(t1)\n");
-            }
-        } else {
-            /* Reserve out_bytes below current temp pushes, copy args[8..argc-1], load a0..a7. */
-            /* Move temp-pushed args into final frame: sp -= out_bytes, copy stack args, etc. */
-            /* Even cleaner: sp currently has argc * 16 bytes (+16 if indirect).
-             * Compute t2 = sp (start of pushed slots), allocate out_bytes below sp,
-             * copy arg[8+j] from t2 + (argc - 1 - (8+j))*16 to sp + 8*j,
-             * load a0..a7 from t2 + (argc - 1 - i)*16, load t1 if indirect, call, then restore sp! */
+        size_t stack_slots = nslots > 8U ? (nslots - 8U) : 0U;
+        size_t reg_slots = nslots < 8U ? nslots : 8U;
+        int64_t out_bytes = (int64_t)(((stack_slots * 8U) + 15U) & ~((size_t)15U));
+
+        /* Use t2 = current sp (base of pushed temps), reserve out_bytes if stack_slots > 0. */
+        if (pushed_bytes > 0 || out_bytes > 0) {
             emit_addi(cg, R_T2, R_SP, 0);
-            emit_addi(cg, R_SP, R_SP, -out_bytes);
-            for (size_t j = 0U; j < stack_args; ++j) {
-                int32_t src_off = (int32_t)((argc - 1U - (8U + j)) * 16U);
-                emit_ld_off(cg, R_T0, 3U, R_T2, src_off);
-                emit_st_off(cg, 3U, R_SP, R_T0, (int32_t)(j * 8U));
+        }
+        if (out_bytes > 0) {
+            emit_add_imm(cg, R_SP, R_SP, -out_bytes, R_T0);
+            for (size_t j = 0U; j < stack_slots; ++j) {
+                int64_t sp_slot = slot_pos[8U + j];
+                if (sp_slot < 0) {
+                    emit_addi(cg, R_T0, R_ZERO, 0);
+                } else {
+                    cg_ld_u64_off_any(cg, R_T0, R_T2, pushed_bytes - sp_slot, R_T3);
+                }
+                cg_st_u64_off_any(cg, R_SP, R_T0, (int64_t)(j * 8U), R_T3);
             }
-            for (size_t i = 0U; i < 8U; ++i) {
-                int32_t src_off = (int32_t)((argc - 1U - i) * 16U);
-                emit_ld_off(cg, (uint32_t)(R_A0 + i), 3U, R_T2, src_off);
-            }
-            if (!is_direct) {
-                emit_ld_off(cg, R_T1, 3U, R_T2, (int32_t)(argc * 16U));
-            }
-            if (is_direct) {
-                emit_direct_call(cg, n->lhs->var->name);
+        }
+        for (size_t i = 0U; i < reg_slots; ++i) {
+            if (slot_pos[i] < 0) {
+                emit_addi(cg, (uint32_t)(R_A0 + i), R_ZERO, 0);
             } else {
-                cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
-                cg_asm(cg, "  jalr ra, 0(t1)\n");
+                cg_ld_u64_off_any(cg, (uint32_t)(R_A0 + i), R_T2, pushed_bytes - slot_pos[i], R_T3);
             }
-            int32_t total_pop = out_bytes + (int32_t)((argc + (is_direct ? 0U : 1U)) * 16U);
-            emit_add_imm(cg, R_SP, R_SP, (int64_t)total_pop, R_T0);
+        }
+        if (!is_direct) {
+            cg_ld_u64_off_any(cg, R_T1, R_T2, pushed_bytes - fn_pos, R_T3);
+        }
+        if (is_direct) {
+            emit_direct_call(cg, n->lhs->var->name);
+        } else {
+            cg_emit_u32(cg, enc_i(0x67U, R_RA, 0U, R_T1, 0));
+            cg_asm(cg, "  jalr ra, 0(t1)\n");
+        }
+        if (out_bytes + pushed_bytes > 0) {
+            emit_add_imm(cg, R_SP, R_SP, out_bytes + pushed_bytes, R_T0);
+        }
+        /* Materialize returned struct/union into caller's anonymous temp local and put its address in a0. */
+        if (ret_agg) {
+            if (n->ret_var == NULL) {
+                cg_err(cg, "missing return temporary for struct/union call");
+                return;
+            }
+            emit_add_imm(cg, R_T0, R_S0, (int64_t)n->ret_var->stack_off, R_T2);
+            if (n->type->size >= 1U && n->type->size <= 8U) {
+                cg_store_reg_to_bytes(cg, R_A0, R_T0, 0, n->type->size, R_T3);
+            } else if (n->type->size >= 9U && n->type->size <= 16U) {
+                emit_st_off(cg, 3U, R_T0, R_A0, 0);
+                cg_store_reg_to_bytes(cg, R_A1, R_T0, 8, n->type->size - 8U, R_T3);
+            }
+            emit_addi(cg, R_A0, R_T0, 0);
         }
         return;
     }
@@ -1106,7 +1294,23 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         if (n->lhs != NULL) {
             cg_expr(cg, n->lhs);
             if (cg->cur_func->type != NULL && cg->cur_func->type->base != NULL) {
-                cg_cast_a0(cg, n->lhs->type, cg->cur_func->type->base);
+                const struct c17_type *rty = cg->cur_func->type->base;
+                if (rty->kind == TY_STRUCT || rty->kind == TY_UNION) {
+                    if (rty->size >= 1U && rty->size <= 8U) {
+                        cg_load_bytes_to_reg(cg, R_A0, R_A0, 0, rty->size, R_T3, R_T4);
+                    } else if (rty->size >= 9U && rty->size <= 16U) {
+                        emit_addi(cg, R_T2, R_A0, 0);
+                        emit_ld_off(cg, R_A0, 3U, R_T2, 0);
+                        cg_load_bytes_to_reg(cg, R_A1, R_T2, 8, rty->size - 8U, R_T3, R_T4);
+                    } else if (rty->size > 16U) {
+                        emit_addi(cg, R_T3, R_A0, 0);
+                        cg_ld_u64_off_any(cg, R_T0, R_S0, (int64_t)cg->cur_func->sret_off, R_T2);
+                        cg_memcpy_t3_to_t0(cg, rty->size);
+                        emit_addi(cg, R_A0, R_T0, 0);
+                    }
+                } else {
+                    cg_cast_a0(cg, n->lhs->type, rty);
+                }
             }
         }
         emit_j(cg, cg->ret_lbl);
@@ -1319,21 +1523,75 @@ bool c17_codegen(
                 emit_st_off(cg, 3U, R_S0, (uint32_t)(R_A0 + r), fn->va_area_off + r * 8);
             }
         }
-        /* Copy parameters into their local stack slots. */
+        /* Save hidden sret pointer (a0) for >16B struct/union returns. */
+        size_t slot = 0U;
+        if (fn->type != NULL && fn->type->base != NULL
+            && (fn->type->base->kind == TY_STRUCT || fn->type->base->kind == TY_UNION)
+            && fn->type->base->size > 16U) {
+            cg_st_u64_off_any(cg, R_S0, R_A0, (int64_t)fn->sret_off, R_T0);
+            slot = 1U;
+        }
+        /* Copy parameters into their local stack slots per RV64 LP64 psABI (without clobbering a0..a7). */
         for (size_t i = 0U; i < fn->param_count; ++i) {
             struct c17_var *pv = fn->params[i];
+            const struct c17_type *pty = pv->type;
             emit_add_imm(cg, R_T0, R_S0, (int64_t)pv->stack_off, R_T2);
-            if (i < 8U) {
-                if (pv->type->size == 1U) emit_st_off(cg, 0U, R_T0, (uint32_t)(R_A0 + i), 0);
-                else if (pv->type->size == 2U) emit_st_off(cg, 1U, R_T0, (uint32_t)(R_A0 + i), 0);
-                else if (pv->type->size == 4U) emit_st_off(cg, 2U, R_T0, (uint32_t)(R_A0 + i), 0);
-                else emit_st_off(cg, 3U, R_T0, (uint32_t)(R_A0 + i), 0);
+            if (pty->kind == TY_STRUCT || pty->kind == TY_UNION) {
+                size_t sz = pty->size;
+                if (sz == 0U) {
+                    continue;
+                }
+                if (sz <= 8U) {
+                    uint32_t src_reg = R_T1;
+                    if (slot < 8U) {
+                        src_reg = (uint32_t)(R_A0 + slot);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    cg_store_reg_to_bytes(cg, src_reg, R_T0, 0, sz, R_T3);
+                    ++slot;
+                } else if (sz <= 16U) {
+                    if (pty->align >= 16U && (slot & 1U) != 0U) {
+                        ++slot;
+                    }
+                    uint32_t r0 = R_T1;
+                    if (slot < 8U) {
+                        r0 = (uint32_t)(R_A0 + slot);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    emit_st_off(cg, 3U, R_T0, r0, 0);
+                    ++slot;
+                    uint32_t r1 = R_T1;
+                    if (slot < 8U) {
+                        r1 = (uint32_t)(R_A0 + slot);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    cg_store_reg_to_bytes(cg, r1, R_T0, 8, sz - 8U, R_T3);
+                    ++slot;
+                } else {
+                    /* >16B struct/union: caller passed pointer to copy in 1 slot. */
+                    if (slot < 8U) {
+                        emit_addi(cg, R_T3, (uint32_t)(R_A0 + slot), 0);
+                    } else {
+                        cg_ld_u64_off_any(cg, R_T3, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                    }
+                    cg_memcpy_t3_to_t0(cg, sz);
+                    ++slot;
+                }
             } else {
-                emit_ld_off(cg, R_T1, 3U, R_S0, (int32_t)((i - 8U) * 8U));
-                if (pv->type->size == 1U) emit_st_off(cg, 0U, R_T0, R_T1, 0);
-                else if (pv->type->size == 2U) emit_st_off(cg, 1U, R_T0, R_T1, 0);
-                else if (pv->type->size == 4U) emit_st_off(cg, 2U, R_T0, R_T1, 0);
-                else emit_st_off(cg, 3U, R_T0, R_T1, 0);
+                uint32_t src_reg = R_T1;
+                if (slot < 8U) {
+                    src_reg = (uint32_t)(R_A0 + slot);
+                } else {
+                    cg_ld_u64_off_any(cg, R_T1, R_S0, (int64_t)((slot - 8U) * 8U), R_T2);
+                }
+                if (pty->size == 1U) emit_st_off(cg, 0U, R_T0, src_reg, 0);
+                else if (pty->size == 2U) emit_st_off(cg, 1U, R_T0, src_reg, 0);
+                else if (pty->size == 4U) emit_st_off(cg, 2U, R_T0, src_reg, 0);
+                else emit_st_off(cg, 3U, R_T0, src_reg, 0);
+                ++slot;
             }
         }
 

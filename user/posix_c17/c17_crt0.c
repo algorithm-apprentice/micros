@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <math.h>
 #include <net/if.h>
 #include <netdb.h>
@@ -193,6 +194,10 @@ static const struct micros_dl_host_export c17_exports[] = {
     {"setenv", (uintptr_t)setenv},
     {"unsetenv", (uintptr_t)unsetenv},
     {"system", (uintptr_t)system},
+    {"div", (uintptr_t)div},
+    {"ldiv", (uintptr_t)ldiv},
+    {"lldiv", (uintptr_t)lldiv},
+    {"imaxdiv", (uintptr_t)imaxdiv},
 
     /* string */
     {"memcpy", (uintptr_t)memcpy},
