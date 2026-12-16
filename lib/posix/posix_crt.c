@@ -449,9 +449,12 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     struct micros_application_vm_result vm_res = {0};
     struct micros_application_vm_result stack_res = {0};
     enum {
-        CRT_MAIN_STACK_PAGES = 8,
+        CRT_MAIN_STACK_PAGES = 64,
         CRT_MAIN_STACK_TOTAL = (CRT_MAIN_STACK_PAGES + 1) * 4096,
+        CRT_MAIN_STACK_FALLBACK_PAGES = 8,
+        CRT_MAIN_STACK_FALLBACK_TOTAL = (CRT_MAIN_STACK_FALLBACK_PAGES + 1) * 4096,
     };
+    size_t stack_total = CRT_MAIN_STACK_TOTAL;
     uintptr_t cur_sp = 0;
     uintptr_t stack_top;
 
@@ -477,44 +480,61 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     micros_posix_env_init(envp);
     micros_posix_stdio_init();
 
-    /* Pivot main() onto a 32 KiB demand-paged dynamic stack with a 4 KiB PROT_NONE guard page,
-     * preserving the idle lower portion of the static stack page as the private fork() trampoline. */
+    /* Pivot main() onto a 256 KiB demand-paged dynamic stack (falling back to 32 KiB under tight
+     * RLIMIT_AS) with a 4 KiB PROT_NONE guard page, preserving the idle lower portion of the static
+     * stack page as the private fork() trampoline. */
     __asm__ volatile("mv %0, sp" : "=r"(cur_sp));
     if (
         cur_sp >= (uintptr_t)MICROS_APPLICATION_STACK_BASE + 512U
         && cur_sp <= (uintptr_t)MICROS_APPLICATION_STACK_TOP
-        && micros_application_mmap(
-            0, CRT_MAIN_STACK_TOTAL,
-            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
-            &stack_res
-        ) == MICROS_APPLICATION_CLIENT_OK
-        && stack_res.result == MICROS_VM_USER_RESULT_OK
     ) {
-        struct micros_application_vm_result prot_res = {0};
+        bool mapped_stack = (
+            micros_application_mmap(
+                0, stack_total,
+                MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+                MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+                &stack_res
+            ) == MICROS_APPLICATION_CLIENT_OK
+            && stack_res.result == MICROS_VM_USER_RESULT_OK
+        );
+        if (!mapped_stack) {
+            stack_total = CRT_MAIN_STACK_FALLBACK_TOTAL;
+            mapped_stack = (
+                micros_application_mmap(
+                    0, stack_total,
+                    MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+                    MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+                    &stack_res
+                ) == MICROS_APPLICATION_CLIENT_OK
+                && stack_res.result == MICROS_VM_USER_RESULT_OK
+            );
+        }
+        if (mapped_stack) {
+            struct micros_application_vm_result prot_res = {0};
 
-        if (
-            micros_application_mprotect(stack_res.address, 4096, 0, &prot_res)
-                == MICROS_APPLICATION_CLIENT_OK
-            && prot_res.result == MICROS_VM_USER_RESULT_OK
-        ) {
-            crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
-            stack_top = (uintptr_t)(stack_res.address + CRT_MAIN_STACK_TOTAL) & ~(uintptr_t)15U;
-            /* Sub-page 16-byte-aligned stack jitter when VM ASLR is active. */
-            if (stack_res.address != MICROS_VM_DYNAMIC_BASE + 2U * 4096U) {
-                uint64_t z = (uint64_t)stack_res.address ^ ((uint64_t)vm_res.address * UINT64_C(0x9e3779b97f4a7c15));
+            if (
+                micros_application_mprotect(stack_res.address, 4096, 0, &prot_res)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && prot_res.result == MICROS_VM_USER_RESULT_OK
+            ) {
+                crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
+                stack_top = (uintptr_t)(stack_res.address + stack_total) & ~(uintptr_t)15U;
+                /* Sub-page 16-byte-aligned stack jitter when VM ASLR is active. */
+                if (stack_res.address != MICROS_VM_DYNAMIC_BASE + 2U * 4096U) {
+                    uint64_t z = (uint64_t)stack_res.address ^ ((uint64_t)vm_res.address * UINT64_C(0x9e3779b97f4a7c15));
 
-                z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
-                z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
-                z ^= z >> 31;
-                stack_top -= (uintptr_t)((z & UINT64_C(0xf)) * 16U);
+                    z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+                    z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+                    z ^= z >> 31;
+                    stack_top -= (uintptr_t)((z & UINT64_C(0xf)) * 16U);
+                }
+                *(volatile uint8_t *)(stack_top - 16U) = 0;
+                micros_posix_pivot_stack(argc, argv, stack_top, crt_enter_main);
+            } else {
+                struct micros_application_vm_result unmap_res = {0};
+
+                (void)micros_application_munmap(stack_res.address, stack_total, &unmap_res);
             }
-            *(volatile uint8_t *)(stack_top - 16U) = 0;
-            micros_posix_pivot_stack(argc, argv, stack_top, crt_enter_main);
-        } else {
-            struct micros_application_vm_result unmap_res = {0};
-
-            (void)micros_application_munmap(stack_res.address, CRT_MAIN_STACK_TOTAL, &unmap_res);
         }
     }
     crt_enter_main(argc, argv);

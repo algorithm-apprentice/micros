@@ -24,6 +24,7 @@ struct mock_pages {
     size_t alloc_calls;
     size_t free_calls;
     size_t live_bytes;
+    size_t max_single_bytes;
     bool fail_next;
 };
 
@@ -32,7 +33,8 @@ static void *mock_page_alloc(void *ctx_ptr, size_t size)
     struct mock_pages *ctx = ctx_ptr;
     void *ptr;
 
-    if (ctx->fail_next || size == 0 || (size % 4096U) != 0) {
+    if (ctx->fail_next || size == 0 || (size % 4096U) != 0
+        || (ctx->max_single_bytes != 0U && size > ctx->max_single_bytes)) {
         ctx->fail_next = false;
         return NULL;
     }
@@ -235,6 +237,58 @@ static bool test_allocator_unit_and_randomized(void)
             && alloc.active_allocations == 0
             && alloc.mapped_bytes == 0
             && pages.live_bytes == 0
+        );
+    }
+
+    /* ADR-0258: geometric chunk growth (2 MiB allocated in <= 12 chunks, NOT 128+!),
+     * OOM chunk step-down under tight single-mapping cap, and in-place forward-coalescing realloc. */
+    {
+        void *ptrs[512];
+        size_t start_calls = pages.alloc_calls;
+
+        for (size_t i = 0U; i < 512U; ++i) {
+            ptrs[i] = micros_posix_alloc_malloc(&alloc, 4096U);
+            EXPECT_TRUE(ptrs[i] != NULL);
+            memset(ptrs[i], (int)(i & 0xffU), 4096U);
+        }
+        EXPECT_TRUE(micros_posix_alloc_validate(&alloc));
+        EXPECT_TRUE(pages.alloc_calls - start_calls <= 12U);
+        for (size_t i = 0U; i < 512U; ++i) {
+            EXPECT_TRUE(((uint8_t *)ptrs[i])[0] == (uint8_t)(i & 0xffU));
+            micros_posix_alloc_free(&alloc, ptrs[i]);
+        }
+        EXPECT_TRUE(micros_posix_alloc_validate(&alloc) && alloc.mapped_bytes == 0U);
+
+        /* Step-down fallback when OS rejects chunks > 32 KiB (e.g. tight RLIMIT_AS). */
+        pages.max_single_bytes = 32768U;
+        for (size_t i = 0U; i < 64U; ++i) {
+            ptrs[i] = micros_posix_alloc_malloc(&alloc, 1024U);
+            EXPECT_TRUE(ptrs[i] != NULL);
+        }
+        EXPECT_TRUE(micros_posix_alloc_validate(&alloc));
+        for (size_t i = 0U; i < 64U; ++i) {
+            micros_posix_alloc_free(&alloc, ptrs[i]);
+        }
+        pages.max_single_bytes = 0U;
+        EXPECT_TRUE(micros_posix_alloc_validate(&alloc) && alloc.mapped_bytes == 0U);
+
+        /* In-place forward-coalescing realloc: p1 followed by freed p2 grows in-place! */
+        uint8_t *p1 = micros_posix_alloc_malloc(&alloc, 128U);
+        uint8_t *p2 = micros_posix_alloc_malloc(&alloc, 256U);
+        uint8_t *p3 = micros_posix_alloc_malloc(&alloc, 64U);
+        EXPECT_TRUE(p1 != NULL && p2 != NULL && p3 != NULL);
+        memset(p1, 0x3c, 128U);
+        micros_posix_alloc_free(&alloc, p2);
+        uint8_t *p1_grown = micros_posix_alloc_realloc(&alloc, p1, 300U);
+        EXPECT_TRUE(p1_grown == p1 && p1_grown[0] == 0x3c && p1_grown[127] == 0x3c);
+        EXPECT_TRUE(micros_posix_alloc_validate(&alloc));
+        micros_posix_alloc_free(&alloc, p1_grown);
+        micros_posix_alloc_free(&alloc, p3);
+        EXPECT_TRUE(
+            micros_posix_alloc_validate(&alloc)
+            && alloc.active_allocations == 0U
+            && alloc.mapped_bytes == 0U
+            && pages.live_bytes == 0U
         );
     }
     return true;
