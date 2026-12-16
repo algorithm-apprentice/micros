@@ -1,4 +1,5 @@
 #include <arpa/inet.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <fmtmsg.h>
@@ -680,6 +681,111 @@ static int run_rlimit_enforcement_checks(void)
     return 0;
 }
 
+static int copy_and_patch_eflags(
+    const char *src_path,
+    const char *dst_path,
+    mode_t mode,
+    uint8_t flag_or
+)
+{
+    int sfd = open(src_path, O_RDONLY);
+    int dfd = -1;
+    size_t offset = 0U;
+
+    if (sfd < 0) {
+        return -1;
+    }
+    dfd = open(dst_path, O_WRONLY | O_CREAT | O_TRUNC, mode);
+    if (dfd < 0) {
+        (void)close(sfd);
+        return -1;
+    }
+    for (;;) {
+        ssize_t n = read(sfd, mfs_io_buf, sizeof(mfs_io_buf));
+
+        if (n < 0) {
+            (void)close(dfd);
+            (void)close(sfd);
+            (void)unlink(dst_path);
+            return -1;
+        }
+        if (n == 0) {
+            break;
+        }
+        if (offset == 0U && n > 48) {
+            mfs_io_buf[48] |= flag_or;
+        }
+        if (write(dfd, mfs_io_buf, (size_t)n) != n) {
+            (void)close(dfd);
+            (void)close(sfd);
+            (void)unlink(dst_path);
+            return -1;
+        }
+        offset += (size_t)n;
+    }
+    if (close(dfd) != 0 || close(sfd) != 0 || offset < 64U) {
+        (void)unlink(dst_path);
+        return -1;
+    }
+    return 0;
+}
+
+static int run_rv64imac_abi_checks(int check_persisted_elfs)
+{
+    /* ADR-0259: Verify kernel keeps sstatus.FS=Off so hardware FP instruction traps with SIGILL. */
+    pid_t pid = fork();
+    int st = 0;
+
+    CHECK(pid >= 0, 180);
+    if (pid == 0) {
+        uint32_t *code = (uint32_t *)mmap(
+            NULL, 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
+        );
+        void (*fn)(void) = NULL;
+
+        if (code == MAP_FAILED) {
+            _exit(40);
+        }
+        code[0] = UINT32_C(0x02000053); /* RV64D fadd.d f0, f0, f0 */
+        code[1] = UINT32_C(0x00008067); /* ret */
+        if (mprotect(code, 4096U, PROT_READ | PROT_EXEC) != 0) {
+            _exit(41);
+        }
+        memcpy(&fn, &code, sizeof(fn));
+        fn();
+        _exit(42);
+    }
+    CHECK(waitpid(pid, &st, 0) == pid, 181);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGILL, 182);
+
+    if (check_persisted_elfs != 0) {
+        /* Verify dlopen() rejects EF_RISCV_FLOAT_ABI_DOUBLE (0x4) shared objects. */
+        void *h;
+        const char *de;
+        char *const av[] = {"bad_fpabi_pie", NULL};
+        char *const ev[] = {NULL};
+
+        CHECK(copy_and_patch_eflags("/persist/libfplug.so", "/tmp/bad_fpabi.so", 0644, 0x4U) == 0, 183);
+        h = dlopen("/tmp/bad_fpabi.so", RTLD_NOW);
+        de = dlerror();
+        (void)unlink("/tmp/bad_fpabi.so");
+        CHECK(h == NULL, 184);
+        CHECK(de != NULL && strstr(de, "incompatible RISC-V ABI") != NULL, 185);
+
+        /* Verify VFS execve() rejects EF_RISCV_FLOAT_ABI_DOUBLE (0x4) PT_INTERP PIE with ENOEXEC. */
+        CHECK(copy_and_patch_eflags("/persist/hello", "/tmp/bad_fpabi_pie", 0755, 0x4U) == 0, 186);
+        errno = 0;
+        {
+            int rc = execve("/tmp/bad_fpabi_pie", av, ev);
+            int saved = errno;
+
+            (void)unlink("/tmp/bad_fpabi_pie");
+            CHECK(rc == -1 && saved == ENOEXEC, 187);
+        }
+    }
+    return 0;
+}
+
 static int run_boot1(void)
 {
     pthread_t threads[3];
@@ -737,6 +843,7 @@ static int run_boot1(void)
         dbm_close(db);
     }
     CHECK(run_rlimit_enforcement_checks() == 0, 179);
+    CHECK(run_rv64imac_abi_checks(0) == 0, 188);
 
     printf("MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts mfs=written net=v4v6dns\n");
     return 0;
@@ -782,6 +889,7 @@ static int run_boot2(void)
         dbm_close(db);
     }
     CHECK(run_rlimit_enforcement_checks() == 0, 179);
+    CHECK(run_rv64imac_abi_checks(1) == 0, 189);
 
     printf("MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok\n");
     return 0;

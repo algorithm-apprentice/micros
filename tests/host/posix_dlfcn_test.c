@@ -545,6 +545,22 @@ static int test_negative_cases(void)
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);
     put_u64(file_buf + 64 + 3 * 56 + 40, 0); /* memsz = 0 while filesz = 0x100 */
     EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+
+    /* 12. ADR-0259: RV64IMAC LP64 soft-float ABI enforcement (reject EF_RISCV_FLOAT_ABI_* / RVE). */
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u32(file_buf + 48U, 0x0U);
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    put_u32(file_buf + 48U, 0x1U); /* EF_RISCV_RVC */
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    {
+        static const uint32_t bad_flags[5] = {0x2U, 0x3U, 0x4U, 0x6U, 0x8U};
+        for (size_t i = 0U; i < 5U; ++i) {
+            err[0] = '\0';
+            put_u32(file_buf + 48U, bad_flags[i]);
+            EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+            EXPECT_TRUE(strstr(err, "incompatible RISC-V ABI flags") != NULL);
+        }
+    }
     return 0;
 }
 

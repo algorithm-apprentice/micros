@@ -274,3 +274,4 @@ to make the project appear more consistent than it was.
 | [0256](0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md) | `/bin/c17` RISC-V LP64 struct-by-value ABI, bitfields, nested designator continuation, and RV64 peephole optimization | Accepted |
 | [0257](0257-c17-dwarf-debug-line-and-mdb-source-debugging.md) | `/bin/c17` DWARF v4 `.debug_line` emission, `/lib/ld.so` `_dl_debug_state` PIE ASLR rendezvous, and `/bin/mdb` source-level debugging | Accepted |
 | [0258](0258-c17-stage2-self-hosting-and-third-party-zlib-ecosystem.md) | On-target Stage-1 -> Stage-2 -> Stage-3 `/bin/c17` self-hosting, scalable userland allocator, multi-line macros, and unmodified `zlib 1.3.1` build | Accepted |
+| [0259](0259-lock-rv64imac-lp64-soft-float-abi.md) | Permanent lock of the `RV64IMAC` `LP64` soft-float ABI for `micros` v1.x and defense-in-depth `EF_RISCV_FLOAT_ABI` enforcement | Accepted |

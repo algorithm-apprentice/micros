@@ -10,6 +10,7 @@ enum {
     ELF_VERSION_CUR = 1,
     ELF_TYPE_DYN = 3,
     ELF_MACHINE_RISCV = 243,
+    ELF_FLAG_RISCV_RVC = 1,
     ELF_PT_INTERP = 3,
     ELF_MAX_PHNUM = 32,
 };
@@ -83,6 +84,7 @@ enum vfs_elf_interp_status vfs_elf_parse_interp(
     uint16_t e_type;
     uint16_t e_machine;
     uint32_t e_version;
+    uint32_t e_flags;
     uint64_t e_entry;
     uint64_t e_phoff;
     uint16_t e_ehsize;
@@ -109,6 +111,7 @@ enum vfs_elf_interp_status vfs_elf_parse_interp(
     e_version = rd_u32_le(&bytes[20]);
     e_entry = rd_u64_le(&bytes[24]);
     e_phoff = rd_u64_le(&bytes[32]);
+    e_flags = rd_u32_le(&bytes[48]);
     e_ehsize = rd_u16_le(&bytes[52]);
     e_phentsize = rd_u16_le(&bytes[54]);
     e_phnum = rd_u16_le(&bytes[56]);
@@ -116,6 +119,7 @@ enum vfs_elf_interp_status vfs_elf_parse_interp(
     if (
         e_machine != ELF_MACHINE_RISCV
         || e_version != ELF_VERSION_CUR
+        || (e_flags & ~(uint32_t)ELF_FLAG_RISCV_RVC) != 0U
         || e_ehsize != ELF_HDR_SIZE
         || e_phentsize != ELF_PHDR_SIZE
         || e_phnum == 0U

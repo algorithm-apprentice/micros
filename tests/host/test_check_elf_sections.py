@@ -205,6 +205,36 @@ class ElfSectionValidationTest(unittest.TestCase):
             errors,
         )
 
+    def test_validates_rv64imac_softfp_elf_header_flags(self):
+        import struct
+
+        def make_hdr(e_flags=0, e_machine=243):
+            hdr = bytearray(64)
+            hdr[0:4] = b"\x7fELF"
+            hdr[4] = 2
+            hdr[5] = 1
+            hdr[6] = 1
+            struct.pack_into("<H", hdr, 16, 2)
+            struct.pack_into("<H", hdr, 18, e_machine)
+            struct.pack_into("<I", hdr, 20, 1)
+            struct.pack_into("<I", hdr, 48, e_flags)
+            return bytes(hdr)
+
+        self.assertEqual([], check_elf_sections.validate_riscv_softfp_elf_header(make_hdr(0)))
+        self.assertEqual([], check_elf_sections.validate_riscv_softfp_elf_header(make_hdr(1)))
+        for bad_flags in (0x2, 0x3, 0x4, 0x5, 0x6, 0x8):
+            with self.subTest(e_flags=hex(bad_flags)):
+                errs = check_elf_sections.validate_riscv_softfp_elf_header(make_hdr(bad_flags))
+                self.assertIn("soft-float ABI", "\n".join(errs))
+        self.assertIn(
+            "EM_RISCV",
+            "\n".join(check_elf_sections.validate_riscv_softfp_elf_header(make_hdr(0, 62))),
+        )
+        self.assertIn(
+            "truncated",
+            "\n".join(check_elf_sections.validate_riscv_softfp_elf_header(b"\x7fELF")),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

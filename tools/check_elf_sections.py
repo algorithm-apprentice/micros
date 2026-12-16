@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import struct
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -11,6 +12,12 @@ from pathlib import Path
 
 
 PAGE_SIZE = 4096
+ELF_HEADER_SIZE = 64
+ELF_CLASS_64 = 2
+ELF_DATA_2LSB = 1
+ELF_VERSION_CURRENT = 1
+ELF_MACHINE_RISCV = 243
+ELF_FLAG_RISCV_RVC = 1
 REQUIRED_SYMBOLS = (
     "__kernel_start",
     "__kernel_text_start",
@@ -249,6 +256,32 @@ def validate_allocatable_sections(sections, symbols):
     return errors
 
 
+def validate_riscv_softfp_elf_header(header_bytes):
+    """Enforce canonical RV64IMAC LP64 soft-float ELF header flags (ADR-0259)."""
+    if len(header_bytes) < ELF_HEADER_SIZE:
+        return ["kernel ELF header is truncated"]
+    if (
+        header_bytes[0:4] != b"\x7fELF"
+        or header_bytes[4] != ELF_CLASS_64
+        or header_bytes[5] != ELF_DATA_2LSB
+        or header_bytes[6] != ELF_VERSION_CURRENT
+    ):
+        return ["kernel ELF must be little-endian ELF64 version 1"]
+    e_machine = struct.unpack_from("<H", header_bytes, 18)[0]
+    e_version = struct.unpack_from("<I", header_bytes, 20)[0]
+    e_flags = struct.unpack_from("<I", header_bytes, 48)[0]
+    errors = []
+    if e_machine != ELF_MACHINE_RISCV:
+        errors.append(f"kernel ELF machine must be EM_RISCV (got {e_machine})")
+    if e_version != ELF_VERSION_CURRENT:
+        errors.append(f"kernel ELF version must be 1 (got {e_version})")
+    if (e_flags & ~ELF_FLAG_RISCV_RVC) != 0:
+        errors.append(
+            f"kernel ELF flags 0x{e_flags:x} violate RV64IMAC LP64 soft-float ABI (ADR-0259)"
+        )
+    return errors
+
+
 def _run_tool(command, description):
     completed = subprocess.run(
         command,
@@ -298,7 +331,15 @@ def main(argv=None):
         print(error, file=sys.stderr)
         return 1
 
-    errors = validate_allocatable_sections(sections, symbols)
+    try:
+        with arguments.elf.open("rb") as elf_file:
+            header_bytes = elf_file.read(ELF_HEADER_SIZE)
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    errors = validate_riscv_softfp_elf_header(header_bytes)
+    errors.extend(validate_allocatable_sections(sections, symbols))
     errors.extend(validate_forbidden_symbols(defined_symbol_names))
     if errors:
         for error in errors:
