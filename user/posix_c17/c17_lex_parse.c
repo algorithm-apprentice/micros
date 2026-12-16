@@ -768,7 +768,13 @@ static struct c17_node *parse_ternary(struct c17_parser *ps);
 static struct c17_node *parse_unary(struct c17_parser *ps);
 static struct c17_node *parse_stmt(struct c17_parser *ps);
 static struct c17_node *parse_compound_stmt(struct c17_parser *ps, bool create_scope);
-static struct c17_type *parse_declspec(struct c17_parser *ps, bool *is_typedef, bool *is_static, bool *is_extern);
+static struct c17_type *parse_declspec(
+    struct c17_parser *ps,
+    bool *is_typedef,
+    bool *is_static,
+    bool *is_extern,
+    size_t *align_out
+);
 static struct c17_type *parse_declarator(struct c17_parser *ps, struct c17_type *base, char **name_out);
 static struct c17_type *parse_typename(struct c17_parser *ps);
 static int64_t parse_const_int(struct c17_parser *ps);
@@ -799,14 +805,38 @@ static void skip_balanced_parens(struct c17_parser *ps)
 
 static void skip_attributes(struct c17_parser *ps)
 {
-    while (!ps->failed && (ps->tok->kind == KW_ATTRIBUTE || ps->tok->kind == KW_ALIGNAS)) {
+    while (!ps->failed && ps->tok->kind == KW_ATTRIBUTE) {
         ps->tok = ps->tok->next;
         if (!tok_eq(ps->tok, "(")) {
-            p_err(ps, "expected '(' after attribute or _Alignas");
+            p_err(ps, "expected '(' after attribute");
             return;
         }
         skip_balanced_parens(ps);
     }
+}
+
+static size_t parse_alignas(struct c17_parser *ps)
+{
+    ps->tok = ps->tok->next; /* consume _Alignas */
+    expect(ps, "(");
+    size_t al = 0U;
+    if (is_typename_tok(ps, ps->tok)) {
+        struct c17_type *aty = parse_typename(ps);
+        if (aty != NULL && aty->align > 0U) {
+            al = aty->align;
+        }
+    } else {
+        int64_t av = parse_const_int(ps);
+        if (av == 0) {
+            al = 0U;
+        } else if (av < 0 || ((uint64_t)av & ((uint64_t)av - 1U)) != 0U || av > 4096) {
+            p_err(ps, "invalid _Alignas alignment");
+        } else {
+            al = (size_t)av;
+        }
+    }
+    expect(ps, ")");
+    return al;
 }
 
 static void parse_static_assert(struct c17_parser *ps)
@@ -1233,11 +1263,26 @@ static struct c17_type *parse_struct_union(struct c17_parser *ps, bool is_union)
             continue;
         }
         const struct c17_tok *peek = ps->tok;
-        while (peek->kind == KW_CONST || peek->kind == KW_VOLATILE || peek->kind == KW_RESTRICT) {
-            peek = peek->next;
+        while (peek->kind == KW_CONST || peek->kind == KW_VOLATILE || peek->kind == KW_RESTRICT
+               || peek->kind == KW_ALIGNAS || peek->kind == KW_ATTRIBUTE) {
+            if (peek->kind == KW_ALIGNAS || peek->kind == KW_ATTRIBUTE) {
+                peek = peek->next;
+                if (tok_eq(peek, "(")) {
+                    int d = 1;
+                    peek = peek->next;
+                    while (peek->kind != TK_EOF && d > 0) {
+                        if (tok_eq(peek, "(")) ++d;
+                        else if (tok_eq(peek, ")")) --d;
+                        peek = peek->next;
+                    }
+                }
+            } else {
+                peek = peek->next;
+            }
         }
         bool saw_direct_record = (peek->kind == KW_STRUCT || peek->kind == KW_UNION);
-        struct c17_type *base = parse_declspec(ps, NULL, NULL, NULL);
+        size_t explicit_align = 0U;
+        struct c17_type *base = parse_declspec(ps, NULL, NULL, NULL, &explicit_align);
         if (consume(ps, ";")) {
             /* C17 6.7.2.1p13: only an untagged direct struct/union specifier (not tagged or typedef)
              * declares an anonymous nested struct/union member. */
@@ -1251,6 +1296,13 @@ static struct c17_type *parse_struct_union(struct c17_parser *ps, bool is_union)
                 m->name = NULL;
                 m->type = base;
                 size_t ma = base->align > 0U ? base->align : 1U;
+                if (explicit_align != 0U) {
+                    if (explicit_align < ma) {
+                        p_err(ps, "_Alignas cannot reduce alignment");
+                    } else {
+                        ma = explicit_align;
+                    }
+                }
                 if (ma > max_align) max_align = ma;
                 if (is_union) {
                     m->offset = 0U;
@@ -1278,6 +1330,11 @@ static struct c17_type *parse_struct_union(struct c17_parser *ps, bool is_union)
             }
             if (consume(ps, ":")) {
                 int64_t bw = parse_const_int(ps);
+                if (explicit_align != 0U) {
+                    free(mname);
+                    p_err(ps, "_Alignas cannot be applied to bitfield");
+                    break;
+                }
                 if (!ty_is_int(mty)) {
                     free(mname);
                     p_err(ps, "bitfield must have integer type");
@@ -1320,7 +1377,8 @@ static struct c17_type *parse_struct_union(struct c17_parser *ps, bool is_union)
                 if (is_union) {
                     m->offset = 0U;
                     m->bit_offset = 0U;
-                    if (mty->size > max_size) max_size = mty->size;
+                    size_t bbytes = ((size_t)bw + 7U) / 8U;
+                    if (bbytes > max_size) max_size = bbytes;
                 } else {
                     size_t unit_start = (bit_off / unit_bits) * unit_bits;
                     if ((bit_off - unit_start) + (size_t)bw > unit_bits) {
@@ -1345,6 +1403,13 @@ static struct c17_type *parse_struct_union(struct c17_parser *ps, bool is_union)
             m->name = mname;
             m->type = mty;
             size_t ma = mty->align > 0U ? mty->align : 1U;
+            if (explicit_align != 0U) {
+                if (explicit_align < ma) {
+                    p_err(ps, "_Alignas cannot reduce alignment");
+                } else {
+                    ma = explicit_align;
+                }
+            }
             if (ma > max_align) max_align = ma;
             if (is_union) {
                 m->offset = 0U;
@@ -1406,7 +1471,8 @@ static struct c17_type *parse_declspec(
     struct c17_parser *ps,
     bool *is_typedef,
     bool *is_static,
-    bool *is_extern
+    bool *is_extern,
+    size_t *align_out
 )
 {
     enum {
@@ -1428,6 +1494,7 @@ static struct c17_type *parse_declspec(
     if (is_typedef != NULL) *is_typedef = false;
     if (is_static != NULL) *is_static = false;
     if (is_extern != NULL) *is_extern = false;
+    if (align_out != NULL) *align_out = 0U;
 
     while (!ps->failed && is_typename_tok(ps, ps->tok)) {
         enum c17_tok_kind k = ps->tok->kind;
@@ -1440,8 +1507,15 @@ static struct c17_type *parse_declspec(
             ps->tok = ps->tok->next;
             continue;
         }
-        if (k == KW_ATTRIBUTE || k == KW_ALIGNAS) {
+        if (k == KW_ATTRIBUTE) {
             skip_attributes(ps);
+            continue;
+        }
+        if (k == KW_ALIGNAS) {
+            size_t al = parse_alignas(ps);
+            if (align_out != NULL && al > *align_out) {
+                *align_out = al;
+            }
             continue;
         }
         if (got_user_ty || (counter != 0 && k == TK_IDENT)) {
@@ -1524,7 +1598,7 @@ static struct c17_type *parse_type_suffix(struct c17_parser *ps, struct c17_type
                         expect(ps, ")");
                         break;
                     }
-                    struct c17_type *pb = parse_declspec(ps, NULL, NULL, NULL);
+                    struct c17_type *pb = parse_declspec(ps, NULL, NULL, NULL, NULL);
                     char *pname = NULL;
                     struct c17_type *pty = parse_declarator(ps, pb, &pname);
 
@@ -1624,7 +1698,7 @@ static struct c17_type *parse_declarator(struct c17_parser *ps, struct c17_type 
 
 static struct c17_type *parse_typename(struct c17_parser *ps)
 {
-    struct c17_type *base = parse_declspec(ps, NULL, NULL, NULL);
+    struct c17_type *base = parse_declspec(ps, NULL, NULL, NULL, NULL);
     return parse_declarator(ps, base, NULL);
 }
 
@@ -1639,8 +1713,27 @@ static struct c17_node *cast_if_diff(struct c17_parser *ps, struct c17_node *e, 
     return new_cast(ps, e, to);
 }
 
+/* C17 6.3.1.1p2 integer promotion for bitfield rvalues (matching RV64 LP64 Clang). */
+static struct c17_node *promote_bitfield_rvalue(struct c17_parser *ps, struct c17_node *n)
+{
+    if (n == NULL || n->kind != ND_MEMBER || n->member == NULL || !n->member->is_bitfield
+        || n->type == NULL) {
+        return n;
+    }
+    uint8_t bw = n->member->bit_width;
+    if (n->type->is_unsigned) {
+        if (bw < 32U) return new_cast(ps, n, ps->ty_int);
+        if (bw == 32U && n->type->size > 4U) return new_cast(ps, n, ps->ty_uint);
+    } else {
+        if (bw <= 32U && n->type->size > 4U) return new_cast(ps, n, ps->ty_int);
+    }
+    return n;
+}
+
 static struct c17_node *make_add(struct c17_parser *ps, struct c17_node *l, struct c17_node *r)
 {
+    l = promote_bitfield_rvalue(ps, l);
+    r = promote_bitfield_rvalue(ps, r);
     if (ty_is_arith(l->type) && ty_is_arith(r->type)) {
         struct c17_type *ct = ty_common(ps, l->type, r->type);
         if (ty_is_fp(ct)) {
@@ -1669,6 +1762,8 @@ static struct c17_node *make_add(struct c17_parser *ps, struct c17_node *l, stru
 
 static struct c17_node *make_sub(struct c17_parser *ps, struct c17_node *l, struct c17_node *r)
 {
+    l = promote_bitfield_rvalue(ps, l);
+    r = promote_bitfield_rvalue(ps, r);
     if (ty_is_arith(l->type) && ty_is_arith(r->type)) {
         struct c17_type *ct = ty_common(ps, l->type, r->type);
         if (ty_is_fp(ct)) {
@@ -1752,6 +1847,8 @@ static struct c17_node *make_compound_assign(
         mr->member = lhs->member;
         cur_val = mr;
     }
+    cur_val = promote_bitfield_rvalue(ps, cur_val);
+    rhs = promote_bitfield_rvalue(ps, rhs);
     struct c17_node *calc = NULL;
 
     if (op == ND_ADD) calc = make_add(ps, cur_val, rhs);
@@ -1852,7 +1949,7 @@ static struct c17_member *init_next_member(struct c17_member *m)
     while (m != NULL) {
         if (m->name != NULL) return m;
         if (!m->is_bitfield && (m->type->kind == TY_STRUCT || m->type->kind == TY_UNION)
-            && m->type->members != NULL) {
+            && init_next_member(m->type->members) != NULL) {
             return m;
         }
         m = m->next;
@@ -2161,12 +2258,15 @@ static struct c17_node *parse_postfix(struct c17_parser *ps)
                             }
                         } else if (arg->type->kind == TY_STRUCT || arg->type->kind == TY_UNION) {
                             /* Struct/union passed to variadic or unprototyped function: pass as-is. */
-                        } else if (ty_is_int(arg->type) && arg->type->size < 4U) {
-                            /* Default argument promotion for variadic/unprototyped calls. */
-                            arg = new_cast(ps, arg, ps->ty_int);
-                        } else if (arg->type->kind == TY_FLOAT) {
-                            /* C17 6.5.2.2p6: float promotes to double in variadic/unprototyped calls. */
-                            arg = new_cast(ps, arg, ps->ty_double);
+                        } else {
+                            arg = promote_bitfield_rvalue(ps, arg);
+                            if (ty_is_int(arg->type) && arg->type->size < 4U) {
+                                /* Default argument promotion for variadic/unprototyped calls. */
+                                arg = new_cast(ps, arg, ps->ty_int);
+                            } else if (arg->type->kind == TY_FLOAT) {
+                                /* C17 6.5.2.2p6: float promotes to double in variadic/unprototyped calls. */
+                                arg = new_cast(ps, arg, ps->ty_double);
+                            }
                         }
                     }
                     if (pm != NULL) pm = pm->next;
@@ -2246,14 +2346,20 @@ static struct c17_node *parse_cast(struct c17_parser *ps);
 
 static struct c17_node *parse_unary(struct c17_parser *ps)
 {
-    if (consume(ps, "+")) return parse_cast(ps);
+    if (consume(ps, "+")) {
+        struct c17_node *x = promote_bitfield_rvalue(ps, parse_cast(ps));
+        if (ty_is_int(x->type) && x->type->size < 4U) {
+            x = new_cast(ps, x, ps->ty_int);
+        }
+        return x;
+    }
     if (consume(ps, "-")) {
-        struct c17_node *x = parse_cast(ps);
+        struct c17_node *x = promote_bitfield_rvalue(ps, parse_cast(ps));
         struct c17_type *t = (ty_is_int(x->type) && x->type->size < 4U) ? ps->ty_int : x->type;
         return new_unary(ps, ND_NEG, x, t);
     }
     if (consume(ps, "~")) {
-        struct c17_node *x = parse_cast(ps);
+        struct c17_node *x = promote_bitfield_rvalue(ps, parse_cast(ps));
         if (ty_is_fp(x->type)) p_err(ps, "invalid floating-point operand to '~'");
         struct c17_type *t = x->type->size < 4U ? ps->ty_int : x->type;
         return new_unary(ps, ND_BITNOT, x, t);
@@ -2263,7 +2369,8 @@ static struct c17_node *parse_unary(struct c17_parser *ps)
     }
     if (consume(ps, "&")) {
         struct c17_node *x = parse_cast(ps);
-        if (x->kind == ND_CALL || x->kind == ND_TERNARY || x->kind == ND_VA_ARG) {
+        if (x->kind == ND_CALL || x->kind == ND_TERNARY || x->kind == ND_VA_ARG
+            || x->kind == ND_ASSIGN) {
             p_err(ps, "cannot take address of non-lvalue expression");
         } else if (x->kind == ND_MEMBER && x->member != NULL && x->member->is_bitfield) {
             p_err(ps, "cannot take address of bitfield");
@@ -2329,7 +2436,8 @@ static struct c17_node *parse_mul(struct c17_parser *ps)
     struct c17_node *n = parse_cast(ps);
     for (;;) {
         if (consume(ps, "*")) {
-            struct c17_node *r = parse_cast(ps);
+            struct c17_node *r = promote_bitfield_rvalue(ps, parse_cast(ps));
+            n = promote_bitfield_rvalue(ps, n);
             if ((ty_is_fp(n->type) || ty_is_fp(r->type))
                 && (!ty_is_arith(n->type) || !ty_is_arith(r->type))) {
                 p_err(ps, "invalid operands to '*'");
@@ -2342,7 +2450,8 @@ static struct c17_node *parse_mul(struct c17_parser *ps)
             }
             n = new_bin(ps, ND_MUL, n, r, ct);
         } else if (consume(ps, "/")) {
-            struct c17_node *r = parse_cast(ps);
+            struct c17_node *r = promote_bitfield_rvalue(ps, parse_cast(ps));
+            n = promote_bitfield_rvalue(ps, n);
             if ((ty_is_fp(n->type) || ty_is_fp(r->type))
                 && (!ty_is_arith(n->type) || !ty_is_arith(r->type))) {
                 p_err(ps, "invalid operands to '/'");
@@ -2355,7 +2464,8 @@ static struct c17_node *parse_mul(struct c17_parser *ps)
             }
             n = new_bin(ps, ND_DIV, n, r, ct);
         } else if (consume(ps, "%")) {
-            struct c17_node *r = parse_cast(ps);
+            struct c17_node *r = promote_bitfield_rvalue(ps, parse_cast(ps));
+            n = promote_bitfield_rvalue(ps, n);
             if (ty_is_fp(n->type) || ty_is_fp(r->type)) {
                 p_err(ps, "invalid floating-point operand to '%'");
             }
@@ -2383,12 +2493,14 @@ static struct c17_node *parse_shift(struct c17_parser *ps)
     struct c17_node *n = parse_add(ps);
     for (;;) {
         if (consume(ps, "<<")) {
-            struct c17_node *r = parse_add(ps);
+            struct c17_node *r = promote_bitfield_rvalue(ps, parse_add(ps));
+            n = promote_bitfield_rvalue(ps, n);
             if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '<<'");
             struct c17_type *lt = n->type->size < 4U ? ps->ty_int : n->type;
             n = new_bin(ps, ND_SHL, n, r, lt);
         } else if (consume(ps, ">>")) {
-            struct c17_node *r = parse_add(ps);
+            struct c17_node *r = promote_bitfield_rvalue(ps, parse_add(ps));
+            n = promote_bitfield_rvalue(ps, n);
             if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '>>'");
             struct c17_type *lt = n->type->size < 4U ? ps->ty_int : n->type;
             n = new_bin(ps, ND_SHR, n, r, lt);
@@ -2404,6 +2516,8 @@ static struct c17_node *make_cmp(
     struct c17_node *r
 )
 {
+    l = promote_bitfield_rvalue(ps, l);
+    r = promote_bitfield_rvalue(ps, r);
     if (ty_is_fp(l->type) || ty_is_fp(r->type)) {
         if (!ty_is_arith(l->type) || !ty_is_arith(r->type)) {
             p_err(ps, "invalid operands to comparison");
@@ -2444,7 +2558,8 @@ static struct c17_node *parse_bitand(struct c17_parser *ps)
 {
     struct c17_node *n = parse_eq(ps);
     while (consume(ps, "&")) {
-        struct c17_node *r = parse_eq(ps);
+        struct c17_node *r = promote_bitfield_rvalue(ps, parse_eq(ps));
+        n = promote_bitfield_rvalue(ps, n);
         if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '&'");
         n = new_bin(ps, ND_BITAND, n, r, ty_common(ps, n->type, r->type));
     }
@@ -2455,7 +2570,8 @@ static struct c17_node *parse_bitxor(struct c17_parser *ps)
 {
     struct c17_node *n = parse_bitand(ps);
     while (consume(ps, "^")) {
-        struct c17_node *r = parse_bitand(ps);
+        struct c17_node *r = promote_bitfield_rvalue(ps, parse_bitand(ps));
+        n = promote_bitfield_rvalue(ps, n);
         if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '^'");
         n = new_bin(ps, ND_BITXOR, n, r, ty_common(ps, n->type, r->type));
     }
@@ -2466,7 +2582,8 @@ static struct c17_node *parse_bitor(struct c17_parser *ps)
 {
     struct c17_node *n = parse_bitxor(ps);
     while (consume(ps, "|")) {
-        struct c17_node *r = parse_bitxor(ps);
+        struct c17_node *r = promote_bitfield_rvalue(ps, parse_bitxor(ps));
+        n = promote_bitfield_rvalue(ps, n);
         if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '|'");
         n = new_bin(ps, ND_BITOR, n, r, ty_common(ps, n->type, r->type));
     }
@@ -2495,9 +2612,9 @@ static struct c17_node *parse_ternary(struct c17_parser *ps)
 {
     struct c17_node *c = parse_logor(ps);
     if (consume(ps, "?")) {
-        struct c17_node *t = parse_expr(ps);
+        struct c17_node *t = promote_bitfield_rvalue(ps, parse_expr(ps));
         expect(ps, ":");
-        struct c17_node *f = parse_ternary(ps);
+        struct c17_node *f = promote_bitfield_rvalue(ps, parse_ternary(ps));
         if ((ty_is_fp(t->type) || ty_is_fp(f->type))
             && (!ty_is_arith(t->type) || !ty_is_arith(f->type))) {
             p_err(ps, "incompatible operand types in '?:'");
@@ -2648,6 +2765,12 @@ static void linit_cursor_advance(struct c17_linit_frame *stack, size_t *depth)
     }
 }
 
+static bool is_plain_str_init_tok(const struct c17_tok *t)
+{
+    if (t == NULL || t->kind != TK_STR) return false;
+    return t->next == NULL || tok_eq(t->next, ",") || tok_eq(t->next, "}") || tok_eq(t->next, ";");
+}
+
 static void emit_local_init_assign(
     struct c17_parser *ps,
     struct c17_node *target_expr,
@@ -2657,6 +2780,7 @@ static void emit_local_init_assign(
     struct c17_node **tail
 )
 {
+    if (ps->failed || val == NULL) return;
     if (ty->kind == TY_ARRAY
         || ((ty->kind == TY_STRUCT || ty->kind == TY_UNION) && val->type != ty)) {
         p_err(ps, "incompatible aggregate initializer");
@@ -2687,7 +2811,7 @@ static void parse_local_init_rec(
         expect(ps, "}");
         return;
     }
-    if (ty->kind == TY_ARRAY && ty->base->kind == TY_CHAR && ps->tok->kind == TK_STR) {
+    if (ty->kind == TY_ARRAY && ty->base->kind == TY_CHAR && is_plain_str_init_tok(ps->tok)) {
         size_t slen = ps->tok->str_len;
         const char *sdata = ps->tok->str_val;
         if (ty->array_incomplete) {
@@ -2822,7 +2946,7 @@ static void parse_local_init_rec(
                     (void)parse_assign(ps);
                 } else if (tok_eq(ps->tok, "{")) {
                     parse_local_init_rec(ps, leaf_expr, leaf_ty, head, tail);
-                } else if (ps->tok->kind == TK_STR) {
+                } else if (is_plain_str_init_tok(ps->tok)) {
                     while (!ps->failed && depth < C17_INIT_MAX_DEPTH
                            && ((leaf_ty->kind == TY_ARRAY && leaf_ty->base->kind != TY_CHAR)
                                || leaf_ty->kind == TY_STRUCT || leaf_ty->kind == TY_UNION)) {
@@ -2988,6 +3112,7 @@ static void write_ginit_bitfield(
         p_err(ps, "non-constant bitfield global initializer");
         return;
     }
+    clear_ginit_relocs(gvar, off, usz);
     uint64_t uv = (bm->type->kind == TY_BOOL) ? (v != 0 ? 1U : 0U) : (uint64_t)v;
     uint64_t fmask = bm->bit_width >= 64U
         ? UINT64_MAX : ((UINT64_C(1) << bm->bit_width) - 1U);
@@ -3093,7 +3218,7 @@ static void parse_global_init_rec(
         expect(ps, "}");
         return;
     }
-    if (ty->kind == TY_ARRAY && ty->base->kind == TY_CHAR && ps->tok->kind == TK_STR) {
+    if (ty->kind == TY_ARRAY && ty->base->kind == TY_CHAR && is_plain_str_init_tok(ps->tok)) {
         size_t slen = ps->tok->str_len;
         if (ty->array_incomplete) {
             ty->array_len = slen;
@@ -3242,7 +3367,7 @@ static void parse_global_init_rec(
                     while (!ps->failed && depth < C17_INIT_MAX_DEPTH
                            && (leaf_ty->kind == TY_STRUCT || leaf_ty->kind == TY_UNION
                                || (leaf_ty->kind == TY_ARRAY
-                                   && !(leaf_ty->base->kind == TY_CHAR && ps->tok->kind == TK_STR)))) {
+                                   && !(leaf_ty->base->kind == TY_CHAR && is_plain_str_init_tok(ps->tok))))) {
                         struct c17_member *fm = (leaf_ty->kind == TY_ARRAY)
                             ? NULL : init_next_member(leaf_ty->members);
                         if (leaf_ty->kind != TY_ARRAY && fm == NULL) break;
@@ -3286,7 +3411,8 @@ static void parse_global_init_rec(
 static struct c17_node *parse_local_decl(struct c17_parser *ps)
 {
     bool is_typedef = false, is_static = false, is_extern = false;
-    struct c17_type *base = parse_declspec(ps, &is_typedef, &is_static, &is_extern);
+    size_t explicit_align = 0U;
+    struct c17_type *base = parse_declspec(ps, &is_typedef, &is_static, &is_extern, &explicit_align);
     struct c17_node *head = NULL;
     struct c17_node *tail = NULL;
     bool first = true;
@@ -3301,18 +3427,23 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
             continue;
         }
         if (is_typedef) {
+            if (explicit_align != 0U) p_err(ps, "_Alignas cannot be applied to typedef");
             struct c17_sym_bind *sb = scope_add_sym(ps, nm);
             if (sb != NULL) sb->typedef_ty = ty;
             free(nm);
             continue;
         }
         if (is_extern || ty->kind == TY_FUNC) {
+            if (ty->kind == TY_FUNC && explicit_align != 0U) {
+                p_err(ps, "_Alignas cannot be applied to function");
+            }
             struct c17_sym_bind *sb = scope_find_sym(ps, nm, false);
             if (sb == NULL) {
                 struct c17_var *gv = new_var(ps, nm, ty);
                 gv->is_global = true;
                 gv->is_extern = true;
                 gv->is_func = (ty->kind == TY_FUNC);
+                if (explicit_align > gv->explicit_align) gv->explicit_align = explicit_align;
                 gv->next = ps->tu->globals;
                 ps->tu->globals = gv;
                 sb = scope_add_sym(ps, nm);
@@ -3320,6 +3451,12 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
             }
             free(nm);
             continue;
+        }
+        if (explicit_align != 0U) {
+            size_t nat_al = ty->align > 0U ? ty->align : 1U;
+            if (explicit_align < nat_al) {
+                p_err(ps, "_Alignas cannot reduce alignment");
+            }
         }
         if (is_static) {
             /* Function-local static lives in .data/.bss with unique internal name. */
@@ -3329,6 +3466,7 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
             sv->is_global = true;
             sv->is_static = true;
             sv->is_defined = true;
+            sv->explicit_align = explicit_align;
             sv->next = ps->tu->globals;
             ps->tu->globals = sv;
             struct c17_sym_bind *sb = scope_add_sym(ps, nm);
@@ -3342,6 +3480,7 @@ static struct c17_node *parse_local_decl(struct c17_parser *ps)
             continue;
         }
         struct c17_var *lv = add_local_var(ps, nm, ty);
+        if (lv != NULL) lv->explicit_align = explicit_align;
         struct c17_sym_bind *sb = scope_add_sym(ps, nm);
         if (sb != NULL) sb->var = lv;
         free(nm);
@@ -3560,7 +3699,8 @@ static void parse_top_level(struct c17_parser *ps)
         return;
     }
     bool is_typedef = false, is_static = false, is_extern = false;
-    struct c17_type *base = parse_declspec(ps, &is_typedef, &is_static, &is_extern);
+    size_t explicit_align = 0U;
+    struct c17_type *base = parse_declspec(ps, &is_typedef, &is_static, &is_extern, &explicit_align);
 
     if (consume(ps, ";")) {
         return;
@@ -3583,6 +3723,7 @@ static void parse_top_level(struct c17_parser *ps)
             return;
         }
         if (is_typedef) {
+            if (explicit_align != 0U) p_err(ps, "_Alignas cannot be applied to typedef");
             struct c17_sym_bind *sb = scope_add_sym(ps, nm);
             if (sb != NULL) sb->typedef_ty = ty;
             free(nm);
@@ -3590,6 +3731,7 @@ static void parse_top_level(struct c17_parser *ps)
             continue;
         }
         if (ty->kind == TY_FUNC) {
+            if (explicit_align != 0U) p_err(ps, "_Alignas cannot be applied to function");
             struct c17_sym_bind *sb = scope_find_sym(ps, nm, true);
             struct c17_var *fv = (sb != NULL && sb->var != NULL) ? sb->var : NULL;
 
@@ -3643,7 +3785,9 @@ static void parse_top_level(struct c17_parser *ps)
                         } else if (pm->type->size <= 8U || pm->type->size > 16U) {
                             ++va_slots;
                         } else {
-                            if (pm->type->align >= 16U && (va_slots & 1U) != 0U) ++va_slots;
+                            if (pm->type->align >= 16U && va_slots >= 8U && (va_slots & 1U) != 0U) {
+                                ++va_slots;
+                            }
                             va_slots += 2U;
                         }
                     } else {
@@ -3669,6 +3813,7 @@ static void parse_top_level(struct c17_parser *ps)
                 for (struct c17_var *lv = fn->locals; lv != NULL; lv = lv->next) {
                     size_t sz = lv->type->size > 0U ? lv->type->size : 8U;
                     size_t al = lv->type->align > 0U ? lv->type->align : 8U;
+                    if (lv->explicit_align > al) al = lv->explicit_align;
                     if (al < 8U) al = 8U;
                     off += (int)sz;
                     off = (int)align_sz((size_t)off, al);
@@ -3688,6 +3833,12 @@ static void parse_top_level(struct c17_parser *ps)
         }
 
         /* Global variable declaration/definition. */
+        if (explicit_align != 0U) {
+            size_t nat_al = ty->align > 0U ? ty->align : 1U;
+            if (explicit_align < nat_al) {
+                p_err(ps, "_Alignas cannot reduce alignment");
+            }
+        }
         struct c17_sym_bind *sb = scope_find_sym(ps, nm, true);
         struct c17_var *gv = (sb != NULL && sb->var != NULL) ? sb->var : NULL;
 
@@ -3697,11 +3848,15 @@ static void parse_top_level(struct c17_parser *ps)
             gv->is_static = is_static;
             gv->is_extern = is_extern;
             gv->is_defined = !is_extern;
+            gv->explicit_align = explicit_align;
             gv->next = ps->tu->globals;
             ps->tu->globals = gv;
             sb = scope_add_sym(ps, nm);
             if (sb != NULL) sb->var = gv;
         } else {
+            if (explicit_align > gv->explicit_align) {
+                gv->explicit_align = explicit_align;
+            }
             if (!is_extern) {
                 gv->is_extern = false;
                 gv->is_defined = true;

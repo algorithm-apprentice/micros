@@ -61,10 +61,17 @@ Follow the standard RISC-V ELF psABI integer (`lp64`, `XLEN = 64`) rules for
   - `S == 0`: consumes zero register/stack slots.
   - `1 <= S <= 8`: passed in one 8-byte slot (`a0..a7`, then outgoing stack).
   - `9 <= S <= 16`: passed in two consecutive 8-byte slots (`word0`, `word1`);
-    when `A >= 16`, aligns the slot index to an even register or 16-byte stack
-    boundary. When only `a7` remains (`slot == 7`), `word0` is passed in `a7`
-    and `word1` at `0(sp)` (matching the RV64 psABI split-argument rule and
-    contiguous variadic register-save layout `[s0-64..s0-8]` + `[s0+0..]`).
+    per the official RV64 LP64 psABI, when `A >= 16`:
+    - fixed (non-variadic) register arguments are **not** padded to even
+      registers (e.g., `a1:a2`, or split across `a7` and `0(sp)` at `slot == 7`),
+      and are aligned to a 16-byte stack boundary once `slot >= 8` (skipping odd
+      stack slots);
+    - variadic (`...`) arguments **are** aligned to an even 8-byte slot in both
+      registers and stack (`a1 -> a2:a3`, `a7 -> 0(sp):8(sp)`, odd stack slot ->
+      next even stack slot).
+    For fixed arguments when only `a7` remains (`slot == 7`), `word0` is passed
+    in `a7` and `word1` at `0(sp)` (matching the RV64 psABI split-argument rule
+    and contiguous variadic register-save layout `[s0-64..s0-8]` + `[s0+0..]`).
   - `S > 16`: caller copies the aggregate into a private caller-stack temporary
     (preserving value semantics) and passes a pointer to that copy in one 8-byte
     slot; callee copies `S` bytes from that pointer into its local parameter
@@ -144,9 +151,9 @@ Replace the ad-hoc `prev_nested` rejection in both `parse_local_init_rec()` and
     strictly respecting label, symbol, relocation-pair, and branch barriers,
     remapping all offsets via an exact `old_idx -> new_idx` table): remove
     no-op `addi rd, rd, 0`, fold `addi sp, sp, -16; sd rs, 0(sp); ld rd, 0(sp);
-    addi sp, sp, 16` into `mv`/nothing, eliminate redundant frame reload
-    immediately after matching frame store (`sd/sw/sh/sb a0, off(s0);
-    ld/lw/lh/lb a0, off(s0)`), fold consecutive `addi sp` adjustments, drop
+    addi sp, sp, 16` into `mv`/nothing, eliminate redundant 64-bit frame reload
+    immediately after matching frame store (`sd rs, off(s0); ld rs, off(s0)`),
+    fold consecutive `addi sp` adjustments, drop
     redundant `sext.w` (`addiw rd, rd, 0`) after sign-extending 32-bit
     instructions, and remove fall-through tail jumps (`j L` where `L` is the
     next instruction).

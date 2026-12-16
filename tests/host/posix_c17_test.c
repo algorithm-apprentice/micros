@@ -1797,6 +1797,8 @@ static int test_c17_struct_by_value_abi(void)
         "  cond = 0;\n"
         "  if ((cond ? a24 : f24(b24)).c != 36) return 14;\n"
         "  if (fib_pair(7).q != 13) return 15;\n"
+        "  struct s24 dst24 = { 0, 0, 0 };\n"
+        "  if ((dst24 = b24).b != 22 || dst24.c != 33) return 16;\n"
         "  return 100;\n"
         "}\n",
         &rv, NULL, 0U
@@ -1804,20 +1806,17 @@ static int test_c17_struct_by_value_abi(void)
     CHECK(rv == 100);
 
     /* 2. RV64 LP64 split-argument rule (16B struct split across a7 and 0(sp)),
-     *    >8 stack-passed structs (3B/16B/24B), _Alignas(16) even-register alignment,
-     *    and variadic va_arg with 8B, 16B (split across a7/stack!), and 24B structs + sret. */
+     *    >8 stack-passed structs (3B/16B/24B), and variadic va_arg with sret. */
     CHECK(compile_and_run(
         "#include <stdarg.h>\n"
         "struct s3 { unsigned char x, y, z; };\n"
         "struct s8 { int q, r; };\n"
         "struct s16 { long hi, lo; };\n"
-        "struct s16a { _Alignas(16) long x; long y; };\n"
         "struct s24 { long a, b, c; };\n"
         "long split_fn(long p0, long p1, long p2, long p3, long p4, long p5, long p6,\n"
         "              struct s16 sp, struct s3 s3v, struct s24 big, long tail) {\n"
         "  return p0 + p6 + sp.hi * 10 + sp.lo + s3v.x + s3v.y + s3v.z + big.a + big.b + big.c + tail;\n"
         "}\n"
-        "long align16_fn(long a, struct s16a v, long b) { return a + v.x * 10 + v.y + b; }\n"
         "struct s24 var_sret(int tag, ...) {\n"
         "  va_list ap;\n"
         "  va_start(ap, tag);\n"
@@ -1839,29 +1838,86 @@ static int test_c17_struct_by_value_abi(void)
         "  struct s16 sp = { 12, 34 };\n"
         "  struct s3 s3v = { 1, 2, 3 };\n"
         "  struct s24 big = { 100, 200, 300 };\n"
-        "  long r1 = split_fn(1, 2, 3, 4, 5, 6, 7, sp, s3v, big, 9);\n"
-        "  /* 1 + 7 + 120 + 34 + 6 + 600 + 9 = 777 */\n"
-        "  if (r1 != 777) return 1;\n"
-        "  struct s16a av = { 5, 8 };\n"
-        "  if (align16_fn(3, av, 4) != 65) return 2;\n"
+        "  if (split_fn(1, 2, 3, 4, 5, 6, 7, sp, s3v, big, 9) != 777) return 1;\n"
         "  struct s8 v8 = { 11, 22 };\n"
         "  struct s24 vr = var_sret(7, v8, sp, big);\n"
-        "  if (vr.a != 40 || vr.b != 46 || vr.c != 600) return 3;\n"
-        "  long r2 = var_split(1, 2, 3, 4, 5, 6, 7, sp, big);\n"
-        "  /* 1 + 7 + 12 + 34 + 600 = 654 */\n"
-        "  if (r2 != 654) return 4;\n"
+        "  if (vr.a != 40 || vr.b != 46 || vr.c != 600) return 2;\n"
+        "  if (var_split(1, 2, 3, 4, 5, 6, 7, sp, big) != 654) return 3;\n"
         "  return 200;\n"
         "}\n",
         &rv, NULL, 0U
     ) == 0);
     CHECK(rv == 200);
 
-    /* 3. Negative diagnostics: cannot take address of returned struct or pass incompatible struct. */
+    /* 2b. _Alignas(16) layout + exact RV64 LP64 fixed vs variadic register/stack alignment. */
+    CHECK(compile_and_run(
+        "#include <stdarg.h>\n"
+        "struct s16a { _Alignas(16) long x; long y; };\n"
+        "struct s16_pad { _Alignas(16) int a; };\n"
+        "struct s16_zero { _Alignas(0) _Alignas(double) char c; };\n"
+        "_Static_assert(_Alignof(struct s16a) == 16 && sizeof(struct s16a) == 16, \"s16a\");\n"
+        "_Static_assert(_Alignof(struct s16_pad) == 16 && sizeof(struct s16_pad) == 16, \"s16_pad\");\n"
+        "_Static_assert(_Alignof(struct s16_zero) == 8 && sizeof(struct s16_zero) == 8, \"s16_zero\");\n"
+        "_Alignas(16) int g_a16 = 7;\n"
+        "long fixed_odd(long a, struct s16a v, long b) { return a + v.x * 10 + v.y + b; }\n"
+        "long raw4(long r0, long r1, long r2, long r3) { return r0 + r1 * 10 + r2 + r3; }\n"
+        "long fixed_split16(long p0, long p1, long p2, long p3, long p4, long p5, long p6,\n"
+        "                   struct s16a v, long b) { return p0 + p6 + v.x * 10 + v.y + b; }\n"
+        "long fixed_stack9(long p0, long p1, long p2, long p3, long p4, long p5, long p6,\n"
+        "                  long p7, long p8, struct s16a v) { return p8 + v.x * 10 + v.y; }\n"
+        "long fixed_before_va(long a, struct s16a v, ...) {\n"
+        "  va_list ap; va_start(ap, v); long tail = va_arg(ap, long); va_end(ap);\n"
+        "  return a + v.x * 10 + v.y + tail;\n"
+        "}\n"
+        "long va_odd16(long a, ...) {\n"
+        "  va_list ap; va_start(ap, a); struct s16a v = va_arg(ap, struct s16a); va_end(ap);\n"
+        "  return a + v.x * 10 + v.y;\n"
+        "}\n"
+        "long va_a7_16(long p0, long p1, long p2, long p3, long p4, long p5, long p6, ...) {\n"
+        "  va_list ap; va_start(ap, p6); struct s16a v = va_arg(ap, struct s16a); va_end(ap);\n"
+        "  return p0 + p6 + v.x * 10 + v.y;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  _Alignas(16) int l_a16 = 9;\n"
+        "  if ((((unsigned long)&g_a16) & 15UL) != 0UL || (((unsigned long)&l_a16) & 15UL) != 0UL) return 1;\n"
+        "  struct s16a av = { 5, 8 };\n"
+        "  if (fixed_odd(3, av, 4) != 65) return 2;\n"
+        "  long (*raw_fo)(long, long, long, long) = (long (*)(long, long, long, long))fixed_odd;\n"
+        "  if (raw_fo(3, 5, 8, 4) != 65) return 3;\n"
+        "  long (*agg_raw)(long, struct s16a, long) = (long (*)(long, struct s16a, long))raw4;\n"
+        "  if (agg_raw(3, av, 4) != 65) return 4;\n"
+        "  if (fixed_split16(1, 2, 3, 4, 5, 6, 7, av, 4) != 70) return 5;\n"
+        "  long (*raw_fs)(long,long,long,long,long,long,long,long,long,long) =\n"
+        "      (long (*)(long,long,long,long,long,long,long,long,long,long))fixed_split16;\n"
+        "  if (raw_fs(1, 2, 3, 4, 5, 6, 7, 5, 8, 4) != 70) return 6;\n"
+        "  if (fixed_stack9(0,0,0,0,0,0,0,0, 9, av) != 67) return 7;\n"
+        "  long (*raw_s9)(long,long,long,long,long,long,long,long,long,long,long,long) =\n"
+        "      (long (*)(long,long,long,long,long,long,long,long,long,long,long,long))fixed_stack9;\n"
+        "  if (raw_s9(0,0,0,0,0,0,0,0, 9, 999, 5, 8) != 67) return 8;\n"
+        "  if (fixed_before_va(3, av, 4L) != 65) return 9;\n"
+        "  if (va_odd16(3, av) != 61) return 10;\n"
+        "  long (*raw_vo)(long,long,long,long) = (long (*)(long,long,long,long))va_odd16;\n"
+        "  if (raw_vo(3, 999, 5, 8) != 61) return 11;\n"
+        "  if (va_a7_16(1, 2, 3, 4, 5, 6, 7, av) != 66) return 12;\n"
+        "  long (*raw_va7)(long,long,long,long,long,long,long,long,long,long) =\n"
+        "      (long (*)(long,long,long,long,long,long,long,long,long,long))va_a7_16;\n"
+        "  if (raw_va7(1, 2, 3, 4, 5, 6, 7, 999, 5, 8) != 66) return 13;\n"
+        "  return 201;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 201);
+
+    /* 3. Negative diagnostics: cannot take address of returned/assigned struct or pass incompatible struct. */
     {
         char err[256] = {0};
         struct c17_tu *tu;
 
         tu = c17_parse("struct S { int x; }; struct S f(void) { return (struct S){1}; } int main(void) { struct S *p = &f(); return p->x; }\n", err, sizeof(err));
+        CHECK(tu == NULL);
+
+        err[0] = '\0';
+        tu = c17_parse("struct S { int x; }; int main(void) { struct S a = {1}, b = {2}; struct S *p = &(a = b); return p->x; }\n", err, sizeof(err));
         CHECK(tu == NULL);
 
         err[0] = '\0';
@@ -1893,6 +1949,11 @@ static int test_c17_bitfields_and_nested_designators(void)
         "struct u3 { char a; unsigned int b : 3; };\n"
         "struct flags { unsigned int : 2; bool ok : 1; int delta : 5; unsigned int tag : 6; };\n"
         "union ubf { unsigned int raw; struct { unsigned int lo : 8; unsigned int mid : 12; int hi : 12; } f; };\n"
+        "union un_bf1 { char a; unsigned int : 3; };\n"
+        "union un_bf2 { char a; unsigned int : 17; };\n"
+        "union ptr_bf { const char *p; unsigned int b : 5; };\n"
+        "struct bf_promo { unsigned int u3 : 3; unsigned long ul3 : 3; unsigned int u32 : 32; long sl3 : 3; };\n"
+        "struct anon_pad { struct { unsigned int : 3; }; int z; };\n"
         "_Static_assert(sizeof(struct bf1) == 8 && _Alignof(struct bf1) == 4, \"bf1\");\n"
         "_Static_assert(sizeof(struct bf2) == 2 && _Alignof(struct bf2) == 1, \"bf2\");\n"
         "_Static_assert(sizeof(struct bf3) == 16 && _Alignof(struct bf3) == 8, \"bf3\");\n"
@@ -1900,15 +1961,29 @@ static int test_c17_bitfields_and_nested_designators(void)
         "_Static_assert(sizeof(struct u1) == 2 && _Alignof(struct u1) == 1, \"u1\");\n"
         "_Static_assert(sizeof(struct u2) == 4 && _Alignof(struct u2) == 1, \"u2\");\n"
         "_Static_assert(sizeof(struct u3) == 4 && _Alignof(struct u3) == 4, \"u3\");\n"
+        "_Static_assert(sizeof(union un_bf1) == 1 && _Alignof(union un_bf1) == 1, \"un_bf1\");\n"
+        "_Static_assert(sizeof(union un_bf2) == 3 && _Alignof(union un_bf2) == 1, \"un_bf2\");\n"
         "struct bf1 g_bf = { 5, 19, -3, 99 };\n"
         "struct flags g_fl = { 1, -7, 42 }; /* positional skips unnamed :2! */\n"
         "struct bf1 g_bfd = { .c = -5, 77, .a = 6 }; /* .c=-5 -> .d=77 via cursor, .a=6 */\n"
+        "union ptr_bf g_pbf = { .p = \"hi\", .b = 3 }; /* bitfield override must clear ptr reloc */\n"
+        "struct anon_pad g_ap = { 42 }; /* skip anon struct containing only unnamed bitfield */\n"
         "int g_calls = 0;\n"
         "struct flags *get_fl(struct flags *p) { ++g_calls; return p; }\n"
         "int main(void) {\n"
         "  if (g_bf.a != 5 || g_bf.b != 19 || g_bf.c != -3 || g_bf.d != 99) return 1;\n"
         "  if (g_fl.ok != 1 || g_fl.delta != -7 || g_fl.tag != 42) return 2;\n"
         "  if (g_bfd.a != 6 || g_bfd.b != 0 || g_bfd.c != -5 || g_bfd.d != 77) return 3;\n"
+        "  if (g_pbf.b != 3) return 12;\n"
+        "  if (g_ap.z != 42) return 13;\n"
+        "  struct anon_pad l_ap = { 99 };\n"
+        "  if (l_ap.z != 99) return 14;\n"
+        "  struct bf_promo bp = { 1U, 1UL, 1U, -1L };\n"
+        "  long q1 = bp.u3 - 2;\n"
+        "  long q2 = bp.ul3 - 2;\n"
+        "  if (!((bp.u3 - 2) < 0) || q1 != -1L || (bp.u3 < -1)) return 15;\n"
+        "  if (!((bp.ul3 - 2) < 0) || q2 != -1L || sizeof(+bp.ul3) != 4) return 16;\n"
+        "  if (((bp.u32 - 2U) < 0) || sizeof(+bp.sl3) != 4 || (bp.sl3 - 1) != -2) return 17;\n"
         "  struct flags lf = { 2, -1, 10 };\n"
         "  if (lf.ok != 1 || lf.delta != -1 || lf.tag != 10) return 4;\n"
         "  int av = (lf.delta = 18); /* 18 & 31 = 18 -> signed 5-bit = -14 */\n"
@@ -1944,6 +2019,8 @@ static int test_c17_bitfields_and_nested_designators(void)
         "int g_inc[][2] = { [0][1] = 1, 2, 3 };\n"
         "struct U g_u = { .a = 11, 22, 33 };\n"
         "struct S1 { int x; } g_s1[2] = { [0].x = 7, 8 };\n"
+        "struct StrSub { char buf[4]; };\n"
+        "struct StrPtr { const char *p; } g_sp = { \"abc\" + 1 };\n"
         "_Static_assert(sizeof(g_inc) == 16, \"g_inc size\");\n"
         "int main(void) {\n"
         "  if (g_b.p[0].x != 0 || g_b.p[0].y != 10 || g_b.p[1].x != 20 || g_b.p[1].y != 30 || g_b.z != 40) return 1;\n"
@@ -1951,6 +2028,9 @@ static int test_c17_bitfields_and_nested_designators(void)
         "  if (g_inc[0][0] != 0 || g_inc[0][1] != 1 || g_inc[1][0] != 2 || g_inc[1][1] != 3) return 3;\n"
         "  if (g_u.a != 11 || g_u.b != 22 || g_u.tail != 33) return 4;\n"
         "  if (g_s1[0].x != 7 || g_s1[1].x != 8) return 5;\n"
+        "  if (g_sp.p[0] != 'b' || g_sp.p[1] != 'c') return 10;\n"
+        "  struct StrSub l_ss = { \"xyz\"[1] };\n"
+        "  if (l_ss.buf[0] != 'y' || l_ss.buf[1] != 0) return 11;\n"
         "  struct B lb = { .p[0].y = 10, 20, 30, 40 };\n"
         "  if (lb.p[0].x != 0 || lb.p[0].y != 10 || lb.p[1].x != 20 || lb.p[1].y != 30 || lb.z != 40) return 6;\n"
         "  struct P q = { 55, 66 };\n"
@@ -1974,6 +2054,9 @@ static int test_c17_bitfields_and_nested_designators(void)
             "struct S { unsigned int a : 0; };\n",
             "struct S { unsigned int a : 33; };\n",
             "struct S { double a : 4; };\n",
+            "struct S { _Alignas(16) unsigned int a : 3; };\n",
+            "struct S { _Alignas(1) int a; };\n",
+            "struct S { _Alignas(3) int a; };\n",
         };
         for (size_t i = 0U; i < sizeof(bad_bf) / sizeof(bad_bf[0]); ++i) {
             char err[128] = {0};

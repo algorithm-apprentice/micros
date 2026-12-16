@@ -838,6 +838,7 @@ static void cg_addr(struct cg_state *cg, const struct c17_node *n)
     case ND_CALL:
     case ND_TERNARY:
     case ND_VA_ARG:
+    case ND_ASSIGN:
         if (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION)) {
             cg_expr(cg, n);
             return;
@@ -890,6 +891,19 @@ static void cg_call(struct cg_state *cg, const struct c17_node *n)
     bool ret_agg = (n->type != NULL && (n->type->kind == TY_STRUCT || n->type->kind == TY_UNION));
     bool ret_sret = (ret_agg && n->type->size > 16U);
 
+    const struct c17_type *ft = n->lhs->type;
+    if (ft != NULL && ft->kind == TY_PTR && ft->base != NULL && ft->base->kind == TY_FUNC) {
+        ft = ft->base;
+    }
+    size_t fixed_params = 0U;
+    bool callee_variadic = false;
+    if (ft != NULL && ft->kind == TY_FUNC && ft->is_variadic) {
+        callee_variadic = true;
+        for (const struct c17_param *pm = ft->params; pm != NULL; pm = pm->next) {
+            ++fixed_params;
+        }
+    }
+
     size_t nslots = 0U;
     int64_t pushed_bytes = 0;
     int64_t fn_pos = 0;
@@ -927,7 +941,8 @@ static void cg_call(struct cg_state *cg, const struct c17_node *n)
                 pushed_bytes += 16;
                 sc->slot_pos[nslots++] = pushed_bytes;
             } else if (sz <= 16U) {
-                if (aty->align >= 16U && (nslots & 1U) != 0U) {
+                bool is_va_arg = (callee_variadic && i >= fixed_params);
+                if (aty->align >= 16U && (is_va_arg || nslots >= 8U) && (nslots & 1U) != 0U) {
                     if (nslots >= 66U) { free(sc); cg_err(cg, "too many call argument slots"); return; }
                     sc->slot_pos[nslots++] = -1;
                 }
@@ -1744,6 +1759,9 @@ static void cg_peephole_optimize(struct cg_state *cg)
             if (op == 0x63U || op == 0x67U || op == 0x6fU) {
                 pinned[i] = 1U;
             }
+            if (op == 0x63U && i + 2U <= n) {
+                is_target[i + 2U] = 1U;
+            }
         }
 
         bool changed = false;
@@ -1793,17 +1811,19 @@ static void cg_peephole_optimize(struct cg_state *cg)
                     && rd3 == R_SP && rs3 == R_SP && imm3 == 16) {
                     uint32_t src = (i1 >> 20) & 0x1fU;
                     uint32_t dst = (i2 >> 7) & 0x1fU;
-                    if (dst == src) {
-                        deleted[i] = 1U;
-                    } else {
-                        insns[i] = enc_i(0x13U, dst, 0U, src, 0);
+                    if (src != R_SP && dst != R_SP) {
+                        if (dst == src) {
+                            deleted[i] = 1U;
+                        } else {
+                            insns[i] = enc_i(0x13U, dst, 0U, src, 0);
+                        }
+                        deleted[i + 1U] = 1U;
+                        deleted[i + 2U] = 1U;
+                        deleted[i + 3U] = 1U;
+                        changed = true;
+                        i += 3U;
+                        continue;
                     }
-                    deleted[i + 1U] = 1U;
-                    deleted[i + 2U] = 1U;
-                    deleted[i + 3U] = 1U;
-                    changed = true;
-                    i += 3U;
-                    continue;
                 }
             }
 
@@ -1950,6 +1970,7 @@ bool c17_codegen_opt(
         if (g->is_func || !g->is_defined) continue;
         size_t sz = g->type->size > 0U ? g->type->size : 1U;
         size_t al = g->type->align > 0U ? g->type->align : 1U;
+        if (g->explicit_align > al) al = g->explicit_align;
         uint8_t bind = g->is_static ? C17_BIND_LOCAL : C17_BIND_GLOBAL;
 
         if (g->has_init) {
@@ -2034,7 +2055,7 @@ bool c17_codegen_opt(
                     cg_store_reg_to_bytes(cg, src_reg, R_T0, 0, sz, R_T3);
                     ++slot;
                 } else if (sz <= 16U) {
-                    if (pty->align >= 16U && (slot & 1U) != 0U) {
+                    if (pty->align >= 16U && slot >= 8U && (slot & 1U) != 0U) {
                         ++slot;
                     }
                     uint32_t r0 = R_T1;

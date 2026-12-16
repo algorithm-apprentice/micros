@@ -204,6 +204,7 @@ struct c17_var {
     bool is_defined;
     bool is_func;
     int stack_off;          /* negative offset from s0 for locals */
+    size_t explicit_align;  /* _Alignas(...) override, 0 if none */
     uint8_t *init_data;     /* for globals/statics */
     size_t init_size;
     bool has_init;
