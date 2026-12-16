@@ -2407,6 +2407,37 @@ static int test_c17_dwarf_debug_line(const char *dir)
     return 0;
 }
 
+static int test_c17_multiline_macros(void)
+{
+    int64_t rv = 0;
+    const char *src =
+        "#define SUM3(a, b, c) ((a) + (b) + (c))\n"
+        "#define DROP(x) ((void)0)\n"
+        "#define PAIR(a, b) ((a) * 10 + (b))\n"
+        "int main(void) {\n"
+        "  DROP((1,\n"
+        "        \"string with ( unmatched paren\",\n"
+        "        '('));\n"
+        "  int x = SUM3(\n"
+        "      10,\n"
+        "      PAIR(\n"
+        "          2,\n"
+        "          3),\n"
+        "      4);\n"
+        "  int y = PAIR\n"
+        "      (5, 6);\n"
+        "  int ln = __LINE__;\n"
+        "  return (x == 37 && y == 56 && ln == 16) ? 143 : ln;\n"
+        "}\n";
+    CHECK(compile_and_run(src, &rv, NULL, 0U) == 0);
+    CHECK(rv == 143);
+
+    /* Unterminated multi-line macro invocation reaching EOF must still fail cleanly. */
+    char err[256] = {0};
+    CHECK(c17_preprocess("ml.c", "#define F(a,b) ((a)+(b))\nint z = F(1,\n  2\n", NULL, err, sizeof(err)) == NULL);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -2428,6 +2459,7 @@ int main(void)
     else if (test_c17_bitfields_and_nested_designators() != 0) rc = 1;
     else if (test_c17_peephole_optimizer(dir) != 0) rc = 1;
     else if (test_c17_dwarf_debug_line(dir) != 0) rc = 1;
+    else if (test_c17_multiline_macros() != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

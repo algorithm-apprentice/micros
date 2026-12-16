@@ -1732,6 +1732,66 @@ static bool pp_handle_define(struct pp_state *pp, const char *file, int line, co
     return ok;
 }
 
+static bool pp_has_open_func_macro(struct pp_state *pp, const char *s, const char *next_line)
+{
+    if (s == NULL) return false;
+    const char *p = s;
+
+    while (*p != '\0') {
+        if (*p == '"' || *p == '\'') {
+            char q = *p++;
+            while (*p != '\0' && *p != q) {
+                if (*p == '\\' && p[1] != '\0') ++p;
+                ++p;
+            }
+            if (*p == q) ++p;
+            continue;
+        }
+        if (pp_is_ident_start(*p)) {
+            const char *id = p;
+            while (pp_is_ident_char(*p)) ++p;
+            const struct pp_macro *m = pp_find_macro(pp, id, (size_t)(p - id));
+            if (m != NULL && m->is_func) {
+                const char *q = p;
+                while (*q == ' ' || *q == '\t') ++q;
+                if (*q == '\0' && next_line != NULL) {
+                    const char *nq = next_line;
+                    while (*nq == ' ' || *nq == '\t') ++nq;
+                    if (*nq == '(') {
+                        return true;
+                    }
+                }
+                if (*q == '(') {
+                    int depth = 1;
+                    ++q;
+                    while (*q != '\0' && depth > 0) {
+                        if (*q == '"' || *q == '\'') {
+                            char qc = *q++;
+                            while (*q != '\0' && *q != qc) {
+                                if (*q == '\\' && q[1] != '\0') ++q;
+                                ++q;
+                            }
+                            if (*q == qc) ++q;
+                            continue;
+                        }
+                        if (*q == '(') ++depth;
+                        else if (*q == ')') --depth;
+                        ++q;
+                    }
+                    if (depth > 0) {
+                        return true;
+                    }
+                    p = q;
+                    continue;
+                }
+            }
+            continue;
+        }
+        ++p;
+    }
+    return false;
+}
+
 static bool pp_emit_line_marker(struct c17_buf *out, int line, const char *file)
 {
     char nb[32];
@@ -1920,7 +1980,46 @@ static bool pp_process_text(
                 (void)c17_buf_putc(out, '\n');
             }
         } else if (pp_active(pp)) {
-            if (!pp_expand_line(pp, lcopy, cur_file, line_no, 0, out) || !c17_buf_putc(out, '\n')) {
+            const char *next_ln = (nl != NULL && nl[1] != '\0') ? (nl + 1) : NULL;
+            if (pp_has_open_func_macro(pp, lcopy, next_ln)) {
+                struct c17_buf acc = {0};
+                int start_line = line_no;
+                int joined = 0;
+
+                if (!c17_buf_puts(&acc, lcopy)) {
+                    pp->failed = true;
+                }
+                while (!pp->failed && nl != NULL && nl[1] != '\0' && joined < 64
+                       && pp_has_open_func_macro(pp, (const char *)acc.data, nl + 1)) {
+                    const char *ns = nl + 1;
+                    const char *nt = ns;
+                    while (*nt == ' ' || *nt == '\t') ++nt;
+                    if (*nt == '#') {
+                        break;
+                    }
+                    const char *nnl = strchr(ns, '\n');
+                    size_t nlen = nnl != NULL ? (size_t)(nnl - ns) : strlen(ns);
+                    if (!c17_buf_putc(&acc, ' ') || !c17_buf_append(&acc, ns, nlen)) {
+                        pp->failed = true;
+                        break;
+                    }
+                    p = ns;
+                    nl = nnl;
+                    ++line_no;
+                    ++joined;
+                }
+                if (!pp->failed) {
+                    if (!pp_expand_line(pp, acc.data != NULL ? (const char *)acc.data : "",
+                                        cur_file, start_line, 0, out)
+                        || !c17_buf_putc(out, '\n')) {
+                        pp->failed = true;
+                    } else if (joined > 0 && !pp_emit_line_marker(out, line_no + 1, cur_file)) {
+                        pp->failed = true;
+                    }
+                }
+                c17_buf_free(&acc);
+            } else if (!pp_expand_line(pp, lcopy, cur_file, line_no, 0, out)
+                       || !c17_buf_putc(out, '\n')) {
                 pp->failed = true;
             }
         } else {
