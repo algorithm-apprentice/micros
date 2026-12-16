@@ -2473,7 +2473,17 @@ def run_boot(args, disk, *, boot_number):
             ),
             (
                 "cd /tmp && /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib /usr/src/zlib/example.c -L/persist -lz -o /tmp/zex2 && /tmp/zex2 && rm -f /tmp/zex2 /tmp/foo.gz && cd / && echo N19_B2_REBLD",
-                ("large_inflate(): OK", "inflate with dictionary: hello, hello!", "N19_B2_REBLD"),
+                (
+                    "zlib version 1.3.1 = 0x1310, compile flags = 0xa9",
+                    "uncompress(): hello, hello!",
+                    "gzread(): hello, hello!",
+                    "gzgets() after gzseek:  hello!",
+                    "inflate(): hello, hello!",
+                    "large_inflate(): OK",
+                    "after inflateSync(): hello, hello!",
+                    "inflate with dictionary: hello, hello!",
+                    "N19_B2_REBLD",
+                ),
             ),
             (
                 "M=/usr/src/c17/user/posix_c17/c17_main.c && /persist/c17_s2 -O1 -I/usr/src/c17 -c $M -o /tmp/b2.o && c17 -O1 -I/usr/src/c17 -c $M -o /tmp/b1.o && cmp /tmp/b2.o /tmp/b1.o && rm -f /tmp/b1.o /tmp/b2.o && echo N19_B2_CMP",
