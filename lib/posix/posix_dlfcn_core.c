@@ -9,6 +9,7 @@ enum {
     ELF_VERSION_CURRENT = 1,
     ELF_TYPE_DYN = 3,
     ELF_MACHINE_RISCV = 243,
+    ELF_FLAG_RISCV_RVC = 1,
     ELF_EHDR_SIZE = 64,
     ELF_PHDR_SIZE = 56,
     ELF_DYN_SIZE = 16,
@@ -269,6 +270,7 @@ bool micros_dl_parse_elf(
     uint16_t e_type;
     uint16_t e_machine;
     uint32_t e_version;
+    uint32_t e_flags;
     uint64_t e_phoff;
     uint16_t e_phentsize;
     uint16_t e_phnum;
@@ -297,12 +299,17 @@ bool micros_dl_parse_elf(
     e_machine = read_u16_le(file_bytes + 18);
     e_version = read_u32_le(file_bytes + 20);
     e_phoff = read_u64_le(file_bytes + 32);
+    e_flags = read_u32_le(file_bytes + 48);
     plan->entry_vaddr = read_u64_le(file_bytes + 24);
     e_phentsize = read_u16_le(file_bytes + 54);
     e_phnum = read_u16_le(file_bytes + 56);
 
     if (e_type != ELF_TYPE_DYN || e_machine != ELF_MACHINE_RISCV || e_version != ELF_VERSION_CURRENT) {
         set_err(err, err_cap, "unsupported ELF type or architecture");
+        return false;
+    }
+    if ((e_flags & ~(uint32_t)ELF_FLAG_RISCV_RVC) != 0U) {
+        set_err(err, err_cap, "incompatible RISC-V ABI flags (expected LP64 soft-float)");
         return false;
     }
     if (e_phentsize < ELF_PHDR_SIZE || e_phnum == 0 || e_phnum > 128U) {

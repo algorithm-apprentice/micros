@@ -4485,6 +4485,14 @@ set(MICROS_APPLICATION_LINKER_SCRIPT
     "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/application.ld"
 )
 
+# Canonical micros v1.x RISC-V64 ISA/ABI policy (ADR-0259): RV64IMAC LP64 soft-float.
+set(MICROS_RISCV_MARCH "rv64imac_zicsr_zifencei")
+set(MICROS_RISCV_MABI "lp64")
+set(MICROS_RISCV_ARCH_FLAGS
+    "-march=${MICROS_RISCV_MARCH}"
+    "-mabi=${MICROS_RISCV_MABI}"
+)
+
 if(
     MICROS_BUILD_PM_SERVICE_TEST
     OR MICROS_BUILD_APPLICATION_IMAGES
@@ -4544,8 +4552,7 @@ if(
         target_compile_options(
             "${target}"
             PRIVATE
-                -march=rv64imac_zicsr_zifencei
-                -mabi=lp64
+                ${MICROS_RISCV_ARCH_FLAGS}
                 -mcmodel=medany
                 -msmall-data-limit=0
                 -mno-save-restore
@@ -4559,8 +4566,7 @@ if(
         target_link_options(
             "${target}"
             PRIVATE
-                -march=rv64imac_zicsr_zifencei
-                -mabi=lp64
+                ${MICROS_RISCV_ARCH_FLAGS}
                 -mcmodel=medany
                 -nostdlib
                 -static
@@ -5253,8 +5259,7 @@ if(
             set(
                 MICROS_DLFCN_PIC_FLAGS
                 --target=riscv64-unknown-elf
-                -march=rv64imac_zicsr_zifencei
-                -mabi=lp64
+                ${MICROS_RISCV_ARCH_FLAGS}
                 -fPIC
                 -Os
                 -std=c17
@@ -5771,8 +5776,7 @@ if(MICROS_BUILD_USER_RUNTIME_TEST)
     target_compile_options(
         micros_user_runtime_service
         PRIVATE
-            -march=rv64imac_zicsr_zifencei
-            -mabi=lp64
+            ${MICROS_RISCV_ARCH_FLAGS}
             -mcmodel=medany
             -msmall-data-limit=0
             -mno-save-restore
@@ -5785,8 +5789,7 @@ if(MICROS_BUILD_USER_RUNTIME_TEST)
     target_link_options(
         micros_user_runtime_service
         PRIVATE
-            -march=rv64imac_zicsr_zifencei
-            -mabi=lp64
+            ${MICROS_RISCV_ARCH_FLAGS}
             -mcmodel=medany
             -nostdlib
             -static
@@ -5902,8 +5905,7 @@ if(
         target_compile_options(
             "${target}"
             PRIVATE
-                -march=rv64imac_zicsr_zifencei
-                -mabi=lp64
+                ${MICROS_RISCV_ARCH_FLAGS}
                 -mcmodel=medany
                 -msmall-data-limit=0
                 -mno-save-restore
@@ -5916,8 +5918,7 @@ if(
         target_link_options(
             "${target}"
             PRIVATE
-                -march=rv64imac_zicsr_zifencei
-                -mabi=lp64
+                ${MICROS_RISCV_ARCH_FLAGS}
                 -mcmodel=medany
                 -nostdlib
                 -static
@@ -11230,8 +11231,7 @@ endif()
 target_compile_options(
     micros
     PRIVATE
-        -march=rv64imac_zicsr_zifencei
-        -mabi=lp64
+        ${MICROS_RISCV_ARCH_FLAGS}
         -mcmodel=medany
         -msmall-data-limit=0
         -mno-save-restore
@@ -11299,8 +11299,7 @@ endforeach()
 target_link_options(
     micros
     PRIVATE
-        -march=rv64imac_zicsr_zifencei
-        -mabi=lp64
+        ${MICROS_RISCV_ARCH_FLAGS}
         -mcmodel=medany
         -nostdlib
         -static

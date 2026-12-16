@@ -349,6 +349,19 @@ static bool test_elf_interp_parser_and_rewriter(void)
     elf[64U + 56U + 4U] = '\0';
     CHECK(vfs_elf_parse_interp(elf, sz, interp, sizeof(interp)) == VFS_ELF_INTERP_INVALID);
 
+    /* ADR-0259: RV64IMAC LP64 soft-float ABI enforcement in PT_INTERP parser.
+     * e_flags == 0 and EF_RISCV_RVC (0x1) succeed; EF_RISCV_FLOAT_ABI_* (0x2/0x4/0x6) & RVE (0x8) fail. */
+    sz = build_pie_elf(elf, sizeof(elf), 3U, 0x1d8U, "/lib/ld.so", false);
+    put_u32(elf + 48U, 0x1U);
+    CHECK(vfs_elf_parse_interp(elf, sz, interp, sizeof(interp)) == VFS_ELF_INTERP_OK);
+    {
+        static const uint32_t bad_flags[5] = {0x2U, 0x3U, 0x4U, 0x6U, 0x8U};
+        for (size_t i = 0U; i < 5U; ++i) {
+            put_u32(elf + 48U, bad_flags[i]);
+            CHECK(vfs_elf_parse_interp(elf, sz, interp, sizeof(interp)) == VFS_ELF_INTERP_INVALID);
+        }
+    }
+
     /* Test request rewriting: preserves descriptor_actions, strips LD_* in secure mode. */
     uint8_t orig_req[MICROS_SPAWN_REQUEST_SIZE_MAX];
     uint8_t new_req[MICROS_SPAWN_REQUEST_SIZE_MAX];
