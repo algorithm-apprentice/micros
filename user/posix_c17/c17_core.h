@@ -222,34 +222,45 @@ struct c17_grel {
 };
 
 struct c17_node {
-    enum c17_node_kind kind;
-    struct c17_type *type;
-    int line;
+    uint8_t kind;       /* enum c17_node_kind */
+    uint8_t is_lvalue;
     uint16_t file_id;
-
+    int32_t line;
+    struct c17_type *type;
     struct c17_node *lhs;
     struct c17_node *rhs;
-    struct c17_node *cond;
-    struct c17_node *then_b;
-    struct c17_node *else_b;
-    struct c17_node *init_b;
-    struct c17_node *inc_b;
-    struct c17_node *body;
     struct c17_node *next;
+    struct c17_node *body;
+    union {
+        struct c17_node *cond;
+        struct c17_var *ret_var; /* anonymous local temp for struct/union-returning ND_CALL */
+        char *str_label;
+    };
+    union {
+        struct c17_node *then_b;
+        struct c17_node *init_b;
+        struct c17_node *args;
+        struct c17_node *cases;
+    };
+    union {
+        struct c17_node *else_b;
+        struct c17_node *inc_b;
+        struct c17_node *case_next;
+        struct c17_node *default_case;
+    };
+    union {
+        int64_t val;
+        struct c17_var *var;
+        struct c17_member *member;
+        char *label_name;
+    };
+    int32_t case_label_id;
+};
 
-    int64_t val;
-    struct c17_var *var;
-    struct c17_member *member;
-    char *str_label;
-    char *label_name;
-    struct c17_node *args;
-    struct c17_node *cases;
-    struct c17_node *case_next;
-    struct c17_node *default_case;
-    int case_label_id;
-    bool is_lvalue;
-    struct c17_var *ret_var; /* anonymous local temp for struct/union-returning ND_CALL */
-    struct c17_node *arena_next;
+struct c17_node_slab {
+    struct c17_node_slab *next;
+    size_t used;
+    struct c17_node nodes[256];
 };
 
 struct c17_func {
@@ -285,7 +296,7 @@ struct c17_tu {
     size_t file_count;
     size_t file_cap;
     struct c17_type *type_arena;
-    struct c17_node *node_arena;
+    struct c17_node_slab *node_slabs;
     struct c17_var *var_arena;
 };
 

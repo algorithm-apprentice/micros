@@ -2407,6 +2407,120 @@ static int test_c17_dwarf_debug_line(const char *dir)
     return 0;
 }
 
+static int test_c17_multiline_macros(void)
+{
+    int64_t rv = 0;
+    const char *src =
+        "#define SUM3(a, b, c) ((a) + (b) + (c))\n"
+        "#define DROP(x) ((void)0)\n"
+        "#define PAIR(a, b) ((a) * 10 + (b))\n"
+        "int main(void) {\n"
+        "  DROP((1,\n"
+        "        \"string with ( unmatched paren\",\n"
+        "        '('));\n"
+        "  int x = SUM3(\n"
+        "      10,\n"
+        "      PAIR(\n"
+        "          2,\n"
+        "          3),\n"
+        "      4);\n"
+        "  int y = PAIR\n"
+        "      (5, 6);\n"
+        "  int z = PAIR\n"
+        "  /* comment-only line between macro name and '(' */\n"
+        "\n"
+        "      (7, 8);\n"
+        "  int ln = __LINE__;\n"
+        "  return (x == 37 && y == 56 && z == 78 && ln == 20) ? 143 : ln;\n"
+        "}\n";
+    CHECK(compile_and_run(src, &rv, NULL, 0U) == 0);
+    CHECK(rv == 143);
+
+    /* Unterminated multi-line macro invocation reaching EOF must still fail cleanly. */
+    char err[256] = {0};
+    CHECK(c17_preprocess("ml.c", "#define F(a,b) ((a)+(b))\nint z = F(1,\n  2\n", NULL, err, sizeof(err)) == NULL);
+    return 0;
+}
+
+static int test_c17_self_host_and_zlib(const char *dir)
+{
+    /* 1. Self-compile all 5 translation units of /bin/c17 itself and link a valid RV64 PIE! */
+    static const char *const c17_srcs[5] = {
+        "user/posix_c17/c17_pp.c",
+        "user/posix_c17/c17_lex_parse.c",
+        "user/posix_c17/c17_codegen.c",
+        "user/posix_c17/c17_link.c",
+        "user/posix_c17/c17_main.c",
+    };
+    char c17_objs[5][256];
+    char s2_elf[256];
+    snprintf(s2_elf, sizeof(s2_elf), "%s/c17_s2", dir);
+
+    for (size_t i = 0U; i < 5U; ++i) {
+        char spath[512];
+        snprintf(spath, sizeof(spath), "%s/%s", MICROS_TEST_ROOT_DIR, c17_srcs[i]);
+        snprintf(c17_objs[i], sizeof(c17_objs[i]), "%s/s2_%zu.o", dir, i);
+        char *av[] = {
+            "c17", "-O1", "-I", MICROS_TEST_ROOT_DIR, "-I", MICROS_TEST_INCLUDE_DIR,
+            "-c", spath, "-o", c17_objs[i], NULL,
+        };
+        CHECK(c17_cmd_main(10, av) == 0);
+    }
+    {
+        char *av_l[] = {
+            "c17", c17_objs[0], c17_objs[1], c17_objs[2], c17_objs[3], c17_objs[4],
+            "-o", s2_elf, NULL,
+        };
+        CHECK(c17_cmd_main(8, av_l) == 0);
+        size_t sz = 0U;
+        uint8_t *raw = c17_read_file(s2_elf, &sz);
+        CHECK(raw != NULL && sz > 100000U && raw[0] == 0x7fU && raw[1] == 'E' && c17_read_u16(raw + 16U) == 3U);
+        free(raw);
+    }
+    for (size_t i = 0U; i < 5U; ++i) (void)unlink(c17_objs[i]);
+    (void)unlink(s2_elf);
+
+    /* 2. Compile all 15 unmodified upstream zlib 1.3.1 library files + test/example.c and link PIE! */
+    static const char *const z_srcs[16] = {
+        "adler32.c", "compress.c", "crc32.c", "deflate.c",
+        "gzclose.c", "gzlib.c", "gzread.c", "gzwrite.c",
+        "infback.c", "inffast.c", "inflate.c", "inftrees.c",
+        "trees.c", "uncompr.c", "zutil.c", "example.c",
+    };
+    char zdir[512];
+    snprintf(zdir, sizeof(zdir), "%s/third_party/zlib", MICROS_TEST_ROOT_DIR);
+    char z_objs[16][256];
+    char z_elf[256];
+    snprintf(z_elf, sizeof(z_elf), "%s/zlib_example", dir);
+
+    for (size_t i = 0U; i < 16U; ++i) {
+        char spath[512];
+        snprintf(spath, sizeof(spath), "%s/%s", zdir, z_srcs[i]);
+        snprintf(z_objs[i], sizeof(z_objs[i]), "%s/z_%zu.o", dir, i);
+        char *av[] = {
+            "c17", "-O1", "-DZ_HAVE_UNISTD_H", "-I", zdir, "-I", MICROS_TEST_INCLUDE_DIR,
+            "-c", spath, "-o", z_objs[i], NULL,
+        };
+        CHECK(c17_cmd_main(11, av) == 0);
+    }
+    {
+        char *av_l[20];
+        av_l[0] = "c17";
+        for (size_t i = 0U; i < 16U; ++i) av_l[1U + i] = z_objs[i];
+        av_l[17] = "-o";
+        av_l[18] = z_elf;
+        av_l[19] = NULL;
+        CHECK(c17_cmd_main(19, av_l) == 0);
+        size_t sz = 0U;
+        uint8_t *raw = c17_read_file(z_elf, &sz);
+        CHECK(raw != NULL && sz > 100000U && raw[0] == 0x7fU && raw[1] == 'E' && c17_read_u16(raw + 16U) == 3U);
+        free(raw);
+    }
+    for (size_t i = 0U; i < 16U; ++i) (void)unlink(z_objs[i]);
+    (void)unlink(z_elf);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -2428,6 +2542,8 @@ int main(void)
     else if (test_c17_bitfields_and_nested_designators() != 0) rc = 1;
     else if (test_c17_peephole_optimizer(dir) != 0) rc = 1;
     else if (test_c17_dwarf_debug_line(dir) != 0) rc = 1;
+    else if (test_c17_multiline_macros() != 0) rc = 1;
+    else if (test_c17_self_host_and_zlib(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

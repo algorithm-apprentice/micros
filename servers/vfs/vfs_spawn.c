@@ -255,15 +255,17 @@ static enum micros_vfs_core_error call_spawn_lookup(
 static enum micros_vfs_core_error read_spawn_executable(
     struct micros_vfs_state *state,
     const struct micros_vfs_ramfs_response *lookup,
+    uint64_t read_limit,
     const struct micros_vfs_io *io,
     size_t *written_bytes,
     enum micros_vfs_control_result *result
 )
 {
     uint64_t offset = 0;
+    uint64_t target_size = lookup->file_size < read_limit ? lookup->file_size : read_limit;
 
     *written_bytes = 0;
-    while (offset < lookup->file_size) {
+    while (offset < target_size) {
         struct micros_vfs_ramfs_request request = {
             .operation = MICROS_VFS_RAMFS_READ,
             .node = lookup->node,
@@ -273,7 +275,7 @@ static enum micros_vfs_core_error read_spawn_executable(
         struct micros_vfs_ramfs_response response = {0};
         micros_grant_t grant = MICROS_GRANT_NONE;
         enum micros_vfs_core_error error;
-        uint64_t remaining = lookup->file_size - offset;
+        uint64_t remaining = target_size - offset;
 
         request.count = remaining > MICROS_VFS_TRANSFER_MAX
             ? MICROS_VFS_TRANSFER_MAX
@@ -512,10 +514,6 @@ static void classify_spawn_executable(
         *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
     } else if (lookup->file_size == 0) {
         *result = MICROS_VFS_CONTROL_RESULT_EXECUTABLE;
-    } else if (
-        lookup->file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
-    ) {
-        *result = MICROS_VFS_CONTROL_RESULT_TOO_BIG;
     }
     existing_vnode = vfs_find_vnode_by_node(
         state,
@@ -631,6 +629,7 @@ static enum micros_vfs_core_error maybe_resolve_elf_interp(
     uint32_t *effective_exec_size,
     uint32_t *effective_req_size,
     uint64_t *rewritten_stack_out,
+    bool *resolved_interp_out,
     enum micros_vfs_control_result *result
 )
 {
@@ -645,6 +644,7 @@ static enum micros_vfs_core_error maybe_resolve_elf_interp(
     enum micros_vfs_core_error error;
 
     *rewritten_stack_out = 0U;
+    *resolved_interp_out = false;
     status = vfs_elf_parse_interp(
         state->spawn_executable_bytes,
         *effective_exec_size,
@@ -748,7 +748,9 @@ static enum micros_vfs_core_error maybe_resolve_elf_interp(
     } else if (interp_lookup.file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
         *result = MICROS_VFS_CONTROL_RESULT_TOO_BIG;
     } else {
-        error = read_spawn_executable(state, &interp_lookup, io, written_bytes, result);
+        error = read_spawn_executable(
+            state, &interp_lookup, interp_lookup.file_size, io, written_bytes, result
+        );
         if (error != MICROS_VFS_CORE_OK) {
             (void)vfs_putnode(state, io, interp_lookup.node, 1);
             vfs_zero_bytes(vfs_interp_request_scratch, new_req_size);
@@ -785,6 +787,7 @@ static enum micros_vfs_core_error maybe_resolve_elf_interp(
     *effective_exec_size = (uint32_t)interp_lookup.file_size;
     *effective_req_size = new_req_size;
     *rewritten_stack_out = new_stack;
+    *resolved_interp_out = true;
     return MICROS_VFS_CORE_OK;
 }
 
@@ -810,15 +813,25 @@ static enum micros_vfs_core_error transfer_spawn_executable(
 )
 {
     enum micros_vfs_core_error error;
+    bool oversized = lookup->file_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX;
 
     *written_bytes = 0;
-    *effective_exec_size = (uint32_t)lookup->file_size;
+    *effective_exec_size = oversized
+        ? MICROS_VFS_TRANSFER_MAX
+        : (uint32_t)lookup->file_size;
     *effective_req_size = request->request_size;
     *rewritten_stack_out = 0U;
     if (*result == MICROS_VFS_CONTROL_RESULT_OK) {
+        /*
+         * Static ELF images transferred directly to VM are bounded by
+         * MICROS_APPLICATION_EXECUTABLE_SIZE_MAX. For larger files, read only
+         * the leading page to probe for a PT_INTERP dynamic PIE (loaded by
+         * /lib/ld.so up to MICROS_DL_MAX_IMAGE_SIZE) before returning TOO_BIG.
+         */
         error = read_spawn_executable(
             state,
             lookup,
+            oversized ? (uint64_t)MICROS_VFS_TRANSFER_MAX : lookup->file_size,
             io,
             written_bytes,
             result
@@ -828,13 +841,19 @@ static enum micros_vfs_core_error transfer_spawn_executable(
         }
     }
     if (*result == MICROS_VFS_CONTROL_RESULT_OK) {
+        bool resolved_interp = false;
+
         error = maybe_resolve_elf_interp(
             state, request, decoded, caller_proc, root_vnode, lookup, exec_mount_id,
             by_fd, exec_fd, fd_can_interp, io,
-            written_bytes, effective_exec_size, effective_req_size, rewritten_stack_out, result
+            written_bytes, effective_exec_size, effective_req_size, rewritten_stack_out,
+            &resolved_interp, result
         );
         if (error != MICROS_VFS_CORE_OK) {
             return error;
+        }
+        if (*result == MICROS_VFS_CONTROL_RESULT_OK && oversized && !resolved_interp) {
+            *result = MICROS_VFS_CONTROL_RESULT_TOO_BIG;
         }
     }
     if (*result == MICROS_VFS_CONTROL_RESULT_OK) {

@@ -600,17 +600,19 @@ static int run_rlimit_enforcement_checks(void)
         }
         if (close(fd3) != 0 || unlink("/tmp/rlim_n2.dat") != 0) _exit(20);
 
-        /* 3. RLIMIT_DATA and RLIMIT_AS enforced in VM (ENOMEM). */
-        rl.rlim_cur = 256U * 1024U;
-        rl.rlim_max = 512U * 1024U;
+        /* 3. RLIMIT_DATA and RLIMIT_AS enforced in VM (ENOMEM).
+         * With the 256 KiB guarded demand-paged main stack (ADR-0258), baseline private anon
+         * mappings are ~320 KiB, so 512 KiB allows +128 KiB while rejecting +256 KiB. */
+        rl.rlim_cur = 512U * 1024U;
+        rl.rlim_max = 1024U * 1024U;
         if (setrlimit(RLIMIT_DATA, &rl) != 0) _exit(21);
         m1 = mmap(NULL, 128U * 1024U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (m1 == MAP_FAILED) _exit(22);
-        if (mmap(NULL, 160U * 1024U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+        if (mmap(NULL, 256U * 1024U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
             != MAP_FAILED || errno != ENOMEM) _exit(23);
-        m2 = mmap(NULL, 160U * 1024U, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        m2 = mmap(NULL, 256U * 1024U, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
         if (m2 == MAP_FAILED) _exit(24);
-        if (munmap(m2, 160U * 1024U) != 0 || munmap(m1, 128U * 1024U) != 0) _exit(25);
+        if (munmap(m2, 256U * 1024U) != 0 || munmap(m1, 128U * 1024U) != 0) _exit(25);
 
         rl.rlim_cur = 4096;
         rl.rlim_max = 4096;

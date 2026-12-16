@@ -99,12 +99,17 @@ typedef int (*micros_posix_page_free_fn)(void *context, void *address, size_t si
 struct micros_posix_alloc_chunk;
 struct micros_posix_alloc_block;
 
+enum {
+    MICROS_POSIX_ALLOC_BINS = 10,
+};
+
 struct micros_posix_allocator {
     micros_posix_page_alloc_fn page_alloc;
     micros_posix_page_free_fn page_free;
     void *context;
     struct micros_posix_alloc_chunk *chunks;
-    struct micros_posix_alloc_block *free_head;
+    struct micros_posix_alloc_block *free_bins[MICROS_POSIX_ALLOC_BINS];
+    uint32_t free_mask;
     size_t mapped_bytes;
     size_t active_allocations;
 };

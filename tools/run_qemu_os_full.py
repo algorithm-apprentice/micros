@@ -1419,12 +1419,59 @@ def run_boot(args, disk, *, boot_number):
                 "rm -f /tmp/m142.out && echo M142_CLN_OK",
                 ("M142_CLN_OK",),
             ),
+            # Stage N19 (ADR-0258) Boot 1: True 3-stage /bin/c17 self-hosting fixed point + unmodified upstream zlib 1.3.1 build/test
+            (
+                "mkdir -p /tmp/s2 /tmp/s3 /tmp/zb && echo N19_INIT",
+                ("N19_INIT",),
+            ),
+            (
+                "for f in c17_pp c17_lex_parse c17_codegen c17_link c17_main; do c17 -O1 -I/usr/src/c17 -c /usr/src/c17/user/posix_c17/$f.c -o /tmp/s2/$f.o && echo S2_$f; done",
+                ("S2_c17_pp", "S2_c17_lex_parse", "S2_c17_codegen", "S2_c17_link", "S2_c17_main"),
+            ),
+            (
+                "c17 /tmp/s2/*.o -o /persist/c17_s2 && rm -rf /tmp/s2 && echo N19_S2_OK",
+                ("N19_S2_OK",),
+            ),
+            (
+                "for f in c17_pp c17_lex_parse c17_codegen c17_link c17_main; do /persist/c17_s2 -O1 -I/usr/src/c17 -c /usr/src/c17/user/posix_c17/$f.c -o /tmp/s3/$f.o && echo S3_$f; done",
+                ("S3_c17_pp", "S3_c17_lex_parse", "S3_c17_codegen", "S3_c17_link", "S3_c17_main"),
+            ),
+            (
+                "/persist/c17_s2 /tmp/s3/*.o -o /tmp/c17_s3 && cmp /persist/c17_s2 /tmp/c17_s3 && rm -rf /tmp/s3 /tmp/c17_s3 && echo N19_S3_FP_OK",
+                ("N19_S3_FP_OK",),
+            ),
+            (
+                "for f in adler32 compress crc32 deflate gzclose gzlib gzread gzwrite; do /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib -c /usr/src/zlib/$f.c -o /tmp/zb/$f.o && echo Z1_$f; done && echo N19_Z1_OK",
+                ("Z1_adler32", "Z1_compress", "Z1_crc32", "Z1_deflate", "Z1_gzclose", "Z1_gzlib", "Z1_gzread", "Z1_gzwrite", "N19_Z1_OK"),
+            ),
+            (
+                "for f in infback inffast inflate inftrees trees uncompr zutil; do /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib -c /usr/src/zlib/$f.c -o /tmp/zb/$f.o && echo Z2_$f; done && echo N19_Z2_OK",
+                ("Z2_infback", "Z2_inffast", "Z2_inflate", "Z2_inftrees", "Z2_trees", "Z2_uncompr", "Z2_zutil", "N19_Z2_OK"),
+            ),
+            (
+                "ar rcs /persist/libz.a /tmp/zb/*.o && /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib /usr/src/zlib/example.c -L/persist -lz -o /persist/zlib_example && rm -rf /tmp/zb && echo N19_ZB_OK",
+                ("N19_ZB_OK",),
+            ),
+            (
+                "cd /tmp && /persist/zlib_example && rm -f /tmp/foo.gz && cd / && echo N19_ZR_OK",
+                (
+                    "zlib version 1.3.1 = 0x1310, compile flags = 0xa9",
+                    "uncompress(): hello, hello!",
+                    "gzread(): hello, hello!",
+                    "gzgets() after gzseek:  hello!",
+                    "inflate(): hello, hello!",
+                    "large_inflate(): OK",
+                    "after inflateSync(): hello, hello!",
+                    "inflate with dictionary: hello, hello!",
+                    "N19_ZR_OK",
+                ),
+            ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "851 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "887 4 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -2401,12 +2448,65 @@ def run_boot(args, disk, *, boot_number):
                 "rm -f /tmp/m142.out && echo M142_B2_CLN",
                 ("M142_B2_CLN",),
             ),
+            # Stage N19 (ADR-0258) Boot 2: Cold-reboot verification of persisted Stage-2 /persist/c17_s2, /persist/libz.a, /persist/zlib_example, and upstream zlib 1.3.1 SHA-256 provenance
+            (
+                "ar t /persist/libz.a | wc -l",
+                ("15",),
+            ),
+            (
+                "readelf -h /persist/c17_s2 | grep -q DYN && echo N19_B2_ELF",
+                ("N19_B2_ELF",),
+            ),
+            (
+                "cd /tmp && /persist/zlib_example && rm -f /tmp/foo.gz && cd / && echo N19_B2_ZR",
+                (
+                    "zlib version 1.3.1 = 0x1310, compile flags = 0xa9",
+                    "uncompress(): hello, hello!",
+                    "gzread(): hello, hello!",
+                    "gzgets() after gzseek:  hello!",
+                    "inflate(): hello, hello!",
+                    "large_inflate(): OK",
+                    "after inflateSync(): hello, hello!",
+                    "inflate with dictionary: hello, hello!",
+                    "N19_B2_ZR",
+                ),
+            ),
+            (
+                "cd /tmp && /persist/c17_s2 -O1 -DZ_HAVE_UNISTD_H -I/usr/src/zlib /usr/src/zlib/example.c -L/persist -lz -o /tmp/zex2 && /tmp/zex2 && rm -f /tmp/zex2 /tmp/foo.gz && cd / && echo N19_B2_REBLD",
+                (
+                    "zlib version 1.3.1 = 0x1310, compile flags = 0xa9",
+                    "uncompress(): hello, hello!",
+                    "gzread(): hello, hello!",
+                    "gzgets() after gzseek:  hello!",
+                    "inflate(): hello, hello!",
+                    "large_inflate(): OK",
+                    "after inflateSync(): hello, hello!",
+                    "inflate with dictionary: hello, hello!",
+                    "N19_B2_REBLD",
+                ),
+            ),
+            (
+                "M=/usr/src/c17/user/posix_c17/c17_main.c && /persist/c17_s2 -O1 -I/usr/src/c17 -c $M -o /tmp/b2.o && c17 -O1 -I/usr/src/c17 -c $M -o /tmp/b1.o && cmp /tmp/b2.o /tmp/b1.o && rm -f /tmp/b1.o /tmp/b2.o && echo N19_B2_CMP",
+                ("N19_B2_CMP",),
+            ),
+            (
+                "for f in adler32.c compress.c crc32.c deflate.c gzclose.c gzlib.c gzread.c gzwrite.c infback.c inffast.c; do sha256sum /usr/src/zlib/$f; done > /tmp/zsha && echo N19_B2_S1",
+                ("N19_B2_S1",),
+            ),
+            (
+                "for f in inflate.c inftrees.c trees.c uncompr.c zutil.c example.c LICENSE deflate.h inflate.h zconf.h zlib.h; do sha256sum /usr/src/zlib/$f; done >> /tmp/zsha && echo N19_B2_S2",
+                ("N19_B2_S2",),
+            ),
+            (
+                'awk \'NR==FNR{h[$2]=$1;next} {n=$2; sub(/^.*\\//,"",n); if(h[n]==$1) ok++} END{print "N19_SHA=" ok}\' /usr/src/zlib/README.txt /tmp/zsha && rm -f /tmp/zsha',
+                ("N19_SHA=21",),
+            ),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("183",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "851 4 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "887 4 RUN ps")),
             ("exit", (PASS,)),
         )
 

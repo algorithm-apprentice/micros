@@ -556,11 +556,21 @@ privilege/FPU boundary changes.
   rendezvous, DWARF v2/v3/v4 `.debug_line` decoding (`readelf -wL` and
   `/bin/mdb`), and source-level `b file:line`, `list`, `step`, `next`,
   `finish`, and `file:line` `bt` on default ASLR PIE binaries;
-- real on-target stage-1 -> stage-2 self-compilation of `/bin/c17` (or a
-  multi-file pure-POSIX utility) inside QEMU plus unmodified build/test of at
-  least one real third-party POSIX C library/interpreter (for example `zlib` or
-  `lua`);
-- explicit Accepted ADR deciding either to implement lazy/preemptive hardware
+- **3. On-target 3-stage `/bin/c17` self-hosting and unmodified upstream `zlib 1.3.1` build/test (Complete, [ADR-0258](adr/0258-c17-stage2-self-hosting-and-third-party-zlib-ecosystem.md))**:
+  implemented O(1) 10-bin segregated allocator with geometric chunk growth and
+  in-place `realloc()` (`lib/posix/posix_alloc.c`), `256 KiB` demand-paged
+  guarded main user stack (`lib/posix/posix_crt.c`), ISO C17 multi-line
+  function-like macro invocations (`user/posix_c17/c17_pp.c`), compact
+  slab-allocated AST/token arenas (`c17_core.h`, `c17_lex_parse.c`), and VFS
+  `4 KiB` `PT_INTERP` header-prefix probing (`servers/vfs/vfs_spawn.c`) for
+  dynamic PIE executables larger than `512 KiB`; vendored unmodified upstream
+  `zlib 1.3.1` (`third_party/zlib/`) and expanded full-OS `mfs-root.seed.img`
+  to `16 MiB` with `/usr/src/c17` and `/usr/src/zlib`, proving a bit-for-bit
+  identical Stage-1 -> Stage-2 == Stage-3 `/bin/c17` fixed point and building
+  and passing unmodified upstream `zlib 1.3.1` (`libz.a` + `example.c`)
+  natively inside 4-hart QEMU (Stage N19);
+- **4. Hardware FPU vs `RV64IMAC` architectural decision (Remaining)**:
+  explicit Accepted ADR deciding either to implement lazy/preemptive hardware
   RISC-V `F`/`D` FPU context switching (`RV64IMAFDC`, `SSTATUS_FS`) across the
   kernel and `/bin/c17`, or to permanently lock `RV64IMAC` soft-float ABI.
 
