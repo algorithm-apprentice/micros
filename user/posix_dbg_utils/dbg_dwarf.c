@@ -242,7 +242,7 @@ static void dwarf_parse_unit(
                 uint8_t sub = buf[pos++];
                 if (sub == 1U) { /* DW_LNE_end_sequence */
                     uint32_t gf = (sm_file >= 1U && sm_file <= ufile_cnt) ? ufiles[sm_file - 1U] : 0U;
-                    uint32_t gl = sm_line > 0 ? (uint32_t)sm_line : 1U;
+                    uint32_t gl = (sm_line > 0 && sm_line <= (int64_t)UINT32_MAX) ? (uint32_t)sm_line : 1U;
                     (void)elf_push_line(elf, lcap_io, sm_addr, gf, gl, sm_is_stmt, true);
                     sm_addr = 0U;
                     sm_file = 1U;
@@ -278,7 +278,8 @@ static void dwarf_parse_unit(
             int64_t sval = 0;
             switch (op) {
             case 1U: { /* DW_LNS_copy */
-                if (sm_file >= 1U && sm_file <= ufile_cnt && sm_line > 0) {
+                if (sm_file >= 1U && sm_file <= ufile_cnt
+                    && sm_line > 0 && sm_line <= (int64_t)UINT32_MAX) {
                     (void)elf_push_line(
                         elf, lcap_io, sm_addr, ufiles[sm_file - 1U],
                         (uint32_t)sm_line, sm_is_stmt, false
@@ -292,11 +293,11 @@ static void dwarf_parse_unit(
                 break;
             case 3U: /* DW_LNS_advance_line */
                 if (!read_sleb128(buf, &pos, unit_end, &sval)) pos = unit_end;
-                else sm_line += sval;
+                else sm_line = (int64_t)((uint64_t)sm_line + (uint64_t)sval);
                 break;
             case 4U: /* DW_LNS_set_file */
                 if (!read_uleb128(buf, &pos, unit_end, &uval)) pos = unit_end;
-                else sm_file = (uint32_t)uval;
+                else sm_file = (uval <= (uint64_t)UINT32_MAX) ? (uint32_t)uval : 0U;
                 break;
             case 5U: /* DW_LNS_set_column */
                 if (!read_uleb128(buf, &pos, unit_end, &uval)) pos = unit_end;
@@ -334,9 +335,11 @@ static void dwarf_parse_unit(
         } else {
             if (line_range == 0U) break;
             uint8_t adj = (uint8_t)(op - opcode_base);
+            int64_t ldelta = (int64_t)line_base + (int64_t)(adj % line_range);
             sm_addr += (uint64_t)(adj / line_range) * (uint64_t)min_insn_len;
-            sm_line += (int64_t)line_base + (int64_t)(adj % line_range);
-            if (sm_file >= 1U && sm_file <= ufile_cnt && sm_line > 0) {
+            sm_line = (int64_t)((uint64_t)sm_line + (uint64_t)ldelta);
+            if (sm_file >= 1U && sm_file <= ufile_cnt
+                && sm_line > 0 && sm_line <= (int64_t)UINT32_MAX) {
                 (void)elf_push_line(
                     elf, lcap_io, sm_addr, ufiles[sm_file - 1U],
                     (uint32_t)sm_line, sm_is_stmt, false
@@ -349,6 +352,78 @@ static void dwarf_parse_unit(
     free(dirs);
 }
 
+struct dwarf_seq_span {
+    size_t start;
+    size_t len;
+    uint64_t lo_addr;
+    uint64_t hi_addr;
+    size_t orig_idx;
+};
+
+static int dwarf_seq_cmp(const void *a, const void *b)
+{
+    const struct dwarf_seq_span *sa = (const struct dwarf_seq_span *)a;
+    const struct dwarf_seq_span *sb = (const struct dwarf_seq_span *)b;
+    if (sa->lo_addr != sb->lo_addr) return sa->lo_addr < sb->lo_addr ? -1 : 1;
+    if (sa->hi_addr != sb->hi_addr) return sa->hi_addr < sb->hi_addr ? -1 : 1;
+    if (sa->orig_idx != sb->orig_idx) return sa->orig_idx < sb->orig_idx ? -1 : 1;
+    return 0;
+}
+
+static void dwarf_sort_sequences(struct dbg_elf *elf)
+{
+    if (elf->dwarf_line_count < 2U) return;
+    size_t n = elf->dwarf_line_count;
+    size_t seq_cap = 16U;
+    size_t seq_cnt = 0U;
+    struct dwarf_seq_span *seqs = (struct dwarf_seq_span *)malloc(seq_cap * sizeof(*seqs));
+    if (seqs == NULL) return;
+
+    size_t i = 0U;
+    while (i < n) {
+        size_t s = i;
+        uint64_t prev = elf->dwarf_lines[i].addr;
+        while (i < n) {
+            if (i > s && elf->dwarf_lines[i].addr < prev) {
+                break;
+            }
+            prev = elf->dwarf_lines[i].addr;
+            bool is_end = elf->dwarf_lines[i].end_seq;
+            ++i;
+            if (is_end) break;
+        }
+        if (seq_cnt >= seq_cap) {
+            size_t nc = seq_cap * 2U;
+            struct dwarf_seq_span *ns = (struct dwarf_seq_span *)realloc(seqs, nc * sizeof(*ns));
+            if (ns == NULL) { free(seqs); return; }
+            seqs = ns;
+            seq_cap = nc;
+        }
+        seqs[seq_cnt] = (struct dwarf_seq_span){
+            .start = s,
+            .len = i - s,
+            .lo_addr = elf->dwarf_lines[s].addr,
+            .hi_addr = elf->dwarf_lines[i - 1U].addr,
+            .orig_idx = seq_cnt,
+        };
+        ++seq_cnt;
+    }
+    if (seq_cnt > 1U) {
+        qsort(seqs, seq_cnt, sizeof(*seqs), dwarf_seq_cmp);
+        struct dbg_line_entry *sorted = (struct dbg_line_entry *)malloc(n * sizeof(*sorted));
+        if (sorted != NULL) {
+            size_t out_pos = 0U;
+            for (size_t k = 0U; k < seq_cnt; ++k) {
+                memcpy(sorted + out_pos, elf->dwarf_lines + seqs[k].start, seqs[k].len * sizeof(*sorted));
+                out_pos += seqs[k].len;
+            }
+            free(elf->dwarf_lines);
+            elf->dwarf_lines = sorted;
+        }
+    }
+    free(seqs);
+}
+
 void dbg_dwarf_parse_lines(struct dbg_elf *elf)
 {
     if (elf == NULL || elf->raw == NULL || elf->shdrs == NULL) {
@@ -357,7 +432,8 @@ void dbg_dwarf_parse_lines(struct dbg_elf *elf)
     const struct dbg_elf_shdr *dbg_sh = NULL;
 
     for (uint16_t i = 0U; i < elf->shnum; ++i) {
-        if (strcmp(dbg_elf_shname(elf, elf->shdrs[i].name_off), ".debug_line") == 0) {
+        if (elf->shdrs[i].type != DBG_SHT_NOBITS
+            && strcmp(dbg_elf_shname(elf, elf->shdrs[i].name_off), ".debug_line") == 0) {
             dbg_sh = &elf->shdrs[i];
             break;
         }
@@ -383,6 +459,7 @@ void dbg_dwarf_parse_lines(struct dbg_elf *elf)
         dwarf_parse_unit(elf, buf, pos, uend, &fcap, &lcap);
         pos = uend;
     }
+    dwarf_sort_sequences(elf);
 }
 
 void dbg_dwarf_free(struct dbg_elf *elf)
@@ -411,30 +488,26 @@ bool dbg_elf_find_line_by_addr(
         || elf->dwarf_files == NULL || elf->dwarf_file_count == 0U) {
         return false;
     }
-    const struct dbg_line_entry *best = NULL;
+    /* Upper-bound binary search for the last entry with entry.addr <= addr. */
+    size_t lo = 0U;
+    size_t hi = elf->dwarf_line_count;
 
-    for (size_t i = 0U; i < elf->dwarf_line_count; ++i) {
-        const struct dbg_line_entry *cur = &elf->dwarf_lines[i];
-        if (cur->end_seq) continue;
-        if (cur->addr > addr) continue;
-
-        bool covered = false;
-        if (i + 1U < elf->dwarf_line_count) {
-            const struct dbg_line_entry *nxt = &elf->dwarf_lines[i + 1U];
-            if (addr < nxt->addr) {
-                covered = true;
-            } else if (addr == cur->addr && nxt->addr == cur->addr) {
-                /* Later row at exact same PC supersedes earlier row. */
-                covered = true;
-            }
-        } else if (addr == cur->addr) {
-            covered = true;
-        }
-        if (covered) {
-            best = cur;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2U;
+        if (elf->dwarf_lines[mid].addr <= addr) {
+            lo = mid + 1U;
+        } else {
+            hi = mid;
         }
     }
-    if (best == NULL || best->file_idx >= elf->dwarf_file_count) {
+    if (lo == 0U) {
+        return false;
+    }
+    const struct dbg_line_entry *best = &elf->dwarf_lines[lo - 1U];
+    if (best->end_seq || best->file_idx >= elf->dwarf_file_count) {
+        return false;
+    }
+    if (lo == elf->dwarf_line_count && best->addr != addr) {
         return false;
     }
     if (file_out != NULL) *file_out = elf->dwarf_files[best->file_idx];

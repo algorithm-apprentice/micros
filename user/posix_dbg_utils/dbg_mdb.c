@@ -164,6 +164,20 @@ static void mdb_install_all_bps(struct mdb_state *m)
         if (!m->bps[i].active || m->bps[i].installed) {
             continue;
         }
+        if (m->bps[i].is_rel && !m->pie_ready) {
+            continue;
+        }
+        bool dup_installed = false;
+        for (size_t j = 0U; j < MDB_MAX_BP; ++j) {
+            if (j != i && m->bps[j].active && m->bps[j].installed
+                && m->bps[j].addr == m->bps[i].addr) {
+                dup_installed = true;
+                break;
+            }
+        }
+        if (dup_installed) {
+            continue;
+        }
         uint16_t orig = 0U;
 
         if (mdb_read_u16_raw(m, m->bps[i].addr, &orig)
@@ -216,6 +230,45 @@ static void mdb_relocate_bps(struct mdb_state *m)
             m->bps[i].addr = mdb_to_live_addr(m, m->bps[i].rel_addr);
         }
     }
+}
+
+static void mdb_reset_live_state(struct mdb_state *m)
+{
+    m->live = false;
+    m->stopped = false;
+    m->attached = false;
+    m->pie_ready = false;
+    m->load_bias = 0U;
+    m->pie_entry = 0U;
+    for (size_t i = 0U; i < MDB_MAX_BP; ++i) {
+        m->bps[i].installed = false;
+    }
+    mdb_relocate_bps(m);
+}
+
+static bool mdb_is_pure_decimal(const char *s)
+{
+    if (s == NULL || s[0] == '\0') return false;
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) return false;
+    for (const char *p = s; *p != '\0'; ++p) {
+        if (!isdigit((unsigned char)*p)) return false;
+    }
+    return true;
+}
+
+static const char *mdb_match_dwarf_file(const struct mdb_state *m, const char *query)
+{
+    if (!m->has_prog || query == NULL || query[0] == '\0') return NULL;
+    size_t ql = strlen(query);
+    for (size_t i = 0U; i < m->prog_elf.dwarf_file_count; ++i) {
+        const char *f = m->prog_elf.dwarf_files[i];
+        if (strcmp(f, query) == 0) return f;
+        const char *sl = strrchr(f, '/');
+        if (sl != NULL && strcmp(sl + 1, query) == 0) return f;
+        size_t fl = strlen(f);
+        if (fl > ql && f[fl - ql - 1U] == '/' && strcmp(f + fl - ql, query) == 0) return f;
+    }
+    return NULL;
 }
 
 static bool mdb_resolve_expr(struct mdb_state *m, const char *tok, uint64_t *val_out)
@@ -310,6 +363,9 @@ static bool mdb_resolve_bp_target(
     if (strchr(tok, ':') != NULL) {
         return false;
     }
+    if (m->has_prog && m->prog_elf.dwarf_line_count > 0U && mdb_is_pure_decimal(tok)) {
+        return false;
+    }
     if (m->has_prog) {
         const struct dbg_sym *s = dbg_elf_find_sym_name(&m->prog_elf, tok);
         if (s != NULL) {
@@ -392,15 +448,13 @@ static void mdb_print_stop(struct mdb_state *m, int wstatus)
 {
     if (WIFEXITED(wstatus)) {
         fprintf(m->out, "Process %ld exited with status %d\n", (long)m->pid, WEXITSTATUS(wstatus));
-        m->live = false;
-        m->stopped = false;
+        mdb_reset_live_state(m);
         return;
     }
     if (WIFSIGNALED(wstatus)) {
         fprintf(m->out, "Process %ld killed by signal %d%s\n",
                 (long)m->pid, WTERMSIG(wstatus), WCOREDUMP(wstatus) ? " (core dumped)" : "");
-        m->live = false;
-        m->stopped = false;
+        mdb_reset_live_state(m);
         return;
     }
     if (WIFSTOPPED(wstatus)) {
@@ -711,8 +765,32 @@ static void mdb_cmd_list(struct mdb_state *m, const char *arg)
     if (arg != NULL && arg[0] != '\0') {
         const char *rf = NULL;
         uint32_t rl = 0U;
-        uint64_t ea = 0U;
-        if (mdb_parse_file_line(m, arg, &rf, &rl, &ea)) {
+        const char *colon = strrchr(arg, ':');
+
+        if (colon != NULL && colon != arg && colon[1] != '\0') {
+            char fbuf[192];
+            size_t flen = (size_t)(colon - arg);
+            char *ep = NULL;
+            unsigned long lv = strtoul(colon + 1, &ep, 10);
+            if (flen < sizeof(fbuf) && ep != colon + 1 && *ep == '\0'
+                && lv > 0UL && lv <= UINT32_MAX) {
+                memcpy(fbuf, arg, flen);
+                fbuf[flen] = '\0';
+                rf = mdb_match_dwarf_file(m, fbuf);
+                if (rf != NULL) rl = (uint32_t)lv;
+            }
+        } else if (mdb_is_pure_decimal(arg)) {
+            char *ep = NULL;
+            unsigned long lv = strtoul(arg, &ep, 10);
+            if (ep != arg && *ep == '\0' && lv > 0UL && lv <= UINT32_MAX) {
+                rf = cur_file != NULL ? cur_file : file;
+                if (rf == NULL && m->has_prog && m->prog_elf.dwarf_file_count > 0U) {
+                    rf = m->prog_elf.dwarf_files[0];
+                }
+                if (rf != NULL) rl = (uint32_t)lv;
+            }
+        }
+        if (rf != NULL && rl > 0U) {
             file = rf;
             center = rl;
         } else if (m->has_prog) {
@@ -836,6 +914,8 @@ static bool mdb_run_until_pc(
         }
         return true;
     }
+    fprintf(m->out, "Step-over recursion limit reached.\n");
+    mdb_print_stop(m, (SIGTRAP << 8) | 0x7f);
     return false;
 }
 
@@ -917,11 +997,24 @@ static void mdb_cmd_finish(struct mdb_state *m)
         return;
     }
     mdb_refresh_regs(m);
+    bool in_prologue = false;
+    if (m->has_prog) {
+        uint64_t rel = mdb_to_elf_addr(m, m->regs.sepc);
+        if (rel != UINT64_MAX) {
+            uint64_t sym_off = 0U;
+            bool is_stmt = true;
+            if (dbg_elf_find_sym_addr(&m->prog_elf, rel, &sym_off) != NULL && sym_off == 0U) {
+                in_prologue = true;
+            } else if (dbg_elf_find_line_by_addr(&m->prog_elf, rel, NULL, NULL, &is_stmt) && !is_stmt) {
+                in_prologue = true;
+            }
+        }
+    }
     uint64_t ret_pc = m->regs.ra;
-    uint64_t caller_sp = m->regs.s0;
+    uint64_t caller_sp = in_prologue ? m->regs.sp : m->regs.s0;
     uint8_t slot[16];
 
-    if (m->regs.s0 >= 16U && (m->regs.s0 & 7U) == 0U && m->regs.s0 >= m->regs.sp
+    if (!in_prologue && m->regs.s0 >= 16U && (m->regs.s0 & 7U) == 0U && m->regs.s0 >= m->regs.sp
         && mdb_read_mem(m, m->regs.s0 - 16U, slot, 16U, false)) {
         uint64_t saved_ra = dbg_r64(slot + 8U);
         if (saved_ra != 0U && (saved_ra & 1U) == 0U) {
@@ -996,10 +1089,15 @@ static bool mdb_pie_rendezvous(struct mdb_state *m, bool stop_at_entry, int init
     mdb_relocate_bps(m);
     mdb_install_all_bps(m);
 
-    if (stop_at_entry && m->pie_entry != 0U && (m->pie_entry & 1U) == 0U) {
-        bool hit_bp = false;
-        if (mdb_run_until_pc(m, m->pie_entry, 0U, &hit_bp)) {
-            mdb_print_stop(m, (SIGTRAP << 8) | 0x7f);
+    if (stop_at_entry) {
+        if (m->pie_entry != 0U && (m->pie_entry & 1U) == 0U) {
+            bool hit_bp = false;
+            if (mdb_run_until_pc(m, m->pie_entry, 0U, &hit_bp)) {
+                mdb_print_stop(m, (SIGTRAP << 8) | 0x7f);
+            }
+        } else {
+            fprintf(m->out, "Invalid PIE entry address 0x%" PRIx64 "\n", m->pie_entry);
+            mdb_print_stop(m, ws);
         }
         return true;
     }
@@ -1077,7 +1175,16 @@ static bool mdb_exec_command(struct mdb_state *m, char *line)
             return true;
         }
         uint64_t live_addr = is_rel ? mdb_to_live_addr(m, rel_addr) : rel_addr;
-        if (mdb_find_bp_at(m, live_addr) != NULL) {
+        bool dup = (mdb_find_bp_at(m, live_addr) != NULL);
+        if (!dup && is_rel) {
+            for (size_t i = 0U; i < MDB_MAX_BP; ++i) {
+                if (m->bps[i].active && m->bps[i].is_rel && m->bps[i].rel_addr == rel_addr) {
+                    dup = true;
+                    break;
+                }
+            }
+        }
+        if (dup) {
             fprintf(m->out, "Breakpoint already set at 0x%" PRIx64 "\n", live_addr);
             return true;
         }
@@ -1177,15 +1284,8 @@ static bool mdb_exec_command(struct mdb_state *m, char *line)
             (void)m->ops->kill_target(m->ops->ctx, m->pid);
             int st0 = 0;
             (void)m->ops->wait_stop(m->ops->ctx, m->pid, &st0);
-            m->live = false;
-            m->stopped = false;
         }
-        for (size_t i = 0U; i < MDB_MAX_BP; ++i) {
-            m->bps[i].installed = false;
-        }
-        m->load_bias = 0U;
-        m->pie_entry = 0U;
-        m->pie_ready = false;
+        mdb_reset_live_state(m);
         m->pid = m->ops->spawn_traced(m->ops->ctx, m->run_argv);
         if (m->pid < 0) {
             fprintf(m->out, "Failed to start '%s': %s\n", m->run_argv[0], strerror(errno));
@@ -1265,8 +1365,7 @@ static bool mdb_exec_command(struct mdb_state *m, char *line)
             mdb_remove_all_bps(m);
             (void)m->ops->detach(m->ops->ctx, m->pid, 0);
             fprintf(m->out, "Detached from process %ld\n", (long)m->pid);
-            m->live = false;
-            m->stopped = false;
+            mdb_reset_live_state(m);
         }
         return true;
     }
@@ -1276,8 +1375,7 @@ static bool mdb_exec_command(struct mdb_state *m, char *line)
             int ws = 0;
             (void)m->ops->wait_stop(m->ops->ctx, m->pid, &ws);
             fprintf(m->out, "Killed process %ld\n", (long)m->pid);
-            m->live = false;
-            m->stopped = false;
+            mdb_reset_live_state(m);
         }
         return true;
     }

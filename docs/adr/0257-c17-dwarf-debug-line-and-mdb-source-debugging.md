@@ -63,7 +63,7 @@ bits**:
     `cg_peephole_optimize()` and deduplicate redundant adjacent rows so `-g -O1`
     and `-g -O0` both preserve accurate instruction-to-line mappings.
 - **Backwards-Compatible `C17O` Debug Extension (`user/posix_c17/c17_link.c`)**:
-  - Use bit `0` (`C17O_FLAG_DEBUG_LINE = 1U`) of the reserved header word at
+  - Use bit `0` (`C17_OBJ_FLAG_DEBUG_LINE = 1U`) of the reserved header word at
     offset `36` in `C17O` to append optional `debug_files` and `lines` tables
     after `strtab`, keeping non-`-g` `.o` files bit-for-bit identical and
     existing v1 `.o`/`.a` files fully readable.

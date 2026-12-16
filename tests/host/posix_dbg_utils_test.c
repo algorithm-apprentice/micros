@@ -2037,6 +2037,98 @@ static bool test_dwarf_and_mdb_source_debugging(void)
     CHECK(strstr(buf, "0x0000000040a12190 <helper+0x10> at ") != NULL);/* 2nd step -> inside helper line 3 (past prologue!) */
     CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
 
+    /* 5. Review regressions:
+     *    (a) finish from function prologue (b helper -> finish lands at main line 8, NOT exit/ld.so);
+     *    (b) b 999 (decimal beyond EOF) rejected instead of setting raw BP at 0x3e7;
+     *    (c) list 1 displays line 1 literally;
+     *    (d) post-exit reset restores pending unrelocated BPs + offline disas + clean re-run at new ASLR bias. */
+    memset(ctx.stack, 0, sizeof(ctx.stack));
+    memcpy(ctx.pie_text, pie + 0x180U, 0x100U);
+    of = fopen(out_path, "wb+");
+    CHECK(of != NULL);
+    {
+        char *av[] = {
+            "mdb", "-b",
+            "-ex", "b 999",
+            "-ex", "list 1",
+            "-ex", "b helper",
+            "-ex", "run",
+            "-ex", "finish",
+            "-ex", "del 1",
+            "-ex", "c",
+            "-ex", "info break",
+            "-ex", "b demo.c:3",
+            "-ex", "disas main 2",
+            pie_path, NULL,
+        };
+        CHECK(dbg_mdb_run(&ops, 23, av, stdin, of) == 0);
+    }
+    rewind(of);
+    n = fread(buf, 1U, sizeof(buf) - 1U, of);
+    buf[n] = '\0';
+    fclose(of);
+    CHECK(strstr(buf, "Invalid breakpoint target.") != NULL);
+    CHECK(strstr(buf, "   1\t/* demo */") != NULL);
+    CHECK(strstr(buf, "Breakpoint 1 hit at 0x0000000040a12180 <helper>") != NULL);
+    CHECK(strstr(buf, "0x0000000040a12214 <main+0x14> at ") != NULL); /* finish from prologue -> main line 8! */
+    CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
+    CHECK(strstr(buf, "Breakpoint 2 at 0x0000000000000190 <helper+0x10>") != NULL); /* post-exit unrelocated! */
+    CHECK(strstr(buf, "0x0000000000000200:\taddi sp, sp, -16") != NULL); /* offline disas works post-exit! */
+
+    /* 6. DWARF decoder edge-case regressions: empty [A, A) end_seq must NOT match,
+     *    out-of-order sequences sorted for binary search, huge SLEB128/ULEB128 safe under UBSan! */
+    {
+        uint8_t epie[sizeof(pie)];
+        memcpy(epie, pie, sizeof(pie));
+        uint8_t *dl = epie + 0x500;
+        size_t p = 10U;
+        dl[p++] = 2U; dl[p++] = 1U; dl[p++] = 1U; dl[p++] = (uint8_t)(int8_t)-5; dl[p++] = 14U; dl[p++] = 13U;
+        static const uint8_t slens2[12] = {0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1};
+        memcpy(dl + p, slens2, 12U); p += 12U;
+        dl[p++] = 0U;
+        memcpy(dl + p, "edge.c", 7U); p += 7U;
+        dl[p++] = 0U; dl[p++] = 0U; dl[p++] = 0U;
+        dl[p++] = 0U;
+        dbg_w32(dl + 6U, (uint32_t)(p - 10U));
+
+        /* Seq 1 (higher addr 0x300..0x310, line 20) emitted BEFORE Seq 2 (0x100..0x110, line 10) */
+        dl[p++] = 0U; dl[p++] = 9U; dl[p++] = 2U; dbg_w64(dl + p, 0x300U); p += 8U;
+        dl[p++] = 3U; dl[p++] = 19U; dl[p++] = 1U;
+        dl[p++] = 2U; dl[p++] = 8U;
+        dl[p++] = 0U; dl[p++] = 1U; dl[p++] = 1U;
+
+        /* Seq 2: empty [0x200, 0x200) terminated immediately at 0x200 */
+        dl[p++] = 0U; dl[p++] = 9U; dl[p++] = 2U; dbg_w64(dl + p, 0x200U); p += 8U;
+        dl[p++] = 1U;
+        dl[p++] = 0U; dl[p++] = 1U; dl[p++] = 1U;
+
+        /* Seq 3: lower addr 0x100..0x110, line 10 + UBSan-stress INT64_MAX line delta + uval>UINT32_MAX file */
+        dl[p++] = 0U; dl[p++] = 9U; dl[p++] = 2U; dbg_w64(dl + p, 0x100U); p += 8U;
+        dl[p++] = 3U; dl[p++] = 9U; dl[p++] = 1U;
+        /* Huge SLEB128 (+INT64_MAX) + copy (must be safely skipped without UBSan signed overflow!) */
+        dl[p++] = 3U;
+        for (int k = 0; k < 9; ++k) dl[p++] = 0xffU;
+        dl[p++] = 0x00U;
+        dl[p++] = 1U;
+        /* File index > UINT32_MAX (0x100000001 -> must NOT truncate to 1!) */
+        dl[p++] = 4U; dl[p++] = 0x81U; dl[p++] = 0x80U; dl[p++] = 0x80U; dl[p++] = 0x80U; dl[p++] = 0x10U;
+        dl[p++] = 3U; dl[p++] = 0U; dl[p++] = 1U;
+        dl[p++] = 2U; dl[p++] = 8U;
+        dl[p++] = 0U; dl[p++] = 1U; dl[p++] = 1U;
+
+        dbg_w32(dl, (uint32_t)(p - 4U));
+        dbg_w64(epie + 0x900 + 288, p);
+
+        struct dbg_elf eelf;
+        const char *ef = NULL;
+        uint32_t el = 0U;
+        CHECK(dbg_elf_parse(epie, sizeof(epie), &eelf));
+        CHECK(dbg_elf_find_line_by_addr(&eelf, 0x104U, &ef, &el, NULL) && el == 10U);
+        CHECK(!dbg_elf_find_line_by_addr(&eelf, 0x200U, &ef, &el, NULL)); /* empty [0x200,0x200) must NOT match! */
+        CHECK(dbg_elf_find_line_by_addr(&eelf, 0x304U, &ef, &el, NULL) && el == 20U);
+        dbg_elf_free(&eelf);
+    }
+
     unlink(src_path);
     unlink(ld_path);
     unlink(pie_path);

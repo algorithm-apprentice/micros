@@ -301,9 +301,9 @@ static void readelf_print_debug_line(const struct dbg_elf *elf)
         const struct dbg_line_entry *e = &elf->dwarf_lines[i];
         const char *fn = e->file_idx < elf->dwarf_file_count ? elf->dwarf_files[e->file_idx] : "?";
         if (e->end_seq) {
-            printf("  %-40.40s %11s    0x%016" PRIx64 "    [end]\n", fn, "-", e->addr);
+            printf("  %-40s %11s    0x%016" PRIx64 "    [end]\n", fn, "-", e->addr);
         } else {
-            printf("  %-40.40s %11u    0x%016" PRIx64 "    %s\n",
+            printf("  %-40s %11u    0x%016" PRIx64 "    %s\n",
                    fn, e->line, e->addr, e->is_stmt ? "x" : "");
         }
     }

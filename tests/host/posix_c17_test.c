@@ -2285,13 +2285,115 @@ static int test_c17_dwarf_debug_line(const char *dir)
     CHECK(dl[dbg_sz - 3U] == 0U && dl[dbg_sz - 2U] == 1U && dl[dbg_sz - 1U] == 1U);
     /* Verify all 3 source filenames appear inside the header file table. */
     bool has_a = false, has_h = false, has_gen = false;
-    for (size_t k = 28U; k + 8U < 10U + hdr_len; ++k) {
+    for (size_t k = 28U; k + 8U <= 10U + hdr_len; ++k) {
         if (memcmp(dl + k, "dbg_a.c", 8U) == 0) has_a = true;
         if (memcmp(dl + k, "dbg_h.h", 8U) == 0) has_h = true;
-        if (memcmp(dl + k, "gen_main.c", 11U) == 0) has_gen = true;
+        if (k + 11U <= 10U + hdr_len && memcmp(dl + k, "gen_main.c", 11U) == 0) has_gen = true;
     }
     CHECK(has_a && has_h && has_gen);
     free(eraw);
+
+    /* Review regressions:
+     * (a) #line changing logical filename must NOT break relative #include "...";
+     * (b) unrecognized #pragma line in parser must NOT shift subsequent line numbers;
+     * (c) mixed -g + non-g objects + external PLT stub must emit separate DWARF sequences
+     *     and cap last function's st_size before PLT stubs;
+     * (d) untrusted C17O empty filename, loff==text_sz, and odd loff must be rejected. */
+    {
+        char mpath[256], nopath[256], mobj[256], noobj[256], mixelf[256];
+        snprintf(mpath, sizeof(mpath), "%s/dbg_mix.c", dir);
+        snprintf(nopath, sizeof(nopath), "%s/dbg_nog.c", dir);
+        snprintf(mobj, sizeof(mobj), "%s/dbg_mix.o", dir);
+        snprintf(noobj, sizeof(noobj), "%s/dbg_nog.o", dir);
+        snprintf(mixelf, sizeof(mixelf), "%s/dbg_mix_pie", dir);
+
+        const char *mix_src =
+            "#line 50 \"virtual.y\"\n"
+            "#include \"dbg_h.h\"\n"
+            "extern int ext_puts(const char *s);\n"
+            "extern int nog_fn(int x);\n"
+            "int main(void) {\n"
+            "  int v = inc_in_hdr(nog_fn(2));\n"
+            "  return ext_puts(\"ok\") + v;\n"
+            "}\n";
+        const char *nog_src = "int nog_fn(int x) { return x + 5; }\n";
+        CHECK(c17_write_file(mpath, (const uint8_t *)mix_src, strlen(mix_src), 0644));
+        CHECK(c17_write_file(nopath, (const uint8_t *)nog_src, strlen(nog_src), 0644));
+
+        char *av_m[] = {"c17", "-g", "-c", mpath, "-o", mobj, NULL};
+        char *av_ng[] = {"c17", "-g0", "-c", nopath, "-o", noobj, NULL};
+        char *av_ml[] = {"c17", mobj, noobj, "-o", mixelf, NULL};
+        CHECK(c17_cmd_main(6, av_m) == 0);
+        CHECK(c17_cmd_main(6, av_ng) == 0);
+        CHECK(c17_cmd_main(5, av_ml) == 0);
+
+        /* Verify main's st_size in .symtab does NOT swallow PLT stubs (text_sz > code_end). */
+        size_t msz = 0U;
+        uint8_t *mraw = c17_read_file(mixelf, &msz);
+        CHECK(mraw != NULL && msz > 64U);
+        uint64_t m_shoff = c17_read_u64(mraw + 40U);
+        uint16_t m_shnum = c17_read_u16(mraw + 60U);
+        uint16_t m_shstr = c17_read_u16(mraw + 62U);
+        CHECK(m_shnum == 11U);
+        uint64_t m_text_va = c17_read_u64(mraw + m_shoff + 64U + 16U);
+        uint64_t m_text_sz = c17_read_u64(mraw + m_shoff + 64U + 32U);
+        uint64_t m_sym_off = c17_read_u64(mraw + m_shoff + 7U * 64U + 24U);
+        uint64_t m_sym_sz = c17_read_u64(mraw + m_shoff + 7U * 64U + 32U);
+        uint64_t m_str_off = c17_read_u64(mraw + m_shoff + 8U * 64U + 24U);
+        uint64_t m_str_sz = c17_read_u64(mraw + m_shoff + 8U * 64U + 32U);
+        (void)m_shstr;
+        uint64_t nog_end = 0U;
+        for (uint64_t so = 0U; so + 24U <= m_sym_sz; so += 24U) {
+            uint32_t noff = c17_read_u32(mraw + m_sym_off + so);
+            if (noff < m_str_sz && strcmp((const char *)(mraw + m_str_off + noff), "nog_fn") == 0) {
+                nog_end = c17_read_u64(mraw + m_sym_off + so + 8U)
+                    + c17_read_u64(mraw + m_sym_off + so + 16U);
+            }
+        }
+        /* nog_fn is the last real function, followed by 12-byte PLT stub for ext_puts! */
+        CHECK(nog_end > m_text_va && nog_end + 12U == m_text_va + m_text_sz);
+        free(mraw);
+
+        /* Unrecognized #pragma must preserve line numbering of subsequent statements. */
+        struct c17_tu *ptu = c17_parse(
+            "#line 1 \"p.c\"\n#pragma unused\nint f(void) {\n  return 7;\n}\n", err, sizeof(err)
+        );
+        CHECK(ptu != NULL && ptu->funcs != NULL && ptu->funcs->line == 2
+              && ptu->funcs->body != NULL && ptu->funcs->body->body != NULL
+              && ptu->funcs->body->body->line == 3);
+        c17_tu_free(ptu);
+
+        /* Untrusted C17O debug rejections: empty filename (noff=0), loff==text_sz, odd loff. */
+        size_t mobj_sz = 0U;
+        uint8_t *mobj_raw = c17_read_file(mobj, &mobj_sz);
+        CHECK(mobj_raw != NULL && mobj_sz > 40U);
+        uint32_t t_sz = c17_read_u32(mobj_raw + 8U);
+        uint32_t ro_s = c17_read_u32(mobj_raw + 12U);
+        uint32_t da_s = c17_read_u32(mobj_raw + 16U);
+        uint32_t sy_c = c17_read_u32(mobj_raw + 24U);
+        uint32_t rl_c = c17_read_u32(mobj_raw + 28U);
+        uint32_t st_s = c17_read_u32(mobj_raw + 32U);
+        size_t dbg_pos = 40U + t_sz + ro_s + da_s + sy_c * 16U + rl_c * 24U + st_s;
+        uint32_t df_c = c17_read_u32(mobj_raw + dbg_pos);
+        size_t df_pos = dbg_pos + 8U;
+        size_t ln_pos = df_pos + df_c * 4U;
+
+        uint32_t orig_df0 = c17_read_u32(mobj_raw + df_pos);
+        c17_write_u32(mobj_raw + df_pos, 0U); /* empty filename at strtab[0] */
+        CHECK(!c17_obj_deserialize(mobj_raw, mobj_sz, &dobj, err, sizeof(err)));
+        c17_write_u32(mobj_raw + df_pos, orig_df0);
+
+        uint64_t orig_loff = c17_read_u64(mobj_raw + ln_pos);
+        c17_write_u64(mobj_raw + ln_pos, t_sz); /* loff == text_sz */
+        CHECK(!c17_obj_deserialize(mobj_raw, mobj_sz, &dobj, err, sizeof(err)));
+        c17_write_u64(mobj_raw + ln_pos, 1U); /* odd loff */
+        CHECK(!c17_obj_deserialize(mobj_raw, mobj_sz, &dobj, err, sizeof(err)));
+        c17_write_u64(mobj_raw + ln_pos, orig_loff);
+        free(mobj_raw);
+
+        (void)unlink(mpath); (void)unlink(nopath);
+        (void)unlink(mobj); (void)unlink(noobj); (void)unlink(mixelf);
+    }
 
     /* Non-debug (-g0) PIE must omit .debug_line (shnum == 10). */
     size_t nsz = 0U;

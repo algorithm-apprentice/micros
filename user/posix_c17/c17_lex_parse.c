@@ -526,6 +526,7 @@ static struct c17_tok *tokenize(
         if (*p == '\n') { ++line; ++p; at_bol = true; continue; }
         if (isspace((unsigned char)*p)) { ++p; continue; }
         if (at_bol && *p == '#') {
+            bool updated_line = false;
             ++p;
             while (*p == ' ' || *p == '\t') ++p;
             if (strncmp(p, "line", 4U) == 0 && (p[4] == ' ' || p[4] == '\t')) {
@@ -537,6 +538,7 @@ static struct c17_tok *tokenize(
                 long nl_val = strtol(p, &ep, 10);
                 if (ep != p && nl_val >= 1 && nl_val <= 2000000000L) {
                     line = (int)nl_val;
+                    updated_line = true;
                     p = ep;
                     while (*p == ' ' || *p == '\t') ++p;
                     if (*p == '"') {
@@ -554,7 +556,10 @@ static struct c17_tok *tokenize(
                 }
             }
             while (*p != '\0' && *p != '\n') ++p;
-            if (*p == '\n') ++p;
+            if (*p == '\n') {
+                ++p;
+                if (!updated_line) ++line;
+            }
             at_bol = true;
             continue;
         }
