@@ -3990,6 +3990,11 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/virtio_periph_test.c
     )
     add_executable(
+        p9_wire_test
+        lib/p9/p9_wire.c
+        tests/host/p9_wire_test.c
+    )
+    add_executable(
         net_core_test
         ${MICROS_NET_CORE_SOURCES}
         tests/host/net_core_test.c
@@ -4222,6 +4227,7 @@ if(MICROS_BUILD_HOST_TESTS)
             blk_control_test
             net_control_test
             virtio_periph_test
+            p9_wire_test
             net_core_test
             net_wg_test
             net_ns_nat_test
@@ -4317,6 +4323,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME net-control COMMAND net_control_test)
     add_test(NAME virtio-periph COMMAND virtio_periph_test)
+    add_test(NAME p9-wire COMMAND p9_wire_test)
     add_test(NAME net-core COMMAND net_core_test)
     add_test(NAME net-wg COMMAND net_wg_test)
     add_test(NAME net-ns-nat COMMAND net_ns_nat_test)
@@ -4392,6 +4399,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_control_test
         net_control_test
         virtio_periph_test
+        p9_wire_test
         net_core_test
         net_wg_test
         net_ns_nat_test
@@ -4466,6 +4474,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_control_test
         net_control_test
         virtio_periph_test
+        p9_wire_test
         net_core_test
         net_wg_test
         net_ns_nat_test
