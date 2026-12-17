@@ -704,6 +704,43 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
     return true;
 }
 
+static bool pread_fd(
+    struct storage_harness *h,
+    uint32_t fd,
+    int64_t offset,
+    uint8_t *dst,
+    size_t len,
+    size_t *out_n
+)
+{
+    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_MAP_IO);
+    struct micros_vfs_result_action act;
+    micros_grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE, dst, len
+    );
+    CHECK(g != MICROS_GRANT_NONE);
+    req.command = MICROS_VFS_MAP_IO_PREAD;
+    req.argument = MICROS_VFS_MAP_IO_USER_FD;
+    req.descriptor = fd;
+    req.seek_offset = offset;
+    req.grant = g;
+    req.count = (uint32_t)len;
+    bool ok = vfs_call(h, &req, &act);
+    if (ok && act.result == MICROS_VFS_RESULT_OK && act.transferred_count > 0U) {
+        uint8_t *gb = vfs_test_fixture_application_bytes(&h->vfs.fixture, g);
+        CHECK(gb != NULL);
+        memcpy(dst, gb, (size_t)act.transferred_count);
+    }
+    CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
+    if (!ok || act.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    if (out_n != NULL) {
+        *out_n = (size_t)act.transferred_count;
+    }
+    return true;
+}
+
 static bool pwrite_fd(
     struct storage_harness *h,
     uint32_t fd,
@@ -944,6 +981,59 @@ static bool test_review_regressions(void)
               && mres == MICROS_VFS_RESULT_NO_SPACE);
         CHECK(close_fd(&h, tfd));
         CHECK(h.vfs.state.vfat_vols[0].free_clusters == free_before);
+    }
+
+    /* Round-2 review regression: open -> unlink -> create (and open -> rename -> create)
+     * reusing a vacated FAT32 directory slot MUST NOT collide handles or prematurely free clusters! */
+    {
+        uint8_t rb1[32] = {0}, rb2[32] = {0};
+        size_t n1 = 0U, n2 = 0U;
+
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mfat/reuse", 0U, 0755U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Sequence 1: open a.txt -> write -> unlink a.txt -> open/create b.txt (same 0xe5 slot!) */
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/reuse/A.TXT",
+                      MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t fd_a = act.descriptor;
+        CHECK(write_all(&h, fd_a, (const uint8_t *)"ALPHA_OPEN", 10U));
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_UNLINK, "/mfat/reuse/A.TXT", 0U, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/reuse/B.TXT",
+                      MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t fd_b = act.descriptor;
+        CHECK(write_all(&h, fd_b, (const uint8_t *)"BETA_NEW!!", 10U));
+        /* Both FDs MUST retain completely distinct data and distinct vnodes! */
+        CHECK(pread_fd(&h, fd_a, 0, rb1, sizeof(rb1), &n1)
+              && n1 == 10U && memcmp(rb1, "ALPHA_OPEN", 10U) == 0);
+        CHECK(pread_fd(&h, fd_b, 0, rb2, sizeof(rb2), &n2)
+              && n2 == 10U && memcmp(rb2, "BETA_NEW!!", 10U) == 0);
+        CHECK(close_fd(&h, fd_a));
+        CHECK(close_fd(&h, fd_b));
+
+        /* Sequence 2: open C.TXT -> write -> rename C.TXT->X.TXT -> create D.TXT (vacated slot!) */
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/reuse/C.TXT",
+                      MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t fd_c = act.descriptor;
+        CHECK(write_all(&h, fd_c, (const uint8_t *)"CHARLIE_MV", 10U));
+        CHECK(two_path_op(&h, MICROS_VFS_MESSAGE_RENAME, "/mfat/reuse/C.TXT", "/mfat/reuse/X.TXT", &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/reuse/D.TXT",
+                      MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t fd_d = act.descriptor;
+        CHECK(write_all(&h, fd_d, (const uint8_t *)"DELTA_SLOT", 10U));
+        memset(rb1, 0, sizeof(rb1));
+        memset(rb2, 0, sizeof(rb2));
+        CHECK(pread_fd(&h, fd_c, 0, rb1, sizeof(rb1), &n1)
+              && n1 == 10U && memcmp(rb1, "CHARLIE_MV", 10U) == 0);
+        CHECK(pread_fd(&h, fd_d, 0, rb2, sizeof(rb2), &n2)
+              && n2 == 10U && memcmp(rb2, "DELTA_SLOT", 10U) == 0);
+        CHECK(close_fd(&h, fd_c));
+        CHECK(close_fd(&h, fd_d));
     }
 
     /* Finding 8 (vfat): overwriting rename & identical self-rename */

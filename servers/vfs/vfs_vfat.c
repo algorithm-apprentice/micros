@@ -1195,6 +1195,16 @@ static bool vf_has_free_node_slot(const struct micros_vfs_vfat_vol *vol)
     return false;
 }
 
+static bool vf_handle_in_use(const struct micros_vfs_vfat_vol *vol, uint64_t handle)
+{
+    for (size_t i = 0U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
+        if (vol->nodes[i].in_use != 0U && vol->nodes[i].node_handle == handle) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static enum micros_vfs_result vf_register_or_dedup_node(
     struct micros_vfs_vfat_vol *vol,
     uint32_t dir_clus,
@@ -1239,6 +1249,18 @@ static enum micros_vfs_result vf_register_or_dedup_node(
     if (free_slot >= MICROS_VFS_VFAT_NODE_CAPACITY) {
         return MICROS_VFS_RESULT_NO_SPACE;
     }
+    uint64_t handle = vf_compute_handle(vol->mount_id, is_dir, first_cluster, dir_clus, entry_idx);
+    while (vf_handle_in_use(vol, handle)) {
+        ++vol->generation_counter;
+        if (vol->generation_counter == 0U) {
+            vol->generation_counter = 1U;
+        }
+        handle = MICROS_VFS_TMPFS_NODE_TAG
+            | ((uint64_t)(vol->mount_id & 0xfU) << 48)
+            | (UINT64_C(1) << 52)
+            | (uint64_t)vol->generation_counter;
+    }
+
     struct micros_vfs_vfat_node *n = &vol->nodes[free_slot];
 
     vfs_zero_bytes(n, sizeof(*n));
@@ -1247,7 +1269,7 @@ static enum micros_vfs_result vf_register_or_dedup_node(
     n->is_root = 0U;
     n->unlinked = 0U;
     n->attr = attr;
-    n->node_handle = vf_compute_handle(vol->mount_id, is_dir, first_cluster, dir_clus, entry_idx);
+    n->node_handle = handle;
     n->refcount = 1U;
     n->first_cluster = first_cluster;
     n->dir_cluster = dir_clus;
