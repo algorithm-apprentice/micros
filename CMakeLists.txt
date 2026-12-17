@@ -184,6 +184,7 @@ option(MICROS_BUILD_FULL_OS "Boot the unified 11-service OS image (SMP + persist
 option(MICROS_BUILD_NET_SERVICE_IMAGE "Build the standalone NET service ELF" OFF)
 option(MICROS_BUILD_NET_TEST "Build the VirtIO-Net, TCP/IP, IPv6, DNS, and raw sockets integration image" OFF)
 option(MICROS_BUILD_VIRTIO_PERIPH_TEST "Build the VirtIO-RNG, VirtIO-9p (9P2000.L), and /proc/platform integration image" OFF)
+option(MICROS_BUILD_STORAGE_TEST "Build the multi-disk GPT/MBR FAT32 and ext2 storage durability test image" OFF)
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
 option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integration image" OFF)
 option(MICROS_BUILD_EXEC_TEST "Build the transactional exec integration image" OFF)
@@ -5084,6 +5085,16 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --virtio-periph-elf "$<TARGET_FILE:micros_virtio_periph_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_virtio_periph_probe)
         endif()
+        if(MICROS_BUILD_STORAGE_TEST)
+            micros_add_posix_application(
+                micros_storage_probe
+                storagetest
+                tests/qemu/storage_probe.c
+                user/posix_tool_utils/tu_fs.c
+            )
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --storage-elf "$<TARGET_FILE:micros_storage_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_storage_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_DEV_UTILS_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -5504,10 +5515,10 @@ if(
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
         elseif(MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_FULL_OS)
-            # Retain ps (full OS gets /bin/sh and all 183 /bin utilities via MFS hardlinks).
+            # Retain ps (full OS gets /bin/sh and all 185 /bin utilities via MFS hardlinks).
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
-        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_DEV_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST AND NOT MICROS_BUILD_VIRTIO_PERIPH_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_DEV_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST AND NOT MICROS_BUILD_VIRTIO_PERIPH_TEST AND NOT MICROS_BUILD_STORAGE_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -8214,6 +8225,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_VIRTIO_PERIPH_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_VIRTIO_PERIPH_TEST=1)
     endif()
+    if(MICROS_BUILD_STORAGE_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_STORAGE_TEST=1)
+    endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
     endif()
@@ -9806,6 +9820,20 @@ elseif(MICROS_BUILD_VIRTIO_PERIPH_TEST)
         COMMAND
             "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_virtio_periph.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_STORAGE_TEST)
+    add_custom_target(
+        test-qemu-storage
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_storage.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"

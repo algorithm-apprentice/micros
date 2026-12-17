@@ -109,6 +109,13 @@ def _add_execution_arguments(
         help="Optional QEMU virtio-net-device backend: deterministic L2 peer or SLIRP user",
     )
     parser.add_argument(
+        "--virtio-blk-extra",
+        action="append",
+        default=[],
+        type=Path,
+        help="Attach an additional QEMU virtio-blk-device raw disk image; may be repeated",
+    )
+    parser.add_argument(
         "--virtio-rng",
         action="store_true",
         help="Attach a QEMU virtio-rng-device backed by host /dev/urandom",

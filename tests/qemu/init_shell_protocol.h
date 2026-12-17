@@ -48,6 +48,8 @@ enum {
     MICROS_INIT_SHELL_FINAL_PID = 4,
 #elif defined(MICROS_BUILD_VIRTIO_PERIPH_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 4,
+#elif defined(MICROS_BUILD_STORAGE_TEST)
+    MICROS_INIT_SHELL_FINAL_PID = 4,
 #elif defined(MICROS_BUILD_POSIX_LIBC_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 15,
 #elif defined(MICROS_BUILD_POSIX_SHELL_TEST)
@@ -139,6 +141,9 @@ enum {
 #elif defined(MICROS_BUILD_VIRTIO_PERIPH_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_VIRTIO_PERIPH_TEST_PASS init=production shell=foreground resources=baseline\n"
+#elif defined(MICROS_BUILD_STORAGE_TEST)
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_STORAGE_TEST_PASS init=production shell=foreground resources=baseline\n"
 #elif defined(MICROS_BUILD_POSIX_LIBC_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_POSIX_LIBC_TEST_PASS init=production shell=foreground resources=baseline\n"

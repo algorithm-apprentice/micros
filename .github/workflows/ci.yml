@@ -165,6 +165,7 @@ jobs:
           cmake --workflow --preset test-qemu-posix-conformance
           cmake --workflow --preset test-qemu-net
           cmake --workflow --preset test-qemu-virtio-periph
+          cmake --workflow --preset test-qemu-storage
           cmake --workflow --preset test-qemu-smp
 
   qemu-os-full:

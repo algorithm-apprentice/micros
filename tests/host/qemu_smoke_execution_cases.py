@@ -182,6 +182,20 @@ class QemuSerialInputCases:
             )
         )
 
+    def test_build_qemu_command_attaches_extra_virtio_blk_drives(self):
+        cmd = run_qemu_smoke.build_qemu_command(
+            qemu="qemu-system-riscv64",
+            kernel="micros.elf",
+            virtio_blk_drive="root.img",
+            virtio_blk_extra=("extra1.img", "extra2.img"),
+        )
+        self.assertIn("virtio-mmio.force-legacy=false", cmd)
+        self.assertIn("file=root.img,if=none,format=raw,id=hd0", cmd)
+        self.assertIn("file=extra1.img,if=none,format=raw,id=hd1", cmd)
+        self.assertIn("virtio-blk-device,drive=hd1", cmd)
+        self.assertIn("file=extra2.img,if=none,format=raw,id=hd2", cmd)
+        self.assertIn("virtio-blk-device,drive=hd2", cmd)
+
 
 
 class TapOutputCases:

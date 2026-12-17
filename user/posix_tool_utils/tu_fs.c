@@ -422,13 +422,14 @@ int tu_cmd_mkfs_ext2(int argc, char **argv)
     }
 
     uint8_t *blk = (uint8_t *)calloc(1U, TU_EXT2_MAX_BS);
+    uint8_t *sb_raw = (uint8_t *)calloc(1U, TU_EXT2_SUPER_SIZE);
     uint8_t *bgdt = (uint8_t *)calloc(TU_EXT2_MAX_GROUPS, TU_EXT2_BGD_SIZE);
     uint32_t *g_bbm = (uint32_t *)calloc(TU_EXT2_MAX_GROUPS, sizeof(uint32_t));
     uint32_t *g_ibm = (uint32_t *)calloc(TU_EXT2_MAX_GROUPS, sizeof(uint32_t));
     uint32_t *g_itb = (uint32_t *)calloc(TU_EXT2_MAX_GROUPS, sizeof(uint32_t));
     uint16_t *g_fbl = (uint16_t *)calloc(TU_EXT2_MAX_GROUPS, sizeof(uint16_t));
-    if (blk == NULL || bgdt == NULL || g_bbm == NULL || g_ibm == NULL || g_itb == NULL || g_fbl == NULL) {
-        free(blk); free(bgdt); free(g_bbm); free(g_ibm); free(g_itb); free(g_fbl);
+    if (blk == NULL || sb_raw == NULL || bgdt == NULL || g_bbm == NULL || g_ibm == NULL || g_itb == NULL || g_fbl == NULL) {
+        free(blk); free(sb_raw); free(bgdt); free(g_bbm); free(g_ibm); free(g_itb); free(g_fbl);
         (void)close(fd);
         return 1;
     }
@@ -470,8 +471,6 @@ int tu_cmd_mkfs_ext2(int argc, char **argv)
         tu_w16(be + 16U, udirs);
     }
 
-    uint8_t sb_raw[TU_EXT2_SUPER_SIZE];
-    memset(sb_raw, 0, sizeof(sb_raw));
     uint8_t uuid[16];
     tu_fs_random_bytes(uuid, sizeof(uuid));
     uuid[6] = (uint8_t)((uuid[6] & 0x0fU) | 0x40U);
@@ -574,7 +573,7 @@ int tu_cmd_mkfs_ext2(int argc, char **argv)
     if (ok) {
         (void)fsync(fd);
     }
-    free(blk); free(bgdt); free(g_bbm); free(g_ibm); free(g_itb); free(g_fbl);
+    free(blk); free(sb_raw); free(bgdt); free(g_bbm); free(g_ibm); free(g_itb); free(g_fbl);
     (void)close(fd);
     if (!ok) {
         (void)fprintf(stderr, "mkfs.ext2: write error formatting '%s'\n", target);

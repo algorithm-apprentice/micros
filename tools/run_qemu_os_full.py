@@ -21,7 +21,7 @@ BOOT1_PASS = "MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts m
 BOOT2_PASS = "MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok"
 
 
-def run_boot(args, disk, share_dir, *, boot_number):
+def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
     is_boot1 = boot_number == 1
     probe_cmd = "/sbin/osfulltest boot1" if is_boot1 else "/sbin/osfulltest boot2"
     probe_pass = BOOT1_PASS if is_boot1 else BOOT2_PASS
@@ -30,6 +30,7 @@ def run_boot(args, disk, share_dir, *, boot_number):
     argv = build_smoke_argv(args, disk, PASS)
     argv.extend((
         "--smp", "4",
+        "--virtio-blk-extra", str(extra_disk),
         "--virtio-net", "peer",
         "--virtio-rng",
         "--virtio-9p", f"hostshare:{share_dir}",
@@ -109,7 +110,7 @@ def run_boot(args, disk, share_dir, *, boot_number):
             ),
             ("find /usr/include -type f | wc -l", ("85",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
-            ("test -c /dev/null && test -c /dev/urandom && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
+            ("test -c /dev/null && test -c /dev/urandom && test -b /dev/vdb && test -b /dev/vdb1 && test -x /bin/mkfs.vfat && test -x /bin/mkfs.ext2 && test -L /proc/self && echo DEV_OK", ("DEV_OK",)),
             ("echo silence >/dev/null && dd if=/dev/zero bs=16 count=1 2>/dev/null | wc -c", ("16",)),
             ("ls /dev | grep -q urandom && echo DEV_LS_OK", ("DEV_LS_OK",)),
             ("readlink /proc/self >/dev/null && echo RL_OK", ("RL_OK",)),
@@ -1511,7 +1512,7 @@ def run_boot(args, disk, share_dir, *, boot_number):
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
             ("find /usr/include/sys -type f | wc -l", ("27",)),
             ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
-            ("test -c /dev/zero && test -c /dev/full && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
+            ("test -c /dev/zero && test -c /dev/full && test -b /dev/vdb && test -b /dev/vdb1 && test -d /proc/1 && echo DEV2_OK", ("DEV2_OK",)),
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
             ("cat /proc/uptime | grep -q '\\.' && echo UPTIME_OK", ("UPTIME_OK",)),
             ("grep -q riscv64 /proc/cpuinfo && echo CPU_OK", ("CPU_OK",)),
@@ -2535,12 +2536,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:
         disk = Path(directory) / "os-full.img"
+        extra_disk = Path(directory) / "os-full-secondary.img"
         share_dir = Path(directory) / "share9p"
         share_dir.mkdir(parents=True, exist_ok=True)
         (share_dir / "host_seed.txt").write_text("os-full-host-9p\n", encoding="utf-8")
+        extra_raw = bytearray(512 * 1024)
+        extra_raw[446 + 4] = 0x83
+        extra_raw[446 + 8 : 446 + 12] = (64).to_bytes(4, "little")
+        extra_raw[446 + 12 : 446 + 16] = (512).to_bytes(4, "little")
+        extra_raw[510:512] = b"\x55\xaa"
+        extra_disk.write_bytes(extra_raw)
         shutil.copyfile(args.seed_image, disk)
         for boot_number in (1, 2):
-            status = run_boot(args, disk, share_dir, boot_number=boot_number)
+            status = run_boot(args, disk, extra_disk, share_dir, boot_number=boot_number)
             if status != 0:
                 return status
     return 0
