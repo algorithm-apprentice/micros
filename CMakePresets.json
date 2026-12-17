@@ -1239,6 +1239,16 @@
       "targets": ["test-qemu-smp"]
     },
     {
+      "name": "test-qemu-smp-sifive-u",
+      "configurePreset": "riscv64-smp-test",
+      "targets": ["test-qemu-smp-sifive-u"]
+    },
+    {
+      "name": "test-qemu-board-image",
+      "configurePreset": "riscv64-smp-test",
+      "targets": ["test-qemu-board-image"]
+    },
+    {
       "name": "test-qemu-net",
       "configurePreset": "riscv64-net-test",
       "targets": ["test-qemu-net"]
@@ -2215,6 +2225,20 @@
       "steps": [
         { "type": "configure", "name": "riscv64-smp-test" },
         { "type": "build", "name": "test-qemu-smp" }
+      ]
+    },
+    {
+      "name": "test-qemu-smp-sifive-u",
+      "steps": [
+        { "type": "configure", "name": "riscv64-smp-test" },
+        { "type": "build", "name": "test-qemu-smp-sifive-u" }
+      ]
+    },
+    {
+      "name": "test-qemu-board-image",
+      "steps": [
+        { "type": "configure", "name": "riscv64-smp-test" },
+        { "type": "build", "name": "test-qemu-board-image" }
       ]
     },
     {

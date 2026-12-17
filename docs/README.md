@@ -14,7 +14,7 @@ repeated as status narratives in every guide.
 | Which audit findings are closed and which correction is next? | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) | Copied finding counts in several guides |
 | How do components and authorities interact? | [System overview](architecture/system-overview.md) | Implementation history and CLI instructions |
 | Which dependencies gate implementation? | [Development DAG](architecture/development-dag.md) | A second runtime/state-machine specification |
-| How do I build and execute checks? | [Build guide](development/building.md) | Repeated architecture and test transcripts |
+| How do I build and execute checks? | [Build guide](development/building.md) and [physical board bring-up guide](development/physical-board-bringup.md) | Repeated architecture and test transcripts |
 | What evidence and QEMU/model workflows are required? | [Testing strategy](testing-strategy.md) | Per-PR run IDs, durations and reviews |
 | How are tasks designed, validated and reviewed? | [AI-native workflow](development/ai-native-workflow.md) | Duplicated rules in prompts or new instruction files |
 | Why was a decision made? | [ADR index](adr/README.md) | Silent edits to an Accepted decision |

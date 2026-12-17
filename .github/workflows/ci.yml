@@ -92,7 +92,7 @@ jobs:
           test -x "$python_bin"
           printf 'MICROS_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
 
-      - name: Configure, build, and run all 111 host CTests plus fast Python suite
+      - name: Configure, build, and run all 117 host CTests plus fast Python suite
         env:
           OPENSSL_CONF: /dev/null
           SSL_CERT_FILE: /dev/null
@@ -170,6 +170,8 @@ jobs:
           cmake --workflow --preset test-qemu-virtio-periph
           cmake --workflow --preset test-qemu-storage
           cmake --workflow --preset test-qemu-smp
+          cmake --workflow --preset test-qemu-smp-sifive-u
+          cmake --workflow --preset test-qemu-board-image
 
   qemu-os-full:
     name: RISC-V64 QEMU Full OS (4-Hart Two-Boot)

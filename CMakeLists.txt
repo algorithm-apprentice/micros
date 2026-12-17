@@ -9876,6 +9876,104 @@ elseif(MICROS_BUILD_SMP_TEST)
         USES_TERMINAL
         VERBATIM
     )
+    add_custom_target(
+        test-qemu-smp-sifive-u
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --machine "sifive_u"
+            --smp 5
+            --memory "2G"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/smptest]=]
+            --exact-transcript-line "MICROS_SMP_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 120
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(
+        test-qemu-board-image
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --smp 4
+            --memory "2G"
+            --kernel "${CMAKE_BINARY_DIR}/board-image/micros.Image"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 120
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --machine "sifive_u"
+            --smp 5
+            --memory "2G"
+            --kernel "${CMAKE_BINARY_DIR}/board-image/micros.Image"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 120
+        DEPENDS package-board-image
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
 elseif(MICROS_BUILD_VIRTIO_PERIPH_TEST)
     add_custom_target(
         test-qemu-virtio-periph

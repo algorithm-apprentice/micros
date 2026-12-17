@@ -1516,7 +1516,11 @@ def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
             ("dd if=/dev/urandom bs=16 count=1 2>/dev/null | wc -c", ("16",)),
             ("cat /proc/uptime | grep -q '\\.' && echo UPTIME_OK", ("UPTIME_OK",)),
             ("grep -q riscv64 /proc/cpuinfo && echo CPU_OK", ("CPU_OK",)),
-            ("grep -q 'VfsVnodesTotal:' /proc/meminfo && echo PROC_MEM_OK", ("PROC_MEM_OK",)),
+            ("grep -q 'VfsVnodesTotal:\t512' /proc/meminfo && echo PROC_MEM_OK", ("PROC_MEM_OK",)),
+            (
+                "awk '/^ram_fdt_bytes[[:space:]]*:[[:space:]]*[1-9]/{f=1} /^ram_managed_bytes[[:space:]]*:[[:space:]]*[1-9]/{m=1} /^ram_clamped_bytes[[:space:]]*:/{c=1} END{print \"PLAT_MEM=\" f m c}' /proc/platform",
+                ("PLAT_MEM=111",),
+            ),
             ("grep -q 'Pid:' /proc/self/status && echo PROC_SELF_OK", ("PROC_SELF_OK",)),
             (
                 "ps -e | awk '/\\[(vm|pm|tty|blk|vfs|mfs|net|ds|sched|rs)\\]/{c++} END{print \"ALL_SVC=\" c}'",
