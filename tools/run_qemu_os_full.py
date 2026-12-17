@@ -19,25 +19,134 @@ from tools.run_qemu_blk_reboot import build_smoke_argv
 PASS = "MICROS_FULL_OS_TEST_PASS init=production shell=foreground resources=baseline"
 BOOT1_PASS = "MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts mfs=written net=v4v6dns"
 BOOT2_PASS = "MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok"
+SUITE_NAMES = ("all", "core", "net", "toolchain")
+SHARD_SUITES = ("core", "net", "toolchain")
+MAX_TTY_COMMAND_BYTES = 254
+
+PS_CHECK_STEP = (
+    "ps | awk 'NR==1&&$0==\"PID PPID STATE COMMAND\"{h=1} /^1 0 RUN init$/{i=1} /^4 1 RUN sh$/{s=1} / 4 RUN ps$/{p=1} END{print \"PS_OK=\" h i s p}'",
+    ("PS_OK=1111",),
+)
+
+_PREAMBLE_ALICE = (
+    (
+        'groupadd dev && useradd -m -g dev -s /bin/sh alice && printf "secret2\\nsecret2\\n" | passwd alice && echo PRE_U_OK',
+        ("PRE_U_OK",),
+    ),
+)
+_PREAMBLE_PERSIST_FILES = (
+    (
+        'printf "ALPHA PERSISTED\\n" > /persist/out.txt && echo "/* C17_SELFHOST */" > /persist/hello.c && echo PRE_F_OK',
+        ("PRE_F_OK",),
+    ),
+)
+_BOOT2_ETC_CORE_STEP = (
+    "find /etc -type f | sort",
+    (
+        "/etc/.pwd.lock",
+        "/etc/fstab",
+        "/etc/group",
+        "/etc/hostname",
+        "/etc/motd",
+        "/etc/passwd",
+        "/etc/profile",
+        "/etc/rc",
+        "/etc/rc.conf",
+        "/etc/rc.d/crond",
+        "/etc/rc.d/httpd",
+        "/etc/rc.d/sshd",
+        "/etc/rc.d/syslogd",
+        "/etc/rc.shutdown",
+        "/etc/resolv.conf",
+        "/etc/shadow",
+        "/etc/sudoers",
+        "/etc/syslog.conf",
+    ),
+)
+_BOOT2_ETC_NET_STEP = (
+    "find /etc/ssh /etc/ssl /etc/wireguard -type f | sort",
+    (
+        "/etc/ssh/ssh_host_ed25519_key",
+        "/etc/ssh/ssh_host_ed25519_key.pub",
+        "/etc/ssl/ca.key",
+        "/etc/ssl/ca.pem",
+        "/etc/ssl/server.key",
+        "/etc/ssl/server.pem",
+        "/etc/wireguard/wg0.conf",
+    ),
+)
+
+# Exact contiguous domain partition of _all_boot_steps(1) [0..362) and _all_boot_steps(2) [0..274).
+# Each entry is (start, end, domain) where domain is "common", "core", "net", or "toolchain".
+BOOT1_DOMAIN_SLICES = (
+    (0, 1, "common"),       # uname -s
+    (1, 2, "core"),         # /sbin/osfulltest boot1
+    (2, 11, "toolchain"),   # make + c17 hello/out.txt + yacc/lex calc
+    (11, 15, "net"),        # IPv4 host/ping/nc/httpget
+    (15, 23, "core"),       # /usr/include SDK + /dev + /proc/version/mounts
+    (23, 41, "toolchain"),  # ar/nm/strings/.so/dlopen + IEEE-754 math + bare c17 SDK app
+    (41, 49, "core"),       # multi-user alice/passwd/su + ps -e + /proc/services
+    (49, 64, "net"),        # httpd/rlogind + RS supervised crasher/web
+    (64, 74, "core"),       # gzip/pax/tar/sha256sum/base64/free/reboot perm
+    (74, 76, "net"),        # ifconfig eth0 + /proc/net
+    (76, 77, "core"),       # top -b -n 1
+    (77, 91, "net"),        # SSH-2/SFTP/SCP + TLS 1.3/X.509/HTTPS
+    (91, 113, "core"),      # syslogd/crond + sticky/chroot + mkfs.mfs + /etc/rc + shebangs + shutdown
+    (113, 117, "net"),      # dig + ntpdate + arp + route
+    (117, 120, "core"),     # ulimit / rlimit
+    (120, 127, "toolchain"),# readelf/objdump/strace/mdb/ET_CORE
+    (127, 136, "core"),     # dynamic mounts (tmpfs/MS_BIND/remount)
+    (136, 149, "net"),      # route/arp/ifconfig mtu + fwctl/conntrack
+    (149, 171, "toolchain"),# Stage N6 perf/vmstat + Stage N7 ASLR/PIE/ld.so/ldd
+    (171, 194, "core"),     # Stage N8 visudo/sudo + pledge/unveil/sandbox
+    (194, 205, "net"),      # Stage N9 WireGuard wg0 VPN
+    (205, 279, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
+    (279, 326, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
+    (326, 355, "toolchain"),# Stage N17 c17 ABI/-O1 + N18 DWARF/mdb + N19 3-stage self-hosting + zlib 1.3.1
+    (355, 360, "core"),     # history/fc/bc/ls /bin
+    (360, 362, "common"),   # ps + exit
+)
+
+BOOT2_DOMAIN_SLICES = (
+    (0, 1, "common"),       # uname -s
+    (1, 2, "core"),         # /sbin/osfulltest boot2
+    (2, 7, "toolchain"),    # persisted hello/dlhost/fpcalc/sdkapp/fplug.o
+    (7, 14, "core"),        # persisted alice login/su/sticky/passwd/userdel
+    (14, 20, "toolchain"),  # persisted ar/strip/nm/calc/yacc -v
+    (20, 24, "net"),        # IPv6 host/ping/nc/httpget
+    (24, 34, "core"),       # /usr/include/sys + /dev + /proc/{uptime,cpuinfo,meminfo,platform,services}
+    (34, 40, "net"),        # httpd/rlogind + netstat/ifconfig
+    (40, 41, "core"),       # top -bn1 -p 1
+    (41, 50, "net"),        # stop daemons + RS crasher/web
+    (50, 51, "toolchain"),  # make -q out.txt hello
+    (51, 52, "core"),       # find /etc (core subset in core shard, full in all; net checks crypto subset)
+    (52, 53, "net"),        # /etc/resolv.conf
+    (53, 55, "toolchain"),  # cc -DVAL=99 + /bin/[ -x /persist/hello ]
+    (55, 56, "core"),       # wc -l /etc/passwd
+    (56, 57, "toolchain"),  # basename /persist/hello
+    (57, 67, "core"),       # persisted gzip/sha256sum/tar/base64/free/poweroff/halt perm
+    (67, 81, "net"),        # persisted SSH-2/SFTP/SCP + TLS 1.3 HTTPS
+    (81, 104, "core"),      # persisted syslogd/crond + sticky/chroot + fsck.mfs + /etc/rc + shutdown + shebangs
+    (104, 108, "net"),      # dig + ntpdate + arp + route
+    (108, 111, "core"),     # ulimit / rlimit
+    (111, 118, "toolchain"),# readelf/objdump/strace/mdb/ET_CORE
+    (118, 130, "core"),     # dynamic mounts + <sys/mount.h>
+    (130, 141, "net"),      # fwctl/route/arp
+    (141, 157, "toolchain"),# Stage N6 perf/vmstat + Stage N7 ASLR/PIE/ld.so/ldd
+    (157, 171, "core"),     # Stage N8 visudo/sudo + pledge/unveil/sandbox
+    (171, 180, "net"),      # Stage N9 WireGuard wg0 persistence
+    (180, 212, "core"),     # Stage N10 swap + N11 containers + N12 SMP locks + N13 loopback/MCRYPT1
+    (212, 253, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED + N16 L2 bridge/IPv6 fwd
+    (253, 267, "toolchain"),# Stage N17 c17 ABI + N18 DWARF/mdb + N19 c17_s2/libz.a/zlib SHA-256
+    (267, 272, "core"),     # history/fc/bc/ls /bin
+    (272, 274, "common"),   # ps + exit
+)
 
 
-def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
+def _all_boot_steps(boot_number):
     is_boot1 = boot_number == 1
     probe_cmd = "/sbin/osfulltest boot1" if is_boot1 else "/sbin/osfulltest boot2"
     probe_pass = BOOT1_PASS if is_boot1 else BOOT2_PASS
-    forbid_pass = BOOT2_PASS if is_boot1 else BOOT1_PASS
-
-    argv = build_smoke_argv(args, disk, PASS)
-    argv.extend((
-        "--smp", "4",
-        "--virtio-blk-extra", str(extra_disk),
-        "--virtio-net", "peer",
-        "--virtio-rng",
-        "--virtio-9p", f"hostshare:{share_dir}",
-        "--marker", probe_pass,
-        "--forbid-marker", forbid_pass,
-        "--report-transcript",
-    ))
     if is_boot1:
         commands = (
             ("uname -s", ("micros",)),
@@ -1474,7 +1583,7 @@ def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("185",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "888 4 RUN ps")),
+            PS_CHECK_STEP,
             ("exit", (PASS,)),
         )
     else:
@@ -2512,9 +2621,67 @@ def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("185",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "888 4 RUN ps")),
+            PS_CHECK_STEP,
             ("exit", (PASS,)),
         )
+    return commands
+
+
+def build_boot_commands(boot_number, suite="all"):
+    """Return the exact ordered (command, expected_lines) tuple for a boot and suite."""
+    if suite not in SUITE_NAMES:
+        raise ValueError(f"unknown full-OS suite: {suite!r}")
+    all_steps = _all_boot_steps(boot_number)
+    if suite == "all":
+        return all_steps
+
+    slices = BOOT1_DOMAIN_SLICES if boot_number == 1 else BOOT2_DOMAIN_SLICES
+    selected = []
+    for start, end, domain in slices:
+        if domain == "common":
+            if start == 0:
+                selected.extend(all_steps[start:end])
+                if boot_number == 1:
+                    if suite == "core":
+                        selected.extend(_PREAMBLE_PERSIST_FILES)
+                    elif suite == "net":
+                        selected.extend(_PREAMBLE_ALICE)
+                        selected.extend(_PREAMBLE_PERSIST_FILES)
+                    elif suite == "toolchain":
+                        selected.extend(_PREAMBLE_ALICE)
+            else:
+                if boot_number == 2 and suite == "net":
+                    selected.append(_BOOT2_ETC_NET_STEP)
+                selected.extend(all_steps[start:end])
+        elif domain == suite:
+            if boot_number == 2 and suite == "core" and start == 51 and end == 52:
+                selected.append(_BOOT2_ETC_CORE_STEP)
+            else:
+                selected.extend(all_steps[start:end])
+    return tuple(selected)
+
+
+def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
+    is_boot1 = boot_number == 1
+    suite = getattr(args, "suite", "all")
+    probe_pass = BOOT1_PASS if is_boot1 else BOOT2_PASS
+    forbid_pass = BOOT2_PASS if is_boot1 else BOOT1_PASS
+
+    argv = build_smoke_argv(args, disk, PASS)
+    argv.extend((
+        "--smp", "4",
+        "--virtio-blk-extra", str(extra_disk),
+        "--virtio-net", "peer",
+        "--virtio-rng",
+        "--virtio-9p", f"hostshare:{share_dir}",
+        "--report-transcript",
+    ))
+    if suite in ("all", "core"):
+        argv.extend((
+            "--marker", probe_pass,
+            "--forbid-marker", forbid_pass,
+        ))
+    commands = build_boot_commands(boot_number, suite)
 
     for line in ("MICROS_INIT_TEST_READY pid=1", "micros posix shell 0.1.0"):
         argv.extend(("--exact-transcript-line", line))
@@ -2534,6 +2701,7 @@ def main(argv=None):
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--seed-image", required=True, type=Path)
+    parser.add_argument("--suite", choices=SUITE_NAMES, default="all")
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)

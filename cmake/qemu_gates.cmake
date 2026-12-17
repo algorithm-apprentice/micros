@@ -838,11 +838,27 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
             --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --suite all
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
     )
+    foreach(_micros_os_full_suite IN ITEMS core net toolchain)
+        add_custom_target(
+            "test-qemu-os-full-${_micros_os_full_suite}"
+            COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_os_full.py"
+                --qemu "${MICROS_QEMU}"
+                --kernel "$<TARGET_FILE:micros>"
+                --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                --suite "${_micros_os_full_suite}"
+                --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            DEPENDS micros
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            USES_TERMINAL
+        )
+    endforeach()
 elseif(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_MFS_ROOT)
     add_custom_target(
         test-qemu-mfs-root

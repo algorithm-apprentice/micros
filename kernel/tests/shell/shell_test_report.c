@@ -176,7 +176,11 @@ static bool init_shell_final(
         && process.generation == context->init_process.generation
         && init_shell_capture(&context->current)
         && init_shell_runtime_idle(&context->current)
+#ifdef MICROS_BUILD_FULL_OS
+        && context->current.services.pm.last_pid > context->baseline.services.pm.last_pid
+#else
         && context->current.services.pm.last_pid == MICROS_INIT_SHELL_FINAL_PID
+#endif
         && init_shell_test_services_idle(
             &context->current.services,
             context->init_endpoint

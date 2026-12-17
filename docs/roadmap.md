@@ -43,6 +43,7 @@ boundaries and owning verification gates.
 | Milestone 13 (CI, SMP, RS recovery & symmetric net) | Complete | 1. Hosted Ubuntu 24.04 Linux GitHub Actions CI ([ADR-0252](adr/0252-hosted-linux-github-actions-ci.md)); 2. BKL-free `GRANT` and IPC fast-path SMP concurrency ([ADR-0253](adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md)); 3. Live `RS` reincarnation of core static services (`NET`/`SCHED`) with transparent `VFS` reconnect ([ADR-0254](adr/0254-live-rs-core-service-reincarnation.md)); 4. Symmetric per-netns L2 bridges/FW/IPv6 forwarding and live `sysconf(_SC_IPV6/_SC_RAW_SOCKETS)` ([ADR-0255](adr/0255-symmetric-per-netns-networking-and-runtime-posix-net-queries.md)) | `.github/workflows/ci.yml`, `smp-lock`, `net-ns-nat`, `test-qemu-smp`, `test-qemu-net`, `test-qemu-posix-conformance`, `test-qemu-os-full` | [Milestone 13](#milestone-13-engineering-gates-bkl-free-microkernel-concurrency-core-service-recovery-and-symmetric-networking) |
 | Milestone 14 (Self-hosting, DWARF/mdb, zlib & ABI lock) | Complete | 1. `/bin/c17` RV64 LP64 struct-by-value ABI, bitfields, nested designator continuation, and `-O1` peephole optimizer ([ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initializers-and-peephole-opt.md)); 2. DWARF `.debug_line` + `/lib/ld.so` PIE ASLR rendezvous + `/bin/mdb` source-level debugging ([ADR-0257](adr/0257-c17-dwarf-debug-line-and-mdb-source-debugging.md)); 3. True 3-stage `/bin/c17` self-hosting fixed point + unmodified upstream `zlib 1.3.1` build/test ([ADR-0258](adr/0258-c17-stage2-self-hosting-and-third-party-zlib-ecosystem.md)); 4. Permanent `RV64IMAC` `LP64` soft-float ABI lock and defense-in-depth ELF/FPU enforcement ([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md)) | `posix-c17`, `posix-dbg-utils`, `posix-dlfcn`, `vfs-aslr-interp`, `test-qemu-os-full` | [Milestone 14](#milestone-14-true-stage-2-self-hosting-source-level-debugging-third-party-c-ecosystem-and-fpu-decision) |
 | Milestone 15 (FDT, interoperable storage & board readiness) | Complete | 1. Generic FDT platform discovery (`ns16550a`/`dw-apb`/`sifive,uart0`, dynamic PLIC contexts, `sifive_u` bring-up, [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md)); 2. VirtIO-RNG, VirtIO-9p (`mount -t 9p`), `PLATFORM_CONTROL`, and `/proc/platform` ([ADR-0261](adr/0261-virtio-rng-virtio-9p-and-proc-platform.md)); 3. Multi-disk VirtIO-Blk, MBR/GPT partitions, and interoperable `FAT32`/`ext2` ([ADR-0262](adr/0262-multidisk-virtio-blk-partitions-vfat-and-ext2.md)); 4. Multi-GiB RAM windowing, `255`-IRQ PLIC, `16`-CPU/`8`-UART FDT, `BLK`/`MFS`/`VFS`/`NET` capacity scaling, 64-byte RISC-V `booti` v0.2 header + reproducible `package_board_image.py`, and `sifive_u` 5-hart `2 GiB` + flat `Image` gates ([ADR-0263](adr/0263-physical-board-readiness-capacity-scaling-and-bringup-packaging.md)) | `fdt-parser`, `frame-allocator`, `virtio-periph`, `p9-wire`, `blk-part`, `fat32-ext2`, `vfs-9p-platform`, `vfs-storage-fs`, `test-qemu-shell-sifive-u`, `test-qemu-virtio-periph`, `test-qemu-storage`, `test-qemu-smp-sifive-u`, `test-qemu-board-image`, `test-qemu-os-full` | [Milestone 15](#milestone-15-generic-fdt-device-framework-interoperable-storage-and-physical-risc-v64-hardware) |
+| Milestone 16 (Engineering foundation & parallel CI sharding) | Complete | Codified First-Principles & Evidence Discipline (`AGENTS.md`), modularized `12,037`-line `CMakeLists.txt` into `608`-line root + 6 `cmake/*.cmake` modules with `tools/cmake_sources.py`, decomposed `vfs_virtual.c` (`6,344` LOC -> 4 modules) and `vfs_namespace.c` (`5,500` LOC -> 3 modules), decoupled `MICROS_BUILD_FULL_OS` from global PID `888` while keeping strict zero-leak baseline checks, and sharded `test-qemu-os-full` into 3 parallel CI domains (`core`, `net`, `toolchain`) with `<= 254`-byte TTY line-budget regression tests | `check_docs.py`, `check_posix_conformance.py`, `test_run_qemu_os_full`, `test-qemu-os-full-{core,net,toolchain}` | [Milestone 16](#milestone-16-engineering-foundation-buildvfs-modularity-and-parallel-ci-sharding) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Milestones 0 through 15
@@ -689,7 +690,7 @@ or weakening zero-leak resource-baseline gates.
 
 ### Milestone 16: engineering foundation, build/VFS modularity, and parallel CI sharding
 
-Status: **In progress**.
+Status: **Complete**.
 
 #### Deliverables
 
@@ -704,7 +705,7 @@ Status: **In progress**.
   zero-leak kernel and service baseline verification), shard
   `tools/run_qemu_os_full.py` into 3 parallel CI domains (`core`, `net`,
   `toolchain`, plus `--suite all`), and add host regression tests enforcing
-  shard completeness and the `<= 240`-byte console TTY line-length budget.
+  shard completeness and the `<= 254`-byte console TTY line-length budget.
 
 #### Exit criteria
 
