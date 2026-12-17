@@ -61,9 +61,13 @@ bool vfs_tmpfs_node_is_valid(const struct micros_vfs_state *state, uint64_t node
     if (state != NULL && vfs_node_is_tmpfs(node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(node);
 
-        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-            return vfs_mfs_blk_node_is_valid(state, node);
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                return vfs_mfs_blk_node_is_valid(state, node);
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                return vfs_9p_node_is_valid(state, node);
+            }
         }
     }
     return tmpfs_resolve_inode((struct micros_vfs_state *)state, node, NULL) != NULL;

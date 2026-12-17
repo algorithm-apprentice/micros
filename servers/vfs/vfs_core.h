@@ -14,6 +14,7 @@
 #include "micros/lockstat.h"
 #include "micros/net.h"
 #include "micros/perf.h"
+#include "micros/platform_control.h"
 #include "micros/kernel_objects.h"
 #include "micros/pm.h"
 #include "micros/ramfs.h"
@@ -52,6 +53,8 @@ enum {
     MICROS_VFS_UNVEIL_ENTRY_CAPACITY = 128,
     MICROS_VFS_UNVEIL_PER_PROC_MAX = 16,
     MICROS_VFS_UNVEIL_NAME_CAP = 48,
+    MICROS_VFS_9P_CAPACITY = 2,
+    MICROS_VFS_9P_NODE_CAPACITY = 32,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #define MICROS_VFS_TEST_MESSAGE_DRAIN UINT32_C(0x0004ff01)
@@ -144,6 +147,7 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_NET_NAT = 0x0033,
     MICROS_VFS_VIRT_PROC_NET_BRIDGE = 0x0034,
     MICROS_VFS_VIRT_PROC_NET_ROUTE6 = 0x0035,
+    MICROS_VFS_VIRT_PROC_PLATFORM = 0x0036,
 };
 
 enum micros_vfs_virt_subkind {
@@ -292,6 +296,7 @@ enum micros_vfs_mount_kind {
     MICROS_VFS_MOUNT_KIND_TMPFS = 2,
     MICROS_VFS_MOUNT_KIND_BIND = 3,
     MICROS_VFS_MOUNT_KIND_MFS_BLK = 4,
+    MICROS_VFS_MOUNT_KIND_9P = 5,
 };
 
 struct micros_vfs_mount {
@@ -858,6 +863,40 @@ struct micros_vfs_mfs_blk_vol {
     uint64_t commit_seq;
 };
 
+struct micros_vfs_9p_node {
+    uint8_t in_use;
+    uint8_t qid_type;
+    uint8_t io_mode;
+    uint8_t is_root;
+    uint32_t walk_fid;
+    uint32_t io_fid;
+    uint32_t iounit;
+    uint32_t generation;
+    uint32_t refcount;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint64_t qid_path;
+    uint64_t size;
+    uint64_t readdir_idx;
+    uint64_t readdir_p9_off;
+};
+
+struct micros_vfs_9p_vol {
+    uint8_t in_use;
+    uint8_t readonly;
+    uint8_t mount_id;
+    uint8_t reserved0;
+    uint32_t device_index;
+    uint32_t msize;
+    uint32_t next_fid;
+    uint32_t generation_counter;
+    uint16_t next_tag;
+    uint16_t reserved1;
+    char tag[MICROS_P9_MOUNT_TAG_BUF];
+    struct micros_vfs_9p_node nodes[MICROS_VFS_9P_NODE_CAPACITY];
+};
+
 struct micros_vfs_state {
     uint64_t initialization_magic;
     enum micros_vfs_phase phase;
@@ -882,6 +921,9 @@ struct micros_vfs_state {
     uint32_t csprng_key[8];
     uint64_t csprng_counter;
     bool csprng_seeded;
+    bool csprng_hw_seeded;
+    bool csprng_hw_unavailable;
+    uint32_t csprng_hw_reseed_ctr;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t mnt_ns_used_mask;
@@ -930,6 +972,7 @@ struct micros_vfs_state {
     struct micros_vfs_loop_dev loops[MICROS_VFS_LOOP_CAPACITY];
     struct micros_vfs_crypt_dev crypts[MICROS_VFS_CRYPT_CAPACITY];
     struct micros_vfs_mfs_blk_vol mfs_vols[MICROS_VFS_MFS_BLK_CAPACITY];
+    struct micros_vfs_9p_vol p9_vols[MICROS_VFS_9P_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t
@@ -1221,6 +1264,20 @@ struct micros_vfs_io {
     enum micros_vfs_result (*vm_swap_ctl)(
         void *context, uint32_t op, const struct micros_vm_swap_on_req *on_req,
         uint32_t arg, uint32_t *val_out
+    );
+    bool (*query_platform_info)(
+        void *context, struct micros_platform_snapshot *out
+    );
+    bool (*read_hw_entropy)(
+        void *context, uint8_t *buf, size_t len
+    );
+    bool (*p9_info)(
+        void *context, uint32_t device_index, struct micros_p9_device_info *out
+    );
+    bool (*p9_transact)(
+        void *context, uint32_t device_index,
+        const uint8_t *tx, uint32_t tx_len,
+        uint8_t *rx, uint32_t rx_cap, uint32_t *rx_len_out
     );
     void *context;
 };

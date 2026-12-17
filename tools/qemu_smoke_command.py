@@ -42,6 +42,8 @@ def build_qemu_command(
     memory="128M",
     virtio_blk_drive=None,
     virtio_net=None,
+    virtio_rng=False,
+    virtio_9p=(),
     smp=1,
     machine="virt,aia=none",
 ):
@@ -77,7 +79,12 @@ def build_qemu_command(
             "-no-reboot",
         ]
     )
-    need_modern_mmio = virtio_blk_drive is not None or virtio_net is not None
+    need_modern_mmio = (
+        virtio_blk_drive is not None
+        or virtio_net is not None
+        or bool(virtio_rng)
+        or bool(virtio_9p)
+    )
     if need_modern_mmio:
         command.extend(["-global", "virtio-mmio.force-legacy=false"])
     if virtio_blk_drive is not None:
@@ -103,6 +110,30 @@ def build_qemu_command(
                 netdev,
                 "-device",
                 "virtio-net-device,netdev=net0,mac=52:54:00:12:34:56",
+            ]
+        )
+    if virtio_rng:
+        command.extend(
+            [
+                "-object",
+                "rng-random,id=rng0,filename=/dev/urandom",
+                "-device",
+                "virtio-rng-device,rng=rng0",
+            ]
+        )
+    for index, spec in enumerate(virtio_9p):
+        if ":" not in spec:
+            raise ValueError(f"invalid virtio_9p spec (expected tag:path): {spec!r}")
+        tag, host_dir = spec.split(":", 1)
+        if not tag or len(tag) > 31 or "/" in tag or not host_dir:
+            raise ValueError(f"invalid virtio_9p spec: {spec!r}")
+        fs_id = f"fs{index}"
+        command.extend(
+            [
+                "-fsdev",
+                f"local,id={fs_id},path={host_dir},security_model=none",
+                "-device",
+                f"virtio-9p-device,fsdev={fs_id},mount_tag={tag}",
             ]
         )
     return command

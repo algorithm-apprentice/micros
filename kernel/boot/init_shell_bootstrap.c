@@ -127,6 +127,7 @@ static const struct micros_privilege_profile profiles[] = {
             | ROOT_FS_TARGETS
             | VFS_NET_TARGET,
         .notify_targets = TARGET(PM),
+        .kernel_operations = MICROS_KERNEL_OPERATION_PLATFORM_CONTROL,
     },
 #if defined(MICROS_BUILD_NET_TEST) || defined(MICROS_BUILD_FULL_OS)
     {

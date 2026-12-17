@@ -214,9 +214,13 @@ uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t
     if (vfs_node_is_tmpfs(node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(node);
 
-        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-            return MICROS_MFS_FILE_SIZE_MAX;
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                return MICROS_MFS_FILE_SIZE_MAX;
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                return UINT64_C(0x40000000);
+            }
         }
         return (uint64_t)MICROS_VFS_TMPFS_DIRECT_BLOCKS * MICROS_VFS_TRANSFER_MAX;
     }
@@ -233,9 +237,13 @@ uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t n
     if (vfs_node_is_tmpfs(node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(node);
 
-        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-            return MICROS_MFS_DIRECTORY_SLOTS_MAX;
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                return MICROS_MFS_DIRECTORY_SLOTS_MAX;
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                return UINT64_C(0xffffffff);
+            }
         }
         return UINT64_C(2) + (uint64_t)MICROS_VFS_TMPFS_DIRENT_CAPACITY;
     }
@@ -1676,6 +1684,10 @@ static enum micros_vfs_core_error validate_state_core(
             || !vfs_bytes_are_zero(
                 state->mfs_vols,
                 sizeof(state->mfs_vols)
+            )
+            || !vfs_bytes_are_zero(
+                state->p9_vols,
+                sizeof(state->p9_vols)
             )
             || !vfs_bytes_are_zero(
                 &state->pending,

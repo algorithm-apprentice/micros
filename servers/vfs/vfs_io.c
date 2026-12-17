@@ -62,8 +62,7 @@ static bool map_read_failure(const struct micros_vfs_ramfs_response *response)
     if (!vfs_ramfs_response_fields_are_zero(response)) {
         return false;
     }
-    return response->failure == MICROS_VFS_RESULT_IO
-        || response->failure == MICROS_VFS_RESULT_NO_SPACE;
+    return response->failure != MICROS_VFS_RESULT_OK;
 }
 
 static bool map_write_result(
@@ -74,7 +73,7 @@ static bool map_write_result(
     if (!vfs_ramfs_response_fields_are_zero(response)) {
         return false;
     }
-    if (response->failure == MICROS_VFS_RESULT_IO) {
+    if (response->failure != MICROS_VFS_RESULT_OK) {
         *result = response->failure;
         return true;
     }
@@ -228,7 +227,7 @@ static enum micros_vfs_core_error call_regular_read_backend(
     struct micros_vfs_ramfs_response *response
 )
 {
-    const struct micros_vfs_vnode *vnode =
+    struct micros_vfs_vnode *vnode =
         &state->vnodes[open_file->vnode - 1];
 
     bool called = vfs_backend_call(state, io, ramfs_request, response) == MICROS_VFS_BACKEND_OK;
@@ -240,6 +239,19 @@ static enum micros_vfs_core_error call_regular_read_backend(
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
         return map_read_failure(response)
             ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (vfs_node_is_9p(state, vnode->node)) {
+        if (
+            response->node != 0
+            || response->mode != 0
+            || response->file_size > io_node_file_size_limit(state, vnode->node)
+            || response->count > request->count
+            || response->position != open_file->position + response->count
+        ) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vnode->size = response->file_size;
+        return MICROS_VFS_CORE_OK;
     }
     if (
         response->node != 0
@@ -321,14 +333,17 @@ static enum micros_vfs_core_error sync_regular_vnode(
     if (vfs_node_is_tmpfs(vnode->node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(vnode->node);
 
-        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-            const struct micros_vfs_mfs_blk_vol *vol =
-                &state->mfs_vols[state->mounts[mid].tmpfs_slot];
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                const struct micros_vfs_mfs_blk_vol *vol =
+                    &state->mfs_vols[state->mounts[mid].tmpfs_slot];
 
-            *result_out = vfs_blk_sync_dev(
-                (struct micros_vfs_state *)state, io, vol->dev_is_crypt != 0U, vol->dev_slot
-            );
+                *result_out = vfs_blk_sync_dev(
+                    (struct micros_vfs_state *)state, io, vol->dev_is_crypt != 0U, vol->dev_slot
+                );
+            } else if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                *result_out = vfs_9p_fsync((struct micros_vfs_state *)state, io, vnode->node);
+            }
         }
         return MICROS_VFS_CORE_OK;
     }
@@ -572,7 +587,8 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         || response.mode != 0
         || response.count != write_count
         || response.position != expected_position
-        || response.file_size != expected_size
+        || (!vfs_node_is_9p(state, vnode->node) && response.file_size != expected_size)
+        || (vfs_node_is_9p(state, vnode->node) && response.file_size < expected_position)
         || response.file_size > io_node_file_size_limit(state, vnode->node)
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -1469,7 +1485,16 @@ static enum micros_vfs_core_error map_io_pread(
     }
     uint64_t expected_count = request->count < vnode->size - offset
         ? request->count : vnode->size - offset;
-    if (
+    if (vfs_node_is_9p(state, vnode->node)) {
+        if (
+            response.node != 0 || response.mode != 0
+            || response.file_size > io_node_file_size_limit(state, vnode->node)
+            || response.count > request->count || response.position != offset + response.count
+        ) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        ((struct micros_vfs_vnode *)vnode)->size = response.file_size;
+    } else if (
         response.node != 0 || response.mode != 0 || response.file_size != vnode->size
         || response.count != expected_count || response.position != offset + response.count
     ) {
@@ -1596,7 +1621,9 @@ static enum micros_vfs_core_error map_io_pwrite(
         uint64_t expected_size = vnode->size < expected_pos ? expected_pos : vnode->size;
         if (
             response.node != 0 || response.mode != 0 || response.count != write_count
-            || response.position != expected_pos || response.file_size != expected_size
+            || response.position != expected_pos
+            || (!vfs_node_is_9p(state, vnode->node) && response.file_size != expected_size)
+            || (vfs_node_is_9p(state, vnode->node) && response.file_size < expected_pos)
             || response.file_size > io_node_file_size_limit(state, vnode->node)
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -1875,7 +1902,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             vfs_prepare_result(request, MICROS_VFS_RESULT_STATE, action);
             return MICROS_VFS_CORE_OK;
         }
-        const struct micros_vfs_vnode *vnode = &state->vnodes[
+        struct micros_vfs_vnode *vnode = &state->vnodes[
             (process->map_pins[request->descriptor] & MICROS_VFS_MAP_PIN_VNODE_MASK) - 1
         ];
         uint64_t offset = (uint64_t)request->seek_offset;
@@ -1926,7 +1953,14 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
                 vfs_prepare_result(request, rresp.failure, action);
                 return MICROS_VFS_CORE_OK;
             }
-            if (rresp.node != 0 || rresp.mode != 0 || rresp.file_size != vnode->size
+            if (vfs_node_is_9p(state, vnode->node)) {
+                if (rresp.node != 0 || rresp.mode != 0
+                    || rresp.file_size > io_node_file_size_limit(state, vnode->node)
+                    || rresp.count > to_read || rresp.position != offset + rresp.count) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                vnode->size = rresp.file_size;
+            } else if (rresp.node != 0 || rresp.mode != 0 || rresp.file_size != vnode->size
                 || rresp.count != to_read || rresp.position != offset + to_read) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }

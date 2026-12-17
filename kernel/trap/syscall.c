@@ -11,6 +11,7 @@
 #include "kernel/irq/irq_syscall.h"
 #include "kernel/net/net_control_syscall.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/platform/platform_control_syscall.h"
 #include "kernel/pm/pm_control_syscall.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/thread/thread_control_syscall.h"
@@ -150,6 +151,10 @@ static enum micros_syscall_return syscall_dispatch_operation(
         );
     case MICROS_SYSCALL_ABI_NET_CONTROL:
         return micros_net_control_handle_captured_user_ecall(
+            hart, frame, context, arguments
+        );
+    case MICROS_SYSCALL_ABI_PLATFORM_CONTROL:
+        return micros_platform_control_handle_captured_user_ecall(
             hart, frame, context, arguments
         );
     default:

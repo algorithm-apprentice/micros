@@ -214,6 +214,10 @@ static bool io_service_profiles_match(
         );
     const bool vfs_notifies_pm =
         vfs != NULL && (vfs->operations & MICROS_PRIVILEGE_OPERATION_NOTIFY) != 0;
+    const uint64_t vfs_kernel_ops =
+        vfs != NULL && vfs->kernel_operations == MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
+            ? MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
+            : 0;
 
     return profile_matches_optional_targets(
         bootstrap_manifest_find_profile(
@@ -258,7 +262,7 @@ static bool io_service_profiles_match(
                  ) | root_target | (mfs_root ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM) : 0),
             optional_vfs,
             vfs_notifies_pm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM) : 0,
-            0
+            vfs_kernel_ops
         );
 }
 
@@ -858,6 +862,19 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
                         | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
                 || profiles[index].irq_mask == 0
                 || (profiles[index].irq_mask & ~micros_platform_virtio_irq_mask()) != 0
+            ) {
+                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+            }
+            continue;
+        }
+        if (profiles[index].id == MICROS_PRIVILEGE_PROFILE_VFS) {
+            if (
+                profiles[index].irq_mask != 0
+                || (
+                    profiles[index].kernel_operations != 0
+                    && profiles[index].kernel_operations
+                        != MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
+                )
             ) {
                 return MICROS_BOOTSTRAP_ERROR_PROFILE;
             }

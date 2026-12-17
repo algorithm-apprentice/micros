@@ -385,6 +385,14 @@ static enum micros_vfs_result stat_file(
                 return meta_res;
             }
             nlink = meta.count;
+            if (file->kind == MICROS_VFS_OBJECT_RAMFS && vfs_node_is_9p(state, backend_node)) {
+                const struct micros_vfs_vnode *refreshed = &state->vnodes[file->vnode - 1];
+
+                action->mode = refreshed->mode;
+                action->transferred_count = refreshed->size;
+                action->uid = refreshed->uid;
+                action->gid = refreshed->gid;
+            }
         }
         uint32_t stat_dev = 0U;
 
@@ -533,15 +541,21 @@ static enum micros_vfs_result fsync_file(
     if (vfs_node_is_tmpfs(state->vnodes[file->vnode - 1].node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(state->vnodes[file->vnode - 1].node);
 
-        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-            const struct micros_vfs_mfs_blk_vol *vol =
-                &state->mfs_vols[state->mounts[mid].tmpfs_slot];
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                const struct micros_vfs_mfs_blk_vol *vol =
+                    &state->mfs_vols[state->mounts[mid].tmpfs_slot];
 
-            return vfs_blk_sync_dev(
-                (struct micros_vfs_state *)state, io,
-                vol->dev_is_crypt != 0U, vol->dev_slot
-            );
+                return vfs_blk_sync_dev(
+                    (struct micros_vfs_state *)state, io,
+                    vol->dev_is_crypt != 0U, vol->dev_slot
+                );
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                return vfs_9p_fsync(
+                    (struct micros_vfs_state *)state, io, state->vnodes[file->vnode - 1].node
+                );
+            }
         }
         return MICROS_VFS_RESULT_OK;
     }

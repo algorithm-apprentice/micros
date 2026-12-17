@@ -203,9 +203,14 @@ static bool read_file_page(
     }
     if (response.result != MICROS_RAMFS_RESULT_OK) {
         *result = response.failure == MICROS_VFS_RESULT_NO_SPACE ? MICROS_VM_FILE_NO_SPACE : MICROS_VM_FILE_IO;
-        return response.failure == MICROS_VFS_RESULT_NO_SPACE || response.failure == MICROS_VFS_RESULT_IO;
+        return response.failure != MICROS_VFS_RESULT_OK;
     }
     *result = MICROS_VM_FILE_OK;
+    if (vfs_node_is_9p(state, node->node)) {
+        return response.count <= count && response.position == offset + response.count
+            && response.file_size <= vfs_node_file_size_limit(state, node->node)
+            && response.node == 0 && response.mode == 0 && response.failure == MICROS_VFS_RESULT_OK;
+    }
     return response.count == count && response.position == offset + count && response.file_size == node->size
         && response.node == 0 && response.mode == 0 && response.failure == MICROS_VFS_RESULT_OK;
 }

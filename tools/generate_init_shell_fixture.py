@@ -42,7 +42,7 @@ FULL_OS_SERVICES = MFS_SERVICES + (
     ("rs", 11, "RS", 768, None, 1),
 )
 FIXED_LIMITS = {
-    "vm": 384, "pm": 64, "ramfs": 192, "vfs": 336, "blk": 48, "mfs": 128, "net": 112,
+    "vm": 384, "pm": 64, "ramfs": 192, "vfs": 352, "blk": 48, "mfs": 128, "net": 112,
     "ds": 64, "sched": 32, "rs": 48,
 }
 OBJECTS = (
