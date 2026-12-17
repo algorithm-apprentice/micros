@@ -918,7 +918,7 @@ struct micros_vfs_vfat_node {
     uint8_t unlinked;
     uint8_t attr;
     uint8_t reserved[3];
-    uint32_t generation;
+    uint64_t node_handle;
     uint32_t refcount;
     uint32_t first_cluster;
     uint32_t dir_cluster;

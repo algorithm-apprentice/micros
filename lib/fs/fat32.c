@@ -494,7 +494,7 @@ int micros_fat32_decode_lfn_entry(
         if (ch == 0x0000U || ch == 0xffffU) {
             return count;
         }
-        if (ch < 0x20U || ch > 0x7eU) {
+        if (ch < 0x20U || ch > 0x7eU || ch == (uint16_t)'/') {
             return -1;
         }
         out_chunk[count++] = (char)ch;

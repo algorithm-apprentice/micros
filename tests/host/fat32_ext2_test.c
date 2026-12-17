@@ -197,7 +197,36 @@ static bool test_ext2_format_all_block_sizes_and_multigroup(void)
     mg[MICROS_EXT2_SUPER_OFFSET + 100U] |= 0x80U;
     CHECK(micros_ext2_parse_super(mg + MICROS_EXT2_SUPER_OFFSET, mg_len, &msb));
     CHECK(msb.has_unknown_ro_compat);
+    /* Out-of-bounds s_first_ino > s_inodes_count MUST fail closed */
+    mg[MICROS_EXT2_SUPER_OFFSET + 84U] = 0xffU;
+    mg[MICROS_EXT2_SUPER_OFFSET + 85U] = 0xffU;
+    mg[MICROS_EXT2_SUPER_OFFSET + 86U] = 0xffU;
+    mg[MICROS_EXT2_SUPER_OFFSET + 87U] = 0x7fU;
+    CHECK(!micros_ext2_parse_super(mg + MICROS_EXT2_SUPER_OFFSET, mg_len, &msb));
     free(mg);
+
+    /* Crafted FAT32 LFN containing '/' MUST be rejected by decode */
+    {
+        uint8_t bad_lfn[MICROS_FAT32_DIRENT_SIZE];
+        char dec[MICROS_FAT32_LFN_CHARS_PER_ENTRY];
+        micros_fat32_encode_lfn_entry(bad_lfn, 1U, true, 0x42U, "evil/name.txt", 13U);
+        CHECK(micros_fat32_decode_lfn_entry(bad_lfn, dec) < 0);
+    }
+
+    /* 256-byte ext2 inode encoding MUST preserve extended bytes [128..255] */
+    {
+        uint8_t raw_ino[256];
+        struct micros_ext2_inode in;
+        memset(raw_ino, 0x5a, sizeof(raw_ino));
+        memset(&in, 0, sizeof(in));
+        in.mode = UINT16_C(0x81a4);
+        in.links_count = 1U;
+        in.size = 42U;
+        micros_ext2_encode_inode(raw_ino, 256U, &in);
+        for (size_t k = 128U; k < 256U; ++k) {
+            CHECK(raw_ino[k] == 0x5aU);
+        }
+    }
     return true;
 }
 

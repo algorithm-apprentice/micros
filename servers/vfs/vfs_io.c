@@ -1802,9 +1802,16 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
                 if (berr == MICROS_VFS_CORE_OK && is_write
                     && action->result == MICROS_VFS_RESULT_OK
                     && (request->argument & MICROS_VFS_MAP_IO_FSYNC) != 0U) {
-                    enum micros_vfs_result sres = vfs_blk_sync_dev(
-                        state, io, open_file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT,
-                        (uint8_t)open_file->special
+                    enum micros_vfs_blk_dev_kind bkind =
+                        open_file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT
+                            ? MICROS_VFS_BLK_DEV_CRYPT
+                            : (open_file->virt_subkind == MICROS_VFS_VIRT_SUB_VDISK
+                                   ? MICROS_VFS_BLK_DEV_VDISK
+                                   : (open_file->virt_subkind == MICROS_VFS_VIRT_SUB_PART
+                                          ? MICROS_VFS_BLK_DEV_PART
+                                          : MICROS_VFS_BLK_DEV_LOOP));
+                    enum micros_vfs_result sres = vfs_blk_sync_dev_ex(
+                        state, io, bkind, (uint8_t)open_file->special
                     );
                     if (sres != MICROS_VFS_RESULT_OK) {
                         vfs_prepare_result(request, sres, action);

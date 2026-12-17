@@ -196,15 +196,15 @@ static bool bp_parse_gpt(
                 return false;
             }
             uint64_t scount = (last_lba - first_lba) + 1U;
-            if (parsed_idx < MICROS_BLK_PART_MAX && out->count < MICROS_BLK_PART_MAX) {
-                for (uint32_t k = 0U; k < out->count; ++k) {
-                    if (bp_ranges_overlap(
-                            out->entries[k].start_lba, out->entries[k].sector_count,
-                            first_lba, scount
-                        )) {
-                        return false;
-                    }
+            for (uint32_t k = 0U; k < out->count; ++k) {
+                if (bp_ranges_overlap(
+                        out->entries[k].start_lba, out->entries[k].sector_count,
+                        first_lba, scount
+                    )) {
+                    return false;
                 }
+            }
+            if (parsed_idx < MICROS_BLK_PART_MAX && out->count < MICROS_BLK_PART_MAX) {
                 struct micros_blk_part_entry *dst = &out->entries[out->count++];
                 dst->part_number = (uint8_t)(parsed_idx + 1U);
                 dst->mbr_type = 0xeeU;

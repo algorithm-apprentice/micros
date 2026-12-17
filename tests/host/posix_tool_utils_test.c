@@ -3775,16 +3775,20 @@ static int test_mkfs_vfat_and_ext2(const char *dir)
 
     char *av_fat[] = {"mkfs.vfat", "-F", "32", "-n", "TESTFAT", "-s", "1", "-q", fat_img, NULL};
     char *av_fat_bad[] = {"mkfs.vfat", "-F", "16", fat_img, NULL};
+    char *av_fat_bad_spc[] = {"mkfs.vfat", "-s", "4abc", fat_img, NULL};
     char *av_fat_tiny[] = {"mkfs.vfat", "-q", tiny_img, NULL};
     CHECK(tu_cmd_mkfs_vfat(9, av_fat) == 0);
     CHECK(tu_cmd_mkfs_vfat(4, av_fat_bad) != 0);
+    CHECK(tu_cmd_mkfs_vfat(4, av_fat_bad_spc) != 0);
     CHECK(tu_cmd_mkfs_vfat(3, av_fat_tiny) != 0);
 
     char *av_e2[] = {"mkfs.ext2", "-b", "1024", "-L", "TESTE2", "-F", "-q", e2_img, NULL};
     char *av_e2_bad[] = {"mkfs.ext2", "-b", "512", e2_img, NULL};
+    char *av_e2_bad_bs[] = {"mkfs.ext2", "-b", "1024xyz", e2_img, NULL};
     char *av_e2_tiny[] = {"mkfs.ext2", "-q", tiny_img, NULL};
     CHECK(tu_cmd_mkfs_ext2(8, av_e2) == 0);
     CHECK(tu_cmd_mkfs_ext2(4, av_e2_bad) != 0);
+    CHECK(tu_cmd_mkfs_ext2(4, av_e2_bad_bs) != 0);
     CHECK(tu_cmd_mkfs_ext2(3, av_e2_tiny) != 0);
 
     if (access("/usr/sbin/e2fsck", X_OK) == 0) {

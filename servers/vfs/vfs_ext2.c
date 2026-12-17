@@ -2,7 +2,7 @@
 
 /* Complete user-space Linux ext2 Rev 0/1 backend (ADR-0262).
  * Supports 1024/2048/4096-byte blocks, 128/256-byte inodes, multi-block-group
- * volumes, direct/single/double/triple indirect trees with sparse holes,
+ * volumes, direct/single/double indirect trees with sparse holes (>64 MiB),
  * fast & slow symlinks, hardlinks, FIFOs/sockets, open-then-unlink reclamation,
  * and full e2fsck -fn consistency.
  * All scratch buffers live in static BSS to keep VFS's 4 KiB service stack small. */
@@ -339,12 +339,13 @@ static enum micros_vfs_result e2v_read_inode(
     return MICROS_VFS_RESULT_OK;
 }
 
-static enum micros_vfs_result e2v_write_inode(
+static enum micros_vfs_result e2v_write_inode_ex(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     const struct micros_vfs_ext2_vol *vol,
     uint32_t ino,
-    const struct micros_ext2_inode *in
+    const struct micros_ext2_inode *in,
+    bool clear_extra
 )
 {
     if (ino == 0U || ino > vol->sb.inodes_count) {
@@ -366,8 +367,25 @@ static enum micros_vfs_result e2v_write_inode(
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
     }
+    if (clear_extra && vol->sb.inode_size > MICROS_EXT2_GOOD_OLD_INODE_SIZE) {
+        vfs_zero_bytes(
+            e2_blk3 + off + MICROS_EXT2_GOOD_OLD_INODE_SIZE,
+            vol->sb.inode_size - MICROS_EXT2_GOOD_OLD_INODE_SIZE
+        );
+    }
     micros_ext2_encode_inode(e2_blk3 + off, vol->sb.inode_size, in);
     return e2v_write_blk(state, io, vol, blk, e2_blk3);
+}
+
+static enum micros_vfs_result e2v_write_inode(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    const struct micros_vfs_ext2_vol *vol,
+    uint32_t ino,
+    const struct micros_ext2_inode *in
+)
+{
+    return e2v_write_inode_ex(state, io, vol, ino, in, false);
 }
 
 static enum micros_vfs_result e2v_resolve_inode(
@@ -394,7 +412,7 @@ static enum micros_vfs_result e2v_resolve_inode(
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
     }
-    if (in_out->mode == 0U || e2v_gen16(in_out) != gen) {
+    if (in_out->mode == 0U || in_out->dtime != 0U || e2v_gen16(in_out) != gen) {
         return MICROS_VFS_RESULT_NOT_FOUND;
     }
     if (!e2v_mode_supported(in_out->mode)) {
@@ -622,7 +640,7 @@ static enum micros_vfs_result e2v_free_inode_bitmap(
     return MICROS_VFS_RESULT_OK;
 }
 
-/* ---------- Direct / Single / Double / Triple Indirect Block Mapping ---------- */
+/* ---------- Direct / Single / Double Indirect Block Mapping ---------- */
 
 static enum micros_vfs_result e2v_bmap(
     struct micros_vfs_state *state,
@@ -658,9 +676,12 @@ static enum micros_vfs_result e2v_bmap(
     }
     lblock -= MICROS_EXT2_NDIR_BLOCKS;
 
-    /* Single indirect */
+    /* Single indirect (roll back newly allocated ind block on any downstream failure) */
     if (lblock < ppb) {
         uint32_t ind = in->block[MICROS_EXT2_IND_BLOCK];
+        bool alloc_ind = false;
+        uint32_t orig_blocks_512 = in->blocks_512;
+
         if (ind == 0U) {
             if (!alloc) {
                 return MICROS_VFS_RESULT_OK;
@@ -669,41 +690,59 @@ static enum micros_vfs_result e2v_bmap(
             if (r != MICROS_VFS_RESULT_OK) {
                 return r;
             }
-            in->block[MICROS_EXT2_IND_BLOCK] = ind;
-            in->blocks_512 += spb;
-            *inode_dirty = true;
+            alloc_ind = true;
         }
         enum micros_vfs_result r = e2v_read_blk(state, io, vol, ind, e2_blk1);
         if (r != MICROS_VFS_RESULT_OK) {
+            if (alloc_ind) {
+                (void)e2v_free_block(state, io, vol, ind);
+            }
             return r;
         }
         uint32_t p = e2v_r32(e2_blk1 + lblock * 4U);
         if (p == 0U && alloc) {
             r = e2v_alloc_block(state, io, vol, pref_g, &p);
             if (r != MICROS_VFS_RESULT_OK) {
+                if (alloc_ind) {
+                    (void)e2v_free_block(state, io, vol, ind);
+                }
                 return r;
             }
-            /* Re-read ind in case alloc touched scratch (it uses e2_blk2, e2_blk1 is intact!) */
+            /* e2v_alloc_block uses e2_blk2, so e2_blk1 stays intact */
             e2v_w32(e2_blk1 + lblock * 4U, p);
             r = e2v_write_blk(state, io, vol, ind, e2_blk1);
             if (r != MICROS_VFS_RESULT_OK) {
                 (void)e2v_free_block(state, io, vol, p);
+                if (alloc_ind) {
+                    (void)e2v_free_block(state, io, vol, ind);
+                }
                 return r;
+            }
+            if (alloc_ind) {
+                in->block[MICROS_EXT2_IND_BLOCK] = ind;
+                in->blocks_512 += spb;
             }
             in->blocks_512 += spb;
             *inode_dirty = true;
+        } else if (alloc_ind) {
+            /* Unreachable for freshly zeroed ind, but keep invariants closed */
+            (void)e2v_free_block(state, io, vol, ind);
+            in->blocks_512 = orig_blocks_512;
         }
         *phys_out = p;
         return MICROS_VFS_RESULT_OK;
     }
     lblock -= ppb;
 
-    /* Double indirect */
+    /* Double indirect (roll back newly allocated dind/ind blocks on any downstream failure) */
     uint64_t dind_span = (uint64_t)ppb * (uint64_t)ppb;
     if ((uint64_t)lblock < dind_span) {
         uint32_t i1 = lblock / ppb;
         uint32_t i2 = lblock % ppb;
         uint32_t dind = in->block[MICROS_EXT2_DIND_BLOCK];
+        bool alloc_dind = false;
+        bool alloc_ind = false;
+        uint32_t ind = 0U;
 
         if (dind == 0U) {
             if (!alloc) {
@@ -713,47 +752,82 @@ static enum micros_vfs_result e2v_bmap(
             if (r != MICROS_VFS_RESULT_OK) {
                 return r;
             }
-            in->block[MICROS_EXT2_DIND_BLOCK] = dind;
-            in->blocks_512 += spb;
-            *inode_dirty = true;
+            alloc_dind = true;
         }
         enum micros_vfs_result r = e2v_read_blk(state, io, vol, dind, e2_blk1);
         if (r != MICROS_VFS_RESULT_OK) {
+            if (alloc_dind) {
+                (void)e2v_free_block(state, io, vol, dind);
+            }
             return r;
         }
-        uint32_t ind = e2v_r32(e2_blk1 + i1 * 4U);
+        ind = e2v_r32(e2_blk1 + i1 * 4U);
         if (ind == 0U) {
             if (!alloc) {
                 return MICROS_VFS_RESULT_OK;
             }
             r = e2v_alloc_block(state, io, vol, pref_g, &ind);
             if (r != MICROS_VFS_RESULT_OK) {
+                if (alloc_dind) {
+                    (void)e2v_free_block(state, io, vol, dind);
+                }
                 return r;
             }
-            e2v_w32(e2_blk1 + i1 * 4U, ind);
-            r = e2v_write_blk(state, io, vol, dind, e2_blk1);
-            if (r != MICROS_VFS_RESULT_OK) {
-                (void)e2v_free_block(state, io, vol, ind);
-                return r;
-            }
-            in->blocks_512 += spb;
-            *inode_dirty = true;
+            alloc_ind = true;
         }
         r = e2v_read_blk(state, io, vol, ind, e2_blk1);
         if (r != MICROS_VFS_RESULT_OK) {
+            if (alloc_ind) {
+                (void)e2v_free_block(state, io, vol, ind);
+            }
+            if (alloc_dind) {
+                (void)e2v_free_block(state, io, vol, dind);
+            }
             return r;
         }
         uint32_t p = e2v_r32(e2_blk1 + i2 * 4U);
         if (p == 0U && alloc) {
             r = e2v_alloc_block(state, io, vol, pref_g, &p);
             if (r != MICROS_VFS_RESULT_OK) {
+                if (alloc_ind) {
+                    (void)e2v_free_block(state, io, vol, ind);
+                }
+                if (alloc_dind) {
+                    (void)e2v_free_block(state, io, vol, dind);
+                }
                 return r;
             }
             e2v_w32(e2_blk1 + i2 * 4U, p);
             r = e2v_write_blk(state, io, vol, ind, e2_blk1);
             if (r != MICROS_VFS_RESULT_OK) {
                 (void)e2v_free_block(state, io, vol, p);
+                if (alloc_ind) {
+                    (void)e2v_free_block(state, io, vol, ind);
+                }
+                if (alloc_dind) {
+                    (void)e2v_free_block(state, io, vol, dind);
+                }
                 return r;
+            }
+            if (alloc_ind) {
+                r = e2v_read_blk(state, io, vol, dind, e2_blk1);
+                if (r == MICROS_VFS_RESULT_OK) {
+                    e2v_w32(e2_blk1 + i1 * 4U, ind);
+                    r = e2v_write_blk(state, io, vol, dind, e2_blk1);
+                }
+                if (r != MICROS_VFS_RESULT_OK) {
+                    (void)e2v_free_block(state, io, vol, p);
+                    (void)e2v_free_block(state, io, vol, ind);
+                    if (alloc_dind) {
+                        (void)e2v_free_block(state, io, vol, dind);
+                    }
+                    return r;
+                }
+                in->blocks_512 += spb;
+            }
+            if (alloc_dind) {
+                in->block[MICROS_EXT2_DIND_BLOCK] = dind;
+                in->blocks_512 += spb;
             }
             in->blocks_512 += spb;
             *inode_dirty = true;
@@ -962,7 +1036,8 @@ static enum micros_vfs_result e2v_dir_find(
 )
 {
     uint32_t bs = vol->sb.block_size;
-    uint32_t nblks = (uint32_t)(dir_in->size / bs);
+    uint64_t capped_sz = dir_in->size > VFS_EXT2_DIR_SIZE_MAX ? VFS_EXT2_DIR_SIZE_MAX : dir_in->size;
+    uint32_t nblks = (uint32_t)(capped_sz / bs);
 
     vfs_zero_bytes(out, sizeof(*out));
     for (uint32_t lb = 0U; lb < nblks; ++lb) {
@@ -1018,7 +1093,8 @@ static enum micros_vfs_result e2v_dir_is_empty(
 )
 {
     uint32_t bs = vol->sb.block_size;
-    uint32_t nblks = (uint32_t)(dir_in->size / bs);
+    uint64_t capped_sz = dir_in->size > VFS_EXT2_DIR_SIZE_MAX ? VFS_EXT2_DIR_SIZE_MAX : dir_in->size;
+    uint32_t nblks = (uint32_t)(capped_sz / bs);
 
     *empty_out = true;
     for (uint32_t lb = 0U; lb < nblks; ++lb) {
@@ -1072,7 +1148,8 @@ static enum micros_vfs_result e2v_dir_add(
 )
 {
     uint32_t bs = vol->sb.block_size;
-    uint32_t nblks = (uint32_t)(dir_in->size / bs);
+    uint64_t capped_sz = dir_in->size > VFS_EXT2_DIR_SIZE_MAX ? VFS_EXT2_DIR_SIZE_MAX : dir_in->size;
+    uint32_t nblks = (uint32_t)(capped_sz / bs);
     uint16_t need = micros_ext2_dirent_min_rec_len((uint8_t)nlen);
     uint8_t ft = (vol->sb.feature_incompat & MICROS_EXT2_FEATURE_INCOMPAT_FILETYPE) != 0U
         ? micros_ext2_mode_to_ft(child_mode)
@@ -1268,6 +1345,12 @@ enum micros_vfs_result vfs_ext2_mount(
     }
     struct micros_ext2_super sb;
     if (!micros_ext2_parse_super(e2_sb_buf, dev_bytes, &sb)) {
+        /* Report explicit ENOTSUP for recognized ext2 volumes with unsupported incompat features. */
+        if (e2v_r16(e2_sb_buf + 56U) == MICROS_EXT2_MAGIC
+            && e2v_r32(e2_sb_buf + 76U) == MICROS_EXT2_DYNAMIC_REV
+            && (e2v_r32(e2_sb_buf + 96U) & ~MICROS_EXT2_FEATURE_INCOMPAT_SUPPORTED) != 0U) {
+            return MICROS_VFS_RESULT_NOT_SUPPORTED;
+        }
         return MICROS_VFS_RESULT_MALFORMED;
     }
     if (sb.has_unknown_ro_compat && !readonly) {
@@ -1305,7 +1388,7 @@ enum micros_vfs_result vfs_ext2_mount(
         vol->sb.mtime = now;
         vol->sb.wtime = now;
         ++vol->sb.mnt_count;
-        vol->sb.state = MICROS_EXT2_ERROR_FS; /* cleared back to VALID_FS on clean unmount */
+        vol->sb.state &= (uint16_t)~MICROS_EXT2_VALID_FS;
         r = e2v_flush_super(state, io, vol);
         if (r != MICROS_VFS_RESULT_OK) {
             vfs_zero_bytes(vol, sizeof(*vol));
@@ -1337,7 +1420,9 @@ enum micros_vfs_result vfs_ext2_set_readonly(
         return MICROS_VFS_RESULT_OK;
     }
     if (readonly) {
-        vol->sb.state = MICROS_EXT2_VALID_FS;
+        if ((vol->sb.state & MICROS_EXT2_ERROR_FS) == 0U) {
+            vol->sb.state |= MICROS_EXT2_VALID_FS;
+        }
         vol->sb.wtime = e2v_now_sec(state);
         enum micros_vfs_result r = e2v_flush_super(state, io, vol);
         if (r != MICROS_VFS_RESULT_OK) {
@@ -1359,7 +1444,7 @@ enum micros_vfs_result vfs_ext2_set_readonly(
         return MICROS_VFS_RESULT_READ_ONLY;
     }
     vol->readonly = 0U;
-    vol->sb.state = MICROS_EXT2_ERROR_FS;
+    vol->sb.state &= (uint16_t)~MICROS_EXT2_VALID_FS;
     vol->sb.wtime = e2v_now_sec(state);
     enum micros_vfs_result r = e2v_flush_super(state, io, vol);
     if (r != MICROS_VFS_RESULT_OK) {
@@ -1381,7 +1466,9 @@ enum micros_vfs_result vfs_ext2_unmount(
     struct micros_vfs_ext2_vol *vol = &state->ext2_vols[vol_slot];
 
     if (vol->readonly == 0U) {
-        vol->sb.state = MICROS_EXT2_VALID_FS;
+        if ((vol->sb.state & MICROS_EXT2_ERROR_FS) == 0U) {
+            vol->sb.state |= MICROS_EXT2_VALID_FS;
+        }
         vol->sb.wtime = e2v_now_sec(state);
         (void)e2v_flush_super(state, io, vol);
         (void)vfs_blk_sync_dev_ex(
@@ -1489,6 +1576,10 @@ enum micros_vfs_backend_status vfs_ext2_call(
                 e2v_fail(resp, r);
                 return MICROS_VFS_BACKEND_OK;
             }
+            if (e2_ino_main.mode == 0U || e2_ino_main.dtime != 0U) {
+                e2v_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
+                return MICROS_VFS_BACKEND_OK;
+            }
             if (!e2v_mode_supported(e2_ino_main.mode)) {
                 e2v_fail(resp, MICROS_VFS_RESULT_NOT_SUPPORTED);
                 return MICROS_VFS_BACKEND_OK;
@@ -1529,6 +1620,14 @@ enum micros_vfs_backend_status vfs_ext2_call(
         }
         if (!vfs_mode_is_directory(e2_ino_main.mode)) {
             e2v_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
+            return MICROS_VFS_BACKEND_OK;
+        }
+        if (e2_ino_main.links_count == 0U) {
+            e2v_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
+            return MICROS_VFS_BACKEND_OK;
+        }
+        if (is_mkdir && e2_ino_main.links_count == UINT16_MAX) {
+            e2v_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
             return MICROS_VFS_BACKEND_OK;
         }
         const uint8_t *pbuf = req->path != NULL
@@ -1654,7 +1753,7 @@ enum micros_vfs_backend_status vfs_ext2_call(
             }
         }
 
-        r = e2v_write_inode(state, io, vol, new_ino, &e2_ino_aux0);
+        r = e2v_write_inode_ex(state, io, vol, new_ino, &e2_ino_aux0, true);
         if (r != MICROS_VFS_RESULT_OK) {
             (void)e2v_reclaim_inode(state, io, vol, new_ino, &e2_ino_aux0);
             e2v_fail(resp, r);
@@ -1742,6 +1841,10 @@ enum micros_vfs_backend_status vfs_ext2_call(
         }
         if (!vfs_mode_is_directory(e2_ino_main.mode)) {
             e2v_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
+            return MICROS_VFS_BACKEND_OK;
+        }
+        if (e2_ino_main.links_count == 0U || e2_ino_aux0.links_count == 0U) {
+            e2v_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
             return MICROS_VFS_BACKEND_OK;
         }
         if (vfs_mode_is_directory(e2_ino_aux0.mode)) {
@@ -1929,10 +2032,13 @@ enum micros_vfs_backend_status vfs_ext2_call(
             return MICROS_VFS_BACKEND_OK;
         }
         uint32_t bs = vol->sb.block_size;
+        uint64_t dir_lim = e2_ino_main.size > VFS_EXT2_DIR_SIZE_MAX
+            ? VFS_EXT2_DIR_SIZE_MAX
+            : e2_ino_main.size;
         uint64_t byte_cursor = req->cursor;
         size_t written = 0U;
 
-        while (byte_cursor < e2_ino_main.size && written + rec_size <= req->count) {
+        while (byte_cursor < dir_lim && written + rec_size <= req->count) {
             uint32_t lb = (uint32_t)(byte_cursor / bs);
             uint32_t off = (uint32_t)(byte_cursor % bs);
             uint32_t pb = 0U;
@@ -1987,7 +2093,7 @@ enum micros_vfs_backend_status vfs_ext2_call(
         }
         resp->result = MICROS_RAMFS_RESULT_OK;
         resp->count = (uint32_t)written;
-        resp->position = byte_cursor >= e2_ino_main.size ? dir_end : byte_cursor;
+        resp->position = byte_cursor >= dir_lim ? dir_end : byte_cursor;
         return MICROS_VFS_BACKEND_OK;
     }
 
@@ -2108,6 +2214,10 @@ enum micros_vfs_backend_status vfs_ext2_call(
             e2v_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
             return MICROS_VFS_BACKEND_OK;
         }
+        if (e2_ino_main.links_count == 0U || e2_ino_aux0.links_count == 0U) {
+            e2v_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
+            return MICROS_VFS_BACKEND_OK;
+        }
         const uint8_t *rbuf = req->path != NULL ? req->path : state->client_page;
         if (req->length < 2U || req->count < 2U) {
             e2v_fail(resp, MICROS_VFS_RESULT_MALFORMED);
@@ -2214,6 +2324,10 @@ enum micros_vfs_backend_status vfs_ext2_call(
                 (void)e2v_write_inode(state, io, vol, dst_loc.child_ino, &e2_ino_aux2);
             }
         } else {
+            if (src_is_dir && new_pino != ino && new_p->links_count == UINT16_MAX) {
+                e2v_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
+                return MICROS_VFS_BACKEND_OK;
+            }
             r = e2v_dir_add(
                 state, io, vol, new_pino, new_p, src_loc.child_ino,
                 e2_ino_aux1.mode, new_name, new_len

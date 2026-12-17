@@ -89,15 +89,15 @@ bound secondary VirtIO-Blk slots cleanly.
   zero-length, out-of-bounds, overlapping, or CRC-mismatched tables fail-closed.
 - **Device naming & unified I/O (`servers/vfs/vfs_blk.c`)**:
   - When `BLK` owns the primary root disk (`PRIMARY_PRESENT`), secondary
-    VirtIO-Blk disks appear as `/dev/vdb`, `/dev/vdc`, `/dev/vdd` (and
+    VirtIO-Blk disks appear as `/dev/vdb`..`/dev/vde` (and
     `/dev/vda`..`/dev/vdd` when no primary `BLK` disk is claimed).
-  - Discovered partitions appear as `/dev/vd[a-d][1-4]` and
+  - Discovered partitions appear as `/dev/vd[a-e][1-4]` and
     `/dev/loop[0-3]p[1-4]`, all `S_IFBLK` `0600 root:root`.
   - VFS probes secondary VirtIO-Blk disks and their partitions once during root
     mount (before `init` signals ready), keeping monotonic I/O counters outside
     the baseline-compared `micros_vfs_state` metadata slice so post-init
     resource equality holds cleanly.
-  - `MICROS_BLKCTL_RESCAN` (`10`) allows root to re-parse partitions on an
+  - `MICROS_BLKCTL_RESCAN` (`8`) allows root to re-parse partitions on an
     idle, unmounted whole disk or loopback device.
   - Parent/child busy pinning enforces `EBUSY` if a whole disk is mounted or
     detached while any partition is open/mounted, or if a partition is mounted
@@ -145,7 +145,8 @@ bound secondary VirtIO-Blk slots cleanly.
     (`ENOTSUP`) and restricts unknown `ro_compat` features to read-only mounts.
   - Full POSIX file types (`REG`, `DIR`, `SYMLINK`, `FIFO`, `SOCK`), 32-bit
     UID/GID (`osd2.linux2` high halves), `07777` mode bits, direct + single +
-    double + triple indirect block trees with sparse hole reads, inline fast
+    double indirect block trees (covering `>64 MiB` even at 1 KiB blocks) with
+    sparse hole reads, inline fast
     symlinks (`<= 60` bytes) and block-backed slow symlinks (`61..255` bytes),
     hardlinks (`LINK`), `ext2_dir_entry_2` CRUD with `rec_len` coalescing,
     accurate `i_blocks` (512-byte sectors), `bg_free_*_count` /

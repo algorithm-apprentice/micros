@@ -574,7 +574,7 @@ int main(int argc, char **argv)
         if (argc < 2) {
             (void)fprintf(
                 stderr,
-                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs|shutdown|mkswap|swapon|swapoff|hostname|unshare|cgctl|taskset|losetup|cryptsetup> [args...]\n"
+                "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat|tar|sha256sum|base64|free|reboot|poweroff|halt|top|syslogd|crond|crontab|chroot|mkfs.mfs|fsck.mfs|mkfs.vfat|mkfs.ext2|shutdown|mkswap|swapon|swapoff|hostname|unshare|cgctl|taskset|losetup|cryptsetup> [args...]\n"
             );
             return 1;
         }

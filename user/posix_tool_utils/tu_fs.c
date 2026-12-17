@@ -139,8 +139,10 @@ int tu_cmd_mkfs_vfat(int argc, char **argv)
         } else if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
             label = argv[++i];
         } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
-            long v = strtol(argv[++i], NULL, 10);
-            if (v <= 0 || v > 64 || (v & (v - 1)) != 0) {
+            const char *arg = argv[++i];
+            char *end = NULL;
+            long v = strtol(arg, &end, 10);
+            if (arg[0] == '\0' || end == NULL || *end != '\0' || v <= 0 || v > 64 || (v & (v - 1)) != 0) {
                 (void)fprintf(stderr, "mkfs.vfat: invalid sectors-per-cluster\n");
                 return 1;
             }
@@ -342,8 +344,11 @@ int tu_cmd_mkfs_ext2(int argc, char **argv)
         } else if (strcmp(argv[i], "-L") == 0 && i + 1 < argc) {
             label = argv[++i];
         } else if (strcmp(argv[i], "-b") == 0 && i + 1 < argc) {
-            long v = strtol(argv[++i], NULL, 10);
-            if (v != 1024 && v != 2048 && v != 4096) {
+            const char *arg = argv[++i];
+            char *end = NULL;
+            long v = strtol(arg, &end, 10);
+            if (arg[0] == '\0' || end == NULL || *end != '\0'
+                || (v != 1024 && v != 2048 && v != 4096)) {
                 (void)fprintf(stderr, "mkfs.ext2: block size must be 1024, 2048, or 4096\n");
                 return 1;
             }
@@ -383,12 +388,13 @@ int tu_cmd_mkfs_ext2(int argc, char **argv)
     uint32_t first_data = bs == 1024U ? 1U : 0U;
     uint32_t blocks_cnt = (uint32_t)total_blocks64;
     uint32_t bpg = bs * 8U;
-    uint32_t groups = ((blocks_cnt - first_data) + bpg - 1U) / bpg;
-    if (groups == 0U || groups > TU_EXT2_MAX_GROUPS) {
+    uint64_t groups64 = ((uint64_t)(blocks_cnt - first_data) + (uint64_t)bpg - 1U) / (uint64_t)bpg;
+    if (groups64 == 0U || groups64 > TU_EXT2_MAX_GROUPS) {
         (void)close(fd);
         (void)fprintf(stderr, "mkfs.ext2: unsupported group count for '%s'\n", target);
         return 1;
     }
+    uint32_t groups = (uint32_t)groups64;
 
     uint32_t g0_blocks = (blocks_cnt - first_data) < bpg ? (blocks_cnt - first_data) : bpg;
     uint32_t ipb = bs / TU_EXT2_INODE_SIZE;

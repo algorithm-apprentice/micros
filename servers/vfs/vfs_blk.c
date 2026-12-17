@@ -1966,7 +1966,8 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             }
             const struct micros_vfs_loop_dev *lp = &state->loops[loop_slot];
 
-            if (lp->mounted != 0U || lp->crypt_refs > 0U) {
+            if (lp->mounted != 0U || lp->crypt_refs > 0U
+                || blk_parent_has_busy_parts(state, MICROS_VFS_BLK_DEV_LOOP, loop_slot)) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
                 break;
             }
@@ -2158,9 +2159,17 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
     case MICROS_BLKCTL_RESCAN: {
         enum micros_vfs_blk_dev_kind kind = MICROS_VFS_BLK_DEV_NONE;
         uint8_t slot = 0U;
+        enum micros_vfs_result uv_res = MICROS_VFS_RESULT_OK;
 
         if (!blk_wire_str_valid(w->path, w->path_len, sizeof(w->path)) || w->path_len == 0U) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            break;
+        }
+        if (!vfs_sandbox_check_virtual_path(
+                state, process_slot, request,
+                (const uint8_t *)w->path, w->path_len + 1U, MICROS_UNVEIL_READ, io, &uv_res
+            )) {
+            vfs_prepare_result(request, uv_res, action);
             break;
         }
         if (!vfs_blk_resolve_dev_path_ex(state, w->path, &kind, &slot)

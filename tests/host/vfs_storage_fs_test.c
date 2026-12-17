@@ -704,9 +704,491 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
     return true;
 }
 
+static bool pwrite_fd(
+    struct storage_harness *h,
+    uint32_t fd,
+    int64_t offset,
+    const uint8_t *src,
+    size_t len,
+    bool do_fsync,
+    enum micros_vfs_result *res_out
+)
+{
+    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_MAP_IO);
+    struct micros_vfs_result_action act;
+    micros_grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ, src, len
+    );
+    CHECK(g != MICROS_GRANT_NONE);
+    req.command = MICROS_VFS_MAP_IO_PWRITE;
+    req.argument = MICROS_VFS_MAP_IO_USER_FD | (do_fsync ? MICROS_VFS_MAP_IO_FSYNC : 0U);
+    req.descriptor = fd;
+    req.seek_offset = offset;
+    req.grant = g;
+    req.count = (uint32_t)len;
+    bool ok = vfs_call(h, &req, &act);
+    CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
+    if (res_out != NULL) {
+        *res_out = act.result;
+    }
+    return ok;
+}
+
+static bool ftruncate_fd(
+    struct storage_harness *h,
+    uint32_t fd,
+    int64_t new_size,
+    enum micros_vfs_result *res_out
+)
+{
+    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_FTRUNCATE);
+    struct micros_vfs_result_action act;
+
+    req.descriptor = fd;
+    req.seek_offset = new_size;
+    bool ok = vfs_call(h, &req, &act);
+    if (res_out != NULL) {
+        *res_out = act.result;
+    }
+    return ok;
+}
+
+static bool unveil_op(
+    struct storage_harness *h,
+    const char *path,
+    uint32_t perms,
+    uint32_t flags,
+    struct micros_vfs_result_action *act
+)
+{
+    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_UNVEIL);
+    micros_grant_t g = MICROS_GRANT_NONE;
+
+    req.mode = perms;
+    req.command = flags;
+    if (path != NULL) {
+        size_t plen = strlen(path) + 1U;
+        g = vfs_test_fixture_add_application_grant(
+            &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
+            (const uint8_t *)path, plen
+        );
+        CHECK(g != MICROS_GRANT_NONE);
+        req.grant = g;
+        req.path_length = (uint32_t)plen;
+    }
+    bool ok = vfs_call(h, &req, act);
+    if (g != MICROS_GRANT_NONE) {
+        CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
+    }
+    return ok;
+}
+
+static bool blkctl_op(
+    struct storage_harness *h,
+    uint32_t cmd,
+    struct micros_blkctl_wire *w,
+    struct micros_vfs_result_action *act
+)
+{
+    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_BLKCTL);
+    w->op = cmd;
+    micros_grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint,
+        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+        (const uint8_t *)w, sizeof(*w)
+    );
+    CHECK(g != MICROS_GRANT_NONE);
+    req.grant = g;
+    req.path_length = (uint32_t)sizeof(*w);
+    bool ok = vfs_call(h, &req, act);
+    if (ok && act->result == MICROS_VFS_RESULT_OK) {
+        uint8_t *gb = vfs_test_fixture_application_bytes(&h->vfs.fixture, g);
+        if (gb != NULL) {
+            memcpy(w, gb, sizeof(*w));
+        }
+    }
+    CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
+    return ok;
+}
+
+static bool test_review_regressions(void)
+{
+    static struct storage_harness h;
+    struct micros_vfs_result_action act;
+    enum micros_vfs_result mres = MICROS_VFS_RESULT_OK;
+
+    CHECK(init_sh(&h));
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mfat", 0U, 0755U, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mext", 0U, 0755U, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Finding 2: O_SYNC pwrite (MAP_IO_FSYNC) on /dev/vdb1 calls vfs_blk_sync_dev_ex (not loop0!) */
+    {
+        uint32_t flushes_before = h.flushes[0];
+        uint8_t sec0[512];
+        memcpy(sec0, h.disk0 + PART1_START * 512U, 512U);
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/dev/vdb1",
+                      MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t bfd = act.descriptor;
+        CHECK(pwrite_fd(&h, bfd, 0, sec0, sizeof(sec0), true, &mres)
+              && mres == MICROS_VFS_RESULT_OK);
+        CHECK(h.flushes[0] > flushes_before);
+        CHECK(close_fd(&h, bfd));
+    }
+
+    /* Findings 1, 3, 4, 5, 8 (vfat): "..", unveil, unlinked dir, sparse gap, circular FAT, ENOSPC truncate, root refcount */
+    CHECK(mount_fs(&h, "vfat", "/dev/vdb1", "/mfat", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
+
+    /* Root refcount must stay bounded at 1 after repeated root stats (Finding 8) */
+    for (int i = 0; i < 8; ++i) {
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mfat", 0U, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+    }
+    CHECK(h.vfs.state.vfat_vols[0].nodes[0].refcount == 1U);
+
+    /* Finding 1: ".." lookup from depth >= 2 canonicalizes st_ino & avoids bogus alias node */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mfat/a", 0U, 0755U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mfat/a/b", 0U, 0755U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/a/b/leaf.txt",
+                  MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(write_all(&h, act.descriptor, (const uint8_t *)"leaf\n", 5U));
+    CHECK(close_fd(&h, act.descriptor));
+
+    /* While /mfat/a is open, stat("/mfat/a/b/..") MUST match stat("/mfat/a") exact st_ino */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/a", MICROS_VFS_OPEN_READ, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    uint32_t dir_a_fd = act.descriptor;
+    struct micros_vfs_result_action st_a, st_dd;
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mfat/a", 0U, 0U, &st_a)
+          && st_a.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mfat/a/b/..", 0U, 0U, &st_dd)
+          && st_dd.result == MICROS_VFS_RESULT_OK);
+    CHECK(st_a.position == st_dd.position && st_a.position != 0U);
+    CHECK(close_fd(&h, dir_a_fd));
+    /* Cold-cache path (after closing /mfat/a): open "/mfat/a/b/.." MUST recover /mfat/a's
+     * canonical dirent in root_cluster (NOT b's ".." slot 1), and SETATTR must not corrupt b/".." */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/a/b/..", MICROS_VFS_OPEN_READ, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    uint32_t dd_fd = act.descriptor;
+    bool found_canon_a = false;
+    for (size_t i = 1U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
+        const struct micros_vfs_vfat_node *vn = &h.vfs.state.vfat_vols[0].nodes[i];
+        if (vn->in_use != 0U && vn->is_dir != 0U && vn->is_root == 0U) {
+            CHECK(vn->dir_cluster == h.vfs.state.vfat_vols[0].bpb.root_cluster);
+            found_canon_a = true;
+        }
+    }
+    CHECK(found_canon_a);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHMOD, "/mfat/a/b/..", 0U, 0755U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mfat/a/b/..", 0U, 0U, &st_dd)
+          && st_dd.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mfat/a", 0U, 0U, &st_a)
+          && st_a.result == MICROS_VFS_RESULT_OK && st_a.position == st_dd.position);
+    CHECK(close_fd(&h, dd_fd));
+
+    /* Finding 3 (vfat): create/mkdir inside an unlinked-while-open directory MUST fail ENOENT */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mfat/unldir", 0U, 0755U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHDIR, "/mfat/unldir", 0U, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_RMDIR, "/mfat/unldir", 0U, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "ghost.txt",
+                  MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "ghostsub", 0U, 0755U, &act)
+          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHDIR, "/", 0U, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Finding 4 (vfat): shrink via ftruncate then sparse pwrite past EOF MUST zero the gap */
+    {
+        uint8_t fill[400];
+        uint8_t rd[400];
+        size_t rn = 0U;
+        memset(fill, 0xaa, sizeof(fill));
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/gap.bin",
+                      MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t gfd = act.descriptor;
+        CHECK(write_all(&h, gfd, fill, sizeof(fill)));
+        CHECK(ftruncate_fd(&h, gfd, 100, &mres) && mres == MICROS_VFS_RESULT_OK);
+        CHECK(pwrite_fd(&h, gfd, 300, (const uint8_t *)"END", 3U, false, &mres)
+              && mres == MICROS_VFS_RESULT_OK);
+        CHECK(close_fd(&h, gfd));
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/gap.bin", MICROS_VFS_OPEN_READ, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(read_all(&h, act.descriptor, rd, sizeof(rd), &rn) && rn == 303U);
+        CHECK(close_fd(&h, act.descriptor));
+        for (size_t i = 0U; i < 100U; ++i) {
+            CHECK(rd[i] == 0xaaU);
+        }
+        for (size_t i = 100U; i < 300U; ++i) {
+            CHECK(rd[i] == 0x00U);
+        }
+        CHECK(memcmp(rd + 300U, "END", 3U) == 0);
+    }
+
+    /* Finding 5 (vfat): ENOSPC during TRUNCATE grow MUST roll back clusters cleanly (no leak, FAT1==FAT2) */
+    {
+        uint32_t free_before = h.vfs.state.vfat_vols[0].free_clusters;
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/growfail.bin",
+                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t tfd = act.descriptor;
+        CHECK(ftruncate_fd(&h, tfd, 4 * 1024 * 1024, &mres)
+              && mres == MICROS_VFS_RESULT_NO_SPACE);
+        CHECK(close_fd(&h, tfd));
+        CHECK(h.vfs.state.vfat_vols[0].free_clusters == free_before);
+    }
+
+    /* Finding 8 (vfat): overwriting rename & identical self-rename */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/rsrc.txt",
+                  MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(write_all(&h, act.descriptor, (const uint8_t *)"SRC", 3U));
+    CHECK(close_fd(&h, act.descriptor));
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/rdst.txt",
+                  MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(write_all(&h, act.descriptor, (const uint8_t *)"DST", 3U));
+    CHECK(close_fd(&h, act.descriptor));
+    CHECK(two_path_op(&h, MICROS_VFS_MESSAGE_RENAME, "/mfat/rsrc.txt", "/mfat/rdst.txt", &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(two_path_op(&h, MICROS_VFS_MESSAGE_RENAME, "/mfat/rdst.txt", "/mfat/rdst.txt", &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Finding 5 (vfat): circular FAT chain MUST fail closed with EIO on WRITE and TRUNCATE grow */
+    {
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/cyc.bin",
+                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t cfd = act.descriptor;
+        CHECK(write_all(&h, cfd, (const uint8_t *)"X", 1U));
+        /* Find cyc.bin's active node cluster and corrupt FAT1+FAT2 to self-loop (c -> c) */
+        uint32_t c_clus = 0U;
+        for (size_t i = 1U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
+            if (h.vfs.state.vfat_vols[0].nodes[i].in_use != 0U
+                && h.vfs.state.vfat_vols[0].nodes[i].size == 1U) {
+                c_clus = h.vfs.state.vfat_vols[0].nodes[i].first_cluster;
+            }
+        }
+        CHECK(c_clus >= 2U);
+        const struct micros_fat32_bpb *bpb = &h.vfs.state.vfat_vols[0].bpb;
+        uint8_t *p1 = h.disk0 + PART1_START * 512U;
+        put32(p1 + (size_t)bpb->reserved_sectors * 512U + (size_t)c_clus * 4U, c_clus);
+        put32(p1 + (size_t)(bpb->reserved_sectors + bpb->fat_sectors) * 512U + (size_t)c_clus * 4U, c_clus);
+        CHECK(pwrite_fd(&h, cfd, 1024, (const uint8_t *)"Y", 1U, false, &mres)
+              && mres == MICROS_VFS_RESULT_IO);
+        CHECK(ftruncate_fd(&h, cfd, 2048, &mres) && mres == MICROS_VFS_RESULT_IO);
+        /* Restore EOC so clean unmount succeeds */
+        put32(p1 + (size_t)bpb->reserved_sectors * 512U + (size_t)c_clus * 4U, MICROS_FAT32_CLUSTER_EOC);
+        put32(p1 + (size_t)(bpb->reserved_sectors + bpb->fat_sectors) * 512U + (size_t)c_clus * 4U,
+              MICROS_FAT32_CLUSTER_EOC);
+        CHECK(close_fd(&h, cfd));
+    }
+
+    /* Finding 9 & 11 (ext2): s_state VALID_FS / ERROR_FS semantics, ENOTSUP for incompat,
+     * unlinked-dir ENOENT (Finding 3), and e2v_bmap IND rollback on ENOSPC (Finding 6) */
+    CHECK(mount_fs(&h, "ext2", "/dev/vdb2", "/mext", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
+    {
+        /* While mounted RW: VALID_FS cleared, ERROR_FS NOT set! */
+        const uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
+        uint16_t st_rw = (uint16_t)((uint16_t)sb_raw[58U] | ((uint16_t)sb_raw[59U] << 8));
+        CHECK((st_rw & MICROS_EXT2_VALID_FS) == 0U);
+        CHECK((st_rw & MICROS_EXT2_ERROR_FS) == 0U);
+    }
+
+    /* Finding 3 (ext2): create/mkdir inside unlinked-while-open directory MUST fail ENOENT */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mext/unldir", 0U, 0755U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHDIR, "/mext/unldir", 0U, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_RMDIR, "/mext/unldir", 0U, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "ghost.txt",
+                  MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "ghostsub", 0U, 0755U, &act)
+          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHDIR, "/", 0U, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Finding 6 (ext2): e2v_bmap rollback when IND allocates but data block hits ENOSPC */
+    {
+        /* Open a probe file and write 12 direct blocks (12 KiB), then fill remaining space
+         * with a filler file until exactly 1 free block remains, then try writing block 12
+         * of the probe file (needs IND + data = 2 blocks -> must fail NO_SPACE with 0 leaks!). */
+        static uint8_t blk12[12 * 1024];
+        static uint8_t blk1[1024];
+        memset(blk12, 0x33, sizeof(blk12));
+        memset(blk1, 0x77, sizeof(blk1));
+
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mext/indtest.bin",
+                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t ifd = act.descriptor;
+        CHECK(write_all(&h, ifd, blk12, sizeof(blk12)));
+
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mext/filler.bin",
+                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t ffd = act.descriptor;
+        uint32_t fidx = 0U;
+        while (h.vfs.state.ext2_vols[0].sb.free_blocks_count > 1U) {
+            CHECK(pwrite_fd(&h, ffd, (int64_t)fidx * 1024, blk1, sizeof(blk1), false, &mres));
+            if (mres != MICROS_VFS_RESULT_OK) {
+                break;
+            }
+            ++fidx;
+        }
+        CHECK(h.vfs.state.ext2_vols[0].sb.free_blocks_count == 1U);
+        /* Writing lblock 12 needs 1 IND + 1 data = 2 blocks -> MUST fail NO_SPACE and free IND! */
+        CHECK(pwrite_fd(&h, ifd, 12 * 1024, blk1, sizeof(blk1), false, &mres)
+              && mres == MICROS_VFS_RESULT_NO_SPACE);
+        CHECK(h.vfs.state.ext2_vols[0].sb.free_blocks_count == 1U);
+        CHECK(close_fd(&h, ifd));
+        CHECK(close_fd(&h, ffd));
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_UNLINK, "/mext/filler.bin", 0U, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+    }
+
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mext", 0U, 0U, &act)
+          && act.result == MICROS_VFS_RESULT_OK);
+    {
+        /* Clean unmount MUST restore VALID_FS */
+        const uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
+        uint16_t st_clean = (uint16_t)((uint16_t)sb_raw[58U] | ((uint16_t)sb_raw[59U] << 8));
+        CHECK((st_clean & MICROS_EXT2_VALID_FS) != 0U && (st_clean & MICROS_EXT2_ERROR_FS) == 0U);
+    }
+    CHECK(run_e2fsck_slice(h.disk0 + PART2_START * 512U, PART2_SECS * 512U));
+
+    /* Finding 9: pre-existing EXT2_ERROR_FS MUST be preserved across RW mount + unmount */
+    {
+        uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
+        sb_raw[58U] = (uint8_t)(MICROS_EXT2_ERROR_FS & 0xffU);
+        sb_raw[59U] = 0U;
+        CHECK(mount_fs(&h, "ext2", "/dev/vdb2", "/mext", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mext", 0U, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint16_t st_after = (uint16_t)((uint16_t)sb_raw[58U] | ((uint16_t)sb_raw[59U] << 8));
+        CHECK((st_after & MICROS_EXT2_ERROR_FS) != 0U && (st_after & MICROS_EXT2_VALID_FS) == 0U);
+    }
+
+    /* Finding 11: unknown incompat feature MUST fail with NOT_SUPPORTED (ENOTSUP) */
+    {
+        uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
+        uint8_t orig96 = sb_raw[96U];
+        sb_raw[96U] |= 0x40U;
+        CHECK(mount_fs(&h, "ext2", "/dev/vdb2", "/mext", 0U, &mres)
+              && mres == MICROS_VFS_RESULT_NOT_SUPPORTED);
+        sb_raw[96U] = orig96;
+    }
+
+    /* Real Linux 256-byte-inode ext2 interoperability (mkfs.ext2 -I 256 + e2fsck -fn) */
+    if (access("/usr/sbin/mkfs.ext2", X_OK) == 0 && access("/usr/sbin/e2fsck", X_OK) == 0) {
+        char p256[] = "/tmp/micros-e2-256-XXXXXX";
+        int tfd = mkstemp(p256);
+        CHECK(tfd >= 0 && ftruncate(tfd, PART2_SECS * 512U) == 0 && close(tfd) == 0);
+        char cmd[256];
+        snprintf(cmd, sizeof(cmd), "/usr/sbin/mkfs.ext2 -q -F -b 1024 -I 256 %s", p256);
+        CHECK(system(cmd) == 0);
+        FILE *fp = fopen(p256, "rb");
+        CHECK(fp != NULL);
+        CHECK(fread(h.disk1 + PART2_START * 512U, 1U, PART2_SECS * 512U, fp) == PART2_SECS * 512U);
+        fclose(fp);
+        unlink(p256);
+
+        CHECK(mount_fs(&h, "ext2", "/dev/vdc2", "/mext", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
+        CHECK(h.vfs.state.ext2_vols[0].sb.inode_size == 256U);
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mext/i256.txt",
+                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(write_all(&h, act.descriptor, (const uint8_t *)"inode-256-ok\n", 13U));
+        CHECK(close_fd(&h, act.descriptor));
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mext", 0U, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(run_e2fsck_slice(h.disk1 + PART2_START * 512U, PART2_SECS * 512U));
+    }
+
+    /* Finding 7: CRYPT_OPEN on /dev/loop0 MUST fail EBUSY while /dev/loop0p1 is open */
+    {
+        static uint8_t lp_img[64 * 512];
+        memset(lp_img, 0, sizeof(lp_img));
+        lp_img[446U + 4U] = 0x83U;
+        put32(lp_img + 446U + 8U, 16U);
+        put32(lp_img + 446U + 12U, 48U);
+        lp_img[510U] = 0x55U;
+        lp_img[511U] = 0xaaU;
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/lp2.img",
+                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0600U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(write_all(&h, act.descriptor, lp_img, sizeof(lp_img)));
+        CHECK(close_fd(&h, act.descriptor));
+
+        struct micros_blkctl_wire w;
+        memset(&w, 0, sizeof(w));
+        w.index = MICROS_BLKCTL_LOOP_AUTO;
+        strcpy(w.path, "/lp2.img");
+        w.path_len = (uint32_t)strlen(w.path);
+        CHECK(blkctl_op(&h, MICROS_BLKCTL_LOOP_ATTACH, &w, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/dev/loop0p1", MICROS_VFS_OPEN_READ, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        uint32_t pfd = act.descriptor;
+
+        memset(&w, 0, sizeof(w));
+        strcpy(w.path, "/dev/loop0");
+        w.path_len = (uint32_t)strlen(w.path);
+        strcpy(w.name, "vbusy");
+        w.name_len = (uint32_t)strlen(w.name);
+        strcpy((char *)w.passphrase, "pass");
+        w.pass_len = 4U;
+        CHECK(blkctl_op(&h, MICROS_BLKCTL_CRYPT_OPEN, &w, &act)
+              && act.result == MICROS_VFS_RESULT_BUSY);
+
+        CHECK(close_fd(&h, pfd));
+        memset(&w, 0, sizeof(w));
+        w.index = 0U;
+        CHECK(blkctl_op(&h, MICROS_BLKCTL_LOOP_DETACH, &w, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_UNLINK, "/lp2.img", 0U, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Finding 1 (unveil on vfat subdir) & Finding 7 (RESCAN blocked by unveil) */
+    {
+        CHECK(unveil_op(&h, "/mfat/a", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(unveil_op(&h, NULL, 0U, MICROS_UNVEIL_FLAG_LOCK, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        /* Opening /mfat/a/b/leaf.txt walks ".." from b -> a and MUST succeed under unveil("/mfat/a")! */
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mfat/a/b/leaf.txt", MICROS_VFS_OPEN_READ, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(close_fd(&h, act.descriptor));
+        /* Outside unveiled /mfat/a -> MUST fail ENOENT */
+        CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mfat/rdst.txt", 0U, 0U, &act)
+              && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        /* RESCAN on un-unveiled /dev/vdc MUST fail ENOENT */
+        struct micros_blkctl_wire w;
+        memset(&w, 0, sizeof(w));
+        strcpy(w.path, "/dev/vdc");
+        w.path_len = (uint32_t)strlen(w.path);
+        CHECK(blkctl_op(&h, MICROS_BLKCTL_RESCAN, &w, &act)
+              && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    }
+
+    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 int main(void)
 {
-    if (!test_multidisk_vfat_and_ext2_full_lifecycle()) {
+    if (!test_multidisk_vfat_and_ext2_full_lifecycle() || !test_review_regressions()) {
         return 1;
     }
     printf("vfs-storage-fs: all tests passed\n");

@@ -120,6 +120,7 @@ bool micros_ext2_parse_super(
 
         if (
             first_ino < MICROS_EXT2_GOOD_OLD_FIRST_INO
+            || first_ino > inodes_cnt
             || inode_size < MICROS_EXT2_GOOD_OLD_INODE_SIZE
             || inode_size > bs
             || (inode_size & (inode_size - 1U)) != 0U
@@ -131,14 +132,15 @@ bool micros_ext2_parse_super(
         }
     }
 
-    uint32_t groups = ((blocks_cnt - first_data) + bpg - 1U) / bpg;
+    uint64_t groups64 = ((uint64_t)(blocks_cnt - first_data) + (uint64_t)bpg - 1U) / (uint64_t)bpg;
     if (
-        groups == 0U
-        || groups > MICROS_EXT2_MAX_GROUPS
-        || (uint64_t)groups * (uint64_t)ipg != (uint64_t)inodes_cnt
+        groups64 == 0U
+        || groups64 > MICROS_EXT2_MAX_GROUPS
+        || groups64 * (uint64_t)ipg != (uint64_t)inodes_cnt
     ) {
         return false;
     }
+    uint32_t groups = (uint32_t)groups64;
     uint32_t ipb = bs / inode_size;
     if (ipb == 0U || (ipg % ipb) != 0U) {
         return false;
@@ -276,7 +278,12 @@ void micros_ext2_encode_inode(
     const struct micros_ext2_inode *in
 )
 {
-    e2_zero(raw, inode_size);
+    /* Preserve extended bytes [128..inode_size) on existing 256-byte Linux inodes. */
+    uint16_t base_clear = inode_size < MICROS_EXT2_GOOD_OLD_INODE_SIZE
+        ? inode_size
+        : MICROS_EXT2_GOOD_OLD_INODE_SIZE;
+
+    e2_zero(raw, base_clear);
     e2_w16(raw + 0U, in->mode);
     e2_w16(raw + 2U, (uint16_t)(in->uid & 0xffffU));
     e2_w32(raw + 4U, (uint32_t)(in->size & UINT64_C(0xffffffff)));
@@ -366,10 +373,11 @@ bool micros_ext2_format(
     uint32_t blocks_cnt = (uint32_t)total_blocks64;
     uint32_t max_bpg = block_size * 8U;
     uint32_t bpg = max_bpg;
-    uint32_t groups = ((blocks_cnt - first_data) + bpg - 1U) / bpg;
-    if (groups == 0U || groups > MICROS_EXT2_MAX_GROUPS) {
+    uint64_t groups64 = ((uint64_t)(blocks_cnt - first_data) + (uint64_t)bpg - 1U) / (uint64_t)bpg;
+    if (groups64 == 0U || groups64 > MICROS_EXT2_MAX_GROUPS) {
         return false;
     }
+    uint32_t groups = (uint32_t)groups64;
 
     uint32_t g0_blocks = (blocks_cnt - first_data) < bpg ? (blocks_cnt - first_data) : bpg;
     uint32_t ipb = block_size / MICROS_EXT2_GOOD_OLD_INODE_SIZE;

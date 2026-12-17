@@ -187,6 +187,18 @@ static bool test_gpt_crc_and_bounds(void)
     put32(raw + 512U + 16U, 0U);
     put32(raw + 512U + 16U, micros_blk_crc32(raw + 512U, 92U));
     CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+
+    /* GPT entry #5 (index 4 >= MICROS_BLK_PART_MAX) overlapping exposed entry 0 -> fail closed */
+    build_valid_gpt(raw, d.sectors);
+    uint8_t *e4 = raw + 2U * 512U + 4U * 128U;
+    e4[0] = 0xafU; e4[1] = 0x3dU;
+    put64(e4 + 32U, 100U);
+    put64(e4 + 40U, 200U);
+    ecrc = micros_blk_crc32(raw + 2U * 512U, 128U * 128U);
+    put32(raw + 512U + 88U, ecrc);
+    put32(raw + 512U + 16U, 0U);
+    put32(raw + 512U + 16U, micros_blk_crc32(raw + 512U, 92U));
+    CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
     return true;
 }
 

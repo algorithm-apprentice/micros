@@ -293,26 +293,28 @@ def verify_ext2_slice(slice_bytes: bytes, label: str, expected_files: dict[str, 
         p = Path(tf.name)
     try:
         p.write_bytes(slice_bytes)
-        if os.access(e2fsck, os.X_OK):
+        if not os.access(e2fsck, os.X_OK):
+            raise AssertionError(f"required host tool e2fsck not found/executable: {e2fsck}")
+        res = subprocess.run(
+            [e2fsck, "-fn", str(p)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise AssertionError(f"e2fsck -fn failed on {label} (rc={res.returncode}):\n{res.stdout}")
+        if not os.access(debugfs, os.X_OK):
+            raise AssertionError(f"required host tool debugfs not found/executable: {debugfs}")
+        for fpath, exp in expected_files.items():
             res = subprocess.run(
-                [e2fsck, "-fn", str(p)],
+                [debugfs, "-R", f"cat {fpath}", str(p)],
                 stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
+                stderr=subprocess.PIPE,
                 check=False,
             )
-            if res.returncode != 0:
-                raise AssertionError(f"e2fsck -fn failed on {label} (rc={res.returncode}):\n{res.stdout}")
-        if os.access(debugfs, os.X_OK):
-            for fpath, exp in expected_files.items():
-                res = subprocess.run(
-                    [debugfs, "-R", f"cat {fpath}", str(p)],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    check=False,
-                )
-                if res.returncode != 0 or res.stdout != exp:
-                    raise AssertionError(f"debugfs cat {fpath} mismatch on {label}")
+            if res.returncode != 0 or res.stdout != exp:
+                raise AssertionError(f"debugfs cat {fpath} mismatch on {label}")
     finally:
         p.unlink(missing_ok=True)
 
