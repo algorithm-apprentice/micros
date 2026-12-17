@@ -1,4 +1,5 @@
 #include "tests/qemu/bootstrap_launcher_internal.h"
+#include "micros/console_config.h"
 
 struct manifest_validation {
     uint64_t active_ids;
@@ -6,6 +7,7 @@ struct manifest_validation {
     uint32_t controller_id;
     uint32_t vm_count;
     uint32_t console_count;
+    struct micros_platform_console_config console_cfg;
 };
 
 static bool validate_header(const struct micros_bootstrap_manifest *manifest)
@@ -110,10 +112,9 @@ static bool validate_entry_roles(
         ) != 0
     ) {
         if (
-            entry->device_base != MICROS_BOOTSTRAP_UART_BASE
-            || entry->device_length
-                != MICROS_BOOTSTRAP_UART_LENGTH
-            || entry->irq_source != MICROS_BOOTSTRAP_UART_IRQ
+            entry->device_base != validation->console_cfg.physical_base
+            || entry->device_length != validation->console_cfg.mapped_length
+            || entry->irq_source != validation->console_cfg.irq_source
         ) {
             return false;
         }
@@ -233,10 +234,24 @@ bool bootstrap_launcher_validate_manifest(
     uint32_t order[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
 )
 {
-    struct manifest_validation validation = {0};
+    struct manifest_validation validation;
     size_t index;
 
-    if (!validate_header(manifest)) {
+    {
+        uint8_t *bytes = (uint8_t *)&validation;
+
+        for (size_t i = 0; i < sizeof(validation); ++i) {
+            bytes[i] = 0U;
+        }
+    }
+    if (
+        !validate_header(manifest)
+        || !micros_console_config_unpack(
+            micros_bootstrap_service_config.reserved[1],
+            micros_bootstrap_service_config.reserved[2],
+            &validation.console_cfg
+        )
+    ) {
         return false;
     }
     for (index = 0; index < manifest->header.entry_count; ++index) {
@@ -272,6 +287,7 @@ bool bootstrap_launcher_validate_configuration(
 )
 {
     size_t index;
+    struct micros_platform_console_config console_cfg;
 
     if (
         micros_bootstrap_service_config.version
@@ -288,9 +304,12 @@ bool bootstrap_launcher_validate_configuration(
             != manifest->header.entry_count
         || micros_bootstrap_service_config.manifest_view_address
             != MICROS_BOOTSTRAP_MANIFEST_VIEW
-        || !bootstrap_launcher_bytes_are_zero(
-            (const void *)micros_bootstrap_service_config.reserved,
-            sizeof(micros_bootstrap_service_config.reserved)
+        || micros_bootstrap_service_config.reserved[0] != 0U
+        || micros_bootstrap_service_config.reserved[3] != 0U
+        || !micros_console_config_unpack(
+            micros_bootstrap_service_config.reserved[1],
+            micros_bootstrap_service_config.reserved[2],
+            &console_cfg
         )
     ) {
         return false;

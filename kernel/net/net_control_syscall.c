@@ -214,13 +214,12 @@ enum micros_syscall_return micros_net_control_handle_captured_user_ecall(
             retval = (int64_t)auth;
             break;
         }
-        auth = micros_net_control_identify(
+        auth = micros_net_control_identify_slots(
             &net_control_state,
             &net_dma,
             &k_riscv_virtio_net_ops,
-            MICROS_RISCV_VIRTIO_MMIO_BASE,
-            MICROS_RISCV_VIRTIO_MMIO_STRIDE,
-            MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT,
+            micros_platform_info()->virtio_slots,
+            micros_platform_virtio_slot_count(),
             registry,
             objects,
             context->process,
@@ -376,7 +375,9 @@ enum micros_syscall_return micros_net_control_handle_captured_user_ecall(
             retval = (int64_t)auth;
             break;
         }
-        retval = (int64_t)(riscv_read_time() / UINT64_C(10000));
+        retval = (int64_t)(
+            micros_platform_ticks_to_ns(riscv_read_time()) / UINT64_C(1000000)
+        );
         break;
     }
     default:

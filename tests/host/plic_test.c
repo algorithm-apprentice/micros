@@ -327,6 +327,93 @@ static bool test_multi_source_routing(void)
     return true;
 }
 
+static bool test_multi_word_and_custom_tty_source(void)
+{
+    struct {
+        uint32_t priorities[128];
+        uint32_t enable[4];
+        uint32_t threshold;
+        uint32_t claim_complete;
+        struct micros_plic_controller controller;
+    } bank;
+    struct micros_plic_registers regs;
+    uint32_t claimed = 0;
+
+    /* Case 1: SiFive FU540 layout (ndev=53, tty_source=4). */
+    memset(&bank, 0xa5, sizeof(bank));
+    memset(&bank.controller, 0, sizeof(bank.controller));
+    regs = (struct micros_plic_registers){
+        .priority = &bank.priorities[4],
+        .priority_base = bank.priorities,
+        .enable = bank.enable,
+        .threshold = &bank.threshold,
+        .claim_complete = &bank.claim_complete,
+        .tty_source = 4U,
+        .source_count = 53U,
+    };
+    EXPECT_TRUE(
+        micros_plic_controller_initialize(&bank.controller, &regs) == MICROS_PLIC_OK
+        && bank.enable[0] == 0U
+        && bank.enable[1] == 0U
+        && micros_plic_controller_prepare_tty(&bank.controller) == MICROS_PLIC_OK
+        && bank.priorities[4] == 1U
+        && micros_plic_controller_enable_tty(&bank.controller) == MICROS_PLIC_OK
+        && bank.enable[0] == (UINT32_C(1) << 4)
+        && bank.enable[1] == 0U
+        && micros_plic_controller_configure_source(&bank.controller, 4U, true)
+            == MICROS_PLIC_ERROR_STATE
+        && micros_plic_controller_configure_source(&bank.controller, 53U, true)
+            == MICROS_PLIC_OK
+        && bank.enable[1] == (UINT32_C(1) << (53U - 32U))
+        && micros_plic_controller_configure_source(&bank.controller, 54U, true)
+            == MICROS_PLIC_ERROR_ARGUMENT
+    );
+    bank.claim_complete = 4U;
+    EXPECT_TRUE(
+        micros_plic_controller_claim(&bank.controller, &claimed) == MICROS_PLIC_OK
+        && claimed == 4U
+        && micros_plic_controller_complete(&bank.controller, 4U) == MICROS_PLIC_OK
+    );
+    /* Corrupted unused high bit (>53) in final enable word must fail validate(). */
+    bank.controller.dynamic_priority_mask[1] |= UINT32_C(1) << (54U - 32U);
+    EXPECT_TRUE(
+        micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_ERROR_INVARIANT
+    );
+    bank.controller.dynamic_priority_mask[1] &= ~(UINT32_C(1) << (54U - 32U));
+    EXPECT_TRUE(micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_OK);
+
+    /* Case 2: High TTY IRQ source in enable word 1 (e.g., JH7110 IRQ 32, ndev=95). */
+    memset(&bank, 0xa5, sizeof(bank));
+    memset(&bank.controller, 0, sizeof(bank.controller));
+    regs = (struct micros_plic_registers){
+        .priority = &bank.priorities[32],
+        .priority_base = bank.priorities,
+        .enable = bank.enable,
+        .threshold = &bank.threshold,
+        .claim_complete = &bank.claim_complete,
+        .tty_source = 32U,
+        .source_count = 95U,
+    };
+    EXPECT_TRUE(
+        micros_plic_controller_initialize(&bank.controller, &regs) == MICROS_PLIC_OK
+        && micros_plic_controller_prepare_tty(&bank.controller) == MICROS_PLIC_OK
+        && micros_plic_controller_enable_tty(&bank.controller) == MICROS_PLIC_OK
+        && bank.enable[0] == 0U
+        && bank.enable[1] == UINT32_C(1)
+        && bank.enable[2] == 0U
+        && micros_plic_controller_configure_source(&bank.controller, 65U, true)
+            == MICROS_PLIC_OK
+        && bank.enable[2] == (UINT32_C(1) << 1)
+        && micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_OK
+        && micros_plic_controller_panic_disable(&bank.controller) == MICROS_PLIC_OK
+        && bank.enable[1] == 0U
+        && bank.enable[2] == 0U
+        && bank.priorities[32] == 0U
+        && bank.priorities[65] == 0U
+    );
+    return true;
+}
+
 bool micros_plic_test_run(void)
 {
     return (
@@ -335,5 +422,6 @@ bool micros_plic_test_run(void)
         && test_failure_preservation()
         && test_register_validation()
         && test_multi_source_routing()
+        && test_multi_word_and_custom_tty_source()
     );
 }

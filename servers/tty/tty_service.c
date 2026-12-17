@@ -7,10 +7,12 @@
 #include "lib/runtime/memory.h"
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
+#include "micros/console_config.h"
 #include "micros/tty.h"
 #include "servers/tty/tty_control.h"
 #include "servers/tty/tty_service_core.h"
 #include "servers/tty/tty_uart.h"
+#include "servers/tty/tty_uart_bus.h"
 #include "servers/tty/tty_diagnostic.h"
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
 #include "tests/qemu/diagnostic_history_tty.h"
@@ -28,6 +30,8 @@ volatile struct micros_bootstrap_service_config
 
 static struct micros_tty_service_state tty_service;
 static struct micros_tty_uart_state tty_uart;
+static struct micros_tty_hw_bus tty_hw_bus;
+static struct micros_platform_console_config tty_console_config;
 #ifdef MICROS_TEST_TTY_OUTPUT_DRAIN
 static struct micros_tty_test_drain_state tty_test_drain;
 #endif
@@ -129,15 +133,16 @@ static bool validate_configuration(
             selected = service->endpoint;
         }
     }
-    for (
-        index = 0;
-        index < sizeof(micros_bootstrap_service_config.reserved)
-                / sizeof(micros_bootstrap_service_config.reserved[0]);
-        ++index
+    if (
+        micros_bootstrap_service_config.reserved[0] != 0U
+        || micros_bootstrap_service_config.reserved[3] != 0U
+        || !micros_console_config_unpack(
+            micros_bootstrap_service_config.reserved[1],
+            micros_bootstrap_service_config.reserved[2],
+            &tty_console_config
+        )
     ) {
-        if (micros_bootstrap_service_config.reserved[index] != 0) {
-            return false;
-        }
+        return false;
     }
     *vfs_endpoint = selected;
     return true;
@@ -192,24 +197,6 @@ static bool send_ready(void)
             sizeof(message.payload) - 20
         )
     );
-}
-
-static uint8_t uart_read(void *context, uint8_t offset)
-{
-    volatile uint8_t *registers = context;
-
-    return registers[offset];
-}
-
-static void uart_write(
-    void *context,
-    uint8_t offset,
-    uint8_t value
-)
-{
-    volatile uint8_t *registers = context;
-
-    registers[offset] = value;
 }
 
 static enum micros_tty_service_copy_result classify_copy_result(
@@ -524,7 +511,7 @@ static bool prepare_ready_interrupt_race(
         return false;
     }
     micros_tty_service_test_enable_and_wait(
-        (uintptr_t)bus->context,
+        tty_hw_bus.base,
         write.offset,
         write.value
     );
@@ -543,10 +530,10 @@ void micros_service_main(void)
 {
     micros_endpoint_t vfs_endpoint;
     struct micros_tty_uart_bus bus = {
-        .read = uart_read,
-        .write = uart_write,
+        .read = micros_tty_hw_bus_read,
+        .write = micros_tty_hw_bus_write,
         .clock_read = micros_tty_control_clock_read,
-        .context = (void *)(uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE,
+        .context = &tty_hw_bus,
     };
     const struct micros_tty_service_io io = {
         .copy = service_copy,
@@ -560,7 +547,24 @@ void micros_service_main(void)
     if (
         tty_service_data != UINT64_C(0x5454595345525643)
         || !validate_configuration(&vfs_endpoint)
-        || micros_tty_service_initialize(
+    ) {
+        __builtin_trap();
+    }
+    micros_tty_hw_bus_init(
+        &tty_hw_bus,
+        tty_console_config.uart_kind,
+        (uintptr_t)(MICROS_TTY_UART_VIRTUAL_BASE + tty_console_config.page_offset),
+        tty_console_config.reg_shift,
+        tty_console_config.reg_io_width,
+        NULL
+    );
+    micros_tty_control_configure(
+        tty_console_config.physical_base,
+        tty_console_config.mapped_length,
+        tty_console_config.irq_source
+    );
+    if (
+        micros_tty_service_initialize(
             &tty_service,
             micros_bootstrap_service_config.self_endpoint,
             vfs_endpoint

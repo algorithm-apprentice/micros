@@ -139,18 +139,7 @@ static bool init_shell_runtime_idle(
 
 static bool init_shell_uart_empty(void)
 {
-    volatile uint8_t *uart =
-        (volatile uint8_t *)(uintptr_t)
-            MICROS_TTY_UART_PHYSICAL_BASE;
-    uint64_t attempt;
-
-    for (attempt = 0; attempt < UINT64_C(1000000); ++attempt) {
-        __asm__ volatile("fence iorw, iorw" ::: "memory");
-        if ((uart[5] & UINT8_C(0x60)) == UINT8_C(0x60)) {
-            return true;
-        }
-    }
-    return false;
+    return uart_wait_transmitter_empty(UINT64_C(1000000));
 }
 
 static bool init_shell_baseline(
@@ -234,6 +223,10 @@ static _Noreturn void init_shell_finish(
     uart_flush();
     (void)sbi_system_reset(
         SBI_RESET_TYPE_SHUTDOWN,
+        SBI_RESET_REASON_NONE
+    );
+    (void)sbi_system_reset(
+        SBI_RESET_TYPE_COLD_REBOOT,
         SBI_RESET_REASON_NONE
     );
     for (;;) {

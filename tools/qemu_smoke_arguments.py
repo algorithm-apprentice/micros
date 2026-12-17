@@ -109,6 +109,11 @@ def _add_execution_arguments(
         help="Optional QEMU virtio-net-device backend: deterministic L2 peer or SLIRP user",
     )
     parser.add_argument(
+        "--machine",
+        default="virt,aia=none",
+        help="QEMU RISC-V machine type (default: virt,aia=none)",
+    )
+    parser.add_argument(
         "--smp",
         type=int,
         default=1,

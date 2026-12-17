@@ -117,17 +117,27 @@ void micros_smp_initialize(
             ? (UINT64_C(1) << boot_handle.slot)
             : UINT64_C(1);
 
-    if (memory_map == NULL || memory_map->cpu_count <= 1U) {
-        return;
-    }
-    for (size_t i = 0; i < memory_map->cpu_count; ++i) {
-        uintptr_t hid = (uintptr_t)memory_map->cpu_hart_ids[i];
+    {
+        const struct micros_platform_info *platform = micros_platform_info();
+        size_t cpu_count = platform->from_fdt
+            ? platform->sv39_cpu_count
+            : (memory_map != NULL ? memory_map->cpu_count : 0U);
+        const uint64_t *cpu_ids = platform->from_fdt
+            ? platform->sv39_hart_ids
+            : (memory_map != NULL ? memory_map->cpu_hart_ids : NULL);
 
-        if (hid == boot_hart_id) {
-            continue;
+        if (cpu_ids == NULL || cpu_count <= 1U) {
+            return;
         }
-        if (secondary_count < MICROS_HART_CAPACITY - 1U) {
-            secondary_ids[secondary_count++] = hid;
+        for (size_t i = 0; i < cpu_count; ++i) {
+            uintptr_t hid = (uintptr_t)cpu_ids[i];
+
+            if (hid == boot_hart_id) {
+                continue;
+            }
+            if (secondary_count < MICROS_HART_CAPACITY - 1U) {
+                secondary_ids[secondary_count++] = hid;
+            }
         }
     }
     if (secondary_count == 0U) {
@@ -178,7 +188,8 @@ void micros_smp_initialize(
 
     /* Wait for all secondary harts to activate Sv39, install traps, and publish online bits. */
     {
-        uint64_t deadline = riscv_read_time() + UINT64_C(50000000);
+        uint64_t deadline =
+            riscv_read_time() + micros_platform_ns_to_ticks_ceil(UINT64_C(5000000000));
 
         while (
             __atomic_load_n(&smp_online_slot_mask, __ATOMIC_ACQUIRE)
@@ -191,18 +202,24 @@ void micros_smp_initialize(
     }
 
     /*
-     * On QEMU virt, PLIC Context 1 routes external interrupts to hardware
-     * hart 0 S-mode. Fail explicitly if hart 0 was omitted or disabled in FDT.
+     * PLIC S-mode context routes external interrupts to the discovered target
+     * hart (the boot hart). Verify that hart is online.
      */
-    if ((__atomic_load_n(&smp_online_hart_id_mask, __ATOMIC_ACQUIRE) & UINT64_C(1)) == 0U) {
-        MICROS_PANIC(boot_hart_id, "smp-hart0-missing");
+    {
+        uint64_t plic_hart = micros_platform_plic_target_hart_id();
+
+        if (
+            plic_hart >= 64U
+            || (__atomic_load_n(&smp_online_hart_id_mask, __ATOMIC_ACQUIRE)
+                & (UINT64_C(1) << (unsigned int)plic_hart)) == 0U
+        ) {
+            MICROS_PANIC(boot_hart_id, "smp-plic-hart-missing");
+        }
     }
 
     /*
-     * OpenSBI warm-initializes each secondary hart's PLIC context during
-     * sbi_hart_start(). If the boot hart was not hart 0, starting hart 0
-     * resets PLIC context 1's threshold register, so re-initialize PLIC
-     * cleanly once all secondary harts are online.
+     * Re-initialize the FDT-discovered boot-hart PLIC S-mode context cleanly
+     * after OpenSBI HSM starts secondary harts.
      */
     if (!micros_plic_initialize()) {
         MICROS_PANIC(boot_hart_id, "smp-plic-reinit");
@@ -911,7 +928,8 @@ enum micros_smp_quiesce_result micros_smp_quiesce_thread(
         __ATOMIC_RELEASE
     );
 
-    deadline = riscv_read_time() + UINT64_C(50000000);
+    deadline =
+        riscv_read_time() + micros_platform_ns_to_ticks_ceil(UINT64_C(5000000000));
     for (;;) {
         struct micros_hart *running_hart = NULL;
         size_t running_slot = MICROS_HART_CAPACITY;

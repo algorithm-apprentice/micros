@@ -894,10 +894,10 @@ static enum micros_syscall_return handle_futex_wait(
     }
     if (req->futex_timeout_ns != 0U) {
         uint64_t now = riscv_read_time();
-        uint64_t ticks = req->futex_timeout_ns / 100U;
+        uint64_t ticks = micros_platform_ns_to_ticks_ceil(req->futex_timeout_ns);
 
-        if ((req->futex_timeout_ns % 100U) != 0U || ticks == 0U) {
-            ++ticks;
+        if (ticks == 0U) {
+            ticks = 1U;
         }
         deadline = ticks > UINT64_MAX - now ? UINT64_MAX : now + ticks;
     }
@@ -1274,8 +1274,7 @@ enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
         } else {
             ticks = target_thread->cpu_counter_ticks;
         }
-        cpu_ns = ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
-            ? UINT64_MAX : ticks * MICROS_CLOCK_NS_PER_TICK;
+        cpu_ns = micros_platform_ticks_to_ns(ticks);
         result = copy_to_user_small(
             context->objects, context->process, req.output_address, &cpu_ns, sizeof(cpu_ns)
         );

@@ -210,13 +210,12 @@ enum micros_syscall_return micros_blk_control_handle_captured_user_ecall(
         if (result != MICROS_SYSCALL_ABI_OK) {
             break;
         }
-        result = micros_blk_control_identify(
+        result = micros_blk_control_identify_slots(
             &blk_control_state,
             &blk_dma,
             &k_riscv_virtio_ops,
-            MICROS_RISCV_VIRTIO_MMIO_BASE,
-            MICROS_RISCV_VIRTIO_MMIO_STRIDE,
-            MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT,
+            micros_platform_info()->virtio_slots,
+            micros_platform_virtio_slot_count(),
             registry,
             objects,
             context->process,

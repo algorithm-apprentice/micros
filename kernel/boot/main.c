@@ -11,6 +11,7 @@ void kernel_main(uintptr_t hart_id, uintptr_t fdt_address)
     struct boot_context boot;
 
     boot.hart_id = hart_id;
+    boot_discover_platform(&boot, fdt_address);
     boot_initialize_objects(&boot);
     boot_discover_memory(&boot, fdt_address);
     boot_initialize_memory(&boot);

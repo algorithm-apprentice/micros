@@ -72,7 +72,7 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch_claimed(
         return MICROS_TTY_INTERRUPT_SPURIOUS;
     }
     state = micros_tty_handoff_runtime_authoritative_state();
-    if (source != MICROS_TTY_UART_IRQ_SOURCE) {
+    if (source != micros_platform_uart_irq_source()) {
         fail_tty_interrupt(hart, frame, state);
     }
     bootstrap = micros_bootstrap_runtime_state();

@@ -275,3 +275,4 @@ to make the project appear more consistent than it was.
 | [0257](0257-c17-dwarf-debug-line-and-mdb-source-debugging.md) | `/bin/c17` DWARF v4 `.debug_line` emission, `/lib/ld.so` `_dl_debug_state` PIE ASLR rendezvous, and `/bin/mdb` source-level debugging | Accepted |
 | [0258](0258-c17-stage2-self-hosting-and-third-party-zlib-ecosystem.md) | On-target Stage-1 -> Stage-2 -> Stage-3 `/bin/c17` self-hosting, scalable userland allocator, multi-line macros, and unmodified `zlib 1.3.1` build | Accepted |
 | [0259](0259-lock-rv64imac-lp64-soft-float-abi.md) | Permanent lock of the `RV64IMAC` `LP64` soft-float ABI for `micros` v1.x and defense-in-depth `EF_RISCV_FLOAT_ABI` enforcement | Accepted |
+| [0260](0260-generic-fdt-platform-discovery-and-multi-board-bringup.md) | Generic FDT platform discovery, multi-UART console handoff, dynamic PLIC context binding, and second-platform (`sifive_u`) bring-up | Accepted |

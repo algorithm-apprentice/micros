@@ -1,5 +1,6 @@
 #include "kernel/boot/bootstrap_runtime_internal.h"
 
+#include "micros/platform_info.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
@@ -438,6 +439,7 @@ bool bootstrap_preparation_patch_configurations(
     struct micros_bootstrap_service_endpoint
         services[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
     micros_endpoint_t launcher_endpoint = MICROS_ENDPOINT_NONE;
+    bool has_console_owner = false;
     size_t index;
 
     if (!build_service_table(manifest, bindings, services)) {
@@ -451,7 +453,14 @@ bool bootstrap_preparation_patch_configurations(
             ) != 0
         ) {
             launcher_endpoint = bindings[index].endpoint;
-            break;
+        }
+        if (
+            (
+                manifest->entries[index].role_flags
+                & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+            ) != 0
+        ) {
+            has_console_owner = true;
         }
     }
     if (launcher_endpoint == MICROS_ENDPOINT_NONE) {
@@ -480,6 +489,19 @@ bool bootstrap_preparation_patch_configurations(
         ) != 0
             ? MICROS_BOOTSTRAP_MANIFEST_VIEW
             : 0;
+        if (
+            has_console_owner
+            && (manifest->entries[index].role_flags
+                & (MICROS_BOOTSTRAP_ROLE_CONTROLLER
+                    | MICROS_BOOTSTRAP_ROLE_VM
+                    | MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER)) != 0U
+        ) {
+            micros_platform_pack_console_config(
+                &micros_platform_info()->uart,
+                &config.reserved[1],
+                &config.reserved[2]
+            );
+        }
         if (
             !bootstrap_preparation_write_user_range(
                 bindings[index].process,

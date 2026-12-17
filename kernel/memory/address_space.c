@@ -475,28 +475,31 @@ micros_kernel_address_space_initialize(void)
         return error;
     }
     error = map_identity_range(
-        MICROS_RISCV_UART0_BASE,
-        MICROS_RISCV_UART0_BASE + MICROS_SV39_PAGE_SIZE,
+        micros_platform_uart_physical_base(),
+        micros_platform_uart_physical_base() + micros_platform_uart_mapped_length(),
         MICROS_SV39_PERMISSION_READ
             | MICROS_SV39_PERMISSION_WRITE
     );
     if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
         return error;
     }
-    error = map_identity_range(
-        MICROS_RISCV_VIRTIO_MMIO_BASE,
-        MICROS_RISCV_VIRTIO_MMIO_BASE
-            + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
-                * MICROS_RISCV_VIRTIO_MMIO_STRIDE,
-        MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE
-    );
-    if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
-        return error;
+    for (size_t slot_index = 0; slot_index < micros_platform_virtio_slot_count(); ++slot_index) {
+        const struct micros_fdt_virtio_slot *slot =
+            micros_platform_virtio_slot(slot_index);
+
+        error = map_identity_range(
+            slot->base,
+            slot->base + slot->size,
+            MICROS_SV39_PERMISSION_READ
+                | MICROS_SV39_PERMISSION_WRITE
+        );
+        if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
+            return error;
+        }
     }
     error = map_identity_range(
-        MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE,
-        MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE
+        micros_platform_plic_priority_page_base(),
+        micros_platform_plic_priority_page_base()
             + MICROS_SV39_PAGE_SIZE,
         MICROS_SV39_PERMISSION_READ
             | MICROS_SV39_PERMISSION_WRITE
@@ -505,8 +508,8 @@ micros_kernel_address_space_initialize(void)
         return error;
     }
     error = map_identity_range(
-        MICROS_RISCV_PLIC_SUPERVISOR_ENABLE_PAGE_BASE,
-        MICROS_RISCV_PLIC_SUPERVISOR_ENABLE_PAGE_BASE
+        micros_platform_plic_enable_page_base(),
+        micros_platform_plic_enable_page_base()
             + MICROS_SV39_PAGE_SIZE,
         MICROS_SV39_PERMISSION_READ
             | MICROS_SV39_PERMISSION_WRITE
@@ -515,8 +518,8 @@ micros_kernel_address_space_initialize(void)
         return error;
     }
     error = map_identity_range(
-        MICROS_RISCV_PLIC_SUPERVISOR_CONTEXT_PAGE_BASE,
-        MICROS_RISCV_PLIC_SUPERVISOR_CONTEXT_PAGE_BASE
+        micros_platform_plic_context_page_base(),
+        micros_platform_plic_context_page_base()
             + MICROS_SV39_PAGE_SIZE,
         MICROS_SV39_PERMISSION_READ
             | MICROS_SV39_PERMISSION_WRITE

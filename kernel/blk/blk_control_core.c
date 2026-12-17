@@ -81,6 +81,42 @@ enum micros_syscall_abi_result micros_blk_control_identify(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+enum micros_syscall_abi_result micros_blk_control_identify_slots(
+    struct micros_blk_control_state *state,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    const struct micros_fdt_virtio_slot *slots,
+    size_t slot_count,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    struct micros_blk_device_info *info_out
+)
+{
+    enum micros_syscall_abi_result auth;
+
+    if (state == NULL || info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    auth = micros_blk_control_authorize(registry, objects, caller_process);
+    if (auth != MICROS_SYSCALL_ABI_OK) {
+        return auth;
+    }
+    if (
+        !micros_virtio_blk_probe_and_init_slots(
+            &state->device,
+            dma,
+            ops,
+            slots,
+            slot_count
+        )
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    *info_out = state->device.info;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 enum micros_syscall_abi_result micros_blk_control_validate_transfer(
     const struct micros_blk_control_state *state,
     const struct micros_endpoint_registry *registry,
@@ -174,6 +210,8 @@ enum micros_syscall_abi_result micros_blk_control_irq_source(
     if (!state->device.initialized) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    *irq_source_out = 1U + state->device.slot_index;
+    *irq_source_out = state->device.irq_source != 0U
+        ? state->device.irq_source
+        : (1U + state->device.slot_index);
     return MICROS_SYSCALL_ABI_OK;
 }

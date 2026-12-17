@@ -1,5 +1,6 @@
 #include "kernel/perf/perf_core.h"
 
+#include "micros/platform_info.h"
 #include "micros/pm.h"
 
 static struct micros_perf_state perf_runtime_state;
@@ -25,9 +26,7 @@ static void perf_copy_bytes(void *dst, const void *src, size_t size)
 
 static uint64_t perf_ticks_to_ns(uint64_t ticks)
 {
-    return ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
-        ? UINT64_MAX
-        : ticks * MICROS_CLOCK_NS_PER_TICK;
+    return micros_platform_ticks_to_ns(ticks);
 }
 
 static bool perf_endpoint_is_valid_target(micros_endpoint_t ep)

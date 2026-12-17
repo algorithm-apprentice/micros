@@ -1,4 +1,5 @@
 #include "servers/tty/tty_service_core.h"
+#include "servers/tty/tty_uart_bus.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -1375,6 +1376,212 @@ static bool test_flow_and_winsize_changed(void)
     return true;
 }
 
+struct mock_sifive_uart {
+    uint32_t txctrl;
+    uint32_t rxctrl;
+    uint32_t ie;
+    uint8_t rx_fifo[16];
+    size_t rx_head;
+    size_t rx_tail;
+    uint8_t tx_log[32];
+    size_t tx_count;
+};
+
+static uint32_t mock_sifive_read32(void *ctx, uintptr_t addr)
+{
+    struct mock_sifive_uart *u = ctx;
+
+    switch (addr & 0xffU) {
+    case 0x00:
+        return 0U; /* TXDATA not full */
+    case 0x04:
+        if (u->rx_tail < u->rx_head) {
+            return (uint32_t)u->rx_fifo[u->rx_tail++];
+        }
+        return UINT32_C(0x80000000); /* EMPTY */
+    case 0x08:
+        return u->txctrl;
+    case 0x0c:
+        return u->rxctrl;
+    case 0x10:
+        return u->ie;
+    case 0x14: {
+        uint32_t ip = 0U;
+
+        if (((u->txctrl >> 16) & 7U) >= 1U) {
+            ip |= 1U; /* TXWM: TX FIFO empty (< txcnt=1) */
+        }
+        if (u->rx_tail < u->rx_head) {
+            ip |= 2U; /* RXWM: RX FIFO non-empty (> rxcnt=0) */
+        }
+        return ip;
+    }
+    default:
+        return 0U;
+    }
+}
+
+static void mock_sifive_write32(void *ctx, uintptr_t addr, uint32_t val)
+{
+    struct mock_sifive_uart *u = ctx;
+
+    switch (addr & 0xffU) {
+    case 0x00:
+        if (u->tx_count < sizeof(u->tx_log)) {
+            u->tx_log[u->tx_count++] = (uint8_t)(val & 0xffU);
+        }
+        break;
+    case 0x08:
+        u->txctrl = val;
+        break;
+    case 0x0c:
+        u->rxctrl = val;
+        break;
+    case 0x10:
+        u->ie = val;
+        break;
+    default:
+        break;
+    }
+}
+
+struct mock_dw_apb_uart {
+    uint32_t regs[32];
+    bool busy_once;
+    bool usr_read;
+};
+
+static uint32_t mock_dw_read32(void *ctx, uintptr_t addr)
+{
+    struct mock_dw_apb_uart *d = ctx;
+    uint32_t idx = (uint32_t)((addr - 0x2000U) >> 2);
+
+    if (idx == 2U && d->busy_once) {
+        d->busy_once = false;
+        return 0x07U; /* Synopsys Busy Detect */
+    }
+    if (idx == 31U) {
+        d->usr_read = true;
+        return 0U;
+    }
+    return idx < 32U ? d->regs[idx] : 0U;
+}
+
+static void mock_dw_write32(void *ctx, uintptr_t addr, uint32_t val)
+{
+    struct mock_dw_apb_uart *d = ctx;
+    uint32_t idx = (uint32_t)((addr - 0x2000U) >> 2);
+
+    if (idx < 32U) {
+        d->regs[idx] = val;
+    }
+}
+
+static bool test_sifive_and_dw_apb_uart_bus_adapters(void)
+{
+    struct mock_sifive_uart sf;
+    struct micros_tty_hw_mmio_ops sf_mmio = {
+        .read32 = mock_sifive_read32,
+        .write32 = mock_sifive_write32,
+        .context = &sf,
+    };
+    struct micros_tty_hw_bus hw;
+    struct micros_tty_uart_bus hw_bus = {
+        .read = micros_tty_hw_bus_read,
+        .write = micros_tty_hw_bus_write,
+        .context = &hw,
+    };
+    struct micros_tty_state term;
+    struct micros_tty_uart_state ustate;
+    struct micros_tty_uart_drain_effects drain;
+    struct micros_tty_uart_output_effects out_eff;
+    const uint8_t *in_bytes = NULL;
+    size_t in_count = 0U;
+    uint8_t *out_span = NULL;
+    size_t out_cap = 0U;
+
+    memset(&sf, 0, sizeof(sf));
+    /* Seed one stale byte that FCR RX-clear during init must flush. */
+    sf.rx_fifo[sf.rx_head++] = '!';
+    micros_tty_hw_bus_init(&hw, MICROS_UART_KIND_SIFIVE, 0x1000U, 0U, 4U, &sf_mmio);
+    EXPECT_TRUE(
+        micros_tty_state_initialize(&term) == MICROS_TTY_CORE_OK
+        && micros_tty_uart_initialize(&ustate, &hw_bus, &term) == MICROS_TTY_UART_OK
+        && sf.rx_tail == sf.rx_head
+        && (sf.txctrl & 1U) == 1U
+        && (sf.rxctrl & 1U) == 1U
+        && sf.ie == 2U /* RXWM enabled, TXWM disabled */
+    );
+
+    /* Queue 2 RX bytes, then invoke output_drained() & commit_output() (both read LSR):
+     * verify IP.RXWM is checked non-destructively (rx_tail stays 0 until drain() runs!). */
+    sf.rx_head = 0;
+    sf.rx_tail = 0;
+    sf.rx_fifo[sf.rx_head++] = 'o';
+    sf.rx_fifo[sf.rx_head++] = 'k';
+    {
+        bool drained = false;
+
+        EXPECT_TRUE(
+            micros_tty_uart_output_drained(&ustate, &hw_bus, &term, &drained)
+                == MICROS_TTY_UART_OK
+            && drained
+            && sf.rx_tail == 0U
+        );
+    }
+    EXPECT_TRUE(
+        micros_tty_uart_output_span(&ustate, &out_span, &out_cap) == MICROS_TTY_UART_OK
+        && out_cap >= 2U
+    );
+    out_span[0] = 'H';
+    out_span[1] = 'i';
+    EXPECT_TRUE(
+        micros_tty_uart_commit_output(&ustate, &hw_bus, 0U, 2U, &out_eff) == MICROS_TTY_UART_OK
+        && sf.rx_tail == 0U /* LSR read during commit_output must NOT pop RXDATA! */
+        && sf.tx_count == 1U
+        && sf.tx_log[0] == 'H'
+        && sf.ie == 3U /* RXWM | TXWM */
+    );
+    /* First drain prioritizes RXWM and drains both 'o','k'; second drain sends 'i' & clears TXWM. */
+    EXPECT_TRUE(
+        micros_tty_uart_drain(&ustate, &hw_bus, &term, &drain) == MICROS_TTY_UART_OK
+        && micros_tty_uart_input_span(&ustate, &in_bytes, &in_count) == MICROS_TTY_UART_OK
+        && in_count == 2U
+        && in_bytes[0] == 'o'
+        && in_bytes[1] == 'k'
+        && micros_tty_uart_consume_input(&ustate, &hw_bus, 2U) == MICROS_TTY_UART_OK
+        && micros_tty_uart_drain(&ustate, &hw_bus, &term, &drain) == MICROS_TTY_UART_OK
+        && sf.tx_count == 2U
+        && sf.tx_log[1] == 'i'
+        && sf.ie == 2U /* TXWM cleared once ring drained */
+    );
+
+    /* Verify Synopsys DW-APB 32-bit reg-shift=2, firmware baud preservation, and USR busy clear. */
+    {
+        struct mock_dw_apb_uart dw;
+        struct micros_tty_hw_mmio_ops dw_mmio = {
+            .read32 = mock_dw_read32,
+            .write32 = mock_dw_write32,
+            .context = &dw,
+        };
+
+        memset(&dw, 0, sizeof(dw));
+        dw.regs[0] = 0x0dU; /* Firmware baud divisor LSB (e.g. 13 for JH7110 24 MHz) */
+        dw.regs[2] = 0x01U; /* NO_PENDING after USR clear */
+        dw.regs[5] = 0x60U; /* LSR idle */
+        dw.busy_once = true;
+        micros_tty_hw_bus_init(&hw, MICROS_UART_KIND_DW_APB, 0x2000U, 2U, 4U, &dw_mmio);
+        EXPECT_TRUE(
+            micros_tty_uart_initialize(&ustate, &hw_bus, &term) == MICROS_TTY_UART_OK
+            && dw.usr_read
+            && dw.regs[0] == 0x0dU /* DLAB write swallowed; firmware baud untouched! */
+            && dw.regs[1] == 0x05U /* IER at reg-shift=2 (offset 0x04) */
+            && dw.regs[3] == 0x03U /* LCR 8N1 at offset 0x0c */
+        );
+    }
+    return true;
+}
+
 int main(void)
 {
     return (
@@ -1395,6 +1602,7 @@ int main(void)
         && test_timed_poll_deadline()
         && test_rejected_eof_read_keeps_delimiter()
         && test_flow_and_winsize_changed()
+        && test_sifive_and_dw_apb_uart_bus_adapters()
         && micros_tty_output_drain_test_run()
     ) ? 0 : 1;
 }

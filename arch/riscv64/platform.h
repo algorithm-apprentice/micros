@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "micros/platform_info.h"
+
 enum {
     MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE = 0x0c000000,
     MICROS_RISCV_PLIC_UART0_PRIORITY = 0x0c000028,
@@ -23,9 +25,12 @@ enum {
     SBI_RESET_REASON_SYSTEM_FAILURE = 1,
 };
 
+void uart_configure_platform(const struct micros_platform_uart *uart);
+bool uart_wait_transmitter_empty(uint64_t max_attempts);
 void uart_write(const char *text);
 void uart_write_hex64(uint64_t value);
 void uart_flush(void);
+intptr_t sbi_debug_console_write_byte(uint8_t byte);
 bool uart_panic_seize(void);
 bool uart_console_begin_preflight(void);
 void uart_console_begin_quiesce_prevalidated(void);

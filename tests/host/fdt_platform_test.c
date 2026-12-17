@@ -1,0 +1,594 @@
+#include "fdt_test_internal.h"
+#include "micros/platform_info.h"
+
+struct dtb_builder {
+    uint8_t struct_buf[4096];
+    size_t struct_len;
+    uint8_t str_buf[1024];
+    size_t str_len;
+};
+
+static void b_init(struct dtb_builder *b)
+{
+    memset(b, 0, sizeof(*b));
+}
+
+static void b_u32(struct dtb_builder *b, uint32_t v)
+{
+    fdt_test_write_be32(b->struct_buf, b->struct_len, v);
+    b->struct_len += 4;
+}
+
+static void b_align4(struct dtb_builder *b)
+{
+    while ((b->struct_len & 3U) != 0U) {
+        b->struct_buf[b->struct_len++] = 0;
+    }
+}
+
+static uint32_t b_str(struct dtb_builder *b, const char *s)
+{
+    size_t off = 0;
+
+    while (off < b->str_len) {
+        const char *cur = (const char *)(b->str_buf + off);
+        size_t len = strlen(cur);
+
+        if (strcmp(cur, s) == 0) {
+            return (uint32_t)off;
+        }
+        off += len + 1;
+    }
+    off = b->str_len;
+    {
+        size_t len = strlen(s) + 1;
+
+        memcpy(b->str_buf + b->str_len, s, len);
+        b->str_len += len;
+    }
+    return (uint32_t)off;
+}
+
+static void b_begin(struct dtb_builder *b, const char *name)
+{
+    size_t len = strlen(name) + 1;
+
+    b_u32(b, FDT_BEGIN_NODE);
+    memcpy(b->struct_buf + b->struct_len, name, len);
+    b->struct_len += len;
+    b_align4(b);
+}
+
+static void b_end(struct dtb_builder *b)
+{
+    b_u32(b, FDT_END_NODE);
+}
+
+static void b_prop_raw(
+    struct dtb_builder *b,
+    const char *name,
+    const void *data,
+    size_t len
+)
+{
+    uint32_t noff = b_str(b, name);
+
+    b_u32(b, FDT_PROP);
+    b_u32(b, (uint32_t)len);
+    b_u32(b, noff);
+    if (len > 0) {
+        memcpy(b->struct_buf + b->struct_len, data, len);
+        b->struct_len += len;
+    }
+    b_align4(b);
+}
+
+static void b_prop_str(struct dtb_builder *b, const char *name, const char *val)
+{
+    b_prop_raw(b, name, val, strlen(val) + 1);
+}
+
+static void b_prop_u32(struct dtb_builder *b, const char *name, uint32_t val)
+{
+    uint8_t buf[4];
+
+    fdt_test_write_be32(buf, 0, val);
+    b_prop_raw(b, name, buf, 4);
+}
+
+static void b_prop_cells(
+    struct dtb_builder *b,
+    const char *name,
+    const uint32_t *cells,
+    size_t count
+)
+{
+    uint8_t buf[64];
+
+    for (size_t i = 0; i < count; ++i) {
+        fdt_test_write_be32(buf, i * 4U, cells[i]);
+    }
+    b_prop_raw(b, name, buf, count * 4U);
+}
+
+static void b_prop_reg64(
+    struct dtb_builder *b,
+    uint64_t base,
+    uint64_t size
+)
+{
+    uint8_t buf[16];
+
+    fdt_test_write_be64(buf, 0, base);
+    fdt_test_write_be64(buf, 8, size);
+    b_prop_raw(b, "reg", buf, 16);
+}
+
+static size_t b_finish(struct dtb_builder *b, uint8_t *out, size_t out_cap)
+{
+    size_t rsv_off = 48;
+    size_t struct_off = 64;
+    size_t str_off;
+    size_t total;
+
+    b_u32(b, FDT_END);
+    str_off = struct_off + b->struct_len;
+    total = str_off + b->str_len;
+    if (total > out_cap) {
+        return 0;
+    }
+    memset(out, 0, total);
+    fdt_test_write_be32(out, 0, UINT32_C(0xd00dfeed));
+    fdt_test_write_be32(out, 4, (uint32_t)total);
+    fdt_test_write_be32(out, 8, (uint32_t)struct_off);
+    fdt_test_write_be32(out, 12, (uint32_t)str_off);
+    fdt_test_write_be32(out, 16, (uint32_t)rsv_off);
+    fdt_test_write_be32(out, 20, 17);
+    fdt_test_write_be32(out, 24, 16);
+    fdt_test_write_be32(out, 28, 0);
+    fdt_test_write_be32(out, 32, (uint32_t)b->str_len);
+    fdt_test_write_be32(out, 36, (uint32_t)b->struct_len);
+    memcpy(out + struct_off, b->struct_buf, b->struct_len);
+    memcpy(out + str_off, b->str_buf, b->str_len);
+    return total;
+}
+
+static void add_cpu(
+    struct dtb_builder *b,
+    const char *name,
+    uint32_t hart_id,
+    const char *mmu_type,
+    uint32_t intc_phandle
+)
+{
+    b_begin(b, name);
+    b_prop_str(b, "device_type", "cpu");
+    b_prop_u32(b, "reg", hart_id);
+    b_prop_str(b, "status", "okay");
+    if (mmu_type != NULL) {
+        b_prop_str(b, "mmu-type", mmu_type);
+    }
+    b_begin(b, "interrupt-controller");
+    b_prop_str(b, "compatible", "riscv,cpu-intc");
+    b_prop_u32(b, "phandle", intc_phandle);
+    b_end(b);
+    b_end(b);
+}
+
+bool test_platform_parses_qemu_virt_topology(void)
+{
+    static _Alignas(8) uint8_t blob[TEST_BLOB_CAPACITY];
+    struct dtb_builder b;
+    struct micros_fdt_memory_map mmap;
+    struct micros_fdt_platform_info plat;
+    const struct micros_platform_info *info;
+    size_t sz;
+    static const uint32_t plic_irq_ext[16] = {
+        8, 11, 8, 9,
+        6, 11, 6, 9,
+        4, 11, 4, 9,
+        2, 11, 2, 9,
+    };
+    static const char plic_compat[] = "sifive,plic-1.0.0\0riscv,plic0";
+
+    b_init(&b);
+    b_begin(&b, "");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_str(&b, "model", "riscv-virtio,qemu");
+    b_prop_str(&b, "compatible", "riscv-virtio");
+
+    b_begin(&b, "memory@80000000");
+    b_prop_str(&b, "device_type", "memory");
+    b_prop_reg64(&b, UINT64_C(0x80000000), UINT64_C(0x8000000));
+    b_end(&b);
+
+    b_begin(&b, "cpus");
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "#size-cells", 0);
+    b_prop_u32(&b, "timebase-frequency", 10000000U);
+    add_cpu(&b, "cpu@0", 0, "riscv,sv57", 8);
+    add_cpu(&b, "cpu@1", 1, "riscv,sv57", 6);
+    add_cpu(&b, "cpu@2", 2, "riscv,sv57", 4);
+    add_cpu(&b, "cpu@3", 3, "riscv,sv57", 2);
+    b_end(&b);
+
+    b_begin(&b, "chosen");
+    b_prop_str(&b, "stdout-path", "/soc/serial@10000000");
+    b_end(&b);
+
+    b_begin(&b, "soc");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_str(&b, "compatible", "simple-bus");
+    b_prop_raw(&b, "ranges", NULL, 0);
+
+    /* Non-identity PCI bus must be ignored without error. */
+    b_begin(&b, "pci@30000000");
+    b_prop_u32(&b, "#address-cells", 3);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_u32(&b, "ranges", 1);
+    b_begin(&b, "serial@99990000");
+    b_prop_str(&b, "compatible", "ns16550a");
+    b_prop_reg64(&b, UINT64_C(0x99990000), UINT64_C(0x100));
+    b_prop_u32(&b, "interrupts", 99);
+    b_end(&b);
+    b_end(&b);
+
+    b_begin(&b, "rtc@101000");
+    b_prop_str(&b, "compatible", "google,goldfish-rtc");
+    b_prop_reg64(&b, UINT64_C(0x101000), UINT64_C(0x1000));
+    b_prop_u32(&b, "interrupts", 11);
+    b_end(&b);
+
+    b_begin(&b, "serial@10000000");
+    b_prop_u32(&b, "interrupts", 10);
+    b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x100));
+    b_prop_str(&b, "compatible", "ns16550a");
+    b_end(&b);
+
+    /* Reverse order just like real QEMU virt DTB. */
+    for (int slot = 8; slot >= 1; --slot) {
+        char nm[32];
+
+        snprintf(nm, sizeof(nm), "virtio_mmio@%x", 0x10000000U + (uint32_t)slot * 0x1000U);
+        b_begin(&b, nm);
+        b_prop_u32(&b, "interrupts", (uint32_t)slot);
+        b_prop_reg64(&b, UINT64_C(0x10000000) + (uint64_t)slot * 0x1000U, 0x1000U);
+        b_prop_str(&b, "compatible", "virtio,mmio");
+        b_end(&b);
+    }
+
+    b_begin(&b, "plic@c000000");
+    b_prop_u32(&b, "riscv,ndev", 95);
+    b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x600000));
+    b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 16);
+    b_prop_raw(&b, "compatible", plic_compat, sizeof(plic_compat));
+    b_prop_u32(&b, "#address-cells", 0);
+    b_prop_u32(&b, "#interrupt-cells", 1);
+    b_end(&b);
+
+    b_end(&b); /* soc */
+    b_end(&b); /* / */
+
+    sz = b_finish(&b, blob, sizeof(blob));
+    EXPECT_TRUE(sz > 0);
+    EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_TRUE(plat.has_uart && plat.has_plic && plat.rtc.present);
+    EXPECT_TRUE(strcmp(plat.model, "riscv-virtio,qemu") == 0);
+    EXPECT_TRUE(plat.timebase_hz == 10000000U);
+    EXPECT_TRUE(plat.uart.kind == MICROS_UART_KIND_NS16550A);
+    EXPECT_TRUE(plat.uart.base == UINT64_C(0x10000000));
+    EXPECT_TRUE(plat.uart.irq_source == 10U);
+    EXPECT_TRUE(plat.virtio_slot_count == 8U);
+    for (size_t i = 0; i < 8U; ++i) {
+        EXPECT_TRUE(plat.virtio_slots[i].base == UINT64_C(0x10001000) + i * 0x1000U);
+        EXPECT_TRUE(plat.virtio_slots[i].irq_source == (uint32_t)(i + 1U));
+    }
+    EXPECT_TRUE(plat.plic.hart_s_contexts[0] == 1);
+    EXPECT_TRUE(plat.plic.hart_s_contexts[1] == 3);
+    EXPECT_TRUE(plat.plic.hart_s_contexts[2] == 5);
+    EXPECT_TRUE(plat.plic.hart_s_contexts[3] == 7);
+
+    /* Apply for boot hart 2 -> context 5! */
+    EXPECT_TRUE(micros_platform_info_apply_fdt(&plat, 2U));
+    info = micros_platform_info();
+    EXPECT_TRUE(info->from_fdt);
+    EXPECT_TRUE(info->plic.supervisor_context == 5U);
+    EXPECT_TRUE(info->plic.enable_word_base == UINT64_C(0x0c002280));
+    EXPECT_TRUE(info->plic.enable_page_base == UINT64_C(0x0c002000));
+    EXPECT_TRUE(info->plic.context_page_base == UINT64_C(0x0c205000));
+    EXPECT_TRUE(info->plic.source_count == 95U);
+    EXPECT_TRUE(info->plic.target_hart_id == 2U);
+    EXPECT_TRUE(info->virtio_irq_mask == UINT32_C(0x000001fe));
+    EXPECT_TRUE(info->sv39_cpu_count == 4U);
+
+    micros_platform_info_reset_defaults();
+    return true;
+}
+
+bool test_platform_parses_sifive_u_topology(void)
+{
+    static _Alignas(8) uint8_t blob[TEST_BLOB_CAPACITY];
+    struct dtb_builder b;
+    struct micros_fdt_memory_map mmap;
+    struct micros_fdt_platform_info plat;
+    const struct micros_platform_info *info;
+    size_t sz;
+    /* E51 cpu@0 has M-ext only (ctx 0); U54 cpu@1..3 have M+S (S at ctx 2, 4, 6). */
+    static const uint32_t plic_irq_ext[14] = {
+        6, 11,
+        5, 11, 5, 9,
+        4, 11, 4, 9,
+        3, 11, 3, 9,
+    };
+    static const char plic_compat[] = "sifive,plic-1.0.0\0riscv,plic0";
+
+    b_init(&b);
+    b_begin(&b, "");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_str(&b, "model", "SiFive HiFive Unleashed A00");
+    b_prop_str(&b, "compatible", "sifive,hifive-unleashed-a00");
+
+    /* Place /chosen and /aliases with alias:baud syntax. */
+    b_begin(&b, "chosen");
+    b_prop_str(&b, "stdout-path", "serial0:115200n8");
+    b_end(&b);
+
+    b_begin(&b, "aliases");
+    b_prop_str(&b, "serial0", "/soc/serial@10010000");
+    b_end(&b);
+
+    b_begin(&b, "cpus");
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "#size-cells", 0);
+    b_prop_u32(&b, "timebase-frequency", 1000000U);
+    add_cpu(&b, "cpu@0", 0, NULL, 6);
+    add_cpu(&b, "cpu@1", 1, "riscv,sv48", 5);
+    add_cpu(&b, "cpu@2", 2, "riscv,sv48", 4);
+    add_cpu(&b, "cpu@3", 3, "riscv,sv48", 3);
+    b_end(&b);
+
+    b_begin(&b, "memory@80000000");
+    b_prop_str(&b, "device_type", "memory");
+    b_prop_reg64(&b, UINT64_C(0x80000000), UINT64_C(0x8000000));
+    b_end(&b);
+
+    b_begin(&b, "soc");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_str(&b, "compatible", "simple-bus");
+    b_prop_raw(&b, "ranges", NULL, 0);
+
+    /* Put serial@10011000 FIRST to prove stdout-path alias selects serial@10010000! */
+    b_begin(&b, "serial@10011000");
+    b_prop_u32(&b, "interrupts", 5);
+    b_prop_reg64(&b, UINT64_C(0x10011000), UINT64_C(0x1000));
+    b_prop_str(&b, "compatible", "sifive,uart0");
+    b_end(&b);
+
+    b_begin(&b, "serial@10010000");
+    b_prop_u32(&b, "interrupts", 4);
+    b_prop_reg64(&b, UINT64_C(0x10010000), UINT64_C(0x1000));
+    b_prop_str(&b, "compatible", "sifive,uart0");
+    b_end(&b);
+
+    b_begin(&b, "interrupt-controller@c000000");
+    b_prop_u32(&b, "riscv,ndev", 53);
+    b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x4000000));
+    b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 14);
+    b_prop_raw(&b, "compatible", plic_compat, sizeof(plic_compat));
+    b_prop_u32(&b, "#interrupt-cells", 1);
+    b_end(&b);
+
+    b_end(&b); /* soc */
+    b_end(&b); /* / */
+
+    sz = b_finish(&b, blob, sizeof(blob));
+    EXPECT_TRUE(sz > 0);
+    EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_TRUE(plat.has_uart && plat.has_plic);
+    EXPECT_TRUE(plat.uart.kind == MICROS_UART_KIND_SIFIVE);
+    EXPECT_TRUE(plat.uart.base == UINT64_C(0x10010000));
+    EXPECT_TRUE(plat.uart.irq_source == 4U);
+    EXPECT_TRUE(plat.uart.reg_io_width == 4U);
+    EXPECT_TRUE(plat.virtio_slot_count == 0U);
+    EXPECT_TRUE(plat.plic.hart_s_contexts[0] == -1);
+    EXPECT_TRUE(plat.plic.hart_s_contexts[1] == 2);
+    EXPECT_TRUE(plat.plic.hart_s_contexts[2] == 4);
+    EXPECT_TRUE(plat.plic.hart_s_contexts[3] == 6);
+
+    /* Booting on E51 hart 0 (no S-mode context) must be rejected explicitly. */
+    EXPECT_TRUE(!micros_platform_info_apply_fdt(&plat, 0U));
+
+    /* Booting on U54 hart 1 succeeds with context 2, 1 MHz timebase, and 3 Sv39 harts. */
+    EXPECT_TRUE(micros_platform_info_apply_fdt(&plat, 1U));
+    info = micros_platform_info();
+    EXPECT_TRUE(info->uart.page_base == UINT64_C(0x10010000));
+    EXPECT_TRUE(info->uart.irq_source == 4U);
+    EXPECT_TRUE(info->uart.kind == MICROS_UART_KIND_SIFIVE);
+    EXPECT_TRUE(info->plic.supervisor_context == 2U);
+    EXPECT_TRUE(info->plic.enable_word_base == UINT64_C(0x0c002100));
+    EXPECT_TRUE(info->plic.context_page_base == UINT64_C(0x0c202000));
+    EXPECT_TRUE(info->plic.source_count == 53U);
+    EXPECT_TRUE(info->plic.target_hart_id == 1U);
+    EXPECT_TRUE(info->virtio_slot_count == 0U);
+    EXPECT_TRUE(info->virtio_irq_mask == 0U);
+    EXPECT_TRUE(info->sv39_cpu_count == 3U);
+    EXPECT_TRUE(info->sv39_hart_ids[0] == 1U);
+    EXPECT_TRUE(info->sv39_hart_ids[1] == 2U);
+    EXPECT_TRUE(info->sv39_hart_ids[2] == 3U);
+    EXPECT_TRUE(micros_platform_ticks_to_ns(1000U) == UINT64_C(1000000));
+    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(1001U) == 2U);
+    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(1000U) == 1U);
+
+    micros_platform_info_reset_defaults();
+    return true;
+}
+
+bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
+{
+    static _Alignas(8) uint8_t blob[TEST_BLOB_CAPACITY];
+    struct dtb_builder b;
+    struct micros_fdt_memory_map mmap;
+    struct micros_fdt_platform_info plat;
+    struct micros_platform_console_config cfg;
+    uint64_t w1 = 0;
+    uint64_t w2 = 0;
+    size_t sz;
+    static const uint32_t plic_irq_ext[4] = {10, 11, 10, 9};
+
+    b_init(&b);
+    b_begin(&b, "");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_str(&b, "model", "StarFive VisionFive 2");
+
+    b_begin(&b, "memory@40000000");
+    b_prop_str(&b, "device_type", "memory");
+    b_prop_reg64(&b, UINT64_C(0x40000000), UINT64_C(0x40000000));
+    b_end(&b);
+
+    b_begin(&b, "cpus");
+    b_prop_u32(&b, "#address-cells", 1);
+    b_prop_u32(&b, "timebase-frequency", 4000000U);
+    add_cpu(&b, "cpu@1", 1, "riscv,sv39", 10);
+    b_end(&b);
+
+    b_begin(&b, "soc");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_raw(&b, "ranges", NULL, 0);
+
+    /* Disabled parent bus must propagate disabled status to child devices. */
+    b_begin(&b, "disabled-bus");
+    b_prop_str(&b, "status", "disabled");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_raw(&b, "ranges", NULL, 0);
+    b_begin(&b, "serial@12340000");
+    b_prop_str(&b, "compatible", "ns16550a");
+    b_prop_reg64(&b, UINT64_C(0x12340000), UINT64_C(0x100));
+    b_prop_u32(&b, "interrupts", 15);
+    b_end(&b);
+    b_end(&b);
+
+    /* Real JH7110 64 KiB UART reg aperture with reg-shift=2, reg-io-width=4, IRQ 32. */
+    b_begin(&b, "serial@10000000");
+    b_prop_str(&b, "compatible", "snps,dw-apb-uart");
+    b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x10000));
+    b_prop_u32(&b, "interrupts", 32);
+    b_prop_u32(&b, "reg-shift", 2);
+    b_prop_u32(&b, "reg-io-width", 4);
+    b_end(&b);
+
+    b_begin(&b, "plic@c000000");
+    b_prop_str(&b, "compatible", "sifive,plic-1.0.0");
+    b_prop_reg64(&b, UINT64_C(0x0c000000), UINT64_C(0x4000000));
+    b_prop_u32(&b, "riscv,ndev", 136);
+    b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 4);
+    b_end(&b);
+
+    b_end(&b); /* soc */
+
+    /* Place /chosen and >12 /aliases AFTER /soc to prove order independence & alias capacity. */
+    b_begin(&b, "chosen");
+    b_prop_str(&b, "stdout-path", "serial0:115200n8");
+    b_end(&b);
+
+    b_begin(&b, "aliases");
+    for (int i = 0; i < 12; ++i) {
+        char an[16];
+
+        snprintf(an, sizeof(an), "i2c%d", i);
+        b_prop_str(&b, an, "/soc/i2c@0");
+    }
+    b_prop_str(&b, "serial0", "/soc/serial@10000000");
+    b_end(&b);
+
+    b_end(&b);
+
+    sz = b_finish(&b, blob, sizeof(blob));
+    EXPECT_TRUE(sz > 0);
+    EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_TRUE(micros_platform_info_apply_fdt(&plat, 1U));
+    EXPECT_TRUE(micros_platform_uart_kind() == MICROS_UART_KIND_DW_APB);
+    EXPECT_TRUE(micros_platform_uart_reg_shift() == 2U);
+    EXPECT_TRUE(micros_platform_uart_reg_io_width() == 4U);
+    EXPECT_TRUE(micros_platform_uart_irq_source() == 32U);
+    EXPECT_TRUE(micros_platform_plic_source_count() == 127U);
+    EXPECT_TRUE(micros_platform_ticks_to_ns(4U) == 1000U);
+    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(251U) == 2U);
+    EXPECT_TRUE(micros_platform_ticks_to_ns(UINT64_MAX) == UINT64_MAX);
+    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(UINT64_MAX) == (UINT64_MAX / 250U) + 1U);
+
+    /* Pack/unpack console descriptor round-trip and negative validation. */
+    micros_platform_pack_console_config(&micros_platform_info()->uart, &w1, &w2);
+    EXPECT_TRUE(micros_platform_unpack_console_config(w1, w2, &cfg));
+    EXPECT_TRUE(cfg.physical_base == UINT64_C(0x10000000));
+    EXPECT_TRUE(cfg.mapped_length == 4096U);
+    EXPECT_TRUE(cfg.irq_source == 32U);
+    EXPECT_TRUE(cfg.uart_kind == MICROS_UART_KIND_DW_APB);
+    EXPECT_TRUE(cfg.reg_shift == 2U);
+    EXPECT_TRUE(cfg.reg_io_width == 4U);
+    EXPECT_TRUE(cfg.page_offset == 0U);
+
+    /* Zeroed legacy words unpack to v0.1 defaults. */
+    EXPECT_TRUE(micros_platform_unpack_console_config(0U, 0U, &cfg));
+    EXPECT_TRUE(cfg.physical_base == UINT64_C(0x10000000));
+    EXPECT_TRUE(cfg.irq_source == 10U);
+    EXPECT_TRUE(cfg.uart_kind == MICROS_UART_KIND_NS16550A);
+
+    /* Negative console config unpack checks: unaligned base, bogus kind, out-of-page offset. */
+    EXPECT_TRUE(!micros_platform_unpack_console_config(w1 + 1U, w2, &cfg));
+    EXPECT_TRUE(!micros_platform_unpack_console_config(w1, w2 | (UINT64_C(0x7f) << 16), &cfg));
+    {
+        uint64_t bad_w1 = 0;
+        uint64_t bad_w2 = 0;
+
+        micros_console_config_pack(
+            UINT64_C(0x10000000), 4096U, 32U, MICROS_UART_KIND_DW_APB, 2U, 4U, 0xff0U,
+            &bad_w1, &bad_w2
+        );
+        EXPECT_TRUE(!micros_platform_unpack_console_config(bad_w1, bad_w2, &cfg));
+    }
+
+    /* Negative apply_fdt checks: cpu_count OOB, zero page_base, UART overrun, MMIO overlap, ndev. */
+    {
+        struct micros_fdt_platform_info bad = plat;
+
+        bad.cpu_count = MICROS_FDT_MAX_CPUS + 1U;
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.uart.base = 0x100U; /* page_base == 0 */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.uart.base = UINT64_C(0x10000ff8);
+        bad.uart.size = 0x100U;
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.uart.base = UINT64_C(0x0c000000); /* overlaps PLIC */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.virtio_slot_count = 2U;
+        bad.virtio_slots[0] = (struct micros_fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 1U, 0U};
+        bad.virtio_slots[1] = (struct micros_fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 2U, 0U};
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.plic.ndev = 31U; /* < uart.irq_source (32) */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.timebase_hz = 100U; /* below 1 kHz */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+    }
+
+    micros_platform_info_reset_defaults();
+    return true;
+}

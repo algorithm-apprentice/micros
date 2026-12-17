@@ -132,6 +132,10 @@ static _Noreturn void panic_report_claimed(
         SBI_RESET_TYPE_SHUTDOWN,
         SBI_RESET_REASON_SYSTEM_FAILURE
     );
+    (void)sbi_system_reset(
+        SBI_RESET_TYPE_COLD_REBOOT,
+        SBI_RESET_REASON_SYSTEM_FAILURE
+    );
 
     uart_write("MICROS_TEST_FAILURE sbi-system-reset-returned\n");
     uart_flush();

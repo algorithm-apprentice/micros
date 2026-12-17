@@ -110,6 +110,14 @@ bool micros_virtio_net_probe_and_init(
     size_t slot_count
 );
 
+bool micros_virtio_net_probe_and_init_slots(
+    struct micros_virtio_net_device *device,
+    struct micros_virtio_net_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    const struct micros_fdt_virtio_slot *slots,
+    size_t slot_count
+);
+
 bool micros_virtio_net_transmit(
     struct micros_virtio_net_device *device,
     const struct micros_virtio_mmio_ops *ops,

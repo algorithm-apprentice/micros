@@ -138,6 +138,15 @@ class SmpSmokeTest(unittest.TestCase):
             smp=4,
         )
         self.assertEqual(cmd_smp4[cmd_smp4.index("-smp") + 1], "4")
+        cmd_sifive = run_qemu_smoke.build_qemu_command(
+            qemu="qemu-system-riscv64",
+            kernel="/tmp/micros.elf",
+            smp=2,
+            machine="sifive_u",
+        )
+        self.assertEqual(cmd_sifive[cmd_sifive.index("-machine") + 1], "sifive_u")
+        self.assertNotIn("-cpu", cmd_sifive)
+        self.assertEqual(cmd_sifive[cmd_sifive.index("-smp") + 1], "2")
 
     def test_objects_ready_allows_nonzero_boot_hart_for_smp(self):
         output = (

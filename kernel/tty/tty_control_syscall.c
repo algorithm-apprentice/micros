@@ -247,7 +247,7 @@ static enum micros_syscall_return handle_complete(
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
     }
     error = micros_tty_handoff_runtime_prepare_complete(
-        MICROS_TTY_UART_IRQ_SOURCE,
+        micros_platform_uart_irq_source(),
         &handoff
     );
     if (error == MICROS_TTY_HANDOFF_ERROR_STATE) {
@@ -269,7 +269,7 @@ static enum micros_syscall_return handle_complete(
     if (
         !riscv_external_interrupt_is_enabled()
         || !micros_plic_validate(MICROS_PLIC_ENABLED)
-        || !micros_plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
+        || !micros_plic_complete(micros_platform_uart_irq_source())
     ) {
         fail_tty_control(
             hart,
@@ -399,7 +399,8 @@ micros_tty_control_handle_captured_user_ecall(
         );
     }
     if (request.command == MICROS_TTY_CONTROL_CLOCK_READ) {
-        frame->a0 = riscv_read_time();
+        /* Normalize hardware timebase to 10 MHz ticks (100 ns) for TTY VTIME timing. */
+        frame->a0 = micros_platform_ticks_to_ns(riscv_read_time()) / UINT64_C(100);
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
     return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);

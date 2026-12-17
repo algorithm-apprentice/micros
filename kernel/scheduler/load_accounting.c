@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "micros/platform_info.h"
 #include "micros/pm.h"
 
 static struct micros_load_accounting_state load_runtime_state;
@@ -17,9 +18,7 @@ static void load_zero_bytes(void *storage, size_t size)
 
 static uint64_t load_ticks_to_ns(uint64_t ticks)
 {
-    return ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
-        ? UINT64_MAX
-        : ticks * MICROS_CLOCK_NS_PER_TICK;
+    return micros_platform_ticks_to_ns(ticks);
 }
 
 /* Q32.32 integer alpha = round((1 - exp(-0.1 / T)) * 2^32) for 100 ms cadence.
@@ -66,8 +65,9 @@ void micros_load_accounting_initialize(
     state->initialized = true;
     state->boot_counter = boot_counter;
     state->last_sample_counter = boot_counter;
-    state->sample_interval_ticks =
-        sample_interval_ticks == 0 ? MICROS_LOAD_SAMPLE_INTERVAL_TICKS : sample_interval_ticks;
+    state->sample_interval_ticks = sample_interval_ticks == 0
+        ? micros_platform_ns_to_ticks_ceil(UINT64_C(100000000))
+        : sample_interval_ticks;
 }
 
 uint32_t micros_load_accounting_count_runnable(

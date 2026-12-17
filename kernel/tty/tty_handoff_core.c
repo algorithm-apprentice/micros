@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "lib/runtime/memory.h"
+#include "micros/platform_info.h"
 #include "micros/sv39.h"
 
 #define MICROS_TTY_HANDOFF_INITIALIZATION_MAGIC \
@@ -123,7 +124,7 @@ enum micros_tty_handoff_error micros_tty_handoff_validate(
                 state->route_phase == MICROS_TTY_ROUTE_IDLE
                     ? state->claimed_source != 0
                     : state->claimed_source
-                        != MICROS_TTY_UART_IRQ_SOURCE
+                        != micros_platform_uart_irq_source()
             )
         ) {
             return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
@@ -271,7 +272,7 @@ enum micros_tty_handoff_error micros_tty_handoff_claim(
     if (error != MICROS_TTY_HANDOFF_OK) {
         return error;
     }
-    if (source != MICROS_TTY_UART_IRQ_SOURCE) {
+    if (source != micros_platform_uart_irq_source()) {
         return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
     }
     if (
@@ -307,7 +308,7 @@ enum micros_tty_handoff_error micros_tty_handoff_complete(
         return MICROS_TTY_HANDOFF_ERROR_STATE;
     }
     if (
-        source != MICROS_TTY_UART_IRQ_SOURCE
+        source != micros_platform_uart_irq_source()
         || source != state->claimed_source
     ) {
         return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
@@ -460,7 +461,7 @@ enum micros_tty_handoff_error micros_tty_device_leaf_classify(
         && authority->root_physical_address
             == root_physical_address
     );
-    if (physical_address == MICROS_TTY_UART_PHYSICAL_BASE) {
+    if (physical_address == micros_platform_uart_physical_base()) {
         candidate = (
             exact_owner
             && virtual_address == MICROS_TTY_UART_VIRTUAL_BASE

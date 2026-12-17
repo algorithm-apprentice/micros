@@ -1561,6 +1561,7 @@ set(
     tests/host/fdt_test_fixture.c
     tests/host/fdt_header_test.c
     tests/host/fdt_memory_test.c
+    tests/host/fdt_platform_test.c
 )
 
 set(
@@ -1576,6 +1577,7 @@ set(
     kernel/scheduler/scheduler_core_accounting.c
     kernel/scheduler/load_accounting.c
     kernel/perf/perf_core.c
+    kernel/platform/platform_info.c
 )
 
 set(
@@ -1722,6 +1724,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         fdt_test
         kernel/platform/fdt.c
+        kernel/platform/platform_info.c
         ${MICROS_FDT_HOST_TEST_SOURCES}
     )
     add_executable(
@@ -1817,6 +1820,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         bootstrap_test
         lib/runtime/memory.c
+        kernel/platform/platform_info.c
         ${MICROS_BOOTSTRAP_MANIFEST_SOURCES}
         ${MICROS_BOOTSTRAP_MANIFEST_HOST_TEST_SOURCES}
     )
@@ -1836,6 +1840,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         vm_bootstrap_test
         lib/runtime/memory.c
+        kernel/platform/platform_info.c
         kernel/vm/vm_snapshot_transport.c
         kernel/vm/vm_snapshot_emit.c
         kernel/memory/frame_allocator.c
@@ -2109,6 +2114,7 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/runtime/memory.c
         kernel/boot/bootstrap_manifest_common.c
         kernel/boot/bootstrap_transitions.c
+        kernel/platform/platform_info.c
         kernel/platform/plic_core.c
         kernel/tty/tty_control_core.c
         kernel/tty/tty_control_syscall_core.c
@@ -2128,6 +2134,7 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/tty/tty_core.c
         lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
+        servers/tty/tty_uart_bus.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         tests/host/tty_service_test.c
         tests/host/tty_output_drain_test.c
@@ -2159,6 +2166,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         vm_handoff_syscall_test
         lib/runtime/memory.c
+        kernel/platform/platform_info.c
         lib/vm/vm_keys.c
         lib/vm/vm_load_token.c
         kernel/memory/frame_allocator.c
@@ -2172,6 +2180,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_interrupt_test
         lib/runtime/memory.c
+        kernel/platform/platform_info.c
         kernel/tty/tty_handoff_core.c
         kernel/tty/tty_interrupt.c
         tests/host/tty_interrupt_test.c
@@ -2179,6 +2188,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_control_syscall_test
         lib/runtime/memory.c
+        kernel/platform/platform_info.c
         kernel/tty/tty_control_core.c
         kernel/tty/tty_control_syscall.c
         kernel/tty/tty_handoff_core.c
@@ -3378,6 +3388,7 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/qemu/diagnostic_history_tty.c
         kernel/diagnostic/diagnostic_history_core.c
         kernel/diagnostic/diagnostic_control_core.c
+        kernel/platform/platform_info.c
         kernel/tty/tty_control_core.c
         servers/tty/tty_diagnostic.c
         servers/tty/tty_control.c
@@ -4009,6 +4020,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_perf_test
         lib/runtime/memory.c
         kernel/perf/perf_core.c
+        kernel/platform/platform_info.c
         ${MICROS_VFS_PORTABLE_SOURCES}
         ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_VFS_TEST_FIXTURE_SOURCES}
@@ -5979,6 +5991,7 @@ if(
             servers/tty/tty_service.c
             ${MICROS_TTY_SERVICE_CORE_SOURCES}
             servers/tty/tty_uart.c
+            servers/tty/tty_uart_bus.c
         )
         if(
             MICROS_BUILD_TTY_SERVICE_TEST OR MICROS_BUILD_RAMFS_SERVICE_TEST
@@ -10338,6 +10351,65 @@ elseif(MICROS_BUILD_SHELL_TEST)
             "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
             --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_TRAP_READY"
+            --marker
+            "MICROS_SHELL_TEST_PASS init=production shell=foreground commands=echo,cat,ls,ps resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex
+            "6563686f2068656c6c6f206d6963726f730d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex
+            "636174202f6574632f6d6f74640d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "6c73202f62696e0d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "70730d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ echo hello micros"
+            --exact-transcript-line "hello micros"
+            --exact-transcript-line "micros$$ cat /etc/motd"
+            --exact-transcript-line "micros ramfs"
+            --exact-transcript-line "micros$$ ls /bin"
+            --exact-transcript-line "cat"
+            --exact-transcript-line "echo"
+            --exact-transcript-line "ls"
+            --exact-transcript-line "ps"
+            --exact-transcript-line "sh"
+            --exact-transcript-line "micros$$ ps"
+            --exact-transcript-line "PID PPID STATE COMMAND"
+            --exact-transcript-line "1 0 RUN init"
+            --exact-transcript-line "2 1 RUN sh"
+            --exact-transcript-line "6 2 RUN ps"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line
+            "MICROS_SHELL_TEST_PASS init=production shell=foreground commands=echo,cat,ls,ps resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+    add_custom_target(
+        test-qemu-shell-sifive-u
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --machine "sifive_u"
+            --smp 2
             --kernel "$<TARGET_FILE:micros>"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
             --marker "MICROS_FDT_READY"
