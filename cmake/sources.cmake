@@ -269,6 +269,8 @@ set(
     lib/p9/p9_wire.c
     servers/vfs/vfs_9p.c
     servers/vfs/vfs_namespace.c
+    servers/vfs/vfs_namespace_walk.c
+    servers/vfs/vfs_namespace_mutate.c
     servers/vfs/vfs_io.c
     servers/vfs/vfs_descriptor.c
     servers/vfs/vfs_flock.c
@@ -279,6 +281,9 @@ set(
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_virtual.c
+    servers/vfs/vfs_proc_net.c
+    servers/vfs/vfs_proc_sys.c
+    servers/vfs/vfs_dev_csprng.c
     servers/vfs/vfs_net_ctl.c
     servers/vfs/vfs_perf_ctl.c
     servers/vfs/vfs_tty_ioctl.c
