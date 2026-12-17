@@ -1,4 +1,5 @@
 Upstream project: zlib 1.3.1 (https://github.com/madler/zlib/releases/tag/v1.3.1)
+Git submodule: third_party/zlib (pinned to commit 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf, tag v1.3.1)
 License: zlib License (see LICENSE)
 Release tarball: zlib-1.3.1.tar.gz
 Tarball SHA-256: 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23

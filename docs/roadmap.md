@@ -565,7 +565,7 @@ Status: **Complete** ([ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initiali
   slab-allocated AST/token arenas (`c17_core.h`, `c17_lex_parse.c`), and VFS
   `4 KiB` `PT_INTERP` header-prefix probing (`servers/vfs/vfs_spawn.c`) for
   dynamic PIE executables larger than `512 KiB`; vendored unmodified upstream
-  `zlib 1.3.1` (`third_party/zlib/`) and expanded full-OS `mfs-root.seed.img`
+  `zlib 1.3.1` (`third_party/zlib` Git submodule) and expanded full-OS `mfs-root.seed.img`
   to `16 MiB` with `/usr/src/c17` and `/usr/src/zlib`, proving a bit-for-bit
   identical Stage-1 -> Stage-2 == Stage-3 `/bin/c17` fixed point and building
   and passing unmodified upstream `zlib 1.3.1` (`libz.a` + `example.c`)

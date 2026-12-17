@@ -359,7 +359,7 @@ def _index_entries(tracked, root):
         fields = metadata.split()
         if (
             not separator or len(fields) != 3 or fields[2] != b"0"
-            or fields[0] not in (b"100644", b"100755", b"120000")
+            or fields[0] not in (b"100644", b"100755", b"120000", b"160000")
         ):
             raise UnsupportedContext("unmerged or unsupported index entry")
         relative = os.fsdecode(filename)
@@ -381,12 +381,22 @@ def _index_entries(tracked, root):
         if fields[0] == b"120000":
             if not stat.S_ISLNK(mode) or resolved not in regular:
                 raise UnsupportedContext("source link target is not a reviewed regular input")
+        elif fields[0] == b"160000":
+            if not stat.S_ISDIR(mode):
+                raise UnsupportedContext("tracked submodule kind differs from the index")
         elif not stat.S_ISREG(mode):
             raise UnsupportedContext("tracked source kind differs from the index")
     return entries
 
 
 def _matches_index(path, fields, mode):
+    if fields[0] == b"160000":
+        if not stat.S_ISDIR(mode) or not (path / ".git").exists():
+            return False
+        head = _run(("git", "rev-parse", "--verify", "HEAD"), cwd=path).strip()
+        if head != fields[1]:
+            return False
+        return not _run(("git", "status", "--porcelain", "-z"), cwd=path)
     linked = fields[0] == b"120000"
     data = os.fsencode(os.readlink(path)) if linked else path.read_bytes()
     algorithm = {40: "sha1", 64: "sha256"}.get(len(fields[1]))
