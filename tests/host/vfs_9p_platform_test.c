@@ -53,6 +53,11 @@ struct mock_p9_server {
     uint64_t next_qid;
     uint32_t active_fids;
     uint32_t fsync_calls;
+    uint32_t max_read_chunk;
+    uint32_t fail_lopen_ecode;
+    uint32_t fail_setattr_ecode;
+    bool bogus_statfs;
+    uint32_t lcreate_calls;
     struct mock_p9_inode inodes[MOCK_P9_MAX_NODES];
     struct mock_p9_fid fids[MOCK_P9_MAX_FIDS];
 };
@@ -307,6 +312,10 @@ static bool mock_p9_transact(
             *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EBADF);
             return true;
         }
+        if (srv->fail_lopen_ecode != 0U) {
+            *rx_len_out = emit_rlerror(rx, tag, srv->fail_lopen_ecode);
+            return true;
+        }
         f->opened = true;
         put_u32(rx, 24U);
         rx[4] = MICROS_P9_RLOPEN;
@@ -317,6 +326,7 @@ static bool mock_p9_transact(
         return true;
     }
     case MICROS_P9_TLCREATE: {
+        ++srv->lcreate_calls;
         uint32_t fid = get_u32(tx + 7);
         uint16_t nlen = get_u16(tx + 11);
         const uint8_t *name = tx + 13;
@@ -434,6 +444,9 @@ static bool mock_p9_transact(
         const struct mock_p9_inode *in = &srv->inodes[f->inode];
         uint32_t avail = off < in->size ? (uint32_t)(in->size - off) : 0U;
         uint32_t take = avail < cnt ? avail : cnt;
+        if (srv->max_read_chunk != 0U && take > srv->max_read_chunk) {
+            take = srv->max_read_chunk;
+        }
         put_u32(rx, 11U + take);
         rx[4] = MICROS_P9_RREAD;
         put_u16(rx + 5, tag);
@@ -513,6 +526,10 @@ static bool mock_p9_transact(
             *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
             return true;
         }
+        if (srv->fail_setattr_ecode != 0U) {
+            *rx_len_out = emit_rlerror(rx, tag, srv->fail_setattr_ecode);
+            return true;
+        }
         struct mock_p9_inode *in = &srv->inodes[f->inode];
         if ((valid & MICROS_P9_SETATTR_MODE) != 0U) {
             in->mode = (in->mode & 0170000U) | (mode & 07777U);
@@ -585,10 +602,10 @@ static bool mock_p9_transact(
         put_u32(rx + 7, 0x01021997U);
         put_u32(rx + 11, 4096U);
         put_u64(rx + 15, 8192U);
-        put_u64(rx + 23, 4096U);
-        put_u64(rx + 31, 4096U);
+        put_u64(rx + 23, srv->bogus_statfs ? 99999U : 4096U);
+        put_u64(rx + 31, srv->bogus_statfs ? 99999U : 4096U);
         put_u64(rx + 39, 1024U);
-        put_u64(rx + 47, 900U);
+        put_u64(rx + 47, srv->bogus_statfs ? 5000U : 900U);
         put_u64(rx + 55, 0x99U);
         put_u32(rx + 63, 255U);
         *rx_len_out = 67U;
@@ -866,9 +883,10 @@ static bool test_proc_platform_and_hw_urandom(void)
     CHECK(h.hw_rng_calls >= 1U);
     CHECK(h.snap.rng_bytes_generated >= 32U);
 
-    /* Read /proc/platform -> verify model, uart, plic, rng, 9p tag */
+    /* Read /proc/platform -> verify state stays valid while FD is open + fields */
     CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/proc/platform", MICROS_VFS_OPEN_READ, 0U, &act));
     CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
     memset(text, 0, sizeof(text));
     CHECK(read_all(&h, act.descriptor, (uint8_t *)text, sizeof(text) - 1U, &n));
     CHECK(close_fd(&h, act.descriptor));
@@ -878,13 +896,16 @@ static bool test_proc_platform_and_hw_urandom(void)
     CHECK(strstr(text, "tag=hostshare") != NULL);
     CHECK(strstr(text, "timebase_hz\t: 10000000") != NULL);
 
-    /* Fallback without hardware RNG (sifive_u case) still serves /dev/urandom cleanly */
+    /* Fallback without hardware RNG (sifive_u case): serves /dev/urandom cleanly
+     * with at most 1 initial probe syscall across multi-chunk reads (no syscall storm). */
     CHECK(init_h(&h, false));
     CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/dev/urandom", MICROS_VFS_OPEN_READ, 0U, &act));
     CHECK(act.result == MICROS_VFS_RESULT_OK);
-    CHECK(read_all(&h, act.descriptor, r1, sizeof(r1), &rn) && rn == 32U);
+    uint8_t big_rand[1024];
+    CHECK(read_all(&h, act.descriptor, big_rand, sizeof(big_rand), &rn) && rn == sizeof(big_rand));
     CHECK(close_fd(&h, act.descriptor));
     CHECK(!h.vfs.state.csprng_hw_seeded);
+    CHECK(h.hw_rng_calls == 1U);
     return true;
 }
 
@@ -1068,12 +1089,193 @@ static bool test_9p_mount_lifecycle(void)
     return true;
 }
 
+static bool test_9p_review_regressions(void)
+{
+    static struct harness h;
+    struct micros_vfs_result_action act;
+
+    CHECK(init_h(&h, true));
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U, &act));
+    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(mount_9p(&h, "hostshare", "/mnt", 0U, NULL));
+
+    /* (a) mkfifo on 9P returns NOT_SUPPORTED cleanly (no VFS invariant error) */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKFIFO, "/mnt/fifo1", 0U, 0644U, &act));
+    CHECK(act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+
+    /* (b) Host char device node lookup returns NOT_SUPPORTED cleanly */
+    int cidx = mock_alloc_inode(&h.p9);
+    CHECK(cidx > 0);
+    h.p9.inodes[cidx].qid_type = MICROS_P9_QTFILE;
+    h.p9.inodes[cidx].mode = 0020666U; /* S_IFCHR */
+    h.p9.inodes[cidx].nlink = 1U;
+    h.p9.inodes[cidx].parent = 0;
+    strcpy(h.p9.inodes[cidx].name, "chrdev");
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mnt/chrdev", 0U, 0U, &act));
+    CHECK(act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+
+    /* (c) Oversized (>255 B) host symlink returns RANGE cleanly; FIFO with st_size!=0 zeroes size */
+    int sidx = mock_alloc_inode(&h.p9);
+    CHECK(sidx > 0);
+    h.p9.inodes[sidx].qid_type = MICROS_P9_QTSYMLINK;
+    h.p9.inodes[sidx].mode = 0120777U;
+    h.p9.inodes[sidx].nlink = 1U;
+    h.p9.inodes[sidx].parent = 0;
+    h.p9.inodes[sidx].size = 300U;
+    strcpy(h.p9.inodes[sidx].name, "bigsym");
+    {
+        struct micros_vfs_request lsreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_STAT);
+        const char *sp = "/mnt/bigsym";
+        micros_grant_t lsg = vfs_test_fixture_add_application_grant(
+            &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
+            (const uint8_t *)sp, strlen(sp) + 1U
+        );
+        CHECK(lsg != MICROS_GRANT_NONE);
+        lsreq.grant = lsg;
+        lsreq.path_length = (uint32_t)(strlen(sp) + 1U);
+        lsreq.flags = MICROS_VFS_STAT_NOFOLLOW;
+        CHECK(vfs_call(&h, &lsreq, &act));
+        CHECK(act.result == MICROS_VFS_RESULT_RANGE);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, lsg));
+    }
+
+    int fidx = mock_alloc_inode(&h.p9);
+    CHECK(fidx > 0);
+    h.p9.inodes[fidx].qid_type = MICROS_P9_QTFILE;
+    h.p9.inodes[fidx].mode = 0010644U; /* S_IFIFO */
+    h.p9.inodes[fidx].nlink = 1U;
+    h.p9.inodes[fidx].parent = 0;
+    h.p9.inodes[fidx].size = 123U;
+    strcpy(h.p9.inodes[fidx].name, "hostfifo");
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mnt/hostfifo", 0U, 0U, &act));
+    CHECK(act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 0U);
+
+    /* (d) Rstatfs with bfree > blocks & ffree > files is clamped cleanly */
+    h.p9.bogus_statfs = true;
+    {
+        struct micros_vfs_statvfs sv;
+        struct micros_vfs_request sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_STATVFS);
+        const char *mp = "/mnt";
+        uint8_t sbuf[sizeof(sv) + 16] = {0};
+        memcpy(sbuf, mp, 5U);
+        micros_grant_t sg = vfs_test_fixture_add_application_grant(
+            &h.vfs.fixture, h.vfs.application_endpoint,
+            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sbuf)
+        );
+        CHECK(sg != MICROS_GRANT_NONE);
+        sreq.grant = sg;
+        sreq.path_length = 5U;
+        sreq.count = sizeof(sv);
+        CHECK(vfs_call(&h, &sreq, &act));
+        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, sg));
+    }
+    h.p9.bogus_statfs = false;
+
+    /* (e) Host EACCES on Tlopen (read) and Tsetattr (chmod) return ACCESS cleanly */
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mnt/greeting.txt", MICROS_VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    uint32_t gfd = act.descriptor;
+
+    h.p9.fail_lopen_ecode = MICROS_P9_EACCES;
+    {
+        struct micros_vfs_request rreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_READ);
+        uint8_t rbuf[16] = {0};
+        micros_grant_t rg = vfs_test_fixture_add_application_grant(
+            &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE, rbuf, sizeof(rbuf)
+        );
+        CHECK(rg != MICROS_GRANT_NONE);
+        rreq.descriptor = gfd;
+        rreq.grant = rg;
+        rreq.count = 16U;
+        CHECK(vfs_call(&h, &rreq, &act));
+        CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, rg));
+    }
+    h.p9.fail_lopen_ecode = 0U;
+
+    h.p9.fail_setattr_ecode = MICROS_P9_EPERM;
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHMOD, "/mnt/greeting.txt", 0U, 0600U, &act));
+    CHECK(act.result == MICROS_VFS_RESULT_PERM);
+    h.p9.fail_setattr_ecode = 0U;
+
+    /* (f) Short Tread chunking (max_read_chunk = 5) + external host shrink + fstat sync */
+    h.p9.max_read_chunk = 5U;
+    uint8_t srbuf[32] = {0};
+    size_t srn = 0U;
+    CHECK(read_all(&h, gfd, srbuf, 16U, &srn) && srn == 16U
+          && memcmp(srbuf, "hello-from-host\n", 16U) == 0);
+    h.p9.max_read_chunk = 0U;
+
+    /* Externally truncate greeting.txt on host from 16 -> 5 bytes while gfd is open */
+    h.p9.inodes[1].size = 5U;
+    {
+        struct micros_vfs_stat_info si = {0};
+        struct micros_vfs_request fsreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_FSTAT);
+        micros_grant_t fsg = vfs_test_fixture_add_application_grant(
+            &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+            (const uint8_t *)&si, sizeof(si)
+        );
+        CHECK(fsg != MICROS_GRANT_NONE);
+        fsreq.descriptor = gfd;
+        fsreq.grant = fsg;
+        fsreq.count = sizeof(si);
+        CHECK(vfs_call(&h, &fsreq, &act));
+        CHECK(act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5U);
+        CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, fsg));
+    }
+    /* Now shrink externally again (5 -> 2) WITHOUT fstat and read from offset 0 -> EOF-shortened cleanly! */
+    h.p9.inodes[1].size = 2U;
+    {
+        struct micros_vfs_request lreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_LSEEK);
+        lreq.descriptor = gfd;
+        lreq.command = MICROS_VFS_SEEK_SET;
+        lreq.seek_offset = 0;
+        CHECK(vfs_call(&h, &lreq, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        memset(srbuf, 0, sizeof(srbuf));
+        CHECK(read_all(&h, gfd, srbuf, 5U, &srn) && srn == 2U && memcmp(srbuf, "he", 2U) == 0);
+    }
+    CHECK(close_fd(&h, gfd));
+
+    /* (g) Node-table exhaustion during CREATE preflights NO_SPACE without issuing Tlcreate */
+    struct micros_vfs_9p_vol *vol = &h.vfs.state.p9_vols[0];
+    for (size_t i = 1U; i < MICROS_VFS_9P_NODE_CAPACITY; ++i) {
+        if (vol->nodes[i].in_use == 0U) {
+            vol->nodes[i].in_use = 1U;
+            vol->nodes[i].generation = 999U;
+            vol->nodes[i].refcount = 1U;
+        }
+    }
+    uint32_t before_lcreate = h.p9.lcreate_calls;
+    CHECK(path_op(
+        &h, MICROS_VFS_MESSAGE_OPEN, "/mnt/no_orphan.txt",
+        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act
+    ));
+    CHECK(act.result == MICROS_VFS_RESULT_NO_SPACE);
+    CHECK(h.p9.lcreate_calls == before_lcreate);
+    CHECK(mock_find_child(&h.p9, 0, (const uint8_t *)"no_orphan.txt", 13U) < 0);
+    for (size_t i = 1U; i < MICROS_VFS_9P_NODE_CAPACITY; ++i) {
+        if (vol->nodes[i].generation == 999U) {
+            memset(&vol->nodes[i], 0, sizeof(vol->nodes[i]));
+        }
+    }
+
+    CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U, &act));
+    CHECK(act.result == MICROS_VFS_RESULT_OK && h.p9.active_fids == 0U);
+    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 int main(void)
 {
     if (!test_proc_platform_and_hw_urandom()) {
         return 1;
     }
     if (!test_9p_mount_lifecycle()) {
+        return 1;
+    }
+    if (!test_9p_review_regressions()) {
         return 1;
     }
     printf("vfs-9p-platform: all tests passed\n");

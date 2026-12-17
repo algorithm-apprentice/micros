@@ -609,7 +609,21 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
         }
         ++dyn_count;
     }
-    return dyn_count == state->dynamic_mount_count;
+    if (dyn_count != state->dynamic_mount_count) {
+        return false;
+    }
+    for (uint8_t s = 0U; s < MICROS_VFS_9P_CAPACITY; ++s) {
+        if (state->p9_vols[s].in_use != 0U) {
+            uint8_t mid = state->p9_vols[s].mount_id;
+
+            if (mid == 0U || mid >= MICROS_VFS_MOUNT_CAPACITY
+                || state->mounts[mid].kind != MICROS_VFS_MOUNT_KIND_9P
+                || state->mounts[mid].tmpfs_slot != s) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 static size_t format_mount_opts(

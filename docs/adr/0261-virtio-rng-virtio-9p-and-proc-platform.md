@@ -57,9 +57,10 @@ Add two pure, host-testable modern VirtIO-MMIO v2 (`version == 2`) drivers in
     `virtio-9p` shares.
   - Negotiates `VIRTIO_F_VERSION_1` and `VIRTIO_9P_F_MOUNT_TAG` (`bit 0`),
     reads `tag_len` (`uint16_t`) and `tag[tag_len]` from `REG_CONFIG` (`0x100`)
-    using a `CONFIG_GENERATION`-verified 32-bit MMIO retry loop, validates
-    non-empty printable ASCII (`1..31` bytes, no NUL or `/`), and configures
-    queue `0` (`8`-descriptor split virtqueue).
+    using a `CONFIG_GENERATION`-verified byte-exact `read8` MMIO retry loop
+    (avoiding out-of-bounds 32-bit reads past QEMU's `2 + tag_len` config
+    aperture), validates non-empty printable ASCII (`1..31` bytes, no NUL or
+    `/`), and configures queue `0` (`8`-descriptor split virtqueue).
   - `micros_virtio_9p_transact()` submits a 2-descriptor request-response chain
     (`[tx_bounce (R), rx_bounce (W)]`), waits for `used.idx`, validates
     `used.id == 0` and `7 <= used.len <= rx_cap`, and fails closed on hardware
@@ -202,5 +203,5 @@ Keep 100% of 9P2000.L protocol handling in user space:
     replacing only the two `io->p9_*` callbacks in `servers/vfs/vfs_service.c`.
   - VirtIO-9p uses synchronous polled completions under `MICROS_LOCK_DOMAIN_KERNEL`
     with an `8208`-byte max message size (`msize`), prioritizing simplicity,
-    determinism, and bounded static kernel BSS (~18 KiB) over asynchronous
-    pipelined 9P I/O.
+    determinism, and bounded static kernel BSS (~28 KiB including page-aligned
+    DMA bounce buffers) over asynchronous pipelined 9P I/O.

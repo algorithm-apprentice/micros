@@ -1337,7 +1337,7 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
                     || (file->special >= MICROS_VFS_VIRT_PROC_DIR
                         && file->special <= MICROS_VFS_VIRT_PROC_MEMINFO)
                     || (file->special >= MICROS_VFS_VIRT_PROC_SERVICES
-                        && file->special <= MICROS_VFS_VIRT_PROC_NET_ROUTE6));
+                        && file->special <= MICROS_VFS_VIRT_PROC_PLATFORM));
         } else if (file->virt_subkind == MICROS_VFS_VIRT_SUB_LOOP) {
             id_ok = file->vnode == 0 && file->special < MICROS_VFS_LOOP_CAPACITY;
         } else if (file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT) {
@@ -4778,13 +4778,16 @@ static __attribute__((noinline)) void csprng_seed_if_needed(
     state->csprng_key[5] = UINT32_C(0x133111eb) ^ (uint32_t)state->pm_endpoint;
     state->csprng_key[6] = UINT32_C(0x6a09e667) ^ (uint32_t)state->ramfs_endpoint;
     state->csprng_key[7] = UINT32_C(0xbb67ae85) ^ (uint32_t)state->tty_endpoint;
-    if (io != NULL && io->read_hw_entropy != NULL
-        && io->read_hw_entropy(io->context, hw_seed, sizeof(hw_seed))) {
-        for (size_t i = 0U; i < sizeof(hw_seed); ++i) {
-            state->csprng_key[i >> 2] ^= ((uint32_t)hw_seed[i] << ((i & 3U) * 8U));
+    if (io != NULL && io->read_hw_entropy != NULL && !state->csprng_hw_unavailable) {
+        if (io->read_hw_entropy(io->context, hw_seed, sizeof(hw_seed))) {
+            for (size_t i = 0U; i < sizeof(hw_seed); ++i) {
+                state->csprng_key[i >> 2] ^= ((uint32_t)hw_seed[i] << ((i & 3U) * 8U));
+            }
+            csprng_wipe(hw_seed, sizeof(hw_seed));
+            state->csprng_hw_seeded = true;
+        } else {
+            state->csprng_hw_unavailable = true;
         }
-        csprng_wipe(hw_seed, sizeof(hw_seed));
-        state->csprng_hw_seeded = true;
     }
     nonce[0] = (uint32_t)(ticks & UINT32_C(0xffffffff));
     nonce[1] = (uint32_t)(ticks >> 32);
@@ -4844,9 +4847,9 @@ static __attribute__((noinline)) void csprng_fill_bytes(
     uint32_t gen_key[8];
 
     csprng_seed_if_needed(state, ticks, io);
-    if (io != NULL && io->read_hw_entropy != NULL) {
+    if (io != NULL && io->read_hw_entropy != NULL && !state->csprng_hw_unavailable) {
         ++state->csprng_hw_reseed_ctr;
-        if (prefer_hw_reseed || !state->csprng_hw_seeded || state->csprng_hw_reseed_ctr >= 64U) {
+        if (prefer_hw_reseed || state->csprng_hw_reseed_ctr >= 64U) {
             uint8_t hw_mix[16];
 
             state->csprng_hw_reseed_ctr = 0U;
@@ -4854,6 +4857,8 @@ static __attribute__((noinline)) void csprng_fill_bytes(
                 csprng_mix_entropy(state, hw_mix, sizeof(hw_mix), ticks, io);
                 csprng_wipe(hw_mix, sizeof(hw_mix));
                 state->csprng_hw_seeded = true;
+            } else {
+                state->csprng_hw_unavailable = true;
             }
         }
     }

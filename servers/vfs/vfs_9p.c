@@ -174,6 +174,7 @@ static enum micros_vfs_result p9_ecode_to_vfs(uint32_t ecode)
 static void p9_fail_vfs(struct micros_vfs_ramfs_response *resp, enum micros_vfs_result vr)
 {
     vfs_zero_bytes(resp, sizeof(*resp));
+    resp->failure = vr;
     switch (vr) {
     case MICROS_VFS_RESULT_NOT_FOUND:
         resp->result = MICROS_RAMFS_RESULT_NOT_FOUND;
@@ -201,7 +202,6 @@ static void p9_fail_vfs(struct micros_vfs_ramfs_response *resp, enum micros_vfs_
         return;
     default:
         resp->result = MICROS_RAMFS_RESULT_STATE;
-        resp->failure = vr;
         return;
     }
 }
@@ -532,13 +532,41 @@ static struct micros_vfs_9p_node *p9_resolve_node(
 
 static uint64_t p9_effective_size(uint32_t canon_mode, uint64_t raw_size)
 {
-    if (vfs_mode_is_directory(canon_mode)) {
+    if (
+        vfs_mode_is_directory(canon_mode)
+        || vfs_mode_is_fifo(canon_mode)
+        || vfs_mode_is_socket(canon_mode)
+    ) {
         return 0U;
     }
     if (raw_size > VFS_9P_FILE_SIZE_MAX) {
         return VFS_9P_FILE_SIZE_MAX;
     }
     return raw_size;
+}
+
+static void p9_sync_active_vnode(
+    struct micros_vfs_state *state,
+    uint64_t node_handle,
+    uint32_t canon_mode,
+    uint32_t uid,
+    uint32_t gid,
+    uint64_t eff_size
+)
+{
+    size_t vslot = 0U;
+
+    if (vfs_find_vnode_by_node(state, node_handle, &vslot)) {
+        struct micros_vfs_vnode *vnode = &state->vnodes[vslot];
+
+        if ((vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK)
+            == (canon_mode & MICROS_RAMFS_MODE_TYPE_MASK)) {
+            vnode->mode = canon_mode;
+            vnode->uid = uid;
+            vnode->gid = gid;
+            vnode->size = eff_size;
+        }
+    }
 }
 
 static void p9_fill_node_resp(
@@ -556,6 +584,7 @@ static void p9_fill_node_resp(
 }
 
 static enum micros_vfs_result p9_register_or_dedup_node(
+    struct micros_vfs_state *state,
     struct micros_vfs_9p_vol *vol,
     const struct micros_vfs_io *io,
     uint32_t walk_fid,
@@ -575,6 +604,12 @@ static enum micros_vfs_result p9_register_or_dedup_node(
         p9_clunk_fid(vol, io, walk_fid);
         return MICROS_VFS_RESULT_NOT_SUPPORTED;
     }
+    if (vfs_mode_is_symlink(canon_mode)
+        && (ga->size == 0U || ga->size > MICROS_VFS_SYMLINK_MAX)) {
+        p9_clunk_fid(vol, io, opt_io_fid);
+        p9_clunk_fid(vol, io, walk_fid);
+        return MICROS_VFS_RESULT_RANGE;
+    }
     eff_size = p9_effective_size(canon_mode, ga->size);
 
     for (size_t i = 0U; i < MICROS_VFS_9P_NODE_CAPACITY; ++i) {
@@ -586,7 +621,12 @@ static enum micros_vfs_result p9_register_or_dedup_node(
             }
             continue;
         }
-        if (n->qid_path == ga->qid.path && n->qid_type == ga->qid.type) {
+        if (
+            n->qid_path == ga->qid.path
+            && n->qid_type == ga->qid.type
+            && (n->mode & MICROS_RAMFS_MODE_TYPE_MASK)
+                == (canon_mode & MICROS_RAMFS_MODE_TYPE_MASK)
+        ) {
             if (n->refcount == UINT32_MAX) {
                 p9_clunk_fid(vol, io, opt_io_fid);
                 p9_clunk_fid(vol, io, walk_fid);
@@ -606,6 +646,10 @@ static enum micros_vfs_result p9_register_or_dedup_node(
             n->uid = ga->uid;
             n->gid = ga->gid;
             n->size = eff_size;
+            p9_sync_active_vnode(
+                state, p9_make_node(vol->mount_id, n->generation, (uint16_t)i),
+                canon_mode, ga->uid, ga->gid, eff_size
+            );
             *slot_out = (uint16_t)i;
             return MICROS_VFS_RESULT_OK;
         }
@@ -1018,7 +1062,7 @@ static enum micros_vfs_backend_status p9_handle_lookup(
     }
 
     uint16_t out_slot = 0U;
-    r = p9_register_or_dedup_node(vol, io, tmp_fid, 0U, VFS_9P_IO_NONE, 0U, &ga, &out_slot);
+    r = p9_register_or_dedup_node(state, vol, io, tmp_fid, 0U, VFS_9P_IO_NONE, 0U, &ga, &out_slot);
     if (r != MICROS_VFS_RESULT_OK) {
         p9_fail_vfs(resp, r);
         return MICROS_VFS_BACKEND_OK;
@@ -1094,7 +1138,20 @@ static enum micros_vfs_backend_status p9_handle_create_or_mkdir(
         return MICROS_VFS_BACKEND_OK;
     }
 
-    /* MICROS_VFS_RAMFS_CREATE: clone parent walk_fid -> open_fid, Tlcreate, then walk child. */
+    /* MICROS_VFS_RAMFS_CREATE: preflight free node slot before Tlcreate so table
+     * exhaustion cannot leave an orphaned file on the host. */
+    bool has_free_node = false;
+    for (size_t i = 0U; i < MICROS_VFS_9P_NODE_CAPACITY; ++i) {
+        if (vol->nodes[i].in_use == 0U) {
+            has_free_node = true;
+            break;
+        }
+    }
+    if (!has_free_node) {
+        resp->result = MICROS_RAMFS_RESULT_NO_SPACE;
+        return MICROS_VFS_BACKEND_OK;
+    }
+
     uint32_t open_fid = p9_alloc_fid(vol);
     if (open_fid == MICROS_P9_NOFID) {
         resp->result = MICROS_RAMFS_RESULT_NO_SPACE;
@@ -1155,7 +1212,7 @@ static enum micros_vfs_backend_status p9_handle_create_or_mkdir(
     }
     uint16_t out_slot = 0U;
     r = p9_register_or_dedup_node(
-        vol, io, walk_fid, open_fid, VFS_9P_IO_RDWR, iounit, &ga, &out_slot
+        state, vol, io, walk_fid, open_fid, VFS_9P_IO_RDWR, iounit, &ga, &out_slot
     );
     if (r != MICROS_VFS_RESULT_OK) {
         p9_fail_vfs(resp, r);
@@ -1251,7 +1308,7 @@ static enum micros_vfs_backend_status p9_handle_read_write(
     }
 
     uint32_t done = 0U;
-    while (done < req->count) {
+    for (uint32_t round = 0U; round < 64U && done < req->count; ++round) {
         uint32_t step = req->count - done;
         uint16_t tag = p9_next_tag(vol);
         uint32_t tx_len;
@@ -1283,17 +1340,18 @@ static enum micros_vfs_backend_status p9_handle_read_write(
             return MICROS_VFS_BACKEND_OK;
         }
         if (rcnt == 0U) {
+            if (req->file_offset + done < node->size) {
+                node->size = req->file_offset + done;
+            }
             break;
         }
         vfs_copy_bytes(buf + done, rdata, rcnt);
         done += rcnt;
-        if (rcnt < step) {
-            break;
-        }
     }
     if (req->file_offset + done > node->size) {
         node->size = req->file_offset + done;
     }
+    p9_sync_active_vnode(state, req->node, node->mode, node->uid, node->gid, node->size);
     resp->result = MICROS_RAMFS_RESULT_OK;
     resp->count = done;
     resp->file_size = node->size;
@@ -1371,6 +1429,7 @@ static enum micros_vfs_backend_status p9_handle_getdents(
         uint32_t cur = 0U;
         struct micros_p9_dirent_view ev;
         bool parsed_any = false;
+        bool out_full = false;
 
         while (micros_p9_readdir_next(ddata, dcnt, &cur, &ev)) {
             parsed_any = true;
@@ -1380,6 +1439,7 @@ static enum micros_vfs_backend_status p9_handle_getdents(
                 continue;
             }
             if (written + rec_size > req->count) {
+                out_full = true;
                 break;
             }
             uint32_t dmode = p9_dirent_mode(ev.type, ev.qid.type);
@@ -1402,11 +1462,15 @@ static enum micros_vfs_backend_status p9_handle_getdents(
             vfs_copy_bytes(rec + 16, ev.name, ev.name_len);
             written += rec_size;
         }
+        if (!out_full && cur != dcnt) {
+            p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
+            return MICROS_VFS_BACKEND_OK;
+        }
         if (!parsed_any) {
             reached_eof = true;
             break;
         }
-        if (written > 0U && written + rec_size > req->count) {
+        if (out_full || (written > 0U && written + rec_size > req->count)) {
             break;
         }
     }
@@ -1509,7 +1573,18 @@ enum micros_vfs_backend_status vfs_9p_call(
             p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
+        if (tlen == 0U) {
+            p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
+            return MICROS_VFS_BACKEND_OK;
+        }
+        if (tlen > MICROS_VFS_SYMLINK_MAX) {
+            p9_fail_vfs(resp, MICROS_VFS_RESULT_RANGE);
+            return MICROS_VFS_BACKEND_OK;
+        }
         size_t copy_len = tlen < req->count ? (size_t)tlen : (size_t)req->count;
+        if (copy_len > MICROS_VFS_SYMLINK_MAX) {
+            copy_len = MICROS_VFS_SYMLINK_MAX;
+        }
         vfs_copy_bytes(dst, tgt, copy_len);
         resp->result = MICROS_RAMFS_RESULT_OK;
         resp->count = (uint32_t)copy_len;
@@ -1799,8 +1874,16 @@ enum micros_vfs_backend_status vfs_9p_call(
             return MICROS_VFS_BACKEND_OK;
         }
         if (p9_canonicalize_mode(ga.mode, &canon_mode)) {
+            if (vfs_mode_is_symlink(canon_mode)
+                && (ga.size == 0U || ga.size > MICROS_VFS_SYMLINK_MAX)) {
+                p9_fail_vfs(resp, MICROS_VFS_RESULT_RANGE);
+                return MICROS_VFS_BACKEND_OK;
+            }
             node->mode = canon_mode;
+            node->uid = ga.uid;
+            node->gid = ga.gid;
             node->size = p9_effective_size(canon_mode, ga.size);
+            p9_sync_active_vnode(state, req->node, node->mode, node->uid, node->gid, node->size);
         }
         resp->result = MICROS_RAMFS_RESULT_OK;
         resp->node = p9_timespec_to_ns(ga.atime_sec, ga.atime_nsec);
@@ -1842,6 +1925,16 @@ enum micros_vfs_backend_status vfs_9p_call(
         uint32_t ffree = sf.ffree > UINT32_MAX ? UINT32_MAX : (uint32_t)sf.ffree;
         uint32_t namelen = (sf.namelen > 0U && sf.namelen <= MICROS_VFS_NAME_MAX)
             ? sf.namelen : MICROS_VFS_NAME_MAX;
+
+        if (bfree > blocks) {
+            bfree = blocks;
+        }
+        if (bavail > blocks) {
+            bavail = blocks;
+        }
+        if (ffree > files) {
+            ffree = files;
+        }
 
         resp->result = MICROS_RAMFS_RESULT_OK;
         resp->node = (uint64_t)bsize | ((uint64_t)blocks << 32);

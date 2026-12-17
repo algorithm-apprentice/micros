@@ -1686,6 +1686,10 @@ static enum micros_vfs_core_error validate_state_core(
                 sizeof(state->mfs_vols)
             )
             || !vfs_bytes_are_zero(
+                state->p9_vols,
+                sizeof(state->p9_vols)
+            )
+            || !vfs_bytes_are_zero(
                 &state->pending,
                 sizeof(state->pending)
             )

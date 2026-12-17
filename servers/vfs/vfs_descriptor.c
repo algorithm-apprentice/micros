@@ -385,6 +385,14 @@ static enum micros_vfs_result stat_file(
                 return meta_res;
             }
             nlink = meta.count;
+            if (file->kind == MICROS_VFS_OBJECT_RAMFS && vfs_node_is_9p(state, backend_node)) {
+                const struct micros_vfs_vnode *refreshed = &state->vnodes[file->vnode - 1];
+
+                action->mode = refreshed->mode;
+                action->transferred_count = refreshed->size;
+                action->uid = refreshed->uid;
+                action->gid = refreshed->gid;
+            }
         }
         uint32_t stat_dev = 0U;
 

@@ -76,7 +76,7 @@ static bool map_lookup_result(
     if (!vfs_ramfs_response_fields_are_zero(response)) {
         return false;
     }
-    if (response->failure == MICROS_VFS_RESULT_ACCESS || response->failure == MICROS_VFS_RESULT_IO) {
+    if (response->failure != MICROS_VFS_RESULT_OK) {
         *result = response->failure;
         return true;
     }
@@ -121,7 +121,7 @@ static bool map_create_result(
     if (!vfs_ramfs_response_fields_are_zero(response)) {
         return false;
     }
-    if (response->failure == MICROS_VFS_RESULT_IO) {
+    if (response->failure != MICROS_VFS_RESULT_OK) {
         *result = response->failure;
         return true;
     }
@@ -237,8 +237,8 @@ static enum micros_vfs_core_error readlink_backend(
         *result = MICROS_VFS_RESULT_OK;
         return MICROS_VFS_CORE_OK;
     }
-    if (response.failure == MICROS_VFS_RESULT_IO) {
-        *result = MICROS_VFS_RESULT_IO;
+    if (response.failure != MICROS_VFS_RESULT_OK) {
+        *result = response.failure;
         return MICROS_VFS_CORE_OK;
     }
     if (response.result == MICROS_RAMFS_RESULT_MALFORMED) {

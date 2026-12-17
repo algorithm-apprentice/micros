@@ -922,6 +922,7 @@ struct micros_vfs_state {
     uint64_t csprng_counter;
     bool csprng_seeded;
     bool csprng_hw_seeded;
+    bool csprng_hw_unavailable;
     uint32_t csprng_hw_reseed_ctr;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
