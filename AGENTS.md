@@ -8,10 +8,27 @@ contributors follow the same engineering contract.
 Deliver a clean, POSIX-compatible RISC-V64 microkernel operating system using
 MINIX structures and algorithms as the engineering reference. Both the v0.1
 single-hart shell baseline (`test-qemu-shell`: `init`, `sh`, `echo`, `cat`,
-`ls`, `ps`) and the complete IEEE Std 1003.1-2024 + XSI 4-hart 11-service
-full-OS system (`test-qemu-os-full`, Milestones 0-12) are delivered and
-retained as regression baselines; active next-stage work follows Milestone 13+
-in [the roadmap](docs/roadmap.md).
+`ls`, `ps`) and the complete v1.0 IEEE Std 1003.1-2024 + XSI 4-hart 11-service
+full-OS + multi-board FDT/storage/packaging system (Milestones 0-15) are
+delivered and retained as regression baselines; active v2.0 work follows
+Milestones 16-21 in [the roadmap](docs/roadmap.md).
+
+## First-principles and evidence discipline
+
+Every design, refactor, bug fix, and review in `micros` must obey two
+non-negotiable engineering rules:
+
+- **First-principles analysis**: derive designs from fundamental hardware/ISA
+  contracts (RISC-V64, OpenSBI, Sv39, PLIC, MMIO/DMA), authority and ownership
+  boundaries, concurrency invariants, and global dependency topology. Plan
+  coherent capability sets across milestones rather than choosing work greedily
+  or patching symptoms in isolation.
+- **Evidence discipline**: verify every assumption against the live codebase,
+  callers, build/test consumers, and empirical measurements before editing.
+  Substantiate every design claim, bug diagnosis, and completion report with
+  exact file paths, symbols, commands, and observed outputs. Never infer
+  behavior from memory when source or hardware/QEMU can be checked directly,
+  and never report success for a check that was not executed.
 
 ## Active role
 

@@ -13,16 +13,18 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-Milestones 0 through 15 are **complete** and verified by `117` host ASan/UBSan
-CTests (`111` fast + `6` slow), `tools/check_docs.py` (`263` ADRs),
-`tools/check_posix_conformance.py` (`35` pure-POSIX targets), hosted Ubuntu
-24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates across `virt` and
-`sifive_u` from the single-hart v0.1 shell baseline (`test-qemu-shell`,
-`test-qemu-shell-sifive-u`) through multi-GiB SMP and flat `booti` `Image`
-boot (`test-qemu-smp`, `test-qemu-smp-sifive-u`, `test-qemu-board-image`) to
-the two-boot 4-hart 11-service persistent full-POSIX OS (`test-qemu-os-full`,
-5 VirtIO devices). All `28/28` staged omissions (`SOM-01`..`SOM-28`) and all
-`80/80` audited MINIX baseline runtime findings are closed.
+Milestones 0 through 15 (the `micros` v1.0 baseline) are **complete** and
+verified by `117` host ASan/UBSan CTests (`111` fast + `6` slow),
+`tools/check_docs.py` (`263` ADRs), `tools/check_posix_conformance.py` (`35`
+pure-POSIX targets), hosted Ubuntu 24.04 Linux GitHub Actions CI, and RISC-V64
+QEMU gates across `virt` and `sifive_u` from the single-hart v0.1 shell
+baseline (`test-qemu-shell`, `test-qemu-shell-sifive-u`) through multi-GiB SMP
+and flat `booti` `Image` boot (`test-qemu-smp`, `test-qemu-smp-sifive-u`,
+`test-qemu-board-image`) to the two-boot 4-hart 11-service persistent
+full-POSIX OS (`test-qemu-os-full`, 5 VirtIO devices). All `28/28` staged
+omissions (`SOM-01`..`SOM-28`) and all `80/80` audited MINIX baseline runtime
+findings are closed. Active v2.0 platform and architecture work follows
+[v2.0 master plan (Milestones 16-21)](#v20-master-plan-milestones-16-21).
 
 Detailed per-PR history and interface specs remain in Git history and the
 Accepted [ADRs](adr/README.md); this table tracks the live architectural
@@ -44,9 +46,10 @@ boundaries and owning verification gates.
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Milestones 0 through 15
-have passed their acceptance gates and remain retained regression baselines.
-Exact historical commands, trees and reviews remain in Git history and the
-original PRs.
+(v1.0) have passed their acceptance gates and remain retained regression
+baselines; Milestones 16 through 21 define the planned v2.0 architecture
+sequence. Exact historical commands, trees and reviews remain in Git history
+and the original PRs.
 
 ## v0.1 completion goal
 
@@ -645,10 +648,181 @@ through [ADR-0263](adr/0263-physical-board-readiness-capacity-scaling-and-bringu
 - physical RISC-V64 board bring-up passes documented serial boot and shell
   acceptance tests.
 
+## v2.0 master plan (Milestones 16-21)
+
+The v1.0 baseline (Milestones 0-15) proved a complete POSIX.1-2024 + XSI
+4-hart microkernel OS, but empirical audit of `main` exposed six coupled
+structural ceilings that cannot be solved greedily in isolation:
+
+1. monolithic build/VFS files (`12,037`-line `CMakeLists.txt`, `6,344`-line
+   `vfs_virtual.c`, `5,500`-line `vfs_namespace.c`) and a serial `26`-minute
+   `test-qemu-os-full` CI gate coupled to a global exact PID (`888`);
+2. non-PIE identity-mapped `0x80200000` kernel linkage, `1 GiB` user VA
+   (`0x40000000..0x80000000`), `8 MiB` system-wide `VM` dynamic physical pool
+   (`MICROS_VM_PHYS_BLOCK_CAPACITY = 2048`), `2 MiB` swap cap, and `512 KiB`
+   static executable cap;
+3. `1,810` lines of VirtIO device drivers still residing in S-mode kernel
+   (`BLK_CONTROL`, `NET_CONTROL`, `PLATFORM_CONTROL`), `MICROS_GRANT_CAPACITY = 64`,
+   `MICROS_BOOTSTRAP_SERVICE_CAPACITY = 12` (`11/12` full), and `RS` core
+   reincarnation limited to `NET` and `SCHED`;
+4. zero non-VirtIO physical storage/NIC drivers (`sifive,spi0` SD/MMC,
+   `cdns,macb` GEM Ethernet, `PCIe ECAM` + `NVMe`) and root `/` fixed to
+   `1024`-inode `MFS`;
+5. remaining Big Kernel Lock serialization on blocking IPC, VM/PM/device
+   syscalls, faults, and external interrupts, single-hart PLIC routing, and
+   single-in-flight `VFS` (`MICROS_VFS_PENDING_OPERATION_CAPACITY = 1`);
+6. private `"C17O"` object format, stack-oriented `/bin/c17` codegen without
+   register allocation, missing DWARF `.debug_info` variable inspection in
+   `/bin/mdb`, and only one natively built upstream C project (`zlib 1.3.1`).
+
+Dependency order is fixed by coupling (`M16 -> M17 -> M18 -> {M19, M20, M21}`):
+engineering velocity and CI sharding (`M16`) first; higher-half relocatable
+kernel and expanded VM memory pool (`M17`) before large self-hosted builds or
+arbitrary `DRAM_BASE` boards; generic user-space MMIO/DMA driver primitives and
+dynamic `RS`-spawned drivers (`M18`) before adding new physical bus/device
+drivers (`M19`) or removing the remaining BKL (`M20`), so every new driver is
+born pure user-space and fault-isolated while the kernel TCB shrinks.
+
+Explicit v2.0 non-goals: Linux ABI/binary compatibility, copying Linux/BSD/MINIX
+source, breaking the locked `RV64IMAC` LP64 soft-float ABI ([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md)),
+or weakening zero-leak resource-baseline gates.
+
+### Milestone 16: engineering foundation, build/VFS modularity, and parallel CI sharding
+
+Status: **In progress**.
+
+#### Deliverables
+
+- Codify First-Principles Analysis and Evidence Discipline in `AGENTS.md` and
+  `docs/development/ai-native-workflow.md`;
+- Modularize the `12,037`-line `CMakeLists.txt` into cohesive `cmake/*.cmake`
+  modules with tool-aware CMake scanning (`tools/cmake_sources.py`);
+- Decompose `servers/vfs/vfs_virtual.c` (`6,344` LOC) and
+  `servers/vfs/vfs_namespace.c` (`5,500` LOC) by responsibility while
+  preserving `micros_vfs_service` resident page limits and all host tests;
+- Decouple `MICROS_BUILD_FULL_OS` from global exact PID `888` (retaining full
+  zero-leak kernel and service baseline verification), shard
+  `tools/run_qemu_os_full.py` into 3 parallel CI domains (`core`, `net`,
+  `toolchain`, plus `--suite all`), and add host regression tests enforcing
+  shard completeness and the `<= 240`-byte console TTY line-length budget.
+
+#### Exit criteria
+
+- Root `CMakeLists.txt` and split VFS files stay cleanly modularized;
+- `tools/check_docs.py`, `tools/check_posix_conformance.py`, all host ASan/UBSan
+  CTests, and the fast Python suite pass;
+- GitHub Actions CI runs `test-qemu-os-full-{core,net,toolchain}` in parallel
+  and reduces full-OS CI wall-clock time from `~26` minutes to `~10` minutes
+  with zero dropped assertions or resource leaks.
+
+### Milestone 17: higher-half relocatable Sv39 kernel and large-memory VM pool
+
+Status: **Planned**.
+
+#### Deliverables
+
+- Position-independent early `boot.S` and Sv39 higher-half kernel mapping
+  (`0xffffffff80000000` + linear physmap), booting unmodified `micros.Image`
+  via U-Boot `booti` at any `DRAM_BASE` (`0x0`, `0x40000000`, `0x80000000`);
+- Expand user virtual address space across the full Sv39 low canonical half
+  (`256 GiB`) instead of L2 slot 1 (`1 GiB`);
+- Scale `VM` dynamic physical memory pool (`8 MiB -> 64-256 MiB+`), swap
+  capacity (`2 MiB -> 64 MiB+`), and loadable executable limit
+  (`512 KiB -> 8 MiB+`).
+
+#### Exit criteria
+
+- Unmodified `micros.Image` boots on non-`0x80000000` DRAM layouts and runs
+  multi-process `> 32 MiB` resident workloads cleanly with zero frame leaks.
+
+### Milestone 18: pure user-space MMIO/DMA drivers, dynamic RS drivers, and full fault recovery
+
+Status: **Planned**.
+
+#### Deliverables
+
+- Least-privilege user-space MMIO + bounded DMA capability syscall and scaled
+  grant registry (`MICROS_GRANT_CAPACITY: 64 -> 256`);
+- Dynamic `RS`-spawned driver model removing reliance on fixed
+  `MICROS_BOOTSTRAP_SERVICE_CAPACITY = 12` slots for non-bootstrap drivers;
+- Migrate all `1,810` lines of kernel VirtIO drivers (Blk, Net, RNG, 9p) into
+  isolated U-mode driver processes;
+- Extend live `RS` core-service reincarnation from `NET`/`SCHED` to `BLK`,
+  `TTY`, and `MFS` with transparent `VFS` reconnect and in-flight I/O retry.
+
+#### Exit criteria
+
+- Zero VirtIO device drivers remain in `kernel/`;
+- Automated QEMU fault-injection kills live `BLK`, `TTY`, `MFS`, `NET`, and
+  `SCHED` in turn and verifies transparent recovery with zero data corruption
+  or leaked frames/grants.
+
+### Milestone 19: physical-board buses, native I/O drivers, and `ext2` root boot
+
+Status: **Planned**.
+
+#### Deliverables
+
+- User-space `PCIe ECAM` bus enumerator (`pci-host-ecam-generic`, BAR
+  allocation, INTx/MSI routing) and user-space **NVMe** block driver verified
+  on QEMU `virt -device nvme`;
+- User-space SiFive FU540/FU740 **`sifive,spi0` SD/MMC** block driver and
+  **`cdns,macb` / Cadence GEM** Gigabit Ethernet driver verified on QEMU
+  `sifive_u` (booting the full persistent OS on `sifive_u` with zero VirtIO);
+- Native `ext2` root filesystem boot (`root=ext2`) interoperable with Linux
+  `mkfs.ext2`, `e2fsck`, and `debugfs`.
+
+#### Exit criteria
+
+- Persistent full-OS boots and passes two-boot durability on both QEMU
+  `virt` (PCIe NVMe + `ext2` root) and QEMU `sifive_u` (SPI-SD + Cadence GEM).
+
+### Milestone 20: BKL-free SMP microkernel, per-hart PLIC routing, and async VFS concurrency
+
+Status: **Planned**.
+
+#### Deliverables
+
+- Retire the remaining Big Kernel Lock (`micros_smp_kernel_lock_acquire`
+  removed from syscall, fault, and interrupt paths);
+- Per-hart S-mode PLIC IRQ affinity routing using FDT `hart_s_contexts[]`;
+- Asynchronous multi-pending `VFS` (`MICROS_VFS_PENDING_OPERATION_CAPACITY:
+  1 -> 32`) over `SENDA`/`NOTIFY` allowing concurrent multi-hart disk, network,
+  and pipe I/O;
+- Deterministic multi-hart throughput and lock-contention benchmark suite.
+
+#### Exit criteria
+
+- Zero BKL acquisitions on runtime paths (`/proc/lockstat` zero order
+  violations);
+- 4-hart parallel I/O and compilation benchmarks demonstrate measurable
+  multi-hart speedup over 1-hart baseline with zero leaks.
+
+### Milestone 21: industrial RISC-V toolchain, DWARF variable debugging, and heavyweight C ecosystem
+
+Status: **Planned**.
+
+#### Deliverables
+
+- Replace private `"C17O"` objects in `/bin/c17` with standard RISC-V ELF64
+  `ET_REL` (`.o`) files interoperable with Clang/LLD/`readelf`/`objdump`/`ar`;
+- Linear-scan register allocation (`-O2`) and C17 `<stdatomic.h>` / `_Atomic`
+  in `/bin/c17`;
+- DWARF `.debug_info` / `.debug_abbrev` emission and `/bin/mdb` local variable
+  and struct inspection (`print`, `info locals`);
+- Unmodified native on-target build and test suites of **Lua 5.4** and
+  **SQLite 3** (plus `zlib 1.3.1`) inside 4-hart QEMU.
+
+#### Exit criteria
+
+- `/bin/c17` emits standard ELF64 `.o` archives linkable across toolchains;
+- `/bin/mdb` inspects local variables and structs on ASLR PIE binaries;
+- Unmodified upstream `zlib 1.3.1`, `Lua 5.4`, and `SQLite 3` compile and pass
+  their test suites natively inside 4-hart QEMU.
+
 ## Further platform milestones
 
-Tracked in
-[Milestone 15](#milestone-15-generic-fdt-device-framework-interoperable-storage-and-physical-risc-v64-hardware).
+Tracked in [v2.0 master plan (Milestones 16-21)](#v20-master-plan-milestones-16-21).
 Physical RISC-V hardware and board-specific drivers remain outside the core
 QEMU `virt` POSIX conformance prerequisite ([ADR-0081](adr/0081-complete-posix-compatible-system-goal.md)).
 
