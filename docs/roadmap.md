@@ -591,7 +591,8 @@ Status: **Complete** ([ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initiali
 
 ## Milestone 15: generic FDT device framework, interoperable storage, and physical RISC-V64 hardware
 
-Status: **In progress** (Milestone 15.1 active under [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md);
+Status: **In progress** (Milestone 15.1 complete under [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md);
+Milestone 15.2 active under [ADR-0261](adr/0261-virtio-rng-virtio-9p-and-proc-platform.md);
 each stage has its own Accepted ADR).
 
 ### Deliverables
@@ -604,10 +605,10 @@ each stage has its own Accepted ADR).
   contexts, Sv39 CPU `mmu-type` filtering, and FDT VirtIO-MMIO slot/IRQ
   binding), booting the exact same `kernel/micros.elf` binary into the
   interactive POSIX shell on both QEMU `virt` and QEMU `sifive_u`;
-- **2. Interoperable VirtIO peripherals (Planned)**:
-  FDT-discovered `virtio-rng` hardware entropy feeding `/dev/urandom` CSPRNG,
-  `virtio-9p` (9P2000.L) host-guest directory sharing (`mount -t 9p`), and live
-  `/proc/platform` FDT device inventory;
+- **2. Interoperable VirtIO peripherals (In progress, [ADR-0261](adr/0261-virtio-rng-virtio-9p-and-proc-platform.md))**:
+  FDT-discovered `virtio-rng` hardware entropy feeding `VM` ASLR and `/dev/urandom`
+  CSPRNG, `virtio-9p` (9P2000.L) host-guest directory sharing (`mount -t 9p`),
+  and live `/proc/platform` FDT and VirtIO device inventory;
 - **3. Interoperable on-disk storage and multi-disk block layer (Planned)**:
   `FAT32` and `ext2` filesystem support in VFS (`mount -t vfat` / `mount -t ext2`,
   `mkfs.*`) over loopback and secondary block devices with cross-reboot
