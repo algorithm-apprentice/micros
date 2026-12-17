@@ -4,6 +4,7 @@
 #include "kernel/blk/blk_control_syscall.h"
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/net/net_control_syscall.h"
+#include "kernel/platform/platform_control_syscall.h"
 #include "kernel/platform/plic.h"
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_syscall.h"
@@ -124,6 +125,7 @@ void boot_initialize_objects(struct boot_context *boot)
     }
     micros_blk_control_runtime_reset();
     micros_net_control_runtime_reset();
+    micros_platform_control_runtime_reset();
     micros_thread_control_runtime_reset();
     boot->kernel_objects = micros_kernel_object_runtime_registry();
     boot->boot_hart = micros_kernel_object_runtime_boot_hart();
@@ -238,6 +240,7 @@ void boot_initialize_memory(struct boot_context *boot)
         MICROS_PANIC(boot->hart_id, "plic-init");
     }
     micros_irq_runtime_initialize();
+    micros_platform_control_probe_devices();
     boot->address_space = micros_kernel_address_space_report();
     if (boot->address_space == NULL) {
         MICROS_PANIC(boot->hart_id, "mmu-state");

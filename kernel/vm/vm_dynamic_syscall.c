@@ -1,5 +1,7 @@
 #include "kernel/vm/vm_dynamic_syscall.h"
 
+#include "kernel/platform/platform_control_syscall.h"
+
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "kernel/boot/bootstrap_runtime.h"
@@ -2501,8 +2503,13 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         } else {
             const struct micros_hart *cur_hart = micros_kernel_object_runtime_current_hart();
             uint64_t hart_mix = cur_hart != NULL ? ((uint64_t)cur_hart->hardware_id << 56) : 0U;
+            uint64_t hw_word = 0U;
 
-            entropy_word = riscv_read_time() ^ hart_mix;
+            if (micros_platform_control_read_hw_entropy((uint8_t *)&hw_word, sizeof(hw_word))) {
+                entropy_word = hw_word ^ riscv_read_time() ^ hart_mix;
+            } else {
+                entropy_word = riscv_read_time() ^ hart_mix;
+            }
             micros_vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &entropy_word);
             result = MICROS_SYSCALL_ABI_OK;
         }

@@ -1602,6 +1602,10 @@ set(
     kernel/net/virtio_net_mmio.c
     kernel/net/net_control_core.c
     kernel/net/net_control_syscall.c
+    kernel/platform/virtio_rng_mmio.c
+    kernel/platform/virtio_9p_mmio.c
+    kernel/platform/platform_control_core.c
+    kernel/platform/platform_control_syscall.c
     kernel/irq/irq_core.c
     kernel/irq/irq_runtime.c
     kernel/irq/irq_syscall.c
@@ -3976,6 +3980,16 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/net_control_test.c
     )
     add_executable(
+        virtio_periph_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/platform/virtio_rng_mmio.c
+        kernel/platform/virtio_9p_mmio.c
+        kernel/platform/platform_control_core.c
+        tests/host/virtio_periph_test.c
+    )
+    add_executable(
         net_core_test
         ${MICROS_NET_CORE_SOURCES}
         tests/host/net_core_test.c
@@ -4207,6 +4221,7 @@ if(MICROS_BUILD_HOST_TESTS)
             grant_ext_test
             blk_control_test
             net_control_test
+            virtio_periph_test
             net_core_test
             net_wg_test
             net_ns_nat_test
@@ -4301,6 +4316,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME grant-ext COMMAND grant_ext_test)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME net-control COMMAND net_control_test)
+    add_test(NAME virtio-periph COMMAND virtio_periph_test)
     add_test(NAME net-core COMMAND net_core_test)
     add_test(NAME net-wg COMMAND net_wg_test)
     add_test(NAME net-ns-nat COMMAND net_ns_nat_test)
@@ -4375,6 +4391,7 @@ if(MICROS_BUILD_HOST_TESTS)
         grant_ext_test
         blk_control_test
         net_control_test
+        virtio_periph_test
         net_core_test
         net_wg_test
         net_ns_nat_test
@@ -4448,6 +4465,7 @@ if(MICROS_BUILD_HOST_TESTS)
         grant_ext_test
         blk_control_test
         net_control_test
+        virtio_periph_test
         net_core_test
         net_wg_test
         net_ns_nat_test
