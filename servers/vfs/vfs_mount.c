@@ -99,9 +99,13 @@ enum micros_vfs_backend_status vfs_backend_call(
     if (is_tmpfs) {
         uint8_t mid = vfs_tmpfs_node_mount_id(routed_node);
 
-        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-            return vfs_mfs_blk_call(state, io, req, resp);
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                return vfs_mfs_blk_call(state, io, req, resp);
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                return vfs_9p_call(state, io, req, resp);
+            }
         }
         return vfs_tmpfs_call(state, req, resp);
     }
@@ -118,6 +122,7 @@ void vfs_mount_init_root(struct micros_vfs_state *state, uint64_t root_node)
     vfs_zero_bytes(state->loops, sizeof(state->loops));
     vfs_zero_bytes(state->crypts, sizeof(state->crypts));
     vfs_zero_bytes(state->mfs_vols, sizeof(state->mfs_vols));
+    vfs_zero_bytes(state->p9_vols, sizeof(state->p9_vols));
     vfs_zero_bytes(state->container, sizeof(state->container));
     vfs_zero_bytes(state->uts_hostnames, sizeof(state->uts_hostnames));
     vfs_zero_bytes(state->cgroups, sizeof(state->cgroups));
@@ -543,7 +548,8 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
         if (
             (m->kind != MICROS_VFS_MOUNT_KIND_TMPFS
              && m->kind != MICROS_VFS_MOUNT_KIND_BIND
-             && m->kind != MICROS_VFS_MOUNT_KIND_MFS_BLK)
+             && m->kind != MICROS_VFS_MOUNT_KIND_MFS_BLK
+             && m->kind != MICROS_VFS_MOUNT_KIND_9P)
             || m->parent_mount_id >= MICROS_VFS_MOUNT_CAPACITY
             || state->mounts[m->parent_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
             || (m->ns_mask & (uint8_t)~state->mnt_ns_used_mask) != 0U
@@ -570,6 +576,14 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
                 m->tmpfs_slot >= MICROS_VFS_MFS_BLK_CAPACITY
                 || state->mfs_vols[m->tmpfs_slot].in_use == 0U
                 || state->mfs_vols[m->tmpfs_slot].mount_id != i
+            ) {
+                return false;
+            }
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_9P) {
+            if (
+                m->tmpfs_slot >= MICROS_VFS_9P_CAPACITY
+                || state->p9_vols[m->tmpfs_slot].in_use == 0U
+                || state->p9_vols[m->tmpfs_slot].mount_id != i
             ) {
                 return false;
             }
@@ -665,11 +679,19 @@ size_t vfs_mount_format_proc_mounts(
         const char *fstype;
         if (m->kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
             fstype = "mfs";
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_9P) {
+            fstype = "9p";
         } else if (vfs_node_is_tmpfs(m->root_node)) {
             uint8_t rmid = vfs_tmpfs_node_mount_id(m->root_node);
-            fstype = (rmid < MICROS_VFS_MOUNT_CAPACITY
-                      && state->mounts[rmid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK)
-                ? "mfs" : "tmpfs";
+            if (rmid < MICROS_VFS_MOUNT_CAPACITY
+                && state->mounts[rmid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                fstype = "mfs";
+            } else if (rmid < MICROS_VFS_MOUNT_CAPACITY
+                       && state->mounts[rmid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                fstype = "9p";
+            } else {
+                fstype = "tmpfs";
+            }
         } else {
             fstype = state->mfs_root ? "mfs" : "ramfs";
         }
@@ -1023,6 +1045,14 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
                 vfs_prepare_result(request, rres, action);
                 return MICROS_VFS_CORE_OK;
             }
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_9P) {
+            enum micros_vfs_result rres = vfs_9p_set_readonly(
+                state, m->tmpfs_slot, (sec_flags & MICROS_VFS_MOUNT_RDONLY) != 0U
+            );
+            if (rres != MICROS_VFS_RESULT_OK) {
+                vfs_prepare_result(request, rres, action);
+                return MICROS_VFS_CORE_OK;
+            }
         }
         m->flags = sec_flags;
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
@@ -1288,6 +1318,107 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         return MICROS_VFS_CORE_OK;
     }
 
+    if (mount_str_eq(wire.fstype, "9p")) {
+        bool want_ro = (sec_flags & MICROS_VFS_MOUNT_RDONLY) != 0U;
+        bool opts_ok = true;
+
+        if (wire.source_len == 0U || wire.source_len > MICROS_P9_MOUNT_TAG_MAX) {
+            opts_ok = false;
+        }
+        if (opts_ok && wire.options_len != 0U) {
+            const char *p = wire.options;
+
+            while (*p != '\0') {
+                size_t len = 0U;
+
+                while (p[len] != '\0' && p[len] != ',') {
+                    ++len;
+                }
+                if (len != 0U) {
+                    char tok[32];
+
+                    if (len >= sizeof(tok)) {
+                        opts_ok = false;
+                        break;
+                    }
+                    for (size_t k = 0U; k < len; ++k) {
+                        tok[k] = p[k];
+                    }
+                    tok[len] = '\0';
+                    if (!mount_str_eq(tok, "trans=virtio")
+                        && !mount_str_eq(tok, "version=9p2000.L")) {
+                        opts_ok = false;
+                        break;
+                    }
+                }
+                p += len;
+                if (*p == ',') {
+                    ++p;
+                }
+            }
+        }
+        if (!opts_ok) {
+            if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        uint8_t vol_slot = 0U;
+        uint64_t root_node = 0U;
+        uint32_t root_mode = 0U;
+        uint64_t root_owner = 0U;
+        enum micros_vfs_result mres = vfs_9p_mount(
+            state, io, new_mid, wire.source, want_ro,
+            &vol_slot, &root_node, &root_mode, &root_owner
+        );
+
+        if (mres != MICROS_VFS_RESULT_OK) {
+            if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vfs_prepare_result(request, mres, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        struct micros_vfs_mount *m = &state->mounts[new_mid];
+
+        vfs_zero_bytes(m, sizeof(*m));
+        m->kind = MICROS_VFS_MOUNT_KIND_9P;
+        m->parent_mount_id = target_mid;
+        m->tmpfs_slot = vol_slot;
+        m->flags = sec_flags;
+        m->mountpoint_node = target_resp.node;
+        m->root_node = root_node;
+        mount_copy_str(m->source, sizeof(m->source), wire.source);
+        mount_copy_str(m->target, sizeof(m->target), canon_target);
+
+        struct micros_vfs_ramfs_response rt_resp = {
+            .result = MICROS_RAMFS_RESULT_OK,
+            .node = root_node,
+            .mode = root_mode,
+            .file_size = 0U,
+            .position = root_owner,
+        };
+        size_t mp_vslot = 0U;
+        size_t rt_vslot = 0U;
+
+        if (vfs_namespace_integrate_vnode(state, &target_resp, vslot_mp, io, &mp_vslot)
+                != MICROS_VFS_CORE_OK
+            || vfs_namespace_integrate_vnode(state, &rt_resp, vslot_rt, io, &rt_vslot)
+                != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        m->mountpoint_vnode = (uint16_t)(mp_vslot + 1U);
+        m->root_vnode = (uint16_t)(rt_vslot + 1U);
+        m->ns_mask = (uint8_t)(UINT8_C(1) << state->container[process_slot].mnt_ns);
+        if (target_crossed_symlink || target_mid != 0U) {
+            state->indirect_mount_mask |= (uint16_t)(UINT16_C(1) << new_mid);
+        }
+        ++state->dynamic_mount_count;
+        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
     if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -1447,6 +1578,8 @@ enum micros_vfs_core_error vfs_mount_handle_umount(
         vfs_tmpfs_destroy_instance(state, fs_slot);
     } else if (was_kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
         (void)vfs_mfs_blk_unmount(state, io, fs_slot);
+    } else if (was_kind == MICROS_VFS_MOUNT_KIND_9P) {
+        (void)vfs_9p_unmount(state, io, fs_slot);
     }
     vfs_zero_bytes(m, sizeof(*m));
     state->indirect_mount_mask &= (uint16_t)~(UINT16_C(1) << target_mid);
@@ -1884,6 +2017,8 @@ static enum micros_vfs_core_error destroy_single_mount(
         vfs_tmpfs_destroy_instance(state, fs_slot);
     } else if (was_kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
         (void)vfs_mfs_blk_unmount(state, io, fs_slot);
+    } else if (was_kind == MICROS_VFS_MOUNT_KIND_9P) {
+        (void)vfs_9p_unmount(state, io, fs_slot);
     }
     vfs_zero_bytes(m, sizeof(*m));
     state->indirect_mount_mask &= (uint16_t)~(UINT16_C(1) << mid);

@@ -100,7 +100,9 @@ static bool bu_mount_parse_options_ex(
             if (noauto_out != NULL) {
                 *noauto_out = true;
             }
-        } else if (strncmp(tok, "size=", 5U) == 0 && len > 5U) {
+        } else if ((strncmp(tok, "size=", 5U) == 0 && len > 5U)
+                   || strcmp(tok, "trans=virtio") == 0
+                   || strcmp(tok, "version=9p2000.L") == 0) {
             if (data_out != NULL && data_cap > 0U) {
                 size_t cur = strlen(data_out);
                 size_t need = (cur > 0U ? 1U : 0U) + len + 1U;

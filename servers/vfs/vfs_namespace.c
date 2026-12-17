@@ -1428,7 +1428,20 @@ enum micros_vfs_core_error vfs_namespace_integrate_vnode(
 
     if (vfs_find_vnode_by_node(state, response->node, vnode_slot)) {
         vnode = &state->vnodes[*vnode_slot];
-        if (
+        if (vfs_node_is_9p(state, vnode->node)) {
+            if (
+                (vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK)
+                    != (response->mode & MICROS_RAMFS_MODE_TYPE_MASK)
+                || vnode->local_reference_count == UINT32_MAX
+                || vnode->backend_reference_count == UINT32_MAX
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vnode->mode = response->mode;
+            vnode->uid = (uint32_t)response->position;
+            vnode->gid = (uint32_t)(response->position >> 32);
+            vnode->size = response->file_size;
+        } else if (
             vnode->mode != response->mode
             || vnode->uid != (uint32_t)response->position
             || vnode->gid != (uint32_t)(response->position >> 32)
@@ -2813,7 +2826,19 @@ static enum micros_vfs_core_error change_process_dir_vnode(
     if (state->vnodes[old_vnode_slot].node == response.node) {
         struct micros_vfs_vnode *current = &state->vnodes[old_vnode_slot];
 
-        if (
+        if (vfs_node_is_9p(state, current->node)) {
+            if (
+                (current->mode & MICROS_RAMFS_MODE_TYPE_MASK)
+                    != (response.mode & MICROS_RAMFS_MODE_TYPE_MASK)
+                || current->backend_reference_count == UINT32_MAX
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            current->mode = response.mode;
+            current->uid = (uint32_t)response.position;
+            current->gid = (uint32_t)(response.position >> 32);
+            current->size = response.file_size;
+        } else if (
             current->mode != response.mode
             || current->uid != (uint32_t)response.position
             || current->gid != (uint32_t)(response.position >> 32)
@@ -5410,6 +5435,8 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
                     vfs_tmpfs_destroy_instance(state, fs_slot);
                 } else if (was_kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
                     (void)vfs_mfs_blk_unmount(state, io, fs_slot);
+                } else if (was_kind == MICROS_VFS_MOUNT_KIND_9P) {
+                    (void)vfs_9p_unmount(state, io, fs_slot);
                 }
                 vfs_zero_bytes(m, sizeof(*m));
                 --state->dynamic_mount_count;

@@ -823,6 +823,8 @@ set(
     lib/blk/blk_crypt.c
     servers/vfs/vfs_blk.c
     servers/vfs/vfs_mfs_blk.c
+    lib/p9/p9_wire.c
+    servers/vfs/vfs_9p.c
     servers/vfs/vfs_namespace.c
     servers/vfs/vfs_io.c
     servers/vfs/vfs_descriptor.c
@@ -4047,6 +4049,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/vfs_perf_test.c
     )
     add_executable(
+        vfs_9p_platform_test
+        lib/runtime/memory.c
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        tests/host/vfs_core_test_fixture.c
+        tests/host/vfs_9p_platform_test.c
+    )
+    add_executable(
         vfs_aslr_interp_test
         lib/runtime/memory.c
         ${MICROS_VFS_PORTABLE_SOURCES}
@@ -4235,6 +4246,7 @@ if(MICROS_BUILD_HOST_TESTS)
             vfs_net_test
             perf_core_test
             vfs_perf_test
+            vfs_9p_platform_test
             vfs_aslr_interp_test
             sandbox_test
             container_test
@@ -4331,6 +4343,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME vfs-net COMMAND vfs_net_test)
     add_test(NAME perf-core COMMAND perf_core_test)
     add_test(NAME vfs-perf COMMAND vfs_perf_test)
+    add_test(NAME vfs-9p-platform COMMAND vfs_9p_platform_test)
     add_test(NAME vfs-aslr-interp COMMAND vfs_aslr_interp_test)
     add_test(NAME sandbox COMMAND sandbox_test)
     add_test(NAME container COMMAND container_test)
@@ -4407,6 +4420,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_net_test
         perf_core_test
         vfs_perf_test
+        vfs_9p_platform_test
         vfs_aslr_interp_test
         sandbox_test
         container_test
@@ -4482,6 +4496,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_net_test
         perf_core_test
         vfs_perf_test
+        vfs_9p_platform_test
         vfs_aslr_interp_test
         sandbox_test
         container_test
@@ -6149,7 +6164,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                336
+                352
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

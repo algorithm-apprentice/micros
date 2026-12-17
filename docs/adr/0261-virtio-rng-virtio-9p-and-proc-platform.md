@@ -160,7 +160,9 @@ Keep 100% of 9P2000.L protocol handling in user space:
     `noexec` flags and optional `trans=virtio,version=9p2000.L` data options in
     both `VFS` and `/bin/mount`).
   - Uses `MICROS_VFS_TMPFS_NODE_TAG` tagged handles with a bounded per-mount
-    active node/FID table (`64` nodes per mount): each active node owns an
+    active node/FID table (`32` nodes per mount, `4352`-byte wire scratch
+    buffers, raising `MICROS_VFS_RESIDENT_PAGE_LIMIT` from `336` to `352`): each
+    active node owns an
     unopened `walk_fid` (safe for `Twalk`/`Tgetattr`/`Tsetattr`/`Tunlinkat`/
     `Trenameat`) and a lazily cloned `io_fid` (for `Tread`/`Twrite`/`Treaddir`/
     `Tfsync`), deduplicated by `(qid.path, qid.type)` to preserve POSIX inode

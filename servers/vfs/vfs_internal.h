@@ -1499,4 +1499,39 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
     struct micros_vfs_ramfs_response *resp
 );
 
+bool vfs_node_is_9p(const struct micros_vfs_state *state, uint64_t node);
+bool vfs_9p_node_is_valid(const struct micros_vfs_state *state, uint64_t node);
+enum micros_vfs_result vfs_9p_mount(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint8_t mount_id,
+    const char *tag,
+    bool readonly,
+    uint8_t *vol_slot_out,
+    uint64_t *root_node_out,
+    uint32_t *root_mode_out,
+    uint64_t *root_owner_out
+);
+enum micros_vfs_result vfs_9p_set_readonly(
+    struct micros_vfs_state *state,
+    uint8_t vol_slot,
+    bool readonly
+);
+enum micros_vfs_result vfs_9p_unmount(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint8_t vol_slot
+);
+enum micros_vfs_result vfs_9p_fsync(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint64_t node
+);
+enum micros_vfs_backend_status vfs_9p_call(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    const struct micros_vfs_ramfs_request *req,
+    struct micros_vfs_ramfs_response *resp
+);
+
 #endif

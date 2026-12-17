@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "lib/runtime/memory.h"
+#include "lib/runtime/raw_syscall.h"
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
 #include "micros/ds.h"
@@ -1741,6 +1742,93 @@ static enum micros_vfs_result vm_swap_ctl(
     }
 }
 
+static bool query_platform_info(
+    void *context,
+    struct micros_platform_snapshot *out
+)
+{
+    (void)context;
+    if (out == NULL) {
+        return false;
+    }
+    runtime_clear_bytes(out, sizeof(*out));
+    return micros_runtime_raw_syscall(
+        MICROS_PLATFORM_CONTROL_QUERY_INFO,
+        (uintptr_t)out,
+        0U, 0U, 0U, 0U, 0U,
+        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+    ) == MICROS_SYSCALL_ABI_OK
+        && out->version == MICROS_PLATFORM_SNAPSHOT_VERSION
+        && out->size == sizeof(*out);
+}
+
+static bool read_hw_entropy(
+    void *context,
+    uint8_t *buf,
+    size_t len
+)
+{
+    (void)context;
+    if (buf == NULL || len == 0U || len > MICROS_PLATFORM_ENTROPY_MAX_BYTES) {
+        return false;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PLATFORM_CONTROL_READ_ENTROPY,
+        (uintptr_t)buf,
+        (uint64_t)len,
+        0U, 0U, 0U, 0U,
+        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+    ) == MICROS_SYSCALL_ABI_OK;
+}
+
+static bool p9_info(
+    void *context,
+    uint32_t device_index,
+    struct micros_p9_device_info *out
+)
+{
+    (void)context;
+    if (out == NULL) {
+        return false;
+    }
+    runtime_clear_bytes(out, sizeof(*out));
+    return micros_runtime_raw_syscall(
+        MICROS_PLATFORM_CONTROL_P9_INFO,
+        (uint64_t)device_index,
+        (uintptr_t)out,
+        0U, 0U, 0U, 0U,
+        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+    ) == MICROS_SYSCALL_ABI_OK
+        && out->version == MICROS_PLATFORM_CONTROL_VERSION;
+}
+
+static bool p9_transact(
+    void *context,
+    uint32_t device_index,
+    const uint8_t *tx,
+    uint32_t tx_len,
+    uint8_t *rx,
+    uint32_t rx_cap,
+    uint32_t *rx_len_out
+)
+{
+    (void)context;
+    if (tx == NULL || rx == NULL || rx_len_out == NULL) {
+        return false;
+    }
+    *rx_len_out = 0U;
+    return micros_runtime_raw_syscall(
+        MICROS_PLATFORM_CONTROL_P9_TRANSACT,
+        (uint64_t)device_index,
+        (uintptr_t)tx,
+        (uint64_t)tx_len,
+        (uintptr_t)rx,
+        (uint64_t)rx_cap,
+        (uintptr_t)rx_len_out,
+        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+    ) == MICROS_SYSCALL_ABI_OK;
+}
+
 void micros_service_main(void)
 {
     static struct vfs_service_runtime runtime;
@@ -1780,6 +1868,10 @@ void micros_service_main(void)
         .query_vm_maps = query_vm_maps,
         .vm_aslr_ctl = vm_aslr_ctl,
         .vm_swap_ctl = vm_swap_ctl,
+        .query_platform_info = query_platform_info,
+        .read_hw_entropy = read_hw_entropy,
+        .p9_info = p9_info,
+        .p9_transact = p9_transact,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,

@@ -321,14 +321,17 @@ static enum micros_vfs_core_error sync_regular_vnode(
     if (vfs_node_is_tmpfs(vnode->node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(vnode->node);
 
-        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-            && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-            const struct micros_vfs_mfs_blk_vol *vol =
-                &state->mfs_vols[state->mounts[mid].tmpfs_slot];
+        if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+                const struct micros_vfs_mfs_blk_vol *vol =
+                    &state->mfs_vols[state->mounts[mid].tmpfs_slot];
 
-            *result_out = vfs_blk_sync_dev(
-                (struct micros_vfs_state *)state, io, vol->dev_is_crypt != 0U, vol->dev_slot
-            );
+                *result_out = vfs_blk_sync_dev(
+                    (struct micros_vfs_state *)state, io, vol->dev_is_crypt != 0U, vol->dev_slot
+                );
+            } else if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
+                *result_out = vfs_9p_fsync((struct micros_vfs_state *)state, io, vnode->node);
+            }
         }
         return MICROS_VFS_CORE_OK;
     }

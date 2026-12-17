@@ -66,6 +66,7 @@ static union {
     struct micros_vm_stats_snapshot vm_stats;
     struct micros_vm_maps_snapshot vm_maps;
     struct micros_lockstat_snapshot lockstat;
+    struct micros_platform_snapshot platform;
 } vfs_net_snap_scratch;
 #define vfs_net_info_scratch (vfs_net_snap_scratch.info)
 
@@ -357,6 +358,7 @@ static uint16_t match_proc_static_file(const uint8_t *comp, size_t clen)
     if (bytes_eq_lit(comp, clen, "cgroups")) return MICROS_VFS_VIRT_PROC_CGROUPS;
     if (bytes_eq_lit(comp, clen, "lockstat")) return MICROS_VFS_VIRT_PROC_LOCKSTAT;
     if (bytes_eq_lit(comp, clen, "blk")) return MICROS_VFS_VIRT_PROC_BLK;
+    if (bytes_eq_lit(comp, clen, "platform")) return MICROS_VFS_VIRT_PROC_PLATFORM;
     return 0;
 }
 
@@ -1234,6 +1236,7 @@ bool vfs_virtual_canonicalize_path(
     case MICROS_VFS_VIRT_PROC_CGROUPS: lit = "/proc/cgroups"; break;
     case MICROS_VFS_VIRT_PROC_LOCKSTAT: lit = "/proc/lockstat"; break;
     case MICROS_VFS_VIRT_PROC_BLK: lit = "/proc/blk"; break;
+    case MICROS_VFS_VIRT_PROC_PLATFORM: lit = "/proc/platform"; break;
     default: return false;
     }
     if (is_proc_out != NULL && vp.special >= MICROS_VFS_VIRT_PROC_DIR) {
@@ -3354,6 +3357,165 @@ static size_t append_rlimit_row(
     return append_str(dst, cap, pos, "\n");
 }
 
+static const char *platform_uart_kind_str(uint32_t kind)
+{
+    switch (kind) {
+    case MICROS_UART_KIND_NS16550A: return "ns16550a";
+    case MICROS_UART_KIND_SIFIVE: return "sifive,uart0";
+    case MICROS_UART_KIND_DW_APB: return "snps,dw-apb-uart";
+    default: return "none";
+    }
+}
+
+static const char *platform_virtio_id_str(uint32_t device_id)
+{
+    switch (device_id) {
+    case 0U: return "empty";
+    case 1U: return "net";
+    case 2U: return "blk";
+    case 4U: return "rng";
+    case 9U: return "9p";
+    default: return "unknown";
+    }
+}
+
+static size_t format_proc_platform(
+    const struct micros_vfs_io *io,
+    char *buf,
+    size_t cap
+)
+{
+    size_t pos = 0U;
+    bool ok = false;
+
+    vfs_zero_bytes(&vfs_net_snap_scratch.platform, sizeof(vfs_net_snap_scratch.platform));
+    if (io != NULL && io->query_platform_info != NULL) {
+        ok = io->query_platform_info(io->context, &vfs_net_snap_scratch.platform);
+    }
+    if (!ok) {
+        pos = append_str(buf, cap, pos, "source\t\t: unavailable\n");
+        return pos;
+    }
+    const struct micros_platform_snapshot *p = &vfs_net_snap_scratch.platform;
+    uint32_t cpu_cnt = p->sv39_cpu_count <= MICROS_FDT_MAX_CPUS
+        ? p->sv39_cpu_count : MICROS_FDT_MAX_CPUS;
+    uint32_t slot_cnt = p->virtio_slot_count <= MICROS_FDT_MAX_VIRTIO_SLOTS
+        ? p->virtio_slot_count : MICROS_FDT_MAX_VIRTIO_SLOTS;
+
+    pos = append_str(buf, cap, pos, "model\t\t: ");
+    pos = append_str(buf, cap, pos, p->model[0] != '\0' ? p->model : "unknown");
+    pos = append_str(buf, cap, pos, "\ncompatible\t: ");
+    pos = append_str(buf, cap, pos, p->compatible[0] != '\0' ? p->compatible : "unknown");
+    pos = append_str(buf, cap, pos, "\nsource\t\t: ");
+    pos = append_str(
+        buf, cap, pos,
+        (p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT) != 0U ? "fdt" : "default"
+    );
+    pos = append_str(buf, cap, pos, "\ntimebase_hz\t: ");
+    pos = append_u64(buf, cap, pos, p->timebase_hz);
+    pos = append_str(buf, cap, pos, "\nboot_hart\t: ");
+    pos = append_u64(buf, cap, pos, p->boot_hart_id);
+    pos = append_str(buf, cap, pos, "\nonline_harts\t: ");
+    pos = append_u64(buf, cap, pos, p->online_harts);
+    pos = append_str(buf, cap, pos, "\nsv39_cpus\t: ");
+    pos = append_u64(buf, cap, pos, cpu_cnt);
+    if (cpu_cnt > 0U) {
+        pos = append_str(buf, cap, pos, " (");
+        for (uint32_t i = 0U; i < cpu_cnt; ++i) {
+            if (i > 0U) {
+                pos = append_str(buf, cap, pos, ",");
+            }
+            pos = append_u64(buf, cap, pos, p->sv39_hart_ids[i]);
+        }
+        pos = append_str(buf, cap, pos, ")");
+    }
+    pos = append_str(buf, cap, pos, "\nuart\t\t: ");
+    pos = append_str(buf, cap, pos, platform_uart_kind_str(p->uart_kind));
+    pos = append_str(buf, cap, pos, " base=0x");
+    pos = append_hex_addr(buf, cap, pos, p->uart_page_base);
+    pos = append_str(buf, cap, pos, " off=0x");
+    pos = append_hex_addr(buf, cap, pos, p->uart_page_offset);
+    pos = append_str(buf, cap, pos, " len=0x");
+    pos = append_hex_addr(buf, cap, pos, p->uart_mapped_length);
+    pos = append_str(buf, cap, pos, " irq=");
+    pos = append_u64(buf, cap, pos, p->uart_irq_source);
+    pos = append_str(buf, cap, pos, " shift=");
+    pos = append_u64(buf, cap, pos, p->uart_reg_shift);
+    pos = append_str(buf, cap, pos, " width=");
+    pos = append_u64(buf, cap, pos, p->uart_reg_io_width);
+    pos = append_str(buf, cap, pos, " clk=");
+    pos = append_u64(buf, cap, pos, p->uart_clock_hz);
+
+    pos = append_str(buf, cap, pos, "\nplic\t\t: base=0x");
+    pos = append_hex_addr(buf, cap, pos, p->plic_base);
+    pos = append_str(buf, cap, pos, " size=0x");
+    pos = append_hex_addr(buf, cap, pos, p->plic_size);
+    pos = append_str(buf, cap, pos, " ctx=");
+    pos = append_u64(buf, cap, pos, p->plic_context);
+    pos = append_str(buf, cap, pos, " ndev=");
+    pos = append_u64(buf, cap, pos, p->plic_source_count);
+    pos = append_str(buf, cap, pos, " hart=");
+    pos = append_u64(buf, cap, pos, p->plic_target_hart);
+
+    pos = append_str(buf, cap, pos, "\nrtc\t\t: ");
+    if ((p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) != 0U) {
+        pos = append_str(buf, cap, pos, "goldfish-rtc base=0x");
+        pos = append_hex_addr(buf, cap, pos, p->rtc_base);
+        pos = append_str(buf, cap, pos, " size=0x");
+        pos = append_hex_addr(buf, cap, pos, p->rtc_size);
+        pos = append_str(buf, cap, pos, " irq=");
+        pos = append_u64(buf, cap, pos, p->rtc_irq_source);
+    } else {
+        pos = append_str(buf, cap, pos, "none");
+    }
+
+    pos = append_str(buf, cap, pos, "\nrng\t\t: ");
+    if ((p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) != 0U) {
+        pos = append_str(buf, cap, pos, "virtio-rng slot=");
+        pos = append_u64(buf, cap, pos, p->rng_slot_index);
+        pos = append_str(buf, cap, pos, " base=0x");
+        pos = append_hex_addr(buf, cap, pos, p->rng_mmio_base);
+        pos = append_str(buf, cap, pos, " irq=");
+        pos = append_u64(buf, cap, pos, p->rng_irq_source);
+        pos = append_str(buf, cap, pos, " bytes=");
+        pos = append_u64(buf, cap, pos, p->rng_bytes_generated);
+    } else {
+        pos = append_str(buf, cap, pos, "none");
+    }
+
+    pos = append_str(buf, cap, pos, "\nvirtio_slots\t: ");
+    pos = append_u64(buf, cap, pos, slot_cnt);
+    pos = append_str(buf, cap, pos, "\n");
+    for (uint32_t i = 0U; i < slot_cnt; ++i) {
+        const struct micros_platform_virtio_slot_snapshot *s = &p->virtio_slots[i];
+        size_t row_start = pos;
+
+        pos = append_str(buf, cap, pos, "virtio[");
+        pos = append_u64(buf, cap, pos, i);
+        pos = append_str(buf, cap, pos, "]\t: base=0x");
+        pos = append_hex_addr(buf, cap, pos, s->base);
+        pos = append_str(buf, cap, pos, " irq=");
+        pos = append_u64(buf, cap, pos, s->irq_source);
+        pos = append_str(buf, cap, pos, " ver=");
+        pos = append_u64(buf, cap, pos, s->version);
+        pos = append_str(buf, cap, pos, " id=");
+        pos = append_u64(buf, cap, pos, s->device_id);
+        pos = append_str(buf, cap, pos, " (");
+        pos = append_str(buf, cap, pos, platform_virtio_id_str(s->device_id));
+        pos = append_str(buf, cap, pos, ")");
+        if (s->tag_len != 0U && s->tag[0] != '\0') {
+            pos = append_str(buf, cap, pos, " tag=");
+            pos = append_str(buf, cap, pos, s->tag);
+        }
+        if (pos >= cap) {
+            pos = row_start;
+            break;
+        }
+        buf[pos++] = '\n';
+    }
+    return pos;
+}
+
 static size_t format_virtual_file(
     const struct micros_vfs_state *state,
     size_t caller_slot,
@@ -3616,6 +3778,9 @@ static size_t format_virtual_file(
     }
     if (special == MICROS_VFS_VIRT_PROC_BLK) {
         return vfs_blk_format_proc_blk(state, buf, cap);
+    }
+    if (special == MICROS_VFS_VIRT_PROC_PLATFORM) {
+        return format_proc_platform(io, buf, cap);
     }
     if (special == MICROS_VFS_VIRT_PROC_LOCKSTAT) {
         static const char *const domain_names[MICROS_LOCK_DOMAIN_COUNT] = {
@@ -4594,13 +4759,15 @@ static void csprng_load_key_le(uint32_t key[8], const uint8_t bytes[32])
 
 static __attribute__((noinline)) void csprng_seed_if_needed(
     struct micros_vfs_state *state,
-    uint64_t ticks
+    uint64_t ticks,
+    const struct micros_vfs_io *io
 )
 {
     if (state->csprng_seeded) {
         return;
     }
     uint8_t block[64];
+    uint8_t hw_seed[32];
     uint32_t nonce[3];
 
     state->csprng_key[0] = UINT32_C(0x9e3779b9) ^ (uint32_t)state->self_endpoint;
@@ -4611,6 +4778,14 @@ static __attribute__((noinline)) void csprng_seed_if_needed(
     state->csprng_key[5] = UINT32_C(0x133111eb) ^ (uint32_t)state->pm_endpoint;
     state->csprng_key[6] = UINT32_C(0x6a09e667) ^ (uint32_t)state->ramfs_endpoint;
     state->csprng_key[7] = UINT32_C(0xbb67ae85) ^ (uint32_t)state->tty_endpoint;
+    if (io != NULL && io->read_hw_entropy != NULL
+        && io->read_hw_entropy(io->context, hw_seed, sizeof(hw_seed))) {
+        for (size_t i = 0U; i < sizeof(hw_seed); ++i) {
+            state->csprng_key[i >> 2] ^= ((uint32_t)hw_seed[i] << ((i & 3U) * 8U));
+        }
+        csprng_wipe(hw_seed, sizeof(hw_seed));
+        state->csprng_hw_seeded = true;
+    }
     nonce[0] = (uint32_t)(ticks & UINT32_C(0xffffffff));
     nonce[1] = (uint32_t)(ticks >> 32);
     nonce[2] = (uint32_t)state->self_endpoint;
@@ -4624,13 +4799,14 @@ static __attribute__((noinline)) void csprng_mix_entropy(
     struct micros_vfs_state *state,
     const uint8_t *data,
     size_t len,
-    uint64_t ticks
+    uint64_t ticks,
+    const struct micros_vfs_io *io
 )
 {
     uint8_t block[64];
     uint32_t nonce[3];
 
-    csprng_seed_if_needed(state, ticks);
+    csprng_seed_if_needed(state, ticks, io);
     size_t off = 0U;
 
     while (off < len) {
@@ -4657,6 +4833,8 @@ static __attribute__((noinline)) void csprng_fill_bytes(
     struct micros_vfs_state *state,
     uint64_t ticks,
     uint64_t pid,
+    const struct micros_vfs_io *io,
+    bool prefer_hw_reseed,
     uint8_t *out,
     size_t len
 )
@@ -4665,7 +4843,20 @@ static __attribute__((noinline)) void csprng_fill_bytes(
     uint32_t nonce[3];
     uint32_t gen_key[8];
 
-    csprng_seed_if_needed(state, ticks);
+    csprng_seed_if_needed(state, ticks, io);
+    if (io != NULL && io->read_hw_entropy != NULL) {
+        ++state->csprng_hw_reseed_ctr;
+        if (prefer_hw_reseed || !state->csprng_hw_seeded || state->csprng_hw_reseed_ctr >= 64U) {
+            uint8_t hw_mix[16];
+
+            state->csprng_hw_reseed_ctr = 0U;
+            if (io->read_hw_entropy(io->context, hw_mix, sizeof(hw_mix))) {
+                csprng_mix_entropy(state, hw_mix, sizeof(hw_mix), ticks, io);
+                csprng_wipe(hw_mix, sizeof(hw_mix));
+                state->csprng_hw_seeded = true;
+            }
+        }
+    }
     ++state->csprng_counter;
     nonce[0] = (uint32_t)(state->csprng_counter & UINT32_C(0xffffffff));
     nonce[1] = (uint32_t)(state->csprng_counter >> 32);
@@ -4754,6 +4945,7 @@ static bool get_virtual_dirent(
         {"cgroups", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002f)},
         {"lockstat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000030)},
         {"blk", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000031)},
+        {"platform", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000036)},
         {"perf", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000023)},
         {"sys", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
     };
@@ -5248,7 +5440,7 @@ static enum micros_vfs_core_error handle_chardev_write(
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
             }
-            csprng_mix_entropy(state, mix, take, ticks);
+            csprng_mix_entropy(state, mix, take, ticks, io);
             done += take;
         }
         csprng_wipe(mix, sizeof(mix));
@@ -5292,7 +5484,11 @@ static enum micros_vfs_core_error handle_chardev_read(
             step = sizeof(chunk);
         }
         if (is_rand) {
-            csprng_fill_bytes(state, ticks, pid, chunk, step);
+            csprng_fill_bytes(
+                state, ticks, pid, io,
+                open_file->special == MICROS_VFS_DEV_RANDOM && done == 0U,
+                chunk, step
+            );
         }
         enum micros_vfs_client_result cr = io->client_copy(
             io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
