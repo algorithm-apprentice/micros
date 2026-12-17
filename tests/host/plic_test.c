@@ -374,6 +374,13 @@ static bool test_multi_word_and_custom_tty_source(void)
         && claimed == 4U
         && micros_plic_controller_complete(&bank.controller, 4U) == MICROS_PLIC_OK
     );
+    /* Corrupted unused high bit (>53) in final enable word must fail validate(). */
+    bank.controller.dynamic_priority_mask[1] |= UINT32_C(1) << (54U - 32U);
+    EXPECT_TRUE(
+        micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_ERROR_INVARIANT
+    );
+    bank.controller.dynamic_priority_mask[1] &= ~(UINT32_C(1) << (54U - 32U));
+    EXPECT_TRUE(micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_OK);
 
     /* Case 2: High TTY IRQ source in enable word 1 (e.g., JH7110 IRQ 32, ndev=95). */
     memset(&bank, 0xa5, sizeof(bank));

@@ -53,6 +53,7 @@ _Noreturn void micros_panic_terminate_no_console(void)
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
     (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_SYSTEM_FAILURE);
+    (void)sbi_system_reset(SBI_RESET_TYPE_COLD_REBOOT, SBI_RESET_REASON_SYSTEM_FAILURE);
     micros_panic_halt();
 }
 

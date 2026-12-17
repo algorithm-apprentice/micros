@@ -84,7 +84,7 @@ enum micros_scheduler_error micros_scheduler_initialize(
         micros_load_accounting_initialize(
             micros_load_accounting_runtime_state(),
             boot_counter,
-            MICROS_LOAD_SAMPLE_INTERVAL_TICKS
+            micros_platform_ns_to_ticks_ceil(UINT64_C(100000000))
         );
         micros_perf_initialize(
             micros_perf_runtime_state(),

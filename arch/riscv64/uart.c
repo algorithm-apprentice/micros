@@ -34,6 +34,8 @@ enum {
     SIFIVE_UART_IE = 0x10,
     SIFIVE_UART_IP = 0x14,
     SIFIVE_UART_TXCTRL_TXEN = 1,
+    SIFIVE_UART_TXCTRL_TXCNT1 = 1 << 16,
+    SIFIVE_UART_IP_TXWM = 1,
 };
 
 #define SIFIVE_UART_TXDATA_FULL UINT32_C(0x80000000)
@@ -98,11 +100,14 @@ void uart_configure_platform(const struct micros_platform_uart *uart)
     }
     active_uart = *uart;
     if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
-        /* Ensure TX is enabled for early boot output without disrupting OpenSBI baud. */
+        /* Ensure TX is enabled with TXCNT=1 (so IP.TXWM reports TX FIFO empty) without disturbing baud. */
         uint32_t txctrl = uart_sifive_read(SIFIVE_UART_TXCTRL);
 
-        if ((txctrl & SIFIVE_UART_TXCTRL_TXEN) == 0U) {
-            uart_sifive_write(SIFIVE_UART_TXCTRL, txctrl | SIFIVE_UART_TXCTRL_TXEN);
+        if ((txctrl & SIFIVE_UART_TXCTRL_TXEN) == 0U || ((txctrl >> 16) & 7U) == 0U) {
+            txctrl = (txctrl & ~(UINT32_C(7) << 16))
+                | (uint32_t)SIFIVE_UART_TXCTRL_TXCNT1
+                | (uint32_t)SIFIVE_UART_TXCTRL_TXEN;
+            uart_sifive_write(SIFIVE_UART_TXCTRL, txctrl);
             riscv_mmio_fence();
         }
     }
@@ -115,7 +120,7 @@ bool uart_wait_transmitter_empty(uint64_t max_attempts)
     for (attempt = 0; attempt < max_attempts; ++attempt) {
         __asm__ volatile("fence iorw, iorw" ::: "memory");
         if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
-            if ((uart_sifive_read(SIFIVE_UART_TXDATA) & SIFIVE_UART_TXDATA_FULL) == 0U) {
+            if ((uart_sifive_read(SIFIVE_UART_IP) & (uint32_t)SIFIVE_UART_IP_TXWM) != 0U) {
                 return true;
             }
         } else {
@@ -286,6 +291,9 @@ bool uart_console_panic_is_active(void)
         return uart_sifive_read(SIFIVE_UART_IE) == 0U
             && (uart_sifive_read(SIFIVE_UART_TXCTRL) & SIFIVE_UART_TXCTRL_TXEN) != 0U;
     }
+    if (active_uart.kind == MICROS_UART_KIND_DW_APB) {
+        return uart_ns_read(UART_IER) == 0U;
+    }
     if (uart_ns_read(UART_LCR) != UART_LCR_8N1 || uart_ns_read(UART_IER) != 0U) {
         return false;
     }
@@ -322,11 +330,18 @@ bool uart_panic_seize(void)
         repaired = true;
     }
     if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        uint32_t txctrl = uart_sifive_read(SIFIVE_UART_TXCTRL);
+
         uart_sifive_write(SIFIVE_UART_IE, 0U);
         uart_sifive_write(
             SIFIVE_UART_TXCTRL,
-            uart_sifive_read(SIFIVE_UART_TXCTRL) | SIFIVE_UART_TXCTRL_TXEN
+            (txctrl & ~(UINT32_C(7) << 16))
+                | (uint32_t)SIFIVE_UART_TXCTRL_TXCNT1
+                | (uint32_t)SIFIVE_UART_TXCTRL_TXEN
         );
+    } else if (active_uart.kind == MICROS_UART_KIND_DW_APB) {
+        /* Preserve firmware baud divisor and avoid DW-APB Busy Detect on panic seize. */
+        uart_ns_write(UART_IER, 0);
     } else {
         uart_ns_write(UART_LCR, UART_LCR_8N1);
         uart_ns_write(UART_IER, 0);
@@ -344,7 +359,7 @@ void uart_flush(void)
     uint32_t failed = 0;
 
     if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
-        while ((uart_sifive_read(SIFIVE_UART_TXDATA) & SIFIVE_UART_TXDATA_FULL) != 0U) {
+        while ((uart_sifive_read(SIFIVE_UART_IP) & (uint32_t)SIFIVE_UART_IP_TXWM) == 0U) {
             if (++failed == UINT32_C(100000)) {
                 micros_panic_terminate_no_console();
             }

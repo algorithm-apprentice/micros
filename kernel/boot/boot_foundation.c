@@ -168,6 +168,10 @@ void boot_discover_memory(struct boot_context *boot, uintptr_t fdt_address)
             SBI_RESET_TYPE_SHUTDOWN,
             SBI_RESET_REASON_SYSTEM_FAILURE
         );
+        (void)sbi_system_reset(
+            SBI_RESET_TYPE_COLD_REBOOT,
+            SBI_RESET_REASON_SYSTEM_FAILURE
+        );
         stop_after_reset_failure();
     }
 

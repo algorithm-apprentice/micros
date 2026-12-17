@@ -467,6 +467,34 @@ static bool mapping_is_absent(const struct micros_kernel_address_space_private_s
     return !lookup_mapping(state, virtual_address, &physical_address, &permissions);
 }
 
+static bool page_is_platform_device(uint64_t page)
+{
+    size_t virtio_count = micros_platform_virtio_slot_count();
+
+    if (
+        page == micros_platform_uart_physical_base()
+        || page == micros_platform_plic_priority_page_base()
+        || page == micros_platform_plic_enable_page_base()
+        || page == micros_platform_plic_context_page_base()
+    ) {
+        return true;
+    }
+    for (size_t i = 0; i < virtio_count; ++i) {
+        if (page == micros_platform_virtio_slot(i)->base) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool guard_page_is_absent(
+    const struct micros_kernel_address_space_private_state *state,
+    uint64_t page
+)
+{
+    return page_is_platform_device(page) || mapping_is_absent(state, page);
+}
+
 static bool
 fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state *state,
                          uint64_t *expected_leaf_count) {
@@ -501,12 +529,9 @@ fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state 
     if (virtio_count > 0U) {
         const struct micros_fdt_virtio_slot *last =
             micros_platform_virtio_slot(virtio_count - 1U);
-        uint64_t guard = last->base + last->size;
 
-        if (guard != uart_base && guard != plic_prio && guard != plic_en && guard != plic_ctx) {
-            if (!mapping_is_absent(state, guard)) {
-                return false;
-            }
+        if (!guard_page_is_absent(state, last->base + last->size)) {
+            return false;
         }
     }
     return (
@@ -516,10 +541,10 @@ fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state 
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
         range_matches(state, plic_ctx, plic_ctx + MICROS_SV39_PAGE_SIZE,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        mapping_is_absent(state, plic_prio + MICROS_SV39_PAGE_SIZE) &&
-        mapping_is_absent(state, plic_en + MICROS_SV39_PAGE_SIZE) &&
-        mapping_is_absent(state, plic_ctx - MICROS_SV39_PAGE_SIZE) &&
-        mapping_is_absent(state, plic_ctx + MICROS_SV39_PAGE_SIZE));
+        guard_page_is_absent(state, plic_prio + MICROS_SV39_PAGE_SIZE) &&
+        guard_page_is_absent(state, plic_en + MICROS_SV39_PAGE_SIZE) &&
+        guard_page_is_absent(state, plic_ctx - MICROS_SV39_PAGE_SIZE) &&
+        guard_page_is_absent(state, plic_ctx + MICROS_SV39_PAGE_SIZE));
 }
 
 static bool managed_ranges_are_mapped(const struct micros_kernel_address_space_private_state *state,

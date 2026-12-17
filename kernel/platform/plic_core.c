@@ -125,7 +125,7 @@ static bool registers_are_valid(
 
         if (
             (base & (sizeof(uint32_t) - 1)) != 0
-            || registers->priority != registers->priority_base + tty_source
+            || priority != base + (uintptr_t)tty_source * sizeof(uint32_t)
             || address_in_span(base, prio_span, enable)
             || address_in_span(base, prio_span, enable + enable_span - sizeof(uint32_t))
             || address_in_span(base, prio_span, threshold)
@@ -246,6 +246,20 @@ enum micros_plic_error micros_plic_controller_validate(
                 & ~controller->dynamic_priority_mask[w]) != 0U
         ) {
             return MICROS_PLIC_ERROR_INVARIANT;
+        }
+        if (w + 1U == controller->enable_word_count) {
+            uint32_t max_bit = controller->source_count % 32U;
+
+            if (max_bit < 31U) {
+                uint32_t unused_mask = ~((UINT32_C(1) << (max_bit + 1U)) - 1U);
+
+                if (
+                    (controller->dynamic_priority_mask[w] & unused_mask) != 0U
+                    || (controller->dynamic_enabled_mask[w] & unused_mask) != 0U
+                ) {
+                    return MICROS_PLIC_ERROR_INVARIANT;
+                }
+            }
         }
     }
     if (
@@ -546,6 +560,7 @@ bool micros_plic_controller_has_enabled_sources(
 {
     return controller != NULL
         && controller->magic == MICROS_PLIC_CONTROLLER_MAGIC
+        && controller->enable_word_count <= MICROS_PLIC_ENABLE_WORDS
         && (controller->phase == MICROS_PLIC_ENABLED
             || masks_any_nonzero(
                 controller->dynamic_enabled_mask,

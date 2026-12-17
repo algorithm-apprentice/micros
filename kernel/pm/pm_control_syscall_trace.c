@@ -456,6 +456,7 @@ static enum micros_syscall_return handle_shutdown(
         uart_write("MICROS_SYSTEM_SHUTDOWN mode=poweroff\n");
         uart_flush();
         (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);
+        (void)sbi_system_reset(SBI_RESET_TYPE_COLD_REBOOT, SBI_RESET_REASON_NONE);
     } else if (request->shutdown_mode == MICROS_PM_SHUTDOWN_REBOOT) {
         uart_write("MICROS_SYSTEM_SHUTDOWN mode=reboot\n");
         uart_flush();

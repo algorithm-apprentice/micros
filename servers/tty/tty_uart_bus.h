@@ -20,9 +20,7 @@ struct micros_tty_hw_bus {
     uint32_t reg_shift;
     uint32_t reg_io_width;
     const struct micros_tty_hw_mmio_ops *mmio;
-    /* SiFive UART0 NS16550A-compatible bus adapter shadows */
-    bool rx_valid;
-    uint8_t rx_byte;
+    /* SiFive UART0 / DW-APB register shadows (preserve firmware baud) */
     uint8_t ier_shadow;
     uint8_t lcr_shadow;
     uint8_t mcr_shadow;

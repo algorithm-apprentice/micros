@@ -894,10 +894,10 @@ static enum micros_syscall_return handle_futex_wait(
     }
     if (req->futex_timeout_ns != 0U) {
         uint64_t now = riscv_read_time();
-        uint64_t ticks = req->futex_timeout_ns / 100U;
+        uint64_t ticks = micros_platform_ns_to_ticks_ceil(req->futex_timeout_ns);
 
-        if ((req->futex_timeout_ns % 100U) != 0U || ticks == 0U) {
-            ++ticks;
+        if (ticks == 0U) {
+            ticks = 1U;
         }
         deadline = ticks > UINT64_MAX - now ? UINT64_MAX : now + ticks;
     }

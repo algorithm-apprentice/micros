@@ -88,7 +88,12 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
     for (size_t i = 0; i < platform_bound_manifest.header.entry_count && i < MICROS_BOOTSTRAP_SERVICE_CAPACITY; ++i) {
         struct micros_bootstrap_manifest_entry *e = &platform_bound_manifest.entries[i];
 
-        if ((e->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U) {
+        if (
+            (e->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
+            && e->device_base == MICROS_BOOTSTRAP_UART_BASE
+            && e->device_length == MICROS_BOOTSTRAP_UART_LENGTH
+            && e->irq_source == MICROS_BOOTSTRAP_UART_IRQ
+        ) {
             e->device_base = uart_base;
             e->device_length = uart_len;
             e->irq_source = uart_irq;
@@ -99,7 +104,12 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
         }
     }
     for (size_t i = 0; i < config->expected_service_count; ++i) {
-        if ((platform_bound_expected[i].role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U) {
+        if (
+            (platform_bound_expected[i].role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
+            && platform_bound_expected[i].device_base == MICROS_BOOTSTRAP_UART_BASE
+            && platform_bound_expected[i].device_length == MICROS_BOOTSTRAP_UART_LENGTH
+            && platform_bound_expected[i].irq_source == MICROS_BOOTSTRAP_UART_IRQ
+        ) {
             platform_bound_expected[i].device_base = uart_base;
             platform_bound_expected[i].device_length = uart_len;
             platform_bound_expected[i].irq_source = uart_irq;
@@ -107,7 +117,11 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
     }
     if (virtio_mask != 0U) {
         for (size_t i = 0; i < config->profile_count; ++i) {
-            if (platform_bound_profiles[i].irq_mask == MICROS_IRQ_VIRTIO_MASK) {
+            if (
+                (platform_bound_profiles[i].id == MICROS_PRIVILEGE_PROFILE_BLK
+                    || platform_bound_profiles[i].id == MICROS_PRIVILEGE_PROFILE_NET)
+                && platform_bound_profiles[i].irq_mask == MICROS_IRQ_VIRTIO_MASK
+            ) {
                 platform_bound_profiles[i].irq_mask = virtio_mask;
             }
         }

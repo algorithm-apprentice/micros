@@ -218,10 +218,8 @@ void micros_smp_initialize(
     }
 
     /*
-     * OpenSBI warm-initializes each secondary hart's PLIC context during
-     * sbi_hart_start(). If the boot hart was not hart 0, starting hart 0
-     * resets PLIC context 1's threshold register, so re-initialize PLIC
-     * cleanly once all secondary harts are online.
+     * Re-initialize the FDT-discovered boot-hart PLIC S-mode context cleanly
+     * after OpenSBI HSM starts secondary harts.
      */
     if (!micros_plic_initialize()) {
         MICROS_PANIC(boot_hart_id, "smp-plic-reinit");

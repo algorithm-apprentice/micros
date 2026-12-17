@@ -65,8 +65,9 @@ void micros_load_accounting_initialize(
     state->initialized = true;
     state->boot_counter = boot_counter;
     state->last_sample_counter = boot_counter;
-    state->sample_interval_ticks =
-        sample_interval_ticks == 0 ? MICROS_LOAD_SAMPLE_INTERVAL_TICKS : sample_interval_ticks;
+    state->sample_interval_ticks = sample_interval_ticks == 0
+        ? micros_platform_ns_to_ticks_ceil(UINT64_C(100000000))
+        : sample_interval_ticks;
 }
 
 uint32_t micros_load_accounting_count_runnable(

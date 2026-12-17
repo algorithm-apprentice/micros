@@ -3,6 +3,7 @@
 #include "kernel/ipc/ipc_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/bootstrap.h"
+#include "micros/platform_info.h"
 
 #define MICROS_IPC_FILTER_REGISTRY_MAGIC UINT64_C(0x49504346494c5452)
 
@@ -494,8 +495,7 @@ enum micros_ipc_error micros_ipc_filter_set_alarm(
     /* Clear any stale unconsumed alarm from an earlier timed wait (never touches kernel notifications). */
     ep->alarm_pending = 0;
 
-    uint64_t ticks = timeout_ns / MICROS_IPC_FILTER_NS_PER_TICK
-        + ((timeout_ns % MICROS_IPC_FILTER_NS_PER_TICK) != 0 ? UINT64_C(1) : UINT64_C(0));
+    uint64_t ticks = micros_platform_ns_to_ticks_ceil(timeout_ns);
     if (ticks == 0) {
         ticks = 1;
     }

@@ -461,9 +461,23 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     b_prop_u32(&b, "#size-cells", 2);
     b_prop_raw(&b, "ranges", NULL, 0);
 
+    /* Disabled parent bus must propagate disabled status to child devices. */
+    b_begin(&b, "disabled-bus");
+    b_prop_str(&b, "status", "disabled");
+    b_prop_u32(&b, "#address-cells", 2);
+    b_prop_u32(&b, "#size-cells", 2);
+    b_prop_raw(&b, "ranges", NULL, 0);
+    b_begin(&b, "serial@12340000");
+    b_prop_str(&b, "compatible", "ns16550a");
+    b_prop_reg64(&b, UINT64_C(0x12340000), UINT64_C(0x100));
+    b_prop_u32(&b, "interrupts", 15);
+    b_end(&b);
+    b_end(&b);
+
+    /* Real JH7110 64 KiB UART reg aperture with reg-shift=2, reg-io-width=4, IRQ 32. */
     b_begin(&b, "serial@10000000");
     b_prop_str(&b, "compatible", "snps,dw-apb-uart");
-    b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x1000));
+    b_prop_reg64(&b, UINT64_C(0x10000000), UINT64_C(0x10000));
     b_prop_u32(&b, "interrupts", 32);
     b_prop_u32(&b, "reg-shift", 2);
     b_prop_u32(&b, "reg-io-width", 4);
@@ -476,7 +490,23 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     b_prop_cells(&b, "interrupts-extended", plic_irq_ext, 4);
     b_end(&b);
 
+    b_end(&b); /* soc */
+
+    /* Place /chosen and >12 /aliases AFTER /soc to prove order independence & alias capacity. */
+    b_begin(&b, "chosen");
+    b_prop_str(&b, "stdout-path", "serial0:115200n8");
     b_end(&b);
+
+    b_begin(&b, "aliases");
+    for (int i = 0; i < 12; ++i) {
+        char an[16];
+
+        snprintf(an, sizeof(an), "i2c%d", i);
+        b_prop_str(&b, an, "/soc/i2c@0");
+    }
+    b_prop_str(&b, "serial0", "/soc/serial@10000000");
+    b_end(&b);
+
     b_end(&b);
 
     sz = b_finish(&b, blob, sizeof(blob));
@@ -490,6 +520,8 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     EXPECT_TRUE(micros_platform_plic_source_count() == 127U);
     EXPECT_TRUE(micros_platform_ticks_to_ns(4U) == 1000U);
     EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(251U) == 2U);
+    EXPECT_TRUE(micros_platform_ticks_to_ns(UINT64_MAX) == UINT64_MAX);
+    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(UINT64_MAX) == (UINT64_MAX / 250U) + 1U);
 
     /* Pack/unpack console descriptor round-trip and negative validation. */
     micros_platform_pack_console_config(&micros_platform_info()->uart, &w1, &w2);
@@ -508,9 +540,54 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     EXPECT_TRUE(cfg.irq_source == 10U);
     EXPECT_TRUE(cfg.uart_kind == MICROS_UART_KIND_NS16550A);
 
-    /* Unaligned base or bogus kind rejected. */
+    /* Negative console config unpack checks: unaligned base, bogus kind, out-of-page offset. */
     EXPECT_TRUE(!micros_platform_unpack_console_config(w1 + 1U, w2, &cfg));
     EXPECT_TRUE(!micros_platform_unpack_console_config(w1, w2 | (UINT64_C(0x7f) << 16), &cfg));
+    {
+        uint64_t bad_w1 = 0;
+        uint64_t bad_w2 = 0;
+
+        micros_console_config_pack(
+            UINT64_C(0x10000000), 4096U, 32U, MICROS_UART_KIND_DW_APB, 2U, 4U, 0xff0U,
+            &bad_w1, &bad_w2
+        );
+        EXPECT_TRUE(!micros_platform_unpack_console_config(bad_w1, bad_w2, &cfg));
+    }
+
+    /* Negative apply_fdt checks: cpu_count OOB, zero page_base, UART overrun, MMIO overlap, ndev. */
+    {
+        struct micros_fdt_platform_info bad = plat;
+
+        bad.cpu_count = MICROS_FDT_MAX_CPUS + 1U;
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.uart.base = 0x100U; /* page_base == 0 */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.uart.base = UINT64_C(0x10000ff8);
+        bad.uart.size = 0x100U;
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.uart.base = UINT64_C(0x0c000000); /* overlaps PLIC */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.virtio_slot_count = 2U;
+        bad.virtio_slots[0] = (struct micros_fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 1U, 0U};
+        bad.virtio_slots[1] = (struct micros_fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 2U, 0U};
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.plic.ndev = 31U; /* < uart.irq_source (32) */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+
+        bad = plat;
+        bad.timebase_hz = 100U; /* below 1 kHz */
+        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+    }
 
     micros_platform_info_reset_defaults();
     return true;

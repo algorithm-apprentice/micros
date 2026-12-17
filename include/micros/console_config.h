@@ -11,6 +11,7 @@
 
 enum {
     MICROS_CONSOLE_CONFIG_MAX_IRQ = 127,
+    MICROS_CONSOLE_SIFIVE_REG_SPAN = 0x18,
 };
 
 struct micros_platform_console_config {
@@ -22,6 +23,54 @@ struct micros_platform_console_config {
     uint32_t reg_io_width;
     uint32_t page_offset;
 };
+
+static inline bool micros_console_uart_geometry_valid(
+    enum micros_uart_kind kind,
+    uint32_t reg_shift,
+    uint32_t reg_io_width,
+    uint32_t page_offset,
+    uint32_t *reg_span_out
+)
+{
+    uint32_t span = 0U;
+
+    if (reg_shift > 3U || (reg_io_width != 1U && reg_io_width != 4U)) {
+        return false;
+    }
+    if (page_offset >= MICROS_SV39_PAGE_SIZE) {
+        return false;
+    }
+    switch (kind) {
+    case MICROS_UART_KIND_SIFIVE:
+        if (reg_io_width != 4U || (page_offset & 3U) != 0U) {
+            return false;
+        }
+        span = MICROS_CONSOLE_SIFIVE_REG_SPAN;
+        break;
+    case MICROS_UART_KIND_DW_APB:
+        if (reg_io_width == 4U && ((page_offset & 3U) != 0U || reg_shift < 2U)) {
+            return false;
+        }
+        span = (31U << reg_shift) + reg_io_width;
+        break;
+    case MICROS_UART_KIND_NS16550A:
+        if (reg_io_width == 4U && ((page_offset & 3U) != 0U || reg_shift < 2U)) {
+            return false;
+        }
+        span = (7U << reg_shift) + reg_io_width;
+        break;
+    case MICROS_UART_KIND_NONE:
+    default:
+        return false;
+    }
+    if (span == 0U || page_offset > MICROS_SV39_PAGE_SIZE - span) {
+        return false;
+    }
+    if (reg_span_out != NULL) {
+        *reg_span_out = span;
+    }
+    return true;
+}
 
 static inline void micros_console_config_pack(
     uint64_t physical_base,
@@ -84,13 +133,10 @@ static inline bool micros_console_config_unpack(
         || (word1 % MICROS_SV39_PAGE_SIZE) != 0U
         || irq == 0U
         || irq > MICROS_CONSOLE_CONFIG_MAX_IRQ
-        || (kind != (uint32_t)MICROS_UART_KIND_NS16550A
-            && kind != (uint32_t)MICROS_UART_KIND_SIFIVE
-            && kind != (uint32_t)MICROS_UART_KIND_DW_APB)
-        || shift > 3U
-        || (width != 1U && width != 4U)
-        || offset >= MICROS_SV39_PAGE_SIZE
         || pages != 1U
+        || !micros_console_uart_geometry_valid(
+            (enum micros_uart_kind)kind, shift, width, offset, NULL
+        )
     ) {
         return false;
     }

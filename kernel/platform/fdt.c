@@ -11,7 +11,7 @@ enum {
     FDT_NOP = 4,
     FDT_END = 9,
     FDT_MAX_PROPERTY_NAME_LENGTH = 31,
-    FDT_MAX_ALIASES = 8,
+    FDT_MAX_ALIASES = 32,
     FDT_MAX_UART_CANDIDATES = 4,
     FDT_MAX_NODE_PATH = 96,
     FDT_RISCV_IRQ_S_EXT = 9,
@@ -956,6 +956,9 @@ static void initialize_node(
         node->bus_size_cells = parent->bus_size_cells;
         if ((parent->flags & FDT_NODE_NON_IDENTITY_BUS) != 0U) {
             node->flags |= FDT_NODE_NON_IDENTITY_BUS;
+        }
+        if ((parent->flags & FDT_NODE_STATUS_OK) == 0U) {
+            node->flags &= ~FDT_NODE_STATUS_OK;
         }
     }
 }

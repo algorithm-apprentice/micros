@@ -6,6 +6,7 @@
 
 enum {
     DW_UART_USR_INDEX = 31,
+    DW_UART_USR_BUSY = 0x01,
     DW_UART_IIR_BUSY_DETECT = 0x07,
 
     NS_IER_RX = 0x01,
@@ -16,17 +17,21 @@ enum {
     NS_FCR_CLEAR_RX = 0x02,
     NS_LCR_DLAB = 0x80,
     NS_LSR_DATA_READY = 0x01,
-    NS_LSR_TX_IDLE_MASK = 0x60,
+    NS_LSR_THRE = 0x20,
+    NS_LSR_TEMT = 0x40,
 
     SIFIVE_TXDATA = 0x00,
     SIFIVE_RXDATA = 0x04,
     SIFIVE_TXCTRL = 0x08,
     SIFIVE_RXCTRL = 0x0c,
     SIFIVE_IE = 0x10,
+    SIFIVE_IP = 0x14,
     SIFIVE_TXCTRL_ENABLE_WM1 = (1U << 16) | 1U,
     SIFIVE_RXCTRL_ENABLE_WM0 = 1U,
     SIFIVE_IE_TXWM = 1U << 0,
     SIFIVE_IE_RXWM = 1U << 1,
+    SIFIVE_IP_TXWM = 1U << 0,
+    SIFIVE_IP_RXWM = 1U << 1,
     SIFIVE_DRAIN_LIMIT = 16,
 };
 
@@ -87,20 +92,6 @@ static void ns_write(const struct micros_tty_hw_bus *hw, uint32_t index, uint8_t
     }
 }
 
-static void sifive_peek_rx(struct micros_tty_hw_bus *hw)
-{
-    uint32_t rx;
-
-    if (hw->rx_valid) {
-        return;
-    }
-    rx = hw_read32(hw, hw->base + SIFIVE_RXDATA);
-    if ((rx & SIFIVE_FIFO_FLAG) == 0U) {
-        hw->rx_byte = (uint8_t)(rx & 0xffU);
-        hw->rx_valid = true;
-    }
-}
-
 void micros_tty_hw_bus_init(
     struct micros_tty_hw_bus *hw,
     enum micros_uart_kind kind,
@@ -118,8 +109,6 @@ void micros_tty_hw_bus_init(
     hw->reg_shift = reg_shift;
     hw->reg_io_width = reg_io_width == 4U ? 4U : 1U;
     hw->mmio = mmio_or_null;
-    hw->rx_valid = false;
-    hw->rx_byte = 0U;
     hw->ier_shadow = 0U;
     hw->lcr_shadow = 0U;
     hw->mcr_shadow = 0U;
@@ -134,43 +123,47 @@ uint8_t micros_tty_hw_bus_read(void *context, uint8_t offset)
     }
     if (hw->kind == MICROS_UART_KIND_SIFIVE) {
         switch (offset) {
-        case MICROS_TTY_UART_REGISTER_RBR_THR_DLL:
+        case MICROS_TTY_UART_REGISTER_RBR_THR_DLL: {
+            uint32_t rx;
+
             if ((hw->lcr_shadow & NS_LCR_DLAB) != 0U) {
                 return 2U;
             }
-            sifive_peek_rx(hw);
-            if (!hw->rx_valid) {
-                return 0U;
-            }
-            hw->rx_valid = false;
-            return hw->rx_byte;
+            rx = hw_read32(hw, hw->base + SIFIVE_RXDATA);
+            return (rx & SIFIVE_FIFO_FLAG) == 0U ? (uint8_t)(rx & 0xffU) : 0U;
+        }
         case MICROS_TTY_UART_REGISTER_IER_DLM:
             return (hw->lcr_shadow & NS_LCR_DLAB) != 0U ? 0U : hw->ier_shadow;
-        case MICROS_TTY_UART_REGISTER_IIR_FCR:
-            sifive_peek_rx(hw);
-            if ((hw->ier_shadow & NS_IER_RX) != 0U && hw->rx_valid) {
+        case MICROS_TTY_UART_REGISTER_IIR_FCR: {
+            /* Non-destructive IP check: RXCNT=0 -> IP.RXWM iff RX FIFO non-empty;
+             * TXCNT=1 -> IP.TXWM iff TX FIFO empty. Never pops RXDATA outside RBR. */
+            uint32_t ip = hw_read32(hw, hw->base + SIFIVE_IP);
+
+            if ((hw->ier_shadow & NS_IER_RX) != 0U && (ip & SIFIVE_IP_RXWM) != 0U) {
                 return NS_IIR_RX_DATA;
             }
-            if (
-                (hw->ier_shadow & NS_IER_TX) != 0U
-                && (hw_read32(hw, hw->base + SIFIVE_TXDATA) & SIFIVE_FIFO_FLAG) == 0U
-            ) {
+            if ((hw->ier_shadow & NS_IER_TX) != 0U && (ip & SIFIVE_IP_TXWM) != 0U) {
                 return NS_IIR_TX_EMPTY;
             }
             return NS_IIR_NO_PENDING;
+        }
         case MICROS_TTY_UART_REGISTER_LCR:
             return hw->lcr_shadow;
         case MICROS_TTY_UART_REGISTER_MCR:
             return hw->mcr_shadow;
         case MICROS_TTY_UART_REGISTER_LSR: {
+            uint32_t ip = hw_read32(hw, hw->base + SIFIVE_IP);
+            uint32_t tx = hw_read32(hw, hw->base + SIFIVE_TXDATA);
             uint8_t lsr = 0U;
 
-            sifive_peek_rx(hw);
-            if (hw->rx_valid) {
+            if ((ip & SIFIVE_IP_RXWM) != 0U) {
                 lsr |= NS_LSR_DATA_READY;
             }
-            if ((hw_read32(hw, hw->base + SIFIVE_TXDATA) & SIFIVE_FIFO_FLAG) == 0U) {
-                lsr |= NS_LSR_TX_IDLE_MASK;
+            if ((tx & SIFIVE_FIFO_FLAG) == 0U) {
+                lsr |= NS_LSR_THRE;
+            }
+            if ((ip & SIFIVE_IP_TXWM) != 0U) {
+                lsr |= NS_LSR_TEMT;
             }
             return lsr;
         }
@@ -180,17 +173,24 @@ uint8_t micros_tty_hw_bus_read(void *context, uint8_t offset)
         }
     }
 
-    if (
-        hw->kind == MICROS_UART_KIND_DW_APB
-        && offset == MICROS_TTY_UART_REGISTER_IIR_FCR
-    ) {
-        uint8_t iir = ns_read(hw, offset);
+    if (hw->kind == MICROS_UART_KIND_DW_APB) {
+        if (offset == MICROS_TTY_UART_REGISTER_IIR_FCR) {
+            uint8_t iir = ns_read(hw, offset);
 
-        if ((iir & 0x0fU) == DW_UART_IIR_BUSY_DETECT) {
-            (void)ns_read(hw, DW_UART_USR_INDEX);
-            iir = ns_read(hw, offset);
+            if ((iir & 0x0fU) == DW_UART_IIR_BUSY_DETECT) {
+                (void)ns_read(hw, DW_UART_USR_INDEX);
+                iir = ns_read(hw, offset);
+            }
+            return iir;
         }
-        return iir;
+        if ((hw->lcr_shadow & NS_LCR_DLAB) != 0U) {
+            if (offset == MICROS_TTY_UART_REGISTER_RBR_THR_DLL) {
+                return 2U;
+            }
+            if (offset == MICROS_TTY_UART_REGISTER_IER_DLM) {
+                return 0U;
+            }
+        }
     }
     return ns_read(hw, offset);
 }
@@ -227,7 +227,6 @@ void micros_tty_hw_bus_write(void *context, uint8_t offset, uint8_t value)
             hw_write32(hw, hw->base + SIFIVE_TXCTRL, SIFIVE_TXCTRL_ENABLE_WM1);
             hw_write32(hw, hw->base + SIFIVE_RXCTRL, SIFIVE_RXCTRL_ENABLE_WM0);
             if ((value & NS_FCR_CLEAR_RX) != 0U) {
-                hw->rx_valid = false;
                 for (uint32_t i = 0; i < SIFIVE_DRAIN_LIMIT; ++i) {
                     if ((hw_read32(hw, hw->base + SIFIVE_RXDATA) & SIFIVE_FIFO_FLAG) != 0U) {
                         break;
@@ -242,6 +241,28 @@ void micros_tty_hw_bus_write(void *context, uint8_t offset, uint8_t value)
             hw->mcr_shadow = value;
             return;
         default:
+            return;
+        }
+    }
+
+    if (hw->kind == MICROS_UART_KIND_DW_APB) {
+        /* Preserve firmware baud divisor and avoid Synopsys DW-APB Busy Detect on DLAB writes. */
+        if (offset == MICROS_TTY_UART_REGISTER_LCR) {
+            hw->lcr_shadow = value;
+            if ((value & NS_LCR_DLAB) != 0U) {
+                return;
+            }
+            if ((ns_read(hw, DW_UART_USR_INDEX) & DW_UART_USR_BUSY) != 0U) {
+                return;
+            }
+            ns_write(hw, offset, value);
+            return;
+        }
+        if (
+            (hw->lcr_shadow & NS_LCR_DLAB) != 0U
+            && (offset == MICROS_TTY_UART_REGISTER_RBR_THR_DLL
+                || offset == MICROS_TTY_UART_REGISTER_IER_DLM)
+        ) {
             return;
         }
     }

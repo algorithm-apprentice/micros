@@ -149,6 +149,22 @@ void micros_platform_info_reset_defaults(void)
     copy_bytes(&active_platform, &defaults, sizeof(active_platform));
 }
 
+static bool sv39_identity_range_valid(uint64_t base, uint64_t size)
+{
+    const uint64_t sv39_low_limit = UINT64_C(1) << 38;
+
+    return base != 0U
+        && size != 0U
+        && size <= UINT64_MAX - base
+        && base < sv39_low_limit
+        && size <= sv39_low_limit - base;
+}
+
+static bool ranges_overlap(uint64_t a_base, uint64_t a_size, uint64_t b_base, uint64_t b_size)
+{
+    return a_base < b_base + b_size && b_base < a_base + a_size;
+}
+
 bool micros_platform_info_apply_fdt(
     const struct micros_fdt_platform_info *fdt,
     uintptr_t boot_hart_id
@@ -158,39 +174,55 @@ bool micros_platform_info_apply_fdt(
     int32_t plic_ctx = -1;
     uint64_t uart_page_base;
     uint32_t uart_page_offset;
+    uint32_t uart_reg_span = 0U;
     uint64_t uart_span;
     uint64_t enable_offset;
     uint64_t context_offset;
     uint32_t source_count;
     bool any_explicit_sv39 = false;
 
-    if (fdt == NULL || !fdt->has_uart || !fdt->has_plic) {
+    if (
+        fdt == NULL
+        || !fdt->has_uart
+        || !fdt->has_plic
+        || fdt->cpu_count > MICROS_FDT_MAX_CPUS
+        || fdt->virtio_slot_count > MICROS_FDT_MAX_VIRTIO_SLOTS
+    ) {
         return false;
     }
     zero_bytes(&candidate, sizeof(candidate));
     if (
-        fdt->uart.kind == MICROS_UART_KIND_NONE
-        || fdt->uart.base == 0U
+        fdt->uart.base == 0U
         || fdt->uart.size == 0U
+        || fdt->uart.size > UINT64_MAX - fdt->uart.base
         || fdt->uart.irq_source == 0U
         || fdt->uart.irq_source > MICROS_PLATFORM_PLIC_MAX_SOURCES
-        || fdt->uart.reg_shift > 3U
-        || (fdt->uart.reg_io_width != 1U && fdt->uart.reg_io_width != 4U)
     ) {
         return false;
     }
 
     uart_page_base = fdt->uart.base & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
     uart_page_offset = (uint32_t)(fdt->uart.base & (MICROS_SV39_PAGE_SIZE - 1U));
-    if (fdt->uart.size > MICROS_SV39_PAGE_SIZE - (uint64_t)uart_page_offset) {
+    if (
+        !micros_console_uart_geometry_valid(
+            fdt->uart.kind,
+            fdt->uart.reg_shift,
+            fdt->uart.reg_io_width,
+            uart_page_offset,
+            &uart_reg_span
+        )
+        || fdt->uart.size < (uint64_t)uart_reg_span
+        || !sv39_identity_range_valid(uart_page_base, MICROS_SV39_PAGE_SIZE)
+    ) {
         return false;
     }
     uart_span = MICROS_SV39_PAGE_SIZE;
 
     if (
-        fdt->plic.base == 0U
-        || (fdt->plic.base % MICROS_SV39_PAGE_SIZE) != 0U
+        (fdt->plic.base % MICROS_SV39_PAGE_SIZE) != 0U
         || fdt->plic.size < PLIC_CONTEXT_OFFSET + PLIC_CONTEXT_STRIDE
+        || !sv39_identity_range_valid(fdt->plic.base, fdt->plic.size)
+        || ranges_overlap(uart_page_base, uart_span, fdt->plic.base, fdt->plic.size)
     ) {
         return false;
     }
@@ -202,7 +234,7 @@ bool micros_platform_info_apply_fdt(
         }
     }
     if (plic_ctx < 0) {
-        /* Fallback: if interrupts-extended omitted phandle matching, reject explicitly. */
+        /* Reject explicitly if boot hart lacks an S-mode PLIC context in FDT. */
         return false;
     }
 
@@ -213,7 +245,6 @@ bool micros_platform_info_apply_fdt(
     if (
         enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
         || context_offset + (uint64_t)PLIC_CONTEXT_STRIDE > fdt->plic.size
-        || fdt->plic.base > UINT64_MAX - fdt->plic.size
     ) {
         return false;
     }
@@ -252,23 +283,42 @@ bool micros_platform_info_apply_fdt(
 
     candidate.virtio_slot_count = 0U;
     candidate.virtio_irq_mask = 0U;
-    for (size_t i = 0; i < fdt->virtio_slot_count && i < MICROS_FDT_MAX_VIRTIO_SLOTS; ++i) {
+    for (size_t i = 0; i < fdt->virtio_slot_count; ++i) {
         const struct micros_fdt_virtio_slot *s = &fdt->virtio_slots[i];
 
         if (
-            s->base == 0U
-            || (s->base % MICROS_SV39_PAGE_SIZE) != 0U
+            (s->base % MICROS_SV39_PAGE_SIZE) != 0U
             || s->size == 0U
             || s->size > MICROS_SV39_PAGE_SIZE
+            || !sv39_identity_range_valid(s->base, MICROS_SV39_PAGE_SIZE)
+            || ranges_overlap(s->base, MICROS_SV39_PAGE_SIZE, uart_page_base, uart_span)
+            || ranges_overlap(s->base, MICROS_SV39_PAGE_SIZE, fdt->plic.base, fdt->plic.size)
         ) {
             return false;
+        }
+        for (size_t prev = 0; prev < candidate.virtio_slot_count; ++prev) {
+            if (
+                ranges_overlap(
+                    s->base,
+                    MICROS_SV39_PAGE_SIZE,
+                    candidate.virtio_slots[prev].base,
+                    candidate.virtio_slots[prev].size
+                )
+            ) {
+                return false;
+            }
         }
         candidate.virtio_slots[candidate.virtio_slot_count].base = s->base;
         candidate.virtio_slots[candidate.virtio_slot_count].size = MICROS_SV39_PAGE_SIZE;
         candidate.virtio_slots[candidate.virtio_slot_count].irq_source = s->irq_source;
         candidate.virtio_slots[candidate.virtio_slot_count].reserved = 0U;
         ++candidate.virtio_slot_count;
-        if (s->irq_source >= 1U && s->irq_source <= 31U && s->irq_source != candidate.uart.irq_source) {
+        if (
+            s->irq_source >= 1U
+            && s->irq_source <= 31U
+            && s->irq_source <= source_count
+            && s->irq_source != candidate.uart.irq_source
+        ) {
             candidate.virtio_irq_mask |= UINT32_C(1) << s->irq_source;
         }
     }

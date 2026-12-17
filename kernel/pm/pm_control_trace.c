@@ -764,7 +764,8 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
                     ivcsw += t->involuntary_switches;
                 }
                 {
-                    uint64_t ms = total_ticks / UINT64_C(10000);
+                    uint64_t ms =
+                        micros_platform_ticks_to_ns(total_ticks) / UINT64_C(1000000);
 
                     dst->ready_linked = ready_any;
                     dst->cpu_ms = ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
