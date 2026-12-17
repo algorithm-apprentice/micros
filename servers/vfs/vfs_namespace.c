@@ -1802,7 +1802,16 @@ static enum micros_vfs_core_error create_regular_file(
         ) {
             return error;
         }
-        if (
+        if (vfs_node_is_9p(state, response->node)) {
+            if (
+                !vfs_namespace_response_node_is_valid(state, response)
+                || (response->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+                || response->file_size != 0
+                || response->count != 0
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        } else if (
             !vfs_namespace_response_node_is_valid(state, response)
             || response->mode != (MICROS_RAMFS_MODE_REGULAR | created_mode)
             || response->file_size != 0

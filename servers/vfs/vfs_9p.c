@@ -14,8 +14,8 @@ enum {
 #define VFS_9P_NS_PER_SEC UINT64_C(1000000000)
 
 enum {
-    /* Full 4096-byte VFS read/write + 9P2000.L header fits in a single RPC. */
-    VFS_9P_BUF_SIZE = 4352,
+    /* > 8192 bytes satisfies QEMU 9p msize recommendation without degraded-perf warning. */
+    VFS_9P_BUF_SIZE = MICROS_P9_MAX_MESSAGE_SIZE,
 };
 
 /* Shared static 9P wire buffers keep VFS's 4 KiB service stack bounded.

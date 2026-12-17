@@ -431,6 +431,15 @@
       }
     },
     {
+      "name": "riscv64-virtio-periph-test",
+      "displayName": "RISC-V 64 VirtIO-RNG, VirtIO-9p (9P2000.L), and /proc/platform integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-virtio-periph-test",
+      "cacheVariables": {
+        "MICROS_BUILD_VIRTIO_PERIPH_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-libc-test",
       "displayName": "RISC-V 64 public POSIX headers and libc integration test",
       "inherits": "riscv64-shell-test",
@@ -1219,6 +1228,11 @@
       "name": "test-qemu-net",
       "configurePreset": "riscv64-net-test",
       "targets": ["test-qemu-net"]
+    },
+    {
+      "name": "test-qemu-virtio-periph",
+      "configurePreset": "riscv64-virtio-periph-test",
+      "targets": ["test-qemu-virtio-periph"]
     },
     {
       "name": "test-qemu-posix-libc",
@@ -2182,6 +2196,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-net-test" },
         { "type": "build", "name": "test-qemu-net" }
+      ]
+    },
+    {
+      "name": "test-qemu-virtio-periph",
+      "steps": [
+        { "type": "configure", "name": "riscv64-virtio-periph-test" },
+        { "type": "build", "name": "test-qemu-virtio-periph" }
       ]
     },
     {

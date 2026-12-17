@@ -173,6 +173,10 @@ def main(argv=None):
             }
             if virtio_net_spec is not None:
                 cmd_kwargs["virtio_net"] = virtio_net_spec
+            if getattr(arguments, "virtio_rng", False):
+                cmd_kwargs["virtio_rng"] = True
+            if getattr(arguments, "virtio_9p", None):
+                cmd_kwargs["virtio_9p"] = tuple(arguments.virtio_9p)
             if getattr(arguments, "machine", "virt,aia=none") != "virt,aia=none":
                 cmd_kwargs["machine"] = arguments.machine
             command = build_qemu_command(**cmd_kwargs)

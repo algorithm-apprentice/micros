@@ -333,6 +333,9 @@ static bool mock_p9_transact(
         }
         srv->inodes[idx].qid_type = MICROS_P9_QTFILE;
         srv->inodes[idx].mode = 0100000U | (mode & 07777U);
+        /* Simulate unprivileged host QEMU security_model=none returning host uid/gid. */
+        srv->inodes[idx].uid = 1000U;
+        srv->inodes[idx].gid = 1000U;
         srv->inodes[idx].nlink = 1U;
         srv->inodes[idx].parent = f->inode;
         memcpy(srv->inodes[idx].name, name, nlen);

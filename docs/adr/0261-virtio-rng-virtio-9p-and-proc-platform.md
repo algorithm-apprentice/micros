@@ -111,7 +111,7 @@ Four pure-mechanism commands (`include/micros/platform_control.h`) execute under
 3. `MICROS_PLATFORM_CONTROL_P9_INFO (3)`: writes `struct micros_p9_device_info`
    for `device_index` (`0..3`) to validated user memory.
 4. `MICROS_PLATFORM_CONTROL_P9_TRANSACT (4)`: validates all user spans (`tx`,
-   `rx`, `rx_len_out`) up front for failure atomicity (`7..8192` bytes) and
+   `rx`, `rx_len_out`) up front for failure atomicity (`7..8208` bytes) and
    executes one synchronous VirtIO-9p virtqueue RPC.
 
 Additionally, `MICROS_VM_DYNAMIC_READ_ENTROPY`
@@ -160,9 +160,9 @@ Keep 100% of 9P2000.L protocol handling in user space:
     `noexec` flags and optional `trans=virtio,version=9p2000.L` data options in
     both `VFS` and `/bin/mount`).
   - Uses `MICROS_VFS_TMPFS_NODE_TAG` tagged handles with a bounded per-mount
-    active node/FID table (`32` nodes per mount, `4352`-byte wire scratch
-    buffers, raising `MICROS_VFS_RESIDENT_PAGE_LIMIT` from `336` to `352`): each
-    active node owns an
+    active node/FID table (`32` nodes per mount, `8208`-byte wire scratch
+    buffers exceeding QEMU's `8192`-byte `msize` threshold, raising
+    `MICROS_VFS_RESIDENT_PAGE_LIMIT` from `336` to `352`): each active node owns an
     unopened `walk_fid` (safe for `Twalk`/`Tgetattr`/`Tsetattr`/`Tunlinkat`/
     `Trenameat`) and a lazily cloned `io_fid` (for `Tread`/`Twrite`/`Treaddir`/
     `Tfsync`), deduplicated by `(qid.path, qid.type)` to preserve POSIX inode
@@ -201,6 +201,6 @@ Keep 100% of 9P2000.L protocol handling in user space:
     and moving the raw transport into a standalone `P9` service later requires
     replacing only the two `io->p9_*` callbacks in `servers/vfs/vfs_service.c`.
   - VirtIO-9p uses synchronous polled completions under `MICROS_LOCK_DOMAIN_KERNEL`
-    with an `8192`-byte max message size (`msize`), prioritizing simplicity,
-    determinism, and bounded static kernel BSS (~17 KiB) over asynchronous
+    with an `8208`-byte max message size (`msize`), prioritizing simplicity,
+    determinism, and bounded static kernel BSS (~18 KiB) over asynchronous
     pipelined 9P I/O.

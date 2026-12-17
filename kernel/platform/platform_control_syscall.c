@@ -22,13 +22,19 @@ static struct micros_virtio_9p_bounce platform_p9_bounce;
 static struct micros_platform_snapshot platform_snapshot_scratch;
 
 enum {
-    PLATFORM_USER_MAX_SPANS = 3,
+    PLATFORM_USER_MAX_SPANS = 4,
 };
 
 struct platform_user_span {
     uintptr_t physical_address;
     size_t length;
 };
+
+static uint8_t riscv_platform_mmio_read8(void *context, uintptr_t base, uint32_t offset)
+{
+    (void)context;
+    return *(const volatile uint8_t *)(base + (uintptr_t)offset);
+}
 
 static uint32_t riscv_platform_mmio_read32(void *context, uintptr_t base, uint32_t offset)
 {
@@ -61,6 +67,7 @@ static uint64_t riscv_platform_virt_to_phys(void *context, const void *ptr)
 
 static const struct micros_virtio_mmio_ops k_riscv_platform_virtio_ops = {
     .context = NULL,
+    .read8 = riscv_platform_mmio_read8,
     .read32 = riscv_platform_mmio_read32,
     .write32 = riscv_platform_mmio_write32,
     .fence = riscv_platform_fence,

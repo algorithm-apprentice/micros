@@ -65,6 +65,7 @@ struct micros_virtq_used_elem {
 
 struct micros_virtio_mmio_ops {
     void *context;
+    uint8_t (*read8)(void *context, uintptr_t base, uint32_t offset);
     uint32_t (*read32)(void *context, uintptr_t base, uint32_t offset);
     void (*write32)(void *context, uintptr_t base, uint32_t offset, uint32_t value);
     void (*fence)(void *context);

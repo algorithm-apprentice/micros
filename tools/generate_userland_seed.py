@@ -81,7 +81,7 @@ def build_userland_seed(images, *, mfs_root=False, full_os=False, shared_libs=No
             ("shell", "/bin/sh"),
             ("posix_dev_utils", "/bin/dutils"),
         )
-    elif ({"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() or "pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "smp" in images or "net" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images or "aio" in images) and not any(
+    elif ({"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() or "pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "smp" in images or "net" in images or "virtio_periph" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images or "aio" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
         paths = (
@@ -144,6 +144,8 @@ def build_userland_seed(images, *, mfs_root=False, full_os=False, shared_libs=No
         paths += (("smp", "/sbin/smptest"),)
     if "net" in images:
         paths += (("net", "/sbin/nettest"),)
+    if "virtio_periph" in images:
+        paths += (("virtio_periph", "/sbin/virtioperiphtest"),)
     if "posix_libc_probe" in images:
         paths += (("posix_libc_probe", "/sbin/posixtest"),)
     if "posix_sysdb_probe" in images:
@@ -251,6 +253,7 @@ def main(argv=None):
     parser.add_argument("--sysinfo-elf", type=Path)
     parser.add_argument("--smp-elf", type=Path)
     parser.add_argument("--net-elf", type=Path)
+    parser.add_argument("--virtio-periph-elf", type=Path)
     parser.add_argument("--posix-libc-probe-elf", type=Path)
     parser.add_argument("--posix-sysdb-probe-elf", type=Path)
     parser.add_argument("--posix-shell-unlink-elf", type=Path)
@@ -310,6 +313,8 @@ def main(argv=None):
             images["smp"] = check_application_elf.load_validated_elf(arguments.smp_elf)
         if arguments.net_elf is not None:
             images["net"] = check_application_elf.load_validated_elf(arguments.net_elf)
+        if arguments.virtio_periph_elf is not None:
+            images["virtio_periph"] = check_application_elf.load_validated_elf(arguments.virtio_periph_elf)
         if arguments.posix_libc_probe_elf is not None:
             images["posix_libc_probe"] = check_application_elf.load_validated_elf(arguments.posix_libc_probe_elf)
         if arguments.posix_sysdb_probe_elf is not None:

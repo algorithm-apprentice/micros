@@ -34,6 +34,22 @@ static void p9_fail_closed(
     device->initialized = false;
 }
 
+static uint8_t p9_config_read8(
+    const struct micros_virtio_mmio_ops *ops,
+    uintptr_t base,
+    uint32_t config_offset
+)
+{
+    if (ops->read8 != NULL) {
+        return ops->read8(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG + config_offset);
+    }
+    uint32_t word_off = config_offset & ~UINT32_C(3);
+    uint32_t shift = (config_offset & UINT32_C(3)) * 8U;
+    uint32_t w = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG + word_off);
+
+    return (uint8_t)((w >> shift) & 0xffU);
+}
+
 static bool p9_read_mount_tag(
     const struct micros_virtio_mmio_ops *ops,
     uintptr_t base,
@@ -45,16 +61,13 @@ static bool p9_read_mount_tag(
         uint32_t gen0 = ops->read32(
             ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION
         );
-        uint8_t raw[36];
-        uint32_t w0;
+        uint8_t raw[MICROS_P9_MOUNT_TAG_BUF];
         uint32_t tag_len;
-        uint32_t total_bytes;
-        uint32_t word_count;
         uint32_t gen1;
 
         ops->fence(ops->context);
-        w0 = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG);
-        tag_len = w0 & UINT32_C(0xffff);
+        tag_len = (uint32_t)p9_config_read8(ops, base, 0U)
+            | ((uint32_t)p9_config_read8(ops, base, 1U) << 8);
         if (tag_len == 0U || tag_len > MICROS_P9_MOUNT_TAG_MAX) {
             ops->fence(ops->context);
             gen1 = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION);
@@ -63,21 +76,8 @@ static bool p9_read_mount_tag(
             }
             continue;
         }
-        raw[0] = (uint8_t)(w0 & 0xffU);
-        raw[1] = (uint8_t)((w0 >> 8) & 0xffU);
-        raw[2] = (uint8_t)((w0 >> 16) & 0xffU);
-        raw[3] = (uint8_t)((w0 >> 24) & 0xffU);
-        total_bytes = 2U + tag_len;
-        word_count = (total_bytes + 3U) / 4U;
-        for (uint32_t wi = 1U; wi < word_count; ++wi) {
-            uint32_t w = ops->read32(
-                ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG + wi * 4U
-            );
-
-            raw[wi * 4U + 0U] = (uint8_t)(w & 0xffU);
-            raw[wi * 4U + 1U] = (uint8_t)((w >> 8) & 0xffU);
-            raw[wi * 4U + 2U] = (uint8_t)((w >> 16) & 0xffU);
-            raw[wi * 4U + 3U] = (uint8_t)((w >> 24) & 0xffU);
+        for (uint32_t i = 0U; i < tag_len; ++i) {
+            raw[i] = p9_config_read8(ops, base, 2U + i);
         }
         ops->fence(ops->context);
         gen1 = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION);
@@ -86,7 +86,7 @@ static bool p9_read_mount_tag(
         }
         p9_clear_bytes(tag_out, MICROS_P9_MOUNT_TAG_BUF);
         for (uint32_t i = 0U; i < tag_len; ++i) {
-            uint8_t ch = raw[2U + i];
+            uint8_t ch = raw[i];
 
             if (ch < 0x20U || ch > 0x7eU || ch == (uint8_t)'/') {
                 p9_clear_bytes(tag_out, MICROS_P9_MOUNT_TAG_BUF);

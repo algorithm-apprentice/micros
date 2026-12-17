@@ -109,6 +109,17 @@ def _add_execution_arguments(
         help="Optional QEMU virtio-net-device backend: deterministic L2 peer or SLIRP user",
     )
     parser.add_argument(
+        "--virtio-rng",
+        action="store_true",
+        help="Attach a QEMU virtio-rng-device backed by host /dev/urandom",
+    )
+    parser.add_argument(
+        "--virtio-9p",
+        action="append",
+        default=[],
+        help="Attach a QEMU virtio-9p-device as <mount_tag>:<host_dir>; may be repeated",
+    )
+    parser.add_argument(
         "--machine",
         default="virt,aia=none",
         help="QEMU RISC-V machine type (default: virt,aia=none)",

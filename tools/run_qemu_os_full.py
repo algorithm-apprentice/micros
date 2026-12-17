@@ -21,7 +21,7 @@ BOOT1_PASS = "MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts m
 BOOT2_PASS = "MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok"
 
 
-def run_boot(args, disk, *, boot_number):
+def run_boot(args, disk, share_dir, *, boot_number):
     is_boot1 = boot_number == 1
     probe_cmd = "/sbin/osfulltest boot1" if is_boot1 else "/sbin/osfulltest boot2"
     probe_pass = BOOT1_PASS if is_boot1 else BOOT2_PASS
@@ -31,6 +31,8 @@ def run_boot(args, disk, *, boot_number):
     argv.extend((
         "--smp", "4",
         "--virtio-net", "peer",
+        "--virtio-rng",
+        "--virtio-9p", f"hostshare:{share_dir}",
         "--marker", probe_pass,
         "--forbid-marker", forbid_pass,
         "--report-transcript",
@@ -2533,9 +2535,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:
         disk = Path(directory) / "os-full.img"
+        share_dir = Path(directory) / "share9p"
+        share_dir.mkdir(parents=True, exist_ok=True)
+        (share_dir / "host_seed.txt").write_text("os-full-host-9p\n", encoding="utf-8")
         shutil.copyfile(args.seed_image, disk)
         for boot_number in (1, 2):
-            status = run_boot(args, disk, boot_number=boot_number)
+            status = run_boot(args, disk, share_dir, boot_number=boot_number)
             if status != 0:
                 return status
     return 0

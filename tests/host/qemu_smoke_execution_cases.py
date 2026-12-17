@@ -72,6 +72,31 @@ class QemuCommandCases:
 
         self.assertEqual("256M", command[command.index("-m") + 1])
 
+    def test_attaches_modern_virtio_rng_and_9p_devices(self):
+        command = run_qemu_smoke.build_qemu_command(
+            qemu="/tools/qemu-system-riscv64",
+            kernel="/build/micros.elf",
+            virtio_rng=True,
+            virtio_9p=("hostshare:/tmp/share", "src:/tmp/src"),
+        )
+
+        self.assertIn("-global", command)
+        self.assertIn("virtio-mmio.force-legacy=false", command)
+        self.assertIn("virtio-rng-device,rng=rng0", command)
+        self.assertIn("local,id=fs0,path=/tmp/share,security_model=none", command)
+        self.assertIn("virtio-9p-device,fsdev=fs0,mount_tag=hostshare", command)
+        self.assertIn("local,id=fs1,path=/tmp/src,security_model=none", command)
+        self.assertIn("virtio-9p-device,fsdev=fs1,mount_tag=src", command)
+
+    def test_rejects_malformed_virtio_9p_spec(self):
+        for bad in ("notag", ":path", "bad/tag:/tmp", "tag:"):
+            with self.assertRaises(ValueError):
+                run_qemu_smoke.build_qemu_command(
+                    qemu="/tools/qemu-system-riscv64",
+                    kernel="/build/micros.elf",
+                    virtio_9p=(bad,),
+                )
+
 
 
 class QemuSerialInputCases:

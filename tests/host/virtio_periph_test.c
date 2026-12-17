@@ -31,6 +31,7 @@ struct mock_virtio_slot {
     uint32_t resets;
     uint32_t config_gen;
     uint32_t tear_config_once;
+    uint32_t config_len;
     uint8_t config[64];
     bool reject_features_ok;
     bool timeout_notify;
@@ -69,6 +70,23 @@ static struct mock_virtio_slot *find_slot(struct mock_virtio_bus *bus, uintptr_t
     return NULL;
 }
 
+static uint8_t mock_read8(void *context, uintptr_t base, uint32_t offset)
+{
+    struct mock_virtio_bus *bus = context;
+    struct mock_virtio_slot *s = find_slot(bus, base);
+
+    if (s == NULL || offset < MICROS_VIRTIO_MMIO_REG_CONFIG) {
+        return 0U;
+    }
+    uint32_t off = offset - MICROS_VIRTIO_MMIO_REG_CONFIG;
+    uint32_t limit = s->config_len != 0U ? s->config_len : (uint32_t)sizeof(s->config);
+
+    if (off >= limit || off >= sizeof(s->config)) {
+        return 0U;
+    }
+    return s->config[off];
+}
+
 static uint32_t mock_read32(void *context, uintptr_t base, uint32_t offset)
 {
     struct mock_virtio_bus *bus = context;
@@ -103,10 +121,14 @@ static uint32_t mock_read32(void *context, uintptr_t base, uint32_t offset)
         }
         return s->config_gen;
     default:
-        if (offset >= MICROS_VIRTIO_MMIO_REG_CONFIG
-            && offset + 4U <= MICROS_VIRTIO_MMIO_REG_CONFIG + sizeof(s->config)) {
+        if (offset >= MICROS_VIRTIO_MMIO_REG_CONFIG) {
             uint32_t off = offset - MICROS_VIRTIO_MMIO_REG_CONFIG;
+            uint32_t limit = s->config_len != 0U ? s->config_len : (uint32_t)sizeof(s->config);
 
+            /* Match QEMU virtio-mmio.c: over-reading past config_len returns 0! */
+            if (off + 4U > limit || off + 4U > sizeof(s->config)) {
+                return 0U;
+            }
             return (uint32_t)s->config[off + 0U]
                 | ((uint32_t)s->config[off + 1U] << 8)
                 | ((uint32_t)s->config[off + 2U] << 16)
@@ -299,6 +321,7 @@ static void set_9p_tag(struct mock_virtio_slot *s, const char *tag)
     size_t len = strlen(tag);
 
     memset(s->config, 0, sizeof(s->config));
+    s->config_len = (uint32_t)(2U + len);
     s->config[0] = (uint8_t)(len & 0xffU);
     s->config[1] = (uint8_t)((len >> 8) & 0xffU);
     memcpy(&s->config[2], tag, len);
@@ -309,6 +332,7 @@ static bool test_virtio_rng_short_reads_and_fail_closed(void)
     struct mock_virtio_bus bus;
     struct micros_virtio_mmio_ops ops = {
         .context = &bus,
+        .read8 = mock_read8,
         .read32 = mock_read32,
         .write32 = mock_write32,
         .fence = mock_fence,
@@ -397,6 +421,7 @@ static bool test_virtio_9p_tag_and_transact(void)
     struct mock_virtio_bus bus;
     struct micros_virtio_mmio_ops ops = {
         .context = &bus,
+        .read8 = mock_read8,
         .read32 = mock_read32,
         .write32 = mock_write32,
         .fence = mock_fence,
@@ -479,6 +504,7 @@ static bool test_platform_control_probe_snapshot_and_auth(void)
     struct mock_virtio_bus bus;
     struct micros_virtio_mmio_ops ops = {
         .context = &bus,
+        .read8 = mock_read8,
         .read32 = mock_read32,
         .write32 = mock_write32,
         .fence = mock_fence,
@@ -595,7 +621,7 @@ static bool test_platform_control_probe_snapshot_and_auth(void)
     }
     if (micros_platform_control_validate_p9_transact(&pc, 0U, 6U, 64U)
         != MICROS_SYSCALL_ABI_ARGUMENT
-        || micros_platform_control_validate_p9_transact(&pc, 0U, 64U, 8193U)
+        || micros_platform_control_validate_p9_transact(&pc, 0U, 64U, MICROS_P9_MAX_MESSAGE_SIZE + 1U)
             != MICROS_SYSCALL_ABI_ARGUMENT
         || micros_platform_control_validate_p9_transact(&pc, 0U, 64U, 64U)
             != MICROS_SYSCALL_ABI_OK) {
