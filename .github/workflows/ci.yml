@@ -174,9 +174,13 @@ jobs:
           cmake --workflow --preset test-qemu-board-image
 
   qemu-os-full:
-    name: RISC-V64 QEMU Full OS (4-Hart Two-Boot)
+    name: RISC-V64 QEMU Full OS (${{ matrix.suite }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, net, toolchain]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,7 +208,7 @@ jobs:
           test -x "$python_bin"
           printf 'MICROS_PYTHON=%s\n' "$python_bin" >> "$GITHUB_ENV"
 
-      - name: Run two-boot 4-hart full-POSIX OS workflow
+      - name: Run two-boot 4-hart full-POSIX OS workflow (${{ matrix.suite }})
         env:
           OPENSSL_CONF: /dev/null
           SSL_CERT_FILE: /dev/null
@@ -217,4 +221,4 @@ jobs:
           set -euo pipefail
           export CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)"
           "${MICROS_PYTHON}" -E -S -B tools/python_host_runtime.py --metadata
-          cmake --workflow --preset test-qemu-os-full
+          cmake --workflow --preset "test-qemu-os-full-${{ matrix.suite }}"

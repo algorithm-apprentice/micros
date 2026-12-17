@@ -93,7 +93,7 @@ enum micros_vfs_core_error vfs_sandbox_handle_unveil(
     struct micros_vfs_result_action *action
 );
 
-/* Implemented in vfs_namespace.c: checks unveil + tmppath on a resolved real node/parent. */
+/* Implemented in vfs_namespace_walk.c: checks unveil + tmppath on a resolved real node/parent. */
 enum micros_vfs_core_error vfs_namespace_check_unveil_node(
     struct micros_vfs_state *state,
     size_t process_slot,

@@ -11,7 +11,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def qemu_target_timeout(target):
-    content = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    from tools.cmake_sources import read_all_cmake_sources
+
+    content = read_all_cmake_sources(ROOT)
     start = content.index(f"add_custom_target(\n        {target}\n")
     end = content.index("\n    )", start)
     block = content[start:end]

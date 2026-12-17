@@ -10,7 +10,8 @@ enum {
     MICROS_INIT_SHELL_REPORT_FINAL = 2,
     MICROS_INIT_SHELL_REPORT_FAILURE = 3,
 #ifdef MICROS_BUILD_FULL_OS
-    MICROS_INIT_SHELL_FINAL_PID = 888,
+    /* Full-OS shards check last_pid > baseline + strict zero-leak baseline restoration. */
+    MICROS_INIT_SHELL_FINAL_PID = 0,
 #elif defined(MICROS_BUILD_MFS_ROOT)
     MICROS_INIT_SHELL_FINAL_PID = 9,
     MICROS_INIT_SHELL_REPORT_FILE_CHILD = 4,

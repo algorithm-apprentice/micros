@@ -13,6 +13,16 @@ possible, and reviewed independently.
 
 ## Principles
 
+### First-principles analysis and evidence discipline
+
+Every engineering decision starts from first principles (hardware/ISA
+semantics, privilege and ownership boundaries, concurrency/failure invariants,
+and global dependency topology) rather than greedy local patches. Before
+editing, inspect the live source, all build/test consumers, and empirical
+measurements (profiles, sizes, CI timings, or real QEMU behavior). Every
+diagnosis, design trade-off, and completion claim must be backed by concrete
+code or executed-command evidence, never memory, guesswork, or unrun checks.
+
 ### Canonical context
 
 Architecture is not reconstructed from chat history. Accepted ADRs and the
