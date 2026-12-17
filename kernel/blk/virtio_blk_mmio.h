@@ -77,6 +77,14 @@ struct micros_virtio_blk_device {
 
 void micros_virtio_blk_reset(struct micros_virtio_blk_device *device);
 
+bool micros_virtio_blk_init_slot(
+    struct micros_virtio_blk_device *device,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    uint32_t slot_index,
+    const struct micros_fdt_virtio_slot *slot
+);
+
 bool micros_virtio_blk_probe_and_init(
     struct micros_virtio_blk_device *device,
     struct micros_virtio_blk_dma *dma,

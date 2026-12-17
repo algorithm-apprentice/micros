@@ -106,6 +106,12 @@ enum micros_vfs_backend_status vfs_backend_call(
             if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
                 return vfs_9p_call(state, io, req, resp);
             }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+                return vfs_vfat_call(state, io, req, resp);
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+                return vfs_ext2_call(state, io, req, resp);
+            }
         }
         return vfs_tmpfs_call(state, req, resp);
     }
@@ -121,8 +127,12 @@ void vfs_mount_init_root(struct micros_vfs_state *state, uint64_t root_node)
     vfs_zero_bytes(&state->tmpfs, sizeof(state->tmpfs));
     vfs_zero_bytes(state->loops, sizeof(state->loops));
     vfs_zero_bytes(state->crypts, sizeof(state->crypts));
+    vfs_zero_bytes(state->vdisks, sizeof(state->vdisks));
+    vfs_zero_bytes(state->parts, sizeof(state->parts));
     vfs_zero_bytes(state->mfs_vols, sizeof(state->mfs_vols));
     vfs_zero_bytes(state->p9_vols, sizeof(state->p9_vols));
+    vfs_zero_bytes(state->vfat_vols, sizeof(state->vfat_vols));
+    vfs_zero_bytes(state->ext2_vols, sizeof(state->ext2_vols));
     vfs_zero_bytes(state->container, sizeof(state->container));
     vfs_zero_bytes(state->uts_hostnames, sizeof(state->uts_hostnames));
     vfs_zero_bytes(state->cgroups, sizeof(state->cgroups));
@@ -549,7 +559,9 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
             (m->kind != MICROS_VFS_MOUNT_KIND_TMPFS
              && m->kind != MICROS_VFS_MOUNT_KIND_BIND
              && m->kind != MICROS_VFS_MOUNT_KIND_MFS_BLK
-             && m->kind != MICROS_VFS_MOUNT_KIND_9P)
+             && m->kind != MICROS_VFS_MOUNT_KIND_9P
+             && m->kind != MICROS_VFS_MOUNT_KIND_VFAT
+             && m->kind != MICROS_VFS_MOUNT_KIND_EXT2)
             || m->parent_mount_id >= MICROS_VFS_MOUNT_CAPACITY
             || state->mounts[m->parent_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE
             || (m->ns_mask & (uint8_t)~state->mnt_ns_used_mask) != 0U
@@ -584,6 +596,22 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
                 m->tmpfs_slot >= MICROS_VFS_9P_CAPACITY
                 || state->p9_vols[m->tmpfs_slot].in_use == 0U
                 || state->p9_vols[m->tmpfs_slot].mount_id != i
+            ) {
+                return false;
+            }
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+            if (
+                m->tmpfs_slot >= MICROS_VFS_VFAT_CAPACITY
+                || state->vfat_vols[m->tmpfs_slot].in_use == 0U
+                || state->vfat_vols[m->tmpfs_slot].mount_id != i
+            ) {
+                return false;
+            }
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+            if (
+                m->tmpfs_slot >= MICROS_VFS_EXT2_CAPACITY
+                || state->ext2_vols[m->tmpfs_slot].in_use == 0U
+                || state->ext2_vols[m->tmpfs_slot].mount_id != i
             ) {
                 return false;
             }
@@ -695,6 +723,10 @@ size_t vfs_mount_format_proc_mounts(
             fstype = "mfs";
         } else if (m->kind == MICROS_VFS_MOUNT_KIND_9P) {
             fstype = "9p";
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+            fstype = "vfat";
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+            fstype = "ext2";
         } else if (vfs_node_is_tmpfs(m->root_node)) {
             uint8_t rmid = vfs_tmpfs_node_mount_id(m->root_node);
             if (rmid < MICROS_VFS_MOUNT_CAPACITY
@@ -703,6 +735,12 @@ size_t vfs_mount_format_proc_mounts(
             } else if (rmid < MICROS_VFS_MOUNT_CAPACITY
                        && state->mounts[rmid].kind == MICROS_VFS_MOUNT_KIND_9P) {
                 fstype = "9p";
+            } else if (rmid < MICROS_VFS_MOUNT_CAPACITY
+                       && state->mounts[rmid].kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+                fstype = "vfat";
+            } else if (rmid < MICROS_VFS_MOUNT_CAPACITY
+                       && state->mounts[rmid].kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+                fstype = "ext2";
             } else {
                 fstype = "tmpfs";
             }
@@ -1048,11 +1086,31 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
             struct micros_vfs_mfs_blk_vol *vol = &state->mfs_vols[m->tmpfs_slot];
             bool want_ro = (sec_flags & MICROS_VFS_MOUNT_RDONLY) != 0U;
 
-            if (!want_ro && vfs_blk_dev_is_readonly(state, vol->dev_is_crypt != 0U, vol->dev_slot)) {
+            if (!want_ro && vfs_blk_dev_is_readonly_ex(
+                    state, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+                )) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
                 return MICROS_VFS_CORE_OK;
             }
             enum micros_vfs_result rres = vfs_mfs_blk_set_readonly(
+                state, io, m->tmpfs_slot, want_ro
+            );
+            if (rres != MICROS_VFS_RESULT_OK) {
+                vfs_prepare_result(request, rres, action);
+                return MICROS_VFS_CORE_OK;
+            }
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+            bool want_ro = (sec_flags & MICROS_VFS_MOUNT_RDONLY) != 0U;
+            enum micros_vfs_result rres = vfs_vfat_set_readonly(
+                state, io, m->tmpfs_slot, want_ro
+            );
+            if (rres != MICROS_VFS_RESULT_OK) {
+                vfs_prepare_result(request, rres, action);
+                return MICROS_VFS_CORE_OK;
+            }
+        } else if (m->kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+            bool want_ro = (sec_flags & MICROS_VFS_MOUNT_RDONLY) != 0U;
+            enum micros_vfs_result rres = vfs_ext2_set_readonly(
                 state, io, m->tmpfs_slot, want_ro
             );
             if (rres != MICROS_VFS_RESULT_OK) {
@@ -1228,8 +1286,13 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         return MICROS_VFS_CORE_OK;
     }
 
-    if (mount_str_eq(wire.fstype, "mfs")) {
-        bool dev_is_crypt = false;
+    if (mount_str_eq(wire.fstype, "mfs")
+        || mount_str_eq(wire.fstype, "vfat")
+        || mount_str_eq(wire.fstype, "ext2")) {
+        uint8_t blk_mkind = mount_str_eq(wire.fstype, "vfat") ? MICROS_VFS_MOUNT_KIND_VFAT
+            : mount_str_eq(wire.fstype, "ext2") ? MICROS_VFS_MOUNT_KIND_EXT2
+            : MICROS_VFS_MOUNT_KIND_MFS_BLK;
+        enum micros_vfs_blk_dev_kind dev_kind = MICROS_VFS_BLK_DEV_NONE;
         uint8_t dev_slot = 0U;
         bool want_ro = (sec_flags & MICROS_VFS_MOUNT_RDONLY) != 0U;
 
@@ -1240,7 +1303,7 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (!vfs_blk_resolve_dev_path(state, wire.source, &dev_is_crypt, &dev_slot)) {
+        if (!vfs_blk_resolve_dev_path_ex(state, wire.source, &dev_kind, &dev_slot)) {
             if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
@@ -1262,15 +1325,14 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
                 return MICROS_VFS_CORE_OK;
             }
         }
-        if (vfs_blk_dev_is_mounted(state, dev_is_crypt, dev_slot)
-            || (!dev_is_crypt && state->loops[dev_slot].crypt_refs > 0U)) {
+        if (vfs_blk_dev_is_busy_for_mount(state, dev_kind, dev_slot)) {
             if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (!want_ro && vfs_blk_dev_is_readonly(state, dev_is_crypt, dev_slot)) {
+        if (!want_ro && vfs_blk_dev_is_readonly_ex(state, dev_kind, dev_slot)) {
             if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
@@ -1281,11 +1343,24 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         uint64_t root_node = 0U;
         uint32_t root_mode = 0U;
         uint64_t root_owner = 0U;
-        enum micros_vfs_result mres = vfs_mfs_blk_mount(
-            state, io, new_mid, dev_is_crypt, dev_slot, want_ro,
-            &vol_slot, &root_node, &root_mode, &root_owner
-        );
+        enum micros_vfs_result mres;
 
+        if (blk_mkind == MICROS_VFS_MOUNT_KIND_VFAT) {
+            mres = vfs_vfat_mount(
+                state, io, new_mid, dev_kind, dev_slot, want_ro,
+                &vol_slot, &root_node, &root_mode, &root_owner
+            );
+        } else if (blk_mkind == MICROS_VFS_MOUNT_KIND_EXT2) {
+            mres = vfs_ext2_mount(
+                state, io, new_mid, dev_kind, dev_slot, want_ro,
+                &vol_slot, &root_node, &root_mode, &root_owner
+            );
+        } else {
+            mres = vfs_mfs_blk_mount(
+                state, io, new_mid, dev_kind, dev_slot, want_ro,
+                &vol_slot, &root_node, &root_mode, &root_owner
+            );
+        }
         if (mres != MICROS_VFS_RESULT_OK) {
             if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -1296,7 +1371,7 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         struct micros_vfs_mount *m = &state->mounts[new_mid];
 
         vfs_zero_bytes(m, sizeof(*m));
-        m->kind = MICROS_VFS_MOUNT_KIND_MFS_BLK;
+        m->kind = blk_mkind;
         m->parent_mount_id = target_mid;
         m->tmpfs_slot = vol_slot;
         m->flags = sec_flags;
@@ -1594,6 +1669,10 @@ enum micros_vfs_core_error vfs_mount_handle_umount(
         (void)vfs_mfs_blk_unmount(state, io, fs_slot);
     } else if (was_kind == MICROS_VFS_MOUNT_KIND_9P) {
         (void)vfs_9p_unmount(state, io, fs_slot);
+    } else if (was_kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+        (void)vfs_vfat_unmount(state, io, fs_slot);
+    } else if (was_kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+        (void)vfs_ext2_unmount(state, io, fs_slot);
     }
     vfs_zero_bytes(m, sizeof(*m));
     state->indirect_mount_mask &= (uint16_t)~(UINT16_C(1) << target_mid);
@@ -2033,6 +2112,10 @@ static enum micros_vfs_core_error destroy_single_mount(
         (void)vfs_mfs_blk_unmount(state, io, fs_slot);
     } else if (was_kind == MICROS_VFS_MOUNT_KIND_9P) {
         (void)vfs_9p_unmount(state, io, fs_slot);
+    } else if (was_kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+        (void)vfs_vfat_unmount(state, io, fs_slot);
+    } else if (was_kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+        (void)vfs_ext2_unmount(state, io, fs_slot);
     }
     vfs_zero_bytes(m, sizeof(*m));
     state->indirect_mount_mask &= (uint16_t)~(UINT16_C(1) << mid);

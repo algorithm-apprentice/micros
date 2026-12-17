@@ -338,11 +338,16 @@ static enum micros_vfs_core_error sync_regular_vnode(
                 const struct micros_vfs_mfs_blk_vol *vol =
                     &state->mfs_vols[state->mounts[mid].tmpfs_slot];
 
-                *result_out = vfs_blk_sync_dev(
-                    (struct micros_vfs_state *)state, io, vol->dev_is_crypt != 0U, vol->dev_slot
+                *result_out = vfs_blk_sync_dev_ex(
+                    (struct micros_vfs_state *)state, io,
+                    (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
             } else if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
                 *result_out = vfs_9p_fsync((struct micros_vfs_state *)state, io, vnode->node);
+            } else if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+                *result_out = vfs_vfat_fsync((struct micros_vfs_state *)state, io, vnode->node);
+            } else if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+                *result_out = vfs_ext2_fsync((struct micros_vfs_state *)state, io, vnode->node);
             }
         }
         return MICROS_VFS_CORE_OK;
@@ -1797,9 +1802,16 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
                 if (berr == MICROS_VFS_CORE_OK && is_write
                     && action->result == MICROS_VFS_RESULT_OK
                     && (request->argument & MICROS_VFS_MAP_IO_FSYNC) != 0U) {
-                    enum micros_vfs_result sres = vfs_blk_sync_dev(
-                        state, io, open_file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT,
-                        (uint8_t)open_file->special
+                    enum micros_vfs_blk_dev_kind bkind =
+                        open_file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT
+                            ? MICROS_VFS_BLK_DEV_CRYPT
+                            : (open_file->virt_subkind == MICROS_VFS_VIRT_SUB_VDISK
+                                   ? MICROS_VFS_BLK_DEV_VDISK
+                                   : (open_file->virt_subkind == MICROS_VFS_VIRT_SUB_PART
+                                          ? MICROS_VFS_BLK_DEV_PART
+                                          : MICROS_VFS_BLK_DEV_LOOP));
+                    enum micros_vfs_result sres = vfs_blk_sync_dev_ex(
+                        state, io, bkind, (uint8_t)open_file->special
                     );
                     if (sres != MICROS_VFS_RESULT_OK) {
                         vfs_prepare_result(request, sres, action);

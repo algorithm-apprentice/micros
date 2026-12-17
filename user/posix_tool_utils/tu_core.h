@@ -184,6 +184,8 @@ extern int (*tu_execvp_fn)(const char *file, char *const argv[]);
 int tu_cmd_chroot(int argc, char **argv);
 int tu_cmd_mkfs_mfs(int argc, char **argv);
 int tu_cmd_fsck_mfs(int argc, char **argv);
+int tu_cmd_mkfs_vfat(int argc, char **argv);
+int tu_cmd_mkfs_ext2(int argc, char **argv);
 int tu_cmd_shutdown(int argc, char **argv);
 
 extern int (*tu_swapon_fn)(const char *path, int swapflags);

@@ -133,7 +133,9 @@ static enum micros_vfs_result mfsb_read_blk(
     if (blk >= vol->total_blocks) {
         return MICROS_VFS_RESULT_IO;
     }
-    return vfs_blk_read_block(state, io, vol->dev_is_crypt != 0U, vol->dev_slot, blk, out);
+    return vfs_blk_read_block_ex(
+        state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, blk, out
+    );
 }
 
 static enum micros_vfs_result mfsb_write_blk(
@@ -150,7 +152,9 @@ static enum micros_vfs_result mfsb_write_blk(
     if (blk >= vol->total_blocks) {
         return MICROS_VFS_RESULT_IO;
     }
-    return vfs_blk_write_block(state, io, vol->dev_is_crypt != 0U, vol->dev_slot, blk, in);
+    return vfs_blk_write_block_ex(
+        state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, blk, in
+    );
 }
 
 /* MFS v2 on-disk layout reserves inode 0; valid inodes are 1..(inode_count-1)
@@ -930,7 +934,7 @@ enum micros_vfs_result vfs_mfs_blk_mount(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     uint8_t mount_id,
-    bool is_crypt,
+    enum micros_vfs_blk_dev_kind dev_kind,
     uint8_t dev_slot,
     bool readonly,
     uint8_t *vol_slot_out,
@@ -950,13 +954,15 @@ enum micros_vfs_result vfs_mfs_blk_mount(
     if (vslot >= MICROS_VFS_MFS_BLK_CAPACITY) {
         return MICROS_VFS_RESULT_NO_SPACE;
     }
-    uint64_t dev_bytes = vfs_blk_dev_size_bytes(state, is_crypt, dev_slot);
+    uint64_t dev_bytes = vfs_blk_dev_size_bytes_ex(state, dev_kind, dev_slot);
     uint64_t dev_blocks = dev_bytes / MICROS_MFS_BLOCK_SIZE;
 
     if (dev_blocks < MICROS_MFS_MIN_TOTAL_BLOCKS) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    enum micros_vfs_result r = vfs_blk_read_block(state, io, is_crypt, dev_slot, 0U, mfsb_blk1.bytes);
+    enum micros_vfs_result r = vfs_blk_read_block_ex(
+        state, io, dev_kind, dev_slot, 0U, mfsb_blk1.bytes
+    );
 
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
@@ -989,7 +995,7 @@ enum micros_vfs_result vfs_mfs_blk_mount(
     vol->in_use = 1U;
     vol->readonly = readonly ? 1U : 0U;
     vol->mount_id = mount_id;
-    vol->dev_is_crypt = is_crypt ? 1U : 0U;
+    vol->dev_kind = (uint8_t)dev_kind;
     vol->dev_slot = dev_slot;
     vol->total_blocks = sb->total_blocks;
     vol->inode_count = sb->inode_count;
@@ -1020,7 +1026,7 @@ enum micros_vfs_result vfs_mfs_blk_mount(
             return r;
         }
     }
-    vfs_blk_dev_set_mounted(state, is_crypt, dev_slot, true);
+    vfs_blk_dev_set_mounted_ex(state, dev_kind, dev_slot, true);
     *vol_slot_out = vslot;
     *root_node_out = mfsb_make_node(mount_id, mfsb_ino_helper.generation, MICROS_MFS_ROOT_INODE);
     *root_mode_out = mfsb_ino_helper.mode;
@@ -1059,7 +1065,9 @@ enum micros_vfs_result vfs_mfs_blk_set_readonly(
         if (r != MICROS_VFS_RESULT_OK) {
             return r;
         }
-        r = vfs_blk_sync_dev(state, io, vol->dev_is_crypt != 0U, vol->dev_slot);
+        r = vfs_blk_sync_dev_ex(
+            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+        );
         if (r != MICROS_VFS_RESULT_OK) {
             return r;
         }
@@ -1067,7 +1075,9 @@ enum micros_vfs_result vfs_mfs_blk_set_readonly(
         return MICROS_VFS_RESULT_OK;
     }
     /* ro -> rw: verify backing device is writable, mark superblock DIRTY. */
-    if (vfs_blk_dev_is_readonly(state, vol->dev_is_crypt != 0U, vol->dev_slot)) {
+    if (vfs_blk_dev_is_readonly_ex(
+            state, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+        )) {
         return MICROS_VFS_RESULT_READ_ONLY;
     }
     enum micros_vfs_result r = mfsb_read_blk(state, io, vol, 0U, mfsb_blk0.bytes);
@@ -1110,9 +1120,13 @@ enum micros_vfs_result vfs_mfs_blk_unmount(
             );
             (void)mfsb_write_blk(state, io, vol, 0U, mfsb_blk0.bytes);
         }
-        (void)vfs_blk_sync_dev(state, io, vol->dev_is_crypt != 0U, vol->dev_slot);
+        (void)vfs_blk_sync_dev_ex(
+            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+        );
     }
-    vfs_blk_dev_set_mounted(state, vol->dev_is_crypt != 0U, vol->dev_slot, false);
+    vfs_blk_dev_set_mounted_ex(
+        state, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, false
+    );
     vfs_zero_bytes(vol, sizeof(*vol));
     return MICROS_VFS_RESULT_OK;
 }
@@ -2083,7 +2097,9 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         if (vol == NULL) {
             return MICROS_VFS_BACKEND_INVARIANT;
         }
-        r = vfs_blk_sync_dev(state, io, vol->dev_is_crypt != 0U, vol->dev_slot);
+        r = vfs_blk_sync_dev_ex(
+            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+        );
         if (r != MICROS_VFS_RESULT_OK) {
             mfsb_fail(resp, r);
         } else {

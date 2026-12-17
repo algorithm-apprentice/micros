@@ -277,3 +277,4 @@ to make the project appear more consistent than it was.
 | [0259](0259-lock-rv64imac-lp64-soft-float-abi.md) | Permanent lock of the `RV64IMAC` `LP64` soft-float ABI for `micros` v1.x and defense-in-depth `EF_RISCV_FLOAT_ABI` enforcement | Accepted |
 | [0260](0260-generic-fdt-platform-discovery-and-multi-board-bringup.md) | Generic FDT platform discovery, multi-UART console handoff, dynamic PLIC context binding, and second-platform (`sifive_u`) bring-up | Accepted |
 | [0261](0261-virtio-rng-virtio-9p-and-proc-platform.md) | FDT-discovered VirtIO-RNG hardware entropy, VirtIO-9p (9P2000.L) host-guest directory sharing, and live `/proc/platform` | Accepted |
+| [0262](0262-multidisk-virtio-blk-partitions-vfat-and-ext2.md) | Multi-disk VirtIO-Blk, MBR/GPT partition discovery, FAT32 (`vfat`), and ext2 storage | Accepted |

@@ -173,6 +173,10 @@ def main(argv=None):
             }
             if virtio_net_spec is not None:
                 cmd_kwargs["virtio_net"] = virtio_net_spec
+            if getattr(arguments, "virtio_blk_extra", None):
+                cmd_kwargs["virtio_blk_extra"] = tuple(
+                    str(p.resolve()) for p in arguments.virtio_blk_extra
+                )
             if getattr(arguments, "virtio_rng", False):
                 cmd_kwargs["virtio_rng"] = True
             if getattr(arguments, "virtio_9p", None):

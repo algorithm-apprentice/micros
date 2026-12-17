@@ -526,10 +526,12 @@ static enum micros_vfs_result fsync_file(
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_VIRTUAL:
         if (vfs_blk_open_file_is_blkdev(file)) {
-            return vfs_blk_sync_dev(
-                (struct micros_vfs_state *)state, io,
-                file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT, (uint8_t)file->special
-            );
+            enum micros_vfs_blk_dev_kind dk =
+                file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT ? MICROS_VFS_BLK_DEV_CRYPT
+                : file->virt_subkind == MICROS_VFS_VIRT_SUB_VDISK ? MICROS_VFS_BLK_DEV_VDISK
+                : file->virt_subkind == MICROS_VFS_VIRT_SUB_PART ? MICROS_VFS_BLK_DEV_PART
+                : MICROS_VFS_BLK_DEV_LOOP;
+            return vfs_blk_sync_dev_ex((struct micros_vfs_state *)state, io, dk, (uint8_t)file->special);
         }
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
@@ -546,13 +548,23 @@ static enum micros_vfs_result fsync_file(
                 const struct micros_vfs_mfs_blk_vol *vol =
                     &state->mfs_vols[state->mounts[mid].tmpfs_slot];
 
-                return vfs_blk_sync_dev(
+                return vfs_blk_sync_dev_ex(
                     (struct micros_vfs_state *)state, io,
-                    vol->dev_is_crypt != 0U, vol->dev_slot
+                    (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
             }
             if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
                 return vfs_9p_fsync(
+                    (struct micros_vfs_state *)state, io, state->vnodes[file->vnode - 1].node
+                );
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+                return vfs_vfat_fsync(
+                    (struct micros_vfs_state *)state, io, state->vnodes[file->vnode - 1].node
+                );
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+                return vfs_ext2_fsync(
                     (struct micros_vfs_state *)state, io, state->vnodes[file->vnode - 1].node
                 );
             }

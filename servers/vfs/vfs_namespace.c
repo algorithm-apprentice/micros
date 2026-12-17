@@ -42,6 +42,7 @@ enum micros_vfs_core_error vfs_namespace_mount(
     root->backend_reference_count = 1;
     vfs_vnode_hash_insert(state, 0);
     vfs_mount_init_root(state, response.node);
+    vfs_blk_probe_virtio_disks(state, io);
     state->phase = MICROS_VFS_PHASE_MOUNTED;
     return MICROS_VFS_CORE_OK;
 }
@@ -1428,7 +1429,7 @@ enum micros_vfs_core_error vfs_namespace_integrate_vnode(
 
     if (vfs_find_vnode_by_node(state, response->node, vnode_slot)) {
         vnode = &state->vnodes[*vnode_slot];
-        if (vfs_node_is_9p(state, vnode->node)) {
+        if (vfs_node_is_9p(state, vnode->node) || vfs_node_is_vfat(state, vnode->node)) {
             if (
                 (vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK)
                     != (response->mode & MICROS_RAMFS_MODE_TYPE_MASK)
@@ -1802,7 +1803,7 @@ static enum micros_vfs_core_error create_regular_file(
         ) {
             return error;
         }
-        if (vfs_node_is_9p(state, response->node)) {
+        if (vfs_node_is_9p(state, response->node) || vfs_node_is_vfat(state, response->node)) {
             if (
                 !vfs_namespace_response_node_is_valid(state, response)
                 || (response->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
@@ -5446,6 +5447,10 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
                     (void)vfs_mfs_blk_unmount(state, io, fs_slot);
                 } else if (was_kind == MICROS_VFS_MOUNT_KIND_9P) {
                     (void)vfs_9p_unmount(state, io, fs_slot);
+                } else if (was_kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+                    (void)vfs_vfat_unmount(state, io, fs_slot);
+                } else if (was_kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+                    (void)vfs_ext2_unmount(state, io, fs_slot);
                 }
                 vfs_zero_bytes(m, sizeof(*m));
                 --state->dynamic_mount_count;

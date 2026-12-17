@@ -41,6 +41,7 @@ def build_qemu_command(
     kernel,
     memory="128M",
     virtio_blk_drive=None,
+    virtio_blk_extra=(),
     virtio_net=None,
     virtio_rng=False,
     virtio_9p=(),
@@ -81,6 +82,7 @@ def build_qemu_command(
     )
     need_modern_mmio = (
         virtio_blk_drive is not None
+        or bool(virtio_blk_extra)
         or virtio_net is not None
         or bool(virtio_rng)
         or bool(virtio_9p)
@@ -94,6 +96,17 @@ def build_qemu_command(
                 f"file={virtio_blk_drive},if=none,format=raw,id=hd0",
                 "-device",
                 "virtio-blk-device,drive=hd0",
+            ]
+        )
+    blk_start_idx = 1 if virtio_blk_drive is not None else 0
+    for idx, extra_path in enumerate(virtio_blk_extra):
+        hd_id = f"hd{blk_start_idx + idx}"
+        command.extend(
+            [
+                "-drive",
+                f"file={extra_path},if=none,format=raw,id={hd_id}",
+                "-device",
+                f"virtio-blk-device,drive={hd_id}",
             ]
         )
     if virtio_net is not None:

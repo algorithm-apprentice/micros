@@ -5,6 +5,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/trap_context.h"
+#include "kernel/blk/blk_control_syscall.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/platform/platform_control_core.h"
@@ -19,6 +20,7 @@ static struct micros_platform_control_state platform_control_state;
 static struct micros_virtio_rng_dma platform_rng_dma;
 static struct micros_virtio_9p_queue_dma platform_p9_qdmas[MICROS_PLATFORM_MAX_P9_DEVICES];
 static struct micros_virtio_9p_bounce platform_p9_bounce;
+static struct micros_virtio_blk_dma platform_blk_dmas[MICROS_PLATFORM_MAX_BLK_DEVICES];
 static struct micros_platform_snapshot platform_snapshot_scratch;
 
 enum {
@@ -93,7 +95,23 @@ void micros_platform_control_runtime_reset(void)
             riscv_platform_fence(NULL);
         }
     }
+    for (uint32_t i = 0U; i < platform_control_state.blk_count && i < MICROS_PLATFORM_MAX_BLK_DEVICES; ++i) {
+        if (
+            platform_control_state.blk_devices[i].initialized
+            && platform_control_state.blk_devices[i].mmio_base != 0U
+        ) {
+            riscv_platform_mmio_write32(
+                NULL, platform_control_state.blk_devices[i].mmio_base, MICROS_VIRTIO_MMIO_REG_STATUS, 0U
+            );
+            riscv_platform_fence(NULL);
+        }
+    }
     micros_platform_control_reset(&platform_control_state);
+}
+
+bool micros_platform_control_slot_is_bound(uintptr_t mmio_base)
+{
+    return micros_platform_control_state_slot_is_bound(&platform_control_state, mmio_base);
 }
 
 void micros_platform_control_probe_devices(void)
@@ -437,6 +455,117 @@ enum micros_syscall_return micros_platform_control_handle_captured_user_ecall(
         copy_to_spans(rx_spans, rx_span_count, platform_p9_bounce.rx, rx_len);
         copy_to_spans(len_spans, len_span_count, (const uint8_t *)&rx_len, sizeof(rx_len));
         result = MICROS_SYSCALL_ABI_OK;
+        break;
+    }
+    case MICROS_PLATFORM_CONTROL_BLK_INFO: {
+        struct platform_user_span spans[PLATFORM_USER_MAX_SPANS];
+        size_t span_count = 0U;
+        struct micros_platform_blk_info info;
+
+        if (
+            arguments->a1 > UINT32_MAX
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+            || arguments->a5 != 0U
+            || arguments->a6 != 0U
+        ) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        result = resolve_user_spans(
+            context->process,
+            arguments->a2,
+            sizeof(info),
+            MICROS_SV39_PERMISSION_WRITE,
+            spans,
+            &span_count
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        if (!platform_control_state.blk_probed) {
+            micros_platform_control_probe_blk_slots(
+                &platform_control_state,
+                platform_blk_dmas,
+                &k_riscv_platform_virtio_ops,
+                micros_platform_info(),
+                micros_blk_control_claimed_mmio_base()
+            );
+        }
+        result = micros_platform_control_get_blk_info(
+            &platform_control_state, (uint32_t)arguments->a1, &info
+        );
+        if (result == MICROS_SYSCALL_ABI_OK) {
+            copy_to_spans(spans, span_count, (const uint8_t *)&info, sizeof(info));
+        }
+        break;
+    }
+    case MICROS_PLATFORM_CONTROL_BLK_TRANSFER: {
+        struct platform_user_span spans[PLATFORM_USER_MAX_SPANS];
+        size_t span_count = 0U;
+        uint32_t dev_index;
+        uint64_t direction = arguments->a2;
+        uint64_t lba = arguments->a3;
+        uint64_t sector_count = arguments->a4;
+        uint64_t user_buf = arguments->a5;
+        size_t byte_length;
+        uint32_t perm;
+
+        if (arguments->a1 > UINT32_MAX || arguments->a6 != 0U) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        dev_index = (uint32_t)arguments->a1;
+        result = micros_platform_control_validate_blk_transfer(
+            &platform_control_state, dev_index, direction, lba, sector_count
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        byte_length = (size_t)sector_count * MICROS_BLK_SECTOR_SIZE;
+        perm = direction == MICROS_BLK_TRANSFER_READ
+            ? MICROS_SV39_PERMISSION_WRITE
+            : MICROS_SV39_PERMISSION_READ;
+        result = resolve_user_spans(
+            context->process, user_buf, byte_length, perm, spans, &span_count
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        if (direction == MICROS_BLK_TRANSFER_WRITE) {
+            copy_from_spans(platform_blk_dmas[dev_index].bounce, spans, span_count);
+        }
+        if (!micros_virtio_blk_transfer(
+                &platform_control_state.blk_devices[dev_index],
+                &k_riscv_platform_virtio_ops,
+                (enum micros_blk_transfer_direction)direction,
+                lba,
+                (uint32_t)sector_count
+            )) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        if (direction == MICROS_BLK_TRANSFER_READ) {
+            copy_to_spans(spans, span_count, platform_blk_dmas[dev_index].bounce, byte_length);
+        }
+        result = MICROS_SYSCALL_ABI_OK;
+        break;
+    }
+    case MICROS_PLATFORM_CONTROL_BLK_FLUSH: {
+        if (
+            arguments->a1 > UINT32_MAX
+            || arguments->a2 != 0U
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+            || arguments->a5 != 0U
+            || arguments->a6 != 0U
+        ) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        result = micros_platform_control_flush_blk(
+            &platform_control_state, &k_riscv_platform_virtio_ops, (uint32_t)arguments->a1
+        );
         break;
     }
     default:

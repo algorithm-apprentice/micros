@@ -68,6 +68,12 @@ bool vfs_tmpfs_node_is_valid(const struct micros_vfs_state *state, uint64_t node
             if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P) {
                 return vfs_9p_node_is_valid(state, node);
             }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_VFAT) {
+                return vfs_vfat_node_is_valid(state, node);
+            }
+            if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_EXT2) {
+                return vfs_ext2_node_is_valid(state, node);
+            }
         }
     }
     return tmpfs_resolve_inode((struct micros_vfs_state *)state, node, NULL) != NULL;

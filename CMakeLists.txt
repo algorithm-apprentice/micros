@@ -184,6 +184,7 @@ option(MICROS_BUILD_FULL_OS "Boot the unified 11-service OS image (SMP + persist
 option(MICROS_BUILD_NET_SERVICE_IMAGE "Build the standalone NET service ELF" OFF)
 option(MICROS_BUILD_NET_TEST "Build the VirtIO-Net, TCP/IP, IPv6, DNS, and raw sockets integration image" OFF)
 option(MICROS_BUILD_VIRTIO_PERIPH_TEST "Build the VirtIO-RNG, VirtIO-9p (9P2000.L), and /proc/platform integration image" OFF)
+option(MICROS_BUILD_STORAGE_TEST "Build the multi-disk GPT/MBR FAT32 and ext2 storage durability test image" OFF)
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
 option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integration image" OFF)
 option(MICROS_BUILD_EXEC_TEST "Build the transactional exec integration image" OFF)
@@ -822,8 +823,13 @@ set(
     servers/vfs/vfs_tmpfs.c
     servers/vfs/vfs_mount.c
     lib/blk/blk_crypt.c
+    lib/blk/blk_part.c
+    lib/fs/fat32.c
+    lib/fs/ext2.c
     servers/vfs/vfs_blk.c
     servers/vfs/vfs_mfs_blk.c
+    servers/vfs/vfs_vfat.c
+    servers/vfs/vfs_ext2.c
     lib/p9/p9_wire.c
     servers/vfs/vfs_9p.c
     servers/vfs/vfs_namespace.c
@@ -3688,6 +3694,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_tool_utils/tu_swap.c
         user/posix_tool_utils/tu_container.c
         user/posix_tool_utils/tu_blk.c
+        user/posix_tool_utils/tu_fs.c
         lib/blk/blk_crypt.c
     )
     target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
@@ -3987,6 +3994,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
         ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/blk/virtio_blk_mmio.c
         kernel/platform/virtio_rng_mmio.c
         kernel/platform/virtio_9p_mmio.c
         kernel/platform/platform_control_core.c
@@ -3996,6 +4004,18 @@ if(MICROS_BUILD_HOST_TESTS)
         p9_wire_test
         lib/p9/p9_wire.c
         tests/host/p9_wire_test.c
+    )
+    add_executable(
+        blk_part_test
+        lib/blk/blk_part.c
+        lib/fs/fat32.c
+        tests/host/blk_part_test.c
+    )
+    add_executable(
+        fat32_ext2_test
+        lib/fs/fat32.c
+        lib/fs/ext2.c
+        tests/host/fat32_ext2_test.c
     )
     add_executable(
         net_core_test
@@ -4057,6 +4077,15 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_VFS_TEST_FIXTURE_SOURCES}
         tests/host/vfs_core_test_fixture.c
         tests/host/vfs_9p_platform_test.c
+    )
+    add_executable(
+        vfs_storage_fs_test
+        lib/runtime/memory.c
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        tests/host/vfs_core_test_fixture.c
+        tests/host/vfs_storage_fs_test.c
     )
     add_executable(
         vfs_aslr_interp_test
@@ -4240,6 +4269,8 @@ if(MICROS_BUILD_HOST_TESTS)
             net_control_test
             virtio_periph_test
             p9_wire_test
+            blk_part_test
+            fat32_ext2_test
             net_core_test
             net_wg_test
             net_ns_nat_test
@@ -4248,6 +4279,7 @@ if(MICROS_BUILD_HOST_TESTS)
             perf_core_test
             vfs_perf_test
             vfs_9p_platform_test
+            vfs_storage_fs_test
             vfs_aslr_interp_test
             sandbox_test
             container_test
@@ -4337,6 +4369,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME net-control COMMAND net_control_test)
     add_test(NAME virtio-periph COMMAND virtio_periph_test)
     add_test(NAME p9-wire COMMAND p9_wire_test)
+    add_test(NAME blk-part COMMAND blk_part_test)
+    add_test(NAME fat32-ext2 COMMAND fat32_ext2_test)
     add_test(NAME net-core COMMAND net_core_test)
     add_test(NAME net-wg COMMAND net_wg_test)
     add_test(NAME net-ns-nat COMMAND net_ns_nat_test)
@@ -4345,6 +4379,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME perf-core COMMAND perf_core_test)
     add_test(NAME vfs-perf COMMAND vfs_perf_test)
     add_test(NAME vfs-9p-platform COMMAND vfs_9p_platform_test)
+    add_test(NAME vfs-storage-fs COMMAND vfs_storage_fs_test)
     add_test(NAME vfs-aslr-interp COMMAND vfs_aslr_interp_test)
     add_test(NAME sandbox COMMAND sandbox_test)
     add_test(NAME container COMMAND container_test)
@@ -4414,6 +4449,8 @@ if(MICROS_BUILD_HOST_TESTS)
         net_control_test
         virtio_periph_test
         p9_wire_test
+        blk_part_test
+        fat32_ext2_test
         net_core_test
         net_wg_test
         net_ns_nat_test
@@ -4422,6 +4459,7 @@ if(MICROS_BUILD_HOST_TESTS)
         perf_core_test
         vfs_perf_test
         vfs_9p_platform_test
+        vfs_storage_fs_test
         vfs_aslr_interp_test
         sandbox_test
         container_test
@@ -4490,6 +4528,8 @@ if(MICROS_BUILD_HOST_TESTS)
         net_control_test
         virtio_periph_test
         p9_wire_test
+        blk_part_test
+        fat32_ext2_test
         net_core_test
         net_wg_test
         net_ns_nat_test
@@ -4498,6 +4538,7 @@ if(MICROS_BUILD_HOST_TESTS)
         perf_core_test
         vfs_perf_test
         vfs_9p_platform_test
+        vfs_storage_fs_test
         vfs_aslr_interp_test
         sandbox_test
         container_test
@@ -5044,6 +5085,16 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --virtio-periph-elf "$<TARGET_FILE:micros_virtio_periph_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_virtio_periph_probe)
         endif()
+        if(MICROS_BUILD_STORAGE_TEST)
+            micros_add_posix_application(
+                micros_storage_probe
+                storagetest
+                tests/qemu/storage_probe.c
+                user/posix_tool_utils/tu_fs.c
+            )
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --storage-elf "$<TARGET_FILE:micros_storage_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_storage_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_DEV_UTILS_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -5227,6 +5278,7 @@ if(
                 user/posix_tool_utils/tu_swap.c
                 user/posix_tool_utils/tu_container.c
                 user/posix_tool_utils/tu_blk.c
+                user/posix_tool_utils/tu_fs.c
                 lib/blk/blk_crypt.c
             )
             target_compile_options(micros_posix_tool_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
@@ -5463,10 +5515,10 @@ if(
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
         elseif(MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_FULL_OS)
-            # Retain ps (full OS gets /bin/sh and all 183 /bin utilities via MFS hardlinks).
+            # Retain ps (full OS gets /bin/sh and all 185 /bin utilities via MFS hardlinks).
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
-        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_DEV_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST AND NOT MICROS_BUILD_VIRTIO_PERIPH_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_DEV_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST AND NOT MICROS_BUILD_VIRTIO_PERIPH_TEST AND NOT MICROS_BUILD_STORAGE_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -5577,7 +5629,7 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind,/bin/ifconfig,/bin/netstat,/bin/certgen,/bin/arp,/bin/route,/bin/dig,/bin/ntpdate,/bin/fwctl,/bin/wg,/bin/ip"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/nsenter,/bin/cgctl,/bin/taskset,/bin/losetup,/bin/cryptsetup"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat,/bin/tar,/bin/sha256sum,/bin/base64,/bin/free,/bin/reboot,/bin/poweroff,/bin/halt,/bin/top,/bin/syslogd,/bin/crond,/bin/crontab,/bin/chroot,/bin/mkfs.mfs,/bin/fsck.mfs,/bin/mkfs.vfat,/bin/mkfs.ext2,/bin/shutdown,/bin/mkswap,/bin/swapon,/bin/swapoff,/bin/hostname,/bin/unshare,/bin/nsenter,/bin/cgctl,/bin/taskset,/bin/losetup,/bin/cryptsetup"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/sudo,/bin/visudo,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --add-hardlinks "/bin/sshutils=/bin/ssh,/bin/sshd,/bin/ssh-keygen,/bin/sftp,/bin/scp"
                     --add-hardlinks "/bin/dbgutils=/bin/strace,/bin/readelf,/bin/objdump,/bin/mdb,/bin/perf,/bin/vmstat,/bin/ldd,/bin/sandbox"
@@ -6170,7 +6222,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                352
+                416
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -8173,6 +8225,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_VIRTIO_PERIPH_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_VIRTIO_PERIPH_TEST=1)
     endif()
+    if(MICROS_BUILD_STORAGE_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_STORAGE_TEST=1)
+    endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
     endif()
@@ -9765,6 +9820,20 @@ elseif(MICROS_BUILD_VIRTIO_PERIPH_TEST)
         COMMAND
             "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_virtio_periph.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_STORAGE_TEST)
+    add_custom_target(
+        test-qemu-storage
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_storage.py"
             --qemu "${MICROS_QEMU}"
             --kernel "$<TARGET_FILE:micros>"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"

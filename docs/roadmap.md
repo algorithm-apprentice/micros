@@ -591,10 +591,11 @@ Status: **Complete** ([ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initiali
 
 ## Milestone 15: generic FDT device framework, interoperable storage, and physical RISC-V64 hardware
 
-Status: **In progress** (Milestones 15.1-15.2 complete under
-[ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md)
-and [ADR-0261](adr/0261-virtio-rng-virtio-9p-and-proc-platform.md); each stage
-has its own Accepted ADR).
+Status: **In progress** (Milestones 15.1-15.3 complete under
+[ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md),
+[ADR-0261](adr/0261-virtio-rng-virtio-9p-and-proc-platform.md), and
+[ADR-0262](adr/0262-multidisk-virtio-blk-partitions-vfat-and-ext2.md); each
+stage has its own Accepted ADR).
 
 ### Deliverables
 
@@ -612,10 +613,15 @@ has its own Accepted ADR).
   directory sharing (`mount -t 9p`), least-privilege `PLATFORM_CONTROL` syscall
   (`27`), and live `/proc/platform` FDT and VirtIO device inventory
   (`test-qemu-virtio-periph` and 4-VirtIO 4-hart `test-qemu-os-full` coexistence);
-- **3. Interoperable on-disk storage and multi-disk block layer (Planned)**:
-  `FAT32` and `ext2` filesystem support in VFS (`mount -t vfat` / `mount -t ext2`,
-  `mkfs.*`) over loopback and secondary block devices with cross-reboot
-  read/write durability tests;
+- **3. Interoperable on-disk storage and multi-disk block layer (Complete, [ADR-0262](adr/0262-multidisk-virtio-blk-partitions-vfat-and-ext2.md))**:
+  multi-disk secondary VirtIO-Blk (`/dev/vda`..`/dev/vde` via `PLATFORM_CONTROL`
+  with deterministic primary-vs-secondary MMIO ownership exclusion), user-space
+  MBR and CRC32-verified GPT partition discovery (`/dev/vd*[1-4]`,
+  `/dev/loop*p[1-4]`), interoperable `FAT32` + VFAT LFN (`mount -t vfat`,
+  `/bin/mkfs.vfat`) and `ext2` Rev 0/1 (`mount -t ext2`, `/bin/mkfs.ext2`)
+  verified across cold reboots and against Linux `mkfs.ext2`, `e2fsck -fn`,
+  `debugfs`, and `FAT1 == FAT2` (`test-qemu-storage` and 5-VirtIO
+  `test-qemu-os-full` coexistence);
 - **4. Physical RISC-V64 board readiness and capacity scaling (Planned)**:
   demand-driven scaling of kernel/VFS/MFS/NET capacity tables, `sifive_u`
   multi-hart SMP validation, and documented reproducible bring-up packaging for
