@@ -15,13 +15,13 @@ enum {
     MICROS_NET_MTU_MAX = 1500,
     MICROS_NET_SERVICE_ID = 7,
     MICROS_NET_PROCESS_SLOT = 6,
-    MICROS_NET_RESIDENT_PAGE_LIMIT = 112,
-    MICROS_NET_SOCKET_CAPACITY = 24,
-    MICROS_NET_POLL_CAPACITY = 24,
-    MICROS_NET_ROUTE_CAPACITY = 16,
-    MICROS_NET_ROUTE6_CAPACITY = 8,
-    MICROS_NET_FW_RULE_CAPACITY = 32,
-    MICROS_NET_CONNTRACK_CAPACITY = 32,
+    MICROS_NET_RESIDENT_PAGE_LIMIT = 160,
+    MICROS_NET_SOCKET_CAPACITY = 32,
+    MICROS_NET_POLL_CAPACITY = 32,
+    MICROS_NET_ROUTE_CAPACITY = 32,
+    MICROS_NET_ROUTE6_CAPACITY = 16,
+    MICROS_NET_FW_RULE_CAPACITY = 48,
+    MICROS_NET_CONNTRACK_CAPACITY = 48,
     MICROS_NET_WG_PEER_CAPACITY = 4,
     MICROS_NET_WG_ALLOWED_IPS_MAX = 4,
     MICROS_NET_WG_MTU_DEFAULT = 1420,
@@ -30,11 +30,11 @@ enum {
     MICROS_NET_VETH_PAIR_CAPACITY = 4,
     MICROS_NET_VETH_EP_CAPACITY = 8,
     MICROS_NET_BRIDGE_CAPACITY = 2,
-    MICROS_NET_BRIDGE_FDB_CAPACITY = 16,
+    MICROS_NET_BRIDGE_FDB_CAPACITY = 32,
     MICROS_NET_BRIDGE_NONE = 255,
     MICROS_NET_IFNAME_MAX = 15,
     MICROS_NET_DNAT_RULE_CAPACITY = 16,
-    MICROS_NET_NAT_ENTRY_CAPACITY = 32,
+    MICROS_NET_NAT_ENTRY_CAPACITY = 48,
 };
 
 /* Kernel NET_CONTROL syscall (operation 26) commands */
@@ -134,7 +134,7 @@ enum micros_net_tcp_state {
 #define MICROS_NET_SOCK_INFO_ORPHAN UINT32_C(0x00000008)
 
 enum {
-    MICROS_NET_ARP_SNAP_CAPACITY = 16,
+    MICROS_NET_ARP_SNAP_CAPACITY = 32,
 };
 
 #define MICROS_NET_ARP_FLAG_COMPLETE UINT16_C(0x0002)
@@ -201,7 +201,7 @@ struct micros_net_info_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_info_snapshot) == 1568,
+    sizeof(struct micros_net_info_snapshot) == 2208,
     "micros_net_info_snapshot must stay compact and 8-byte aligned"
 );
 
@@ -271,8 +271,8 @@ struct micros_net_route_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_route_snapshot) == 400,
-    "micros_net_route_snapshot must be 400 bytes"
+    sizeof(struct micros_net_route_snapshot) == 784,
+    "micros_net_route_snapshot must be 784 bytes"
 );
 
 /* Stateful firewall enums and rule/conntrack snapshots */
@@ -348,8 +348,8 @@ struct micros_net_fw_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_fw_snapshot) == 2368,
-    "micros_net_fw_snapshot must be 2368 bytes"
+    sizeof(struct micros_net_fw_snapshot) == 3520,
+    "micros_net_fw_snapshot must be 3520 bytes"
 );
 
 struct micros_net_conntrack_info {
@@ -380,8 +380,8 @@ struct micros_net_conntrack_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_conntrack_snapshot) == 2064,
-    "micros_net_conntrack_snapshot must be 2064 bytes"
+    sizeof(struct micros_net_conntrack_snapshot) == 3088,
+    "micros_net_conntrack_snapshot must be 3088 bytes"
 );
 
 /* WireGuard (wg0) public snapshot (private keys and PSKs are write-only and never exported) */
@@ -633,8 +633,8 @@ struct micros_net_nat_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_nat_snapshot) == 2392,
-    "micros_net_nat_snapshot must be 2392 bytes"
+    sizeof(struct micros_net_nat_snapshot) == 3288,
+    "micros_net_nat_snapshot must be 3288 bytes"
 );
 
 /* L2 virtual bridge snapshot (MICROS_NET_INFO_SUBKIND_BRIDGE, ADR-0255) */
@@ -680,8 +680,8 @@ struct micros_net_bridge_info {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_bridge_info) == 392,
-    "micros_net_bridge_info must be 392 bytes"
+    sizeof(struct micros_net_bridge_info) == 648,
+    "micros_net_bridge_info must be 648 bytes"
 );
 
 struct micros_net_bridge_snapshot {
@@ -693,8 +693,8 @@ struct micros_net_bridge_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_bridge_snapshot) == 792,
-    "micros_net_bridge_snapshot must be 792 bytes"
+    sizeof(struct micros_net_bridge_snapshot) == 1304,
+    "micros_net_bridge_snapshot must be 1304 bytes"
 );
 
 /* Per-namespace IPv6 route snapshot (MICROS_NET_INFO_SUBKIND_ROUTES6, ADR-0255) */
@@ -723,8 +723,8 @@ struct micros_net_route6_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_net_route6_snapshot) == 400,
-    "micros_net_route6_snapshot must be 400 bytes"
+    sizeof(struct micros_net_route6_snapshot) == 784,
+    "micros_net_route6_snapshot must be 784 bytes"
 );
 
 /* Flags for MICROS_NET_CFG_WG_SET_IFACE */

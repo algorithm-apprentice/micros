@@ -6256,7 +6256,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                416
+                512
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -6493,7 +6493,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_blk_service>"
                 --resident-page-limit
-                48
+                96
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -6524,7 +6524,7 @@ if(
             TARGET micros_mfs_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 128 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 192 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
@@ -6545,7 +6545,7 @@ if(
             TARGET micros_net_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 112 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 160 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )

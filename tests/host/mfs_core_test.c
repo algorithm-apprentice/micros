@@ -641,23 +641,24 @@ static void test_lru_data_block_cache_coherency(void)
 
     CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "cached") == MICROS_MFS_RESULT_OK);
     file = mfs_test_reply_node(&reply);
-    /* Write 20 distinct blocks (> 16 cache slots) to exercise LRU eviction and commit refresh. */
-    for (uint32_t b = 0; b < 20U; ++b) {
+    /* Write capacity+4 distinct blocks to exercise LRU eviction and commit refresh. */
+    const uint32_t total_blocks = MICROS_MFS_DATA_CACHE_SLOTS + 4U;
+    for (uint32_t b = 0; b < total_blocks; ++b) {
         memset(page, (int)(0x30U + b), sizeof(page));
         CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, (uint64_t)b * MICROS_MFS_BLOCK_SIZE,
                        page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
     }
-    /* Hot blocks 16..19 are resident from install_edits; repeated reads must hit cache! */
+    /* Hot trailing blocks are resident from install_edits; repeated reads must hit cache! */
     hits_before = state.cache_hits;
     misses_before = state.cache_misses;
-    for (uint32_t b = 16U; b < 20U; ++b) {
+    for (uint32_t b = MICROS_MFS_DATA_CACHE_SLOTS; b < total_blocks; ++b) {
         CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, (uint64_t)b * MICROS_MFS_BLOCK_SIZE,
                        out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
         CHECK(out[0] == (uint8_t)(0x30U + b) && out[MICROS_MFS_BLOCK_SIZE - 1] == (uint8_t)(0x30U + b));
     }
     CHECK(state.cache_hits > hits_before && state.cache_misses == misses_before);
 
-    /* Cold block 0 was evicted by blocks 16..19; reading it causes a miss, then a second read hits! */
+    /* Cold block 0 was evicted by the trailing blocks; reading it causes a miss, then a second read hits! */
     misses_before = state.cache_misses;
     CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, 0, out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
     CHECK(out[0] == 0x30U && state.cache_misses > misses_before);
@@ -749,8 +750,10 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
 
     /* 1. Format with userland mkfs.mfs (-f because mkstemp created an empty file, test without -f first!) */
     {
-        char *av_mk[] = {"mkfs.mfs", "-q", "-b", "96", tmpl, NULL};
+        char blocks_arg[16];
+        char *av_mk[] = {"mkfs.mfs", "-q", "-b", blocks_arg, tmpl, NULL};
 
+        (void)snprintf(blocks_arg, sizeof(blocks_arg), "%u", (unsigned)MFS_TEST_BLOCKS);
         CHECK(tu_cmd_mkfs_mfs(5, av_mk) == 0);
     }
     /* Load mkfs.mfs image directly into real servers/mfs/ disk and MOUNT cleanly. */

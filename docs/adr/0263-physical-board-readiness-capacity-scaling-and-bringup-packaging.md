@@ -130,7 +130,7 @@ while keeping every IPC snapshot and `/proc/net/*` formatter strictly within
   - `MICROS_NET_SOCKET_CAPACITY`: `24 -> 32` (`32` worst-case IPv6 rows =
     `4033 <= 4096` B in `/proc/net/tcp`), `MICROS_NET_POLL_CAPACITY`: `24 -> 32`,
     `MICROS_NET_ARP_CAPACITY` / `MICROS_NET_ARP_SNAP_CAPACITY` /
-    `MICROS_NET_NDP_CAPACITY`: `16 -> 32` (`micros_net_info_snapshot`: `2272` B),
+    `MICROS_NET_NDP_CAPACITY`: `16 -> 32` (`micros_net_info_snapshot`: `2208` B),
     `MICROS_NET_ROUTE_CAPACITY`: `16 -> 32` (`784` B),
     `MICROS_NET_ROUTE6_CAPACITY`: `8 -> 16` (`784` B),
     `MICROS_NET_FW_RULE_CAPACITY`: `32 -> 48` (`3520` B),

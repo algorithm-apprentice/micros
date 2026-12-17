@@ -5738,7 +5738,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     fd = act.descriptor;
     CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
-    CHECK(strstr(text, "VfsVnodesTotal:\t256\n") != NULL);
+    CHECK(strstr(text, "VfsVnodesTotal:\t512\n") != NULL);
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
 
     /* /proc/services: offline when callback absent, partial-online, live telemetry + EOF/lseek + read-only checks */

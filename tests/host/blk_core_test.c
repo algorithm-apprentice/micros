@@ -18,7 +18,9 @@
         } \
     } while (false)
 
-#define TEST_SECTORS 205 /* intentionally non-multiple of 8 (25 full blocks + 5 tail sectors) */
+#define TEST_EVICT_BLOCKS (MICROS_BLK_CACHE_BLOCK_CAPACITY + 4U)
+#define TEST_TAIL_LBA (TEST_EVICT_BLOCKS * 8U)
+#define TEST_SECTORS (TEST_TAIL_LBA + 5U) /* intentionally non-multiple of 8 (full blocks + 5 tail sectors) */
 
 static uint32_t read_u32(const uint8_t *b)
 {
@@ -180,8 +182,8 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     EXPECT_TRUE(read_u64(&rep.payload[32]) == MICROS_BLK_BLOCK_SIZE);
     EXPECT_TRUE(read_u64(&rep.payload[40]) == MICROS_BLK_CACHE_BLOCK_CAPACITY);
 
-    /* Write 20 full 4 KiB blocks (> 16 cache capacity) to exercise dirty LRU eviction */
-    for (blk = 0; blk < 20; ++blk) {
+    /* Write capacity+4 full 4 KiB blocks to exercise dirty LRU eviction */
+    for (blk = 0; blk < TEST_EVICT_BLOCKS; ++blk) {
         for (i = 0; i < MICROS_BLK_BLOCK_SIZE; ++i) {
             env.caller_buf[i] = (uint8_t)((blk * 19u + i) & 0xffu);
         }
@@ -218,7 +220,7 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     EXPECT_TRUE(st.dirty_count == 0);
     EXPECT_TRUE(env.hw_flushes == 1);
 
-    /* Tail partial block write (LBA 200..204 = 5 sectors) */
+    /* Tail partial block write (TEST_TAIL_LBA..TEST_TAIL_LBA+4 = 5 sectors) */
     for (i = 0; i < 5 * MICROS_BLK_SECTOR_SIZE; ++i) {
         env.caller_buf[i] = (uint8_t)(0x5au ^ (i & 0xffu));
     }
@@ -226,7 +228,7 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     req.source = 0x1005;
     req.type = MICROS_BLK_MESSAGE_WRITE;
     write_u32(&req.payload[0], MICROS_BLK_PROTOCOL_VERSION);
-    write_u64(&req.payload[8], 200);
+    write_u64(&req.payload[8], TEST_TAIL_LBA);
     write_u32(&req.payload[16], 5);
     write_u32(&req.payload[20], 1);
     micros_blk_handle_request(&st, &backend, &req, &rep);
@@ -257,9 +259,9 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
         EXPECT_TRUE(env.caller_buf[i] == (uint8_t)(0xa5u ^ (i & 0xffu)));
     }
 
-    /* Read back tail partial block (LBA 200, count 5) */
+    /* Read back tail partial block (TEST_TAIL_LBA, count 5) */
     memset(env.caller_buf, 0, sizeof(env.caller_buf));
-    write_u64(&req.payload[8], 200);
+    write_u64(&req.payload[8], TEST_TAIL_LBA);
     write_u32(&req.payload[16], 5);
     micros_blk_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
@@ -268,7 +270,7 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     }
 
     /* Out-of-range, overflow, grant failure, and read-only checks */
-    write_u64(&req.payload[8], 201);
+    write_u64(&req.payload[8], TEST_TAIL_LBA + 1U);
     write_u32(&req.payload[16], 5);
     micros_blk_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_RANGE);

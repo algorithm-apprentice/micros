@@ -51,7 +51,7 @@ class BlkServiceFixtureGeneratorTest(unittest.TestCase):
     def test_rejects_blk_over_resident_budget(self):
         with self.assertRaises(check_user_elf.ElfFormatError):
             generate_blk_service_fixture.render_fixture(
-                self._images(blk=image_with_page_count(bootstrap_image(), 48))
+                self._images(blk=image_with_page_count(bootstrap_image(), 96))
             )
 
 
