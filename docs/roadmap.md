@@ -591,18 +591,31 @@ Status: **Complete** ([ADR-0256](adr/0256-c17-rv64-struct-abi-bitfields-initiali
 
 ## Milestone 15: generic FDT device framework, interoperable storage, and physical RISC-V64 hardware
 
-Status: **Future platform milestone** (outside the initial QEMU `virt` target;
-each stage requires its own Accepted ADR).
+Status: **In progress** (Milestone 15.1 active under [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md);
+each stage has its own Accepted ADR).
 
 ### Deliverables
 
-- generalized FDT device discovery and resource/IRQ binding replacing hardcoded
-  QEMU `virt` MMIO addresses;
-- interoperable filesystems and VirtIO peripherals (such as VirtIO-9p host
-  directory sharing, FAT32/ext2 media support, or VirtIO-RNG/GPU/input) and
-  demand-driven scaling of kernel/VFS/MFS/NET capacity tables;
-- board-specific physical RISC-V64 bring-up (OpenSBI + Sv39 + UART + storage +
-  NIC) booting into the interactive POSIX shell on real silicon.
+- **1. Generic FDT platform discovery, multi-UART console handoff, dynamic PLIC context binding, and second-platform (`sifive_u`) bring-up (In progress, [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md))**:
+  replace hardcoded QEMU `virt` MMIO addresses, UART/PLIC IRQ numbers, PLIC
+  context offsets, `10 MHz` timebase assumptions, and VirtIO-MMIO slot arrays
+  with single-pass FDT discovery (`ns16550a`, `snps,dw-apb-uart`,
+  `sifive,uart0`, multi-word PLIC `interrupts-extended` per-hart S-mode
+  contexts, Sv39 CPU `mmu-type` filtering, and FDT VirtIO-MMIO slot/IRQ
+  binding), booting the exact same `kernel/micros.elf` binary into the
+  interactive POSIX shell on both QEMU `virt` and QEMU `sifive_u`;
+- **2. Interoperable VirtIO peripherals (Planned)**:
+  FDT-discovered `virtio-rng` hardware entropy feeding `/dev/urandom` CSPRNG,
+  `virtio-9p` (9P2000.L) host-guest directory sharing (`mount -t 9p`), and live
+  `/proc/platform` FDT device inventory;
+- **3. Interoperable on-disk storage and multi-disk block layer (Planned)**:
+  `FAT32` and `ext2` filesystem support in VFS (`mount -t vfat` / `mount -t ext2`,
+  `mkfs.*`) over loopback and secondary block devices with cross-reboot
+  read/write durability tests;
+- **4. Physical RISC-V64 board readiness and capacity scaling (Planned)**:
+  demand-driven scaling of kernel/VFS/MFS/NET capacity tables, `sifive_u`
+  multi-hart SMP validation, and documented reproducible bring-up packaging for
+  OpenSBI + Sv39 physical RISC-V64 boards.
 
 ### Exit criteria
 
