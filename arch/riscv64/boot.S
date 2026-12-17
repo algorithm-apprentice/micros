@@ -2,6 +2,31 @@
 .globl _start
 .type _start, @function
 _start:
+    /*
+     * Standard 64-byte RISC-V Linux booti v0.2 Image header (ADR-0263):
+     * Documentation/arch/riscv/boot-image-header.rst.
+     * Keep code0 uncompressed (4 bytes) so all header offsets stay exact
+     * under RV64IMAC.
+     */
+.option push
+.option norvc
+    j _start_entry                      /* 0x00: u32 code0 (jal x0, +64) */
+.option pop
+    .word 0                             /* 0x04: u32 code1 */
+    .quad 0x200000                      /* 0x08: u64 text_offset (2 MiB) */
+    .quad __kernel_end - __kernel_start /* 0x10: u64 image_size (incl. BSS/stacks) */
+    .quad 0                             /* 0x18: u64 flags (little-endian) */
+    .word 0x00000002                    /* 0x20: u32 version (0.2) */
+    .word 0                             /* 0x24: u32 res1 */
+    .quad 0                             /* 0x28: u64 res2 */
+    .quad 0x0000005643534952            /* 0x30: u64 magic ("RISCV\0\0\0") */
+    .word 0x05435352                    /* 0x38: u32 magic2 ("RSC\x05") */
+    .word 0                             /* 0x3c: u32 res3 (PE/COFF offset) */
+.if (. - _start) != 64
+.error "RISC-V booti Image header must be exactly 64 bytes"
+.endif
+
+_start_entry:
     la sp, __boot_stack_top
 
     la t0, __bss_start

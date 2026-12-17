@@ -9248,6 +9248,34 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
     )
 endif()
 
+get_filename_component(_micros_board_profile "${CMAKE_BINARY_DIR}" NAME)
+set(_micros_package_board_args
+    --elf "$<TARGET_FILE:micros>"
+    --output-dir "${CMAKE_BINARY_DIR}/board-image"
+    --profile "${_micros_board_profile}"
+)
+set(_micros_package_board_depends
+    micros
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
+)
+if(_MICROS_LLVM_OBJCOPY)
+    list(APPEND _micros_package_board_args --objcopy "${_MICROS_LLVM_OBJCOPY}")
+endif()
+if(DEFINED MICROS_MFS_ROOT_SEED_IMAGE AND MICROS_BUILD_MFS_ROOT)
+    list(APPEND _micros_package_board_args --disk-image "${MICROS_MFS_ROOT_SEED_IMAGE}")
+    list(APPEND _micros_package_board_depends "${MICROS_MFS_ROOT_SEED_IMAGE}")
+endif()
+add_custom_target(
+    package-board-image
+    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
+        ${_micros_package_board_args}
+    DEPENDS ${_micros_package_board_depends}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    USES_TERMINAL
+    VERBATIM
+)
+
 if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
     add_custom_target(
         test-qemu-os-full

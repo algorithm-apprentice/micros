@@ -1154,6 +1154,11 @@
       "targets": ["micros"]
     },
     {
+      "name": "package-board-image",
+      "configurePreset": "riscv64-os-full",
+      "targets": ["package-board-image"]
+    },
+    {
       "name": "test-qemu-os-full",
       "configurePreset": "riscv64-os-full-test",
       "targets": ["test-qemu-os-full"]
@@ -2091,6 +2096,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-os-full" },
         { "type": "build", "name": "build-os-full-image" }
+      ]
+    },
+    {
+      "name": "package-board-image",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full" },
+        { "type": "build", "name": "package-board-image" }
       ]
     },
     {
