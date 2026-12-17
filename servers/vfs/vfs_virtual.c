@@ -3640,6 +3640,12 @@ static size_t format_proc_platform(
         pos = append_str(buf, cap, pos, "none");
     }
 
+    pos = append_str(buf, cap, pos, "\nram_fdt_bytes\t: ");
+    pos = append_u64(buf, cap, pos, p->fdt_ram_bytes);
+    pos = append_str(buf, cap, pos, "\nram_managed_bytes\t: ");
+    pos = append_u64(buf, cap, pos, p->managed_ram_bytes);
+    pos = append_str(buf, cap, pos, "\nram_clamped_bytes\t: ");
+    pos = append_u64(buf, cap, pos, p->clamped_ram_bytes);
     pos = append_str(buf, cap, pos, "\nvirtio_slots\t: ");
     pos = append_u64(buf, cap, pos, slot_cnt);
     pos = append_str(buf, cap, pos, "\n");

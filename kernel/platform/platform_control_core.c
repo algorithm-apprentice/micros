@@ -312,6 +312,9 @@ enum micros_syscall_abi_result micros_platform_control_fill_snapshot(
     }
     out->virtio_slot_count = (uint32_t)slot_count;
     out->blk_device_count = state->blk_count;
+    out->fdt_ram_bytes = platform->fdt_ram_bytes;
+    out->managed_ram_bytes = platform->managed_ram_bytes;
+    out->clamped_ram_bytes = platform->clamped_ram_bytes;
     for (size_t i = 0U; i < slot_count; ++i) {
         if (state->probed) {
             pc_copy_bytes(&out->virtio_slots[i], &state->slots[i], sizeof(out->virtio_slots[i]));

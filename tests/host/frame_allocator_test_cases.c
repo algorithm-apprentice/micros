@@ -471,3 +471,142 @@ bool frame_allocator_test_accepts_capacity_boundaries(
     );
     return true;
 }
+
+bool frame_allocator_test_windows_multigib_and_high_memory(
+    struct frame_allocator_test_context *context
+)
+{
+    struct micros_physical_range windowed[MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+    size_t windowed_count = 0;
+    struct micros_memory_window_summary summary;
+    const uint64_t sv39_limit = UINT64_C(1) << 38;
+    const uint64_t one_gib =
+        (uint64_t)MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES * MICROS_FRAME_SIZE;
+
+    /* 1. 128 MiB board: zero clamping */
+    {
+        const struct micros_physical_range mem[1] = {
+            {UINT64_C(0x80000000), UINT64_C(128) * 1024 * 1024},
+        };
+        const struct micros_physical_range res[1] = {
+            {0, UINT64_C(0x81000000)},
+        };
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_OK,
+            micros_frame_allocator_window_ranges(
+                mem, 1, res, 1, sv39_limit,
+                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                windowed, &windowed_count, &summary
+            )
+        );
+        EXPECT_TRUE(windowed_count == 1);
+        EXPECT_TRUE(summary.fdt_ram_bytes == UINT64_C(128) * 1024 * 1024);
+        EXPECT_TRUE(summary.managed_ram_bytes == UINT64_C(112) * 1024 * 1024);
+        EXPECT_TRUE(summary.clamped_ram_bytes == 0);
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_OK,
+            micros_frame_allocator_initialize(
+                &context->allocator, windowed, windowed_count, res, 1
+            )
+        );
+        EXPECT_TRUE(context->allocator.managed_frame_count == (UINT64_C(112) * 1024 * 1024) / 4096U);
+    }
+
+    /* 2. 2 GiB physical board (e.g. sifive_u / virt -m 2G): cleanly windowed to 1 GiB */
+    {
+        const struct micros_physical_range mem[1] = {
+            {UINT64_C(0x80000000), UINT64_C(2) * 1024 * 1024 * 1024},
+        };
+        const struct micros_physical_range res[2] = {
+            {UINT64_C(0x80000000), UINT64_C(0x60000)},
+            {0, UINT64_C(0x81964000)},
+        };
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_OK,
+            micros_frame_allocator_window_ranges(
+                mem, 1, res, 2, sv39_limit,
+                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                windowed, &windowed_count, &summary
+            )
+        );
+        EXPECT_TRUE(windowed_count == 1);
+        EXPECT_TRUE(summary.fdt_ram_bytes == UINT64_C(2) * 1024 * 1024 * 1024);
+        EXPECT_TRUE(summary.managed_ram_bytes == one_gib);
+        EXPECT_TRUE(
+            summary.managed_ram_bytes + summary.clamped_ram_bytes
+            == UINT64_C(0x100000000) - UINT64_C(0x81964000)
+        );
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_OK,
+            micros_frame_allocator_initialize(
+                &context->allocator, windowed, windowed_count, res, 2
+            )
+        );
+        EXPECT_TRUE(
+            context->allocator.managed_frame_count
+            == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        );
+    }
+
+    /* 3. Multi-bank 8 GiB + high bank above Sv39 256 GiB ceiling + middle reservation hole */
+    {
+        const struct micros_physical_range mem[3] = {
+            {UINT64_C(0x80000000), UINT64_C(512) * 1024 * 1024},
+            {UINT64_C(0x100000000), UINT64_C(4) * 1024 * 1024 * 1024},
+            {UINT64_C(0x5000000000), UINT64_C(4) * 1024 * 1024 * 1024},
+        };
+        const struct micros_physical_range res[2] = {
+            {0, UINT64_C(0x82000000)},
+            {UINT64_C(0x90000000), UINT64_C(16) * 1024 * 1024},
+        };
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_OK,
+            micros_frame_allocator_window_ranges(
+                mem, 3, res, 2, sv39_limit,
+                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                windowed, &windowed_count, &summary
+            )
+        );
+        EXPECT_TRUE(windowed_count == 2);
+        EXPECT_TRUE(summary.managed_ram_bytes == one_gib);
+        EXPECT_TRUE(summary.clamped_ram_bytes > UINT64_C(7) * 1024 * 1024 * 1024);
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_OK,
+            micros_frame_allocator_initialize(
+                &context->allocator, windowed, windowed_count, res, 2
+            )
+        );
+        EXPECT_TRUE(
+            context->allocator.managed_frame_count
+            == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        );
+        for (size_t i = 0; i < context->allocator.managed_range_count; ++i) {
+            uint64_t end = context->allocator.managed_ranges[i].base
+                + context->allocator.managed_ranges[i].frame_count * MICROS_FRAME_SIZE;
+            EXPECT_TRUE(end <= sv39_limit);
+        }
+    }
+
+    /* 4. Negative cases: all RAM above Sv39 ceiling -> NO_MEMORY; zero budget -> ARGUMENT */
+    {
+        const struct micros_physical_range hi[1] = {
+            {sv39_limit, UINT64_C(64) * 1024 * 1024},
+        };
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY,
+            micros_frame_allocator_window_ranges(
+                hi, 1, NULL, 0, sv39_limit,
+                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                windowed, &windowed_count, &summary
+            )
+        );
+        EXPECT_ERROR(
+            MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT,
+            micros_frame_allocator_window_ranges(
+                hi, 1, NULL, 0, sv39_limit, 0,
+                windowed, &windowed_count, &summary
+            )
+        );
+    }
+    return true;
+}

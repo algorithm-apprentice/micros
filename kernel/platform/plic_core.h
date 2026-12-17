@@ -8,8 +8,8 @@
 
 enum {
     MICROS_PLIC_SOURCE_MAX = 31,
-    MICROS_PLIC_MAX_SOURCES = 127,
-    MICROS_PLIC_ENABLE_WORDS = 4,
+    MICROS_PLIC_MAX_SOURCES = 255,
+    MICROS_PLIC_ENABLE_WORDS = 8,
 };
 
 enum micros_plic_error {

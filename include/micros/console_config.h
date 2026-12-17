@@ -10,7 +10,7 @@
 #include "micros/tty.h"
 
 enum {
-    MICROS_CONSOLE_CONFIG_MAX_IRQ = 127,
+    MICROS_CONSOLE_CONFIG_MAX_IRQ = 255,
     MICROS_CONSOLE_SIFIVE_REG_SPAN = 0x18,
 };
 

@@ -34,6 +34,10 @@ int main(void)
             frame_allocator_test_accepts_capacity_boundaries,
         },
         {
+            "windows multi-GiB and high physical memory ranges",
+            frame_allocator_test_windows_multigib_and_high_memory,
+        },
+        {
             "matches seeded reference model",
             frame_allocator_test_matches_seeded_reference_model,
         },

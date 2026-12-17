@@ -15,6 +15,7 @@ extern const unsigned char __kernel_end[];
 
 static struct micros_frame_allocator bootstrap_allocator;
 static struct micros_frame_ownership bootstrap_ownership;
+static struct micros_memory_window_summary bootstrap_memory_summary;
 static bool ownership_runtime_ready;
 
 static bool range_end(
@@ -387,15 +388,37 @@ enum micros_frame_allocator_error micros_bootstrap_memory_initialize(
     reserved_ranges[reserved_count].size = (uintptr_t)__kernel_end;
     ++reserved_count;
 
-    error = micros_frame_allocator_initialize(
-        &bootstrap_allocator,
-        memory_ranges,
-        memory_map->memory_range_count,
-        reserved_ranges,
-        reserved_count
-    );
-    if (error != MICROS_FRAME_ALLOCATOR_OK) {
-        return error;
+    {
+        struct micros_physical_range
+            windowed_ranges[MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+        size_t windowed_count = 0;
+        struct micros_memory_window_summary summary = {0, 0, 0};
+
+        error = micros_frame_allocator_window_ranges(
+            memory_ranges,
+            memory_map->memory_range_count,
+            reserved_ranges,
+            reserved_count,
+            UINT64_C(1) << 38,
+            MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+            windowed_ranges,
+            &windowed_count,
+            &summary
+        );
+        if (error != MICROS_FRAME_ALLOCATOR_OK) {
+            return error;
+        }
+        error = micros_frame_allocator_initialize(
+            &bootstrap_allocator,
+            windowed_ranges,
+            windowed_count,
+            reserved_ranges,
+            reserved_count
+        );
+        if (error != MICROS_FRAME_ALLOCATOR_OK) {
+            return error;
+        }
+        bootstrap_memory_summary = summary;
     }
     if (!bootstrap_state_is_valid(memory_map, true)) {
         bootstrap_allocator.initialized = false;
@@ -410,6 +433,14 @@ const struct micros_frame_allocator *micros_bootstrap_frame_allocator(void)
         return NULL;
     }
     return &bootstrap_allocator;
+}
+
+const struct micros_memory_window_summary *micros_bootstrap_memory_summary(void)
+{
+    if (!bootstrap_allocator.initialized) {
+        return NULL;
+    }
+    return &bootstrap_memory_summary;
 }
 
 static bool ownership_mutation_is_allowed(void)

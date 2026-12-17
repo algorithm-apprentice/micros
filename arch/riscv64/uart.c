@@ -291,7 +291,11 @@ bool uart_console_panic_is_active(void)
         return uart_sifive_read(SIFIVE_UART_IE) == 0U
             && (uart_sifive_read(SIFIVE_UART_TXCTRL) & SIFIVE_UART_TXCTRL_TXEN) != 0U;
     }
-    if (active_uart.kind == MICROS_UART_KIND_DW_APB) {
+    if (
+        active_uart.kind == MICROS_UART_KIND_DW_APB
+        || (active_uart.kind == MICROS_UART_KIND_NS16550A
+            && (active_uart.reg_shift != 0U || active_uart.reg_io_width == 4U))
+    ) {
         return uart_ns_read(UART_IER) == 0U;
     }
     if (uart_ns_read(UART_LCR) != UART_LCR_8N1 || uart_ns_read(UART_IER) != 0U) {
@@ -339,8 +343,12 @@ bool uart_panic_seize(void)
                 | (uint32_t)SIFIVE_UART_TXCTRL_TXCNT1
                 | (uint32_t)SIFIVE_UART_TXCTRL_TXEN
         );
-    } else if (active_uart.kind == MICROS_UART_KIND_DW_APB) {
-        /* Preserve firmware baud divisor and avoid DW-APB Busy Detect on panic seize. */
+    } else if (
+        active_uart.kind == MICROS_UART_KIND_DW_APB
+        || (active_uart.kind == MICROS_UART_KIND_NS16550A
+            && (active_uart.reg_shift != 0U || active_uart.reg_io_width == 4U))
+    ) {
+        /* Preserve firmware baud divisor on DW-APB and strided/32-bit SoC NS16550A UARTs. */
         uart_ns_write(UART_IER, 0);
     } else {
         uart_ns_write(UART_LCR, UART_LCR_8N1);

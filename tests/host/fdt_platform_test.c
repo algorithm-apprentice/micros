@@ -2,7 +2,7 @@
 #include "micros/platform_info.h"
 
 struct dtb_builder {
-    uint8_t struct_buf[4096];
+    uint8_t struct_buf[8192];
     size_t struct_len;
     uint8_t str_buf[1024];
     size_t str_len;
@@ -103,7 +103,7 @@ static void b_prop_cells(
     size_t count
 )
 {
-    uint8_t buf[64];
+    uint8_t buf[512];
 
     for (size_t i = 0; i < count; ++i) {
         fdt_test_write_be32(buf, i * 4U, cells[i]);
@@ -517,7 +517,7 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     EXPECT_TRUE(micros_platform_uart_reg_shift() == 2U);
     EXPECT_TRUE(micros_platform_uart_reg_io_width() == 4U);
     EXPECT_TRUE(micros_platform_uart_irq_source() == 32U);
-    EXPECT_TRUE(micros_platform_plic_source_count() == 127U);
+    EXPECT_TRUE(micros_platform_plic_source_count() == 136U);
     EXPECT_TRUE(micros_platform_ticks_to_ns(4U) == 1000U);
     EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(251U) == 2U);
     EXPECT_TRUE(micros_platform_ticks_to_ns(UINT64_MAX) == UINT64_MAX);
@@ -587,6 +587,95 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
         bad = plat;
         bad.timebase_hz = 100U; /* below 1 kHz */
         EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+    }
+
+    /* ADR-0263 physical SoC scaling: 18-CPU FDT (clamped to 16), 6 UARTs selecting serial5,
+     * and PLIC riscv,ndev = 300 clamped to 255 with high UART IRQ 186 (enable word 5). */
+    {
+        struct dtb_builder b2;
+        uint8_t blob2[8192];
+        struct micros_fdt_memory_map m2;
+        struct micros_fdt_platform_info p2;
+        uint32_t ie2[18 * 4];
+        size_t sz2;
+
+        b_init(&b2);
+        b_begin(&b2, "");
+        b_prop_u32(&b2, "#address-cells", 2);
+        b_prop_u32(&b2, "#size-cells", 2);
+        b_prop_str(&b2, "model", "Physical 16-Core High-IRQ SoC");
+        b_prop_str(&b2, "compatible", "micros,physical-soc");
+
+        b_begin(&b2, "memory@80000000");
+        b_prop_str(&b2, "device_type", "memory");
+        b_prop_reg64(&b2, UINT64_C(0x80000000), UINT64_C(0x100000000));
+        b_end(&b2);
+
+        b_begin(&b2, "cpus");
+        b_prop_u32(&b2, "#address-cells", 1);
+        b_prop_u32(&b2, "timebase-frequency", 1000000U);
+        for (uint32_t c = 0; c < 18U; ++c) {
+            char cname[16];
+            snprintf(cname, sizeof(cname), "cpu@%u", c);
+            b_begin(&b2, cname);
+            b_prop_str(&b2, "device_type", "cpu");
+            b_prop_u32(&b2, "reg", c);
+            b_prop_str(&b2, "mmu-type", "riscv,sv39");
+            b_begin(&b2, "interrupt-controller");
+            b_prop_str(&b2, "compatible", "riscv,cpu-intc");
+            b_prop_u32(&b2, "phandle", 100U + c);
+            b_end(&b2);
+            b_end(&b2);
+            ie2[c * 4U + 0U] = 100U + c;
+            ie2[c * 4U + 1U] = 11U;
+            ie2[c * 4U + 2U] = 100U + c;
+            ie2[c * 4U + 3U] = 9U;
+        }
+        b_end(&b2);
+
+        b_begin(&b2, "soc");
+        b_prop_u32(&b2, "#address-cells", 2);
+        b_prop_u32(&b2, "#size-cells", 2);
+        b_prop_raw(&b2, "ranges", NULL, 0);
+
+        b_begin(&b2, "plic@c000000");
+        b_prop_str(&b2, "compatible", "sifive,plic-1.0.0");
+        b_prop_reg64(&b2, UINT64_C(0x0c000000), UINT64_C(0x04000000));
+        b_prop_u32(&b2, "riscv,ndev", 300U);
+        b_prop_cells(&b2, "interrupts-extended", ie2, 18U * 4U);
+        b_end(&b2);
+
+        for (uint32_t u = 0; u < 6U; ++u) {
+            char uname[32];
+            uint64_t ubase = UINT64_C(0x10000000) + (uint64_t)u * UINT64_C(0x10000);
+            snprintf(uname, sizeof(uname), "serial@%llx", (unsigned long long)ubase);
+            b_begin(&b2, uname);
+            b_prop_str(&b2, "compatible", "ns16550a");
+            b_prop_reg64(&b2, ubase, UINT64_C(0x1000));
+            b_prop_u32(&b2, "reg-shift", 2U);
+            b_prop_u32(&b2, "reg-io-width", 4U);
+            b_prop_u32(&b2, "interrupts", 181U + u);
+            b_end(&b2);
+        }
+        b_end(&b2);
+
+        b_begin(&b2, "chosen");
+        b_prop_str(&b2, "stdout-path", "serial5:115200n8");
+        b_end(&b2);
+        b_begin(&b2, "aliases");
+        b_prop_str(&b2, "serial5", "/soc/serial@10050000");
+        b_end(&b2);
+        b_end(&b2);
+
+        sz2 = b_finish(&b2, blob2, sizeof(blob2));
+        EXPECT_TRUE(sz2 > 0);
+        EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob2, sz2, &m2, &p2));
+        EXPECT_TRUE(p2.cpu_count == MICROS_FDT_MAX_CPUS && p2.cpu_count == 16U);
+        EXPECT_TRUE(micros_platform_info_apply_fdt(&p2, 15U));
+        EXPECT_TRUE(micros_platform_uart_physical_base() == UINT64_C(0x10050000));
+        EXPECT_TRUE(micros_platform_uart_irq_source() == 186U);
+        EXPECT_TRUE(micros_platform_plic_source_count() == 255U);
+        EXPECT_TRUE(micros_platform_info()->plic.supervisor_context == 31U);
     }
 
     micros_platform_info_reset_defaults();

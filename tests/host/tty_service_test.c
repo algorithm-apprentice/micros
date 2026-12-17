@@ -1578,6 +1578,20 @@ static bool test_sifive_and_dw_apb_uart_bus_adapters(void)
             && dw.regs[1] == 0x05U /* IER at reg-shift=2 (offset 0x04) */
             && dw.regs[3] == 0x03U /* LCR 8N1 at offset 0x0c */
         );
+
+        /* ADR-0263: strided/32-bit physical SoC NS16550A also preserves firmware baud divisor */
+        memset(&dw, 0, sizeof(dw));
+        dw.regs[0] = 0x51U; /* Firmware baud divisor LSB (e.g. PolarFire 150 MHz -> 81) */
+        dw.regs[2] = 0x01U; /* NO_PENDING */
+        dw.regs[5] = 0x60U; /* LSR idle */
+        micros_tty_hw_bus_init(&hw, MICROS_UART_KIND_NS16550A, 0x2000U, 2U, 4U, &dw_mmio);
+        EXPECT_TRUE(
+            micros_tty_uart_initialize(&ustate, &hw_bus, &term) == MICROS_TTY_UART_OK
+            && !dw.usr_read
+            && dw.regs[0] == 0x51U /* DLAB write swallowed; firmware baud untouched! */
+            && dw.regs[1] == 0x05U
+            && dw.regs[3] == 0x03U
+        );
     }
     return true;
 }

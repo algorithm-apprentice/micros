@@ -745,6 +745,9 @@ static bool init_h(struct harness *h, bool rng_online)
     h->snap.rng_mmio_base = 0x10008000U;
     h->snap.rng_irq_source = 8U;
     h->snap.p9_device_count = 1U;
+    h->snap.fdt_ram_bytes = UINT64_C(2) * 1024 * 1024 * 1024;
+    h->snap.managed_ram_bytes = UINT64_C(1) * 1024 * 1024 * 1024;
+    h->snap.clamped_ram_bytes = UINT64_C(1) * 1024 * 1024 * 1024;
     h->snap.virtio_slot_count = 2U;
     h->snap.virtio_slots[0].base = 0x10007000U;
     h->snap.virtio_slots[0].irq_source = 7U;
@@ -895,6 +898,9 @@ static bool test_proc_platform_and_hw_urandom(void)
     CHECK(strstr(text, "virtio-rng") != NULL);
     CHECK(strstr(text, "tag=hostshare") != NULL);
     CHECK(strstr(text, "timebase_hz\t: 10000000") != NULL);
+    CHECK(strstr(text, "ram_fdt_bytes\t: 2147483648") != NULL);
+    CHECK(strstr(text, "ram_managed_bytes\t: 1073741824") != NULL);
+    CHECK(strstr(text, "ram_clamped_bytes\t: 1073741824") != NULL);
 
     /* Fallback without hardware RNG (sifive_u case): serves /dev/urandom cleanly
      * with at most 1 initial probe syscall across multi-chunk reads (no syscall storm). */

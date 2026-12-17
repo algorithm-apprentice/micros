@@ -10,7 +10,7 @@
 
 enum {
     MICROS_PLATFORM_DEFAULT_TIMEBASE_HZ = 10000000,
-    MICROS_PLATFORM_PLIC_MAX_SOURCES = 127,
+    MICROS_PLATFORM_PLIC_MAX_SOURCES = 255,
     MICROS_PLATFORM_NS_PER_SEC = 1000000000,
 };
 
@@ -50,11 +50,20 @@ struct micros_platform_info {
     size_t sv39_cpu_count;
     uint64_t sv39_hart_ids[MICROS_FDT_MAX_CPUS];
     struct micros_fdt_rtc_info rtc;
+    uint64_t fdt_ram_bytes;
+    uint64_t managed_ram_bytes;
+    uint64_t clamped_ram_bytes;
 };
 
 const struct micros_platform_info *micros_platform_info(void);
 
 void micros_platform_info_reset_defaults(void);
+
+void micros_platform_info_set_memory_summary(
+    uint64_t fdt_ram_bytes,
+    uint64_t managed_ram_bytes,
+    uint64_t clamped_ram_bytes
+);
 
 bool micros_platform_info_apply_fdt(
     const struct micros_fdt_platform_info *fdt,
