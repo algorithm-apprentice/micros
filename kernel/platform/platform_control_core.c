@@ -115,6 +115,98 @@ void micros_platform_control_probe_slots(
     state->probed = true;
 }
 
+void micros_platform_control_probe_blk_slots(
+    struct micros_platform_control_state *state,
+    struct micros_virtio_blk_dma blk_dmas[MICROS_PLATFORM_MAX_BLK_DEVICES],
+    const struct micros_virtio_mmio_ops *ops,
+    const struct micros_platform_info *platform,
+    uintptr_t excluded_mmio_base
+)
+{
+    size_t count;
+
+    if (
+        state == NULL
+        || state->blk_probed
+        || blk_dmas == NULL
+        || ops == NULL
+        || ops->read32 == NULL
+        || platform == NULL
+    ) {
+        return;
+    }
+    count = platform->virtio_slot_count;
+    if (count > MICROS_FDT_MAX_VIRTIO_SLOTS) {
+        count = MICROS_FDT_MAX_VIRTIO_SLOTS;
+    }
+    state->blk_primary_present = excluded_mmio_base != 0U;
+    state->blk_count = 0U;
+
+    /* Scan descending by FDT base address so QEMU virt's CLI device order
+     * maps deterministically to secondary disk indices (hd1 -> 0, hd2 -> 1). */
+    for (size_t rev = count; rev > 0U && state->blk_count < MICROS_PLATFORM_MAX_BLK_DEVICES; --rev) {
+        size_t i = rev - 1U;
+        const struct micros_fdt_virtio_slot *slot = &platform->virtio_slots[i];
+        uintptr_t base = (uintptr_t)slot->base;
+
+        if (base == 0U || base == excluded_mmio_base) {
+            continue;
+        }
+        if (
+            state->probed
+            && i < state->slot_count
+            && (state->slots[i].flags & MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND) != 0U
+        ) {
+            continue;
+        }
+        if (
+            ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE)
+                != MICROS_VIRTIO_MMIO_MAGIC
+            || ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_VERSION)
+                != MICROS_VIRTIO_MMIO_VERSION_MODERN
+            || ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_ID)
+                != MICROS_VIRTIO_DEVICE_ID_BLOCK
+        ) {
+            continue;
+        }
+        uint32_t idx = state->blk_count;
+
+        if (micros_virtio_blk_init_slot(
+                &state->blk_devices[idx], &blk_dmas[idx], ops, (uint32_t)i, slot
+            )) {
+            if (state->probed && i < state->slot_count) {
+                state->slots[i].flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+            }
+            ++state->blk_count;
+        }
+    }
+    state->blk_probed = true;
+}
+
+bool micros_platform_control_state_slot_is_bound(
+    const struct micros_platform_control_state *state,
+    uintptr_t mmio_base
+)
+{
+    if (state == NULL || mmio_base == 0U) {
+        return false;
+    }
+    if (state->rng.initialized && state->rng.mmio_base == mmio_base) {
+        return true;
+    }
+    for (uint32_t i = 0U; i < state->p9_count && i < MICROS_PLATFORM_MAX_P9_DEVICES; ++i) {
+        if (state->p9_devices[i].initialized && state->p9_devices[i].mmio_base == mmio_base) {
+            return true;
+        }
+    }
+    for (uint32_t i = 0U; i < state->blk_count && i < MICROS_PLATFORM_MAX_BLK_DEVICES; ++i) {
+        if (state->blk_devices[i].initialized && state->blk_devices[i].mmio_base == mmio_base) {
+            return true;
+        }
+    }
+    return false;
+}
+
 enum micros_syscall_abi_result micros_platform_control_authorize(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
@@ -219,6 +311,7 @@ enum micros_syscall_abi_result micros_platform_control_fill_snapshot(
         slot_count = MICROS_FDT_MAX_VIRTIO_SLOTS;
     }
     out->virtio_slot_count = (uint32_t)slot_count;
+    out->blk_device_count = state->blk_count;
     for (size_t i = 0U; i < slot_count; ++i) {
         if (state->probed) {
             pc_copy_bytes(&out->virtio_slots[i], &state->slots[i], sizeof(out->virtio_slots[i]));
@@ -294,6 +387,109 @@ enum micros_syscall_abi_result micros_platform_control_validate_p9_transact(
         return MICROS_SYSCALL_ABI_RANGE;
     }
     if (!state->p9_devices[device_index].initialized) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result micros_platform_control_get_blk_info(
+    const struct micros_platform_control_state *state,
+    uint32_t device_index,
+    struct micros_platform_blk_info *out
+)
+{
+    const struct micros_virtio_blk_device *dev;
+
+    if (state == NULL || out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (device_index >= state->blk_count || device_index >= MICROS_PLATFORM_MAX_BLK_DEVICES) {
+        return MICROS_SYSCALL_ABI_RANGE;
+    }
+    dev = &state->blk_devices[device_index];
+    if (!dev->initialized) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    pc_clear_bytes(out, sizeof(*out));
+    out->version = MICROS_PLATFORM_BLK_INFO_VERSION;
+    out->device_index = device_index;
+    out->slot_index = dev->slot_index;
+    out->irq_source = dev->irq_source;
+    out->flags = 0U;
+    if ((dev->info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0U) {
+        out->flags |= MICROS_PLATFORM_BLK_FLAG_READ_ONLY;
+    }
+    if ((dev->info.flags & MICROS_BLK_INFO_FLAG_FLUSH) != 0U) {
+        out->flags |= MICROS_PLATFORM_BLK_FLAG_FLUSH;
+    }
+    if (state->blk_primary_present) {
+        out->flags |= MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT;
+    }
+    out->sector_size = dev->info.sector_size;
+    out->max_transfer_sectors = dev->info.max_transfer_sectors;
+    out->mmio_base = (uint64_t)dev->mmio_base;
+    out->capacity_sectors = dev->info.capacity_sectors;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result micros_platform_control_validate_blk_transfer(
+    const struct micros_platform_control_state *state,
+    uint32_t device_index,
+    uint64_t direction,
+    uint64_t lba,
+    uint64_t sector_count
+)
+{
+    const struct micros_virtio_blk_device *dev;
+
+    if (state == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (device_index >= state->blk_count || device_index >= MICROS_PLATFORM_MAX_BLK_DEVICES) {
+        return MICROS_SYSCALL_ABI_RANGE;
+    }
+    dev = &state->blk_devices[device_index];
+    if (!dev->initialized || dev->async_pending) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (
+        (direction != MICROS_BLK_TRANSFER_READ && direction != MICROS_BLK_TRANSFER_WRITE)
+        || sector_count == 0U
+        || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (
+        direction == MICROS_BLK_TRANSFER_WRITE
+        && (dev->info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0U
+    ) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    if (
+        lba >= dev->info.capacity_sectors
+        || sector_count > dev->info.capacity_sectors - lba
+    ) {
+        return MICROS_SYSCALL_ABI_RANGE;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result micros_platform_control_flush_blk(
+    struct micros_platform_control_state *state,
+    const struct micros_virtio_mmio_ops *ops,
+    uint32_t device_index
+)
+{
+    if (state == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (device_index >= state->blk_count || device_index >= MICROS_PLATFORM_MAX_BLK_DEVICES) {
+        return MICROS_SYSCALL_ABI_RANGE;
+    }
+    if (!state->blk_devices[device_index].initialized) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (!micros_virtio_blk_flush(&state->blk_devices[device_index], ops)) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     return MICROS_SYSCALL_ABI_OK;

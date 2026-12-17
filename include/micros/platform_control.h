@@ -9,7 +9,9 @@
 enum {
     MICROS_PLATFORM_CONTROL_VERSION = 1,
     MICROS_PLATFORM_SNAPSHOT_VERSION = 1,
+    MICROS_PLATFORM_BLK_INFO_VERSION = 1,
     MICROS_PLATFORM_MAX_P9_DEVICES = 4,
+    MICROS_PLATFORM_MAX_BLK_DEVICES = 4,
     MICROS_P9_MOUNT_TAG_MAX = 31,
     MICROS_P9_MOUNT_TAG_BUF = 32,
     MICROS_P9_MIN_MESSAGE_SIZE = 7,
@@ -22,7 +24,32 @@ enum micros_platform_control_command {
     MICROS_PLATFORM_CONTROL_READ_ENTROPY = 2,
     MICROS_PLATFORM_CONTROL_P9_INFO = 3,
     MICROS_PLATFORM_CONTROL_P9_TRANSACT = 4,
+    MICROS_PLATFORM_CONTROL_BLK_INFO = 5,
+    MICROS_PLATFORM_CONTROL_BLK_TRANSFER = 6,
+    MICROS_PLATFORM_CONTROL_BLK_FLUSH = 7,
 };
+
+#define MICROS_PLATFORM_BLK_FLAG_READ_ONLY UINT32_C(0x00000001)
+#define MICROS_PLATFORM_BLK_FLAG_FLUSH UINT32_C(0x00000002)
+#define MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT UINT32_C(0x00000004)
+
+struct micros_platform_blk_info {
+    uint32_t version;
+    uint32_t device_index;
+    uint32_t slot_index;
+    uint32_t irq_source;
+    uint32_t flags;
+    uint32_t sector_size;
+    uint32_t max_transfer_sectors;
+    uint32_t reserved0;
+    uint64_t mmio_base;
+    uint64_t capacity_sectors;
+};
+
+_Static_assert(
+    sizeof(struct micros_platform_blk_info) == 48U,
+    "micros_platform_blk_info ABI must remain 48 bytes"
+);
 
 #define MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT UINT32_C(0x00000001)
 #define MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT UINT32_C(0x00000002)
@@ -103,7 +130,7 @@ struct micros_platform_snapshot {
     uint32_t p9_device_count;
 
     uint32_t virtio_slot_count;
-    uint32_t reserved0;
+    uint32_t blk_device_count;
     struct micros_platform_virtio_slot_snapshot
         virtio_slots[MICROS_FDT_MAX_VIRTIO_SLOTS];
 };

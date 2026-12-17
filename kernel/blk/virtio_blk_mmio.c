@@ -313,6 +313,37 @@ bool micros_virtio_blk_probe_and_init(
     return false;
 }
 
+bool micros_virtio_blk_init_slot(
+    struct micros_virtio_blk_device *device,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    uint32_t slot_index,
+    const struct micros_fdt_virtio_slot *slot
+)
+{
+    if (
+        device == NULL
+        || dma == NULL
+        || ops == NULL
+        || ops->read32 == NULL
+        || ops->write32 == NULL
+        || ops->fence == NULL
+        || ops->virt_to_phys == NULL
+        || slot == NULL
+        || slot->base == 0U
+    ) {
+        return false;
+    }
+    if (!virtio_init_slot(device, dma, ops, (uintptr_t)slot->base)) {
+        return false;
+    }
+    device->slot_index = slot_index;
+    device->irq_source = slot->irq_source != 0U
+        ? slot->irq_source
+        : slot_index + 1U;
+    return true;
+}
+
 bool micros_virtio_blk_probe_and_init_slots(
     struct micros_virtio_blk_device *device,
     struct micros_virtio_blk_dma *dma,
@@ -321,7 +352,7 @@ bool micros_virtio_blk_probe_and_init_slots(
     size_t slot_count
 )
 {
-    size_t slot;
+    size_t i;
 
     if (
         device == NULL
@@ -339,12 +370,13 @@ bool micros_virtio_blk_probe_and_init_slots(
     if (device->initialized) {
         return true;
     }
-    for (slot = 0; slot < slot_count; ++slot) {
-        if (virtio_init_slot(device, dma, ops, (uintptr_t)slots[slot].base)) {
-            device->slot_index = (uint32_t)slot;
-            device->irq_source = slots[slot].irq_source != 0U
-                ? slots[slot].irq_source
-                : (uint32_t)slot + 1U;
+    /* Scan descending by FDT base address so QEMU virt's first CLI
+     * -device virtio-blk-device (assigned to the highest MMIO slot) always
+     * binds as the primary root BLK device when multiple disks are attached. */
+    for (i = slot_count; i > 0U; --i) {
+        size_t slot = i - 1U;
+
+        if (micros_virtio_blk_init_slot(device, dma, ops, (uint32_t)slot, &slots[slot])) {
             return true;
         }
     }

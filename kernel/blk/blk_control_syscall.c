@@ -9,6 +9,7 @@
 #include "kernel/blk/blk_control_core.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/platform/platform_control_syscall.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
@@ -62,6 +63,13 @@ static const struct micros_virtio_mmio_ops k_riscv_virtio_ops = {
 void micros_blk_control_runtime_reset(void)
 {
     micros_blk_control_reset(&blk_control_state);
+}
+
+uintptr_t micros_blk_control_claimed_mmio_base(void)
+{
+    return blk_control_state.device.initialized
+        ? blk_control_state.device.mmio_base
+        : 0U;
 }
 
 static enum micros_syscall_abi_result resolve_user_spans(
@@ -210,12 +218,25 @@ enum micros_syscall_return micros_blk_control_handle_captured_user_ecall(
         if (result != MICROS_SYSCALL_ABI_OK) {
             break;
         }
+        struct micros_fdt_virtio_slot filtered[MICROS_FDT_MAX_VIRTIO_SLOTS];
+        size_t fcount = micros_platform_virtio_slot_count();
+
+        if (fcount > MICROS_FDT_MAX_VIRTIO_SLOTS) {
+            fcount = MICROS_FDT_MAX_VIRTIO_SLOTS;
+        }
+        for (size_t fi = 0U; fi < fcount; ++fi) {
+            filtered[fi] = micros_platform_info()->virtio_slots[fi];
+            if (filtered[fi].base != 0U
+                && micros_platform_control_slot_is_bound((uintptr_t)filtered[fi].base)) {
+                filtered[fi].base = 0U;
+            }
+        }
         result = micros_blk_control_identify_slots(
             &blk_control_state,
             &blk_dma,
             &k_riscv_virtio_ops,
-            micros_platform_info()->virtio_slots,
-            micros_platform_virtio_slot_count(),
+            filtered,
+            fcount,
             registry,
             objects,
             context->process,

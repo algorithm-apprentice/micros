@@ -3987,6 +3987,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
         ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/blk/virtio_blk_mmio.c
         kernel/platform/virtio_rng_mmio.c
         kernel/platform/virtio_9p_mmio.c
         kernel/platform/platform_control_core.c
