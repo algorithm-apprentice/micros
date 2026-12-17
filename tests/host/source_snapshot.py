@@ -70,9 +70,16 @@ def _capture_snapshot(root):
         raise ValueError("source snapshot contains untracked or ignored inputs")
     namespace = tuple((name, fingerprint_tree(root / name, (root,))) for name in roots)
     files, identities = {}, []
-    for _, name, path, mode, resolved in entries:
+    for fields, name, path, mode, resolved in entries:
         if mode is None:
             identities.append((name, "absent"))
+            continue
+        if fields[0] == b"160000":
+            identities.append((
+                name, "gitlink", fields[1].decode(),
+                str(resolved.relative_to(root)),
+                fingerprint_tree(resolved, (root,)),
+            ))
             continue
         data = resolved.read_bytes()
         files[name] = data

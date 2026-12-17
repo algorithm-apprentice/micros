@@ -3653,6 +3653,12 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_dev_utils/du_vi.c
     )
     target_compile_definitions(posix_dev_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/zlib.h")
+        message(FATAL_ERROR
+            "third_party/zlib submodule is not initialized. "
+            "Run: git submodule update --init --recursive"
+        )
+    endif()
     add_executable(
         posix_c17_test
         tests/host/posix_c17_test.c
@@ -5552,9 +5558,37 @@ if(
                 file(GLOB_RECURSE MICROS_POSIX_SDK_HEADERS CONFIGURE_DEPENDS
                     "${CMAKE_CURRENT_SOURCE_DIR}/include/posix/*.h"
                 )
-                file(GLOB MICROS_ZLIB_SOURCES CONFIGURE_DEPENDS
-                    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/*"
+                if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/zlib.h")
+                    message(FATAL_ERROR
+                        "third_party/zlib submodule is not initialized. "
+                        "Run: git submodule update --init --recursive"
+                    )
+                endif()
+                set(MICROS_ZLIB_ROOT_FILES
+                    LICENSE
+                    adler32.c compress.c crc32.c deflate.c gzclose.c gzlib.c
+                    gzread.c gzwrite.c infback.c inffast.c inflate.c inftrees.c
+                    trees.c uncompr.c zutil.c
+                    crc32.h deflate.h gzguts.h inffast.h inffixed.h inflate.h
+                    inftrees.h trees.h zconf.h zlib.h zutil.h
                 )
+                set(MICROS_ZLIB_SOURCES
+                    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/test/example.c"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib-manifest.txt"
+                )
+                set(MICROS_ZLIB_IMAGE_ARGS
+                    --add-dir /usr/src/zlib
+                    --add-file "/usr/src/zlib/example.c=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/test/example.c"
+                    --add-file "/usr/src/zlib/README.txt=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib-manifest.txt"
+                )
+                foreach(MICROS_ZLIB_FILE IN LISTS MICROS_ZLIB_ROOT_FILES)
+                    list(APPEND MICROS_ZLIB_SOURCES
+                        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/${MICROS_ZLIB_FILE}"
+                    )
+                    list(APPEND MICROS_ZLIB_IMAGE_ARGS
+                        --add-file "/usr/src/zlib/${MICROS_ZLIB_FILE}=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/${MICROS_ZLIB_FILE}"
+                    )
+                endforeach()
                 set(MICROS_C17_SELFHOST_SOURCES
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_core.h"
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_pp.c"
@@ -5594,7 +5628,7 @@ if(
                     --add-file "/usr/src/c17/user/posix_c17/c17_codegen.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_codegen.c"
                     --add-file "/usr/src/c17/user/posix_c17/c17_link.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_link.c"
                     --add-file "/usr/src/c17/user/posix_c17/c17_main.c=${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_main.c"
-                    --add-tree "/usr/src/zlib=${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib"
+                    ${MICROS_ZLIB_IMAGE_ARGS}
                     --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
                     --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
                     --add-text "/etc/shadow=root:!:0:0:99999:7:::\\n"

@@ -153,6 +153,34 @@ class CurrentSourceSnapshotTests(unittest.TestCase):
                 changed = True
         self.assertTrue(changed)
 
+    def test_git_submodule_is_fingerprinted_and_change_blocks_completion(self):
+        with tempfile.TemporaryDirectory(prefix="micros-submod-src-") as sub_tmp:
+            sub_origin = Path(sub_tmp).resolve()
+            (sub_origin / "lib.c").write_bytes(b"int z = 1;\n")
+            subprocess.check_output(("git", "init", "--quiet"), cwd=sub_origin)
+            subprocess.check_output(("git", "add", "."), cwd=sub_origin)
+            subprocess.check_output(
+                (
+                    "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Submodule seed",
+                ),
+                cwd=sub_origin,
+            )
+            self.git(
+                "-c", "protocol.file.allow=always",
+                "submodule", "add", "--quiet", str(sub_origin), "third_party/sub",
+            )
+            self.git(
+                "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Add submodule",
+            )
+            with source_snapshot.checked_source_view(self.root):
+                self.assertEqual(b"int value;\n", source_snapshot.source_bytes(self.root, self.path))
+            with self.assertRaises(ValueError):
+                with source_snapshot.checked_source_view(self.root):
+                    self.assertEqual(b"int value;\n", source_snapshot.source_bytes(self.root, self.path))
+                    (self.root / "third_party/sub/lib.c").write_bytes(b"int z = 2;\n")
+
     def test_temporary_fixture_reads_require_explicit_isolation(self):
         with tempfile.TemporaryDirectory(prefix="micros-independent-source-") as temporary:
             root = Path(temporary).resolve()

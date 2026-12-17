@@ -90,15 +90,19 @@ privilege bits**:
 
 ### 3. On-Target Sources, Unmodified Upstream `zlib 1.3.1`, and 3-Stage Verification
 
-- Vendor unmodified upstream **zlib 1.3.1** (zlib License, `third_party/zlib/`,
-  exact upstream release `v1.3.1` core library sources + official
-  `test/example.c` + `LICENSE` + SHA-256 provenance manifest in
-  `third_party/zlib/README.txt`, zero project-private source patches).
+- Pin unmodified upstream **zlib 1.3.1** as a Git submodule at
+  `third_party/zlib` (`https://github.com/madler/zlib.git`, exact commit
+  `51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf`, tag `v1.3.1`, zlib License) with
+  the SHA-256 provenance manifest in `third_party/zlib-manifest.txt` and zero
+  project-private source patches.
 - Expand the full-OS MFS root seed image (`CMakeLists.txt`) to `4096` blocks
   (`16 MiB`) and populate:
   - `/usr/src/c17/` with the live `user/posix_c17/{c17_core.h,c17_pp.c,
     c17_lex_parse.c,c17_codegen.c,c17_link.c,c17_main.c}` sources;
-  - `/usr/src/zlib/` with the unmodified `third_party/zlib/` sources.
+  - `/usr/src/zlib/` with the curated unmodified core `zlib 1.3.1` sources,
+    `test/example.c` (installed as `/usr/src/zlib/example.c`), `LICENSE`, and
+    `third_party/zlib-manifest.txt` (installed as `/usr/src/zlib/README.txt`)
+    from the `third_party/zlib` submodule.
 - Verify in host ASan/UBSan tests (`posix-libc`, `posix-c17`) and two-boot
   4-hart QEMU **Stage N19** (`tools/run_qemu_os_full.py`):
   1. **True 3-stage `/bin/c17` self-hosting**: Stage 1 (`/bin/c17`) compiles

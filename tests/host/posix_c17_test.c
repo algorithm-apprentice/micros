@@ -2485,7 +2485,7 @@ static int test_c17_self_host_and_zlib(const char *dir)
         "adler32.c", "compress.c", "crc32.c", "deflate.c",
         "gzclose.c", "gzlib.c", "gzread.c", "gzwrite.c",
         "infback.c", "inffast.c", "inflate.c", "inftrees.c",
-        "trees.c", "uncompr.c", "zutil.c", "example.c",
+        "trees.c", "uncompr.c", "zutil.c", "test/example.c",
     };
     char zdir[512];
     snprintf(zdir, sizeof(zdir), "%s/third_party/zlib", MICROS_TEST_ROOT_DIR);

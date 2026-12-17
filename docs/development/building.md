@@ -19,7 +19,10 @@ The build requires:
 - LLD;
 - QEMU 7.0 or newer with `qemu-system-riscv64`, the `virt,aia=none`
   machine option, and default OpenSBI firmware providing SBI TIME and System
-  Reset.
+  Reset;
+- Initialized Git submodules (`git clone --recursive` or
+  `git submodule update --init --recursive`) for the pinned upstream
+  `third_party/zlib` (`v1.3.1`) self-hosting test corpus.
 
 On macOS, the supported Homebrew packages are `cmake`, `ninja`, `qemu`, `llvm`,
 `lld` and `python@3.15`. Linux installations may provide equivalent packages
