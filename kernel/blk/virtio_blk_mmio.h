@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "micros/blk.h"
+#include "micros/fdt.h"
 
 enum {
     MICROS_VIRTIO_MMIO_MAGIC = 0x74726976,
@@ -124,6 +125,7 @@ struct micros_virtio_blk_device {
     bool initialized;
     bool async_pending;
     uint32_t slot_index;
+    uint32_t irq_source;
     uint32_t async_sector_count;
     uintptr_t mmio_base;
     struct micros_blk_device_info info;
@@ -140,6 +142,14 @@ bool micros_virtio_blk_probe_and_init(
     const struct micros_virtio_mmio_ops *ops,
     uintptr_t mmio_base,
     size_t slot_stride,
+    size_t slot_count
+);
+
+bool micros_virtio_blk_probe_and_init_slots(
+    struct micros_virtio_blk_device *device,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    const struct micros_fdt_virtio_slot *slots,
     size_t slot_count
 );
 

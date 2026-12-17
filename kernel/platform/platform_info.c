@@ -64,6 +64,25 @@ static struct micros_platform_info active_platform = {
     .rtc = {false, 0U, 0U, 0U},
 };
 
+static void zero_bytes(void *dst, size_t len)
+{
+    uint8_t *bytes = dst;
+
+    for (size_t i = 0; i < len; ++i) {
+        bytes[i] = 0U;
+    }
+}
+
+static void copy_bytes(void *dst, const void *src, size_t len)
+{
+    uint8_t *d = dst;
+    const uint8_t *s = src;
+
+    for (size_t i = 0; i < len; ++i) {
+        d[i] = s[i];
+    }
+}
+
 static void copy_string(char *dst, size_t cap, const char *src)
 {
     size_t i = 0;
@@ -82,7 +101,7 @@ const struct micros_platform_info *micros_platform_info(void)
 
 void micros_platform_info_reset_defaults(void)
 {
-    struct micros_platform_info defaults = {
+    static const struct micros_platform_info defaults = {
         .from_fdt = false,
         .model = "riscv-virtio,qemu",
         .compatible = "riscv-virtio",
@@ -127,7 +146,7 @@ void micros_platform_info_reset_defaults(void)
         .rtc = {false, 0U, 0U, 0U},
     };
 
-    active_platform = defaults;
+    copy_bytes(&active_platform, &defaults, sizeof(active_platform));
 }
 
 bool micros_platform_info_apply_fdt(
@@ -135,7 +154,7 @@ bool micros_platform_info_apply_fdt(
     uintptr_t boot_hart_id
 )
 {
-    struct micros_platform_info candidate = {0};
+    struct micros_platform_info candidate;
     int32_t plic_ctx = -1;
     uint64_t uart_page_base;
     uint32_t uart_page_offset;
@@ -148,6 +167,7 @@ bool micros_platform_info_apply_fdt(
     if (fdt == NULL || !fdt->has_uart || !fdt->has_plic) {
         return false;
     }
+    zero_bytes(&candidate, sizeof(candidate));
     if (
         fdt->uart.kind == MICROS_UART_KIND_NONE
         || fdt->uart.base == 0U
@@ -280,7 +300,7 @@ bool micros_platform_info_apply_fdt(
     }
 
     candidate.rtc = fdt->rtc;
-    active_platform = candidate;
+    copy_bytes(&active_platform, &candidate, sizeof(active_platform));
     return true;
 }
 

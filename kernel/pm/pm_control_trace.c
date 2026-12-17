@@ -12,6 +12,7 @@
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
 #include "micros/frame_ownership.h"
+#include "micros/platform_info.h"
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
 #include "micros/user_address_space.h"
@@ -25,9 +26,7 @@ static bool trace_pc_is_canonical(uint64_t pc)
 
 static uint64_t trace_ticks_to_ns(uint64_t ticks)
 {
-    return ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
-        ? UINT64_MAX
-        : ticks * MICROS_CLOCK_NS_PER_TICK;
+    return micros_platform_ticks_to_ns(ticks);
 }
 
 static bool trace_pm_claimed_fault_matches(

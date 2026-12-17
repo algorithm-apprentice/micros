@@ -1577,6 +1577,7 @@ set(
     kernel/scheduler/scheduler_core_accounting.c
     kernel/scheduler/load_accounting.c
     kernel/perf/perf_core.c
+    kernel/platform/platform_info.c
 )
 
 set(
@@ -2181,6 +2182,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_control_syscall_test
         lib/runtime/memory.c
+        kernel/platform/platform_info.c
         kernel/tty/tty_control_core.c
         kernel/tty/tty_control_syscall.c
         kernel/tty/tty_handoff_core.c
@@ -4011,6 +4013,7 @@ if(MICROS_BUILD_HOST_TESTS)
         vfs_perf_test
         lib/runtime/memory.c
         kernel/perf/perf_core.c
+        kernel/platform/platform_info.c
         ${MICROS_VFS_PORTABLE_SOURCES}
         ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_VFS_TEST_FIXTURE_SOURCES}
@@ -7533,7 +7536,6 @@ add_executable(
     ${MICROS_BOOTSTRAP_SYSCALL_SOURCES}
     ${MICROS_ENDPOINT_CORE_SOURCES}
     kernel/platform/fdt.c
-    kernel/platform/platform_info.c
     kernel/memory/frame_allocator.c
     ${MICROS_FRAME_OWNERSHIP_SOURCES}
     kernel/grant/grant.c

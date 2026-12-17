@@ -306,6 +306,45 @@ bool micros_virtio_blk_probe_and_init(
 
         if (virtio_init_slot(device, dma, ops, base)) {
             device->slot_index = (uint32_t)slot;
+            device->irq_source = (uint32_t)slot + 1U;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool micros_virtio_blk_probe_and_init_slots(
+    struct micros_virtio_blk_device *device,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    const struct micros_fdt_virtio_slot *slots,
+    size_t slot_count
+)
+{
+    size_t slot;
+
+    if (
+        device == NULL
+        || dma == NULL
+        || ops == NULL
+        || ops->read32 == NULL
+        || ops->write32 == NULL
+        || ops->fence == NULL
+        || ops->virt_to_phys == NULL
+        || slots == NULL
+        || slot_count == 0U
+    ) {
+        return false;
+    }
+    if (device->initialized) {
+        return true;
+    }
+    for (slot = 0; slot < slot_count; ++slot) {
+        if (virtio_init_slot(device, dma, ops, (uintptr_t)slots[slot].base)) {
+            device->slot_index = (uint32_t)slot;
+            device->irq_source = slots[slot].irq_source != 0U
+                ? slots[slot].irq_source
+                : (uint32_t)slot + 1U;
             return true;
         }
     }

@@ -12,11 +12,25 @@
 #include "micros/kernel_address_space.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
+#include "micros/platform_info.h"
 #include "micros/trap.h"
 
 #ifndef MICROS_VERSION
 #error "MICROS_VERSION must be defined by the build"
 #endif
+
+static struct micros_fdt_platform_info boot_fdt_platform;
+
+static void early_sbi_write(const char *text)
+{
+    while (*text != '\0') {
+        if (*text == '\n') {
+            (void)sbi_debug_console_write_byte((uint8_t)'\r');
+        }
+        (void)sbi_debug_console_write_byte((uint8_t)*text);
+        ++text;
+    }
+}
 
 static void write_range(
     const char *event,
@@ -53,6 +67,48 @@ static void stop_after_reset_failure(void)
     for (;;) {
         __asm__ volatile("wfi");
     }
+}
+
+void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address)
+{
+    enum micros_fdt_error error = micros_fdt_parse_platform(
+        (const void *)fdt_address,
+        MICROS_FDT_MAX_BLOB_SIZE,
+        &boot->memory_map,
+        &boot_fdt_platform
+    );
+
+    if (error != MICROS_FDT_OK) {
+        early_sbi_write("MICROS_TEST_FAILURE fdt-");
+        early_sbi_write(micros_fdt_error_name(error));
+        early_sbi_write("\n");
+        (void)sbi_system_reset(
+            SBI_RESET_TYPE_SHUTDOWN,
+            SBI_RESET_REASON_SYSTEM_FAILURE
+        );
+        (void)sbi_system_reset(
+            SBI_RESET_TYPE_COLD_REBOOT,
+            SBI_RESET_REASON_SYSTEM_FAILURE
+        );
+        for (;;) {
+            __asm__ volatile("wfi");
+        }
+    }
+    if (!micros_platform_info_apply_fdt(&boot_fdt_platform, boot->hart_id)) {
+        early_sbi_write("MICROS_TEST_FAILURE fdt-platform\n");
+        (void)sbi_system_reset(
+            SBI_RESET_TYPE_SHUTDOWN,
+            SBI_RESET_REASON_SYSTEM_FAILURE
+        );
+        (void)sbi_system_reset(
+            SBI_RESET_TYPE_COLD_REBOOT,
+            SBI_RESET_REASON_SYSTEM_FAILURE
+        );
+        for (;;) {
+            __asm__ volatile("wfi");
+        }
+    }
+    uart_configure_platform(&micros_platform_info()->uart);
 }
 
 void boot_initialize_objects(struct boot_context *boot)
@@ -225,5 +281,6 @@ void boot_initialize_memory(struct boot_context *boot)
 void boot_shutdown(void)
 {
     (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);
+    (void)sbi_system_reset(SBI_RESET_TYPE_COLD_REBOOT, SBI_RESET_REASON_NONE);
     stop_after_reset_failure();
 }

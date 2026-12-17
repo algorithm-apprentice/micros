@@ -35,6 +35,18 @@ enum micros_syscall_abi_result micros_blk_control_identify(
     struct micros_blk_device_info *info_out
 );
 
+enum micros_syscall_abi_result micros_blk_control_identify_slots(
+    struct micros_blk_control_state *state,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    const struct micros_fdt_virtio_slot *slots,
+    size_t slot_count,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    struct micros_blk_device_info *info_out
+);
+
 enum micros_syscall_abi_result micros_blk_control_validate_transfer(
     const struct micros_blk_control_state *state,
     const struct micros_endpoint_registry *registry,

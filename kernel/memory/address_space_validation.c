@@ -470,40 +470,56 @@ static bool mapping_is_absent(const struct micros_kernel_address_space_private_s
 static bool
 fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state *state,
                          uint64_t *expected_leaf_count) {
-    return (
+    uint64_t uart_base = micros_platform_uart_physical_base();
+    uint64_t uart_len = micros_platform_uart_mapped_length();
+    uint64_t plic_prio = micros_platform_plic_priority_page_base();
+    uint64_t plic_en = micros_platform_plic_enable_page_base();
+    uint64_t plic_ctx = micros_platform_plic_context_page_base();
+    size_t virtio_count = micros_platform_virtio_slot_count();
+
+    if (!(
         range_matches(state, (uintptr_t)__kernel_text_start, (uintptr_t)__kernel_text_end,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE, expected_leaf_count) &&
         range_matches(state, (uintptr_t)__kernel_rodata_start, (uintptr_t)__kernel_rodata_end,
                       MICROS_SV39_PERMISSION_READ, expected_leaf_count) &&
         range_matches(state, (uintptr_t)__kernel_writable_start, (uintptr_t)__kernel_writable_end,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        range_matches(state, MICROS_RISCV_UART0_BASE,
-                      MICROS_RISCV_UART0_BASE + MICROS_SV39_PAGE_SIZE,
+        range_matches(state, uart_base, uart_base + uart_len,
+                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count)
+    )) {
+        return false;
+    }
+    for (size_t i = 0; i < virtio_count; ++i) {
+        const struct micros_fdt_virtio_slot *slot = micros_platform_virtio_slot(i);
+
+        if (!range_matches(state, slot->base, slot->base + slot->size,
+                           MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
+                           expected_leaf_count)) {
+            return false;
+        }
+    }
+    if (virtio_count > 0U) {
+        const struct micros_fdt_virtio_slot *last =
+            micros_platform_virtio_slot(virtio_count - 1U);
+        uint64_t guard = last->base + last->size;
+
+        if (guard != uart_base && guard != plic_prio && guard != plic_en && guard != plic_ctx) {
+            if (!mapping_is_absent(state, guard)) {
+                return false;
+            }
+        }
+    }
+    return (
+        range_matches(state, plic_prio, plic_prio + MICROS_SV39_PAGE_SIZE,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        range_matches(state, MICROS_RISCV_VIRTIO_MMIO_BASE,
-                      MICROS_RISCV_VIRTIO_MMIO_BASE
-                          + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
-                              * MICROS_RISCV_VIRTIO_MMIO_STRIDE,
+        range_matches(state, plic_en, plic_en + MICROS_SV39_PAGE_SIZE,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        mapping_is_absent(state, MICROS_RISCV_VIRTIO_MMIO_BASE
-                          + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
-                              * MICROS_RISCV_VIRTIO_MMIO_STRIDE) &&
-        range_matches(state, MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE,
-                      MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE + MICROS_SV39_PAGE_SIZE,
+        range_matches(state, plic_ctx, plic_ctx + MICROS_SV39_PAGE_SIZE,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        range_matches(state, MICROS_RISCV_PLIC_SUPERVISOR_ENABLE_PAGE_BASE,
-                      MICROS_RISCV_PLIC_SUPERVISOR_ENABLE_PAGE_BASE + MICROS_SV39_PAGE_SIZE,
-                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        range_matches(state, MICROS_RISCV_PLIC_SUPERVISOR_CONTEXT_PAGE_BASE,
-                      MICROS_RISCV_PLIC_SUPERVISOR_CONTEXT_PAGE_BASE + MICROS_SV39_PAGE_SIZE,
-                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        mapping_is_absent(state, MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE + MICROS_SV39_PAGE_SIZE) &&
-        mapping_is_absent(state,
-                          MICROS_RISCV_PLIC_SUPERVISOR_ENABLE_PAGE_BASE + MICROS_SV39_PAGE_SIZE) &&
-        mapping_is_absent(state,
-                          MICROS_RISCV_PLIC_SUPERVISOR_CONTEXT_PAGE_BASE - MICROS_SV39_PAGE_SIZE) &&
-        mapping_is_absent(state,
-                          MICROS_RISCV_PLIC_SUPERVISOR_CONTEXT_PAGE_BASE + MICROS_SV39_PAGE_SIZE));
+        mapping_is_absent(state, plic_prio + MICROS_SV39_PAGE_SIZE) &&
+        mapping_is_absent(state, plic_en + MICROS_SV39_PAGE_SIZE) &&
+        mapping_is_absent(state, plic_ctx - MICROS_SV39_PAGE_SIZE) &&
+        mapping_is_absent(state, plic_ctx + MICROS_SV39_PAGE_SIZE));
 }
 
 static bool managed_ranges_are_mapped(const struct micros_kernel_address_space_private_state *state,

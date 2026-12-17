@@ -208,7 +208,14 @@ enum micros_plic_error micros_plic_controller_initialize(
         *initialized.registers.priority = 0U;
     }
     *initialized.registers.threshold = 0U;
-    *controller = initialized;
+    {
+        uint8_t *dst = (uint8_t *)controller;
+        const uint8_t *src = (const uint8_t *)&initialized;
+
+        for (size_t i = 0; i < sizeof(*controller); ++i) {
+            dst[i] = src[i];
+        }
+    }
     return MICROS_PLIC_OK;
 }
 

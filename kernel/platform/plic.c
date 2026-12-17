@@ -16,18 +16,17 @@ static volatile uint32_t *plic_register(uintptr_t address)
 
 bool micros_plic_initialize(void)
 {
+    uint32_t tty_source = micros_platform_uart_irq_source();
+    uint64_t prio_base = micros_platform_plic_priority_page_base();
+    uint64_t ctx_base = micros_platform_plic_context_page_base();
     const struct micros_plic_registers registers = {
-        .priority = plic_register(MICROS_RISCV_PLIC_UART0_PRIORITY),
-        .priority_base = plic_register(MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE),
-        .enable = plic_register(
-            MICROS_RISCV_PLIC_SUPERVISOR_ENABLE_WORD
-        ),
-        .threshold = plic_register(
-            MICROS_RISCV_PLIC_SUPERVISOR_THRESHOLD
-        ),
-        .claim_complete = plic_register(
-            MICROS_RISCV_PLIC_SUPERVISOR_CLAIM_COMPLETE
-        ),
+        .priority = plic_register((uintptr_t)(prio_base + (uint64_t)tty_source * 4U)),
+        .priority_base = plic_register((uintptr_t)prio_base),
+        .enable = plic_register((uintptr_t)micros_platform_plic_enable_word_base()),
+        .threshold = plic_register((uintptr_t)ctx_base),
+        .claim_complete = plic_register((uintptr_t)(ctx_base + 4U)),
+        .tty_source = tty_source,
+        .source_count = micros_platform_plic_source_count(),
     };
 
     if (

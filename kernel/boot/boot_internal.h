@@ -19,6 +19,7 @@ struct boot_context {
     uintptr_t hart_id;
 };
 
+void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address);
 void boot_initialize_objects(struct boot_context *boot);
 void boot_discover_memory(struct boot_context *boot, uintptr_t fdt_address);
 void boot_initialize_memory(struct boot_context *boot);

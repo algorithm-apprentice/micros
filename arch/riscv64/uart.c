@@ -12,6 +12,7 @@
 #endif
 
 enum {
+    /* NS16550A / DW-APB register indices */
     UART_THR = 0,
     UART_DLL = 0,
     UART_IER = 1,
@@ -24,10 +25,29 @@ enum {
     UART_DIVISOR_MSB = 0,
     UART_LSR_THR_EMPTY = 1 << 5,
     UART_LSR_TRANSMITTER_EMPTY = 1 << 6,
+
+    /* SiFive UART0 32-bit register byte offsets */
+    SIFIVE_UART_TXDATA = 0x00,
+    SIFIVE_UART_RXDATA = 0x04,
+    SIFIVE_UART_TXCTRL = 0x08,
+    SIFIVE_UART_RXCTRL = 0x0c,
+    SIFIVE_UART_IE = 0x10,
+    SIFIVE_UART_IP = 0x14,
+    SIFIVE_UART_TXCTRL_TXEN = 1,
 };
 
-static volatile uint8_t *const uart0 =
-    (volatile uint8_t *)(uintptr_t)MICROS_RISCV_UART0_BASE;
+#define SIFIVE_UART_TXDATA_FULL UINT32_C(0x80000000)
+
+static struct micros_platform_uart active_uart = {
+    .kind = MICROS_UART_KIND_NS16550A,
+    .page_base = MICROS_RISCV_UART0_BASE,
+    .page_offset = 0U,
+    .mapped_length = 4096U,
+    .irq_source = 10U,
+    .reg_shift = 0U,
+    .reg_io_width = 1U,
+    .clock_frequency = 0U,
+};
 
 static struct micros_uart_console_state uart_console_state = {
     .initialization_magic =
@@ -35,19 +55,103 @@ static struct micros_uart_console_state uart_console_state = {
     .owner = MICROS_UART_CONSOLE_OWNER_EARLY,
 };
 
+static uintptr_t uart_mmio_base(void)
+{
+    return (uintptr_t)(active_uart.page_base + (uint64_t)active_uart.page_offset);
+}
+
+static uint32_t uart_ns_read(uint32_t reg)
+{
+    uintptr_t addr = uart_mmio_base() + ((uintptr_t)reg << active_uart.reg_shift);
+
+    if (active_uart.reg_io_width == 4U) {
+        return *(const volatile uint32_t *)addr & 0xffU;
+    }
+    return *(const volatile uint8_t *)addr;
+}
+
+static void uart_ns_write(uint32_t reg, uint8_t value)
+{
+    uintptr_t addr = uart_mmio_base() + ((uintptr_t)reg << active_uart.reg_shift);
+
+    if (active_uart.reg_io_width == 4U) {
+        *(volatile uint32_t *)addr = (uint32_t)value;
+    } else {
+        *(volatile uint8_t *)addr = value;
+    }
+}
+
+static uint32_t uart_sifive_read(uint32_t byte_offset)
+{
+    return *(const volatile uint32_t *)(uart_mmio_base() + (uintptr_t)byte_offset);
+}
+
+static void uart_sifive_write(uint32_t byte_offset, uint32_t value)
+{
+    *(volatile uint32_t *)(uart_mmio_base() + (uintptr_t)byte_offset) = value;
+}
+
+void uart_configure_platform(const struct micros_platform_uart *uart)
+{
+    if (uart == NULL || uart->kind == MICROS_UART_KIND_NONE || uart->page_base == 0U) {
+        return;
+    }
+    active_uart = *uart;
+    if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        /* Ensure TX is enabled for early boot output without disrupting OpenSBI baud. */
+        uint32_t txctrl = uart_sifive_read(SIFIVE_UART_TXCTRL);
+
+        if ((txctrl & SIFIVE_UART_TXCTRL_TXEN) == 0U) {
+            uart_sifive_write(SIFIVE_UART_TXCTRL, txctrl | SIFIVE_UART_TXCTRL_TXEN);
+            riscv_mmio_fence();
+        }
+    }
+}
+
+bool uart_wait_transmitter_empty(uint64_t max_attempts)
+{
+    uint64_t attempt;
+
+    for (attempt = 0; attempt < max_attempts; ++attempt) {
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
+        if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+            if ((uart_sifive_read(SIFIVE_UART_TXDATA) & SIFIVE_UART_TXDATA_FULL) == 0U) {
+                return true;
+            }
+        } else {
+            if ((uart_ns_read(UART_LSR) & (UART_LSR_THR_EMPTY | UART_LSR_TRANSMITTER_EMPTY))
+                == (UART_LSR_THR_EMPTY | UART_LSR_TRANSMITTER_EMPTY)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 static void uart_write_character(char character)
 {
     uint32_t failed = 0;
 
-    while (MICROS_TEST_WORK_COMPARE(
-        "terminal-thre-poll", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC,
-        (MICROS_TERMINAL_TEST_LSR(MICROS_PANIC_TRACE_TEST_LSR(uart0[UART_LSR]), false) & UART_LSR_THR_EMPTY) == 0
-    )) {
-        if (++failed == UINT32_C(100000)) {
-            micros_panic_terminate_no_console();
+    if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        while ((uart_sifive_read(SIFIVE_UART_TXDATA) & SIFIVE_UART_TXDATA_FULL) != 0U) {
+            if (++failed == UINT32_C(100000)) {
+                micros_panic_terminate_no_console();
+            }
         }
+        uart_sifive_write(SIFIVE_UART_TXDATA, (uint32_t)(uint8_t)character);
+    } else {
+        while (MICROS_TEST_WORK_COMPARE(
+            "terminal-thre-poll", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC,
+            (MICROS_TERMINAL_TEST_LSR(
+                 MICROS_PANIC_TRACE_TEST_LSR((uint8_t)uart_ns_read(UART_LSR)), false
+             ) & UART_LSR_THR_EMPTY) == 0
+        )) {
+            if (++failed == UINT32_C(100000)) {
+                micros_panic_terminate_no_console();
+            }
+        }
+        uart_ns_write(UART_THR, (uint8_t)character);
     }
-    uart0[UART_THR] = (uint8_t)character;
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
     micros_panic_trace_test_thr();
 #endif
@@ -173,20 +277,25 @@ bool uart_console_panic_is_active(void)
         && uart_console_state.quiesced
         && !riscv_irq_is_enabled()
         && !riscv_external_interrupt_is_enabled()
-        && uart0[UART_LCR] == UART_LCR_8N1
-        && uart0[UART_IER] == 0
     );
 
     if (!active) {
         return false;
     }
-    uart0[UART_LCR] = UART_LCR_8N1 | UART_LCR_DLAB;
+    if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        return uart_sifive_read(SIFIVE_UART_IE) == 0U
+            && (uart_sifive_read(SIFIVE_UART_TXCTRL) & SIFIVE_UART_TXCTRL_TXEN) != 0U;
+    }
+    if (uart_ns_read(UART_LCR) != UART_LCR_8N1 || uart_ns_read(UART_IER) != 0U) {
+        return false;
+    }
+    uart_ns_write(UART_LCR, UART_LCR_8N1 | UART_LCR_DLAB);
     riscv_mmio_fence();
     active = (
-        uart0[UART_DLL] == UART_DIVISOR_LSB
-        && uart0[UART_DLM] == UART_DIVISOR_MSB
+        uart_ns_read(UART_DLL) == UART_DIVISOR_LSB
+        && uart_ns_read(UART_DLM) == UART_DIVISOR_MSB
     );
-    uart0[UART_LCR] = UART_LCR_8N1;
+    uart_ns_write(UART_LCR, UART_LCR_8N1);
     riscv_mmio_fence();
     return active;
 }
@@ -212,12 +321,20 @@ bool uart_panic_seize(void)
         uart_console_state.quiesced = true;
         repaired = true;
     }
-    uart0[UART_LCR] = UART_LCR_8N1;
-    uart0[UART_IER] = 0;
-    uart0[UART_LCR] = UART_LCR_8N1 | UART_LCR_DLAB;
-    uart0[UART_DLL] = UART_DIVISOR_LSB;
-    uart0[UART_DLM] = UART_DIVISOR_MSB;
-    uart0[UART_LCR] = UART_LCR_8N1;
+    if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        uart_sifive_write(SIFIVE_UART_IE, 0U);
+        uart_sifive_write(
+            SIFIVE_UART_TXCTRL,
+            uart_sifive_read(SIFIVE_UART_TXCTRL) | SIFIVE_UART_TXCTRL_TXEN
+        );
+    } else {
+        uart_ns_write(UART_LCR, UART_LCR_8N1);
+        uart_ns_write(UART_IER, 0);
+        uart_ns_write(UART_LCR, UART_LCR_8N1 | UART_LCR_DLAB);
+        uart_ns_write(UART_DLL, UART_DIVISOR_LSB);
+        uart_ns_write(UART_DLM, UART_DIVISOR_MSB);
+        uart_ns_write(UART_LCR, UART_LCR_8N1);
+    }
     riscv_mmio_fence();
     return repaired;
 }
@@ -226,9 +343,18 @@ void uart_flush(void)
 {
     uint32_t failed = 0;
 
+    if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        while ((uart_sifive_read(SIFIVE_UART_TXDATA) & SIFIVE_UART_TXDATA_FULL) != 0U) {
+            if (++failed == UINT32_C(100000)) {
+                micros_panic_terminate_no_console();
+            }
+        }
+        return;
+    }
     while (MICROS_TEST_WORK_COMPARE(
         "terminal-temt-poll", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC,
-        (MICROS_TERMINAL_TEST_LSR(uart0[UART_LSR], true) & UART_LSR_TRANSMITTER_EMPTY) == 0
+        (MICROS_TERMINAL_TEST_LSR((uint8_t)uart_ns_read(UART_LSR), true)
+            & UART_LSR_TRANSMITTER_EMPTY) == 0
     )) {
         if (++failed == UINT32_C(100000)) {
             micros_panic_terminate_no_console();
@@ -247,7 +373,11 @@ bool uart_console_begin_preflight(void)
 void uart_console_begin_quiesce_prevalidated(void)
 {
     uart_flush();
-    uart0[UART_IER] = 0;
+    if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        uart_sifive_write(SIFIVE_UART_IE, 0U);
+    } else {
+        uart_ns_write(UART_IER, 0);
+    }
     riscv_mmio_fence();
     if (
         micros_uart_console_quiesce(&uart_console_state)
@@ -281,10 +411,13 @@ bool uart_console_handoff_is_active(void)
 
 bool uart_console_handoff_is_quiesced(void)
 {
-    return (
-        uart_console_handoff_is_active()
-        && uart0[UART_IER] == 0
-    );
+    if (!uart_console_handoff_is_active()) {
+        return false;
+    }
+    if (active_uart.kind == MICROS_UART_KIND_SIFIVE) {
+        return uart_sifive_read(SIFIVE_UART_IE) == 0U;
+    }
+    return uart_ns_read(UART_IER) == 0U;
 }
 
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST

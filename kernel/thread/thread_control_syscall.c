@@ -1274,8 +1274,7 @@ enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
         } else {
             ticks = target_thread->cpu_counter_ticks;
         }
-        cpu_ns = ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
-            ? UINT64_MAX : ticks * MICROS_CLOCK_NS_PER_TICK;
+        cpu_ns = micros_platform_ticks_to_ns(ticks);
         result = copy_to_user_small(
             context->objects, context->process, req.output_address, &cpu_ns, sizeof(cpu_ns)
         );

@@ -399,7 +399,8 @@ micros_tty_control_handle_captured_user_ecall(
         );
     }
     if (request.command == MICROS_TTY_CONTROL_CLOCK_READ) {
-        frame->a0 = riscv_read_time();
+        /* Normalize hardware timebase to 10 MHz ticks (100 ns) for TTY VTIME timing. */
+        frame->a0 = micros_platform_ticks_to_ns(riscv_read_time()) / UINT64_C(100);
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
     return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);

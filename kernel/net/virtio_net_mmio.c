@@ -345,6 +345,54 @@ bool micros_virtio_net_probe_and_init(
     return false;
 }
 
+bool micros_virtio_net_probe_and_init_slots(
+    struct micros_virtio_net_device *device,
+    struct micros_virtio_net_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    const struct micros_fdt_virtio_slot *slots,
+    size_t slot_count
+)
+{
+    if (
+        device == NULL
+        || dma == NULL
+        || ops == NULL
+        || ops->read32 == NULL
+        || ops->write32 == NULL
+        || ops->fence == NULL
+        || ops->virt_to_phys == NULL
+        || slots == NULL
+        || slot_count == 0U
+    ) {
+        return false;
+    }
+    if (device->initialized) {
+        return true;
+    }
+    micros_virtio_net_reset(device);
+    for (size_t i = 0; i < slot_count; ++i) {
+        uintptr_t base = (uintptr_t)slots[i].base;
+        uint32_t magic = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE);
+        uint32_t version = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_VERSION);
+        uint32_t dev_id = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_ID);
+
+        if (
+            magic == MICROS_VIRTIO_MMIO_MAGIC
+            && version == MICROS_VIRTIO_MMIO_VERSION_MODERN
+            && dev_id == MICROS_VIRTIO_DEVICE_ID_NET
+        ) {
+            if (!vnet_init_slot(device, dma, ops, base, (uint32_t)i)) {
+                return false;
+            }
+            if (slots[i].irq_source != 0U) {
+                device->info.irq_source = slots[i].irq_source;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 bool micros_virtio_net_transmit(
     struct micros_virtio_net_device *device,
     const struct micros_virtio_mmio_ops *ops,

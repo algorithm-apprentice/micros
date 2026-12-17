@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "micros/platform_info.h"
 #include "micros/pm.h"
 
 static struct micros_load_accounting_state load_runtime_state;
@@ -17,9 +18,7 @@ static void load_zero_bytes(void *storage, size_t size)
 
 static uint64_t load_ticks_to_ns(uint64_t ticks)
 {
-    return ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
-        ? UINT64_MAX
-        : ticks * MICROS_CLOCK_NS_PER_TICK;
+    return micros_platform_ticks_to_ns(ticks);
 }
 
 /* Q32.32 integer alpha = round((1 - exp(-0.1 / T)) * 2^32) for 100 ms cadence.
