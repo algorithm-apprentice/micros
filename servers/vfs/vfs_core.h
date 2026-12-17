@@ -6,9 +6,13 @@
 #include <stdint.h>
 
 #include "lib/tty/tty_ldisc.h"
+#include "micros/blk.h"
 #include "micros/blk_crypt.h"
+#include "micros/blk_part.h"
 #include "micros/container.h"
 #include "micros/endpoint.h"
+#include "micros/ext2.h"
+#include "micros/fat32.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
 #include "micros/lockstat.h"
@@ -55,6 +59,11 @@ enum {
     MICROS_VFS_UNVEIL_NAME_CAP = 48,
     MICROS_VFS_9P_CAPACITY = 2,
     MICROS_VFS_9P_NODE_CAPACITY = 32,
+    MICROS_VFS_VDISK_CAPACITY = MICROS_PLATFORM_MAX_BLK_DEVICES,
+    MICROS_VFS_PART_CAPACITY = 16,
+    MICROS_VFS_VFAT_CAPACITY = 2,
+    MICROS_VFS_VFAT_NODE_CAPACITY = 32,
+    MICROS_VFS_EXT2_CAPACITY = 2,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #define MICROS_VFS_TEST_MESSAGE_DRAIN UINT32_C(0x0004ff01)
@@ -160,6 +169,8 @@ enum micros_vfs_virt_subkind {
     MICROS_VFS_VIRT_SUB_PID_CGROUP = 6,
     MICROS_VFS_VIRT_SUB_LOOP = 7,
     MICROS_VFS_VIRT_SUB_CRYPT = 8,
+    MICROS_VFS_VIRT_SUB_VDISK = 9,
+    MICROS_VFS_VIRT_SUB_PART = 10,
 };
 
 enum micros_vfs_pending_state {
@@ -297,6 +308,16 @@ enum micros_vfs_mount_kind {
     MICROS_VFS_MOUNT_KIND_BIND = 3,
     MICROS_VFS_MOUNT_KIND_MFS_BLK = 4,
     MICROS_VFS_MOUNT_KIND_9P = 5,
+    MICROS_VFS_MOUNT_KIND_VFAT = 6,
+    MICROS_VFS_MOUNT_KIND_EXT2 = 7,
+};
+
+enum micros_vfs_blk_dev_kind {
+    MICROS_VFS_BLK_DEV_NONE = 0,
+    MICROS_VFS_BLK_DEV_LOOP = 1,
+    MICROS_VFS_BLK_DEV_CRYPT = 2,
+    MICROS_VFS_BLK_DEV_VDISK = 3,
+    MICROS_VFS_BLK_DEV_PART = 4,
 };
 
 struct micros_vfs_mount {
@@ -848,7 +869,7 @@ struct micros_vfs_mfs_blk_vol {
     uint8_t in_use;
     uint8_t readonly;
     uint8_t mount_id;
-    uint8_t dev_is_crypt;
+    uint8_t dev_kind;
     uint8_t dev_slot;
     uint8_t reserved[3];
     uint32_t total_blocks;
@@ -861,6 +882,79 @@ struct micros_vfs_mfs_blk_vol {
     uint32_t reserved2;
     uint64_t mount_generation;
     uint64_t commit_seq;
+};
+
+struct micros_vfs_vdisk_dev {
+    uint8_t in_use;
+    uint8_t readonly;
+    uint8_t mounted;
+    uint8_t name_letter; /* 'a'..'e' */
+    uint32_t device_index;
+    uint32_t slot_index;
+    uint16_t open_refs;
+    uint16_t reserved;
+    uint64_t capacity_sectors;
+};
+
+struct micros_vfs_part_dev {
+    uint8_t in_use;
+    uint8_t parent_kind; /* MICROS_VFS_BLK_DEV_VDISK or MICROS_VFS_BLK_DEV_LOOP */
+    uint8_t parent_slot;
+    uint8_t part_number; /* 1..MICROS_BLK_PART_MAX */
+    uint8_t mbr_type;
+    uint8_t scheme;      /* MICROS_BLK_PART_MBR or MICROS_BLK_PART_GPT */
+    uint8_t mounted;
+    uint8_t reserved0;
+    uint16_t open_refs;
+    uint16_t reserved1;
+    uint64_t start_lba;
+    uint64_t sector_count;
+};
+
+struct micros_vfs_vfat_node {
+    uint8_t in_use;
+    uint8_t is_dir;
+    uint8_t is_root;
+    uint8_t unlinked;
+    uint8_t attr;
+    uint8_t reserved[3];
+    uint32_t generation;
+    uint32_t refcount;
+    uint32_t first_cluster;
+    uint32_t dir_cluster;
+    uint32_t dir_entry_index;
+    uint32_t lfn_start_index;
+    uint32_t size;
+    uint32_t mode;
+    uint16_t mtime_date;
+    uint16_t mtime_time;
+};
+
+struct micros_vfs_vfat_vol {
+    uint8_t in_use;
+    uint8_t readonly;
+    uint8_t mount_id;
+    uint8_t dev_kind;
+    uint8_t dev_slot;
+    uint8_t reserved[3];
+    uint32_t generation_counter;
+    uint32_t free_clusters;
+    uint32_t next_free_cluster;
+    uint32_t reserved2;
+    struct micros_fat32_bpb bpb;
+    struct micros_vfs_vfat_node nodes[MICROS_VFS_VFAT_NODE_CAPACITY];
+};
+
+struct micros_vfs_ext2_vol {
+    uint8_t in_use;
+    uint8_t readonly;
+    uint8_t mount_id;
+    uint8_t dev_kind;
+    uint8_t dev_slot;
+    uint8_t reserved[3];
+    uint32_t generation_counter;
+    uint32_t reserved2;
+    struct micros_ext2_super sb;
 };
 
 struct micros_vfs_9p_node {
@@ -971,8 +1065,12 @@ struct micros_vfs_state {
     struct micros_vfs_tmpfs_state tmpfs;
     struct micros_vfs_loop_dev loops[MICROS_VFS_LOOP_CAPACITY];
     struct micros_vfs_crypt_dev crypts[MICROS_VFS_CRYPT_CAPACITY];
+    struct micros_vfs_vdisk_dev vdisks[MICROS_VFS_VDISK_CAPACITY];
+    struct micros_vfs_part_dev parts[MICROS_VFS_PART_CAPACITY];
     struct micros_vfs_mfs_blk_vol mfs_vols[MICROS_VFS_MFS_BLK_CAPACITY];
     struct micros_vfs_9p_vol p9_vols[MICROS_VFS_9P_CAPACITY];
+    struct micros_vfs_vfat_vol vfat_vols[MICROS_VFS_VFAT_CAPACITY];
+    struct micros_vfs_ext2_vol ext2_vols[MICROS_VFS_EXT2_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t
@@ -1278,6 +1376,16 @@ struct micros_vfs_io {
         void *context, uint32_t device_index,
         const uint8_t *tx, uint32_t tx_len,
         uint8_t *rx, uint32_t rx_cap, uint32_t *rx_len_out
+    );
+    bool (*blk_info)(
+        void *context, uint32_t device_index, struct micros_platform_blk_info *out
+    );
+    bool (*blk_transfer)(
+        void *context, uint32_t device_index, uint32_t direction,
+        uint64_t lba, uint32_t sector_count, uint8_t *buf
+    );
+    bool (*blk_flush)(
+        void *context, uint32_t device_index
     );
     void *context;
 };

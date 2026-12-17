@@ -1829,6 +1829,66 @@ static bool p9_transact(
     ) == MICROS_SYSCALL_ABI_OK;
 }
 
+static bool platform_blk_info(
+    void *context,
+    uint32_t device_index,
+    struct micros_platform_blk_info *out
+)
+{
+    (void)context;
+    if (out == NULL) {
+        return false;
+    }
+    runtime_clear_bytes(out, sizeof(*out));
+    return micros_runtime_raw_syscall(
+        MICROS_PLATFORM_CONTROL_BLK_INFO,
+        (uint64_t)device_index,
+        (uintptr_t)out,
+        0U, 0U, 0U, 0U,
+        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+    ) == MICROS_SYSCALL_ABI_OK
+        && out->version == MICROS_PLATFORM_BLK_INFO_VERSION;
+}
+
+static bool platform_blk_transfer(
+    void *context,
+    uint32_t device_index,
+    uint32_t direction,
+    uint64_t lba,
+    uint32_t sector_count,
+    uint8_t *buf
+)
+{
+    (void)context;
+    if (buf == NULL || sector_count == 0U || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS) {
+        return false;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PLATFORM_CONTROL_BLK_TRANSFER,
+        (uint64_t)device_index,
+        (uint64_t)direction,
+        lba,
+        (uint64_t)sector_count,
+        (uintptr_t)buf,
+        0U,
+        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+    ) == MICROS_SYSCALL_ABI_OK;
+}
+
+static bool platform_blk_flush(
+    void *context,
+    uint32_t device_index
+)
+{
+    (void)context;
+    return micros_runtime_raw_syscall(
+        MICROS_PLATFORM_CONTROL_BLK_FLUSH,
+        (uint64_t)device_index,
+        0U, 0U, 0U, 0U, 0U,
+        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+    ) == MICROS_SYSCALL_ABI_OK;
+}
+
 void micros_service_main(void)
 {
     static struct vfs_service_runtime runtime;
@@ -1872,6 +1932,9 @@ void micros_service_main(void)
         .read_hw_entropy = read_hw_entropy,
         .p9_info = p9_info,
         .p9_transact = p9_transact,
+        .blk_info = platform_blk_info,
+        .blk_transfer = platform_blk_transfer,
+        .blk_flush = platform_blk_flush,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,

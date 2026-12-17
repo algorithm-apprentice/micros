@@ -3755,6 +3755,49 @@ static int test_blk_tools(const char *dir)
     return 0;
 }
 
+static int test_mkfs_vfat_and_ext2(const char *dir)
+{
+    char fat_img[256];
+    char e2_img[256];
+    char tiny_img[256];
+
+    snprintf(fat_img, sizeof(fat_img), "%s/vfat.img", dir);
+    snprintf(e2_img, sizeof(e2_img), "%s/ext2.img", dir);
+    snprintf(tiny_img, sizeof(tiny_img), "%s/tiny.img", dir);
+
+    /* Create 512 KiB sparse files for vfat/ext2 and 4 KiB tiny file */
+    int fd = open(fat_img, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(fd >= 0 && ftruncate(fd, 512 * 1024) == 0 && close(fd) == 0);
+    fd = open(e2_img, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(fd >= 0 && ftruncate(fd, 512 * 1024) == 0 && close(fd) == 0);
+    fd = open(tiny_img, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(fd >= 0 && ftruncate(fd, 4096) == 0 && close(fd) == 0);
+
+    char *av_fat[] = {"mkfs.vfat", "-F", "32", "-n", "TESTFAT", "-s", "1", "-q", fat_img, NULL};
+    char *av_fat_bad[] = {"mkfs.vfat", "-F", "16", fat_img, NULL};
+    char *av_fat_tiny[] = {"mkfs.vfat", "-q", tiny_img, NULL};
+    CHECK(tu_cmd_mkfs_vfat(9, av_fat) == 0);
+    CHECK(tu_cmd_mkfs_vfat(4, av_fat_bad) != 0);
+    CHECK(tu_cmd_mkfs_vfat(3, av_fat_tiny) != 0);
+
+    char *av_e2[] = {"mkfs.ext2", "-b", "1024", "-L", "TESTE2", "-F", "-q", e2_img, NULL};
+    char *av_e2_bad[] = {"mkfs.ext2", "-b", "512", e2_img, NULL};
+    char *av_e2_tiny[] = {"mkfs.ext2", "-q", tiny_img, NULL};
+    CHECK(tu_cmd_mkfs_ext2(8, av_e2) == 0);
+    CHECK(tu_cmd_mkfs_ext2(4, av_e2_bad) != 0);
+    CHECK(tu_cmd_mkfs_ext2(3, av_e2_tiny) != 0);
+
+    if (access("/usr/sbin/e2fsck", X_OK) == 0) {
+        char cmd[320];
+        snprintf(cmd, sizeof(cmd), "/usr/sbin/e2fsck -fn %s >/dev/null 2>&1", e2_img);
+        CHECK(system(cmd) == 0);
+    }
+    (void)unlink(fat_img);
+    (void)unlink(e2_img);
+    (void)unlink(tiny_img);
+    return 0;
+}
+
 int main(void)
 {
     atexit(cleanup_test_daemon);
@@ -3778,6 +3821,7 @@ int main(void)
     else if (test_swap_tools(dir) != 0) rc = 1;
     else if (test_container_tools() != 0) rc = 1;
     else if (test_blk_tools(dir) != 0) rc = 1;
+    else if (test_mkfs_vfat_and_ext2(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_tool_utils_test: PASS\n");

@@ -119,26 +119,24 @@ static bool bp_parse_gpt(
 )
 {
     static const uint8_t gpt_sig[8] = {'E', 'F', 'I', ' ', 'P', 'A', 'R', 'T'};
-    uint8_t hdr_sec[MICROS_BLK_PART_SECTOR_SIZE];
-    uint8_t hdr_crc_copy[MICROS_BLK_PART_SECTOR_SIZE];
-    uint8_t ent_sec[MICROS_BLK_PART_SECTOR_SIZE];
+    uint8_t sec[MICROS_BLK_PART_SECTOR_SIZE];
 
-    if (total_sectors < 6U || !read_sector(ctx, 1U, hdr_sec)) {
+    if (total_sectors < 6U || !read_sector(ctx, 1U, sec)) {
         return false;
     }
-    if (!bp_bytes_eq(hdr_sec, gpt_sig, 8U)) {
+    if (!bp_bytes_eq(sec, gpt_sig, 8U)) {
         return false;
     }
-    uint32_t rev = bp_r32(hdr_sec + 8U);
-    uint32_t hdr_size = bp_r32(hdr_sec + 12U);
-    uint32_t hdr_crc = bp_r32(hdr_sec + 16U);
-    uint64_t my_lba = bp_r64(hdr_sec + 24U);
-    uint64_t first_usable = bp_r64(hdr_sec + 40U);
-    uint64_t last_usable = bp_r64(hdr_sec + 48U);
-    uint64_t entries_lba = bp_r64(hdr_sec + 72U);
-    uint32_t num_entries = bp_r32(hdr_sec + 80U);
-    uint32_t entry_size = bp_r32(hdr_sec + 84U);
-    uint32_t entries_crc = bp_r32(hdr_sec + 88U);
+    uint32_t rev = bp_r32(sec + 8U);
+    uint32_t hdr_size = bp_r32(sec + 12U);
+    uint32_t hdr_crc = bp_r32(sec + 16U);
+    uint64_t my_lba = bp_r64(sec + 24U);
+    uint64_t first_usable = bp_r64(sec + 40U);
+    uint64_t last_usable = bp_r64(sec + 48U);
+    uint64_t entries_lba = bp_r64(sec + 72U);
+    uint32_t num_entries = bp_r32(sec + 80U);
+    uint32_t entry_size = bp_r32(sec + 84U);
+    uint32_t entries_crc = bp_r32(sec + 88U);
 
     if (
         rev != UINT32_C(0x00010000)
@@ -155,14 +153,11 @@ static bool bp_parse_gpt(
         return false;
     }
 
-    for (uint32_t i = 0U; i < hdr_size; ++i) {
-        hdr_crc_copy[i] = hdr_sec[i];
-    }
-    hdr_crc_copy[16U] = 0U;
-    hdr_crc_copy[17U] = 0U;
-    hdr_crc_copy[18U] = 0U;
-    hdr_crc_copy[19U] = 0U;
-    if (micros_blk_crc32(hdr_crc_copy, hdr_size) != hdr_crc) {
+    sec[16U] = 0U;
+    sec[17U] = 0U;
+    sec[18U] = 0U;
+    sec[19U] = 0U;
+    if (micros_blk_crc32(sec, hdr_size) != hdr_crc) {
         return false;
     }
 
@@ -179,17 +174,17 @@ static bool bp_parse_gpt(
     uint64_t rem_bytes = total_entry_bytes;
 
     for (uint64_t s = 0U; s < entry_sectors; ++s) {
-        if (!read_sector(ctx, entries_lba + s, ent_sec)) {
+        if (!read_sector(ctx, entries_lba + s, sec)) {
             return false;
         }
         size_t chunk_bytes = rem_bytes > MICROS_BLK_PART_SECTOR_SIZE
             ? MICROS_BLK_PART_SECTOR_SIZE
             : (size_t)rem_bytes;
-        computed_crc = micros_blk_crc32_update(computed_crc, ent_sec, chunk_bytes);
+        computed_crc = micros_blk_crc32_update(computed_crc, sec, chunk_bytes);
         rem_bytes -= chunk_bytes;
 
         for (uint32_t e = 0U; e < entries_per_sec && parsed_idx < num_entries; ++e, ++parsed_idx) {
-            const uint8_t *ep = ent_sec + (size_t)e * entry_size;
+            const uint8_t *ep = sec + (size_t)e * entry_size;
 
             if (bp_bytes_all_zero(ep, 16U)) {
                 continue;

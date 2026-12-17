@@ -1472,7 +1472,7 @@ def run_boot(args, disk, share_dir, *, boot_number):
             ("echo H4_ALPHA", ("H4_ALPHA",)),
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("183",)),
+            ("ls /bin | wc -l", ("185",)),
             ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "888 4 RUN ps")),
             ("exit", (PASS,)),
         )
@@ -2507,7 +2507,7 @@ def run_boot(args, disk, share_dir, *, boot_number):
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("183",)),
+            ("ls /bin | wc -l", ("185",)),
             ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "4 1 RUN sh", "888 4 RUN ps")),
             ("exit", (PASS,)),
         )
