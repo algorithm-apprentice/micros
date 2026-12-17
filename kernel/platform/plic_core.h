@@ -8,6 +8,8 @@
 
 enum {
     MICROS_PLIC_SOURCE_MAX = 31,
+    MICROS_PLIC_MAX_SOURCES = 127,
+    MICROS_PLIC_ENABLE_WORDS = 4,
 };
 
 enum micros_plic_error {
@@ -30,13 +32,18 @@ struct micros_plic_registers {
     volatile uint32_t *enable;
     volatile uint32_t *threshold;
     volatile uint32_t *claim_complete;
+    uint32_t tty_source;
+    uint32_t source_count;
 };
 
 struct micros_plic_controller {
     uint64_t magic;
     enum micros_plic_phase phase;
-    uint32_t dynamic_priority_mask;
-    uint32_t dynamic_enabled_mask;
+    uint32_t tty_source;
+    uint32_t source_count;
+    uint32_t enable_word_count;
+    uint32_t dynamic_priority_mask[MICROS_PLIC_ENABLE_WORDS];
+    uint32_t dynamic_enabled_mask[MICROS_PLIC_ENABLE_WORDS];
     struct micros_plic_registers registers;
 };
 

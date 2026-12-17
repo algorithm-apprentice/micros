@@ -1561,6 +1561,7 @@ set(
     tests/host/fdt_test_fixture.c
     tests/host/fdt_header_test.c
     tests/host/fdt_memory_test.c
+    tests/host/fdt_platform_test.c
 )
 
 set(
@@ -1722,6 +1723,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         fdt_test
         kernel/platform/fdt.c
+        kernel/platform/platform_info.c
         ${MICROS_FDT_HOST_TEST_SOURCES}
     )
     add_executable(
@@ -7531,6 +7533,7 @@ add_executable(
     ${MICROS_BOOTSTRAP_SYSCALL_SOURCES}
     ${MICROS_ENDPOINT_CORE_SOURCES}
     kernel/platform/fdt.c
+    kernel/platform/platform_info.c
     kernel/memory/frame_allocator.c
     ${MICROS_FRAME_OWNERSHIP_SOURCES}
     kernel/grant/grant.c

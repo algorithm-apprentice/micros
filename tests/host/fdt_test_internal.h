@@ -116,5 +116,8 @@ bool test_rejects_reserved_memory_as_usable_memory(void);
 bool test_rejects_duplicate_device_type(void);
 bool test_rejects_dynamic_reserved_memory(void);
 bool test_requires_at_least_one_memory_range(void);
+bool test_platform_parses_qemu_virt_topology(void);
+bool test_platform_parses_sifive_u_topology(void);
+bool test_platform_parses_dw_apb_uart_and_console_config_pack(void);
 
 #endif

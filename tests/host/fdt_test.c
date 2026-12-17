@@ -35,6 +35,9 @@ int main(void)
         {"rejects duplicate device_type", test_rejects_duplicate_device_type},
         {"rejects dynamic reserved memory", test_rejects_dynamic_reserved_memory},
         {"requires memory range", test_requires_at_least_one_memory_range},
+        {"parses QEMU virt platform topology", test_platform_parses_qemu_virt_topology},
+        {"parses SiFive sifive_u platform topology", test_platform_parses_sifive_u_topology},
+        {"parses DW-APB UART and console config pack", test_platform_parses_dw_apb_uart_and_console_config_pack},
     };
     size_t index;
     size_t failures = 0;

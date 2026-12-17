@@ -11,9 +11,42 @@ enum {
     FDT_NOP = 4,
     FDT_END = 9,
     FDT_MAX_PROPERTY_NAME_LENGTH = 31,
+    FDT_MAX_ALIASES = 8,
+    FDT_MAX_UART_CANDIDATES = 4,
+    FDT_MAX_NODE_PATH = 96,
+    FDT_RISCV_IRQ_S_EXT = 9,
 };
 
 #define FDT_MAGIC UINT32_C(0xd00dfeed)
+
+enum {
+    FDT_NODE_CHILDREN_STARTED = 1U << 0,
+    FDT_NODE_NAME_IS_MEMORY = 1U << 1,
+    FDT_NODE_HAS_DEVICE_TYPE = 1U << 2,
+    FDT_NODE_DEVTYPE_MEMORY = 1U << 3,
+    FDT_NODE_DEVTYPE_CPU = 1U << 4,
+    FDT_NODE_HAS_STATUS = 1U << 5,
+    FDT_NODE_STATUS_OK = 1U << 6,
+    FDT_NODE_IS_RESERVED_MEMORY = 1U << 7,
+    FDT_NODE_IS_RESERVED_CHILD = 1U << 8,
+    FDT_NODE_IS_CPUS = 1U << 9,
+    FDT_NODE_IS_CPU_CHILD = 1U << 10,
+    FDT_NODE_IS_CPU_INTC = 1U << 11,
+    FDT_NODE_IS_CHOSEN = 1U << 12,
+    FDT_NODE_IS_ALIASES = 1U << 13,
+    FDT_NODE_HAS_REG = 1U << 14,
+    FDT_NODE_HAS_ADDR_CELLS = 1U << 15,
+    FDT_NODE_HAS_SIZE_CELLS = 1U << 16,
+    FDT_NODE_HAS_RANGES = 1U << 17,
+    FDT_NODE_CPU_HAS_SV39 = 1U << 18,
+    FDT_NODE_NON_IDENTITY_BUS = 1U << 19,
+    FDT_NODE_HAS_COMPAT = 1U << 20,
+    FDT_NODE_HAS_IRQ = 1U << 21,
+    FDT_NODE_HAS_REG_SHIFT = 1U << 22,
+    FDT_NODE_HAS_REG_IO_WIDTH = 1U << 23,
+    FDT_NODE_HAS_NDEV = 1U << 24,
+    FDT_NODE_HAS_PHANDLE = 1U << 25,
+};
 
 struct fdt_view {
     const uint8_t *blob;
@@ -26,36 +59,53 @@ struct fdt_view {
 };
 
 struct fdt_node {
-    bool children_started;
-    bool name_is_memory;
-    bool has_device_type;
-    bool device_type_is_memory;
-    bool device_type_is_cpu;
-    bool has_status;
-    bool status_is_available;
-    bool is_reserved_memory;
-    bool is_reserved_child;
-    bool is_cpus;
-    bool is_cpu_child;
-    bool has_reg;
-    bool has_address_cells;
-    bool has_size_cells;
-    bool has_ranges;
+    const uint8_t *name_ptr;
     const uint8_t *reg_value;
-    size_t reg_length;
-    uint32_t address_cells;
-    uint32_t size_cells;
-    size_t ranges_length;
+    const uint8_t *compat_value;
+    const uint8_t *irq_value;
+    uint32_t name_length;
+    uint32_t reg_length;
+    uint32_t compat_length;
+    uint32_t irq_length;
+    uint32_t ranges_length;
+    uint32_t flags;
+    uint8_t address_cells;
+    uint8_t size_cells;
+    uint8_t bus_address_cells;
+    uint8_t bus_size_cells;
+    uint32_t aux0; /* cpu: intc_phandle | intc: phandle | uart: reg_shift | plic: ndev */
+    uint32_t aux1; /* uart: reg_io_width */
+    uint32_t aux2; /* uart: clock_frequency */
+};
+
+struct fdt_alias_entry {
+    const char *name;
+    const uint8_t *target;
+    uint32_t target_length;
+};
+
+struct fdt_uart_candidate {
+    struct micros_fdt_uart_info info;
+    char path[FDT_MAX_NODE_PATH];
 };
 
 struct fdt_parser {
     struct fdt_view view;
     struct micros_fdt_memory_map *memory_map;
+    struct micros_fdt_platform_info *platform;
     struct fdt_node nodes[MICROS_FDT_MAX_DEPTH];
     size_t depth;
     bool saw_root;
     bool root_closed;
     bool saw_reserved_memory;
+    const uint8_t *stdout_path;
+    uint32_t stdout_path_length;
+    const uint8_t *plic_irq_ext;
+    uint32_t plic_irq_ext_length;
+    size_t alias_count;
+    struct fdt_alias_entry aliases[FDT_MAX_ALIASES];
+    size_t uart_candidate_count;
+    struct fdt_uart_candidate uart_candidates[FDT_MAX_UART_CANDIDATES];
 };
 
 static uint32_t read_be32(const uint8_t *bytes)
@@ -70,6 +120,15 @@ static uint64_t read_be64(const uint8_t *bytes)
 {
     return ((uint64_t)read_be32(bytes) << 32)
         | (uint64_t)read_be32(bytes + 4);
+}
+
+static void zero_bytes(void *storage, size_t size)
+{
+    uint8_t *bytes = storage;
+
+    for (size_t i = 0; i < size; ++i) {
+        bytes[i] = 0;
+    }
 }
 
 static bool add_size(size_t left, size_t right, size_t *result)
@@ -143,6 +202,84 @@ static bool node_basename_equal(
     }
     return expected[index] == '\0'
         && (index == length || name[index] == (uint8_t)'@');
+}
+
+static bool stringlist_contains(
+    const uint8_t *value,
+    size_t length,
+    const char *expected
+)
+{
+    size_t start = 0;
+
+    if (value == NULL || length == 0) {
+        return false;
+    }
+    while (start < length) {
+        size_t end = start;
+
+        while (end < length && value[end] != 0) {
+            ++end;
+        }
+        if (end < length && bytes_equal(value + start, end - start, expected)) {
+            return true;
+        }
+        start = end + 1;
+    }
+    return false;
+}
+
+static void copy_first_string(
+    char *dst,
+    size_t dst_cap,
+    const uint8_t *value,
+    size_t length
+)
+{
+    size_t i = 0;
+
+    if (dst == NULL || dst_cap == 0) {
+        return;
+    }
+    while (i + 1 < dst_cap && i < length && value[i] != 0) {
+        dst[i] = (char)value[i];
+        ++i;
+    }
+    dst[i] = '\0';
+}
+
+static void build_current_node_path(
+    const struct fdt_parser *parser,
+    char *out,
+    size_t out_cap
+)
+{
+    size_t pos = 0;
+
+    if (out_cap == 0) {
+        return;
+    }
+    if (parser->depth <= 1) {
+        if (out_cap >= 2) {
+            out[0] = '/';
+            out[1] = '\0';
+        } else {
+            out[0] = '\0';
+        }
+        return;
+    }
+    for (size_t d = 1; d < parser->depth; ++d) {
+        const struct fdt_node *n = &parser->nodes[d];
+
+        if (pos + 1 >= out_cap) {
+            break;
+        }
+        out[pos++] = '/';
+        for (uint32_t j = 0; j < n->name_length && pos + 1 < out_cap; ++j) {
+            out[pos++] = (char)n->name_ptr[j];
+        }
+    }
+    out[pos] = '\0';
 }
 
 static enum micros_fdt_error validate_header(
@@ -324,6 +461,47 @@ static enum micros_fdt_error read_cells(
     return MICROS_FDT_ERROR_CELLS;
 }
 
+static bool parse_first_reg_tuple(
+    const uint8_t *value,
+    size_t length,
+    uint32_t address_cells,
+    uint32_t size_cells,
+    uint64_t *base_out,
+    uint64_t *size_out
+)
+{
+    size_t tuple_size;
+    uint64_t base = 0;
+    uint64_t size = 0;
+
+    if (
+        value == NULL
+        || (address_cells != 1U && address_cells != 2U)
+        || (size_cells != 1U && size_cells != 2U)
+    ) {
+        return false;
+    }
+    tuple_size = (size_t)(address_cells + size_cells) * sizeof(uint32_t);
+    if (length < tuple_size || (length % tuple_size) != 0U) {
+        return false;
+    }
+    if (
+        read_cells(value, address_cells, &base) != MICROS_FDT_OK
+        || read_cells(
+            value + (size_t)address_cells * sizeof(uint32_t),
+            size_cells,
+            &size
+        ) != MICROS_FDT_OK
+        || size == 0U
+        || size > UINT64_MAX - base
+    ) {
+        return false;
+    }
+    *base_out = base;
+    *size_out = size;
+    return true;
+}
+
 static enum micros_fdt_error parse_reg_ranges(
     const uint8_t *value,
     size_t length,
@@ -380,21 +558,25 @@ static enum micros_fdt_error parse_reg_ranges(
     return MICROS_FDT_OK;
 }
 
-static enum micros_fdt_error parse_cell_property(
+static enum micros_fdt_error parse_strict_cell_property(
     const uint8_t *value,
     size_t length,
-    bool *present,
-    uint32_t *cells
+    struct fdt_node *node,
+    uint32_t present_flag,
+    uint8_t *cells_out
 )
 {
-    if (*present || length != sizeof(uint32_t)) {
+    uint32_t cells;
+
+    if ((node->flags & present_flag) != 0U || length != sizeof(uint32_t)) {
         return MICROS_FDT_ERROR_PROPERTY;
     }
-    *cells = read_be32(value);
-    *present = true;
-    if (*cells != 1 && *cells != 2) {
+    cells = read_be32(value);
+    node->flags |= present_flag;
+    if (cells != 1U && cells != 2U) {
         return MICROS_FDT_ERROR_CELLS;
     }
+    *cells_out = (uint8_t)cells;
     return MICROS_FDT_OK;
 }
 
@@ -407,141 +589,327 @@ static enum micros_fdt_error handle_property(
 {
     struct fdt_node *node = &parser->nodes[parser->depth - 1];
 
-    if (node->children_started) {
+    if ((node->flags & FDT_NODE_CHILDREN_STARTED) != 0U) {
         return MICROS_FDT_ERROR_STRUCTURE;
     }
+
     if (parser->depth == 1) {
         if (property_name_equal(name, "#address-cells")) {
-            return parse_cell_property(
-                value,
-                length,
-                &node->has_address_cells,
-                &node->address_cells
+            enum micros_fdt_error err = parse_strict_cell_property(
+                value, length, node, FDT_NODE_HAS_ADDR_CELLS, &node->address_cells
+            );
+            if (err == MICROS_FDT_OK) {
+                node->bus_address_cells = node->address_cells;
+            }
+            return err;
+        }
+        if (property_name_equal(name, "#size-cells")) {
+            enum micros_fdt_error err = parse_strict_cell_property(
+                value, length, node, FDT_NODE_HAS_SIZE_CELLS, &node->size_cells
+            );
+            if (err == MICROS_FDT_OK) {
+                node->bus_size_cells = node->size_cells;
+            }
+            return err;
+        }
+        if (parser->platform != NULL) {
+            if (property_name_equal(name, "model")) {
+                copy_first_string(
+                    parser->platform->model,
+                    sizeof(parser->platform->model),
+                    value,
+                    length
+                );
+            } else if (property_name_equal(name, "compatible")) {
+                copy_first_string(
+                    parser->platform->compatible,
+                    sizeof(parser->platform->compatible),
+                    value,
+                    length
+                );
+            }
+        }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_IS_CPUS) != 0U) {
+        if (property_name_equal(name, "#address-cells")) {
+            return parse_strict_cell_property(
+                value, length, node, FDT_NODE_HAS_ADDR_CELLS, &node->address_cells
+            );
+        }
+        if (
+            parser->platform != NULL
+            && property_name_equal(name, "timebase-frequency")
+        ) {
+            if (length == sizeof(uint32_t)) {
+                parser->platform->timebase_hz = (uint64_t)read_be32(value);
+            } else if (length == sizeof(uint64_t)) {
+                parser->platform->timebase_hz = read_be64(value);
+            }
+        }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_IS_CPU_CHILD) != 0U) {
+        if (property_name_equal(name, "device_type")) {
+            if (
+                (node->flags & FDT_NODE_HAS_DEVICE_TYPE) != 0U
+                || length == 0
+                || value[length - 1] != 0
+            ) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_DEVICE_TYPE;
+            if (bytes_equal(value, length - 1, "cpu")) {
+                node->flags |= FDT_NODE_DEVTYPE_CPU;
+            }
+        } else if (property_name_equal(name, "status")) {
+            if (
+                (node->flags & FDT_NODE_HAS_STATUS) != 0U
+                || length == 0
+                || value[length - 1] != 0
+            ) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_STATUS;
+            if (
+                bytes_equal(value, length - 1, "ok")
+                || bytes_equal(value, length - 1, "okay")
+            ) {
+                node->flags |= FDT_NODE_STATUS_OK;
+            } else {
+                node->flags &= ~FDT_NODE_STATUS_OK;
+            }
+        } else if (property_name_equal(name, "reg")) {
+            if ((node->flags & FDT_NODE_HAS_REG) != 0U) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_REG;
+            node->reg_value = value;
+            node->reg_length = (uint32_t)length;
+        } else if (
+            parser->platform != NULL
+            && property_name_equal(name, "mmu-type")
+            && length > 0
+            && value[length - 1] == 0
+        ) {
+            if (
+                bytes_equal(value, length - 1, "riscv,sv39")
+                || bytes_equal(value, length - 1, "riscv,sv48")
+                || bytes_equal(value, length - 1, "riscv,sv57")
+            ) {
+                node->flags |= FDT_NODE_CPU_HAS_SV39;
+            }
+        }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_IS_CPU_INTC) != 0U) {
+        if (parser->platform != NULL) {
+            if (property_name_equal(name, "compatible")) {
+                node->flags |= FDT_NODE_HAS_COMPAT;
+                node->compat_value = value;
+                node->compat_length = (uint32_t)length;
+            } else if (
+                (property_name_equal(name, "phandle")
+                    || property_name_equal(name, "linux,phandle"))
+                && length == sizeof(uint32_t)
+            ) {
+                node->flags |= FDT_NODE_HAS_PHANDLE;
+                node->aux0 = read_be32(value);
+            }
+        }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_IS_CHOSEN) != 0U) {
+        if (
+            parser->platform != NULL
+            && property_name_equal(name, "stdout-path")
+            && length > 1
+            && value[length - 1] == 0
+        ) {
+            parser->stdout_path = value;
+            parser->stdout_path_length = (uint32_t)(length - 1);
+        }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_IS_ALIASES) != 0U) {
+        if (
+            parser->platform != NULL
+            && parser->alias_count < FDT_MAX_ALIASES
+            && length > 1
+            && value[length - 1] == 0
+        ) {
+            parser->aliases[parser->alias_count].name = name;
+            parser->aliases[parser->alias_count].target = value;
+            parser->aliases[parser->alias_count].target_length =
+                (uint32_t)(length - 1);
+            ++parser->alias_count;
+        }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_IS_RESERVED_MEMORY) != 0U) {
+        if (property_name_equal(name, "device_type")) {
+            if (
+                (node->flags & FDT_NODE_HAS_DEVICE_TYPE) != 0U
+                || length == 0
+                || value[length - 1] != 0
+            ) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_DEVICE_TYPE;
+            if (bytes_equal(value, length - 1, "memory")) {
+                node->flags |= FDT_NODE_DEVTYPE_MEMORY;
+            }
+            return MICROS_FDT_OK;
+        }
+        if (property_name_equal(name, "#address-cells")) {
+            return parse_strict_cell_property(
+                value, length, node, FDT_NODE_HAS_ADDR_CELLS, &node->address_cells
             );
         }
         if (property_name_equal(name, "#size-cells")) {
-            return parse_cell_property(
-                value,
-                length,
-                &node->has_size_cells,
-                &node->size_cells
-            );
-        }
-        return MICROS_FDT_OK;
-    }
-
-    if (node->is_cpus) {
-        if (property_name_equal(name, "#address-cells")) {
-            return parse_cell_property(
-                value,
-                length,
-                &node->has_address_cells,
-                &node->address_cells
-            );
-        }
-        return MICROS_FDT_OK;
-    }
-
-    if (node->is_cpu_child) {
-        if (property_name_equal(name, "device_type")) {
-            if (node->has_device_type || length == 0 || value[length - 1] != 0) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            node->has_device_type = true;
-            node->device_type_is_cpu = bytes_equal(value, length - 1, "cpu");
-        } else if (property_name_equal(name, "status")) {
-            if (node->has_status || length == 0 || value[length - 1] != 0) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            node->has_status = true;
-            node->status_is_available = bytes_equal(value, length - 1, "ok")
-                || bytes_equal(value, length - 1, "okay");
-        } else if (property_name_equal(name, "reg")) {
-            if (node->has_reg) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            node->has_reg = true;
-            node->reg_value = value;
-            node->reg_length = length;
-        }
-        return MICROS_FDT_OK;
-    }
-
-    if (node->name_is_memory || parser->depth == 2) {
-        if (property_name_equal(name, "device_type")) {
-            if (node->has_device_type) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            if (length == 0 || value[length - 1] != 0) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            node->has_device_type = true;
-            node->device_type_is_memory = bytes_equal(
-                value,
-                length - 1,
-                "memory"
-            );
-        } else if (property_name_equal(name, "status")) {
-            if (node->has_status) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            if (length == 0 || value[length - 1] != 0) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            node->has_status = true;
-            node->status_is_available = bytes_equal(
-                value,
-                length - 1,
-                "ok"
-            ) || bytes_equal(
-                value,
-                length - 1,
-                "okay"
-            );
-        } else if (property_name_equal(name, "reg")) {
-            if (node->has_reg) {
-                return MICROS_FDT_ERROR_PROPERTY;
-            }
-            node->has_reg = true;
-            node->reg_value = value;
-            node->reg_length = length;
-        }
-    }
-
-    if (node->is_reserved_memory) {
-        if (property_name_equal(name, "#address-cells")) {
-            return parse_cell_property(
-                value,
-                length,
-                &node->has_address_cells,
-                &node->address_cells
-            );
-        }
-        if (property_name_equal(name, "#size-cells")) {
-            return parse_cell_property(
-                value,
-                length,
-                &node->has_size_cells,
-                &node->size_cells
+            return parse_strict_cell_property(
+                value, length, node, FDT_NODE_HAS_SIZE_CELLS, &node->size_cells
             );
         }
         if (property_name_equal(name, "ranges")) {
-            if (node->has_ranges) {
+            if ((node->flags & FDT_NODE_HAS_RANGES) != 0U) {
                 return MICROS_FDT_ERROR_PROPERTY;
             }
-            node->has_ranges = true;
-            node->ranges_length = length;
+            node->flags |= FDT_NODE_HAS_RANGES;
+            node->ranges_length = (uint32_t)length;
         }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_IS_RESERVED_CHILD) != 0U) {
+        if (property_name_equal(name, "reg")) {
+            if ((node->flags & FDT_NODE_HAS_REG) != 0U) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_REG;
+            node->reg_value = value;
+            node->reg_length = (uint32_t)length;
+        }
+        return MICROS_FDT_OK;
+    }
+
+    if ((node->flags & FDT_NODE_NAME_IS_MEMORY) != 0U || parser->depth == 2) {
+        if (property_name_equal(name, "device_type")) {
+            if (
+                (node->flags & FDT_NODE_HAS_DEVICE_TYPE) != 0U
+                || length == 0
+                || value[length - 1] != 0
+            ) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_DEVICE_TYPE;
+            if (bytes_equal(value, length - 1, "memory")) {
+                node->flags |= FDT_NODE_DEVTYPE_MEMORY;
+            }
+        } else if (property_name_equal(name, "status")) {
+            if (
+                (node->flags & FDT_NODE_HAS_STATUS) != 0U
+                || length == 0
+                || value[length - 1] != 0
+            ) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_STATUS;
+            if (
+                bytes_equal(value, length - 1, "ok")
+                || bytes_equal(value, length - 1, "okay")
+            ) {
+                node->flags |= FDT_NODE_STATUS_OK;
+            } else {
+                node->flags &= ~FDT_NODE_STATUS_OK;
+            }
+        } else if (property_name_equal(name, "reg")) {
+            if ((node->flags & FDT_NODE_HAS_REG) != 0U) {
+                return MICROS_FDT_ERROR_PROPERTY;
+            }
+            node->flags |= FDT_NODE_HAS_REG;
+            node->reg_value = value;
+            node->reg_length = (uint32_t)length;
+        }
+    }
+
+    if (parser->platform == NULL) {
+        return MICROS_FDT_OK;
+    }
+
+    /* Platform device discovery properties (depth >= 2). */
+    if (property_name_equal(name, "compatible")) {
+        node->flags |= FDT_NODE_HAS_COMPAT;
+        node->compat_value = value;
+        node->compat_length = (uint32_t)length;
+    } else if (property_name_equal(name, "status")) {
+        if ((node->flags & FDT_NODE_HAS_STATUS) == 0U && length > 0 && value[length - 1] == 0) {
+            node->flags |= FDT_NODE_HAS_STATUS;
+            if (
+                bytes_equal(value, length - 1, "ok")
+                || bytes_equal(value, length - 1, "okay")
+            ) {
+                node->flags |= FDT_NODE_STATUS_OK;
+            } else {
+                node->flags &= ~FDT_NODE_STATUS_OK;
+            }
+        }
+    } else if (property_name_equal(name, "reg")) {
+        if ((node->flags & FDT_NODE_HAS_REG) == 0U) {
+            node->flags |= FDT_NODE_HAS_REG;
+            node->reg_value = value;
+            node->reg_length = (uint32_t)length;
+        }
+    } else if (property_name_equal(name, "#address-cells") && length == sizeof(uint32_t)) {
+        uint32_t c = read_be32(value);
+
+        if (c == 1U || c == 2U) {
+            node->bus_address_cells = (uint8_t)c;
+        } else {
+            node->flags |= FDT_NODE_NON_IDENTITY_BUS;
+        }
+    } else if (property_name_equal(name, "#size-cells") && length == sizeof(uint32_t)) {
+        uint32_t c = read_be32(value);
+
+        if (c == 1U || c == 2U) {
+            node->bus_size_cells = (uint8_t)c;
+        } else {
+            node->flags |= FDT_NODE_NON_IDENTITY_BUS;
+        }
+    } else if (property_name_equal(name, "ranges")) {
+        if (length != 0) {
+            node->flags |= FDT_NODE_NON_IDENTITY_BUS;
+        }
+    } else if (property_name_equal(name, "interrupts") && length >= sizeof(uint32_t)) {
+        node->flags |= FDT_NODE_HAS_IRQ;
+        node->irq_value = value;
+        node->irq_length = (uint32_t)length;
     } else if (
-        node->is_reserved_child
-        && property_name_equal(name, "reg")
+        property_name_equal(name, "interrupts-extended")
+        && length >= 2U * sizeof(uint32_t)
+        && (length % (2U * sizeof(uint32_t))) == 0U
+        && (node->flags & FDT_NODE_HAS_IRQ) == 0U
     ) {
-        if (node->has_reg) {
-            return MICROS_FDT_ERROR_PROPERTY;
-        }
-        node->has_reg = true;
-        node->reg_value = value;
-        node->reg_length = length;
+        /* Handled in record_platform_device() for PLIC or fallback device IRQ. */
+        node->irq_value = value;
+        node->irq_length = (uint32_t)length;
+    } else if (property_name_equal(name, "reg-shift") && length == sizeof(uint32_t)) {
+        node->flags |= FDT_NODE_HAS_REG_SHIFT;
+        node->aux0 = read_be32(value);
+    } else if (property_name_equal(name, "reg-io-width") && length == sizeof(uint32_t)) {
+        node->flags |= FDT_NODE_HAS_REG_IO_WIDTH;
+        node->aux1 = read_be32(value);
+    } else if (property_name_equal(name, "clock-frequency") && length == sizeof(uint32_t)) {
+        node->aux2 = read_be32(value);
+    } else if (property_name_equal(name, "riscv,ndev") && length == sizeof(uint32_t)) {
+        node->flags |= FDT_NODE_HAS_NDEV;
+        node->aux0 = read_be32(value);
     }
 
     return MICROS_FDT_OK;
@@ -552,13 +920,13 @@ static enum micros_fdt_error validate_reserved_memory_node(
     const struct fdt_node *root
 )
 {
-    if (node->device_type_is_memory) {
+    if ((node->flags & FDT_NODE_DEVTYPE_MEMORY) != 0U) {
         return MICROS_FDT_ERROR_PROPERTY;
     }
     if (
-        !node->has_address_cells
-        || !node->has_size_cells
-        || !node->has_ranges
+        (node->flags & FDT_NODE_HAS_ADDR_CELLS) == 0U
+        || (node->flags & FDT_NODE_HAS_SIZE_CELLS) == 0U
+        || (node->flags & FDT_NODE_HAS_RANGES) == 0U
         || node->ranges_length != 0
     ) {
         return MICROS_FDT_ERROR_PROPERTY;
@@ -572,28 +940,24 @@ static enum micros_fdt_error validate_reserved_memory_node(
     return MICROS_FDT_OK;
 }
 
-static void initialize_node(struct fdt_node *node)
+static void initialize_node(
+    struct fdt_node *node,
+    const uint8_t *name,
+    size_t length,
+    const struct fdt_node *parent
+)
 {
-    node->children_started = false;
-    node->name_is_memory = false;
-    node->has_device_type = false;
-    node->device_type_is_memory = false;
-    node->device_type_is_cpu = false;
-    node->has_status = false;
-    node->status_is_available = true;
-    node->is_reserved_memory = false;
-    node->is_reserved_child = false;
-    node->is_cpus = false;
-    node->is_cpu_child = false;
-    node->has_reg = false;
-    node->has_address_cells = false;
-    node->has_size_cells = false;
-    node->has_ranges = false;
-    node->reg_value = NULL;
-    node->reg_length = 0;
-    node->address_cells = 0;
-    node->size_cells = 0;
-    node->ranges_length = 0;
+    zero_bytes(node, sizeof(*node));
+    node->name_ptr = name;
+    node->name_length = (uint32_t)length;
+    node->flags = FDT_NODE_STATUS_OK;
+    if (parent != NULL) {
+        node->bus_address_cells = parent->bus_address_cells;
+        node->bus_size_cells = parent->bus_size_cells;
+        if ((parent->flags & FDT_NODE_NON_IDENTITY_BUS) != 0U) {
+            node->flags |= FDT_NODE_NON_IDENTITY_BUS;
+        }
+    }
 }
 
 static enum micros_fdt_error begin_node(
@@ -603,6 +967,7 @@ static enum micros_fdt_error begin_node(
 )
 {
     struct fdt_node *node;
+    const struct fdt_node *parent = NULL;
 
     if (parser->depth >= MICROS_FDT_MAX_DEPTH) {
         return MICROS_FDT_ERROR_DEPTH;
@@ -616,9 +981,10 @@ static enum micros_fdt_error begin_node(
         }
         parser->saw_root = true;
     } else {
-        if (parser->nodes[parser->depth - 1].is_reserved_memory) {
+        parent = &parser->nodes[parser->depth - 1];
+        if ((parent->flags & FDT_NODE_IS_RESERVED_MEMORY) != 0U) {
             enum micros_fdt_error error = validate_reserved_memory_node(
-                &parser->nodes[parser->depth - 1],
+                parent,
                 &parser->nodes[0]
             );
 
@@ -626,46 +992,189 @@ static enum micros_fdt_error begin_node(
                 return error;
             }
         }
-        parser->nodes[parser->depth - 1].children_started = true;
+        parser->nodes[parser->depth - 1].flags |= FDT_NODE_CHILDREN_STARTED;
     }
 
     node = &parser->nodes[parser->depth];
-    initialize_node(node);
+    initialize_node(node, name, length, parent);
     if (parser->depth == 1) {
-        node->name_is_memory = node_basename_equal(
-            name,
-            length,
-            "memory"
-        );
-        node->is_reserved_memory = node_basename_equal(
-            name,
-            length,
-            "reserved-memory"
-        );
-        node->is_cpus = node_basename_equal(
-            name,
-            length,
-            "cpus"
-        );
-        if (node->is_reserved_memory) {
+        if (node_basename_equal(name, length, "memory")) {
+            node->flags |= FDT_NODE_NAME_IS_MEMORY;
+        }
+        if (node_basename_equal(name, length, "reserved-memory")) {
             if (parser->saw_reserved_memory) {
                 return MICROS_FDT_ERROR_STRUCTURE;
             }
             parser->saw_reserved_memory = true;
+            node->flags |= FDT_NODE_IS_RESERVED_MEMORY;
+        }
+        if (node_basename_equal(name, length, "cpus")) {
+            node->flags |= FDT_NODE_IS_CPUS;
+        }
+        if (node_basename_equal(name, length, "chosen")) {
+            node->flags |= FDT_NODE_IS_CHOSEN;
+        }
+        if (node_basename_equal(name, length, "aliases")) {
+            node->flags |= FDT_NODE_IS_ALIASES;
         }
     } else if (
         parser->depth == 2
-        && parser->nodes[1].is_reserved_memory
+        && (parser->nodes[1].flags & FDT_NODE_IS_RESERVED_MEMORY) != 0U
     ) {
-        node->is_reserved_child = true;
+        node->flags |= FDT_NODE_IS_RESERVED_CHILD;
     } else if (
         parser->depth == 2
-        && parser->nodes[1].is_cpus
+        && (parser->nodes[1].flags & FDT_NODE_IS_CPUS) != 0U
     ) {
-        node->is_cpu_child = true;
+        node->flags |= FDT_NODE_IS_CPU_CHILD;
+    } else if (
+        parser->depth == 3
+        && (parser->nodes[2].flags & FDT_NODE_IS_CPU_CHILD) != 0U
+        && node_basename_equal(name, length, "interrupt-controller")
+    ) {
+        node->flags |= FDT_NODE_IS_CPU_INTC;
     }
     ++parser->depth;
     return MICROS_FDT_OK;
+}
+
+static enum micros_uart_kind classify_uart_compatible(
+    const uint8_t *compat,
+    size_t length
+)
+{
+    if (stringlist_contains(compat, length, "sifive,uart0")) {
+        return MICROS_UART_KIND_SIFIVE;
+    }
+    if (stringlist_contains(compat, length, "snps,dw-apb-uart")) {
+        return MICROS_UART_KIND_DW_APB;
+    }
+    if (
+        stringlist_contains(compat, length, "ns16550a")
+        || stringlist_contains(compat, length, "ns16550")
+    ) {
+        return MICROS_UART_KIND_NS16550A;
+    }
+    return MICROS_UART_KIND_NONE;
+}
+
+static uint32_t read_device_irq(const struct fdt_node *node)
+{
+    if ((node->flags & FDT_NODE_HAS_IRQ) != 0U && node->irq_length >= sizeof(uint32_t)) {
+        return read_be32(node->irq_value);
+    }
+    if (node->irq_value != NULL && node->irq_length == 2U * sizeof(uint32_t)) {
+        return read_be32(node->irq_value + sizeof(uint32_t));
+    }
+    return 0U;
+}
+
+static void record_platform_device(
+    struct fdt_parser *parser,
+    const struct fdt_node *node,
+    const struct fdt_node *parent
+)
+{
+    uint64_t reg_base = 0;
+    uint64_t reg_size = 0;
+    enum micros_uart_kind uart_kind;
+
+    if (
+        parser->platform == NULL
+        || (node->flags & FDT_NODE_STATUS_OK) == 0U
+        || (node->flags & FDT_NODE_HAS_COMPAT) == 0U
+        || (node->flags & FDT_NODE_HAS_REG) == 0U
+        || (parent->flags & FDT_NODE_NON_IDENTITY_BUS) != 0U
+    ) {
+        return;
+    }
+    if (
+        !parse_first_reg_tuple(
+            node->reg_value,
+            node->reg_length,
+            parent->bus_address_cells,
+            parent->bus_size_cells,
+            &reg_base,
+            &reg_size
+        )
+    ) {
+        return;
+    }
+
+    /* PLIC interrupt controller */
+    if (
+        !parser->platform->has_plic
+        && (stringlist_contains(node->compat_value, node->compat_length, "sifive,plic-1.0.0")
+            || stringlist_contains(node->compat_value, node->compat_length, "riscv,plic0"))
+    ) {
+        parser->platform->has_plic = true;
+        parser->platform->plic.base = reg_base;
+        parser->platform->plic.size = reg_size;
+        parser->platform->plic.ndev =
+            (node->flags & FDT_NODE_HAS_NDEV) != 0U ? node->aux0 : 31U;
+        if (
+            parser->plic_irq_ext == NULL
+            && (node->flags & FDT_NODE_HAS_IRQ) == 0U
+            && node->irq_value != NULL
+            && node->irq_length >= 2U * sizeof(uint32_t)
+            && (node->irq_length % (2U * sizeof(uint32_t))) == 0U
+        ) {
+            parser->plic_irq_ext = node->irq_value;
+            parser->plic_irq_ext_length = node->irq_length;
+        }
+        return;
+    }
+
+    /* Console UART candidates */
+    uart_kind = classify_uart_compatible(node->compat_value, node->compat_length);
+    if (uart_kind != MICROS_UART_KIND_NONE) {
+        if (parser->uart_candidate_count < FDT_MAX_UART_CANDIDATES) {
+            struct fdt_uart_candidate *cand =
+                &parser->uart_candidates[parser->uart_candidate_count++];
+
+            zero_bytes(cand, sizeof(*cand));
+            cand->info.kind = uart_kind;
+            cand->info.base = reg_base;
+            cand->info.size = reg_size;
+            cand->info.irq_source = read_device_irq(node);
+            cand->info.reg_shift =
+                (node->flags & FDT_NODE_HAS_REG_SHIFT) != 0U ? node->aux0 : 0U;
+            if ((node->flags & FDT_NODE_HAS_REG_IO_WIDTH) != 0U) {
+                cand->info.reg_io_width = node->aux1;
+            } else {
+                cand->info.reg_io_width =
+                    uart_kind == MICROS_UART_KIND_SIFIVE ? 4U : 1U;
+            }
+            cand->info.clock_frequency = node->aux2;
+            build_current_node_path(parser, cand->path, sizeof(cand->path));
+        }
+        return;
+    }
+
+    /* VirtIO-MMIO slots */
+    if (stringlist_contains(node->compat_value, node->compat_length, "virtio,mmio")) {
+        if (parser->platform->virtio_slot_count < MICROS_FDT_MAX_VIRTIO_SLOTS) {
+            struct micros_fdt_virtio_slot *slot =
+                &parser->platform->virtio_slots[parser->platform->virtio_slot_count++];
+
+            slot->base = reg_base;
+            slot->size = reg_size;
+            slot->irq_source = read_device_irq(node);
+            slot->reserved = 0U;
+        }
+        return;
+    }
+
+    /* Goldfish RTC */
+    if (
+        !parser->platform->rtc.present
+        && stringlist_contains(node->compat_value, node->compat_length, "google,goldfish-rtc")
+    ) {
+        parser->platform->rtc.present = true;
+        parser->platform->rtc.base = reg_base;
+        parser->platform->rtc.size = reg_size;
+        parser->platform->rtc.irq_source = read_device_irq(node);
+    }
 }
 
 static enum micros_fdt_error finish_node(struct fdt_parser *parser)
@@ -680,30 +1189,32 @@ static enum micros_fdt_error finish_node(struct fdt_parser *parser)
     root = &parser->nodes[0];
 
     if (parser->depth == 1) {
-        if (!node->has_address_cells || !node->has_size_cells) {
+        if (
+            (node->flags & FDT_NODE_HAS_ADDR_CELLS) == 0U
+            || (node->flags & FDT_NODE_HAS_SIZE_CELLS) == 0U
+        ) {
             return MICROS_FDT_ERROR_CELLS;
         }
         parser->memory_map->address_cells = node->address_cells;
         parser->memory_map->size_cells = node->size_cells;
         parser->root_closed = true;
-    } else if (node->is_reserved_memory) {
-        enum micros_fdt_error error = validate_reserved_memory_node(
-            node,
-            root
-        );
+    } else if ((node->flags & FDT_NODE_IS_RESERVED_MEMORY) != 0U) {
+        enum micros_fdt_error error = validate_reserved_memory_node(node, root);
 
         if (error != MICROS_FDT_OK) {
             return error;
         }
-    } else if (node->name_is_memory || node->device_type_is_memory) {
+    } else if (
+        (node->flags & (FDT_NODE_NAME_IS_MEMORY | FDT_NODE_DEVTYPE_MEMORY)) != 0U
+    ) {
         if (
-            node->name_is_memory
-            && node->has_device_type
-            && !node->device_type_is_memory
+            (node->flags & FDT_NODE_NAME_IS_MEMORY) != 0U
+            && (node->flags & FDT_NODE_HAS_DEVICE_TYPE) != 0U
+            && (node->flags & FDT_NODE_DEVTYPE_MEMORY) == 0U
         ) {
             return MICROS_FDT_ERROR_PROPERTY;
         }
-        if (!node->has_reg) {
+        if ((node->flags & FDT_NODE_HAS_REG) == 0U) {
             return MICROS_FDT_ERROR_PROPERTY;
         }
         {
@@ -715,17 +1226,17 @@ static enum micros_fdt_error finish_node(struct fdt_parser *parser)
                 parser->memory_map->memory_ranges,
                 &parser->memory_map->memory_range_count,
                 MICROS_FDT_MAX_MEMORY_RANGES,
-                node->status_is_available
+                (node->flags & FDT_NODE_STATUS_OK) != 0U
             );
 
             if (error != MICROS_FDT_OK) {
                 return error;
             }
         }
-    } else if (node->is_reserved_child) {
+    } else if ((node->flags & FDT_NODE_IS_RESERVED_CHILD) != 0U) {
         struct fdt_node *reserved_parent = &parser->nodes[1];
 
-        if (!node->has_reg) {
+        if ((node->flags & FDT_NODE_HAS_REG) == 0U) {
             return MICROS_FDT_ERROR_PROPERTY;
         }
         {
@@ -744,14 +1255,29 @@ static enum micros_fdt_error finish_node(struct fdt_parser *parser)
                 return error;
             }
         }
+    } else if ((node->flags & FDT_NODE_IS_CPU_INTC) != 0U) {
+        if (
+            parser->platform != NULL
+            && (node->flags & FDT_NODE_HAS_PHANDLE) != 0U
+            && (node->flags & FDT_NODE_HAS_COMPAT) != 0U
+            && stringlist_contains(
+                node->compat_value,
+                node->compat_length,
+                "riscv,cpu-intc"
+            )
+        ) {
+            parser->nodes[2].aux0 = node->aux0;
+        }
     } else if (
-        node->is_cpu_child
-        && node->device_type_is_cpu
-        && node->status_is_available
-        && node->has_reg
+        (node->flags & FDT_NODE_IS_CPU_CHILD) != 0U
+        && (node->flags & FDT_NODE_DEVTYPE_CPU) != 0U
+        && (node->flags & FDT_NODE_STATUS_OK) != 0U
+        && (node->flags & FDT_NODE_HAS_REG) != 0U
     ) {
         struct fdt_node *cpus_parent = &parser->nodes[1];
-        uint32_t cells = cpus_parent->has_address_cells ? cpus_parent->address_cells : 1U;
+        uint32_t cells = (cpus_parent->flags & FDT_NODE_HAS_ADDR_CELLS) != 0U
+            ? cpus_parent->address_cells
+            : 1U;
         uint64_t hart_id = 0;
 
         if (cells == 1U && node->reg_length >= 4U) {
@@ -763,6 +1289,7 @@ static enum micros_fdt_error finish_node(struct fdt_parser *parser)
         }
         {
             bool dup = false;
+
             for (size_t i = 0; i < parser->memory_map->cpu_count; ++i) {
                 if (parser->memory_map->cpu_hart_ids[i] == hart_id) {
                     dup = true;
@@ -770,13 +1297,100 @@ static enum micros_fdt_error finish_node(struct fdt_parser *parser)
                 }
             }
             if (!dup && parser->memory_map->cpu_count < MICROS_FDT_MAX_CPUS) {
-                parser->memory_map->cpu_hart_ids[parser->memory_map->cpu_count++] = hart_id;
+                size_t idx = parser->memory_map->cpu_count++;
+
+                parser->memory_map->cpu_hart_ids[idx] = hart_id;
+                if (parser->platform != NULL) {
+                    parser->platform->cpu_hart_ids[idx] = hart_id;
+                    parser->platform->cpu_has_sv39[idx] =
+                        (node->flags & FDT_NODE_CPU_HAS_SV39) != 0U;
+                    parser->platform->cpu_intc_phandles[idx] = node->aux0;
+                    parser->platform->cpu_count = parser->memory_map->cpu_count;
+                }
             }
         }
+    } else if (parser->depth >= 2 && parser->platform != NULL) {
+        record_platform_device(parser, node, &parser->nodes[parser->depth - 2]);
     }
 
     --parser->depth;
     return MICROS_FDT_OK;
+}
+
+static void finalize_platform_info(struct fdt_parser *parser)
+{
+    struct micros_fdt_platform_info *platform = parser->platform;
+
+    if (platform == NULL) {
+        return;
+    }
+
+    /* 1. Select console UART using /chosen/stdout-path (with /aliases resolution). */
+    if (parser->uart_candidate_count > 0) {
+        const uint8_t *target = parser->stdout_path;
+        size_t target_len = parser->stdout_path_length;
+        size_t chosen_idx = 0;
+
+        if (target != NULL && target_len > 0) {
+            /* Strip optional ":baudoptions" suffix per Devicetree Spec 3.6. */
+            for (size_t i = 0; i < target_len; ++i) {
+                if (target[i] == (uint8_t)':') {
+                    target_len = i;
+                    break;
+                }
+            }
+            if (target_len > 0 && target[0] != (uint8_t)'/') {
+                /* Resolve through /aliases. */
+                for (size_t a = 0; a < parser->alias_count; ++a) {
+                    if (bytes_equal(target, target_len, parser->aliases[a].name)) {
+                        target = parser->aliases[a].target;
+                        target_len = parser->aliases[a].target_length;
+                        break;
+                    }
+                }
+            }
+            for (size_t u = 0; u < parser->uart_candidate_count; ++u) {
+                if (bytes_equal(target, target_len, parser->uart_candidates[u].path)) {
+                    chosen_idx = u;
+                    break;
+                }
+            }
+        }
+        platform->has_uart = true;
+        platform->uart = parser->uart_candidates[chosen_idx].info;
+    }
+
+    /* 2. Resolve per-hart S-mode PLIC context IDs from interrupts-extended. */
+    if (platform->has_plic && parser->plic_irq_ext != NULL) {
+        size_t pair_count = parser->plic_irq_ext_length / (2U * sizeof(uint32_t));
+
+        for (size_t ctx = 0; ctx < pair_count; ++ctx) {
+            uint32_t phandle = read_be32(parser->plic_irq_ext + ctx * 8U);
+            uint32_t irq_type = read_be32(parser->plic_irq_ext + ctx * 8U + 4U);
+
+            if (irq_type != FDT_RISCV_IRQ_S_EXT || phandle == 0U) {
+                continue;
+            }
+            for (size_t c = 0; c < platform->cpu_count; ++c) {
+                if (platform->cpu_intc_phandles[c] == phandle) {
+                    platform->plic.hart_s_contexts[c] = (int32_t)ctx;
+                    break;
+                }
+            }
+        }
+    }
+
+    /* 3. Sort discovered VirtIO-MMIO slots deterministically by base ascending. */
+    for (size_t i = 1; i < platform->virtio_slot_count; ++i) {
+        struct micros_fdt_virtio_slot key = platform->virtio_slots[i];
+        size_t j = i;
+
+        while (j > 0 && platform->virtio_slots[j - 1].base > key.base) {
+            platform->virtio_slots[j] = platform->virtio_slots[j - 1];
+            --j;
+        }
+        platform->virtio_slots[j] = key;
+    }
 }
 
 static enum micros_fdt_error read_node_name(
@@ -906,6 +1520,7 @@ static enum micros_fdt_error parse_structure(
             if (parser->memory_map->memory_range_count == 0) {
                 return MICROS_FDT_ERROR_NO_MEMORY;
             }
+            finalize_platform_info(parser);
             return MICROS_FDT_OK;
         } else {
             return MICROS_FDT_ERROR_STRUCTURE;
@@ -914,10 +1529,11 @@ static enum micros_fdt_error parse_structure(
     return MICROS_FDT_ERROR_STRUCTURE;
 }
 
-enum micros_fdt_error micros_fdt_parse_memory_map(
+enum micros_fdt_error micros_fdt_parse_platform(
     const void *blob,
     size_t available_size,
-    struct micros_fdt_memory_map *memory_map
+    struct micros_fdt_memory_map *memory_map,
+    struct micros_fdt_platform_info *platform
 )
 {
     struct fdt_parser parser;
@@ -927,19 +1543,17 @@ enum micros_fdt_error micros_fdt_parse_memory_map(
         return MICROS_FDT_ERROR_ARGUMENT;
     }
 
-    memory_map->blob_size = 0;
-    memory_map->address_cells = 0;
-    memory_map->size_cells = 0;
-    memory_map->memory_range_count = 0;
-    memory_map->reservation_range_count = 0;
-    memory_map->reserved_memory_range_count = 0;
-    memory_map->cpu_count = 0;
+    zero_bytes(memory_map, sizeof(*memory_map));
+    if (platform != NULL) {
+        zero_bytes(platform, sizeof(*platform));
+        for (size_t i = 0; i < MICROS_FDT_MAX_CPUS; ++i) {
+            platform->plic.hart_s_contexts[i] = -1;
+        }
+    }
 
+    zero_bytes(&parser, sizeof(parser));
     parser.memory_map = memory_map;
-    parser.depth = 0;
-    parser.saw_root = false;
-    parser.root_closed = false;
-    parser.saw_reserved_memory = false;
+    parser.platform = platform;
 
     error = validate_header(blob, available_size, &parser.view);
     if (error != MICROS_FDT_OK) {
@@ -952,6 +1566,15 @@ enum micros_fdt_error micros_fdt_parse_memory_map(
     }
 
     return parse_structure(&parser);
+}
+
+enum micros_fdt_error micros_fdt_parse_memory_map(
+    const void *blob,
+    size_t available_size,
+    struct micros_fdt_memory_map *memory_map
+)
+{
+    return micros_fdt_parse_platform(blob, available_size, memory_map, NULL);
 }
 
 const char *micros_fdt_error_name(enum micros_fdt_error error)
