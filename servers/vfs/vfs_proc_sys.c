@@ -1570,4 +1570,3 @@ enum micros_vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
     }
     return MICROS_VFS_CORE_OK;
 }
-

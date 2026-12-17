@@ -1292,4 +1292,3 @@ enum micros_vfs_core_error vfs_ns_lookup_path(
         state, request, process, lookup_final_symlink, io, response, result, NULL, NULL, NULL
     );
 }
-

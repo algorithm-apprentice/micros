@@ -332,4 +332,3 @@ enum micros_vfs_core_error vfs_dev_handle_chardev_read(
     action->transferred_count = (uint64_t)done;
     return MICROS_VFS_CORE_OK;
 }
-

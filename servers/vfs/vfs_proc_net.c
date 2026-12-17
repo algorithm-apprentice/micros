@@ -1575,4 +1575,3 @@ enum micros_vfs_core_error vfs_proc_net_handle_ctl_write(
     }
     return MICROS_VFS_CORE_OK;
 }
-

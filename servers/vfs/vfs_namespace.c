@@ -1832,4 +1832,3 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
     vfs_prepare_result(request, result, action);
     return MICROS_VFS_CORE_OK;
 }
-
