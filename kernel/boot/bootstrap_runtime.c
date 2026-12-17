@@ -7,8 +7,129 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/bootstrap_memory.h"
 #include "micros/kernel_object_runtime.h"
+#include "micros/platform_info.h"
 #include "micros/scheduler.h"
 #include "micros/user_execution.h"
+
+static struct micros_bootstrap_manifest platform_bound_manifest;
+static struct micros_bootstrap_expected_service
+    platform_bound_expected[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+static struct micros_privilege_profile
+    platform_bound_profiles[MICROS_PRIVILEGE_PROFILE_CAPACITY];
+static struct micros_bootstrap_scheduler_policy
+    platform_bound_policies[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+static struct micros_bootstrap_runtime_config platform_bound_config;
+
+static uint64_t scale_10mhz_ticks(uint64_t ticks_at_10mhz)
+{
+    uint64_t scaled;
+
+    if (ticks_at_10mhz == 0U) {
+        return 0U;
+    }
+    if (micros_platform_timebase_hz() == (uint64_t)MICROS_PLATFORM_DEFAULT_TIMEBASE_HZ) {
+        return ticks_at_10mhz;
+    }
+    if (ticks_at_10mhz > UINT64_MAX / UINT64_C(100)) {
+        return ticks_at_10mhz;
+    }
+    scaled = micros_platform_ns_to_ticks_ceil(ticks_at_10mhz * UINT64_C(100));
+    return scaled != 0U ? scaled : 1U;
+}
+
+static const struct micros_bootstrap_runtime_config *bind_launch_config(
+    const struct micros_bootstrap_runtime_config *config
+)
+{
+    uint64_t uart_base;
+    uint64_t uart_len;
+    uint32_t uart_irq;
+    uint32_t virtio_mask;
+
+    if (
+        config == NULL
+        || config->manifest == NULL
+        || config->expected_services == NULL
+        || config->profiles == NULL
+        || config->policies == NULL
+        || !micros_platform_info()->from_fdt
+        || config->expected_service_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || config->profile_count > MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || config->policy_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+    ) {
+        return config;
+    }
+    uart_base = micros_platform_uart_physical_base();
+    uart_len = micros_platform_uart_mapped_length();
+    uart_irq = micros_platform_uart_irq_source();
+    virtio_mask = micros_platform_virtio_irq_mask();
+
+    bootstrap_runtime_copy_bytes(
+        &platform_bound_manifest,
+        config->manifest,
+        sizeof(platform_bound_manifest)
+    );
+    bootstrap_runtime_copy_bytes(
+        platform_bound_expected,
+        config->expected_services,
+        config->expected_service_count * sizeof(platform_bound_expected[0])
+    );
+    bootstrap_runtime_copy_bytes(
+        platform_bound_profiles,
+        config->profiles,
+        config->profile_count * sizeof(platform_bound_profiles[0])
+    );
+    bootstrap_runtime_copy_bytes(
+        platform_bound_policies,
+        config->policies,
+        config->policy_count * sizeof(platform_bound_policies[0])
+    );
+
+    for (size_t i = 0; i < platform_bound_manifest.header.entry_count && i < MICROS_BOOTSTRAP_SERVICE_CAPACITY; ++i) {
+        struct micros_bootstrap_manifest_entry *e = &platform_bound_manifest.entries[i];
+
+        if ((e->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U) {
+            e->device_base = uart_base;
+            e->device_length = uart_len;
+            e->irq_source = uart_irq;
+        }
+        if (e->ready_timeout_counter_ticks != 0U) {
+            e->ready_timeout_counter_ticks =
+                scale_10mhz_ticks(e->ready_timeout_counter_ticks);
+        }
+    }
+    for (size_t i = 0; i < config->expected_service_count; ++i) {
+        if ((platform_bound_expected[i].role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U) {
+            platform_bound_expected[i].device_base = uart_base;
+            platform_bound_expected[i].device_length = uart_len;
+            platform_bound_expected[i].irq_source = uart_irq;
+        }
+    }
+    if (virtio_mask != 0U) {
+        for (size_t i = 0; i < config->profile_count; ++i) {
+            if (platform_bound_profiles[i].irq_mask == MICROS_IRQ_VIRTIO_MASK) {
+                platform_bound_profiles[i].irq_mask = virtio_mask;
+            }
+        }
+    }
+    for (size_t i = 0; i < config->policy_count; ++i) {
+        platform_bound_policies[i].quantum_counter_ticks =
+            scale_10mhz_ticks(platform_bound_policies[i].quantum_counter_ticks);
+    }
+
+    bootstrap_runtime_copy_bytes(
+        &platform_bound_config,
+        config,
+        sizeof(platform_bound_config)
+    );
+    platform_bound_config.manifest = &platform_bound_manifest;
+    platform_bound_config.expected_services = platform_bound_expected;
+    platform_bound_config.profiles = platform_bound_profiles;
+    platform_bound_config.policies = platform_bound_policies;
+    platform_bound_config.scheduler_preemption_interval =
+        scale_10mhz_ticks(config->scheduler_preemption_interval);
+    return &platform_bound_config;
+}
 
 enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
     const struct micros_bootstrap_runtime_config *config
@@ -213,7 +334,7 @@ _Noreturn void micros_bootstrap_runtime_launch(
     uint32_t controller_service_id = 0;
     micros_endpoint_t controller_endpoint = MICROS_ENDPOINT_NONE;
     enum micros_bootstrap_error error =
-        micros_bootstrap_runtime_prepare(config);
+        micros_bootstrap_runtime_prepare(bind_launch_config(config));
 
     if (error != MICROS_BOOTSTRAP_OK) {
         micros_bootstrap_runtime_fail(

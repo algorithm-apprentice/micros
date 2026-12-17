@@ -6,6 +6,7 @@
 
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "micros/platform_info.h"
 #include "micros/sv39.h"
 
 static bool tty_handoff_process_handles_equal(
@@ -116,9 +117,9 @@ bool tty_handoff_binding_identity_matches(
         && entry->profile_id == context->tty_handoff_state.profile_id
         && entry->role_flags
             == MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
-        && entry->irq_source == MICROS_TTY_UART_IRQ_SOURCE
-        && entry->device_base == MICROS_TTY_UART_PHYSICAL_BASE
-        && entry->device_length == MICROS_TTY_UART_MAPPED_LENGTH
+        && entry->irq_source == micros_platform_uart_irq_source()
+        && entry->device_base == micros_platform_uart_physical_base()
+        && entry->device_length == micros_platform_uart_mapped_length()
     );
 }
 

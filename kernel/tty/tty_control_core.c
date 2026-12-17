@@ -1,6 +1,7 @@
 #include "kernel/tty/tty_control_core.h"
 
 #include "lib/runtime/memory.h"
+#include "micros/platform_info.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -114,10 +115,10 @@ bool micros_tty_control_commit_tuple_matches(
         && request->endpoint == endpoint
         && request->virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
         && request->physical_base
-            == MICROS_TTY_UART_PHYSICAL_BASE
+            == micros_platform_uart_physical_base()
         && request->mapped_length
-            == MICROS_TTY_UART_MAPPED_LENGTH
-        && request->irq_source == MICROS_TTY_UART_IRQ_SOURCE
+            == micros_platform_uart_mapped_length()
+        && request->irq_source == micros_platform_uart_irq_source()
     );
 }
 
@@ -134,6 +135,6 @@ bool micros_tty_control_complete_tuple_matches(
         && request->virtual_base == 0
         && request->physical_base == 0
         && request->mapped_length == 0
-        && request->irq_source == MICROS_TTY_UART_IRQ_SOURCE
+        && request->irq_source == micros_platform_uart_irq_source()
     );
 }

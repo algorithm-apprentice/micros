@@ -3,6 +3,12 @@
 
 #include "micros/runtime.h"
 
+void micros_tty_control_configure(
+    uint64_t physical_base,
+    uint64_t mapped_length,
+    uint32_t irq_source
+);
+
 micros_runtime_result_t micros_tty_control_commit(
     micros_endpoint_t self_endpoint
 );

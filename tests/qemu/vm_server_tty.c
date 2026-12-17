@@ -1,6 +1,7 @@
 #include "tests/qemu/vm_server_internal.h"
 
 #include "lib/runtime/raw_syscall.h"
+#include "micros/console_config.h"
 #include "micros/tty.h"
 #include "micros/vm.h"
 
@@ -37,14 +38,24 @@ static bool vm_server_notification_is_canonical(
 bool vm_server_map_tty_uart(struct vm_server_context *context)
 {
     struct micros_ipc_message message;
+    struct micros_platform_console_config console_cfg;
     int tty_index = vm_server_find_service(MICROS_TTY_SERVICE_ID);
-    uint64_t irq_and_length =
-        (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-        | MICROS_TTY_UART_MAPPED_LENGTH;
+    uint64_t irq_and_length;
 
-    if (tty_index < 0 || context->tty_mapping.mapped) {
+    if (
+        tty_index < 0
+        || context->tty_mapping.mapped
+        || !micros_console_config_unpack(
+            micros_bootstrap_service_config.reserved[1],
+            micros_bootstrap_service_config.reserved[2],
+            &console_cfg
+        )
+    ) {
         return false;
     }
+    irq_and_length =
+        ((uint64_t)console_cfg.irq_source << 32)
+        | (uint64_t)console_cfg.mapped_length;
     vm_server_clear_bytes(&message, sizeof(message));
     if (
         micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
@@ -60,7 +71,7 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
             micros_bootstrap_service_config.services[tty_index]
                 .endpoint,
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_TTY_UART_PHYSICAL_BASE,
+            console_cfg.physical_base,
             irq_and_length,
             MICROS_SYSCALL_ABI_VM_HANDOFF
         ) != MICROS_SYSCALL_ABI_OK
@@ -71,9 +82,9 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
     context->tty_mapping.endpoint =
         micros_bootstrap_service_config.services[tty_index].endpoint;
     context->tty_mapping.virtual_base = MICROS_TTY_UART_VIRTUAL_BASE;
-    context->tty_mapping.physical_base = MICROS_TTY_UART_PHYSICAL_BASE;
-    context->tty_mapping.irq_source = MICROS_TTY_UART_IRQ_SOURCE;
-    context->tty_mapping.mapped_length = MICROS_TTY_UART_MAPPED_LENGTH;
+    context->tty_mapping.physical_base = console_cfg.physical_base;
+    context->tty_mapping.irq_source = console_cfg.irq_source;
+    context->tty_mapping.mapped_length = console_cfg.mapped_length;
     return true;
 }
 

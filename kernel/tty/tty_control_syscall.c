@@ -247,7 +247,7 @@ static enum micros_syscall_return handle_complete(
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
     }
     error = micros_tty_handoff_runtime_prepare_complete(
-        MICROS_TTY_UART_IRQ_SOURCE,
+        micros_platform_uart_irq_source(),
         &handoff
     );
     if (error == MICROS_TTY_HANDOFF_ERROR_STATE) {
@@ -269,7 +269,7 @@ static enum micros_syscall_return handle_complete(
     if (
         !riscv_external_interrupt_is_enabled()
         || !micros_plic_validate(MICROS_PLIC_ENABLED)
-        || !micros_plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
+        || !micros_plic_complete(micros_platform_uart_irq_source())
     ) {
         fail_tty_control(
             hart,

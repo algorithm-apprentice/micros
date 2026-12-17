@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/console_config.h"
 #include "micros/fdt.h"
 
 enum {
@@ -49,16 +50,6 @@ struct micros_platform_info {
     size_t sv39_cpu_count;
     uint64_t sv39_hart_ids[MICROS_FDT_MAX_CPUS];
     struct micros_fdt_rtc_info rtc;
-};
-
-struct micros_platform_console_config {
-    uint64_t physical_base;
-    uint32_t mapped_length;
-    uint32_t irq_source;
-    enum micros_uart_kind uart_kind;
-    uint32_t reg_shift;
-    uint32_t reg_io_width;
-    uint32_t page_offset;
 };
 
 const struct micros_platform_info *micros_platform_info(void);

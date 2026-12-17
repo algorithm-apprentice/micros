@@ -36,25 +36,36 @@ def resolve_symbol_address(nm, kernel, symbol):
 
 
 def build_qemu_command(
-    *, qemu, kernel, memory="128M", virtio_blk_drive=None, virtio_net=None, smp=1
+    *,
+    qemu,
+    kernel,
+    memory="128M",
+    virtio_blk_drive=None,
+    virtio_net=None,
+    smp=1,
+    machine="virt,aia=none",
 ):
     command = [
         qemu,
         "-machine",
-        "virt,aia=none",
-        "-cpu",
-        "rv64",
-        "-smp",
-        str(smp),
-        "-m",
-        memory,
-        "-display",
-        "none",
-        "-monitor",
-        "none",
-        "-serial",
-        "stdio",
+        machine,
     ]
+    if machine.startswith("virt"):
+        command.extend(["-cpu", "rv64"])
+    command.extend(
+        [
+            "-smp",
+            str(smp),
+            "-m",
+            memory,
+            "-display",
+            "none",
+            "-monitor",
+            "none",
+            "-serial",
+            "stdio",
+        ]
+    )
     if virtio_net is None:
         command.extend(["-nic", "none"])
     command.extend(

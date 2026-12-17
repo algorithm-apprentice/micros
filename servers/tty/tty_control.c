@@ -7,6 +7,21 @@
 #include "micros/tty.h"
 #include "micros/diagnostic.h"
 
+static uint64_t tty_control_uart_physical_base = MICROS_TTY_UART_PHYSICAL_BASE;
+static uint64_t tty_control_uart_mapped_length = MICROS_TTY_UART_MAPPED_LENGTH;
+static uint32_t tty_control_uart_irq_source = MICROS_TTY_UART_IRQ_SOURCE;
+
+void micros_tty_control_configure(
+    uint64_t physical_base,
+    uint64_t mapped_length,
+    uint32_t irq_source
+)
+{
+    tty_control_uart_physical_base = physical_base;
+    tty_control_uart_mapped_length = mapped_length;
+    tty_control_uart_irq_source = irq_source;
+}
+
 micros_runtime_result_t micros_tty_control_commit(
     micros_endpoint_t self_endpoint
 )
@@ -20,15 +35,15 @@ micros_runtime_result_t micros_tty_control_commit(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     irq_and_length =
-        (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-        | MICROS_TTY_UART_MAPPED_LENGTH;
+        (uint64_t)tty_control_uart_irq_source << 32
+        | tty_control_uart_mapped_length;
     return micros_runtime_raw_syscall(
         MICROS_TTY_CONTROL_COMMIT,
         MICROS_TTY_CONTROL_VERSION,
         MICROS_TTY_SERVICE_ID,
         self_endpoint,
         MICROS_TTY_UART_VIRTUAL_BASE,
-        MICROS_TTY_UART_PHYSICAL_BASE,
+        tty_control_uart_physical_base,
         irq_and_length,
         MICROS_SYSCALL_ABI_TTY_CONTROL
     );
@@ -39,7 +54,7 @@ micros_runtime_result_t micros_tty_control_irq_complete(void)
     return micros_runtime_raw_syscall(
         MICROS_TTY_CONTROL_IRQ_COMPLETE,
         MICROS_TTY_CONTROL_VERSION,
-        MICROS_TTY_UART_IRQ_SOURCE,
+        tty_control_uart_irq_source,
         0,
         0,
         0,

@@ -1,4 +1,5 @@
 #include "tests/qemu/vm_server_internal.h"
+#include "micros/console_config.h"
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
@@ -92,6 +93,7 @@ bool vm_server_validate_configuration(void)
     int launcher_index;
     int probe_index;
     size_t index;
+    struct micros_platform_console_config console_cfg;
 
     if (
         micros_bootstrap_service_config.version
@@ -103,9 +105,12 @@ bool vm_server_validate_configuration(void)
         || micros_bootstrap_service_config.service_count
             != MICROS_VM_HANDOFF_TEST_SERVICE_COUNT
         || micros_bootstrap_service_config.manifest_view_address != 0
-        || !vm_server_bytes_are_zero(
-            (const void *)micros_bootstrap_service_config.reserved,
-            sizeof(micros_bootstrap_service_config.reserved)
+        || micros_bootstrap_service_config.reserved[0] != 0U
+        || micros_bootstrap_service_config.reserved[3] != 0U
+        || !micros_console_config_unpack(
+            micros_bootstrap_service_config.reserved[1],
+            micros_bootstrap_service_config.reserved[2],
+            &console_cfg
         )
     ) {
         return false;

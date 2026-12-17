@@ -596,7 +596,7 @@ each stage has its own Accepted ADR).
 
 ### Deliverables
 
-- **1. Generic FDT platform discovery, multi-UART console handoff, dynamic PLIC context binding, and second-platform (`sifive_u`) bring-up (In progress, [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md))**:
+- **1. Generic FDT platform discovery, multi-UART console handoff, dynamic PLIC context binding, and second-platform (`sifive_u`) bring-up (Complete, [ADR-0260](adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md))**:
   replace hardcoded QEMU `virt` MMIO addresses, UART/PLIC IRQ numbers, PLIC
   context offsets, `10 MHz` timebase assumptions, and VirtIO-MMIO slot arrays
   with single-pass FDT discovery (`ns16550a`, `snps,dw-apb-uart`,

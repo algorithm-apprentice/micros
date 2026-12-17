@@ -4,6 +4,7 @@
 #include "arch/riscv64/mmu.h"
 #include "kernel/tty/tty_handoff_core.h"
 #include "micros/frame_ownership_runtime.h"
+#include "micros/platform_info.h"
 
 static void clear_bytes(void *storage, size_t size)
 {
@@ -140,7 +141,7 @@ prepare_tty_uart_leaf(
     }
     ownership_error = micros_frame_ownership_lookup(
         ledger,
-        MICROS_TTY_UART_PHYSICAL_BASE,
+        micros_platform_uart_physical_base(),
         &ignored_owner
     );
     if (ownership_error != MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED) {
@@ -150,7 +151,7 @@ prepare_tty_uart_leaf(
     }
     if (
         micros_sv39_make_leaf_pte(
-            MICROS_TTY_UART_PHYSICAL_BASE,
+            micros_platform_uart_physical_base(),
             MICROS_SV39_PERMISSION_READ
                 | MICROS_SV39_PERMISSION_WRITE
                 | MICROS_SV39_PERMISSION_USER,
@@ -232,7 +233,9 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
         error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
         goto done;
     }
-    owner_error = micros_frame_ownership_lookup(ledger, MICROS_TTY_UART_PHYSICAL_BASE, &owner);
+    owner_error = micros_frame_ownership_lookup(
+        ledger, micros_platform_uart_physical_base(), &owner
+    );
     if (owner_error != MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED) {
         error = owner_error == MICROS_FRAME_OWNERSHIP_OK
             ? MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;

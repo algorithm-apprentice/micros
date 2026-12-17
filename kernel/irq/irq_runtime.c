@@ -12,6 +12,7 @@
 #include "kernel/tty/tty_interrupt.h"
 #include "micros/ipc_core.h"
 #include "micros/panic.h"
+#include "micros/platform_info.h"
 #ifdef MICROS_BUILD_SCHEDULER_TEST
 #include "micros/scheduler.h"
 #endif
@@ -104,7 +105,7 @@ static bool rt_source_reserved_by_tty(void *ctx, uint32_t source)
     const struct micros_tty_handoff_runtime_state *tty;
 
     (void)ctx;
-    if (source != MICROS_TTY_UART_IRQ_SOURCE) {
+    if (source != micros_platform_uart_irq_source()) {
         return false;
     }
     tty = micros_tty_handoff_runtime_state();

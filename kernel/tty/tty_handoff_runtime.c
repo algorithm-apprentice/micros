@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/platform_info.h"
 #include "micros/sv39.h"
 
 enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare(
@@ -38,9 +39,9 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare(
         || entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
         || entry->role_flags
             != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
-        || entry->irq_source != MICROS_TTY_UART_IRQ_SOURCE
-        || entry->device_base != MICROS_TTY_UART_PHYSICAL_BASE
-        || entry->device_length != MICROS_TTY_UART_MAPPED_LENGTH
+        || entry->irq_source != micros_platform_uart_irq_source()
+        || entry->device_base != micros_platform_uart_physical_base()
+        || entry->device_length != micros_platform_uart_mapped_length()
     ) {
         return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
     }

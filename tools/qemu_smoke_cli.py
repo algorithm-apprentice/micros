@@ -173,6 +173,8 @@ def main(argv=None):
             }
             if virtio_net_spec is not None:
                 cmd_kwargs["virtio_net"] = virtio_net_spec
+            if getattr(arguments, "machine", "virt,aia=none") != "virt,aia=none":
+                cmd_kwargs["machine"] = arguments.machine
             command = build_qemu_command(**cmd_kwargs)
             run_kwargs = {
                 "serial_input_trigger": arguments.serial_input_trigger,

@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/platform_info.h"
+
 static bool process_handles_equal(
     struct micros_process_handle left,
     struct micros_process_handle right
@@ -205,9 +207,9 @@ micros_tty_control_syscall_authority_classify(
         || entry->role_flags
             != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
         || entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
-        || entry->irq_source != MICROS_TTY_UART_IRQ_SOURCE
-        || entry->device_base != MICROS_TTY_UART_PHYSICAL_BASE
-        || entry->device_length != MICROS_TTY_UART_MAPPED_LENGTH
+        || entry->irq_source != micros_platform_uart_irq_source()
+        || entry->device_base != micros_platform_uart_physical_base()
+        || entry->device_length != micros_platform_uart_mapped_length()
         || state->service_id != binding->service_id
         || state->endpoint != binding->endpoint
         || state->profile_id != entry->profile_id

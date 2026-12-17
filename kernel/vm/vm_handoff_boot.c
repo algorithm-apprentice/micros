@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/platform_info.h"
+
 bool micros_vm_tty_mapping_matches(
     const struct micros_vm_tty_mapping_request *request,
     micros_endpoint_t tty_endpoint
@@ -21,9 +23,9 @@ bool micros_vm_tty_mapping_matches(
         && request->service_id == MICROS_TTY_SERVICE_ID
         && request->endpoint == tty_endpoint
         && request->virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
-        && request->physical_base == MICROS_TTY_UART_PHYSICAL_BASE
-        && request->irq_source == MICROS_TTY_UART_IRQ_SOURCE
-        && request->mapped_length == MICROS_TTY_UART_MAPPED_LENGTH
+        && request->physical_base == micros_platform_uart_physical_base()
+        && request->irq_source == micros_platform_uart_irq_source()
+        && request->mapped_length == micros_platform_uart_mapped_length()
     );
 }
 

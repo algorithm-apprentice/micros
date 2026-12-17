@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/platform_info.h"
 #include "micros/sv39.h"
 #include "micros/tty.h"
 #include "micros/vm_bootstrap.h"
@@ -121,9 +122,9 @@ static enum micros_bootstrap_error validate_entry_shape(
     ) {
         if (
             entry->stack_page_count != 1
-            || entry->device_base != MICROS_BOOTSTRAP_UART_BASE
-            || entry->device_length != MICROS_BOOTSTRAP_UART_LENGTH
-            || entry->irq_source != MICROS_BOOTSTRAP_UART_IRQ
+            || entry->device_base != micros_platform_uart_physical_base()
+            || entry->device_length != micros_platform_uart_mapped_length()
+            || entry->irq_source != micros_platform_uart_irq_source()
         ) {
             return MICROS_BOOTSTRAP_ERROR_ROLE;
         }

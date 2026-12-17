@@ -1,5 +1,7 @@
 #include "kernel/boot/bootstrap_manifest_internal.h"
 
+#include "micros/platform_info.h"
+
 struct role_profile_ids {
     uint8_t vm_profile_id;
     uint8_t pm_profile_id;
@@ -443,7 +445,7 @@ static bool blk_profile_matches(
                         == (MICROS_KERNEL_OPERATION_BLK_CONTROL
                             | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
                     && blk->irq_mask != 0
-                    && (blk->irq_mask & ~MICROS_IRQ_VIRTIO_MASK) == 0
+                    && (blk->irq_mask & ~micros_platform_virtio_irq_mask()) == 0
                 )
                 : (
                     blk->kernel_operations == MICROS_KERNEL_OPERATION_BLK_CONTROL
@@ -518,7 +520,7 @@ static bool net_profile_matches(
         && net->kernel_operations
             == (MICROS_KERNEL_OPERATION_NET_CONTROL | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
         && net->irq_mask != 0
-        && (net->irq_mask & ~MICROS_IRQ_VIRTIO_MASK) == 0;
+        && (net->irq_mask & ~micros_platform_virtio_irq_mask()) == 0;
 }
 
 static bool stable_service_profiles_match(
@@ -837,7 +839,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
                             != (MICROS_KERNEL_OPERATION_BLK_CONTROL
                                 | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
                         || profiles[index].irq_mask == 0
-                        || (profiles[index].irq_mask & ~MICROS_IRQ_VIRTIO_MASK) != 0
+                        || (profiles[index].irq_mask & ~micros_platform_virtio_irq_mask()) != 0
                     )
                     : (
                         profiles[index].kernel_operations
@@ -855,7 +857,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
                     != (MICROS_KERNEL_OPERATION_NET_CONTROL
                         | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
                 || profiles[index].irq_mask == 0
-                || (profiles[index].irq_mask & ~MICROS_IRQ_VIRTIO_MASK) != 0
+                || (profiles[index].irq_mask & ~micros_platform_virtio_irq_mask()) != 0
             ) {
                 return MICROS_BOOTSTRAP_ERROR_PROFILE;
             }
