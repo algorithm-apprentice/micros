@@ -203,6 +203,18 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     EXPECT_TRUE(st.used_count == MICROS_BLK_CACHE_BLOCK_CAPACITY);
     EXPECT_TRUE(st.dirty_count == MICROS_BLK_CACHE_BLOCK_CAPACITY);
 
+    /* Regression check (ADR-0263 review): Fibonacci hash spreads across all 128 buckets */
+    {
+        size_t hi_occupied = 0;
+
+        for (i = 64; i < MICROS_BLK_CACHE_HASH_CAPACITY; ++i) {
+            if (st.hash_table[i] >= 0) {
+                ++hi_occupied;
+            }
+        }
+        EXPECT_TRUE(hi_occupied >= 16);
+    }
+
     /* Unaligned write spanning blocks 0 and 1 (LBA 6, count 4) + FUA */
     for (i = 0; i < 4 * MICROS_BLK_SECTOR_SIZE; ++i) {
         env.caller_buf[i] = (uint8_t)(0xa5u ^ (i & 0xffu));

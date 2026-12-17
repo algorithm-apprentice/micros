@@ -68,9 +68,10 @@ identified four concrete remaining gaps to complete Milestone 15:
   standalone allocator unit tests continue verifying `ERROR_CAPACITY` on raw
   oversized inputs.
 - Add a pure, portable, host-testable helper
-  `micros_bootstrap_memory_prepare_ranges()` in
-  `kernel/memory/bootstrap_memory.c` (declared in
-  `include/micros/bootstrap_memory.h`) invoked before
+  `micros_frame_allocator_window_ranges()` in
+  `kernel/memory/frame_allocator.c` (declared in
+  `include/micros/frame_allocator.h`) invoked by
+  `kernel/memory/bootstrap_memory.c` before
   `micros_frame_allocator_initialize()`:
   - Clips every FDT `/memory` range to the Sv39 low canonical identity-mappable
     ceiling (`< 256 GiB`, `1ULL << 38`).
@@ -78,7 +79,7 @@ identified four concrete remaining gaps to complete Milestone 15:
     reservations and windows the remaining available physical memory to at most
     `MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES` (`262,144` frames = `1 GiB`
     usable managed RAM), leaving excess RAM cleanly untouched and unmapped.
-  - Records exact `struct micros_bootstrap_memory_summary` (`fdt_ram_bytes`,
+  - Records exact `struct micros_memory_window_summary` (`fdt_ram_bytes`,
     `managed_ram_bytes`, `clamped_ram_bytes`) and exposes those three `uint64_t`
     fields in `struct micros_platform_snapshot` (growing `micros_platform_snapshot`
     from `1504` to `1592` bytes alongside `MICROS_FDT_MAX_CPUS = 16`) and
@@ -102,10 +103,13 @@ identified four concrete remaining gaps to complete Milestone 15:
 ### 3. Demand-Driven Service Capacity Scaling
 
 Scale bounded static capacity tables across `BLK`, `MFS`, `VFS`, and `NET`
-while keeping every IPC snapshot and `/proc/net/*` formatter strictly within
-`4096` bytes (`VFS_VIRTUAL_TEXT_CAP`) and keeping `MICROS_PROCESS_CAPACITY = 64`,
-`MICROS_THREAD_CAPACITY = 128`, `MICROS_HART_CAPACITY = 8`, and
-`MICROS_VFS_DESCRIPTOR_CAPACITY = 32` (`ulimit -n` baseline) unchanged:
+while keeping every binary IPC snapshot strictly within one `4096`-byte page
+(largest snapshot `3520` B), raising `VFS_VIRTUAL_TEXT_CAP` to `12288` B
+(streamed cleanly across multi-chunk `read()` offsets) so even saturated
+IPv6 `/proc/net/{fw,conntrack,nat,bridge}` dumps never truncate rows, and
+keeping `MICROS_PROCESS_CAPACITY = 64`, `MICROS_THREAD_CAPACITY = 128`,
+`MICROS_HART_CAPACITY = 8`, and `MICROS_VFS_DESCRIPTOR_CAPACITY = 32`
+(`ulimit -n` baseline) unchanged:
 
 - **`BLK` (`include/micros/blk.h`)**:
   - `MICROS_BLK_CACHE_BLOCK_CAPACITY`: `16 -> 64` (256 KiB cache),
@@ -152,7 +156,7 @@ while keeping every IPC snapshot and `/proc/net/*` formatter strictly within
 - Add `tools/package_board_image.py` (with host unit tests in
   `tests/host/test_package_board_image.py` and CMake preset
   `package-board-image`) generating a reproducible physical-board bundle:
-  `micros.elf`, verified flat `micros.Image`, optional `micros-root.img`,
+  `micros.elf`, verified flat `micros.Image`, optional `rootfs.img`,
   `extlinux/extlinux.conf`, `uEnv.txt`, `manifest.json`, and `SHA256SUMS`.
 - Document exact OpenSBI + U-Boot + serial-console bring-up and acceptance
   procedures in `docs/development/physical-board-bringup.md`.
@@ -163,11 +167,12 @@ while keeping every IPC snapshot and `/proc/net/*` formatter strictly within
   `qemu-system-riscv64 -machine sifive_u -smp 5 -m 2G` (skipping E51 hart 0,
   bringing all 4 U54 Sv39 harts online, windowing 2 GiB physical DRAM to 1 GiB
   managed RAM, running full `/sbin/smptest`, and asserting `resources=baseline`).
-- **`test-qemu-board-image`**: runs `tools/package_board_image.py` on
-  `riscv64-shell-test`, verifies `RSC\x05` header and `SHA256SUMS`, and boots
-  the flat raw `micros.Image` binary directly through OpenSBI on both
-  `virt -m 2G` and `sifive_u -smp 5 -m 2G` to the live shell (`echo`, `cat`,
-  `ls`, `ps`, `resources=baseline`).
+- **`test-qemu-board-image`**: runs `package-board-image` (`tools/package_board_image.py`)
+  on `riscv64-smp-test` (verifying `llvm-objcopy -O binary` parity, the 64-byte
+  `RSC\x05` `booti` v0.2 header, and `SHA256SUMS` generation), and boots the
+  flat raw `micros.Image` binary directly through OpenSBI on both
+  `virt -smp 4 -m 2G` and `sifive_u -smp 5 -m 2G` through `/sbin/smptest`
+  (`resources=baseline`).
 
 ## Consequences
 

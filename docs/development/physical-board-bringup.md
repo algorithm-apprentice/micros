@@ -120,15 +120,20 @@ booti 0x80200000 - 0x88000000
 
 ## Board-specific notes and current scope boundaries
 
-1. **Identity-mapped non-PIE link address (`0x80200000`)**:
-   `arch/riscv64/kernel.ld` currently links `micros` statically at
-   `0x80200000` (`0x80000000 + 0x200000`). Boards whose DRAM starts at
-   `0x80000000` (QEMU `virt`, QEMU `sifive_u`, SiFive FU540/FU740, PolarFire
-   SoC 32-bit DDR alias) work directly with U-Boot `booti`. Boards whose DRAM
-   starts at a different base (such as StarFive VisionFive 2 JH7110 at
-   `0x40000000`, where `booti` relocates to `0x40200000`) require either
-   re-linking `arch/riscv64/kernel.ld` to `DRAM_BASE + 0x200000` or loading
-   `micros.elf` / jumping to `0x80200000` inside the board's DRAM range.
+1. **Identity-mapped non-PIE link address (`0x80200000`) and Sv39 user window**:
+   `arch/riscv64/kernel.ld` links `micros` statically at `0x80200000`
+   (`0x80000000 + 0x200000`), and the Sv39 address-space contract strictly
+   reserves L2 root slot `1` (`0x40000000..0x7fffffff`,
+   `MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX = 1`, `kernel_root->entries[1] == 0`)
+   exclusively for user virtual space. Boards whose DRAM starts at `0x80000000`
+   (QEMU `virt`, QEMU `sifive_u`, SiFive FU540/FU740, PolarFire SoC 32-bit DDR
+   alias) boot `micros.Image` directly with U-Boot `booti`. Boards whose DRAM
+   starts at `0x40000000` with `>= 2 GiB` DRAM (such as StarFive VisionFive 2
+   JH7110, where `0x80200000` lies inside DRAM) must **not** re-link the kernel
+   into `0x40000000..0x7fffffff`; instead, keep the link address at `0x80200000`
+   and load/jump at `0x80200000` (via U-Boot `bootelf` or `fatload 0x80200000`
+   + `go 0x80200000`). Because bootstrap reserves `0 .. __kernel_end`, the low
+   `0x40000000..0x7fffffff` region stays cleanly unmapped in `kernel_root->entries[1]`.
 2. **Initial bring-up without physical storage drivers**:
    Milestone 15 provides FDT discovery, multi-UART, 255-IRQ PLIC, multi-GiB RAM
    windowing, and VirtIO-MMIO drivers (`virtio-blk`, `virtio-net`, `virtio-rng`,

@@ -4,12 +4,13 @@
 #include "lib/vfs/vfs_protocol.h"
 
 enum {
-    VFS_VIRTUAL_TEXT_CAP = 4096,
+    VFS_VIRTUAL_TEXT_CAP = 12288,
+    VFS_PERF_PENDING_CAP = 4096,
     VFS_VIRTUAL_CHUNK_CAP = 256,
 };
 
 static char vfs_virtual_text_buf[VFS_VIRTUAL_TEXT_CAP];
-static char vfs_perf_pending_buf[VFS_VIRTUAL_TEXT_CAP];
+static char vfs_perf_pending_buf[VFS_PERF_PENDING_CAP];
 static struct micros_vfs_open_file *vfs_perf_pending_owner;
 static size_t vfs_perf_pending_pos;
 static size_t vfs_perf_pending_len;

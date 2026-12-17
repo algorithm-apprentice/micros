@@ -216,18 +216,25 @@ def _validate_fdt_name(fdt_name: str) -> str:
     return fdt_name
 
 
+def _validate_profile(profile: str) -> str:
+    if not profile or any(ord(ch) < 0x20 or ord(ch) > 0x7E for ch in profile):
+        raise BoardImageError(f"profile must be non-empty single-line printable ASCII: {profile!r}")
+    return profile
+
+
 def render_extlinux_conf(profile: str, *, fdt_name: str | None = None) -> str:
     """Render standard U-Boot Distro Boot extlinux/extlinux.conf."""
+    safe_profile = _validate_profile(profile)
     lines = [
         "# micros RISC-V64 U-Boot sysboot configuration (ADR-0263)",
-        f"# Profile: {profile}",
+        f"# Profile: {safe_profile}",
         "# Omit FDT to boot with firmware/U-Boot built-in board DTB ($fdtcontroladdr).",
         "DEFAULT micros",
         "TIMEOUT 30",
         "MENU TITLE micros RISC-V64 Boot Menu",
         "",
         "LABEL micros",
-        f"    MENU LABEL micros RISC-V64 ({profile})",
+        f"    MENU LABEL micros RISC-V64 ({safe_profile})",
         "    LINUX /micros.Image",
     ]
     if fdt_name is not None:
@@ -244,9 +251,10 @@ def render_uenv_txt(
     fdt_name: str | None = None,
 ) -> str:
     """Render deterministic U-Boot uEnv.txt for manual or automated booti bring-up."""
+    safe_profile = _validate_profile(profile)
     lines = [
         "# micros RISC-V64 U-Boot environment snippet (ADR-0263)",
-        f"# Profile: {profile}",
+        f"# Profile: {safe_profile}",
         f"# Kernel link address: 0x{link_addr:08x} (DRAM base 0x80000000 + text_offset 0x{text_offset:x})",
         "kernel_image=micros.Image",
         f"kernel_addr_r=0x{link_addr:08x}",
@@ -304,6 +312,7 @@ def package_board_image(
     output_dir = Path(output_dir)
     if not elf_path.is_file():
         raise BoardImageError(f"kernel ELF does not exist: {elf_path}")
+    profile = _validate_profile(profile)
     if fdt_name is not None:
         fdt_name = _validate_fdt_name(fdt_name)
 
@@ -335,6 +344,10 @@ def package_board_image(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "extlinux").mkdir(parents=True, exist_ok=True)
+    if disk_image is None:
+        stale_rootfs = output_dir / "rootfs.img"
+        if stale_rootfs.exists():
+            stale_rootfs.unlink()
 
     file_records: list[dict[str, object]] = []
     for rel_path in sorted(artifacts):

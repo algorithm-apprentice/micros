@@ -246,6 +246,23 @@ class PackageBoardImageTest(unittest.TestCase):
                     output_dir=Path(tmp) / "out2",
                     fdt_name="../escape.dtb",
                 )
+            with self.assertRaises(pbi.BoardImageError):
+                pbi.package_board_image(
+                    elf_path=ok_elf,
+                    output_dir=Path(tmp) / "out2",
+                    profile="bad\nLABEL inject",
+                )
+
+            # Re-packaging without disk_image removes any stale rootfs.img.
+            disk_path = Path(tmp) / "disk.img"
+            disk_path.write_bytes(b"DISK" * 16)
+            reuse_dir = Path(tmp) / "reuse"
+            pbi.package_board_image(
+                elf_path=ok_elf, output_dir=reuse_dir, disk_image=disk_path
+            )
+            self.assertTrue((reuse_dir / "rootfs.img").is_file())
+            pbi.package_board_image(elf_path=ok_elf, output_dir=reuse_dir)
+            self.assertFalse((reuse_dir / "rootfs.img").exists())
 
 
 if __name__ == "__main__":

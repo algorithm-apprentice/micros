@@ -8987,7 +8987,7 @@ if(MICROS_BUILD_BLK_SERVICE_TEST)
             --kernel
             "$<TARGET_FILE:micros>"
             --disk-bytes
-            262144
+            524288
             --marker
             "MICROS_BOOT ${PROJECT_VERSION}"
             --marker
