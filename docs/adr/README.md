@@ -278,3 +278,4 @@ to make the project appear more consistent than it was.
 | [0260](0260-generic-fdt-platform-discovery-and-multi-board-bringup.md) | Generic FDT platform discovery, multi-UART console handoff, dynamic PLIC context binding, and second-platform (`sifive_u`) bring-up | Accepted |
 | [0261](0261-virtio-rng-virtio-9p-and-proc-platform.md) | FDT-discovered VirtIO-RNG hardware entropy, VirtIO-9p (9P2000.L) host-guest directory sharing, and live `/proc/platform` | Accepted |
 | [0262](0262-multidisk-virtio-blk-partitions-vfat-and-ext2.md) | Multi-disk VirtIO-Blk, MBR/GPT partition discovery, FAT32 (`vfat`), and ext2 storage | Accepted |
+| [0263](0263-physical-board-readiness-capacity-scaling-and-bringup-packaging.md) | Physical RISC-V64 board readiness, multi-GiB RAM windowing, demand-driven capacity scaling, multi-hart `sifive_u` SMP validation, and reproducible OpenSBI bring-up packaging | Accepted |

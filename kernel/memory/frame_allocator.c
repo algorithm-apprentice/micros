@@ -280,6 +280,149 @@ static enum micros_frame_allocator_error subtract_reserved_ranges(
     return MICROS_FRAME_ALLOCATOR_OK;
 }
 
+enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
+    const struct micros_physical_range *memory_ranges,
+    size_t memory_range_count,
+    const struct micros_physical_range *reserved_ranges,
+    size_t reserved_range_count,
+    uint64_t max_physical_end,
+    uint64_t max_managed_frames,
+    struct micros_physical_range *windowed_ranges,
+    size_t *windowed_count,
+    struct micros_memory_window_summary *summary_out
+)
+{
+    struct micros_physical_range
+        norm_mem[MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+    struct micros_physical_range
+        norm_res[MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
+    size_t norm_mem_count = 0;
+    size_t norm_res_count = 0;
+    size_t out_count = 0;
+    size_t kept_spans = 0;
+    uint64_t fdt_ram_bytes = 0;
+    uint64_t total_usable_bytes = 0;
+    uint64_t managed_frames = 0;
+    uint64_t budget;
+    enum micros_frame_allocator_error error;
+
+    if (
+        memory_ranges == NULL
+        || windowed_ranges == NULL
+        || windowed_count == NULL
+        || memory_range_count == 0
+        || (reserved_range_count != 0 && reserved_ranges == NULL)
+        || max_managed_frames == 0
+        || max_managed_frames > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || (max_physical_end != 0 && (max_physical_end & FRAME_MASK) != 0)
+    ) {
+        return MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT;
+    }
+    if (
+        memory_range_count > MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES
+        || reserved_range_count > MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES
+    ) {
+        return MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY;
+    }
+    error = normalize_ranges(
+        memory_ranges, memory_range_count, norm_mem, &norm_mem_count, true
+    );
+    if (error != MICROS_FRAME_ALLOCATOR_OK) {
+        return error;
+    }
+    if (norm_mem_count == 0) {
+        return MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY;
+    }
+    error = normalize_ranges(
+        reserved_ranges, reserved_range_count, norm_res, &norm_res_count, false
+    );
+    if (error != MICROS_FRAME_ALLOCATOR_OK) {
+        return error;
+    }
+
+    budget = max_managed_frames;
+    for (size_t m = 0; m < norm_mem_count; ++m) {
+        uint64_t m_base = norm_mem[m].base;
+        uint64_t m_end = m_base + norm_mem[m].size;
+        uint64_t cursor = m_base;
+        uint64_t cut_end = m_base;
+        bool kept_any = false;
+
+        if (!add_u64(fdt_ram_bytes, norm_mem[m].size, &fdt_ram_bytes)) {
+            fdt_ram_bytes = UINT64_MAX;
+        }
+        for (size_t r = 0; r <= norm_res_count; ++r) {
+            uint64_t span_end = m_end;
+            uint64_t next_cursor = m_end;
+
+            if (r < norm_res_count) {
+                uint64_t r_base = norm_res[r].base;
+                uint64_t r_end = r_base + norm_res[r].size;
+
+                if (r_end <= cursor) {
+                    continue;
+                }
+                if (r_base < m_end) {
+                    span_end = r_base > cursor ? r_base : cursor;
+                    next_cursor = r_end > cursor ? r_end : cursor;
+                } else {
+                    r = norm_res_count;
+                }
+            }
+            if (span_end > cursor) {
+                uint64_t span_bytes = span_end - cursor;
+                uint64_t elig_end = span_end;
+
+                if (!add_u64(total_usable_bytes, span_bytes, &total_usable_bytes)) {
+                    total_usable_bytes = UINT64_MAX;
+                }
+                if (max_physical_end != 0 && elig_end > max_physical_end) {
+                    elig_end = max_physical_end;
+                }
+                if (
+                    budget > 0
+                    && kept_spans < MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+                    && elig_end > cursor
+                ) {
+                    uint64_t avail_frames = (elig_end - cursor) >> FRAME_SHIFT;
+                    uint64_t take = avail_frames <= budget ? avail_frames : budget;
+
+                    if (take > 0) {
+                        cut_end = cursor + (take << FRAME_SHIFT);
+                        kept_any = true;
+                        budget -= take;
+                        managed_frames += take;
+                        ++kept_spans;
+                    }
+                }
+            }
+            cursor = next_cursor;
+            if (cursor >= m_end) {
+                break;
+            }
+        }
+        if (kept_any) {
+            windowed_ranges[out_count].base = m_base;
+            windowed_ranges[out_count].size = cut_end - m_base;
+            ++out_count;
+        }
+    }
+    if (out_count == 0 || managed_frames == 0) {
+        return MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY;
+    }
+    *windowed_count = out_count;
+    if (summary_out != NULL) {
+        uint64_t managed_bytes = managed_frames << FRAME_SHIFT;
+
+        summary_out->fdt_ram_bytes = fdt_ram_bytes;
+        summary_out->managed_ram_bytes = managed_bytes;
+        summary_out->clamped_ram_bytes = total_usable_bytes >= managed_bytes
+            ? (total_usable_bytes - managed_bytes)
+            : 0;
+    }
+    return MICROS_FRAME_ALLOCATOR_OK;
+}
+
 static void commit_initialized_state(
     struct micros_frame_allocator *allocator,
     const struct micros_physical_range *memory_ranges,

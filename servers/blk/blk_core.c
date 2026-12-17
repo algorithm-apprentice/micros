@@ -65,11 +65,16 @@ static void blk_write_u64_le(uint8_t *b, uint64_t v)
     blk_write_u32_le(b + 4, (uint32_t)(v >> 32));
 }
 
+_Static_assert(
+    MICROS_BLK_CACHE_HASH_CAPACITY == 128,
+    "blk_hash_block Fibonacci shift (>> 57) must match MICROS_BLK_CACHE_HASH_CAPACITY"
+);
+
 static uint32_t blk_hash_block(uint64_t block_index)
 {
     uint64_t x = block_index * UINT64_C(11400714819323198485);
 
-    return (uint32_t)(x >> 59) & (MICROS_BLK_CACHE_HASH_CAPACITY - 1);
+    return (uint32_t)(x >> 57) & (MICROS_BLK_CACHE_HASH_CAPACITY - 1);
 }
 
 static uint32_t blk_valid_sectors(

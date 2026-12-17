@@ -57,6 +57,24 @@ enum micros_frame_allocator_error {
     MICROS_FRAME_ALLOCATOR_ERROR_INVARIANT,
 };
 
+struct micros_memory_window_summary {
+    uint64_t fdt_ram_bytes;
+    uint64_t managed_ram_bytes;
+    uint64_t clamped_ram_bytes;
+};
+
+enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
+    const struct micros_physical_range *memory_ranges,
+    size_t memory_range_count,
+    const struct micros_physical_range *reserved_ranges,
+    size_t reserved_range_count,
+    uint64_t max_physical_end,
+    uint64_t max_managed_frames,
+    struct micros_physical_range *windowed_ranges,
+    size_t *windowed_count,
+    struct micros_memory_window_summary *summary_out
+);
+
 enum micros_frame_allocator_error micros_frame_allocator_initialize(
     struct micros_frame_allocator *allocator,
     const struct micros_physical_range *memory_ranges,

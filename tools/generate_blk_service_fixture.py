@@ -15,7 +15,7 @@ from tools import generate_bootstrap_fixture
 
 REPORT_SYMBOL = "micros_blk_service_test_report"
 DS_RESIDENT_PAGE_LIMIT = 64
-BLK_RESIDENT_PAGE_LIMIT = 48
+BLK_RESIDENT_PAGE_LIMIT = 96
 CLIENT_RESIDENT_PAGE_LIMIT = 24
 BOOTSTRAP_TOTAL_USER_PAGE_LIMIT = 4096
 

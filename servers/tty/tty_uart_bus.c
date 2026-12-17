@@ -173,8 +173,12 @@ uint8_t micros_tty_hw_bus_read(void *context, uint8_t offset)
         }
     }
 
-    if (hw->kind == MICROS_UART_KIND_DW_APB) {
-        if (offset == MICROS_TTY_UART_REGISTER_IIR_FCR) {
+    if (
+        hw->kind == MICROS_UART_KIND_DW_APB
+        || (hw->kind == MICROS_UART_KIND_NS16550A
+            && (hw->reg_shift != 0U || hw->reg_io_width == 4U))
+    ) {
+        if (hw->kind == MICROS_UART_KIND_DW_APB && offset == MICROS_TTY_UART_REGISTER_IIR_FCR) {
             uint8_t iir = ns_read(hw, offset);
 
             if ((iir & 0x0fU) == DW_UART_IIR_BUSY_DETECT) {
@@ -245,14 +249,21 @@ void micros_tty_hw_bus_write(void *context, uint8_t offset, uint8_t value)
         }
     }
 
-    if (hw->kind == MICROS_UART_KIND_DW_APB) {
-        /* Preserve firmware baud divisor and avoid Synopsys DW-APB Busy Detect on DLAB writes. */
+    if (
+        hw->kind == MICROS_UART_KIND_DW_APB
+        || (hw->kind == MICROS_UART_KIND_NS16550A
+            && (hw->reg_shift != 0U || hw->reg_io_width == 4U))
+    ) {
+        /* Preserve firmware baud divisor on DW-APB and strided/32-bit SoC NS16550A UARTs. */
         if (offset == MICROS_TTY_UART_REGISTER_LCR) {
             hw->lcr_shadow = value;
             if ((value & NS_LCR_DLAB) != 0U) {
                 return;
             }
-            if ((ns_read(hw, DW_UART_USR_INDEX) & DW_UART_USR_BUSY) != 0U) {
+            if (
+                hw->kind == MICROS_UART_KIND_DW_APB
+                && (ns_read(hw, DW_UART_USR_INDEX) & DW_UART_USR_BUSY) != 0U
+            ) {
                 return;
             }
             ns_write(hw, offset, value);

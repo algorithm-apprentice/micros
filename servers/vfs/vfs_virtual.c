@@ -4,12 +4,13 @@
 #include "lib/vfs/vfs_protocol.h"
 
 enum {
-    VFS_VIRTUAL_TEXT_CAP = 4096,
+    VFS_VIRTUAL_TEXT_CAP = 12288,
+    VFS_PERF_PENDING_CAP = 4096,
     VFS_VIRTUAL_CHUNK_CAP = 256,
 };
 
 static char vfs_virtual_text_buf[VFS_VIRTUAL_TEXT_CAP];
-static char vfs_perf_pending_buf[VFS_VIRTUAL_TEXT_CAP];
+static char vfs_perf_pending_buf[VFS_PERF_PENDING_CAP];
 static struct micros_vfs_open_file *vfs_perf_pending_owner;
 static size_t vfs_perf_pending_pos;
 static size_t vfs_perf_pending_len;
@@ -3640,6 +3641,12 @@ static size_t format_proc_platform(
         pos = append_str(buf, cap, pos, "none");
     }
 
+    pos = append_str(buf, cap, pos, "\nram_fdt_bytes\t: ");
+    pos = append_u64(buf, cap, pos, p->fdt_ram_bytes);
+    pos = append_str(buf, cap, pos, "\nram_managed_bytes\t: ");
+    pos = append_u64(buf, cap, pos, p->managed_ram_bytes);
+    pos = append_str(buf, cap, pos, "\nram_clamped_bytes\t: ");
+    pos = append_u64(buf, cap, pos, p->clamped_ram_bytes);
     pos = append_str(buf, cap, pos, "\nvirtio_slots\t: ");
     pos = append_u64(buf, cap, pos, slot_cnt);
     pos = append_str(buf, cap, pos, "\n");

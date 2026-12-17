@@ -187,8 +187,8 @@ static void run_boot1(void)
     uint64_t r = 0, w = 0, h = 0, m = 0;
     size_t i;
 
-    /* 1. Write 20 full 4 KiB blocks (LBA 8..167) -> triggers 4 real dirty LRU evictions */
-    for (blk = 1; blk <= 20; ++blk) {
+    /* 1. Write capacity+4 full 4 KiB blocks -> triggers 4 real dirty LRU evictions */
+    for (blk = 1; blk <= MICROS_BLK_TEST_EVICT_BLOCKS; ++blk) {
         uint64_t base_lba = (uint64_t)blk * 8u;
         uint32_t s;
 
@@ -211,6 +211,14 @@ static void run_boot1(void)
             micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 1);
             __builtin_trap();
         }
+    }
+    if (
+        !blk_call_stats(&dirty, &r, &w, &h, &m)
+        || dirty != MICROS_BLK_CACHE_BLOCK_CAPACITY
+        || w < 4u
+    ) {
+        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 9);
+        __builtin_trap();
     }
 
     /* 2. Unaligned multi-block write at LBA 14..17 (spans block 1 -> block 2) with FUA */
@@ -238,7 +246,7 @@ static void run_boot1(void)
         __builtin_trap();
     }
 
-    /* 3. Write dirty tail sector at LBA 500, verify dirty==1, then explicit FLUSH */
+    /* 3. Write dirty tail sector, verify dirty==1, then explicit FLUSH */
     for (i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
         io_buf[i] = pattern_byte_tail(i);
     }
@@ -246,7 +254,7 @@ static void run_boot1(void)
         !blk_call_rw(
             MICROS_BLK_MESSAGE_WRITE,
             0,
-            500,
+            MICROS_BLK_TEST_TAIL_LBA,
             1,
             MICROS_GRANT_PERMISSION_READ,
             MICROS_BLK_RESULT_OK
@@ -297,8 +305,8 @@ static void run_boot2(void)
     uint64_t r = 0, w = 0, h_before = 0, h_after = 0, m = 0;
     size_t i;
 
-    /* 1. Verify all 20 blocks (LBA 8..167), including FUA overwrite at LBA 14..17 */
-    for (blk = 1; blk <= 20; ++blk) {
+    /* 1. Verify all evicted+cached blocks, including FUA overwrite at LBA 14..17 */
+    for (blk = 1; blk <= MICROS_BLK_TEST_EVICT_BLOCKS; ++blk) {
         uint64_t base_lba = (uint64_t)blk * 8u;
         uint32_t s;
 
@@ -332,13 +340,13 @@ static void run_boot2(void)
         }
     }
 
-    /* 2. Verify flushed tail sector at LBA 500 */
+    /* 2. Verify flushed tail sector */
     ds_test_clear(io_buf, MICROS_BLK_SECTOR_SIZE);
     if (
         !blk_call_rw(
             MICROS_BLK_MESSAGE_READ,
             0,
-            500,
+            MICROS_BLK_TEST_TAIL_LBA,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
             MICROS_BLK_RESULT_OK
@@ -354,7 +362,7 @@ static void run_boot2(void)
         }
     }
 
-    /* 3. Verify cache hit on immediate re-read of LBA 500 */
+    /* 3. Verify cache hit on immediate re-read of tail sector */
     if (!blk_call_stats(&dirty, &r, &w, &h_before, &m)) {
         micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 5);
         __builtin_trap();
@@ -363,7 +371,7 @@ static void run_boot2(void)
         !blk_call_rw(
             MICROS_BLK_MESSAGE_READ,
             0,
-            500,
+            MICROS_BLK_TEST_TAIL_LBA,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
             MICROS_BLK_RESULT_OK

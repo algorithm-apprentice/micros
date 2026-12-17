@@ -131,13 +131,16 @@ struct micros_platform_snapshot {
 
     uint32_t virtio_slot_count;
     uint32_t blk_device_count;
+    uint64_t fdt_ram_bytes;
+    uint64_t managed_ram_bytes;
+    uint64_t clamped_ram_bytes;
     struct micros_platform_virtio_slot_snapshot
         virtio_slots[MICROS_FDT_MAX_VIRTIO_SLOTS];
 };
 
 _Static_assert(
-    sizeof(struct micros_platform_snapshot) == 1504U,
-    "micros_platform_snapshot ABI must remain 1504 bytes"
+    sizeof(struct micros_platform_snapshot) == 1592U,
+    "micros_platform_snapshot ABI must remain 1592 bytes"
 );
 
 #endif

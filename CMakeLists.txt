@@ -6256,7 +6256,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                416
+                512
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -6493,7 +6493,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_blk_service>"
                 --resident-page-limit
-                48
+                96
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -6524,7 +6524,7 @@ if(
             TARGET micros_mfs_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 128 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 192 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
@@ -6545,7 +6545,7 @@ if(
             TARGET micros_net_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 112 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 160 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
@@ -8987,7 +8987,7 @@ if(MICROS_BUILD_BLK_SERVICE_TEST)
             --kernel
             "$<TARGET_FILE:micros>"
             --disk-bytes
-            262144
+            524288
             --marker
             "MICROS_BOOT ${PROJECT_VERSION}"
             --marker
@@ -9247,6 +9247,34 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
         USES_TERMINAL
     )
 endif()
+
+get_filename_component(_micros_board_profile "${CMAKE_BINARY_DIR}" NAME)
+set(_micros_package_board_args
+    --elf "$<TARGET_FILE:micros>"
+    --output-dir "${CMAKE_BINARY_DIR}/board-image"
+    --profile "${_micros_board_profile}"
+)
+set(_micros_package_board_depends
+    micros
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
+)
+if(_MICROS_LLVM_OBJCOPY)
+    list(APPEND _micros_package_board_args --objcopy "${_MICROS_LLVM_OBJCOPY}")
+endif()
+if(DEFINED MICROS_MFS_ROOT_SEED_IMAGE AND MICROS_BUILD_MFS_ROOT)
+    list(APPEND _micros_package_board_args --disk-image "${MICROS_MFS_ROOT_SEED_IMAGE}")
+    list(APPEND _micros_package_board_depends "${MICROS_MFS_ROOT_SEED_IMAGE}")
+endif()
+add_custom_target(
+    package-board-image
+    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/package_board_image.py"
+        ${_micros_package_board_args}
+    DEPENDS ${_micros_package_board_depends}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    USES_TERMINAL
+    VERBATIM
+)
 
 if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
     add_custom_target(
@@ -9844,6 +9872,104 @@ elseif(MICROS_BUILD_SMP_TEST)
             --require-objects-ready
             --timeout 90
         DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(
+        test-qemu-smp-sifive-u
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --machine "sifive_u"
+            --smp 5
+            --memory "2G"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/smptest]=]
+            --exact-transcript-line "MICROS_SMP_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 120
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_custom_target(
+        test-qemu-board-image
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --smp 4
+            --memory "2G"
+            --kernel "${CMAKE_BINARY_DIR}/board-image/micros.Image"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 120
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --machine "sifive_u"
+            --smp 5
+            --memory "2G"
+            --kernel "${CMAKE_BINARY_DIR}/board-image/micros.Image"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 120
+        DEPENDS package-board-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
         VERBATIM

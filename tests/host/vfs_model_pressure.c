@@ -56,7 +56,7 @@ static bool pressure_open(struct micros_vfs_state *state, struct vfs_test_fixtur
 }
 
 enum {
-    VNODE_PRESSURE_PROCS = 10,
+    VNODE_PRESSURE_PROCS = ((MICROS_VFS_VNODE_CAPACITY - 1U) / 28U) + 2U,
     VNODE_PRESSURE_FILES = MICROS_VFS_VNODE_CAPACITY - 1,
 };
 

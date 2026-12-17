@@ -216,6 +216,17 @@ void boot_initialize_memory(struct boot_context *boot)
     if (boot->frame_allocator == NULL) {
         MICROS_PANIC(boot->hart_id, "frame-allocator-state");
     }
+    {
+        const struct micros_memory_window_summary *summary =
+            micros_bootstrap_memory_summary();
+        if (summary != NULL) {
+            micros_platform_info_set_memory_summary(
+                summary->fdt_ram_bytes,
+                summary->managed_ram_bytes,
+                summary->clamped_ram_bytes
+            );
+        }
+    }
     uart_write("MICROS_FRAME_ALLOCATOR_READY managed=");
     uart_write_hex64(boot->frame_allocator->managed_frame_count);
     uart_write(" free=");

@@ -330,8 +330,8 @@ static bool test_multi_source_routing(void)
 static bool test_multi_word_and_custom_tty_source(void)
 {
     struct {
-        uint32_t priorities[128];
-        uint32_t enable[4];
+        uint32_t priorities[MICROS_PLIC_MAX_SOURCES + 1];
+        uint32_t enable[MICROS_PLIC_ENABLE_WORDS];
         uint32_t threshold;
         uint32_t claim_complete;
         struct micros_plic_controller controller;
@@ -410,6 +410,51 @@ static bool test_multi_word_and_custom_tty_source(void)
         && bank.enable[2] == 0U
         && bank.priorities[32] == 0U
         && bank.priorities[65] == 0U
+    );
+
+    /* Case 3 (ADR-0263): Full 255-source PLIC across all 8 enable words
+     * (PolarFire-style TTY IRQ 186 in word 5 + max dynamic source 255 in word 7). */
+    memset(&bank, 0xa5, sizeof(bank));
+    memset(&bank.controller, 0, sizeof(bank.controller));
+    regs = (struct micros_plic_registers){
+        .priority = &bank.priorities[186],
+        .priority_base = bank.priorities,
+        .enable = bank.enable,
+        .threshold = &bank.threshold,
+        .claim_complete = &bank.claim_complete,
+        .tty_source = 186U,
+        .source_count = 256U,
+    };
+    EXPECT_TRUE(
+        micros_plic_controller_initialize(&bank.controller, &regs)
+        == MICROS_PLIC_ERROR_ARGUMENT
+    );
+    regs.source_count = MICROS_PLIC_MAX_SOURCES;
+    EXPECT_TRUE(
+        micros_plic_controller_initialize(&bank.controller, &regs) == MICROS_PLIC_OK
+        && micros_plic_controller_prepare_tty(&bank.controller) == MICROS_PLIC_OK
+        && micros_plic_controller_enable_tty(&bank.controller) == MICROS_PLIC_OK
+        && bank.enable[5] == (UINT32_C(1) << (186U - 160U))
+        && bank.enable[7] == 0U
+        && micros_plic_controller_configure_source(&bank.controller, 186U, true)
+            == MICROS_PLIC_ERROR_STATE
+        && micros_plic_controller_configure_source(&bank.controller, 255U, true)
+            == MICROS_PLIC_OK
+        && micros_plic_controller_configure_source(&bank.controller, 256U, true)
+            == MICROS_PLIC_ERROR_ARGUMENT
+        && bank.enable[7] == (UINT32_C(1) << 31)
+        && micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_OK
+    );
+    bank.claim_complete = 255U;
+    EXPECT_TRUE(
+        micros_plic_controller_claim(&bank.controller, &claimed) == MICROS_PLIC_OK
+        && claimed == 255U
+        && micros_plic_controller_complete(&bank.controller, 255U) == MICROS_PLIC_OK
+        && micros_plic_controller_panic_disable(&bank.controller) == MICROS_PLIC_OK
+        && bank.enable[5] == 0U
+        && bank.enable[7] == 0U
+        && bank.priorities[186] == 0U
+        && bank.priorities[255] == 0U
     );
     return true;
 }

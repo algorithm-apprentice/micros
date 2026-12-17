@@ -149,6 +149,17 @@ void micros_platform_info_reset_defaults(void)
     copy_bytes(&active_platform, &defaults, sizeof(active_platform));
 }
 
+void micros_platform_info_set_memory_summary(
+    uint64_t fdt_ram_bytes,
+    uint64_t managed_ram_bytes,
+    uint64_t clamped_ram_bytes
+)
+{
+    active_platform.fdt_ram_bytes = fdt_ram_bytes;
+    active_platform.managed_ram_bytes = managed_ram_bytes;
+    active_platform.clamped_ram_bytes = clamped_ram_bytes;
+}
+
 static bool sv39_identity_range_valid(uint64_t base, uint64_t size)
 {
     const uint64_t sv39_low_limit = UINT64_C(1) << 38;

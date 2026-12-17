@@ -29,6 +29,10 @@ bool frame_allocator_test_accepts_capacity_boundaries(
     struct frame_allocator_test_context *context
 );
 
+bool frame_allocator_test_windows_multigib_and_high_memory(
+    struct frame_allocator_test_context *context
+);
+
 bool frame_allocator_test_matches_seeded_reference_model(
     struct frame_allocator_test_context *context
 );
