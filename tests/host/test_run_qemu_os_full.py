@@ -78,6 +78,18 @@ class RunQemuOsFullShardingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             os_full.build_boot_commands(1, "unknown")
 
+    def test_every_suite_unmounts_run_before_exit_and_core_seeds_abi_check_elfs(self):
+        for suite in os_full.SUITE_NAMES:
+            for boot_number in (1, 2):
+                cmds = [cmd for cmd, _ in os_full.build_boot_commands(boot_number, suite)]
+                self.assertTrue(
+                    any("umount /run" in cmd for cmd in cmds[:-2]),
+                    f"suite={suite} boot={boot_number} must unmount /run before baseline check",
+                )
+        core_b1 = "\n".join(cmd for cmd, _ in os_full.build_boot_commands(1, "core"))
+        self.assertIn("-o /persist/hello", core_b1)
+        self.assertIn("-o /persist/libfplug.so", core_b1)
+
 
 if __name__ == "__main__":
     unittest.main()

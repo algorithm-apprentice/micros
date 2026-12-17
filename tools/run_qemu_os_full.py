@@ -36,9 +36,18 @@ _PREAMBLE_ALICE = (
 )
 _PREAMBLE_PERSIST_FILES = (
     (
-        'printf "ALPHA PERSISTED\\n" > /persist/out.txt && echo "/* C17_SELFHOST */" > /persist/hello.c && echo PRE_F_OK',
+        'printf "ALPHA PERSISTED\\n" > /persist/out.txt && printf "/* C17_SELFHOST */\\nint main(void){return 0;}\\n" > /persist/hello.c && echo PRE_F_OK',
         ("PRE_F_OK",),
     ),
+)
+_PREAMBLE_CORE_ELFS = (
+    (
+        'c17 /persist/hello.c -o /persist/hello && echo "int f(void){return 0;}" > /tmp/fp.c && c17 -shared -fPIC /tmp/fp.c -o /persist/libfplug.so && rm /tmp/fp.c && echo PRE_ELF_OK',
+        ("PRE_ELF_OK",),
+    ),
+)
+_EPILOGUE_UMOUNT_RUN = (
+    ("umount /run && echo RUN_UM_OK", ("RUN_UM_OK",)),
 )
 _BOOT2_ETC_CORE_STEP = (
     "find /etc -type f | sort",
@@ -2644,6 +2653,7 @@ def build_boot_commands(boot_number, suite="all"):
                 if boot_number == 1:
                     if suite == "core":
                         selected.extend(_PREAMBLE_PERSIST_FILES)
+                        selected.extend(_PREAMBLE_CORE_ELFS)
                     elif suite == "net":
                         selected.extend(_PREAMBLE_ALICE)
                         selected.extend(_PREAMBLE_PERSIST_FILES)
@@ -2652,6 +2662,8 @@ def build_boot_commands(boot_number, suite="all"):
             else:
                 if boot_number == 2 and suite == "net":
                     selected.append(_BOOT2_ETC_NET_STEP)
+                if suite in ("net", "toolchain"):
+                    selected.extend(_EPILOGUE_UMOUNT_RUN)
                 selected.extend(all_steps[start:end])
         elif domain == suite:
             if boot_number == 2 and suite == "core" and start == 51 and end == 52:

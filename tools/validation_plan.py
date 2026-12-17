@@ -3341,11 +3341,11 @@ def documented_image_workflows(root):
 
 
 def custom_target_block(cmake, target):
-    marker = f"add_custom_target(\n        {target}\n"
-    start = cmake.find(marker)
-    if start < 0:
+    match = re.search(rf"add_custom_target\(\s+{re.escape(target)}(?=\s|\))", cmake)
+    if match is None:
         return ""
-    next_target = cmake.find("add_custom_target(", start + len(marker))
+    start = match.start()
+    next_target = cmake.find("add_custom_target(", match.end())
     return cmake[start:] if next_target < 0 else cmake[start:next_target]
 
 
@@ -3385,11 +3385,9 @@ def validate_inventory(root):
     if set(IMAGE_INPUTS) != image_inventory:
         raise ValueError("image ownership map is out of sync")
 
-    with open(
-        os.path.join(root, "CMakeLists.txt"),
-        encoding="utf-8",
-    ) as source:
-        cmake = source.read()
+    from tools.cmake_sources import read_all_cmake_sources
+
+    cmake = read_all_cmake_sources(Path(root))
     fast_block = custom_target_block(cmake, "test-unit-fast")
     full_block = custom_target_block(cmake, "test-unit")
     for workflow_name, (ctest_name, executable) in SLOW_MODEL_CTESTS.items():

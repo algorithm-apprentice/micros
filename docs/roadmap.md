@@ -46,9 +46,9 @@ boundaries and owning verification gates.
 | Milestone 16 (Engineering foundation & parallel CI sharding) | Complete | Codified First-Principles & Evidence Discipline (`AGENTS.md`), modularized `12,037`-line `CMakeLists.txt` into `608`-line root + 6 `cmake/*.cmake` modules with `tools/cmake_sources.py`, decomposed `vfs_virtual.c` (`6,344` LOC -> 4 modules) and `vfs_namespace.c` (`5,500` LOC -> 3 modules), decoupled `MICROS_BUILD_FULL_OS` from global PID `888` while keeping strict zero-leak baseline checks, and sharded `test-qemu-os-full` into 3 parallel CI domains (`core`, `net`, `toolchain`) with `<= 254`-byte TTY line-budget regression tests | `check_docs.py`, `check_posix_conformance.py`, `test_run_qemu_os_full`, `test-qemu-os-full-{core,net,toolchain}` | [Milestone 16](#milestone-16-engineering-foundation-buildvfs-modularity-and-parallel-ci-sharding) |
 
 Milestone checklists below are acceptance requirements, not claims that a
-milestone is complete because code or a design exists. Milestones 0 through 15
-(v1.0) have passed their acceptance gates and remain retained regression
-baselines; Milestones 16 through 21 define the planned v2.0 architecture
+milestone is complete because code or a design exists. Milestones 0 through 16
+have passed their acceptance gates and remain retained regression baselines;
+Milestones 17 through 21 define the remaining planned v2.0 architecture
 sequence. Exact historical commands, trees and reviews remain in Git history
 and the original PRs.
 
