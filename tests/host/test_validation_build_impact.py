@@ -188,7 +188,9 @@ class ValidationBuildImpactTests(unittest.TestCase):
         self.assertIsNone(validation_build_impact.classify(self.original, self.original))
 
     def test_diagnostic_recipe_extension_keeps_full_matrix_selection(self):
-        source = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+        from tools.cmake_sources import read_all_cmake_sources
+
+        source = read_all_cmake_sources(ROOT)
         edited = timeout_edit(source, "test-qemu-panic", 12)
         self.assertIsNone(validation_build_impact.classify(source, edited))
 

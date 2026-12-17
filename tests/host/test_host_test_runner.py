@@ -31,7 +31,9 @@ def example_case(identity, action=lambda: None):
 
 class NativeTierSelectionTest(unittest.TestCase):
     def test_native_tiers_do_not_dispatch_identical_python_discovery(self):
-        source = (ROOT / "CMakeLists.txt").read_text()
+        from tools.cmake_sources import read_all_cmake_sources
+
+        source = read_all_cmake_sources(ROOT)
         selections = []
         for name in ("test-unit-fast", "test-unit"):
             match = re.search(

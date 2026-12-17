@@ -8,6 +8,11 @@ import re
 import sys
 from pathlib import Path
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools.cmake_sources import read_all_cmake_sources
+
 
 MATRIX_RELATIVE_PATH = Path("docs/conformance/posix-2024-capability-matrix.json")
 MARKDOWN_RELATIVE_PATH = Path("docs/conformance/posix-2024-capability-matrix.md")
@@ -68,10 +73,10 @@ def parse_som_rows(root: Path) -> dict[str, str]:
 
 
 def parse_ctests(root: Path) -> set[str]:
-    cmake = root / "CMakeLists.txt"
-    if not cmake.is_file():
+    source = read_all_cmake_sources(root)
+    if not source:
         return set()
-    return set(CTEST_RE.findall(cmake.read_text(encoding="utf-8")))
+    return set(CTEST_RE.findall(source))
 
 
 def parse_workflows(root: Path) -> set[str]:

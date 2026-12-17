@@ -135,12 +135,14 @@ def command_tools(content, root, allowed):
 
 
 def native_outputs(root, directory, inventory, *, preparation=None):
-    source = (Path(root) / "CMakeLists.txt").read_text(encoding="utf-8")
+    from tools.cmake_sources import read_all_cmake_sources
+
+    source = read_all_cmake_sources(Path(root))
     declared = re.findall(
         r"add_test\(\s*NAME\s+([A-Za-z0-9_-]+)\s+COMMAND\s+([A-Za-z0-9_]+)", source,
     )
     work_cmake = Path(root) / "tests/work/WorkCounts.cmake"
-    if work_cmake.is_file():
+    if work_cmake.is_file() and "WorkCounts.cmake" not in (Path(root) / "CMakeLists.txt").read_text(encoding="utf-8") and not any(name == "work-counts" for name, _ in declared):
         declared.extend(re.findall(
             r"add_test\(\s*NAME\s+([A-Za-z0-9_-]+)\s+COMMAND\s+([A-Za-z0-9_]+)",
             work_cmake.read_text(encoding="utf-8"),

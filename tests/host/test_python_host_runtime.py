@@ -249,7 +249,9 @@ class PythonHostRuntimeTests(unittest.TestCase):
             )
 
     def test_cmake_and_child_sites_use_the_exact_prefix(self):
-        cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+        from tools.cmake_sources import read_all_cmake_sources
+
+        cmake = read_all_cmake_sources(ROOT)
         markers = (
             "DEFINED CACHE{MICROS_PYTHON}",
             "ENV{MICROS_PYTHON}",
