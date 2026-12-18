@@ -2,9 +2,10 @@
 
 This guide documents how to build, package, verify, and boot `micros` on
 OpenSBI + Sv39 RISC-V64 boards and multi-board QEMU targets under
-[ADR-0260](../adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md)
+[ADR-0260](../adr/0260-generic-fdt-platform-discovery-and-multi-board-bringup.md),
+[ADR-0263](../adr/0263-physical-board-readiness-capacity-scaling-and-bringup-packaging.md),
 and
-[ADR-0263](../adr/0263-physical-board-readiness-capacity-scaling-and-bringup-packaging.md).
+[ADR-0264](../adr/0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md).
 
 ## Platform prerequisites
 
@@ -31,11 +32,12 @@ passed by OpenSBI in `a1` (with boot hart ID in `a0`) and requires:
     handling and firmware baud preservation), or
   - `sifive,uart0` / `sifive,fu540-c000-uart`.
 - **Physical memory**: `/memory` banks of any size (including `2 GiB`, `4 GiB`,
-  `8 GiB`, or multi-bank layouts with high banks above `256 GiB`). The kernel
-  clips ranges to the `256 GiB` Sv39 low canonical ceiling and windows managed
-  frames to `MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES` (`262,144` frames =
-  `1 GiB`), reporting `ram_fdt_bytes`, `ram_managed_bytes`, and
-  `ram_clamped_bytes` in `/proc/platform`.
+  `8 GiB`, or multi-bank layouts with high banks above `4 GiB`). The kernel
+  clips ranges to the `192 GiB` Sv39 direct physmap ceiling
+  (`MICROS_KERNEL_PHYSMAP_SIZE`) and windows managed frames to
+  `MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES` (`262,144` frames = `1 GiB`),
+  reporting `ram_fdt_bytes`, `ram_managed_bytes`, and `ram_clamped_bytes` in
+  `/proc/platform`.
 
 ## Packaging a reproducible board bundle
 
@@ -76,7 +78,8 @@ DTB filename:
 ## RISC-V Linux `booti` v0.2 header contract
 
 `arch/riscv64/boot.S` places the standard 64-byte RISC-V Linux `Image` header
-at `_start` (`0x80200000`):
+at position-independent `_start` (default ELF LMA `0x80200000`, relocated into
+the higher-half Sv39 VMA `0xffffffff80000000` before entering C code):
 
 - `0x00` `code0`: uncompressed `jal x0, _start_entry` (`0x0400006f`, jumping
   `+64` bytes with `a0`/`a1` untouched)
@@ -102,15 +105,17 @@ or the selected `FDT` file).
 
 ### Option 2: Manual U-Boot `booti` over SD or TFTP
 
-On boards whose DRAM starts at `0x80000000` (such as SiFive HiFive
-Unleashed/Unmatched and Microchip PolarFire SoC Icicle Kit):
+`micros.Image` is position-independent and boots directly at any 2 MiB-aligned
+`DRAM_BASE + 0x200000` (for example `0x80200000` on QEMU `virt`, SiFive HiFive
+Unleashed/Unmatched, and Microchip PolarFire SoC Icicle Kit; `0x40200000` on
+StarFive VisionFive 2 JH7110; or `> 4 GiB` such as `0x100200000`):
 
 ```text
-fatload mmc 0:1 0x80200000 micros.Image
-booti 0x80200000 - ${fdtcontroladdr}
+fatload mmc 0:1 ${kernel_addr_r} micros.Image
+booti ${kernel_addr_r} - ${fdtcontroladdr}
 ```
 
-Or with an external DTB loaded at `0x88000000`:
+Or with explicit `0x80200000` addresses and an external DTB over TFTP:
 
 ```text
 tftpboot 0x80200000 micros.Image
@@ -120,20 +125,21 @@ booti 0x80200000 - 0x88000000
 
 ## Board-specific notes and current scope boundaries
 
-1. **Identity-mapped non-PIE link address (`0x80200000`) and Sv39 user window**:
-   `arch/riscv64/kernel.ld` links `micros` statically at `0x80200000`
-   (`0x80000000 + 0x200000`), and the Sv39 address-space contract strictly
-   reserves L2 root slot `1` (`0x40000000..0x7fffffff`,
-   `MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX = 1`, `kernel_root->entries[1] == 0`)
-   exclusively for user virtual space. Boards whose DRAM starts at `0x80000000`
-   (QEMU `virt`, QEMU `sifive_u`, SiFive FU540/FU740, PolarFire SoC 32-bit DDR
-   alias) boot `micros.Image` directly with U-Boot `booti`. Boards whose DRAM
-   starts at `0x40000000` with `>= 2 GiB` DRAM (such as StarFive VisionFive 2
-   JH7110, where `0x80200000` lies inside DRAM) must **not** re-link the kernel
-   into `0x40000000..0x7fffffff`; instead, keep the link address at `0x80200000`
-   and load/jump at `0x80200000` (via U-Boot `bootelf` or `fatload 0x80200000`
-   + `go 0x80200000`). Because bootstrap reserves `0 .. __kernel_end`, the low
-   `0x40000000..0x7fffffff` region stays cleanly unmapped in `kernel_root->entries[1]`.
+1. **Higher-half relocatable Sv39 kernel (`0xffffffff80000000`) and `256 GiB` user window**:
+   Under [ADR-0264](../adr/0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md),
+   `arch/riscv64/kernel.ld` links the kernel VMA at `0xffffffff80000000` (with
+   default ELF LMA `0x80200000`), and position-independent `arch/riscv64/boot.S`
+   discovers its runtime physical base via `auipc`, builds an early Sv39 boot
+   page table (plus a secondary-hart trampoline for OpenSBI HSM), and switches
+   to the higher half before entering C. The permanent kernel Sv39 root leaves
+   the entire lower canonical half (`kernel_root->entries[0..255] == 0`,
+   `256 GiB`) exclusively for user virtual space and maps physical RAM through a
+   `192 GiB` linear direct physmap at `0xffffffc000000000` (excluding the kernel
+   physical image to prevent W^X aliases). Unmodified `micros.Image` therefore
+   boots directly via U-Boot `booti` at any 2 MiB-aligned physical address below
+   `192 GiB`, including `0x40200000` (VisionFive 2 JH7110), `0x80200000`
+   (`virt`/`sifive_u`/PolarFire), `0x90200000`, and `0x100200000` (`> 4 GiB`,
+   all verified by `test-qemu-board-image`).
 2. **Initial bring-up without physical storage drivers**:
    Milestone 15 provides FDT discovery, multi-UART, 255-IRQ PLIC, multi-GiB RAM
    windowing, and VirtIO-MMIO drivers (`virtio-blk`, `virtio-net`, `virtio-rng`,
@@ -159,6 +165,7 @@ On a `115200 8N1` serial console, a healthy multi-hart `2 GiB` boot prints:
 MICROS_BOOT 0.1.0
 MICROS_FDT_READY ...
 MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000 ...
+MICROS_KERNEL_MAP vbase=0xffffffff80000000 pbase=0x0000000080200000 physmap=0xffffffc000000000
 MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004
 MICROS_INIT_TEST_READY pid=1
 micros shell 0.1.0
@@ -166,10 +173,12 @@ micros$
 ```
 
 If boot halts early:
-- No output at all: confirm OpenSBI hands off to `0x80200000` in S-mode and
-  that `chosen/stdout-path` points to a supported UART compatible string.
+- No output at all: confirm OpenSBI hands off to the 2 MiB-aligned `booti` load
+  address in S-mode and that `chosen/stdout-path` points to a supported UART
+  compatible string.
 - `MICROS_PANIC reason=fdt-platform`: check that the DTB has a valid
   `sifive,plic-1.0.0` node with `interrupts-extended` entries for the boot hart
   S-mode context and `riscv,ndev >= uart_irq`.
 - `MICROS_PANIC reason=frame-allocator-init`: verify `/memory` declares at
-  least one usable range below `256 GiB` (`0x40_0000_0000`).
+  least one usable range below the `192 GiB` direct physmap ceiling
+  (`0x30_0000_0000`).
