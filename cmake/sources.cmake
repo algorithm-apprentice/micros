@@ -61,7 +61,6 @@ set(
 set(
     MICROS_GRANT_COPY_TARGET_SOURCES
     kernel/grant/grant_copy.c
-    kernel/grant/grant_copy_range.c
 )
 
 set(

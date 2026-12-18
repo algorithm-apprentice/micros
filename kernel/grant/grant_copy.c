@@ -6,9 +6,11 @@
 #include <stdint.h>
 
 #include "arch/riscv64/interrupt.h"
+#include "kernel/memory/user_address_space_internal.h"
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
-#include "kernel/memory/user_address_space_internal.h"
+#include "lib/runtime/memory.h"
+#include "micros/device_control.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -17,6 +19,97 @@ _Static_assert(
     MICROS_GRANT_COPY_MAX == MICROS_SV39_PAGE_SIZE,
     "grant copy maximum must remain one page"
 );
+
+static enum micros_grant_error grant_copy_map_address_error(
+    enum micros_user_address_space_error error
+)
+{
+    switch (error) {
+    case MICROS_USER_ADDRESS_SPACE_OK:
+        return MICROS_GRANT_OK;
+    case MICROS_USER_ADDRESS_SPACE_ERROR_RANGE:
+    case MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED:
+    case MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION:
+        return MICROS_GRANT_ERROR_FAULT;
+    case MICROS_USER_ADDRESS_SPACE_ERROR_PHASE:
+        return MICROS_GRANT_ERROR_PHASE;
+    default:
+        return MICROS_GRANT_ERROR_INVARIANT;
+    }
+}
+
+enum micros_grant_error grant_copy_plan_range(
+    struct micros_process_handle process,
+    uintptr_t address,
+    size_t length,
+    uint32_t required_permission,
+    const struct micros_tty_device_authority *device_authority,
+    struct micros_grant_copy_range_plan *plan
+)
+{
+    struct micros_grant_copy_range_plan candidate;
+    uintptr_t current = address;
+    size_t remaining = length;
+    bool device_fault = false;
+
+    (void)micros_runtime_memset(&candidate, 0, sizeof(candidate));
+    while (remaining != 0U) {
+        uint64_t physical_address;
+        uint32_t permissions;
+        size_t contiguous;
+        size_t chunk_length;
+        enum micros_user_address_space_error address_error;
+
+        if ((uint64_t)current >= MICROS_DEVICE_MMIO_VA_BASE
+            && (uint64_t)current < MICROS_DEVICE_MMIO_VA_END) {
+            return MICROS_GRANT_ERROR_FAULT;
+        }
+        if (device_authority != NULL
+            && micros_tty_device_range_intersects(device_authority, process, current, 1U)) {
+            address_error = micros_user_address_space_validate_tty_uart_mapping(
+                process, device_authority->root_physical_address
+            );
+            if (address_error == MICROS_USER_ADDRESS_SPACE_ERROR_PHASE) {
+                return MICROS_GRANT_ERROR_PHASE;
+            }
+            if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
+                return MICROS_GRANT_ERROR_INVARIANT;
+            }
+            chunk_length = ((uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE + MICROS_TTY_UART_MAPPED_LENGTH)
+                - current;
+            if (chunk_length > remaining) {
+                chunk_length = remaining;
+            }
+            current += chunk_length;
+            remaining -= chunk_length;
+            device_fault = true;
+            continue;
+        }
+        if (candidate.chunk_count >= 2U) {
+            return MICROS_GRANT_ERROR_INVARIANT;
+        }
+        address_error = micros_user_address_space_translate(
+            process, current, &physical_address, &permissions, &contiguous
+        );
+        if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return grant_copy_map_address_error(address_error);
+        }
+        if ((permissions & required_permission) == 0U) {
+            return MICROS_GRANT_ERROR_FAULT;
+        }
+        chunk_length = contiguous < remaining ? contiguous : remaining;
+        candidate.chunks[candidate.chunk_count].physical_address = physical_address;
+        candidate.chunks[candidate.chunk_count].length = chunk_length;
+        ++candidate.chunk_count;
+        current += chunk_length;
+        remaining -= chunk_length;
+    }
+    if (device_fault) {
+        return MICROS_GRANT_ERROR_FAULT;
+    }
+    (void)micros_runtime_memcpy(plan, &candidate, sizeof(*plan));
+    return MICROS_GRANT_OK;
+}
 
 struct grant_copy_execution {
     const struct micros_frame_ownership *ledger;
@@ -121,9 +214,10 @@ static enum micros_grant_error grant_copy_execute(
 )
 {
     struct grant_copy_execution work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
-    work.local_plan = (struct micros_grant_copy_range_plan){0};
     uintptr_t saved_status;
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
+    (void)micros_runtime_memset(&work.local_plan, 0, sizeof(work.local_plan));
 
     if (
         grant_registry == NULL
@@ -303,8 +397,9 @@ enum micros_grant_error micros_grant_validate_range(
 )
 {
     struct grant_copy_validation work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
     uintptr_t saved_status;
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
 
     if (
         grant_registry == NULL
@@ -466,8 +561,9 @@ bool micros_grant_copy_try_bkl_free(
 )
 {
     struct grant_copy_execution work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
-    work.local_plan = (struct micros_grant_copy_range_plan){0};
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
+    (void)micros_runtime_memset(&work.local_plan, 0, sizeof(work.local_plan));
 
     if (
         error_out == NULL
@@ -600,7 +696,8 @@ bool micros_grant_validate_range_try_bkl_free(
 )
 {
     struct grant_copy_validation work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
 
     if (
         error_out == NULL

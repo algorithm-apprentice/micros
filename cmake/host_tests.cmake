@@ -48,10 +48,8 @@ add_executable(
     ${MICROS_SCHEDULER_CORE_SOURCES}
     ${MICROS_ENDPOINT_CORE_SOURCES}
     kernel/grant/grant.c
-    kernel/grant/grant_abi.c
     kernel/grant/grant_copy_core.c
     lib/runtime/memory.c
-    kernel/grant/grant_syscall_core.c
     kernel/memory/sv39.c
     ${MICROS_USER_ADDRESS_SPACE_CORE_SOURCES}
     kernel/ipc/ipc_abi.c
@@ -2262,7 +2260,6 @@ add_executable(
     ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
     ${MICROS_ENDPOINT_CORE_SOURCES}
     ${MICROS_SCHEDULER_CORE_SOURCES}
-    kernel/grant/grant_abi.c
     kernel/grant/grant.c
     kernel/grant/grant_ext.c
     tests/host/grant_ext_test.c
