@@ -127,8 +127,13 @@ enum micros_mfs_result mfs_mount(struct mfs_request *request)
     const struct micros_mfs_backend *backend = request->backend;
     enum micros_mfs_result result;
     bool dirty;
+    uint32_t mount_flags = mfs_read_u32_le(request->message->payload + 4);
+    bool preserve_orphans = (mount_flags & MICROS_MFS_MOUNT_REQ_LIVE_RECOVERY) != 0U;
 
-    if (!mfs_bytes_are_zero(request->message->payload + 4, 44)) {
+    if (
+        (mount_flags & ~MICROS_MFS_MOUNT_REQ_LIVE_RECOVERY) != 0U
+        || !mfs_bytes_are_zero(request->message->payload + 8, 40)
+    ) {
         return MICROS_MFS_RESULT_MALFORMED;
     }
     if (state->mounted) {
@@ -155,7 +160,7 @@ enum micros_mfs_result mfs_mount(struct mfs_request *request)
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
-    result = mfs_check_volume(request, dirty);
+    result = mfs_check_volume(request, dirty, preserve_orphans);
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }

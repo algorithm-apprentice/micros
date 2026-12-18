@@ -12,6 +12,7 @@
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/thread/thread_control_syscall.h"
 #include "lib/runtime/memory.h"
+#include "micros/device_control.h"
 #include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -43,6 +44,9 @@ static enum micros_syscall_abi_result read_target_signal_frame(
         size_t chunk;
         enum micros_user_address_space_error error;
 
+        if (current >= MICROS_DEVICE_MMIO_VA_BASE && current < MICROS_DEVICE_MMIO_VA_END) {
+            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        }
         error = micros_user_address_space_translate(
             process, current, &physical_address, &permissions, &contiguous
         );

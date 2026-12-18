@@ -165,7 +165,7 @@ intersecting `[0x7fe00000, 0x7ff00000)` in `kernel/grant/grant_copy_range.c`,
 forbid `VM_DYNAMIC` unmap/protect/evict/fork-share/replace on DMA-pinned pages
 in `kernel/vm/vm_dynamic_syscall.c`, and invoke
 `micros_device_runtime_detach_endpoint()` on `PM_CONTROL_EXIT_DETACH`,
-`PM_CONTROL_EXEC_SWAP`, and `bootstrap_reincarnate`.
+`PM_CONTROL_EXEC_BEGIN`/`PM_CONTROL_EXEC_FINISH`, and `bootstrap_reincarnate`.
 
 ### 3. Migrate All Four VirtIO Drivers Out of `kernel/` into `lib/virtio/`
 
@@ -213,9 +213,9 @@ in `kernel/vm/vm_dynamic_syscall.c`, and invoke
   U-mode VirtIO-RNG driver running as an ordinary `APPLICATION` process
   (`CALL`-only `PM | VFS | VM`, preserving acyclic IPC) that queries its
   assigned policy via `DEVICE_CONTROL_QUERY_POLICY`, maps the real
-  `virtio-rng` MMIO window, pins its DMA page, publishes `"service.rng"` in
-  `DS`, writes its pidfile atomically (`<pidfile>.tmp` + `rename`, retrying
-  `EBUSY`), and feeds hardware entropy into `VFS`'s 512-byte ring pool through
+  `virtio-rng` MMIO window, pins its DMA page, waits for `RS` to publish
+  `"service.rng"` in `DS`, writes its pidfile atomically (`<pidfile>.tmp` +
+  `rename`, retrying `EBUSY`), and feeds hardware entropy into `VFS`'s 512-byte ring pool through
   root-only `0600` `/proc/rng_driver` (validated against `DS` `"service.rng"`
   ownership), surviving `kill -9` + automatic `RS` respawn and clean
   `service down` (falling back seamlessly to `VFS` on-demand `virtio-rng`).
@@ -249,9 +249,10 @@ in `kernel/vm/vm_dynamic_syscall.c`, and invoke
   - **`MFS -> BLK`**: grant `MFS` `DS | RS` call authority in `os-full`; tolerate
     `STALE_GRANT` on dead-endpoint revoke; refresh `BLK` via `DS`/`RS` and
     transparently retry `READ`/`WRITE`/`FLUSH` without latching `state->failed`.
-  - **`VM -> BLK`**: pass `MICROS_BLK_FLAG_FUA` on swap writes so swapped-out
+  - **`VM -> BLK`**: pass `MICROS_BLK_WRITE_FLAG_FUA` on swap writes so swapped-out
     pages are durable before RAM reuse; tolerate `STALE_GRANT` on revoke;
-    accept `PM`'s rotated `BLK` endpoint and retry swap I/O cleanly.
+    accept `PM`'s rotated `BLK` endpoint and retry swap-in faults cleanly via
+    `fault_resume` when `BLK` rotates mid-read.
   - **`VFS -> MFS`**: tolerate `DEAD_ENDPOINT`/`STALE_GRANT`; resolve rotated
     `"service.mfs"` via `DS`/`RS`; update all three cached `MFS` endpoints;
     automatically send `MICROS_MFS_MESSAGE_MOUNT` (replaying the durable MFS v2

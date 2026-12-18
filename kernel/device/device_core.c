@@ -155,9 +155,13 @@ static bool mmio_binding_is_still_allowed_by_policy(
         if (!range_is_within(b->physical_base, b->length, w->physical_base, w->length)) {
             continue;
         }
-        if (w->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
-            && (b->quiesce_offset != w->quiesce_offset
-                || b->quiesce_value != w->quiesce_value)) {
+        if (
+            w->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
+            && (b->quiesce_offset == MICROS_DEVICE_QUIESCE_NONE
+                || b->physical_base + (uint64_t)b->quiesce_offset
+                    != w->physical_base + (uint64_t)w->quiesce_offset
+                || b->quiesce_value != w->quiesce_value)
+        ) {
             continue;
         }
         return true;
@@ -195,9 +199,15 @@ static void teardown_one_mmio_binding(
             );
         }
     }
+    if (detach_ops != NULL && detach_ops->lock_mm != NULL) {
+        detach_ops->lock_mm(detach_ops->context);
+    }
     zero_bytes(&state->mmio[idx], sizeof(state->mmio[idx]));
     if (state->active_mmio_count != 0U) {
         --state->active_mmio_count;
+    }
+    if (detach_ops != NULL && detach_ops->unlock_mm != NULL) {
+        detach_ops->unlock_mm(detach_ops->context);
     }
 }
 
@@ -522,9 +532,13 @@ enum micros_syscall_abi_result micros_device_core_prepare_mmio_map(
             if (!range_is_within(req->physical_base, req->length, w->physical_base, w->length)) {
                 continue;
             }
-            if (w->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
-                && (req->quiesce_offset != w->quiesce_offset
-                    || req->quiesce_value != w->quiesce_value)) {
+            if (
+                w->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
+                && (req->quiesce_offset == MICROS_DEVICE_QUIESCE_NONE
+                    || req->physical_base + (uint64_t)req->quiesce_offset
+                        != w->physical_base + (uint64_t)w->quiesce_offset
+                    || req->quiesce_value != w->quiesce_value)
+            ) {
                 return MICROS_SYSCALL_ABI_UNAUTHORIZED;
             }
             matched = true;
@@ -611,6 +625,24 @@ void micros_device_core_commit_mmio_map(
         .quiesce_value = req->quiesce_value,
     };
     ++state->active_mmio_count;
+}
+
+void micros_device_core_abort_mmio_map(
+    struct micros_device_core_state *state,
+    size_t binding_slot
+)
+{
+    if (
+        state == NULL
+        || binding_slot >= MICROS_DEVICE_MMIO_BINDING_CAPACITY
+        || !state->mmio[binding_slot].active
+    ) {
+        return;
+    }
+    zero_bytes(&state->mmio[binding_slot], sizeof(state->mmio[binding_slot]));
+    if (state->active_mmio_count != 0U) {
+        --state->active_mmio_count;
+    }
 }
 
 enum micros_syscall_abi_result micros_device_core_unmap_mmio(

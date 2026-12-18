@@ -12,6 +12,7 @@
 #include "kernel/scheduler/load_accounting.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "lib/runtime/memory.h"
+#include "micros/device_control.h"
 #include "micros/frame_ownership.h"
 #include "micros/panic.h"
 #include "micros/sv39.h"
@@ -78,6 +79,9 @@ static enum micros_syscall_abi_result translate_user_spans(
         enum micros_user_address_space_error error;
 
         if (count >= 2) {
+            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        }
+        if (current >= MICROS_DEVICE_MMIO_VA_BASE && current < MICROS_DEVICE_MMIO_VA_END) {
             return MICROS_SYSCALL_ABI_MEMORY_FAULT;
         }
         error = micros_user_address_space_translate(

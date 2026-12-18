@@ -187,7 +187,8 @@ struct micros_vm_dynamic_backend {
     );
     bool (*swap_read_block)(
         void *context,
-        uint32_t disk_block
+        uint32_t disk_block,
+        bool *stale_out
     );
     bool (*copy_from_grant_bytes)(
         void *context,

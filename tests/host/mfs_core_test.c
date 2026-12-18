@@ -1127,7 +1127,35 @@ static void test_reopen_and_repin_swap_after_dirty_remount(void)
     CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, swapf) == MICROS_MFS_RESULT_OK);
     CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
     CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
-    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+
+    /* Unlinked-while-open file survives live recovery MOUNT + REOPEN + READ, then reclaims on PUTNODE. */
+    {
+        struct mfs_test_node orphan;
+        uint8_t secret[8] = "ORPHAN42";
+
+        CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "ghost.tmp") == MICROS_MFS_RESULT_OK);
+        orphan = mfs_test_reply_node(&reply);
+        CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, orphan, 0, secret, 8,
+                       MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+        CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "ghost.tmp") == MICROS_MFS_RESULT_OK);
+
+        mfs_test_reboot(&disk);
+        CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+        req = mfs_test_request(MICROS_MFS_MESSAGE_MOUNT, no_node);
+        mfs_test_put32(req.payload + 4, MICROS_MFS_MOUNT_REQ_LIVE_RECOVERY);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+        CHECK(mfs_test_get64(&reply.payload[24]) == 0U); /* Orphan preserved! */
+
+        req = mfs_test_request(MICROS_MFS_MESSAGE_REOPEN, orphan);
+        mfs_test_put32(req.payload + 16, 1U);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+        memset(out, 0, sizeof(out));
+        CHECK(transfer(MICROS_MFS_MESSAGE_READ, orphan, 0, out, 8, MICROS_GRANT_PERMISSION_WRITE)
+              == MICROS_MFS_RESULT_OK);
+        CHECK(memcmp(out, "ORPHAN42", 8) == 0);
+        CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, orphan) == MICROS_MFS_RESULT_OK);
+        CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    }
 }
 
 int main(void)

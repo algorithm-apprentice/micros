@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "kernel/ipc/ipc_buffer_internal.h"
+#include "micros/device_control.h"
 #include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -66,6 +67,9 @@ static enum micros_ipc_buffer_error plan_buffer(
 
         if (plan->chunk_count >= 2) {
             return MICROS_IPC_BUFFER_ERROR_INVARIANT;
+        }
+        if (current >= MICROS_DEVICE_MMIO_VA_BASE && current < MICROS_DEVICE_MMIO_VA_END) {
+            return MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT;
         }
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
         MICROS_TEST_WORK_HIT("ipc01-target-buffer-lookup", MICROS_WORK_OWNER_KERNEL_IPC,

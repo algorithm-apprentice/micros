@@ -78,7 +78,7 @@ static bool test_static_driver_mmio_and_dma(void)
     uint64_t va = 0U;
     uint64_t pas[2] = {UINT64_C(0x88000000), UINT64_C(0x100200000)};
     struct mock_detach_log log = {0};
-    struct micros_device_detach_ops ops = {&log, mock_quiesce, mock_unmap};
+    struct micros_device_detach_ops ops = {&log, mock_quiesce, mock_unmap, NULL, NULL};
 
     micros_device_core_init(&state);
     micros_device_core_set_timebase(&state, UINT64_C(10000000));
@@ -188,7 +188,7 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
         UINT64_C(0x88102000), UINT64_C(0x88103000),
     };
     struct mock_detach_log log = {0};
-    struct micros_device_detach_ops ops = {&log, mock_quiesce, mock_unmap};
+    struct micros_device_detach_ops ops = {&log, mock_quiesce, mock_unmap, NULL, NULL};
 
     micros_device_core_init(&state);
     CHECK(micros_device_core_register_slot(&state, UINT64_C(0x10003000), 4096U, 3U, MICROS_DEVICE_BUS_VIRTIO_MMIO));
@@ -260,6 +260,38 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
     CHECK(log.quiesce_count == 1U && log.unmap_count == 1U && log.quiesce_before_unmap);
     CHECK(state.active_mmio_count == 0U && state.active_dma_pin_count == 0U && state.active_policy_count == 0U);
     CHECK(!micros_device_core_caller_has_access(&state, &app_prof, drv_ep));
+
+    /* Multi-page policy sub-window must not shift the physical quiesce register address. */
+    micros_device_core_init(&state);
+    CHECK(micros_device_core_register_slot(&state, UINT64_C(0x30000000), 8192U, 9U, MICROS_DEVICE_BUS_VIRTIO_MMIO));
+    memset(&spec, 0, sizeof(spec));
+    spec.version = MICROS_DEVICE_CONTROL_VERSION;
+    spec.window_count = 1U;
+    spec.max_dma_pages = 1U;
+    spec.windows[0] = (struct micros_device_mmio_window){
+        .physical_base = UINT64_C(0x30000000),
+        .length = 8192U,
+        .quiesce_offset = 0x14U,
+        .quiesce_value = 0U,
+        .irq_source = 9U,
+    };
+    CHECK(micros_device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_OK);
+    /* Mapping page 1 (0x30001000) with offset 0x14 would write 0x30001014 != 0x30000014 -> rejected! */
+    req = (struct micros_device_mmio_map_request){
+        .version = MICROS_DEVICE_CONTROL_VERSION,
+        .physical_base = UINT64_C(0x30001000),
+        .length = 4096U,
+        .quiesce_offset = 0x14U,
+        .quiesce_value = 0U,
+    };
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    /* Mapping page 0 (0x30000000) with offset 0x14 targets exact 0x30000014 -> accepted! */
+    req.physical_base = UINT64_C(0x30000000);
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_OK);
     return true;
 }
 

@@ -59,6 +59,8 @@ struct micros_device_detach_ops {
         uint64_t physical_base,
         size_t page_count
     );
+    void (*lock_mm)(void *context);
+    void (*unlock_mm)(void *context);
 };
 
 void micros_device_core_init(struct micros_device_core_state *state);
@@ -122,6 +124,11 @@ void micros_device_core_commit_mmio_map(
     micros_endpoint_t endpoint,
     uint64_t virtual_base,
     const struct micros_device_mmio_map_request *req
+);
+
+void micros_device_core_abort_mmio_map(
+    struct micros_device_core_state *state,
+    size_t binding_slot
 );
 
 enum micros_syscall_abi_result micros_device_core_unmap_mmio(

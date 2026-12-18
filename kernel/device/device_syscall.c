@@ -9,6 +9,7 @@
 #include "kernel/device/device_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_memory_map.h"
@@ -292,6 +293,13 @@ enum micros_syscall_return micros_device_control_handle_captured_user_ecall(
         if (err != MICROS_SYSCALL_ABI_OK) {
             return return_result(frame, err);
         }
+        /* Publish mmio[] ledger under MM before installing live Sv39 PTEs so concurrent
+         * BKL-free MM-locked classify_mmio_leaf() readers never observe an unrecorded MMIO leaf. */
+        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+        micros_device_core_commit_mmio_map(
+            state, binding_slot, context->process, caller_ep, mapped_va, &req
+        );
+        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         map_err = micros_user_address_space_map_device_mmio(
             context->process,
             mapped_va,
@@ -299,6 +307,9 @@ enum micros_syscall_return micros_device_control_handle_captured_user_ecall(
             (size_t)(req.length / MICROS_SV39_PAGE_SIZE)
         );
         if (map_err != MICROS_USER_ADDRESS_SPACE_OK) {
+            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+            micros_device_core_abort_mmio_map(state, binding_slot);
+            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
             return return_result(
                 frame,
                 map_err == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
@@ -306,9 +317,6 @@ enum micros_syscall_return micros_device_control_handle_captured_user_ecall(
                     : MICROS_SYSCALL_ABI_STATE
             );
         }
-        micros_device_core_commit_mmio_map(
-            state, binding_slot, context->process, caller_ep, mapped_va, &req
-        );
         copy_to_spans(out_spans, out_count, &mapped_va);
         return return_result(frame, MICROS_SYSCALL_ABI_OK);
     }

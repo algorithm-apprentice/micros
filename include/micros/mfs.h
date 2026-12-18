@@ -87,6 +87,7 @@ enum micros_mfs_lock_type {
 };
 
 #define MICROS_MFS_MOUNT_FLAG_RECOVERED UINT32_C(0x00000001)
+#define MICROS_MFS_MOUNT_REQ_LIVE_RECOVERY UINT32_C(0x00000001)
 #define MICROS_MFS_GETDENTS_FLAG_EXT UINT32_C(0x00000001)
 
 /* On-disk superblock header (padded to 4096 bytes, checksum at [4088..4095]) */

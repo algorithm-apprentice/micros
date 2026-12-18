@@ -36,6 +36,7 @@ struct swap_env {
     uint64_t grant_pinned_va;
     micros_endpoint_t grant_pinned_ep;
     bool fail_next_swap_write;
+    bool fail_next_swap_read_stale;
     bool fail_next_load_page;
     uint32_t swap_writes;
     uint32_t swap_reads;
@@ -327,10 +328,20 @@ static bool cb_swap_write(void *ctx, uint32_t blk)
     return true;
 }
 
-static bool cb_swap_read(void *ctx, uint32_t blk)
+static bool cb_swap_read(void *ctx, uint32_t blk, bool *stale_out)
 {
     struct swap_env *e = ctx;
+    if (stale_out != NULL) {
+        *stale_out = false;
+    }
     if (blk == 0U || blk >= SWAP_TEST_DISK_BLOCKS) {
+        return false;
+    }
+    if (e->fail_next_swap_read_stale) {
+        e->fail_next_swap_read_stale = false;
+        if (stale_out != NULL) {
+            *stale_out = true;
+        }
         return false;
     }
     memcpy(e->xfer_page, e->disk[blk], MICROS_VM_DYNAMIC_PAGE_SIZE);
@@ -844,6 +855,49 @@ static bool test_review_regressions(void)
     micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
     CHECK(micros_vm_user_decode_reply(&rep, &dec) && dec.result == MICROS_VM_USER_RESULT_NO_SPACE);
     CHECK(g_store.stat_mlocked_pages == 1U);
+    CHECK(micros_vm_region_store_validate(&g_store));
+
+    /* R5 (M18): Stale BLK during swap-in resumes thread cleanly (no fault_kill, zero leak)
+     * so VM can process PM's UPDATE_BLK and satisfy the immediate re-fault seamlessly. */
+    env_init(16);
+    CHECK(do_swapon(16));
+    CHECK(do_set_limit(4));
+    CHECK(do_mmap(SWAP_TEST_APP_EP, 8, &base));
+    for (uint32_t i = 0; i < 8U; ++i) {
+        CHECK(do_fault(SWAP_TEST_APP_EP, base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE, true));
+    }
+    uint64_t swapped_va = 0U;
+    uint16_t orig_swap_slot = MICROS_VM_SWAP_SLOT_NONE;
+    for (uint32_t i = 0; i < 8U; ++i) {
+        uint64_t cand = base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE;
+        uint16_t node = micros_vm_page_find(&g_store, SWAP_TEST_APP_SLOT, cand);
+        if (node != MICROS_VM_NODE_NONE && g_store.pages[node].swap_slot != MICROS_VM_SWAP_SLOT_NONE) {
+            swapped_va = cand;
+            orig_swap_slot = g_store.pages[node].swap_slot;
+            break;
+        }
+    }
+    CHECK(swapped_va != 0U && orig_swap_slot != MICROS_VM_SWAP_SLOT_NONE);
+    uint32_t free_pre_stale = g_env.free_frames;
+    uint32_t swapped_pre_stale = g_store.swap_used_slots;
+    g_env.fail_next_swap_read_stale = true;
+    /* First fault hits stale BLK -> fault_resume (not fault_kill!), swap slot preserved, no frame leak. */
+    CHECK(do_fault(SWAP_TEST_APP_EP, swapped_va, false));
+    CHECK(!g_env.fail_next_swap_read_stale);
+    CHECK(g_env.kill_calls == 0U && g_store.stat_fault_kills == 0U);
+    {
+        uint16_t node = micros_vm_page_find(&g_store, SWAP_TEST_APP_SLOT, swapped_va);
+        CHECK(node != MICROS_VM_NODE_NONE && g_store.pages[node].swap_slot == orig_swap_slot);
+    }
+    CHECK(g_store.swap_used_slots >= swapped_pre_stale);
+    CHECK(g_env.free_frames == free_pre_stale + (g_store.swap_used_slots - swapped_pre_stale));
+    /* Immediate re-fault after BLK rotation swaps the page in cleanly. */
+    CHECK(do_fault(SWAP_TEST_APP_EP, swapped_va, false));
+    CHECK(g_env.kill_calls == 0U);
+    {
+        uint16_t node = micros_vm_page_find(&g_store, SWAP_TEST_APP_SLOT, swapped_va);
+        CHECK(node != MICROS_VM_NODE_NONE && g_store.pages[node].swap_slot == MICROS_VM_SWAP_SLOT_NONE);
+    }
     CHECK(micros_vm_region_store_validate(&g_store));
     return true;
 }
