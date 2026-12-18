@@ -1,7 +1,5 @@
 #include "kernel/diagnostic/diagnostic_history.h"
 
-#include "arch/riscv64/interrupt.h"
-#include "arch/riscv64/platform.h"
 #include "kernel/diagnostic/diagnostic_control_core.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
