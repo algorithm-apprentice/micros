@@ -1850,6 +1850,57 @@ static bool platform_blk_flush(
     return vfs_periph_blk_flush(device_index);
 }
 
+static bool rng_driver_op(
+    void *context,
+    uint32_t op,
+    micros_endpoint_t caller_ep,
+    uint8_t *buf,
+    size_t len,
+    uint32_t *need_out
+)
+{
+    struct vfs_service_runtime *runtime = context;
+    uint64_t ds_val = 0U;
+
+    if (op == MICROS_VFS_RNG_DRV_DETACH) {
+        vfs_periph_rng_driver_detach(caller_ep);
+        return true;
+    }
+    if (runtime == NULL || runtime->endpoints.ds == 0U || caller_ep == MICROS_ENDPOINT_NONE) {
+        return false;
+    }
+    /* Authorize strictly against RS-published DS "service.rng" endpoint. */
+    if (
+        !cp_ds_retrieve_scalar(
+            runtime->endpoints.ds,
+            "service.rng",
+            11U,
+            MICROS_DS_TYPE_ENDPOINT,
+            &ds_val,
+            NULL
+        )
+        || ds_val == 0U
+        || ds_val > UINT32_MAX
+        || (micros_endpoint_t)ds_val != caller_ep
+    ) {
+        return false;
+    }
+    if (op == MICROS_VFS_RNG_DRV_AUTH) {
+        return true;
+    }
+    if (op == MICROS_VFS_RNG_DRV_FEED) {
+        return vfs_periph_rng_driver_feed(caller_ep, buf, len);
+    }
+    if (op == MICROS_VFS_RNG_DRV_NEED) {
+        if (need_out == NULL) {
+            return false;
+        }
+        *need_out = vfs_periph_rng_driver_need(caller_ep);
+        return true;
+    }
+    return false;
+}
+
 void micros_service_main(void)
 {
     static struct vfs_service_runtime runtime;
@@ -1896,6 +1947,7 @@ void micros_service_main(void)
         .blk_info = platform_blk_info,
         .blk_transfer = platform_blk_transfer,
         .blk_flush = platform_blk_flush,
+        .rng_driver_op = rng_driver_op,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,

@@ -1,5 +1,6 @@
 #include "servers/rs/rs_core.h"
 
+#include "micros/device_control.h"
 #include "micros/ds.h"
 
 enum {
@@ -478,6 +479,9 @@ static void rs_cleanup_dead_instance(
     size_t key_len;
 
     if (old_ep != MICROS_ENDPOINT_NONE) {
+        if (svc->has_hw_policy && backend->hw_policy_revoke != NULL) {
+            backend->hw_policy_revoke(backend->context, old_ep, &svc->hw_policy);
+        }
         if (svc->sched_max_prio != 0 && backend->sched_stop != NULL) {
             (void)backend->sched_stop(backend->context, old_ep);
         }
@@ -538,6 +542,8 @@ static void rs_transition_to_failed(
     svc->missed_heartbeats = 0;
     svc->checkpoint = 0;
     svc->has_checkpoint = false;
+    svc->has_hw_policy = false;
+    rs_clear_bytes(&svc->hw_policy, sizeof(svc->hw_policy));
     rs_active_remove(state, svc_idx);
     (void)rs_notify_dependencies(
         state,
@@ -626,6 +632,43 @@ static bool rs_publish_and_sched_start(
     return true;
 }
 
+static bool rs_hw_policy_is_valid(const struct micros_rs_hw_policy *hw)
+{
+    if (hw == NULL || hw->reserved != 0U) {
+        return false;
+    }
+    if (hw->mmio_base == 0U && hw->max_dma_pages == 0U && hw->irq_mask == 0U) {
+        return false;
+    }
+    if (hw->max_dma_pages > MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
+        return false;
+    }
+    if (hw->mmio_base != 0U) {
+        if (
+            hw->mmio_length == 0U
+            || (hw->mmio_base & 4095U) != 0U
+            || (hw->mmio_length & 4095U) != 0U
+            || hw->mmio_base > UINT64_MAX - hw->mmio_length
+        ) {
+            return false;
+        }
+        if (
+            hw->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
+            && ((hw->quiesce_offset & 3U) != 0U
+                || (uint64_t)hw->quiesce_offset + 4U > hw->mmio_length)
+        ) {
+            return false;
+        }
+    } else if (
+        hw->mmio_length != 0U
+        || (hw->quiesce_offset != 0U && hw->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE)
+        || hw->quiesce_value != 0U
+    ) {
+        return false;
+    }
+    return true;
+}
+
 static void rs_handle_up(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
@@ -635,8 +678,12 @@ static void rs_handle_up(
 {
     uint32_t up_flags;
     bool auto_ready;
+    bool has_hw_policy;
     micros_grant_t label_grant;
     uint32_t label_len;
+    micros_grant_t hw_grant = MICROS_GRANT_NONE;
+    uint32_t hw_len = 0U;
+    struct micros_rs_hw_policy hw_policy;
     micros_endpoint_t initial_ep;
     uint8_t state_policy;
     uint8_t max_restarts;
@@ -655,9 +702,11 @@ static void rs_handle_up(
         return;
     }
     up_flags = rs_read_u32_le(&request->payload[4]);
+    has_hw_policy = (up_flags & MICROS_RS_UP_FLAG_HW_POLICY) != 0U;
     if (
-        (up_flags & ~MICROS_RS_UP_FLAG_ADMIN_READY) != 0
-        || !rs_bytes_are_zero(&request->payload[36], 12)
+        (up_flags & ~(MICROS_RS_UP_FLAG_ADMIN_READY | MICROS_RS_UP_FLAG_HW_POLICY)) != 0U
+        || (!has_hw_policy && !rs_bytes_are_zero(&request->payload[36], 12))
+        || (has_hw_policy && !rs_bytes_are_zero(&request->payload[44], 4))
     ) {
         rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_MALFORMED, NULL, 0);
         return;
@@ -672,6 +721,15 @@ static void rs_handle_up(
     sched_init_prio = request->payload[23];
     sched_quantum = rs_read_u64_le(&request->payload[24]);
     heartbeat_limit = rs_read_u32_le(&request->payload[32]);
+    rs_clear_bytes(&hw_policy, sizeof(hw_policy));
+    if (has_hw_policy) {
+        hw_grant = (micros_grant_t)rs_read_u32_le(&request->payload[36]);
+        hw_len = rs_read_u32_le(&request->payload[40]);
+        if (hw_grant == MICROS_GRANT_NONE || hw_len != sizeof(hw_policy)) {
+            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_MALFORMED, NULL, 0);
+            return;
+        }
+    }
 
     if (
         !rs_unpack_canonical_endpoint(initial_ep, NULL)
@@ -718,6 +776,25 @@ static void rs_handle_up(
         return;
     }
 
+    if (has_hw_policy) {
+        if (
+            !backend->copy_label_from_caller(
+                backend->context,
+                request->source,
+                hw_grant,
+                (uint8_t *)&hw_policy,
+                sizeof(hw_policy)
+            )
+        ) {
+            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_GRANT, NULL, 0);
+            return;
+        }
+        if (!rs_hw_policy_is_valid(&hw_policy)) {
+            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_MALFORMED, NULL, 0);
+            return;
+        }
+    }
+
     svc_idx = rs_find_service_by_label(state, label, label_len);
     if (svc_idx >= 0) {
         svc = &state->services[svc_idx];
@@ -743,6 +820,13 @@ static void rs_handle_up(
         }
     }
 
+    if (has_hw_policy && backend->hw_policy_apply != NULL) {
+        if (!backend->hw_policy_apply(backend->context, initial_ep, &hw_policy)) {
+            rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_BACKEND, NULL, 0);
+            return;
+        }
+    }
+
     if (
         auto_ready
         && !rs_publish_and_sched_start(
@@ -755,6 +839,9 @@ static void rs_handle_up(
             sched_quantum
         )
     ) {
+        if (has_hw_policy && backend->hw_policy_revoke != NULL) {
+            backend->hw_policy_revoke(backend->context, initial_ep, &hw_policy);
+        }
         rs_format_reply(response, MICROS_RS_MESSAGE_UP, MICROS_RS_RESULT_BACKEND, NULL, 0);
         return;
     }
@@ -789,6 +876,8 @@ static void rs_handle_up(
     }
 
     svc->auto_ready = auto_ready;
+    svc->has_hw_policy = has_hw_policy;
+    svc->hw_policy = hw_policy;
     svc->state = auto_ready ? MICROS_RS_STATE_RUNNING : MICROS_RS_STATE_STARTING;
     svc->state_policy = state_policy;
     svc->max_restarts = max_restarts;
@@ -1195,6 +1284,14 @@ static void rs_handle_crash_report(
         ++svc->instance_id;
     }
     if (replacement_ep != MICROS_ENDPOINT_NONE) {
+        if (svc->has_hw_policy && backend->hw_policy_apply != NULL) {
+            if (!backend->hw_policy_apply(backend->context, replacement_ep, &svc->hw_policy)) {
+                rs_format_reply(
+                    response, MICROS_RS_MESSAGE_CRASH_REPORT, MICROS_RS_RESULT_BACKEND, svc, 0
+                );
+                return;
+            }
+        }
         if (svc->auto_ready) {
             if (
                 !rs_publish_and_sched_start(
@@ -1207,6 +1304,9 @@ static void rs_handle_crash_report(
                     svc->sched_quantum
                 )
             ) {
+                if (svc->has_hw_policy && backend->hw_policy_revoke != NULL) {
+                    backend->hw_policy_revoke(backend->context, replacement_ep, &svc->hw_policy);
+                }
                 rs_format_reply(
                     response, MICROS_RS_MESSAGE_CRASH_REPORT, MICROS_RS_RESULT_BACKEND, svc, 0
                 );
@@ -1299,6 +1399,9 @@ static void rs_stop_service_slot(
     size_t key_len;
 
     if (svc->endpoint != MICROS_ENDPOINT_NONE) {
+        if (svc->has_hw_policy && backend->hw_policy_revoke != NULL) {
+            backend->hw_policy_revoke(backend->context, svc->endpoint, &svc->hw_policy);
+        }
         if (svc->sched_max_prio != 0 && backend->sched_stop != NULL) {
             (void)backend->sched_stop(backend->context, svc->endpoint);
         }
@@ -1332,6 +1435,8 @@ static void rs_stop_service_slot(
     svc->missed_heartbeats = 0;
     svc->checkpoint = 0;
     svc->has_checkpoint = false;
+    svc->has_hw_policy = false;
+    rs_clear_bytes(&svc->hw_policy, sizeof(svc->hw_policy));
     svc->last_crashed_endpoint = MICROS_ENDPOINT_NONE;
     rs_active_remove(state, svc_idx);
     (void)rs_notify_dependencies(

@@ -122,6 +122,20 @@ enum micros_vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
     const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
 );
+enum micros_vfs_core_error vfs_proc_sys_handle_rng_driver_read(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_proc_sys_handle_rng_driver_write(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
 
 /* /dev/{null,zero,full,urandom,random} CSPRNG and chardev I/O owned by vfs_dev_csprng.c. */
 enum micros_vfs_core_error vfs_dev_handle_chardev_write(

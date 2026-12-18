@@ -178,7 +178,7 @@ static __attribute__((noinline)) void csprng_fill_bytes(
                 csprng_mix_entropy(state, hw_mix, sizeof(hw_mix), ticks, io);
                 csprng_wipe(hw_mix, sizeof(hw_mix));
                 state->csprng_hw_seeded = true;
-            } else {
+            } else if (!state->csprng_hw_seeded) {
                 state->csprng_hw_unavailable = true;
             }
         }

@@ -157,6 +157,14 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_NET_BRIDGE = 0x0034,
     MICROS_VFS_VIRT_PROC_NET_ROUTE6 = 0x0035,
     MICROS_VFS_VIRT_PROC_PLATFORM = 0x0036,
+    MICROS_VFS_VIRT_PROC_RNG_DRIVER = 0x0037,
+};
+
+enum micros_vfs_rng_driver_op {
+    MICROS_VFS_RNG_DRV_AUTH = 1,
+    MICROS_VFS_RNG_DRV_FEED = 2,
+    MICROS_VFS_RNG_DRV_NEED = 3,
+    MICROS_VFS_RNG_DRV_DETACH = 4,
 };
 
 enum micros_vfs_virt_subkind {
@@ -1386,6 +1394,10 @@ struct micros_vfs_io {
     );
     bool (*blk_flush)(
         void *context, uint32_t device_index
+    );
+    bool (*rng_driver_op)(
+        void *context, uint32_t op, micros_endpoint_t caller_ep,
+        uint8_t *buf, size_t len, uint32_t *need_out
     );
     void *context;
 };

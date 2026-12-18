@@ -181,6 +181,9 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS) | TARGET(SCHED),
         .notify_targets = TARGET(PM) | TARGET(VFS),
+        .kernel_operations =
+            MICROS_KERNEL_OPERATION_DEVICE_POLICY
+            | MICROS_KERNEL_OPERATION_IRQ_POLICY,
     },
 #endif
     {

@@ -68,10 +68,17 @@ struct mock_ds_entry {
 struct mock_rs_env {
     micros_endpoint_t rs_ep;
     const char *grant_label;
+    const struct micros_rs_hw_policy *grant_hw;
     bool fail_grant;
     bool fail_ds_publish_ep;
     bool fail_ds_publish_u64;
     bool fail_sched_start;
+    bool fail_hw_apply;
+    size_t hw_apply_calls;
+    size_t hw_revoke_calls;
+    micros_endpoint_t last_hw_apply_ep;
+    micros_endpoint_t last_hw_revoke_ep;
+    struct micros_rs_hw_policy last_hw_policy;
     size_t ds_publish_ep_calls;
     size_t ds_publish_u64_calls;
     size_t ds_unpublish_calls;
@@ -160,11 +167,48 @@ static bool mock_copy_label(
 
     (void)caller;
     (void)grant;
-    if (env->fail_grant || env->grant_label == NULL || strlen(env->grant_label) < len) {
+    if (env->fail_grant) {
+        return false;
+    }
+    if (grant == 2U && env->grant_hw != NULL && len == sizeof(*env->grant_hw)) {
+        memcpy(dst, env->grant_hw, len);
+        return true;
+    }
+    if (env->grant_label == NULL || strlen(env->grant_label) < len) {
         return false;
     }
     memcpy(dst, env->grant_label, len);
     return true;
+}
+
+static bool mock_hw_apply(
+    void *ctx,
+    micros_endpoint_t target,
+    const struct micros_rs_hw_policy *hw
+)
+{
+    struct mock_rs_env *env = ctx;
+
+    ++env->hw_apply_calls;
+    if (env->fail_hw_apply || hw == NULL) {
+        return false;
+    }
+    env->last_hw_apply_ep = target;
+    env->last_hw_policy = *hw;
+    return true;
+}
+
+static void mock_hw_revoke(
+    void *ctx,
+    micros_endpoint_t target,
+    const struct micros_rs_hw_policy *hw
+)
+{
+    struct mock_rs_env *env = ctx;
+
+    (void)hw;
+    ++env->hw_revoke_calls;
+    env->last_hw_revoke_ep = target;
 }
 
 static bool mock_ds_pub_ep(
@@ -950,7 +994,7 @@ static bool test_rs_admin_ready_supervision_lifecycle(void)
 
     /* Unknown UP flag rejected */
     req = make_up(admin_ep, 3, w1, MICROS_RS_POLICY_DISCARD, 1, 5, 6, 20000, 0);
-    write_u32(&req.payload[4], 2U);
+    write_u32(&req.payload[4], 4U);
     micros_rs_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_MALFORMED);
 
@@ -1024,9 +1068,92 @@ static bool test_rs_admin_ready_supervision_lifecycle(void)
     return true;
 }
 
+static bool test_rs_dynamic_hw_driver_policy(void)
+{
+    struct micros_rs_state st;
+    struct mock_rs_env env;
+    struct micros_rs_backend backend;
+    struct micros_ipc_message req;
+    struct micros_ipc_message rep;
+    struct micros_rs_hw_policy hw;
+    micros_endpoint_t rs_ep = make_ep(11, 1);
+    micros_endpoint_t admin_ep = make_ep(3, 1);
+    micros_endpoint_t d1 = make_ep(14, 1);
+    micros_endpoint_t d2 = make_ep(14, 2);
+
+    memset(&env, 0, sizeof(env));
+    env.rs_ep = rs_ep;
+    backend = make_backend(&env);
+    backend.hw_policy_apply = mock_hw_apply;
+    backend.hw_policy_revoke = mock_hw_revoke;
+    EXPECT_TRUE(micros_rs_state_initialize(&st, rs_ep, admin_ep));
+
+    memset(&hw, 0, sizeof(hw));
+    hw.mmio_base = UINT64_C(0x10004000);
+    hw.mmio_length = UINT64_C(0x1000);
+    hw.quiesce_offset = UINT32_C(0x70);
+    hw.quiesce_value = 0U;
+    hw.max_dma_pages = 1U;
+    env.grant_label = "rng";
+    env.grant_hw = &hw;
+
+    /* Invalid unaligned MMIO base rejected */
+    hw.mmio_base = UINT64_C(0x10004004);
+    req = make_up(admin_ep, 3, d1, MICROS_RS_POLICY_DISCARD, 2, 0, 0, 0, 0);
+    write_u32(&req.payload[4], MICROS_RS_UP_FLAG_ADMIN_READY | MICROS_RS_UP_FLAG_HW_POLICY);
+    write_u32(&req.payload[36], 2U);
+    write_u32(&req.payload[40], (uint32_t)sizeof(hw));
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_MALFORMED);
+    EXPECT_TRUE(env.hw_apply_calls == 0);
+
+    /* Valid UP applies hw policy; DS failure rolls back hw policy atomically */
+    hw.mmio_base = UINT64_C(0x10004000);
+    env.fail_ds_publish_ep = true;
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_BACKEND);
+    EXPECT_TRUE(env.hw_apply_calls == 1 && env.hw_revoke_calls == 1 && env.last_hw_revoke_ep == d1);
+    env.fail_ds_publish_ep = false;
+
+    /* Valid UP succeeds -> policy applied to d1 and DS published */
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(env.hw_apply_calls == 2 && env.last_hw_apply_ep == d1);
+    EXPECT_TRUE(env.last_hw_policy.mmio_base == UINT64_C(0x10004000) && env.last_hw_policy.max_dma_pages == 1U);
+
+    /* CRASH_REPORT revokes d1 policy and automatically re-applies to d2 */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_CRASH_REPORT;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], MICROS_RS_CRASH_FAULT);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 3);
+    write_u32(&req.payload[16], d1);
+    write_u32(&req.payload[20], d2);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(env.hw_revoke_calls == 2 && env.last_hw_revoke_ep == d1);
+    EXPECT_TRUE(env.hw_apply_calls == 3 && env.last_hw_apply_ep == d2);
+
+    /* DOWN revokes d2 policy cleanly */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_DOWN;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 3);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(env.hw_revoke_calls == 3 && env.last_hw_revoke_ep == d2);
+    return true;
+}
+
 int main(void)
 {
     if (
+        !test_rs_dynamic_hw_driver_policy()
+        ||
         !test_preserve_and_discard_lifecycle()
         || !test_preserve_failed_purges_state_and_reup_clean()
         || !test_ready_rollback_and_preserve_restart_no_redundant_republish()

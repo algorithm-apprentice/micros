@@ -1,6 +1,7 @@
 #ifndef MICROS_SERVERS_PM_COORDINATOR_H
 #define MICROS_SERVERS_PM_COORDINATOR_H
 
+#include "micros/rs.h"
 #include "micros/spawn.h"
 #include "micros/runtime.h"
 #include "servers/pm/pm_core.h"
@@ -26,6 +27,7 @@ struct micros_pm_supervised_service {
     bool active;
     bool stopping;
     bool is_core_service;
+    bool has_hw_policy;
     uint8_t state_policy;
     uint8_t max_restarts;
     uint8_t label_length;
@@ -39,6 +41,7 @@ struct micros_pm_supervised_service {
     micros_endpoint_t last_endpoint;
     uint64_t current_pid;
     struct micros_pm_process_handle current_process;
+    struct micros_rs_hw_policy hw_policy;
     char label[32];
     char cmdline[MICROS_PM_SERVICE_CMDLINE_MAX];
 };

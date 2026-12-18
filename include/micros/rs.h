@@ -37,7 +37,23 @@ enum {
 #define MICROS_RS_EVENT_FAILED UINT64_C(0x00000008)
 
 #define MICROS_RS_UP_FLAG_ADMIN_READY UINT32_C(0x00000001)
+#define MICROS_RS_UP_FLAG_HW_POLICY UINT32_C(0x00000002)
 #define MICROS_RS_HEARTBEAT_FLAG_CHECKPOINT UINT32_C(0x00000001)
+
+struct micros_rs_hw_policy {
+    uint64_t mmio_base;
+    uint64_t mmio_length;
+    uint32_t quiesce_offset;
+    uint32_t quiesce_value;
+    uint32_t max_dma_pages;
+    uint32_t irq_mask;
+    uint64_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_rs_hw_policy) == 40U,
+    "RS hardware policy descriptor ABI must remain 40 bytes"
+);
 
 enum micros_rs_service_state {
     MICROS_RS_STATE_EMPTY = 0,

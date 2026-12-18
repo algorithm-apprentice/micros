@@ -47,11 +47,21 @@ static uint32_t vfs_blk_count;
 static struct micros_virtio_9p_device vfs_p9_devs[MICROS_PLATFORM_MAX_P9_DEVICES];
 static uint32_t vfs_p9_count;
 
+enum {
+    VFS_RNG_DRIVER_POOL_CAP = 512,
+};
+
 static bool vfs_rng_present;
 static uint32_t vfs_rng_slot_index;
 static uint64_t vfs_rng_mmio_base;
 static uint32_t vfs_rng_irq_source;
 static uint64_t vfs_rng_bytes_generated;
+
+static bool vfs_rng_driver_active;
+static micros_endpoint_t vfs_rng_driver_endpoint;
+static uint8_t vfs_rng_driver_pool[VFS_RNG_DRIVER_POOL_CAP];
+static size_t vfs_rng_driver_head;
+static size_t vfs_rng_driver_len;
 
 static bool vfs_primary_blk_present;
 static bool vfs_periph_probed;
@@ -305,8 +315,11 @@ void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap)
     if (micros_runtime_device_query_slots(&live_slots) == MICROS_SYSCALL_ABI_OK) {
         have_live = true;
     }
-    if (vfs_rng_present) {
+    if (vfs_rng_present || vfs_rng_driver_active) {
         snap->flags |= MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT;
+        if (vfs_rng_driver_active) {
+            snap->flags |= MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC;
+        }
         snap->rng_slot_index = vfs_rng_slot_index;
         snap->rng_mmio_base = vfs_rng_mmio_base;
         snap->rng_irq_source = vfs_rng_irq_source;
@@ -324,6 +337,76 @@ void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap)
     }
 }
 
+static void vp_wipe_volatile(void *dst, size_t len)
+{
+    volatile uint8_t *b = (volatile uint8_t *)dst;
+
+    for (size_t i = 0U; i < len; ++i) {
+        b[i] = 0U;
+    }
+}
+
+bool vfs_periph_rng_driver_feed(
+    micros_endpoint_t driver_ep,
+    const uint8_t *buf,
+    size_t len
+)
+{
+    if (
+        driver_ep == MICROS_ENDPOINT_NONE
+        || buf == NULL
+        || len == 0U
+        || len > MICROS_PLATFORM_ENTROPY_MAX_BYTES
+    ) {
+        return false;
+    }
+    vp_ensure_probed();
+    if (vfs_rng_driver_active && vfs_rng_driver_endpoint != driver_ep) {
+        vp_wipe_volatile(vfs_rng_driver_pool, sizeof(vfs_rng_driver_pool));
+        vfs_rng_driver_head = 0U;
+        vfs_rng_driver_len = 0U;
+    }
+    vfs_rng_driver_active = true;
+    vfs_rng_driver_endpoint = driver_ep;
+    for (size_t i = 0U; i < len; ++i) {
+        if (vfs_rng_driver_len >= VFS_RNG_DRIVER_POOL_CAP) {
+            /* Overwrite oldest byte so ring always holds freshest hardware entropy. */
+            vfs_rng_driver_pool[vfs_rng_driver_head] = buf[i];
+            vfs_rng_driver_head = (vfs_rng_driver_head + 1U) % VFS_RNG_DRIVER_POOL_CAP;
+        } else {
+            size_t tail = (vfs_rng_driver_head + vfs_rng_driver_len) % VFS_RNG_DRIVER_POOL_CAP;
+            vfs_rng_driver_pool[tail] = buf[i];
+            ++vfs_rng_driver_len;
+        }
+    }
+    return true;
+}
+
+uint32_t vfs_periph_rng_driver_need(micros_endpoint_t driver_ep)
+{
+    if (driver_ep == MICROS_ENDPOINT_NONE) {
+        return 0U;
+    }
+    if (!vfs_rng_driver_active || vfs_rng_driver_endpoint != driver_ep) {
+        return MICROS_PLATFORM_ENTROPY_MAX_BYTES;
+    }
+    if (vfs_rng_driver_len + MICROS_PLATFORM_ENTROPY_MAX_BYTES <= VFS_RNG_DRIVER_POOL_CAP) {
+        return MICROS_PLATFORM_ENTROPY_MAX_BYTES;
+    }
+    return 0U;
+}
+
+void vfs_periph_rng_driver_detach(micros_endpoint_t driver_ep)
+{
+    if (vfs_rng_driver_active && vfs_rng_driver_endpoint == driver_ep) {
+        vp_wipe_volatile(vfs_rng_driver_pool, sizeof(vfs_rng_driver_pool));
+        vfs_rng_driver_active = false;
+        vfs_rng_driver_endpoint = MICROS_ENDPOINT_NONE;
+        vfs_rng_driver_head = 0U;
+        vfs_rng_driver_len = 0U;
+    }
+}
+
 bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
 {
     struct micros_device_mmio_map_request req;
@@ -337,6 +420,19 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
         return false;
     }
     vp_ensure_probed();
+    if (vfs_rng_driver_active) {
+        if (vfs_rng_driver_len < len) {
+            return false;
+        }
+        for (size_t i = 0U; i < len; ++i) {
+            buf[i] = vfs_rng_driver_pool[vfs_rng_driver_head];
+            ((volatile uint8_t *)vfs_rng_driver_pool)[vfs_rng_driver_head] = 0U;
+            vfs_rng_driver_head = (vfs_rng_driver_head + 1U) % VFS_RNG_DRIVER_POOL_CAP;
+            --vfs_rng_driver_len;
+        }
+        vfs_rng_bytes_generated += len;
+        return true;
+    }
     if (!vfs_rng_present || vfs_rng_mmio_base == 0U) {
         return false;
     }

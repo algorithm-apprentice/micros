@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/endpoint.h"
 #include "micros/platform_control.h"
 
 void vfs_periph_set_primary_blk_present(bool present);
@@ -12,6 +13,16 @@ void vfs_periph_set_primary_blk_present(bool present);
 void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap);
 
 bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len);
+
+bool vfs_periph_rng_driver_feed(
+    micros_endpoint_t driver_ep,
+    const uint8_t *buf,
+    size_t len
+);
+
+uint32_t vfs_periph_rng_driver_need(micros_endpoint_t driver_ep);
+
+void vfs_periph_rng_driver_detach(micros_endpoint_t driver_ep);
 
 bool vfs_periph_p9_info(
     uint32_t device_index,

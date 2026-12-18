@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "micros/application_client.h"
+#include "micros/device_control.h"
 #include "micros/rs.h"
 
 static const char *rs_state_str(uint8_t st)
@@ -67,11 +68,79 @@ static int cmd_list(void)
     return n < 0 ? 1 : 0;
 }
 
+static bool parse_u64_token(const char *start, const char *end, uint64_t *out)
+{
+    char tmp[32];
+    size_t len = (size_t)(end - start);
+    char *ep = NULL;
+    unsigned long long val;
+
+    if (len == 0U || len >= sizeof(tmp)) {
+        return false;
+    }
+    memcpy(tmp, start, len);
+    tmp[len] = '\0';
+    errno = 0;
+    val = strtoull(tmp, &ep, 0);
+    if (errno != 0 || ep == tmp || *ep != '\0') {
+        return false;
+    }
+    *out = (uint64_t)val;
+    return true;
+}
+
+static bool parse_mmio_spec(const char *spec, struct micros_rs_hw_policy *hw)
+{
+    const char *p = spec;
+    const char *c1;
+    const char *c2;
+    const char *c3;
+    uint64_t base = 0U;
+    uint64_t len = 0U;
+    uint64_t qoff = MICROS_DEVICE_QUIESCE_NONE;
+    uint64_t qval = 0U;
+
+    c1 = strchr(p, ':');
+    if (c1 == NULL || !parse_u64_token(p, c1, &base)) {
+        return false;
+    }
+    p = c1 + 1;
+    c2 = strchr(p, ':');
+    if (c2 == NULL) {
+        if (!parse_u64_token(p, p + strlen(p), &len)) {
+            return false;
+        }
+    } else {
+        if (!parse_u64_token(p, c2, &len)) {
+            return false;
+        }
+        p = c2 + 1;
+        c3 = strchr(p, ':');
+        if (c3 == NULL || !parse_u64_token(p, c3, &qoff)) {
+            return false;
+        }
+        p = c3 + 1;
+        if (!parse_u64_token(p, p + strlen(p), &qval) || qoff > UINT32_MAX || qval > UINT32_MAX) {
+            return false;
+        }
+    }
+    hw->mmio_base = base;
+    hw->mmio_length = len;
+    hw->quiesce_offset = (uint32_t)qoff;
+    hw->quiesce_value = (uint32_t)qval;
+    return true;
+}
+
 static int cmd_up(int argc, char **argv)
 {
     uint8_t max_restarts = 3U;
     uint8_t policy = MICROS_RS_POLICY_DISCARD;
+    struct micros_rs_hw_policy hw;
+    bool has_hw = false;
     int i = 2;
+
+    memset(&hw, 0, sizeof(hw));
+    hw.quiesce_offset = MICROS_DEVICE_QUIESCE_NONE;
 
     while (i < argc && argv[i][0] == '-') {
         if (strcmp(argv[i], "-r") == 0 && i + 1 < argc) {
@@ -94,12 +163,46 @@ static int cmd_up(int argc, char **argv)
                 return 2;
             }
             i += 2;
+        } else if (strcmp(argv[i], "-M") == 0 && i + 1 < argc) {
+            if (!parse_mmio_spec(argv[i + 1], &hw)) {
+                (void)fprintf(stderr, "service: invalid -M <pa>:<len>[:<qoff>:<qval>]\n");
+                return 2;
+            }
+            has_hw = true;
+            i += 2;
+        } else if (strcmp(argv[i], "-D") == 0 && i + 1 < argc) {
+            char *end = NULL;
+            long v = strtol(argv[i + 1], &end, 10);
+
+            if (end == argv[i + 1] || *end != '\0' || v < 0
+                || v > (long)MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
+                (void)fprintf(stderr, "service: invalid -D value (0..%u)\n",
+                              (unsigned)MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT);
+                return 2;
+            }
+            hw.max_dma_pages = (uint32_t)v;
+            has_hw = true;
+            i += 2;
+        } else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) {
+            char *end = NULL;
+            long v = strtol(argv[i + 1], &end, 10);
+
+            if (end == argv[i + 1] || *end != '\0' || v < 1 || v > 31) {
+                (void)fprintf(stderr, "service: invalid -I irq (1..31)\n");
+                return 2;
+            }
+            hw.irq_mask |= UINT32_C(1) << (uint32_t)v;
+            has_hw = true;
+            i += 2;
         } else {
             break;
         }
     }
     if (i + 2 > argc) {
-        (void)fprintf(stderr, "usage: service up [-r MAX] [-p discard|preserve] <label> <binary> [args...]\n");
+        (void)fprintf(
+            stderr,
+            "usage: service up [-r MAX] [-p discard|preserve] [-M pa:len[:qoff:qval]] [-D pages] [-I irq] <label> <binary> [args...]\n"
+        );
         return 2;
     }
     {
@@ -121,8 +224,8 @@ static int cmd_up(int argc, char **argv)
         }
         memset(&st, 0, sizeof(st));
         memset(&pm_res, 0, sizeof(pm_res));
-        err = micros_application_service_up(
-            label, bin, sv_argv, sv_argc, max_restarts, policy, &st, &pm_res
+        err = micros_application_service_up_hw(
+            label, bin, sv_argv, sv_argc, max_restarts, policy, has_hw ? &hw : NULL, &st, &pm_res
         );
         if (err != MICROS_APPLICATION_CLIENT_OK) {
             (void)fprintf(stderr, "service: up %s: client error %d\n", label, (int)err);

@@ -16,6 +16,7 @@ struct micros_rs_service {
     bool in_active_list;
     bool has_checkpoint;
     bool auto_ready;
+    bool has_hw_policy;
     uint8_t state;
     uint8_t state_policy;
     uint8_t max_restarts;
@@ -26,13 +27,13 @@ struct micros_rs_service {
     uint8_t missed_heartbeats;
     uint8_t label_length;
     uint16_t active_pos;
-    uint16_t reserved0;
     micros_endpoint_t endpoint;
     micros_endpoint_t last_crashed_endpoint;
     uint32_t instance_id;
     uint32_t reserved1;
     uint64_t sched_quantum;
     uint64_t checkpoint;
+    struct micros_rs_hw_policy hw_policy;
     char label[MICROS_RS_LABEL_BUFFER_SIZE];
 };
 
@@ -117,6 +118,16 @@ struct micros_rs_backend {
         void *context,
         micros_endpoint_t subscriber,
         uint64_t event_mask
+    );
+    bool (*hw_policy_apply)(
+        void *context,
+        micros_endpoint_t target,
+        const struct micros_rs_hw_policy *hw
+    );
+    void (*hw_policy_revoke)(
+        void *context,
+        micros_endpoint_t target,
+        const struct micros_rs_hw_policy *hw
     );
 };
 
