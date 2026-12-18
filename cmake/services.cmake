@@ -617,7 +617,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vm_server>"
                 --resident-page-limit
-                384
+                896
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

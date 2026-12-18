@@ -1993,7 +1993,7 @@ static void test_query_static_maps(
 
 static bool test_vm_aslr_and_query_maps(void)
 {
-    struct micros_vm_region_store store;
+    static struct micros_vm_region_store store;
     struct fake_vm_env env;
     struct micros_vm_dynamic_backend be = fake_backend;
     struct micros_ipc_message req;

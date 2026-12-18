@@ -102,16 +102,38 @@ static bool init_shell_capture(
         && init_shell_test_capture_services(&resources->services);
 }
 
+static uint32_t init_shell_expected_table_count(void)
+{
+    uint32_t total = MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+
+    for (size_t i = 0; i < MICROS_INIT_SHELL_SERVICE_COUNT; ++i) {
+        const struct micros_bootstrap_image *img = &micros_init_shell_boot_images[i];
+        uint64_t base;
+        uint64_t end;
+
+        if (img->segment_count == 0 || img->image_end <= img->segments[0].virtual_address) {
+            return 0U;
+        }
+        base = img->segments[0].virtual_address;
+        end = img->image_end;
+        total += 3U + (uint32_t)(((end - 1U) >> 21) - (base >> 21) + 1U);
+    }
+    return total;
+}
+
 static bool init_shell_runtime_idle(
     const struct micros_elf_spawn_resources *resources
 )
 {
+    uint32_t expected_tables = init_shell_expected_table_count();
+
     return resources->kernel.objects.live_process_count
             == MICROS_INIT_SHELL_SERVICE_COUNT + 1
         && resources->kernel.objects.live_thread_count
             == MICROS_INIT_SHELL_SERVICE_COUNT + 1
-        && resources->kernel.table_count
-            == MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && expected_tables != 0U
+        && expected_tables <= MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && resources->kernel.table_count == expected_tables
         && resources->kernel.grants.active_count == 0
         && resources->kernel.pm.active_transaction == 0
         && resources->kernel.pm.prepared.token == 0

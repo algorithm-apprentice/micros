@@ -2085,7 +2085,15 @@ bool c17_codegen_ex(
                 cg_err(cg, "out of memory");
             }
             if (sz > copy_n) {
-                for (size_t z = copy_n; z < sz; ++z) (void)c17_buf_putc(&obj_out->data, 0U);
+                size_t zlen = sz - copy_n;
+
+                if (!c17_buf_reserve(&obj_out->data, zlen)) {
+                    cg_err(cg, "out of memory");
+                } else {
+                    memset(obj_out->data.data + obj_out->data.len, 0, zlen);
+                    obj_out->data.len += zlen;
+                    obj_out->data.data[obj_out->data.len] = 0U;
+                }
             }
             for (const struct c17_grel *gr = g->init_relocs; gr != NULL; gr = gr->next) {
                 cg_add_reloc(cg, C17_SEC_DATA, C17_REL_ABS64, gr->sym_name, off + gr->offset, gr->addend);

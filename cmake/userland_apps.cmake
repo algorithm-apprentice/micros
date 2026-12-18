@@ -1003,7 +1003,7 @@ if(
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/posix_c17/c17_main.c"
                 )
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
-                    --disk-blocks 4096
+                    --disk-blocks 8192
                     --add-dir /dev
                     --add-dir /etc/rc.d
                     --add-dir /etc/ssh

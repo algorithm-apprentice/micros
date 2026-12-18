@@ -1674,7 +1674,7 @@ static enum micros_vfs_result vm_aslr_ctl(
 static enum micros_vfs_result vm_swap_ctl(
     void *context,
     uint32_t op,
-    const struct micros_vm_swap_on_req *on_req,
+    const struct micros_vm_swap_chunk_desc *chunk,
     uint32_t arg,
     uint32_t *val_out
 )
@@ -1692,13 +1692,21 @@ static enum micros_vfs_result vm_swap_ctl(
         return MICROS_VFS_RESULT_NOT_SUPPORTED;
     }
     runtime_clear_bytes(&msg, sizeof(msg));
-    if (op == MICROS_VM_SWAP_CTL_ON) {
-        if (on_req == NULL) {
+    if (op == MICROS_VM_SWAP_CTL_LOAD_CHUNK) {
+        uint32_t byte_len;
+
+        if (
+            chunk == NULL
+            || chunk->disk_blocks == NULL
+            || chunk->slot_count == 0U
+            || chunk->slot_count > MICROS_VM_SWAP_CHUNK_MAX_SLOTS
+        ) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
+        byte_len = chunk->slot_count * 4U;
         if (
             micros_runtime_grant_create(
-                runtime->endpoints.vm, (uintptr_t)on_req, sizeof(*on_req),
+                runtime->endpoints.vm, (uintptr_t)chunk->disk_blocks, byte_len,
                 MICROS_GRANT_PERMISSION_READ, &grant
             ) != MICROS_SYSCALL_ABI_OK
         ) {
@@ -1708,7 +1716,9 @@ static enum micros_vfs_result vm_swap_ctl(
         cp_write_u32_le(&msg.payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[4], op);
         cp_write_u32_le(&msg.payload[8], grant);
-        cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(*on_req));
+        cp_write_u32_le(&msg.payload[12], byte_len);
+        cp_write_u32_le(&msg.payload[16], chunk->start_slot);
+        cp_write_u32_le(&msg.payload[20], chunk->total_slots);
     } else {
         msg.type = MICROS_VM_MESSAGE_SWAP_CTL;
         cp_write_u32_le(&msg.payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);

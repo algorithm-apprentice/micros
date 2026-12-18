@@ -112,8 +112,8 @@ BOOT1_DOMAIN_SLICES = (
     (205, 279, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
     (279, 326, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
     (326, 355, "toolchain"),# Stage N17 c17 ABI/-O1 + N18 DWARF/mdb + N19 3-stage self-hosting + zlib 1.3.1
-    (355, 360, "core"),     # history/fc/bc/ls /bin
-    (360, 362, "common"),   # ps + exit
+    (355, 374, "core"),     # Stage N20 M17 48 MiB + 64/128 GiB COW + 9 MiB PIE + 6 MiB chunked swap + history/fc/bc/ls
+    (374, 376, "common"),   # ps + exit
 )
 
 BOOT2_DOMAIN_SLICES = (
@@ -147,8 +147,8 @@ BOOT2_DOMAIN_SLICES = (
     (180, 212, "core"),     # Stage N10 swap + N11 containers + N12 SMP locks + N13 loopback/MCRYPT1
     (212, 253, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED + N16 L2 bridge/IPv6 fwd
     (253, 267, "toolchain"),# Stage N17 c17 ABI + N18 DWARF/mdb + N19 c17_s2/libz.a/zlib SHA-256
-    (267, 272, "core"),     # history/fc/bc/ls /bin
-    (272, 274, "common"),   # ps + exit
+    (267, 273, "core"),     # Stage N20 persisted M17 48 MiB + 64/128 GiB COW + history/fc/bc/ls
+    (273, 275, "common"),   # ps + exit
 )
 
 
@@ -1025,11 +1025,11 @@ def _all_boot_steps(boot_number):
                 ("SWPD_S7",),
             ),
             (
-                'echo \'if(!strcmp(v[1],"oom")){n=2200;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 12;for(i=0;i<n;++i)a[(size_t)i*4096]=(unsigned char)i;return 13;}return 14;}\' >> /persist/swapdemo.c && echo SWPD_S7B',
+                'echo \'if(!strcmp(v[1],"oom")){n=33000;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)return 12;for(i=0;i<n;++i)a[(size_t)i*4096]=(unsigned char)i;return 13;}return 14;}\' >> /persist/swapdemo.c && echo SWPD_S7B',
                 ("SWPD_S7B",),
             ),
             (
-                "c17 /persist/swapdemo.c -o /persist/swapdemo && /persist/swapdemo over",
+                "c17 /persist/swapdemo.c -o /persist/swapdemo && echo 2048 > /proc/sys/vm/reclaim_limit && /persist/swapdemo over && echo 0 > /proc/sys/vm/reclaim_limit",
                 ("OVER_OK=2176",),
             ),
             (
@@ -1586,6 +1586,63 @@ def _all_boot_steps(boot_number):
                     "inflate with dictionary: hello, hello!",
                     "N19_ZR_OK",
                 ),
+            ),
+            # Stage N20 (ADR-0264 / M17) Boot 1: 48 MiB concurrent multi-process RAM, 64/128 GiB high-VA COW fork, 9 MiB streaming PIE, 6 MiB chunked swap
+            (
+                "{ echo '#include <sys/mman.h>'; echo '#include <sys/wait.h>'; echo '#include <stdint.h>'; echo '#include <stdio.h>'; echo '#include <unistd.h>'; } > /persist/m17mem.c && echo M17_S1",
+                ("M17_S1",),
+            ),
+            (
+                'echo \'static void kid(int k,int r,int g){int n=4096,i;unsigned char *a=mmap(0,(size_t)n*4096,3,0x22,-1,0);if(a==MAP_FAILED)_exit(1);for(i=0;i<n;++i)a[(size_t)i*4096]=(unsigned char)((k*31+i)&255);\' >> /persist/m17mem.c && echo M17_S2',
+                ("M17_S2",),
+            ),
+            (
+                'echo \'char b=1;if(write(r,&b,1)!=1||read(g,&b,1)!=1)_exit(2);for(i=0;i<n;++i)if(a[(size_t)i*4096]!=((k*31+i)&255))_exit(3);munmap(a,(size_t)n*4096);_exit(0);}\' >> /persist/m17mem.c && echo M17_S3',
+                ("M17_S3",),
+            ),
+            (
+                'echo \'int main(void){int r[2],g[2],p[3],k,st;char b=1;if(pipe(r)||pipe(g))return 1;for(k=0;k<3;++k){p[k]=fork();if(p[k]<0)return 2;if(!p[k])kid(k+1,r[1],g[0]);}\' >> /persist/m17mem.c && echo M17_S4',
+                ("M17_S4",),
+            ),
+            (
+                'echo \'for(k=0;k<3;++k)if(read(r[0],&b,1)!=1)return 3;for(k=0;k<3;++k)if(write(g[1],&b,1)!=1)return 4;for(k=0;k<3;++k)if(waitpid(p[k],&st,0)!=p[k]||st)return 5;\' >> /persist/m17mem.c && echo M17_S5',
+                ("M17_S5",),
+            ),
+            (
+                'echo \'if(mmap((void*)(uintptr_t)0x40000000ULL,4096,3,0x32,-1,0)!=MAP_FAILED||mmap((void*)(uintptr_t)0x7fe00000ULL,4096,3,0x32,-1,0)!=MAP_FAILED)return 6;\' >> /persist/m17mem.c && echo M17_S6',
+                ("M17_S6",),
+            ),
+            (
+                'echo \'unsigned char *a=mmap((void*)(uintptr_t)0x1000000000ULL,4096,3,0x32,-1,0),*c=mmap((void*)(uintptr_t)0x2000000000ULL,4096,3,0x32,-1,0);if(a==MAP_FAILED||c==MAP_FAILED)return 7;\' >> /persist/m17mem.c && echo M17_S7',
+                ("M17_S7",),
+            ),
+            (
+                'echo \'a[0]=0x64;c[0]=0x28;c[4095]=0x82;int f=fork();if(f<0)return 8;if(!f){if(a[0]!=0x64||c[0]!=0x28)_exit(9);c[0]=0xd7;c[4095]=0x7d;_exit(0);}\' >> /persist/m17mem.c && echo M17_S8',
+                ("M17_S8",),
+            ),
+            (
+                'echo \'if(waitpid(f,&st,0)!=f||st||a[0]!=0x64||c[0]!=0x28||c[4095]!=0x82)return 10;munmap(a,4096);munmap(c,4096);printf("M17_MEM_OK=48M_64G_128G\\n");return 0;}\' >> /persist/m17mem.c && echo M17_S9',
+                ("M17_S9",),
+            ),
+            (
+                "c17 /persist/m17mem.c -o /persist/m17mem && /persist/m17mem",
+                ("M17_MEM_OK=48M_64G_128G",),
+            ),
+            (
+                'printf "#include <stdio.h>\\nstatic unsigned char big[9437184]={0x5a,0xa5,0x3c,0xc3};\\n" > /tmp/bp.c && echo M17_P1',
+                ("M17_P1",),
+            ),
+            (
+                'echo \'int main(void){big[9437183]=0x7e;if(big[0]!=0x5a||big[3]!=0xc3||big[4718592]||big[9437183]!=0x7e)return 1;printf("M17_PIE_OK=9M\\n");return 0;}\' >> /tmp/bp.c && echo M17_P1B',
+                ("M17_P1B",),
+            ),
+            (
+                'c17 /tmp/bp.c -o /tmp/bp && [ "$(wc -c < /tmp/bp)" -ge 9437184 ] && /tmp/bp && rm -f /tmp/bp /tmp/bp.c && echo M17_P2',
+                ("M17_PIE_OK=9M", "M17_P2"),
+            ),
+            (
+                "dd if=/dev/zero of=/tmp/bswp bs=4096 count=1 seek=1536 2>/dev/null && chmod 600 /tmp/bswp && mkswap /tmp/bswp && swapon /tmp/bswp && grep -q 'SwapTotal:.*6144 kB' /proc/meminfo && swapoff /tmp/bswp && rm -f /tmp/bswp && echo M17_CSWP_OK",
+                ("Setting up swapspace version 1, size = 6144 KiB (1536 pages)", "M17_CSWP_OK"),
             ),
             ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
             ("echo H4_ALPHA", ("H4_ALPHA",)),
@@ -2257,7 +2314,7 @@ def _all_boot_steps(boot_number):
                 ("SWP2_PIN_OK", "SWP2_PERM_OK", "SWP2_OFFP_OK"),
             ),
             (
-                "/persist/swapdemo over && echo 24 > /proc/sys/vm/reclaim_limit && /persist/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
+                "echo 2048 > /proc/sys/vm/reclaim_limit && /persist/swapdemo over && echo 24 > /proc/sys/vm/reclaim_limit && /persist/swapdemo cmf && echo 0 > /proc/sys/vm/reclaim_limit",
                 ("OVER_OK=2176", "CMF_OK=32"),
             ),
             (
@@ -2625,6 +2682,7 @@ def _all_boot_steps(boot_number):
                 'awk \'NR==FNR{h[$2]=$1;next} {n=$2; sub(/^.*\\//,"",n); if(h[n]==$1) ok++} END{print "N19_SHA=" ok}\' /usr/src/zlib/README.txt /tmp/zsha && rm -f /tmp/zsha',
                 ("N19_SHA=21",),
             ),
+            ("/persist/m17mem", ("M17_MEM_OK=48M_64G_128G",)),
             ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
             ("echo H4_TWO", ("H4_TWO",)),
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
@@ -2681,6 +2739,7 @@ def run_boot(args, disk, extra_disk, share_dir, *, boot_number):
 
     argv = build_smoke_argv(args, disk, PASS)
     argv.extend((
+        "--memory", "256M",
         "--smp", "4",
         "--virtio-blk-extra", str(extra_disk),
         "--virtio-net", "peer",

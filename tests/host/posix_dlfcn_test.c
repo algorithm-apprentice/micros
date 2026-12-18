@@ -658,6 +658,115 @@ static int test_pie_entry_and_rpath_origin(void)
     return 0;
 }
 
+struct synth_stream_elf {
+    uint8_t header_page[4096];
+    size_t file_size;
+    size_t data_offset;
+    size_t data_size;
+    size_t bytes_read;
+};
+
+static bool synth_stream_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t length)
+{
+    struct synth_stream_elf *s = (struct synth_stream_elf *)ctx;
+
+    if (offset > s->file_size || length > s->file_size - offset) {
+        return false;
+    }
+    s->bytes_read += length;
+    for (size_t i = 0; i < length; ++i) {
+        uint64_t pos = offset + i;
+
+        if (pos < sizeof(s->header_page)) {
+            dst[i] = s->header_page[pos];
+        } else if (pos >= s->data_offset && pos < s->data_offset + s->data_size) {
+            uint64_t rel = pos - s->data_offset;
+            dst[i] = (rel == 0U) ? UINT8_C(0x5a) : ((rel == s->data_size - 1U) ? UINT8_C(0xc3) : 0U);
+        } else {
+            dst[i] = 0U;
+        }
+    }
+    return true;
+}
+
+static int test_streaming_large_pie_10mib_and_32mib_bounds(void)
+{
+    static struct synth_stream_elf elf;
+    struct micros_dl_image_plan plan;
+    char err[128] = {0};
+    const size_t seg_data_sz = 10U * 1024U * 1024U;
+    uint8_t *mapped = NULL;
+
+    memset(&elf, 0, sizeof(elf));
+    elf.data_offset = 0x1000U;
+    elf.data_size = seg_data_sz;
+    elf.file_size = 0x1000U + seg_data_sz;
+
+    /* Minimal valid RISC-V64 ET_DYN PIE with 2 PT_LOADs (4 KiB RX + 10 MiB RW) + PT_INTERP. */
+    elf.header_page[0] = 0x7f; elf.header_page[1] = 'E';
+    elf.header_page[2] = 'L'; elf.header_page[3] = 'F';
+    elf.header_page[4] = 2; elf.header_page[5] = 1; elf.header_page[6] = 1;
+    put_u16(elf.header_page + 16, 3);    /* ET_DYN */
+    put_u16(elf.header_page + 18, 243);  /* EM_RISCV */
+    put_u32(elf.header_page + 20, 1);
+    put_u64(elf.header_page + 24, 0x200); /* e_entry */
+    put_u64(elf.header_page + 32, 64);   /* e_phoff */
+    put_u32(elf.header_page + 48, 1);    /* EF_RISCV_RVC */
+    put_u16(elf.header_page + 54, 56);   /* e_phentsize */
+    put_u16(elf.header_page + 56, 3);    /* e_phnum */
+
+    /* PHDR 0: PT_LOAD RX [0x0, 0x1000) */
+    put_u32(elf.header_page + 64 + 0, 1);
+    put_u32(elf.header_page + 64 + 4, 5);
+    put_u64(elf.header_page + 64 + 8, 0);
+    put_u64(elf.header_page + 64 + 16, 0);
+    put_u64(elf.header_page + 64 + 32, 0x1000);
+    put_u64(elf.header_page + 64 + 40, 0x1000);
+
+    /* PHDR 1: PT_LOAD RW [0x1000, 0x1000 + 10 MiB + 4 KiB bss) */
+    put_u32(elf.header_page + 120 + 0, 1);
+    put_u32(elf.header_page + 120 + 4, 6);
+    put_u64(elf.header_page + 120 + 8, 0x1000);
+    put_u64(elf.header_page + 120 + 16, 0x1000);
+    put_u64(elf.header_page + 120 + 32, seg_data_sz);
+    put_u64(elf.header_page + 120 + 40, seg_data_sz + 0x1000U);
+
+    /* PHDR 2: PT_INTERP "/lib/ld.so" at offset 0x180 */
+    memcpy(elf.header_page + 0x180, "/lib/ld.so", 11U);
+    put_u32(elf.header_page + 176 + 0, 3);
+    put_u32(elf.header_page + 176 + 4, 4);
+    put_u64(elf.header_page + 176 + 8, 0x180);
+    put_u64(elf.header_page + 176 + 16, 0x180);
+    put_u64(elf.header_page + 176 + 32, 11U);
+    put_u64(elf.header_page + 176 + 40, 11U);
+
+    EXPECT_TRUE(micros_dl_parse_elf_stream(
+        elf.file_size, synth_stream_read_at, &elf, &plan, err, sizeof(err)
+    ));
+    /* Header parse must NOT read the full 10 MiB file! */
+    EXPECT_TRUE(elf.bytes_read <= 1024U);
+    EXPECT_TRUE(plan.has_interp && strcmp(plan.interp_path, "/lib/ld.so") == 0);
+    EXPECT_TRUE(plan.map_size == 0x2000U + seg_data_sz);
+
+    mapped = (uint8_t *)calloc(1U, (size_t)plan.map_size);
+    EXPECT_TRUE(mapped != NULL);
+    EXPECT_TRUE(micros_dl_load_segments_stream(
+        elf.file_size, synth_stream_read_at, &elf, &plan,
+        mapped, (size_t)plan.map_size, true, err, sizeof(err)
+    ));
+    EXPECT_TRUE(mapped[0x1000U] == UINT8_C(0x5a));
+    EXPECT_TRUE(mapped[0x1000U + seg_data_sz - 1U] == UINT8_C(0xc3));
+    EXPECT_TRUE(mapped[0x1000U + seg_data_sz] == 0U);
+    free(mapped);
+
+    /* Image exceeding 32 MiB must be rejected cleanly. */
+    put_u64(elf.header_page + 120 + 40, (uint64_t)MICROS_DL_MAX_IMAGE_SIZE + 0x1000U);
+    EXPECT_TRUE(!micros_dl_parse_elf_stream(
+        elf.file_size, synth_stream_read_at, &elf, &plan, err, sizeof(err)
+    ));
+    return 0;
+}
+
 int main(void)
 {
     if (test_hashes() != 0) return 1;
@@ -666,6 +775,7 @@ int main(void)
     if (test_negative_cases() != 0) return 1;
     if (test_fuzz_corrupted_elf() != 0) return 1;
     if (test_pie_entry_and_rpath_origin() != 0) return 1;
+    if (test_streaming_large_pie_10mib_and_32mib_bounds() != 0) return 1;
     printf("MICROS_POSIX_DLFCN_CORE_TEST_PASS\n");
     return 0;
 }

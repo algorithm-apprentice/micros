@@ -10,7 +10,7 @@ enum {
     MICROS_DL_MAX_LOAD_SEGMENTS = 16,
     MICROS_DL_MAX_NEEDED = 16,
     MICROS_DL_MAX_PROTECT_RUNS = 32,
-    MICROS_DL_MAX_IMAGE_SIZE = 4 * 1024 * 1024,
+    MICROS_DL_MAX_IMAGE_SIZE = 32 * 1024 * 1024,
     MICROS_DL_MAX_HASH_STEPS = 65536,
 };
 
@@ -112,6 +112,34 @@ typedef bool (*micros_dl_resolve_fn)(
 
 uint32_t micros_dl_elf_hash(const char *name);
 uint32_t micros_dl_gnu_hash(const char *name);
+
+typedef bool (*micros_dl_read_at_fn)(
+    void *ctx,
+    uint64_t offset,
+    uint8_t *dst,
+    size_t length
+);
+
+bool micros_dl_parse_elf_stream(
+    size_t file_size,
+    micros_dl_read_at_fn read_at,
+    void *read_ctx,
+    struct micros_dl_image_plan *plan,
+    char *err,
+    size_t err_cap
+);
+
+bool micros_dl_load_segments_stream(
+    size_t file_size,
+    micros_dl_read_at_fn read_at,
+    void *read_ctx,
+    const struct micros_dl_image_plan *plan,
+    uint8_t *mapped,
+    size_t mapped_size,
+    bool mapped_is_zeroed,
+    char *err,
+    size_t err_cap
+);
 
 bool micros_dl_parse_elf(
     const uint8_t *file_bytes,

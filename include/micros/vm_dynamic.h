@@ -183,8 +183,13 @@ static inline bool micros_vm_table_key_is_valid(uint32_t table_key)
 #define MICROS_VM_SWAP_CTL_OFF UINT32_C(2)
 #define MICROS_VM_SWAP_CTL_GET_LIMIT UINT32_C(3)
 #define MICROS_VM_SWAP_CTL_SET_LIMIT UINT32_C(4)
+#define MICROS_VM_SWAP_CTL_LOAD_CHUNK UINT32_C(5)
+#define MICROS_VM_SWAP_CTL_ACTIVATE UINT32_C(6)
+#define MICROS_VM_SWAP_CTL_ABORT UINT32_C(7)
 
-#define MICROS_VM_SWAP_MAX_SLOTS 512U
+#define MICROS_VM_SWAP_LEGACY_MAX_SLOTS 512U
+#define MICROS_VM_SWAP_CHUNK_MAX_SLOTS 1024U
+#define MICROS_VM_SWAP_MAX_SLOTS 16384U
 #define MICROS_VM_SWAP_HEADER_VERSION UINT32_C(1)
 #define MICROS_VM_SWAP_MAGIC "MICROSSWP1"
 #define MICROS_VM_SWAP_MAGIC_OFFSET 4086U
@@ -193,13 +198,20 @@ static inline bool micros_vm_table_key_is_valid(uint32_t table_key)
 struct micros_vm_swap_on_req {
     uint32_t version;
     uint32_t page_count;
-    uint32_t disk_blocks[MICROS_VM_SWAP_MAX_SLOTS];
+    uint32_t disk_blocks[MICROS_VM_SWAP_LEGACY_MAX_SLOTS];
 };
 
 _Static_assert(
-    sizeof(struct micros_vm_swap_on_req) == 8U + MICROS_VM_SWAP_MAX_SLOTS * 4U,
+    sizeof(struct micros_vm_swap_on_req) == 8U + MICROS_VM_SWAP_LEGACY_MAX_SLOTS * 4U,
     "VM swap_on_req ABI changed"
 );
+
+struct micros_vm_swap_chunk_desc {
+    const uint32_t *disk_blocks;
+    uint32_t slot_count;
+    uint32_t start_slot;
+    uint32_t total_slots;
+};
 
 #define MICROS_VM_MAPS_VERSION UINT32_C(1)
 #define MICROS_VM_MAPS_MAX_ENTRIES 64U
@@ -418,6 +430,14 @@ void micros_vm_user_encode_swap_ctl(
     uint32_t op,
     uint32_t grant_or_val,
     uint32_t length,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_swap_ctl_chunk(
+    uint32_t grant,
+    uint32_t byte_length,
+    uint32_t start_slot,
+    uint32_t total_slots,
     struct micros_ipc_message *message
 );
 

@@ -354,6 +354,7 @@ static uint16_t alloc_page_node(struct micros_vm_region_store *store)
     store->pages[idx].process_slot = MICROS_VM_NODE_NONE;
     store->pages[idx].height = 1;
     store->pages[idx].in_use = MICROS_VM_PAGE_FLAG_IN_USE | MICROS_VM_PAGE_FLAG_CLOCK_REF;
+    store->page_in_use_bitmap[idx >> 6] |= UINT64_C(1) << (idx & 63U);
     ++store->used_pages;
     return idx;
 }
@@ -364,6 +365,7 @@ static void free_page_node(struct micros_vm_region_store *store, uint16_t idx)
         && store->stat_mlocked_pages > 0U) {
         --store->stat_mlocked_pages;
     }
+    store->page_in_use_bitmap[idx >> 6] &= ~(UINT64_C(1) << (idx & 63U));
     zero_bytes(&store->pages[idx], sizeof(store->pages[idx]));
     store->pages[idx].left = store->free_page_head;
     store->free_page_head = idx;

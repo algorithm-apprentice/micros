@@ -772,33 +772,37 @@ static void dl_promote_tree_global(int root_slot, struct dl_load_batch *batch)
     }
 }
 
-/* Read entire regular file directly via VFS client to avoid POSIX read() cancellation points. */
-static uint8_t *dl_read_entire_fd(int fd, size_t *size_out, char *err, size_t err_cap)
-{
-    struct stat st;
-    uint8_t *buf;
-    size_t total = 0;
-    size_t fsz;
+struct dl_fd_reader {
+    int fd;
+    uint64_t cursor;
+    bool cursor_known;
+};
 
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) {
-        snprintf(err, err_cap, "not a regular ELF file");
-        return NULL;
+/* Stream exact file slices directly via VFS client (avoiding cancellation points and full-file heap copies). */
+static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t length)
+{
+    struct dl_fd_reader *r = (struct dl_fd_reader *)ctx;
+    size_t total = 0;
+
+    if (r == NULL || r->fd < 0) {
+        return false;
     }
-    if ((uint64_t)st.st_size > (uint64_t)MICROS_DL_MAX_IMAGE_SIZE) {
-        snprintf(err, err_cap, "shared object file exceeds 4 MiB limit");
-        return NULL;
+    if (length == 0U) {
+        return true;
     }
-    fsz = (size_t)st.st_size;
-    buf = (uint8_t *)malloc(fsz);
-    if (buf == NULL) {
-        snprintf(err, err_cap, "out of memory reading shared object");
-        return NULL;
+    if (!r->cursor_known || r->cursor != offset) {
+        if (lseek(r->fd, (off_t)offset, SEEK_SET) == (off_t)-1) {
+            r->cursor_known = false;
+            return false;
+        }
+        r->cursor = offset;
+        r->cursor_known = true;
     }
-    while (total < fsz) {
+    while (total < length) {
         struct micros_application_vfs_result res = {0};
         struct micros_application_client *client;
         enum micros_application_client_error cerr;
-        size_t chunk = fsz - total;
+        size_t chunk = length - total;
         int cslot = -1;
 
         if (chunk > MICROS_VFS_TRANSFER_MAX) {
@@ -806,15 +810,15 @@ static uint8_t *dl_read_entire_fd(int fd, size_t *size_out, char *err, size_t er
         }
         client = micros_posix_acquire_client(&cslot);
         if (client == NULL) {
-            free(buf);
-            snprintf(err, err_cap, "VFS client unavailable reading shared object");
-            return NULL;
+            r->cursor_known = false;
+            return false;
         }
-        cerr = micros_application_read(client, (uint32_t)fd, chunk, &res);
+        cerr = micros_application_read(client, (uint32_t)r->fd, chunk, &res);
         if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK) {
             if (res.count > 0) {
-                memcpy(buf + total, client->page, res.count);
+                memcpy(dst + total, client->page, res.count);
                 total += (size_t)res.count;
+                r->cursor += (uint64_t)res.count;
             }
             micros_posix_release_client(cslot);
             if (res.count == 0) {
@@ -826,17 +830,10 @@ static uint8_t *dl_read_entire_fd(int fd, size_t *size_out, char *err, size_t er
         if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_INTERRUPTED) {
             continue;
         }
-        free(buf);
-        snprintf(err, err_cap, "I/O error reading shared object");
-        return NULL;
+        r->cursor_known = false;
+        return false;
     }
-    if (total != fsz) {
-        free(buf);
-        snprintf(err, err_cap, "short read on shared object");
-        return NULL;
-    }
-    *size_out = fsz;
-    return buf;
+    return total == length;
 }
 
 static int dl_load_recursive_ex(
@@ -856,10 +853,10 @@ static int dl_load_recursive_ex(
     int fd;
     bool own_fd = (direct_fd < 0);
     off_t saved_off = (off_t)-1;
-    uint8_t *file_bytes = NULL;
     size_t file_size = 0;
     int slot = -1;
     struct dl_object *obj;
+    struct dl_fd_reader reader;
     void *mapped;
 
     if (resolved == NULL) {
@@ -961,16 +958,27 @@ static int dl_load_recursive_ex(
         return -1;
     }
 
-    file_bytes = dl_read_entire_fd(fd, &file_size, err, err_cap);
-    if (own_fd) {
-        (void)close(fd);
-    } else if (saved_off >= 0) {
-        (void)lseek(fd, saved_off, SEEK_SET);
-    }
-    if (file_bytes == NULL) {
+    if (!S_ISREG(st.st_mode) || st.st_size <= 0) {
+        if (own_fd) {
+            (void)close(fd);
+        } else if (saved_off >= 0) {
+            (void)lseek(fd, saved_off, SEEK_SET);
+        }
         free(resolved);
+        snprintf(err, err_cap, "not a regular ELF file");
         return -1;
     }
+    if ((uint64_t)st.st_size > (uint64_t)MICROS_DL_MAX_IMAGE_SIZE) {
+        if (own_fd) {
+            (void)close(fd);
+        } else if (saved_off >= 0) {
+            (void)lseek(fd, saved_off, SEEK_SET);
+        }
+        free(resolved);
+        snprintf(err, err_cap, "shared object file exceeds 32 MiB limit");
+        return -1;
+    }
+    file_size = (size_t)st.st_size;
 
     obj = &dl_objects[slot];
     {
@@ -983,8 +991,13 @@ static int dl_load_recursive_ex(
         obj->generation = next_gen;
     }
 
-    if (!micros_dl_parse_elf(file_bytes, file_size, &obj->plan, err, err_cap)) {
-        free(file_bytes);
+    reader = (struct dl_fd_reader){.fd = fd, .cursor = 0U, .cursor_known = true};
+    if (!micros_dl_parse_elf_stream(file_size, dl_fd_read_at, &reader, &obj->plan, err, err_cap)) {
+        if (own_fd) {
+            (void)close(fd);
+        } else if (saved_off >= 0) {
+            (void)lseek(fd, saved_off, SEEK_SET);
+        }
         free(resolved);
         return -1;
     }
@@ -992,20 +1005,33 @@ static int dl_load_recursive_ex(
         NULL, (size_t)obj->plan.map_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
     );
     if (mapped == MAP_FAILED) {
-        free(file_bytes);
+        if (own_fd) {
+            (void)close(fd);
+        } else if (saved_off >= 0) {
+            (void)lseek(fd, saved_off, SEEK_SET);
+        }
         free(resolved);
         snprintf(err, err_cap, "mmap failed for shared object");
         return -1;
     }
-    if (!micros_dl_load_segments(
-            file_bytes, file_size, &obj->plan, (uint8_t *)mapped, (size_t)obj->plan.map_size, err, err_cap
+    if (!micros_dl_load_segments_stream(
+            file_size, dl_fd_read_at, &reader, &obj->plan,
+            (uint8_t *)mapped, (size_t)obj->plan.map_size, true, err, err_cap
         )) {
         (void)munmap(mapped, (size_t)obj->plan.map_size);
-        free(file_bytes);
+        if (own_fd) {
+            (void)close(fd);
+        } else if (saved_off >= 0) {
+            (void)lseek(fd, saved_off, SEEK_SET);
+        }
         free(resolved);
         return -1;
     }
-    free(file_bytes);
+    if (own_fd) {
+        (void)close(fd);
+    } else if (saved_off >= 0) {
+        (void)lseek(fd, saved_off, SEEK_SET);
+    }
 
     if (!micros_dl_parse_dynamic((const uint8_t *)mapped, &obj->plan, &obj->dyn, err, err_cap)) {
         (void)munmap(mapped, (size_t)obj->plan.map_size);

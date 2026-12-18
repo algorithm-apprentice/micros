@@ -314,6 +314,52 @@ static bool page_is_evictable_candidate(
     return true;
 }
 
+static bool clock_next_live_page(
+    struct micros_vm_region_store *store,
+    uint16_t *node_out
+)
+{
+    uint16_t cursor = store->clock_cursor;
+    size_t start_word = (size_t)(cursor >> 6);
+    unsigned start_bit = (unsigned)(cursor & 63U);
+    uint64_t w;
+
+    if (store->used_pages == 0U) {
+        return false;
+    }
+    w = store->page_in_use_bitmap[start_word] & (~UINT64_C(0) << start_bit);
+    if (w != 0U) {
+        uint16_t idx = (uint16_t)((start_word << 6) | (size_t)__builtin_ctzll(w));
+
+        store->clock_cursor = (uint16_t)((idx + 1U) % MICROS_VM_RESIDENT_PAGE_CAPACITY);
+        *node_out = idx;
+        return true;
+    }
+    for (size_t step = 1U; step < MICROS_VM_RESIDENT_PAGE_BITMAP_WORDS; ++step) {
+        size_t wi = (start_word + step) % MICROS_VM_RESIDENT_PAGE_BITMAP_WORDS;
+
+        w = store->page_in_use_bitmap[wi];
+        if (w != 0U) {
+            uint16_t idx = (uint16_t)((wi << 6) | (size_t)__builtin_ctzll(w));
+
+            store->clock_cursor = (uint16_t)((idx + 1U) % MICROS_VM_RESIDENT_PAGE_CAPACITY);
+            *node_out = idx;
+            return true;
+        }
+    }
+    if (start_bit > 0U) {
+        w = store->page_in_use_bitmap[start_word] & ((UINT64_C(1) << start_bit) - UINT64_C(1));
+        if (w != 0U) {
+            uint16_t idx = (uint16_t)((start_word << 6) | (size_t)__builtin_ctzll(w));
+
+            store->clock_cursor = (uint16_t)((idx + 1U) % MICROS_VM_RESIDENT_PAGE_CAPACITY);
+            *node_out = idx;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool reclaim_one_page(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
@@ -323,10 +369,11 @@ static bool reclaim_one_page(
     bool hard_pressure
 )
 {
-    size_t max_steps = (size_t)MICROS_VM_RESIDENT_PAGE_CAPACITY * (hard_pressure ? 2U : 1U);
+    size_t max_steps = (size_t)store->used_pages * (hard_pressure ? 2U : 1U);
 
     if (
         !store->swap_active
+        || store->used_pages == 0U
         || store->swap_used_slots >= store->swap_total_slots
         || backend->slot_to_endpoint == NULL
         || backend->age_page == NULL
@@ -338,9 +385,11 @@ static bool reclaim_one_page(
     }
 
     for (size_t step = 0U; step < max_steps; ++step) {
-        uint16_t node = store->clock_cursor;
-        store->clock_cursor = (uint16_t)((node + 1U) % MICROS_VM_RESIDENT_PAGE_CAPACITY);
+        uint16_t node = 0U;
 
+        if (!clock_next_live_page(store, &node)) {
+            return false;
+        }
         if (!page_is_evictable_candidate(store, node, avoid_slot, avoid_va)) {
             continue;
         }
@@ -2217,6 +2266,83 @@ static enum micros_vm_user_result handle_aslr_ctl(
     return MICROS_VM_USER_RESULT_MALFORMED;
 }
 
+static void swap_heapsort_sift_down(uint32_t *a, size_t root, size_t end)
+{
+    while (root * 2U + 1U < end) {
+        size_t child = root * 2U + 1U;
+        size_t swap_idx = root;
+
+        if (a[swap_idx] < a[child]) {
+            swap_idx = child;
+        }
+        if (child + 1U < end && a[swap_idx] < a[child + 1U]) {
+            swap_idx = child + 1U;
+        }
+        if (swap_idx == root) {
+            return;
+        }
+        uint32_t tmp = a[root];
+        a[root] = a[swap_idx];
+        a[swap_idx] = tmp;
+        root = swap_idx;
+    }
+}
+
+static bool swap_blocks_are_valid_and_unique(
+    struct micros_vm_region_store *store,
+    uint32_t count
+)
+{
+    uint32_t *scratch = store->swap_dedup_scratch;
+
+    if (count == 0U || count > MICROS_VM_SWAP_MAX_SLOTS) {
+        return false;
+    }
+    for (uint32_t i = 0U; i < count; ++i) {
+        uint32_t blk = store->swap_disk_blocks[i];
+
+        if (blk == 0U) {
+            return false;
+        }
+        scratch[i] = blk;
+    }
+    if (count > 1U) {
+        for (size_t start = (size_t)count / 2U; start > 0U; --start) {
+            swap_heapsort_sift_down(scratch, start - 1U, (size_t)count);
+        }
+        for (size_t end = (size_t)count; end > 1U; --end) {
+            uint32_t tmp = scratch[0];
+            scratch[0] = scratch[end - 1U];
+            scratch[end - 1U] = tmp;
+            swap_heapsort_sift_down(scratch, 0U, end - 1U);
+        }
+        for (uint32_t i = 1U; i < count; ++i) {
+            if (scratch[i] == scratch[i - 1U]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool swap_backend_ready(const struct micros_vm_dynamic_backend *backend)
+{
+    return backend->copy_from_grant_bytes != NULL
+        && backend->swap_read_block != NULL
+        && backend->swap_write_block != NULL
+        && backend->evict_page != NULL
+        && backend->age_page != NULL
+        && backend->slot_to_endpoint != NULL
+        && backend->load_page != NULL;
+}
+
+static void swap_clear_staging(struct micros_vm_region_store *store)
+{
+    store->swap_staging_active = false;
+    store->swap_staging_total = 0U;
+    store->swap_staging_loaded = 0U;
+}
+
 static enum micros_vm_user_result handle_swap_ctl(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
@@ -2250,6 +2376,107 @@ static enum micros_vm_user_result handle_swap_ctl(
         *value_out = store->reclaim_limit;
         return MICROS_VM_USER_RESULT_OK;
     }
+    if (req->flags == MICROS_VM_SWAP_CTL_ABORT) {
+        if (req->reserved != 0U || req->prot != 0U) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        swap_clear_staging(store);
+        *value_out = 0U;
+        return MICROS_VM_USER_RESULT_OK;
+    }
+    if (req->flags == MICROS_VM_SWAP_CTL_LOAD_CHUNK) {
+        uint32_t byte_len = req->prot;
+        uint32_t chunk_slots;
+        uint32_t start_slot;
+        uint32_t total_slots;
+
+        if (
+            req->reserved == 0U
+            || req->reserved == MICROS_GRANT_NONE
+            || byte_len == 0U
+            || (byte_len & 3U) != 0U
+            || req->address > UINT32_MAX
+            || req->length > UINT32_MAX
+        ) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        chunk_slots = byte_len / 4U;
+        start_slot = (uint32_t)req->address;
+        total_slots = (uint32_t)req->length;
+        if (
+            chunk_slots == 0U
+            || chunk_slots > MICROS_VM_SWAP_CHUNK_MAX_SLOTS
+            || total_slots == 0U
+            || total_slots > MICROS_VM_SWAP_MAX_SLOTS
+            || start_slot >= total_slots
+            || chunk_slots > total_slots - start_slot
+        ) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        if (store->swap_active) {
+            return MICROS_VM_USER_RESULT_EXISTS;
+        }
+        if (!swap_backend_ready(backend)) {
+            return MICROS_VM_USER_RESULT_STATE;
+        }
+        if (start_slot == 0U) {
+            store->swap_staging_active = true;
+            store->swap_staging_total = total_slots;
+            store->swap_staging_loaded = 0U;
+        } else if (
+            !store->swap_staging_active
+            || store->swap_staging_total != total_slots
+            || start_slot != store->swap_staging_loaded
+        ) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        if (!backend->copy_from_grant_bytes(
+                context, source, req->reserved,
+                &store->swap_disk_blocks[start_slot], byte_len)) {
+            swap_clear_staging(store);
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
+        store->swap_staging_loaded = start_slot + chunk_slots;
+        *value_out = store->swap_staging_loaded;
+        return MICROS_VM_USER_RESULT_OK;
+    }
+    if (req->flags == MICROS_VM_SWAP_CTL_ACTIVATE) {
+        uint32_t total_slots = req->reserved;
+
+        if (req->prot != 0U || total_slots == 0U || total_slots > MICROS_VM_SWAP_MAX_SLOTS) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        if (store->swap_active) {
+            return MICROS_VM_USER_RESULT_EXISTS;
+        }
+        if (!swap_backend_ready(backend)) {
+            return MICROS_VM_USER_RESULT_STATE;
+        }
+        if (
+            !store->swap_staging_active
+            || store->swap_staging_total != total_slots
+            || store->swap_staging_loaded != total_slots
+        ) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        if (!swap_blocks_are_valid_and_unique(store, total_slots)) {
+            swap_clear_staging(store);
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        for (uint32_t i = total_slots; i < MICROS_VM_SWAP_MAX_SLOTS; ++i) {
+            store->swap_disk_blocks[i] = 0U;
+        }
+        for (uint32_t i = 0U; i < MICROS_VM_SWAP_MAX_SLOTS; ++i) {
+            store->swap_refcount[i] = 0U;
+        }
+        swap_clear_staging(store);
+        store->swap_total_slots = total_slots;
+        store->swap_used_slots = 0U;
+        store->swap_alloc_cursor = 0U;
+        store->swap_active = true;
+        *value_out = store->swap_total_slots;
+        return MICROS_VM_USER_RESULT_OK;
+    }
     if (req->flags == MICROS_VM_SWAP_CTL_ON) {
         if (req->reserved == 0U || req->reserved == MICROS_GRANT_NONE
             || req->prot != sizeof(swap_req)) {
@@ -2258,15 +2485,7 @@ static enum micros_vm_user_result handle_swap_ctl(
         if (store->swap_active) {
             return MICROS_VM_USER_RESULT_EXISTS;
         }
-        if (
-            backend->copy_from_grant_bytes == NULL
-            || backend->swap_read_block == NULL
-            || backend->swap_write_block == NULL
-            || backend->evict_page == NULL
-            || backend->age_page == NULL
-            || backend->slot_to_endpoint == NULL
-            || backend->load_page == NULL
-        ) {
+        if (!swap_backend_ready(backend)) {
             return MICROS_VM_USER_RESULT_STATE;
         }
         if (!backend->copy_from_grant_bytes(context, source, req->reserved, &swap_req, sizeof(swap_req))) {
@@ -2275,22 +2494,24 @@ static enum micros_vm_user_result handle_swap_ctl(
         if (
             swap_req.version != MICROS_VM_SWAP_HEADER_VERSION
             || swap_req.page_count == 0U
-            || swap_req.page_count > MICROS_VM_SWAP_MAX_SLOTS
+            || swap_req.page_count > MICROS_VM_SWAP_LEGACY_MAX_SLOTS
         ) {
             return MICROS_VM_USER_RESULT_MALFORMED;
         }
+        swap_clear_staging(store);
         for (uint32_t i = 0U; i < swap_req.page_count; ++i) {
-            if (swap_req.disk_blocks[i] == 0U) {
-                return MICROS_VM_USER_RESULT_MALFORMED;
+            store->swap_disk_blocks[i] = swap_req.disk_blocks[i];
+        }
+        if (!swap_blocks_are_valid_and_unique(store, swap_req.page_count)) {
+            for (uint32_t i = 0U; i < swap_req.page_count; ++i) {
+                store->swap_disk_blocks[i] = 0U;
             }
-            for (uint32_t j = 0U; j < i; ++j) {
-                if (swap_req.disk_blocks[j] == swap_req.disk_blocks[i]) {
-                    return MICROS_VM_USER_RESULT_MALFORMED;
-                }
-            }
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        for (uint32_t i = swap_req.page_count; i < MICROS_VM_SWAP_MAX_SLOTS; ++i) {
+            store->swap_disk_blocks[i] = 0U;
         }
         for (uint32_t i = 0U; i < MICROS_VM_SWAP_MAX_SLOTS; ++i) {
-            store->swap_disk_blocks[i] = i < swap_req.page_count ? swap_req.disk_blocks[i] : 0U;
             store->swap_refcount[i] = 0U;
         }
         store->swap_total_slots = swap_req.page_count;

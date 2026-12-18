@@ -272,6 +272,24 @@ void micros_vm_user_encode_swap_ctl(
     write_u32_le(&message->payload[12], length);
 }
 
+void micros_vm_user_encode_swap_ctl_chunk(
+    uint32_t grant,
+    uint32_t byte_length,
+    uint32_t start_slot,
+    uint32_t total_slots,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_SWAP_CTL;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[4], MICROS_VM_SWAP_CTL_LOAD_CHUNK);
+    write_u32_le(&message->payload[8], grant);
+    write_u32_le(&message->payload[12], byte_length);
+    write_u32_le(&message->payload[16], start_slot);
+    write_u32_le(&message->payload[20], total_slots);
+}
+
 enum micros_vm_user_result micros_vm_user_decode_request(
     const struct micros_ipc_message *message,
     struct micros_vm_user_request *request
@@ -337,7 +355,13 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         request->flags = read_u32_le(&message->payload[4]);
         request->reserved = read_u32_le(&message->payload[8]);
         request->prot = read_u32_le(&message->payload[12]);
-        zero_start = 16;
+        if (request->flags == MICROS_VM_SWAP_CTL_LOAD_CHUNK) {
+            request->address = read_u32_le(&message->payload[16]);
+            request->length = read_u32_le(&message->payload[20]);
+            zero_start = 24;
+        } else {
+            zero_start = 16;
+        }
     } else {
         if (read_u32_le(&message->payload[4]) != 0) {
             return MICROS_VM_USER_RESULT_MALFORMED;

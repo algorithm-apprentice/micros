@@ -279,20 +279,38 @@ enum micros_mfs_result mfs_setattr(struct mfs_request *request)
 enum micros_mfs_result mfs_swap_map(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;
-    uint32_t swap_pages = mfs_read_u32_le(payload + 16);
+    uint32_t chunk_pages = mfs_read_u32_le(payload + 16);
     micros_grant_t grant = mfs_read_u32_le(payload + 20);
     uint32_t byte_len = mfs_read_u32_le(payload + 24);
+    uint32_t start_slot = mfs_read_u32_le(payload + 28);
+    uint32_t total_slots = mfs_read_u32_le(payload + 32);
     uint32_t ino;
     enum micros_mfs_result result;
     const struct micros_mfs_disk_inode *inode;
+    bool is_final_chunk;
 
     if (mfs_read_u32_le(payload + 4) != 0
-        || !mfs_bytes_are_zero(payload + 28, 20)
+        || !mfs_bytes_are_zero(payload + 36, 12)
         || grant == MICROS_GRANT_NONE
-        || swap_pages == 0U
-        || swap_pages > 512U
-        || byte_len != swap_pages * 4U) {
+        || chunk_pages == 0U
+        || byte_len != chunk_pages * 4U) {
         return MICROS_MFS_RESULT_MALFORMED;
+    }
+    if (start_slot == 0U && total_slots == 0U) {
+        if (chunk_pages > 512U) {
+            return MICROS_MFS_RESULT_MALFORMED;
+        }
+        total_slots = chunk_pages;
+    } else {
+        if (
+            chunk_pages > MICROS_MFS_SWAP_MAP_MAX_CHUNK
+            || total_slots == 0U
+            || total_slots > 16384U
+            || start_slot >= total_slots
+            || chunk_pages > total_slots - start_slot
+        ) {
+            return MICROS_MFS_RESULT_MALFORMED;
+        }
     }
     if (request->state->swap_pinned_ino != 0U) {
         return MICROS_MFS_RESULT_BUSY;
@@ -305,13 +323,13 @@ enum micros_mfs_result mfs_swap_map(struct mfs_request *request)
     if (mfs_dirent_type(inode->mode) != MICROS_MFS_DTYPE_REG) {
         return MICROS_MFS_RESULT_INVALID_OP;
     }
-    if (inode->size < (uint64_t)(swap_pages + 1U) * MICROS_MFS_BLOCK_SIZE) {
+    if (inode->size < (uint64_t)(total_slots + 1U) * MICROS_MFS_BLOCK_SIZE) {
         return MICROS_MFS_RESULT_RANGE;
     }
-    for (uint32_t i = 0U; i < swap_pages; ++i) {
+    for (uint32_t i = 0U; i < chunk_pages; ++i) {
         uint32_t physical = 0U;
 
-        result = mfs_get_file_block(request, ino, i + 1U, &physical);
+        result = mfs_get_file_block(request, ino, start_slot + i + 1U, &physical);
         if (result != MICROS_MFS_RESULT_OK) {
             return result;
         }
@@ -320,18 +338,23 @@ enum micros_mfs_result mfs_swap_map(struct mfs_request *request)
         }
         mfs_write_u32_le(request->state->bounce + (size_t)i * 4U, physical);
     }
-    if (!request->backend->flush(request->backend->context)) {
-        request->state->failed = true;
-        return MICROS_MFS_RESULT_IO;
+    is_final_chunk = (start_slot + chunk_pages == total_slots);
+    if (is_final_chunk) {
+        if (!request->backend->flush(request->backend->context)) {
+            request->state->failed = true;
+            return MICROS_MFS_RESULT_IO;
+        }
+        micros_mfs_invalidate_cache(request->state);
     }
-    micros_mfs_invalidate_cache(request->state);
     if (!request->backend->copy_to_caller(
             request->backend->context, request->message->source,
             grant, request->state->bounce, byte_len)) {
         return MICROS_MFS_RESULT_GRANT;
     }
-    request->state->swap_pinned_ino = ino;
-    request->reply.aux[0] = swap_pages;
+    if (is_final_chunk) {
+        request->state->swap_pinned_ino = ino;
+    }
+    request->reply.aux[0] = chunk_pages;
     return MICROS_MFS_RESULT_OK;
 }
 
