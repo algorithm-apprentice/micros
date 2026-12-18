@@ -266,7 +266,9 @@ enum micros_pm_control_error micros_pm_control_signal_stage_preflight(
         }
         candidate.clear_fault = true;
     }
-    candidate.delivery = *delivery;
+    micros_pm_control_copy_bytes(
+        &candidate.delivery, delivery, sizeof(candidate.delivery)
+    );
     micros_pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
     return MICROS_PM_CONTROL_OK;
 }
@@ -280,7 +282,9 @@ void micros_pm_control_signal_stage_commit_prevalidated(
     struct micros_thread *thread = &objects->threads[plan->thread.slot];
 
     thread->signal_frame_pending = true;
-    thread->signal_delivery = plan->delivery;
+    micros_pm_control_copy_bytes(
+        &thread->signal_delivery, &plan->delivery, sizeof(thread->signal_delivery)
+    );
     thread->syscall_trace_flags &= (uint8_t)~(
         MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
         | MICROS_THREAD_TRACE_SYSCALL_IN_CALL

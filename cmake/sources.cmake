@@ -651,9 +651,7 @@ set(
     kernel/pm/pm_control_core.c
     kernel/pm/pm_control_abi.c
     kernel/pm/pm_control_validation.c
-    kernel/pm/pm_control_reservation.c
     kernel/pm/pm_control_execution.c
-    kernel/pm/pm_control_activation.c
     kernel/pm/pm_control_exit.c
     kernel/pm/pm_control_exec.c
     kernel/pm/pm_control_signal.c
@@ -666,10 +664,7 @@ set(
     MICROS_PM_CONTROL_TARGET_SOURCES
     kernel/pm/pm_control_runtime.c
     kernel/pm/pm_control_syscall.c
-    kernel/pm/pm_control_syscall_runtime.c
-    kernel/pm/pm_control_syscall_reservation.c
     kernel/pm/pm_control_syscall_execution.c
-    kernel/pm/pm_control_syscall_activation.c
     kernel/pm/pm_control_syscall_exit.c
     kernel/pm/pm_control_syscall_exec.c
     kernel/pm/pm_control_syscall_signal.c
