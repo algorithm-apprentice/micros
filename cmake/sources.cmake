@@ -19,9 +19,7 @@ set(
 set(
     MICROS_TTY_HANDOFF_RUNTIME_SOURCES
     kernel/tty/tty_handoff_runtime.c
-    kernel/tty/tty_handoff_runtime_state.c
     kernel/tty/tty_handoff_runtime_validate.c
-    kernel/tty/tty_handoff_runtime_transitions.c
 )
 
 set(

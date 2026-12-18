@@ -7,42 +7,43 @@
 #include "arch/riscv64/interrupt.h"
 #include "kernel/platform/plic.h"
 #endif
+#include "lib/runtime/memory.h"
 #include "micros/platform_info.h"
 #include "micros/sv39.h"
+
+static struct tty_handoff_context context_state;
+
+struct tty_handoff_context *tty_handoff_context(void)
+{
+    return &context_state;
+}
 
 enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare(
     const struct micros_bootstrap_binding *binding,
     const struct micros_bootstrap_manifest_entry *entry
 )
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
     struct micros_tty_handoff_runtime_state candidate;
 
     if (binding == NULL || entry == NULL) {
         return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
     }
-    if (context->tty_handoff_state.service_id != 0) {
+    if (context_state.tty_handoff_state.service_id != 0U) {
         return MICROS_TTY_HANDOFF_ERROR_STATE;
     }
     if (
         binding->service_id != MICROS_TTY_SERVICE_ID
         || entry->service_id != MICROS_TTY_SERVICE_ID
-        || binding->service_id != entry->service_id
         || binding->process.slot != MICROS_TTY_PROCESS_SLOT
-        || binding->process.slot != entry->process_slot
-        || !tty_handoff_endpoint_matches_process(
-            binding->endpoint,
-            binding->process
-        )
-        || binding->root == 0
-        || binding->root % MICROS_SV39_PAGE_SIZE != 0
+        || entry->process_slot != MICROS_TTY_PROCESS_SLOT
+        || !tty_handoff_endpoint_matches_process(binding->endpoint, binding->process)
+        || binding->root == 0U
+        || (binding->root % MICROS_SV39_PAGE_SIZE) != 0U
         || binding->thread.slot >= MICROS_THREAD_CAPACITY
-        || binding->thread.generation == 0
-        || entry->image_id == 0
+        || binding->thread.generation == 0U
+        || entry->image_id == 0U
         || entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
-        || entry->role_flags
-            != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+        || entry->role_flags != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
         || entry->irq_source != micros_platform_uart_irq_source()
         || entry->device_base != micros_platform_uart_physical_base()
         || entry->device_length != micros_platform_uart_mapped_length()
@@ -50,7 +51,7 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare(
         return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
     }
 
-    tty_handoff_clear_bytes(&candidate, sizeof(candidate));
+    (void)micros_runtime_memset(&candidate, 0, sizeof(candidate));
     candidate.service_id = binding->service_id;
     candidate.endpoint = binding->endpoint;
     candidate.image_id = entry->image_id;
@@ -58,18 +59,10 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare(
     candidate.process = binding->process;
     candidate.thread = binding->thread;
     candidate.root_physical_address = binding->root;
-    if (
-        micros_tty_handoff_initialize(&candidate.handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || !tty_handoff_identity_is_valid(&candidate)
-    ) {
+    if (micros_tty_handoff_initialize(&candidate.handoff) != MICROS_TTY_HANDOFF_OK) {
         return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
     }
-    tty_handoff_copy_bytes(
-        &context->tty_handoff_state,
-        &candidate,
-        sizeof(context->tty_handoff_state)
-    );
+    (void)micros_runtime_memcpy(&context_state.tty_handoff_state, &candidate, sizeof(candidate));
     return MICROS_TTY_HANDOFF_OK;
 }
 
@@ -77,121 +70,310 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_bind_bootstrap(
     const struct micros_bootstrap_control_state *bootstrap
 )
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
     if (bootstrap == NULL) {
         return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
     }
     if (
-        context->tty_handoff_state.service_id == 0
-        || context->tty_bootstrap_state != NULL
+        context_state.tty_handoff_state.service_id == 0U
+        || context_state.tty_bootstrap_state != NULL
     ) {
         return MICROS_TTY_HANDOFF_ERROR_STATE;
     }
-    if (!tty_handoff_binding_identity_matches(context, bootstrap)) {
+    if (tty_handoff_matching_binding(&context_state, bootstrap) == NULL) {
         return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
     }
-    context->tty_bootstrap_state = bootstrap;
+    context_state.tty_bootstrap_state = bootstrap;
     return MICROS_TTY_HANDOFF_OK;
 }
 
 enum micros_tty_handoff_error micros_tty_handoff_runtime_reset(void)
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
     if (
-        context->tty_handoff_state.service_id != 0
-        && (
-            micros_tty_handoff_validate(
-                &context->tty_handoff_state.handoff
-            ) != MICROS_TTY_HANDOFF_OK
-            || context->tty_handoff_state.handoff.console_phase
-                != MICROS_TTY_CONSOLE_EARLY
-        )
+        context_state.tty_handoff_state.service_id != 0U
+        && context_state.tty_handoff_state.handoff.console_phase != MICROS_TTY_CONSOLE_EARLY
     ) {
         return MICROS_TTY_HANDOFF_ERROR_STATE;
     }
-    tty_handoff_clear_bytes(&context->tty_handoff_state, sizeof(context->tty_handoff_state));
-    context->tty_bootstrap_state = NULL;
+    (void)micros_runtime_memset(&context_state, 0, sizeof(context_state));
     return MICROS_TTY_HANDOFF_OK;
 }
 
-const struct micros_tty_handoff_runtime_state *
-micros_tty_handoff_runtime_state(void)
+const struct micros_tty_handoff_runtime_state *micros_tty_handoff_runtime_state(void)
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
-    return context->tty_handoff_state.service_id == 0
+    return context_state.tty_handoff_state.service_id == 0U
         ? NULL
-        : &context->tty_handoff_state;
+        : &context_state.tty_handoff_state;
 }
 
-struct micros_tty_handoff_runtime_state *
-micros_tty_handoff_runtime_authoritative_state(void)
+struct micros_tty_handoff_runtime_state *micros_tty_handoff_runtime_authoritative_state(void)
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
-    return context->tty_handoff_state.service_id == 0
+    return context_state.tty_handoff_state.service_id == 0U
         ? NULL
-        : &context->tty_handoff_state;
+        : &context_state.tty_handoff_state;
 }
 
-enum micros_tty_handoff_error micros_tty_handoff_runtime_begin(
-    uint64_t now,
-    uint64_t interval
-)
+enum micros_tty_handoff_error micros_tty_handoff_runtime_begin(uint64_t now, uint64_t interval)
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
     struct micros_tty_handoff candidate;
-    enum micros_tty_handoff_error error;
+    enum micros_tty_handoff_error error =
+        micros_tty_handoff_runtime_prepare_begin(now, interval, &candidate);
 
-    error = micros_tty_handoff_runtime_prepare_begin(
-        now,
-        interval,
-        &candidate
-    );
     if (error != MICROS_TTY_HANDOFF_OK) {
         return error;
     }
-    tty_handoff_copy_bytes(
-        &context->tty_handoff_state.handoff,
-        &candidate,
-        sizeof(context->tty_handoff_state.handoff)
+    (void)micros_runtime_memcpy(
+        &context_state.tty_handoff_state.handoff, &candidate, sizeof(candidate)
     );
     return MICROS_TTY_HANDOFF_OK;
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare_begin(
+    uint64_t now,
+    uint64_t interval,
+    struct micros_tty_handoff *candidate
+)
+{
+    struct micros_tty_handoff local;
+    enum micros_tty_handoff_error error;
+
+    if (candidate == NULL || context_state.tty_handoff_state.service_id == 0U) {
+        return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    (void)micros_runtime_memcpy(&local, &context_state.tty_handoff_state.handoff, sizeof(local));
+    error = micros_tty_handoff_begin(&local, now, interval);
+    if (error == MICROS_TTY_HANDOFF_OK) {
+        (void)micros_runtime_memcpy(candidate, &local, sizeof(local));
+    }
+    return error;
+}
+
+void micros_tty_handoff_runtime_commit_begin_deadline_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    context_state.tty_handoff_state.handoff.deadline = candidate->deadline;
+    context_state.tty_handoff_state.handoff.deadline_armed = candidate->deadline_armed;
+}
+
+void micros_tty_handoff_runtime_commit_begin_phase_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    context_state.tty_handoff_state.handoff.console_phase = candidate->console_phase;
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare_mapped(
+    struct micros_tty_handoff *candidate
+)
+{
+    struct micros_tty_handoff local;
+    enum micros_tty_handoff_error error;
+
+    if (candidate == NULL || context_state.tty_handoff_state.service_id == 0U) {
+        return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    (void)micros_runtime_memcpy(&local, &context_state.tty_handoff_state.handoff, sizeof(local));
+    error = micros_tty_handoff_mark_mapped(&local);
+    if (error == MICROS_TTY_HANDOFF_OK) {
+        (void)micros_runtime_memcpy(candidate, &local, sizeof(local));
+    }
+    return error;
+}
+
+void micros_tty_handoff_runtime_commit_mapped_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    (void)micros_runtime_memcpy(
+        &context_state.tty_handoff_state.handoff, candidate, sizeof(*candidate)
+    );
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare_release(
+    struct micros_tty_handoff *candidate
+)
+{
+    struct micros_tty_handoff local;
+    enum micros_tty_handoff_error error;
+
+    if (candidate == NULL || context_state.tty_handoff_state.service_id == 0U) {
+        return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    (void)micros_runtime_memcpy(&local, &context_state.tty_handoff_state.handoff, sizeof(local));
+    error = micros_tty_handoff_release(&local);
+    if (error == MICROS_TTY_HANDOFF_OK) {
+        (void)micros_runtime_memcpy(candidate, &local, sizeof(local));
+    }
+    return error;
+}
+
+void micros_tty_handoff_runtime_commit_release_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    (void)micros_runtime_memcpy(
+        &context_state.tty_handoff_state.handoff, candidate, sizeof(*candidate)
+    );
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare_commit(
+    struct micros_tty_handoff *candidate
+)
+{
+    struct micros_tty_handoff local;
+    enum micros_tty_handoff_error error;
+
+    if (candidate == NULL || context_state.tty_handoff_state.service_id == 0U) {
+        return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    (void)micros_runtime_memcpy(&local, &context_state.tty_handoff_state.handoff, sizeof(local));
+    error = micros_tty_handoff_commit(&local);
+    if (error == MICROS_TTY_HANDOFF_OK) {
+        (void)micros_runtime_memcpy(candidate, &local, sizeof(local));
+    }
+    return error;
+}
+
+void micros_tty_handoff_runtime_commit_console_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    (void)micros_runtime_memcpy(
+        &context_state.tty_handoff_state.handoff, candidate, sizeof(*candidate)
+    );
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare_claim(
+    uint32_t source,
+    struct micros_tty_handoff *candidate
+)
+{
+    struct micros_tty_handoff local;
+    enum micros_tty_handoff_error error;
+
+    if (candidate == NULL || context_state.tty_handoff_state.service_id == 0U) {
+        return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    (void)micros_runtime_memcpy(&local, &context_state.tty_handoff_state.handoff, sizeof(local));
+    error = micros_tty_handoff_claim(&local, source);
+    if (error == MICROS_TTY_HANDOFF_OK) {
+        (void)micros_runtime_memcpy(candidate, &local, sizeof(local));
+    }
+    return error;
+}
+
+void micros_tty_handoff_runtime_commit_claim_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    (void)micros_runtime_memcpy(
+        &context_state.tty_handoff_state.handoff, candidate, sizeof(*candidate)
+    );
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare_complete(
+    uint32_t source,
+    struct micros_tty_handoff *candidate
+)
+{
+    struct micros_tty_handoff local;
+    enum micros_tty_handoff_error error;
+
+    if (candidate == NULL || context_state.tty_handoff_state.service_id == 0U) {
+        return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    (void)micros_runtime_memcpy(&local, &context_state.tty_handoff_state.handoff, sizeof(local));
+    error = micros_tty_handoff_complete(&local, source);
+    if (error == MICROS_TTY_HANDOFF_OK) {
+        (void)micros_runtime_memcpy(candidate, &local, sizeof(local));
+    }
+    return error;
+}
+
+void micros_tty_handoff_runtime_commit_complete_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    (void)micros_runtime_memcpy(
+        &context_state.tty_handoff_state.handoff, candidate, sizeof(*candidate)
+    );
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_prepare_ready(
+    uint64_t now,
+    struct micros_tty_handoff *candidate
+)
+{
+    struct micros_tty_handoff local;
+    enum micros_tty_handoff_error error;
+
+    if (candidate == NULL || context_state.tty_handoff_state.service_id == 0U) {
+        return MICROS_TTY_HANDOFF_ERROR_ARGUMENT;
+    }
+    (void)micros_runtime_memcpy(&local, &context_state.tty_handoff_state.handoff, sizeof(local));
+    error = micros_tty_handoff_accept_ready(&local, now);
+    if (error == MICROS_TTY_HANDOFF_OK) {
+        (void)micros_runtime_memcpy(candidate, &local, sizeof(local));
+    }
+    return error;
+}
+
+void micros_tty_handoff_runtime_commit_ready_prevalidated(
+    const struct micros_tty_handoff *candidate
+)
+{
+    (void)micros_runtime_memcpy(
+        &context_state.tty_handoff_state.handoff, candidate, sizeof(*candidate)
+    );
 }
 
 bool micros_tty_handoff_runtime_deadline_expired(uint64_t now)
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
     return (
-        context->tty_handoff_state.service_id != 0
-        && micros_tty_handoff_validate(
-            &context->tty_handoff_state.handoff
-        ) == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_deadline_expired(
-            &context->tty_handoff_state.handoff,
-            now
-        )
+        context_state.tty_handoff_state.service_id != 0U
+        && micros_tty_handoff_deadline_expired(&context_state.tty_handoff_state.handoff, now)
     );
 }
 
 enum micros_tty_handoff_error micros_tty_handoff_runtime_panic(void)
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-
-    if (context->tty_handoff_state.service_id == 0) {
+    if (context_state.tty_handoff_state.service_id == 0U) {
         return MICROS_TTY_HANDOFF_OK;
     }
-    return micros_tty_handoff_panic(&context->tty_handoff_state.handoff);
+    return micros_tty_handoff_panic(&context_state.tty_handoff_state.handoff);
+}
+
+enum micros_tty_device_authority_status
+micros_tty_handoff_runtime_inspect_device_binding(
+    const struct micros_kernel_objects *objects,
+    struct micros_tty_device_authority *binding
+)
+{
+    const struct micros_tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
+    bool active;
+
+    (void)objects;
+    if (binding == NULL) {
+        return MICROS_TTY_DEVICE_AUTHORITY_INVARIANT;
+    }
+    if (state->service_id == 0U) {
+        (void)micros_runtime_memset(binding, 0, sizeof(*binding));
+        return MICROS_TTY_DEVICE_AUTHORITY_NONE;
+    }
+    active = (
+        state->handoff.console_phase == MICROS_TTY_CONSOLE_MAPPED
+        || state->handoff.console_phase == MICROS_TTY_CONSOLE_STARTING
+        || state->handoff.console_phase == MICROS_TTY_CONSOLE_OWNED
+    );
+    binding->process = state->process;
+    binding->root_physical_address = state->root_physical_address;
+    binding->console_phase = state->handoff.console_phase;
+    return active ? MICROS_TTY_DEVICE_AUTHORITY_ACTIVE : MICROS_TTY_DEVICE_AUTHORITY_NONE;
 }
 
 void micros_tty_handoff_runtime_prepare_reincarnate(void)
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-    struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
+    struct micros_tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
 
     if (state->service_id == 0U) {
         return;
@@ -226,8 +408,7 @@ void micros_tty_handoff_runtime_rotate_identity(
     micros_endpoint_t endpoint
 )
 {
-    struct tty_handoff_context *context = tty_handoff_context();
-    struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
+    struct micros_tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
 
     if (state->service_id == 0U) {
         return;

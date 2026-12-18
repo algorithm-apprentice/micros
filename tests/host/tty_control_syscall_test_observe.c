@@ -128,24 +128,6 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
       : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
 }
 
-enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_selected(
-    const struct micros_bootstrap_control_state *control,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
-)
-{
-    struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
-
-    ++fixture->selected_checks;
-    return (
-        fixture->runtime_valid
-        && control == &fixture->bootstrap
-        && endpoint_registry == &fixture->registry
-        && kernel_objects == &fixture->objects
-        && micros_tty_handoff_validate(&fixture->tty_state.handoff) == MICROS_TTY_HANDOFF_OK
-    ) ? MICROS_TTY_HANDOFF_OK : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
-}
-
 bool micros_plic_validate(enum micros_plic_phase expected_phase)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();

@@ -261,22 +261,6 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
     abort();
 }
 
-enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_selected(
-    const struct micros_bootstrap_control_state *state,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
-)
-{
-    return (
-        state == &bootstrap
-        && endpoint_registry == &registry
-        && kernel_objects == &objects
-        && micros_tty_handoff_validate(&tty_state.handoff)
-            == MICROS_TTY_HANDOFF_OK
-    ) ? MICROS_TTY_HANDOFF_OK
-      : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
-}
-
 enum micros_tty_handoff_error
 micros_tty_handoff_runtime_prepare_claim(
     uint32_t source,
