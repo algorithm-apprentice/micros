@@ -157,9 +157,6 @@ static enum micros_syscall_return handle_exec_begin(
             || micros_pm_control_runtime_validate_active_mapping(
                 runtime->objects, runtime->ownership, runtime->handoff, begin.caller
             ) != MICROS_PM_CONTROL_OK
-            || micros_pm_control_runtime_validate_vm_reservation(
-                runtime->state, runtime->objects, runtime->ownership, runtime->handoff
-            ) != MICROS_PM_CONTROL_OK
         ) {
             micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
             micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);

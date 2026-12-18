@@ -49,19 +49,7 @@ micros_pm_control_syscall_prepare_output(
 );
 
 enum micros_syscall_return
-micros_pm_control_syscall_handle_reservation(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
-);
-
-enum micros_syscall_return
 micros_pm_control_syscall_handle_execution(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
-);
-
-enum micros_syscall_return
-micros_pm_control_syscall_handle_activation(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
 );

@@ -12,6 +12,7 @@
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/thread/thread_control_syscall.h"
+#include "lib/runtime/memory.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
 #include "micros/pm.h"
@@ -213,7 +214,11 @@ static enum micros_syscall_return handle_exit_begin(
         }
     }
     if (runtime->handoff->faults[begin.process.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED) {
-        runtime->handoff->faults[begin.process.slot] = (struct micros_vm_fault_record){0};
+        (void)micros_runtime_memset(
+            &runtime->handoff->faults[begin.process.slot],
+            0,
+            sizeof(runtime->handoff->faults[begin.process.slot])
+        );
     }
     micros_pm_control_output_commit_prevalidated(
         &output,

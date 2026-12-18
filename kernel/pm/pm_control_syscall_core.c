@@ -326,13 +326,14 @@ micros_pm_control_output_prepare(
     struct micros_pm_control_output_plan *plan
 )
 {
-    struct micros_pm_control_output_plan candidate = {0};
+    struct micros_pm_control_output_plan candidate;
     uint64_t current = user_address;
     size_t remaining = sizeof(struct micros_pm_reservation_result);
 
     if (translate == NULL || plan == NULL) {
         return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
     }
+    (void)micros_runtime_memset(&candidate, 0, sizeof(candidate));
     while (remaining != 0) {
         uintptr_t physical_address = 0;
         size_t contiguous = 0;
@@ -376,7 +377,7 @@ micros_pm_control_output_prepare(
         current += chunk;
         remaining -= chunk;
     }
-    *plan = candidate;
+    copy_bytes(plan, &candidate, sizeof(*plan));
     return MICROS_PM_CONTROL_OUTPUT_OK;
 }
 
