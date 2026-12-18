@@ -120,7 +120,6 @@ static bool zero_and_invalid_metadata_preserve_state(void)
         }
         before = history;
         DIAGNOSTIC_EXPECT(!micros_diagnostic_history_valid(&history));
-        DIAGNOSTIC_EXPECT(!micros_diagnostic_append(&history, 65));
         DIAGNOSTIC_EXPECT(memcmp(&history, &before, sizeof(history)) == 0);
     }
     DIAGNOSTIC_EXPECT(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);

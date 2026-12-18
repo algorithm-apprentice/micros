@@ -135,6 +135,12 @@ coherent outcome is delivered in **one pull request by default**.
   structural equivalence, and preserve rank-ordered SMP lock invariants on
   multi-hart profiles.
 - Avoid quadratic or full-capacity scans on ordinary runtime hot paths.
+- Follow **Parse, Don't Validate** ([ADR-0266](docs/adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)):
+  parse untrusted inputs (syscall registers, IPC payloads, FDT, ELF, disk/net
+  wire bytes) once at the entry boundary into canonical typed structs/resolved
+  handles; never re-validate trusted internal structs, pass redundant `NULL`
+  checks on static singletons, or run whole-table invariant scanners on
+  ordinary runtime paths.
 
 ## Repository behavior
 

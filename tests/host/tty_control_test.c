@@ -1,5 +1,6 @@
 #include "kernel/tty/tty_control_core.h"
 #include "kernel/tty/tty_control_syscall_core.h"
+#include "tty_handoff_test_internal.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -7,20 +8,6 @@
 #include <string.h>
 
 bool micros_tty_control_test_run(void);
-
-#define EXPECT_TRUE(expression) \
-    do { \
-        if (!(expression)) { \
-            fprintf( \
-                stderr, \
-                "%s:%d: expected %s\n", \
-                __FILE__, \
-                __LINE__, \
-                #expression \
-            ); \
-            return false; \
-        } \
-    } while (false)
 
 static bool decode_failure_preserves_request(
     struct micros_syscall_arguments arguments
@@ -188,98 +175,17 @@ static bool test_complete_shape_rejection(void)
     return true;
 }
 
-struct tty_control_authority_case {
-    struct micros_tty_handoff_runtime_state state;
-    struct micros_bootstrap_binding binding;
-    struct micros_bootstrap_manifest_entry entry;
-    struct micros_syscall_context context;
-    struct micros_process caller_process;
-    struct micros_thread caller_thread;
-    struct micros_endpoint_record endpoint;
-    struct micros_privilege_profile profile;
-};
-
-static bool tty_control_test_check_authority_rejections(
-    struct tty_control_authority_case *work,
-    const struct micros_thread_handle thread_handle
-)
-{
-    work->context.current.slot += 1;
-    EXPECT_TRUE(
-        micros_tty_control_syscall_authority_classify(
-            &work->state,
-            1,
-            MICROS_TTY_SERVICE_ID,
-            &work->binding,
-            &work->entry,
-            &work->context,
-            &work->caller_process,
-            &work->caller_thread,
-            &work->endpoint,
-            &work->profile
-        ) == MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED
-    );
-    work->context.current = thread_handle;
-    work->caller_thread.slot_state = MICROS_KERNEL_OBJECT_SLOT_FREE;
-    EXPECT_TRUE(
-        micros_tty_control_syscall_authority_classify(
-            &work->state,
-            1,
-            MICROS_TTY_SERVICE_ID,
-            &work->binding,
-            &work->entry,
-            &work->context,
-            &work->caller_process,
-            &work->caller_thread,
-            &work->endpoint,
-            &work->profile
-        ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
-    );
-    work->caller_thread.slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
-    work->profile.kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL;
-    EXPECT_TRUE(
-        micros_tty_control_syscall_authority_classify(
-            &work->state,
-            1,
-            MICROS_TTY_SERVICE_ID,
-            &work->binding,
-            &work->entry,
-            &work->context,
-            &work->caller_process,
-            &work->caller_thread,
-            &work->endpoint,
-            &work->profile
-        ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
-    );
-    work->profile.kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL;
-    work->entry.irq_source -= 1;
-    EXPECT_TRUE(
-        micros_tty_control_syscall_authority_classify(
-            &work->state,
-            1,
-            MICROS_TTY_SERVICE_ID,
-            &work->binding,
-            &work->entry,
-            &work->context,
-            &work->caller_process,
-            &work->caller_thread,
-            &work->endpoint,
-            &work->profile
-        ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
-    );
-    return true;
-}
-
 static bool test_syscall_authority(void)
 {
+    struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
     const struct micros_process_handle process = {3, 7};
     const struct micros_thread_handle thread_handle = {5, 9};
     const micros_endpoint_t endpoint_value =
-        (process.generation << MICROS_ENDPOINT_SLOT_BITS)
-        | process.slot;
-    struct tty_control_authority_case work;
-
-    work.state = (struct micros_tty_handoff_runtime_state){
+        (process.generation << MICROS_ENDPOINT_SLOT_BITS) | process.slot;
+    struct micros_bootstrap_control_state bootstrap = {0};
+    struct micros_endpoint_registry registry = {0};
+    struct micros_kernel_objects objects = {0};
+    struct micros_tty_handoff_runtime_state state = {
         .service_id = MICROS_TTY_SERVICE_ID,
         .endpoint = endpoint_value,
         .image_id = 104,
@@ -288,94 +194,116 @@ static bool test_syscall_authority(void)
         .thread = thread_handle,
         .root_physical_address = UINT64_C(0x80200000),
     };
-    work.binding = (struct micros_bootstrap_binding){
-        .manifest_index = 0,
-        .service_id = MICROS_TTY_SERVICE_ID,
-        .process = process,
-        .thread = thread_handle,
-        .root = UINT64_C(0x80200000),
-        .endpoint = endpoint_value,
-    };
-    work.entry = (struct micros_bootstrap_manifest_entry){
-        .service_id = MICROS_TTY_SERVICE_ID,
-        .image_id = 104,
-        .process_slot = MICROS_TTY_PROCESS_SLOT,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
-        .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
-        .device_base = MICROS_TTY_UART_PHYSICAL_BASE,
-        .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
-        .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
-    };
-    work.context = (struct micros_syscall_context){
+    struct micros_syscall_context context = {
+        .objects = &objects,
         .current = thread_handle,
         .process = process,
     };
-    work.caller_process = (struct micros_process){
+
+    bootstrap.entry_count = 1;
+    bootstrap.plan.console_service_id = MICROS_TTY_SERVICE_ID;
+    fixture->runtime_process_handle = process;
+    fixture->runtime_thread_handle = thread_handle;
+    fixture->runtime_process = (struct micros_process){
         .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
         .generation = process.generation,
         .address_space_root = UINT64_C(0x80200000),
         .primary_endpoint = endpoint_value,
         .privilege_profile = MICROS_PRIVILEGE_PROFILE_TTY,
     };
-    work.caller_thread = (struct micros_thread){
+    fixture->runtime_thread = (struct micros_thread){
         .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
         .generation = thread_handle.generation,
         .owner = process,
     };
-    work.endpoint = (struct micros_endpoint_record){
+    registry.endpoints[process.slot] = (struct micros_endpoint_record){
         .state = MICROS_ENDPOINT_STATE_ACTIVE,
         .owner = process,
         .value = endpoint_value,
     };
-    work.profile = (struct micros_privilege_profile){
+    registry.profiles[MICROS_PRIVILEGE_PROFILE_TTY] = (struct micros_privilege_profile){
         .id = MICROS_PRIVILEGE_PROFILE_TTY,
         .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
     };
 
     EXPECT_TRUE(
-        micros_tty_control_syscall_authority_classify(
-            &work.state,
-            1,
-            MICROS_TTY_SERVICE_ID,
-            &work.binding,
-            &work.entry,
-            &work.context,
-            &work.caller_process,
-            &work.caller_thread,
-            &work.endpoint,
-            &work.profile
+        micros_tty_control_syscall_authority_resolve(
+            &state, &bootstrap, &registry, &objects, &context
         ) == MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED
     );
-    return tty_control_test_check_authority_rejections(&work, thread_handle);
+
+    /* Non-TTY live caller thread is unauthorized. */
+    context.current.slot += 1;
+    fixture->runtime_thread_handle = context.current;
+    EXPECT_TRUE(
+        micros_tty_control_syscall_authority_resolve(
+            &state, &bootstrap, &registry, &objects, &context
+        ) == MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED
+    );
+
+    /* Unresolvable caller thread is an invariant violation. */
+    fixture->runtime_thread_handle = thread_handle;
+    EXPECT_TRUE(
+        micros_tty_control_syscall_authority_resolve(
+            &state, &bootstrap, &registry, &objects, &context
+        ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
+    );
+
+    /* Wrong profile operation bit is an invariant violation. */
+    context.current = thread_handle;
+    registry.profiles[MICROS_PRIVILEGE_PROFILE_TTY].kernel_operations =
+        MICROS_KERNEL_OPERATION_PM_CONTROL;
+    EXPECT_TRUE(
+        micros_tty_control_syscall_authority_resolve(
+            &state, &bootstrap, &registry, &objects, &context
+        ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
+    );
+    return true;
 }
 
 static bool test_no_console_authority(void)
 {
+    struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
+    const struct micros_process_handle process = {3, 7};
+    const struct micros_thread_handle thread_handle = {5, 9};
+    struct micros_bootstrap_control_state bootstrap = {0};
+    struct micros_endpoint_registry registry = {0};
+    struct micros_kernel_objects objects = {0};
     struct micros_tty_handoff_runtime_state state = {0};
+    struct micros_syscall_context context = {
+        .objects = &objects,
+        .current = thread_handle,
+        .process = process,
+    };
 
+    fixture->runtime_process_handle = process;
+    fixture->runtime_thread_handle = thread_handle;
+    fixture->runtime_process = (struct micros_process){
+        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .generation = process.generation,
+    };
+    fixture->runtime_thread = (struct micros_thread){
+        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .generation = thread_handle.generation,
+        .owner = process,
+    };
+
+    bootstrap.plan.console_service_id = 0;
     EXPECT_TRUE(
-        micros_tty_control_syscall_presence_classify(
-            NULL,
-            1,
-            0
+        micros_tty_control_syscall_authority_resolve(
+            NULL, &bootstrap, &registry, &objects, &context
         ) == MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED
     );
     EXPECT_TRUE(
-        micros_tty_control_syscall_presence_classify(
-            NULL,
-            1,
-            MICROS_TTY_SERVICE_ID
+        micros_tty_control_syscall_authority_resolve(
+            &state, &bootstrap, &registry, &objects, &context
         ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
-        && micros_tty_control_syscall_presence_classify(
-            &state,
-            1,
-            0
+    );
+    bootstrap.plan.console_service_id = MICROS_TTY_SERVICE_ID;
+    EXPECT_TRUE(
+        micros_tty_control_syscall_authority_resolve(
+            NULL, &bootstrap, &registry, &objects, &context
         ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
-        && micros_tty_control_syscall_presence_classify(
-            &state,
-            1,
-            MICROS_TTY_SERVICE_ID
-        ) == MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED
     );
     return true;
 }

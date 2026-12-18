@@ -67,7 +67,7 @@ int32_t micros_diagnostic_panic_size(void)
         ? (int32_t)diagnostic_history.tail_position : -1;
 }
 
-uint8_t micros_diagnostic_panic_byte_prevalidated(uint32_t index)
+uint8_t micros_diagnostic_panic_byte(uint32_t index)
 {
     return diagnostic_history.tail[index];
 }

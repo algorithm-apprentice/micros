@@ -219,7 +219,6 @@ static void uart_write_record(const char *text)
     if (
         micros_uart_console_validate(&uart_console_state) != MICROS_UART_CONSOLE_OK
         || uart_console_state.owner == MICROS_UART_CONSOLE_OWNER_PANIC
-        || !micros_diagnostic_history_valid(micros_diagnostic_history_state())
     ) {
         MICROS_PANIC(0, "diagnostic-console-invariant");
     }
@@ -240,7 +239,6 @@ static void uart_write_hex64_record(uint64_t value)
     if (
         micros_uart_console_validate(&uart_console_state) != MICROS_UART_CONSOLE_OK
         || uart_console_state.owner == MICROS_UART_CONSOLE_OWNER_PANIC
-        || !micros_diagnostic_history_valid(micros_diagnostic_history_state())
     ) {
         MICROS_PANIC(0, "diagnostic-console-invariant");
     }

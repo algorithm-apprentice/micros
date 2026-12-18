@@ -32,7 +32,7 @@ void micros_diagnostic_panic_report(void)
         uart_write_hex64(offset);
         uart_write(" data=");
         while (chunk < 32 && offset < (uint32_t)size) {
-            uint8_t byte = micros_diagnostic_panic_byte_prevalidated(offset);
+            uint8_t byte = micros_diagnostic_panic_byte(offset);
 
             write_history_byte(byte);
             ++offset;
