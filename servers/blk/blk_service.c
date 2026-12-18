@@ -80,9 +80,10 @@ static bool blk_svc_bytes_zero(const uint8_t *b, size_t len)
     return true;
 }
 
-static bool blk_svc_validate_config(void)
+static bool blk_svc_validate_config(bool *reincarnated_out)
 {
     size_t i;
+    uint64_t flags = micros_bootstrap_service_config.reserved[0];
 
     if (
         blk_service_data != MICROS_BLK_SERVICE_DATA_MAGIC
@@ -98,6 +99,7 @@ static bool blk_svc_validate_config(void)
             < MICROS_BLK_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.service_count
             > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || (flags & ~MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
     ) {
         return false;
     }
@@ -108,6 +110,9 @@ static bool blk_svc_validate_config(void)
         ) {
             return false;
         }
+    }
+    if (reincarnated_out != NULL) {
+        *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
     }
     return true;
 }
@@ -402,9 +407,10 @@ void micros_service_main(void)
     struct micros_ipc_message request;
     struct micros_ipc_message response;
     bool have_reply = false;
+    bool reincarnated = false;
     uint64_t reply_token = 0;
 
-    if (!blk_svc_validate_config()) {
+    if (!blk_svc_validate_config(&reincarnated)) {
         __builtin_trap();
     }
     blk_svc_clear(&info, sizeof(info));
@@ -425,7 +431,7 @@ void micros_service_main(void)
     if (!blk_svc_publish_ds(ds_endpoint)) {
         __builtin_trap();
     }
-    if (!blk_svc_send_ready()) {
+    if (!reincarnated && !blk_svc_send_ready()) {
         __builtin_trap();
     }
 
@@ -453,6 +459,20 @@ void micros_service_main(void)
             || request.reply_token == 0
         ) {
             continue;
+        }
+        if (
+            request.type == MICROS_BLK_MESSAGE_INJECT_FAULT
+            && blk_svc_read_u32_le(&request.payload[0]) == MICROS_BLK_PROTOCOL_VERSION
+            && blk_svc_bytes_zero(&request.payload[4], 44)
+        ) {
+            /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
+#if defined(__riscv)
+            uintptr_t fault_va = 0U;
+            uint32_t fault_val = UINT32_C(0xdeadc0de);
+
+            __asm__ volatile("sw %0, 0(%1)" :: "r"(fault_val), "r"(fault_va) : "memory");
+#endif
+            __builtin_trap();
         }
         micros_blk_handle_request(&blk_state, &backend, &request, &response);
         reply_token = request.reply_token;

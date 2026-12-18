@@ -297,6 +297,11 @@ static void vp_ensure_probed(void)
     }
 }
 
+void vfs_periph_probe_early(void)
+{
+    vp_ensure_probed();
+}
+
 void vfs_periph_set_primary_blk_present(bool present)
 {
     vfs_primary_blk_present = present;

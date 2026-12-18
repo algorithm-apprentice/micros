@@ -99,6 +99,8 @@ enum micros_mfs_result mfs_setattr(struct mfs_request *request);
 enum micros_mfs_result mfs_lock(struct mfs_request *request);
 enum micros_mfs_result mfs_swap_map(struct mfs_request *request);
 enum micros_mfs_result mfs_swap_unpin(struct mfs_request *request);
+enum micros_mfs_result mfs_reopen(struct mfs_request *request);
+enum micros_mfs_result mfs_repin_swap(struct mfs_request *request);
 void mfs_purge_locks(struct micros_mfs_state *state, uint32_t ino);
 
 #endif

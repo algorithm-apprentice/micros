@@ -1052,6 +1052,24 @@ enum micros_pm_coordinator_error micros_pm_coordinator_register_core_services(
         return MICROS_PM_COORDINATOR_OK;
     }
     err = svc_register_one_core(
+        coordinator, backend, backend_context, "blk", 3U, coordinator->bindings.blk
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    err = svc_register_one_core(
+        coordinator, backend, backend_context, "tty", 3U, coordinator->bindings.tty
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    err = svc_register_one_core(
+        coordinator, backend, backend_context, "mfs", 3U, coordinator->bindings.mfs
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    err = svc_register_one_core(
         coordinator, backend, backend_context, "net", 3U, coordinator->bindings.net
     );
     if (err != MICROS_PM_COORDINATOR_OK) {
@@ -1270,6 +1288,17 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                     continue;
                 }
                 new_ep = reinc.endpoint;
+                if (svc_labels_equal(slot->label, slot->label_length, "blk", 3U)) {
+                    uint64_t vm_args[5] = {(uint64_t)new_ep, 0U, 0U, 0U, 0U};
+                    struct micros_pm_coordinator_control_result vm_res;
+
+                    if (backend->call != NULL) {
+                        (void)pm_coordinator_vm_exchange(
+                            coordinator, backend, backend_context,
+                            MICROS_VM_CONTROL_UPDATE_BLK, vm_args, &vm_res
+                        );
+                    }
+                }
                 if (
                     !svc_rs_crash_report(
                         coordinator, backend, backend_context, slot,
@@ -1285,6 +1314,17 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                 slot->last_rs_state = rs_reply.payload[12];
                 slot->last_restart_count = rs_reply.payload[14];
                 slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
+                if (svc_labels_equal(slot->label, slot->label_length, "blk", 3U)) {
+                    coordinator->bindings.blk = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "tty", 3U)) {
+                    coordinator->bindings.tty = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "mfs", 3U)) {
+                    coordinator->bindings.mfs = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "net", 3U)) {
+                    coordinator->bindings.net = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "sched", 5U)) {
+                    coordinator->bindings.sched = new_ep;
+                }
                 continue;
             }
 

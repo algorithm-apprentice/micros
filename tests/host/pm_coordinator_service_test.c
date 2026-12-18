@@ -6,7 +6,10 @@
 
 #define SVC_TEST_PM_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2))
 #define SVC_TEST_VM_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1))
+#define SVC_TEST_TTY_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(3))
+#define SVC_TEST_BLK_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(4))
 #define SVC_TEST_VFS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5))
+#define SVC_TEST_MFS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(6))
 #define SVC_TEST_NET_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
 #define SVC_TEST_SCHED_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(9))
 #define SVC_TEST_RS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(10))
@@ -35,10 +38,18 @@ struct svc_test_env {
     size_t caller_len;
     micros_endpoint_t ds_web_endpoint;
     bool ds_web_published;
+    micros_endpoint_t ds_blk_endpoint;
+    bool ds_blk_published;
+    micros_endpoint_t ds_tty_endpoint;
+    bool ds_tty_published;
+    micros_endpoint_t ds_mfs_endpoint;
+    bool ds_mfs_published;
     micros_endpoint_t ds_net_endpoint;
     bool ds_net_published;
     micros_endpoint_t ds_sched_endpoint;
     bool ds_sched_published;
+    uint32_t vm_update_blk_calls;
+    micros_endpoint_t vm_last_blk_endpoint;
     uint32_t core_reincarnate_calls;
     uint32_t rs_shutdown_calls;
     uint32_t system_shutdown_calls;
@@ -108,6 +119,15 @@ static bool rs_ds_pub_ep_cb(
     if (key_len == 11 && memcmp(key, "service.web", 11) == 0) {
         env->ds_web_published = true;
         env->ds_web_endpoint = value;
+    } else if (key_len == 11 && memcmp(key, "service.blk", 11) == 0) {
+        env->ds_blk_published = true;
+        env->ds_blk_endpoint = value;
+    } else if (key_len == 11 && memcmp(key, "service.tty", 11) == 0) {
+        env->ds_tty_published = true;
+        env->ds_tty_endpoint = value;
+    } else if (key_len == 11 && memcmp(key, "service.mfs", 11) == 0) {
+        env->ds_mfs_published = true;
+        env->ds_mfs_endpoint = value;
     } else if (key_len == 11 && memcmp(key, "service.net", 11) == 0) {
         env->ds_net_published = true;
         env->ds_net_endpoint = value;
@@ -414,7 +434,10 @@ static micros_runtime_result_t mock_call(
         wr_u32(&rep.payload[0], MICROS_VM_CONTROL_PROTOCOL_VERSION);
         wr_u32(&rep.payload[4], cmd);
         wr_u32(&rep.payload[8], (uint32_t)(int32_t)MICROS_VM_CONTROL_RESULT_OK);
-        if (cmd == MICROS_VM_CONTROL_LOAD) {
+        if (cmd == MICROS_VM_CONTROL_UPDATE_BLK) {
+            ++env->vm_update_blk_calls;
+            env->vm_last_blk_endpoint = (micros_endpoint_t)rd_u64(&msg->payload[8]);
+        } else if (cmd == MICROS_VM_CONTROL_LOAD) {
             struct micros_spawn_request dec;
             struct micros_spawn_stack_layout lay;
             uint32_t req_sz = (uint32_t)(rd_u64(&msg->payload[32]) >> 32);
@@ -982,22 +1005,39 @@ bool test_coordinator_service_supervision(void)
         && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
     );
 
-    /* 6.5. Core static services (NET & SCHED): registration, fault-exit reincarnation with
-     * DS endpoint rotation, rolling RESTART, and DOWN refusal. */
+    /* 6.5. Core static services (BLK, TTY, MFS, NET, SCHED): registration, fault-exit
+     * reincarnation with DS endpoint rotation + PM->VM UPDATE_BLK, rolling RESTART, and DOWN refusal. */
+    env.coordinator.bindings.blk = SVC_TEST_BLK_EP;
+    env.coordinator.bindings.tty = SVC_TEST_TTY_EP;
+    env.coordinator.bindings.mfs = SVC_TEST_MFS_EP;
     env.coordinator.bindings.net = SVC_TEST_NET_EP;
     env.coordinator.bindings.sched = SVC_TEST_SCHED_EP;
     COORDINATOR_EXPECT(
         micros_pm_coordinator_register_core_services(&env.coordinator, &backend, &env)
             == MICROS_PM_COORDINATOR_OK
+        && env.ds_blk_published && env.ds_blk_endpoint == SVC_TEST_BLK_EP
+        && env.ds_tty_published && env.ds_tty_endpoint == SVC_TEST_TTY_EP
+        && env.ds_mfs_published && env.ds_mfs_endpoint == SVC_TEST_MFS_EP
         && env.ds_net_published && env.ds_net_endpoint == SVC_TEST_NET_EP
         && env.ds_sched_published && env.ds_sched_endpoint == SVC_TEST_SCHED_EP
+    );
+    /* BLK fault triggers automatic reincarnation, PM -> VM UPDATE_BLK push, and DS rotation. */
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &env.coordinator, &backend, &env, SVC_TEST_BLK_EP, 15
+        ) == MICROS_PM_COORDINATOR_OK
+        && env.core_reincarnate_calls == 1U
+        && env.vm_update_blk_calls == 1U
+        && env.vm_last_blk_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(4))
+        && env.ds_blk_published
+        && env.ds_blk_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(4))
     );
     /* Core service hardware Sv39 page fault triggers automatic RS reincarnation + DS rotation. */
     COORDINATOR_EXPECT(
         micros_pm_coordinator_fault_exit(
             &env.coordinator, &backend, &env, SVC_TEST_NET_EP, 15
         ) == MICROS_PM_COORDINATOR_OK
-        && env.core_reincarnate_calls == 1U
+        && env.core_reincarnate_calls == 2U
         && env.ds_net_published
         && env.ds_net_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
     );

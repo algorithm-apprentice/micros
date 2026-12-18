@@ -2184,8 +2184,22 @@ static enum micros_vfs_service_error dispatch_tty_notification(
     struct micros_vfs_result_action *result
 )
 {
+    const uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
     uint64_t events = read_u64_le(&message->payload[0]);
 
+    if (
+        message->source != state->tty_endpoint
+        && endpoint_is_canonical(message->source)
+        && (message->source & slot_mask) == (state->tty_endpoint & slot_mask)
+        && (message->source >> MICROS_ENDPOINT_SLOT_BITS)
+            > (state->tty_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+        && io != NULL
+        && io->tty_refresh_endpoint != NULL
+    ) {
+        if (!io->tty_refresh_endpoint(io->context, message->source)) {
+            return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+        }
+    }
     if (
         message->source != state->tty_endpoint
         || message->reply_token != 0
@@ -2196,10 +2210,19 @@ static enum micros_vfs_service_error dispatch_tty_notification(
                 MICROS_TTY_EVENT_COMPLETION
                 | MICROS_TTY_EVENT_WRITABLE
                 | MICROS_TTY_EVENT_SIGNAL_MASK
+                | MICROS_TTY_EVENT_REINCARNATED
             )
         ) != 0
         || !bytes_are_zero(&message->payload[8], 40)
-        || micros_vfs_handle_tty_notification(
+    ) {
+        return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+    }
+    events &= ~MICROS_TTY_EVENT_REINCARNATED;
+    if (events == 0) {
+        return MICROS_VFS_SERVICE_OK;
+    }
+    if (
+        micros_vfs_handle_tty_notification(
             state,
             events,
             io,

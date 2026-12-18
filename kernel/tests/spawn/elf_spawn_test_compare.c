@@ -34,7 +34,10 @@ bool micros_elf_spawn_resource_bytes_equal(
 
 static bool profile_is_reincarnatable(uint32_t profile)
 {
-    return profile == MICROS_PRIVILEGE_PROFILE_NET
+    return profile == MICROS_PRIVILEGE_PROFILE_BLK
+        || profile == MICROS_PRIVILEGE_PROFILE_TTY
+        || profile == MICROS_PRIVILEGE_PROFILE_MFS
+        || profile == MICROS_PRIVILEGE_PROFILE_NET
         || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
 }
 

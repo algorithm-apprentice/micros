@@ -1057,6 +1057,79 @@ static void test_swap_map_and_pin_guards(void)
     CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
 }
 
+static void test_reopen_and_repin_swap_after_dirty_remount(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node file;
+    struct mfs_test_node swapf;
+    struct micros_ipc_message req;
+    uint8_t page[MICROS_MFS_BLOCK_SIZE];
+    uint8_t out[16];
+    uint32_t mapped[4];
+
+    memset(&disk, 0, sizeof(disk));
+    memset(page, 0x7a, sizeof(page));
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+
+    uint8_t live_bytes[8] = "M18_LIVE";
+
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "open.dat") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, 0, live_bytes, 8,
+                   MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "swap.bin") == MICROS_MFS_RESULT_OK);
+    swapf = mfs_test_reply_node(&reply);
+    for (uint32_t b = 0U; b < 5U; ++b) {
+        CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, swapf, (uint64_t)b * MICROS_MFS_BLOCK_SIZE,
+                       page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    }
+    req = mfs_test_request(MICROS_MFS_MESSAGE_SWAP_MAP, swapf);
+    disk.grants[1] = (struct mfs_test_grant){mapped, sizeof(mapped), MICROS_GRANT_PERMISSION_WRITE};
+    mfs_test_put32(req.payload + 16, 4U);
+    mfs_test_put32(req.payload + 20, 1U);
+    mfs_test_put32(req.payload + 24, sizeof(mapped));
+    CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(state.swap_pinned_ino == swapf.ino);
+
+    /* Simulate sudden MFS crash & RS reincarnation without unmount. */
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(state.open_refs[file.ino] == 0U && state.swap_pinned_ino == 0U);
+
+    /* VFS resynchronizes open_refs[] via REOPEN and swap_pinned_ino via REPIN_SWAP. */
+    req = mfs_test_request(MICROS_MFS_MESSAGE_REOPEN, file);
+    mfs_test_put32(req.payload + 16, 2U);
+    CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(state.open_refs[file.ino] == 2U);
+
+    req = mfs_test_request(MICROS_MFS_MESSAGE_REOPEN, swapf);
+    mfs_test_put32(req.payload + 16, 1U);
+    CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(state.open_refs[swapf.ino] == 1U);
+
+    CHECK(simple(MICROS_MFS_MESSAGE_REPIN_SWAP, swapf) == MICROS_MFS_RESULT_OK);
+    CHECK(state.swap_pinned_ino == swapf.ino);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "swap.bin") == MICROS_MFS_RESULT_BUSY);
+
+    /* Reading the reopened file directly without a fresh LOOKUP works seamlessly. */
+    memset(out, 0, sizeof(out));
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, 0, out, 8, MICROS_GRANT_PERMISSION_WRITE)
+          == MICROS_MFS_RESULT_OK);
+    CHECK(memcmp(out, "M18_LIVE", 8) == 0);
+
+    /* Unpin swap and drop reopened refs cleanly -> UNMOUNT succeeds. */
+    CHECK(simple(MICROS_MFS_MESSAGE_SWAP_UNPIN, swapf) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, swapf) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+}
+
 int main(void)
 {
     test_orphan_recovery_and_sparse_io();
@@ -1072,5 +1145,6 @@ int main(void)
     test_scaled_inodes_and_batched_recovery();
     test_mkfs_and_fsck_mfs_server_interop();
     test_swap_map_and_pin_guards();
+    test_reopen_and_repin_swap_after_dirty_remount();
     return EXIT_SUCCESS;
 }

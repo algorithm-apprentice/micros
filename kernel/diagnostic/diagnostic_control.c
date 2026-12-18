@@ -289,3 +289,12 @@ void micros_diagnostic_notify_pending(struct micros_hart *hart, struct micros_tr
     }
     micros_diagnostic_notification_committed();
 }
+
+void micros_diagnostic_control_reset_reader(void)
+{
+    uint8_t *bytes = (uint8_t *)&diagnostic_reader;
+
+    for (size_t i = 0U; i < sizeof(diagnostic_reader); ++i) {
+        bytes[i] = 0U;
+    }
+}

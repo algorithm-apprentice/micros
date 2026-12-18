@@ -650,7 +650,10 @@ static bool rt_blk_transfer(
     vm_core_zero_bytes(&message, sizeof(message));
     message.type = type;
     rt_write_u32_le(message.payload, MICROS_BLK_PROTOCOL_VERSION);
-    rt_write_u32_le(message.payload + 4, 0U);
+    rt_write_u32_le(
+        message.payload + 4,
+        type == MICROS_BLK_MESSAGE_WRITE ? MICROS_BLK_WRITE_FLAG_FUA : 0U
+    );
     rt_write_u64_le(message.payload + 8, lba);
     rt_write_u32_le(message.payload + 16, MICROS_BLK_SECTORS_PER_BLOCK);
     rt_write_u32_le(message.payload + 20, grant);
@@ -756,8 +759,12 @@ static bool rt_swap_write_block(void *context, uint32_t disk_block)
         return false;
     }
     ok = rt_blk_transfer(service->bindings.blk, disk_block, grant, MICROS_BLK_MESSAGE_WRITE);
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
-        __builtin_trap();
+    {
+        micros_runtime_result_t rev = micros_runtime_grant_revoke(grant);
+
+        if (rev != MICROS_SYSCALL_ABI_OK && rev != MICROS_SYSCALL_ABI_STALE_GRANT) {
+            __builtin_trap();
+        }
     }
     vm_core_zero_bytes(vm_swap_write_page, sizeof(vm_swap_write_page));
     if (ok) {
@@ -786,8 +793,12 @@ static bool rt_swap_read_block(void *context, uint32_t disk_block)
         return false;
     }
     ok = rt_blk_transfer(service->bindings.blk, disk_block, grant, MICROS_BLK_MESSAGE_READ);
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
-        __builtin_trap();
+    {
+        micros_runtime_result_t rev = micros_runtime_grant_revoke(grant);
+
+        if (rev != MICROS_SYSCALL_ABI_OK && rev != MICROS_SYSCALL_ABI_STALE_GRANT) {
+            __builtin_trap();
+        }
     }
     if (!ok) {
         vm_core_zero_bytes(vm_swap_read_page, sizeof(vm_swap_read_page));

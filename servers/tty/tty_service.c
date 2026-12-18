@@ -84,11 +84,13 @@ static uint32_t tty_service_read_u32_le(const uint8_t *bytes)
 }
 
 static bool validate_configuration(
-    micros_endpoint_t *vfs_endpoint
+    micros_endpoint_t *vfs_endpoint,
+    bool *reincarnated_out
 )
 {
     size_t index;
     micros_endpoint_t selected = MICROS_ENDPOINT_NONE;
+    uint64_t flags = micros_bootstrap_service_config.reserved[0];
 
     if (
         vfs_endpoint == NULL
@@ -134,7 +136,7 @@ static bool validate_configuration(
         }
     }
     if (
-        micros_bootstrap_service_config.reserved[0] != 0U
+        (flags & ~MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
         || micros_bootstrap_service_config.reserved[3] != 0U
         || !micros_console_config_unpack(
             micros_bootstrap_service_config.reserved[1],
@@ -145,6 +147,9 @@ static bool validate_configuration(
         return false;
     }
     *vfs_endpoint = selected;
+    if (reincarnated_out != NULL) {
+        *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
+    }
     return true;
 }
 
@@ -280,6 +285,7 @@ static bool notify_vfs(uint64_t events)
                     MICROS_TTY_EVENT_COMPLETION
                     | MICROS_TTY_EVENT_WRITABLE
                     | MICROS_TTY_EVENT_SIGNAL_MASK
+                    | MICROS_TTY_EVENT_REINCARNATED
                 )
             ) == 0
             && micros_runtime_notify(
@@ -389,6 +395,22 @@ static bool handle_call(
         return result == MICROS_TTY_TEST_DRAIN_HANDLED;
     }
 #endif
+    if (
+        message->source == tty_service.vfs_endpoint
+        && message->type == MICROS_TTY_MESSAGE_INJECT_FAULT
+        && message->reply_token != 0U
+        && tty_service_read_u32_le(&message->payload[0]) == MICROS_TTY_PROTOCOL_VERSION
+        && tty_service_bytes_are_zero(&message->payload[4], 44)
+    ) {
+        /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
+#if defined(__riscv)
+        uintptr_t fault_va = 0U;
+        uint32_t fault_val = UINT32_C(0xdeadc0de);
+
+        __asm__ volatile("sw %0, 0(%1)" :: "r"(fault_val), "r"(fault_va) : "memory");
+#endif
+        __builtin_trap();
+    }
     if (
         micros_tty_service_handle_call(
             &tty_service,
@@ -543,10 +565,11 @@ void micros_service_main(void)
         .bus = &bus,
     };
     struct micros_ipc_message message;
+    bool reincarnated = false;
 
     if (
         tty_service_data != UINT64_C(0x5454595345525643)
-        || !validate_configuration(&vfs_endpoint)
+        || !validate_configuration(&vfs_endpoint, &reincarnated)
     ) {
         __builtin_trap();
     }
@@ -585,9 +608,12 @@ void micros_service_main(void)
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
         || !prepare_ready_interrupt_race(&bus)
 #endif
-        || !send_ready()
+        || (!reincarnated && !send_ready())
     ) {
         __builtin_trap();
+    }
+    if (reincarnated) {
+        (void)notify_vfs(MICROS_TTY_EVENT_REINCARNATED);
     }
 
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST

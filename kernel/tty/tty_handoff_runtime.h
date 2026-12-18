@@ -32,6 +32,14 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_bind_bootstrap(
 
 enum micros_tty_handoff_error micros_tty_handoff_runtime_reset(void);
 
+void micros_tty_handoff_runtime_prepare_reincarnate(void);
+
+void micros_tty_handoff_runtime_rotate_identity(
+    struct micros_process_handle process,
+    struct micros_thread_handle thread,
+    micros_endpoint_t endpoint
+);
+
 const struct micros_tty_handoff_runtime_state *
 micros_tty_handoff_runtime_state(void);
 

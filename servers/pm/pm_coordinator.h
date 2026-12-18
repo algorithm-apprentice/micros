@@ -18,6 +18,9 @@ struct micros_pm_coordinator_bindings {
     micros_endpoint_t vm;
     micros_endpoint_t vfs;
     micros_endpoint_t rs;
+    micros_endpoint_t blk;
+    micros_endpoint_t tty;
+    micros_endpoint_t mfs;
     micros_endpoint_t net;
     micros_endpoint_t sched;
 };

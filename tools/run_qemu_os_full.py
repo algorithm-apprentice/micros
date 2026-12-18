@@ -112,8 +112,8 @@ BOOT1_DOMAIN_SLICES = (
     (205, 279, "core"),     # Stage N10 swap/OOM + N11 containers/cgroups + N12 SMP locks + N13 loopback/MCRYPT1
     (279, 326, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED reincarnation + N16 L2 bridge/IPv6 fwd
     (326, 355, "toolchain"),# Stage N17 c17 ABI/-O1 + N18 DWARF/mdb + N19 3-stage self-hosting + zlib 1.3.1
-    (355, 374, "core"),     # Stage N20 M17 48 MiB + 64/128 GiB COW + 9 MiB PIE + 6 MiB chunked swap + history/fc/bc/ls
-    (374, 376, "common"),   # ps + exit
+    (355, 386, "core"),     # Stage N20 M17 + Stage N21 M18 5-service RS recovery & dynamic /sbin/virtio-rngd
+    (386, 388, "common"),   # ps + exit
 )
 
 BOOT2_DOMAIN_SLICES = (
@@ -147,8 +147,8 @@ BOOT2_DOMAIN_SLICES = (
     (180, 212, "core"),     # Stage N10 swap + N11 containers + N12 SMP locks + N13 loopback/MCRYPT1
     (212, 253, "net"),      # Stage N14 NetNS/NAT + N15 live RS NET/SCHED + N16 L2 bridge/IPv6 fwd
     (253, 267, "toolchain"),# Stage N17 c17 ABI + N18 DWARF/mdb + N19 c17_s2/libz.a/zlib SHA-256
-    (267, 273, "core"),     # Stage N20 persisted M17 48 MiB + 64/128 GiB COW + history/fc/bc/ls
-    (273, 275, "common"),   # ps + exit
+    (267, 275, "core"),     # Stage N20 persisted M17 + Stage N21 persisted M18 crash-recovery durability
+    (275, 277, "common"),   # ps + exit
 )
 
 
@@ -1649,6 +1649,55 @@ def _all_boot_steps(boot_number):
             ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("185",)),
+            # Stage N21 (ADR-0265) Boot 1: 5-service RS live fault recovery (BLK, TTY, MFS, NET, SCHED) & dynamic /sbin/virtio-rngd
+            (
+                'awk \'/^service (blk|tty|mfs|net|sched) state=running /{c++} END{print "N21_REG=" c}\' /proc/services',
+                ("N21_REG=5",),
+            ),
+            (
+                '! cat /proc/service_ctl 2>/dev/null && ! su alice -c "echo crash blk > /proc/service_ctl" 2>/dev/null && echo N21_PERM_OK',
+                ("N21_PERM_OK",),
+            ),
+            (
+                'dd if=/dev/zero of=/tmp/n21swp bs=4096 count=16 2>/dev/null && chmod 600 /tmp/n21swp && mkswap /tmp/n21swp >/dev/null && swapon /tmp/n21swp && echo "N21_PRE_BLK" > /persist/n21.txt && echo N21_SWP_UP',
+                ("N21_SWP_UP",),
+            ),
+            (
+                'echo "crash blk" > /proc/service_ctl && /sbin/service status blk | grep -q restarts=1/4 && grep -q N21_PRE_BLK /persist/n21.txt && echo "N21_POST_BLK" >> /persist/n21.txt && echo N21_BLK_OK',
+                ("N21_BLK_OK",),
+            ),
+            (
+                'echo "crash mfs" > /proc/service_ctl && /sbin/service status mfs | grep -q restarts=1/4 && grep -q N21_POST_BLK /persist/n21.txt && echo "N21_POST_MFS" >> /persist/n21.txt && swapoff /tmp/n21swp && rm -f /tmp/n21swp && echo N21_MFS_OK',
+                ("N21_MFS_OK",),
+            ),
+            (
+                'stty -a >/dev/null && echo "crash tty" > /proc/service_ctl && /sbin/service status tty | grep -q restarts=1/4 && stty -a | grep -q icanon && echo N21_TTY_OK',
+                ("N21_TTY_OK",),
+            ),
+            (
+                'N0=$(/sbin/service status net | awk \'{print $6}\'); S0=$(/sbin/service status sched | awk \'{print $6}\'); echo "crash net" > /proc/service_ctl && echo "crash sched" > /proc/service_ctl && echo N21_NS_CRASHED',
+                ("N21_NS_CRASHED",),
+            ),
+            (
+                '[ "$(/sbin/service status net | awk \'{print $6}\')" != "$N0" ] && [ "$(/sbin/service status sched | awk \'{print $6}\')" != "$S0" ] && echo N21_NS_OK',
+                ("N21_NS_OK",),
+            ),
+            (
+                'PA=$(awk \'/^rng/{print $5}\' /proc/platform); /sbin/service up -r 2 -M ${PA#base=}:0x1000:0x70:0 -D 1 rng /sbin/virtio-rngd -P /tmp/r.pid >/dev/null && while [ ! -f /tmp/r.pid ]; do :; done && echo N21_RNG_UP',
+                ("N21_RNG_UP",),
+            ),
+            (
+                'grep -q driver=virtio-rngd /proc/platform && B0=$(awk \'/^rng/{print $7}\' /proc/platform) && dd if=/dev/random bs=32 count=1 >/dev/null 2>&1 && B1=$(awk \'/^rng/{print $7}\' /proc/platform) && [ "${B1#bytes=}" -gt "${B0#bytes=}" ] && echo N21_RNG_IO',
+                ("N21_RNG_IO",),
+            ),
+            (
+                'P0=$(cat /tmp/r.pid); rm -f /tmp/r.pid; kill -9 $P0; while [ ! -f /tmp/r.pid ]; do :; done; [ "$(cat /tmp/r.pid)" != "$P0" ] && /sbin/service status rng | grep -q restarts=1/2 && echo N21_RNG_RSP',
+                ("N21_RNG_RSP",),
+            ),
+            (
+                '/sbin/service down rng >/dev/null && rm -f /tmp/r.pid && ! grep -q driver=virtio-rngd /proc/platform && dd if=/dev/random bs=16 count=1 >/dev/null 2>&1 && echo N21_RNG_DN',
+                ("N21_RNG_DN",),
+            ),
             PS_CHECK_STEP,
             ("exit", (PASS,)),
         )
@@ -2688,6 +2737,15 @@ def _all_boot_steps(boot_number):
             ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("185",)),
+            # Stage N21 (ADR-0265) Boot 2: Cold-reboot durability across live BLK & MFS crashes and clean 5-service RS registration
+            (
+                'awk \'/^N21_PRE_BLK$/{a=1}/^N21_POST_BLK$/{b=1}/^N21_POST_MFS$/{c=1}END{print "N21_B2=" a b c}\' /persist/n21.txt && rm -f /persist/n21.txt && echo N21_B2_OK',
+                ("N21_B2=111", "N21_B2_OK"),
+            ),
+            (
+                'awk \'/^service (blk|tty|mfs) state=running .*restarts=0\\/4$/{c++} /^service (net|sched) state=running /{n++} END{print "N21_B2_SVC=" c n}\' /proc/services',
+                ("N21_B2_SVC=32",),
+            ),
             PS_CHECK_STEP,
             ("exit", (PASS,)),
         )

@@ -2,6 +2,21 @@
 #include "servers/pm/pm_internal.h"
 #include "lib/runtime/memory.h"
 
+static bool optional_binding_is_valid(
+    micros_endpoint_t ep,
+    const struct micros_pm_coordinator_bindings *bindings
+)
+{
+    return ep == 0U
+        || (
+            pm_common_endpoint_is_concrete(ep)
+            && ep != bindings->self
+            && ep != bindings->vm
+            && ep != bindings->vfs
+            && ep != bindings->rs
+        );
+}
+
 static bool coordinator_bindings_are_valid(
     const struct micros_pm_coordinator_bindings *bindings
 )
@@ -22,27 +37,12 @@ static bool coordinator_bindings_are_valid(
                 && bindings->rs != bindings->vfs
             )
         )
-        && (
-            bindings->net == 0U
-            || (
-                pm_common_endpoint_is_concrete(bindings->net)
-                && bindings->net != bindings->self
-                && bindings->net != bindings->vm
-                && bindings->net != bindings->vfs
-                && bindings->net != bindings->rs
-            )
-        )
-        && (
-            bindings->sched == 0U
-            || (
-                pm_common_endpoint_is_concrete(bindings->sched)
-                && bindings->sched != bindings->self
-                && bindings->sched != bindings->vm
-                && bindings->sched != bindings->vfs
-                && bindings->sched != bindings->rs
-                && bindings->sched != bindings->net
-            )
-        )
+        && optional_binding_is_valid(bindings->blk, bindings)
+        && optional_binding_is_valid(bindings->tty, bindings)
+        && optional_binding_is_valid(bindings->mfs, bindings)
+        && optional_binding_is_valid(bindings->net, bindings)
+        && optional_binding_is_valid(bindings->sched, bindings)
+        && (bindings->sched == 0U || bindings->sched != bindings->net)
     );
 }
 

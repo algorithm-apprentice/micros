@@ -1571,9 +1571,31 @@ static enum micros_syscall_abi_result do_cow_split(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-static bool profile_is_recoverable_core_service(uint32_t profile)
+static bool bootstrap_has_rs_service(const struct micros_bootstrap_control_state *bootstrap)
 {
-    return profile == MICROS_PRIVILEGE_PROFILE_NET
+    if (bootstrap == NULL || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED) {
+        return false;
+    }
+    for (size_t i = 0U; i < bootstrap->entry_count; ++i) {
+        if (bootstrap->manifest.entries[i].profile_id == MICROS_PRIVILEGE_PROFILE_RS) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool profile_is_recoverable_core_service(
+    const struct micros_bootstrap_control_state *bootstrap,
+    uint32_t profile
+)
+{
+    if (!bootstrap_has_rs_service(bootstrap)) {
+        return false;
+    }
+    return profile == MICROS_PRIVILEGE_PROFILE_BLK
+        || profile == MICROS_PRIVILEGE_PROFILE_TTY
+        || profile == MICROS_PRIVILEGE_PROFILE_MFS
+        || profile == MICROS_PRIVILEGE_PROFILE_NET
         || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
 }
 
@@ -1609,7 +1631,7 @@ bool micros_vm_dynamic_handle_user_page_fault(
     ) {
         return false;
     }
-    if (profile_is_recoverable_core_service(process->privilege_profile)) {
+    if (profile_is_recoverable_core_service(bootstrap, process->privilege_profile)) {
         struct micros_hart_handle hart_handle =
             micros_kernel_object_runtime_hart_handle(hart);
         struct micros_process_handle fault_owner = thread->owner;
@@ -1911,7 +1933,7 @@ bool micros_vm_dynamic_enqueue_pm_fault(
         ) {
             return false;
         }
-    } else if (!profile_is_recoverable_core_service(process->privilege_profile)) {
+    } else if (!profile_is_recoverable_core_service(bootstrap, process->privilege_profile)) {
         return false;
     }
     if (vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE) {

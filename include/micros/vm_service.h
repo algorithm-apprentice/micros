@@ -22,6 +22,7 @@ enum micros_vm_control_command {
     MICROS_VM_CONTROL_SYNC_RLIMIT = 9,
     MICROS_VM_CONTROL_SYNC_SANDBOX = 10,
     MICROS_VM_CONTROL_SYNC_CGROUP = 11,
+    MICROS_VM_CONTROL_UPDATE_BLK = 12,
 };
 
 enum micros_vm_control_result {

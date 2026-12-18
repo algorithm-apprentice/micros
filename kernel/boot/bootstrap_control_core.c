@@ -167,7 +167,10 @@ static bool binding_matches_objects(
     }
     if (
         state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
-        && (manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_NET
+        && (manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_BLK
+            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_TTY
+            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_MFS
+            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_NET
             || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_SCHED)
         && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0U

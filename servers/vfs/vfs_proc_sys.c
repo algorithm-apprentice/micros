@@ -1708,3 +1708,96 @@ enum micros_vfs_core_error vfs_proc_sys_handle_rng_driver_write(
     action->transferred_count = request->count;
     return MICROS_VFS_CORE_OK;
 }
+
+static bool svc_ctl_cmd_eq(const uint8_t *buf, size_t len, const char *lit)
+{
+    size_t i = 0U;
+
+    while (lit[i] != '\0') {
+        if (i >= len || buf[i] != (uint8_t)lit[i]) {
+            return false;
+        }
+        ++i;
+    }
+    return i == len;
+}
+
+enum micros_vfs_core_error vfs_proc_sys_handle_service_ctl_write(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    uint8_t cmd[64];
+    size_t len;
+    uint32_t target = 0U;
+
+    if (
+        state->processes[process_slot].euid != 0U
+        || vfs_process_is_chrooted(state, process_slot)
+        || state->container[process_slot].pid_ns != 0U
+        || state->container[process_slot].mnt_ns != 0U
+        || state->container[process_slot].net_ns != 0U
+        || io == NULL
+        || io->client_copy == NULL
+        || io->service_ctl == NULL
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->count == 0U || request->count > sizeof(cmd)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (
+        vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result)
+            != MICROS_VFS_CORE_OK
+    ) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (result != MICROS_VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    {
+        enum micros_vfs_client_result cr = io->client_copy(
+            io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+            request->source, request->grant, request->grant_offset, cmd, (size_t)request->count
+        );
+
+        if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (cr == MICROS_VFS_CLIENT_REJECTED) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+    len = (size_t)request->count;
+    while (len > 0U && (cmd[len - 1U] == '\n' || cmd[len - 1U] == '\r' || cmd[len - 1U] == ' ')) {
+        --len;
+    }
+    if (svc_ctl_cmd_eq(cmd, len, "crash blk")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_BLK;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash tty")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_TTY;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash mfs")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_MFS;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash net")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_NET;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash sched")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_SCHED;
+    } else {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    result = io->service_ctl(io->context, target);
+    vfs_prepare_result(request, result, action);
+    if (result == MICROS_VFS_RESULT_OK) {
+        action->transferred_count = request->count;
+    }
+    return MICROS_VFS_CORE_OK;
+}

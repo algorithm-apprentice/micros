@@ -8,6 +8,8 @@
 #include "micros/endpoint.h"
 #include "micros/platform_control.h"
 
+void vfs_periph_probe_early(void);
+
 void vfs_periph_set_primary_blk_present(bool present);
 
 void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap);

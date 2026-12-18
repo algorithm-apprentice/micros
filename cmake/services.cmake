@@ -529,6 +529,13 @@ if(
                     MICROS_MFS_CONFIGURED_SERVICE_ID=7
                     MICROS_MFS_CONFIGURED_CLIENT_SERVICE_ID=6
             )
+            if(MICROS_BUILD_FULL_OS)
+                target_compile_definitions(
+                    micros_mfs_service PRIVATE
+                        MICROS_MFS_CONFIGURED_RECOVERY_DS_SERVICE_ID=9
+                        MICROS_MFS_CONFIGURED_RECOVERY_RS_SERVICE_ID=11
+                )
+            endif()
         elseif(MICROS_BUILD_MFS_SERVICE_TEST)
             target_compile_definitions(
                 micros_mfs_service PRIVATE
