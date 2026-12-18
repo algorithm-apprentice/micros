@@ -137,7 +137,7 @@ static bool env_init(
     profiles[1].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
     profiles[1].irq_mask = MICROS_IRQ_VIRTIO_MASK;
     profiles[1].kernel_operations =
-        MICROS_KERNEL_OPERATION_BLK_CONTROL | MICROS_KERNEL_OPERATION_IRQ_CONTROL;
+        MICROS_KERNEL_OPERATION_DEVICE_CONTROL | MICROS_KERNEL_OPERATION_IRQ_CONTROL;
     /* Profile 3: DRV_B (RECEIVE capable, no static IRQ privileges -> needs RS policy) */
     profiles[2].id = 3;
     strcpy(profiles[2].name, "DRV_B");

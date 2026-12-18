@@ -891,7 +891,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
                         .call_targets = blk_expected[6].call_targets,
                         .notify_targets = 0,
-                        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+                        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
                     };
                     bootstrap_manifest_test_set_name(blk_profiles[10].name, "BLK");
                     /* VFS may target installed BLK */
@@ -913,7 +913,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     /* Verify RS IRQ_POLICY and BLK IRQ_CONTROL + VirtIO irq_mask acceptance & bounds */
                     blk_profiles[9].kernel_operations = MICROS_KERNEL_OPERATION_IRQ_POLICY;
                     blk_profiles[10].kernel_operations =
-                        MICROS_KERNEL_OPERATION_BLK_CONTROL
+                        MICROS_KERNEL_OPERATION_DEVICE_CONTROL
                         | MICROS_KERNEL_OPERATION_IRQ_CONTROL;
                     blk_profiles[10].irq_mask = MICROS_IRQ_VIRTIO_MASK;
                     EXPECT_TRUE(
@@ -946,7 +946,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     );
                     /* Restore canonical BLK/RS before continuing */
                     blk_profiles[9].kernel_operations = 0;
-                    blk_profiles[10].kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL;
+                    blk_profiles[10].kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL;
                     blk_profiles[10].irq_mask = 0;
                     /* Reject APPLICATION attempting to call BLK directly */
                     blk_profiles[6].call_targets |=
@@ -989,7 +989,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         struct micros_privilege_profile mfs_profiles[12];
 
                         blk_profiles[10].kernel_operations =
-                            MICROS_KERNEL_OPERATION_BLK_CONTROL;
+                            MICROS_KERNEL_OPERATION_DEVICE_CONTROL;
                         memcpy(mfs_expected, blk_expected, sizeof(blk_expected));
                         memcpy(mfs_images, blk_images, sizeof(blk_images));
                         memcpy(mfs_profiles, blk_profiles, sizeof(blk_profiles));
@@ -1081,7 +1081,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             mfs_profiles[11].call_targets = calls;
                         }
                         mfs_profiles[11].kernel_operations =
-                            MICROS_KERNEL_OPERATION_BLK_CONTROL;
+                            MICROS_KERNEL_OPERATION_DEVICE_CONTROL;
                         EXPECT_TRUE(
                             micros_bootstrap_manifest_validate(
                                 &mfs_manifest,
@@ -1322,7 +1322,7 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
     };
     bootstrap_manifest_test_set_name(mfs_profiles[6].name, "BLK");
     mfs_profiles[7] = (struct micros_privilege_profile){

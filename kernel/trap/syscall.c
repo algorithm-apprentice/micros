@@ -1,7 +1,6 @@
 #include "kernel/trap/syscall_internal.h"
 
 #include "arch/riscv64/trap_context.h"
-#include "kernel/blk/blk_control_syscall.h"
 #include "kernel/boot/bootstrap_syscall.h"
 #include "kernel/device/device_syscall.h"
 #include "kernel/grant/grant_ext_syscall.h"
@@ -10,7 +9,6 @@
 #include "kernel/ipc/ipc_filter_syscall.h"
 #include "kernel/ipc/ipc_syscall.h"
 #include "kernel/irq/irq_syscall.h"
-#include "kernel/net/net_control_syscall.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/platform/platform_control_syscall.h"
 #include "kernel/pm/pm_control_syscall.h"
@@ -131,13 +129,6 @@ static enum micros_syscall_return syscall_dispatch_operation(
             context,
             arguments
         );
-    case MICROS_SYSCALL_ABI_BLK_CONTROL:
-        return micros_blk_control_handle_captured_user_ecall(
-            hart,
-            frame,
-            context,
-            arguments
-        );
 #ifdef MICROS_BUILD_MFS_ROOT
     case MICROS_SYSCALL_ABI_VM_FILE:
         return micros_vm_file_syscall_handle(hart, frame, arguments, context);
@@ -148,10 +139,6 @@ static enum micros_syscall_return syscall_dispatch_operation(
         return micros_irq_handle_captured_user_ecall(hart, frame, context, arguments);
     case MICROS_SYSCALL_ABI_THREAD_CONTROL:
         return micros_thread_control_handle_captured_user_ecall(
-            hart, frame, context, arguments
-        );
-    case MICROS_SYSCALL_ABI_NET_CONTROL:
-        return micros_net_control_handle_captured_user_ecall(
             hart, frame, context, arguments
         );
     case MICROS_SYSCALL_ABI_PLATFORM_CONTROL:

@@ -266,33 +266,6 @@ micros_runtime_result_t micros_runtime_thread_set_affinity(
 
 micros_runtime_result_t micros_runtime_thread_get_affinity(void);
 
-micros_runtime_result_t micros_runtime_net_identify(
-    struct micros_net_device_info *info_out
-);
-
-micros_runtime_result_t micros_runtime_net_tx(
-    const void *frame,
-    size_t length
-);
-
-micros_runtime_result_t micros_runtime_net_rx(
-    void *frame_out,
-    size_t capacity,
-    size_t *length_out
-);
-
-micros_runtime_result_t micros_runtime_net_irq_info(
-    uint32_t *irq_source_out
-);
-
-micros_runtime_result_t micros_runtime_net_link_status(
-    uint32_t *flags_out
-);
-
-micros_runtime_result_t micros_runtime_net_clock_ms(
-    uint64_t *ms_out
-);
-
 micros_runtime_result_t micros_runtime_device_query_slots(
     struct micros_device_slot_snapshot *snapshot_out
 );

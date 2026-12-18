@@ -116,7 +116,7 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets =
             (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS),
-        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
     },
 };
 

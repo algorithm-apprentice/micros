@@ -3,10 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "kernel/net/net_control_core.h"
-#include "micros/bootstrap.h"
-#include "micros/endpoint.h"
-#include "micros/kernel_objects.h"
+#include "lib/virtio/virtio_mmio_user.h"
+#include "lib/virtio/virtio_net.h"
 
 #define CHECK(cond)                                                            \
     do {                                                                       \
@@ -228,64 +226,34 @@ static void fake_push_rx(
     dev->isr |= 1U;
 }
 
-static int setup_objects_and_profiles(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_process_handle *net_proc,
-    struct micros_process_handle *app_proc
-)
-{
-    struct micros_privilege_profile profiles[2];
-
-    memset(profiles, 0, sizeof(profiles));
-    profiles[0].id = MICROS_PRIVILEGE_PROFILE_NET;
-    memcpy(profiles[0].name, "NET", 3);
-    profiles[0].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
-        | MICROS_PRIVILEGE_OPERATION_CALL
-        | MICROS_PRIVILEGE_OPERATION_REPLY
-        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-        | MICROS_PRIVILEGE_OPERATION_NOTIFY
-        | MICROS_PRIVILEGE_OPERATION_IPC_FILTER;
-    profiles[0].call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_APPLICATION;
-    profiles[0].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_APPLICATION;
-    profiles[0].irq_mask = MICROS_IRQ_VIRTIO_MASK;
-    profiles[0].kernel_operations =
-        MICROS_KERNEL_OPERATION_NET_CONTROL | MICROS_KERNEL_OPERATION_IRQ_CONTROL;
-
-    profiles[1].id = MICROS_PRIVILEGE_PROFILE_APPLICATION;
-    memcpy(profiles[1].name, "APPLICATION", 11);
-    profiles[1].operations = MICROS_PRIVILEGE_OPERATION_CALL;
-    profiles[1].call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_NET;
-
-    CHECK(micros_kernel_objects_initialize(objects, 1U, 1U) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_endpoint_registry_initialize(registry, profiles, 2U) == MICROS_ENDPOINT_OK);
-    CHECK(micros_process_create(objects, net_proc) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_process_create(objects, app_proc) == MICROS_KERNEL_OBJECT_OK);
-    objects->processes[net_proc->slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_NET;
-    objects->processes[app_proc->slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
-    return 0;
-}
-
 int main(void)
 {
-    static struct micros_kernel_objects objects;
-    static struct micros_endpoint_registry registry;
-    static struct micros_virtio_net_dma dma;
-    struct micros_net_control_state state;
-    struct micros_process_handle net_proc = {0, 0};
-    struct micros_process_handle app_proc = {0, 0};
+    static _Alignas(4096) struct micros_virtio_net_dma dma;
+    struct micros_virtio_net_device net_dev;
+    struct micros_virtio_dma_region dma_reg;
     struct fake_virtio_net dev;
     struct micros_virtio_mmio_ops ops;
-    struct micros_net_device_info info;
-    uint32_t irq = 0U;
     uint32_t link_flags = 0U;
     uint8_t frame_tx[60];
     uint8_t frame_rx[MICROS_NET_ETH_FRAME_MAX];
     size_t rx_len = 0U;
 
-    if (setup_objects_and_profiles(&objects, &registry, &net_proc, &app_proc) != 0) {
-        return 1;
+    /* Verify 9-page DMA region translates every RX/TX buffer without crossing page boundaries */
+    memset(&dma_reg, 0, sizeof(dma_reg));
+    dma_reg.va_base = (uintptr_t)&dma;
+    dma_reg.page_count = 9U;
+    for (size_t p = 0U; p < 9U; ++p) {
+        dma_reg.pas[p] = UINT64_C(0x100400000) + (uint64_t)(p * 0x10000U);
     }
+    for (size_t i = 0U; i < MICROS_VIRTIO_NET_RX_QUEUE_SIZE; ++i) {
+        uint64_t expected = dma_reg.pas[i / 2U] + (uint64_t)((i % 2U) * 2048U);
+        CHECK(micros_virtio_dma_region_translate(&dma_reg, &dma.rx_buf[i][0]) == expected);
+    }
+    CHECK(micros_virtio_dma_region_translate(&dma_reg, &dma.tx_buf[0]) == dma_reg.pas[8]);
+    CHECK(
+        micros_virtio_dma_region_translate(&dma_reg, &dma.tx_used)
+            == dma_reg.pas[8] + (offsetof(struct micros_virtio_net_dma, tx_used) - 8U * 4096U)
+    );
 
     memset(&dev, 0, sizeof(dev));
     dev.net_base = UINT64_C(0x10003000); /* slot 2 -> IRQ source 3 */
@@ -305,57 +273,45 @@ int main(void)
         .virt_to_phys = fake_v2p,
     };
 
-    micros_net_control_reset(&state);
-
-    /* Non-NET profile must be rejected. */
-    CHECK(micros_net_control_authorize(&registry, &objects, app_proc)
-        == MICROS_SYSCALL_ABI_UNAUTHORIZED);
-    CHECK(micros_net_control_identify(
-              &state, &dma, &ops, UINT64_C(0x10001000), 0x1000U, 8U,
-              &registry, &objects, app_proc, &info
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    micros_virtio_net_reset(&net_dev);
 
     /* Feature negotiation failure fails closed. */
     dev.fail_features = true;
-    CHECK(micros_net_control_identify(
-              &state, &dma, &ops, UINT64_C(0x10001000), 0x1000U, 8U,
-              &registry, &objects, net_proc, &info
-          ) == MICROS_SYSCALL_ABI_STATE);
-    CHECK(!state.device.initialized);
+    CHECK(!micros_virtio_net_probe_and_init(
+              &net_dev, &dma, &ops, UINT64_C(0x10001000), 0x1000U, 8U
+          ));
+    CHECK(!net_dev.initialized);
     dev.fail_features = false;
 
-    /* Valid identify discovers slot 2, MAC, MTU, IRQ source 3, and pre-posts 16 RX buffers. */
-    CHECK(micros_net_control_identify(
-              &state, &dma, &ops, UINT64_C(0x10001000), 0x1000U, 8U,
-              &registry, &objects, net_proc, &info
-          ) == MICROS_SYSCALL_ABI_OK);
-    CHECK(info.version == MICROS_NET_DEVICE_INFO_VERSION);
-    CHECK((info.flags & (MICROS_NET_INFO_FLAG_LINK_UP | MICROS_NET_INFO_FLAG_HAS_MAC))
+    /* Valid probe discovers slot 2, MAC, MTU, IRQ source 3, and pre-posts 16 RX buffers. */
+    CHECK(micros_virtio_net_probe_and_init(
+              &net_dev, &dma, &ops, UINT64_C(0x10001000), 0x1000U, 8U
+          ));
+    CHECK(net_dev.info.version == MICROS_NET_DEVICE_INFO_VERSION);
+    CHECK((net_dev.info.flags & (MICROS_NET_INFO_FLAG_LINK_UP | MICROS_NET_INFO_FLAG_HAS_MAC))
         == (MICROS_NET_INFO_FLAG_LINK_UP | MICROS_NET_INFO_FLAG_HAS_MAC));
-    CHECK(info.mtu == MICROS_NET_MTU_DEFAULT);
-    CHECK(info.irq_source == 3U);
-    CHECK(memcmp(info.mac, dev.mac, 6U) == 0);
+    CHECK(net_dev.info.mtu == MICROS_NET_MTU_DEFAULT);
+    CHECK(net_dev.info.irq_source == 3U);
+    CHECK(memcmp(net_dev.info.mac, dev.mac, 6U) == 0);
     CHECK(dma.rx_avail.idx == MICROS_VIRTIO_NET_RX_QUEUE_SIZE);
     CHECK((dma.tx_avail.flags & 1U) != 0U);
 
-    CHECK(micros_net_control_irq_source(&state, &registry, &objects, net_proc, &irq)
-        == MICROS_SYSCALL_ABI_OK && irq == 3U);
-    CHECK(micros_net_control_link_status(&state, &ops, &registry, &objects, net_proc, &link_flags)
-        == MICROS_SYSCALL_ABI_OK && (link_flags & MICROS_NET_INFO_FLAG_LINK_UP) != 0U);
+    link_flags = micros_virtio_net_read_link_flags(&net_dev, &ops);
+    CHECK((link_flags & MICROS_NET_INFO_FLAG_LINK_UP) != 0U);
 
     /* TX validation and round-trip. */
     for (size_t i = 0; i < sizeof(frame_tx); ++i) {
         frame_tx[i] = (uint8_t)(0xa0U + i);
     }
-    CHECK(!micros_virtio_net_transmit(&state.device, &ops, frame_tx, 13U));
-    CHECK(!micros_virtio_net_transmit(&state.device, &ops, frame_tx, 1515U));
-    CHECK(micros_virtio_net_transmit(&state.device, &ops, frame_tx, sizeof(frame_tx)));
+    CHECK(!micros_virtio_net_transmit(&net_dev, &ops, frame_tx, 13U));
+    CHECK(!micros_virtio_net_transmit(&net_dev, &ops, frame_tx, 1515U));
+    CHECK(micros_virtio_net_transmit(&net_dev, &ops, frame_tx, sizeof(frame_tx)));
     CHECK(dev.tx_count == 1U && dev.last_tx_len == sizeof(frame_tx));
     CHECK(memcmp(dev.last_tx, frame_tx, sizeof(frame_tx)) == 0);
     CHECK(dev.isr == 0U);
 
     /* RX empty -> inject 20 frames (wraps 16-entry ring cleanly!) -> drain & verify! */
-    CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, sizeof(frame_rx), &rx_len)
+    CHECK(micros_virtio_net_receive(&net_dev, &ops, frame_rx, sizeof(frame_rx), &rx_len)
         == MICROS_VIRTIO_NET_RX_EMPTY);
     for (uint32_t round = 0; round < 20U; ++round) {
         uint8_t pkt[42];
@@ -365,12 +321,12 @@ int main(void)
         pkt[12] = 0x08U;
         pkt[13] = 0x06U;
         fake_push_rx(&dev, pkt, sizeof(pkt));
-        CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, sizeof(frame_rx), &rx_len)
+        CHECK(micros_virtio_net_receive(&net_dev, &ops, frame_rx, sizeof(frame_rx), &rx_len)
             == MICROS_VIRTIO_NET_RX_OK);
         CHECK(rx_len == sizeof(pkt));
         CHECK(memcmp(frame_rx, pkt, sizeof(pkt)) == 0);
         CHECK(dev.isr == 0U);
-        CHECK(state.device.rx_avail_idx == (uint16_t)(MICROS_VIRTIO_NET_RX_QUEUE_SIZE + round + 1U));
+        CHECK(net_dev.rx_avail_idx == (uint16_t)(MICROS_VIRTIO_NET_RX_QUEUE_SIZE + round + 1U));
     }
 
     /* Undersized caller buffer and runt wire frames report TOO_LARGE and keep draining cleanly. */
@@ -381,23 +337,28 @@ int main(void)
         memset(pkt, 0x55, sizeof(pkt));
         memset(runt, 0x22, sizeof(runt));
         fake_push_rx(&dev, pkt, sizeof(pkt));
-        CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, 32U, &rx_len)
+        CHECK(micros_virtio_net_receive(&net_dev, &ops, frame_rx, 32U, &rx_len)
             == MICROS_VIRTIO_NET_RX_TOO_LARGE);
-        CHECK(state.device.initialized);
+        CHECK(net_dev.initialized);
         fake_push_rx(&dev, runt, sizeof(runt));
         fake_push_rx(&dev, pkt, sizeof(pkt));
-        CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, sizeof(frame_rx), &rx_len)
+        CHECK(micros_virtio_net_receive(&net_dev, &ops, frame_rx, sizeof(frame_rx), &rx_len)
             == MICROS_VIRTIO_NET_RX_TOO_LARGE);
-        CHECK(state.device.initialized);
-        CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, sizeof(frame_rx), &rx_len)
+        CHECK(net_dev.initialized);
+        CHECK(micros_virtio_net_receive(&net_dev, &ops, frame_rx, sizeof(frame_rx), &rx_len)
             == MICROS_VIRTIO_NET_RX_OK && rx_len == sizeof(pkt));
     }
 
     /* Malformed TX used descriptor ID fails closed and resets device. */
     dev.inject_bad_tx_id = true;
-    CHECK(!micros_virtio_net_transmit(&state.device, &ops, frame_tx, sizeof(frame_tx)));
-    CHECK(!state.device.initialized);
+    CHECK(!micros_virtio_net_transmit(&net_dev, &ops, frame_tx, sizeof(frame_tx)));
+    CHECK(!net_dev.initialized);
     CHECK(dev.status == 0U);
+
+    /* Re-init via init_mapped succeeds cleanly */
+    dev.inject_bad_tx_id = false;
+    CHECK(micros_virtio_net_init_mapped(&net_dev, &dma, &ops, dev.net_base, 2U, 7U));
+    CHECK(net_dev.info.irq_source == 7U);
 
     printf("net_control_test: ok\n");
     return 0;

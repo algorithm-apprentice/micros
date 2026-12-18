@@ -53,7 +53,7 @@ void vfs_proc_sys_perf_release_slot(const struct micros_vfs_open_file *slot_ptr)
 
 static const char *perf_syscall_name(size_t op)
 {
-    static const char *const names[27] = {
+    static const char *const names[29] = {
         "other",
         "send",
         "receive",
@@ -71,7 +71,7 @@ static const char *perf_syscall_name(size_t op)
         "tty_control",
         "grant_validate",
         "sched_control",
-        "blk_control",
+        "retired_17",
         "vm_file",
         "vm_dynamic",
         "irq_control",
@@ -80,10 +80,12 @@ static const char *perf_syscall_name(size_t op)
         "ipc_filter",
         "grant_ext",
         "thread_control",
-        "net_control",
+        "retired_26",
+        "platform_control",
+        "device_control",
     };
 
-    return op < 27U ? names[op] : "other";
+    return op < 29U ? names[op] : "other";
 }
 
 static size_t format_proc_stat(
@@ -574,7 +576,14 @@ static size_t format_proc_platform(
         pos = vfs_virt_append_str(buf, cap, pos, " id=");
         pos = vfs_virt_append_u64(buf, cap, pos, s->device_id);
         pos = vfs_virt_append_str(buf, cap, pos, " (");
-        pos = vfs_virt_append_str(buf, cap, pos, platform_virtio_id_str(s->device_id));
+        if (
+            s->device_id == 0U
+            && (s->flags & MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND) != 0U
+        ) {
+            pos = vfs_virt_append_str(buf, cap, pos, "claimed");
+        } else {
+            pos = vfs_virt_append_str(buf, cap, pos, platform_virtio_id_str(s->device_id));
+        }
         pos = vfs_virt_append_str(buf, cap, pos, ")");
         if (s->tag_len != 0U && s->tag[0] != '\0') {
             pos = vfs_virt_append_str(buf, cap, pos, " tag=");

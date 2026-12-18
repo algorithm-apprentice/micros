@@ -159,13 +159,11 @@ enum micros_syscall_return micros_device_control_handle_captured_user_ecall(
         return return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
     caller_ep = proc->primary_endpoint;
-    for (size_t i = 0U; i < registry->profile_count; ++i) {
-        if (registry->profiles[i].id == proc->privilege_profile) {
-            profile = &registry->profiles[i];
-            break;
-        }
-    }
-    if (profile == NULL) {
+    if (
+        micros_privilege_profile_resolve(registry, proc->privilege_profile, &profile)
+            != MICROS_ENDPOINT_OK
+        || profile == NULL
+    ) {
         return return_result(frame, MICROS_SYSCALL_ABI_UNAUTHORIZED);
     }
 
@@ -419,7 +417,6 @@ enum micros_syscall_return micros_device_control_handle_captured_user_ecall(
     case MICROS_DEVICE_CONTROL_CLOCK_MS: {
         struct device_user_span out_spans[2];
         size_t out_count = 0U;
-        uint64_t hz = micros_platform_timebase_hz();
         uint64_t ms;
         enum micros_syscall_abi_result err;
 
@@ -436,7 +433,7 @@ enum micros_syscall_return micros_device_control_handle_captured_user_ecall(
         if (err != MICROS_SYSCALL_ABI_OK) {
             return return_result(frame, err);
         }
-        ms = hz != 0U ? (riscv_read_time() * UINT64_C(1000)) / hz : 0U;
+        ms = micros_platform_ticks_to_ns(riscv_read_time()) / UINT64_C(1000000);
         copy_to_spans(out_spans, out_count, &ms);
         return return_result(frame, MICROS_SYSCALL_ABI_OK);
     }

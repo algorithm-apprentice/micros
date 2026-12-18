@@ -14,6 +14,7 @@
 #include "micros/sched.h"
 #include "micros/vm_dynamic.h"
 #include "servers/vfs/vfs_service_core.h"
+#include "servers/vfs/vfs_virtio_periph.h"
 #ifdef MICROS_VFS_MFS_ROOT
 #include "servers/vfs/vfs_file.h"
 #include "servers/vfs/vfs_mfs.h"
@@ -1762,14 +1763,20 @@ static bool query_platform_info(
         return false;
     }
     runtime_clear_bytes(out, sizeof(*out));
-    return micros_runtime_raw_syscall(
-        MICROS_PLATFORM_CONTROL_QUERY_INFO,
-        (uintptr_t)out,
-        0U, 0U, 0U, 0U, 0U,
-        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
-    ) == MICROS_SYSCALL_ABI_OK
-        && out->version == MICROS_PLATFORM_SNAPSHOT_VERSION
-        && out->size == sizeof(*out);
+    if (
+        micros_runtime_raw_syscall(
+            MICROS_PLATFORM_CONTROL_QUERY_INFO,
+            (uintptr_t)out,
+            0U, 0U, 0U, 0U, 0U,
+            MICROS_SYSCALL_ABI_PLATFORM_CONTROL
+        ) != MICROS_SYSCALL_ABI_OK
+        || out->version != MICROS_PLATFORM_SNAPSHOT_VERSION
+        || out->size != sizeof(*out)
+    ) {
+        return false;
+    }
+    vfs_periph_overlay_platform_snapshot(out);
+    return true;
 }
 
 static bool read_hw_entropy(
@@ -1779,16 +1786,7 @@ static bool read_hw_entropy(
 )
 {
     (void)context;
-    if (buf == NULL || len == 0U || len > MICROS_PLATFORM_ENTROPY_MAX_BYTES) {
-        return false;
-    }
-    return micros_runtime_raw_syscall(
-        MICROS_PLATFORM_CONTROL_READ_ENTROPY,
-        (uintptr_t)buf,
-        (uint64_t)len,
-        0U, 0U, 0U, 0U,
-        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
-    ) == MICROS_SYSCALL_ABI_OK;
+    return vfs_periph_read_hw_entropy(buf, len);
 }
 
 static bool p9_info(
@@ -1798,18 +1796,7 @@ static bool p9_info(
 )
 {
     (void)context;
-    if (out == NULL) {
-        return false;
-    }
-    runtime_clear_bytes(out, sizeof(*out));
-    return micros_runtime_raw_syscall(
-        MICROS_PLATFORM_CONTROL_P9_INFO,
-        (uint64_t)device_index,
-        (uintptr_t)out,
-        0U, 0U, 0U, 0U,
-        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
-    ) == MICROS_SYSCALL_ABI_OK
-        && out->version == MICROS_PLATFORM_CONTROL_VERSION;
+    return vfs_periph_p9_info(device_index, out);
 }
 
 static bool p9_transact(
@@ -1823,20 +1810,7 @@ static bool p9_transact(
 )
 {
     (void)context;
-    if (tx == NULL || rx == NULL || rx_len_out == NULL) {
-        return false;
-    }
-    *rx_len_out = 0U;
-    return micros_runtime_raw_syscall(
-        MICROS_PLATFORM_CONTROL_P9_TRANSACT,
-        (uint64_t)device_index,
-        (uintptr_t)tx,
-        (uint64_t)tx_len,
-        (uintptr_t)rx,
-        (uint64_t)rx_cap,
-        (uintptr_t)rx_len_out,
-        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
-    ) == MICROS_SYSCALL_ABI_OK;
+    return vfs_periph_p9_transact(device_index, tx, tx_len, rx, rx_cap, rx_len_out);
 }
 
 static bool platform_blk_info(
@@ -1846,18 +1820,12 @@ static bool platform_blk_info(
 )
 {
     (void)context;
-    if (out == NULL) {
-        return false;
-    }
-    runtime_clear_bytes(out, sizeof(*out));
-    return micros_runtime_raw_syscall(
-        MICROS_PLATFORM_CONTROL_BLK_INFO,
-        (uint64_t)device_index,
-        (uintptr_t)out,
-        0U, 0U, 0U, 0U,
-        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
-    ) == MICROS_SYSCALL_ABI_OK
-        && out->version == MICROS_PLATFORM_BLK_INFO_VERSION;
+#ifdef MICROS_VFS_MFS_ROOT
+    vfs_periph_set_primary_blk_present(true);
+#else
+    vfs_periph_set_primary_blk_present(false);
+#endif
+    return vfs_periph_blk_info(device_index, out);
 }
 
 static bool platform_blk_transfer(
@@ -1870,19 +1838,7 @@ static bool platform_blk_transfer(
 )
 {
     (void)context;
-    if (buf == NULL || sector_count == 0U || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS) {
-        return false;
-    }
-    return micros_runtime_raw_syscall(
-        MICROS_PLATFORM_CONTROL_BLK_TRANSFER,
-        (uint64_t)device_index,
-        (uint64_t)direction,
-        lba,
-        (uint64_t)sector_count,
-        (uintptr_t)buf,
-        0U,
-        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
-    ) == MICROS_SYSCALL_ABI_OK;
+    return vfs_periph_blk_transfer(device_index, direction, lba, sector_count, buf);
 }
 
 static bool platform_blk_flush(
@@ -1891,12 +1847,7 @@ static bool platform_blk_flush(
 )
 {
     (void)context;
-    return micros_runtime_raw_syscall(
-        MICROS_PLATFORM_CONTROL_BLK_FLUSH,
-        (uint64_t)device_index,
-        0U, 0U, 0U, 0U, 0U,
-        MICROS_SYSCALL_ABI_PLATFORM_CONTROL
-    ) == MICROS_SYSCALL_ABI_OK;
+    return vfs_periph_blk_flush(device_index);
 }
 
 void micros_service_main(void)

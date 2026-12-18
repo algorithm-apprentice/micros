@@ -13,7 +13,6 @@
 #include "kernel/ipc/ipc_async_runtime.h"
 #include "kernel/ipc/ipc_filter_runtime.h"
 #include "kernel/irq/irq_runtime.h"
-#include "kernel/net/net_control_syscall.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/scheduler/scheduler_core_private.h"
 #include "kernel/smp/smp_runtime.h"
@@ -254,13 +253,11 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
         return false;
     }
 
-    /* Immediately detach PLIC IRQ routes and reset VirtIO-Net DMA or sched_control fallback
-     * so hardware and round-robin scheduling are never stranded even if max_restarts trips. */
+    /* Immediately detach PLIC IRQ routes, quiesce/unmap any user MMIO/DMA, and reset
+     * sched_control fallback so hardware and scheduling are never stranded. */
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
     micros_device_runtime_detach_endpoint(old_endpoint);
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
-        micros_net_control_runtime_reset();
-    } else if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
         micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
 
@@ -601,12 +598,10 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         micros_smp_rq_unlock_mask(rq_mask);
     }
 
-    /* Step 3: Idempotently detach PLIC IRQ routes and reset kernel-side device/scheduler state. */
+    /* Step 3: Idempotently detach PLIC IRQ routes, user MMIO/DMA, and scheduler state. */
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
     micros_device_runtime_detach_endpoint(old_endpoint);
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
-        micros_net_control_runtime_reset();
-    } else if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
         micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
 

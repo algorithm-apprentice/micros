@@ -1048,14 +1048,6 @@ set(
 
 set(
     MICROS_BLK_RUNTIME_SOURCES
-    kernel/blk/virtio_blk_mmio.c
-    kernel/blk/blk_control_core.c
-    kernel/blk/blk_control_syscall.c
-    kernel/net/virtio_net_mmio.c
-    kernel/net/net_control_core.c
-    kernel/net/net_control_syscall.c
-    kernel/platform/virtio_rng_mmio.c
-    kernel/platform/virtio_9p_mmio.c
     kernel/platform/platform_control_core.c
     kernel/platform/platform_control_syscall.c
     kernel/irq/irq_core.c

@@ -4,6 +4,10 @@
 #include <string.h>
 
 #include "kernel/platform/platform_control_core.h"
+#include "lib/virtio/virtio_9p.h"
+#include "lib/virtio/virtio_blk.h"
+#include "lib/virtio/virtio_mmio_user.h"
+#include "lib/virtio/virtio_rng.h"
 #include "micros/bootstrap.h"
 #include "micros/endpoint.h"
 #include "micros/kernel_objects.h"
@@ -197,34 +201,64 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
     struct micros_virtio_9p_used *used =
         (struct micros_virtio_9p_used *)(uintptr_t)s->used_pa;
     uint16_t head;
-    uint16_t rx_idx;
-    const uint8_t *tx;
-    uint8_t *rx;
+    uint16_t cur;
+    uint32_t tx_total = 0U;
+    uint32_t rx_total_cap = 0U;
+    uint32_t rx_written = 0U;
     uint32_t give;
+    bool seen_write = false;
 
     if (s->timeout_notify) {
         return;
     }
     head = avail->ring[(uint16_t)(avail->idx - 1U) % MICROS_VIRTIO_9P_QUEUE_SIZE];
-    if ((descs[head].flags & MICROS_VIRTQ_DESC_F_NEXT) == 0U) {
+    cur = head;
+    for (uint32_t step = 0U; step < MICROS_VIRTIO_9P_QUEUE_SIZE; ++step) {
+        struct micros_virtq_desc *d = &descs[cur];
+
+        if ((d->flags & MICROS_VIRTQ_DESC_F_WRITE) == 0U) {
+            if (seen_write || tx_total + d->len > MICROS_P9_MAX_MESSAGE_SIZE) {
+                return;
+            }
+            memcpy(s->p9_last_tx + tx_total, (const uint8_t *)(uintptr_t)d->addr, d->len);
+            tx_total += d->len;
+        } else {
+            seen_write = true;
+            rx_total_cap += d->len;
+        }
+        if ((d->flags & MICROS_VIRTQ_DESC_F_NEXT) == 0U) {
+            break;
+        }
+        cur = d->next;
+    }
+    if (!seen_write) {
         return;
     }
-    rx_idx = descs[head].next;
-    if ((descs[rx_idx].flags & MICROS_VIRTQ_DESC_F_WRITE) == 0U) {
-        return;
-    }
-    tx = (const uint8_t *)(uintptr_t)descs[head].addr;
-    rx = (uint8_t *)(uintptr_t)descs[rx_idx].addr;
-    s->p9_last_tx_len = descs[head].len;
-    memcpy(s->p9_last_tx, tx, descs[head].len);
+    s->p9_last_tx_len = tx_total;
 
     give = s->p9_reply_len;
     if (s->zero_used_len) {
         give = 4U; /* < 7 minimum 9P header */
     } else if (s->oversize_used_len) {
-        give = descs[rx_idx].len + 1U;
-    } else if (give <= descs[rx_idx].len) {
-        memcpy(rx, s->p9_reply, give);
+        give = rx_total_cap + 1U;
+    } else if (give <= rx_total_cap) {
+        cur = head;
+        for (uint32_t step = 0U; step < MICROS_VIRTIO_9P_QUEUE_SIZE && rx_written < give; ++step) {
+            struct micros_virtq_desc *d = &descs[cur];
+
+            if ((d->flags & MICROS_VIRTQ_DESC_F_WRITE) != 0U) {
+                uint32_t take = give - rx_written;
+                if (take > d->len) {
+                    take = d->len;
+                }
+                memcpy((uint8_t *)(uintptr_t)d->addr, s->p9_reply + rx_written, take);
+                rx_written += take;
+            }
+            if ((d->flags & MICROS_VIRTQ_DESC_F_NEXT) == 0U) {
+                break;
+            }
+            cur = d->next;
+        }
     }
 
     uint16_t slot = used->idx % MICROS_VIRTIO_9P_QUEUE_SIZE;
@@ -532,6 +566,35 @@ static bool test_virtio_9p_tag_and_transact(void)
         return false;
     }
 
+    /* Full 8208-byte 3-page TX + 3-page RX scatter-gather descriptor chain (ADR-0265) */
+    for (size_t i = 0U; i < MICROS_P9_MAX_MESSAGE_SIZE; ++i) {
+        bounce.tx[i] = (uint8_t)((i * 29U + 3U) & 0xffU);
+        bus.slots[0].p9_reply[i] = (uint8_t)((i * 53U + 17U) & 0xffU);
+    }
+    memset(bounce.rx, 0, sizeof(bounce.rx));
+    bus.slots[0].p9_reply_len = MICROS_P9_MAX_MESSAGE_SIZE;
+    rx_len = 0U;
+    if (!micros_virtio_9p_transact(
+            &dev, &bounce, &ops, MICROS_P9_MAX_MESSAGE_SIZE, MICROS_P9_MAX_MESSAGE_SIZE, &rx_len
+        )) {
+        return false;
+    }
+    if (
+        rx_len != MICROS_P9_MAX_MESSAGE_SIZE
+        || bus.slots[0].p9_last_tx_len != MICROS_P9_MAX_MESSAGE_SIZE
+        || memcmp(bus.slots[0].p9_last_tx, bounce.tx, MICROS_P9_MAX_MESSAGE_SIZE) != 0
+        || memcmp(bounce.rx, bus.slots[0].p9_reply, MICROS_P9_MAX_MESSAGE_SIZE) != 0
+        || qdma.desc[0].len != 4096U
+        || qdma.desc[1].len != 4096U
+        || qdma.desc[2].len != 16U
+        || qdma.desc[3].len != 4096U
+        || qdma.desc[4].len != 4096U
+        || qdma.desc[5].len != 16U
+        || (qdma.desc[5].flags & MICROS_VIRTQ_DESC_F_NEXT) != 0U
+    ) {
+        return false;
+    }
+
     /* Reject bad tags (slash or empty) */
     set_9p_tag(&bus.slots[0], "bad/tag");
     if (micros_virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
@@ -557,25 +620,11 @@ static bool test_virtio_9p_tag_and_transact(void)
     return true;
 }
 
-static bool test_platform_control_probe_snapshot_and_auth(void)
+static bool test_platform_control_snapshot_and_auth(void)
 {
-    struct mock_virtio_bus bus;
-    struct micros_virtio_mmio_ops ops = {
-        .context = &bus,
-        .read8 = mock_read8,
-        .read32 = mock_read32,
-        .write32 = mock_write32,
-        .fence = mock_fence,
-        .virt_to_phys = mock_virt_to_phys,
-    };
     struct micros_platform_info plat;
-    struct micros_platform_control_state pc;
-    struct micros_virtio_rng_dma rng_dma;
-    struct micros_virtio_9p_queue_dma p9_qdmas[MICROS_PLATFORM_MAX_P9_DEVICES];
     struct micros_platform_snapshot snap;
-    struct micros_p9_device_info p9_info;
 
-    memset(&bus, 0, sizeof(bus));
     memset(&plat, 0, sizeof(plat));
     plat.from_fdt = true;
     strcpy(plat.model, "riscv-virtio,qemu");
@@ -598,54 +647,17 @@ static bool test_platform_control_probe_snapshot_and_auth(void)
     plat.rtc.base = 0x00101000U;
     plat.rtc.size = 0x1000U;
     plat.rtc.irq_source = 11U;
+    plat.fdt_ram_bytes = UINT64_C(256) * 1024U * 1024U;
+    plat.managed_ram_bytes = UINT64_C(256) * 1024U * 1024U;
     plat.virtio_slot_count = 5U;
-
-    bus.count = 5U;
     for (size_t i = 0; i < 5U; ++i) {
         plat.virtio_slots[i].base = 0x10001000U + i * 0x1000U;
         plat.virtio_slots[i].size = 0x1000U;
         plat.virtio_slots[i].irq_source = (uint32_t)(i + 1U);
-        bus.slots[i].base = (uintptr_t)plat.virtio_slots[i].base;
-        bus.slots[i].magic = MICROS_VIRTIO_MMIO_MAGIC;
-        bus.slots[i].version = MICROS_VIRTIO_MMIO_VERSION_MODERN;
-        bus.slots[i].vendor_id = 0x554d4551U;
-        bus.slots[i].queue_num_max = 16U;
-        bus.slots[i].features_hi = MICROS_VIRTIO_F_VERSION_1_HI;
-    }
-    /* Slot 0: empty (device_id = 0) */
-    bus.slots[0].device_id = 0U;
-    /* Slot 1: blk (must NOT be reset by platform probe!) */
-    bus.slots[1].device_id = MICROS_VIRTIO_DEVICE_ID_BLOCK;
-    bus.slots[1].status = 0x77U;
-    /* Slot 2: 9p "hostshare" */
-    bus.slots[2].device_id = MICROS_VIRTIO_DEVICE_ID_9P;
-    bus.slots[2].features_lo = MICROS_VIRTIO_9P_F_MOUNT_TAG;
-    set_9p_tag(&bus.slots[2], "hostshare");
-    /* Slot 3: rng */
-    bus.slots[3].device_id = MICROS_VIRTIO_DEVICE_ID_RNG;
-    bus.slots[3].rng_seed = 0x10U;
-    /* Slot 4: 9p "src" */
-    bus.slots[4].device_id = MICROS_VIRTIO_DEVICE_ID_9P;
-    bus.slots[4].features_lo = MICROS_VIRTIO_9P_F_MOUNT_TAG;
-    set_9p_tag(&bus.slots[4], "src");
-
-    micros_platform_control_probe_slots(&pc, &rng_dma, p9_qdmas, &ops, &plat);
-
-    /* BLK slot was NOT touched/reset */
-    if (bus.slots[1].resets != 0U || bus.slots[1].status != 0x77U) {
-        return false;
-    }
-    if (!pc.probed || !pc.rng.initialized || pc.p9_count != 2U) {
-        return false;
     }
 
-    uint8_t entropy[32];
-    if (micros_platform_control_read_entropy(&pc, &ops, entropy, sizeof(entropy))
-        != MICROS_SYSCALL_ABI_OK) {
-        return false;
-    }
-
-    if (micros_platform_control_fill_snapshot(&pc, &plat, 0U, 4U, &snap) != MICROS_SYSCALL_ABI_OK) {
+    /* Read-only FDT metadata snapshot: zero kernel VirtIO MMIO probing (ADR-0265) */
+    if (micros_platform_control_fill_snapshot(&plat, 0U, 4U, &snap) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
     if (
@@ -653,44 +665,15 @@ static bool test_platform_control_probe_snapshot_and_auth(void)
         || snap.size != sizeof(snap)
         || (snap.flags & MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT) == 0U
         || (snap.flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) == 0U
-        || (snap.flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) == 0U
-        || snap.rng_slot_index != 3U
-        || snap.rng_bytes_generated != 32U
-        || snap.p9_device_count != 2U
+        || (snap.flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) != 0U
+        || snap.online_harts != 4U
         || snap.virtio_slot_count != 5U
-        || snap.virtio_slots[1].device_id != MICROS_VIRTIO_DEVICE_ID_BLOCK
-        || (snap.virtio_slots[1].flags & MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND) != 0U
-        || strcmp(snap.virtio_slots[2].tag, "hostshare") != 0
-        || strcmp(snap.virtio_slots[4].tag, "src") != 0
+        || snap.virtio_slots[0].base != 0x10001000U
+        || snap.virtio_slots[4].irq_source != 5U
+        || snap.virtio_slots[2].device_id != 0U
+        || snap.p9_device_count != 0U
+        || snap.blk_device_count != 0U
     ) {
-        return false;
-    }
-
-    if (micros_platform_control_get_p9_info(&pc, 0U, &p9_info) != MICROS_SYSCALL_ABI_OK
-        || strcmp(p9_info.tag, "hostshare") != 0) {
-        return false;
-    }
-    if (micros_platform_control_get_p9_info(&pc, 1U, &p9_info) != MICROS_SYSCALL_ABI_OK
-        || strcmp(p9_info.tag, "src") != 0) {
-        return false;
-    }
-    if (micros_platform_control_get_p9_info(&pc, 2U, &p9_info) != MICROS_SYSCALL_ABI_RANGE) {
-        return false;
-    }
-    if (micros_platform_control_validate_p9_transact(&pc, 0U, 6U, 64U)
-        != MICROS_SYSCALL_ABI_ARGUMENT
-        || micros_platform_control_validate_p9_transact(&pc, 0U, 64U, MICROS_P9_MAX_MESSAGE_SIZE + 1U)
-            != MICROS_SYSCALL_ABI_ARGUMENT
-        || micros_platform_control_validate_p9_transact(&pc, 0U, 64U, 64U)
-            != MICROS_SYSCALL_ABI_OK) {
-        return false;
-    }
-
-    /* No-RNG platform (e.g. sifive_u): READ_ENTROPY returns STATE explicitly */
-    struct micros_platform_control_state no_rng;
-    micros_platform_control_reset(&no_rng);
-    if (micros_platform_control_read_entropy(&no_rng, &ops, entropy, 16U)
-        != MICROS_SYSCALL_ABI_STATE) {
         return false;
     }
 
@@ -715,7 +698,7 @@ static bool test_platform_control_probe_snapshot_and_auth(void)
             .id = MICROS_PRIVILEGE_PROFILE_BLK,
             .name = "BLK",
             .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
-            .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+            .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
         },
     };
     struct micros_process_handle p_vfs;
@@ -769,21 +752,17 @@ static void set_blk_capacity(struct mock_virtio_slot *s, uint64_t sectors, uint8
     }
 }
 
-static bool test_platform_control_multidisk_blk(void)
+static bool test_userspace_multidisk_blk(void)
 {
     static struct mock_virtio_bus bus;
-    static struct micros_platform_control_state pc;
-    static struct micros_virtio_rng_dma rng_dma;
-    static struct micros_virtio_9p_queue_dma p9_qdmas[MICROS_PLATFORM_MAX_P9_DEVICES];
-    static struct micros_virtio_blk_dma primary_dma;
-    static struct micros_virtio_blk_dma sec_dmas[MICROS_PLATFORM_MAX_BLK_DEVICES];
+    static _Alignas(4096) struct micros_virtio_blk_dma primary_dma;
+    static _Alignas(4096) struct micros_virtio_blk_dma sec_dmas[2];
     static uint8_t disk0_img[16 * 512];
     static uint8_t disk1_img[32 * 512];
     static uint8_t disk2_img[24 * 512];
     struct micros_virtio_blk_device primary_dev;
-    struct micros_platform_info plat;
-    struct micros_platform_blk_info binfo;
-    struct micros_platform_snapshot snap;
+    struct micros_virtio_blk_device sec_devs[2];
+    struct micros_fdt_virtio_slot slots[8];
     struct micros_virtio_mmio_ops ops = {
         .context = &bus,
         .read8 = mock_read8,
@@ -794,20 +773,18 @@ static bool test_platform_control_multidisk_blk(void)
     };
 
     memset(&bus, 0, sizeof(bus));
-    memset(&plat, 0, sizeof(plat));
+    memset(slots, 0, sizeof(slots));
     memset(disk0_img, 0xA0, sizeof(disk0_img));
     memset(disk1_img, 0xB1, sizeof(disk1_img));
     memset(disk2_img, 0xC2, sizeof(disk2_img));
 
     /* Mirror QEMU virt layout: CLI hd0 -> slot 7, hd1 -> slot 6, hd2(RO) -> slot 5, rng -> slot 4 */
-    plat.from_fdt = true;
-    plat.virtio_slot_count = 8U;
     bus.count = 8U;
     for (size_t i = 0U; i < 8U; ++i) {
-        plat.virtio_slots[i].base = UINT64_C(0x10001000) + (uint64_t)i * UINT64_C(0x1000);
-        plat.virtio_slots[i].size = UINT64_C(0x1000);
-        plat.virtio_slots[i].irq_source = (uint32_t)i + 1U;
-        bus.slots[i].base = (uintptr_t)plat.virtio_slots[i].base;
+        slots[i].base = UINT64_C(0x10001000) + (uint64_t)i * UINT64_C(0x1000);
+        slots[i].size = UINT64_C(0x1000);
+        slots[i].irq_source = (uint32_t)i + 1U;
+        bus.slots[i].base = (uintptr_t)slots[i].base;
         bus.slots[i].magic = MICROS_VIRTIO_MMIO_MAGIC;
         bus.slots[i].version = MICROS_VIRTIO_MMIO_VERSION_MODERN;
         bus.slots[i].queue_num_max = 16U;
@@ -824,88 +801,49 @@ static bool test_platform_control_multidisk_blk(void)
     bus.slots[7].features_lo = MICROS_VIRTIO_BLK_F_FLUSH;
     set_blk_capacity(&bus.slots[7], 16U, disk0_img);
 
-    /* Boot platform probe touches only RNG, leaving all BLK slots untouched */
-    micros_platform_control_probe_slots(&pc, &rng_dma, p9_qdmas, &ops, &plat);
-    if (!pc.rng.initialized || bus.slots[5].resets != 0U || bus.slots[6].resets != 0U || bus.slots[7].resets != 0U) {
-        return false;
-    }
-
     /* Primary BLK service probes descending -> MUST bind slot 7 (hd0, 16 sectors)! */
     micros_virtio_blk_reset(&primary_dev);
-    if (!micros_virtio_blk_probe_and_init_slots(&primary_dev, &primary_dma, &ops, plat.virtio_slots, 8U)) {
+    if (!micros_virtio_blk_probe_and_init_slots(&primary_dev, &primary_dma, &ops, slots, 8U)) {
         return false;
     }
     if (primary_dev.slot_index != 7U || primary_dev.info.capacity_sectors != 16U) {
         return false;
     }
 
-    /* PLATFORM_CONTROL probes secondary BLK slots excluding primary slot 7 -> binds slot 6 (idx 0) & slot 5 (idx 1) */
+    /* Secondary user-space VFS disks bind slots 6 & 5 without touching primary slot 7 */
     uint32_t hd0_resets_before = bus.slots[7].resets;
-    micros_platform_control_probe_blk_slots(&pc, sec_dmas, &ops, &plat, primary_dev.mmio_base);
-    if (bus.slots[7].resets != hd0_resets_before || pc.blk_count != 2U) {
+    if (!micros_virtio_blk_init_mapped(&sec_devs[0], &sec_dmas[0], &ops, (uintptr_t)slots[6].base, 6U, 7U)
+        || !micros_virtio_blk_init_mapped(&sec_devs[1], &sec_dmas[1], &ops, (uintptr_t)slots[5].base, 5U, 6U)
+        || bus.slots[7].resets != hd0_resets_before) {
         return false;
     }
-    if (!micros_platform_control_state_slot_is_bound(&pc, bus.slots[6].base)
-        || !micros_platform_control_state_slot_is_bound(&pc, bus.slots[5].base)
-        || micros_platform_control_state_slot_is_bound(&pc, bus.slots[7].base)) {
-        return false;
-    }
-
-    if (micros_platform_control_get_blk_info(&pc, 0U, &binfo) != MICROS_SYSCALL_ABI_OK
-        || binfo.slot_index != 6U
-        || binfo.capacity_sectors != 32U
-        || (binfo.flags & MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT) == 0U
-        || (binfo.flags & MICROS_PLATFORM_BLK_FLAG_FLUSH) == 0U
-        || (binfo.flags & MICROS_PLATFORM_BLK_FLAG_READ_ONLY) != 0U) {
-        return false;
-    }
-    if (micros_platform_control_get_blk_info(&pc, 1U, &binfo) != MICROS_SYSCALL_ABI_OK
-        || binfo.slot_index != 5U
-        || binfo.capacity_sectors != 24U
-        || (binfo.flags & MICROS_PLATFORM_BLK_FLAG_READ_ONLY) == 0U) {
-        return false;
-    }
-    if (micros_platform_control_get_blk_info(&pc, 2U, &binfo) != MICROS_SYSCALL_ABI_RANGE) {
+    if (
+        sec_devs[0].info.capacity_sectors != 32U
+        || (sec_devs[0].info.flags & MICROS_BLK_INFO_FLAG_FLUSH) == 0U
+        || (sec_devs[0].info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0U
+        || sec_devs[1].info.capacity_sectors != 24U
+        || (sec_devs[1].info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) == 0U
+    ) {
         return false;
     }
 
-    /* Validation checks: RO write rejected, OOB rejected, valid RW accepted */
-    if (micros_platform_control_validate_blk_transfer(&pc, 1U, MICROS_BLK_TRANSFER_WRITE, 0U, 1U)
-        != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+    /* RO write rejected, OOB rejected, valid RW + Flush on secondary disk 0 isolated from hd0 */
+    if (micros_virtio_blk_transfer(&sec_devs[1], &ops, MICROS_BLK_TRANSFER_WRITE, 0U, 1U)
+        || micros_virtio_blk_transfer(&sec_devs[0], &ops, MICROS_BLK_TRANSFER_READ, 32U, 1U)) {
         return false;
     }
-    if (micros_platform_control_validate_blk_transfer(&pc, 0U, MICROS_BLK_TRANSFER_READ, 32U, 1U)
-        != MICROS_SYSCALL_ABI_RANGE) {
-        return false;
-    }
-    if (micros_platform_control_validate_blk_transfer(&pc, 0U, MICROS_BLK_TRANSFER_WRITE, 2U, 2U)
-        != MICROS_SYSCALL_ABI_OK) {
-        return false;
-    }
-
-    /* Write + Flush + Read-back on secondary disk 0 (slot 6) */
     memset(sec_dmas[0].bounce, 0x5A, 1024U);
-    if (!micros_virtio_blk_transfer(&pc.blk_devices[0], &ops, MICROS_BLK_TRANSFER_WRITE, 2U, 2U)) {
-        return false;
-    }
-    if (micros_platform_control_flush_blk(&pc, &ops, 0U) != MICROS_SYSCALL_ABI_OK
+    if (!micros_virtio_blk_transfer(&sec_devs[0], &ops, MICROS_BLK_TRANSFER_WRITE, 2U, 2U)
+        || !micros_virtio_blk_flush(&sec_devs[0], &ops)
         || bus.slots[6].blk_flushes != 1U) {
         return false;
     }
     memset(sec_dmas[0].bounce, 0, 1024U);
-    if (!micros_virtio_blk_transfer(&pc.blk_devices[0], &ops, MICROS_BLK_TRANSFER_READ, 2U, 2U)) {
+    if (!micros_virtio_blk_transfer(&sec_devs[0], &ops, MICROS_BLK_TRANSFER_READ, 2U, 2U)) {
         return false;
     }
     if (sec_dmas[0].bounce[0] != 0x5AU || sec_dmas[0].bounce[1023] != 0x5AU
         || disk1_img[2 * 512] != 0x5AU || disk0_img[0] != 0xA0U) {
-        return false;
-    }
-
-    /* Snapshot reflects blk_device_count == 2 and bound flags on slots 5 & 6 */
-    if (micros_platform_control_fill_snapshot(&pc, &plat, 0U, 1U, &snap) != MICROS_SYSCALL_ABI_OK
-        || snap.blk_device_count != 2U
-        || (snap.virtio_slots[6].flags & MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND) == 0U
-        || (snap.virtio_slots[7].flags & MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND) != 0U) {
         return false;
     }
     return true;
@@ -921,12 +859,12 @@ int main(void)
         fprintf(stderr, "FAIL: test_virtio_9p_tag_and_transact\n");
         return 1;
     }
-    if (!test_platform_control_probe_snapshot_and_auth()) {
-        fprintf(stderr, "FAIL: test_platform_control_probe_snapshot_and_auth\n");
+    if (!test_platform_control_snapshot_and_auth()) {
+        fprintf(stderr, "FAIL: test_platform_control_snapshot_and_auth\n");
         return 1;
     }
-    if (!test_platform_control_multidisk_blk()) {
-        fprintf(stderr, "FAIL: test_platform_control_multidisk_blk\n");
+    if (!test_userspace_multidisk_blk()) {
+        fprintf(stderr, "FAIL: test_userspace_multidisk_blk\n");
         return 1;
     }
     printf("virtio-periph: all tests passed\n");

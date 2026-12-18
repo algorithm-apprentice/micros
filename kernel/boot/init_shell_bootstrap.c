@@ -92,7 +92,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_MFS,
@@ -127,7 +127,9 @@ static const struct micros_privilege_profile profiles[] = {
             | ROOT_FS_TARGETS
             | VFS_NET_TARGET,
         .notify_targets = TARGET(PM),
-        .kernel_operations = MICROS_KERNEL_OPERATION_PLATFORM_CONTROL,
+        .kernel_operations =
+            MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
+            | MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
     },
 #if defined(MICROS_BUILD_NET_TEST) || defined(MICROS_BUILD_FULL_OS)
     {
@@ -142,7 +144,7 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         .notify_targets = TARGET(VFS),
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_NET_CONTROL
+            MICROS_KERNEL_OPERATION_DEVICE_CONTROL
             | MICROS_KERNEL_OPERATION_IRQ_CONTROL,
         .irq_mask = MICROS_IRQ_VIRTIO_MASK,
     },

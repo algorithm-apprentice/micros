@@ -254,6 +254,10 @@ if(
             micros-vfs-service
             ${MICROS_SPAWN_REQUEST_SOURCES}
             ${MICROS_VFS_PORTABLE_SOURCES}
+            lib/virtio/virtio_blk.c
+            lib/virtio/virtio_rng.c
+            lib/virtio/virtio_9p.c
+            servers/vfs/vfs_virtio_periph.c
             servers/vfs/vfs_service_core.c
             servers/vfs/vfs_service.c
         )
@@ -481,7 +485,7 @@ if(
         micros_add_bootstrap_user(
             micros_blk_service
             micros-blk-service
-            servers/blk/blk_control.c
+            lib/virtio/virtio_blk.c
             servers/blk/blk_core.c
             servers/blk/blk_service.c
         )
@@ -545,7 +549,9 @@ if(
     if(MICROS_BUILD_NET_SERVICE_IMAGE OR MICROS_BUILD_NET_TEST OR MICROS_BUILD_FULL_OS)
         micros_add_bootstrap_user(
             micros_net_service micros-net-service
-            ${MICROS_NET_CORE_SOURCES} servers/net/net_service.c
+            ${MICROS_NET_CORE_SOURCES}
+            lib/virtio/virtio_net.c
+            servers/net/net_service.c
         )
         target_compile_options(micros_net_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
         if(MICROS_BUILD_FULL_OS)
@@ -1369,6 +1375,7 @@ if(
             micros_add_bootstrap_user(
                 micros_irq_routing_blk
                 micros-irq-routing-blk
+                lib/virtio/virtio_blk.c
                 tests/qemu/irq_routing_blk.c
             )
             set(

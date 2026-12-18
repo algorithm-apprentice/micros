@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_BLK_VIRTIO_BLK_MMIO_H
-#define MICROS_KERNEL_BLK_VIRTIO_BLK_MMIO_H
+#ifndef MICROS_LIB_VIRTIO_VIRTIO_BLK_H
+#define MICROS_LIB_VIRTIO_VIRTIO_BLK_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -47,14 +47,39 @@ struct micros_virtio_blk_req_header {
     uint64_t sector;
 };
 
-struct micros_virtio_blk_dma {
-    _Alignas(4096) uint8_t bounce[MICROS_BLK_MAX_TRANSFER_BYTES];
+/*
+ * Two independent 4 KiB DMA pages so user-space pinned pages never need
+ * physical contiguity across page boundaries (ADR-0265). Callers must place
+ * the struct at a 4 KiB-aligned virtual address (e.g. via micros_virtio_align_page):
+ *   page 0: bounce[4096]
+ *   page 1: desc + avail + used + req header + status byte
+ */
+struct micros_virtio_blk_queue_layout {
     _Alignas(16) struct micros_virtq_desc desc[MICROS_VIRTIO_BLK_QUEUE_SIZE];
     _Alignas(2) struct micros_virtq_avail avail;
     _Alignas(4) struct micros_virtq_used used;
     _Alignas(8) struct micros_virtio_blk_req_header header;
     volatile uint8_t status;
 };
+
+struct micros_virtio_blk_dma {
+    _Alignas(16) uint8_t bounce[MICROS_BLK_MAX_TRANSFER_BYTES];
+    _Alignas(16) struct micros_virtq_desc desc[MICROS_VIRTIO_BLK_QUEUE_SIZE];
+    _Alignas(2) struct micros_virtq_avail avail;
+    _Alignas(4) struct micros_virtq_used used;
+    _Alignas(8) struct micros_virtio_blk_req_header header;
+    volatile uint8_t status;
+    uint8_t page1_pad[4096U - sizeof(struct micros_virtio_blk_queue_layout)];
+};
+
+_Static_assert(
+    sizeof(struct micros_virtio_blk_dma) == 2U * 4096U,
+    "micros_virtio_blk_dma must occupy exactly 2 DMA pages"
+);
+_Static_assert(
+    offsetof(struct micros_virtio_blk_dma, desc) == 4096U,
+    "micros_virtio_blk_dma virtqueue metadata must start on page 1"
+);
 
 enum micros_virtio_blk_async_status {
     MICROS_VIRTIO_BLK_ASYNC_OK = 0,
@@ -76,6 +101,15 @@ struct micros_virtio_blk_device {
 };
 
 void micros_virtio_blk_reset(struct micros_virtio_blk_device *device);
+
+bool micros_virtio_blk_init_mapped(
+    struct micros_virtio_blk_device *device,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    uintptr_t mapped_base,
+    uint32_t slot_index,
+    uint32_t irq_source
+);
 
 bool micros_virtio_blk_init_slot(
     struct micros_virtio_blk_device *device,

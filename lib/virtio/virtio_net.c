@@ -1,4 +1,4 @@
-#include "kernel/net/virtio_net_mmio.h"
+#include "lib/virtio/virtio_net.h"
 
 static void vnet_clear_bytes(void *dst, size_t len)
 {
@@ -126,6 +126,9 @@ static bool vnet_setup_queue(
 {
     uint32_t qmax;
 
+    if (desc_pa == 0U || avail_pa == 0U || used_pa == 0U) {
+        return false;
+    }
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_SEL, queue_index);
     ops->fence(ops->context);
     if (ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY) != 0U) {
@@ -235,14 +238,19 @@ static bool vnet_init_slot(
 
     vnet_clear_bytes(dma, sizeof(*dma));
     for (uint16_t i = 0; i < MICROS_VIRTIO_NET_RX_QUEUE_SIZE; ++i) {
-        dma->rx_desc[i].addr = ops->virt_to_phys(ops->context, &dma->rx_buf[i][0]);
+        uint64_t rx_pa = ops->virt_to_phys(ops->context, &dma->rx_buf[i][0]);
+
+        if (rx_pa == 0U) {
+            (void)vnet_reset_slot(ops, base);
+            return false;
+        }
+        dma->rx_desc[i].addr = rx_pa;
         dma->rx_desc[i].len = MICROS_VIRTIO_NET_BUF_SIZE;
         dma->rx_desc[i].flags = MICROS_VIRTQ_DESC_F_WRITE;
         dma->rx_desc[i].next = 0U;
         dma->rx_avail.ring[i] = i;
     }
     dma->rx_avail.idx = MICROS_VIRTIO_NET_RX_QUEUE_SIZE;
-    /* TX completions are polled synchronously; suppress TX IRQs so they never race RX IRQs. */
     dma->tx_avail.flags = 1U;
 
     if (
@@ -272,7 +280,6 @@ static bool vnet_init_slot(
     status |= MICROS_VIRTIO_STATUS_DRIVER_OK;
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
     ops->fence(ops->context);
-    /* Notify device of pre-posted RX buffers. */
     ops->write32(
         ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_NOTIFY, MICROS_VIRTIO_NET_RX_QUEUE_INDEX
     );
@@ -301,6 +308,51 @@ void micros_virtio_net_reset(struct micros_virtio_net_device *device)
     if (device != NULL) {
         vnet_clear_bytes(device, sizeof(*device));
     }
+}
+
+bool micros_virtio_net_init_mapped(
+    struct micros_virtio_net_device *device,
+    struct micros_virtio_net_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    uintptr_t mapped_base,
+    uint32_t slot_index,
+    uint32_t irq_source
+)
+{
+    uint32_t magic;
+    uint32_t version;
+    uint32_t dev_id;
+
+    if (
+        device == NULL
+        || dma == NULL
+        || ops == NULL
+        || ops->read32 == NULL
+        || ops->write32 == NULL
+        || ops->fence == NULL
+        || ops->virt_to_phys == NULL
+        || mapped_base == 0U
+    ) {
+        return false;
+    }
+    magic = ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE);
+    version = ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_VERSION);
+    dev_id = ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DEVICE_ID);
+    if (
+        magic != MICROS_VIRTIO_MMIO_MAGIC
+        || version != MICROS_VIRTIO_MMIO_VERSION_MODERN
+        || dev_id != MICROS_VIRTIO_DEVICE_ID_NET
+    ) {
+        return false;
+    }
+    micros_virtio_net_reset(device);
+    if (!vnet_init_slot(device, dma, ops, mapped_base, slot_index)) {
+        return false;
+    }
+    if (irq_source != 0U) {
+        device->info.irq_source = irq_source;
+    }
+    return true;
 }
 
 bool micros_virtio_net_probe_and_init(
@@ -371,22 +423,11 @@ bool micros_virtio_net_probe_and_init_slots(
     }
     micros_virtio_net_reset(device);
     for (size_t i = 0; i < slot_count; ++i) {
-        uintptr_t base = (uintptr_t)slots[i].base;
-        uint32_t magic = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE);
-        uint32_t version = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_VERSION);
-        uint32_t dev_id = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_ID);
-
         if (
-            magic == MICROS_VIRTIO_MMIO_MAGIC
-            && version == MICROS_VIRTIO_MMIO_VERSION_MODERN
-            && dev_id == MICROS_VIRTIO_DEVICE_ID_NET
+            micros_virtio_net_init_mapped(
+                device, dma, ops, (uintptr_t)slots[i].base, (uint32_t)i, slots[i].irq_source
+            )
         ) {
-            if (!vnet_init_slot(device, dma, ops, base, (uint32_t)i)) {
-                return false;
-            }
-            if (slots[i].irq_source != 0U) {
-                device->info.irq_source = slots[i].irq_source;
-            }
             return true;
         }
     }
@@ -404,6 +445,7 @@ bool micros_virtio_net_transmit(
     volatile const struct micros_virtio_net_tx_used *used;
     uint16_t prev_used;
     uint16_t expected_used;
+    uint64_t tx_pa;
 
     if (
         device == NULL
@@ -417,6 +459,10 @@ bool micros_virtio_net_transmit(
         return false;
     }
     dma = device->dma;
+    tx_pa = ops->virt_to_phys(ops->context, &dma->tx_buf[0]);
+    if (tx_pa == 0U) {
+        return false;
+    }
     used = &dma->tx_used;
     prev_used = device->tx_last_used_idx;
     expected_used = (uint16_t)(prev_used + 1U);
@@ -424,7 +470,7 @@ bool micros_virtio_net_transmit(
     vnet_clear_bytes(&dma->tx_buf[0], MICROS_VIRTIO_NET_HDR_SIZE);
     vnet_copy_bytes(&dma->tx_buf[MICROS_VIRTIO_NET_HDR_SIZE], frame, length);
 
-    dma->tx_desc[0].addr = ops->virt_to_phys(ops->context, &dma->tx_buf[0]);
+    dma->tx_desc[0].addr = tx_pa;
     dma->tx_desc[0].len = (uint32_t)(MICROS_VIRTIO_NET_HDR_SIZE + length);
     dma->tx_desc[0].flags = 0U;
     dma->tx_desc[0].next = 0U;
@@ -475,6 +521,7 @@ enum micros_virtio_net_rx_status micros_virtio_net_receive(
     uint32_t desc_id;
     uint32_t total_len;
     size_t payload_len;
+    uint64_t rx_pa;
     enum micros_virtio_net_rx_status status = MICROS_VIRTIO_NET_RX_OK;
 
     if (length_out != NULL) {
@@ -512,7 +559,6 @@ enum micros_virtio_net_rx_status micros_virtio_net_receive(
         total_len < MICROS_VIRTIO_NET_HDR_SIZE + MICROS_NET_ETH_FRAME_MIN
         || total_len > MICROS_VIRTIO_NET_HDR_SIZE + MICROS_NET_ETH_FRAME_MAX
     ) {
-        /* Non-fatal frame length out of [14, 1514]: re-post descriptor and report RANGE. */
         status = MICROS_VIRTIO_NET_RX_TOO_LARGE;
     } else {
         payload_len = (size_t)(total_len - MICROS_VIRTIO_NET_HDR_SIZE);
@@ -528,8 +574,12 @@ enum micros_virtio_net_rx_status micros_virtio_net_receive(
         }
     }
 
-    /* Re-post descriptor back into receiveq immediately. */
-    dma->rx_desc[desc_id].addr = ops->virt_to_phys(ops->context, &dma->rx_buf[desc_id][0]);
+    rx_pa = ops->virt_to_phys(ops->context, &dma->rx_buf[desc_id][0]);
+    if (rx_pa == 0U) {
+        vnet_fail_closed(device, ops);
+        return MICROS_VIRTIO_NET_RX_ERROR;
+    }
+    dma->rx_desc[desc_id].addr = rx_pa;
     dma->rx_desc[desc_id].len = MICROS_VIRTIO_NET_BUF_SIZE;
     dma->rx_desc[desc_id].flags = MICROS_VIRTQ_DESC_F_WRITE;
     dma->rx_desc[desc_id].next = 0U;

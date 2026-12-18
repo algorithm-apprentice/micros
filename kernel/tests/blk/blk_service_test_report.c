@@ -94,7 +94,7 @@ void micros_blk_service_test_handle_trap(
             MICROS_PRIVILEGE_PROFILE_BLK,
             &blk_profile
         ) != MICROS_ENDPOINT_OK
-        || blk_profile->kernel_operations != MICROS_KERNEL_OPERATION_BLK_CONTROL
+        || blk_profile->kernel_operations != MICROS_KERNEL_OPERATION_DEVICE_CONTROL
         || objects->live_process_count != MICROS_BLK_TEST_SERVICE_COUNT
         || grants->active_count != 0
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
