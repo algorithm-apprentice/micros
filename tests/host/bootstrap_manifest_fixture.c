@@ -170,17 +170,17 @@ void bootstrap_manifest_test_initialize_validation_fixture(
     fixture->images[0] = (struct micros_bootstrap_image_info){
         .version = MICROS_BOOTSTRAP_IMAGE_VERSION,
         .image_id = 101,
-        .entry = MICROS_USER_VIRTUAL_BASE,
-        .config_address = MICROS_USER_VIRTUAL_BASE + 0x1000,
+        .entry = MICROS_USER_IMAGE_BASE,
+        .config_address = MICROS_USER_IMAGE_BASE + 0x1000,
         .config_size = sizeof(struct micros_bootstrap_service_config),
         .page_count = 2,
-        .image_end = MICROS_USER_VIRTUAL_BASE + 0x2000,
+        .image_end = MICROS_USER_IMAGE_BASE + 0x2000,
         .config_initially_zero = true,
     };
     fixture->images[1] = fixture->images[0];
     fixture->images[1].image_id = 102;
     fixture->images[1].vm_boot_info_address =
-        MICROS_USER_VIRTUAL_BASE + 0x2000;
+        MICROS_USER_IMAGE_BASE + 0x2000;
     fixture->images[1].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
     fixture->images[1].vm_boot_info_initially_zero = true;
     fixture->profiles[0] =

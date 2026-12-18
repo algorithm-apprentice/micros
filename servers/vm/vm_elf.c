@@ -152,8 +152,8 @@ static bool decode_segment(
             segment->memory_size,
             virtual_end
         )
-        && segment->virtual_address >= MICROS_USER_VIRTUAL_BASE
-        && *virtual_end <= MICROS_USER_VIRTUAL_END
+        && segment->virtual_address >= MICROS_USER_IMAGE_BASE
+        && *virtual_end <= MICROS_USER_STACK_TOP
         && (
             index != 0
             || segment->virtual_address == MICROS_APPLICATION_ENTRY

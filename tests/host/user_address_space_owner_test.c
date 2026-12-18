@@ -311,7 +311,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         ) == MICROS_SV39_OK
         && micros_sv39_decode_pte(rw_pte, &rw_leaf) == MICROS_SV39_OK
     );
-    /* Non-writable VM_SHARED leaf inside dynamic window is accepted post-handoff. */
+    /* Non-writable VM_SHARED leaf inside 256 GiB dynamic space (low & high VAs) is accepted post-handoff. */
     EXPECT_ADDRESS_ERROR(
         MICROS_USER_ADDRESS_SPACE_OK,
         micros_user_address_space_classify_managed_leaf(
@@ -320,6 +320,34 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         )
     );
     EXPECT_TRUE(classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_OK,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            MICROS_VM_DYNAMIC_MIN, &ro_leaf, shared_owner, NULL, &classification
+        )
+    );
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_OK,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            UINT64_C(0x2000000000), &ro_leaf, shared_owner, NULL, &classification
+        )
+    );
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            UINT64_C(0x7fe00000), &ro_leaf, shared_owner, NULL, &classification
+        )
+    );
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            MICROS_USER_VIRTUAL_BASE, &ro_leaf, shared_owner, NULL, &classification
+        )
+    );
 
     /* Writable VM_SHARED leaf MUST be rejected! */
     EXPECT_ADDRESS_ERROR(

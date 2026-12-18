@@ -141,7 +141,7 @@ bool bootstrap_preparation_allocate_stack(struct preparation_record *record)
     uint16_t index;
 
     for (index = 0; index < record->entry->stack_page_count; ++index) {
-        uint64_t virtual_address = MICROS_USER_VIRTUAL_END
+        uint64_t virtual_address = MICROS_USER_STACK_TOP
             - ((uint64_t)index + 1) * MICROS_SV39_PAGE_SIZE;
         uint64_t physical_address;
 
@@ -170,7 +170,7 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
     uint16_t index;
 
     for (index = 0; index < record->stack_pages_allocated; ++index) {
-        uint64_t virtual_address = MICROS_USER_VIRTUAL_END
+        uint64_t virtual_address = MICROS_USER_STACK_TOP
             - ((uint64_t)index + 1) * MICROS_SV39_PAGE_SIZE;
         uint64_t physical_address;
         uint32_t permissions;

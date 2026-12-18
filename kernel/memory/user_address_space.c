@@ -150,6 +150,20 @@ static enum micros_user_address_space_error make_process_owner(
     return MICROS_USER_ADDRESS_SPACE_OK;
 }
 
+static bool kernel_root_user_half_is_empty(
+    const struct micros_user_address_space_page_table *kernel_root
+)
+{
+    size_t index;
+
+    for (index = 0; index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++index) {
+        if (kernel_root->entries[index] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void copy_shared_kernel_entries(
     struct micros_user_address_space_page_table *root,
     const struct micros_user_address_space_page_table *kernel_root
@@ -158,14 +172,11 @@ static void copy_shared_kernel_entries(
     size_t index;
 
     for (
-        index = 0;
+        index = MICROS_SV39_USER_ROOT_SLOT_COUNT;
         index < MICROS_SV39_TABLE_ENTRY_COUNT;
         ++index
     ) {
-        if (
-            index != MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX
-            && kernel_root->entries[index] != 0
-        ) {
+        if (kernel_root->entries[index] != 0) {
             root->entries[index] = kernel_root->entries[index];
         }
     }
@@ -217,7 +228,7 @@ micros_user_address_space_create(struct micros_process_handle process)
         goto done_with_scratch;
     }
     kernel_root = table_at(kernel_report->root_physical_address);
-    if (kernel_root->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX] != 0) {
+    if (!kernel_root_user_half_is_empty(kernel_root)) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         goto done_with_scratch;
     }

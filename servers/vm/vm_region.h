@@ -92,7 +92,7 @@ _Static_assert(
 
 struct micros_vm_dynamic_table_node {
     uint64_t physical_address;
-    uint16_t middle_index;
+    uint32_t table_key;
     uint16_t leaf_count;
     uint16_t left;
     uint16_t right;
@@ -416,7 +416,7 @@ bool micros_vm_swap_alloc_slot(
 uint16_t micros_vm_table_find(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
-    uint16_t middle_index
+    uint32_t table_key
 );
 
 uint16_t micros_vm_table_first(
@@ -432,7 +432,7 @@ uint16_t micros_vm_table_next(
 bool micros_vm_table_insert(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t physical_address,
     uint16_t *node_out
 );

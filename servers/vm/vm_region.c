@@ -24,13 +24,11 @@ static bool valid_region_bounds(uint64_t base, uint32_t page_count)
     if (
         page_count == 0
         || (base & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
-        || base < MICROS_VM_DYNAMIC_BASE
-        || base >= MICROS_VM_DYNAMIC_LIMIT
     ) {
         return false;
     }
     bytes = (uint64_t)page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
-    return bytes <= MICROS_VM_DYNAMIC_LIMIT - base;
+    return micros_vm_dynamic_range_is_valid(base, bytes);
 }
 
 static bool region_flags_are_private_anon(uint32_t flags)
@@ -238,7 +236,7 @@ DEFINE_AVL_OPS(
     page, struct micros_vm_resident_page_node, pages, MICROS_VM_RESIDENT_PAGE_CAPACITY, uint64_t, virtual_address
 )
 DEFINE_AVL_OPS(
-    tbl, struct micros_vm_dynamic_table_node, tables, MICROS_VM_DYNAMIC_TABLE_CAPACITY, uint16_t, middle_index
+    tbl, struct micros_vm_dynamic_table_node, tables, MICROS_VM_DYNAMIC_TABLE_CAPACITY, uint32_t, table_key
 )
 DEFINE_AVL_OPS(
     objp, struct micros_vm_object_page, object_pages, MICROS_VM_OBJECT_PAGE_CAPACITY, uint32_t, page_index
@@ -797,8 +795,7 @@ bool micros_vm_region_range_is_covered(
         store == NULL
         || !valid_slot(process_slot)
         || start >= end
-        || start < MICROS_VM_DYNAMIC_BASE
-        || end > MICROS_VM_DYNAMIC_LIMIT
+        || !micros_vm_dynamic_range_is_valid(start, end - start)
     ) {
         return false;
     }
@@ -853,33 +850,64 @@ bool micros_vm_region_find_gap(
     uint64_t *base_out
 )
 {
+    static const struct {
+        uint64_t start;
+        uint64_t end;
+    } windows[3] = {
+        {MICROS_VM_DYNAMIC_MIN, MICROS_VM_STATIC_IMAGE_HOLE_START},
+        {MICROS_VM_STATIC_IMAGE_HOLE_END, MICROS_VM_STATIC_STACK_HOLE_START},
+        {MICROS_VM_STATIC_STACK_HOLE_END, MICROS_VM_DYNAMIC_LIMIT},
+    };
     uint64_t bytes;
+    size_t start_window = 1U;
 
     if (store == NULL || !valid_slot(process_slot) || page_count == 0 || base_out == NULL) {
         return false;
     }
     bytes = (uint64_t)page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
-    if (bytes > MICROS_VM_DYNAMIC_LIMIT - MICROS_VM_DYNAMIC_BASE) {
+    if (bytes > MICROS_VM_DYNAMIC_LIMIT - MICROS_VM_STATIC_STACK_HOLE_END) {
         return false;
     }
-    if (hint < MICROS_VM_DYNAMIC_BASE || hint >= MICROS_VM_DYNAMIC_LIMIT
-        || (hint & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0) {
+    if ((hint & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+        || hint < MICROS_VM_DYNAMIC_MIN
+        || hint >= MICROS_VM_DYNAMIC_LIMIT) {
         hint = MICROS_VM_DYNAMIC_BASE;
+    } else if (hint >= MICROS_VM_STATIC_IMAGE_HOLE_START && hint < MICROS_VM_STATIC_IMAGE_HOLE_END) {
+        hint = MICROS_VM_STATIC_IMAGE_HOLE_END;
+    } else if (hint >= MICROS_VM_STATIC_STACK_HOLE_START && hint < MICROS_VM_STATIC_STACK_HOLE_END) {
+        hint = MICROS_VM_STATIC_STACK_HOLE_END;
     }
-    if (find_gap_in_window(store, process_slot, hint, MICROS_VM_DYNAMIC_LIMIT, bytes, base_out)) {
+    for (size_t i = 0; i < 3U; ++i) {
+        if (hint >= windows[i].start && hint < windows[i].end) {
+            start_window = i;
+            break;
+        }
+    }
+    /* 1. Forward from hint to the end of its containing sub-window. */
+    if (find_gap_in_window(store, process_slot, hint, windows[start_window].end, bytes, base_out)) {
         return true;
     }
-    if (hint > MICROS_VM_DYNAMIC_BASE) {
-        uint64_t wrap_end = hint;
-        if (bytes <= MICROS_VM_DYNAMIC_LIMIT - MICROS_VM_DYNAMIC_BASE) {
-            /* Include any gap starting before hint that extends into or past hint. */
-            uint64_t max_end = hint + bytes;
-            if (max_end > MICROS_VM_DYNAMIC_LIMIT || max_end < hint) {
-                max_end = MICROS_VM_DYNAMIC_LIMIT;
-            }
-            wrap_end = max_end;
+    /* 2. Remaining sub-windows: prefer Window B (DYNAMIC_BASE) -> Window C -> Window A on wrap. */
+    static const size_t wrap_order[3][2] = {
+        {1U, 2U},
+        {2U, 0U},
+        {1U, 0U},
+    };
+    for (size_t step = 0U; step < 2U; ++step) {
+        size_t idx = wrap_order[start_window][step];
+
+        if (find_gap_in_window(store, process_slot, windows[idx].start, windows[idx].end, bytes, base_out)) {
+            return true;
         }
-        return find_gap_in_window(store, process_slot, MICROS_VM_DYNAMIC_BASE, wrap_end, bytes, base_out);
+    }
+    /* 3. Prefix of start_window before hint (allowing gaps starting before hint and extending across it). */
+    if (hint > windows[start_window].start) {
+        uint64_t wrap_end = windows[start_window].end;
+
+        if (bytes < wrap_end - hint) {
+            wrap_end = hint + bytes;
+        }
+        return find_gap_in_window(store, process_slot, windows[start_window].start, wrap_end, bytes, base_out);
     }
     return false;
 }
@@ -1191,8 +1219,7 @@ bool micros_vm_page_insert(
         store == NULL
         || !valid_slot(process_slot)
         || (virtual_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
-        || virtual_address < MICROS_VM_DYNAMIC_BASE
-        || virtual_address >= MICROS_VM_DYNAMIC_LIMIT
+        || !micros_vm_dynamic_address_is_valid(virtual_address)
         || physical_address == 0
         || (physical_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
         || !micros_vm_prot_is_valid(prot)
@@ -1291,8 +1318,7 @@ bool micros_vm_page_insert_shared(
         store == NULL
         || !valid_slot(process_slot)
         || (virtual_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
-        || virtual_address < MICROS_VM_DYNAMIC_BASE
-        || virtual_address >= MICROS_VM_DYNAMIC_LIMIT
+        || !micros_vm_dynamic_address_is_valid(virtual_address)
         || phys_block >= MICROS_VM_PHYS_BLOCK_CAPACITY
         || store->phys_blocks[phys_block].ref_count == 0
         || store->phys_blocks[phys_block].ref_count == UINT32_MAX
@@ -1519,8 +1545,7 @@ bool micros_vm_page_insert_swapped(
         || !valid_slot(process_slot)
         || !store->swap_active
         || (virtual_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
-        || virtual_address < MICROS_VM_DYNAMIC_BASE
-        || virtual_address >= MICROS_VM_DYNAMIC_LIMIT
+        || !micros_vm_dynamic_address_is_valid(virtual_address)
         || swap_slot >= store->swap_total_slots
         || swap_slot >= MICROS_VM_SWAP_MAX_SLOTS
         || store->swap_refcount[swap_slot] == 0U
@@ -1730,7 +1755,7 @@ bool micros_vm_swap_alloc_slot(
 uint16_t micros_vm_table_find(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
-    uint16_t middle_index
+    uint32_t table_key
 )
 {
     uint16_t cur;
@@ -1740,10 +1765,10 @@ uint16_t micros_vm_table_find(
     }
     cur = store->processes[process_slot].table_root;
     while (cur != MICROS_VM_NODE_NONE) {
-        if (middle_index == store->tables[cur].middle_index) {
+        if (table_key == store->tables[cur].table_key) {
             return cur;
         }
-        cur = middle_index < store->tables[cur].middle_index
+        cur = table_key < store->tables[cur].table_key
             ? store->tables[cur].left : store->tables[cur].right;
     }
     return MICROS_VM_NODE_NONE;
@@ -1774,7 +1799,7 @@ uint16_t micros_vm_table_next(
 bool micros_vm_table_insert(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t physical_address,
     uint16_t *node_out
 )
@@ -1787,8 +1812,7 @@ bool micros_vm_table_insert(
     if (
         store == NULL
         || !valid_slot(process_slot)
-        || middle_index < MICROS_VM_DYNAMIC_MIDDLE_INDEX_MIN
-        || middle_index > MICROS_VM_DYNAMIC_MIDDLE_INDEX_MAX
+        || !micros_vm_table_key_is_valid(table_key)
         || physical_address == 0
         || (physical_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
     ) {
@@ -1798,23 +1822,23 @@ bool micros_vm_table_insert(
     cur = *root;
     while (cur != MICROS_VM_NODE_NONE) {
         parent = cur;
-        if (middle_index == store->tables[cur].middle_index) {
+        if (table_key == store->tables[cur].table_key) {
             return false;
         }
-        cur = middle_index < store->tables[cur].middle_index
+        cur = table_key < store->tables[cur].table_key
             ? store->tables[cur].left : store->tables[cur].right;
     }
     idx = alloc_table_node(store);
     if (idx == MICROS_VM_NODE_NONE) {
         return false;
     }
-    store->tables[idx].middle_index = middle_index;
+    store->tables[idx].table_key = table_key;
     store->tables[idx].physical_address = physical_address;
     store->tables[idx].leaf_count = 0;
     store->tables[idx].parent = parent;
     if (parent == MICROS_VM_NODE_NONE) {
         *root = idx;
-    } else if (middle_index < store->tables[parent].middle_index) {
+    } else if (table_key < store->tables[parent].table_key) {
         store->tables[parent].left = idx;
     } else {
         store->tables[parent].right = idx;
@@ -1942,8 +1966,7 @@ static bool check_page_node(
 
     (void)prev;
     if (
-        node->virtual_address < MICROS_VM_DYNAMIC_BASE
-        || node->virtual_address >= MICROS_VM_DYNAMIC_LIMIT
+        !micros_vm_dynamic_address_is_valid(node->virtual_address)
         || (node->virtual_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
         || node->process_slot != pctx->expected_slot
         || (node->in_use & MICROS_VM_PAGE_FLAG_IN_USE) == 0U
@@ -1996,8 +2019,7 @@ static bool check_table_node(
 {
     (void)prev;
     (void)ctx;
-    return node->middle_index >= MICROS_VM_DYNAMIC_MIDDLE_INDEX_MIN
-        && node->middle_index <= MICROS_VM_DYNAMIC_MIDDLE_INDEX_MAX
+    return micros_vm_table_key_is_valid(node->table_key)
         && node->physical_address != 0
         && (node->physical_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) == 0
         && node->leaf_count <= 512;

@@ -364,10 +364,10 @@ struct micros_syscall_arguments vm_handoff_syscall_test_scratch_map_arguments(
             | MICROS_SV39_PERMISSION_WRITE,
     };
     static const uint64_t virtual_addresses[] = {
-        MICROS_USER_VIRTUAL_BASE,
-        MICROS_USER_VIRTUAL_BASE + MICROS_SV39_PAGE_SIZE,
-        MICROS_USER_VIRTUAL_BASE + 2 * MICROS_SV39_PAGE_SIZE,
-        MICROS_USER_VIRTUAL_END - MICROS_SV39_PAGE_SIZE,
+        MICROS_USER_IMAGE_BASE,
+        MICROS_USER_IMAGE_BASE + MICROS_SV39_PAGE_SIZE,
+        MICROS_USER_IMAGE_BASE + 2 * MICROS_SV39_PAGE_SIZE,
+        MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE,
     };
 
     return (struct micros_syscall_arguments){
@@ -477,8 +477,8 @@ struct micros_vm_load_freeze_plan *vm_handoff_syscall_test_prepare_freeze_plan(
             UINT64_C(0x00812000),
             UINT64_C(0x00813000),
         },
-        .entry = MICROS_USER_VIRTUAL_BASE,
-        .stack_pointer = MICROS_USER_VIRTUAL_END - 16,
+        .entry = MICROS_USER_IMAGE_BASE,
+        .stack_pointer = MICROS_USER_STACK_TOP - 16,
         .image_page_count = 3,
         .data_page_count = 4,
     };

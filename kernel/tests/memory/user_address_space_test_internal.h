@@ -8,6 +8,7 @@
 #include "micros/frame_allocator.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_address_space.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_objects.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -18,6 +19,11 @@ enum {
     MICROS_USER_ADDRESS_SPACE_TEST_USER_FRAME_CAPACITY = 4,
     MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX = 1,
 };
+
+static inline size_t micros_user_address_space_test_root_index(uint64_t virtual_address)
+{
+    return (size_t)((virtual_address >> 30) & UINT64_C(0x1ff));
+}
 
 #define MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS \
     MICROS_USER_VIRTUAL_BASE

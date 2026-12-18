@@ -13,12 +13,100 @@ enum {
     MICROS_VM_DYNAMIC_PAGE_SIZE = 4096,
     MICROS_VM_DYNAMIC_MIDDLE_INDEX_MIN = 1,
     MICROS_VM_DYNAMIC_MIDDLE_INDEX_MAX = 510,
+    MICROS_VM_STATIC_ROOT_INDEX = 1,
+    MICROS_VM_USER_ROOT_SLOT_COUNT = 256,
     MICROS_VM_PAGE_FAULT_INFO_VERSION = 1,
     MICROS_VM_PAGE_FAULT_INFO_SIZE = 40,
 };
 
-#define MICROS_VM_DYNAMIC_BASE UINT64_C(0x0000000040200000)
-#define MICROS_VM_DYNAMIC_LIMIT UINT64_C(0x000000007fe00000)
+#define MICROS_VM_DYNAMIC_MIN             UINT64_C(0x0000000000200000)
+#define MICROS_VM_DYNAMIC_BASE            UINT64_C(0x0000000040200000)
+#define MICROS_VM_DYNAMIC_LIMIT           UINT64_C(0x0000003fffe00000)
+#define MICROS_VM_STATIC_IMAGE_HOLE_START UINT64_C(0x0000000040000000)
+#define MICROS_VM_STATIC_IMAGE_HOLE_END   UINT64_C(0x0000000040200000)
+#define MICROS_VM_STATIC_STACK_HOLE_START UINT64_C(0x000000007fe00000)
+#define MICROS_VM_STATIC_STACK_HOLE_END   UINT64_C(0x0000000080000000)
+
+#define MICROS_VM_TABLE_KEY_L1_FLAG       UINT32_C(0x80000000)
+
+static inline bool micros_vm_dynamic_address_is_valid(uint64_t va)
+{
+    return va >= MICROS_VM_DYNAMIC_MIN
+        && va < MICROS_VM_DYNAMIC_LIMIT
+        && !(va >= MICROS_VM_STATIC_IMAGE_HOLE_START && va < MICROS_VM_STATIC_IMAGE_HOLE_END)
+        && !(va >= MICROS_VM_STATIC_STACK_HOLE_START && va < MICROS_VM_STATIC_STACK_HOLE_END);
+}
+
+static inline bool micros_vm_dynamic_range_is_valid(uint64_t start, uint64_t length)
+{
+    uint64_t end;
+
+    if (
+        length == 0U
+        || start < MICROS_VM_DYNAMIC_MIN
+        || start >= MICROS_VM_DYNAMIC_LIMIT
+        || length > MICROS_VM_DYNAMIC_LIMIT - start
+    ) {
+        return false;
+    }
+    end = start + length;
+    if (start < MICROS_VM_STATIC_IMAGE_HOLE_END && end > MICROS_VM_STATIC_IMAGE_HOLE_START) {
+        return false;
+    }
+    if (start < MICROS_VM_STATIC_STACK_HOLE_END && end > MICROS_VM_STATIC_STACK_HOLE_START) {
+        return false;
+    }
+    return true;
+}
+
+static inline bool micros_vm_table_key_is_l1(uint32_t table_key)
+{
+    return (table_key & MICROS_VM_TABLE_KEY_L1_FLAG) != 0U;
+}
+
+static inline uint32_t micros_vm_table_key_for_l1(uint16_t root_index)
+{
+    return MICROS_VM_TABLE_KEY_L1_FLAG | (uint32_t)root_index;
+}
+
+static inline uint32_t micros_vm_table_key_for_l0(uint16_t root_index, uint16_t middle_index)
+{
+    return ((uint32_t)root_index << 9) | (uint32_t)middle_index;
+}
+
+static inline uint32_t micros_vm_table_key_for_va_l0(uint64_t virtual_address)
+{
+    return (uint32_t)((virtual_address >> 21) & UINT64_C(0x1ffff));
+}
+
+static inline uint16_t micros_vm_table_key_l1_root(uint32_t table_key)
+{
+    return (uint16_t)(table_key & ~MICROS_VM_TABLE_KEY_L1_FLAG);
+}
+
+static inline uint16_t micros_vm_table_key_l0_root(uint32_t table_key)
+{
+    return (uint16_t)((table_key >> 9) & UINT32_C(0xff));
+}
+
+static inline uint16_t micros_vm_table_key_l0_middle(uint32_t table_key)
+{
+    return (uint16_t)(table_key & UINT32_C(0x1ff));
+}
+
+static inline bool micros_vm_table_key_is_valid(uint32_t table_key)
+{
+    if (micros_vm_table_key_is_l1(table_key)) {
+        uint32_t root_index = table_key & ~MICROS_VM_TABLE_KEY_L1_FLAG;
+
+        return root_index < (uint32_t)MICROS_VM_USER_ROOT_SLOT_COUNT
+            && root_index != (uint32_t)MICROS_VM_STATIC_ROOT_INDEX;
+    }
+    if (table_key >= ((uint32_t)MICROS_VM_USER_ROOT_SLOT_COUNT << 9)) {
+        return false;
+    }
+    return micros_vm_dynamic_address_is_valid((uint64_t)table_key << 21);
+}
 
 #define MICROS_VM_PROT_NONE UINT32_C(0x00000000)
 #define MICROS_VM_PROT_READ UINT32_C(0x00000001)

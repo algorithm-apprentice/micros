@@ -288,8 +288,7 @@ bool scheduler_runtime_deliver_staged_signal(
     if (!writable) {
         if (
             translate_failed
-            && current >= MICROS_VM_DYNAMIC_BASE
-            && current < MICROS_VM_DYNAMIC_LIMIT
+            && micros_vm_dynamic_address_is_valid(current)
             && micros_vm_dynamic_enqueue_vm_fault(
                 thread->owner,
                 selected,

@@ -147,7 +147,7 @@ static bool restore_service_writable_memory(
 
     /* 2. Zero every user stack page. */
     for (uint16_t page = 0U; page < record->entry->stack_page_count; ++page) {
-        uint64_t va = MICROS_USER_VIRTUAL_END - ((uint64_t)page + 1U) * MICROS_SV39_PAGE_SIZE;
+        uint64_t va = MICROS_USER_STACK_TOP - ((uint64_t)page + 1U) * MICROS_SV39_PAGE_SIZE;
         uint64_t pa = 0U;
         uint32_t perms = 0U;
 
@@ -665,7 +665,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     bootstrap_runtime_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
     bootstrap_runtime_clear_bytes(&thread->user_context, sizeof(thread->user_context));
     thread->user_context.sepc = runtime->preparation_records[binding_index].image->entry;
-    thread->user_context.sp = MICROS_USER_VIRTUAL_END;
+    thread->user_context.sp = MICROS_USER_STACK_TOP;
     thread->user_context.sstatus = saved_sstatus;
     if (thread->kernel_stack_bottom != 0U) {
         bootstrap_runtime_clear_bytes(

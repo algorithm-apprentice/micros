@@ -108,6 +108,7 @@ struct user_mapping_walk {
 
 static enum micros_user_address_space_error visit_leaf_table(
     struct user_mapping_walk *walk,
+    size_t root_index,
     size_t middle_index,
     uint64_t physical_address
 )
@@ -144,13 +145,12 @@ static enum micros_user_address_space_error visit_leaf_table(
             return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
         }
         virtual_address =
-            MICROS_USER_VIRTUAL_BASE
-            + (
-                (
-                    (uint64_t)middle_index
-                    * MICROS_SV39_TABLE_ENTRY_COUNT
-                ) + leaf_index
-            ) * MICROS_SV39_PAGE_SIZE;
+            ((uint64_t)root_index << 30)
+            | ((uint64_t)middle_index << 21)
+            | ((uint64_t)leaf_index << 12);
+        if (!user_virtual_address_is_valid(virtual_address)) {
+            return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
+        }
         error = micros_user_address_space_classify_tty_device_leaf(
             walk->device_authority_active,
             &walk->device_authority,
@@ -196,6 +196,7 @@ static enum micros_user_address_space_error visit_leaf_table(
 
 static enum micros_user_address_space_error visit_middle_table(
     struct user_mapping_walk *walk,
+    size_t root_index,
     uint64_t physical_address
 )
 {
@@ -226,6 +227,7 @@ static enum micros_user_address_space_error visit_middle_table(
         }
         error = visit_leaf_table(
             walk,
+            root_index,
             middle_index,
             middle_entry.physical_address
         );
@@ -247,9 +249,9 @@ micros_user_address_space_visit_mappings_locked(
 {
     const struct micros_user_address_space_page_table *root =
         table_at(process->address_space_root);
-    struct micros_sv39_decoded_pte root_entry;
     struct user_mapping_walk walk;
     enum micros_user_address_space_error error;
+    size_t root_index;
 
     walk.process_handle = process_handle;
     walk.process = process;
@@ -271,23 +273,23 @@ micros_user_address_space_visit_mappings_locked(
         return error;
     }
 
-    error = decode_pte(
-        root->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX],
-        &root_entry
-    );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-        return error;
-    }
-    if (root_entry.kind == MICROS_SV39_PTE_ABSENT) {
-        *mapping_count = 0;
-        return MICROS_USER_ADDRESS_SPACE_OK;
-    }
-    if (root_entry.kind != MICROS_SV39_PTE_TABLE) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
-    }
-    error = visit_middle_table(&walk, root_entry.physical_address);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-        return error;
+    for (root_index = 0; root_index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++root_index) {
+        struct micros_sv39_decoded_pte root_entry;
+
+        error = decode_pte(root->entries[root_index], &root_entry);
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
+        if (root_entry.kind == MICROS_SV39_PTE_ABSENT) {
+            continue;
+        }
+        if (root_entry.kind != MICROS_SV39_PTE_TABLE) {
+            return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
+        }
+        error = visit_middle_table(&walk, root_index, root_entry.physical_address);
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
     }
     *mapping_count = walk.count;
     return MICROS_USER_ADDRESS_SPACE_OK;

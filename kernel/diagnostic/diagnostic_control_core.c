@@ -51,7 +51,7 @@ static bool snapshot_range_valid(uint64_t address, uint64_t length)
 {
     return (
         length == MICROS_DIAGNOSTIC_SNAPSHOT_SIZE
-        && address >= MICROS_USER_VIRTUAL_BASE
+        && address >= MICROS_USER_IMAGE_BASE
         && address % MICROS_SV39_PAGE_SIZE == 0
         && address <= MICROS_TTY_UART_VIRTUAL_BASE - MICROS_DIAGNOSTIC_SNAPSHOT_SIZE
     );

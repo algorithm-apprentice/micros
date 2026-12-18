@@ -339,8 +339,8 @@ struct micros_pm_process_ext {
     uint64_t rlim_core_max;
     uint32_t rlim_stack_cur;
     uint32_t rlim_stack_max;
-    uint32_t rlim_as_cur;
-    uint32_t rlim_as_max;
+    uint64_t rlim_as_cur;
+    uint64_t rlim_as_max;
     uint64_t itimer_virt_deadline_ns;
     uint64_t itimer_virt_interval_ns;
     uint64_t itimer_prof_deadline_ns;
@@ -362,7 +362,7 @@ struct micros_pm_process_ext {
 };
 
 _Static_assert(
-    sizeof(struct micros_pm_process_ext) == 256,
+    sizeof(struct micros_pm_process_ext) == 264,
     "PM process ext sidecar must have zero unnamed padding"
 );
 
@@ -486,7 +486,7 @@ _Static_assert(
     "PM process record must remain compact with zero unnamed padding"
 );
 _Static_assert(
-    sizeof(struct micros_pm_table) == 51968,
+    sizeof(struct micros_pm_table) == 52480,
     "PM table size changed unexpectedly"
 );
 

@@ -108,7 +108,7 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
         || micros_runtime_raw_syscall(
             MICROS_VM_SCRATCH_MAP,
             context->scratch_begin_result.load_token,
-            MICROS_USER_VIRTUAL_BASE,
+            MICROS_USER_IMAGE_BASE,
             physical_address,
             MICROS_SV39_PERMISSION_USER
                 | MICROS_SV39_PERMISSION_READ
@@ -129,7 +129,7 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
         || micros_runtime_raw_syscall(
             MICROS_VM_SCRATCH_COMMIT,
             context->scratch_begin_result.load_token,
-            MICROS_USER_VIRTUAL_BASE,
+            MICROS_USER_IMAGE_BASE,
             physical_address,
             MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
             0,

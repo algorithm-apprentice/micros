@@ -160,7 +160,7 @@ static bool user_runtime_test_release_process(
     if (
         micros_user_address_space_release_page(
             runtime->processes[actor],
-            MICROS_USER_VIRTUAL_END - MICROS_SV39_PAGE_SIZE,
+            MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE,
             &released
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || released != runtime->images[actor].stack_physical

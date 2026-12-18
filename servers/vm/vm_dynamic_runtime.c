@@ -141,14 +141,14 @@ static bool rt_static_range_is_mapped(
 static enum micros_syscall_abi_result rt_install_table(
     void *context,
     micros_endpoint_t endpoint,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t physical_address
 )
 {
     struct micros_vm_service *service = context;
     struct micros_vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
-        MICROS_VM_DYNAMIC_INSTALL_TABLE, endpoint, middle_index, physical_address,
+        MICROS_VM_DYNAMIC_INSTALL_TABLE, endpoint, table_key, physical_address,
         0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
     );
 
@@ -166,13 +166,13 @@ static enum micros_syscall_abi_result rt_install_table(
 static enum micros_syscall_abi_result rt_remove_table(
     void *context,
     micros_endpoint_t endpoint,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t physical_address
 )
 {
     (void)context;
     return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
-        MICROS_VM_DYNAMIC_REMOVE_TABLE, endpoint, middle_index, physical_address,
+        MICROS_VM_DYNAMIC_REMOVE_TABLE, endpoint, table_key, physical_address,
         0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
     );
 }
@@ -287,14 +287,14 @@ static enum micros_syscall_abi_result rt_exit_remove_table(
     uint64_t exit_token,
     uint64_t load_token,
     uint64_t mapping_generation,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t physical_address
 )
 {
     (void)context;
     return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
         MICROS_VM_DYNAMIC_EXIT_REMOVE_TABLE, exit_token, load_token,
-        middle_index, physical_address, 0, mapping_generation,
+        table_key, physical_address, 0, mapping_generation,
         MICROS_SYSCALL_ABI_VM_DYNAMIC
     );
 }
@@ -303,7 +303,7 @@ static enum micros_syscall_abi_result rt_fork_install_table(
     void *context,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t physical_address
 )
 {
@@ -311,7 +311,7 @@ static enum micros_syscall_abi_result rt_fork_install_table(
     struct micros_vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
         MICROS_VM_DYNAMIC_FORK_INSTALL_TABLE, child_load_token, child_mapping_generation,
-        middle_index, physical_address, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+        table_key, physical_address, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
     );
 
     if (result == MICROS_SYSCALL_ABI_OK) {

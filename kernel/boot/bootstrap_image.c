@@ -70,7 +70,7 @@ static enum micros_bootstrap_error validate_image_shape(
     if (
         image->version != MICROS_BOOTSTRAP_IMAGE_VERSION
         || image->image_id == 0
-        || image->entry != MICROS_USER_VIRTUAL_BASE
+        || image->entry != MICROS_USER_IMAGE_BASE
         || image->segment_count
             != MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT
         || image->config_address % 8 != 0
@@ -266,7 +266,7 @@ static enum micros_bootstrap_error validate_image(
 )
 {
     struct image_validation validation = {
-        .next_address = MICROS_USER_VIRTUAL_BASE,
+        .next_address = MICROS_USER_IMAGE_BASE,
     };
     bool has_vm_boot_info =
         image->vm_boot_info_address != 0

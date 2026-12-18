@@ -364,8 +364,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     }
     if (is_fixed) {
         uintptr_t fstart = (uintptr_t)addr;
-        if (fstart < MICROS_VM_DYNAMIC_BASE || fstart >= MICROS_VM_DYNAMIC_LIMIT
-            || aligned > MICROS_VM_DYNAMIC_LIMIT - fstart) {
+        if (!micros_vm_dynamic_range_is_valid((uint64_t)fstart, (uint64_t)aligned)) {
             errno = EINVAL;
             return MAP_FAILED;
         }

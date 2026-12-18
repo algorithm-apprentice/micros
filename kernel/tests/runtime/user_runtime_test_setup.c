@@ -6,6 +6,7 @@
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/scheduler.h"
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
@@ -20,11 +21,11 @@ bool user_runtime_test_preflight(
         ledger == NULL
         || objects == NULL
         || micros_user_runtime_test_image.entry
-            != MICROS_USER_VIRTUAL_BASE
+            != MICROS_USER_IMAGE_BASE
         || micros_user_runtime_test_image.segment_count
             != MICROS_USER_RUNTIME_IMAGE_SEGMENT_COUNT
         || micros_user_runtime_test_image.image_end
-            > MICROS_USER_VIRTUAL_END - MICROS_SV39_PAGE_SIZE
+            > MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE
     ) {
         return false;
     }
@@ -105,7 +106,7 @@ static bool user_runtime_test_prepare_process(
 {
     struct micros_user_context context;
     uint64_t stack_address =
-        MICROS_USER_VIRTUAL_END - MICROS_SV39_PAGE_SIZE;
+        MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE;
 
     if (
         micros_user_address_space_create(runtime->processes[actor])
@@ -124,17 +125,17 @@ static bool user_runtime_test_prepare_process(
         return false;
     }
     user_runtime_test_fill_bytes(
-        (void *)(uintptr_t)runtime->images[actor].stack_physical,
+        micros_phys_to_virt(runtime->images[actor].stack_physical),
         (unsigned char)(UINT8_C(0xd0) + actor),
         MICROS_SV39_PAGE_SIZE
     );
     user_runtime_test_clear_bytes(
-        (void *)(uintptr_t)runtime->images[actor].stack_physical,
+        micros_phys_to_virt(runtime->images[actor].stack_physical),
         MICROS_SV39_PAGE_SIZE
     );
     if (
         !user_runtime_test_bytes_are_zero(
-            (const void *)(uintptr_t)runtime->images[actor].stack_physical,
+            micros_phys_to_virt_const(runtime->images[actor].stack_physical),
             MICROS_SV39_PAGE_SIZE
         )
         || !user_runtime_test_patch_configuration(runtime, actor)
@@ -149,7 +150,7 @@ static bool user_runtime_test_prepare_process(
     }
     user_runtime_test_clear_bytes(&context, sizeof(context));
     context.ra = UINT64_C(0x7111111111111111) + actor;
-    context.sp = MICROS_USER_VIRTUAL_END;
+    context.sp = MICROS_USER_STACK_TOP;
     context.gp = UINT64_C(0x3333333333333333);
     context.tp = UINT64_C(0x4444444444444444);
     context.t0 = UINT64_C(0x7555555555555555) + actor;

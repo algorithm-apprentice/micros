@@ -105,7 +105,7 @@ static bool report_load_record_is_valid(
         && record->phase == MICROS_VM_KERNEL_MAPPING_LOADING
         && record->load_token == context->scratch_load_token
         && record->entry_count == 1
-        && record->entries[0].virtual_address == MICROS_USER_VIRTUAL_BASE
+        && record->entries[0].virtual_address == MICROS_USER_IMAGE_BASE
         && record->entries[0].physical_address == context->scratch_physical_address
         && record->entries[0].permissions
             == (

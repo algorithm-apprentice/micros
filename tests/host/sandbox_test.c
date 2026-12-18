@@ -72,7 +72,7 @@ static void vm_mock_free(void *ctx, uint64_t pa)
     (void)pa;
 }
 
-static enum micros_syscall_abi_result vm_mock_ok_tbl(void *c, micros_endpoint_t e, uint16_t m, uint64_t p)
+static enum micros_syscall_abi_result vm_mock_ok_tbl(void *c, micros_endpoint_t e, uint32_t m, uint64_t p)
 {
     (void)c; (void)e; (void)m; (void)p; return MICROS_SYSCALL_ABI_OK;
 }

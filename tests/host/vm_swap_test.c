@@ -146,14 +146,14 @@ static bool cb_slot_to_ep(void *ctx, uint16_t slot, micros_endpoint_t *ep_out)
 }
 
 static enum micros_syscall_abi_result cb_install_table(
-    void *ctx, micros_endpoint_t ep, uint16_t mid, uint64_t pa)
+    void *ctx, micros_endpoint_t ep, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)ep; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
 }
 
 static enum micros_syscall_abi_result cb_remove_table(
-    void *ctx, micros_endpoint_t ep, uint16_t mid, uint64_t pa)
+    void *ctx, micros_endpoint_t ep, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)ep; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
@@ -217,14 +217,14 @@ static enum micros_syscall_abi_result cb_exit_unmap(
 }
 
 static enum micros_syscall_abi_result cb_exit_rm_tbl(
-    void *ctx, uint64_t et, uint64_t lt, uint64_t gen, uint16_t mid, uint64_t pa)
+    void *ctx, uint64_t et, uint64_t lt, uint64_t gen, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)et; (void)lt; (void)gen; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
 }
 
 static enum micros_syscall_abi_result cb_fork_tbl(
-    void *ctx, uint64_t lt, uint64_t gen, uint16_t mid, uint64_t pa)
+    void *ctx, uint64_t lt, uint64_t gen, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)lt; (void)gen; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
