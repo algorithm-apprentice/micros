@@ -1,5 +1,6 @@
 #include "kernel/boot/bootstrap_runtime_internal.h"
 
+#include "micros/kernel_memory_map.h"
 #include "micros/platform_info.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -55,7 +56,7 @@ bool bootstrap_preparation_allocate_image(
                 return false;
             }
             bootstrap_runtime_clear_bytes(
-                (void *)(uintptr_t)physical_address,
+                micros_phys_to_virt(physical_address),
                 MICROS_SV39_PAGE_SIZE
             );
             if (offset < segment->file_size) {
@@ -65,7 +66,7 @@ bool bootstrap_preparation_allocate_image(
                     ? (size_t)remaining
                     : MICROS_SV39_PAGE_SIZE;
                 bootstrap_runtime_copy_bytes(
-                    (void *)(uintptr_t)physical_address,
+                    micros_phys_to_virt(physical_address),
                     segment->file_bytes + offset,
                     copy_size
                 );
@@ -114,7 +115,7 @@ bool bootstrap_preparation_verify_image(
             ) {
                 return false;
             }
-            bytes = (const unsigned char *)(uintptr_t)physical_address;
+            bytes = (const unsigned char *)micros_phys_to_virt_const(physical_address);
             for (
                 byte_index = 0;
                 byte_index < MICROS_SV39_PAGE_SIZE;
@@ -156,7 +157,7 @@ bool bootstrap_preparation_allocate_stack(struct preparation_record *record)
             return false;
         }
         bootstrap_runtime_clear_bytes(
-            (void *)(uintptr_t)physical_address,
+            micros_phys_to_virt(physical_address),
             MICROS_SV39_PAGE_SIZE
         );
         ++record->stack_pages_allocated;
@@ -191,7 +192,7 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
         ) {
             return false;
         }
-        bytes = (const unsigned char *)(uintptr_t)physical_address;
+        bytes = (const unsigned char *)micros_phys_to_virt_const(physical_address);
         for (
             byte_index = 0;
             byte_index < MICROS_SV39_PAGE_SIZE;
@@ -231,17 +232,17 @@ bool bootstrap_preparation_allocate_manifest_view(
         return false;
     }
     bootstrap_runtime_clear_bytes(
-        (void *)(uintptr_t)physical_address,
+        micros_phys_to_virt(physical_address),
         MICROS_SV39_PAGE_SIZE
     );
     bootstrap_runtime_copy_bytes(
-        (void *)(uintptr_t)physical_address,
+        micros_phys_to_virt(physical_address),
         manifest,
         sizeof(*manifest)
     );
     record->manifest_view_allocated = true;
     return bootstrap_runtime_bytes_equal(
-        (const void *)(uintptr_t)physical_address,
+        micros_phys_to_virt_const(physical_address),
         manifest,
         sizeof(*manifest)
     );
@@ -282,7 +283,7 @@ bool bootstrap_preparation_write_user_range(
             ? size - copied
             : contiguous;
         bootstrap_runtime_copy_bytes(
-            (void *)(uintptr_t)physical,
+            micros_phys_to_virt(physical),
             bytes + copied,
             chunk
         );
@@ -327,7 +328,7 @@ static bool read_user_range(
             : contiguous;
         bootstrap_runtime_copy_bytes(
             bytes + copied,
-            (const void *)(uintptr_t)physical,
+            micros_phys_to_virt_const(physical),
             chunk
         );
         copied += chunk;
@@ -371,7 +372,7 @@ bool bootstrap_preparation_user_range_matches(
             : contiguous;
         if (
             !bootstrap_runtime_bytes_equal(
-                (const void *)(uintptr_t)physical,
+                micros_phys_to_virt_const(physical),
                 bytes + compared,
                 chunk
             )

@@ -18,6 +18,7 @@
 #include "lib/vm/vm_load_token.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler.h"
@@ -399,7 +400,7 @@ static bool verify_dynamic_l0_table(
 {
     const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
     const uint64_t *middle_entries =
-        (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+        (const uint64_t *)micros_phys_to_virt_const(mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
     struct micros_sv39_decoded_pte decoded;
     struct micros_frame_owner owner;
 
@@ -416,7 +417,7 @@ static bool verify_dynamic_l0_table(
     ) {
         return false;
     }
-    *l0_entries_out = (uint64_t *)(uintptr_t)decoded.physical_address;
+    *l0_entries_out = (uint64_t *)micros_phys_to_virt(decoded.physical_address);
     return true;
 }
 
@@ -428,7 +429,7 @@ static enum micros_syscall_abi_result do_install_table(
 )
 {
     uint64_t *middle_entries =
-        (uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+        (uint64_t *)micros_phys_to_virt(mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
     uint64_t table_pte = 0;
     uint64_t frame_index = 0;
 
@@ -441,7 +442,7 @@ static enum micros_syscall_abi_result do_install_table(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)table_pa, MICROS_SV39_PAGE_SIZE);
+    micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(table_pa), MICROS_SV39_PAGE_SIZE);
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, true);
     middle_entries[middle_index] = table_pte;
@@ -459,7 +460,7 @@ static enum micros_syscall_abi_result do_remove_table(
 )
 {
     uint64_t *middle_entries =
-        (uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+        (uint64_t *)micros_phys_to_virt(mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
     struct micros_sv39_decoded_pte decoded;
     const uint64_t *l0_entries;
     uint64_t frame_index = 0;
@@ -473,7 +474,7 @@ static enum micros_syscall_abi_result do_remove_table(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    l0_entries = (const uint64_t *)(uintptr_t)expected_table_pa;
+    l0_entries = (const uint64_t *)micros_phys_to_virt_const(expected_table_pa);
     for (size_t i = 0; i < MICROS_SV39_TABLE_ENTRY_COUNT; ++i) {
         if (l0_entries[i] != 0) {
             return MICROS_SYSCALL_ABI_STATE;
@@ -559,8 +560,9 @@ static enum micros_syscall_abi_result do_map_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
         } else {
-            const uint64_t *middle_entries = (const uint64_t *)(uintptr_t)
-                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+            const uint64_t *middle_entries = (const uint64_t *)micros_phys_to_virt_const(
+                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
+            );
 
             if (mapping->shared_hidden_count == 0) {
                 return MICROS_SYSCALL_ABI_STATE;
@@ -572,7 +574,7 @@ static enum micros_syscall_abi_result do_map_page(
             }
         }
         micros_vm_handoff_syscall_read_fixed_object_prevalidated(
-            &source_plan, (void *)(uintptr_t)pa
+            &source_plan, micros_phys_to_virt(pa)
         );
         micros_riscv_publish_instructions();
         return MICROS_SYSCALL_ABI_OK;
@@ -593,8 +595,9 @@ static enum micros_syscall_abi_result do_map_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
         } else {
-            const uint64_t *middle_entries = (const uint64_t *)(uintptr_t)
-                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+            const uint64_t *middle_entries = (const uint64_t *)micros_phys_to_virt_const(
+                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
+            );
 
             if (middle_entries[middle_index] != 0
                 && (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
@@ -615,10 +618,10 @@ static enum micros_syscall_abi_result do_map_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
             if (flags == MICROS_VM_DYNAMIC_MAP_SHARED_NEW) {
-                micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+                micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
             } else {
                 micros_vm_handoff_syscall_read_fixed_object_prevalidated(
-                    &source_plan, (void *)(uintptr_t)pa
+                    &source_plan, micros_phys_to_virt(pa)
                 );
             }
             micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
@@ -652,8 +655,9 @@ static enum micros_syscall_abi_result do_map_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
         } else {
-            const uint64_t *middle_entries = (const uint64_t *)(uintptr_t)
-                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+            const uint64_t *middle_entries = (const uint64_t *)micros_phys_to_virt_const(
+                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
+            );
 
             if (middle_entries[middle_index] != 0
                 && (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
@@ -667,7 +671,7 @@ static enum micros_syscall_abi_result do_map_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         micros_vm_handoff_syscall_read_fixed_object_prevalidated(
-            &source_plan, (void *)(uintptr_t)pa
+            &source_plan, micros_phys_to_virt(pa)
         );
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_dynamic_page_commit(
@@ -734,7 +738,7 @@ static enum micros_syscall_abi_result do_map_page(
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (!restore) {
-        micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+        micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
     }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_dynamic_page_commit(
@@ -935,7 +939,7 @@ static enum micros_syscall_abi_result do_unmap_page(
         }
         if (flags == MICROS_VM_DYNAMIC_UNMAP_HIDDEN) {
             const uint64_t *middle_entries =
-                (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+                (const uint64_t *)micros_phys_to_virt_const(mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
             if (mapping->shared_hidden_count == 0) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
@@ -983,7 +987,7 @@ static enum micros_syscall_abi_result do_unmap_page(
 
     if (flags == MICROS_VM_DYNAMIC_UNMAP_HIDDEN) {
         const uint64_t *middle_entries =
-            (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+            (const uint64_t *)micros_phys_to_virt_const(mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
         if (mapping->hidden_page_count == 0) {
             return MICROS_SYSCALL_ABI_STATE;
         }
@@ -1081,7 +1085,7 @@ static enum micros_syscall_abi_result do_evict_page(
     }
     if (flags == MICROS_VM_DYNAMIC_EVICT_HIDDEN) {
         const uint64_t *middle_entries =
-            (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+            (const uint64_t *)micros_phys_to_virt_const(mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
 
         if (
             mapping->hidden_page_count == 0
@@ -1109,9 +1113,9 @@ static enum micros_syscall_abi_result do_evict_page(
         }
         /* Frame is already unmapped & TLB-quiescent: copy out to VM, zero frame, release. */
         micros_vm_handoff_syscall_write_fixed_object_prevalidated(
-            &dst_plan, (const void *)(uintptr_t)expected_pa
+            &dst_plan, micros_phys_to_virt_const(expected_pa)
         );
-        micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)expected_pa, MICROS_SV39_PAGE_SIZE);
+        micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), MICROS_SV39_PAGE_SIZE);
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
@@ -1156,9 +1160,9 @@ static enum micros_syscall_abi_result do_evict_page(
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     micros_riscv_publish_page_table_mm_locked();
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
-        &dst_plan, (const void *)(uintptr_t)expected_pa
+        &dst_plan, micros_phys_to_virt_const(expected_pa)
     );
-    micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)expected_pa, MICROS_SV39_PAGE_SIZE);
+    micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), MICROS_SV39_PAGE_SIZE);
     micros_frame_ownership_runtime_dynamic_page_commit(
         process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
     );
@@ -1328,10 +1332,12 @@ static enum micros_syscall_abi_result do_fork_share_page(
             micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
-        const uint64_t *parent_mid = (const uint64_t *)(uintptr_t)
-            parent_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-        const uint64_t *child_mid = (const uint64_t *)(uintptr_t)
-            child_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+        const uint64_t *parent_mid = (const uint64_t *)micros_phys_to_virt_const(
+            parent_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
+        );
+        const uint64_t *child_mid = (const uint64_t *)micros_phys_to_virt_const(
+            child_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
+        );
         if (parent_mapping->shared_hidden_count == 0) {
             return MICROS_SYSCALL_ABI_STATE;
         }
@@ -1402,9 +1408,9 @@ static enum micros_syscall_abi_result do_fork_share_page(
     }
 
     const uint64_t *parent_mid =
-        (const uint64_t *)(uintptr_t)parent_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+        (const uint64_t *)micros_phys_to_virt_const(parent_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
     const uint64_t *child_mid =
-        (const uint64_t *)(uintptr_t)child_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+        (const uint64_t *)micros_phys_to_virt_const(child_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]);
     if (promoted ? parent_mapping->hidden_page_count == 0 : parent_mapping->shared_hidden_count == 0) {
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -1489,7 +1495,7 @@ static enum micros_syscall_abi_result do_cow_split(
     }
     if (new_pa != old_pa) {
         micros_vm_handoff_syscall_copy_bytes(
-            (void *)(uintptr_t)new_pa, (const void *)(uintptr_t)old_pa, MICROS_SV39_PAGE_SIZE
+            micros_phys_to_virt(new_pa), micros_phys_to_virt_const(old_pa), MICROS_SV39_PAGE_SIZE
         );
     }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);

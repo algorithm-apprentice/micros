@@ -1,5 +1,7 @@
 #include "kernel/vm/vm_file_syscall.h"
 
+#include "micros/kernel_memory_map.h"
+
 #include "arch/riscv64/mmu.h"
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_core.h"
@@ -151,7 +153,7 @@ static enum micros_syscall_abi_result file_page_transition(
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (install) {
-        micros_vm_handoff_syscall_read_fixed_object_prevalidated(&source, (void *)(uintptr_t)physical);
+        micros_vm_handoff_syscall_read_fixed_object_prevalidated(&source, micros_phys_to_virt(physical));
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_file_page_commit(endpoint->owner, frame, true);
         mapping->file_page = physical;

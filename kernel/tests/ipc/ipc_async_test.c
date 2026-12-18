@@ -18,6 +18,7 @@
 #include "micros/ipc_core.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_address_space.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler.h"
@@ -134,7 +135,7 @@ static bool load_actor_image(size_t actor)
                 return false;
             }
             test_state.image_vas[actor][test_state.image_page_counts[actor]++] = va;
-            zero_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+            zero_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
             if (va < seg->virtual_address + seg->file_size) {
                 uint64_t copy_start = va > seg->virtual_address ? va : seg->virtual_address;
                 uint64_t seg_file_end = seg->virtual_address + seg->file_size;
@@ -144,7 +145,7 @@ static bool load_actor_image(size_t actor)
                 size_t page_off = (size_t)(copy_start - va);
                 size_t file_off = (size_t)(copy_start - seg->virtual_address);
 
-                copy_bytes((uint8_t *)(uintptr_t)pa + page_off, seg->file_bytes + file_off, len);
+                copy_bytes((uint8_t *)micros_phys_to_virt(pa) + page_off, seg->file_bytes + file_off, len);
             }
         }
     }
@@ -153,7 +154,7 @@ static bool load_actor_image(size_t actor)
         ) != MICROS_USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    zero_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+    zero_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
 
     cfg = (struct micros_ipc_async_test_config){
         .role = (uint32_t)actor,
@@ -170,7 +171,7 @@ static bool load_actor_image(size_t actor)
         || (perms & MICROS_SV39_PERMISSION_WRITE) == 0) {
         return false;
     }
-    copy_bytes((void *)(uintptr_t)pa, &cfg, sizeof(cfg));
+    copy_bytes(micros_phys_to_virt(pa), &cfg, sizeof(cfg));
     return true;
 }
 

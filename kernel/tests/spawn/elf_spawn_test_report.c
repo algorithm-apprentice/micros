@@ -1,6 +1,7 @@
 #include "kernel/tests/spawn/elf_spawn_test_internal.h"
 #include "micros/stack_observation.h"
 #include "arch/riscv64/platform.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/panic.h"
 #include "micros/trap.h"
 #include "tests/qemu/vm_command_work.h"
@@ -47,7 +48,8 @@ static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *reso
 
 static bool elf_spawn_uart_empty(void)
 {
-    volatile uint8_t *uart = (volatile uint8_t *)(uintptr_t)MICROS_TTY_UART_PHYSICAL_BASE;
+    volatile uint8_t *uart =
+        (volatile uint8_t *)micros_mmio_phys_to_virt(micros_platform_uart_physical_base());
     uint64_t attempt;
 
     for (attempt = 0; attempt < UINT64_C(1000000); ++attempt) {

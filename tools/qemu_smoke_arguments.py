@@ -132,6 +132,12 @@ def _add_execution_arguments(
         help="QEMU RISC-V machine type (default: virt,aia=none)",
     )
     parser.add_argument(
+        "--loader-file",
+        action="append",
+        default=[],
+        help="Load a raw binary via QEMU -device loader as <hex_addr>:<path>; may be repeated",
+    )
+    parser.add_argument(
         "--smp",
         type=int,
         default=1,

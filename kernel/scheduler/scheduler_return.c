@@ -1,6 +1,8 @@
 #include "tests/qemu/common_scheduler_return_work.h"
 #include "kernel/scheduler/scheduler_runtime_internal.h"
 
+#include "micros/kernel_memory_map.h"
+
 #include "arch/riscv64/platform.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
@@ -326,7 +328,7 @@ bool scheduler_runtime_deliver_staged_signal(
     source = (const uint8_t *)&sigframe;
     for (size_t i = 0; i < chunk_count; ++i) {
         (void)micros_runtime_memcpy(
-            (void *)(uintptr_t)chunks[i].physical_address, source, chunks[i].size
+            micros_phys_to_virt(chunks[i].physical_address), source, chunks[i].size
         );
         source += chunks[i].size;
     }

@@ -1,4 +1,6 @@
 #include "kernel/pm/pm_control_syscall_core.h"
+
+#include "micros/kernel_memory_map.h"
 #include "lib/runtime/memory.h"
 
 #include <stddef.h>
@@ -389,7 +391,7 @@ void micros_pm_control_output_commit_prevalidated(
 
     for (chunk_index = 0; chunk_index < plan->chunk_count; ++chunk_index) {
         void *destination =
-            (void *)plan->chunks[chunk_index].physical_address;
+            micros_phys_to_virt((uint64_t)plan->chunks[chunk_index].physical_address);
 
         copy_bytes(
             destination,

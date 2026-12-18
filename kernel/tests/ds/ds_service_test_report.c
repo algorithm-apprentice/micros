@@ -17,6 +17,7 @@
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/tty.h"
 #include "tests/qemu/ds_service_protocol.h"
 
@@ -29,7 +30,7 @@
 static bool uart_is_physically_drained(void)
 {
     volatile uint8_t *uart =
-        (volatile uint8_t *)(uintptr_t)MICROS_TTY_UART_PHYSICAL_BASE;
+        (volatile uint8_t *)micros_mmio_phys_to_virt(micros_platform_uart_physical_base());
     uint64_t attempt;
 
     for (attempt = 0; attempt < MICROS_DS_TEST_UART_DRAIN_LIMIT; ++attempt) {

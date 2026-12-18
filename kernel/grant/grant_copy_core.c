@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "lib/runtime/memory.h"
+#include "micros/kernel_memory_map.h"
 
 static enum micros_grant_error validate_range_plan(
     const struct micros_grant_copy_range_plan *plan,
@@ -121,11 +122,11 @@ void micros_grant_copy_commit(
             ? source_remaining
             : destination_remaining;
         const unsigned char *input =
-            (const unsigned char *)(uintptr_t)(
+            (const unsigned char *)micros_phys_to_virt_const(
                 source_chunk->physical_address + source_offset
             );
         unsigned char *output =
-            (unsigned char *)(uintptr_t)(
+            (unsigned char *)micros_phys_to_virt(
                 destination_chunk->physical_address
                 + destination_offset
             );

@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 
 _Static_assert(sizeof(struct micros_user_address_space_page_table) == MICROS_SV39_PAGE_SIZE,
@@ -10,11 +11,11 @@ _Static_assert(sizeof(struct micros_user_address_space_page_table) == MICROS_SV3
 
 struct micros_user_address_space_page_table *
 micros_user_address_space_table_at(uint64_t physical_address) {
-    return (struct micros_user_address_space_page_table *)(uintptr_t)physical_address;
+    return (struct micros_user_address_space_page_table *)micros_phys_to_virt(physical_address);
 }
 
 void micros_user_address_space_clear_page(uint64_t physical_address) {
-    uint64_t *words = (uint64_t *)(uintptr_t)physical_address;
+    uint64_t *words = (uint64_t *)micros_phys_to_virt(physical_address);
     size_t index;
 
     for (index = 0; index < MICROS_SV39_PAGE_SIZE / sizeof(uint64_t); ++index) {

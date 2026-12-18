@@ -18,6 +18,7 @@
 #include "micros/endpoint.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/ipc_core.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_address_space.h"
 #include "micros/kernel_object_runtime.h"
@@ -155,7 +156,7 @@ static bool load_actor_image(size_t actor)
                 return false;
             }
             test_state.image_vas[actor][test_state.image_page_counts[actor]++] = va;
-            zero_bytes((void *)(uintptr_t)frame_pa, MICROS_SV39_PAGE_SIZE);
+            zero_bytes(micros_phys_to_virt(frame_pa), MICROS_SV39_PAGE_SIZE);
             if (va < seg_end_file && va + MICROS_SV39_PAGE_SIZE > seg->virtual_address) {
                 uint64_t copy_start = va > seg->virtual_address ? va : seg->virtual_address;
                 uint64_t copy_end = va + MICROS_SV39_PAGE_SIZE < seg_end_file
@@ -164,7 +165,7 @@ static bool load_actor_image(size_t actor)
                 size_t page_off = (size_t)(copy_start - va);
 
                 copy_bytes(
-                    (uint8_t *)(uintptr_t)frame_pa + page_off,
+                    (uint8_t *)micros_phys_to_virt(frame_pa) + page_off,
                     seg->file_bytes + file_off,
                     (size_t)(copy_end - copy_start)
                 );
@@ -177,7 +178,7 @@ static bool load_actor_image(size_t actor)
         ) != MICROS_USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    zero_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+    zero_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
 
     if (micros_user_address_space_translate(
             proc, micros_ipc_filter_config_address, &pa, &perms, &contig
@@ -194,7 +195,7 @@ static bool load_actor_image(size_t actor)
         .noise_endpoint = test_state.endpoints[MICROS_IPC_FILTER_ACTOR_NOISE],
         .unpriv_endpoint = test_state.endpoints[MICROS_IPC_FILTER_ACTOR_UNPRIV],
     };
-    copy_bytes((void *)(uintptr_t)pa, &cfg, sizeof(cfg));
+    copy_bytes(micros_phys_to_virt(pa), &cfg, sizeof(cfg));
     return true;
 }
 

@@ -2,6 +2,8 @@
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_handoff_syscall_internal.h"
 
+#include "micros/kernel_memory_map.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -232,8 +234,8 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_fork_clone(
 
     for (index = 0; index < plans->clone.freeze.action.entry_count; ++index) {
         micros_vm_handoff_syscall_copy_bytes(
-            (void *)(uintptr_t)plans->clone.freeze.action.entries[index].physical_address,
-            (const void *)(uintptr_t)plans->clone.parent_source_frames[index],
+            micros_phys_to_virt(plans->clone.freeze.action.entries[index].physical_address),
+            micros_phys_to_virt_const(plans->clone.parent_source_frames[index]),
             MICROS_SV39_PAGE_SIZE
         );
     }

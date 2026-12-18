@@ -20,6 +20,7 @@
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
@@ -128,7 +129,7 @@ static bool restore_service_writable_memory(
             ) {
                 return false;
             }
-            bootstrap_runtime_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+            bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
             if (offset < seg->file_size) {
                 uint64_t remaining = seg->file_size - offset;
                 size_t copy_size = remaining < MICROS_SV39_PAGE_SIZE
@@ -136,7 +137,7 @@ static bool restore_service_writable_memory(
                     : MICROS_SV39_PAGE_SIZE;
 
                 bootstrap_runtime_copy_bytes(
-                    (void *)(uintptr_t)pa,
+                    micros_phys_to_virt(pa),
                     seg->file_bytes + offset,
                     copy_size
                 );
@@ -157,7 +158,7 @@ static bool restore_service_writable_memory(
         ) {
             return false;
         }
-        bootstrap_runtime_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+        bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
     }
 
     /* 3. Patch fresh micros_bootstrap_service_config with rotated endpoint & reincarnated flag. */
@@ -213,7 +214,7 @@ static bool restore_service_writable_memory(
                 return false;
             }
             bootstrap_runtime_copy_bytes(
-                (void *)(uintptr_t)(pa + page_off), src + copied, chunk
+                micros_phys_to_virt(pa + page_off), src + copied, chunk
             );
             cursor += chunk;
             copied += chunk;

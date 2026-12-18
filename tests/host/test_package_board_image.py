@@ -41,14 +41,17 @@ def _make_booti_header(
 def _make_riscv_elf(
     *,
     link_addr: int = 0x80200000,
+    vaddr_base: int | None = None,
     entry: int | None = None,
     text_body: bytes | None = None,
     data_offset: int = 0x2000,
     data_body: bytes = b"\xaa\xbb\xcc\xdd",
     bss_size: int = 0x4000,
 ) -> bytes:
+    if vaddr_base is None:
+        vaddr_base = link_addr
     if entry is None:
-        entry = link_addr
+        entry = vaddr_base
     if text_body is None:
         text_body = _make_booti_header(image_size=0x10000) + b"\x13\x00\x00\x00" * 16
 
@@ -94,7 +97,7 @@ def _make_riscv_elf(
         1,
         5,
         seg0_off,
-        link_addr,
+        vaddr_base,
         link_addr,
         len(text_body),
         len(text_body),
@@ -108,7 +111,7 @@ def _make_riscv_elf(
         1,
         6,
         seg1_off,
-        link_addr + data_offset,
+        vaddr_base + data_offset,
         link_addr + data_offset,
         len(data_body),
         len(data_body) + bss_size,
@@ -200,6 +203,18 @@ class PackageBoardImageTest(unittest.TestCase):
             self.assertEqual(manifest["header"]["link_address"], "0x80200000")
             self.assertEqual(manifest["header"]["text_offset"], "0x200000")
             self.assertEqual(manifest["header"]["image_size"], 0x10000)
+
+    def test_flattens_higher_half_elf_by_physical_load_address(self):
+        elf_bytes = _make_riscv_elf(
+            link_addr=0x80200000,
+            vaddr_base=0xFFFFFFFF80000000,
+            entry=0xFFFFFFFF80000000,
+        )
+        image_bytes, link_addr, mem_span = pbi.flatten_elf_to_image(elf_bytes)
+        self.assertEqual(link_addr, 0x80200000)
+        self.assertEqual(mem_span, 0x7000)
+        header = pbi.parse_and_validate_booti_header(image_bytes, expected_min_size=mem_span)
+        self.assertEqual(header["magic2"], "RSC\\x05")
 
     def test_default_uenv_and_extlinux_use_firmware_fdt(self):
         elf_bytes = _make_riscv_elf()

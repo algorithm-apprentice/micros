@@ -3,6 +3,7 @@
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "arch/riscv64/trap_context.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/scheduler.h"
 #include "micros/sv39.h"
@@ -448,7 +449,7 @@ handle_kernel_fault(
                 micros_user_execution_payload_kernel_fault
             )
         )
-        || frame->stval != UINT64_C(0x80200000)
+        || frame->stval != MICROS_KERNEL_VIRTUAL_BASE
     ) {
         return MICROS_USER_EXECUTION_TEST_TRAP_MISMATCH;
     }

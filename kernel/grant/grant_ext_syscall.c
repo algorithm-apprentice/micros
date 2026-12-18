@@ -18,6 +18,7 @@
 #include "micros/grant_copy.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/sv39.h"
@@ -92,7 +93,8 @@ static void copy_from_spans(
     size_t offset = 0;
 
     for (size_t i = 0; i < span_count; ++i) {
-        const uint8_t *src = (const uint8_t *)spans[i].physical_address;
+        const uint8_t *src =
+            (const uint8_t *)micros_phys_to_virt_const((uint64_t)spans[i].physical_address);
 
         for (size_t j = 0; j < spans[i].length; ++j) {
             dst[offset + j] = src[j];
@@ -110,7 +112,7 @@ static void copy_to_spans(
     size_t offset = 0;
 
     for (size_t i = 0; i < span_count; ++i) {
-        uint8_t *dst = (uint8_t *)spans[i].physical_address;
+        uint8_t *dst = (uint8_t *)micros_phys_to_virt((uint64_t)spans[i].physical_address);
 
         for (size_t j = 0; j < spans[i].length; ++j) {
             dst[j] = src[offset + j];

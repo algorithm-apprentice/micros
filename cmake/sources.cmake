@@ -491,6 +491,7 @@ set(
     MICROS_KERNEL_ADDRESS_SPACE_SOURCES
     kernel/memory/address_space.c
     kernel/memory/address_space_validation.c
+    kernel/memory/kernel_memory_map.c
 )
 
 set(

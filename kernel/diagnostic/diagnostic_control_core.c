@@ -1,5 +1,7 @@
 #include "kernel/diagnostic/diagnostic_control_core.h"
 
+#include "micros/kernel_memory_map.h"
+
 #include "micros/sv39.h"
 #include "micros/tty.h"
 #include "micros/user_address_space.h"
@@ -211,7 +213,7 @@ static void copy_to_snapshot(
         if (count > length) {
             count = length;
         }
-        copy_bytes((void *)(uintptr_t)(reader->pages[page] + within), bytes, count);
+        copy_bytes(micros_phys_to_virt(reader->pages[page] + within), bytes, count);
         bytes += count;
         offset += count;
         length -= count;

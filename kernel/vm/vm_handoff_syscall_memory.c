@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/kernel_memory_map.h"
+
 enum vm_fixed_object_error micros_vm_handoff_syscall_prepare_fixed_object(
     struct micros_process_handle process,
     uint64_t user_address,
@@ -98,7 +100,7 @@ void micros_vm_handoff_syscall_read_fixed_object_prevalidated(
     for (index = 0; index < plan->chunk_count; ++index) {
         micros_vm_handoff_syscall_copy_bytes(
             &destination[offset],
-            (const void *)plan->chunks[index].physical_address,
+            micros_phys_to_virt_const((uint64_t)plan->chunks[index].physical_address),
             plan->chunks[index].size
         );
         offset += plan->chunks[index].size;
@@ -116,7 +118,7 @@ void micros_vm_handoff_syscall_write_fixed_object_prevalidated(
 
     for (index = 0; index < plan->chunk_count; ++index) {
         micros_vm_handoff_syscall_copy_bytes(
-            (void *)plan->chunks[index].physical_address,
+            micros_phys_to_virt((uint64_t)plan->chunks[index].physical_address),
             &source[offset],
             plan->chunks[index].size
         );

@@ -12,6 +12,7 @@
 #include "kernel/scheduler/scheduler_runtime_internal.h"
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/sv39.h"
@@ -151,6 +152,7 @@ void micros_smp_initialize(
     }
 
     expected_slot_mask = smp_online_slot_mask;
+    micros_early_boot_identity_enable();
     for (size_t i = 0; i < secondary_count; ++i) {
         struct micros_hart_handle sec_handle = {0, 0};
         struct micros_hart *sec_hart = NULL;
@@ -171,6 +173,7 @@ void micros_smp_initialize(
             ) != MICROS_KERNEL_OBJECT_OK
             || sec_hart == NULL
         ) {
+            micros_early_boot_identity_disable();
             MICROS_PANIC(boot_hart_id, "smp-register-hart");
         }
         expected_slot_mask |= UINT64_C(1) << sec_handle.slot;
@@ -178,10 +181,11 @@ void micros_smp_initialize(
         if (
             sbi_hart_start(
                 secondary_ids[i],
-                (uintptr_t)micros_secondary_hart_entry,
+                (uintptr_t)micros_kernel_virt_to_phys((const void *)micros_secondary_hart_entry),
                 (uintptr_t)sec_hart
             ) != 0
         ) {
+            micros_early_boot_identity_disable();
             MICROS_PANIC(boot_hart_id, "smp-hart-start");
         }
     }
@@ -196,10 +200,12 @@ void micros_smp_initialize(
                 != expected_slot_mask
         ) {
             if (riscv_read_time() >= deadline) {
+                micros_early_boot_identity_disable();
                 MICROS_PANIC(boot_hart_id, "smp-hart-timeout");
             }
         }
     }
+    micros_early_boot_identity_disable();
 
     /*
      * PLIC S-mode context routes external interrupts to the discovered target

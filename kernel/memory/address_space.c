@@ -10,6 +10,7 @@
 #include "micros/bootstrap_memory.h"
 #include "micros/frame_allocator.h"
 #include "micros/frame_ownership_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 
 _Static_assert(
@@ -34,8 +35,8 @@ static struct micros_kernel_page_table *table_at(
     uint64_t physical_address
 )
 {
-    return (struct micros_kernel_page_table *)(uintptr_t)
-        physical_address;
+    return (struct micros_kernel_page_table *)
+        micros_phys_to_virt(physical_address);
 }
 
 static bool allocated_table_range(uint64_t physical_address, uint16_t *range_index)
@@ -115,6 +116,7 @@ static bool linker_layout_is_valid(void)
 
     return (
         (boundaries & (MICROS_SV39_PAGE_SIZE - 1)) == 0
+        && kernel_start == MICROS_KERNEL_VIRTUAL_BASE
         && kernel_start == text_start
         && text_start < text_end
         && text_end == rodata_start
@@ -122,6 +124,12 @@ static bool linker_layout_is_valid(void)
         && rodata_end == writable_start
         && writable_start < writable_end
         && writable_end == kernel_end
+        && kernel_end - kernel_start <= MICROS_KERNEL_IMAGE_MAX_SIZE
+        && (micros_kernel_phys_base & (MICROS_SV39_PAGE_SIZE - 1)) == 0
+        && micros_kernel_physmap_pa_is_valid(
+            micros_kernel_phys_base,
+            kernel_end - kernel_start
+        )
     );
 }
 
@@ -331,68 +339,95 @@ static enum micros_kernel_address_space_error map_leaf(
     return MICROS_KERNEL_ADDRESS_SPACE_ERROR_INVARIANT;
 }
 
-static unsigned leaf_level_for_range(uint64_t start, uint64_t end)
-{
-    if (start % UINT64_C(0x40000000) == 0 && end - start >= UINT64_C(0x40000000)) {
-        return 2;
-    }
-    return start % UINT64_C(0x200000) == 0 && end - start >= UINT64_C(0x200000) ? 1U : 0U;
-}
-
-static enum micros_kernel_address_space_error map_identity_range(
-    uint64_t start,
-    uint64_t end,
+static enum micros_kernel_address_space_error map_kernel_range(
+    uint64_t va_start,
+    uint64_t va_end,
+    uint64_t pa_start,
     uint32_t permissions
 )
 {
-    uint64_t address;
+    uint64_t va;
+    uint64_t pa;
 
     if (
-        start >= end
-        || ((start | end) & (MICROS_SV39_PAGE_SIZE - 1)) != 0
-        || !micros_sv39_virtual_address_is_canonical(start)
-        || !micros_sv39_virtual_address_is_canonical(end - 1)
-        || (start < (UINT64_C(1) << 38) && end > (UINT64_C(1) << 38))
+        va_start >= va_end
+        || va_start < MICROS_KERNEL_HALF_BASE
+        || ((va_start | va_end | pa_start) & (MICROS_SV39_PAGE_SIZE - 1)) != 0
+        || !micros_sv39_virtual_address_is_canonical(va_start)
+        || !micros_sv39_virtual_address_is_canonical(va_end - 1)
+        || va_end - va_start > UINT64_MAX - pa_start
     ) {
         return MICROS_KERNEL_ADDRESS_SPACE_ERROR_RANGE;
     }
-    for (address = start; address < end;) {
-        unsigned level = leaf_level_for_range(address, end);
+    for (va = va_start, pa = pa_start; va < va_end;) {
+        unsigned level = micros_kernel_sv39_leaf_level(va, pa, va_end - va);
+        uint64_t step = MICROS_SV39_PAGE_SIZE << (9 * level);
         enum micros_kernel_address_space_error error =
-            map_leaf(address, address, permissions, level);
+            map_leaf(va, pa, permissions, level);
 
         if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
             return error;
         }
-        address += MICROS_SV39_PAGE_SIZE << (9 * level);
+        va += step;
+        pa += step;
     }
     return MICROS_KERNEL_ADDRESS_SPACE_OK;
 }
 
+static enum micros_kernel_address_space_error map_physmap_range(
+    uint64_t pa_start,
+    uint64_t pa_end,
+    uint32_t permissions
+)
+{
+    if (
+        pa_start >= pa_end
+        || !micros_kernel_physmap_pa_is_valid(pa_start, pa_end - pa_start)
+    ) {
+        return MICROS_KERNEL_ADDRESS_SPACE_ERROR_RANGE;
+    }
+    return map_kernel_range(
+        MICROS_KERNEL_PHYSMAP_BASE + pa_start,
+        MICROS_KERNEL_PHYSMAP_BASE + pa_end,
+        pa_start,
+        permissions
+    );
+}
+
 static enum micros_kernel_address_space_error map_kernel_image(void)
 {
+    uint64_t kernel_va_base = (uintptr_t)__kernel_start;
+    uint64_t text_start = (uintptr_t)__kernel_text_start;
+    uint64_t text_end = (uintptr_t)__kernel_text_end;
+    uint64_t rodata_start = (uintptr_t)__kernel_rodata_start;
+    uint64_t rodata_end = (uintptr_t)__kernel_rodata_end;
+    uint64_t writable_start = (uintptr_t)__kernel_writable_start;
+    uint64_t writable_end = (uintptr_t)__kernel_writable_end;
     enum micros_kernel_address_space_error error;
 
-    error = map_identity_range(
-        (uintptr_t)__kernel_text_start,
-        (uintptr_t)__kernel_text_end,
+    error = map_kernel_range(
+        text_start,
+        text_end,
+        micros_kernel_phys_base + (text_start - kernel_va_base),
         MICROS_SV39_PERMISSION_READ
             | MICROS_SV39_PERMISSION_EXECUTE
     );
     if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
         return error;
     }
-    error = map_identity_range(
-        (uintptr_t)__kernel_rodata_start,
-        (uintptr_t)__kernel_rodata_end,
+    error = map_kernel_range(
+        rodata_start,
+        rodata_end,
+        micros_kernel_phys_base + (rodata_start - kernel_va_base),
         MICROS_SV39_PERMISSION_READ
     );
     if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
         return error;
     }
-    return map_identity_range(
-        (uintptr_t)__kernel_writable_start,
-        (uintptr_t)__kernel_writable_end,
+    return map_kernel_range(
+        writable_start,
+        writable_end,
+        micros_kernel_phys_base + (writable_start - kernel_va_base),
         MICROS_SV39_PERMISSION_READ
             | MICROS_SV39_PERMISSION_WRITE
     );
@@ -421,7 +456,7 @@ static enum micros_kernel_address_space_error map_managed_memory(
             return MICROS_KERNEL_ADDRESS_SPACE_ERROR_RANGE;
         }
         end = range->base + size;
-        error = map_identity_range(
+        error = map_physmap_range(
             range->base,
             end,
             MICROS_SV39_PERMISSION_READ
@@ -474,7 +509,7 @@ micros_kernel_address_space_initialize(void)
     if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
         return error;
     }
-    error = map_identity_range(
+    error = map_physmap_range(
         micros_platform_uart_physical_base(),
         micros_platform_uart_physical_base() + micros_platform_uart_mapped_length(),
         MICROS_SV39_PERMISSION_READ
@@ -487,7 +522,7 @@ micros_kernel_address_space_initialize(void)
         const struct micros_fdt_virtio_slot *slot =
             micros_platform_virtio_slot(slot_index);
 
-        error = map_identity_range(
+        error = map_physmap_range(
             slot->base,
             slot->base + slot->size,
             MICROS_SV39_PERMISSION_READ
@@ -497,7 +532,7 @@ micros_kernel_address_space_initialize(void)
             return error;
         }
     }
-    error = map_identity_range(
+    error = map_physmap_range(
         micros_platform_plic_priority_page_base(),
         micros_platform_plic_priority_page_base()
             + MICROS_SV39_PAGE_SIZE,
@@ -507,7 +542,7 @@ micros_kernel_address_space_initialize(void)
     if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
         return error;
     }
-    error = map_identity_range(
+    error = map_physmap_range(
         micros_platform_plic_enable_page_base(),
         micros_platform_plic_enable_page_base()
             + MICROS_SV39_PAGE_SIZE,
@@ -517,7 +552,7 @@ micros_kernel_address_space_initialize(void)
     if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
         return error;
     }
-    error = map_identity_range(
+    error = map_physmap_range(
         micros_platform_plic_context_page_base(),
         micros_platform_plic_context_page_base()
             + MICROS_SV39_PAGE_SIZE,

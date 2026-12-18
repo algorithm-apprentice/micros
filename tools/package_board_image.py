@@ -88,14 +88,14 @@ def flatten_elf_to_image(elf_bytes: bytes) -> tuple[bytes, int, int]:
     if e_phoff + e_phnum * e_phentsize > len(elf_bytes):
         raise BoardImageError("ELF program header table exceeds file length")
 
-    loads: list[tuple[int, int, int, int]] = []
+    loads: list[tuple[int, int, int, int, int]] = []
     for index in range(e_phnum):
         offset = e_phoff + index * e_phentsize
         (
             p_type,
             _p_flags,
             p_offset,
-            _p_vaddr,
+            p_vaddr,
             p_paddr,
             p_filesz,
             p_memsz,
@@ -107,30 +107,32 @@ def flatten_elf_to_image(elf_bytes: bytes) -> tuple[bytes, int, int]:
             raise BoardImageError("PT_LOAD p_filesz exceeds p_memsz")
         if p_offset + p_filesz > len(elf_bytes):
             raise BoardImageError("PT_LOAD segment extends past end of ELF file")
-        loads.append((p_paddr, p_offset, p_filesz, p_memsz))
+        loads.append((p_paddr, p_vaddr, p_offset, p_filesz, p_memsz))
 
-    if not loads or not any(filesz > 0 for _, _, filesz, _ in loads):
+    if not loads or not any(filesz > 0 for _, _, _, filesz, _ in loads):
         raise BoardImageError("ELF contains no non-empty PT_LOAD segments")
 
     loads.sort(key=lambda seg: seg[0])
     for idx in range(1, len(loads)):
-        prev_addr, _, _, prev_memsz = loads[idx - 1]
+        prev_addr, _, _, _, prev_memsz = loads[idx - 1]
         cur_addr = loads[idx][0]
         if prev_addr + prev_memsz > cur_addr:
             raise BoardImageError("ELF PT_LOAD segments overlap in physical memory")
 
     link_addr = loads[0][0]
-    if e_entry != link_addr:
+    vaddr_base = loads[0][1]
+    if e_entry not in (link_addr, vaddr_base):
         raise BoardImageError(
-            f"ELF e_entry (0x{e_entry:x}) must equal lowest PT_LOAD address (0x{link_addr:x})"
+            f"ELF e_entry (0x{e_entry:x}) must equal lowest PT_LOAD p_vaddr "
+            f"(0x{vaddr_base:x}) or p_paddr (0x{link_addr:x})"
         )
 
-    file_end = max(paddr + filesz for paddr, _, filesz, _ in loads if filesz > 0)
-    mem_end = max(paddr + memsz for paddr, _, _, memsz in loads)
+    file_end = max(paddr + filesz for paddr, _, _, filesz, _ in loads if filesz > 0)
+    mem_end = max(paddr + memsz for paddr, _, _, _, memsz in loads)
     mem_span = ((mem_end - link_addr) + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1)
 
     image = bytearray(file_end - link_addr)
-    for paddr, p_offset, p_filesz, _ in loads:
+    for paddr, _, p_offset, p_filesz, _ in loads:
         if p_filesz > 0:
             dst = paddr - link_addr
             image[dst : dst + p_filesz] = elf_bytes[p_offset : p_offset + p_filesz]

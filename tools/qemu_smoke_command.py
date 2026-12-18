@@ -45,6 +45,7 @@ def build_qemu_command(
     virtio_net=None,
     virtio_rng=False,
     virtio_9p=(),
+    loader_files=(),
     smp=1,
     machine="virt,aia=none",
 ):
@@ -147,6 +148,17 @@ def build_qemu_command(
                 f"local,id={fs_id},path={host_dir},security_model=none",
                 "-device",
                 f"virtio-9p-device,fsdev={fs_id},mount_tag={tag}",
+            ]
+        )
+    for spec in loader_files:
+        if ":" not in spec:
+            raise ValueError(f"invalid loader_file spec (expected addr:path): {spec!r}")
+        addr_str, file_path = spec.split(":", 1)
+        addr_val = int(addr_str, 0)
+        command.extend(
+            [
+                "-device",
+                f"loader,file={file_path},addr=0x{addr_val:x},force-raw=true",
             ]
         )
     return command

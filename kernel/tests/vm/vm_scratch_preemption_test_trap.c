@@ -7,6 +7,7 @@
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/scheduler.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -78,9 +79,9 @@ static bool vm_hook_trap_matches(
         && authority->objects->threads[authority->peer->thread.slot].runtime_flags
             == MICROS_THREAD_RTS_INACTIVE
         && authority->objects->threads[authority->peer->thread.slot].scheduler_assigned
-        && *(const volatile uint64_t *)(uintptr_t)
+        && *(const volatile uint64_t *)micros_phys_to_virt_const(
             authority->handoff->load.scratch.physical_address
-            == MICROS_VM_SCRATCH_PREEMPTION_SENTINEL
+        ) == MICROS_VM_SCRATCH_PREEMPTION_SENTINEL
     );
 }
 
@@ -108,7 +109,7 @@ static bool peer_run_trap_matches(
         )
         && micros_user_address_space_validate(authority->vm->process)
             == MICROS_USER_ADDRESS_SPACE_OK
-        && *(const volatile uint64_t *)(uintptr_t)context->scratch_physical_address
+        && *(const volatile uint64_t *)micros_phys_to_virt_const(context->scratch_physical_address)
             == MICROS_VM_SCRATCH_PREEMPTION_SENTINEL
     );
 }
