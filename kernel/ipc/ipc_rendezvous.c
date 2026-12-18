@@ -60,7 +60,7 @@ void ipc_publish_sender_wait(
         | (reply_token == 0 ? 0 : MICROS_THREAD_RTS_IPC_REPLY);
     thread->ipc_queue_kind = MICROS_IPC_QUEUE_SENDER;
     thread->ipc_next = (struct micros_thread_handle){0, 0};
-    thread->ipc_outbound_message = *message;
+    ipc_copy_bytes(&thread->ipc_outbound_message, message, sizeof(*message));
     thread->ipc_send_destination = destination->record->value;
     thread->ipc_receive_buffer = reply_buffer;
     thread->ipc_reply_token = reply_token;
@@ -367,7 +367,9 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
         );
     } else {
         struct micros_thread *sender = &objects->threads[selection->sender.handle.slot];
-        struct micros_ipc_message message = sender->ipc_outbound_message;
+        struct micros_ipc_message message;
+
+        ipc_copy_bytes(&message, &sender->ipc_outbound_message, sizeof(message));
 
         error = micros_scheduler_commit_ipc_wake_pair(
             objects, selection->receiver.handle, MICROS_THREAD_RTS_INACTIVE,

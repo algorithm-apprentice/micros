@@ -74,7 +74,11 @@ static enum micros_ipc_error commit_reply_receive_scheduler(
             receive->receiver.handle, MICROS_THREAD_RTS_INACTIVE
         );
     } else if (receive->choice == IPC_RECEIVE_SENDER) {
-        selection->incoming_message = receive->sender.thread->ipc_outbound_message;
+        ipc_copy_bytes(
+            &selection->incoming_message,
+            &receive->sender.thread->ipc_outbound_message,
+            sizeof(selection->incoming_message)
+        );
         scheduler_error = micros_scheduler_commit_ipc_reply_receive_delivery(
             objects, reply->caller_handle, receive->receiver.handle, receive->sender.handle
         );

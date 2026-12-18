@@ -99,7 +99,7 @@ static bool async_link_slot(
     slot->dest_slot = dest_slot;
     slot->sender_endpoint = sender_endpoint;
     slot->dest_endpoint = dest_endpoint;
-    slot->message = *message;
+    ipc_copy_bytes(&slot->message, message, sizeof(*message));
 
     /* Append FIFO to destination inbound list */
     slot->prev_dest = dest_ep->inbound_tail;
@@ -1033,7 +1033,7 @@ enum micros_ipc_error micros_ipc_async_find_pending_with_filter(
                 return MICROS_IPC_ERROR_INVARIANT;
             }
             *slot_ref_out = cur;
-            *message_out = slot->message;
+            ipc_copy_bytes(message_out, &slot->message, sizeof(*message_out));
             return MICROS_IPC_OK;
         }
         cur = slot->next_dest;

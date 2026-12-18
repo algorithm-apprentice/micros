@@ -360,8 +360,6 @@ set(
     MICROS_IPC_CORE_SOURCES
     kernel/ipc/ipc_common.c
     kernel/ipc/ipc_queue.c
-    kernel/ipc/ipc_completion.c
-    kernel/ipc/ipc_tokens.c
     kernel/ipc/ipc_notifications.c
     kernel/ipc/ipc_deadlock.c
     kernel/ipc/ipc_rendezvous.c
@@ -374,12 +372,8 @@ set(
 
 set(
     MICROS_IPC_SYSCALL_SOURCES
-    kernel/ipc/ipc_async_runtime.c
     kernel/ipc/ipc_async_syscall.c
-    kernel/ipc/ipc_filter_runtime.c
     kernel/ipc/ipc_filter_syscall.c
-    kernel/ipc/ipc_syscall_result.c
-    kernel/ipc/ipc_syscall_request.c
     kernel/ipc/ipc_syscall.c
     kernel/ipc/ipc_fast_path.c
 )

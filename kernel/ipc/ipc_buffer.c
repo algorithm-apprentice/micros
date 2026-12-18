@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "kernel/ipc/ipc_buffer_internal.h"
+#include "lib/runtime/memory.h"
 #include "micros/device_control.h"
 #include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
@@ -37,35 +38,30 @@ static enum micros_ipc_buffer_error plan_buffer(
 
     if (
         plan == NULL
-        || user_address == 0
-        || user_address % 8 != 0
-        || access == 0
-        || (
-            access
-            & ~(MICROS_IPC_BUFFER_READ | MICROS_IPC_BUFFER_WRITE)
-        ) != 0
+        || user_address == 0U
+        || (user_address & 7U) != 0U
+        || access == 0U
+        || (access & ~(MICROS_IPC_BUFFER_READ | MICROS_IPC_BUFFER_WRITE)) != 0U
     ) {
         return MICROS_IPC_BUFFER_ERROR_ARGUMENT;
     }
     if (
-        UINT64_MAX - user_address
-            < sizeof(struct micros_ipc_message) - 1
+        UINT64_MAX - user_address < sizeof(struct micros_ipc_message) - 1U
         || user_address < MICROS_USER_VIRTUAL_BASE
-        || user_address + sizeof(struct micros_ipc_message)
-            > MICROS_USER_VIRTUAL_END
+        || user_address + sizeof(struct micros_ipc_message) > MICROS_USER_VIRTUAL_END
     ) {
         return MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT;
     }
     current = user_address;
-    plan->chunk_count = 0;
-    while (remaining != 0) {
+    plan->chunk_count = 0U;
+    while (remaining != 0U) {
         uint64_t physical_address;
         uint32_t permissions;
         size_t contiguous;
         size_t chunk_size;
         enum micros_user_address_space_error address_error;
 
-        if (plan->chunk_count >= 2) {
+        if (plan->chunk_count >= 2U) {
             return MICROS_IPC_BUFFER_ERROR_INVARIANT;
         }
         if (current >= MICROS_DEVICE_MMIO_VA_BASE && current < MICROS_DEVICE_MMIO_VA_END) {
@@ -86,24 +82,15 @@ static enum micros_ipc_buffer_error plan_buffer(
             return map_address_error(address_error);
         }
         if (
-            (
-                (access & MICROS_IPC_BUFFER_READ) != 0
-                && (
-                    permissions & MICROS_SV39_PERMISSION_READ
-                ) == 0
-            )
-            || (
-                (access & MICROS_IPC_BUFFER_WRITE) != 0
-                && (
-                    permissions & MICROS_SV39_PERMISSION_WRITE
-                ) == 0
-            )
+            ((access & MICROS_IPC_BUFFER_READ) != 0U
+                && (permissions & MICROS_SV39_PERMISSION_READ) == 0U)
+            || ((access & MICROS_IPC_BUFFER_WRITE) != 0U
+                && (permissions & MICROS_SV39_PERMISSION_WRITE) == 0U)
         ) {
             return MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT;
         }
         chunk_size = contiguous < remaining ? contiguous : remaining;
-        plan->chunks[plan->chunk_count].physical_address =
-            physical_address;
+        plan->chunks[plan->chunk_count].physical_address = physical_address;
         plan->chunks[plan->chunk_count].size = chunk_size;
         ++plan->chunk_count;
         current += chunk_size;
@@ -118,20 +105,15 @@ static void copy_from_plan(
 )
 {
     unsigned char *output = destination;
-    size_t chunk_index;
-    size_t output_offset = 0;
+    size_t output_offset = 0U;
 
-    for (chunk_index = 0; chunk_index < plan->chunk_count; ++chunk_index) {
-        const unsigned char *input =
-            (const unsigned char *)micros_phys_to_virt_const(
-                plan->chunks[chunk_index].physical_address
-            );
-        size_t index;
-
-        for (index = 0; index < plan->chunks[chunk_index].size; ++index) {
-            output[output_offset + index] = input[index];
-        }
-        output_offset += plan->chunks[chunk_index].size;
+    for (size_t i = 0U; i < plan->chunk_count; ++i) {
+        (void)micros_runtime_memcpy(
+            output + output_offset,
+            micros_phys_to_virt_const(plan->chunks[i].physical_address),
+            plan->chunks[i].size
+        );
+        output_offset += plan->chunks[i].size;
     }
 }
 
@@ -141,20 +123,15 @@ static void copy_to_plan(
 )
 {
     const unsigned char *input = source;
-    size_t chunk_index;
-    size_t input_offset = 0;
+    size_t input_offset = 0U;
 
-    for (chunk_index = 0; chunk_index < plan->chunk_count; ++chunk_index) {
-        unsigned char *output =
-            (unsigned char *)micros_phys_to_virt(
-                plan->chunks[chunk_index].physical_address
-            );
-        size_t index;
-
-        for (index = 0; index < plan->chunks[chunk_index].size; ++index) {
-            output[index] = input[input_offset + index];
-        }
-        input_offset += plan->chunks[chunk_index].size;
+    for (size_t i = 0U; i < plan->chunk_count; ++i) {
+        (void)micros_runtime_memcpy(
+            micros_phys_to_virt(plan->chunks[i].physical_address),
+            input + input_offset,
+            plan->chunks[i].size
+        );
+        input_offset += plan->chunks[i].size;
     }
 }
 
@@ -177,21 +154,16 @@ enum micros_ipc_buffer_error micros_ipc_buffer_snapshot(
 )
 {
     struct micros_ipc_buffer_plan plan;
-    struct micros_ipc_message candidate;
     enum micros_ipc_buffer_error error;
 
-    if (
-        message == NULL
-        || (access & MICROS_IPC_BUFFER_READ) == 0
-    ) {
+    if (message == NULL || (access & MICROS_IPC_BUFFER_READ) == 0U) {
         return MICROS_IPC_BUFFER_ERROR_ARGUMENT;
     }
     error = plan_buffer(process, user_address, access, &plan);
     if (error != MICROS_IPC_BUFFER_OK) {
         return error;
     }
-    copy_from_plan(&candidate, &plan);
-    *message = candidate;
+    copy_from_plan(message, &plan);
     return MICROS_IPC_BUFFER_OK;
 }
 
@@ -207,11 +179,7 @@ enum micros_ipc_buffer_error micros_ipc_buffer_write(
     if (message == NULL) {
         return MICROS_IPC_BUFFER_ERROR_ARGUMENT;
     }
-    error = micros_ipc_buffer_prepare_write(
-        process,
-        user_address,
-        &plan
-    );
+    error = micros_ipc_buffer_prepare_write(process, user_address, &plan);
     if (error != MICROS_IPC_BUFFER_OK) {
         return error;
     }
@@ -225,12 +193,7 @@ enum micros_ipc_buffer_error micros_ipc_buffer_prepare_write(
     struct micros_ipc_buffer_plan *plan
 )
 {
-    return plan_buffer(
-        process,
-        user_address,
-        MICROS_IPC_BUFFER_WRITE,
-        plan
-    );
+    return plan_buffer(process, user_address, MICROS_IPC_BUFFER_WRITE, plan);
 }
 
 void micros_ipc_buffer_commit_write(
