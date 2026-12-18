@@ -39,6 +39,30 @@ static void ext_clear_bytes(void *storage, size_t size)
     }
 }
 
+static void ext_copy_bytes(void *destination, const void *source, size_t size)
+{
+    uint8_t *dst = destination;
+    const uint8_t *src = source;
+    size_t i = 0U;
+
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if (((uintptr_t)dst & 7U) == 0U && ((uintptr_t)src & 7U) == 0U) {
+        while (size - i >= 8U) {
+            __builtin_memcpy_inline(
+                (uint64_t *)__builtin_assume_aligned(dst + i, 8U),
+                (const uint64_t *)__builtin_assume_aligned(src + i, 8U),
+                8U
+            );
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        *(volatile uint8_t *)(dst + i) = *(const volatile uint8_t *)(src + i);
+    }
+}
+
 static bool ext_process_handles_equal(
     struct micros_process_handle left,
     struct micros_process_handle right
@@ -675,7 +699,7 @@ enum micros_grant_error micros_grant_ext_resolve_copy_authority(
                 .length = (size_t)acc_length,
                 .required_permission = required_permission,
             };
-            *resolution_out = candidate;
+            ext_copy_bytes(resolution_out, &candidate, sizeof(*resolution_out));
             return MICROS_GRANT_OK;
         }
 
@@ -756,7 +780,7 @@ enum micros_grant_error micros_grant_ext_resolve_copy_authority(
                 .length = (size_t)acc_length,
                 .required_permission = required_permission,
             };
-            *resolution_out = candidate;
+            ext_copy_bytes(resolution_out, &candidate, sizeof(*resolution_out));
             return MICROS_GRANT_OK;
         }
 

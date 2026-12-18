@@ -764,7 +764,6 @@ static enum micros_grant_error resolve_owned_record(
     const struct micros_grant_record **record
 )
 {
-    const struct micros_process *grantor_process;
     const struct micros_endpoint_record *grantor_endpoint;
     const struct micros_grant_record *candidate;
     uint32_t generation;
@@ -779,7 +778,7 @@ static enum micros_grant_error resolve_owned_record(
     }
     error = resolve_active_process_endpoint(
         endpoint_registry, objects, grantor, MICROS_GRANT_ERROR_DEAD_ENDPOINT,
-        &grantor_process, &grantor_endpoint
+        NULL, &grantor_endpoint
     );
     if (error != MICROS_GRANT_OK) {
         return error;
@@ -794,7 +793,6 @@ static enum micros_grant_error resolve_owned_record(
     ) {
         return MICROS_GRANT_ERROR_UNAUTHORIZED;
     }
-    (void)grantor_process;
     *record = candidate;
     return MICROS_GRANT_OK;
 }
@@ -890,6 +888,9 @@ enum micros_grant_error micros_grant_prepare_endpoint_cancel(
         return MICROS_GRANT_ERROR_STATE;
     }
     root = &registry->participants[closing.record->owner.slot];
+    if (root->head != MICROS_GRANT_NONE && root->endpoint != endpoint) {
+        return MICROS_GRANT_ERROR_INVARIANT;
+    }
     clear_bytes(selected_slots, sizeof(selected_slots));
     cursor = root->head;
     while (cursor != MICROS_GRANT_NONE) {
@@ -988,7 +989,6 @@ enum micros_grant_error micros_grant_prepare_copy_authority(
 )
 {
     const struct micros_process *grantee_process;
-    const struct micros_endpoint_record *grantee_record;
     const struct micros_endpoint_record *grantor_record;
     const struct micros_grant_record *record;
     size_t slot;
@@ -1022,7 +1022,7 @@ enum micros_grant_error micros_grant_prepare_copy_authority(
     }
     error = resolve_active_process_endpoint(
         endpoint_registry, objects, grantee, MICROS_GRANT_ERROR_DEAD_ENDPOINT,
-        &grantee_process, &grantee_record
+        &grantee_process, NULL
     );
     if (error != MICROS_GRANT_OK) {
         return error;
@@ -1055,7 +1055,6 @@ enum micros_grant_error micros_grant_prepare_copy_authority(
     authority->remote_address = record->base + grant_offset;
     authority->length = length;
     authority->required_permission = required_permission;
-    (void)grantee_record;
     return MICROS_GRANT_OK;
 }
 

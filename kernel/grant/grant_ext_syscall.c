@@ -145,8 +145,8 @@ static enum micros_grant_error ext_sv39_copy_cb(
 )
 {
     struct grant_ext_sv39_copy_ctx *copy_ctx = ctx;
-    struct micros_grant_copy_range_plan remote_plan = {0};
-    struct micros_grant_copy_range_plan local_plan = {0};
+    struct micros_grant_copy_range_plan remote_plan;
+    struct micros_grant_copy_range_plan local_plan;
     struct micros_tty_device_authority device_authority;
     const struct micros_tty_device_authority *device_ptr = NULL;
     enum micros_tty_device_authority_status device_status;
@@ -159,6 +159,8 @@ static enum micros_grant_error ext_sv39_copy_cb(
     bool released_grant_for_tty = false;
 
     *remote_fault_out = false;
+    (void)micros_runtime_memset(&remote_plan, 0, sizeof(remote_plan));
+    (void)micros_runtime_memset(&local_plan, 0, sizeof(local_plan));
     saved_status = riscv_irq_save();
     if (micros_frame_ownership_runtime_ledger() == NULL) {
         riscv_irq_restore(saved_status);
@@ -363,11 +365,13 @@ enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
         break;
     }
     case MICROS_GRANT_EXT_INSPECT: {
-        struct micros_grant_ext_info info = {0};
+        struct micros_grant_ext_info info;
         struct grant_ext_user_span spans[2];
         size_t span_count = 0;
         enum micros_syscall_abi_result span_res;
         enum micros_grant_error grant_err;
+
+        (void)micros_runtime_memset(&info, 0, sizeof(info));
 
         if (arguments->a3 != 0 || arguments->a4 != 0
             || arguments->a5 != 0 || arguments->a6 != 0

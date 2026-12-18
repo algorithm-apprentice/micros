@@ -214,9 +214,10 @@ static enum micros_grant_error grant_copy_execute(
 )
 {
     struct grant_copy_execution work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
-    work.local_plan = (struct micros_grant_copy_range_plan){0};
     uintptr_t saved_status;
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
+    (void)micros_runtime_memset(&work.local_plan, 0, sizeof(work.local_plan));
 
     if (
         grant_registry == NULL
@@ -396,8 +397,9 @@ enum micros_grant_error micros_grant_validate_range(
 )
 {
     struct grant_copy_validation work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
     uintptr_t saved_status;
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
 
     if (
         grant_registry == NULL
@@ -559,8 +561,9 @@ bool micros_grant_copy_try_bkl_free(
 )
 {
     struct grant_copy_execution work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
-    work.local_plan = (struct micros_grant_copy_range_plan){0};
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
+    (void)micros_runtime_memset(&work.local_plan, 0, sizeof(work.local_plan));
 
     if (
         error_out == NULL
@@ -693,7 +696,8 @@ bool micros_grant_validate_range_try_bkl_free(
 )
 {
     struct grant_copy_validation work;
-    work.remote_plan = (struct micros_grant_copy_range_plan){0};
+
+    (void)micros_runtime_memset(&work.remote_plan, 0, sizeof(work.remote_plan));
 
     if (
         error_out == NULL
