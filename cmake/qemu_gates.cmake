@@ -1539,6 +1539,52 @@ elseif(MICROS_BUILD_SMP_TEST)
             --require-frame-ownership-ready
             --require-objects-ready
             --timeout 120
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_reloc_boot.py"
+            --qemu "${MICROS_QEMU}"
+            --clang "${CMAKE_C_COMPILER}"
+            --ld-lld "${MICROS_LD_LLD}"
+            --objcopy "${_MICROS_LLVM_OBJCOPY}"
+            --image "${CMAKE_BINARY_DIR}/board-image/micros.Image"
+            --memory "2G"
+            --smp 4
+            --dram-base "0x90000000"
+            --dram-size "0x70000000"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --timeout 120
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_reloc_boot.py"
+            --qemu "${MICROS_QEMU}"
+            --clang "${CMAKE_C_COMPILER}"
+            --ld-lld "${MICROS_LD_LLD}"
+            --objcopy "${_MICROS_LLVM_OBJCOPY}"
+            --image "${CMAKE_BINARY_DIR}/board-image/micros.Image"
+            --memory "4G"
+            --smp 4
+            --dram-base "0x100000000"
+            --dram-size "0x80000000"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FRAME_ALLOCATOR_READY managed=0x0000000000040000 free=0x0000000000040000"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --timeout 120
         DEPENDS package-board-image
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL

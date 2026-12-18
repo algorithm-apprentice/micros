@@ -1894,8 +1894,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             return MICROS_VFS_CORE_OK;
         }
         if (request->seek_offset < 0 || ((uint64_t)request->seek_offset & (MICROS_VFS_TRANSFER_MAX - 1U)) != 0
-            || request->grant_offset < MICROS_VM_DYNAMIC_BASE
-            || request->grant_offset >= MICROS_VM_DYNAMIC_LIMIT
+            || !micros_vm_dynamic_address_is_valid(request->grant_offset)
             || (request->grant_offset & (MICROS_VFS_TRANSFER_MAX - 1U)) != 0) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
             return MICROS_VFS_CORE_OK;

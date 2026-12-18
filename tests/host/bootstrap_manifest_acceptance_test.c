@@ -518,7 +518,7 @@ static bool reject_images_and_resources(struct validation_fixture *fixture)
     );
     bootstrap_manifest_test_initialize_validation_fixture(fixture);
     fixture->images[0].vm_boot_info_address =
-        MICROS_USER_VIRTUAL_BASE + 0x2000;
+        MICROS_USER_IMAGE_BASE + 0x2000;
     fixture->images[0].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
     fixture->images[0].vm_boot_info_initially_zero = true;
     EXPECT_TRUE(

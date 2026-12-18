@@ -106,7 +106,7 @@ static bool rollback_record(
         stack_page > 0;
         --stack_page
     ) {
-        uint64_t address = MICROS_USER_VIRTUAL_END
+        uint64_t address = MICROS_USER_STACK_TOP
             - (uint64_t)stack_page * MICROS_SV39_PAGE_SIZE;
 
         if (!release_page(record->process, address)) {
@@ -119,7 +119,7 @@ static bool rollback_record(
         image_page > 0;
         --image_page
     ) {
-        uint64_t address = MICROS_USER_VIRTUAL_BASE
+        uint64_t address = MICROS_USER_IMAGE_BASE
             + ((uint64_t)image_page - 1)
                 * MICROS_SV39_PAGE_SIZE;
 

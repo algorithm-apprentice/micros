@@ -132,8 +132,7 @@ enum micros_user_address_space_error micros_user_address_space_classify_managed_
         && owner.slot == 0
         && owner.generation != 0
         && owner.reserved == 0
-        && virtual_address >= MICROS_VM_DYNAMIC_BASE
-        && virtual_address < MICROS_VM_DYNAMIC_LIMIT
+        && micros_vm_dynamic_address_is_valid(virtual_address)
         && (
             (owner.kind == MICROS_FRAME_OWNER_VM_SHARED
              && (leaf->permissions & MICROS_SV39_PERMISSION_WRITE) == 0)

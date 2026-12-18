@@ -108,9 +108,9 @@ static enum micros_pm_model_error allocate_record(
         table->ext[slot].rlim_stack_max =
             (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
         table->ext[slot].rlim_as_cur =
-            (uint32_t)(MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE);
+            MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
         table->ext[slot].rlim_as_max =
-            (uint32_t)(MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE);
+            MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
         table->ext[slot].rlim_fsize_cur = MICROS_PM_RLIM_INFINITY;
         table->ext[slot].rlim_fsize_max = MICROS_PM_RLIM_INFINITY;
         table->ext[slot].rlim_data_cur = MICROS_PM_RLIM_INFINITY;

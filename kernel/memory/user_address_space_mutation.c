@@ -466,6 +466,7 @@ struct user_page_release {
     uint64_t *leaf_pte;
     uint64_t middle_physical_address;
     uint64_t leaf_physical_address;
+    uint16_t root_index;
     uint16_t middle_index;
     uint16_t leaf_index;
     bool release_leaf_table;
@@ -494,6 +495,12 @@ static enum micros_user_address_space_error inspect_page_release(
     }
     if (
         micros_sv39_vpn_index(
+            virtual_address,
+            2,
+            &release->root_index
+        ) != MICROS_SV39_OK
+        || release->root_index >= MICROS_SV39_USER_ROOT_SLOT_COUNT
+        || micros_sv39_vpn_index(
             virtual_address,
             1,
             &release->middle_index
@@ -606,8 +613,7 @@ static void commit_page_release(
     }
     if (release->release_middle_table) {
         clear_page(release->middle_physical_address);
-        release->root
-            ->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX] = 0;
+        release->root->entries[release->root_index] = 0;
     }
     *physical_address = release->leaf_entry.physical_address;
 }

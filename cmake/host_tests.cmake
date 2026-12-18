@@ -1709,6 +1709,23 @@ add_dependencies(test-unit-fast panic_control_test)
 add_dependencies(test-unit panic_control_test)
 
 add_executable(
+    kernel_memory_map_test
+    tests/host/kernel_memory_map_test.c
+    kernel/memory/kernel_memory_map.c
+    kernel/memory/sv39.c
+)
+target_include_directories(kernel_memory_map_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(kernel_memory_map_test PRIVATE c_std_17)
+target_compile_options(kernel_memory_map_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes)
+if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(kernel_memory_map_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
+    target_link_options(kernel_memory_map_test PRIVATE -fsanitize=address,undefined)
+endif()
+add_test(NAME kernel-memory-map COMMAND kernel_memory_map_test)
+add_dependencies(test-unit-fast kernel_memory_map_test)
+add_dependencies(test-unit kernel_memory_map_test)
+
+add_executable(
     panic_trace_test
     tests/host/panic_trace_test.c
     kernel/diagnostic/panic_trace_core.c

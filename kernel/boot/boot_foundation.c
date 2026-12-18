@@ -11,6 +11,7 @@
 #include "micros/bootstrap_memory.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_address_space.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/platform_info.h"
@@ -72,12 +73,16 @@ static void stop_after_reset_failure(void)
 
 void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address)
 {
-    enum micros_fdt_error error = micros_fdt_parse_platform(
-        (const void *)fdt_address,
-        MICROS_FDT_MAX_BLOB_SIZE,
-        &boot->memory_map,
-        &boot_fdt_platform
-    );
+    enum micros_fdt_error error = micros_kernel_physmap_pa_is_valid(
+        (uint64_t)fdt_address, MICROS_FDT_MAX_BLOB_SIZE
+    )
+        ? micros_fdt_parse_platform(
+            micros_phys_to_virt_const((uint64_t)fdt_address),
+            MICROS_FDT_MAX_BLOB_SIZE,
+            &boot->memory_map,
+            &boot_fdt_platform
+        )
+        : MICROS_FDT_ERROR_ARGUMENT;
 
     if (error != MICROS_FDT_OK) {
         early_sbi_write("MICROS_TEST_FAILURE fdt-");
@@ -156,11 +161,15 @@ void boot_discover_memory(struct boot_context *boot, uintptr_t fdt_address)
     enum micros_fdt_error error;
     size_t index;
 
-    error = micros_fdt_parse_memory_map(
-        (const void *)fdt_address,
-        MICROS_FDT_MAX_BLOB_SIZE,
-        &boot->memory_map
-    );
+    error = micros_kernel_physmap_pa_is_valid(
+        (uint64_t)fdt_address, MICROS_FDT_MAX_BLOB_SIZE
+    )
+        ? micros_fdt_parse_memory_map(
+            micros_phys_to_virt_const((uint64_t)fdt_address),
+            MICROS_FDT_MAX_BLOB_SIZE,
+            &boot->memory_map
+        )
+        : MICROS_FDT_ERROR_ARGUMENT;
     if (error != MICROS_FDT_OK) {
         uart_write("MICROS_TEST_FAILURE fdt-");
         uart_write(micros_fdt_error_name(error));
@@ -260,6 +269,13 @@ void boot_initialize_memory(struct boot_context *boot)
     uart_write_hex64(boot->address_space->root_physical_address);
     uart_write(" tables=");
     uart_write_hex64(boot->address_space->table_count);
+    uart_write("\n");
+    uart_write("MICROS_KERNEL_MAP vbase=");
+    uart_write_hex64(MICROS_KERNEL_VIRTUAL_BASE);
+    uart_write(" pbase=");
+    uart_write_hex64(micros_kernel_phys_base);
+    uart_write(" physmap=");
+    uart_write_hex64(MICROS_KERNEL_PHYSMAP_BASE);
     uart_write("\n");
     uart_flush();
 

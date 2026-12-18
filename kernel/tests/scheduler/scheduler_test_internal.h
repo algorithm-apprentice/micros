@@ -4,6 +4,7 @@
 #include "micros/scheduler.h"
 #include "micros/endpoint.h"
 #include "micros/ipc_core.h"
+#include "micros/kernel_memory_map.h"
 
 #define TEST_SCAUSE_INTERRUPT (UINT64_C(1) << 63)
 #define TEST_SCAUSE_CODE_MASK (TEST_SCAUSE_INTERRUPT - 1)

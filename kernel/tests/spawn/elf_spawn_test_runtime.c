@@ -9,6 +9,7 @@
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -41,7 +42,9 @@ bool elf_spawn_test_read_process(
             return false;
         }
         chunk = size - offset < contiguous ? size - offset : contiguous;
-        micros_elf_spawn_resource_copy(output + offset, (const void *)(uintptr_t)physical, chunk);
+        micros_elf_spawn_resource_copy(
+            output + offset, micros_phys_to_virt_const(physical), chunk
+        );
         offset += chunk;
     }
     return true;

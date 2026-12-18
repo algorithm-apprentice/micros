@@ -547,6 +547,20 @@ static enum micros_user_address_space_error load_validation_context(
     return bind_validation_process(runtime, context);
 }
 
+static bool kernel_root_user_half_is_empty(
+    const struct micros_user_address_space_page_table *kernel_root
+)
+{
+    size_t root_index;
+
+    for (root_index = 0; root_index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++root_index) {
+        if (kernel_root->entries[root_index] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static enum micros_user_address_space_error
 validate_shared_kernel_entries(
     const struct user_address_space_validation_context *context
@@ -558,19 +572,15 @@ validate_shared_kernel_entries(
         table_at(context->resolved->address_space_root);
     size_t root_index;
 
-    if (kernel_root->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX] != 0) {
+    if (!kernel_root_user_half_is_empty(kernel_root)) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     for (
-        root_index = 0;
+        root_index = MICROS_SV39_USER_ROOT_SLOT_COUNT;
         root_index < MICROS_SV39_TABLE_ENTRY_COUNT;
         ++root_index
     ) {
-        if (
-            root_index != MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX
-            && root->entries[root_index]
-                != kernel_root->entries[root_index]
-        ) {
+        if (root->entries[root_index] != kernel_root->entries[root_index]) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         }
     }
@@ -580,6 +590,7 @@ validate_shared_kernel_entries(
 static enum micros_user_address_space_error
 validate_leaf_table(
     struct user_address_space_validation_context *context,
+    size_t root_index,
     size_t middle_index,
     uint64_t physical_address
 )
@@ -616,13 +627,12 @@ validate_leaf_table(
             return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
         }
         virtual_address =
-            MICROS_USER_VIRTUAL_BASE
-            + (
-                (
-                    (uint64_t)middle_index
-                    * MICROS_SV39_TABLE_ENTRY_COUNT
-                ) + leaf_index
-            ) * MICROS_SV39_PAGE_SIZE;
+            ((uint64_t)root_index << 30)
+            | ((uint64_t)middle_index << 21)
+            | ((uint64_t)leaf_index << 12);
+        if (!micros_user_address_space_user_page_is_valid(virtual_address)) {
+            return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
+        }
         error = micros_user_address_space_classify_tty_device_leaf(
             context->device_authority_active,
             &context->device_authority,
@@ -673,6 +683,7 @@ validate_leaf_table(
 static enum micros_user_address_space_error
 validate_middle_table(
     struct user_address_space_validation_context *context,
+    size_t root_index,
     uint64_t physical_address
 )
 {
@@ -713,6 +724,7 @@ validate_middle_table(
         }
         error = validate_leaf_table(
             context,
+            root_index,
             middle_index,
             middle_entry.physical_address
         );
@@ -729,36 +741,38 @@ static enum micros_user_address_space_error validate_user_tree(
 {
     const struct micros_user_address_space_page_table *root =
         table_at(context->resolved->address_space_root);
-    struct micros_sv39_decoded_pte root_entry;
-    enum micros_user_address_space_error error;
+    size_t root_index;
 
-    error = decode_pte(
-        root->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX],
-        &root_entry
-    );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-        return error;
+    for (root_index = 0; root_index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++root_index) {
+        struct micros_sv39_decoded_pte root_entry;
+        enum micros_user_address_space_error error;
+
+        error = decode_pte(root->entries[root_index], &root_entry);
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
+        if (root_entry.kind == MICROS_SV39_PTE_ABSENT) {
+            continue;
+        }
+        if (root_entry.kind != MICROS_SV39_PTE_TABLE) {
+            return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
+        }
+        error = mark_owned_frame(
+            context->ledger,
+            context->lease,
+            root_entry.physical_address,
+            MICROS_USER_ADDRESS_SPACE_FRAME_PRIVATE_TABLE,
+            context->process
+        );
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
+        error = validate_middle_table(context, root_index, root_entry.physical_address);
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
     }
-    if (root_entry.kind == MICROS_SV39_PTE_ABSENT) {
-        return MICROS_USER_ADDRESS_SPACE_OK;
-    }
-    if (root_entry.kind != MICROS_SV39_PTE_TABLE) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
-    }
-    error = mark_owned_frame(
-        context->ledger,
-        context->lease,
-        root_entry.physical_address,
-        MICROS_USER_ADDRESS_SPACE_FRAME_PRIVATE_TABLE,
-        context->process
-    );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-        return error;
-    }
-    return validate_middle_table(
-        context,
-        root_entry.physical_address
-    );
+    return MICROS_USER_ADDRESS_SPACE_OK;
 }
 
 static enum micros_user_address_space_error
@@ -1010,8 +1024,7 @@ enum micros_user_address_space_error micros_user_address_space_validate_vm_kerne
             runtime->ledger, runtime->kernel_report->root_physical_address, &reference)
             != MICROS_FRAME_OWNERSHIP_OK
         || !kernel_root_owner_is_valid(reference.owner)
-        || table_at(runtime->kernel_report->root_physical_address)
-            ->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX] != 0) {
+        || !kernel_root_user_half_is_empty(table_at(runtime->kernel_report->root_physical_address))) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     return MICROS_USER_ADDRESS_SPACE_OK;
@@ -1025,19 +1038,12 @@ static enum micros_user_address_space_error validate_selected_shared_entries(
     const struct micros_user_address_space_page_table *root = table_at(runtime->process_root);
     size_t root_index;
 
-    if (kernel_root->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX] != 0) {
+    if (!kernel_root_user_half_is_empty(kernel_root)) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    for (root_index = 0; root_index < MICROS_SV39_TABLE_ENTRY_COUNT; ++root_index) {
-        uint64_t root_pte;
-        uint64_t kernel_pte;
-
-        if (root_index == MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX) {
-            continue;
-        }
-        root_pte = root->entries[root_index];
-        kernel_pte = kernel_root->entries[root_index];
-        if (root_pte != kernel_pte) {
+    for (root_index = MICROS_SV39_USER_ROOT_SLOT_COUNT;
+         root_index < MICROS_SV39_TABLE_ENTRY_COUNT; ++root_index) {
+        if (root->entries[root_index] != kernel_root->entries[root_index]) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         }
     }
@@ -1049,23 +1055,33 @@ static enum micros_user_address_space_error validate_selected_private_descriptor
     struct micros_process_handle process)
 {
     const struct micros_user_address_space_page_table *root = table_at(runtime->process_root);
-    struct micros_sv39_decoded_pte entry;
-    enum micros_user_address_space_error error;
+    size_t root_index;
 
-    error = decode_pte(root->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX], &entry);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-        return error;
+    for (root_index = 0; root_index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++root_index) {
+        struct micros_sv39_decoded_pte entry;
+        enum micros_user_address_space_error error;
+
+        error = decode_pte(root->entries[root_index], &entry);
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
+        if (entry.kind == MICROS_SV39_PTE_ABSENT) {
+            continue;
+        }
+        if (entry.kind != MICROS_SV39_PTE_TABLE) {
+            return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
+        }
+        if (entry.physical_address == runtime->process_root) {
+            return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
+        }
+        error = micros_user_address_space_check_selected_table(
+            runtime->ledger, process, entry.physical_address
+        );
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
     }
-    if (entry.kind == MICROS_SV39_PTE_ABSENT) {
-        return MICROS_USER_ADDRESS_SPACE_OK;
-    }
-    if (entry.kind != MICROS_SV39_PTE_TABLE) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
-    }
-    if (entry.physical_address == runtime->process_root) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
-    }
-    return micros_user_address_space_check_selected_table(runtime->ledger, process, entry.physical_address);
+    return MICROS_USER_ADDRESS_SPACE_OK;
 }
 
 static enum micros_user_address_space_error validate_selected_controller_slots(
@@ -1618,11 +1634,14 @@ static enum micros_user_address_space_error bootstrap_collect_root(
         return error;
     }
     root = table_at(candidate.root_physical_address);
-    error = decode_pte(root->entries[MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX], &entry);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-        return error;
-    }
-    if (entry.kind != MICROS_SV39_PTE_ABSENT) {
+    for (size_t root_index = 0; root_index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++root_index) {
+        error = decode_pte(root->entries[root_index], &entry);
+        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+            return error;
+        }
+        if (entry.kind == MICROS_SV39_PTE_ABSENT) {
+            continue;
+        }
         if (entry.kind != MICROS_SV39_PTE_TABLE) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
         }

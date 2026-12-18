@@ -13,9 +13,19 @@ void micros_user_address_space_test_copy_bytes(
 {
     unsigned char *destination_bytes = destination;
     const unsigned char *source_bytes = source;
-    size_t index;
+    size_t index = 0;
 
-    for (index = 0; index < size; ++index) {
+    if (((uintptr_t)destination & 7U) == 0U && ((uintptr_t)source & 7U) == 0U) {
+        uint64_t *dst_words = destination;
+        const uint64_t *src_words = source;
+        size_t word_count = size / sizeof(uint64_t);
+
+        for (size_t w = 0; w < word_count; ++w) {
+            dst_words[w] = src_words[w];
+        }
+        index = word_count * sizeof(uint64_t);
+    }
+    for (; index < size; ++index) {
         destination_bytes[index] = source_bytes[index];
     }
 }
@@ -28,9 +38,21 @@ bool micros_user_address_space_test_bytes_equal(
 {
     const unsigned char *left_bytes = left;
     const unsigned char *right_bytes = right;
-    size_t index;
+    size_t index = 0;
 
-    for (index = 0; index < size; ++index) {
+    if (((uintptr_t)left & 7U) == 0U && ((uintptr_t)right & 7U) == 0U) {
+        const uint64_t *l_words = left;
+        const uint64_t *r_words = right;
+        size_t word_count = size / sizeof(uint64_t);
+
+        for (size_t w = 0; w < word_count; ++w) {
+            if (l_words[w] != r_words[w]) {
+                return false;
+            }
+        }
+        index = word_count * sizeof(uint64_t);
+    }
+    for (; index < size; ++index) {
         if (left_bytes[index] != right_bytes[index]) {
             return false;
         }
@@ -89,8 +111,9 @@ void micros_user_address_space_test_reset_fault(
 struct micros_user_address_space_test_page_table *
 micros_user_address_space_test_table_at(uint64_t physical_address)
 {
-    return (struct micros_user_address_space_test_page_table
-                *)(uintptr_t)physical_address;
+    return (struct micros_user_address_space_test_page_table *)micros_phys_to_virt(
+        physical_address
+    );
 }
 
 static bool physical_address_for_frame_index(
@@ -332,7 +355,7 @@ bool micros_user_address_space_test_snapshot_runtime(
             = physical_address;
         micros_user_address_space_test_copy_bytes(
             context->user_frame_snapshots[context->user_snapshot_count],
-            (const void *)(uintptr_t)physical_address,
+            micros_phys_to_virt_const(physical_address),
             MICROS_SV39_PAGE_SIZE
         );
         ++context->user_snapshot_count;
@@ -408,8 +431,9 @@ bool micros_user_address_space_test_snapshot_matches(
     }
     for (index = 0; index < context->user_snapshot_count; ++index) {
         if (!micros_user_address_space_test_bytes_equal(
-                (const void *)(uintptr_t)
-                    context->user_snapshot_addresses[index],
+                micros_phys_to_virt_const(
+                    context->user_snapshot_addresses[index]
+                ),
                 context->user_frame_snapshots[index],
                 MICROS_SV39_PAGE_SIZE
             )) {
@@ -424,7 +448,7 @@ bool micros_user_address_space_test_page_is_zero(
 )
 {
     const uint64_t *words
-        = (const uint64_t *)(uintptr_t)physical_address;
+        = (const uint64_t *)micros_phys_to_virt_const(physical_address);
     size_t index;
 
     for (index = 0; index < MICROS_SV39_PAGE_SIZE / sizeof(uint64_t);
@@ -441,7 +465,7 @@ void micros_user_address_space_test_fill_page(
     uint64_t value
 )
 {
-    uint64_t *words = (uint64_t *)(uintptr_t)physical_address;
+    uint64_t *words = (uint64_t *)micros_phys_to_virt(physical_address);
     size_t index;
 
     for (index = 0; index < MICROS_SV39_PAGE_SIZE / sizeof(uint64_t);

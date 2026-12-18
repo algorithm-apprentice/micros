@@ -304,11 +304,11 @@ static void prepare_ipc_message(
 
         ((unsigned char *)message)[index] = value;
         if (index < 32) {
-            ((unsigned char *)(uintptr_t)
-                 first_frame)[MICROS_SV39_PAGE_SIZE - 32 + index]
+            ((unsigned char *)micros_phys_to_virt(
+                 first_frame))[MICROS_SV39_PAGE_SIZE - 32 + index]
                 = value;
         } else {
-            ((unsigned char *)(uintptr_t)second_frame)[index - 32]
+            ((unsigned char *)micros_phys_to_virt(second_frame))[index - 32]
                 = value;
         }
     }
@@ -366,13 +366,13 @@ static bool ipc_cross_page_transfer_works(
             expected
         ) == MICROS_IPC_BUFFER_OK
         && micros_user_address_space_test_bytes_equal(
-            (const void *)(uintptr_t)(context->process_two_frame
+            micros_phys_to_virt_const(context->process_two_frame
                                       + MICROS_SV39_PAGE_SIZE - 32),
             expected,
             32
         )
         && micros_user_address_space_test_bytes_equal(
-            (const void *)(uintptr_t)second_frame,
+            micros_phys_to_virt_const(second_frame),
             (const unsigned char *)expected + 32,
             32
         )

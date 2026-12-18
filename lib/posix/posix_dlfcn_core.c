@@ -259,14 +259,34 @@ uint32_t micros_dl_gnu_hash(const char *name)
     return h;
 }
 
-bool micros_dl_parse_elf(
-    const uint8_t *file_bytes,
+struct dl_mem_reader {
+    const uint8_t *bytes;
+    size_t size;
+};
+
+static bool dl_mem_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t length)
+{
+    const struct dl_mem_reader *r = (const struct dl_mem_reader *)ctx;
+
+    if (r == NULL || r->bytes == NULL || offset > r->size || length > r->size - offset) {
+        return false;
+    }
+    if (length > 0U) {
+        memcpy(dst, r->bytes + offset, length);
+    }
+    return true;
+}
+
+bool micros_dl_parse_elf_stream(
     size_t file_size,
+    micros_dl_read_at_fn read_at,
+    void *read_ctx,
     struct micros_dl_image_plan *plan,
     char *err,
     size_t err_cap
 )
 {
+    uint8_t ehdr[ELF_EHDR_SIZE];
     uint16_t e_type;
     uint16_t e_machine;
     uint32_t e_version;
@@ -278,31 +298,35 @@ bool micros_dl_parse_elf(
     uint64_t min_va = UINT64_MAX;
     uint64_t max_va = 0;
 
-    if (file_bytes == NULL || plan == NULL || file_size < ELF_EHDR_SIZE) {
+    if (read_at == NULL || plan == NULL || file_size < ELF_EHDR_SIZE) {
         set_err(err, err_cap, "ELF file truncated");
         return false;
     }
     memset(plan, 0, sizeof(*plan));
+    if (!read_at(read_ctx, 0U, ehdr, ELF_EHDR_SIZE)) {
+        set_err(err, err_cap, "I/O error reading ELF header");
+        return false;
+    }
     if (
-        file_bytes[0] != 0x7fU
-        || file_bytes[1] != (uint8_t)'E'
-        || file_bytes[2] != (uint8_t)'L'
-        || file_bytes[3] != (uint8_t)'F'
-        || file_bytes[4] != ELF_CLASS_64
-        || file_bytes[5] != ELF_DATA_2LSB
-        || file_bytes[6] != ELF_VERSION_CURRENT
+        ehdr[0] != 0x7fU
+        || ehdr[1] != (uint8_t)'E'
+        || ehdr[2] != (uint8_t)'L'
+        || ehdr[3] != (uint8_t)'F'
+        || ehdr[4] != ELF_CLASS_64
+        || ehdr[5] != ELF_DATA_2LSB
+        || ehdr[6] != ELF_VERSION_CURRENT
     ) {
         set_err(err, err_cap, "not a little-endian ELF64 object");
         return false;
     }
-    e_type = read_u16_le(file_bytes + 16);
-    e_machine = read_u16_le(file_bytes + 18);
-    e_version = read_u32_le(file_bytes + 20);
-    e_phoff = read_u64_le(file_bytes + 32);
-    e_flags = read_u32_le(file_bytes + 48);
-    plan->entry_vaddr = read_u64_le(file_bytes + 24);
-    e_phentsize = read_u16_le(file_bytes + 54);
-    e_phnum = read_u16_le(file_bytes + 56);
+    e_type = read_u16_le(ehdr + 16);
+    e_machine = read_u16_le(ehdr + 18);
+    e_version = read_u32_le(ehdr + 20);
+    e_phoff = read_u64_le(ehdr + 32);
+    e_flags = read_u32_le(ehdr + 48);
+    plan->entry_vaddr = read_u64_le(ehdr + 24);
+    e_phentsize = read_u16_le(ehdr + 54);
+    e_phnum = read_u16_le(ehdr + 56);
 
     if (e_type != ELF_TYPE_DYN || e_machine != ELF_MACHINE_RISCV || e_version != ELF_VERSION_CURRENT) {
         set_err(err, err_cap, "unsupported ELF type or architecture");
@@ -323,7 +347,13 @@ bool micros_dl_parse_elf(
     }
 
     for (uint16_t i = 0; i < e_phnum; ++i) {
-        const uint8_t *ph = file_bytes + e_phoff + (uint64_t)i * (uint64_t)e_phentsize;
+        uint8_t ph[ELF_PHDR_SIZE];
+        uint64_t ph_off = e_phoff + (uint64_t)i * (uint64_t)e_phentsize;
+
+        if (!read_at(read_ctx, ph_off, ph, ELF_PHDR_SIZE)) {
+            set_err(err, err_cap, "I/O error reading ELF program header");
+            return false;
+        }
         uint32_t p_type = read_u32_le(ph + 0);
         uint32_t p_flags = read_u32_le(ph + 4);
         uint64_t p_offset = read_u64_le(ph + 8);
@@ -417,23 +447,31 @@ bool micros_dl_parse_elf(
             plan->dynamic_vaddr = p_vaddr;
             plan->dynamic_size = p_memsz;
         } else if (p_type == PT_INTERP) {
+            uint8_t interp_buf[sizeof(plan->interp_path)];
+
             if (plan->has_interp) {
                 set_err(err, err_cap, "duplicate PT_INTERP segment");
                 return false;
             }
             if (p_filesz < 2U || p_filesz > sizeof(plan->interp_path)
-                || p_offset > file_size || p_filesz > file_size - p_offset
-                || file_bytes[p_offset] != '/'
-                || file_bytes[p_offset + p_filesz - 1U] != '\0') {
+                || p_offset > file_size || p_filesz > file_size - p_offset) {
+                set_err(err, err_cap, "invalid PT_INTERP segment");
+                return false;
+            }
+            if (!read_at(read_ctx, p_offset, interp_buf, (size_t)p_filesz)) {
+                set_err(err, err_cap, "I/O error reading PT_INTERP segment");
+                return false;
+            }
+            if (interp_buf[0] != '/' || interp_buf[p_filesz - 1U] != '\0') {
                 set_err(err, err_cap, "invalid PT_INTERP segment");
                 return false;
             }
             for (size_t k = 0; k + 1U < (size_t)p_filesz; ++k) {
-                if (file_bytes[p_offset + k] == '\0') {
+                if (interp_buf[k] == '\0') {
                     set_err(err, err_cap, "embedded NUL in PT_INTERP");
                     return false;
                 }
-                plan->interp_path[k] = (char)file_bytes[p_offset + k];
+                plan->interp_path[k] = (char)interp_buf[k];
             }
             plan->interp_path[p_filesz - 1U] = '\0';
             plan->has_interp = true;
@@ -480,21 +518,42 @@ bool micros_dl_parse_elf(
     return true;
 }
 
-bool micros_dl_load_segments(
+bool micros_dl_parse_elf(
     const uint8_t *file_bytes,
     size_t file_size,
-    const struct micros_dl_image_plan *plan,
-    uint8_t *mapped,
-    size_t mapped_size,
+    struct micros_dl_image_plan *plan,
     char *err,
     size_t err_cap
 )
 {
-    if (file_bytes == NULL || plan == NULL || mapped == NULL || mapped_size < plan->map_size) {
+    struct dl_mem_reader reader = {file_bytes, file_size};
+
+    if (file_bytes == NULL) {
+        set_err(err, err_cap, "ELF file truncated");
+        return false;
+    }
+    return micros_dl_parse_elf_stream(file_size, dl_mem_read_at, &reader, plan, err, err_cap);
+}
+
+bool micros_dl_load_segments_stream(
+    size_t file_size,
+    micros_dl_read_at_fn read_at,
+    void *read_ctx,
+    const struct micros_dl_image_plan *plan,
+    uint8_t *mapped,
+    size_t mapped_size,
+    bool mapped_is_zeroed,
+    char *err,
+    size_t err_cap
+)
+{
+    if (read_at == NULL || plan == NULL || mapped == NULL || mapped_size < plan->map_size) {
         set_err(err, err_cap, "invalid segment mapping buffer");
         return false;
     }
-    memset(mapped, 0, (size_t)plan->map_size);
+    if (!mapped_is_zeroed) {
+        memset(mapped, 0, (size_t)plan->map_size);
+    }
     for (size_t i = 0; i < plan->load_count; ++i) {
         const struct micros_dl_segment *seg = &plan->loads[i];
         uint64_t dst_off = 0;
@@ -507,11 +566,34 @@ bool micros_dl_load_segments(
             set_err(err, err_cap, "PT_LOAD segment source out of range");
             return false;
         }
-        if (seg->file_size > 0) {
-            memcpy(mapped + dst_off, file_bytes + seg->file_offset, (size_t)seg->file_size);
+        if (seg->file_size > 0
+            && !read_at(read_ctx, seg->file_offset, mapped + dst_off, (size_t)seg->file_size)) {
+            set_err(err, err_cap, "I/O error streaming PT_LOAD segment");
+            return false;
         }
     }
     return true;
+}
+
+bool micros_dl_load_segments(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    const struct micros_dl_image_plan *plan,
+    uint8_t *mapped,
+    size_t mapped_size,
+    char *err,
+    size_t err_cap
+)
+{
+    struct dl_mem_reader reader = {file_bytes, file_size};
+
+    if (file_bytes == NULL) {
+        set_err(err, err_cap, "invalid segment mapping buffer");
+        return false;
+    }
+    return micros_dl_load_segments_stream(
+        file_size, dl_mem_read_at, &reader, plan, mapped, mapped_size, false, err, err_cap
+    );
 }
 
 static bool derive_gnu_hash_sym_count(

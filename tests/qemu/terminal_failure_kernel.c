@@ -5,6 +5,8 @@
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
 #include "kernel/boot/boot_internal.h"
+#include "micros/frame_ownership_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/panic.h"
 
 volatile uint32_t micros_terminal_test_scenario;
@@ -15,7 +17,6 @@ static bool faults_armed;
 static bool recursion_injected;
 static uint64_t forced_reads;
 static struct boot_context invalid_boot;
-static const uint8_t invalid_fdt[40] = {0};
 
 #define OBSERVATION_OFFSET(field, offset) \
     _Static_assert(offsetof(struct micros_terminal_observation, field) == (offset), "observation " #field)
@@ -197,7 +198,9 @@ void micros_terminal_test_reset(uint32_t type, uint32_t reason)
 
 static void arm_scenario(uint32_t scenario)
 {
-    volatile uint8_t *const uart = (volatile uint8_t *)(uintptr_t)MICROS_RISCV_UART0_BASE;
+    volatile uint8_t *const uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
+        micros_platform_uart_physical_base()
+    );
 
     if (scenario == 3 || scenario == 6) {
         uart[3] = 3;
@@ -223,11 +226,27 @@ static void arm_scenario(uint32_t scenario)
 _Noreturn void micros_terminal_test_run(uintptr_t hart_id)
 {
     uint32_t scenario = micros_terminal_test_scenario;
+    uint64_t invalid_fdt_pa = 0;
 
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
     if (scenario < 1 || scenario > 12) {
         micros_terminal_test_error();
+    }
+    if (scenario == 12) {
+        struct micros_frame_owner owner = {
+            .kind = MICROS_FRAME_OWNER_KERNEL_RETAINED,
+        };
+        uint8_t *dst;
+
+        if (micros_frame_ownership_runtime_allocate(owner, &invalid_fdt_pa)
+            != MICROS_FRAME_OWNERSHIP_OK) {
+            micros_terminal_test_error();
+        }
+        dst = (uint8_t *)micros_phys_to_virt(invalid_fdt_pa);
+        for (size_t i = 0; i < 40; ++i) {
+            dst[i] = 0;
+        }
     }
     uart_flush();
     arm_scenario(scenario);
@@ -240,7 +259,7 @@ _Noreturn void micros_terminal_test_run(uintptr_t hart_id)
         uart_console_begin_quiesce_prevalidated();
     } else if (scenario == 12) {
         invalid_boot.hart_id = hart_id;
-        boot_discover_memory(&invalid_boot, (uintptr_t)invalid_fdt);
+        boot_discover_memory(&invalid_boot, (uintptr_t)invalid_fdt_pa);
     } else {
         if (scenario == 4) {
             micros_panic_seize();

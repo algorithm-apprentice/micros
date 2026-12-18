@@ -1502,7 +1502,14 @@ static bool test_trace_and_rusage_lifecycle(
             child_endpoint, true, &patched, &regs_plan
         ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
     );
-    patched.sepc = UINT64_C(0x80200000);
+    patched.sepc = UINT64_C(0xffffffff80000000);
+    EXPECT_TRUE(
+        micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, &patched, &regs_plan
+        ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
+    );
+    patched.sepc = MICROS_USER_VIRTUAL_END;
     EXPECT_TRUE(
         micros_pm_control_trace_regs_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,

@@ -243,7 +243,7 @@ static bool prepare_threads(
             policy->preemptible;
         runtime->prepared_bindings[index].scheduler_quantum_counter_ticks =
             policy->quantum_counter_ticks;
-        context.sp = MICROS_USER_VIRTUAL_END;
+        context.sp = MICROS_USER_STACK_TOP;
         context.sepc = runtime->preparation_records[index].image->entry;
         if (
             micros_user_execution_prepare(

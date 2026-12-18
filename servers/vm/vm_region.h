@@ -11,12 +11,13 @@
 #include "servers/vm/vm_aslr.h"
 
 enum {
-    MICROS_VM_REGION_CAPACITY = 256,
-    MICROS_VM_PHYS_BLOCK_CAPACITY = 2048,
-    MICROS_VM_RESIDENT_PAGE_CAPACITY = 3072,
-    MICROS_VM_DYNAMIC_TABLE_CAPACITY = 256,
-    MICROS_VM_SHARED_OBJECT_CAPACITY = 32,
-    MICROS_VM_OBJECT_PAGE_CAPACITY = 512,
+    MICROS_VM_REGION_CAPACITY = 1024,
+    MICROS_VM_PHYS_BLOCK_CAPACITY = 32768,
+    MICROS_VM_RESIDENT_PAGE_CAPACITY = 49152,
+    MICROS_VM_RESIDENT_PAGE_BITMAP_WORDS = MICROS_VM_RESIDENT_PAGE_CAPACITY / 64,
+    MICROS_VM_DYNAMIC_TABLE_CAPACITY = 2048,
+    MICROS_VM_SHARED_OBJECT_CAPACITY = 64,
+    MICROS_VM_OBJECT_PAGE_CAPACITY = 4096,
     MICROS_VM_NODE_NONE = UINT16_MAX,
     MICROS_VM_SWAP_SLOT_NONE = UINT16_MAX,
 };
@@ -92,7 +93,7 @@ _Static_assert(
 
 struct micros_vm_dynamic_table_node {
     uint64_t physical_address;
-    uint16_t middle_index;
+    uint32_t table_key;
     uint16_t leaf_count;
     uint16_t left;
     uint16_t right;
@@ -164,12 +165,17 @@ struct micros_vm_region_store {
     uint64_t stat_mlocked_pages;
     uint64_t stat_oom_kills;
     bool swap_active;
+    bool swap_staging_active;
     uint16_t swap_alloc_cursor;
     uint16_t clock_cursor;
     uint32_t swap_total_slots;
     uint32_t swap_used_slots;
+    uint32_t swap_staging_total;
+    uint32_t swap_staging_loaded;
     uint32_t reclaim_limit;
+    uint64_t page_in_use_bitmap[MICROS_VM_RESIDENT_PAGE_BITMAP_WORDS];
     uint32_t swap_disk_blocks[MICROS_VM_SWAP_MAX_SLOTS];
+    uint32_t swap_dedup_scratch[MICROS_VM_SWAP_MAX_SLOTS];
     uint16_t swap_refcount[MICROS_VM_SWAP_MAX_SLOTS];
     uint32_t cgroup_pages_used[MICROS_CGROUP_CAPACITY];
     uint32_t cgroup_pages_max[MICROS_CGROUP_CAPACITY];
@@ -416,7 +422,7 @@ bool micros_vm_swap_alloc_slot(
 uint16_t micros_vm_table_find(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
-    uint16_t middle_index
+    uint32_t table_key
 );
 
 uint16_t micros_vm_table_first(
@@ -432,7 +438,7 @@ uint16_t micros_vm_table_next(
 bool micros_vm_table_insert(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t physical_address,
     uint16_t *node_out
 );

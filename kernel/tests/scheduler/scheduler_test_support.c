@@ -56,9 +56,10 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
         || scheduler_runtime_validate_selected_thread(
             runtime,
             objects,
+            hart,
             plan.selected
         ) != MICROS_SCHEDULER_OK
-        || scheduler_runtime_load_selected_context(runtime, plan.selected)
+        || scheduler_runtime_load_selected_context(runtime, hart, plan.selected)
             != MICROS_SCHEDULER_OK
         || scheduler_runtime_preflight_kernel_interval(hart, &accounting)
             != MICROS_SCHEDULER_OK
@@ -74,7 +75,9 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
         NULL
     );
     (void)saved_status;
-    micros_riscv_enter_user(&runtime->selected_context);
+    micros_riscv_enter_user(
+        &runtime->selected_context[scheduler_runtime_hart_slot(hart)]
+    );
 }
 #endif
 

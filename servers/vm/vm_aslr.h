@@ -13,12 +13,15 @@ enum micros_vm_aslr_mode {
 
 enum {
     /*
-     * Keep Sv39 L0 windows [1..3] (0x40200000..0x407fffff) free for explicit
-     * low hints/tests, and leave >= 30 windows (60 MiB) below 0x7fe00000.
-     * 477 L0 windows * 384 pages/window = 183,168 positions (~17.5 bits).
+     * Randomize across Sv39 user root slots [2..254] (0x80000000..0x3fbfffffff):
+     * - keeps VPN2=0..1 free for low hints and fixed static image/stack windows;
+     * - leaves VPN2=255 (1 GiB - 2 MiB) headroom below MICROS_VM_DYNAMIC_LIMIT;
+     * - 253 root slots * 512 L0 windows * 384 pages = 49,741,824 positions (~25.6 bits).
      */
-    MICROS_VM_ASLR_L0_SLOT_MIN = 4,
-    MICROS_VM_ASLR_L0_SLOT_MAX = 480,
+    MICROS_VM_ASLR_ROOT_SLOT_MIN = 2,
+    MICROS_VM_ASLR_ROOT_SLOT_MAX = 254,
+    MICROS_VM_ASLR_L0_SLOT_MIN = 0,
+    MICROS_VM_ASLR_L0_SLOT_MAX = 511,
     MICROS_VM_ASLR_PAGE_OFFSET_LIMIT = 384,
     MICROS_VM_ASLR_JITTER_PAGES_MIN = 1,
     MICROS_VM_ASLR_JITTER_PAGES_MAX = 15,

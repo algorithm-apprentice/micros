@@ -29,13 +29,13 @@ struct micros_vm_dynamic_backend {
     enum micros_syscall_abi_result (*install_table)(
         void *context,
         micros_endpoint_t endpoint,
-        uint16_t middle_index,
+        uint32_t table_key,
         uint64_t physical_address
     );
     enum micros_syscall_abi_result (*remove_table)(
         void *context,
         micros_endpoint_t endpoint,
-        uint16_t middle_index,
+        uint32_t table_key,
         uint64_t physical_address
     );
     enum micros_syscall_abi_result (*map_page)(
@@ -85,14 +85,14 @@ struct micros_vm_dynamic_backend {
         uint64_t exit_token,
         uint64_t load_token,
         uint64_t mapping_generation,
-        uint16_t middle_index,
+        uint32_t table_key,
         uint64_t physical_address
     );
     enum micros_syscall_abi_result (*fork_install_table)(
         void *context,
         uint64_t child_load_token,
         uint64_t child_mapping_generation,
-        uint16_t middle_index,
+        uint32_t table_key,
         uint64_t physical_address
     );
     enum micros_syscall_abi_result (*fork_share_page)(

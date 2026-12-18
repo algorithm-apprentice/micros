@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 
 _Static_assert(sizeof(struct micros_user_address_space_page_table) == MICROS_SV39_PAGE_SIZE,
@@ -10,11 +11,11 @@ _Static_assert(sizeof(struct micros_user_address_space_page_table) == MICROS_SV3
 
 struct micros_user_address_space_page_table *
 micros_user_address_space_table_at(uint64_t physical_address) {
-    return (struct micros_user_address_space_page_table *)(uintptr_t)physical_address;
+    return (struct micros_user_address_space_page_table *)micros_phys_to_virt(physical_address);
 }
 
 void micros_user_address_space_clear_page(uint64_t physical_address) {
-    uint64_t *words = (uint64_t *)(uintptr_t)physical_address;
+    uint64_t *words = (uint64_t *)micros_phys_to_virt(physical_address);
     size_t index;
 
     for (index = 0; index < MICROS_SV39_PAGE_SIZE / sizeof(uint64_t); ++index) {
@@ -116,7 +117,7 @@ enum micros_user_address_space_error micros_user_address_space_read_page_indices
     uint64_t virtual_address, struct micros_user_address_space_page_indices *indices) {
     if (indices == NULL ||
         micros_sv39_vpn_index(virtual_address, 2, &indices->root) != MICROS_SV39_OK ||
-        indices->root != MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX ||
+        indices->root >= MICROS_SV39_USER_ROOT_SLOT_COUNT ||
         micros_sv39_vpn_index(virtual_address, 1, &indices->middle) != MICROS_SV39_OK ||
         micros_sv39_vpn_index(virtual_address, 0, &indices->leaf) != MICROS_SV39_OK) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;

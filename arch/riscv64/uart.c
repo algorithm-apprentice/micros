@@ -1,5 +1,6 @@
 #include "arch/riscv64/platform.h"
 #include "kernel/diagnostic/panic_control.h"
+#include "micros/kernel_memory_map.h"
 #include "tests/qemu/panic_trace_kernel.h"
 #include "arch/riscv64/interrupt.h"
 #include "tests/qemu/terminal_failure_kernel.h"
@@ -59,7 +60,7 @@ static struct micros_uart_console_state uart_console_state = {
 
 static uintptr_t uart_mmio_base(void)
 {
-    return (uintptr_t)(active_uart.page_base + (uint64_t)active_uart.page_offset);
+    return micros_mmio_phys_to_virt(active_uart.page_base + (uint64_t)active_uart.page_offset);
 }
 
 static uint32_t uart_ns_read(uint32_t reg)

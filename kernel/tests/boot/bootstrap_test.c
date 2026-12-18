@@ -10,6 +10,7 @@
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/tests/boot/bootstrap_test_fixture.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler_core.h"
@@ -186,7 +187,7 @@ static bool copy_user_bytes(
             : contiguous;
         for (index = 0; index < chunk; ++index) {
             bytes[copied + index] =
-                ((const uint8_t *)(uintptr_t)physical)[index];
+                ((const uint8_t *)micros_phys_to_virt_const(physical))[index];
         }
         copied += chunk;
     }

@@ -306,8 +306,9 @@ micros_scheduler_test_handle_user_trap(
         return MICROS_SCHEDULER_TEST_MISMATCH;
     }
     cause_code = frame->scause & TEST_SCAUSE_CODE_MASK;
-    counter = *(const volatile uint64_t *)(uintptr_t)
-        fixture->counter_physical[thread_index];
+    counter = *(const volatile uint64_t *)micros_phys_to_virt_const(
+        fixture->counter_physical[thread_index]
+    );
     if (counter < fixture->previous_counter[thread_index]) {
         return MICROS_SCHEDULER_TEST_MISMATCH;
     }

@@ -374,13 +374,102 @@ static bool test_cow_shared_blocks_and_replace(void)
     return true;
 }
 
+static bool test_full_256gib_va_holes_and_table_keys(void)
+{
+    uint16_t node = MICROS_VM_NODE_NONE;
+    uint16_t t_l1 = MICROS_VM_NODE_NONE;
+    uint16_t t_l0 = MICROS_VM_NODE_NONE;
+    uint64_t gap = 0;
+
+    micros_vm_region_store_init(&store);
+
+    /* Reject static image and stack holes (exact and boundary-crossing). */
+    EXPECT_TRUE(!micros_vm_region_insert(
+        &store, 6, UINT64_C(0x40000000), 1, MICROS_VM_PROT_READ, MICROS_VM_MAP_PRIVATE, NULL
+    ));
+    EXPECT_TRUE(!micros_vm_region_insert(
+        &store, 6, UINT64_C(0x3ffff000), 2, MICROS_VM_PROT_READ, MICROS_VM_MAP_PRIVATE, NULL
+    ));
+    EXPECT_TRUE(!micros_vm_region_insert(
+        &store, 6, UINT64_C(0x7fe00000), 1, MICROS_VM_PROT_READ, MICROS_VM_MAP_PRIVATE, NULL
+    ));
+    EXPECT_TRUE(!micros_vm_region_insert(
+        &store, 6, UINT64_C(0x7fdff000), 2, MICROS_VM_PROT_READ, MICROS_VM_MAP_PRIVATE, NULL
+    ));
+    EXPECT_TRUE(!micros_vm_region_insert(
+        &store, 6, UINT64_C(0x001ff000), 2, MICROS_VM_PROT_READ, MICROS_VM_MAP_PRIVATE, NULL
+    ));
+    EXPECT_TRUE(!micros_vm_region_insert(
+        &store, 6, MICROS_VM_DYNAMIC_LIMIT, 1, MICROS_VM_PROT_READ, MICROS_VM_MAP_PRIVATE, NULL
+    ));
+
+    /* Accept Window A (0x200000), Window C (64 GiB, 128 GiB, top valid page). */
+    EXPECT_TRUE(micros_vm_region_insert(
+        &store, 6, MICROS_VM_DYNAMIC_MIN, 1, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &node
+    ));
+    EXPECT_TRUE(micros_vm_region_insert(
+        &store, 6, UINT64_C(0x1000000000), 16, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &node
+    ));
+    EXPECT_TRUE(micros_vm_region_insert(
+        &store, 6, UINT64_C(0x2000000000), 16, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &node
+    ));
+    EXPECT_TRUE(micros_vm_region_insert(
+        &store, 6, MICROS_VM_DYNAMIC_LIMIT - MICROS_VM_DYNAMIC_PAGE_SIZE, 1,
+        MICROS_VM_PROT_READ, MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &node
+    ));
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+
+    /* Gap search at end of Window B skips static stack hole into Window C (0x80000000). */
+    EXPECT_TRUE(micros_vm_region_find_gap(&store, 6, UINT64_C(0x7fdff000), 4, &gap));
+    EXPECT_TRUE(gap == MICROS_VM_STATIC_STACK_HOLE_END);
+
+    /* Gap search inside static image hole snaps to 0x40200000. */
+    EXPECT_TRUE(micros_vm_region_find_gap(&store, 6, UINT64_C(0x40010000), 2, &gap));
+    EXPECT_TRUE(gap == MICROS_VM_DYNAMIC_BASE);
+
+    /* Unified L1/L0 table_key validation. */
+    EXPECT_TRUE(!micros_vm_table_key_is_valid(0U));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(1U));
+    EXPECT_TRUE(!micros_vm_table_key_is_valid(512U));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(513U));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(1022U));
+    EXPECT_TRUE(!micros_vm_table_key_is_valid(1023U));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(1024U));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(131070U));
+    EXPECT_TRUE(!micros_vm_table_key_is_valid(131071U));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(micros_vm_table_key_for_l1(0)));
+    EXPECT_TRUE(!micros_vm_table_key_is_valid(micros_vm_table_key_for_l1(1)));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(micros_vm_table_key_for_l1(64)));
+    EXPECT_TRUE(micros_vm_table_key_is_valid(micros_vm_table_key_for_l1(255)));
+    EXPECT_TRUE(!micros_vm_table_key_is_valid(micros_vm_table_key_for_l1(256)));
+
+    /* AVL orders L0 (< 0x80000000) before L1 (>= 0x80000000) for safe teardown. */
+    EXPECT_TRUE(micros_vm_table_insert(
+        &store, 6, micros_vm_table_key_for_l1(64), UINT64_C(0x84000000), &t_l1
+    ));
+    EXPECT_TRUE(micros_vm_table_insert(
+        &store, 6, micros_vm_table_key_for_va_l0(UINT64_C(0x1000000000)), UINT64_C(0x84001000), &t_l0
+    ));
+    EXPECT_TRUE(micros_vm_table_first(&store, 6) == t_l0);
+    EXPECT_TRUE(micros_vm_table_next(&store, t_l0) == t_l1);
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+    EXPECT_TRUE(micros_vm_table_remove(&store, 6, t_l0));
+    EXPECT_TRUE(micros_vm_table_remove(&store, 6, t_l1));
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+    return true;
+}
+
 int main(void)
 {
     if (!test_avl_logarithmic_and_disjoint()
         || !test_split_coverage_and_gap_find()
         || !test_sparse_pages_and_tables()
         || !test_randomized_region_model()
-        || !test_cow_shared_blocks_and_replace()) {
+        || !test_cow_shared_blocks_and_replace()
+        || !test_full_256gib_va_holes_and_table_keys()) {
         return 1;
     }
     printf("vm_region_test: PASS\n");

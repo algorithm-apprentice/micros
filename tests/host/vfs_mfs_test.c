@@ -2085,20 +2085,48 @@ static void test_mfs_dynamic_mounts_nested_quiesce(void)
 static bool mock_vm_swap_active;
 static uint32_t mock_vm_swap_pages;
 static uint32_t mock_vm_reclaim_limit;
+static uint32_t mock_vm_swap_staged_total;
+static uint32_t mock_vm_swap_staged_loaded;
 
 static enum micros_vfs_result mock_vfs_vm_swap_ctl(
-    void *ctx, uint32_t op, const struct micros_vm_swap_on_req *on_req,
+    void *ctx, uint32_t op, const struct micros_vm_swap_chunk_desc *chunk,
     uint32_t arg, uint32_t *val_out
 )
 {
     (void)ctx;
-    if (op == MICROS_VM_SWAP_CTL_ON) {
-        if (mock_vm_swap_active || on_req == NULL || on_req->page_count == 0U) {
+    if (op == MICROS_VM_SWAP_CTL_LOAD_CHUNK) {
+        if (mock_vm_swap_active || chunk == NULL || chunk->disk_blocks == NULL
+            || chunk->slot_count == 0U || chunk->total_slots == 0U) {
             return MICROS_VFS_RESULT_BUSY;
         }
+        if (chunk->start_slot == 0U) {
+            mock_vm_swap_staged_total = chunk->total_slots;
+            mock_vm_swap_staged_loaded = 0U;
+        } else if (chunk->total_slots != mock_vm_swap_staged_total
+            || chunk->start_slot != mock_vm_swap_staged_loaded) {
+            return MICROS_VFS_RESULT_MALFORMED;
+        }
+        mock_vm_swap_staged_loaded += chunk->slot_count;
+        if (val_out != NULL) *val_out = mock_vm_swap_staged_loaded;
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (op == MICROS_VM_SWAP_CTL_ACTIVATE) {
+        if (mock_vm_swap_active || arg == 0U
+            || mock_vm_swap_staged_total != arg
+            || mock_vm_swap_staged_loaded != arg) {
+            return MICROS_VFS_RESULT_MALFORMED;
+        }
         mock_vm_swap_active = true;
-        mock_vm_swap_pages = on_req->page_count;
+        mock_vm_swap_pages = arg;
+        mock_vm_swap_staged_total = 0U;
+        mock_vm_swap_staged_loaded = 0U;
         if (val_out != NULL) *val_out = mock_vm_swap_pages;
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (op == MICROS_VM_SWAP_CTL_ABORT) {
+        mock_vm_swap_staged_total = 0U;
+        mock_vm_swap_staged_loaded = 0U;
+        if (val_out != NULL) *val_out = 0U;
         return MICROS_VFS_RESULT_OK;
     }
     if (op == MICROS_VM_SWAP_CTL_OFF) {
@@ -2113,7 +2141,7 @@ static enum micros_vfs_result mock_vfs_vm_swap_ctl(
         return MICROS_VFS_RESULT_OK;
     }
     if (op == MICROS_VM_SWAP_CTL_SET_LIMIT) {
-        if (arg != 0U && (arg < 4U || arg > 2048U)) return MICROS_VFS_RESULT_MALFORMED;
+        if (arg != 0U && (arg < 4U || arg > 32768U)) return MICROS_VFS_RESULT_MALFORMED;
         mock_vm_reclaim_limit = arg;
         if (val_out != NULL) *val_out = mock_vm_reclaim_limit;
         return MICROS_VFS_RESULT_OK;

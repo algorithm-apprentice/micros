@@ -5,13 +5,14 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "micros/kernel_memory_map.h"
 
 static struct micros_plic_controller plic_controller;
 static bool plic_initialized;
 
 static volatile uint32_t *plic_register(uintptr_t address)
 {
-    return (volatile uint32_t *)address;
+    return (volatile uint32_t *)micros_mmio_phys_to_virt((uint64_t)address);
 }
 
 bool micros_plic_initialize(void)

@@ -1,5 +1,6 @@
 #include "kernel/tests/execution/user_execution_test_internal.h"
 
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 
 static uint32_t code_permissions(void)
@@ -159,12 +160,12 @@ bool micros_user_execution_test_install_payload(
         return false;
     }
     micros_user_execution_test_copy_bytes(
-        (void *)(uintptr_t)context->code_physical_address,
+        micros_phys_to_virt(context->code_physical_address),
         micros_user_execution_payload_start,
         payload_size
     );
     micros_user_execution_test_copy_bytes(
-        (void *)(uintptr_t)context->second_code_physical_address,
+        micros_phys_to_virt(context->second_code_physical_address),
         micros_user_execution_payload_start,
         payload_size
     );
@@ -189,7 +190,7 @@ bool micros_user_execution_test_initialize_prepare_state(
         MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS
         + MICROS_SV39_PAGE_SIZE;
     context->initial_context.sstatus = 0;
-    context->initial_context.t0 = UINT64_C(0x80200000);
+    context->initial_context.t0 = MICROS_KERNEL_VIRTUAL_BASE;
     micros_user_execution_test_fill_stack(
         context->kernel_stack_bottom,
         UINT64_C(0xa5a5a5a5a5a5a5a5)

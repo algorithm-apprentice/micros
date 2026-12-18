@@ -6,6 +6,7 @@
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 
 static bool init_shell_frame_address(
@@ -66,7 +67,7 @@ static bool init_shell_capture_page_tables(
             table->physical_address = address;
             micros_elf_spawn_resource_copy(
                 table->entries,
-                (const void *)(uintptr_t)address,
+                micros_phys_to_virt_const(address),
                 MICROS_FRAME_SIZE
             );
         }

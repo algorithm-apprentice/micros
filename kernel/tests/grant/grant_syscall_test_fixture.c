@@ -131,11 +131,11 @@ void grant_syscall_test_write_pattern(
     size_t index;
 
     for (index = 0; index < length; ++index) {
-        *(unsigned char *)(uintptr_t)grant_syscall_test_physical_for(
+        *(unsigned char *)micros_phys_to_virt(grant_syscall_test_physical_for(
             fixture,
             process_index,
             virtual_address + index
-        ) = (unsigned char)(seed + index);
+        )) = (unsigned char)(seed + index);
     }
 }
 
@@ -158,7 +158,7 @@ bool grant_syscall_test_pattern_matches(
 
         if (
             physical == 0
-            || *(const unsigned char *)(uintptr_t)physical
+            || *(const unsigned char *)micros_phys_to_virt_const(physical)
                 != (unsigned char)(seed + index)
         ) {
             return false;
@@ -186,7 +186,7 @@ bool grant_syscall_test_range_is_value(
 
         if (
             physical == 0
-            || *(const unsigned char *)(uintptr_t)physical != value
+            || *(const unsigned char *)micros_phys_to_virt_const(physical) != value
         ) {
             return false;
         }
@@ -346,8 +346,9 @@ static bool grant_syscall_test_capture_page_tables(
         if (record->address_space_root == 0) {
             continue;
         }
-        root = (struct page_table *)(uintptr_t)
-            record->address_space_root;
+        root = (struct page_table *)micros_phys_to_virt(
+            record->address_space_root
+        );
         if (
             micros_sv39_decode_pte(
                 root->entries[root_index],
@@ -357,8 +358,9 @@ static bool grant_syscall_test_capture_page_tables(
         ) {
             return false;
         }
-        middle = (struct page_table *)(uintptr_t)
-            root_entry.physical_address;
+        middle = (struct page_table *)micros_phys_to_virt(
+            root_entry.physical_address
+        );
         if (
             micros_sv39_decode_pte(
                 middle->entries[middle_index],
@@ -368,8 +370,9 @@ static bool grant_syscall_test_capture_page_tables(
         ) {
             return false;
         }
-        leaf = (struct page_table *)(uintptr_t)
-            middle_entry.physical_address;
+        leaf = (struct page_table *)micros_phys_to_virt(
+            middle_entry.physical_address
+        );
         roots[process_index] = true;
         grant_syscall_test_copy_bytes(
             tables[process_index][0],
@@ -422,8 +425,9 @@ static void grant_syscall_test_snapshot_user_bytes(
             }
             grant_syscall_test_copy_bytes(
                 fixture->user_bytes_snapshot[process_index][page_index],
-                (const void *)(uintptr_t)
-                    fixture->user_physical[process_index][page_index],
+                micros_phys_to_virt_const(
+                    fixture->user_physical[process_index][page_index]
+                ),
                 MICROS_SV39_PAGE_SIZE
             );
         }
@@ -464,8 +468,9 @@ static bool grant_syscall_test_user_bytes_match(
             }
             grant_syscall_test_copy_bytes(
                 fixture->user_bytes_observed[process_index][page_index],
-                (const void *)(uintptr_t)
-                    fixture->user_physical[process_index][page_index],
+                micros_phys_to_virt_const(
+                    fixture->user_physical[process_index][page_index]
+                ),
                 MICROS_SV39_PAGE_SIZE
             );
         }

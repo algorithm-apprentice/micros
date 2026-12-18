@@ -6,6 +6,7 @@
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 
 static bool elf_spawn_frame_address(
@@ -46,7 +47,9 @@ static bool elf_spawn_capture_page_tables(struct micros_elf_spawn_kernel_resourc
             }
             table = &snapshot->tables[snapshot->table_count++];
             table->physical_address = address;
-            micros_elf_spawn_resource_copy(table->entries, (const void *)(uintptr_t)address, MICROS_FRAME_SIZE);
+            micros_elf_spawn_resource_copy(
+                table->entries, micros_phys_to_virt_const(address), MICROS_FRAME_SIZE
+            );
         }
     }
     return true;

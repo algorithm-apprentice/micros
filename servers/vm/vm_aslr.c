@@ -203,10 +203,15 @@ uint64_t micros_vm_aslr_pick_base(
     uint64_t process_salt
 )
 {
-    const uint64_t l0_span = (uint64_t)(MICROS_VM_ASLR_L0_SLOT_MAX - MICROS_VM_ASLR_L0_SLOT_MIN + 1);
+    const uint64_t root_span = (uint64_t)(
+        MICROS_VM_ASLR_ROOT_SLOT_MAX - MICROS_VM_ASLR_ROOT_SLOT_MIN + 1
+    );
+    const uint64_t l0_span = (uint64_t)(
+        MICROS_VM_ASLR_L0_SLOT_MAX - MICROS_VM_ASLR_L0_SLOT_MIN + 1
+    );
     const uint64_t page_span = (uint64_t)MICROS_VM_ASLR_PAGE_OFFSET_LIMIT;
-    const uint64_t l0_window_bytes = UINT64_C(512) * (uint64_t)MICROS_VM_DYNAMIC_PAGE_SIZE;
     uint64_t rnd;
+    uint64_t root_slot;
     uint64_t l0_slot;
     uint64_t page_off;
     uint64_t base;
@@ -215,11 +220,11 @@ uint64_t micros_vm_aslr_pick_base(
         return MICROS_VM_DYNAMIC_BASE;
     }
     rnd = micros_vm_aslr_next_u64(state, ticks, process_salt);
-    l0_slot = (uint64_t)MICROS_VM_ASLR_L0_SLOT_MIN + ((rnd >> 16) % l0_span);
+    root_slot = (uint64_t)MICROS_VM_ASLR_ROOT_SLOT_MIN + ((rnd >> 32) % root_span);
+    l0_slot = (uint64_t)MICROS_VM_ASLR_L0_SLOT_MIN + (((rnd >> 16) & UINT64_C(0xffff)) % l0_span);
     page_off = (rnd & UINT64_C(0xffff)) % page_span;
-    base = UINT64_C(0x40000000) + l0_slot * l0_window_bytes
-        + page_off * (uint64_t)MICROS_VM_DYNAMIC_PAGE_SIZE;
-    if (base < MICROS_VM_DYNAMIC_BASE || base >= MICROS_VM_DYNAMIC_LIMIT) {
+    base = (root_slot << 30) | (l0_slot << 21) | (page_off << 12);
+    if (!micros_vm_dynamic_address_is_valid(base)) {
         return MICROS_VM_DYNAMIC_BASE;
     }
     return base;

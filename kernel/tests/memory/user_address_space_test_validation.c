@@ -89,7 +89,10 @@ static bool poisoned_table_is_rejected(
         &context->objects->processes[context->process_one.slot];
     struct micros_user_address_space_test_page_table *root =
         micros_user_address_space_test_table_at(context->process_one_root);
-    uint64_t saved_entry = root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX];
+    const size_t root_index = micros_user_address_space_test_root_index(
+        MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
+    );
+    uint64_t saved_entry = root->entries[root_index];
     uint64_t physical_address = UINT64_C(0xfeedfacefeedface);
     uint32_t permissions = UINT32_MAX;
     uint64_t before_satp = micros_user_address_space_test_read_satp();
@@ -112,7 +115,7 @@ static bool poisoned_table_is_rejected(
     if (poison_root) {
         process->address_space_root = UINT64_C(0x1000);
     } else {
-        root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX] = poison_entry;
+        root->entries[root_index] = poison_entry;
     }
     lookup = micros_user_address_space_lookup(
         context->process_one, MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
@@ -122,9 +125,9 @@ static bool poisoned_table_is_rejected(
     after_satp = micros_user_address_space_test_read_satp();
     poison_unchanged = poison_root
         ? process->address_space_root == UINT64_C(0x1000)
-        : root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX] == poison_entry;
+        : root->entries[root_index] == poison_entry;
     process->address_space_root = context->process_one_root;
-    root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX] = saved_entry;
+    root->entries[root_index] = saved_entry;
     state_unchanged = micros_user_address_space_test_snapshot_matches(context);
     outputs_unchanged = physical_address == UINT64_C(0xfeedfacefeedface)
         && permissions == UINT32_MAX;
@@ -427,22 +430,25 @@ static bool isolated_table_is_rejected(
         || !micros_user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)) {
         return false;
     }
+    const size_t root_index = micros_user_address_space_test_root_index(
+        MICROS_USER_VIRTUAL_BASE
+    );
     root = micros_user_address_space_test_table_at(test.root);
-    saved_entry = root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX];
+    saved_entry = root->entries[root_index];
     before_satp = micros_user_address_space_test_read_satp();
     if (poison_root) {
         context->objects->processes[test.process.slot].address_space_root = UINT64_C(0x1000);
     } else {
-        root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX] = poison_entry;
+        root->entries[root_index] = poison_entry;
     }
     release = micros_user_address_space_release_page(test.process, MICROS_USER_VIRTUAL_BASE, &output);
     destroy = micros_user_address_space_destroy(test.process);
     after_satp = micros_user_address_space_test_read_satp();
     poison_unchanged = poison_root
         ? context->objects->processes[test.process.slot].address_space_root == UINT64_C(0x1000)
-        : root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX] == poison_entry;
+        : root->entries[root_index] == poison_entry;
     context->objects->processes[test.process.slot].address_space_root = test.root;
-    root->entries[MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX] = saved_entry;
+    root->entries[root_index] = saved_entry;
     state_unchanged = micros_user_address_space_test_snapshot_matches(context);
     cleanup_complete = cleanup_isolated_release_case(context, &test);
     uart_write("MEM05_TABLE version=1");
@@ -536,7 +542,7 @@ static bool expect_isolated_release_delta(
         context->allocator_snapshot.allocation_cursor = frame_index;
     }
     for (index = 0; index < context->tree_snapshot_count; ++index) {
-        uintptr_t base = (uintptr_t)context->tree_snapshot_addresses[index];
+        uintptr_t base = (uintptr_t)micros_phys_to_virt(context->tree_snapshot_addresses[index]);
 
         if (leaf_address >= base && leaf_address - base < MICROS_SV39_PAGE_SIZE) {
             context->tree_snapshots[index].entries[(leaf_address - base) / sizeof(uint64_t)] = 0;
@@ -571,7 +577,7 @@ static bool isolated_user_data_matches(
 
     for (index = 0; index < context->user_snapshot_count; ++index) {
         if (!micros_user_address_space_test_bytes_equal(
-            (const void *)(uintptr_t)context->user_snapshot_addresses[index],
+            micros_phys_to_virt_const(context->user_snapshot_addresses[index]),
             context->user_frame_snapshots[index], MICROS_SV39_PAGE_SIZE
         )) {
             return false;

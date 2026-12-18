@@ -174,12 +174,12 @@ static enum micros_bootstrap_error validate_image_bound(
         image == NULL
         || image->version != MICROS_BOOTSTRAP_IMAGE_VERSION
         || image->image_id != entry->image_id
-        || image->entry != MICROS_USER_VIRTUAL_BASE
+        || image->entry != MICROS_USER_IMAGE_BASE
         || image->config_size
             != sizeof(struct micros_bootstrap_service_config)
         || image->config_address % 8 != 0
         || !image->config_initially_zero
-        || image->image_end <= MICROS_USER_VIRTUAL_BASE
+        || image->image_end <= MICROS_USER_IMAGE_BASE
         || image->image_end % MICROS_SV39_PAGE_SIZE != 0
         || image->page_count == 0
     ) {
@@ -210,11 +210,11 @@ static enum micros_bootstrap_error validate_image_bound(
     if (
         stack_bytes / MICROS_SV39_PAGE_SIZE
             != entry->stack_page_count
-        || stack_bytes > MICROS_USER_VIRTUAL_END
+        || stack_bytes > MICROS_USER_STACK_TOP
     ) {
         return MICROS_BOOTSTRAP_ERROR_RANGE;
     }
-    stack_bottom = MICROS_USER_VIRTUAL_END - stack_bytes;
+    stack_bottom = MICROS_USER_STACK_TOP - stack_bytes;
     if (
         (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER)
         != 0
@@ -230,7 +230,7 @@ static enum micros_bootstrap_error validate_image_bound(
     }
     if (
         image->image_end > maximum_image_end
-        || image->config_address < MICROS_USER_VIRTUAL_BASE
+        || image->config_address < MICROS_USER_IMAGE_BASE
         || image->config_address
             > image->image_end - image->config_size
     ) {
@@ -244,7 +244,7 @@ static enum micros_bootstrap_error validate_image_bound(
         required_pages > entry->user_page_limit
         || image->page_count
             != (
-                image->image_end - MICROS_USER_VIRTUAL_BASE
+                image->image_end - MICROS_USER_IMAGE_BASE
             ) / MICROS_SV39_PAGE_SIZE
     ) {
         return MICROS_BOOTSTRAP_ERROR_RANGE;

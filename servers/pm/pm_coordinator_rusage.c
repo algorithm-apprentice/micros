@@ -354,8 +354,8 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
                 ext->rlim_stack_cur = (uint32_t)cur;
                 ext->rlim_stack_max = (uint32_t)max;
             } else if (request.time_arg0 == MICROS_PM_RLIMIT_AS) {
-                ext->rlim_as_cur = (uint32_t)cur;
-                ext->rlim_as_max = (uint32_t)max;
+                ext->rlim_as_cur = cur;
+                ext->rlim_as_max = max;
             } else if (request.time_arg0 == MICROS_PM_RLIMIT_FSIZE) {
                 ext->rlim_fsize_cur = cur;
                 ext->rlim_fsize_max = max;

@@ -75,7 +75,7 @@ bool vm_scratch_test_runtime_is_valid(
         && control->active_transaction != 0
         && handoff->load.load_token != 0
         && handoff->load.scratch.virtual_address
-            == MICROS_USER_VIRTUAL_BASE
+            == MICROS_USER_IMAGE_BASE
         && handoff->load.scratch.permissions
             == (
                 MICROS_SV39_PERMISSION_USER

@@ -18,11 +18,18 @@
 #include "tests/qemu/elf_spawn_protocol.h"
 
 enum {
+    /*
+     * Bootstrap services (such as VM with the 128 MiB pool store) may span
+     * more than one 2 MiB Sv39 L0 image region (> 4 page tables per service).
+     */
+    MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES = 8,
     MICROS_ELF_SPAWN_TABLE_CAPACITY =
 #ifdef MICROS_BUILD_SHELL_TEST
-        (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT,
+        (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+            + MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #else
-        (MICROS_ELF_SPAWN_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT,
+        (MICROS_ELF_SPAWN_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+            + MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #endif
 };
 

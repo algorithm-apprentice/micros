@@ -1360,7 +1360,7 @@ struct micros_vfs_io {
         void *context, uint32_t op, uint32_t mode, uint32_t *mode_out
     );
     enum micros_vfs_result (*vm_swap_ctl)(
-        void *context, uint32_t op, const struct micros_vm_swap_on_req *on_req,
+        void *context, uint32_t op, const struct micros_vm_swap_chunk_desc *chunk,
         uint32_t arg, uint32_t *val_out
     );
     bool (*query_platform_info)(

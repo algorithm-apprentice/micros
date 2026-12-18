@@ -49,8 +49,8 @@ static bool frame_address_is_valid(uint64_t address) {
 }
 
 static bool mapping_address_is_valid(uint64_t virtual_address) {
-    return (virtual_address >= MICROS_USER_VIRTUAL_BASE &&
-            virtual_address < MICROS_USER_VIRTUAL_END &&
+    return (virtual_address >= MICROS_USER_IMAGE_BASE &&
+            virtual_address < MICROS_USER_STACK_TOP &&
             virtual_address % MICROS_SV39_PAGE_SIZE == 0 &&
             micros_sv39_virtual_address_is_canonical(virtual_address));
 }

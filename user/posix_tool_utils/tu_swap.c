@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 #define TU_SWAP_PAGE_SIZE 4096U
-#define TU_SWAP_MAX_PAGES 512U
+#define TU_SWAP_MAX_PAGES 16384U
 #define TU_SWAP_HEADER_VER 1U
 #define TU_SWAP_MAGIC "MICROSSWP1"
 #define TU_SWAP_MAGIC_OFF 4086U

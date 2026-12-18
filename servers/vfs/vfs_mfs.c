@@ -924,16 +924,22 @@ static bool swap_map_node(const struct micros_vfs_mfs *mount,
 {
     struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_SWAP_MAP, request->node);
     struct mfs_reply wire;
+    uint32_t start_slot = (uint32_t)request->file_offset;
+    uint32_t total_slots = (uint32_t)request->cursor;
 
     if (!node_is_valid(request->node) || request->grant == MICROS_GRANT_NONE
         || request->grant_offset != 0 || request->count == 0
-        || request->count > MICROS_VM_SWAP_MAX_SLOTS
+        || request->count > MICROS_MFS_SWAP_MAP_MAX_CHUNK
+        || request->file_offset > UINT32_MAX || request->cursor > UINT32_MAX
+        || total_slots > MICROS_VM_SWAP_MAX_SLOTS
         || request->length != request->count * 4U) {
         return false;
     }
     store32(message.payload + 16, request->count);
     store32(message.payload + 20, request->grant);
     store32(message.payload + 24, request->length);
+    store32(message.payload + 28, start_slot);
+    store32(message.payload + 32, total_slots);
     if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
         return false;
     }

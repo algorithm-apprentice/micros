@@ -231,14 +231,14 @@ static bool verify_grant_boundaries(
         32,
         UINT8_C(0x11)
     );
-    *(unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTEE,
         TEST_DATA_ADDRESS + UINT64_C(0x2ff)
-    ) = UINT8_C(0x5a);
-    *(unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+    )) = UINT8_C(0x5a);
+    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTEE,
         TEST_DATA_ADDRESS + UINT64_C(0x320)
-    ) = UINT8_C(0xa5);
+    )) = UINT8_C(0xa5);
 
     if (
         micros_grant_copy_from(
@@ -258,14 +258,14 @@ static bool verify_grant_boundaries(
             32,
             UINT8_C(0x11)
         )
-        || *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x2ff)
-        ) != UINT8_C(0x5a)
-        || *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+        )) != UINT8_C(0x5a)
+        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x320)
-        ) != UINT8_C(0xa5)
+        )) != UINT8_C(0xa5)
     ) {
         return false;
     }
@@ -275,14 +275,14 @@ static bool verify_grant_boundaries(
         32,
         UINT8_C(0x22)
     );
-    *(unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTOR,
         TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
-    ) = UINT8_C(0x6b);
-    *(unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+    )) = UINT8_C(0x6b);
+    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTOR,
         TEST_DATA_SECOND_ADDRESS + UINT64_C(0x60)
-    ) = UINT8_C(0xb6);
+    )) = UINT8_C(0xb6);
     if (
         micros_grant_copy_to(
             fixture->grant_registry,
@@ -301,14 +301,14 @@ static bool verify_grant_boundaries(
             32,
             UINT8_C(0x22)
         )
-        || *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTOR,
             TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
-        ) != UINT8_C(0x6b)
-        || *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+        )) != UINT8_C(0x6b)
+        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTOR,
             TEST_DATA_SECOND_ADDRESS + UINT64_C(0x60)
-        ) != UINT8_C(0xb6)
+        )) != UINT8_C(0xb6)
     ) {
         return false;
     }

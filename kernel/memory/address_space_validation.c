@@ -7,8 +7,10 @@
 #include "micros/bootstrap_memory.h"
 #include "micros/frame_allocator.h"
 #include "micros/frame_ownership_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 
+extern const unsigned char __kernel_start[];
 extern const unsigned char __kernel_text_start[];
 extern const unsigned char __kernel_text_end[];
 extern const unsigned char __kernel_rodata_start[];
@@ -17,7 +19,7 @@ extern const unsigned char __kernel_writable_start[];
 extern const unsigned char __kernel_writable_end[];
 
 static const struct micros_kernel_page_table *table_at(uint64_t physical_address) {
-    return (const struct micros_kernel_page_table *)(uintptr_t)physical_address;
+    return (const struct micros_kernel_page_table *)micros_phys_to_virt_const(physical_address);
 }
 
 static bool candidate_table_is_valid(
@@ -302,6 +304,12 @@ static bool table_tree_is_valid(const struct micros_kernel_address_space_private
         if (micros_sv39_decode_pte(root->entries[root_index], &root_entry) != MICROS_SV39_OK) {
             return false;
         }
+        if (root_index < MICROS_SV39_USER_ROOT_SLOT_COUNT) {
+            if (root_entry.kind != MICROS_SV39_PTE_ABSENT || identifier != 0) {
+                return false;
+            }
+            continue;
+        }
         if (root_entry.kind == MICROS_SV39_PTE_ABSENT) {
             if (identifier != 0) {
                 return false;
@@ -422,41 +430,53 @@ static bool lookup_mapping(const struct micros_kernel_address_space_private_stat
     return lookup_mapping_details(state, virtual_address, physical_address, permissions, &level);
 }
 
-static unsigned range_leaf_level(uint64_t start, uint64_t end)
-{
-    if (start % UINT64_C(0x40000000) == 0 && end - start >= UINT64_C(0x40000000)) {
-        return 2;
-    }
-    return start % UINT64_C(0x200000) == 0 && end - start >= UINT64_C(0x200000) ? 1U : 0U;
-}
-
 static bool range_matches(const struct micros_kernel_address_space_private_state *state,
-                          uint64_t start, uint64_t end, uint32_t permissions,
-                          uint64_t *expected_leaf_count) {
-    uint64_t address;
+                          uint64_t va_start, uint64_t va_end, uint64_t pa_start,
+                          uint32_t permissions, uint64_t *expected_leaf_count) {
+    uint64_t va;
+    uint64_t pa;
 
-    if (start >= end || (start | end) % MICROS_SV39_PAGE_SIZE != 0) {
+    if (va_start >= va_end || va_start < MICROS_KERNEL_HALF_BASE
+        || ((va_start | va_end | pa_start) & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+        || va_end - va_start > UINT64_MAX - pa_start) {
         return false;
     }
-    for (address = start; address < end;) {
+    for (va = va_start, pa = pa_start; va < va_end;) {
         uint64_t mapped_physical_address;
         uint32_t mapped_permissions;
         unsigned level;
         uint64_t size;
 
-        if (!lookup_mapping_details(state, address, &mapped_physical_address, &mapped_permissions, &level)
-            || mapped_physical_address != address || mapped_permissions != permissions
-            || level != range_leaf_level(address, end)) {
+        if (!lookup_mapping_details(state, va, &mapped_physical_address, &mapped_permissions, &level)
+            || mapped_physical_address != pa || mapped_permissions != permissions
+            || level != micros_kernel_sv39_leaf_level(va, pa, va_end - va)) {
             return false;
         }
         size = MICROS_SV39_PAGE_SIZE << (9 * level);
-        if (address % size != 0 || size > end - address || *expected_leaf_count == UINT64_MAX) {
+        if (((va | pa) % size) != 0 || size > va_end - va || *expected_leaf_count == UINT64_MAX) {
             return false;
         }
         ++*expected_leaf_count;
-        address += size;
+        va += size;
+        pa += size;
     }
     return true;
+}
+
+static bool physmap_range_matches(const struct micros_kernel_address_space_private_state *state,
+                                  uint64_t pa_start, uint64_t pa_end, uint32_t permissions,
+                                  uint64_t *expected_leaf_count) {
+    if (pa_start >= pa_end || !micros_kernel_physmap_pa_is_valid(pa_start, pa_end - pa_start)) {
+        return false;
+    }
+    return range_matches(
+        state,
+        MICROS_KERNEL_PHYSMAP_BASE + pa_start,
+        MICROS_KERNEL_PHYSMAP_BASE + pa_end,
+        pa_start,
+        permissions,
+        expected_leaf_count
+    );
 }
 
 static bool mapping_is_absent(const struct micros_kernel_address_space_private_state *state,
@@ -492,12 +512,21 @@ static bool guard_page_is_absent(
     uint64_t page
 )
 {
-    return page_is_platform_device(page) || mapping_is_absent(state, page);
+    return page_is_platform_device(page)
+        || !micros_kernel_physmap_pa_is_valid(page, MICROS_SV39_PAGE_SIZE)
+        || mapping_is_absent(state, MICROS_KERNEL_PHYSMAP_BASE + page);
 }
 
 static bool
 fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state *state,
                          uint64_t *expected_leaf_count) {
+    uint64_t kernel_va_base = (uintptr_t)__kernel_start;
+    uint64_t text_start = (uintptr_t)__kernel_text_start;
+    uint64_t text_end = (uintptr_t)__kernel_text_end;
+    uint64_t rodata_start = (uintptr_t)__kernel_rodata_start;
+    uint64_t rodata_end = (uintptr_t)__kernel_rodata_end;
+    uint64_t writable_start = (uintptr_t)__kernel_writable_start;
+    uint64_t writable_end = (uintptr_t)__kernel_writable_end;
     uint64_t uart_base = micros_platform_uart_physical_base();
     uint64_t uart_len = micros_platform_uart_mapped_length();
     uint64_t plic_prio = micros_platform_plic_priority_page_base();
@@ -506,23 +535,26 @@ fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state 
     size_t virtio_count = micros_platform_virtio_slot_count();
 
     if (!(
-        range_matches(state, (uintptr_t)__kernel_text_start, (uintptr_t)__kernel_text_end,
+        range_matches(state, text_start, text_end,
+                      micros_kernel_phys_base + (text_start - kernel_va_base),
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE, expected_leaf_count) &&
-        range_matches(state, (uintptr_t)__kernel_rodata_start, (uintptr_t)__kernel_rodata_end,
+        range_matches(state, rodata_start, rodata_end,
+                      micros_kernel_phys_base + (rodata_start - kernel_va_base),
                       MICROS_SV39_PERMISSION_READ, expected_leaf_count) &&
-        range_matches(state, (uintptr_t)__kernel_writable_start, (uintptr_t)__kernel_writable_end,
+        range_matches(state, writable_start, writable_end,
+                      micros_kernel_phys_base + (writable_start - kernel_va_base),
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        range_matches(state, uart_base, uart_base + uart_len,
-                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count)
+        physmap_range_matches(state, uart_base, uart_base + uart_len,
+                              MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count)
     )) {
         return false;
     }
     for (size_t i = 0; i < virtio_count; ++i) {
         const struct micros_fdt_virtio_slot *slot = micros_platform_virtio_slot(i);
 
-        if (!range_matches(state, slot->base, slot->base + slot->size,
-                           MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
-                           expected_leaf_count)) {
+        if (!physmap_range_matches(state, slot->base, slot->base + slot->size,
+                                   MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
+                                   expected_leaf_count)) {
             return false;
         }
     }
@@ -535,12 +567,12 @@ fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state 
         }
     }
     return (
-        range_matches(state, plic_prio, plic_prio + MICROS_SV39_PAGE_SIZE,
-                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        range_matches(state, plic_en, plic_en + MICROS_SV39_PAGE_SIZE,
-                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
-        range_matches(state, plic_ctx, plic_ctx + MICROS_SV39_PAGE_SIZE,
-                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
+        physmap_range_matches(state, plic_prio, plic_prio + MICROS_SV39_PAGE_SIZE,
+                              MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
+        physmap_range_matches(state, plic_en, plic_en + MICROS_SV39_PAGE_SIZE,
+                              MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
+        physmap_range_matches(state, plic_ctx, plic_ctx + MICROS_SV39_PAGE_SIZE,
+                              MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
         guard_page_is_absent(state, plic_prio + MICROS_SV39_PAGE_SIZE) &&
         guard_page_is_absent(state, plic_en + MICROS_SV39_PAGE_SIZE) &&
         guard_page_is_absent(state, plic_ctx - MICROS_SV39_PAGE_SIZE) &&
@@ -556,8 +588,9 @@ static bool managed_ranges_are_mapped(const struct micros_kernel_address_space_p
         const struct micros_managed_frame_range *range = &allocator->managed_ranges[index];
         uint64_t end = range->base + (range->frame_count * MICROS_FRAME_SIZE);
 
-        if (!range_matches(state, range->base, end,
-                           MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count)) {
+        if (!physmap_range_matches(state, range->base, end,
+                                   MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
+                                   expected_leaf_count)) {
             return false;
         }
     }
@@ -572,7 +605,9 @@ static bool table_frames_are_mapped(const struct micros_kernel_address_space_pri
         uint64_t mapped_physical_address;
         uint32_t permissions;
 
-        if (!lookup_mapping(state, physical_address, &mapped_physical_address, &permissions) ||
+        if (!micros_kernel_physmap_pa_is_valid(physical_address, MICROS_SV39_PAGE_SIZE) ||
+            !lookup_mapping(state, MICROS_KERNEL_PHYSMAP_BASE + physical_address,
+                            &mapped_physical_address, &permissions) ||
             mapped_physical_address != physical_address ||
             permissions != (MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE)) {
             return false;

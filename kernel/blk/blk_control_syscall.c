@@ -11,6 +11,7 @@
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/platform/platform_control_syscall.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -26,7 +27,7 @@ struct blk_user_span {
 static uint32_t riscv_mmio_read32(void *context, uintptr_t base, uint32_t offset)
 {
     (void)context;
-    return *(const volatile uint32_t *)(base + (uintptr_t)offset);
+    return *(const volatile uint32_t *)(micros_mmio_phys_to_virt((uint64_t)base) + (uintptr_t)offset);
 }
 
 static void riscv_mmio_write32(
@@ -37,7 +38,7 @@ static void riscv_mmio_write32(
 )
 {
     (void)context;
-    *(volatile uint32_t *)(base + (uintptr_t)offset) = value;
+    *(volatile uint32_t *)(micros_mmio_phys_to_virt((uint64_t)base) + (uintptr_t)offset) = value;
 }
 
 static void riscv_blk_fence(void *context)
@@ -49,7 +50,7 @@ static void riscv_blk_fence(void *context)
 static uint64_t riscv_identity_virt_to_phys(void *context, const void *ptr)
 {
     (void)context;
-    return (uint64_t)(uintptr_t)ptr;
+    return micros_kernel_virt_to_phys(ptr);
 }
 
 static const struct micros_virtio_mmio_ops k_riscv_virtio_ops = {
@@ -137,7 +138,8 @@ static void copy_from_spans(
     size_t i;
 
     for (i = 0; i < span_count; ++i) {
-        const uint8_t *src = (const uint8_t *)spans[i].physical_address;
+        const uint8_t *src =
+            (const uint8_t *)micros_phys_to_virt_const((uint64_t)spans[i].physical_address);
         size_t j;
 
         for (j = 0; j < spans[i].length; ++j) {
@@ -157,7 +159,7 @@ static void copy_to_spans(
     size_t i;
 
     for (i = 0; i < span_count; ++i) {
-        uint8_t *dst = (uint8_t *)spans[i].physical_address;
+        uint8_t *dst = (uint8_t *)micros_phys_to_virt((uint64_t)spans[i].physical_address);
         size_t j;
 
         for (j = 0; j < spans[i].length; ++j) {

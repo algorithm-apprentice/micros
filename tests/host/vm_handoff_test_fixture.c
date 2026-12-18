@@ -226,8 +226,8 @@ struct micros_vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
             UINT64_C(0x00812000),
             UINT64_C(0x00813000),
         },
-        .entry = MICROS_USER_VIRTUAL_BASE,
-        .stack_pointer = MICROS_USER_VIRTUAL_END - 16,
+        .entry = MICROS_USER_IMAGE_BASE,
+        .stack_pointer = MICROS_USER_STACK_TOP - 16,
         .image_page_count = 3,
         .data_page_count = 4,
     };
@@ -339,7 +339,7 @@ bool vm_handoff_test_begin_and_fill_load(
         && begin.result.process_generation == process.generation
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_VIRTUAL_BASE,
+            MICROS_USER_IMAGE_BASE,
             UINT64_C(0x00800000),
             MICROS_SV39_PERMISSION_USER
                 | MICROS_SV39_PERMISSION_READ
@@ -347,13 +347,13 @@ bool vm_handoff_test_begin_and_fill_load(
         )
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000),
+            MICROS_USER_IMAGE_BASE + UINT64_C(0x1000),
             UINT64_C(0x00801000),
             MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ
         )
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000),
+            MICROS_USER_IMAGE_BASE + UINT64_C(0x2000),
             UINT64_C(0x00802000),
             MICROS_SV39_PERMISSION_USER
                 | MICROS_SV39_PERMISSION_READ
@@ -361,7 +361,7 @@ bool vm_handoff_test_begin_and_fill_load(
         )
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_VIRTUAL_END - UINT64_C(0x1000),
+            MICROS_USER_STACK_TOP - UINT64_C(0x1000),
             UINT64_C(0x00803000),
             MICROS_SV39_PERMISSION_USER
                 | MICROS_SV39_PERMISSION_READ

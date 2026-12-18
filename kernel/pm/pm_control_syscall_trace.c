@@ -1,5 +1,7 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
+#include "micros/kernel_memory_map.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -153,7 +155,7 @@ static void copy_from_spans(
 
     for (size_t i = 0; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
-            dst + offset, (const void *)spans[i].physical_address, spans[i].length
+            dst + offset, micros_phys_to_virt_const((uint64_t)spans[i].physical_address), spans[i].length
         );
         offset += spans[i].length;
     }
@@ -169,7 +171,7 @@ static void copy_to_spans(
 
     for (size_t i = 0; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
-            (void *)spans[i].physical_address, src + offset, spans[i].length
+            micros_phys_to_virt((uint64_t)spans[i].physical_address), src + offset, spans[i].length
         );
         offset += spans[i].length;
     }
@@ -193,8 +195,8 @@ static void copy_spans_to_spans(
         size_t chunk = drem < srem ? drem : srem;
 
         (void)micros_runtime_memcpy(
-            (uint8_t *)dst_spans[di].physical_address + doff,
-            (const uint8_t *)src_spans[si].physical_address + soff,
+            (uint8_t *)micros_phys_to_virt((uint64_t)dst_spans[di].physical_address) + doff,
+            (const uint8_t *)micros_phys_to_virt_const((uint64_t)src_spans[si].physical_address) + soff,
             chunk
         );
         doff += chunk;

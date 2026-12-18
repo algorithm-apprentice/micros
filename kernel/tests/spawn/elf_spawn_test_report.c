@@ -1,6 +1,7 @@
 #include "kernel/tests/spawn/elf_spawn_test_internal.h"
 #include "micros/stack_observation.h"
 #include "arch/riscv64/platform.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/panic.h"
 #include "micros/trap.h"
 #include "tests/qemu/vm_command_work.h"
@@ -26,11 +27,37 @@ static bool elf_spawn_capture(struct micros_elf_spawn_resources *resources)
         && elf_spawn_test_capture_services(&resources->services);
 }
 
+static uint32_t elf_spawn_expected_table_count(void)
+{
+    uint32_t total = MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+
+    if (micros_elf_spawn_test_config.images == NULL) {
+        return 0U;
+    }
+    for (size_t i = 0; i < micros_elf_spawn_test_config.image_count; ++i) {
+        const struct micros_bootstrap_image *img = &micros_elf_spawn_test_config.images[i];
+        uint64_t base;
+        uint64_t end;
+
+        if (img->segment_count == 0 || img->image_end <= img->segments[0].virtual_address) {
+            return 0U;
+        }
+        base = img->segments[0].virtual_address;
+        end = img->image_end;
+        total += 3U + (uint32_t)(((end - 1U) >> 21) - (base >> 21) + 1U);
+    }
+    return total;
+}
+
 static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *resources)
 {
+    uint32_t expected_tables = elf_spawn_expected_table_count();
+
     return resources->kernel.objects.live_process_count == MICROS_ELF_SPAWN_SERVICE_COUNT + 1
         && resources->kernel.objects.live_thread_count == MICROS_ELF_SPAWN_SERVICE_COUNT + 1
-        && resources->kernel.table_count == MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && expected_tables != 0U
+        && expected_tables <= MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && resources->kernel.table_count == expected_tables
         && resources->kernel.grants.active_count == 0
         && resources->kernel.pm.active_transaction == 0
         && resources->kernel.pm.prepared.token == 0
@@ -47,7 +74,8 @@ static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *reso
 
 static bool elf_spawn_uart_empty(void)
 {
-    volatile uint8_t *uart = (volatile uint8_t *)(uintptr_t)MICROS_TTY_UART_PHYSICAL_BASE;
+    volatile uint8_t *uart =
+        (volatile uint8_t *)micros_mmio_phys_to_virt(micros_platform_uart_physical_base());
     uint64_t attempt;
 
     for (attempt = 0; attempt < UINT64_C(1000000); ++attempt) {

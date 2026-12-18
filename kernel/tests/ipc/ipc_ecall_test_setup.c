@@ -115,12 +115,12 @@ static bool prepare_ecall_payload_and_context(
     (void)state->kernel_stack_bottom;
     (void)state->kernel_stack_top;
     ipc_ecall_test_copy_bytes(
-        (void *)(uintptr_t)fixture->code_physical,
+        micros_phys_to_virt(fixture->code_physical),
         micros_ipc_ecall_test_payload_start,
         state->payload_size
     );
-    ipc_ecall_test_clear_bytes((void *)(uintptr_t)fixture->data_physical, MICROS_SV39_PAGE_SIZE);
-    state->message = (struct micros_ipc_message *)(uintptr_t)fixture->data_physical;
+    ipc_ecall_test_clear_bytes(micros_phys_to_virt(fixture->data_physical), MICROS_SV39_PAGE_SIZE);
+    state->message = (struct micros_ipc_message *)micros_phys_to_virt(fixture->data_physical);
     state->message->type = UINT32_C(0x7101);
     for (state->index = 0; state->index < sizeof(state->message->payload); ++state->index) {
         state->message->payload[state->index] = (uint8_t)(UINT8_C(0x40) + state->index);

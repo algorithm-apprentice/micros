@@ -11,6 +11,7 @@
 #include "micros/grant_copy.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -161,7 +162,7 @@ static void write_pattern(
             virtual_address + index
         );
 
-        *(unsigned char *)(uintptr_t)physical =
+        *(unsigned char *)micros_phys_to_virt(physical) =
             (unsigned char)(seed + index);
     }
 }
@@ -182,7 +183,7 @@ static bool pattern_matches(
         );
 
         if (
-            *(const unsigned char *)(uintptr_t)physical
+            *(const unsigned char *)micros_phys_to_virt_const(physical)
                 != (unsigned char)(seed + index)
         ) {
             return false;
@@ -206,7 +207,7 @@ static bool range_is_value(
             virtual_address + index
         );
 
-        if (*(const unsigned char *)(uintptr_t)physical != value) {
+        if (*(const unsigned char *)micros_phys_to_virt_const(physical) != value) {
             return false;
         }
     }
@@ -380,26 +381,26 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             0,
             0
         ) != MICROS_GRANT_OK
-        || *(const unsigned char *)(uintptr_t)physical_for(
+        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_WRONG,
             TEST_DATA_ADDRESS
-        ) != work->wrong_local_before
-        || *(const unsigned char *)(uintptr_t)physical_for(
+        )) != work->wrong_local_before
+        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 64
-        ) != work->grantor_remote_before
-        || *(const unsigned char *)(uintptr_t)physical_for(
+        )) != work->grantor_remote_before
+        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_DATA_ADDRESS
-        ) != work->grantee_local_before
-        || *(const unsigned char *)(uintptr_t)physical_for(
+        )) != work->grantee_local_before
+        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_READ_ONLY_ADDRESS
-        ) != work->grantor_read_only_before
-        || *(const unsigned char *)(uintptr_t)physical_for(
+        )) != work->grantor_read_only_before
+        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_READ_ONLY_ADDRESS
-        ) != work->grantee_read_only_before
+        )) != work->grantee_read_only_before
         || !failure_state_matches(
             work->grant_registry,
             work->endpoint_registry,
@@ -462,8 +463,9 @@ static bool grant_test_mechanism_prepare_processes(struct grant_mechanism_case *
                 return false;
             }
             fill_bytes(
-                (void *)(uintptr_t)
-                    data_physical[work->process_index][work->page_index],
+                micros_phys_to_virt(
+                    data_physical[work->process_index][work->page_index]
+                ),
                 (unsigned char)(UINT8_C(0xc0) + work->process_index),
                 MICROS_SV39_PAGE_SIZE
             );
@@ -559,12 +561,12 @@ static bool grant_test_mechanism_cross_from(struct grant_mechanism_case *work)
         UINT8_C(0x10)
     );
     fill_bytes(
-        (void *)(uintptr_t)data_physical[GRANT_TEST_GRANTEE][0],
+        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTEE][0]),
         UINT8_C(0xcc),
         MICROS_SV39_PAGE_SIZE
     );
     fill_bytes(
-        (void *)(uintptr_t)data_physical[GRANT_TEST_GRANTEE][1],
+        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTEE][1]),
         UINT8_C(0xcc),
         MICROS_SV39_PAGE_SIZE
     );
@@ -615,12 +617,12 @@ static bool grant_test_mechanism_cross_to_and_local(struct grant_mechanism_case 
         UINT8_C(0x50)
     );
     fill_bytes(
-        (void *)(uintptr_t)data_physical[GRANT_TEST_GRANTOR][0],
+        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTOR][0]),
         UINT8_C(0xdd),
         MICROS_SV39_PAGE_SIZE
     );
     fill_bytes(
-        (void *)(uintptr_t)data_physical[GRANT_TEST_GRANTOR][1],
+        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTOR][1]),
         UINT8_C(0xdd),
         MICROS_SV39_PAGE_SIZE
     );
@@ -854,30 +856,30 @@ static bool grant_test_mechanism_unmapped_local_fault(struct grant_mechanism_cas
 static bool grant_test_mechanism_authority_range_faults(struct grant_mechanism_case *work)
 {
     work->wrong_local_before =
-        *(const unsigned char *)(uintptr_t)physical_for(
+        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_WRONG,
             TEST_DATA_ADDRESS
-        );
+        ));
     work->grantor_remote_before =
-        *(const unsigned char *)(uintptr_t)physical_for(
+        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 64
-        );
+        ));
     work->grantee_local_before =
-        *(const unsigned char *)(uintptr_t)physical_for(
+        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_DATA_ADDRESS
-        );
+        ));
     work->grantor_read_only_before =
-        *(const unsigned char *)(uintptr_t)physical_for(
+        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_READ_ONLY_ADDRESS
-        );
+        ));
     work->grantee_read_only_before =
-        *(const unsigned char *)(uintptr_t)physical_for(
+        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_READ_ONLY_ADDRESS
-        );
+        ));
     if (
         !grant_test_mechanism_authority_denials(work)
         || !grant_test_mechanism_range_denials(work)

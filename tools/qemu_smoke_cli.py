@@ -181,6 +181,8 @@ def main(argv=None):
                 cmd_kwargs["virtio_rng"] = True
             if getattr(arguments, "virtio_9p", None):
                 cmd_kwargs["virtio_9p"] = tuple(arguments.virtio_9p)
+            if getattr(arguments, "loader_file", None):
+                cmd_kwargs["loader_files"] = tuple(arguments.loader_file)
             if getattr(arguments, "machine", "virt,aia=none") != "virt,aia=none":
                 cmd_kwargs["machine"] = arguments.machine
             command = build_qemu_command(**cmd_kwargs)

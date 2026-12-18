@@ -1,5 +1,7 @@
 #include "kernel/thread/thread_control_syscall.h"
 
+#include "micros/kernel_memory_map.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -193,10 +195,10 @@ static enum micros_syscall_abi_result copy_to_user_small(
             return res;
         }
     }
-    (void)micros_runtime_memcpy((void *)pa1, src, first_len);
+    (void)micros_runtime_memcpy(micros_phys_to_virt((uint64_t)pa1), src, first_len);
     if (first_len < length) {
         (void)micros_runtime_memcpy(
-            (void *)pa2, (const uint8_t *)src + first_len, length - first_len
+            micros_phys_to_virt((uint64_t)pa2), (const uint8_t *)src + first_len, length - first_len
         );
     }
     return MICROS_SYSCALL_ABI_OK;
@@ -813,7 +815,7 @@ static enum micros_syscall_return handle_thread_exit(
         }
     }
     if (has_clear) {
-        __atomic_store_n((uint32_t *)clear_pa, 0U, __ATOMIC_RELEASE);
+        __atomic_store_n((uint32_t *)micros_phys_to_virt((uint64_t)clear_pa), 0U, __ATOMIC_RELEASE);
         ensure_futex_initialized();
         futex_wake_by_key(
             context->objects,
@@ -908,7 +910,9 @@ static enum micros_syscall_return handle_futex_wait(
     /* Hold FUTEX lock continuously across the futex word check and waiter registration
      * so a concurrent BKL-free FUTEX_WAKE on another hart cannot cause a lost wakeup. */
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_FUTEX);
-    current_val = __atomic_load_n((const uint32_t *)uaddr_pa, __ATOMIC_ACQUIRE);
+    current_val = __atomic_load_n(
+        (const uint32_t *)micros_phys_to_virt_const((uint64_t)uaddr_pa), __ATOMIC_ACQUIRE
+    );
     if (current_val != req->futex_expected) {
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_FUTEX);
         frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_WOULD_BLOCK;

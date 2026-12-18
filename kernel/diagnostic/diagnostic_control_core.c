@@ -1,5 +1,7 @@
 #include "kernel/diagnostic/diagnostic_control_core.h"
 
+#include "micros/kernel_memory_map.h"
+
 #include "micros/sv39.h"
 #include "micros/tty.h"
 #include "micros/user_address_space.h"
@@ -49,7 +51,7 @@ static bool snapshot_range_valid(uint64_t address, uint64_t length)
 {
     return (
         length == MICROS_DIAGNOSTIC_SNAPSHOT_SIZE
-        && address >= MICROS_USER_VIRTUAL_BASE
+        && address >= MICROS_USER_IMAGE_BASE
         && address % MICROS_SV39_PAGE_SIZE == 0
         && address <= MICROS_TTY_UART_VIRTUAL_BASE - MICROS_DIAGNOSTIC_SNAPSHOT_SIZE
     );
@@ -211,7 +213,7 @@ static void copy_to_snapshot(
         if (count > length) {
             count = length;
         }
-        copy_bytes((void *)(uintptr_t)(reader->pages[page] + within), bytes, count);
+        copy_bytes(micros_phys_to_virt(reader->pages[page] + within), bytes, count);
         bytes += count;
         offset += count;
         length -= count;

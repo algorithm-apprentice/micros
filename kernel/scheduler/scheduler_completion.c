@@ -224,8 +224,7 @@ bool scheduler_runtime_preflight_completion(
              * COW read-only after fork() (or unmapped/mprotected): route to VM to COW-split
              * or fault cleanly instead of panicking the kernel. */
             if (
-                fault_va >= MICROS_VM_DYNAMIC_BASE
-                && fault_va < MICROS_VM_DYNAMIC_LIMIT
+                micros_vm_dynamic_address_is_valid(fault_va)
                 && micros_vm_dynamic_enqueue_vm_fault(
                     owner,
                     selected,

@@ -183,7 +183,7 @@ void ipc_syscall_test_copy_to_user_buffer(
                 : fixture->data_physical[process_index][1]
                     + offset - MICROS_SV39_PAGE_SIZE;
 
-        *(unsigned char *)(uintptr_t)physical = input[index];
+        *(unsigned char *)micros_phys_to_virt(physical) = input[index];
     }
 }
 
@@ -207,7 +207,7 @@ void ipc_syscall_test_copy_from_user_buffer(
                     + offset - MICROS_SV39_PAGE_SIZE;
 
         output[index] =
-            *(const unsigned char *)(uintptr_t)physical;
+            *(const unsigned char *)micros_phys_to_virt_const(physical);
     }
 }
 

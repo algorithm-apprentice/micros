@@ -21,6 +21,7 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler_core.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/tty.h"
 #include "tests/qemu/irq_routing_protocol.h"
 
@@ -29,7 +30,7 @@
 static bool uart_is_physically_drained(void)
 {
     volatile uint8_t *uart =
-        (volatile uint8_t *)(uintptr_t)MICROS_TTY_UART_PHYSICAL_BASE;
+        (volatile uint8_t *)micros_mmio_phys_to_virt(micros_platform_uart_physical_base());
 
     for (uint64_t attempt = 0; attempt < UINT64_C(1000000); ++attempt) {
         __asm__ volatile("fence iorw, iorw" ::: "memory");

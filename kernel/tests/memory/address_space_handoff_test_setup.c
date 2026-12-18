@@ -143,8 +143,9 @@ static bool create_live_processes(
                 return false;
             }
             handoff_test_fill_bytes(fixture,
-                (void *)(uintptr_t)
-                    fixture->user_physical[process_index][page_index],
+                micros_phys_to_virt(
+                    fixture->user_physical[process_index][page_index]
+                ),
                 (unsigned char)(UINT8_C(0xb0) + process_index),
                 MICROS_SV39_PAGE_SIZE
             );
@@ -203,12 +204,12 @@ static bool prepare_tty_bootstrap_fixture(
         return false;
     }
     handoff_test_fill_bytes(fixture,
-        (void *)(uintptr_t)fixture->tty_spare_physical,
+        micros_phys_to_virt(fixture->tty_spare_physical),
         UINT8_C(0xc3),
         MICROS_SV39_PAGE_SIZE
     );
     handoff_test_fill_bytes(fixture,
-        (void *)(uintptr_t)fixture->tty_stack_physical,
+        micros_phys_to_virt(fixture->tty_stack_physical),
         UINT8_C(0x3c),
         MICROS_SV39_PAGE_SIZE
     );
@@ -319,7 +320,7 @@ bool handoff_test_setup_execution_and_grants(
     ) {
         handoff_test_prepare_context(fixture, &fixture->contexts[process_index], process_index);
         handoff_test_copy_bytes(fixture,
-            (void *)(uintptr_t)fixture->user_physical[process_index][0],
+            micros_phys_to_virt(fixture->user_physical[process_index][0]),
             micros_address_space_handoff_payload_start,
             fixture->payload_size
         );

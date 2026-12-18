@@ -25,7 +25,7 @@ bool test_vm_mapping_capacity(void)
     bootstrap_manifest_test_initialize_validation_fixture(&fixture);
     fixture.images[1].page_count = 4091;
     fixture.images[1].image_end =
-        MICROS_USER_VIRTUAL_BASE
+        MICROS_USER_IMAGE_BASE
         + UINT64_C(4091) * MICROS_FRAME_SIZE;
     fixture.manifest.entries[0].user_page_limit = 4092;
     fixture.manifest.header.total_user_page_limit = 4096;
@@ -45,7 +45,7 @@ bool test_vm_mapping_capacity(void)
 
     fixture.images[1].page_count = 4092;
     fixture.images[1].image_end =
-        MICROS_USER_VIRTUAL_BASE
+        MICROS_USER_IMAGE_BASE
         + UINT64_C(4092) * MICROS_FRAME_SIZE;
     fixture.manifest.entries[0].user_page_limit = 4093;
     fixture.manifest.header.total_user_page_limit = 4097;

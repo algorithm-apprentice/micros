@@ -55,7 +55,7 @@ bool scheduler_test_observe_completion(
     if (
         kind == TEST_COMPLETION_MESSAGE
         && !scheduler_test_bytes_equal(
-            (const void *)(uintptr_t)(
+            micros_phys_to_virt_const(
                 fixture->counter_physical[thread_index] + UINT64_C(0x100)
             ),
             &fixture->expected_message,

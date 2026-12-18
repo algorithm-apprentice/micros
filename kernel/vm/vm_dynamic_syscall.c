@@ -18,6 +18,7 @@
 #include "lib/vm/vm_load_token.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler.h"
@@ -50,15 +51,14 @@ static bool prot_to_sv39(uint32_t prot, uint32_t *permissions_out)
 
 static bool dynamic_va_is_valid(uint64_t va)
 {
-    return va >= MICROS_VM_DYNAMIC_BASE
-        && va < MICROS_VM_DYNAMIC_LIMIT
+    return micros_vm_dynamic_address_is_valid(va)
         && (va & (MICROS_SV39_PAGE_SIZE - 1U)) == 0;
 }
 
-static bool dynamic_middle_index_is_valid(uint64_t middle_index)
+static bool dynamic_table_key_is_valid(uint64_t table_key)
 {
-    return middle_index >= MICROS_VM_DYNAMIC_MIDDLE_INDEX_MIN
-        && middle_index <= MICROS_VM_DYNAMIC_MIDDLE_INDEX_MAX;
+    return table_key <= UINT32_MAX
+        && micros_vm_table_key_is_valid((uint32_t)table_key);
 }
 
 static bool target_thread_allows_vm_mutation(
@@ -390,22 +390,63 @@ static bool resolve_exit_target(
     return true;
 }
 
+static bool verify_dynamic_l1_table(
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint16_t root_index,
+    uint64_t **l1_entries_out
+)
+{
+    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const uint64_t *root_entries;
+    struct micros_sv39_decoded_pte decoded;
+    struct micros_frame_owner owner;
+
+    if (root_index >= MICROS_SV39_USER_ROOT_SLOT_COUNT) {
+        return false;
+    }
+    if (root_index == MICROS_VM_STATIC_ROOT_INDEX) {
+        *l1_entries_out = (uint64_t *)micros_phys_to_virt(
+            mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
+        );
+        return true;
+    }
+    if (ownership == NULL) {
+        return false;
+    }
+    root_entries = (const uint64_t *)micros_phys_to_virt_const(mapping->root_physical_address);
+    if (
+        micros_sv39_decode_pte(root_entries[root_index], &decoded) != MICROS_SV39_OK
+        || decoded.kind != MICROS_SV39_PTE_TABLE
+        || micros_frame_ownership_lookup(ownership, decoded.physical_address, &owner)
+            != MICROS_FRAME_OWNERSHIP_OK
+        || owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+        || owner.slot != process.slot
+        || owner.generation != process.generation
+    ) {
+        return false;
+    }
+    *l1_entries_out = (uint64_t *)micros_phys_to_virt(decoded.physical_address);
+    return true;
+}
+
 static bool verify_dynamic_l0_table(
     const struct micros_vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
+    uint16_t root_index,
     uint16_t middle_index,
     uint64_t **l0_entries_out
 )
 {
     const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    const uint64_t *middle_entries =
-        (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+    uint64_t *middle_entries = NULL;
     struct micros_sv39_decoded_pte decoded;
     struct micros_frame_owner owner;
 
     if (
         ownership == NULL
-        || !dynamic_middle_index_is_valid(middle_index)
+        || !micros_vm_table_key_is_valid(micros_vm_table_key_for_l0(root_index, middle_index))
+        || !verify_dynamic_l1_table(mapping, process, root_index, &middle_entries)
         || micros_sv39_decode_pte(middle_entries[middle_index], &decoded) != MICROS_SV39_OK
         || decoded.kind != MICROS_SV39_PTE_TABLE
         || micros_frame_ownership_lookup(ownership, decoded.physical_address, &owner)
@@ -416,35 +457,77 @@ static bool verify_dynamic_l0_table(
     ) {
         return false;
     }
-    *l0_entries_out = (uint64_t *)(uintptr_t)decoded.physical_address;
+    *l0_entries_out = (uint64_t *)micros_phys_to_virt(decoded.physical_address);
     return true;
+}
+
+static bool verify_dynamic_leaf_absent(
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint16_t root_index,
+    uint16_t middle_index,
+    uint16_t leaf_index
+)
+{
+    const uint64_t *root_entries =
+        (const uint64_t *)micros_phys_to_virt_const(mapping->root_physical_address);
+    uint64_t *l1_entries = NULL;
+    uint64_t *l0_entries = NULL;
+
+    if (root_index >= MICROS_SV39_USER_ROOT_SLOT_COUNT) {
+        return false;
+    }
+    if (root_index != MICROS_VM_STATIC_ROOT_INDEX && root_entries[root_index] == 0) {
+        return true;
+    }
+    if (!verify_dynamic_l1_table(mapping, process, root_index, &l1_entries)) {
+        return false;
+    }
+    if (l1_entries[middle_index] == 0) {
+        return true;
+    }
+    return verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
+        && l0_entries[leaf_index] == 0;
 }
 
 static enum micros_syscall_abi_result do_install_table(
     struct micros_vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t table_pa
 )
 {
-    uint64_t *middle_entries =
-        (uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+    uint64_t *parent_entries = NULL;
+    uint16_t parent_slot = 0;
     uint64_t table_pte = 0;
     uint64_t frame_index = 0;
 
+    if (!micros_vm_table_key_is_valid(table_key)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (micros_vm_table_key_is_l1(table_key)) {
+        parent_entries = (uint64_t *)micros_phys_to_virt(mapping->root_physical_address);
+        parent_slot = micros_vm_table_key_l1_root(table_key);
+    } else {
+        uint16_t root_index = micros_vm_table_key_l0_root(table_key);
+
+        if (!verify_dynamic_l1_table(mapping, process, root_index, &parent_entries)) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        parent_slot = micros_vm_table_key_l0_middle(table_key);
+    }
     if (
-        !dynamic_middle_index_is_valid(middle_index)
-        || middle_entries[middle_index] != 0
+        parent_entries[parent_slot] != 0
         || micros_sv39_make_table_pte(table_pa, &table_pte) != MICROS_SV39_OK
         || micros_frame_ownership_runtime_dynamic_table_preflight(process, table_pa, true, &frame_index)
             != MICROS_FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)table_pa, MICROS_SV39_PAGE_SIZE);
+    micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(table_pa), MICROS_SV39_PAGE_SIZE);
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, true);
-    middle_entries[middle_index] = table_pte;
+    parent_entries[parent_slot] = table_pte;
     ++mapping->dynamic_table_count;
     micros_riscv_publish_page_table_mm_locked();
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
@@ -454,28 +537,40 @@ static enum micros_syscall_abi_result do_install_table(
 static enum micros_syscall_abi_result do_remove_table(
     struct micros_vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
-    uint16_t middle_index,
+    uint32_t table_key,
     uint64_t expected_table_pa
 )
 {
-    uint64_t *middle_entries =
-        (uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+    uint64_t *parent_entries = NULL;
+    uint16_t parent_slot = 0;
     struct micros_sv39_decoded_pte decoded;
-    const uint64_t *l0_entries;
+    const uint64_t *child_entries;
     uint64_t frame_index = 0;
 
+    if (!micros_vm_table_key_is_valid(table_key) || mapping->dynamic_table_count == 0) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (micros_vm_table_key_is_l1(table_key)) {
+        parent_entries = (uint64_t *)micros_phys_to_virt(mapping->root_physical_address);
+        parent_slot = micros_vm_table_key_l1_root(table_key);
+    } else {
+        uint16_t root_index = micros_vm_table_key_l0_root(table_key);
+
+        if (!verify_dynamic_l1_table(mapping, process, root_index, &parent_entries)) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        parent_slot = micros_vm_table_key_l0_middle(table_key);
+    }
     if (
-        !dynamic_middle_index_is_valid(middle_index)
-        || mapping->dynamic_table_count == 0
-        || micros_sv39_decode_pte(middle_entries[middle_index], &decoded) != MICROS_SV39_OK
+        micros_sv39_decode_pte(parent_entries[parent_slot], &decoded) != MICROS_SV39_OK
         || decoded.kind != MICROS_SV39_PTE_TABLE
         || decoded.physical_address != expected_table_pa
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    l0_entries = (const uint64_t *)(uintptr_t)expected_table_pa;
+    child_entries = (const uint64_t *)micros_phys_to_virt_const(expected_table_pa);
     for (size_t i = 0; i < MICROS_SV39_TABLE_ENTRY_COUNT; ++i) {
-        if (l0_entries[i] != 0) {
+        if (child_entries[i] != 0) {
             return MICROS_SYSCALL_ABI_STATE;
         }
     }
@@ -486,7 +581,7 @@ static enum micros_syscall_abi_result do_remove_table(
         return MICROS_SYSCALL_ABI_STATE;
     }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    middle_entries[middle_index] = 0;
+    parent_entries[parent_slot] = 0;
     micros_riscv_publish_page_table_mm_locked();
     micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, false);
     --mapping->dynamic_table_count;
@@ -505,6 +600,7 @@ static enum micros_syscall_abi_result do_map_page(
     uint64_t source_va
 )
 {
+    uint16_t root_index = (uint16_t)((va >> 30) & UINT64_C(0x1ff));
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t *l0_entries = NULL;
@@ -551,7 +647,7 @@ static enum micros_syscall_abi_result do_map_page(
 
             if (
                 mapping->shared_mapped_count == 0
-                || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+                || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
                 || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
                 || current.kind != MICROS_SV39_PTE_LEAF
                 || current.physical_address != pa
@@ -559,20 +655,15 @@ static enum micros_syscall_abi_result do_map_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
         } else {
-            const uint64_t *middle_entries = (const uint64_t *)(uintptr_t)
-                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-
-            if (mapping->shared_hidden_count == 0) {
-                return MICROS_SYSCALL_ABI_STATE;
-            }
-            if (middle_entries[middle_index] != 0
-                && (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
-                    || l0_entries[leaf_index] != 0)) {
+            if (
+                mapping->shared_hidden_count == 0
+                || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
+            ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
         }
         micros_vm_handoff_syscall_read_fixed_object_prevalidated(
-            &source_plan, (void *)(uintptr_t)pa
+            &source_plan, micros_phys_to_virt(pa)
         );
         micros_riscv_publish_instructions();
         return MICROS_SYSCALL_ABI_OK;
@@ -586,19 +677,14 @@ static enum micros_syscall_abi_result do_map_page(
         if (prot != MICROS_VM_PROT_NONE) {
             if (
                 !prot_to_sv39(prot, &sv39_perms)
-                || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+                || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
                 || l0_entries[leaf_index] != 0
                 || micros_sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
         } else {
-            const uint64_t *middle_entries = (const uint64_t *)(uintptr_t)
-                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-
-            if (middle_entries[middle_index] != 0
-                && (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
-                    || l0_entries[leaf_index] != 0)) {
+            if (!verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
         }
@@ -615,10 +701,10 @@ static enum micros_syscall_abi_result do_map_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
             if (flags == MICROS_VM_DYNAMIC_MAP_SHARED_NEW) {
-                micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+                micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
             } else {
                 micros_vm_handoff_syscall_read_fixed_object_prevalidated(
-                    &source_plan, (void *)(uintptr_t)pa
+                    &source_plan, micros_phys_to_virt(pa)
                 );
             }
             micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
@@ -645,19 +731,14 @@ static enum micros_syscall_abi_result do_map_page(
         if (prot != MICROS_VM_PROT_NONE) {
             if (
                 !prot_to_sv39(prot, &sv39_perms)
-                || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+                || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
                 || l0_entries[leaf_index] != 0
                 || micros_sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
         } else {
-            const uint64_t *middle_entries = (const uint64_t *)(uintptr_t)
-                mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-
-            if (middle_entries[middle_index] != 0
-                && (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
-                    || l0_entries[leaf_index] != 0)) {
+            if (!verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
         }
@@ -667,7 +748,7 @@ static enum micros_syscall_abi_result do_map_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         micros_vm_handoff_syscall_read_fixed_object_prevalidated(
-            &source_plan, (void *)(uintptr_t)pa
+            &source_plan, micros_phys_to_virt(pa)
         );
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_dynamic_page_commit(
@@ -690,7 +771,7 @@ static enum micros_syscall_abi_result do_map_page(
     bool restore = flags == MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN;
     if (
         !prot_to_sv39(prot, &sv39_perms)
-        || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || l0_entries[leaf_index] != 0
         || micros_sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
     ) {
@@ -734,7 +815,7 @@ static enum micros_syscall_abi_result do_map_page(
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (!restore) {
-        micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+        micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
     }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_dynamic_page_commit(
@@ -764,6 +845,7 @@ static enum micros_syscall_abi_result do_protect_page(
     uint32_t new_prot
 )
 {
+    uint16_t root_index = (uint16_t)((va >> 30) & UINT64_C(0x1ff));
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t *l0_entries = NULL;
@@ -775,7 +857,7 @@ static enum micros_syscall_abi_result do_protect_page(
         !dynamic_va_is_valid(va)
         || !micros_vm_prot_is_valid(new_prot)
         || ownership == NULL
-        || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
         || current.kind != MICROS_SV39_PTE_LEAF
         || current.physical_address != expected_pa
@@ -908,6 +990,7 @@ static enum micros_syscall_abi_result do_unmap_page(
     uint32_t flags
 )
 {
+    uint16_t root_index = (uint16_t)((va >> 30) & UINT64_C(0x1ff));
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t frame_index = 0;
@@ -934,17 +1017,11 @@ static enum micros_syscall_abi_result do_unmap_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (flags == MICROS_VM_DYNAMIC_UNMAP_HIDDEN) {
-            const uint64_t *middle_entries =
-                (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-            if (mapping->shared_hidden_count == 0) {
+            if (
+                mapping->shared_hidden_count == 0
+                || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
+            ) {
                 return MICROS_SYSCALL_ABI_STATE;
-            }
-            if (middle_entries[middle_index] != 0) {
-                uint64_t *l0_entries = NULL;
-                if (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
-                    || l0_entries[leaf_index] != 0) {
-                    return MICROS_SYSCALL_ABI_STATE;
-                }
             }
             if (micros_frame_ownership_runtime_shared_release_preflight(expected_pa, &frame_index)
                 != MICROS_FRAME_OWNERSHIP_OK) {
@@ -962,7 +1039,7 @@ static enum micros_syscall_abi_result do_unmap_page(
         uint64_t *l0_entries = NULL;
         struct micros_sv39_decoded_pte current;
         if (
-            !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+            !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
             || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
             || current.kind != MICROS_SV39_PTE_LEAF
             || current.physical_address != expected_pa
@@ -982,17 +1059,11 @@ static enum micros_syscall_abi_result do_unmap_page(
     }
 
     if (flags == MICROS_VM_DYNAMIC_UNMAP_HIDDEN) {
-        const uint64_t *middle_entries =
-            (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-        if (mapping->hidden_page_count == 0) {
+        if (
+            mapping->hidden_page_count == 0
+            || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
+        ) {
             return MICROS_SYSCALL_ABI_STATE;
-        }
-        if (middle_entries[middle_index] != 0) {
-            uint64_t *l0_entries = NULL;
-            if (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
-                || l0_entries[leaf_index] != 0) {
-                return MICROS_SYSCALL_ABI_STATE;
-            }
         }
         if (
             micros_frame_ownership_runtime_dynamic_page_preflight(
@@ -1016,7 +1087,7 @@ static enum micros_syscall_abi_result do_unmap_page(
     uint64_t *l0_entries = NULL;
     struct micros_sv39_decoded_pte current;
     if (
-        !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
         || current.kind != MICROS_SV39_PTE_LEAF
         || current.physical_address != expected_pa
@@ -1050,6 +1121,7 @@ static enum micros_syscall_abi_result do_evict_page(
     uint64_t dst_va
 )
 {
+    uint16_t root_index = (uint16_t)((va >> 30) & UINT64_C(0x1ff));
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t frame_index = 0;
@@ -1080,24 +1152,14 @@ static enum micros_syscall_abi_result do_evict_page(
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (flags == MICROS_VM_DYNAMIC_EVICT_HIDDEN) {
-        const uint64_t *middle_entries =
-            (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-
         if (
             mapping->hidden_page_count == 0
             || owner.kind != MICROS_FRAME_OWNER_VM_HIDDEN
             || owner.slot != process.slot
             || owner.generation != process.generation
+            || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
         ) {
             return MICROS_SYSCALL_ABI_STATE;
-        }
-        if (middle_entries[middle_index] != 0) {
-            uint64_t *l0_entries = NULL;
-
-            if (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
-                || l0_entries[leaf_index] != 0) {
-                return MICROS_SYSCALL_ABI_STATE;
-            }
         }
         if (
             micros_frame_ownership_runtime_dynamic_page_preflight(
@@ -1109,9 +1171,9 @@ static enum micros_syscall_abi_result do_evict_page(
         }
         /* Frame is already unmapped & TLB-quiescent: copy out to VM, zero frame, release. */
         micros_vm_handoff_syscall_write_fixed_object_prevalidated(
-            &dst_plan, (const void *)(uintptr_t)expected_pa
+            &dst_plan, micros_phys_to_virt_const(expected_pa)
         );
-        micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)expected_pa, MICROS_SV39_PAGE_SIZE);
+        micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), MICROS_SV39_PAGE_SIZE);
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
@@ -1129,7 +1191,7 @@ static enum micros_syscall_abi_result do_evict_page(
         || owner.kind != MICROS_FRAME_OWNER_VM_WIRED
         || owner.slot != process.slot
         || owner.generation != process.generation
-        || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
         || current.kind != MICROS_SV39_PTE_LEAF
         || current.physical_address != expected_pa
@@ -1156,9 +1218,9 @@ static enum micros_syscall_abi_result do_evict_page(
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
     micros_riscv_publish_page_table_mm_locked();
     micros_vm_handoff_syscall_write_fixed_object_prevalidated(
-        &dst_plan, (const void *)(uintptr_t)expected_pa
+        &dst_plan, micros_phys_to_virt_const(expected_pa)
     );
-    micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)expected_pa, MICROS_SV39_PAGE_SIZE);
+    micros_vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), MICROS_SV39_PAGE_SIZE);
     micros_frame_ownership_runtime_dynamic_page_commit(
         process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
     );
@@ -1275,6 +1337,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
     uint32_t flags
 )
 {
+    uint16_t root_index = (uint16_t)((va >> 30) & UINT64_C(0x1ff));
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t frame_index = 0;
@@ -1311,8 +1374,8 @@ static enum micros_syscall_abi_result do_fork_share_page(
 
             if (
                 parent_mapping->shared_mapped_count == 0
-                || !verify_dynamic_l0_table(parent_mapping, parent_process, middle_index, &parent_l0)
-                || !verify_dynamic_l0_table(child_mapping, child_process, middle_index, &child_l0)
+                || !verify_dynamic_l0_table(parent_mapping, parent_process, root_index, middle_index, &parent_l0)
+                || !verify_dynamic_l0_table(child_mapping, child_process, root_index, middle_index, &child_l0)
                 || micros_sv39_decode_pte(parent_l0[leaf_index], &parent_leaf) != MICROS_SV39_OK
                 || parent_leaf.kind != MICROS_SV39_PTE_LEAF
                 || parent_leaf.physical_address != pa
@@ -1328,26 +1391,12 @@ static enum micros_syscall_abi_result do_fork_share_page(
             micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
-        const uint64_t *parent_mid = (const uint64_t *)(uintptr_t)
-            parent_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-        const uint64_t *child_mid = (const uint64_t *)(uintptr_t)
-            child_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-        if (parent_mapping->shared_hidden_count == 0) {
+        if (
+            parent_mapping->shared_hidden_count == 0
+            || !verify_dynamic_leaf_absent(parent_mapping, parent_process, root_index, middle_index, leaf_index)
+            || !verify_dynamic_leaf_absent(child_mapping, child_process, root_index, middle_index, leaf_index)
+        ) {
             return MICROS_SYSCALL_ABI_STATE;
-        }
-        if (parent_mid[middle_index] != 0) {
-            uint64_t *parent_l0 = NULL;
-            if (!verify_dynamic_l0_table(parent_mapping, parent_process, middle_index, &parent_l0)
-                || parent_l0[leaf_index] != 0) {
-                return MICROS_SYSCALL_ABI_STATE;
-            }
-        }
-        if (child_mid[middle_index] != 0) {
-            uint64_t *child_l0 = NULL;
-            if (!verify_dynamic_l0_table(child_mapping, child_process, middle_index, &child_l0)
-                || child_l0[leaf_index] != 0) {
-                return MICROS_SYSCALL_ABI_STATE;
-            }
         }
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
         micros_frame_ownership_runtime_shared_rw_attach_commit(frame_index);
@@ -1370,8 +1419,8 @@ static enum micros_syscall_abi_result do_fork_share_page(
         uint64_t ro_pte = 0;
 
         if (
-            !verify_dynamic_l0_table(parent_mapping, parent_process, middle_index, &parent_l0)
-            || !verify_dynamic_l0_table(child_mapping, child_process, middle_index, &child_l0)
+            !verify_dynamic_l0_table(parent_mapping, parent_process, root_index, middle_index, &parent_l0)
+            || !verify_dynamic_l0_table(child_mapping, child_process, root_index, middle_index, &child_l0)
             || micros_sv39_decode_pte(parent_l0[leaf_index], &parent_leaf) != MICROS_SV39_OK
             || parent_leaf.kind != MICROS_SV39_PTE_LEAF
             || parent_leaf.physical_address != pa
@@ -1401,26 +1450,12 @@ static enum micros_syscall_abi_result do_fork_share_page(
         return MICROS_SYSCALL_ABI_OK;
     }
 
-    const uint64_t *parent_mid =
-        (const uint64_t *)(uintptr_t)parent_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-    const uint64_t *child_mid =
-        (const uint64_t *)(uintptr_t)child_mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
-    if (promoted ? parent_mapping->hidden_page_count == 0 : parent_mapping->shared_hidden_count == 0) {
+    if (
+        (promoted ? parent_mapping->hidden_page_count == 0 : parent_mapping->shared_hidden_count == 0)
+        || !verify_dynamic_leaf_absent(parent_mapping, parent_process, root_index, middle_index, leaf_index)
+        || !verify_dynamic_leaf_absent(child_mapping, child_process, root_index, middle_index, leaf_index)
+    ) {
         return MICROS_SYSCALL_ABI_STATE;
-    }
-    if (parent_mid[middle_index] != 0) {
-        uint64_t *parent_l0 = NULL;
-        if (!verify_dynamic_l0_table(parent_mapping, parent_process, middle_index, &parent_l0)
-            || parent_l0[leaf_index] != 0) {
-            return MICROS_SYSCALL_ABI_STATE;
-        }
-    }
-    if (child_mid[middle_index] != 0) {
-        uint64_t *child_l0 = NULL;
-        if (!verify_dynamic_l0_table(child_mapping, child_process, middle_index, &child_l0)
-            || child_l0[leaf_index] != 0) {
-            return MICROS_SYSCALL_ABI_STATE;
-        }
     }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
     micros_frame_ownership_runtime_shared_share_commit(frame_index, promoted, false);
@@ -1443,6 +1478,7 @@ static enum micros_syscall_abi_result do_cow_split(
     uint32_t flags
 )
 {
+    uint16_t root_index = (uint16_t)((va >> 30) & UINT64_C(0x1ff));
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t *l0_entries = NULL;
@@ -1458,7 +1494,7 @@ static enum micros_syscall_abi_result do_cow_split(
         || (new_prot & MICROS_VM_PROT_WRITE) == 0
         || (flags != MICROS_VM_DYNAMIC_COW_FROM_MAPPED
             && flags != MICROS_VM_DYNAMIC_COW_FROM_HIDDEN)
-        || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || micros_sv39_make_leaf_pte(new_pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
@@ -1489,7 +1525,7 @@ static enum micros_syscall_abi_result do_cow_split(
     }
     if (new_pa != old_pa) {
         micros_vm_handoff_syscall_copy_bytes(
-            (void *)(uintptr_t)new_pa, (const void *)(uintptr_t)old_pa, MICROS_SV39_PAGE_SIZE
+            micros_phys_to_virt(new_pa), micros_phys_to_virt_const(old_pa), MICROS_SV39_PAGE_SIZE
         );
     }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
@@ -1726,8 +1762,7 @@ bool micros_vm_dynamic_enqueue_vm_fault(
         || objects == NULL
         || registry == NULL
         || slot >= MICROS_PROCESS_CAPACITY
-        || fault_address < MICROS_VM_DYNAMIC_BASE
-        || fault_address >= MICROS_VM_DYNAMIC_LIMIT
+        || !micros_vm_dynamic_address_is_valid(fault_address)
         || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
         || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
@@ -2276,7 +2311,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         }
         break;
     case MICROS_VM_DYNAMIC_INSTALL_TABLE:
-        if (args->a1 > UINT32_MAX || !dynamic_middle_index_is_valid(args->a2)
+        if (args->a1 > UINT32_MAX || !dynamic_table_key_is_valid(args->a2)
             || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
@@ -2284,11 +2319,11 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
                                           false, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
-            result = do_install_table(mapping, target_process, (uint16_t)args->a2, args->a3);
+            result = do_install_table(mapping, target_process, (uint32_t)args->a2, args->a3);
         }
         break;
     case MICROS_VM_DYNAMIC_REMOVE_TABLE:
-        if (args->a1 > UINT32_MAX || !dynamic_middle_index_is_valid(args->a2)
+        if (args->a1 > UINT32_MAX || !dynamic_table_key_is_valid(args->a2)
             || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
@@ -2296,7 +2331,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
                                           true, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
-            result = do_remove_table(mapping, target_process, (uint16_t)args->a2, args->a3);
+            result = do_remove_table(mapping, target_process, (uint32_t)args->a2, args->a3);
         }
         break;
     case MICROS_VM_DYNAMIC_MAP_PAGE: {
@@ -2395,17 +2430,17 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         }
         break;
     case MICROS_VM_DYNAMIC_EXIT_REMOVE_TABLE:
-        if (!dynamic_middle_index_is_valid(args->a3) || args->a4 == 0
+        if (!dynamic_table_key_is_valid(args->a3) || args->a4 == 0
             || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0 || args->a5 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_exit_target(vm, args->a1, args->a2, args->a6, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
-            result = do_remove_table(mapping, target_process, (uint16_t)args->a3, args->a4);
+            result = do_remove_table(mapping, target_process, (uint32_t)args->a3, args->a4);
         }
         break;
     case MICROS_VM_DYNAMIC_FORK_INSTALL_TABLE:
-        if (args->a1 == 0 || args->a2 == 0 || !dynamic_middle_index_is_valid(args->a3)
+        if (args->a1 == 0 || args->a2 == 0 || !dynamic_table_key_is_valid(args->a3)
             || args->a4 == 0 || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
             || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
@@ -2414,7 +2449,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
                        args->a1, args->a2, NULL, NULL, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
-            result = do_install_table(mapping, target_process, (uint16_t)args->a3, args->a4);
+            result = do_install_table(mapping, target_process, (uint32_t)args->a3, args->a4);
         }
         break;
     case MICROS_VM_DYNAMIC_FORK_SHARE_PAGE: {

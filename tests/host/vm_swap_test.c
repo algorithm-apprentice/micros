@@ -45,6 +45,7 @@ struct swap_env {
     uint32_t kill_calls;
     uint32_t last_kill_cause;
     struct micros_vm_swap_on_req staged_swap_req;
+    uint32_t staged_chunk[MICROS_VM_SWAP_CHUNK_MAX_SLOTS];
     struct micros_vm_stats_snapshot captured_stats;
     uint64_t last_mapped_pa[2];
 };
@@ -146,14 +147,14 @@ static bool cb_slot_to_ep(void *ctx, uint16_t slot, micros_endpoint_t *ep_out)
 }
 
 static enum micros_syscall_abi_result cb_install_table(
-    void *ctx, micros_endpoint_t ep, uint16_t mid, uint64_t pa)
+    void *ctx, micros_endpoint_t ep, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)ep; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
 }
 
 static enum micros_syscall_abi_result cb_remove_table(
-    void *ctx, micros_endpoint_t ep, uint16_t mid, uint64_t pa)
+    void *ctx, micros_endpoint_t ep, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)ep; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
@@ -217,14 +218,14 @@ static enum micros_syscall_abi_result cb_exit_unmap(
 }
 
 static enum micros_syscall_abi_result cb_exit_rm_tbl(
-    void *ctx, uint64_t et, uint64_t lt, uint64_t gen, uint16_t mid, uint64_t pa)
+    void *ctx, uint64_t et, uint64_t lt, uint64_t gen, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)et; (void)lt; (void)gen; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
 }
 
 static enum micros_syscall_abi_result cb_fork_tbl(
-    void *ctx, uint64_t lt, uint64_t gen, uint16_t mid, uint64_t pa)
+    void *ctx, uint64_t lt, uint64_t gen, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)lt; (void)gen; (void)mid; (void)pa;
     return MICROS_SYSCALL_ABI_OK;
@@ -342,11 +343,15 @@ static bool cb_copy_from_bytes(
 {
     struct swap_env *e = ctx;
     (void)ep;
-    if (grant == 0U || len != sizeof(e->staged_swap_req)) {
-        return false;
+    if (grant == 1U && len == sizeof(e->staged_swap_req)) {
+        memcpy(dst, &e->staged_swap_req, len);
+        return true;
     }
-    memcpy(dst, &e->staged_swap_req, len);
-    return true;
+    if (grant == 2U && len > 0U && len <= sizeof(e->staged_chunk)) {
+        memcpy(dst, e->staged_chunk, len);
+        return true;
+    }
+    return false;
 }
 
 static bool cb_copy_to_grant(
@@ -843,9 +848,96 @@ static bool test_review_regressions(void)
     return true;
 }
 
+static bool test_chunked_64mib_swap_and_heapsort_dedup(void)
+{
+    struct micros_ipc_message req, rep;
+    struct micros_vm_user_reply dec;
+
+    env_init(16);
+
+    /* 1. Out-of-order chunk (start_slot != 0 before chunk 0) rejected cleanly. */
+    g_env.staged_chunk[0] = 100U;
+    micros_vm_user_encode_swap_ctl_chunk(2U, 4U, 1024U, 2048U, &req);
+    req.source = SWAP_TEST_VFS_EP;
+    micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+    CHECK(micros_vm_user_decode_reply(&rep, &dec) && dec.result == MICROS_VM_USER_RESULT_MALFORMED);
+
+    /* 2. Full 64 MiB (16384 slots = 16 chunks of 1024) with a cross-chunk duplicate
+     *    (slot 0 == slot 16383) MUST be caught by O(N log N) heapsort dedup! */
+    for (uint32_t chunk = 0U; chunk < 16U; ++chunk) {
+        uint32_t start = chunk * MICROS_VM_SWAP_CHUNK_MAX_SLOTS;
+
+        for (uint32_t i = 0U; i < MICROS_VM_SWAP_CHUNK_MAX_SLOTS; ++i) {
+            /* Reverse order to exercise non-trivial heapsort work. */
+            g_env.staged_chunk[i] = 50000U - (start + i);
+        }
+        if (chunk == 15U) {
+            g_env.staged_chunk[MICROS_VM_SWAP_CHUNK_MAX_SLOTS - 1U] = 50000U; /* dup of slot 0! */
+        }
+        micros_vm_user_encode_swap_ctl_chunk(
+            2U, MICROS_VM_SWAP_CHUNK_MAX_SLOTS * 4U, start, MICROS_VM_SWAP_MAX_SLOTS, &req
+        );
+        req.source = SWAP_TEST_VFS_EP;
+        micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+        CHECK(micros_vm_user_decode_reply(&rep, &dec)
+            && dec.result == MICROS_VM_USER_RESULT_OK
+            && dec.address == start + MICROS_VM_SWAP_CHUNK_MAX_SLOTS);
+    }
+    micros_vm_user_encode_swap_ctl(MICROS_VM_SWAP_CTL_ACTIVATE, MICROS_VM_SWAP_MAX_SLOTS, 0U, &req);
+    req.source = SWAP_TEST_VFS_EP;
+    micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+    CHECK(micros_vm_user_decode_reply(&rep, &dec) && dec.result == MICROS_VM_USER_RESULT_MALFORMED);
+    CHECK(!g_store.swap_active && !g_store.swap_staging_active);
+
+    /* 3. Clean 64 MiB (16384 unique blocks) activates & swapoffs cleanly! */
+    for (uint32_t chunk = 0U; chunk < 16U; ++chunk) {
+        uint32_t start = chunk * MICROS_VM_SWAP_CHUNK_MAX_SLOTS;
+
+        for (uint32_t i = 0U; i < MICROS_VM_SWAP_CHUNK_MAX_SLOTS; ++i) {
+            g_env.staged_chunk[i] = 50000U - (start + i);
+        }
+        micros_vm_user_encode_swap_ctl_chunk(
+            2U, MICROS_VM_SWAP_CHUNK_MAX_SLOTS * 4U, start, MICROS_VM_SWAP_MAX_SLOTS, &req
+        );
+        req.source = SWAP_TEST_VFS_EP;
+        micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+        CHECK(micros_vm_user_decode_reply(&rep, &dec) && dec.result == MICROS_VM_USER_RESULT_OK);
+    }
+    micros_vm_user_encode_swap_ctl(MICROS_VM_SWAP_CTL_ACTIVATE, MICROS_VM_SWAP_MAX_SLOTS, 0U, &req);
+    req.source = SWAP_TEST_VFS_EP;
+    micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+    CHECK(micros_vm_user_decode_reply(&rep, &dec)
+        && dec.result == MICROS_VM_USER_RESULT_OK
+        && dec.address == MICROS_VM_SWAP_MAX_SLOTS);
+    CHECK(g_store.swap_active && g_store.swap_total_slots == MICROS_VM_SWAP_MAX_SLOTS);
+    CHECK(micros_vm_region_store_validate(&g_store));
+    CHECK(do_swapoff() == MICROS_VM_USER_RESULT_OK);
+    CHECK(!g_store.swap_active && g_store.swap_total_slots == 0U);
+
+    /* 4. Staging ABORT resets partial chunks cleanly. */
+    g_env.staged_chunk[0] = 77U;
+    micros_vm_user_encode_swap_ctl_chunk(2U, 4U, 0U, 2U, &req);
+    req.source = SWAP_TEST_VFS_EP;
+    micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+    CHECK(micros_vm_user_decode_reply(&rep, &dec) && dec.result == MICROS_VM_USER_RESULT_OK);
+    micros_vm_user_encode_swap_ctl(MICROS_VM_SWAP_CTL_ABORT, 0U, 0U, &req);
+    req.source = SWAP_TEST_VFS_EP;
+    micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+    CHECK(micros_vm_user_decode_reply(&rep, &dec) && dec.result == MICROS_VM_USER_RESULT_OK);
+    CHECK(!g_store.swap_staging_active);
+    micros_vm_user_encode_swap_ctl(MICROS_VM_SWAP_CTL_ACTIVATE, 2U, 0U, &req);
+    req.source = SWAP_TEST_VFS_EP;
+    micros_vm_dynamic_handle_user_message(&g_store, &g_backend, &g_env, &req, &rep);
+    CHECK(micros_vm_user_decode_reply(&rep, &dec) && dec.result == MICROS_VM_USER_RESULT_MALFORMED);
+    return true;
+}
+
 int main(void)
 {
     if (!test_overcommit_and_byte_exact_swap()) {
+        return 1;
+    }
+    if (!test_chunked_64mib_swap_and_heapsort_dedup()) {
         return 1;
     }
     if (!test_clock_hot_vs_cold_and_mlock_and_grant_pin()) {

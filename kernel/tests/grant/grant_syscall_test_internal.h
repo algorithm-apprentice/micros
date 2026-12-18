@@ -21,6 +21,7 @@
 #include "micros/ipc_core.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_address_space.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/scheduler.h"
 #include "micros/scheduler_core.h"

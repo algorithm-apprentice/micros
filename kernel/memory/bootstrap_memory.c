@@ -7,11 +7,30 @@
 #include "arch/riscv64/interrupt.h"
 #include "kernel/memory/frame_ownership_internal.h"
 #include "micros/frame_ownership_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 
 extern const unsigned char __kernel_start[];
 extern const unsigned char __kernel_end[];
+
+static bool kernel_physical_bounds(uint64_t *phys_start_out, uint64_t *phys_end_out)
+{
+    uint64_t va_start = (uintptr_t)__kernel_start;
+    uint64_t va_end = (uintptr_t)__kernel_end;
+    uint64_t size;
+
+    if (va_end <= va_start) {
+        return false;
+    }
+    size = va_end - va_start;
+    if (!micros_kernel_physmap_pa_is_valid(micros_kernel_phys_base, size)) {
+        return false;
+    }
+    *phys_start_out = micros_kernel_phys_base;
+    *phys_end_out = micros_kernel_phys_base + size;
+    return true;
+}
 
 static struct micros_frame_allocator bootstrap_allocator;
 static struct micros_frame_ownership bootstrap_ownership;
@@ -131,15 +150,22 @@ static bool managed_frame_is_allowed(
 )
 {
     uint64_t frame_end;
-    uint64_t kernel_end = (uintptr_t)__kernel_end;
+    uint64_t kernel_phys_start;
+    uint64_t kernel_phys_end;
 
     return (
-        physical_address >= (uintptr_t)__kernel_start
-        && physical_address >= kernel_end
+        kernel_physical_bounds(&kernel_phys_start, &kernel_phys_end)
+        && physical_address >= MICROS_FRAME_SIZE
         && range_end(
             physical_address,
             MICROS_FRAME_SIZE,
             &frame_end
+        )
+        && !ranges_intersect(
+            physical_address,
+            frame_end,
+            kernel_phys_start,
+            kernel_phys_end
         )
         && fdt_memory_union_covers(
             memory_map,
@@ -214,7 +240,13 @@ static bool bootstrap_ranges_are_valid(
 {
     uint64_t expected_bitmap_offset = 0;
     uint64_t previous_end = 0;
+    uint64_t kernel_phys_start = 0;
+    uint64_t kernel_phys_end = 0;
     size_t index;
+
+    if (!kernel_physical_bounds(&kernel_phys_start, &kernel_phys_end)) {
+        return false;
+    }
 
     for (
         index = 0;
@@ -256,8 +288,9 @@ static bool bootstrap_ranges_are_valid(
                 range->base,
                 end
             )
-            || range->base < (uintptr_t)__kernel_start
-            || range->base < (uintptr_t)__kernel_end
+            || range->base < MICROS_FRAME_SIZE
+            || end > MICROS_KERNEL_PHYSMAP_SIZE
+            || ranges_intersect(range->base, end, kernel_phys_start, kernel_phys_end)
         ) {
             return false;
         }
@@ -378,15 +411,23 @@ enum micros_frame_allocator_error micros_bootstrap_memory_initialize(
             memory_map->reserved_memory_ranges[memory_index].size;
         ++reserved_count;
     }
-    if (
-        reserved_count >= MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES
-        || (uintptr_t)__kernel_end == 0
-    ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY;
+    {
+        uint64_t kernel_phys_start = 0;
+        uint64_t kernel_phys_end = 0;
+
+        if (
+            reserved_count + 2U > MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES
+            || !kernel_physical_bounds(&kernel_phys_start, &kernel_phys_end)
+        ) {
+            return MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY;
+        }
+        reserved_ranges[reserved_count].base = 0U;
+        reserved_ranges[reserved_count].size = MICROS_FRAME_SIZE;
+        ++reserved_count;
+        reserved_ranges[reserved_count].base = kernel_phys_start;
+        reserved_ranges[reserved_count].size = kernel_phys_end - kernel_phys_start;
+        ++reserved_count;
     }
-    reserved_ranges[reserved_count].base = 0;
-    reserved_ranges[reserved_count].size = (uintptr_t)__kernel_end;
-    ++reserved_count;
 
     {
         struct micros_physical_range
@@ -399,7 +440,7 @@ enum micros_frame_allocator_error micros_bootstrap_memory_initialize(
             memory_map->memory_range_count,
             reserved_ranges,
             reserved_count,
-            UINT64_C(1) << 38,
+            MICROS_KERNEL_PHYSMAP_SIZE,
             MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
             windowed_ranges,
             &windowed_count,

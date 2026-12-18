@@ -56,6 +56,12 @@ struct fake_vm_env {
     uint32_t fail_protect_on_call;
     uint32_t fail_fork_install_on_call;
     uint32_t fail_fork_share_on_call;
+    uint32_t install_log[32];
+    uint32_t install_log_count;
+    uint32_t remove_log[32];
+    uint32_t remove_log_count;
+    uint32_t fork_install_log[32];
+    uint32_t fork_install_log_count;
 };
 
 static uint64_t frame_pa(size_t index)
@@ -123,25 +129,29 @@ static bool fake_resolve_app(void *ctx, micros_endpoint_t ep, uint16_t *slot)
 }
 
 static enum micros_syscall_abi_result fake_install_table(
-    void *ctx, micros_endpoint_t ep, uint16_t middle_index, uint64_t pa
+    void *ctx, micros_endpoint_t ep, uint32_t table_key, uint64_t pa
 )
 {
     struct fake_vm_env *env = ctx;
     (void)ep;
-    (void)middle_index;
     (void)pa;
+    if (env->install_log_count < 32U) {
+        env->install_log[env->install_log_count++] = table_key;
+    }
     ++env->install_table_calls;
     return MICROS_SYSCALL_ABI_OK;
 }
 
 static enum micros_syscall_abi_result fake_remove_table(
-    void *ctx, micros_endpoint_t ep, uint16_t middle_index, uint64_t pa
+    void *ctx, micros_endpoint_t ep, uint32_t table_key, uint64_t pa
 )
 {
     struct fake_vm_env *env = ctx;
     (void)ep;
-    (void)middle_index;
     (void)pa;
+    if (env->remove_log_count < 32U) {
+        env->remove_log[env->remove_log_count++] = table_key;
+    }
     ++env->remove_table_calls;
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -235,29 +245,33 @@ static enum micros_syscall_abi_result fake_exit_unmap_page(
 
 static enum micros_syscall_abi_result fake_exit_remove_table(
     void *ctx, uint64_t exit_token, uint64_t load_token, uint64_t mapping_generation,
-    uint16_t middle_index, uint64_t pa
+    uint32_t table_key, uint64_t pa
 )
 {
     struct fake_vm_env *env = ctx;
     (void)exit_token;
     (void)load_token;
     (void)mapping_generation;
-    (void)middle_index;
     (void)pa;
+    if (env->remove_log_count < 32U) {
+        env->remove_log[env->remove_log_count++] = table_key;
+    }
     ++env->remove_table_calls;
     return MICROS_SYSCALL_ABI_OK;
 }
 
 static enum micros_syscall_abi_result fake_fork_install_table(
     void *ctx, uint64_t child_load_token, uint64_t child_mapping_generation,
-    uint16_t middle_index, uint64_t pa
+    uint32_t table_key, uint64_t pa
 )
 {
     struct fake_vm_env *env = ctx;
     (void)child_load_token;
     (void)child_mapping_generation;
-    (void)middle_index;
     (void)pa;
+    if (env->fork_install_log_count < 32U) {
+        env->fork_install_log[env->fork_install_log_count++] = table_key;
+    }
     ++env->fork_install_table_calls;
     if (env->fail_fork_install_on_call != 0
         && env->fork_install_table_calls == env->fail_fork_install_on_call) {
@@ -1979,7 +1993,7 @@ static void test_query_static_maps(
 
 static bool test_vm_aslr_and_query_maps(void)
 {
-    struct micros_vm_region_store store;
+    static struct micros_vm_region_store store;
     struct fake_vm_env env;
     struct micros_vm_dynamic_backend be = fake_backend;
     struct micros_ipc_message req;
@@ -2028,8 +2042,8 @@ static bool test_vm_aslr_and_query_maps(void)
         micros_vm_dynamic_handle_user_message(&store, &be, &env, &req, &reply);
         EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
         bases[i] = rep.address;
-        EXPECT_TRUE(bases[i] >= MICROS_VM_DYNAMIC_BASE + UINT64_C(0x600000));
-        EXPECT_TRUE(bases[i] < MICROS_VM_DYNAMIC_LIMIT);
+        EXPECT_TRUE(bases[i] >= UINT64_C(0x80000000));
+        EXPECT_TRUE(bases[i] < UINT64_C(0x3fc0000000));
         EXPECT_TRUE((bases[i] & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) == 0U);
 
         /* Second unhinted mmap in mode 2 must have a 1..15 page guard gap! */
@@ -2093,12 +2107,12 @@ static bool test_vm_aslr_and_query_maps(void)
         && g_last_vm_maps.total_count == 5U
         && g_last_vm_maps.entries[0].kind == MICROS_VM_MAP_ENTRY_KIND_IMAGE
         && g_last_vm_maps.entries[1].kind == MICROS_VM_MAP_ENTRY_KIND_IMAGE
-        && g_last_vm_maps.entries[2].kind == MICROS_VM_MAP_ENTRY_KIND_GUARD
-        && g_last_vm_maps.entries[2].start == b1
-        && g_last_vm_maps.entries[3].kind == MICROS_VM_MAP_ENTRY_KIND_ANON
-        && g_last_vm_maps.entries[3].start == b1 + MICROS_VM_DYNAMIC_PAGE_SIZE
-        && g_last_vm_maps.entries[4].kind == MICROS_VM_MAP_ENTRY_KIND_STACK
-        && g_last_vm_maps.entries[4].start == UINT64_C(0x7ffff000)
+        && g_last_vm_maps.entries[2].kind == MICROS_VM_MAP_ENTRY_KIND_STACK
+        && g_last_vm_maps.entries[2].start == UINT64_C(0x7ffff000)
+        && g_last_vm_maps.entries[3].kind == MICROS_VM_MAP_ENTRY_KIND_GUARD
+        && g_last_vm_maps.entries[3].start == b1
+        && g_last_vm_maps.entries[4].kind == MICROS_VM_MAP_ENTRY_KIND_ANON
+        && g_last_vm_maps.entries[4].start == b1 + MICROS_VM_DYNAMIC_PAGE_SIZE
     );
 
     /* Mode 0 restores deterministic MICROS_VM_DYNAMIC_BASE on next exec. */
@@ -2121,6 +2135,136 @@ static bool test_vm_aslr_and_query_maps(void)
     return true;
 }
 
+static bool test_high_va_multi_l1_cow_fork_and_teardown(void)
+{
+    static struct micros_vm_region_store store;
+    struct fake_vm_env env;
+    struct micros_ipc_message req;
+    struct micros_ipc_message reply;
+    struct micros_vm_user_reply rep;
+    const uint64_t vas[4] = {
+        MICROS_VM_DYNAMIC_MIN,
+        UINT64_C(0x1000000000),
+        UINT64_C(0x2000000000),
+        MICROS_VM_DYNAMIC_LIMIT - MICROS_VM_DYNAMIC_PAGE_SIZE,
+    };
+    enum micros_vm_control_result fork_res = MICROS_VM_CONTROL_RESULT_STATE;
+
+    micros_vm_region_store_init(&store);
+    fake_env_init(&env, 64);
+
+    /* MAP_FIXED into static holes must be rejected cleanly. */
+    micros_vm_user_encode_mmap(
+        UINT64_C(0x40000000), MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_FIXED, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_RANGE);
+
+    micros_vm_user_encode_mmap(
+        UINT64_C(0x7fe00000), MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_FIXED, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_RANGE);
+
+    /* Map and demand-zero fault 4 distinct dynamic L1 slots (VPN2 = 0, 64, 128, 255). */
+    for (size_t i = 0; i < 4U; ++i) {
+        struct micros_vm_page_fault_info fault = {
+            .version = MICROS_VM_PAGE_FAULT_INFO_VERSION,
+            .size = MICROS_VM_PAGE_FAULT_INFO_SIZE,
+            .endpoint = TEST_APP_ENDPOINT,
+            .cause = 15U,
+            .fault_token = i + 1U,
+            .fault_address = vas[i],
+            .fault_pc = UINT64_C(0x40000100),
+        };
+        uint32_t before_install = env.install_log_count;
+
+        micros_vm_user_encode_mmap(
+            vas[i], MICROS_VM_DYNAMIC_PAGE_SIZE,
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_FIXED, &req
+        );
+        req.source = TEST_APP_ENDPOINT;
+        micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+        EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep)
+            && rep.result == MICROS_VM_USER_RESULT_OK && rep.address == vas[i]);
+
+        EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+        /* Each new root slot installs L1 strictly BEFORE L0! */
+        EXPECT_TRUE(env.install_log_count == before_install + 2U);
+        EXPECT_TRUE(micros_vm_table_key_is_l1(env.install_log[before_install]));
+        EXPECT_TRUE(!micros_vm_table_key_is_l1(env.install_log[before_install + 1U]));
+    }
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].table_count == 8U);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].mapped_page_count == 4U);
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+
+    /* Fork must install ALL 4 L1 tables strictly BEFORE ALL 4 L0 tables! */
+    env.child_active = true;
+    env.fork_install_log_count = 0U;
+    EXPECT_TRUE(micros_vm_dynamic_clone_fork(
+        &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT, TEST_APP_ENDPOINT,
+        UINT64_C(0x101), UINT64_C(1), &fork_res
+    ) && fork_res == MICROS_VM_CONTROL_RESULT_OK);
+    EXPECT_TRUE(env.fork_install_log_count == 8U);
+    for (size_t i = 0; i < 4U; ++i) {
+        EXPECT_TRUE(micros_vm_table_key_is_l1(env.fork_install_log[i]));
+        EXPECT_TRUE(!micros_vm_table_key_is_l1(env.fork_install_log[4U + i]));
+    }
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+
+    /* Child COW-splits at 128 GiB cleanly. */
+    {
+        struct micros_vm_page_fault_info cow = {
+            .version = MICROS_VM_PAGE_FAULT_INFO_VERSION,
+            .size = MICROS_VM_PAGE_FAULT_INFO_SIZE,
+            .endpoint = TEST_CHILD_ENDPOINT,
+            .cause = 15U,
+            .fault_token = 99U,
+            .fault_address = UINT64_C(0x2000000000),
+            .fault_pc = UINT64_C(0x40000200),
+        };
+        EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &cow));
+        EXPECT_TRUE(env.cow_split_calls == 1U);
+    }
+
+    /* Parent munmap at 64 GiB removes L0 strictly BEFORE empty L1. */
+    env.remove_log_count = 0U;
+    micros_vm_user_encode_munmap(UINT64_C(0x1000000000), MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.remove_log_count == 2U
+        && !micros_vm_table_key_is_l1(env.remove_log[0])
+        && micros_vm_table_key_is_l1(env.remove_log[1]));
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].table_count == 6U);
+
+    /* Exit teardown removes all L0 tables strictly BEFORE all L1 tables, with zero leaks. */
+    env.remove_log_count = 0U;
+    EXPECT_TRUE(micros_vm_dynamic_release_process_exit(
+        &store, &fake_backend, &env, TEST_CHILD_SLOT, UINT64_C(10), UINT64_C(11), UINT64_C(1)
+    ));
+    EXPECT_TRUE(env.remove_log_count == 8U);
+    for (size_t i = 0; i < 4U; ++i) {
+        EXPECT_TRUE(!micros_vm_table_key_is_l1(env.remove_log[i]));
+        EXPECT_TRUE(micros_vm_table_key_is_l1(env.remove_log[4U + i]));
+    }
+    EXPECT_TRUE(micros_vm_dynamic_release_process_exit(
+        &store, &fake_backend, &env, TEST_APP_SLOT, UINT64_C(12), UINT64_C(13), UINT64_C(1)
+    ));
+    EXPECT_TRUE(store.used_tables == 0U && store.used_pages == 0U
+        && store.used_blocks == 0U && store.used_regions == 0U
+        && env.free_frames == 64U
+        && micros_vm_region_store_validate(&store));
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -2134,7 +2278,8 @@ int main(void)
         || !test_mlock_and_mlockall()
         || !test_rlimit_as_and_data()
         || !test_vm_query_stats()
-        || !test_vm_aslr_and_query_maps()) {
+        || !test_vm_aslr_and_query_maps()
+        || !test_high_va_multi_l1_cow_fork_and_teardown()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

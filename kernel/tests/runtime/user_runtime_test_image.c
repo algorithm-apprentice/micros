@@ -1,6 +1,7 @@
 #include "kernel/tests/runtime/user_runtime_test_internal.h"
 
 #include "kernel/tests/runtime/user_runtime_image.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/user_address_space.h"
 
 static uint32_t user_runtime_test_segment_permissions(uint32_t flags)
@@ -99,12 +100,12 @@ bool user_runtime_test_allocate_image_pages(
                 return false;
             }
             user_runtime_test_fill_bytes(
-                (void *)(uintptr_t)page->physical_address,
+                micros_phys_to_virt(page->physical_address),
                 (unsigned char)(UINT8_C(0xc0) + actor),
                 MICROS_SV39_PAGE_SIZE
             );
             user_runtime_test_clear_bytes(
-                (void *)(uintptr_t)page->physical_address,
+                micros_phys_to_virt(page->physical_address),
                 MICROS_SV39_PAGE_SIZE
             );
             ++runtime->images[actor].page_count;
@@ -148,7 +149,7 @@ bool user_runtime_test_copy_image_segments(
                 return false;
             }
             user_runtime_test_copy_bytes(
-                (void *)(uintptr_t)(
+                micros_phys_to_virt(
                     page->physical_address + page_offset
                 ),
                 segment->file_bytes + copied,
@@ -179,7 +180,9 @@ bool user_runtime_test_verify_loaded_pages(
                 page->segment_index
             ];
         const unsigned char *bytes =
-            (const unsigned char *)(uintptr_t)page->physical_address;
+            (const unsigned char *)micros_phys_to_virt_const(
+                page->physical_address
+            );
         uint64_t segment_file_end =
             segment->virtual_address + segment->file_size;
         size_t offset;
@@ -268,7 +271,7 @@ bool user_runtime_test_patch_configuration(
         return false;
     }
     user_runtime_test_copy_bytes(
-        (void *)(uintptr_t)physical,
+        micros_phys_to_virt(physical),
         &config,
         sizeof(config)
     );
@@ -300,7 +303,7 @@ bool user_runtime_test_snapshot_writable_pages(
         }
         user_runtime_test_copy_bytes(
             runtime->writable_snapshots[actor][page_index],
-            (const void *)(uintptr_t)page->physical_address,
+            micros_phys_to_virt_const(page->physical_address),
             MICROS_SV39_PAGE_SIZE
         );
         runtime->writable_snapshot_valid[actor][page_index] = true;
@@ -323,8 +326,9 @@ bool user_runtime_test_writable_pages_match_snapshot(
         if (
             runtime->writable_snapshot_valid[actor][page_index]
             && !user_runtime_test_bytes_equal(
-                (const void *)(uintptr_t)
-                    runtime->images[actor].pages[page_index].physical_address,
+                micros_phys_to_virt_const(
+                    runtime->images[actor].pages[page_index].physical_address
+                ),
                 runtime->writable_snapshots[actor][page_index],
                 MICROS_SV39_PAGE_SIZE
             )
@@ -358,7 +362,7 @@ bool user_runtime_test_read_configuration(
     }
     user_runtime_test_copy_bytes(
         config,
-        (const void *)(uintptr_t)physical,
+        micros_phys_to_virt_const(physical),
         sizeof(*config)
     );
     return true;

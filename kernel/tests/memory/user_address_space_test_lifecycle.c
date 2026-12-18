@@ -43,6 +43,10 @@ bool micros_user_address_space_test_last_page_lifecycle(
     uint64_t released_frame;
     uint32_t lookup_permissions = UINT32_MAX;
 
+    const size_t top_root_index = micros_user_address_space_test_root_index(
+        MICROS_USER_VIRTUAL_END - MICROS_SV39_PAGE_SIZE
+    );
+
     if (context == NULL) {
         return false;
     }
@@ -56,8 +60,7 @@ bool micros_user_address_space_test_last_page_lifecycle(
         || micros_user_address_space_test_table_at(
                context->process_one_root
            )
-                ->entries
-                    [MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX]
+                ->entries[top_root_index]
             != 0
         || micros_user_address_space_allocate_page(
                context->process_one,
@@ -93,8 +96,7 @@ bool micros_user_address_space_test_last_page_lifecycle(
         && micros_user_address_space_test_table_at(
                context->process_one_root
            )
-                ->entries
-                    [MICROS_USER_ADDRESS_SPACE_TEST_USER_ROOT_INDEX]
+                ->entries[top_root_index]
             == 0
         && micros_user_address_space_validate(context->process_one)
             == MICROS_USER_ADDRESS_SPACE_OK

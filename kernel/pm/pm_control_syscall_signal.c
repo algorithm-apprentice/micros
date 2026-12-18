@@ -12,6 +12,7 @@
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/thread/thread_control_syscall.h"
 #include "lib/runtime/memory.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
@@ -59,7 +60,7 @@ static enum micros_syscall_abi_result read_target_signal_frame(
             return MICROS_SYSCALL_ABI_MEMORY_FAULT;
         }
         chunk = contiguous < remaining ? contiguous : remaining;
-        (void)micros_runtime_memcpy(destination, (const void *)(uintptr_t)physical_address, chunk);
+        (void)micros_runtime_memcpy(destination, micros_phys_to_virt_const(physical_address), chunk);
         destination += chunk;
         current += chunk;
         remaining -= chunk;

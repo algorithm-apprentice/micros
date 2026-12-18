@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "kernel/ipc/ipc_buffer_internal.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
@@ -118,8 +119,9 @@ static void copy_from_plan(
 
     for (chunk_index = 0; chunk_index < plan->chunk_count; ++chunk_index) {
         const unsigned char *input =
-            (const unsigned char *)(uintptr_t)
-                plan->chunks[chunk_index].physical_address;
+            (const unsigned char *)micros_phys_to_virt_const(
+                plan->chunks[chunk_index].physical_address
+            );
         size_t index;
 
         for (index = 0; index < plan->chunks[chunk_index].size; ++index) {
@@ -140,8 +142,9 @@ static void copy_to_plan(
 
     for (chunk_index = 0; chunk_index < plan->chunk_count; ++chunk_index) {
         unsigned char *output =
-            (unsigned char *)(uintptr_t)
-                plan->chunks[chunk_index].physical_address;
+            (unsigned char *)micros_phys_to_virt(
+                plan->chunks[chunk_index].physical_address
+            );
         size_t index;
 
         for (index = 0; index < plan->chunks[chunk_index].size; ++index) {

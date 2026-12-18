@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "micros/bootstrap.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/sv39.h"
 #include "micros/tty.h"
 
@@ -162,13 +163,11 @@ void micros_platform_info_set_memory_summary(
 
 static bool sv39_identity_range_valid(uint64_t base, uint64_t size)
 {
-    const uint64_t sv39_low_limit = UINT64_C(1) << 38;
-
     return base != 0U
         && size != 0U
         && size <= UINT64_MAX - base
-        && base < sv39_low_limit
-        && size <= sv39_low_limit - base;
+        && base < MICROS_KERNEL_PHYSMAP_SIZE
+        && size <= MICROS_KERNEL_PHYSMAP_SIZE - base;
 }
 
 static bool ranges_overlap(uint64_t a_base, uint64_t a_size, uint64_t b_base, uint64_t b_size)

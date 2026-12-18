@@ -279,3 +279,4 @@ to make the project appear more consistent than it was.
 | [0261](0261-virtio-rng-virtio-9p-and-proc-platform.md) | FDT-discovered VirtIO-RNG hardware entropy, VirtIO-9p (9P2000.L) host-guest directory sharing, and live `/proc/platform` | Accepted |
 | [0262](0262-multidisk-virtio-blk-partitions-vfat-and-ext2.md) | Multi-disk VirtIO-Blk, MBR/GPT partition discovery, FAT32 (`vfat`), and ext2 storage | Accepted |
 | [0263](0263-physical-board-readiness-capacity-scaling-and-bringup-packaging.md) | Physical RISC-V64 board readiness, multi-GiB RAM windowing, demand-driven capacity scaling, multi-hart `sifive_u` SMP validation, and reproducible OpenSBI bring-up packaging | Accepted |
+| [0264](0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md) | Higher-half relocatable Sv39 kernel, full 256 GiB user virtual space, and large-memory VM pool | Accepted |

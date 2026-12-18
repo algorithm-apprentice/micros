@@ -1017,9 +1017,39 @@ static void test_swap_map_and_pin_guards(void)
     CHECK(simple(MICROS_MFS_MESSAGE_SWAP_UNPIN, otherf) == MICROS_MFS_RESULT_STATE);
     CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_BUSY);
 
-    /* 4. Unpin -> normal mutations & unmount succeed again! */
+    /* 4. Unpin -> test chunked SWAP_MAP (2 chunks of 8 slots: non-final does not pin, final pins!). */
     CHECK(simple(MICROS_MFS_MESSAGE_SWAP_UNPIN, swapf) == MICROS_MFS_RESULT_OK);
     CHECK(state.swap_pinned_ino == 0U);
+    {
+        uint32_t chunk_a[8] = {0};
+        uint32_t chunk_b[8] = {0};
+
+        req = mfs_test_request(MICROS_MFS_MESSAGE_SWAP_MAP, swapf);
+        disk.grants[1] = (struct mfs_test_grant){chunk_a, sizeof(chunk_a), MICROS_GRANT_PERMISSION_WRITE};
+        mfs_test_put32(req.payload + 16, 8U);
+        mfs_test_put32(req.payload + 20, 1U);
+        mfs_test_put32(req.payload + 24, 32U);
+        mfs_test_put32(req.payload + 28, 0U);
+        mfs_test_put32(req.payload + 32, 16U);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+        CHECK(state.swap_pinned_ino == 0U);
+
+        req = mfs_test_request(MICROS_MFS_MESSAGE_SWAP_MAP, swapf);
+        disk.grants[1] = (struct mfs_test_grant){chunk_b, sizeof(chunk_b), MICROS_GRANT_PERMISSION_WRITE};
+        mfs_test_put32(req.payload + 16, 8U);
+        mfs_test_put32(req.payload + 20, 1U);
+        mfs_test_put32(req.payload + 24, 32U);
+        mfs_test_put32(req.payload + 28, 8U);
+        mfs_test_put32(req.payload + 32, 16U);
+        CHECK(mfs_test_call(&state, &backend, &req, &reply) == MICROS_MFS_RESULT_OK);
+        CHECK(state.swap_pinned_ino == swapf.ino);
+        for (uint32_t i = 0U; i < 8U; ++i) {
+            CHECK(chunk_a[i] == mapped16[i]);
+            CHECK(chunk_b[i] == mapped16[8U + i]);
+        }
+        CHECK(simple(MICROS_MFS_MESSAGE_SWAP_UNPIN, swapf) == MICROS_MFS_RESULT_OK);
+        CHECK(state.swap_pinned_ino == 0U);
+    }
     CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, swapf, 0, page, 16U, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
     CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, otherf) == MICROS_MFS_RESULT_OK);
     CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, swapf) == MICROS_MFS_RESULT_OK);

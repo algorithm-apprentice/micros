@@ -73,7 +73,7 @@ static void vm_mock_free(void *ctx, uint64_t pa)
 }
 
 static enum micros_syscall_abi_result vm_mock_ok_tbl(
-    void *c, micros_endpoint_t e, uint16_t m, uint64_t p
+    void *c, micros_endpoint_t e, uint32_t m, uint64_t p
 )
 {
     (void)c; (void)e; (void)m; (void)p;
@@ -136,7 +136,7 @@ static enum micros_syscall_abi_result vm_mock_exit_unmap(
 }
 
 static enum micros_syscall_abi_result vm_mock_exit_rmtbl(
-    void *c, uint64_t et, uint64_t lt, uint64_t mg, uint16_t mi, uint64_t pa
+    void *c, uint64_t et, uint64_t lt, uint64_t mg, uint32_t mi, uint64_t pa
 )
 {
     (void)c; (void)et; (void)lt; (void)mg; (void)mi; (void)pa;
