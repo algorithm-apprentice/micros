@@ -87,59 +87,126 @@ bool micros_endpoint_thread_ipc_state_is_valid(
         || endpoint_staged_delivery_selected_is_valid(registry, objects, handle, thread, &owner);
 }
 
-enum micros_endpoint_error endpoint_preflight_owned_threads(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
-    bool require_unassigned
-)
+static bool profile_table_is_canonical(const struct micros_endpoint_registry *registry)
 {
-    size_t owned = 0;
+    uint32_t installed = 0U;
+    size_t observed_count = 0U;
 
-    for (size_t index = 0; index < MICROS_HART_CAPACITY; ++index) {
-        const struct micros_hart *hart = &objects->harts[index];
-        const struct micros_thread *thread;
+    for (size_t i = 1U; i < MICROS_PRIVILEGE_PROFILE_CAPACITY; ++i) {
+        const struct micros_privilege_profile *profile = &registry->profiles[i];
+        struct micros_privilege_profile canonical;
 
-        if (hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-            || hart->current_thread.generation == 0) {
+        if (profile->id == 0U) {
+            if (!endpoint_profile_is_zero(profile)) {
+                return false;
+            }
             continue;
         }
         if (
-            hart->generation == 0
-            || scheduler_core_preflight_thread(objects, hart->current_thread, &thread)
-                != MICROS_KERNEL_OBJECT_OK
-            || !thread->scheduler_assigned
-            || thread->scheduler_hart.slot != index
-            || thread->scheduler_hart.generation != hart->generation
+            profile->id != i
+            || endpoint_canonicalize_profile(profile, &canonical) != MICROS_ENDPOINT_OK
+            || !endpoint_bytes_equal(profile, &canonical, sizeof(canonical))
         ) {
-            return MICROS_ENDPOINT_ERROR_INVARIANT;
+            return false;
         }
-        if (endpoint_process_handles_equal(thread->owner, process)) {
-            return MICROS_ENDPOINT_ERROR_STATE;
+        for (size_t prev = 1U; prev < i; ++prev) {
+            if (registry->profiles[prev].id != 0U
+                && endpoint_names_equal(profile->name, registry->profiles[prev].name)) {
+                return false;
+            }
         }
+        installed |= UINT32_C(1) << profile->id;
+        ++observed_count;
     }
-    for (size_t index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread = &objects->threads[index];
-        struct micros_thread_handle handle;
+    if (observed_count != registry->profile_count) {
+        return false;
+    }
+    for (size_t i = 1U; i < MICROS_PRIVILEGE_PROFILE_CAPACITY; ++i) {
+        const struct micros_privilege_profile *profile = &registry->profiles[i];
+        uint32_t targets;
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE || thread->owner.slot != process.slot) {
+        if (profile->id == 0U) {
             continue;
         }
-        handle.slot = (uint16_t)index;
-        handle.generation = thread->generation;
-        if (!endpoint_process_handles_equal(thread->owner, process)
-            || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, handle)) {
-            return MICROS_ENDPOINT_ERROR_INVARIANT;
-        }
-        ++owned;
-        if (thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
-            || (require_unassigned && thread->scheduler_assigned)
-            || !micros_thread_ipc_state_is_clear(thread)) {
-            return MICROS_ENDPOINT_ERROR_STATE;
+        targets = profile->call_targets | profile->send_targets | profile->notify_targets;
+        if ((targets & UINT32_C(1)) != 0U || (targets & ~installed) != 0U) {
+            return false;
         }
     }
-    return owned == objects->processes[process.slot].live_thread_count
-        ? MICROS_ENDPOINT_OK : MICROS_ENDPOINT_ERROR_INVARIANT;
+    return true;
+}
+
+static bool endpoint_records_are_canonical(const struct micros_endpoint_registry *registry)
+{
+    for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
+        const struct micros_endpoint_record *endpoint = &registry->endpoints[i];
+        micros_endpoint_t expected_value;
+
+        if (endpoint->state == MICROS_ENDPOINT_STATE_FREE) {
+            if (!endpoint_record_is_zero(endpoint)) {
+                return false;
+            }
+            continue;
+        }
+        if (
+            endpoint->state != MICROS_ENDPOINT_STATE_RESERVED
+            && endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE
+            && endpoint->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY
+        ) {
+            return false;
+        }
+        if (endpoint->state == MICROS_ENDPOINT_STATE_RESERVED && !endpoint_ipc_state_is_zero(endpoint)) {
+            return false;
+        }
+        if (
+            (endpoint->state == MICROS_ENDPOINT_STATE_ACTIVE
+                || endpoint->state == MICROS_ENDPOINT_STATE_SOURCE_ONLY)
+            && (
+                (!endpoint_thread_handle_is_zero(endpoint->sender_head)
+                    && (endpoint->sender_head.slot >= MICROS_THREAD_CAPACITY
+                        || endpoint->sender_head.generation == 0U))
+                || !endpoint_queue_pair_is_shallow_valid(
+                    endpoint->receiver_head, endpoint->receiver_tail
+                )
+                || !endpoint_pending_notification_state_is_shallow_valid(endpoint)
+            )
+        ) {
+            return false;
+        }
+        if (
+            endpoint->owner.slot != i
+            || micros_endpoint_pack(endpoint->owner, &expected_value) != MICROS_ENDPOINT_OK
+            || endpoint->value != expected_value
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+enum micros_endpoint_error micros_endpoint_registry_validate(
+    const struct micros_endpoint_registry *registry
+)
+{
+#if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
+    MICROS_TEST_WORK_HIT("ipc01-target-registry", MICROS_WORK_OWNER_KERNEL_ENDPOINT,
+                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+#endif
+    enum micros_endpoint_error error = endpoint_require_initialized(registry);
+
+    if (error != MICROS_ENDPOINT_OK) {
+        return error;
+    }
+    if (
+        registry->profile_count == 0U
+        || registry->profile_count >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || !endpoint_profile_is_zero(&registry->profiles[0])
+        || !profile_table_is_canonical(registry)
+        || !endpoint_records_are_canonical(registry)
+    ) {
+        return MICROS_ENDPOINT_ERROR_INVARIANT;
+    }
+    return MICROS_ENDPOINT_OK;
 }
 
 static bool process_relationships_are_canonical(

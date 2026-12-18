@@ -171,53 +171,6 @@ bool micros_endpoint_queue_member_is_valid(
     return true;
 }
 
-static bool selected_queue_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *selection,
-    enum micros_ipc_queue_kind kind
-)
-{
-    struct micros_thread_handle current = kind == MICROS_IPC_QUEUE_SENDER
-        ? selection->record->sender_head : selection->record->receiver_head;
-    struct micros_thread_handle tail = kind == MICROS_IPC_QUEUE_SENDER
-        ? (struct micros_thread_handle){0, 0} : selection->record->receiver_tail;
-
-    if (endpoint_thread_handle_is_zero(current)) {
-        return kind == MICROS_IPC_QUEUE_SENDER || endpoint_thread_handle_is_zero(tail);
-    }
-    for (size_t steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
-        const struct micros_thread *thread;
-
-        if (!micros_endpoint_queue_member_is_valid(registry, objects, selection, current, kind, &thread)) {
-            return false;
-        }
-        if (kind == MICROS_IPC_QUEUE_SENDER
-            ? endpoint_thread_handle_is_zero(thread->ipc_next)
-            : endpoint_thread_handles_equal(current, tail)) {
-            return endpoint_thread_handle_is_zero(thread->ipc_next);
-        }
-        current = thread->ipc_next;
-    }
-    return false;
-}
-
-enum micros_endpoint_error endpoint_preflight_record(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *selection
-)
-{
-    if (selection->record->state == MICROS_ENDPOINT_STATE_RESERVED) {
-        return endpoint_ipc_state_is_zero(selection->record)
-            ? MICROS_ENDPOINT_OK : MICROS_ENDPOINT_ERROR_INVARIANT;
-    }
-    return selected_queue_is_valid(registry, objects, selection, MICROS_IPC_QUEUE_SENDER)
-        && selected_queue_is_valid(registry, objects, selection, MICROS_IPC_QUEUE_RECEIVER)
-        && endpoint_pending_notification_state_is_valid(registry, objects, selection->record)
-        ? MICROS_ENDPOINT_OK : MICROS_ENDPOINT_ERROR_INVARIANT;
-}
-
 bool endpoint_queue_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
