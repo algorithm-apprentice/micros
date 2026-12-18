@@ -6,8 +6,6 @@
 
 #define MICROS_ENDPOINT_REGISTRY_MAGIC UINT64_C(0x4d4943524f534550)
 
-void endpoint_clear_bytes(void *storage, size_t size);
-void endpoint_copy_bytes(void *destination, const void *source, size_t size);
 bool endpoint_bytes_equal(const void *left, const void *right, size_t size);
 bool endpoint_bytes_are_zero(const void *storage, size_t size);
 bool endpoint_names_equal(const char *left, const char *right);

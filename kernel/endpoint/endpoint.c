@@ -24,17 +24,20 @@ _Static_assert(
     "reply token tags must cover every thread slot"
 );
 
-void endpoint_clear_bytes(void *storage, size_t size)
+static void endpoint_clear_bytes(void *storage, size_t size)
 {
     unsigned char *bytes = storage;
     size_t i = 0U;
 
-#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline)
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
     if (((uintptr_t)bytes & 7U) == 0U) {
         static const uint64_t zero = 0U;
 
         while (size - i >= 8U) {
-            __builtin_memcpy_inline(bytes + i, &zero, 8U);
+            __builtin_memcpy_inline(
+                (uint64_t *)__builtin_assume_aligned(bytes + i, 8U), &zero, 8U
+            );
             i += 8U;
         }
     }
@@ -44,16 +47,21 @@ void endpoint_clear_bytes(void *storage, size_t size)
     }
 }
 
-void endpoint_copy_bytes(void *destination, const void *source, size_t size)
+static void endpoint_copy_bytes(void *destination, const void *source, size_t size)
 {
     unsigned char *dst = destination;
     const unsigned char *src = source;
     size_t i = 0U;
 
-#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline)
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
     if (((uintptr_t)dst & 7U) == 0U && ((uintptr_t)src & 7U) == 0U) {
         while (size - i >= 8U) {
-            __builtin_memcpy_inline(dst + i, src + i, 8U);
+            __builtin_memcpy_inline(
+                (uint64_t *)__builtin_assume_aligned(dst + i, 8U),
+                (const uint64_t *)__builtin_assume_aligned(src + i, 8U),
+                8U
+            );
             i += 8U;
         }
     }
@@ -457,8 +465,13 @@ enum micros_endpoint_error endpoint_preflight_process(
     const struct micros_process **process
 )
 {
-    enum micros_endpoint_error error = endpoint_preflight_registry(registry);
+    enum micros_endpoint_error error;
     enum micros_kernel_object_error obj_error;
+
+    if (registry == NULL || objects == NULL || process == NULL) {
+        return MICROS_ENDPOINT_ERROR_ARGUMENT;
+    }
+    error = endpoint_preflight_registry(registry);
 
     if (error != MICROS_ENDPOINT_OK) {
         return error;

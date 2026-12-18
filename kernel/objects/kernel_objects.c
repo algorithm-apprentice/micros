@@ -29,12 +29,15 @@ static void clear_bytes(void *storage, size_t size)
     unsigned char *bytes = storage;
     size_t i = 0U;
 
-#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline)
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
     if (((uintptr_t)bytes & 7U) == 0U) {
         static const uint64_t zero = 0U;
 
         while (size - i >= 8U) {
-            __builtin_memcpy_inline(bytes + i, &zero, 8U);
+            __builtin_memcpy_inline(
+                (uint64_t *)__builtin_assume_aligned(bytes + i, 8U), &zero, 8U
+            );
             i += 8U;
         }
     }
@@ -342,9 +345,14 @@ void kernel_object_copy_user_context(
     unsigned char *dst = (unsigned char *)destination;
     const unsigned char *src = (const unsigned char *)source;
 
-#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline)
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
     for (size_t i = 0U; i < sizeof(*destination); i += 8U) {
-        __builtin_memcpy_inline(dst + i, src + i, 8U);
+        __builtin_memcpy_inline(
+            (uint64_t *)__builtin_assume_aligned(dst + i, 8U),
+            (const uint64_t *)__builtin_assume_aligned(src + i, 8U),
+            8U
+        );
     }
 #else
     for (size_t i = 0U; i < sizeof(*destination); ++i) {
