@@ -762,7 +762,6 @@ if(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST OR MICROS_BUILD_TTY_SERVICE_TEST)
         kernel/objects/kernel_objects.c
         kernel/objects/kernel_object_validation.c
         kernel/scheduler/scheduler_core_validate.c
-        kernel/endpoint/endpoint_registry.c
         kernel/endpoint/endpoint_object_validation.c
         kernel/ipc/ipc_runtime.c
         kernel/boot/bootstrap_control_core.c
@@ -873,7 +872,6 @@ if(MICROS_BUILD_IPC_SYSCALL_TEST)
         kernel/objects/kernel_objects.c
         kernel/objects/kernel_object_validation.c
         kernel/scheduler/scheduler_core_validate.c
-        kernel/endpoint/endpoint_registry.c
         kernel/endpoint/endpoint_object_validation.c
         kernel/ipc/ipc_runtime.c
         kernel/ipc/ipc_buffer.c

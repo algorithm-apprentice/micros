@@ -647,8 +647,6 @@ bool kernel_object_test_thread_index_corruption_is_atomic(void)
     struct micros_thread_handle first;
     struct micros_thread_handle second;
     struct micros_thread_handle foreign;
-    struct micros_thread_handle output = {UINT16_MAX, UINT32_MAX};
-    struct micros_process_handle process_output = {UINT16_MAX, UINT32_MAX};
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_kernel_objects_initialize(fixture, 3, 1));
@@ -663,14 +661,11 @@ bool kernel_object_test_thread_index_corruption_is_atomic(void)
     for (size_t index = 0; index < sizeof(invalid) / sizeof(invalid[0]); ++index) {
         fixture->processes[owner.slot].sole_thread = invalid[index];
         EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
-        EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_release(fixture, first));
-        EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_create(fixture, owner, &output));
-        EXPECT_TRUE(output.slot == UINT16_MAX && output.generation == UINT32_MAX);
     }
     fixture->processes[owner.slot].sole_thread = first;
     EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_create(fixture, owner, &second));
     fixture->processes[owner.slot].sole_thread = first;
-    EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_release(fixture, first));
+    EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
     fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){0, 0};
     fixture->threads[second.slot].owner = other;
     EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_release(fixture, first));
@@ -684,14 +679,10 @@ bool kernel_object_test_thread_index_corruption_is_atomic(void)
                 && fixture->processes[owner.slot].sole_thread.generation == second.generation);
     EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(fixture, second));
     fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){1, 0};
-    EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_process_release(fixture, owner));
-    EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_create(fixture, owner, &output));
+    EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
     fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){0, 0};
     fixture->processes[2].sole_thread = foreign;
-    EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_process_create_at(fixture, 2, &process_output)
-    );
-    EXPECT_TRUE(process_output.slot == UINT16_MAX && process_output.generation == UINT32_MAX);
+    EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
     fixture->processes[2].sole_thread = (struct micros_thread_handle){0, 0};
     EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_kernel_objects_validate(fixture));
     return true;

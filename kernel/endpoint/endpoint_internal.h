@@ -46,14 +46,6 @@ bool micros_endpoint_thread_ipc_state_is_valid(
     struct micros_thread_handle handle
 );
 
-bool micros_endpoint_staged_request_matches(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle receiver_handle,
-    const struct micros_thread *caller,
-    const struct micros_endpoint_record *caller_endpoint
-);
-
 bool micros_endpoint_select_staged_request(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,

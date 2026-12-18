@@ -91,12 +91,8 @@ set(
 set(
     MICROS_KERNEL_OBJECT_CORE_SOURCES
     kernel/objects/kernel_objects.c
-    kernel/objects/kernel_object_state.c
-    kernel/objects/kernel_object_identity.c
-    kernel/objects/kernel_object_stack.c
     kernel/objects/kernel_object_process.c
     kernel/objects/kernel_object_thread.c
-    kernel/objects/kernel_object_context.c
     kernel/objects/kernel_object_hart.c
     kernel/objects/kernel_object_validation.c
 )
@@ -126,15 +122,10 @@ set(
 set(
     MICROS_ENDPOINT_CORE_SOURCES
     kernel/endpoint/endpoint.c
-    kernel/endpoint/endpoint_codec.c
-    kernel/endpoint/endpoint_identity.c
-    kernel/endpoint/endpoint_registry.c
-    kernel/endpoint/endpoint_privilege.c
+    kernel/endpoint/endpoint_lifecycle.c
     kernel/endpoint/endpoint_completion_validation.c
     kernel/endpoint/endpoint_queue_validation.c
     kernel/endpoint/endpoint_object_validation.c
-    kernel/endpoint/endpoint_publication.c
-    kernel/endpoint/endpoint_close.c
 )
 
 set(
