@@ -14,6 +14,7 @@
 #include "kernel/perf/perf_core.h"
 #include "kernel/scheduler/sched_control_core.h"
 #include "kernel/smp/smp_runtime.h"
+#include "lib/runtime/memory.h"
 #include "micros/bootstrap.h"
 #include "micros/lockstat.h"
 #include "micros/frame_ownership_runtime.h"
@@ -157,12 +158,11 @@ static enum micros_syscall_abi_result copy_bytes_to_user(
         remaining -= chunk;
     }
     for (span_index = 0; span_index < span_count; ++span_index) {
-        uint8_t *dst = (uint8_t *)micros_phys_to_virt((uint64_t)spans[span_index].physical_address);
-        size_t index;
-
-        for (index = 0; index < spans[span_index].length; ++index) {
-            dst[index] = src[offset + index];
-        }
+        (void)micros_runtime_memcpy(
+            micros_phys_to_virt((uint64_t)spans[span_index].physical_address),
+            src + offset,
+            spans[span_index].length
+        );
         offset += spans[span_index].length;
     }
     return MICROS_SYSCALL_ABI_OK;

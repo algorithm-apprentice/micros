@@ -10,6 +10,7 @@
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/trap/trap_internal.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
+#include "lib/runtime/memory.h"
 
 _Static_assert(sizeof(struct scheduler_completion_commit) <= 256, "selected completion storage is bounded");
 
@@ -22,7 +23,7 @@ preflight_selected_completion(
 {
     const struct micros_endpoint_registry *registry;
     const struct micros_thread *resolved;
-    struct micros_thread_handle request_caller = {0, 0};
+    struct micros_thread_handle request_caller = {0U, 0U};
     enum micros_ipc_buffer_error buffer_error;
 
     if (
@@ -33,10 +34,15 @@ preflight_selected_completion(
     ) {
         return SCHEDULER_COMPLETION_INVARIANT;
     }
-    scheduler_runtime_clear_bytes(completion, sizeof(*completion));
+    completion->pending = false;
+    if (!resolved->ipc_delivery_pending) {
+        return resolved->ipc_receive_buffer == 0U
+            ? SCHEDULER_COMPLETION_OK
+            : SCHEDULER_COMPLETION_INVARIANT;
+    }
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
     if (!resolved->ipc_delivery_pending) {
-        bool clear = micros_thread_ipc_state_is_clear(resolved);
+        bool clear = resolved->ipc_receive_buffer == 0U;
 
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         return clear ? SCHEDULER_COMPLETION_OK : SCHEDULER_COMPLETION_INVARIANT;
@@ -45,9 +51,10 @@ preflight_selected_completion(
     registry = micros_ipc_runtime_registry();
     if (
         registry == NULL
-        || !(resolved->ipc_inbound_message.reply_token == 0
-            ? micros_endpoint_thread_ipc_state_is_valid(registry, objects, selected)
-            : micros_endpoint_select_staged_request(registry, objects, selected, &request_caller))
+        || (resolved->ipc_inbound_message.reply_token != 0U
+            && !micros_endpoint_select_staged_request(
+                registry, objects, selected, &request_caller
+            ))
         || !micros_ipc_abi_map_error(
             resolved->ipc_staged_result,
             &completion->abi_result
@@ -59,11 +66,15 @@ preflight_selected_completion(
     }
     completion->pending = true;
     completion->thread = &objects->threads[selected.slot];
-    completion->request_caller = request_caller.generation == 0
+    completion->request_caller = request_caller.generation == 0U
         ? NULL : &objects->threads[request_caller.slot];
     completion->owner = resolved->owner;
     completion->receive_buffer = resolved->ipc_receive_buffer;
-    completion->message = resolved->ipc_inbound_message;
+    (void)micros_runtime_memcpy(
+        &completion->message,
+        &resolved->ipc_inbound_message,
+        sizeof(completion->message)
+    );
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
     if (completion->receive_buffer == 0) {
         MICROS_IPC01_COMPLETION_END(true, completion->abi_result, 0, completion->message.reply_token);
