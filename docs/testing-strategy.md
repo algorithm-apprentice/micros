@@ -280,7 +280,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-ds` | Dynamic endpoint/memory publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
 | `cmake --workflow --preset test-qemu-sched` | User-space `SCHED` policy server: DS `"service.sched"` discovery, policy takeover (`START`), real `NO_QUANTUM` decay/renewal, `SET_NICE`, periodic `BALANCE` promotion, `STOP` release, and syscall/IPC authorization enforcement |
 | `cmake --workflow --preset test-qemu-rs` | Reincarnation Server (`RS`) lifecycle and recovery: DS discovery, dynamic `PM_CONTROL`/`VM_CONTROL` worker spawn/reap and endpoint rotation, `PRESERVE` and `DISCARD` state contracts, heartbeat watchdog, `max_restarts` `FAILED` bounds, async DS/RS notifications, and zero RS kernel authority |
-| `cmake --workflow --preset test-qemu-blk` | VirtIO-blk two-boot persistence gate: modern v2 VirtIO-MMIO discovery, `BLK_CONTROL` authorization enforcement, DS `"service.blk"` discovery, 64-block LRU dirty eviction, unaligned multi-block FUA/FLUSH, byte-exact cold-reboot durability across two QEMU runs on one disk image, and range/grant checks |
+| `cmake --workflow --preset test-qemu-blk` | VirtIO-blk two-boot persistence gate: modern v2 VirtIO-MMIO discovery in pure user-space `lib/virtio/virtio_blk.c` over `DEVICE_CONTROL` (syscall 28), DS `"service.blk"` discovery, 64-block LRU dirty eviction, unaligned multi-block FUA/FLUSH, byte-exact cold-reboot durability across two QEMU runs on one disk image, and range/grant checks |
 | `cmake --workflow --preset test-qemu-irq-routing` | Dynamic IRQ routing and shared interrupt ownership gate ([ADR-0179](adr/0179-dynamic-irq-routing-and-shared-interrupts.md)): seven-service RISC-V64 QEMU `virt` system verifying static `irq_mask` enforcement, dynamic `RS` `IRQ_CONTROL_SET_POLICY` grant and mid-service revocation, real shared VirtIO-MMIO PLIC interrupts fanned out to two drivers with joint `pending_acks` barrier and storm-free completion, live UART0 PLIC source `10` (`TTY`) coexistence, post-revocation interrupt delivery without PLIC wedging, stale/foreign handle rejection, and full kernel router/PLIC invariant checks |
 | `cmake --workflow --preset test-qemu-mfs` | A marker-driven QEMU power cut and cold boot with real MFS/BLK verify sparse data, persisted metadata and rename, open-unlinked inode and block reclamation, balanced grants, and clean unmount/remount |
 | `cmake --workflow --preset test-qemu-mfs-root` | Two cold boots of the production shell on a shared disk copy verify MFS pathname and descriptor I/O, persistence of bytes and mode, and asynchronous read-only file mappings with correct offsets, zero-fill, grant-capacity recovery, unmap, and exit cleanup |
@@ -422,7 +422,7 @@ The Milestone 8 VirtIO block persistence gate
 (`cmake --workflow --preset test-qemu-blk`) boots a five-service image
 (`bootstrap-launcher`, `vm`, `pm` client, `ds`, `blk`) twice against the same
 256 KiB raw VirtIO-MMIO v2 backing disk image: Boot 1 verifies DS discovery,
-`BLK_CONTROL` authorization enforcement, 20-block dirty LRU eviction, unaligned
+user-space `DEVICE_CONTROL` authorization enforcement, 20-block dirty LRU eviction, unaligned
 multi-block FUA writes, and explicit `FLUSH` barriers; Boot 2 cold-boots a
 fresh QEMU VM on the same disk file and verifies byte-exact reboot durability,
 cache hits, out-of-range LBA rejection, exact-direction grant enforcement,

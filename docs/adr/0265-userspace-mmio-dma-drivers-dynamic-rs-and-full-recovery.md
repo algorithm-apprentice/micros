@@ -196,7 +196,7 @@ in `kernel/vm/vm_dynamic_syscall.c`, and invoke
     retaining `PLATFORM_CONTROL_QUERY_INFO` strictly as a read-only FDT
     metadata snapshot,
   - Retire syscalls `17` (`BLK_CONTROL`) and `26` (`NET_CONTROL`) in
-    `kernel/trap/syscall.c` (`MICROS_SYSCALL_ABI_UNSUPPORTED`).
+    `kernel/trap/syscall.c` (returning `MICROS_SYSCALL_ABI_ARGUMENT`).
 
 ### 4. Dynamic `RS`-Spawned Hardware Driver Model (`/sbin/virtio-rngd`)
 
@@ -210,11 +210,15 @@ in `kernel/vm/vm_dynamic_syscall.c`, and invoke
   `DEVICE_CONTROL_SET_POLICY` and `IRQ_CONTROL_SET_POLICY` to the live driver
   endpoint; on `DOWN` or terminal `FAILED`, `RS` revokes both policies.
 - Ship `/sbin/virtio-rngd` (`user/drivers/virtio_rngd.c`), an isolated dynamic
-  U-mode VirtIO-RNG driver running as an ordinary `APPLICATION` process that
-  queries its assigned policy via `DEVICE_CONTROL_QUERY_POLICY`, maps the real
+  U-mode VirtIO-RNG driver running as an ordinary `APPLICATION` process
+  (`CALL`-only `PM | VFS | VM`, preserving acyclic IPC) that queries its
+  assigned policy via `DEVICE_CONTROL_QUERY_POLICY`, maps the real
   `virtio-rng` MMIO window, pins its DMA page, publishes `"service.rng"` in
-  `DS`, and serves hardware entropy IPC requests to `VFS` (`/dev/urandom` and
-  `/dev/random`), surviving crash + automatic `RS` respawn and clean `service down`.
+  `DS`, writes its pidfile atomically (`<pidfile>.tmp` + `rename`, retrying
+  `EBUSY`), and feeds hardware entropy into `VFS`'s 512-byte ring pool through
+  root-only `0600` `/proc/rng_driver` (validated against `DS` `"service.rng"`
+  ownership), surviving `kill -9` + automatic `RS` respawn and clean
+  `service down` (falling back seamlessly to `VFS` on-demand `virtio-rng`).
 
 ### 5. Extend Live `RS` Core-Service Reincarnation to `BLK`, `TTY`, and `MFS`
 
@@ -232,14 +236,15 @@ in `kernel/vm/vm_dynamic_syscall.c`, and invoke
     atomically rotate `tty_handoff_state.{process,thread,endpoint}` with
     `frame_ownership_rotate_process_generation()`.
   - `servers/tty/tty_service.c` accepts `REINCARNATED`, re-commits `TTY_CONTROL`,
-    re-registers its diagnostic buffer, skips launcher `READY`, and notifies `VFS`.
+    re-registers its diagnostic buffer, skips launcher `READY`, and notifies
+    `VFS` with dedicated `MICROS_TTY_EVENT_REINCARNATED` (`0x40`).
 - **PM <-> RS <-> DS supervision**:
   - `PM` registers `"blk"`, `"tty"`, and `"mfs"` alongside `"net"` and `"sched"`
     (`is_core_service = true`, `max_restarts = 4`, `ADMIN_READY`), publishing
     `"service.{blk,tty,mfs,net,sched}"` in `DS`.
   - When `PM` reincarnates `"blk"`, `PM` pushes the rotated `BLK` endpoint to
-    `VM` via `MICROS_VM_MESSAGE_UPDATE_BLK` (reusing the existing `PM -> VM`
-    edge).
+    `VM` via `MICROS_VM_CONTROL_UPDATE_BLK` (`12`, reusing the existing
+    `PM -> VM` edge) BEFORE `RS` publishes the rotated `"service.blk"` to `DS`.
 - **Transparent client reconnection and in-flight I/O retry**:
   - **`MFS -> BLK`**: grant `MFS` `DS | RS` call authority in `os-full`; tolerate
     `STALE_GRANT` on dead-endpoint revoke; refresh `BLK` via `DS`/`RS` and
