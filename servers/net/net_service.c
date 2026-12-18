@@ -2,8 +2,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/virtio/virtio_mmio_user.h"
+#include "lib/virtio/virtio_net.h"
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
+#include "micros/device_control.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
 #include "micros/irq.h"
@@ -39,6 +42,11 @@ _Static_assert(
 );
 static uint8_t net_rx_frame_buf[MICROS_NET_ETH_FRAME_MAX];
 static struct micros_net_poll_snapshot net_poll_snap;
+static uint8_t net_virtio_dma_raw[sizeof(struct micros_virtio_net_dma) + MICROS_VIRTIO_DMA_PAGE_SIZE];
+static struct micros_virtio_net_dma *net_virtio_dma;
+static struct micros_virtio_dma_region net_dma_region;
+static struct micros_virtio_mmio_ops net_mmio_ops;
+static struct micros_virtio_net_device net_virtio_dev;
 
 static uint16_t net_bswap16(uint16_t v)
 {
@@ -71,10 +79,95 @@ static bool net_svc_bytes_zero(const uint8_t *b, size_t len)
     return true;
 }
 
+static bool net_hw_probe_and_init(struct micros_net_device_info *info_out)
+{
+    struct micros_device_slot_snapshot snap;
+
+    net_zero(&snap, sizeof(snap));
+    if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
+        return false;
+    }
+    for (uint32_t slot = 0U; slot < snap.slot_count; ++slot) {
+        const struct micros_device_slot_entry *entry = &snap.slots[slot];
+        struct micros_device_mmio_map_request req;
+        uint64_t va = 0U;
+        uint32_t magic;
+        uint32_t version;
+        uint32_t dev_id;
+
+        if (
+            entry->bus_kind != MICROS_DEVICE_BUS_VIRTIO_MMIO
+            || (entry->flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U
+            || entry->physical_base == 0U
+            || entry->length < 4096U
+        ) {
+            continue;
+        }
+        net_zero(&req, sizeof(req));
+        req.version = MICROS_DEVICE_CONTROL_VERSION;
+        req.physical_base = entry->physical_base;
+        req.length = entry->length;
+        req.quiesce_offset = MICROS_DEVICE_QUIESCE_NONE;
+        req.quiesce_value = 0U;
+        if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+            continue;
+        }
+        magic = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE);
+        version = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_VERSION);
+        dev_id = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_DEVICE_ID);
+        (void)micros_runtime_device_mmio_unmap(va);
+
+        if (
+            magic != MICROS_VIRTIO_MMIO_MAGIC
+            || version != MICROS_VIRTIO_MMIO_VERSION_MODERN
+            || dev_id != MICROS_VIRTIO_DEVICE_ID_NET
+        ) {
+            continue;
+        }
+        req.quiesce_offset = MICROS_VIRTIO_MMIO_REG_STATUS;
+        req.quiesce_value = 0U;
+        va = 0U;
+        if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+            continue;
+        }
+        net_virtio_dma = (struct micros_virtio_net_dma *)micros_virtio_align_page(net_virtio_dma_raw);
+        net_zero(&net_dma_region, sizeof(net_dma_region));
+        net_dma_region.va_base = (uintptr_t)net_virtio_dma;
+        net_dma_region.page_count = sizeof(*net_virtio_dma) / MICROS_VIRTIO_DMA_PAGE_SIZE;
+        if (
+            micros_runtime_device_dma_pin(
+                net_dma_region.va_base,
+                net_dma_region.page_count,
+                net_dma_region.pas
+            ) != MICROS_SYSCALL_ABI_OK
+        ) {
+            (void)micros_runtime_device_mmio_unmap(va);
+            return false;
+        }
+        net_mmio_ops = micros_virtio_user_make_ops(&net_dma_region);
+        if (
+            micros_virtio_net_init_mapped(
+                &net_virtio_dev,
+                net_virtio_dma,
+                &net_mmio_ops,
+                (uintptr_t)va,
+                slot,
+                entry->irq_source
+            )
+        ) {
+            *info_out = net_virtio_dev.info;
+            return true;
+        }
+        (void)micros_runtime_device_mmio_unmap(va);
+        (void)micros_runtime_device_dma_unpin(net_dma_region.va_base, net_dma_region.page_count);
+    }
+    return false;
+}
+
 static bool net_hw_tx_frame(void *ctx, const uint8_t *frame, size_t len)
 {
     (void)ctx;
-    return micros_runtime_net_tx(frame, len) == MICROS_SYSCALL_ABI_OK;
+    return micros_virtio_net_transmit(&net_virtio_dev, &net_mmio_ops, frame, len);
 }
 
 static uint64_t net_hw_now_ms(void *ctx)
@@ -82,7 +175,7 @@ static uint64_t net_hw_now_ms(void *ctx)
     uint64_t ms = 0U;
 
     (void)ctx;
-    (void)micros_runtime_net_clock_ms(&ms);
+    (void)micros_runtime_device_clock_ms(&ms);
     return ms;
 }
 
@@ -200,18 +293,18 @@ static bool net_svc_drain_rx(void)
     size_t rx_len = 0U;
 
     for (uint32_t budget = 0U; budget < 64U; ++budget) {
-        micros_runtime_result_t r = micros_runtime_net_rx(
-            net_rx_frame_buf, sizeof(net_rx_frame_buf), &rx_len
+        enum micros_virtio_net_rx_status st = micros_virtio_net_receive(
+            &net_virtio_dev, &net_mmio_ops, net_rx_frame_buf, sizeof(net_rx_frame_buf), &rx_len
         );
 
-        if (r == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+        if (st == MICROS_VIRTIO_NET_RX_EMPTY) {
             return false;
         }
-        if (r == MICROS_SYSCALL_ABI_RANGE) {
+        if (st == MICROS_VIRTIO_NET_RX_TOO_LARGE) {
             /* Single oversized/malformed RX frame was dropped and re-posted; keep draining. */
             continue;
         }
-        if (r != MICROS_SYSCALL_ABI_OK) {
+        if (st != MICROS_VIRTIO_NET_RX_OK) {
             return false;
         }
         micros_net_rx_frame(&net_state, &k_net_hw_io, net_rx_frame_buf, rx_len);
@@ -537,7 +630,7 @@ void micros_service_main(void)
         __builtin_trap();
     }
     net_zero(&dev_info, sizeof(dev_info));
-    if (micros_runtime_net_identify(&dev_info) != MICROS_SYSCALL_ABI_OK) {
+    if (!net_hw_probe_and_init(&dev_info)) {
         __builtin_trap();
     }
     micros_net_init(&net_state, dev_info.mac);

@@ -1,4 +1,4 @@
-#include "kernel/blk/virtio_blk_mmio.h"
+#include "lib/virtio/virtio_blk.h"
 
 static void virtio_clear_bytes(void *dst, size_t len)
 {
@@ -166,18 +166,15 @@ static bool virtio_init_slot(
         return false;
     }
 
-    /* Reset device and verify STATUS readback clears to 0 */
     if (!virtio_reset_slot(ops, base)) {
         return false;
     }
 
-    /* Acknowledge + Driver */
     status = MICROS_VIRTIO_STATUS_ACKNOWLEDGE;
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
     status |= MICROS_VIRTIO_STATUS_DRIVER;
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
 
-    /* Negotiate features */
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES_SEL, 0);
     features_lo = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES);
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES_SEL, 1);
@@ -211,13 +208,11 @@ static bool virtio_init_slot(
         return false;
     }
 
-    /* Validate 64-bit capacity via ConfigGeneration BEFORE programming queue 0 */
     if (!virtio_read_capacity(ops, base, &capacity)) {
         (void)virtio_reset_slot(ops, base);
         return false;
     }
 
-    /* Configure queue 0 */
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_SEL, 0);
     if (ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY) != 0) {
         (void)virtio_reset_slot(ops, base);
@@ -233,6 +228,10 @@ static bool virtio_init_slot(
     desc_pa = ops->virt_to_phys(ops->context, dma->desc);
     avail_pa = ops->virt_to_phys(ops->context, &dma->avail);
     used_pa = ops->virt_to_phys(ops->context, &dma->used);
+    if (desc_pa == 0U || avail_pa == 0U || used_pa == 0U) {
+        (void)virtio_reset_slot(ops, base);
+        return false;
+    }
 
     ops->write32(
         ops->context,
@@ -273,6 +272,35 @@ void micros_virtio_blk_reset(struct micros_virtio_blk_device *device)
     if (device != NULL) {
         virtio_clear_bytes(device, sizeof(*device));
     }
+}
+
+bool micros_virtio_blk_init_mapped(
+    struct micros_virtio_blk_device *device,
+    struct micros_virtio_blk_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    uintptr_t mapped_base,
+    uint32_t slot_index,
+    uint32_t irq_source
+)
+{
+    if (
+        device == NULL
+        || dma == NULL
+        || ops == NULL
+        || ops->read32 == NULL
+        || ops->write32 == NULL
+        || ops->fence == NULL
+        || ops->virt_to_phys == NULL
+        || mapped_base == 0U
+    ) {
+        return false;
+    }
+    if (!virtio_init_slot(device, dma, ops, mapped_base)) {
+        return false;
+    }
+    device->slot_index = slot_index;
+    device->irq_source = irq_source != 0U ? irq_source : slot_index + 1U;
+    return true;
 }
 
 bool micros_virtio_blk_probe_and_init(
@@ -321,27 +349,12 @@ bool micros_virtio_blk_init_slot(
     const struct micros_fdt_virtio_slot *slot
 )
 {
-    if (
-        device == NULL
-        || dma == NULL
-        || ops == NULL
-        || ops->read32 == NULL
-        || ops->write32 == NULL
-        || ops->fence == NULL
-        || ops->virt_to_phys == NULL
-        || slot == NULL
-        || slot->base == 0U
-    ) {
+    if (slot == NULL || slot->base == 0U) {
         return false;
     }
-    if (!virtio_init_slot(device, dma, ops, (uintptr_t)slot->base)) {
-        return false;
-    }
-    device->slot_index = slot_index;
-    device->irq_source = slot->irq_source != 0U
-        ? slot->irq_source
-        : slot_index + 1U;
-    return true;
+    return micros_virtio_blk_init_mapped(
+        device, dma, ops, (uintptr_t)slot->base, slot_index, slot->irq_source
+    );
 }
 
 bool micros_virtio_blk_probe_and_init_slots(
@@ -370,9 +383,6 @@ bool micros_virtio_blk_probe_and_init_slots(
     if (device->initialized) {
         return true;
     }
-    /* Scan descending by FDT base address so QEMU virt's first CLI
-     * -device virtio-blk-device (assigned to the highest MMIO slot) always
-     * binds as the primary root BLK device when multiple disks are attached. */
     for (i = slot_count; i > 0U; --i) {
         size_t slot = i - 1U;
 
@@ -392,6 +402,9 @@ bool micros_virtio_blk_transfer(
 )
 {
     struct micros_virtio_blk_dma *dma;
+    uint64_t hdr_pa;
+    uint64_t data_pa;
+    uint64_t status_pa;
 
     if (
         device == NULL
@@ -420,6 +433,13 @@ bool micros_virtio_blk_transfer(
     }
 
     dma = device->dma;
+    hdr_pa = ops->virt_to_phys(ops->context, &dma->header);
+    data_pa = ops->virt_to_phys(ops->context, dma->bounce);
+    status_pa = ops->virt_to_phys(ops->context, (const void *)&dma->status);
+    if (hdr_pa == 0U || data_pa == 0U || status_pa == 0U) {
+        return false;
+    }
+
     dma->header.type = direction == MICROS_BLK_TRANSFER_READ
         ? MICROS_VIRTIO_BLK_T_IN
         : MICROS_VIRTIO_BLK_T_OUT;
@@ -427,18 +447,18 @@ bool micros_virtio_blk_transfer(
     dma->header.sector = lba;
     dma->status = 0xff;
 
-    dma->desc[0].addr = ops->virt_to_phys(ops->context, &dma->header);
+    dma->desc[0].addr = hdr_pa;
     dma->desc[0].len = sizeof(dma->header);
     dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
     dma->desc[0].next = 1;
 
-    dma->desc[1].addr = ops->virt_to_phys(ops->context, dma->bounce);
+    dma->desc[1].addr = data_pa;
     dma->desc[1].len = sector_count * MICROS_BLK_SECTOR_SIZE;
     dma->desc[1].flags = MICROS_VIRTQ_DESC_F_NEXT
         | (direction == MICROS_BLK_TRANSFER_READ ? MICROS_VIRTQ_DESC_F_WRITE : 0);
     dma->desc[1].next = 2;
 
-    dma->desc[2].addr = ops->virt_to_phys(ops->context, (const void *)&dma->status);
+    dma->desc[2].addr = status_pa;
     dma->desc[2].len = sizeof(dma->status);
     dma->desc[2].flags = MICROS_VIRTQ_DESC_F_WRITE;
     dma->desc[2].next = 0;
@@ -454,6 +474,9 @@ bool micros_virtio_blk_submit_read(
 )
 {
     struct micros_virtio_blk_dma *dma;
+    uint64_t hdr_pa;
+    uint64_t data_pa;
+    uint64_t status_pa;
 
     if (
         device == NULL
@@ -469,22 +492,29 @@ bool micros_virtio_blk_submit_read(
         return false;
     }
     dma = device->dma;
+    hdr_pa = ops->virt_to_phys(ops->context, &dma->header);
+    data_pa = ops->virt_to_phys(ops->context, dma->bounce);
+    status_pa = ops->virt_to_phys(ops->context, (const void *)&dma->status);
+    if (hdr_pa == 0U || data_pa == 0U || status_pa == 0U) {
+        return false;
+    }
+
     dma->header.type = MICROS_VIRTIO_BLK_T_IN;
     dma->header.reserved = 0;
     dma->header.sector = lba;
     dma->status = 0xff;
 
-    dma->desc[0].addr = ops->virt_to_phys(ops->context, &dma->header);
+    dma->desc[0].addr = hdr_pa;
     dma->desc[0].len = sizeof(dma->header);
     dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
     dma->desc[0].next = 1;
 
-    dma->desc[1].addr = ops->virt_to_phys(ops->context, dma->bounce);
+    dma->desc[1].addr = data_pa;
     dma->desc[1].len = sector_count * MICROS_BLK_SECTOR_SIZE;
     dma->desc[1].flags = MICROS_VIRTQ_DESC_F_NEXT | MICROS_VIRTQ_DESC_F_WRITE;
     dma->desc[1].next = 2;
 
-    dma->desc[2].addr = ops->virt_to_phys(ops->context, (const void *)&dma->status);
+    dma->desc[2].addr = status_pa;
     dma->desc[2].len = sizeof(dma->status);
     dma->desc[2].flags = MICROS_VIRTQ_DESC_F_WRITE;
     dma->desc[2].next = 0;
@@ -562,6 +592,8 @@ bool micros_virtio_blk_flush(
 )
 {
     struct micros_virtio_blk_dma *dma;
+    uint64_t hdr_pa;
+    uint64_t status_pa;
 
     if (device == NULL || !device->initialized || device->async_pending
         || device->dma == NULL || ops == NULL) {
@@ -571,17 +603,23 @@ bool micros_virtio_blk_flush(
         return true;
     }
     dma = device->dma;
+    hdr_pa = ops->virt_to_phys(ops->context, &dma->header);
+    status_pa = ops->virt_to_phys(ops->context, (const void *)&dma->status);
+    if (hdr_pa == 0U || status_pa == 0U) {
+        return false;
+    }
+
     dma->header.type = MICROS_VIRTIO_BLK_T_FLUSH;
     dma->header.reserved = 0;
     dma->header.sector = 0;
     dma->status = 0xff;
 
-    dma->desc[0].addr = ops->virt_to_phys(ops->context, &dma->header);
+    dma->desc[0].addr = hdr_pa;
     dma->desc[0].len = sizeof(dma->header);
     dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
     dma->desc[0].next = 1;
 
-    dma->desc[1].addr = ops->virt_to_phys(ops->context, (const void *)&dma->status);
+    dma->desc[1].addr = status_pa;
     dma->desc[1].len = sizeof(dma->status);
     dma->desc[1].flags = MICROS_VIRTQ_DESC_F_WRITE;
     dma->desc[1].next = 0;

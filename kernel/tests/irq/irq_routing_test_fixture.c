@@ -121,7 +121,7 @@ static const struct micros_privilege_profile profiles[] = {
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS),
         .irq_mask = MICROS_IRQ_VIRTIO_MASK,
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_BLK_CONTROL
+            MICROS_KERNEL_OPERATION_DEVICE_CONTROL
             | MICROS_KERNEL_OPERATION_IRQ_CONTROL,
     },
 };

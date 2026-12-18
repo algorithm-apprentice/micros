@@ -216,15 +216,45 @@ static bool svc_rs_up(
     int32_t *rs_result_out
 )
 {
+    micros_grant_t hw_grant = MICROS_GRANT_NONE;
+    uint32_t up_flags = MICROS_RS_UP_FLAG_ADMIN_READY;
+    bool ok;
+
     pm_common_zero_bytes(reply_out, sizeof(*reply_out));
-    svc_write_u32_le(&reply_out->payload[4], MICROS_RS_UP_FLAG_ADMIN_READY);
+    if (svc->has_hw_policy) {
+        if (
+            coordinator->bindings.rs == 0U
+            || backend->grant_create == NULL
+            || backend->grant_revoke == NULL
+            || backend->grant_create(
+                backend_context,
+                coordinator->bindings.rs,
+                (uintptr_t)&svc->hw_policy,
+                sizeof(svc->hw_policy),
+                MICROS_GRANT_PERMISSION_READ,
+                &hw_grant
+            ) != MICROS_SYSCALL_ABI_OK
+            || hw_grant == 0U
+            || hw_grant == MICROS_GRANT_NONE
+        ) {
+            return false;
+        }
+        up_flags |= MICROS_RS_UP_FLAG_HW_POLICY;
+        svc_write_u32_le(&reply_out->payload[36], hw_grant);
+        svc_write_u32_le(&reply_out->payload[40], (uint32_t)sizeof(svc->hw_policy));
+    }
+    svc_write_u32_le(&reply_out->payload[4], up_flags);
     svc_write_u32_le(&reply_out->payload[16], initial_ep);
     reply_out->payload[20] = svc->state_policy;
     reply_out->payload[21] = svc->max_restarts;
-    return svc_call_rs_with_label(
+    ok = svc_call_rs_with_label(
         coordinator, backend, backend_context, svc,
         MICROS_RS_MESSAGE_UP, reply_out, rs_result_out
     );
+    if (hw_grant != MICROS_GRANT_NONE) {
+        (void)backend->grant_revoke(backend_context, hw_grant);
+    }
+    return ok;
 }
 
 static bool svc_rs_crash_report(
@@ -545,6 +575,7 @@ static enum micros_pm_coordinator_error svc_handle_up(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
+    struct micros_pm_process_handle caller,
     const struct micros_pm_request *request,
     struct micros_pm_coordinator_response *response
 )
@@ -552,7 +583,10 @@ static enum micros_pm_coordinator_error svc_handle_up(
     char label[MICROS_RS_LABEL_BUFFER_SIZE];
     uint8_t label_len;
     uint8_t argc;
+    uint8_t hw_flag;
     uint16_t cmdline_len;
+    bool has_hw_policy = false;
+    struct micros_rs_hw_policy hw_policy;
     struct micros_pm_supervised_service *slot;
     struct svc_saved_meta saved_meta;
     bool had_prev = false;
@@ -592,11 +626,27 @@ static enum micros_pm_coordinator_error svc_handle_up(
     argc = coordinator->request_bytes[33];
     cmdline_len = (uint16_t)((uint16_t)coordinator->request_bytes[34]
         | ((uint16_t)coordinator->request_bytes[35] << 8));
+    hw_flag = coordinator->request_bytes[36];
+    pm_common_zero_bytes(&hw_policy, sizeof(hw_policy));
+    if (hw_flag != 0U && hw_flag != MICROS_PM_SERVICE_UP_HW_FLAG_PRESENT) {
+        pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
+        return svc_reply(request->reply_token, MICROS_PM_RESULT_MALFORMED, NULL, response);
+    }
+    has_hw_policy = (hw_flag == MICROS_PM_SERVICE_UP_HW_FLAG_PRESENT);
+    if (has_hw_policy) {
+        const struct micros_pm_container_proc *cp = &coordinator->table->container[caller.slot];
+
+        if (cp->pid_ns != 0U || cp->mnt_ns != 0U || cp->net_ns != 0U) {
+            pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
+            return svc_reply(request->reply_token, MICROS_PM_RESULT_ACCESS, NULL, response);
+        }
+    }
     if (
         !svc_label_is_valid((const char *)coordinator->request_bytes, label_len)
         || !pm_common_bytes_are_zero(&coordinator->request_bytes[label_len], 32U - label_len)
-        || !pm_common_bytes_are_zero(&coordinator->request_bytes[36], 4U)
-        || (uint32_t)cmdline_len != request->request_size - MICROS_PM_SERVICE_UP_HEADER_SIZE
+        || !pm_common_bytes_are_zero(&coordinator->request_bytes[37], 3U)
+        || (uint32_t)cmdline_len + (has_hw_policy ? (uint32_t)sizeof(hw_policy) : 0U)
+            != request->request_size - MICROS_PM_SERVICE_UP_HEADER_SIZE
         || !svc_parse_cmdline(
             (const char *)&coordinator->request_bytes[MICROS_PM_SERVICE_UP_HEADER_SIZE],
             cmdline_len,
@@ -607,6 +657,13 @@ static enum micros_pm_coordinator_error svc_handle_up(
     ) {
         pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
         return svc_reply(request->reply_token, MICROS_PM_RESULT_MALFORMED, NULL, response);
+    }
+    if (has_hw_policy) {
+        (void)micros_runtime_memcpy(
+            &hw_policy,
+            &coordinator->request_bytes[MICROS_PM_SERVICE_UP_HEADER_SIZE + cmdline_len],
+            sizeof(hw_policy)
+        );
     }
     pm_common_zero_bytes(label, sizeof(label));
     (void)micros_runtime_memcpy(label, coordinator->request_bytes, label_len);
@@ -640,6 +697,8 @@ static enum micros_pm_coordinator_error svc_handle_up(
     slot->state_policy = (uint8_t)request->time_arg1;
     slot->argc = argc;
     slot->cmdline_len = cmdline_len;
+    slot->has_hw_policy = has_hw_policy;
+    slot->hw_policy = hw_policy;
     (void)micros_runtime_memcpy(slot->label, label, label_len);
     (void)micros_runtime_memcpy(
         slot->cmdline,
@@ -921,7 +980,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_service_request(
         return svc_reply(request.reply_token, MICROS_PM_RESULT_ACCESS, NULL, response);
     }
     if (request.flags == MICROS_PM_SERVICE_OP_UP) {
-        return svc_handle_up(coordinator, backend, backend_context, &request, response);
+        return svc_handle_up(coordinator, backend, backend_context, caller, &request, response);
     }
     return svc_handle_label_op(coordinator, backend, backend_context, &request, response);
 }
@@ -991,6 +1050,24 @@ enum micros_pm_coordinator_error micros_pm_coordinator_register_core_services(
     }
     if (coordinator->bindings.rs == 0U) {
         return MICROS_PM_COORDINATOR_OK;
+    }
+    err = svc_register_one_core(
+        coordinator, backend, backend_context, "blk", 3U, coordinator->bindings.blk
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    err = svc_register_one_core(
+        coordinator, backend, backend_context, "tty", 3U, coordinator->bindings.tty
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    err = svc_register_one_core(
+        coordinator, backend, backend_context, "mfs", 3U, coordinator->bindings.mfs
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
     }
     err = svc_register_one_core(
         coordinator, backend, backend_context, "net", 3U, coordinator->bindings.net
@@ -1211,6 +1288,17 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                     continue;
                 }
                 new_ep = reinc.endpoint;
+                if (svc_labels_equal(slot->label, slot->label_length, "blk", 3U)) {
+                    uint64_t vm_args[5] = {(uint64_t)new_ep, 0U, 0U, 0U, 0U};
+                    struct micros_pm_coordinator_control_result vm_res;
+
+                    if (backend->call != NULL) {
+                        (void)pm_coordinator_vm_exchange(
+                            coordinator, backend, backend_context,
+                            MICROS_VM_CONTROL_UPDATE_BLK, vm_args, &vm_res
+                        );
+                    }
+                }
                 if (
                     !svc_rs_crash_report(
                         coordinator, backend, backend_context, slot,
@@ -1226,6 +1314,17 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                 slot->last_rs_state = rs_reply.payload[12];
                 slot->last_restart_count = rs_reply.payload[14];
                 slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
+                if (svc_labels_equal(slot->label, slot->label_length, "blk", 3U)) {
+                    coordinator->bindings.blk = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "tty", 3U)) {
+                    coordinator->bindings.tty = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "mfs", 3U)) {
+                    coordinator->bindings.mfs = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "net", 3U)) {
+                    coordinator->bindings.net = new_ep;
+                } else if (svc_labels_equal(slot->label, slot->label_length, "sched", 5U)) {
+                    coordinator->bindings.sched = new_ep;
+                }
                 continue;
             }
 

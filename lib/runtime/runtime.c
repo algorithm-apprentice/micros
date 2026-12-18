@@ -892,160 +892,155 @@ micros_runtime_result_t micros_runtime_thread_get_affinity(void)
     );
 }
 
-micros_runtime_result_t micros_runtime_net_identify(
-    struct micros_net_device_info *info_out
+micros_runtime_result_t micros_runtime_device_query_slots(
+    struct micros_device_slot_snapshot *snapshot_out
 )
 {
-    if (info_out == NULL) {
+    if (snapshot_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_NET_CONTROL_IDENTIFY,
-        (uint64_t)(uintptr_t)info_out,
+        MICROS_DEVICE_CONTROL_QUERY_SLOTS,
+        (uint64_t)(uintptr_t)snapshot_out,
+        sizeof(*snapshot_out),
         0,
         0,
         0,
         0,
-        0,
-        MICROS_SYSCALL_ABI_NET_CONTROL
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
-micros_runtime_result_t micros_runtime_net_tx(
-    const void *frame,
-    size_t length
+micros_runtime_result_t micros_runtime_device_set_policy(
+    micros_endpoint_t target_endpoint,
+    const struct micros_device_policy_spec *spec
 )
 {
-    if (
-        frame == NULL
-        || length < MICROS_NET_ETH_FRAME_MIN
-        || length > MICROS_NET_ETH_FRAME_MAX
-    ) {
+    if (spec == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_NET_CONTROL_TX,
-        (uint64_t)(uintptr_t)frame,
-        (uint64_t)length,
+        MICROS_DEVICE_CONTROL_SET_POLICY,
+        (uint64_t)target_endpoint,
+        (uint64_t)(uintptr_t)spec,
+        sizeof(*spec),
         0,
         0,
         0,
-        0,
-        MICROS_SYSCALL_ABI_NET_CONTROL
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
-micros_runtime_result_t micros_runtime_net_rx(
-    void *frame_out,
-    size_t capacity,
-    size_t *length_out
+micros_runtime_result_t micros_runtime_device_query_policy(
+    struct micros_device_policy_spec *spec_out
 )
 {
-    micros_runtime_result_t res;
-
-    if (
-        frame_out == NULL
-        || length_out == NULL
-        || capacity < MICROS_NET_ETH_FRAME_MIN
-        || capacity > MICROS_NET_ETH_FRAME_MAX
-    ) {
+    if (spec_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
-    *length_out = 0;
-    res = runtime_syscall(
-        MICROS_NET_CONTROL_RX,
-        (uint64_t)(uintptr_t)frame_out,
-        (uint64_t)capacity,
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_QUERY_POLICY,
+        (uint64_t)(uintptr_t)spec_out,
+        sizeof(*spec_out),
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_NET_CONTROL
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
     );
-    if (res > 0) {
-        *length_out = (size_t)res;
-        return MICROS_SYSCALL_ABI_OK;
-    }
-    return res;
 }
 
-micros_runtime_result_t micros_runtime_net_irq_info(
-    uint32_t *irq_source_out
+micros_runtime_result_t micros_runtime_device_mmio_map(
+    const struct micros_device_mmio_map_request *req,
+    uint64_t *virtual_base_out
 )
 {
-    micros_runtime_result_t res;
-
-    if (irq_source_out == NULL) {
+    if (req == NULL || virtual_base_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
-    *irq_source_out = 0;
-    res = runtime_syscall(
-        MICROS_NET_CONTROL_IRQ_INFO,
+    *virtual_base_out = 0U;
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_MMIO_MAP,
+        (uint64_t)(uintptr_t)req,
+        (uint64_t)(uintptr_t)virtual_base_out,
         0,
         0,
         0,
         0,
-        0,
-        0,
-        MICROS_SYSCALL_ABI_NET_CONTROL
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
     );
-    if (res > 0) {
-        *irq_source_out = (uint32_t)res;
-        return MICROS_SYSCALL_ABI_OK;
-    }
-    return res;
 }
 
-micros_runtime_result_t micros_runtime_net_link_status(
-    uint32_t *flags_out
+micros_runtime_result_t micros_runtime_device_mmio_unmap(
+    uint64_t virtual_base
 )
 {
-    micros_runtime_result_t res;
-
-    if (flags_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
-    }
-    *flags_out = 0;
-    res = runtime_syscall(
-        MICROS_NET_CONTROL_LINK_STATUS,
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_MMIO_UNMAP,
+        virtual_base,
         0,
         0,
         0,
         0,
         0,
-        0,
-        MICROS_SYSCALL_ABI_NET_CONTROL
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
     );
-    if (res >= 0) {
-        *flags_out = (uint32_t)res;
-        return MICROS_SYSCALL_ABI_OK;
-    }
-    return res;
 }
 
-micros_runtime_result_t micros_runtime_net_clock_ms(
+micros_runtime_result_t micros_runtime_device_dma_pin(
+    uintptr_t virtual_base,
+    size_t page_count,
+    uint64_t *physical_addresses_out
+)
+{
+    if (physical_addresses_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_DMA_PIN,
+        (uint64_t)virtual_base,
+        (uint64_t)page_count,
+        (uint64_t)(uintptr_t)physical_addresses_out,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_dma_unpin(
+    uintptr_t virtual_base,
+    size_t page_count
+)
+{
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_DMA_UNPIN,
+        (uint64_t)virtual_base,
+        (uint64_t)page_count,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_clock_ms(
     uint64_t *ms_out
 )
 {
-    micros_runtime_result_t res;
-
     if (ms_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     *ms_out = 0U;
-    res = runtime_syscall(
-        MICROS_NET_CONTROL_CLOCK_MS,
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_CLOCK_MS,
+        (uint64_t)(uintptr_t)ms_out,
         0,
         0,
         0,
         0,
         0,
-        0,
-        MICROS_SYSCALL_ABI_NET_CONTROL
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
     );
-    if (res >= 0) {
-        *ms_out = (uint64_t)res;
-        return MICROS_SYSCALL_ABI_OK;
-    }
-    return res;
 }

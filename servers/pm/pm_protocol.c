@@ -646,7 +646,9 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         if (flags == MICROS_PM_SERVICE_OP_UP) {
             if (
                 req_size < MICROS_PM_SERVICE_UP_HEADER_SIZE + 4U
-                || req_size > MICROS_PM_SERVICE_UP_HEADER_SIZE + MICROS_PM_SERVICE_CMDLINE_MAX
+                || req_size > MICROS_PM_SERVICE_UP_HEADER_SIZE
+                    + MICROS_PM_SERVICE_CMDLINE_MAX
+                    + MICROS_PM_SERVICE_HW_POLICY_SIZE
                 || max_restarts > 16U
                 || state_policy > 1U
             ) {

@@ -141,7 +141,8 @@ static bool directory_names_unique(char names[][MICROS_MFS_NAME_MAX], size_t cou
 }
 
 static enum micros_mfs_result check_inode(
-    struct mfs_request *request, struct micros_mfs_volume_walk *walk, uint32_t ino
+    struct mfs_request *request, struct micros_mfs_volume_walk *walk, uint32_t ino,
+    bool walk_entries
 )
 {
     struct micros_mfs_state *state = request->state;
@@ -220,7 +221,7 @@ static enum micros_mfs_result check_inode(
     } else if (extent > MICROS_MFS_SINGLE_INDIRECT_END && !sparse) {
         return MICROS_MFS_RESULT_CORRUPT;
     }
-    if (type != MICROS_MFS_DTYPE_DIR) {
+    if (type != MICROS_MFS_DTYPE_DIR || !walk_entries) {
         return MICROS_MFS_RESULT_OK;
     }
     for (size_t i = 0; i < extent; ++i) {
@@ -264,7 +265,8 @@ static bool free_inode_is_canonical(const struct micros_mfs_disk_inode *inode)
 }
 
 static enum micros_mfs_result reconcile(
-    struct mfs_request *request, const struct micros_mfs_volume_walk *walk, bool repair
+    struct mfs_request *request, const struct micros_mfs_volume_walk *walk,
+    bool repair, bool preserve_orphans
 )
 {
     struct micros_mfs_state *state = request->state;
@@ -298,6 +300,14 @@ static enum micros_mfs_result reconcile(
                 }
                 changed->nlink = links;
             }
+        } else if (
+            preserve_orphans
+            && allocated
+            && ino > MICROS_MFS_ROOT_INODE
+            && inode->mode != 0U
+            && inode->nlink == 0U
+        ) {
+            mfs_bitmap_set(new_imap, ino);
         } else if (!free_inode_is_canonical(inode) || (allocated && ino != 0)) {
             if (!repair) {
                 return MICROS_MFS_RESULT_CORRUPT;
@@ -346,10 +356,13 @@ static enum micros_mfs_result reconcile(
     return mfs_commit(request);
 }
 
-enum micros_mfs_result mfs_check_volume(struct mfs_request *request, bool repair)
+enum micros_mfs_result mfs_check_volume(
+    struct mfs_request *request, bool repair, bool preserve_orphans
+)
 {
     struct micros_mfs_state *state = request->state;
     struct micros_mfs_volume_walk *walk = &state->recover_walk;
+    const uint8_t *old_imap = state->metadata[MICROS_MFS_IMAP_BLOCK - 1].bytes;
     enum micros_mfs_result result;
 
     micros_runtime_memset(walk, 0, sizeof(*walk));
@@ -367,16 +380,32 @@ enum micros_mfs_result mfs_check_volume(struct mfs_request *request, bool repair
     }
     walk->parent[MICROS_MFS_ROOT_INODE] = MICROS_MFS_ROOT_INODE;
     for (size_t i = 0; i < walk->count; ++i) {
-        result = check_inode(request, walk, walk->queue[i]);
+        result = check_inode(request, walk, walk->queue[i], true);
         if (result != MICROS_MFS_RESULT_OK) {
             return result;
         }
     }
     for (uint32_t ino = MICROS_MFS_ROOT_INODE + 1; ino < MICROS_MFS_INODE_CAPACITY; ++ino) {
         if (walk->links[ino] != 0 && walk->parent[ino] == 0) {
-            result = check_inode(request, walk, ino);
+            result = check_inode(request, walk, ino, true);
             if (result != MICROS_MFS_RESULT_OK) {
                 return result;
+            }
+        }
+    }
+    if (preserve_orphans) {
+        /* Preserve unlinked-while-open inodes (nlink == 0) and their data blocks across
+         * live RS reincarnation so VFS REOPEN can restore open_refs[] before close reclaims them. */
+        for (uint32_t ino = MICROS_MFS_ROOT_INODE + 1; ino < MICROS_MFS_INODE_CAPACITY; ++ino) {
+            if (walk->links[ino] == 0 && mfs_bitmap_get(old_imap, ino)) {
+                const struct micros_mfs_disk_inode *inode = mfs_inode(request, ino);
+
+                if (inode != NULL && inode->mode != 0U && inode->nlink == 0U) {
+                    result = check_inode(request, walk, ino, false);
+                    if (result != MICROS_MFS_RESULT_OK) {
+                        return result;
+                    }
+                }
             }
         }
     }
@@ -384,5 +413,5 @@ enum micros_mfs_result mfs_check_volume(struct mfs_request *request, bool repair
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
-    return reconcile(request, walk, repair);
+    return reconcile(request, walk, repair, preserve_orphans);
 }

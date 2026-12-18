@@ -93,6 +93,8 @@ static bool service_backend_is_complete(
         return backend->sync_sandbox != NULL;
     case MICROS_VM_CONTROL_SYNC_CGROUP:
         return backend->sync_cgroup != NULL;
+    case MICROS_VM_CONTROL_UPDATE_BLK:
+        return true;
     default:
         return false;
     }

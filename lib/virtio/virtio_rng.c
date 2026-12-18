@@ -1,4 +1,4 @@
-#include "kernel/platform/virtio_rng_mmio.h"
+#include "lib/virtio/virtio_rng.h"
 
 static void rng_clear_bytes(void *dst, size_t len)
 {
@@ -53,15 +53,25 @@ void micros_virtio_rng_reset(struct micros_virtio_rng_device *device)
     }
 }
 
-bool micros_virtio_rng_init_slot(
+void micros_virtio_rng_quiesce(
+    struct micros_virtio_rng_device *device,
+    const struct micros_virtio_mmio_ops *ops
+)
+{
+    if (device != NULL && device->initialized && ops != NULL && ops->write32 != NULL && ops->read32 != NULL && ops->fence != NULL) {
+        rng_fail_closed(device, ops);
+    }
+}
+
+bool micros_virtio_rng_init_mapped(
     struct micros_virtio_rng_device *device,
     struct micros_virtio_rng_dma *dma,
     const struct micros_virtio_mmio_ops *ops,
+    uintptr_t mapped_base,
     uint32_t slot_index,
-    const struct micros_fdt_virtio_slot *slot
+    uint32_t irq_source
 )
 {
-    uintptr_t base;
     uint32_t status;
     uint32_t features_hi;
     uint32_t queue_max;
@@ -77,106 +87,124 @@ bool micros_virtio_rng_init_slot(
         || ops->write32 == NULL
         || ops->fence == NULL
         || ops->virt_to_phys == NULL
-        || slot == NULL
-        || slot->base == 0U
+        || mapped_base == 0U
     ) {
         return false;
     }
-    base = (uintptr_t)slot->base;
     if (
-        ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE)
+        ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE)
             != MICROS_VIRTIO_MMIO_MAGIC
-        || ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_VERSION)
+        || ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_VERSION)
             != MICROS_VIRTIO_MMIO_VERSION_MODERN
-        || ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_ID)
+        || ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DEVICE_ID)
             != MICROS_VIRTIO_DEVICE_ID_RNG
     ) {
         return false;
     }
 
-    if (!rng_reset_slot(ops, base)) {
+    if (!rng_reset_slot(ops, mapped_base)) {
         return false;
     }
     status = MICROS_VIRTIO_STATUS_ACKNOWLEDGE;
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
     status |= MICROS_VIRTIO_STATUS_DRIVER;
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
 
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES_SEL, 1U);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES_SEL, 1U);
     ops->fence(ops->context);
-    features_hi = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES);
+    features_hi = ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES);
     if ((features_hi & MICROS_VIRTIO_F_VERSION_1_HI) == 0U) {
-        (void)rng_reset_slot(ops, base);
+        (void)rng_reset_slot(ops, mapped_base);
         return false;
     }
 
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES_SEL, 0U);
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES, 0U);
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES_SEL, 1U);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES_SEL, 0U);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES, 0U);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES_SEL, 1U);
     ops->write32(
-        ops->context, base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES,
+        ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES,
         MICROS_VIRTIO_F_VERSION_1_HI
     );
 
     status |= MICROS_VIRTIO_STATUS_FEATURES_OK;
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
     ops->fence(ops->context);
-    if ((ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS)
+    if ((ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_STATUS)
          & MICROS_VIRTIO_STATUS_FEATURES_OK) == 0U) {
-        (void)rng_reset_slot(ops, base);
+        (void)rng_reset_slot(ops, mapped_base);
         return false;
     }
 
     rng_clear_bytes(dma, sizeof(*dma));
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_SEL, 0U);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_SEL, 0U);
     ops->fence(ops->context);
-    if (ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY) != 0U) {
-        (void)rng_reset_slot(ops, base);
+    if (ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY) != 0U) {
+        (void)rng_reset_slot(ops, mapped_base);
         return false;
     }
-    queue_max = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_NUM_MAX);
+    queue_max = ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_NUM_MAX);
     if (queue_max < MICROS_VIRTIO_RNG_QUEUE_SIZE) {
-        (void)rng_reset_slot(ops, base);
+        (void)rng_reset_slot(ops, mapped_base);
         return false;
     }
     ops->write32(
-        ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_NUM, MICROS_VIRTIO_RNG_QUEUE_SIZE
+        ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_NUM, MICROS_VIRTIO_RNG_QUEUE_SIZE
     );
     desc_pa = ops->virt_to_phys(ops->context, dma->desc);
     avail_pa = ops->virt_to_phys(ops->context, &dma->avail);
     used_pa = ops->virt_to_phys(ops->context, &dma->used);
+    if (desc_pa == 0U || avail_pa == 0U || used_pa == 0U) {
+        (void)rng_reset_slot(ops, mapped_base);
+        return false;
+    }
 
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_DESC_LOW, (uint32_t)desc_pa);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_DESC_LOW, (uint32_t)desc_pa);
     ops->write32(
-        ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_DESC_HIGH, (uint32_t)(desc_pa >> 32)
+        ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_DESC_HIGH, (uint32_t)(desc_pa >> 32)
     );
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_DRIVER_LOW, (uint32_t)avail_pa);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_DRIVER_LOW, (uint32_t)avail_pa);
     ops->write32(
-        ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_DRIVER_HIGH, (uint32_t)(avail_pa >> 32)
+        ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_DRIVER_HIGH, (uint32_t)(avail_pa >> 32)
     );
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_LOW, (uint32_t)used_pa);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_LOW, (uint32_t)used_pa);
     ops->write32(
-        ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_HIGH, (uint32_t)(used_pa >> 32)
+        ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_HIGH, (uint32_t)(used_pa >> 32)
     );
     ops->fence(ops->context);
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY, 1U);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY, 1U);
     ops->fence(ops->context);
-    if (ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY) != 1U) {
-        (void)rng_reset_slot(ops, base);
+    if (ops->read32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY) != 1U) {
+        (void)rng_reset_slot(ops, mapped_base);
         return false;
     }
 
     status |= MICROS_VIRTIO_STATUS_DRIVER_OK;
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
+    ops->write32(ops->context, mapped_base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
     ops->fence(ops->context);
 
     micros_virtio_rng_reset(device);
     device->initialized = true;
     device->slot_index = slot_index;
-    device->irq_source = slot->irq_source;
-    device->mmio_base = base;
+    device->irq_source = irq_source;
+    device->mmio_base = mapped_base;
     device->dma = dma;
     return true;
+}
+
+bool micros_virtio_rng_init_slot(
+    struct micros_virtio_rng_device *device,
+    struct micros_virtio_rng_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    uint32_t slot_index,
+    const struct micros_fdt_virtio_slot *slot
+)
+{
+    if (slot == NULL || slot->base == 0U) {
+        return false;
+    }
+    return micros_virtio_rng_init_mapped(
+        device, dma, ops, (uintptr_t)slot->base, slot_index, slot->irq_source
+    );
 }
 
 bool micros_virtio_rng_probe_slots(
@@ -230,9 +258,14 @@ bool micros_virtio_rng_read_bytes(
         uint32_t want = (uint32_t)(length - done);
         uint16_t prev_used = device->last_used_idx;
         uint16_t expected_used = (uint16_t)(prev_used + 1U);
+        uint64_t bounce_pa = ops->virt_to_phys(ops->context, dma->bounce);
         bool completed = false;
 
-        dma->desc[0].addr = ops->virt_to_phys(ops->context, dma->bounce);
+        if (bounce_pa == 0U) {
+            rng_wipe_volatile(out, done);
+            return false;
+        }
+        dma->desc[0].addr = bounce_pa;
         dma->desc[0].len = want;
         dma->desc[0].flags = MICROS_VIRTQ_DESC_F_WRITE;
         dma->desc[0].next = 0U;
@@ -284,8 +317,7 @@ bool micros_virtio_rng_read_bytes(
             return false;
         }
     }
-
-    if (done < length) {
+    if (done != length) {
         rng_wipe_volatile(out, done);
         return false;
     }

@@ -28,6 +28,7 @@ uint64_t micros_diagnostic_control_dispatch(
     const struct micros_endpoint_registry *registry
 );
 void micros_diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_frame *frame);
+void micros_diagnostic_control_reset_reader(void);
 int32_t micros_diagnostic_panic_size(void);
 uint8_t micros_diagnostic_panic_byte_prevalidated(uint32_t index);
 void micros_diagnostic_panic_report(void);

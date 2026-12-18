@@ -79,7 +79,9 @@ enum micros_mfs_result mfs_mkfs(struct mfs_request *request);
 enum micros_mfs_result mfs_mount(struct mfs_request *request);
 enum micros_mfs_result mfs_unmount(struct mfs_request *request);
 enum micros_mfs_result mfs_fsync(struct mfs_request *request);
-enum micros_mfs_result mfs_check_volume(struct mfs_request *request, bool repair);
+enum micros_mfs_result mfs_check_volume(
+    struct mfs_request *request, bool repair, bool preserve_orphans
+);
 
 enum micros_mfs_result mfs_lookup(struct mfs_request *request);
 enum micros_mfs_result mfs_create(struct mfs_request *request);
@@ -99,6 +101,8 @@ enum micros_mfs_result mfs_setattr(struct mfs_request *request);
 enum micros_mfs_result mfs_lock(struct mfs_request *request);
 enum micros_mfs_result mfs_swap_map(struct mfs_request *request);
 enum micros_mfs_result mfs_swap_unpin(struct mfs_request *request);
+enum micros_mfs_result mfs_reopen(struct mfs_request *request);
+enum micros_mfs_result mfs_repin_swap(struct mfs_request *request);
 void mfs_purge_locks(struct micros_mfs_state *state, uint32_t ino);
 
 #endif

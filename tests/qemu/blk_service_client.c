@@ -2,6 +2,7 @@
 #include "micros/blk.h"
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
+#include "micros/device_control.h"
 #include "micros/ds.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
@@ -449,7 +450,7 @@ void micros_service_main(void)
         __builtin_trap();
     }
 
-    /* Non-BLK profile calling BLK_CONTROL must be rejected by kernel */
+    /* Retired BLK_CONTROL (17) returns ARGUMENT, and non-BLK DEVICE_CONTROL is UNAUTHORIZED */
     ds_test_clear(&dummy_info, sizeof(dummy_info));
     if (
         micros_runtime_raw_syscall(
@@ -457,11 +458,18 @@ void micros_service_main(void)
             (uintptr_t)&dummy_info,
             0, 0, 0, 0, 0,
             MICROS_SYSCALL_ABI_BLK_CONTROL
-        ) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) != MICROS_SYSCALL_ABI_ARGUMENT
         || micros_runtime_raw_syscall(
             MICROS_BLK_CONTROL_FLUSH,
             0, 0, 0, 0, 0, 0,
             MICROS_SYSCALL_ABI_BLK_CONTROL
+        ) != MICROS_SYSCALL_ABI_ARGUMENT
+        || micros_runtime_raw_syscall(
+            MICROS_DEVICE_CONTROL_QUERY_SLOTS,
+            (uintptr_t)&dummy_info,
+            sizeof(struct micros_device_slot_snapshot),
+            0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_DEVICE_CONTROL
         ) != MICROS_SYSCALL_ABI_UNAUTHORIZED
     ) {
         micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_AUTH, 1);

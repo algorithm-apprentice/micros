@@ -544,7 +544,8 @@ static bool materialize_page(
     uint64_t page_va,
     uint32_t prot,
     bool is_write_fault,
-    bool *oom_out
+    bool *oom_out,
+    bool *retry_out
 )
 {
     uint32_t l0_key = va_l0_table_key(page_va);
@@ -556,6 +557,9 @@ static bool materialize_page(
 
     if (oom_out != NULL) {
         *oom_out = false;
+    }
+    if (retry_out != NULL) {
+        *retry_out = false;
     }
 
     if (existing != MICROS_VM_NODE_NONE) {
@@ -580,11 +584,17 @@ static bool materialize_page(
                 }
                 return false;
             }
-            if (!backend->swap_read_block(context, store->swap_disk_blocks[swap_slot])) {
+            bool blk_stale = false;
+            if (!backend->swap_read_block(
+                    context, store->swap_disk_blocks[swap_slot], &blk_stale
+                )) {
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
                 }
                 backend->free_frame(context, data_pa);
+                if (blk_stale && retry_out != NULL) {
+                    *retry_out = true;
+                }
                 return false;
             }
             if (backend->load_page(
@@ -1210,7 +1220,7 @@ static enum micros_vm_user_result handle_mmap(
     ) {
         for (uint32_t i = 0; i < pages; ++i) {
             uint64_t page_va = base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE;
-            if (!materialize_page(store, backend, context, endpoint, slot, reg, page_va, req->prot, false, NULL)) {
+            if (!materialize_page(store, backend, context, endpoint, slot, reg, page_va, req->prot, false, NULL, NULL)) {
                 unmap_resident_pages_in_range(store, backend, context, endpoint, slot, base, page_va);
                 (void)remove_region_and_drain_object(store, backend, context, slot, reg);
                 return MICROS_VM_USER_RESULT_NO_SPACE;
@@ -1862,7 +1872,7 @@ static enum micros_vm_user_result lock_dynamic_range(
         if (
             need_materialize
             && !materialize_page(
-                store, backend, context, endpoint, slot, reg, va, prot, write_split, NULL
+                store, backend, context, endpoint, slot, reg, va, prot, write_split, NULL, NULL
             )
         ) {
             for (uint16_t n = 0U; n < MICROS_VM_RESIDENT_PAGE_CAPACITY; ++n) {
@@ -2567,7 +2577,9 @@ static enum micros_vm_user_result handle_swap_ctl(
                         || !backend->alloc_frame(context, &data_pa)) {
                         return MICROS_VM_USER_RESULT_NO_SPACE;
                     }
-                    if (!backend->swap_read_block(context, store->swap_disk_blocks[swap_slot])) {
+                    if (!backend->swap_read_block(
+                            context, store->swap_disk_blocks[swap_slot], NULL
+                        )) {
                         backend->free_frame(context, data_pa);
                         return MICROS_VM_USER_RESULT_STATE;
                     }
@@ -2731,10 +2743,17 @@ bool micros_vm_dynamic_handle_page_fault(
             == MICROS_SYSCALL_ABI_OK;
     }
     bool oom = false;
+    bool retry = false;
     if (!materialize_page(
         store, backend, context, fault->endpoint, slot, reg, page_va,
-        store->regions[reg].prot, fault->cause == FAULT_CAUSE_STORE_PAGE, &oom
+        store->regions[reg].prot, fault->cause == FAULT_CAUSE_STORE_PAGE, &oom, &retry
     )) {
+        if (retry) {
+            /* BLK endpoint rotated mid-swap-in; resume thread to re-fault cleanly after
+             * VM receives PM's MICROS_VM_CONTROL_UPDATE_BLK rotation message. */
+            return backend->fault_resume(context, fault->endpoint, fault->fault_token)
+                == MICROS_SYSCALL_ABI_OK;
+        }
         uint32_t kill_cause = oom ? MICROS_FAULT_CAUSE_OOM : fault->cause;
         if (oom) {
             ++store->stat_oom_kills;

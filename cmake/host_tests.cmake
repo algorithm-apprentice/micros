@@ -2237,6 +2237,11 @@ add_executable(
     tests/host/irq_core_test.c
 )
 add_executable(
+    device_control_test
+    kernel/device/device_core.c
+    tests/host/device_control_test.c
+)
+add_executable(
     ipc_async_test
     ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
     ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -2264,20 +2269,12 @@ add_executable(
 )
 add_executable(
     blk_control_test
-    ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
-    ${MICROS_ENDPOINT_CORE_SOURCES}
-    ${MICROS_SCHEDULER_CORE_SOURCES}
-    kernel/blk/virtio_blk_mmio.c
-    kernel/blk/blk_control_core.c
+    lib/virtio/virtio_blk.c
     tests/host/blk_control_test.c
 )
 add_executable(
     net_control_test
-    ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
-    ${MICROS_ENDPOINT_CORE_SOURCES}
-    ${MICROS_SCHEDULER_CORE_SOURCES}
-    kernel/net/virtio_net_mmio.c
-    kernel/net/net_control_core.c
+    lib/virtio/virtio_net.c
     tests/host/net_control_test.c
 )
 add_executable(
@@ -2285,9 +2282,9 @@ add_executable(
     ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
     ${MICROS_ENDPOINT_CORE_SOURCES}
     ${MICROS_SCHEDULER_CORE_SOURCES}
-    kernel/blk/virtio_blk_mmio.c
-    kernel/platform/virtio_rng_mmio.c
-    kernel/platform/virtio_9p_mmio.c
+    lib/virtio/virtio_blk.c
+    lib/virtio/virtio_rng.c
+    lib/virtio/virtio_9p.c
     kernel/platform/platform_control_core.c
     tests/host/virtio_periph_test.c
 )
@@ -2553,6 +2550,7 @@ foreach(
         rs_core_test
         rs_model_test
         irq_core_test
+        device_control_test
         ipc_async_test
         ipc_filter_test
         grant_ext_test
@@ -2653,6 +2651,7 @@ add_test(NAME sched-model COMMAND sched_model_test)
 add_test(NAME rs-core COMMAND rs_core_test)
 add_test(NAME rs-model COMMAND rs_model_test)
 add_test(NAME irq-core COMMAND irq_core_test)
+add_test(NAME device-control COMMAND device_control_test)
 add_test(NAME ipc-async COMMAND ipc_async_test)
 add_test(NAME ipc-filter COMMAND ipc_filter_test)
 add_test(NAME grant-ext COMMAND grant_ext_test)
@@ -2733,6 +2732,7 @@ add_dependencies(
     rs_core_test
     rs_model_test
     irq_core_test
+    device_control_test
     ipc_async_test
     ipc_filter_test
     grant_ext_test
@@ -2812,6 +2812,7 @@ add_dependencies(
     rs_core_test
     rs_model_test
     irq_core_test
+    device_control_test
     ipc_async_test
     ipc_filter_test
     grant_ext_test

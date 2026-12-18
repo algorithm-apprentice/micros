@@ -157,6 +157,26 @@ enum micros_vm_service_error vm_service_release(
             service->state, backend, backend_context, request, result
         );
     }
+    if (request->command == MICROS_VM_CONTROL_UPDATE_BLK) {
+        micros_endpoint_t new_blk = (micros_endpoint_t)request->arguments[0];
+        uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+        uint32_t gen = new_blk >> MICROS_ENDPOINT_SLOT_BITS;
+
+        if (
+            (new_blk & slot_mask) >= MICROS_PROCESS_CAPACITY
+            || gen == 0U
+            || gen > MICROS_ENDPOINT_GENERATION_MAX
+            || new_blk == service->bindings.self
+            || new_blk == service->bindings.pm
+            || new_blk == service->bindings.vfs
+        ) {
+            *result = MICROS_VM_CONTROL_RESULT_MALFORMED;
+            return MICROS_VM_SERVICE_OK;
+        }
+        service->bindings.blk = new_blk;
+        *result = MICROS_VM_CONTROL_RESULT_OK;
+        return MICROS_VM_SERVICE_OK;
+    }
     if (request->command == MICROS_VM_CONTROL_SYNC_CGROUP) {
         uint32_t sub_op = (uint32_t)(request->arguments[0] & UINT64_C(0xffffffff));
         micros_endpoint_t ep = (micros_endpoint_t)(request->arguments[0] >> 32);

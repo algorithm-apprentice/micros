@@ -3,6 +3,7 @@
 #include "lib/spawn/spawn_request.h"
 #include "micros/application_runtime.h"
 #include "micros/grant.h"
+#include "micros/rs.h"
 #include "micros/runtime.h"
 #include "micros/signal.h"
 
@@ -2693,18 +2694,23 @@ static enum micros_application_client_error application_client_service_call(
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_service_up(
+enum micros_application_client_error micros_application_service_up_hw(
     const char *label,
     const char *path,
     const char *const argv[],
     size_t argc,
     uint8_t max_restarts,
     uint8_t state_policy,
+    const struct micros_rs_hw_policy *hw_policy,
     struct micros_application_service_status *status_out,
     struct micros_application_pm_result *result
 )
 {
-    uint8_t buf[MICROS_PM_SERVICE_UP_HEADER_SIZE + MICROS_PM_SERVICE_CMDLINE_MAX];
+    uint8_t buf[
+        MICROS_PM_SERVICE_UP_HEADER_SIZE
+        + MICROS_PM_SERVICE_CMDLINE_MAX
+        + MICROS_PM_SERVICE_HW_POLICY_SIZE
+    ];
     size_t label_len;
     size_t path_len;
     size_t pos = MICROS_PM_SERVICE_UP_HEADER_SIZE;
@@ -2747,7 +2753,7 @@ enum micros_application_client_error micros_application_service_up(
             return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
         }
         alen = application_client_cstr_len(argv[a], MICROS_PM_SERVICE_CMDLINE_MAX);
-        if (pos + alen + 1U > sizeof(buf)) {
+        if (pos + alen + 1U > MICROS_PM_SERVICE_UP_HEADER_SIZE + MICROS_PM_SERVICE_CMDLINE_MAX) {
             return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
         }
         for (size_t i = 0; i <= alen; ++i) {
@@ -2757,6 +2763,14 @@ enum micros_application_client_error micros_application_service_up(
     cmd_len = pos - MICROS_PM_SERVICE_UP_HEADER_SIZE;
     buf[34] = (uint8_t)cmd_len;
     buf[35] = (uint8_t)(cmd_len >> 8);
+    if (hw_policy != NULL) {
+        const uint8_t *hw_bytes = (const uint8_t *)hw_policy;
+
+        buf[36] = MICROS_PM_SERVICE_UP_HW_FLAG_PRESENT;
+        for (size_t i = 0; i < sizeof(*hw_policy); ++i) {
+            buf[pos++] = hw_bytes[i];
+        }
+    }
     return application_client_service_call(
         MICROS_PM_SERVICE_OP_UP,
         buf,
@@ -2765,6 +2779,22 @@ enum micros_application_client_error micros_application_service_up(
         state_policy,
         status_out,
         result
+    );
+}
+
+enum micros_application_client_error micros_application_service_up(
+    const char *label,
+    const char *path,
+    const char *const argv[],
+    size_t argc,
+    uint8_t max_restarts,
+    uint8_t state_policy,
+    struct micros_application_service_status *status_out,
+    struct micros_application_pm_result *result
+)
+{
+    return micros_application_service_up_hw(
+        label, path, argv, argc, max_restarts, state_policy, NULL, status_out, result
     );
 }
 

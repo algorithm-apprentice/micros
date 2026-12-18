@@ -74,6 +74,8 @@ static enum micros_mfs_result dispatch(struct mfs_request *request)
     case MICROS_MFS_MESSAGE_PUTNODE: return mfs_putnode(request);
     case MICROS_MFS_MESSAGE_SWAP_MAP: return mfs_swap_map(request);
     case MICROS_MFS_MESSAGE_SWAP_UNPIN: return mfs_swap_unpin(request);
+    case MICROS_MFS_MESSAGE_REOPEN: return mfs_reopen(request);
+    case MICROS_MFS_MESSAGE_REPIN_SWAP: return mfs_repin_swap(request);
     default: return MICROS_MFS_RESULT_BAD_TYPE;
     }
 }
@@ -108,6 +110,8 @@ void micros_mfs_handle_request(
         && type != MICROS_MFS_MESSAGE_STATVFS
         && type != MICROS_MFS_MESSAGE_SWAP_MAP
         && type != MICROS_MFS_MESSAGE_SWAP_UNPIN
+        && type != MICROS_MFS_MESSAGE_REOPEN
+        && type != MICROS_MFS_MESSAGE_REPIN_SWAP
     ) {
         result = MICROS_MFS_RESULT_BAD_TYPE;
     } else if (state->failed) {

@@ -1,12 +1,13 @@
-#ifndef MICROS_KERNEL_NET_VIRTIO_NET_MMIO_H
-#define MICROS_KERNEL_NET_VIRTIO_NET_MMIO_H
+#ifndef MICROS_LIB_VIRTIO_VIRTIO_NET_H
+#define MICROS_LIB_VIRTIO_VIRTIO_NET_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#include "kernel/blk/virtio_blk_mmio.h"
+#include "micros/fdt.h"
 #include "micros/net.h"
+#include "micros/virtio_mmio.h"
 
 enum {
     MICROS_VIRTIO_NET_RX_QUEUE_INDEX = 0,
@@ -67,9 +68,15 @@ struct micros_virtio_net_tx_used {
     uint16_t avail_event;
 };
 
-struct micros_virtio_net_dma {
-    _Alignas(4096) uint8_t rx_buf[MICROS_VIRTIO_NET_RX_QUEUE_SIZE][MICROS_VIRTIO_NET_BUF_SIZE];
-    _Alignas(4096) uint8_t tx_buf[MICROS_VIRTIO_NET_BUF_SIZE];
+/*
+ * Nine independent 4 KiB DMA pages so user-space pinned pages never need
+ * physical contiguity across page boundaries (ADR-0265). Callers must place
+ * the struct at a 4 KiB-aligned virtual address:
+ *   pages 0..7: rx_buf[16][2048] (2 buffers per 4 KiB page, none crosses a page)
+ *   page 8:     tx_buf[2048] + rx/tx desc/avail/used rings
+ */
+struct micros_virtio_net_ctrl_layout {
+    _Alignas(16) uint8_t tx_buf[MICROS_VIRTIO_NET_BUF_SIZE];
     _Alignas(16) struct micros_virtq_desc rx_desc[MICROS_VIRTIO_NET_RX_QUEUE_SIZE];
     _Alignas(2) struct micros_virtio_net_rx_avail rx_avail;
     _Alignas(4) struct micros_virtio_net_rx_used rx_used;
@@ -77,6 +84,27 @@ struct micros_virtio_net_dma {
     _Alignas(2) struct micros_virtio_net_tx_avail tx_avail;
     _Alignas(4) struct micros_virtio_net_tx_used tx_used;
 };
+
+struct micros_virtio_net_dma {
+    _Alignas(16) uint8_t rx_buf[MICROS_VIRTIO_NET_RX_QUEUE_SIZE][MICROS_VIRTIO_NET_BUF_SIZE];
+    _Alignas(16) uint8_t tx_buf[MICROS_VIRTIO_NET_BUF_SIZE];
+    _Alignas(16) struct micros_virtq_desc rx_desc[MICROS_VIRTIO_NET_RX_QUEUE_SIZE];
+    _Alignas(2) struct micros_virtio_net_rx_avail rx_avail;
+    _Alignas(4) struct micros_virtio_net_rx_used rx_used;
+    _Alignas(16) struct micros_virtq_desc tx_desc[MICROS_VIRTIO_NET_TX_QUEUE_SIZE];
+    _Alignas(2) struct micros_virtio_net_tx_avail tx_avail;
+    _Alignas(4) struct micros_virtio_net_tx_used tx_used;
+    uint8_t page8_pad[4096U - sizeof(struct micros_virtio_net_ctrl_layout)];
+};
+
+_Static_assert(
+    sizeof(struct micros_virtio_net_dma) == 9U * 4096U,
+    "micros_virtio_net_dma must occupy exactly 9 DMA pages"
+);
+_Static_assert(
+    offsetof(struct micros_virtio_net_dma, tx_buf) == 8U * 4096U,
+    "micros_virtio_net_dma tx_buf and queues must reside on page 8"
+);
 
 enum micros_virtio_net_rx_status {
     MICROS_VIRTIO_NET_RX_OK = 0,
@@ -99,6 +127,15 @@ struct micros_virtio_net_device {
 };
 
 void micros_virtio_net_reset(struct micros_virtio_net_device *device);
+
+bool micros_virtio_net_init_mapped(
+    struct micros_virtio_net_device *device,
+    struct micros_virtio_net_dma *dma,
+    const struct micros_virtio_mmio_ops *ops,
+    uintptr_t mapped_base,
+    uint32_t slot_index,
+    uint32_t irq_source
+);
 
 bool micros_virtio_net_probe_and_init(
     struct micros_virtio_net_device *device,

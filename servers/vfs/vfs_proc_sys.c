@@ -53,7 +53,7 @@ void vfs_proc_sys_perf_release_slot(const struct micros_vfs_open_file *slot_ptr)
 
 static const char *perf_syscall_name(size_t op)
 {
-    static const char *const names[27] = {
+    static const char *const names[29] = {
         "other",
         "send",
         "receive",
@@ -71,7 +71,7 @@ static const char *perf_syscall_name(size_t op)
         "tty_control",
         "grant_validate",
         "sched_control",
-        "blk_control",
+        "retired_17",
         "vm_file",
         "vm_dynamic",
         "irq_control",
@@ -80,10 +80,12 @@ static const char *perf_syscall_name(size_t op)
         "ipc_filter",
         "grant_ext",
         "thread_control",
-        "net_control",
+        "retired_26",
+        "platform_control",
+        "device_control",
     };
 
-    return op < 27U ? names[op] : "other";
+    return op < 29U ? names[op] : "other";
 }
 
 static size_t format_proc_stat(
@@ -546,6 +548,9 @@ static size_t format_proc_platform(
         pos = vfs_virt_append_u64(buf, cap, pos, p->rng_irq_source);
         pos = vfs_virt_append_str(buf, cap, pos, " bytes=");
         pos = vfs_virt_append_u64(buf, cap, pos, p->rng_bytes_generated);
+        if ((p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC) != 0U) {
+            pos = vfs_virt_append_str(buf, cap, pos, " driver=virtio-rngd");
+        }
     } else {
         pos = vfs_virt_append_str(buf, cap, pos, "none");
     }
@@ -574,7 +579,14 @@ static size_t format_proc_platform(
         pos = vfs_virt_append_str(buf, cap, pos, " id=");
         pos = vfs_virt_append_u64(buf, cap, pos, s->device_id);
         pos = vfs_virt_append_str(buf, cap, pos, " (");
-        pos = vfs_virt_append_str(buf, cap, pos, platform_virtio_id_str(s->device_id));
+        if (
+            s->device_id == 0U
+            && (s->flags & MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND) != 0U
+        ) {
+            pos = vfs_virt_append_str(buf, cap, pos, "claimed");
+        } else {
+            pos = vfs_virt_append_str(buf, cap, pos, platform_virtio_id_str(s->device_id));
+        }
         pos = vfs_virt_append_str(buf, cap, pos, ")");
         if (s->tag_len != 0U && s->tag[0] != '\0') {
             pos = vfs_virt_append_str(buf, cap, pos, " tag=");
@@ -1564,6 +1576,225 @@ enum micros_vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
         return MICROS_VFS_CORE_OK;
     }
     result = io->vm_swap_ctl(io->context, MICROS_VM_SWAP_CTL_SET_LIMIT, NULL, (uint32_t)val, &out_val);
+    vfs_prepare_result(request, result, action);
+    if (result == MICROS_VFS_RESULT_OK) {
+        action->transferred_count = request->count;
+    }
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_proc_sys_handle_rng_driver_read(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    uint32_t need = 0U;
+    uint8_t out[4];
+
+    if (
+        state->processes[process_slot].euid != 0U
+        || vfs_process_is_chrooted(state, process_slot)
+        || state->container[process_slot].pid_ns != 0U
+        || state->container[process_slot].net_ns != 0U
+        || state->container[process_slot].mnt_ns != 0U
+        || io == NULL
+        || io->rng_driver_op == NULL
+        || io->client_copy == NULL
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->count < sizeof(out)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &result) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (result != MICROS_VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!io->rng_driver_op(
+            io->context, MICROS_VFS_RNG_DRV_NEED, request->source, NULL, 0U, &need
+        )) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    out[0] = (uint8_t)need;
+    out[1] = (uint8_t)(need >> 8);
+    out[2] = (uint8_t)(need >> 16);
+    out[3] = (uint8_t)(need >> 24);
+    enum micros_vfs_client_result cr = io->client_copy(
+        io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
+        request->source, request->grant, request->grant_offset, out, sizeof(out)
+    );
+    if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (cr == MICROS_VFS_CLIENT_REJECTED) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    action->transferred_count = sizeof(out);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_proc_sys_handle_rng_driver_write(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    uint8_t entropy[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
+
+    if (
+        state->processes[process_slot].euid != 0U
+        || vfs_process_is_chrooted(state, process_slot)
+        || state->container[process_slot].pid_ns != 0U
+        || state->container[process_slot].net_ns != 0U
+        || state->container[process_slot].mnt_ns != 0U
+        || io == NULL
+        || io->rng_driver_op == NULL
+        || io->client_copy == NULL
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->count == 0U || request->count > sizeof(entropy)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (result != MICROS_VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    enum micros_vfs_client_result cr = io->client_copy(
+        io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+        request->source, request->grant, request->grant_offset, entropy, (size_t)request->count
+    );
+    if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (cr == MICROS_VFS_CLIENT_REJECTED) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    bool fed = io->rng_driver_op(
+        io->context, MICROS_VFS_RNG_DRV_FEED, request->source, entropy, (size_t)request->count, NULL
+    );
+    {
+        volatile uint8_t *w = entropy;
+        for (size_t i = 0U; i < sizeof(entropy); ++i) {
+            w[i] = 0U;
+        }
+    }
+    if (!fed) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    action->transferred_count = request->count;
+    return MICROS_VFS_CORE_OK;
+}
+
+static bool svc_ctl_cmd_eq(const uint8_t *buf, size_t len, const char *lit)
+{
+    size_t i = 0U;
+
+    while (lit[i] != '\0') {
+        if (i >= len || buf[i] != (uint8_t)lit[i]) {
+            return false;
+        }
+        ++i;
+    }
+    return i == len;
+}
+
+enum micros_vfs_core_error vfs_proc_sys_handle_service_ctl_write(
+    const struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    uint8_t cmd[64];
+    size_t len;
+    uint32_t target = 0U;
+
+    if (
+        state->processes[process_slot].euid != 0U
+        || vfs_process_is_chrooted(state, process_slot)
+        || state->container[process_slot].pid_ns != 0U
+        || state->container[process_slot].mnt_ns != 0U
+        || state->container[process_slot].net_ns != 0U
+        || io == NULL
+        || io->client_copy == NULL
+        || io->service_ctl == NULL
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->count == 0U || request->count > sizeof(cmd)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (
+        vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result)
+            != MICROS_VFS_CORE_OK
+    ) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (result != MICROS_VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    {
+        enum micros_vfs_client_result cr = io->client_copy(
+            io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+            request->source, request->grant, request->grant_offset, cmd, (size_t)request->count
+        );
+
+        if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (cr == MICROS_VFS_CLIENT_REJECTED) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+    len = (size_t)request->count;
+    while (len > 0U && (cmd[len - 1U] == '\n' || cmd[len - 1U] == '\r' || cmd[len - 1U] == ' ')) {
+        --len;
+    }
+    if (svc_ctl_cmd_eq(cmd, len, "crash blk")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_BLK;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash tty")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_TTY;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash mfs")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_MFS;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash net")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_NET;
+    } else if (svc_ctl_cmd_eq(cmd, len, "crash sched")) {
+        target = MICROS_VFS_SVC_CTL_CRASH_SCHED;
+    } else {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    result = io->service_ctl(io->context, target);
     vfs_prepare_result(request, result, action);
     if (result == MICROS_VFS_RESULT_OK) {
         action->transferred_count = request->count;

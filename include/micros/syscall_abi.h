@@ -34,6 +34,7 @@ enum micros_syscall_abi_operation {
     MICROS_SYSCALL_ABI_THREAD_CONTROL = 25,
     MICROS_SYSCALL_ABI_NET_CONTROL = 26,
     MICROS_SYSCALL_ABI_PLATFORM_CONTROL = 27,
+    MICROS_SYSCALL_ABI_DEVICE_CONTROL = 28,
 };
 
 enum micros_vm_handoff_command {

@@ -127,8 +127,13 @@ enum micros_mfs_result mfs_mount(struct mfs_request *request)
     const struct micros_mfs_backend *backend = request->backend;
     enum micros_mfs_result result;
     bool dirty;
+    uint32_t mount_flags = mfs_read_u32_le(request->message->payload + 4);
+    bool preserve_orphans = (mount_flags & MICROS_MFS_MOUNT_REQ_LIVE_RECOVERY) != 0U;
 
-    if (!mfs_bytes_are_zero(request->message->payload + 4, 44)) {
+    if (
+        (mount_flags & ~MICROS_MFS_MOUNT_REQ_LIVE_RECOVERY) != 0U
+        || !mfs_bytes_are_zero(request->message->payload + 8, 40)
+    ) {
         return MICROS_MFS_RESULT_MALFORMED;
     }
     if (state->mounted) {
@@ -155,7 +160,7 @@ enum micros_mfs_result mfs_mount(struct mfs_request *request)
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
-    result = mfs_check_volume(request, dirty);
+    result = mfs_check_volume(request, dirty, preserve_orphans);
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
@@ -224,6 +229,55 @@ enum micros_mfs_result mfs_unmount(struct mfs_request *request)
         micros_mfs_invalidate_cache(state);
     }
     return result;
+}
+
+enum micros_mfs_result mfs_reopen(struct mfs_request *request)
+{
+    struct micros_mfs_state *state = request->state;
+    const uint8_t *payload = request->message->payload;
+    uint32_t ino = mfs_read_u32_le(payload + 8);
+    uint32_t generation = mfs_read_u32_le(payload + 12);
+    uint32_t ref_count = mfs_read_u32_le(payload + 16);
+    const uint8_t *imap = state->metadata[MICROS_MFS_IMAP_BLOCK - 1].bytes;
+    const struct micros_mfs_disk_inode *inode;
+
+    if (
+        mfs_read_u32_le(payload + 4) != 0U
+        || ref_count == 0U
+        || !mfs_bytes_are_zero(payload + 20, 28)
+    ) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    if (ino == 0U || ino >= MICROS_MFS_INODE_CAPACITY || generation == 0U) {
+        return MICROS_MFS_RESULT_NODE;
+    }
+    if (!mfs_bitmap_get(imap, ino)) {
+        return MICROS_MFS_RESULT_NOT_FOUND;
+    }
+    inode = mfs_inode(request, ino);
+    if (inode == NULL || inode->mode == 0U || inode->generation != generation) {
+        return MICROS_MFS_RESULT_NOT_FOUND;
+    }
+    state->open_refs[ino] = ref_count;
+    return MICROS_MFS_RESULT_OK;
+}
+
+enum micros_mfs_result mfs_repin_swap(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    uint32_t ino = 0U;
+    enum micros_mfs_result result;
+
+    if (mfs_read_u32_le(payload + 4) != 0U || !mfs_bytes_are_zero(payload + 16, 32)) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    result = mfs_get_node(request, 8, &ino);
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    request->state->swap_pinned_ino = ino;
+    micros_mfs_invalidate_cache(request->state);
+    return MICROS_MFS_RESULT_OK;
 }
 
 enum micros_mfs_result mfs_fsync(struct mfs_request *request)

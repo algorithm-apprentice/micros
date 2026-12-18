@@ -15,6 +15,11 @@ static struct micros_user_context grant_test_context_pattern(uint64_t base)
     return context;
 }
 
+static inline micros_grant_t grant_token(uint32_t generation, size_t slot)
+{
+    return (generation << MICROS_GRANT_SLOT_BITS) | (uint32_t)slot;
+}
+
 bool grant_test_token_boundaries(void)
 {
     micros_grant_t grant = UINT32_C(0xdeadbeef);
@@ -25,7 +30,7 @@ bool grant_test_token_boundaries(void)
         MICROS_GRANT_OK,
         micros_grant_pack(0, 1, &grant)
     );
-    EXPECT_TRUE(grant == UINT32_C(0x40));
+    EXPECT_TRUE(grant == grant_token(1, 0));
     EXPECT_GRANT_ERROR(
         MICROS_GRANT_OK,
         micros_grant_unpack(grant, &slot, &generation)
@@ -117,7 +122,7 @@ static bool grant_test_create_record(
             &work->first
         )
     );
-    EXPECT_TRUE(work->first == UINT32_C(0x40));
+    EXPECT_TRUE(work->first == grant_token(1, 0));
     memset(&work->observed, 0, sizeof(work->observed));
     EXPECT_GRANT_ERROR(
         MICROS_GRANT_OK,
@@ -225,7 +230,7 @@ static bool grant_test_create_revoke_and_reuse(
             &work->second
         )
     );
-    EXPECT_TRUE(work->second != work->first && work->second == UINT32_C(0x80));
+    EXPECT_TRUE(work->second != work->first && work->second == grant_token(2, 0));
     return true;
 }
 
@@ -241,7 +246,7 @@ static bool grant_test_lifo_reuse(struct grant_test_fixture *fixture)
             fixture->processes[0], fixture->endpoints[1],
             MICROS_USER_VIRTUAL_BASE + slot * 64, 64, MICROS_GRANT_PERMISSION_READ, &grants[slot]
         ));
-        EXPECT_TRUE(grants[slot] == 64 + slot);
+        EXPECT_TRUE(grants[slot] == grant_token(1, slot));
     }
     EXPECT_GRANT_ERROR(MICROS_GRANT_OK, micros_grant_revoke(
         &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects,
@@ -256,8 +261,8 @@ static bool grant_test_lifo_reuse(struct grant_test_fixture *fixture)
         fixture->processes[0], fixture->endpoints[1],
         MICROS_USER_VIRTUAL_BASE, 64, MICROS_GRANT_PERMISSION_READ, &created
     ));
-    if (created != 130) {
-        fprintf(stderr, "GRANT02_LIFO expected=130 actual=%u\n", created);
+    if (created != grant_token(2, 2)) {
+        fprintf(stderr, "GRANT02_LIFO expected=%u actual=%u\n", grant_token(2, 2), created);
         return false;
     }
     EXPECT_GRANT_ERROR(MICROS_GRANT_OK, micros_grant_create(
@@ -265,7 +270,7 @@ static bool grant_test_lifo_reuse(struct grant_test_fixture *fixture)
         fixture->processes[0], fixture->endpoints[1],
         MICROS_USER_VIRTUAL_BASE, 64, MICROS_GRANT_PERMISSION_READ, &created
     ));
-    EXPECT_TRUE(created == 128);
+    EXPECT_TRUE(created == grant_token(2, 0));
     return true;
 }
 

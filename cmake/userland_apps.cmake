@@ -743,6 +743,13 @@ if(
                 user/service/service_main.c
             )
             target_compile_options(micros_service_ctl PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_virtio_rngd
+                virtio-rngd
+                lib/virtio/virtio_rng.c
+                user/drivers/virtio_rngd.c
+            )
+            target_compile_options(micros_virtio_rngd PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
         endif()
         if(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
@@ -1062,6 +1069,7 @@ if(
                     --add-elf "/bin/sshutils=$<TARGET_FILE:micros_posix_ssh_utils>"
                     --add-elf "/bin/dbgutils=$<TARGET_FILE:micros_posix_dbg_utils>"
                     --add-elf "/sbin/service=$<TARGET_FILE:micros_service_ctl>"
+                    --add-elf "/sbin/virtio-rngd=$<TARGET_FILE:micros_virtio_rngd>"
                     --add-elf "/bin/c17=$<TARGET_FILE:micros_posix_c17>"
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
                     --add-hardlink "/lib/ld.so=/lib/crt0.elf"
@@ -1104,6 +1112,7 @@ if(
                     micros_posix_ssh_utils
                     micros_posix_dbg_utils
                     micros_service_ctl
+                    micros_virtio_rngd
                     micros_posix_c17
                     micros_c17_crt0
                     "${CMAKE_CURRENT_SOURCE_DIR}/user/rc/rc"

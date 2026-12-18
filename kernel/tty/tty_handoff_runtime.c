@@ -3,6 +3,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__riscv)
+#include "arch/riscv64/interrupt.h"
+#include "kernel/platform/plic.h"
+#endif
 #include "micros/platform_info.h"
 #include "micros/sv39.h"
 
@@ -182,4 +186,53 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_panic(void)
         return MICROS_TTY_HANDOFF_OK;
     }
     return micros_tty_handoff_panic(&context->tty_handoff_state.handoff);
+}
+
+void micros_tty_handoff_runtime_prepare_reincarnate(void)
+{
+    struct tty_handoff_context *context = tty_handoff_context();
+    struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
+
+    if (state->service_id == 0U) {
+        return;
+    }
+#if defined(__riscv)
+    if (
+        state->handoff.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
+        && state->handoff.claimed_source != 0U
+    ) {
+        (void)micros_plic_complete(state->handoff.claimed_source);
+    }
+    if (
+        state->handoff.route_phase == MICROS_TTY_ROUTE_IDLE
+        || state->handoff.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
+    ) {
+        (void)micros_plic_disable_tty();
+    }
+    if (!micros_plic_has_enabled_sources()) {
+        riscv_external_interrupt_disable();
+    }
+#endif
+    state->handoff.console_phase = MICROS_TTY_CONSOLE_STARTING;
+    state->handoff.route_phase = MICROS_TTY_ROUTE_DISABLED;
+    state->handoff.claimed_source = 0U;
+    state->handoff.deadline_armed = true;
+    state->handoff.deadline = UINT64_MAX;
+}
+
+void micros_tty_handoff_runtime_rotate_identity(
+    struct micros_process_handle process,
+    struct micros_thread_handle thread,
+    micros_endpoint_t endpoint
+)
+{
+    struct tty_handoff_context *context = tty_handoff_context();
+    struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
+
+    if (state->service_id == 0U) {
+        return;
+    }
+    state->process = process;
+    state->thread = thread;
+    state->endpoint = endpoint;
 }

@@ -197,20 +197,40 @@ static bool tty_handoff_live_binding_matches(
             context->tty_handoff_state.thread,
             &work.thread
         ) != MICROS_KERNEL_OBJECT_OK
-        || micros_endpoint_resolve_internal(
-            registry,
-            objects,
-            context->tty_handoff_state.endpoint,
-            &work.endpoint
-        ) != MICROS_ENDPOINT_OK
         || work.process->address_space_root
             != context->tty_handoff_state.root_physical_address
-        || work.process->primary_endpoint != context->tty_handoff_state.endpoint
         || !tty_handoff_process_handles_equal(
             work.thread->owner,
             context->tty_handoff_state.process
         )
         || !work.thread->context_attached
+    ) {
+        return false;
+    }
+    if (
+        context->tty_bootstrap_state != NULL
+        && context->tty_bootstrap_state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && context->tty_handoff_state.handoff.console_phase
+            == MICROS_TTY_CONSOLE_STARTING
+        && work.process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && work.process->privilege_profile == 0U
+        && work.process->endpoint_lifecycle_consumed
+        && registry->endpoints[context->tty_handoff_state.process.slot].state
+            == MICROS_ENDPOINT_STATE_FREE
+        && (work.thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0U
+        && !work.thread->ready_linked
+        && work.thread->scheduler_assigned
+    ) {
+        return true;
+    }
+    if (
+        micros_endpoint_resolve_internal(
+            registry,
+            objects,
+            context->tty_handoff_state.endpoint,
+            &work.endpoint
+        ) != MICROS_ENDPOINT_OK
+        || work.process->primary_endpoint != context->tty_handoff_state.endpoint
         || !tty_handoff_process_handles_equal(
             work.endpoint->owner,
             context->tty_handoff_state.process
@@ -228,6 +248,17 @@ static bool tty_handoff_live_binding_matches(
     case MICROS_TTY_CONSOLE_MAPPED:
         return work.prepared;
     case MICROS_TTY_CONSOLE_STARTING:
+        if (
+            context->tty_bootstrap_state != NULL
+            && context->tty_bootstrap_state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+            && transition->state == MICROS_BOOTSTRAP_SERVICE_READY
+        ) {
+            return (
+                work.active
+                && context->tty_handoff_state.handoff.deadline_armed
+                && transition->ready_deadline == 0
+            );
+        }
         return (
             work.active
             && transition->state
@@ -348,9 +379,24 @@ static bool tty_handoff_selected_binding_is_valid(
         || micros_process_resolve(objects, state->process, &process) != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, state->thread, &thread) != MICROS_KERNEL_OBJECT_OK
         || process->address_space_root != state->root_physical_address
-        || process->primary_endpoint != state->endpoint
         || !tty_handoff_process_handles_equal(thread->owner, state->process)
         || !thread->context_attached) {
+        return false;
+    }
+    if (
+        state->handoff.console_phase == MICROS_TTY_CONSOLE_STARTING
+        && tty_handoff_context()->tty_bootstrap_state != NULL
+        && tty_handoff_context()->tty_bootstrap_state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && process->privilege_profile == 0U
+        && process->endpoint_lifecycle_consumed
+        && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0U
+        && !thread->ready_linked
+        && thread->scheduler_assigned
+    ) {
+        return true;
+    }
+    if (process->primary_endpoint != state->endpoint) {
         return false;
     }
     if (state->handoff.console_phase == MICROS_TTY_CONSOLE_MAPPED) {

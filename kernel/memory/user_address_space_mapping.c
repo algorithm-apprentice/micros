@@ -1,4 +1,5 @@
 #include "kernel/memory/user_address_space_internal.h"
+#include "kernel/device/device_runtime.h"
 #include "kernel/memory/user_address_space_snapshot.h"
 
 #include "arch/riscv64/interrupt.h"
@@ -164,6 +165,14 @@ static enum micros_user_address_space_error visit_leaf_table(
             return error;
         }
         if (is_device) {
+            continue;
+        }
+        if (micros_device_runtime_classify_mmio_leaf(
+            walk->process_handle,
+            virtual_address,
+            leaf_entry.physical_address,
+            leaf_entry.permissions
+        )) {
             continue;
         }
         if (

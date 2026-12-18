@@ -29,7 +29,7 @@ static bool vfs_command_is_defined(uint32_t command)
 static bool vm_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VM_CONTROL_LOAD
-        && command <= MICROS_VM_CONTROL_SYNC_CGROUP;
+        && command <= MICROS_VM_CONTROL_UPDATE_BLK;
 }
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
@@ -182,6 +182,11 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
         uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
 
         return sub >= MICROS_VM_CGROUP_SET_LIMIT && sub <= MICROS_VM_CGROUP_RESET
+            && arguments[3] == 0U && arguments[4] == 0U;
+    }
+    if (command == MICROS_VM_CONTROL_UPDATE_BLK) {
+        return endpoint_word_is_valid(arguments[0])
+            && arguments[1] == 0U && arguments[2] == 0U
             && arguments[3] == 0U && arguments[4] == 0U;
     }
     if (arguments[0] == 0 || arguments[1] == 0) {

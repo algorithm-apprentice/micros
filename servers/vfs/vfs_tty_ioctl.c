@@ -112,6 +112,14 @@ static enum micros_vfs_core_error control_attributes(
     }
     if (!get && action->result == MICROS_VFS_RESULT_OK) {
         state->console_tostop = next_tostop;
+        if (request->count == sizeof(state->console_termios)) {
+            vfs_copy_bytes(
+                &state->console_termios,
+                state->client_page,
+                sizeof(state->console_termios)
+            );
+            state->console_termios_cached = true;
+        }
     }
     if (get && action->result == MICROS_VFS_RESULT_OK) {
         error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_TO_APPLICATION, state->client_page,
@@ -124,7 +132,7 @@ static enum micros_vfs_core_error control_attributes(
 }
 
 static enum micros_vfs_core_error control_window(
-    const struct micros_vfs_state *state,
+    struct micros_vfs_state *state,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io, struct micros_vfs_tty_request *tty_request,
     struct micros_vfs_result_action *action
@@ -144,6 +152,10 @@ static enum micros_vfs_core_error control_window(
         tty_request->count = micros_winsize_pack(&window);
     }
     error = exchange_control(io, tty_request, &response, action);
+    if (!get && error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
+        state->console_winsize = window;
+        state->console_winsize_cached = true;
+    }
     if (!get && error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK
         && response.transferred_count != 0 && state->ctty_sid != 0
         && io != NULL && io->notify_pm != NULL && !io->notify_pm(io->context, MICROS_VFS_PM_EVENT_SIGWINCH)) {

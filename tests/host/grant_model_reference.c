@@ -271,7 +271,7 @@ bool grant_test_cancel_plan_matches_reference(
     micros_endpoint_t endpoint
 )
 {
-    uint64_t selected_slots = 0;
+    uint64_t selected_slots[MICROS_GRANT_MASK_WORDS] = {0};
     size_t index;
 
     if (
@@ -293,11 +293,11 @@ bool grant_test_cancel_plan_matches_reference(
         );
 
         if (selected) {
-            selected_slots |= UINT64_C(1) << index;
+            selected_slots[index >> 6] |= UINT64_C(1) << (index & 63U);
         }
         if (selected && plan->expected_generation[index] != record->generation) {
             return false;
         }
     }
-    return plan->selected_slots == selected_slots;
+    return memcmp(plan->selected_slots, selected_slots, sizeof(selected_slots)) == 0;
 }

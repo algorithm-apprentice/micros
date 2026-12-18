@@ -165,6 +165,11 @@ static enum micros_syscall_return handle_commit(
             state
         );
     }
+    if (bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED) {
+        /* Post-seal RS reincarnation skips launcher READY, so clear the startup deadline here. */
+        handoff.deadline_armed = false;
+        handoff.deadline = 0U;
+    }
     if (
         !micros_tty_control_commit_tuple_matches(
             request,

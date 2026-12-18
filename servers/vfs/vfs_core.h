@@ -157,6 +157,23 @@ enum micros_vfs_virtual_id {
     MICROS_VFS_VIRT_PROC_NET_BRIDGE = 0x0034,
     MICROS_VFS_VIRT_PROC_NET_ROUTE6 = 0x0035,
     MICROS_VFS_VIRT_PROC_PLATFORM = 0x0036,
+    MICROS_VFS_VIRT_PROC_RNG_DRIVER = 0x0037,
+    MICROS_VFS_VIRT_PROC_SERVICE_CTL = 0x0038,
+};
+
+enum micros_vfs_service_ctl_target {
+    MICROS_VFS_SVC_CTL_CRASH_BLK = 1,
+    MICROS_VFS_SVC_CTL_CRASH_TTY = 2,
+    MICROS_VFS_SVC_CTL_CRASH_MFS = 3,
+    MICROS_VFS_SVC_CTL_CRASH_NET = 4,
+    MICROS_VFS_SVC_CTL_CRASH_SCHED = 5,
+};
+
+enum micros_vfs_rng_driver_op {
+    MICROS_VFS_RNG_DRV_AUTH = 1,
+    MICROS_VFS_RNG_DRV_FEED = 2,
+    MICROS_VFS_RNG_DRV_NEED = 3,
+    MICROS_VFS_RNG_DRV_DETACH = 4,
 };
 
 enum micros_vfs_virt_subkind {
@@ -1017,7 +1034,11 @@ struct micros_vfs_state {
     bool csprng_seeded;
     bool csprng_hw_seeded;
     bool csprng_hw_unavailable;
+    bool console_termios_cached;
+    bool console_winsize_cached;
     uint32_t csprng_hw_reseed_ctr;
+    struct micros_termios_wire console_termios;
+    struct micros_winsize_wire console_winsize;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t mnt_ns_used_mask;
@@ -1386,6 +1407,16 @@ struct micros_vfs_io {
     );
     bool (*blk_flush)(
         void *context, uint32_t device_index
+    );
+    bool (*rng_driver_op)(
+        void *context, uint32_t op, micros_endpoint_t caller_ep,
+        uint8_t *buf, size_t len, uint32_t *need_out
+    );
+    bool (*tty_refresh_endpoint)(
+        void *context, micros_endpoint_t observed_source
+    );
+    enum micros_vfs_result (*service_ctl)(
+        void *context, uint32_t target
     );
     void *context;
 };

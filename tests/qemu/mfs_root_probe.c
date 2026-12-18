@@ -52,7 +52,7 @@ static bool directory_request(uint32_t type, uint32_t mode, const char *path)
 
 static bool write_rejects_grant_pressure(uint32_t fd)
 {
-    micros_grant_t held[MICROS_GRANT_CAPACITY - 2];
+    static micros_grant_t held[MICROS_GRANT_CAPACITY - 2];
     struct micros_application_vfs_result reply;
     size_t count = 0;
     bool passed = true;
@@ -156,7 +156,7 @@ static bool read_data(void)
 
 static bool check_mapping_grant_pressure(uint32_t descriptor, enum micros_vfs_result expected_result)
 {
-    micros_grant_t held[MICROS_GRANT_CAPACITY];
+    static micros_grant_t held[MICROS_GRANT_CAPACITY];
     size_t count = 0;
     bool passed = true;
     struct micros_application_vfs_result reply;

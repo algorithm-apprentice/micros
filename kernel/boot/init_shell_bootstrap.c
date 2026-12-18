@@ -13,6 +13,7 @@
 #define VM_FILE_NOTIFY MICROS_PRIVILEGE_OPERATION_NOTIFY
 #define VFS_NET_TARGET (TARGET(NET) | TARGET(DS) | TARGET(RS) | TARGET(SCHED))
 #define PM_RS_TARGET TARGET(RS)
+#define MFS_RECOVERY_TARGETS (TARGET(DS) | TARGET(RS))
 #elif defined(MICROS_BUILD_MFS_ROOT)
 #define ROOT_FS_TARGETS (TARGET(MFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
@@ -20,6 +21,7 @@
 #define VM_FILE_NOTIFY MICROS_PRIVILEGE_OPERATION_NOTIFY
 #define VFS_NET_TARGET UINT32_C(0)
 #define PM_RS_TARGET UINT32_C(0)
+#define MFS_RECOVERY_TARGETS UINT32_C(0)
 #elif defined(MICROS_BUILD_NET_TEST)
 #define ROOT_FS_TARGETS (TARGET(RAMFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE UINT64_C(16)
@@ -27,6 +29,7 @@
 #define VM_FILE_NOTIFY UINT32_C(0)
 #define VFS_NET_TARGET TARGET(NET)
 #define PM_RS_TARGET UINT32_C(0)
+#define MFS_RECOVERY_TARGETS UINT32_C(0)
 #else
 #define ROOT_FS_TARGETS (TARGET(RAMFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE UINT64_C(16)
@@ -34,6 +37,7 @@
 #define VM_FILE_NOTIFY UINT32_C(0)
 #define VFS_NET_TARGET UINT32_C(0)
 #define PM_RS_TARGET UINT32_C(0)
+#define MFS_RECOVERY_TARGETS UINT32_C(0)
 #endif
 
 static const struct micros_privilege_profile profiles[] = {
@@ -92,7 +96,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_MFS,
@@ -101,7 +105,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_CALL
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
-        .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK),
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK) | MFS_RECOVERY_TARGETS,
     },
 #else
     {
@@ -127,7 +131,9 @@ static const struct micros_privilege_profile profiles[] = {
             | ROOT_FS_TARGETS
             | VFS_NET_TARGET,
         .notify_targets = TARGET(PM),
-        .kernel_operations = MICROS_KERNEL_OPERATION_PLATFORM_CONTROL,
+        .kernel_operations =
+            MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
+            | MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
     },
 #if defined(MICROS_BUILD_NET_TEST) || defined(MICROS_BUILD_FULL_OS)
     {
@@ -142,7 +148,7 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         .notify_targets = TARGET(VFS),
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_NET_CONTROL
+            MICROS_KERNEL_OPERATION_DEVICE_CONTROL
             | MICROS_KERNEL_OPERATION_IRQ_CONTROL,
         .irq_mask = MICROS_IRQ_VIRTIO_MASK,
     },
@@ -179,6 +185,9 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS) | TARGET(SCHED),
         .notify_targets = TARGET(PM) | TARGET(VFS),
+        .kernel_operations =
+            MICROS_KERNEL_OPERATION_DEVICE_POLICY
+            | MICROS_KERNEL_OPERATION_IRQ_POLICY,
     },
 #endif
     {
@@ -282,7 +291,7 @@ static const struct micros_bootstrap_expected_service
             .service_name = "mfs",
             .profile_name = "MFS",
             .prerequisites = UINT64_C(16),
-            .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK),
+            .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK) | MFS_RECOVERY_TARGETS,
         },
 #endif
 #ifdef MICROS_BUILD_FULL_OS

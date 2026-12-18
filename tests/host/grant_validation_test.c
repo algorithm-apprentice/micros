@@ -151,7 +151,7 @@ static bool grant_test_precedence_cancel_shape(
     work->plan.active = true;
     work->plan.registry_identity = (uintptr_t)&fixture->grant_registry + 1;
     work->plan.endpoint = fixture->endpoints[0];
-    work->plan.selected_slots = UINT64_MAX;
+    work->plan.selected_slots[0] = UINT64_MAX;
     EXPECT_GRANT_ERROR(
         MICROS_GRANT_ERROR_STATE,
         micros_grant_commit_endpoint_cancel(

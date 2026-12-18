@@ -399,6 +399,11 @@ enum micros_vfs_core_error vfs_process_exit(
     if (io->file_exit != NULL && !io->file_exit(io->context, request->child_endpoint)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    if (io->rng_driver_op != NULL) {
+        (void)io->rng_driver_op(
+            io->context, MICROS_VFS_RNG_DRV_DETACH, request->child_endpoint, NULL, 0U, NULL
+        );
+    }
     uint16_t controlling_pty = vfs_pty_for_session(state, request->semantic_pid);
 
     if (controlling_pty != 0 && state->processes[process_slot].sid == request->semantic_pid

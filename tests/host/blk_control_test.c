@@ -4,12 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "kernel/blk/blk_control_core.h"
-#include "kernel/blk/virtio_blk_mmio.h"
+#include "lib/virtio/virtio_blk.h"
+#include "lib/virtio/virtio_mmio_user.h"
 #include "micros/blk.h"
-#include "micros/bootstrap.h"
-#include "micros/endpoint.h"
-#include "micros/kernel_objects.h"
 
 #define EXPECT_TRUE(expr) \
     do { \
@@ -246,58 +243,12 @@ static uint64_t sim_v2p(void *ctx, const void *ptr)
     return (uint64_t)(uintptr_t)ptr;
 }
 
-static bool init_fixture(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_process_handle *blk_proc,
-    struct micros_process_handle *vfs_proc
-)
+static bool test_virtio_probe_rw_flush_and_dma(void)
 {
-    struct micros_privilege_profile profiles[2];
-
-    memset(profiles, 0, sizeof(profiles));
-    profiles[0].id = MICROS_PRIVILEGE_PROFILE_BLK;
-    memcpy(profiles[0].name, "BLK", 3);
-    profiles[0].operations =
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
-        | MICROS_PRIVILEGE_OPERATION_CALL
-        | MICROS_PRIVILEGE_OPERATION_REPLY
-        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
-    profiles[0].call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
-    profiles[0].kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL;
-
-    profiles[1].id = MICROS_PRIVILEGE_PROFILE_VFS;
-    memcpy(profiles[1].name, "VFS", 3);
-    profiles[1].operations =
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
-        | MICROS_PRIVILEGE_OPERATION_CALL
-        | MICROS_PRIVILEGE_OPERATION_REPLY
-        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
-    profiles[1].call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
-    profiles[1].kernel_operations = 0;
-
-    EXPECT_TRUE(micros_kernel_objects_initialize(objects, 1, 1) == MICROS_KERNEL_OBJECT_OK);
-    EXPECT_TRUE(
-        micros_endpoint_registry_initialize(registry, profiles, 2)
-            == MICROS_ENDPOINT_OK
-    );
-    EXPECT_TRUE(micros_process_create(objects, blk_proc) == MICROS_KERNEL_OBJECT_OK);
-    EXPECT_TRUE(micros_process_create(objects, vfs_proc) == MICROS_KERNEL_OBJECT_OK);
-    objects->processes[blk_proc->slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_BLK;
-    objects->processes[vfs_proc->slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_VFS;
-    return true;
-}
-
-static bool test_virtio_probe_rw_flush_and_auth(void)
-{
-    static struct micros_kernel_objects objects;
-    static struct micros_endpoint_registry registry;
     static struct sim_virtio_blk sim;
-    static struct micros_virtio_blk_dma dma;
-    struct micros_blk_control_state state;
-    struct micros_process_handle blk_proc;
-    struct micros_process_handle vfs_proc;
-    struct micros_blk_device_info info;
+    static _Alignas(4096) struct micros_virtio_blk_dma dma;
+    struct micros_virtio_blk_device dev;
+    struct micros_virtio_dma_region dma_reg;
     const struct micros_virtio_mmio_ops ops = {
         .context = &sim,
         .read32 = sim_read32,
@@ -307,28 +258,34 @@ static bool test_virtio_probe_rw_flush_and_auth(void)
     };
     size_t i;
 
-    EXPECT_TRUE(init_fixture(&objects, &registry, &blk_proc, &vfs_proc));
-    micros_blk_control_reset(&state);
-
-    /* Non-BLK caller rejected */
+    /* Verify 2-page DMA region translation for non-contiguous user pages */
+    memset(&dma_reg, 0, sizeof(dma_reg));
+    dma_reg.va_base = (uintptr_t)&dma;
+    dma_reg.page_count = 2U;
+    dma_reg.pas[0] = UINT64_C(0x100200000);
+    dma_reg.pas[1] = UINT64_C(0x88004000);
     EXPECT_TRUE(
-        micros_blk_control_authorize(&registry, &objects, vfs_proc)
-            == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        micros_virtio_dma_region_translate(&dma_reg, dma.bounce) == UINT64_C(0x100200000)
     );
     EXPECT_TRUE(
-        micros_blk_control_identify(
-            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
-            &registry, &objects, vfs_proc, &info
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        micros_virtio_dma_region_translate(&dma_reg, dma.desc) == UINT64_C(0x88004000)
+    );
+    EXPECT_TRUE(
+        micros_virtio_dma_region_translate(&dma_reg, &dma.header)
+            == UINT64_C(0x88004000) + (offsetof(struct micros_virtio_blk_dma, header) - 4096U)
+    );
+    EXPECT_TRUE(
+        micros_virtio_dma_region_translate(&dma_reg, (const uint8_t *)&dma + sizeof(dma)) == 0U
     );
 
-    /* Missing device returns STATE */
+    micros_virtio_blk_reset(&dev);
+
+    /* Missing device returns false */
     memset(&sim, 0, sizeof(sim));
     EXPECT_TRUE(
-        micros_blk_control_identify(
-            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
-            &registry, &objects, blk_proc, &info
-        ) == MICROS_SYSCALL_ABI_STATE
+        !micros_virtio_blk_probe_and_init(
+            &dev, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS
+        )
     );
 
     /* Zero-capacity slot fails BEFORE programming QUEUE_READY and resets cleanly */
@@ -337,10 +294,9 @@ static bool test_virtio_probe_rw_flush_and_auth(void)
     sim.has_flush = true;
     sim.capacity_zero = true;
     EXPECT_TRUE(
-        micros_blk_control_identify(
-            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
-            &registry, &objects, blk_proc, &info
-        ) == MICROS_SYSCALL_ABI_STATE
+        !micros_virtio_blk_probe_and_init(
+            &dev, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS
+        )
     );
     EXPECT_TRUE(sim.queue_ready == 0);
     EXPECT_TRUE(sim.status == 0);
@@ -349,132 +305,76 @@ static bool test_virtio_probe_rw_flush_and_auth(void)
     /* Present device at slot 7 with transient ConfigGeneration tear retries cleanly */
     sim.bump_config_gen_once = true;
     EXPECT_TRUE(
-        micros_blk_control_identify(
-            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
-            &registry, &objects, blk_proc, &info
-        ) == MICROS_SYSCALL_ABI_OK
+        micros_virtio_blk_probe_and_init(
+            &dev, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS
+        )
     );
-    EXPECT_TRUE(info.version == MICROS_BLK_DEVICE_INFO_VERSION);
-    EXPECT_TRUE(info.capacity_sectors == SIM_DISK_SECTORS);
-    EXPECT_TRUE(info.sector_size == MICROS_BLK_SECTOR_SIZE);
-    EXPECT_TRUE(info.max_transfer_sectors == MICROS_BLK_MAX_TRANSFER_SECTORS);
-    EXPECT_TRUE((info.flags & MICROS_BLK_INFO_FLAG_FLUSH) != 0);
-    EXPECT_TRUE((info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) == 0);
+    EXPECT_TRUE(dev.info.version == MICROS_BLK_DEVICE_INFO_VERSION);
+    EXPECT_TRUE(dev.info.capacity_sectors == SIM_DISK_SECTORS);
+    EXPECT_TRUE(dev.info.sector_size == MICROS_BLK_SECTOR_SIZE);
+    EXPECT_TRUE(dev.info.max_transfer_sectors == MICROS_BLK_MAX_TRANSFER_SECTORS);
+    EXPECT_TRUE((dev.info.flags & MICROS_BLK_INFO_FLAG_FLUSH) != 0);
+    EXPECT_TRUE((dev.info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) == 0);
 
     /* Write 4 sectors at LBA 10, flush, read back */
     for (i = 0; i < 4 * MICROS_BLK_SECTOR_SIZE; ++i) {
         dma.bounce[i] = (uint8_t)((i * 37u + 11u) & 0xffu);
     }
-    EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_WRITE, 10, 4
-        ) == MICROS_SYSCALL_ABI_OK
-    );
-    EXPECT_TRUE(
-        micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_WRITE, 10, 4)
-    );
-    EXPECT_TRUE(
-        micros_blk_control_flush(&state, &ops, &registry, &objects, blk_proc)
-            == MICROS_SYSCALL_ABI_OK
-    );
+    EXPECT_TRUE(micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_WRITE, 10, 4));
+    EXPECT_TRUE(micros_virtio_blk_flush(&dev, &ops));
     EXPECT_TRUE(sim.flush_count == 1);
 
     memset(dma.bounce, 0, sizeof(dma.bounce));
-    EXPECT_TRUE(
-        micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_READ, 10, 4)
-    );
+    EXPECT_TRUE(micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 10, 4));
     for (i = 0; i < 4 * MICROS_BLK_SECTOR_SIZE; ++i) {
         EXPECT_TRUE(dma.bounce[i] == (uint8_t)((i * 37u + 11u) & 0xffu));
     }
 
     /* Bounds & overflow validation */
-    EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, 0, 0
-        ) == MICROS_SYSCALL_ABI_ARGUMENT
-    );
-    EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, 0, 9
-        ) == MICROS_SYSCALL_ABI_ARGUMENT
-    );
-    EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, SIM_DISK_SECTORS, 1
-        ) == MICROS_SYSCALL_ABI_RANGE
-    );
-    EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, UINT64_MAX, 1
-        ) == MICROS_SYSCALL_ABI_RANGE
-    );
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 0, 0));
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 0, 9));
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, SIM_DISK_SECTORS, 1));
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, UINT64_MAX, 1));
 
     /* Device IO error reported cleanly (device stays initialized) */
     sim.fail_next_io = true;
-    EXPECT_TRUE(
-        !micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_READ, 0, 1)
-    );
-    EXPECT_TRUE(state.device.initialized);
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 0, 1));
+    EXPECT_TRUE(dev.initialized);
 
     /* Corrupted used descriptor ID fails closed (resets device + deinitializes) */
     sim.corrupt_used_id = true;
-    EXPECT_TRUE(
-        !micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_READ, 0, 1)
-    );
-    EXPECT_TRUE(!state.device.initialized);
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 0, 1));
+    EXPECT_TRUE(!dev.initialized);
     EXPECT_TRUE(sim.status == 0);
-    EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, 0, 1
-        ) == MICROS_SYSCALL_ABI_STATE
-    );
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 0, 1));
 
-    /* Re-identify and verify timeout also fails closed */
+    /* Re-init via init_mapped and verify timeout also fails closed */
     EXPECT_TRUE(
-        micros_blk_control_identify(
-            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
-            &registry, &objects, blk_proc, &info
-        ) == MICROS_SYSCALL_ABI_OK
+        micros_virtio_blk_init_mapped(&dev, &dma, &ops, sim.active_slot_base, 7U, 8U)
     );
     sim.drop_notify = true;
-    EXPECT_TRUE(
-        !micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_READ, 0, 1)
-    );
-    EXPECT_TRUE(!state.device.initialized);
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 0, 1));
+    EXPECT_TRUE(!dev.initialized);
     EXPECT_TRUE(sim.status == 0);
 
     /* Read-only device rejects writes */
-    micros_blk_control_reset(&state);
+    micros_virtio_blk_reset(&dev);
     sim.read_only = true;
     EXPECT_TRUE(
-        micros_blk_control_identify(
-            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
-            &registry, &objects, blk_proc, &info
-        ) == MICROS_SYSCALL_ABI_OK
+        micros_virtio_blk_probe_and_init(
+            &dev, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS
+        )
     );
-    EXPECT_TRUE((info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0);
-    EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_WRITE, 0, 1
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-    );
-    EXPECT_TRUE(
-        !micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_WRITE, 0, 1)
-    );
+    EXPECT_TRUE((dev.info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0);
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_WRITE, 0, 1));
     return true;
 }
 
 static bool test_virtio_async_irq_read_and_info(void)
 {
-    static struct micros_kernel_objects objects;
-    static struct micros_endpoint_registry registry;
     static struct sim_virtio_blk sim;
-    static struct micros_virtio_blk_dma dma;
-    struct micros_blk_control_state state;
-    struct micros_process_handle blk_proc;
-    struct micros_process_handle vfs_proc;
-    struct micros_blk_device_info info;
-    uint32_t irq_source = 0;
+    static _Alignas(4096) struct micros_virtio_blk_dma dma;
+    struct micros_virtio_blk_device dev;
     uint32_t completed_sectors = 0;
     const struct micros_virtio_mmio_ops ops = {
         .context = &sim,
@@ -484,8 +384,7 @@ static bool test_virtio_async_irq_read_and_info(void)
         .virt_to_phys = sim_v2p,
     };
 
-    EXPECT_TRUE(init_fixture(&objects, &registry, &blk_proc, &vfs_proc));
-    micros_blk_control_reset(&state);
+    micros_virtio_blk_reset(&dev);
     memset(&sim, 0, sizeof(sim));
     sim.present = true;
     sim.active_slot_base = (uintptr_t)(SIM_MMIO_BASE + 3 * SIM_MMIO_STRIDE);
@@ -493,41 +392,21 @@ static bool test_virtio_async_irq_read_and_info(void)
         sim.disk[5 * MICROS_BLK_SECTOR_SIZE + i] = (uint8_t)((i * 13u + 7u) & 0xffu);
     }
 
-    /* IRQ_INFO fails before identify and for non-BLK caller */
     EXPECT_TRUE(
-        micros_blk_control_irq_source(&state, &registry, &objects, blk_proc, &irq_source)
-            == MICROS_SYSCALL_ABI_STATE
+        micros_virtio_blk_probe_and_init(
+            &dev, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS
+        )
     );
-    EXPECT_TRUE(
-        micros_blk_control_identify(
-            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
-            &registry, &objects, blk_proc, &info
-        ) == MICROS_SYSCALL_ABI_OK
-    );
-    EXPECT_TRUE(
-        micros_blk_control_irq_source(&state, &registry, &objects, vfs_proc, &irq_source)
-            == MICROS_SYSCALL_ABI_UNAUTHORIZED
-    );
-    EXPECT_TRUE(
-        micros_blk_control_irq_source(&state, &registry, &objects, blk_proc, &irq_source)
-            == MICROS_SYSCALL_ABI_OK
-        && irq_source == 4U /* slot 3 -> PLIC IRQ 1 + 3 = 4 */
-    );
+    EXPECT_TRUE(dev.irq_source == 4U);
 
     /* Pending async read blocks synchronous transfer and reports PENDING before device finishes */
     sim.drop_notify = true;
-    EXPECT_TRUE(micros_virtio_blk_submit_read(&state.device, &ops, 5, 1));
-    EXPECT_TRUE(state.device.async_pending);
+    EXPECT_TRUE(micros_virtio_blk_submit_read(&dev, &ops, 5, 1));
+    EXPECT_TRUE(dev.async_pending);
+    EXPECT_TRUE(!micros_virtio_blk_transfer(&dev, &ops, MICROS_BLK_TRANSFER_READ, 0, 1));
+    EXPECT_TRUE(!micros_virtio_blk_submit_read(&dev, &ops, 5, 1));
     EXPECT_TRUE(
-        micros_blk_control_validate_transfer(
-            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, 0, 1
-        ) == MICROS_SYSCALL_ABI_STATE
-    );
-    EXPECT_TRUE(
-        !micros_virtio_blk_submit_read(&state.device, &ops, 5, 1)
-    );
-    EXPECT_TRUE(
-        micros_virtio_blk_complete_read(&state.device, &ops, &completed_sectors)
+        micros_virtio_blk_complete_read(&dev, &ops, &completed_sectors)
             == MICROS_VIRTIO_BLK_ASYNC_PENDING
     );
 
@@ -535,10 +414,10 @@ static bool test_virtio_async_irq_read_and_info(void)
     sim_handle_notify(&sim);
     EXPECT_TRUE(sim.isr == 1);
     EXPECT_TRUE(
-        micros_virtio_blk_complete_read(&state.device, &ops, &completed_sectors)
+        micros_virtio_blk_complete_read(&dev, &ops, &completed_sectors)
             == MICROS_VIRTIO_BLK_ASYNC_OK
         && completed_sectors == 1
-        && !state.device.async_pending
+        && !dev.async_pending
         && sim.isr == 0
     );
     for (size_t i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
@@ -547,7 +426,7 @@ static bool test_virtio_async_irq_read_and_info(void)
 
     /* Second complete without pending read returns ERROR */
     EXPECT_TRUE(
-        micros_virtio_blk_complete_read(&state.device, &ops, &completed_sectors)
+        micros_virtio_blk_complete_read(&dev, &ops, &completed_sectors)
             == MICROS_VIRTIO_BLK_ASYNC_ERROR
     );
     return true;
@@ -555,7 +434,7 @@ static bool test_virtio_async_irq_read_and_info(void)
 
 int main(void)
 {
-    if (!test_virtio_probe_rw_flush_and_auth() || !test_virtio_async_irq_read_and_info()) {
+    if (!test_virtio_probe_rw_flush_and_dma() || !test_virtio_async_irq_read_and_info()) {
         return 1;
     }
     return 0;

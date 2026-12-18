@@ -1,10 +1,9 @@
 #include "kernel/vm/vm_dynamic_syscall.h"
 
-#include "kernel/platform/platform_control_syscall.h"
-
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "kernel/boot/bootstrap_runtime.h"
+#include "kernel/device/device_runtime.h"
 #include "kernel/grant/grant_ext.h"
 #include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
@@ -188,20 +187,44 @@ static bool target_page_is_reclaim_pinned_locked(
     const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
     uint64_t page_end = va + MICROS_SV39_PAGE_SIZE;
 
-    if (grants != NULL && grants->active_count != 0U) {
-        for (size_t i = 0U; i < MICROS_GRANT_CAPACITY; ++i) {
-            const struct micros_grant_record *g = &grants->grants[i];
+    if (micros_device_runtime_page_is_dma_pinned(target_process, va)) {
+        return true;
+    }
 
-            if (g->state != MICROS_GRANT_SLOT_ACTIVE || g->grantor_endpoint != target_endpoint) {
-                continue;
-            }
-            uint64_t g_base = (uint64_t)g->base;
-            uint64_t g_end = (g->length > UINT64_MAX - g_base)
-                ? UINT64_MAX : (g_base + (uint64_t)g->length);
+    if (
+        grants != NULL
+        && grants->active_count != 0U
+        && target_process.slot < MICROS_PROCESS_CAPACITY
+    ) {
+        const struct micros_grant_endpoint_index *root =
+            &grants->participants[target_process.slot];
+        micros_grant_t cursor =
+            (root->endpoint == target_endpoint) ? root->head : MICROS_GRANT_NONE;
+        const uint32_t slot_mask = (UINT32_C(1) << MICROS_GRANT_SLOT_BITS) - 1U;
+        size_t steps = 0U;
 
-            if (g_base < page_end && g_end > va) {
-                return true;
+        while (cursor != MICROS_GRANT_NONE && steps < MICROS_GRANT_CAPACITY) {
+            size_t slot = (size_t)(cursor & slot_mask);
+            const struct micros_grant_record *g = &grants->grants[slot];
+
+            if (g->state != MICROS_GRANT_SLOT_ACTIVE) {
+                break;
             }
+            if (g->grantor_endpoint == target_endpoint) {
+                uint64_t g_base = (uint64_t)g->base;
+                uint64_t g_end = (g->length > UINT64_MAX - g_base)
+                    ? UINT64_MAX : (g_base + (uint64_t)g->length);
+
+                if (g_base < page_end && g_end > va) {
+                    return true;
+                }
+                cursor = g->grantor_link.next;
+            } else if (g->grantee_endpoint == target_endpoint) {
+                cursor = g->grantee_link.next;
+            } else {
+                break;
+            }
+            ++steps;
         }
     }
     if (ext_grants != NULL && ext_grants->active_count != 0U) {
@@ -857,6 +880,7 @@ static enum micros_syscall_abi_result do_protect_page(
         !dynamic_va_is_valid(va)
         || !micros_vm_prot_is_valid(new_prot)
         || ownership == NULL
+        || micros_device_runtime_page_is_dma_pinned(process, va)
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
         || current.kind != MICROS_SV39_PTE_LEAF
@@ -1000,6 +1024,7 @@ static enum micros_syscall_abi_result do_unmap_page(
     if (
         !dynamic_va_is_valid(va)
         || ownership == NULL
+        || micros_device_runtime_page_is_dma_pinned(process, va)
         || micros_frame_ownership_lookup(ownership, expected_pa, &owner) != MICROS_FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
@@ -1350,6 +1375,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
     if (
         !dynamic_va_is_valid(va)
         || ownership == NULL
+        || micros_device_runtime_page_is_dma_pinned(parent_process, va)
         || (flags != MICROS_VM_DYNAMIC_FORK_SHARE_MAPPED
             && flags != MICROS_VM_DYNAMIC_FORK_SHARE_HIDDEN)
     ) {
@@ -1545,9 +1571,31 @@ static enum micros_syscall_abi_result do_cow_split(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-static bool profile_is_recoverable_core_service(uint32_t profile)
+static bool bootstrap_has_rs_service(const struct micros_bootstrap_control_state *bootstrap)
 {
-    return profile == MICROS_PRIVILEGE_PROFILE_NET
+    if (bootstrap == NULL || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED) {
+        return false;
+    }
+    for (size_t i = 0U; i < bootstrap->entry_count; ++i) {
+        if (bootstrap->manifest.entries[i].profile_id == MICROS_PRIVILEGE_PROFILE_RS) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool profile_is_recoverable_core_service(
+    const struct micros_bootstrap_control_state *bootstrap,
+    uint32_t profile
+)
+{
+    if (!bootstrap_has_rs_service(bootstrap)) {
+        return false;
+    }
+    return profile == MICROS_PRIVILEGE_PROFILE_BLK
+        || profile == MICROS_PRIVILEGE_PROFILE_TTY
+        || profile == MICROS_PRIVILEGE_PROFILE_MFS
+        || profile == MICROS_PRIVILEGE_PROFILE_NET
         || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
 }
 
@@ -1583,7 +1631,7 @@ bool micros_vm_dynamic_handle_user_page_fault(
     ) {
         return false;
     }
-    if (profile_is_recoverable_core_service(process->privilege_profile)) {
+    if (profile_is_recoverable_core_service(bootstrap, process->privilege_profile)) {
         struct micros_hart_handle hart_handle =
             micros_kernel_object_runtime_hart_handle(hart);
         struct micros_process_handle fault_owner = thread->owner;
@@ -1885,7 +1933,7 @@ bool micros_vm_dynamic_enqueue_pm_fault(
         ) {
             return false;
         }
-    } else if (!profile_is_recoverable_core_service(process->privilege_profile)) {
+    } else if (!profile_is_recoverable_core_service(bootstrap, process->privilege_profile)) {
         return false;
     }
     if (vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE) {
@@ -1963,9 +2011,12 @@ bool micros_vm_dynamic_handle_user_exception(
     uint64_t cause_code
 )
 {
+    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
     struct micros_thread_handle current_thread;
     const struct micros_thread *thread;
+    const struct micros_process *process;
 
     if (
         cause_code != MICROS_EXCEPTION_INSTRUCTION_MISALIGNED
@@ -1981,14 +2032,47 @@ bool micros_vm_dynamic_handle_user_exception(
     }
     if (
         objects == NULL
+        || registry == NULL
         || micros_hart_current_thread(
                objects, micros_kernel_object_runtime_hart_handle(hart), &current_thread
            ) != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
         || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
         || !micros_vm_dynamic_enqueue_pm_fault(thread->owner, current_thread, (uint32_t)cause_code)
     ) {
         return false;
+    }
+    if (
+        bootstrap != NULL
+        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && profile_is_recoverable_core_service(bootstrap, process->privilege_profile)
+    ) {
+        struct micros_hart_handle hart_handle = micros_kernel_object_runtime_hart_handle(hart);
+        struct micros_process_handle fault_owner = thread->owner;
+        micros_endpoint_t fault_endpoint = process->primary_endpoint;
+        uint8_t fault_profile = (uint8_t)process->privilege_profile;
+        struct micros_grant_registry *grants = micros_grant_runtime_authoritative_registry();
+
+        micros_smp_rq_lock(hart_handle.slot);
+        hart->current_thread = (struct micros_thread_handle){0U, 0U};
+        hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
+        hart->trap.primary_stack_top = hart->idle_primary_stack_top;
+        micros_smp_rq_unlock(hart_handle.slot);
+
+        if (grants != NULL) {
+            (void)micros_bootstrap_runtime_teardown_faulted_core_service(
+                objects, registry, grants, hart,
+                fault_owner, current_thread, fault_endpoint, fault_profile
+            );
+        }
+        if (
+            micros_scheduler_select_captured_user_return(hart, frame)
+                != MICROS_SCHEDULER_OK
+        ) {
+            MICROS_TRAP_PANIC(hart->hardware_id, "core-service-exception-return", frame);
+        }
+        return true;
     }
     if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
         MICROS_TRAP_PANIC(hart->hardware_id, "user-exception-return", frame);
@@ -2536,15 +2620,12 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         ) {
             result = MICROS_SYSCALL_ABI_MEMORY_FAULT;
         } else {
+            static uint64_t vm_aslr_entropy_seq;
             const struct micros_hart *cur_hart = micros_kernel_object_runtime_current_hart();
             uint64_t hart_mix = cur_hart != NULL ? ((uint64_t)cur_hart->hardware_id << 56) : 0U;
-            uint64_t hw_word = 0U;
+            uint64_t seq = __atomic_add_fetch(&vm_aslr_entropy_seq, 1U, __ATOMIC_RELAXED);
 
-            if (micros_platform_control_read_hw_entropy((uint8_t *)&hw_word, sizeof(hw_word))) {
-                entropy_word = hw_word ^ riscv_read_time() ^ hart_mix;
-            } else {
-                entropy_word = riscv_read_time() ^ hart_mix;
-            }
+            entropy_word = riscv_read_time() ^ hart_mix ^ (seq * UINT64_C(0x9e3779b97f4a7c15));
             micros_vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &entropy_word);
             result = MICROS_SYSCALL_ABI_OK;
         }

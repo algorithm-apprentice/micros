@@ -1,6 +1,7 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
 #include "kernel/boot/bootstrap_runtime.h"
+#include "kernel/device/device_runtime.h"
 #include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/ipc/ipc_async_runtime.h"
@@ -298,6 +299,7 @@ static enum micros_syscall_return handle_exit_detach(
         if (!detach_ok || !micros_irq_runtime_detach_endpoint(request->endpoint)) {
             micros_pm_control_syscall_fail(runtime);
         }
+        micros_device_runtime_detach_endpoint(request->endpoint);
     }
     return micros_pm_control_syscall_return_result(
         runtime,

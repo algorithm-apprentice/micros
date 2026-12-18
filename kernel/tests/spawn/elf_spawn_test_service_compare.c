@@ -57,6 +57,17 @@ static bool same_pm(
     return true;
 }
 
+static bool same_or_rotated_ep(micros_endpoint_t a, micros_endpoint_t b)
+{
+    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+
+    return a == b
+        || (a != 0U
+            && b != 0U
+            && (a & slot_mask) == (b & slot_mask)
+            && (b >> MICROS_ENDPOINT_SLOT_BITS) >= (a >> MICROS_ENDPOINT_SLOT_BITS));
+}
+
 static bool same_coordinator(
     const struct micros_pm_coordinator *a, const struct micros_pm_coordinator *b
 )
@@ -64,7 +75,15 @@ static bool same_coordinator(
     return (
         a->initialization_magic == b->initialization_magic
         && a->table == b->table
-        && SAME(a, b, bindings)
+        && a->bindings.self == b->bindings.self
+        && a->bindings.vm == b->bindings.vm
+        && a->bindings.vfs == b->bindings.vfs
+        && a->bindings.rs == b->bindings.rs
+        && same_or_rotated_ep(a->bindings.blk, b->bindings.blk)
+        && same_or_rotated_ep(a->bindings.tty, b->bindings.tty)
+        && same_or_rotated_ep(a->bindings.mfs, b->bindings.mfs)
+        && same_or_rotated_ep(a->bindings.net, b->bindings.net)
+        && same_or_rotated_ep(a->bindings.sched, b->bindings.sched)
         && b->last_spawn_token >= a->last_spawn_token
         && a->pending_parent_reply == b->pending_parent_reply
         && a->spawn_pending == b->spawn_pending
@@ -78,22 +97,18 @@ static bool same_vfs(
     const struct micros_vfs_state *a, const struct micros_vfs_state *b
 )
 {
-    size_t net_ep_off = offsetof(struct micros_vfs_state, net_endpoint);
-    size_t after_net_off = net_ep_off + sizeof(a->net_endpoint);
+    size_t ramfs_ep_off = offsetof(struct micros_vfs_state, ramfs_endpoint);
+    size_t after_net_off =
+        offsetof(struct micros_vfs_state, net_endpoint) + sizeof(a->net_endpoint);
     size_t tty_req_off = offsetof(struct micros_vfs_state, next_tty_request_id);
     size_t metadata = offsetof(struct micros_vfs_state, client_page_owner);
     size_t pages = offsetof(struct micros_vfs_state, client_page);
-    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
-    bool net_ep_ok = a->net_endpoint == b->net_endpoint
-        || (a->net_endpoint != 0U
-            && b->net_endpoint != 0U
-            && (a->net_endpoint & slot_mask) == (b->net_endpoint & slot_mask)
-            && (b->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
-                >= (a->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS));
 
     return (
-        micros_elf_spawn_resource_bytes_equal(a, b, net_ep_off)
-        && net_ep_ok
+        micros_elf_spawn_resource_bytes_equal(a, b, ramfs_ep_off)
+        && same_or_rotated_ep(a->ramfs_endpoint, b->ramfs_endpoint)
+        && same_or_rotated_ep(a->tty_endpoint, b->tty_endpoint)
+        && same_or_rotated_ep(a->net_endpoint, b->net_endpoint)
         && micros_elf_spawn_resource_bytes_equal(
             (const uint8_t *)a + after_net_off,
             (const uint8_t *)b + after_net_off,
@@ -166,7 +181,7 @@ static bool same_tty(
 {
     return (
         a->initialization_magic == b->initialization_magic
-        && a->self_endpoint == b->self_endpoint
+        && same_or_rotated_ep(a->self_endpoint, b->self_endpoint)
         && a->vfs_endpoint == b->vfs_endpoint
         && a->owned == b->owned
         && same_terminal(&a->terminal, &b->terminal, normalize_empty_heads)

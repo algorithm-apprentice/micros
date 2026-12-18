@@ -262,6 +262,9 @@ void pm_service_configure_coordinator(struct pm_service_context *context)
     bindings.vm = micros_bootstrap_service_config.services[1].endpoint;
     bindings.vfs = micros_bootstrap_service_config.services[5].endpoint;
     bindings.rs = 0U;
+    bindings.blk = 0U;
+    bindings.tty = 0U;
+    bindings.mfs = 0U;
     bindings.net = 0U;
     bindings.sched = 0U;
     if (
@@ -269,6 +272,15 @@ void pm_service_configure_coordinator(struct pm_service_context *context)
         && micros_bootstrap_service_config.services[10].service_id == 11U
     ) {
         bindings.rs = micros_bootstrap_service_config.services[10].endpoint;
+        if (micros_bootstrap_service_config.services[3].service_id == 4U) {
+            bindings.tty = micros_bootstrap_service_config.services[3].endpoint;
+        }
+        if (micros_bootstrap_service_config.services[4].service_id == 5U) {
+            bindings.blk = micros_bootstrap_service_config.services[4].endpoint;
+        }
+        if (micros_bootstrap_service_config.services[6].service_id == 7U) {
+            bindings.mfs = micros_bootstrap_service_config.services[6].endpoint;
+        }
         if (micros_bootstrap_service_config.services[7].service_id == 8U) {
             bindings.net = micros_bootstrap_service_config.services[7].endpoint;
         }

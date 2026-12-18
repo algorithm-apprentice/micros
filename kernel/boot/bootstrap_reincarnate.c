@@ -6,27 +6,52 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/mmu.h"
+#include "kernel/device/device_runtime.h"
+#include "kernel/diagnostic/diagnostic_history.h"
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/ipc/ipc_async_runtime.h"
 #include "kernel/ipc/ipc_filter_runtime.h"
 #include "kernel/irq/irq_runtime.h"
-#include "kernel/net/net_control_syscall.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/scheduler/scheduler_core_private.h"
 #include "kernel/smp/smp_runtime.h"
+#include "kernel/tty/tty_handoff_runtime.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
 #include "micros/kernel_memory_map.h"
+#include "micros/platform_info.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
-static bool profile_is_recoverable_core(uint8_t profile_id)
+static bool bootstrap_has_rs_service(const struct micros_bootstrap_control_state *bootstrap)
 {
-    return profile_id == MICROS_PRIVILEGE_PROFILE_NET
+    if (bootstrap == NULL || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED) {
+        return false;
+    }
+    for (size_t i = 0U; i < bootstrap->entry_count; ++i) {
+        if (bootstrap->manifest.entries[i].profile_id == MICROS_PRIVILEGE_PROFILE_RS) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool profile_is_recoverable_core(
+    const struct micros_bootstrap_control_state *bootstrap,
+    uint8_t profile_id
+)
+{
+    if (!bootstrap_has_rs_service(bootstrap)) {
+        return false;
+    }
+    return profile_id == MICROS_PRIVILEGE_PROFILE_BLK
+        || profile_id == MICROS_PRIVILEGE_PROFILE_TTY
+        || profile_id == MICROS_PRIVILEGE_PROFILE_MFS
+        || profile_id == MICROS_PRIVILEGE_PROFILE_NET
         || profile_id == MICROS_PRIVILEGE_PROFILE_SCHED;
 }
 
@@ -189,6 +214,16 @@ static bool restore_service_writable_memory(
     config.launcher_endpoint = (micros_endpoint_t)launcher_endpoint;
     config.manifest_view_address = 0U;
     config.reserved[0] = MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED;
+    if (
+        (runtime->bootstrap_state.manifest.entries[binding->manifest_index].role_flags
+            & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
+    ) {
+        micros_platform_pack_console_config(
+            &micros_platform_info()->uart,
+            &config.reserved[1],
+            &config.reserved[2]
+        );
+    }
 
     {
         const uint8_t *src = (const uint8_t *)&config;
@@ -244,7 +279,7 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
         objects == NULL
         || registry == NULL
         || grants == NULL
-        || !profile_is_recoverable_core(profile_id)
+        || !profile_is_recoverable_core(&bootstrap_runtime_context()->bootstrap_state, profile_id)
         || proc_handle.slot >= MICROS_PROCESS_CAPACITY
         || thread_handle.slot >= MICROS_THREAD_CAPACITY
         || old_endpoint == MICROS_ENDPOINT_NONE
@@ -253,13 +288,16 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
         return false;
     }
 
-    /* Immediately detach PLIC IRQ routes and reset VirtIO-Net DMA or sched_control fallback
-     * so hardware and round-robin scheduling are never stranded even if max_restarts trips. */
+    /* Immediately detach PLIC IRQ routes, quiesce/unmap any user MMIO/DMA, and reset
+     * sched_control / tty_handoff state so hardware and scheduling are never stranded. */
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
-        micros_net_control_runtime_reset();
-    } else if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
+    micros_device_runtime_detach_endpoint(old_endpoint);
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
         micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
+    }
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
+        micros_diagnostic_control_reset_reader();
+        micros_tty_handoff_runtime_prepare_reincarnate();
     }
 
     /* Close old_endpoint immediately under GRANT -> IPC -> RQ to wake blocked callers (VFS/RS)
@@ -337,7 +375,7 @@ void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
         return;
     }
     profile_id = runtime->bootstrap_state.manifest.entries[binding->manifest_index].profile_id;
-    if (!profile_is_recoverable_core(profile_id)) {
+    if (!profile_is_recoverable_core(&runtime->bootstrap_state, profile_id)) {
         return;
     }
     if (
@@ -432,7 +470,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         return MICROS_SYSCALL_ABI_STATE;
     }
     profile_id = runtime->bootstrap_state.manifest.entries[binding->manifest_index].profile_id;
-    if (!profile_is_recoverable_core(profile_id)) {
+    if (!profile_is_recoverable_core(&runtime->bootstrap_state, profile_id)) {
         return MICROS_SYSCALL_ABI_UNAUTHORIZED;
     }
 
@@ -599,12 +637,15 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         micros_smp_rq_unlock_mask(rq_mask);
     }
 
-    /* Step 3: Idempotently detach PLIC IRQ routes and reset kernel-side device/scheduler state. */
+    /* Step 3: Idempotently detach PLIC IRQ routes, user MMIO/DMA, scheduler and TTY state. */
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
-        micros_net_control_runtime_reset();
-    } else if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
+    micros_device_runtime_detach_endpoint(old_endpoint);
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
         micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
+    }
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
+        micros_diagnostic_control_reset_reader();
+        micros_tty_handoff_runtime_prepare_reincarnate();
     }
 
     /* Step 4 & 5: Under MM(1), restore writable data/BSS/stack + patched service config and
@@ -693,6 +734,9 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     runtime->preparation_records[binding_index].process = new_proc;
     runtime->preparation_records[binding_index].thread = new_thread;
     runtime->preparation_records[binding_index].endpoint = new_endpoint;
+    if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
+        micros_tty_handoff_runtime_rotate_identity(new_proc, new_thread, new_endpoint);
+    }
 
     /* Remove any queued or claimed fault record and old quiesce state before enqueueing. */
     micros_vm_handoff_remove_pm_fault_slot(vm, new_proc.slot);

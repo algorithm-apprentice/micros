@@ -1,7 +1,9 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
+#include "kernel/device/device_runtime.h"
 #include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
+#include "kernel/irq/irq_runtime.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/smp/smp_runtime.h"
@@ -193,6 +195,8 @@ static enum micros_syscall_return handle_exec_begin(
         if (!cancel_ok) {
             micros_pm_control_syscall_fail(runtime);
         }
+        (void)micros_irq_runtime_detach_endpoint(begin.caller_endpoint);
+        micros_device_runtime_detach_endpoint(begin.caller_endpoint);
     }
     return micros_pm_control_syscall_return_result(
         runtime,
@@ -280,6 +284,8 @@ static enum micros_syscall_return handle_exec_finish(
         if (!finish_ok) {
             micros_pm_control_syscall_fail(runtime);
         }
+        (void)micros_irq_runtime_detach_endpoint(finish.caller_endpoint);
+        micros_device_runtime_detach_endpoint(finish.caller_endpoint);
     }
     return micros_pm_control_syscall_return_result(
         runtime,
