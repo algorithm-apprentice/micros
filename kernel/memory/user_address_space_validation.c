@@ -1,4 +1,5 @@
 #include "kernel/memory/user_address_space_internal.h"
+#include "kernel/device/device_runtime.h"
 #include "micros/work_observation.h"
 #include "tests/qemu/vm_validation_work.h"
 
@@ -652,6 +653,14 @@ validate_leaf_table(
             context->device_leaf_found = true;
             continue;
         }
+        if (micros_device_runtime_classify_mmio_leaf(
+            context->process,
+            virtual_address,
+            leaf_entry.physical_address,
+            leaf_entry.permissions
+        )) {
+            continue;
+        }
         error = mark_managed_leaf(
             context->ledger,
             context->lease,
@@ -982,6 +991,12 @@ enum micros_user_address_space_error micros_user_address_space_classify_selected
         return error;
     }
     if (is_device) {
+        *exceptional = true;
+        return MICROS_USER_ADDRESS_SPACE_OK;
+    }
+    if (micros_device_runtime_classify_mmio_leaf(
+        process, virtual_address, leaf->physical_address, leaf->permissions
+    )) {
         *exceptional = true;
         return MICROS_USER_ADDRESS_SPACE_OK;
     }

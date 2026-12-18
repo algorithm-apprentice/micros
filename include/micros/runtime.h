@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/device_control.h"
 #include "micros/endpoint.h"
 #include "micros/grant.h"
 #include "micros/grant_ext.h"
@@ -289,6 +290,43 @@ micros_runtime_result_t micros_runtime_net_link_status(
 );
 
 micros_runtime_result_t micros_runtime_net_clock_ms(
+    uint64_t *ms_out
+);
+
+micros_runtime_result_t micros_runtime_device_query_slots(
+    struct micros_device_slot_snapshot *snapshot_out
+);
+
+micros_runtime_result_t micros_runtime_device_set_policy(
+    micros_endpoint_t target_endpoint,
+    const struct micros_device_policy_spec *spec
+);
+
+micros_runtime_result_t micros_runtime_device_query_policy(
+    struct micros_device_policy_spec *spec_out
+);
+
+micros_runtime_result_t micros_runtime_device_mmio_map(
+    const struct micros_device_mmio_map_request *req,
+    uint64_t *virtual_base_out
+);
+
+micros_runtime_result_t micros_runtime_device_mmio_unmap(
+    uint64_t virtual_base
+);
+
+micros_runtime_result_t micros_runtime_device_dma_pin(
+    uintptr_t virtual_base,
+    size_t page_count,
+    uint64_t *physical_addresses_out
+);
+
+micros_runtime_result_t micros_runtime_device_dma_unpin(
+    uintptr_t virtual_base,
+    size_t page_count
+);
+
+micros_runtime_result_t micros_runtime_device_clock_ms(
     uint64_t *ms_out
 );
 

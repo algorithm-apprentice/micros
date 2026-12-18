@@ -5,6 +5,7 @@
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
 #include "kernel/boot/bootstrap_runtime.h"
+#include "kernel/device/device_runtime.h"
 #include "kernel/grant/grant_ext.h"
 #include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
@@ -187,6 +188,10 @@ static bool target_page_is_reclaim_pinned_locked(
     const struct micros_grant_registry *grants = micros_grant_runtime_registry();
     const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
     uint64_t page_end = va + MICROS_SV39_PAGE_SIZE;
+
+    if (micros_device_runtime_page_is_dma_pinned(target_process, va)) {
+        return true;
+    }
 
     if (
         grants != NULL
@@ -877,6 +882,7 @@ static enum micros_syscall_abi_result do_protect_page(
         !dynamic_va_is_valid(va)
         || !micros_vm_prot_is_valid(new_prot)
         || ownership == NULL
+        || micros_device_runtime_page_is_dma_pinned(process, va)
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
         || current.kind != MICROS_SV39_PTE_LEAF
@@ -1020,6 +1026,7 @@ static enum micros_syscall_abi_result do_unmap_page(
     if (
         !dynamic_va_is_valid(va)
         || ownership == NULL
+        || micros_device_runtime_page_is_dma_pinned(process, va)
         || micros_frame_ownership_lookup(ownership, expected_pa, &owner) != MICROS_FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
@@ -1370,6 +1377,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
     if (
         !dynamic_va_is_valid(va)
         || ownership == NULL
+        || micros_device_runtime_page_is_dma_pinned(parent_process, va)
         || (flags != MICROS_VM_DYNAMIC_FORK_SHARE_MAPPED
             && flags != MICROS_VM_DYNAMIC_FORK_SHARE_HIDDEN)
     ) {

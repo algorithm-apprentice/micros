@@ -1049,3 +1049,156 @@ micros_runtime_result_t micros_runtime_net_clock_ms(
     }
     return res;
 }
+
+micros_runtime_result_t micros_runtime_device_query_slots(
+    struct micros_device_slot_snapshot *snapshot_out
+)
+{
+    if (snapshot_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_QUERY_SLOTS,
+        (uint64_t)(uintptr_t)snapshot_out,
+        sizeof(*snapshot_out),
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_set_policy(
+    micros_endpoint_t target_endpoint,
+    const struct micros_device_policy_spec *spec
+)
+{
+    if (spec == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_SET_POLICY,
+        (uint64_t)target_endpoint,
+        (uint64_t)(uintptr_t)spec,
+        sizeof(*spec),
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_query_policy(
+    struct micros_device_policy_spec *spec_out
+)
+{
+    if (spec_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_QUERY_POLICY,
+        (uint64_t)(uintptr_t)spec_out,
+        sizeof(*spec_out),
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_mmio_map(
+    const struct micros_device_mmio_map_request *req,
+    uint64_t *virtual_base_out
+)
+{
+    if (req == NULL || virtual_base_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    *virtual_base_out = 0U;
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_MMIO_MAP,
+        (uint64_t)(uintptr_t)req,
+        (uint64_t)(uintptr_t)virtual_base_out,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_mmio_unmap(
+    uint64_t virtual_base
+)
+{
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_MMIO_UNMAP,
+        virtual_base,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_dma_pin(
+    uintptr_t virtual_base,
+    size_t page_count,
+    uint64_t *physical_addresses_out
+)
+{
+    if (physical_addresses_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_DMA_PIN,
+        (uint64_t)virtual_base,
+        (uint64_t)page_count,
+        (uint64_t)(uintptr_t)physical_addresses_out,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_dma_unpin(
+    uintptr_t virtual_base,
+    size_t page_count
+)
+{
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_DMA_UNPIN,
+        (uint64_t)virtual_base,
+        (uint64_t)page_count,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_device_clock_ms(
+    uint64_t *ms_out
+)
+{
+    if (ms_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    *ms_out = 0U;
+    return runtime_syscall(
+        MICROS_DEVICE_CONTROL_CLOCK_MS,
+        (uint64_t)(uintptr_t)ms_out,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+    );
+}

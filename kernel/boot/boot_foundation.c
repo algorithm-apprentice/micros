@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/platform.h"
 #include "kernel/blk/blk_control_syscall.h"
+#include "kernel/device/device_runtime.h"
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/net/net_control_syscall.h"
 #include "kernel/platform/platform_control_syscall.h"
@@ -131,6 +132,7 @@ void boot_initialize_objects(struct boot_context *boot)
     micros_blk_control_runtime_reset();
     micros_net_control_runtime_reset();
     micros_platform_control_runtime_reset();
+    micros_device_runtime_reset();
     micros_thread_control_runtime_reset();
     boot->kernel_objects = micros_kernel_object_runtime_registry();
     boot->boot_hart = micros_kernel_object_runtime_boot_hart();

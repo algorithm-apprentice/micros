@@ -6,6 +6,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/mmu.h"
+#include "kernel/device/device_runtime.h"
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
@@ -256,6 +257,7 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
     /* Immediately detach PLIC IRQ routes and reset VirtIO-Net DMA or sched_control fallback
      * so hardware and round-robin scheduling are never stranded even if max_restarts trips. */
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
+    micros_device_runtime_detach_endpoint(old_endpoint);
     if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
         micros_net_control_runtime_reset();
     } else if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
@@ -601,6 +603,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
 
     /* Step 3: Idempotently detach PLIC IRQ routes and reset kernel-side device/scheduler state. */
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
+    micros_device_runtime_detach_endpoint(old_endpoint);
     if (profile_id == MICROS_PRIVILEGE_PROFILE_NET) {
         micros_net_control_runtime_reset();
     } else if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {

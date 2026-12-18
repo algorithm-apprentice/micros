@@ -1,4 +1,5 @@
 #include "kernel/grant/grant_copy_internal.h"
+#include "micros/device_control.h"
 
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "kernel/memory/user_address_space_internal.h"
@@ -85,6 +86,12 @@ enum micros_grant_error grant_copy_plan_range(
         size_t chunk_length;
         enum micros_user_address_space_error address_error;
 
+        if (
+            (uint64_t)current >= MICROS_DEVICE_MMIO_VA_BASE
+            && (uint64_t)current < MICROS_DEVICE_MMIO_VA_END
+        ) {
+            return MICROS_GRANT_ERROR_FAULT;
+        }
         if (
             device_authority != NULL
             && micros_tty_device_range_intersects(

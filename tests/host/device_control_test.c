@@ -1,0 +1,274 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "kernel/device/device_core.h"
+#include "micros/bootstrap.h"
+#include "micros/sv39.h"
+
+#define CHECK(expr)                                                           \
+    do {                                                                      \
+        if (!(expr)) {                                                        \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr);  \
+            return false;                                                     \
+        }                                                                     \
+    } while (0)
+
+struct mock_detach_log {
+    size_t quiesce_count;
+    size_t unmap_count;
+    uint64_t last_quiesce_pa;
+    uint32_t last_quiesce_off;
+    uint32_t last_quiesce_val;
+    uint64_t last_unmap_va;
+    uint64_t last_unmap_pa;
+    size_t last_unmap_pages;
+    bool quiesce_before_unmap;
+};
+
+static void mock_quiesce(void *ctx, uint64_t pa, uint32_t off, uint32_t val)
+{
+    struct mock_detach_log *log = (struct mock_detach_log *)ctx;
+
+    log->last_quiesce_pa = pa;
+    log->last_quiesce_off = off;
+    log->last_quiesce_val = val;
+    if (log->unmap_count == log->quiesce_count) {
+        log->quiesce_before_unmap = true;
+    }
+    ++log->quiesce_count;
+}
+
+static void mock_unmap(
+    void *ctx,
+    struct micros_process_handle proc,
+    uint64_t va,
+    uint64_t pa,
+    size_t pages
+)
+{
+    struct mock_detach_log *log = (struct mock_detach_log *)ctx;
+
+    (void)proc;
+    log->last_unmap_va = va;
+    log->last_unmap_pa = pa;
+    log->last_unmap_pages = pages;
+    ++log->unmap_count;
+}
+
+static bool test_static_driver_mmio_and_dma(void)
+{
+    struct micros_device_core_state state;
+    struct micros_privilege_profile blk_prof = {
+        .id = MICROS_PRIVILEGE_PROFILE_BLK,
+        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
+    };
+    struct micros_privilege_profile app_prof = {
+        .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+        .kernel_operations = 0U,
+    };
+    struct micros_process_handle blk_proc = {.slot = 4, .generation = 1};
+    struct micros_process_handle app_proc = {.slot = 12, .generation = 1};
+    micros_endpoint_t blk_ep = UINT32_C(0x1004);
+    micros_endpoint_t app_ep = UINT32_C(0x100c);
+    struct micros_device_slot_snapshot snap;
+    struct micros_device_mmio_map_request req;
+    size_t slot = 0U;
+    uint64_t va = 0U;
+    uint64_t pas[2] = {UINT64_C(0x88000000), UINT64_C(0x100200000)};
+    struct mock_detach_log log = {0};
+    struct micros_device_detach_ops ops = {&log, mock_quiesce, mock_unmap};
+
+    micros_device_core_init(&state);
+    micros_device_core_set_timebase(&state, UINT64_C(10000000));
+    CHECK(micros_device_core_register_slot(&state, UINT64_C(0x10001000), 4096U, 1U, MICROS_DEVICE_BUS_VIRTIO_MMIO));
+    CHECK(micros_device_core_register_slot(&state, UINT64_C(0x10002000), 4096U, 2U, MICROS_DEVICE_BUS_VIRTIO_MMIO));
+    CHECK(!micros_device_core_register_slot(&state, UINT64_C(0x10001000), 4096U, 1U, MICROS_DEVICE_BUS_VIRTIO_MMIO));
+
+    CHECK(micros_device_core_caller_has_access(&state, &blk_prof, blk_ep));
+    CHECK(!micros_device_core_caller_has_access(&state, &app_prof, app_ep));
+
+    /* Unauthorized app cannot map MMIO or pin DMA */
+    req = (struct micros_device_mmio_map_request){
+        .version = MICROS_DEVICE_CONTROL_VERSION,
+        .physical_base = UINT64_C(0x10001000),
+        .length = 4096U,
+        .quiesce_offset = 0x70U,
+        .quiesce_value = 0U,
+    };
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &app_prof, app_proc, app_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    CHECK(micros_device_core_dma_pin_batch(
+        &state, &app_prof, app_proc, app_ep, UINT64_C(0x40010000), 2U, pas
+    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+
+    /* Static driver maps slot 0 -> deterministic first-fit VA == MICROS_DEVICE_MMIO_VA_BASE */
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &blk_prof, blk_proc, blk_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_OK);
+    CHECK(va == MICROS_DEVICE_MMIO_VA_BASE);
+    micros_device_core_commit_mmio_map(&state, slot, blk_proc, blk_ep, va, &req);
+
+    /* Exclusive MMIO ownership prevents double-mapping the same physical slot */
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &blk_prof, blk_proc, blk_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_STATE);
+
+    /* Unregistered PA is rejected with RANGE */
+    req.physical_base = UINT64_C(0x10009000);
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &blk_prof, blk_proc, blk_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_RANGE);
+
+    /* Leaf classifier accepts exact (proc, va, pa, RWU) and rejects X or wrong PA/proc */
+    CHECK(micros_device_core_classify_mmio_leaf(
+        &state, blk_proc, MICROS_DEVICE_MMIO_VA_BASE, UINT64_C(0x10001000),
+        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER
+    ));
+    CHECK(!micros_device_core_classify_mmio_leaf(
+        &state, blk_proc, MICROS_DEVICE_MMIO_VA_BASE, UINT64_C(0x10001000),
+        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE
+            | MICROS_SV39_PERMISSION_EXECUTE | MICROS_SV39_PERMISSION_USER
+    ));
+    CHECK(!micros_device_core_classify_mmio_leaf(
+        &state, app_proc, MICROS_DEVICE_MMIO_VA_BASE, UINT64_C(0x10001000),
+        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER
+    ));
+
+    micros_device_core_query_slots(&state, &snap);
+    CHECK(snap.slot_count == 2U);
+    CHECK((snap.slots[0].flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U);
+    CHECK((snap.slots[1].flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) == 0U);
+
+    /* DMA pin (including >4 GiB PA) + duplicate rejection + pin lookup */
+    CHECK(micros_device_core_dma_pin_batch(
+        &state, &blk_prof, blk_proc, blk_ep, UINT64_C(0x40010000), 2U, pas
+    ) == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_device_core_page_is_dma_pinned(&state, blk_proc, UINT64_C(0x40010000)));
+    CHECK(micros_device_core_page_is_dma_pinned(&state, blk_proc, UINT64_C(0x40011000)));
+    CHECK(!micros_device_core_page_is_dma_pinned(&state, blk_proc, UINT64_C(0x40012000)));
+    CHECK(micros_device_core_dma_pin_batch(
+        &state, &blk_prof, blk_proc, blk_ep, UINT64_C(0x40011000), 1U, pas
+    ) == MICROS_SYSCALL_ABI_STATE);
+
+    /* Detach executes quiesce BEFORE unmap and clears both MMIO and DMA pins */
+    micros_device_core_detach_endpoint(&state, blk_ep, &ops);
+    CHECK(log.quiesce_count == 1U && log.unmap_count == 1U);
+    CHECK(log.quiesce_before_unmap);
+    CHECK(log.last_quiesce_pa == UINT64_C(0x10001000));
+    CHECK(log.last_quiesce_off == 0x70U && log.last_quiesce_val == 0U);
+    CHECK(log.last_unmap_va == MICROS_DEVICE_MMIO_VA_BASE && log.last_unmap_pages == 1U);
+    CHECK(state.active_mmio_count == 0U && state.active_dma_pin_count == 0U);
+    CHECK(!micros_device_core_page_is_dma_pinned(&state, blk_proc, UINT64_C(0x40010000)));
+    return true;
+}
+
+static bool test_dynamic_rs_policy_delegation_and_revocation(void)
+{
+    struct micros_device_core_state state;
+    struct micros_privilege_profile rs_prof = {
+        .id = MICROS_PRIVILEGE_PROFILE_RS,
+        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_POLICY,
+    };
+    struct micros_privilege_profile app_prof = {
+        .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+        .kernel_operations = 0U,
+    };
+    struct micros_process_handle drv_proc = {.slot = 15, .generation = 3};
+    micros_endpoint_t drv_ep = UINT32_C(0x300f);
+    struct micros_device_policy_spec spec = {0};
+    struct micros_device_policy_spec queried = {0};
+    struct micros_device_mmio_map_request req = {0};
+    size_t slot = 0U;
+    uint64_t va = 0U;
+    uint64_t pas[4] = {
+        UINT64_C(0x88100000), UINT64_C(0x88101000),
+        UINT64_C(0x88102000), UINT64_C(0x88103000),
+    };
+    struct mock_detach_log log = {0};
+    struct micros_device_detach_ops ops = {&log, mock_quiesce, mock_unmap};
+
+    micros_device_core_init(&state);
+    CHECK(micros_device_core_register_slot(&state, UINT64_C(0x10003000), 4096U, 3U, MICROS_DEVICE_BUS_VIRTIO_MMIO));
+    CHECK(micros_device_core_register_slot(&state, UINT64_C(0x10004000), 4096U, 4U, MICROS_DEVICE_BUS_VIRTIO_MMIO));
+    CHECK(micros_device_core_caller_has_policy_authority(&rs_prof));
+    CHECK(!micros_device_core_caller_has_policy_authority(&app_prof));
+
+    /* RS grants only slot 0 (0x10003000) with mandatory quiesce 0x70=0 and max 2 DMA pages */
+    spec.version = MICROS_DEVICE_CONTROL_VERSION;
+    spec.window_count = 1U;
+    spec.max_dma_pages = 2U;
+    spec.windows[0] = (struct micros_device_mmio_window){
+        .physical_base = UINT64_C(0x10003000),
+        .length = 4096U,
+        .quiesce_offset = 0x70U,
+        .quiesce_value = 0U,
+        .irq_source = 3U,
+    };
+    CHECK(micros_device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_device_core_caller_has_access(&state, &app_prof, drv_ep));
+
+    /* Dynamic driver queries its own policy */
+    CHECK(micros_device_core_query_policy(&state, &app_prof, drv_ep, &queried) == MICROS_SYSCALL_ABI_OK);
+    CHECK(queried.window_count == 1U && queried.max_dma_pages == 2U);
+    CHECK(queried.windows[0].physical_base == UINT64_C(0x10003000));
+    CHECK(queried.windows[0].irq_source == 3U);
+
+    /* Driver cannot bypass RS's mandatory quiesce rule or map ungranted slot 0x10004000 */
+    req = (struct micros_device_mmio_map_request){
+        .version = MICROS_DEVICE_CONTROL_VERSION,
+        .physical_base = UINT64_C(0x10003000),
+        .length = 4096U,
+        .quiesce_offset = MICROS_DEVICE_QUIESCE_NONE,
+        .quiesce_value = 0U,
+    };
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+
+    req.physical_base = UINT64_C(0x10004000);
+    req.quiesce_offset = 0x70U;
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+
+    /* Matching quiesce + granted window succeeds */
+    req.physical_base = UINT64_C(0x10003000);
+    CHECK(micros_device_core_prepare_mmio_map(
+        &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
+    ) == MICROS_SYSCALL_ABI_OK);
+    micros_device_core_commit_mmio_map(&state, slot, drv_proc, drv_ep, va, &req);
+
+    /* DMA budget of 2 pages is strictly enforced */
+    CHECK(micros_device_core_dma_pin_batch(
+        &state, &app_prof, drv_proc, drv_ep, UINT64_C(0x40020000), 3U, pas
+    ) == MICROS_SYSCALL_ABI_CAPACITY);
+    CHECK(micros_device_core_dma_pin_batch(
+        &state, &app_prof, drv_proc, drv_ep, UINT64_C(0x40020000), 2U, pas
+    ) == MICROS_SYSCALL_ABI_OK);
+
+    /* Narrowing max_dma_pages to 1 while 2 are pinned is rejected cleanly */
+    spec.max_dma_pages = 1U;
+    CHECK(micros_device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_STATE);
+
+    /* Full revocation (window_count=0, max_dma_pages=0) quiesces, unmaps, unpins, removes policy */
+    memset(&spec, 0, sizeof(spec));
+    spec.version = MICROS_DEVICE_CONTROL_VERSION;
+    CHECK(micros_device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(log.quiesce_count == 1U && log.unmap_count == 1U && log.quiesce_before_unmap);
+    CHECK(state.active_mmio_count == 0U && state.active_dma_pin_count == 0U && state.active_policy_count == 0U);
+    CHECK(!micros_device_core_caller_has_access(&state, &app_prof, drv_ep));
+    return true;
+}
+
+int main(void)
+{
+    if (!test_static_driver_mmio_and_dma()
+        || !test_dynamic_rs_policy_delegation_and_revocation()) {
+        return 1;
+    }
+    printf("device_control_test: PASS\n");
+    return 0;
+}

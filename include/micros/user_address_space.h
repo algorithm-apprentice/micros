@@ -103,6 +103,22 @@ enum micros_user_address_space_error
 micros_user_address_space_activate_kernel(void);
 
 enum micros_user_address_space_error
+micros_user_address_space_map_device_mmio(
+    struct micros_process_handle process,
+    uint64_t virtual_base,
+    uint64_t physical_base,
+    size_t page_count
+);
+
+enum micros_user_address_space_error
+micros_user_address_space_unmap_device_mmio(
+    struct micros_process_handle process,
+    uint64_t virtual_base,
+    uint64_t physical_base,
+    size_t page_count
+);
+
+enum micros_user_address_space_error
 micros_user_address_space_validate(
     struct micros_process_handle process
 );

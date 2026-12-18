@@ -510,6 +510,7 @@ set(
     kernel/memory/user_address_space_mutation.c
     kernel/memory/user_address_space_handoff.c
     kernel/memory/user_address_space_tty.c
+    kernel/memory/user_address_space_device.c
     kernel/memory/user_address_space_vm_scratch.c
     kernel/memory/user_address_space_vm_freeze.c
     kernel/memory/user_address_space_vm_teardown.c
@@ -1060,6 +1061,9 @@ set(
     kernel/irq/irq_core.c
     kernel/irq/irq_runtime.c
     kernel/irq/irq_syscall.c
+    kernel/device/device_core.c
+    kernel/device/device_runtime.c
+    kernel/device/device_syscall.c
 )
 
 set(
