@@ -163,7 +163,6 @@ static bool resolve_active_target(
     if (
         mapping->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !micros_vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
-        || !micros_vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
         || process->address_space_root != mapping->root_physical_address
         || micros_user_address_space_active_root() != vm->root_physical_address
         || process->address_space_root == vm->root_physical_address
@@ -256,45 +255,45 @@ static bool target_page_is_reclaim_pinned_locked(
         }
     }
     if (objects != NULL) {
-        for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
-            const struct micros_thread *t = &objects->threads[i];
+        struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+        size_t thread_count = 0U;
 
-            if (
-                t->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-                || t->owner.slot != target_process.slot
-                || t->owner.generation != target_process.generation
-            ) {
-                continue;
-            }
-            if (t->ipc_receive_buffer != 0U) {
-                uint64_t r_base = (uint64_t)t->ipc_receive_buffer;
-                uint64_t r_end = (sizeof(struct micros_ipc_message) > UINT64_MAX - r_base)
-                    ? UINT64_MAX : (r_base + sizeof(struct micros_ipc_message));
+        if (micros_process_collect_live_threads(
+                objects, target_process, threads, MICROS_PROCESS_MAX_THREADS, &thread_count
+            )) {
+            for (size_t i = 0U; i < thread_count; ++i) {
+                const struct micros_thread *t = &objects->threads[threads[i].slot];
 
-                if (r_base < page_end && r_end > va) {
-                    return true;
-                }
-                /* Also pin the active stack window above user_context.sp while blocked in IPC
-                 * so PM's SIGRETURN frame read (and adjacent syscall stack state) cannot fault. */
-                if (t->user_context.sp != 0U) {
-                    uint64_t sp_base = t->user_context.sp;
-                    uint64_t sp_span = (uint64_t)sizeof(struct micros_signal_frame) + UINT64_C(256);
-                    uint64_t sp_end = (sp_span > UINT64_MAX - sp_base)
-                        ? UINT64_MAX : (sp_base + sp_span);
+                if (t->ipc_receive_buffer != 0U) {
+                    uint64_t r_base = (uint64_t)t->ipc_receive_buffer;
+                    uint64_t r_end = (sizeof(struct micros_ipc_message) > UINT64_MAX - r_base)
+                        ? UINT64_MAX : (r_base + sizeof(struct micros_ipc_message));
 
-                    if (sp_base < page_end && sp_end > va) {
+                    if (r_base < page_end && r_end > va) {
                         return true;
                     }
+                    /* Also pin the active stack window above user_context.sp while blocked in IPC
+                     * so PM's SIGRETURN frame read (and adjacent syscall stack state) cannot fault. */
+                    if (t->user_context.sp != 0U) {
+                        uint64_t sp_base = t->user_context.sp;
+                        uint64_t sp_span = (uint64_t)sizeof(struct micros_signal_frame) + UINT64_C(256);
+                        uint64_t sp_end = (sp_span > UINT64_MAX - sp_base)
+                            ? UINT64_MAX : (sp_base + sp_span);
+
+                        if (sp_base < page_end && sp_end > va) {
+                            return true;
+                        }
+                    }
                 }
-            }
-            /* Keep the faulting thread's active stack page pinned while servicing its
-             * own VM fault to prevent single-instruction stack/data ping-pong thrashing. */
-            if (
-                (t->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
-                && t->user_context.sp >= va
-                && t->user_context.sp < page_end
-            ) {
-                return true;
+                /* Keep the faulting thread's active stack page pinned while servicing its
+                 * own VM fault to prevent single-instruction stack/data ping-pong thrashing. */
+                if (
+                    (t->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
+                    && t->user_context.sp >= va
+                    && t->user_context.sp < page_end
+                ) {
+                    return true;
+                }
             }
         }
     }
@@ -355,7 +354,6 @@ static bool resolve_reclaim_target(
     if (
         mapping->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !micros_vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
-        || !micros_vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
         || process->address_space_root != mapping->root_physical_address
         || micros_user_address_space_active_root() != vm->root_physical_address
         || process->address_space_root == vm->root_physical_address
@@ -404,7 +402,6 @@ static bool resolve_exit_target(
         || mapping->exit_token != exit_token
         || mapping->load_token != load_token
         || mapping->mapping_generation != mapping_generation
-        || !micros_vm_handoff_selected_record_is_valid(vm, slot)
     ) {
         return false;
     }
@@ -1295,7 +1292,6 @@ static bool resolve_fork_prepared_child(
         || !micros_vm_handoff_syscall_process_handles_equal(child_map->process, child_proc)
         || child_map->load_token != child_load_token
         || child_map->mapping_generation != child_mapping_generation
-        || !micros_vm_handoff_selected_record_is_valid(vm, child_proc.slot)
     ) {
         return false;
     }
@@ -1339,7 +1335,6 @@ static bool resolve_fork_prepared_child(
         if (
             parent_map->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
             || !micros_vm_handoff_syscall_process_handles_equal(parent_map->process, endpoint->owner)
-            || !micros_vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
             || parent_proc->address_space_root != parent_map->root_physical_address
         ) {
             return false;

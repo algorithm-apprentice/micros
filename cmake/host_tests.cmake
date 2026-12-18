@@ -120,7 +120,6 @@ add_executable(
     lib/runtime/memory.c
     kernel/platform/platform_info.c
     kernel/vm/vm_snapshot_transport.c
-    kernel/vm/vm_snapshot_emit.c
     kernel/memory/frame_allocator.c
     ${MICROS_FRAME_OWNERSHIP_SOURCES}
     kernel/vm/vm_bootstrap.c

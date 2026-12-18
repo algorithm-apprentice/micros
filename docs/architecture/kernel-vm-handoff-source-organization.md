@@ -151,17 +151,18 @@ workspace lifetime; there is no remaining kernel snapshot object to clear.
 
 ## Portable VM-handoff state layout
 
+Under [ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+(Phase S3b), the portable VM-handoff state modules are consolidated by
+responsibility:
+
 | Path | Owned responsibility |
 | --- | --- |
-| `kernel/vm_handoff_core.c` | Common owner/identity predicates, mapping-record shape, record overlap/token uniqueness, page-plan digest, complete state validation, and private transition primitives |
-| `kernel/vm_handoff_abi.c` | Command recognition and all operation-12 register decoders |
-| `kernel/vm_handoff_boot.c` | Static state preparation, summary matching, TTY mapping identity, irreversible boot commit, and VM self-fault classification |
-| `kernel/vm_handoff_load.c` | Load-begin preflight and load-begin commit |
-| `kernel/vm_handoff_scratch.c` | Scratch-map preflight/bind/finish and scratch-commit preflight/commit |
-| `kernel/vm_handoff_freeze.c` | Freeze request validation, mapping-generation selection, action/result construction, and frozen-state commit |
-| `kernel/vm_handoff_commit.c` | Prepared/unprepared/activated transitions and final load-commit preflight/commit |
-| `kernel/vm_handoff_release.c` | Pre/post-freeze abort, exit-detached transition, exit-release preflight, and record release |
-| `kernel/vm_handoff_internal.h` | Sole private portable-state contract |
+| `kernel/vm/vm_handoff_core.c` | Common owner/identity predicates, mapping-record shape, record overlap/token uniqueness, page-plan digest, complete/selected state validation, and 64-bit word zero-checks |
+| `kernel/vm/vm_handoff_abi.c` | Command recognition and all operation-12 register decoders |
+| `kernel/vm/vm_handoff_load.c` | Static boot handoff prepare/summary/TTY matching/commit, self-fault classification, load-begin, scratch-map/commit, and prepared/unprepared/activated/final load-commit transitions |
+| `kernel/vm/vm_handoff_freeze.c` | Freeze preflight/commit, exec address-space swap preflight/commit, and fork static-image clone preflight/commit |
+| `kernel/vm/vm_handoff_release.c` | Pre/post-freeze abort, exit-detached transition, exit-release preflight/commit, and VM fault queue handling |
+| `kernel/vm/vm_handoff_internal.h` | Sole private portable-state contract |
 
 `vm_handoff_core.c` is read-only relative to accepted authoritative state
 except for private pure candidate helpers. It does not own a command commit.
@@ -172,50 +173,42 @@ module calls another transition module.
 
 | Owner | Public symbols |
 | --- | --- |
-| `vm_handoff_core.c` | `micros_vm_handoff_state_validate`, `micros_vm_load_page_plan_digest` |
-| `vm_handoff_abi.c` | `micros_vm_handoff_decode`, `micros_vm_handoff_decode_command`, `micros_vm_handoff_decode_tty_mapping`, `micros_vm_load_begin_decode`, `micros_vm_scratch_map_decode`, `micros_vm_scratch_commit_decode`, `micros_vm_load_freeze_decode`, `micros_vm_load_abort_decode`, `micros_vm_load_commit_decode`, `micros_vm_exit_release_decode` |
-| `vm_handoff_boot.c` | `micros_vm_tty_mapping_matches`, `micros_vm_handoff_state_prepare`, `micros_vm_handoff_summary_matches`, `micros_vm_handoff_commit_prevalidated`, `micros_vm_self_fault_classify` |
-| `vm_handoff_load.c` | `micros_vm_load_begin_preflight`, `micros_vm_load_begin_commit_prevalidated` |
-| `vm_handoff_scratch.c` | `micros_vm_scratch_map_preflight`, `micros_vm_scratch_map_commit_prevalidated`, `micros_vm_scratch_map_bind_prevalidated`, `micros_vm_scratch_map_finish_prevalidated`, `micros_vm_scratch_commit_preflight`, `micros_vm_scratch_commit_commit_prevalidated` |
-| `vm_handoff_freeze.c` | `micros_vm_load_freeze_preflight`, `micros_vm_load_freeze_commit_prevalidated` |
-| `vm_handoff_commit.c` | `micros_vm_load_mark_prepared`, `micros_vm_load_mark_unprepared`, `micros_vm_load_mark_activated`, `micros_vm_load_commit_preflight`, `micros_vm_load_commit_commit_prevalidated` |
+| `vm_handoff_core.c` | `micros_vm_handoff_state_validate`, `micros_vm_load_page_plan_digest`, `micros_vm_handoff_inspect_scratch_binding` |
+| `vm_handoff_abi.c` | `micros_vm_handoff_decode`, `micros_vm_handoff_decode_command`, `micros_vm_handoff_decode_tty_mapping`, `micros_vm_load_begin_decode`, `micros_vm_scratch_map_decode`, `micros_vm_scratch_commit_decode`, `micros_vm_load_freeze_decode`, `micros_vm_load_abort_decode`, `micros_vm_load_commit_decode`, `micros_vm_exit_release_decode`, `micros_vm_exec_swap_decode`, `micros_vm_fork_clone_decode` |
+| `vm_handoff_load.c` | `micros_vm_tty_mapping_matches`, `micros_vm_handoff_state_prepare`, `micros_vm_handoff_summary_matches`, `micros_vm_handoff_commit_prevalidated`, `micros_vm_self_fault_classify`, `micros_vm_load_begin_preflight`, `micros_vm_load_begin_commit_prevalidated`, `micros_vm_scratch_map_preflight`, `micros_vm_scratch_map_commit_prevalidated`, `micros_vm_scratch_map_bind_prevalidated`, `micros_vm_scratch_map_finish_prevalidated`, `micros_vm_scratch_commit_preflight`, `micros_vm_scratch_commit_commit_prevalidated`, `micros_vm_load_mark_prepared`, `micros_vm_load_mark_unprepared`, `micros_vm_load_mark_activated`, `micros_vm_load_commit_preflight`, `micros_vm_load_commit_commit_prevalidated` |
+| `vm_handoff_freeze.c` | `micros_vm_load_freeze_preflight`, `micros_vm_load_freeze_commit_prevalidated`, `micros_vm_exec_swap_preflight`, `micros_vm_exec_swap_commit_prevalidated`, `micros_vm_fork_clone_preflight`, `micros_vm_fork_clone_commit_prevalidated` |
 | `vm_handoff_release.c` | `micros_vm_load_abort_preflight`, `micros_vm_load_abort_commit_prevalidated`, `micros_vm_load_mark_exit_detached`, `micros_vm_exit_release_preflight`, `micros_vm_exit_release_commit_prevalidated` |
 
 ## Static snapshot layout
 
 | Path | Owned responsibility |
 | --- | --- |
-| `kernel/vm/vm_snapshot.c` | Preparation, checked writing and compact result publication; no permanent backing |
-| `kernel/vm/vm_snapshot_validation.c` | Identity/authority/count preflight, destination admission and complete current comparison |
-| `kernel/vm/vm_snapshot_emit.c` | Automatic page-buffer lifetime, prevalidated traversal and write/backpatch/readback sequence |
-| `kernel/vm/vm_snapshot_transport.c` | Canonical page framing and shared digest/frame derivation |
-| `kernel/vm/vm_snapshot_internal.h`, `kernel/vm/vm_snapshot_transport.h` | Declarations-only phase and transport contracts |
+| `kernel/vm/vm_snapshot.c` | Preparation, identity/authority/count preflight, destination admission, checked writing, compact result publication, and complete current comparison; no permanent backing |
+| `kernel/vm/vm_snapshot_transport.c` | Canonical page framing, automatic page-buffer stream lifetime, prevalidated traversal, write/backpatch/readback sequence, and shared digest/frame derivation |
+| `kernel/vm/vm_snapshot_transport.h` | Declarations-only transport contract |
 | `kernel/vm/vm_bootstrap_internal.h` | Shared pure derivation used by transport and the retained contiguous constructor |
 
-`micros_vm_snapshot_prepare` remains in `vm_snapshot.c`.
-`micros_vm_snapshot_validate_current` remains in
-`vm_snapshot_validation.c`.
+Both `micros_vm_snapshot_prepare` and `micros_vm_snapshot_validate_current` live
+in `vm_snapshot.c`.
 
 ## Privileged syscall-adapter layout
 
 | Path | Owned responsibility |
 | --- | --- |
-| `kernel/vm_handoff_syscall.c` | Public captured-`ecall` facade, command decode, common runtime acquisition, phase selection, and dispatch |
-| `kernel/vm_handoff_syscall_runtime.c` | Result shaping, panic/failure diagnostics, VM authorization, bootstrap/post-handoff phase gates, PM reservation checks, and shared error translation |
-| `kernel/vm_handoff_syscall_memory.c` | Fixed user-object translation plan plus prevalidated read/write |
-| `kernel/vm_handoff_syscall_boot.c` | `VM_READY` and exact TTY UART mapping adapters |
-| `kernel/vm_handoff_syscall_load.c` | `LOAD_BEGIN` and `LOAD_COMMIT` adapters |
-| `kernel/vm_handoff_syscall_scratch.c` | `SCRATCH_MAP` and `SCRATCH_COMMIT` adapters |
-| `kernel/vm_handoff_syscall_freeze.c` | `LOAD_FREEZE` fixed-object, PM, ownership, address-space, and state orchestration |
-| `kernel/vm_handoff_syscall_release.c` | `LOAD_ABORT` and `EXIT_RELEASE` orchestration |
-| `kernel/vm_handoff_syscall_internal.h` | Sole private syscall-adapter contract |
+| `kernel/vm/vm_handoff_syscall.c` | Public captured-`ecall` facade, command decode, common runtime acquisition, phase selection, and dispatch |
+| `kernel/vm/vm_handoff_syscall_runtime.c` | Result shaping, panic/failure diagnostics, VM authorization, bootstrap/post-handoff phase gates, PM reservation checks, shared error translation, fixed user-object translation/copy helpers, and the shared mutually exclusive `union vm_handoff_syscall_command_plans` scratch buffer |
+| `kernel/vm/vm_handoff_syscall_boot.c` | `VM_READY` and exact TTY UART mapping adapters |
+| `kernel/vm/vm_handoff_syscall_load.c` | `LOAD_BEGIN`, `LOAD_COMMIT`, `SCRATCH_MAP`, and `SCRATCH_COMMIT` adapters |
+| `kernel/vm/vm_handoff_syscall_freeze.c` | `LOAD_FREEZE`, `EXEC_SWAP`, and `FORK_CLONE_STATIC` fixed-object, PM, ownership, address-space, and state orchestration |
+| `kernel/vm/vm_handoff_syscall_release.c` | `LOAD_ABORT` and `EXIT_RELEASE` orchestration |
+| `kernel/vm/vm_handoff_syscall_internal.h` | Sole private syscall-adapter contract |
 
 The public
 `micros_vm_handoff_handle_captured_user_ecall` symbol remains in
 `vm_handoff_syscall.c`.
 
 The operation adapters do not call one another. They depend downward on
-runtime/memory helpers and the public portable transition modules. The facade
+runtime helpers and the public portable transition modules. The facade
 does not duplicate operation logic.
 
 ## Production dependency graph
@@ -224,24 +217,16 @@ The only permitted internal edges are:
 
 ```text
 vm_handoff_abi -> vm_handoff_core
-vm_handoff_boot -> vm_handoff_core
 vm_handoff_load -> vm_handoff_core
-vm_handoff_scratch -> vm_handoff_core
 vm_handoff_freeze -> vm_handoff_core
-vm_handoff_commit -> vm_handoff_core
 vm_handoff_release -> vm_handoff_core
 
-vm_snapshot -> vm_snapshot_validation, vm_snapshot_emit
-vm_snapshot_validation -> vm_snapshot_emit, vm_bootstrap
-vm_snapshot_emit -> vm_snapshot_transport, memory snapshot traversal
-vm_snapshot_transport -> vm_bootstrap, lib/vm canonical helpers
+vm_snapshot -> vm_snapshot_transport, vm_bootstrap
+vm_snapshot_transport -> vm_bootstrap, memory snapshot traversal, lib/vm canonical helpers
 
 vm_handoff_syscall_boot -> vm_handoff_syscall_runtime
 vm_handoff_syscall_load -> vm_handoff_syscall_runtime
-vm_handoff_syscall_load -> vm_handoff_syscall_memory
-vm_handoff_syscall_scratch -> vm_handoff_syscall_runtime
 vm_handoff_syscall_freeze -> vm_handoff_syscall_runtime
-vm_handoff_syscall_freeze -> vm_handoff_syscall_memory
 vm_handoff_syscall_release -> vm_handoff_syscall_runtime
 vm_handoff_syscall -> vm_handoff_syscall_runtime
 vm_handoff_syscall -> every operation adapter

@@ -24,10 +24,28 @@ static bool record_frames_are_unique(
 bool micros_vm_handoff_bytes_are_zero(const void *storage, size_t size)
 {
     const unsigned char *bytes = storage;
-    size_t index;
+    size_t i = 0U;
 
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if (((uintptr_t)bytes & 7U) == 0U) {
+        while (size - i >= 8U) {
+            uint64_t word;
+
+            __builtin_memcpy_inline(
+                &word,
+                (const uint64_t *)__builtin_assume_aligned(bytes + i, 8U),
+                8U
+            );
+            if (word != 0U) {
+                return false;
+            }
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        if (bytes[i] != 0U) {
             return false;
         }
     }
@@ -1122,7 +1140,7 @@ enum micros_vm_handoff_error micros_vm_handoff_inspect_scratch_binding(
     const struct micros_vm_handoff_state *state,
     struct micros_user_address_space_vm_scratch_authority *binding)
 {
-    struct micros_user_address_space_vm_scratch_authority candidate = {0};
+    struct micros_user_address_space_vm_scratch_authority candidate;
 
     if (state == NULL || binding == NULL
         || !micros_vm_handoff_pointer_is_aligned(state, _Alignof(struct micros_vm_handoff_state))
@@ -1130,8 +1148,9 @@ enum micros_vm_handoff_error micros_vm_handoff_inspect_scratch_binding(
             binding, _Alignof(struct micros_user_address_space_vm_scratch_authority))) {
         return MICROS_VM_HANDOFF_ERROR_ARGUMENT;
     }
+    micros_vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     if (state->phase == MICROS_VM_HANDOFF_PHASE_UNINITIALIZED) {
-        *binding = candidate;
+        micros_vm_handoff_copy_bytes(binding, &candidate, sizeof(*binding));
         return MICROS_VM_HANDOFF_OK;
     }
     if (!micros_vm_handoff_identity_is_valid(state) || !scratch_binding_load_is_valid(state)) {
@@ -1147,7 +1166,7 @@ enum micros_vm_handoff_error micros_vm_handoff_inspect_scratch_binding(
         candidate.load_token = state->load.load_token;
         candidate.physical_address = state->load.scratch.physical_address;
     }
-    *binding = candidate;
+    micros_vm_handoff_copy_bytes(binding, &candidate, sizeof(*binding));
     return MICROS_VM_HANDOFF_OK;
 }
 
