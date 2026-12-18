@@ -14,6 +14,7 @@
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/tty/tty_handoff_runtime.h"
+#include "lib/runtime/memory.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_copy.h"
 #include "micros/grant_runtime.h"
@@ -90,15 +91,14 @@ static void copy_from_spans(
     size_t span_count
 )
 {
-    size_t offset = 0;
+    size_t offset = 0U;
 
-    for (size_t i = 0; i < span_count; ++i) {
-        const uint8_t *src =
-            (const uint8_t *)micros_phys_to_virt_const((uint64_t)spans[i].physical_address);
-
-        for (size_t j = 0; j < spans[i].length; ++j) {
-            dst[offset + j] = src[j];
-        }
+    for (size_t i = 0U; i < span_count; ++i) {
+        (void)micros_runtime_memcpy(
+            dst + offset,
+            micros_phys_to_virt_const((uint64_t)spans[i].physical_address),
+            spans[i].length
+        );
         offset += spans[i].length;
     }
 }
@@ -109,14 +109,14 @@ static void copy_to_spans(
     const uint8_t *src
 )
 {
-    size_t offset = 0;
+    size_t offset = 0U;
 
-    for (size_t i = 0; i < span_count; ++i) {
-        uint8_t *dst = (uint8_t *)micros_phys_to_virt((uint64_t)spans[i].physical_address);
-
-        for (size_t j = 0; j < spans[i].length; ++j) {
-            dst[j] = src[offset + j];
-        }
+    for (size_t i = 0U; i < span_count; ++i) {
+        (void)micros_runtime_memcpy(
+            micros_phys_to_virt((uint64_t)spans[i].physical_address),
+            src + offset,
+            spans[i].length
+        );
         offset += spans[i].length;
     }
 }

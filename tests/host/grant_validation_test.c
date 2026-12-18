@@ -53,19 +53,27 @@ static bool grant_test_precedence_record_output(
 {
     memset(&work->record_sentinel, 0xa5, sizeof(work->record_sentinel));
     work->record = work->record_sentinel;
-    fixture->grant_registry.active_count = MICROS_GRANT_CAPACITY + 1;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_INVARIANT,
+        MICROS_GRANT_ERROR_UNAUTHORIZED,
         micros_grant_inspect(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
-            fixture->processes[0],
+            fixture->processes[1],
             work->grant,
             &work->record
         )
     );
     EXPECT_TRUE(memcmp(&work->record, &work->record_sentinel, sizeof(work->record)) == 0);
+    fixture->grant_registry.active_count = MICROS_GRANT_CAPACITY + 1;
+    EXPECT_GRANT_ERROR(
+        MICROS_GRANT_ERROR_INVARIANT,
+        micros_grant_registry_validate(
+            &fixture->grant_registry,
+            &fixture->endpoint_registry,
+            &fixture->objects
+        )
+    );
     fixture->grant_registry = work->valid;
     return true;
 }

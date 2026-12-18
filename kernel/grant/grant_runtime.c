@@ -11,83 +11,27 @@
 #include "micros/kernel_object_runtime.h"
 
 static struct micros_grant_registry authoritative_registry;
-static struct micros_grant_registry initialization_scratch;
+static struct micros_grant_ext_registry authoritative_ext_registry;
 static bool runtime_ready;
-
-static void copy_bytes(void *destination, const void *source, size_t size)
-{
-    unsigned char *destination_bytes = destination;
-    const unsigned char *source_bytes = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        destination_bytes[index] = source_bytes[index];
-    }
-}
-
-static void clear_bytes(void *storage, size_t size)
-{
-    unsigned char *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
-}
+static bool ext_runtime_ready;
 
 enum micros_grant_error micros_grant_runtime_initialize(void)
 {
-    const struct micros_endpoint_registry *endpoint_registry;
-    const struct micros_kernel_objects *objects;
     enum micros_grant_error error;
-    uintptr_t saved_status;
+    uintptr_t saved_status = riscv_irq_save();
 
-    saved_status = riscv_irq_save();
     if (runtime_ready) {
         error = MICROS_GRANT_ERROR_ALREADY_INITIALIZED;
         goto done;
     }
-    endpoint_registry = micros_ipc_runtime_registry();
-    objects = micros_kernel_object_runtime_registry();
-    if (endpoint_registry == NULL || objects == NULL) {
+    if (micros_ipc_runtime_registry() == NULL || micros_kernel_object_runtime_registry() == NULL) {
         error = MICROS_GRANT_ERROR_NOT_INITIALIZED;
         goto done;
     }
-    if (
-        micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_object_runtime_validate()
-            != MICROS_KERNEL_OBJECT_OK
-    ) {
-        error = MICROS_GRANT_ERROR_INVARIANT;
-        goto done;
-    }
-    error = micros_grant_registry_initialize(
-        &initialization_scratch
-    );
+    error = micros_grant_registry_initialize(&authoritative_registry);
     if (error != MICROS_GRANT_OK) {
         goto done;
     }
-    error = micros_grant_registry_validate(
-        &initialization_scratch,
-        endpoint_registry,
-        objects
-    );
-    if (error != MICROS_GRANT_OK) {
-        clear_bytes(
-            &initialization_scratch,
-            sizeof(initialization_scratch)
-        );
-        goto done;
-    }
-    copy_bytes(
-        &authoritative_registry,
-        &initialization_scratch,
-        sizeof(authoritative_registry)
-    );
-    clear_bytes(
-        &initialization_scratch,
-        sizeof(initialization_scratch)
-    );
     micros_grant_ext_runtime_initialize();
     runtime_ready = true;
 
@@ -101,8 +45,7 @@ const struct micros_grant_registry *micros_grant_runtime_registry(void)
     return runtime_ready ? &authoritative_registry : NULL;
 }
 
-struct micros_grant_registry *
-micros_grant_runtime_authoritative_registry(void)
+struct micros_grant_registry *micros_grant_runtime_authoritative_registry(void)
 {
     return runtime_ready ? &authoritative_registry : NULL;
 }
@@ -116,9 +59,8 @@ enum micros_grant_error micros_grant_runtime_validate(void)
     const struct micros_endpoint_registry *endpoint_registry;
     const struct micros_kernel_objects *objects;
     enum micros_grant_error error;
-    uintptr_t saved_status;
+    uintptr_t saved_status = riscv_irq_save();
 
-    saved_status = riscv_irq_save();
     if (!runtime_ready) {
         error = MICROS_GRANT_ERROR_NOT_INITIALIZED;
         goto done;
@@ -129,11 +71,7 @@ enum micros_grant_error micros_grant_runtime_validate(void)
         error = MICROS_GRANT_ERROR_INVARIANT;
         goto done;
     }
-    error = micros_grant_registry_validate(
-        &authoritative_registry,
-        endpoint_registry,
-        objects
-    );
+    error = micros_grant_registry_validate(&authoritative_registry, endpoint_registry, objects);
     if (error == MICROS_GRANT_OK && !micros_grant_ext_runtime_validate()) {
         error = MICROS_GRANT_ERROR_INVARIANT;
     }
@@ -141,4 +79,40 @@ enum micros_grant_error micros_grant_runtime_validate(void)
 done:
     riscv_irq_restore(saved_status);
     return error;
+}
+
+void micros_grant_ext_runtime_initialize(void)
+{
+    micros_grant_ext_registry_initialize(&authoritative_ext_registry);
+    ext_runtime_ready = true;
+}
+
+const struct micros_grant_ext_registry *micros_grant_ext_runtime_registry(void)
+{
+    return ext_runtime_ready ? &authoritative_ext_registry : NULL;
+}
+
+struct micros_grant_ext_registry *micros_grant_ext_runtime_authoritative_registry(void)
+{
+    return ext_runtime_ready ? &authoritative_ext_registry : NULL;
+}
+
+bool micros_grant_ext_runtime_validate(void)
+{
+    if (!ext_runtime_ready) {
+        return false;
+    }
+    return micros_grant_ext_registry_validate(
+        &authoritative_ext_registry,
+        micros_ipc_runtime_registry(),
+        micros_kernel_object_runtime_registry()
+    );
+}
+
+bool micros_grant_ext_runtime_close_endpoint(micros_endpoint_t endpoint)
+{
+    if (!ext_runtime_ready) {
+        return true;
+    }
+    return micros_grant_ext_close_endpoint(&authoritative_ext_registry, endpoint);
 }

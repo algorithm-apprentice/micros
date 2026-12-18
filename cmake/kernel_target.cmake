@@ -23,14 +23,11 @@ add_executable(
     kernel/memory/frame_allocator.c
     ${MICROS_FRAME_OWNERSHIP_SOURCES}
     kernel/grant/grant.c
-    kernel/grant/grant_abi.c
     kernel/grant/grant_ext.c
-    kernel/grant/grant_ext_runtime.c
     kernel/grant/grant_ext_syscall.c
     ${MICROS_GRANT_COPY_TARGET_SOURCES}
     kernel/grant/grant_copy_core.c
     lib/runtime/memory.c
-    kernel/grant/grant_syscall_core.c
     kernel/grant/grant_syscall.c
     kernel/grant/grant_runtime.c
     kernel/ipc/ipc_abi.c

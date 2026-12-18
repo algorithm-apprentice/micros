@@ -181,26 +181,9 @@ micros_grant_handle_captured_user_ecall(
     struct grant_syscall_execution work;
     work.created = MICROS_GRANT_NONE;
 
-    if (
-        hart == NULL
-        || frame == NULL
-        || context == NULL
-        || arguments == NULL
-        || context->objects == NULL
-    ) {
-        panic_grant_syscall(hart, frame, "grant-syscall-argument");
-    }
-    work.grant_registry =
-        micros_grant_runtime_authoritative_registry();
-    work.endpoint_registry =
-        micros_ipc_runtime_authoritative_registry();
-    if (
-        work.grant_registry == NULL
-        || work.endpoint_registry == NULL
-        || micros_grant_preflight_context(
-            work.grant_registry, work.endpoint_registry, context->objects
-        ) != MICROS_GRANT_OK
-    ) {
+    work.grant_registry = micros_grant_runtime_authoritative_registry();
+    work.endpoint_registry = micros_ipc_runtime_authoritative_registry();
+    if (work.grant_registry == NULL || work.endpoint_registry == NULL) {
         panic_grant_syscall(hart, frame, "grant-runtime-invariant");
     }
     work.decode_result = micros_grant_syscall_decode(
