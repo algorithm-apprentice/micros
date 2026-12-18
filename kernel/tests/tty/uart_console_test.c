@@ -6,6 +6,7 @@
 #include "arch/riscv64/platform.h"
 #include "kernel/platform/plic.h"
 #include "kernel/tty/tty_handoff_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/panic.h"
 #include "micros/tty.h"
 
@@ -42,8 +43,9 @@ static const struct micros_bootstrap_manifest_entry tty_test_entry = {
 
 static volatile uint8_t *uart_registers(void)
 {
-    return (volatile uint8_t *)(uintptr_t)
-        MICROS_TTY_UART_PHYSICAL_BASE;
+    return (volatile uint8_t *)micros_mmio_phys_to_virt(
+        micros_platform_uart_physical_base()
+    );
 }
 
 struct uart_console_test_work {

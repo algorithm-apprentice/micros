@@ -10,6 +10,7 @@
 #include "micros/frame_ownership_runtime.h"
 #include "micros/ipc_abi.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/scheduler.h"
 #include "micros/sv39.h"
@@ -175,12 +176,12 @@ static bool prepare_process(
     (void)kernel_stack_bottom;
     (void)kernel_stack_top;
     copy_bytes(
-        (void *)(uintptr_t)code_physical[index],
+        micros_phys_to_virt(code_physical[index]),
         payload,
         payload_size
     );
     clear_bytes(
-        (void *)(uintptr_t)data_physical[index],
+        micros_phys_to_virt(data_physical[index]),
         MICROS_SV39_PAGE_SIZE
     );
     clear_bytes(&context, sizeof(context));
@@ -193,8 +194,9 @@ static bool prepare_process(
             TEST_DATA_VIRTUAL_ADDRESS + TEST_RECEIVE_OFFSET;
         context.a7 = MICROS_IPC_ABI_RECEIVE;
     } else {
-        message = (struct micros_ipc_message *)(uintptr_t)
-            data_physical[index];
+        message = (struct micros_ipc_message *)micros_phys_to_virt(
+            data_physical[index]
+        );
         message->type = UINT32_C(0x7201);
         for (
             payload_index = 0;

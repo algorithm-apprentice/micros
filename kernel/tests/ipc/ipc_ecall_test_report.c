@@ -11,7 +11,7 @@ bool micros_ipc_ecall_core_test_finish_trap(
     const struct micros_thread *thread;
     const struct micros_endpoint_record *server;
     const uint64_t control =
-        *(const volatile uint64_t *)(uintptr_t)(
+        *(const volatile uint64_t *)micros_phys_to_virt_const(
             fixture->data_physical + IPC_ECALL_TEST_CONTROL_OFFSET
         );
     const uint64_t control_mask =

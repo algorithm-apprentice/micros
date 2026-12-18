@@ -7,6 +7,7 @@
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/ipc_runtime.h"
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -138,8 +139,9 @@ static bool report_removed_mapping_is_valid(
         ) == MICROS_FRAME_OWNERSHIP_OK
         && owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE
         && owner.slot == 0 && owner.generation == 0 && owner.reserved == 0
-        && *(const volatile uint64_t *)(uintptr_t)context->scratch_physical_address
-            == MICROS_VM_SCRATCH_PREEMPTION_SENTINEL
+        && *(const volatile uint64_t *)micros_phys_to_virt_const(
+            context->scratch_physical_address
+        ) == MICROS_VM_SCRATCH_PREEMPTION_SENTINEL
         && micros_vm_handoff_runtime_validate(
             authority->bootstrap, authority->registry, authority->objects
         ) == MICROS_VM_HANDOFF_OK

@@ -82,7 +82,7 @@ bool scheduler_test_prepare_process_image(
 )
 {
     scheduler_test_copy_bytes(
-        (void *)(uintptr_t)fixture->code_physical[index],
+        micros_phys_to_virt(fixture->code_physical[index]),
         micros_scheduler_payload_start,
         payload_size
     );

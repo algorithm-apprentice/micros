@@ -153,8 +153,8 @@ Sv39 root table mapping the kernel image at `0xffffffff80000000` (from whatever
 2 MiB-aligned physical base OpenSBI/U-Boot loaded it at) and jumps to the
 higher half before invoking C bootstrap ([ADR-0264](../adr/0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md)).
 The kernel validates the complete FDT memory/reservation map, excludes
-firmware and all memory through the physical kernel end, and reclaims the
-consumed FDT blob. A bitmap allocator and typed ledger own every managed frame.
+firmware, the zero page (`[0, 4096)`), and the physical kernel image
+(`[kernel_phys_start, kernel_phys_end)`), and reclaims the consumed FDT blob. A bitmap allocator and typed ledger own every managed frame.
 [Bootstrap allocation](bootstrap-allocation.md) uses retained search progress;
 [kernel mapping](kernel-mapping-topology.md) selects the largest legal Sv39
 leaf while preserving exact supervisor RX, R and RW/NX domains at
@@ -404,9 +404,12 @@ upper 2,048 bytes, preserving at least 2,048 bytes below initial `sp` for the
 downward-growing runtime stack. A normal `micros_application_main` return
 becomes a PM `EXIT` call. Applications receive no bootstrap
 service-configuration mapping and retain authority only to PM, VFS, and VM.
-Under [ADR-0155](../adr/0155-dynamic-vm-regions-and-user-page-faults.md),
-applications request anonymous `mmap`/`munmap`/`mprotect` regions from VM in
-`0x40200000..0x7fdfffff`; U-mode Sv39 page faults are forwarded asynchronously
+Under [ADR-0155](../adr/0155-dynamic-vm-regions-and-user-page-faults.md) and
+[ADR-0264](../adr/0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md),
+applications request anonymous and file-backed `mmap`/`munmap`/`mprotect`
+regions from VM across `[0x00200000, 0x3fffe00000)` (`256 GiB` low canonical
+half, excluding the static image `[0x40000000, 0x40200000)` and static stack
+`[0x7fe00000, 0x80000000)` holes); U-mode Sv39 page faults are forwarded asynchronously
 to VM, which either maps/restores pages and resumes execution or kills the
 offending process through PM (`MICROS_PM_EXIT_FAULT`) without panicking the
 kernel. Static service faults remain fatal. Under

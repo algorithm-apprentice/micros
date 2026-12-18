@@ -201,8 +201,9 @@ bool grant_syscall_test_prepare_process(
             return false;
         }
         grant_syscall_test_fill_bytes(
-            (void *)(uintptr_t)
-                fixture->user_physical[actor][page_index],
+            micros_phys_to_virt(
+                fixture->user_physical[actor][page_index]
+            ),
             (unsigned char)(UINT8_C(0xc0) + actor),
             MICROS_SV39_PAGE_SIZE
         );
@@ -218,7 +219,7 @@ bool grant_syscall_test_prepare_process(
     }
     fixture->thread_live[actor] = true;
     grant_syscall_test_copy_bytes(
-        (void *)(uintptr_t)fixture->user_physical[actor][0],
+        micros_phys_to_virt(fixture->user_physical[actor][0]),
         payload,
         payload_size
     );

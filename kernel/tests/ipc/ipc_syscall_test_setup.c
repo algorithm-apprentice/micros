@@ -61,16 +61,16 @@ bool ipc_syscall_test_prepare_process(
     (void)kernel_stack_bottom;
     (void)kernel_stack_top;
     ipc_syscall_test_copy_bytes(
-        (void *)(uintptr_t)fixture->code_physical[index],
+        micros_phys_to_virt(fixture->code_physical[index]),
         payload,
         payload_size
     );
     ipc_syscall_test_clear_bytes(
-        (void *)(uintptr_t)fixture->data_physical[index][0],
+        micros_phys_to_virt(fixture->data_physical[index][0]),
         MICROS_SV39_PAGE_SIZE
     );
     ipc_syscall_test_clear_bytes(
-        (void *)(uintptr_t)fixture->data_physical[index][1],
+        micros_phys_to_virt(fixture->data_physical[index][1]),
         MICROS_SV39_PAGE_SIZE
     );
     ipc_syscall_test_fill_context_pattern(

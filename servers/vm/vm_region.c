@@ -2166,6 +2166,15 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
     if (free_count + store->used_pages != MICROS_VM_RESIDENT_PAGE_CAPACITY) {
         return false;
     }
+    for (size_t i = 0; i < MICROS_VM_RESIDENT_PAGE_CAPACITY; ++i) {
+        bool in_use = (store->pages[i].in_use & MICROS_VM_PAGE_FLAG_IN_USE) != 0U;
+        bool bit_set =
+            ((store->page_in_use_bitmap[i >> 6] >> (i & 63U)) & UINT64_C(1)) != 0U;
+
+        if (bit_set != in_use) {
+            return false;
+        }
+    }
 
     free_count = 0;
     for (cur = store->free_table_head; cur != MICROS_VM_NODE_NONE; cur = store->tables[cur].left) {

@@ -9,7 +9,9 @@
 
 static volatile uint8_t *test_uart_interrupt_enable(void)
 {
-    return (volatile uint8_t *)TEST_UART_INTERRUPT_ENABLE;
+    return (volatile uint8_t *)micros_mmio_phys_to_virt(
+        (uint64_t)TEST_UART_INTERRUPT_ENABLE
+    );
 }
 
 bool scheduler_test_arm_external_interrupt(

@@ -111,10 +111,10 @@ static bool arm_copy_from_commands(
             UINT8_C(0x31)
         );
         handoff_test_fill_bytes(fixture,
-            (void *)(uintptr_t)handoff_test_physical_for(fixture,
+            micros_phys_to_virt(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTEE,
                 TEST_DATA_ADDRESS + UINT64_C(0x0ff)
-            ),
+            )),
             UINT8_C(0xcc),
             34
         );
@@ -141,12 +141,12 @@ static bool arm_copy_from_commands(
             UINT8_C(0x41)
         );
         handoff_test_fill_bytes(fixture,
-            (void *)(uintptr_t)fixture->user_physical[HANDOFF_GRANTEE][2],
+            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][2]),
             UINT8_C(0xcc),
             MICROS_SV39_PAGE_SIZE
         );
         handoff_test_fill_bytes(fixture,
-            (void *)(uintptr_t)fixture->user_physical[HANDOFF_GRANTEE][3],
+            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][3]),
             UINT8_C(0xcc),
             MICROS_SV39_PAGE_SIZE
         );
@@ -186,10 +186,10 @@ static bool arm_copy_to_commands(
             UINT8_C(0x51)
         );
         handoff_test_fill_bytes(fixture,
-            (void *)(uintptr_t)handoff_test_physical_for(fixture,
+            micros_phys_to_virt(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTOR,
                 TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
-            ),
+            )),
             UINT8_C(0xdd),
             34
         );
@@ -216,12 +216,12 @@ static bool arm_copy_to_commands(
             UINT8_C(0x61)
         );
         handoff_test_fill_bytes(fixture,
-            (void *)(uintptr_t)fixture->user_physical[HANDOFF_GRANTOR][2],
+            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][2]),
             UINT8_C(0xee),
             MICROS_SV39_PAGE_SIZE
         );
         handoff_test_fill_bytes(fixture,
-            (void *)(uintptr_t)fixture->user_physical[HANDOFF_GRANTOR][3],
+            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][3]),
             UINT8_C(0xee),
             MICROS_SV39_PAGE_SIZE
         );
@@ -655,14 +655,14 @@ static bool handoff_test_validate_syscall_effect(
                 32,
                 UINT8_C(0x31)
             )
-            && *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTEE,
                 TEST_DATA_ADDRESS + UINT64_C(0x0ff)
-            ) == UINT8_C(0xcc)
-            && *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+            )) == UINT8_C(0xcc)
+            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTEE,
                 TEST_DATA_ADDRESS + UINT64_C(0x120)
-            ) == UINT8_C(0xcc)
+            )) == UINT8_C(0xcc)
         );
     case HANDOFF_SYSCALL_COPY_FROM_CROSS:
         return handoff_test_pattern_matches(fixture,
@@ -679,14 +679,14 @@ static bool handoff_test_validate_syscall_effect(
                 32,
                 UINT8_C(0x51)
             )
-            && *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTOR,
                 TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
-            ) == UINT8_C(0xdd)
-            && *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+            )) == UINT8_C(0xdd)
+            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTOR,
                 TEST_DATA_SECOND_ADDRESS + UINT64_C(0x60)
-            ) == UINT8_C(0xdd)
+            )) == UINT8_C(0xdd)
         );
     case HANDOFF_SYSCALL_COPY_TO_CROSS:
         return handoff_test_pattern_matches(fixture,

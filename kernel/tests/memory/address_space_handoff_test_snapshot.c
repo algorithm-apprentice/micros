@@ -77,7 +77,7 @@ static bool handoff_test_snapshot_page_tables(
         const struct micros_process *record =
             &objects->processes[fixture->processes[process_index].slot];
         struct page_table *root =
-            (struct page_table *)(uintptr_t)record->address_space_root;
+            (struct page_table *)micros_phys_to_virt(record->address_space_root);
         struct micros_sv39_decoded_pte root_entry;
         struct micros_sv39_decoded_pte middle_entry;
         struct page_table *middle;
@@ -96,8 +96,9 @@ static bool handoff_test_snapshot_page_tables(
         ) {
             return false;
         }
-        middle = (struct page_table *)(uintptr_t)
-            root_entry.physical_address;
+        middle = (struct page_table *)micros_phys_to_virt(
+            root_entry.physical_address
+        );
         if (
             micros_sv39_decode_pte(
                 middle->entries[middle_index],
@@ -107,8 +108,9 @@ static bool handoff_test_snapshot_page_tables(
         ) {
             return false;
         }
-        leaf = (struct page_table *)(uintptr_t)
-            middle_entry.physical_address;
+        leaf = (struct page_table *)micros_phys_to_virt(
+            middle_entry.physical_address
+        );
         handoff_test_copy_bytes(fixture,
             fixture->page_table_snapshot[process_index][0],
             root,
@@ -175,8 +177,9 @@ static void handoff_test_snapshot_user_bytes(
         ) {
             handoff_test_copy_bytes(fixture,
                 fixture->user_bytes_snapshot[process_index][page_index],
-                (const void *)(uintptr_t)
-                    fixture->user_physical[process_index][page_index],
+                micros_phys_to_virt_const(
+                    fixture->user_physical[process_index][page_index]
+                ),
                 MICROS_SV39_PAGE_SIZE
             );
         }
@@ -202,8 +205,9 @@ static bool handoff_test_user_bytes_match(
         ) {
             handoff_test_copy_bytes(fixture,
                 fixture->user_bytes_observed[process_index][page_index],
-                (const void *)(uintptr_t)
-                    fixture->user_physical[process_index][page_index],
+                micros_phys_to_virt_const(
+                    fixture->user_physical[process_index][page_index]
+                ),
                 MICROS_SV39_PAGE_SIZE
             );
         }
@@ -509,7 +513,7 @@ static bool capture_vm_snapshot(struct micros_address_space_handoff_test_context
         size = contiguous < MICROS_VM_BOOT_INFO_SIZE - offset
             ? contiguous : MICROS_VM_BOOT_INFO_SIZE - offset;
         handoff_test_copy_bytes(fixture, (uint8_t *)&fixture->snapshot_capture + offset,
-                               (const void *)(uintptr_t)physical, size);
+                               micros_phys_to_virt_const(physical), size);
         offset += size;
     }
     {
@@ -524,7 +528,7 @@ static bool capture_vm_snapshot(struct micros_address_space_handoff_test_context
             return false;
         }
         for (size_t index = 0; index < remaining; ++index) {
-            if (((const uint8_t *)(uintptr_t)physical)[index] != 0xa5) {
+            if (((const uint8_t *)micros_phys_to_virt_const(physical))[index] != 0xa5) {
                 return false;
             }
         }
@@ -564,7 +568,7 @@ static bool reject_partial_snapshot_destination(
     ) != MICROS_USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    handoff_test_fill_bytes(fixture, (void *)(uintptr_t)physical, 0xa5, contiguous);
+    handoff_test_fill_bytes(fixture, micros_phys_to_virt(physical), 0xa5, contiguous);
     image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS + (HANDOFF_SNAPSHOT_MAPPING_COUNT - 1) * MICROS_FRAME_SIZE;
     if (micros_user_address_space_translate(
         fixture->processes[HANDOFF_GRANTEE], image->vm_boot_info_address,
@@ -572,15 +576,15 @@ static bool reject_partial_snapshot_destination(
     ) != MICROS_USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    *(uint8_t *)(uintptr_t)physical = 0x5a;
+    *(uint8_t *)micros_phys_to_virt(physical) = 0x5a;
     handoff_test_fill_bytes(fixture, &result, 0xa5, sizeof(result));
     handoff_test_fill_bytes(fixture, &sentinel, 0xa5, sizeof(sentinel));
     rejected = micros_vm_snapshot_prepare(
         manifest, bindings, HANDOFF_PROCESS_COUNT, image, &result
     ) == MICROS_BOOTSTRAP_ERROR_INVARIANT
         && handoff_test_bytes_equal(fixture, &result, &sentinel, sizeof(result))
-        && *(const uint8_t *)(uintptr_t)physical == 0x5a;
-    *(uint8_t *)(uintptr_t)physical = 0;
+        && *(const uint8_t *)micros_phys_to_virt_const(physical) == 0x5a;
+    *(uint8_t *)micros_phys_to_virt(physical) = 0;
     image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS;
     /* Reset this isolated fixture's staged targets before its successful case. */
     for (size_t range = 0; range < fixture->ledger->allocator->managed_range_count; ++range) {
@@ -618,10 +622,10 @@ static bool reject_snapshot_byte_corruption(struct micros_address_space_handoff_
         ) != MICROS_USER_ADDRESS_SPACE_OK) {
             return false;
         }
-        saved = *(const uint8_t *)(uintptr_t)physical;
-        *(uint8_t *)(uintptr_t)physical ^= 1;
+        saved = *(const uint8_t *)micros_phys_to_virt_const(physical);
+        *(uint8_t *)micros_phys_to_virt(physical) ^= 1;
         rejected = !handoff_test_validate_wired_snapshot(fixture);
-        *(uint8_t *)(uintptr_t)physical = saved;
+        *(uint8_t *)micros_phys_to_virt(physical) = saved;
         if (!rejected || !handoff_test_validate_wired_snapshot(fixture)) {
             return false;
         }

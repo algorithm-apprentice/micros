@@ -122,10 +122,10 @@ void handoff_test_write_pattern(
     size_t index;
 
     for (index = 0; index < length; ++index) {
-        *(unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+        *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
             process_index,
             virtual_address + index
-        ) = (unsigned char)(seed + index);
+        )) = (unsigned char)(seed + index);
     }
 }
 
@@ -141,10 +141,10 @@ bool handoff_test_pattern_matches(
 
     for (index = 0; index < length; ++index) {
         if (
-            *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+            *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
                 process_index,
                 virtual_address + index
-            ) != (unsigned char)(seed + index)
+            )) != (unsigned char)(seed + index)
         ) {
             return false;
         }
@@ -164,10 +164,10 @@ void handoff_test_write_virtual(
     size_t index;
 
     for (index = 0; index < size; ++index) {
-        *(unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+        *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
             process_index,
             virtual_address + index
-        ) = bytes[index];
+        )) = bytes[index];
     }
 }
 
@@ -184,10 +184,10 @@ bool handoff_test_virtual_matches(
 
     for (index = 0; index < size; ++index) {
         if (
-            *(const unsigned char *)(uintptr_t)handoff_test_physical_for(fixture,
+            *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
                 process_index,
                 virtual_address + index
-            ) != bytes[index]
+            )) != bytes[index]
         ) {
             return false;
         }
@@ -245,7 +245,7 @@ uint64_t *handoff_test_leaf_pte_for(
     const struct micros_process *record =
         &objects->processes[process.slot];
     struct page_table *root =
-        (struct page_table *)(uintptr_t)record->address_space_root;
+        (struct page_table *)micros_phys_to_virt(record->address_space_root);
     struct micros_sv39_decoded_pte root_entry;
     struct micros_sv39_decoded_pte middle_entry;
     struct page_table *middle;
@@ -273,8 +273,9 @@ uint64_t *handoff_test_leaf_pte_for(
     ) {
         return NULL;
     }
-    middle = (struct page_table *)(uintptr_t)
-        root_entry.physical_address;
+    middle = (struct page_table *)micros_phys_to_virt(
+        root_entry.physical_address
+    );
     if (
         micros_sv39_decode_pte(
             middle->entries[middle_index],
@@ -284,8 +285,9 @@ uint64_t *handoff_test_leaf_pte_for(
     ) {
         return NULL;
     }
-    leaf = (struct page_table *)(uintptr_t)
-        middle_entry.physical_address;
+    leaf = (struct page_table *)micros_phys_to_virt(
+        middle_entry.physical_address
+    );
     return &leaf->entries[leaf_index];
 }
 

@@ -125,7 +125,7 @@ static bool linker_layout_is_valid(void)
         && writable_start < writable_end
         && writable_end == kernel_end
         && kernel_end - kernel_start <= MICROS_KERNEL_IMAGE_MAX_SIZE
-        && (micros_kernel_phys_base & (MICROS_SV39_PAGE_SIZE - 1)) == 0
+        && (micros_kernel_phys_base & (MICROS_KERNEL_BOOT_ALIGN - 1)) == 0
         && micros_kernel_physmap_pa_is_valid(
             micros_kernel_phys_base,
             kernel_end - kernel_start

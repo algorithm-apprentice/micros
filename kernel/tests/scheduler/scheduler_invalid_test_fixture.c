@@ -1,5 +1,6 @@
 #include "kernel/tests/scheduler/scheduler_invalid_test_internal.h"
 
+#include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -76,7 +77,7 @@ bool scheduler_invalid_test_prepare_image(
     struct micros_user_context context;
 
     scheduler_invalid_test_copy_bytes(
-        (void *)(uintptr_t)fixture->code_physical[index],
+        micros_phys_to_virt(fixture->code_physical[index]),
         micros_scheduler_payload_start,
         payload_size
     );
