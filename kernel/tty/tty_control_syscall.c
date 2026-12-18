@@ -369,7 +369,7 @@ micros_tty_control_handle_captured_user_ecall(
             || request.command == MICROS_TTY_CONTROL_DIAGNOSTIC_READ)
     ) {
         frame->a0 = micros_diagnostic_control_dispatch(
-            hart, frame, context, &request, state, bootstrap, registry
+            hart, frame, &request, state
         );
         return MICROS_SYSCALL_RETURN_NORMAL;
     }

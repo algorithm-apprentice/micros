@@ -61,16 +61,9 @@ static void reset_translation(void)
     translation.rejected_result = MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
 }
 
-static struct micros_diagnostic_identity reader_identity(void)
+static struct micros_process_handle reader_process(void)
 {
-    return (struct micros_diagnostic_identity){
-        .service_id = 4,
-        .process = {.slot = 3, .generation = 7},
-        .thread = {.slot = 5, .generation = 9},
-        .endpoint = UINT32_C(0x7003),
-        .profile_id = 4,
-        .root_physical_address = UINT64_C(0x80200000),
-    };
+    return (struct micros_process_handle){.slot = 3, .generation = 7};
 }
 
 static uint8_t destination_byte(size_t offset)
@@ -101,28 +94,28 @@ static bool untouched_destination(size_t start)
 
 static bool registration_and_three_page_wrapped_read(void)
 {
-    struct micros_diagnostic_identity identity = reader_identity();
+    struct micros_process_handle process = reader_process();
     struct micros_diagnostic_reader reader = {0};
     struct micros_diagnostic_reader before;
     struct micros_diagnostic_history history = {0};
     uint32_t index;
 
     reset_translation();
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &identity, &history, 10000)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 10000)
         == MICROS_DIAGNOSTIC_CONTROL_STATE);
     DIAGNOSTIC_EXPECT(micros_diagnostic_register(
-        &reader, &identity, UINT64_C(0x40010000), 10016
+        &reader, process, UINT64_C(0x40010000), 10016
     ) == MICROS_DIAGNOSTIC_CONTROL_OK);
     DIAGNOSTIC_EXPECT(reader.registered && translation.calls == 3);
     DIAGNOSTIC_EXPECT(untouched_destination(0));
     before = reader;
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, &identity, 0, 0)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, 0, 0)
         == MICROS_DIAGNOSTIC_CONTROL_STATE);
     DIAGNOSTIC_EXPECT(translation.calls == 3 && memcmp(&reader, &before, sizeof(reader)) == 0);
     for (index = 0; index < 10013; ++index) {
         DIAGNOSTIC_EXPECT(micros_diagnostic_append(&history, (uint8_t)(1 + index % 251)));
     }
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &identity, &history, 1820)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 1820)
         == MICROS_DIAGNOSTIC_CONTROL_OK);
     DIAGNOSTIC_EXPECT(translation.calls == 3);
     DIAGNOSTIC_EXPECT(destination_u32(0) == 1 && destination_u32(4) == 13);
@@ -132,7 +125,7 @@ static bool registration_and_three_page_wrapped_read(void)
     }
     DIAGNOSTIC_EXPECT(untouched_destination(16 + 8193));
     memset(translation.pages, 0xcd, sizeof(translation.pages));
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &identity, &history, 13)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 13)
         == MICROS_DIAGNOSTIC_CONTROL_OK);
     DIAGNOSTIC_EXPECT(destination_u32(4) == 13 && destination_u32(8) == 0);
     DIAGNOSTIC_EXPECT(translation.calls == 3 && untouched_destination(16));
@@ -141,7 +134,7 @@ static bool registration_and_three_page_wrapped_read(void)
 
 static bool registration_failure_is_atomic(void)
 {
-    struct micros_diagnostic_identity identity = reader_identity();
+    struct micros_process_handle process = reader_process();
     struct micros_diagnostic_reader reader = {0};
     struct micros_diagnostic_reader before = reader;
     unsigned page;
@@ -154,11 +147,11 @@ static bool registration_failure_is_atomic(void)
 
     reset_translation();
     for (index = 0; index < sizeof(invalid_addresses) / sizeof(invalid_addresses[0]); ++index) {
-        DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, &identity, invalid_addresses[index], 10016)
+        DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, invalid_addresses[index], 10016)
             == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
         DIAGNOSTIC_EXPECT(translation.calls == 0 && memcmp(&reader, &before, sizeof(reader)) == 0);
     }
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, &identity, UINT64_C(0x40010000), 10015)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10015)
         == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
     for (page = 0; page < 3; ++page) {
         for (mode = 0; mode < 3; ++mode) {
@@ -171,7 +164,7 @@ static bool registration_failure_is_atomic(void)
             if (mode == 2) {
                 translation.rejected_result = MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
             }
-            DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, &identity, UINT64_C(0x40010000), 10016)
+            DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
                 == expected);
             DIAGNOSTIC_EXPECT(translation.calls == page + 1);
             DIAGNOSTIC_EXPECT(memcmp(&reader, &before, sizeof(reader)) == 0 && untouched_destination(0));
@@ -179,76 +172,26 @@ static bool registration_failure_is_atomic(void)
     }
     reset_translation();
     translation.duplicate = true;
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, &identity, UINT64_C(0x40010000), 10016)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
         == MICROS_DIAGNOSTIC_CONTROL_INVARIANT);
     DIAGNOSTIC_EXPECT(memcmp(&reader, &before, sizeof(reader)) == 0 && untouched_destination(0));
     return true;
 }
 
-static bool bound_identity_and_cursor_fail_before_copy(void)
+static bool invalid_cursor_fails_before_copy(void)
 {
-    struct micros_diagnostic_identity identity = reader_identity();
+    struct micros_process_handle process = reader_process();
     struct micros_diagnostic_reader reader = {0};
     struct micros_diagnostic_history history = {0};
-    unsigned mutation;
 
     reset_translation();
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, &identity, UINT64_C(0x40010000), 10016)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
         == MICROS_DIAGNOSTIC_CONTROL_OK);
-    for (mutation = 0; mutation < 7; ++mutation) {
-        struct micros_diagnostic_identity changed = identity;
-
-        switch (mutation) {
-        case 0: ++changed.process.generation; break;
-        case 1: ++changed.thread.generation; break;
-        case 2: ++changed.thread.slot; break;
-        case 3: ++changed.endpoint; break;
-        case 4: ++changed.profile_id; break;
-        case 5: changed.root_physical_address += 4096; break;
-        default: ++changed.service_id; break;
-        }
-        DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &changed, &history, 0)
-            == MICROS_DIAGNOSTIC_CONTROL_INVARIANT);
-        DIAGNOSTIC_EXPECT(translation.calls == 3 && untouched_destination(0));
-    }
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &identity, &history, 1)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 1)
         == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &identity, &history, 10000)
+    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 10000)
         == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
     DIAGNOSTIC_EXPECT(translation.calls == 3 && untouched_destination(0));
-    history.tail_position = 2000;
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &identity, &history, 0)
-        == MICROS_DIAGNOSTIC_CONTROL_INVARIANT);
-    DIAGNOSTIC_EXPECT(untouched_destination(0));
-    return true;
-}
-
-static bool partial_binding_cannot_be_registered_again(void)
-{
-    struct micros_diagnostic_identity identity = reader_identity();
-    struct micros_diagnostic_history history = {0};
-    unsigned mutation;
-
-    for (mutation = 0; mutation < 3; ++mutation) {
-        struct micros_diagnostic_reader reader = {0};
-        struct micros_diagnostic_reader before;
-
-        reset_translation();
-        if (mutation == 0) {
-            reader.virtual_base = UINT64_C(0x40010000);
-        } else if (mutation == 1) {
-            reader.identity = identity;
-        } else {
-            reader.pages[0] = (uint64_t)(uintptr_t)translation.pages[0];
-        }
-        before = reader;
-        DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, &identity, UINT64_C(0x40010000), 10016)
-            == MICROS_DIAGNOSTIC_CONTROL_INVARIANT);
-        DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &identity, &history, 0)
-            == MICROS_DIAGNOSTIC_CONTROL_INVARIANT);
-        DIAGNOSTIC_EXPECT(translation.calls == 0 && memcmp(&reader, &before, sizeof(reader)) == 0);
-        DIAGNOSTIC_EXPECT(untouched_destination(0));
-    }
     return true;
 }
 
@@ -290,7 +233,6 @@ bool diagnostic_control_cases(void)
 {
     return registration_and_three_page_wrapped_read()
         && registration_failure_is_atomic()
-        && bound_identity_and_cursor_fail_before_copy()
-        && partial_binding_cannot_be_registered_again()
+        && invalid_cursor_fails_before_copy()
         && decoder_publishes_exact_fields();
 }

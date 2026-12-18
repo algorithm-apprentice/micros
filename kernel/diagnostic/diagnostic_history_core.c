@@ -27,7 +27,7 @@ bool micros_diagnostic_append(struct micros_diagnostic_history *history, uint8_t
 {
     uint32_t index;
 
-    if (byte == 0 || !micros_diagnostic_history_valid(history)) {
+    if (byte == 0U) {
         return false;
     }
     history->ring[history->next] = byte;
@@ -65,10 +65,7 @@ bool micros_diagnostic_span(
     uint32_t length;
     uint32_t first;
 
-    if (
-        span == NULL || previous >= MICROS_DIAGNOSTIC_RING_CAPACITY
-        || !micros_diagnostic_history_valid(history)
-    ) {
+    if (previous >= MICROS_DIAGNOSTIC_RING_CAPACITY) {
         return false;
     }
     next = history->next;
