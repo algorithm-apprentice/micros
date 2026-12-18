@@ -305,8 +305,14 @@ micros_vm_handoff_handle_captured_user_ecall(
 )
 {
     union vm_decoded_request request;
-    struct vm_handoff_syscall_authorities authorities = {0};
+    struct vm_handoff_syscall_authorities authorities;
     uint32_t command;
+
+    authorities.state = NULL;
+    authorities.bootstrap = NULL;
+    authorities.registry = NULL;
+    authorities.ownership = NULL;
+    authorities.pm = NULL;
 
     if (
         hart == NULL

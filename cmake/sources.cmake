@@ -572,36 +572,25 @@ set(
     MICROS_VM_HANDOFF_CORE_SOURCES
     kernel/vm/vm_handoff_core.c
     kernel/vm/vm_handoff_abi.c
-    kernel/vm/vm_handoff_boot.c
     kernel/vm/vm_handoff_load.c
-    kernel/vm/vm_handoff_scratch.c
     kernel/vm/vm_handoff_freeze.c
-    kernel/vm/vm_handoff_commit.c
     kernel/vm/vm_handoff_release.c
-    kernel/vm/vm_handoff_exec.c
-    kernel/vm/vm_handoff_fork.c
 )
 
 set(
     MICROS_VM_HANDOFF_SYSCALL_SOURCES
     kernel/vm/vm_handoff_syscall.c
     kernel/vm/vm_handoff_syscall_runtime.c
-    kernel/vm/vm_handoff_syscall_memory.c
     kernel/vm/vm_handoff_syscall_boot.c
     kernel/vm/vm_handoff_syscall_load.c
-    kernel/vm/vm_handoff_syscall_scratch.c
     kernel/vm/vm_handoff_syscall_freeze.c
     kernel/vm/vm_handoff_syscall_release.c
-    kernel/vm/vm_handoff_syscall_exec.c
-    kernel/vm/vm_handoff_syscall_fork.c
 )
 
 set(
     MICROS_VM_SNAPSHOT_SOURCES
     kernel/vm/vm_snapshot.c
-    kernel/vm/vm_snapshot_emit.c
     kernel/vm/vm_snapshot_transport.c
-    kernel/vm/vm_snapshot_validation.c
 )
 
 set(

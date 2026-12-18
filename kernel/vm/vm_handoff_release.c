@@ -271,5 +271,7 @@ void micros_vm_handoff_remove_pm_fault_slot(
     if (state->pm_fault_count == 0U) {
         state->pm_fault_head = 0U;
     }
-    state->faults[target_slot] = (struct micros_vm_fault_record){0};
+    micros_vm_handoff_clear_bytes(
+        &state->faults[target_slot], sizeof(state->faults[target_slot])
+    );
 }

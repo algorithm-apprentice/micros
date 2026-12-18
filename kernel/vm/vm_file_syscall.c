@@ -117,7 +117,6 @@ static enum micros_syscall_abi_result file_page_transition(
     mapping = &vm->mappings[endpoint->owner.slot];
     if (mapping->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !micros_vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
-        || !micros_vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
         || process->address_space_root != mapping->root_physical_address
         || micros_user_address_space_active_root() != vm->root_physical_address
         || process->address_space_root == vm->root_physical_address
@@ -196,7 +195,9 @@ enum micros_syscall_return micros_vm_file_syscall_handle(
         || (profile->kernel_operations & MICROS_KERNEL_OPERATION_VM_FILE) == 0) {
         return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_UNAUTHORIZED);
     }
-    if (micros_vm_handoff_runtime_validate_command(bootstrap, registry, context->objects) != MICROS_VM_HANDOFF_OK) {
+    if (!micros_vm_handoff_syscall_post_handoff_phase_is_ready(
+            bootstrap, vm, micros_frame_ownership_runtime_ledger()
+        )) {
         return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
     vfs = micros_bootstrap_control_find_binding(bootstrap, MICROS_VFS_SERVICE_ID);

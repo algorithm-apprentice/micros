@@ -65,6 +65,60 @@ enum tty_map_phase_result {
     TTY_MAP_PHASE_INVARIANT,
 };
 
+struct vm_freeze_command_plans {
+    struct micros_vm_load_freeze_plan request;
+    struct micros_vm_load_freeze_state_plan state;
+    struct micros_frame_vm_freeze_plan ownership;
+    struct micros_user_address_space_vm_freeze_plan address;
+    struct vm_fixed_object_plan input;
+    struct vm_fixed_object_plan output;
+};
+
+struct vm_abort_command_plans {
+    struct micros_vm_load_abort_action action;
+    struct micros_user_address_space_vm_scratch_plan scratch;
+    struct micros_user_address_space_vm_teardown_plan teardown;
+    struct micros_frame_vm_transferable_release_plan transferable;
+    struct micros_frame_vm_process_release_plan process;
+};
+
+struct vm_exit_release_command_plans {
+    struct micros_vm_exit_release_action action;
+    struct micros_user_address_space_vm_teardown_plan address_plan;
+    struct micros_frame_vm_process_release_plan ownership_plan;
+    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+};
+
+struct vm_exec_swap_command_plans {
+    struct micros_vm_exec_swap_action action;
+    struct vm_fixed_object_plan output_plan;
+    struct micros_user_address_space_vm_exec_swap_plan address_plan;
+    struct micros_frame_vm_process_release_plan release_plan;
+    struct micros_frame_vm_process_rebind_plan rebind_plan;
+    uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t new_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+};
+
+struct vm_fork_clone_command_plans {
+    struct micros_vm_fork_clone_plan request;
+    struct micros_vm_fork_clone_state_plan clone;
+    struct micros_frame_vm_freeze_plan ownership;
+    struct micros_user_address_space_vm_freeze_plan address;
+    struct vm_fixed_object_plan input;
+    struct vm_fixed_object_plan output;
+};
+
+/* Mutually exclusive scratch plans for single-threaded VM handoff syscalls. */
+union vm_handoff_syscall_command_plans {
+    struct vm_freeze_command_plans freeze;
+    struct vm_abort_command_plans abort;
+    struct vm_exit_release_command_plans exit_release;
+    struct vm_exec_swap_command_plans exec_swap;
+    struct vm_fork_clone_command_plans fork_clone;
+};
+
+union vm_handoff_syscall_command_plans *micros_vm_handoff_syscall_plans(void);
+
 void micros_vm_handoff_syscall_clear_bytes(
     void *storage,
     size_t size
