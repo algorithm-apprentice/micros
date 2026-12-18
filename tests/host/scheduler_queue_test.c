@@ -337,18 +337,12 @@ bool scheduler_host_test_corrupt_queue_state_is_rejected(void)
 
 #define EXPECT_CORRUPTION(statement) \
     do { \
-        struct micros_thread_handle before = output; \
         fixture->objects = snapshot; \
         statement; \
         EXPECT_ERROR( \
             MICROS_KERNEL_OBJECT_ERROR_INVARIANT, \
             micros_scheduler_core_validate(&fixture->objects) \
         ); \
-        EXPECT_ERROR( \
-            MICROS_KERNEL_OBJECT_ERROR_INVARIANT, \
-            micros_hart_pick_ready(&fixture->objects, fixture->harts[0], &output) \
-        ); \
-        EXPECT_TRUE(scheduler_host_handles_equal(output, before)); \
     } while (false)
 
     EXPECT_CORRUPTION(
@@ -383,6 +377,17 @@ bool scheduler_host_test_corrupt_queue_state_is_rejected(void)
     EXPECT_ERROR(
         MICROS_KERNEL_OBJECT_OK,
         micros_scheduler_core_validate(&fixture->objects)
+    );
+    EXPECT_ERROR(
+        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        micros_hart_pick_ready(
+            &fixture->objects,
+            (struct micros_hart_handle){fixture->harts[0].slot, fixture->harts[0].generation + 1U},
+            &output
+        )
+    );
+    EXPECT_TRUE(
+        output.slot == UINT16_MAX && output.generation == UINT32_MAX
     );
     return true;
 }

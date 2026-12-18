@@ -7,6 +7,7 @@
 #include "arch/riscv64/trap_context.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/smp/smp_runtime.h"
+#include "lib/runtime/memory.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/user_address_space.h"
@@ -63,23 +64,12 @@ void scheduler_runtime_copy_user_context(
     const struct micros_user_context *source
 )
 {
-    unsigned char *destination_bytes = (unsigned char *)destination;
-    const unsigned char *source_bytes = (const unsigned char *)source;
-    size_t index;
-
-    for (index = 0; index < sizeof(*destination); ++index) {
-        destination_bytes[index] = source_bytes[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, sizeof(*destination));
 }
 
 void scheduler_runtime_clear_bytes(void *storage, size_t size)
 {
-    unsigned char *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 enum micros_scheduler_error scheduler_runtime_validate_selected_thread(

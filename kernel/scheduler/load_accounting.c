@@ -10,9 +10,23 @@ static struct micros_load_accounting_state load_runtime_state;
 static void load_zero_bytes(void *storage, size_t size)
 {
     uint8_t *bytes = storage;
+    size_t i = 0U;
 
-    for (size_t i = 0; i < size; ++i) {
-        bytes[i] = 0;
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if (((uintptr_t)bytes & 7U) == 0U) {
+        static const uint64_t zero = 0U;
+
+        while (size - i >= 8U) {
+            __builtin_memcpy_inline(
+                (uint64_t *)__builtin_assume_aligned(bytes + i, 8U), &zero, 8U
+            );
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        *(volatile uint8_t *)(bytes + i) = 0U;
     }
 }
 

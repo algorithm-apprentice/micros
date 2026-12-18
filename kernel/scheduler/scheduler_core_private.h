@@ -4,6 +4,14 @@
 #include "micros/scheduler_core.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
 
+void scheduler_core_clear_bytes(void *storage, size_t size);
+
+void scheduler_core_copy_bytes(
+    void *destination,
+    const void *source,
+    size_t size
+);
+
 bool scheduler_core_thread_handles_equal(
     struct micros_thread_handle left,
     struct micros_thread_handle right
@@ -53,8 +61,6 @@ enum micros_kernel_object_error scheduler_core_queue_dequeue(
     struct micros_thread_handle thread_handle
 );
 
-
-
 enum micros_kernel_object_error scheduler_core_queue_pick(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
@@ -78,19 +84,6 @@ void scheduler_core_queue_enqueue_head_prevalidated(
     struct micros_kernel_objects *objects,
     struct micros_hart *hart,
     struct micros_thread_handle thread_handle
-);
-
-enum micros_kernel_object_error scheduler_core_preflight_thread_operation(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle
-);
-
-enum micros_kernel_object_error scheduler_core_preflight_queue_record(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    uint8_t priority,
-    struct micros_thread_handle handle,
-    const struct micros_thread **result
 );
 
 #endif

@@ -1007,12 +1007,9 @@ set(
 set(
     MICROS_SCHEDULER_CORE_SOURCES
     kernel/scheduler/scheduler_core.c
-    kernel/scheduler/scheduler_core_queue.c
     kernel/scheduler/scheduler_core_validate.c
     kernel/scheduler/scheduler_core_policy.c
     kernel/scheduler/scheduler_core_ipc.c
-    kernel/scheduler/scheduler_core_ipc_transition.c
-    kernel/scheduler/scheduler_core_return_plan.c
     kernel/scheduler/scheduler_core_return.c
     kernel/scheduler/scheduler_core_accounting.c
     kernel/scheduler/load_accounting.c
