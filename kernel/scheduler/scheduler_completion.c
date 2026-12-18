@@ -91,7 +91,8 @@ preflight_selected_completion(
     }
     MICROS_IPC01_COMPLETION_END(
         buffer_error == MICROS_IPC_BUFFER_OK, completion->abi_result,
-        completion->buffer_plan.chunk_count, completion->message.reply_token
+        buffer_error == MICROS_IPC_BUFFER_OK ? completion->buffer_plan.chunk_count : 0U,
+        completion->message.reply_token
     );
     return buffer_error == MICROS_IPC_BUFFER_OK
         ? SCHEDULER_COMPLETION_OK
