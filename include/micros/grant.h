@@ -8,11 +8,12 @@
 #include "micros/endpoint.h"
 
 enum {
-    MICROS_GRANT_CAPACITY = 64,
-    MICROS_GRANT_SLOT_BITS = 6,
+    MICROS_GRANT_CAPACITY = 256,
+    MICROS_GRANT_SLOT_BITS = 8,
+    MICROS_GRANT_MASK_WORDS = MICROS_GRANT_CAPACITY / 64,
 };
 
-#define MICROS_GRANT_GENERATION_MAX UINT32_C(0x03ffffff)
+#define MICROS_GRANT_GENERATION_MAX UINT32_C(0x00ffffff)
 #define MICROS_GRANT_NONE UINT32_MAX
 #define MICROS_GRANT_PERMISSION_READ UINT32_C(0x00000001)
 #define MICROS_GRANT_PERMISSION_WRITE UINT32_C(0x00000002)
@@ -79,15 +80,27 @@ struct micros_grant_cancel_plan {
     bool active;
     uintptr_t registry_identity;
     micros_endpoint_t endpoint;
-    uint64_t selected_slots;
+    uint64_t selected_slots[MICROS_GRANT_MASK_WORDS];
     uint32_t expected_generation[MICROS_GRANT_CAPACITY];
 };
 
-_Static_assert(MICROS_GRANT_CAPACITY == 64, "grant membership uses one exact slot mask");
+_Static_assert(
+    MICROS_GRANT_CAPACITY == MICROS_GRANT_MASK_WORDS * 64,
+    "grant membership uses exact 64-bit slot mask words"
+);
+_Static_assert(
+    (UINT32_C(1) << MICROS_GRANT_SLOT_BITS) == MICROS_GRANT_CAPACITY,
+    "grant slot bits match capacity"
+);
+_Static_assert(
+    ((MICROS_GRANT_GENERATION_MAX << MICROS_GRANT_SLOT_BITS)
+        | (uint32_t)(MICROS_GRANT_CAPACITY - 1)) == MICROS_GRANT_NONE,
+    "grant generation ceiling aligns with MICROS_GRANT_NONE"
+);
 _Static_assert(sizeof(struct micros_grant_record) <= 72, "grant record index storage is bounded");
 _Static_assert(sizeof(struct micros_grant_endpoint_index) <= 8, "grant endpoint roots are bounded");
-_Static_assert(sizeof(struct micros_grant_registry) <= 5144, "grant registry index storage is bounded");
-_Static_assert(sizeof(struct micros_grant_cancel_plan) <= 288, "grant cancellation retains its existing bound");
+_Static_assert(sizeof(struct micros_grant_registry) <= 19008, "grant registry index storage is bounded");
+_Static_assert(sizeof(struct micros_grant_cancel_plan) <= 1088, "grant cancellation storage is bounded");
 
 enum micros_grant_error micros_grant_pack(
     size_t slot,

@@ -188,20 +188,40 @@ static bool target_page_is_reclaim_pinned_locked(
     const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
     uint64_t page_end = va + MICROS_SV39_PAGE_SIZE;
 
-    if (grants != NULL && grants->active_count != 0U) {
-        for (size_t i = 0U; i < MICROS_GRANT_CAPACITY; ++i) {
-            const struct micros_grant_record *g = &grants->grants[i];
+    if (
+        grants != NULL
+        && grants->active_count != 0U
+        && target_process.slot < MICROS_PROCESS_CAPACITY
+    ) {
+        const struct micros_grant_endpoint_index *root =
+            &grants->participants[target_process.slot];
+        micros_grant_t cursor =
+            (root->endpoint == target_endpoint) ? root->head : MICROS_GRANT_NONE;
+        const uint32_t slot_mask = (UINT32_C(1) << MICROS_GRANT_SLOT_BITS) - 1U;
+        size_t steps = 0U;
 
-            if (g->state != MICROS_GRANT_SLOT_ACTIVE || g->grantor_endpoint != target_endpoint) {
-                continue;
-            }
-            uint64_t g_base = (uint64_t)g->base;
-            uint64_t g_end = (g->length > UINT64_MAX - g_base)
-                ? UINT64_MAX : (g_base + (uint64_t)g->length);
+        while (cursor != MICROS_GRANT_NONE && steps < MICROS_GRANT_CAPACITY) {
+            size_t slot = (size_t)(cursor & slot_mask);
+            const struct micros_grant_record *g = &grants->grants[slot];
 
-            if (g_base < page_end && g_end > va) {
-                return true;
+            if (g->state != MICROS_GRANT_SLOT_ACTIVE) {
+                break;
             }
+            if (g->grantor_endpoint == target_endpoint) {
+                uint64_t g_base = (uint64_t)g->base;
+                uint64_t g_end = (g->length > UINT64_MAX - g_base)
+                    ? UINT64_MAX : (g_base + (uint64_t)g->length);
+
+                if (g_base < page_end && g_end > va) {
+                    return true;
+                }
+                cursor = g->grantor_link.next;
+            } else if (g->grantee_endpoint == target_endpoint) {
+                cursor = g->grantee_link.next;
+            } else {
+                break;
+            }
+            ++steps;
         }
     }
     if (ext_grants != NULL && ext_grants->active_count != 0U) {

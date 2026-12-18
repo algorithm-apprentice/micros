@@ -19,6 +19,11 @@ static struct {
     struct micros_elf_spawn_resources current;
 } resource_context;
 
+static inline micros_grant_t grant_tok(uint32_t gen, size_t slot)
+{
+    return (gen << MICROS_GRANT_SLOT_BITS) | (uint32_t)slot;
+}
+
 static void reset_resources(void)
 {
     struct micros_elf_spawn_resources *baseline = &resource_context.baseline;
@@ -47,12 +52,14 @@ static void reset_resources(void)
     baseline->kernel.pm.last_prepared_token = 1;
     baseline->kernel.vm.last_load_token = 1;
     baseline->kernel.vm.last_mapping_generation = 1;
-    baseline->kernel.grants.free_head = 64;
+    baseline->kernel.grants.free_head = grant_tok(1, 0);
     for (size_t slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
         struct micros_grant_record *record = &baseline->kernel.grants.grants[slot];
 
         record->generation = 1;
-        record->free_next = slot == MICROS_GRANT_CAPACITY - 1 ? MICROS_GRANT_NONE : (uint32_t)(65 + slot);
+        record->free_next = slot == MICROS_GRANT_CAPACITY - 1
+            ? MICROS_GRANT_NONE
+            : grant_tok(1, slot + 1);
         record->grantor_link = (struct micros_grant_link){MICROS_GRANT_NONE, MICROS_GRANT_NONE};
         record->grantee_link = record->grantor_link;
     }
@@ -112,9 +119,9 @@ static bool test_quiescent_grant_history(void)
     /* Allocate 0/1, then retire 0/1: the valid free stack becomes 1/0/2/... . */
     current->grants.grants[0].generation = 2;
     current->grants.grants[1].generation = 2;
-    current->grants.free_head = 129;
-    current->grants.grants[1].free_next = 128;
-    current->grants.grants[0].free_next = 66;
+    current->grants.free_head = grant_tok(2, 1);
+    current->grants.grants[1].free_next = grant_tok(2, 0);
+    current->grants.grants[0].free_next = grant_tok(1, 2);
     CHECK(micros_elf_spawn_same_kernel_resources(baseline, current));
     CHECK(!micros_elf_spawn_same_kernel_resources(current, baseline));
     reset_resources();
@@ -169,19 +176,19 @@ static bool test_corrupt_quiescent_grants(void)
     grants->free_head = MICROS_GRANT_NONE;
     CHECK(corrupt_grants_are_rejected());
     reset_resources();
-    grants->grants[0].free_next = 129;
+    grants->grants[0].free_next = grant_tok(2, 1);
     CHECK(corrupt_grants_are_rejected());
     reset_resources();
-    grants->grants[0].free_next = 66;
+    grants->grants[0].free_next = grant_tok(1, 2);
     CHECK(corrupt_grants_are_rejected());
     reset_resources();
-    grants->grants[2].free_next = 65;
+    grants->grants[2].free_next = grant_tok(1, 1);
     CHECK(corrupt_grants_are_rejected());
     reset_resources();
     grants->participants[3].endpoint = UINT32_C(0x1003);
     CHECK(corrupt_grants_are_rejected());
     reset_resources();
-    grants->participants[3].head = 64;
+    grants->participants[3].head = grant_tok(1, 0);
     CHECK(corrupt_grants_are_rejected());
     return true;
 }
@@ -207,7 +214,7 @@ static bool test_quarantined_grant_resources(void)
     record->generation = 1;
     CHECK(corrupt_grants_are_rejected());
     record->generation = MICROS_GRANT_GENERATION_MAX - 1;
-    record->free_next = 64;
+    record->free_next = grant_tok(1, 0);
     CHECK(corrupt_grants_are_rejected());
     record->free_next = MICROS_GRANT_NONE;
     current->grants.grants[last - 1].free_next =
@@ -265,13 +272,14 @@ bool test_elf_spawn_kernel_resource_oracle(void)
     current->grants.grants[0].state = MICROS_GRANT_SLOT_ACTIVE;
     CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
-    current->grants.free_head = 128;
+    current->grants.free_head = grant_tok(2, 0);
     CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
-    current->grants.participants[0] = (struct micros_grant_endpoint_index){UINT32_C(0x1000), 64};
+    current->grants.participants[0] =
+        (struct micros_grant_endpoint_index){UINT32_C(0x1000), grant_tok(1, 0)};
     CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
-    current->grants.grants[0].free_next = 64;
+    current->grants.grants[0].free_next = grant_tok(1, 0);
     CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
     current->ownership.owners[1].slot = 7;
@@ -394,9 +402,9 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
     current->kernel.objects.processes[9].generation++;
     current->kernel.objects.threads[9].generation++;
     current->kernel.grants.grants[0].generation++;
-    current->kernel.grants.free_head = 128;
+    current->kernel.grants.free_head = grant_tok(2, 0);
     current->kernel.grants.grants[1].generation++;
-    current->kernel.grants.grants[0].free_next = 129;
+    current->kernel.grants.grants[0].free_next = grant_tok(2, 1);
     current->kernel.endpoints.last_reply_token++;
     current->kernel.pm.last_transaction++;
     current->kernel.pm.reservation_origin = 11;

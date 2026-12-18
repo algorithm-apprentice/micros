@@ -311,7 +311,8 @@ static bool same_objects(
 
 static bool idle_grant_index_is_valid(const struct micros_grant_registry *registry)
 {
-    uint64_t free_slots = 0, seen = 0;
+    uint64_t free_slots[MICROS_GRANT_MASK_WORDS] = {0};
+    uint64_t seen[MICROS_GRANT_MASK_WORDS] = {0};
     micros_grant_t cursor = registry->free_head;
     const uint32_t slot_mask = (UINT32_C(1) << MICROS_GRANT_SLOT_BITS) - 1;
 
@@ -336,7 +337,7 @@ static bool idle_grant_index_is_valid(const struct micros_grant_registry *regist
             if (((record->generation << MICROS_GRANT_SLOT_BITS) | (uint32_t)slot) == MICROS_GRANT_NONE) {
                 return false;
             }
-            free_slots |= UINT64_C(1) << slot;
+            free_slots[slot >> 6] |= UINT64_C(1) << (slot & 63U);
         } else if (record->state != MICROS_GRANT_SLOT_QUARANTINED || record->free_next != MICROS_GRANT_NONE
                    || (record->generation != MICROS_GRANT_GENERATION_MAX
                        && (slot != MICROS_GRANT_CAPACITY - 1 || record->generation != MICROS_GRANT_GENERATION_MAX - 1))) {
@@ -359,14 +360,14 @@ static bool idle_grant_index_is_valid(const struct micros_grant_registry *regist
             return false;
         }
         record = &registry->grants[slot];
-        bit = UINT64_C(1) << slot;
-        if ((seen & bit) != 0 || record->state != MICROS_GRANT_SLOT_FREE || record->generation != generation) {
+        bit = UINT64_C(1) << (slot & 63U);
+        if ((seen[slot >> 6] & bit) != 0 || record->state != MICROS_GRANT_SLOT_FREE || record->generation != generation) {
             return false;
         }
-        seen |= bit;
+        seen[slot >> 6] |= bit;
         cursor = record->free_next;
     }
-    return seen == free_slots;
+    return micros_elf_spawn_resource_bytes_equal(seen, free_slots, sizeof(seen));
 }
 
 static bool same_grants(

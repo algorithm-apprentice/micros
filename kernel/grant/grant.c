@@ -598,23 +598,58 @@ static bool preflight_record_unlink(
         && preflight_unlink(registry, record->grantee_endpoint, token, &record->grantee_link);
 }
 
+static bool grant_mask_test(const uint64_t mask[MICROS_GRANT_MASK_WORDS], size_t slot)
+{
+    return (mask[slot >> 6] & (UINT64_C(1) << (slot & 63U))) != 0U;
+}
+
+static void grant_mask_set(uint64_t mask[MICROS_GRANT_MASK_WORDS], size_t slot)
+{
+    mask[slot >> 6] |= UINT64_C(1) << (slot & 63U);
+}
+
+static bool grant_mask_any(const uint64_t mask[MICROS_GRANT_MASK_WORDS])
+{
+    for (size_t w = 0U; w < MICROS_GRANT_MASK_WORDS; ++w) {
+        if (mask[w] != 0U) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool grant_mask_equal(
+    const uint64_t left[MICROS_GRANT_MASK_WORDS],
+    const uint64_t right[MICROS_GRANT_MASK_WORDS]
+)
+{
+    for (size_t w = 0U; w < MICROS_GRANT_MASK_WORDS; ++w) {
+        if (left[w] != right[w]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool validate_registry_indexes(const struct micros_grant_registry *registry)
 {
-    uint64_t free_seen = 0, grantor_seen = 0, grantee_seen = 0;
+    uint64_t free_seen[MICROS_GRANT_MASK_WORDS] = {0};
+    uint64_t grantor_seen[MICROS_GRANT_MASK_WORDS] = {0};
+    uint64_t grantee_seen[MICROS_GRANT_MASK_WORDS] = {0};
     micros_grant_t cursor = registry->free_head;
 
     while (cursor != MICROS_GRANT_NONE) {
         const struct micros_grant_record *record;
-        uint64_t bit;
+        size_t s;
 
         if (!select_indexed_record(registry, cursor, MICROS_GRANT_SLOT_FREE, &record)) {
             return false;
         }
-        bit = UINT64_C(1) << grant_slot(cursor);
-        if ((free_seen & bit) != 0) {
+        s = grant_slot(cursor);
+        if (grant_mask_test(free_seen, s)) {
             return false;
         }
-        free_seen |= bit;
+        grant_mask_set(free_seen, s);
         cursor = record->free_next;
     }
     for (size_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
@@ -634,29 +669,28 @@ static bool validate_registry_indexes(const struct micros_grant_registry *regist
         cursor = root->head;
         while (cursor != MICROS_GRANT_NONE) {
             struct grant_member_view member;
-            uint64_t bit;
+            size_t s;
             uint64_t *seen;
 
             if (!select_member(registry, root->endpoint, cursor, &member) || member.link->previous != previous) {
                 return false;
             }
-            bit = UINT64_C(1) << grant_slot(cursor);
-            seen = member.grantor ? &grantor_seen : &grantee_seen;
-            if ((*seen & bit) != 0) {
+            s = grant_slot(cursor);
+            seen = member.grantor ? grantor_seen : grantee_seen;
+            if (grant_mask_test(seen, s)) {
                 return false;
             }
-            *seen |= bit;
+            grant_mask_set(seen, s);
             previous = cursor;
             cursor = member.link->next;
         }
     }
     for (size_t slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
         const struct micros_grant_record *record = &registry->grants[slot];
-        uint64_t bit = UINT64_C(1) << slot;
 
-        if (((free_seen & bit) != 0) != (record->state == MICROS_GRANT_SLOT_FREE)
-            || ((grantor_seen & bit) != 0) != (record->state == MICROS_GRANT_SLOT_ACTIVE)
-            || ((grantee_seen & bit) != 0) != (record->state == MICROS_GRANT_SLOT_ACTIVE)) {
+        if (grant_mask_test(free_seen, slot) != (record->state == MICROS_GRANT_SLOT_FREE)
+            || grant_mask_test(grantor_seen, slot) != (record->state == MICROS_GRANT_SLOT_ACTIVE)
+            || grant_mask_test(grantee_seen, slot) != (record->state == MICROS_GRANT_SLOT_ACTIVE)) {
             return false;
         }
     }
@@ -1180,7 +1214,7 @@ enum micros_grant_error micros_grant_revoke(
 struct grant_incident_walk {
     micros_grant_t current;
     micros_grant_t previous;
-    uint64_t seen;
+    uint64_t seen[MICROS_GRANT_MASK_WORDS];
     size_t count;
 };
 
@@ -1191,18 +1225,18 @@ static bool advance_incident_walk(
     struct grant_incident_walk *walk, struct grant_member_view *member
 )
 {
-    uint64_t bit;
+    size_t slot;
 
     if (!select_member(registry, endpoint, walk->current, member)
         || member->link->previous != walk->previous) {
         return false;
     }
-    bit = UINT64_C(1) << grant_slot(walk->current);
-    if ((walk->seen & bit) != 0 || walk->count >= MICROS_GRANT_CAPACITY
+    slot = grant_slot(walk->current);
+    if (grant_mask_test(walk->seen, slot) || walk->count >= MICROS_GRANT_CAPACITY
         || walk->count >= registry->active_count) {
         return false;
     }
-    walk->seen |= bit;
+    grant_mask_set(walk->seen, slot);
     ++walk->count;
     walk->previous = walk->current;
     walk->current = member->link->next;
@@ -1240,17 +1274,19 @@ static void publish_cancel_plan(
     struct micros_grant_cancel_plan *plan, const struct micros_grant_cancel_plan *candidate
 )
 {
-    uint64_t remaining = candidate->selected_slots;
-
     plan->registry_identity = candidate->registry_identity;
     plan->endpoint = candidate->endpoint;
-    plan->selected_slots = candidate->selected_slots;
-    while (remaining != 0) {
-        size_t slot = lowest_selected_slot(remaining);
+    for (size_t w = 0U; w < MICROS_GRANT_MASK_WORDS; ++w) {
+        uint64_t remaining = candidate->selected_slots[w];
 
-        copy_bytes(&plan->expected_generation[slot], &candidate->expected_generation[slot],
-                   sizeof(plan->expected_generation[slot]));
-        remaining &= remaining - 1;
+        plan->selected_slots[w] = remaining;
+        while (remaining != 0U) {
+            size_t slot = (w << 6) + lowest_selected_slot(remaining);
+
+            copy_bytes(&plan->expected_generation[slot], &candidate->expected_generation[slot],
+                       sizeof(plan->expected_generation[slot]));
+            remaining &= remaining - UINT64_C(1);
+        }
     }
     plan->active = true;
 }
@@ -1322,12 +1358,12 @@ enum micros_grant_error micros_grant_prepare_endpoint_cancel(
         }
         candidate.expected_generation[slot] = selected.record->generation;
     }
-    if (walk.seen != 0 && !preflight_free_head(registry)) {
+    if (grant_mask_any(walk.seen) && !preflight_free_head(registry)) {
         return MICROS_GRANT_ERROR_INVARIANT;
     }
     candidate.registry_identity = (uintptr_t)registry;
     candidate.endpoint = endpoint;
-    candidate.selected_slots = walk.seen;
+    copy_bytes(candidate.selected_slots, walk.seen, sizeof(candidate.selected_slots));
     publish_cancel_plan(plan, &candidate);
     return MICROS_GRANT_OK;
 }
@@ -1339,7 +1375,6 @@ enum micros_grant_error micros_grant_commit_endpoint_cancel(
 {
     const struct micros_grant_endpoint_index *root;
     struct grant_incident_walk walk;
-    uint64_t remaining;
 
     if (registry == NULL || plan == NULL) {
         return MICROS_GRANT_ERROR_ARGUMENT;
@@ -1361,20 +1396,24 @@ enum micros_grant_error micros_grant_commit_endpoint_cancel(
         struct grant_member_view member;
 
         if (!advance_incident_walk(registry, plan->endpoint, &walk, &member)
-            || (plan->selected_slots & (UINT64_C(1) << slot)) == 0
+            || !grant_mask_test(plan->selected_slots, slot)
             || member.record->generation != plan->expected_generation[slot]
             || !preflight_record_unlink(registry, member.record, token)) {
             return MICROS_GRANT_ERROR_INVARIANT;
         }
     }
-    if (walk.seen != plan->selected_slots || (walk.seen != 0 && !preflight_free_head(registry))) {
+    if (!grant_mask_equal(walk.seen, plan->selected_slots)
+        || (grant_mask_any(walk.seen) && !preflight_free_head(registry))) {
         return MICROS_GRANT_ERROR_INVARIANT;
     }
     plan->active = false;
-    remaining = plan->selected_slots;
-    while (remaining != 0) {
-        retire_record_prevalidated(registry, lowest_selected_slot(remaining));
-        remaining &= remaining - 1;
+    for (size_t w = 0U; w < MICROS_GRANT_MASK_WORDS; ++w) {
+        uint64_t remaining = plan->selected_slots[w];
+
+        while (remaining != 0U) {
+            retire_record_prevalidated(registry, (w << 6) + lowest_selected_slot(remaining));
+            remaining &= remaining - UINT64_C(1);
+        }
     }
     return MICROS_GRANT_OK;
 }
