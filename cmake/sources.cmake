@@ -91,12 +91,8 @@ set(
 set(
     MICROS_KERNEL_OBJECT_CORE_SOURCES
     kernel/objects/kernel_objects.c
-    kernel/objects/kernel_object_state.c
-    kernel/objects/kernel_object_identity.c
-    kernel/objects/kernel_object_stack.c
     kernel/objects/kernel_object_process.c
     kernel/objects/kernel_object_thread.c
-    kernel/objects/kernel_object_context.c
     kernel/objects/kernel_object_hart.c
     kernel/objects/kernel_object_validation.c
 )
