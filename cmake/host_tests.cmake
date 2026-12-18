@@ -52,7 +52,6 @@ add_executable(
     lib/runtime/memory.c
     kernel/memory/sv39.c
     ${MICROS_USER_ADDRESS_SPACE_CORE_SOURCES}
-    kernel/ipc/ipc_abi.c
     ${MICROS_IPC_CORE_SOURCES}
     tests/host/ipc_abi_test.c
     ${MICROS_IPC_CALL_HOST_TEST_SOURCES}

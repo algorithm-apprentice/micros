@@ -30,7 +30,6 @@ add_executable(
     lib/runtime/memory.c
     kernel/grant/grant_syscall.c
     kernel/grant/grant_runtime.c
-    kernel/ipc/ipc_abi.c
     ${MICROS_IPC_CORE_SOURCES}
     kernel/ipc/ipc_buffer.c
     kernel/ipc/ipc_runtime.c

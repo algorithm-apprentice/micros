@@ -10,6 +10,7 @@
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "lib/runtime/memory.h"
 #include "micros/ipc_abi.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_memory_map.h"
@@ -80,15 +81,14 @@ static void copy_from_spans(
     size_t span_count
 )
 {
-    size_t offset = 0;
+    size_t offset = 0U;
 
-    for (size_t i = 0; i < span_count; ++i) {
-        const uint8_t *src =
-            (const uint8_t *)micros_phys_to_virt_const((uint64_t)spans[i].physical_address);
-
-        for (size_t j = 0; j < spans[i].length; ++j) {
-            dst[offset + j] = src[j];
-        }
+    for (size_t i = 0U; i < span_count; ++i) {
+        (void)micros_runtime_memcpy(
+            dst + offset,
+            micros_phys_to_virt_const((uint64_t)spans[i].physical_address),
+            spans[i].length
+        );
         offset += spans[i].length;
     }
 }
@@ -99,14 +99,14 @@ static void copy_to_spans(
     const uint8_t *src
 )
 {
-    size_t offset = 0;
+    size_t offset = 0U;
 
-    for (size_t i = 0; i < span_count; ++i) {
-        uint8_t *dst = (uint8_t *)micros_phys_to_virt((uint64_t)spans[i].physical_address);
-
-        for (size_t j = 0; j < spans[i].length; ++j) {
-            dst[j] = src[offset + j];
-        }
+    for (size_t i = 0U; i < span_count; ++i) {
+        (void)micros_runtime_memcpy(
+            micros_phys_to_virt((uint64_t)spans[i].physical_address),
+            src + offset,
+            spans[i].length
+        );
         offset += spans[i].length;
     }
 }
@@ -218,11 +218,13 @@ enum micros_syscall_return micros_ipc_filter_handle_captured_user_ecall(
         break;
     }
     case MICROS_IPC_FILTER_STATUS: {
-        struct micros_ipc_filter_status status = {0};
+        struct micros_ipc_filter_status status;
         struct ipc_filter_user_span spans[2];
         size_t span_count = 0;
         enum micros_ipc_error ipc_err;
         enum micros_syscall_abi_result span_res;
+
+        (void)micros_runtime_memset(&status, 0, sizeof(status));
 
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0
             || (arguments->a1 % _Alignof(struct micros_ipc_filter_status)) != 0) {
