@@ -94,33 +94,33 @@ static enum micros_user_address_space_error
 require_vm_scratch_state(
     struct micros_process_handle process,
     uint64_t root_physical_address,
-    enum micros_vm_scratch_phase scratch_phase,
+    enum vm_scratch_phase scratch_phase,
     uint64_t physical_address,
-    const struct micros_vm_handoff_state **state
+    const struct vm_handoff_state **state
 )
 {
-    const struct micros_vm_handoff_state *observed =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *observed =
+        vm_handoff_runtime_state();
 
     if (
         observed == NULL
-        || micros_vm_handoff_validate_selected(observed)
-            != MICROS_VM_HANDOFF_OK
+        || vm_handoff_validate_selected(observed)
+            != VM_HANDOFF_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     if (
-        observed->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        observed->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || !micros_user_address_space_process_handles_equal(
             observed->process,
             process
         )
         || observed->root_physical_address
             != root_physical_address
-        || observed->load.phase != MICROS_VM_LOAD_PHASE_LOADING
+        || observed->load.phase != VM_LOAD_PHASE_LOADING
         || observed->load.scratch_phase != scratch_phase
         || (
-            scratch_phase == MICROS_VM_SCRATCH_MAPPED
+            scratch_phase == VM_SCRATCH_MAPPED
             && observed->load.scratch.physical_address
                 != physical_address
         )
@@ -144,7 +144,7 @@ preflight_vm_scratch_operation(
     struct micros_user_address_space_runtime_view *runtime,
     struct micros_process_handle process,
     uint64_t expected_root_physical_address,
-    enum micros_vm_scratch_phase scratch_phase,
+    enum vm_scratch_phase scratch_phase,
     uint64_t physical_address,
     struct vm_scratch_operation_context *context
 )
@@ -228,7 +228,7 @@ prepare_vm_scratch_mapping_leaf(
     error = micros_user_address_space_locate_leaf_slot_locked(
         runtime,
         process,
-        MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
+        VM_SCRATCH_VIRTUAL_ADDRESS,
         &leaf_entry,
         &leaf_pte,
         &candidate->leaf_table_physical_address
@@ -241,7 +241,7 @@ prepare_vm_scratch_mapping_leaf(
     }
     if (
         micros_sv39_vpn_index(
-            MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
+            VM_SCRATCH_VIRTUAL_ADDRESS,
             0,
             &candidate->leaf_index
         ) != MICROS_SV39_OK
@@ -273,7 +273,7 @@ prepare_vm_scratch_removal_leaf(
     error = micros_user_address_space_locate_leaf_slot_locked(
         runtime,
         process,
-        MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
+        VM_SCRATCH_VIRTUAL_ADDRESS,
         &leaf_entry,
         &leaf_pte,
         &candidate->leaf_table_physical_address
@@ -283,7 +283,7 @@ prepare_vm_scratch_removal_leaf(
     }
     if (
         micros_sv39_vpn_index(
-            MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
+            VM_SCRATCH_VIRTUAL_ADDRESS,
             0,
             &candidate->leaf_index
         ) != MICROS_SV39_OK
@@ -329,7 +329,7 @@ micros_user_address_space_prepare_vm_scratch_mapping(
         &runtime,
         process,
         expected_root_physical_address,
-        MICROS_VM_SCRATCH_CLEAR,
+        VM_SCRATCH_CLEAR,
         0,
         &context
     );
@@ -408,7 +408,7 @@ void micros_user_address_space_commit_vm_scratch_mapping(
     }
     leaf->entries[plan->leaf_index] = plan->leaf_pte;
     micros_riscv_publish_page_table_address_mm_locked(
-        MICROS_VM_SCRATCH_VIRTUAL_ADDRESS
+        VM_SCRATCH_VIRTUAL_ADDRESS
     );
     clear_bytes(plan, sizeof(*plan));
 }
@@ -440,7 +440,7 @@ micros_user_address_space_prepare_vm_scratch_removal(
         &runtime,
         process,
         expected_root_physical_address,
-        MICROS_VM_SCRATCH_MAPPED,
+        VM_SCRATCH_MAPPED,
         physical_address,
         &context
     );
@@ -512,7 +512,7 @@ void micros_user_address_space_commit_vm_scratch_removal(
     }
     leaf->entries[plan->leaf_index] = 0;
     micros_riscv_publish_page_table_address_mm_locked(
-        MICROS_VM_SCRATCH_VIRTUAL_ADDRESS
+        VM_SCRATCH_VIRTUAL_ADDRESS
     );
     clear_bytes(plan, sizeof(*plan));
 }

@@ -87,7 +87,7 @@ static enum micros_bootstrap_error validate_image_shape(
             has_vm_boot_info
             && (
                 image->vm_boot_info_address
-                    % MICROS_VM_BOOT_INFO_ALIGNMENT
+                    % VM_BOOT_INFO_ALIGNMENT
                     != 0
                 || image->vm_boot_info_size
                     != MICROS_VM_BOOT_INFO_SIZE

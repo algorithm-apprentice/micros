@@ -45,14 +45,14 @@ static bool check_uid_gid_groups(void)
     /* 1. Initial credentials are root (0:0, 0 supplementary groups). */
     if (
         micros_application_getcred(&cred) != MICROS_APPLICATION_CLIENT_OK
-        || cred.result != MICROS_PM_RESULT_OK
+        || cred.result != PM_RESULT_OK
         || cred.ruid != 0 || cred.euid != 0 || cred.suid != 0
         || cred.rgid != 0 || cred.egid != 0 || cred.sgid != 0
         || cred.ngroups != 0
         || micros_application_setgroups(2, init_groups, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_getgroups(&grps) != MICROS_APPLICATION_CLIENT_OK
-        || grps.result != MICROS_PM_RESULT_OK
+        || grps.result != PM_RESULT_OK
         || grps.ngroups != 2 || grps.groups[0] != 3000 || grps.groups[1] != 4000
     ) {
         return false;
@@ -61,14 +61,14 @@ static bool check_uid_gid_groups(void)
     /* 2. Temporary drop with seteuid(1000) blocks setgroups, then saved UID 0 reclaims root. */
     if (
         micros_application_seteuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_getcred(&cred) != MICROS_APPLICATION_CLIENT_OK
-        || cred.result != MICROS_PM_RESULT_OK
+        || cred.result != PM_RESULT_OK
         || cred.ruid != 0 || cred.euid != 1000 || cred.suid != 0
         || micros_application_setgroups(0, NULL, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_ACCESS
+        || pm.result != PM_RESULT_ACCESS
         || micros_application_seteuid(0, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_getcred(&cred) != MICROS_APPLICATION_CLIENT_OK
         || cred.euid != 0
     ) {
@@ -79,31 +79,31 @@ static bool check_uid_gid_groups(void)
      * and verifies privilege escalation attempts fail with ACCESS. */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
     if (pm.pid == 0) {
         if (
             micros_application_getgroups(&grps) != MICROS_APPLICATION_CLIENT_OK
-            || grps.result != MICROS_PM_RESULT_OK
+            || grps.result != PM_RESULT_OK
             || grps.ngroups != 2 || grps.groups[0] != 3000 || grps.groups[1] != 4000
             || micros_application_setgid(2000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_getcred(&cred) != MICROS_APPLICATION_CLIENT_OK
-            || cred.result != MICROS_PM_RESULT_OK
+            || cred.result != PM_RESULT_OK
             || cred.ruid != 1000 || cred.euid != 1000 || cred.suid != 1000
             || cred.rgid != 2000 || cred.egid != 2000 || cred.sgid != 2000
             || micros_application_setuid(0, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_ACCESS
+            || pm.result != PM_RESULT_ACCESS
             || micros_application_seteuid(0, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_ACCESS
+            || pm.result != PM_RESULT_ACCESS
             || micros_application_setgid(0, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_ACCESS
+            || pm.result != PM_RESULT_ACCESS
             || micros_application_setgroups(0, NULL, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_ACCESS
+            || pm.result != PM_RESULT_ACCESS
         ) {
             micros_application_exit(11);
         }
@@ -112,8 +112,8 @@ static bool check_uid_gid_groups(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
     ) {
         return false;
@@ -204,7 +204,7 @@ static bool check_umask_chmod_chown_access(void)
      * and verify traversal denial, owner chgrp to supp group, SGID dir inheritance, sticky create. */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -212,7 +212,7 @@ static bool check_umask_chmod_chown_access(void)
         if (
             micros_application_setreuid(1000, MICROS_CRED_NO_CHANGE, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_access(&client, "/csecret/pub", MICROS_VFS_R_OK, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_ACCESS
@@ -225,9 +225,9 @@ static bool check_umask_chmod_chown_access(void)
             ) != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_ACCESS
             || micros_application_setgid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_stat(&client, "/csecret/missing", &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_ACCESS
@@ -275,8 +275,8 @@ static bool check_umask_chmod_chown_access(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
     ) {
         return false;
@@ -286,16 +286,16 @@ static bool check_umask_chmod_chown_access(void)
      * write/truncate/chmod/sticky-unlink all fail with ACCESS! */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
     if (pm.pid == 0) {
         if (
             micros_application_setgid(2000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_setuid(1001, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_open(&client, "/cfile", MICROS_VFS_OPEN_READ, 0, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_OK
@@ -320,8 +320,8 @@ static bool check_umask_chmod_chown_access(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
         /* 5. Non-root O_SEARCH/O_EXEC (0111 vs 0666) and utimensat EPERM vs ATIME_NOW|MTIME_NOW */
         || micros_application_chmod(&client, "/csecret/pub", 0111, &vr)
@@ -334,7 +334,7 @@ static bool check_umask_chmod_chown_access(void)
             != MICROS_APPLICATION_CLIENT_OK
         || vr.result != MICROS_VFS_RESULT_OK
         || micros_application_seteuid(1001, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -398,7 +398,7 @@ static bool check_umask_chmod_chown_access(void)
         }
         if (
             micros_application_seteuid(0, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || !ok
         ) {
             return false;
@@ -459,7 +459,7 @@ static bool check_setuid_exec_and_kill_auth(void)
             != MICROS_APPLICATION_CLIENT_OK
         || vr.result != MICROS_VFS_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -469,9 +469,9 @@ static bool check_setuid_exec_and_kill_auth(void)
 
         if (
             micros_application_setgid(2000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             /* Verify unprivileged child cannot open /crootonly BEFORE setuid exec! */
             || micros_application_open(&client, "/crootonly", MICROS_VFS_OPEN_READ, 0, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
@@ -485,8 +485,8 @@ static bool check_setuid_exec_and_kill_auth(void)
     suid_pid = pm.pid;
     if (
         micros_application_wait(suid_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
         /* Restore /sbin/credtest back to 0:0 0555 and remove /crootonly. */
         || micros_application_chown(&client, "/sbin/credtest", 0, 0, &vr)
@@ -522,7 +522,7 @@ static bool check_setuid_exec_and_kill_auth(void)
 
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -531,11 +531,11 @@ static bool check_setuid_exec_and_kill_auth(void)
         (void)micros_application_close(hold_w, &vr);
         if (
             micros_application_setsid(&pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_setgid(2000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_setuid(2000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_write(&client, sync_w, (const uint8_t *)"V", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
         ) {
@@ -553,7 +553,7 @@ static bool check_setuid_exec_and_kill_auth(void)
         || client.page[0] != 'V'
         || micros_application_close(sync_r, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -561,15 +561,15 @@ static bool check_setuid_exec_and_kill_auth(void)
         (void)micros_application_close(hold_w, &vr);
         if (
             micros_application_setgid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_kill(victim_pid, MICROS_SIGTERM, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_ACCESS
+            || pm.result != PM_RESULT_ACCESS
             || micros_application_kill_group(victim_pid, MICROS_SIGTERM, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_ACCESS
+            || pm.result != PM_RESULT_ACCESS
         ) {
             micros_application_exit(61);
         }
@@ -578,18 +578,18 @@ static bool check_setuid_exec_and_kill_auth(void)
     attacker_pid = pm.pid;
     if (
         micros_application_wait(attacker_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
         || micros_application_kill(victim_pid, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_wait(victim_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_SIGNALED
         || pm.exit_code != MICROS_SIGKILL
         || micros_application_close(hold_w, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_setgroups(0, NULL, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -605,7 +605,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
 
         if (
             micros_application_getcred(&cred) != MICROS_APPLICATION_CLIENT_OK
-            || cred.result != MICROS_PM_RESULT_OK
+            || cred.result != PM_RESULT_OK
             || cred.ruid != 1000 || cred.euid != 0 || cred.suid != 0
             || cred.rgid != 2000 || cred.egid != 777 || cred.sgid != 777
             || micros_application_open(&client, "/crootonly", MICROS_VFS_OPEN_READ, 0, &vr)

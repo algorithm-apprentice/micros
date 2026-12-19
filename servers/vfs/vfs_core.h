@@ -1060,7 +1060,7 @@ struct micros_vfs_state {
     struct micros_vfs_process_record
         processes[MICROS_VFS_PROCESS_CAPACITY];
     struct micros_vfs_rlimit_pair
-        process_rlimits[MICROS_VFS_PROCESS_CAPACITY][MICROS_PM_RLIMIT_COUNT];
+        process_rlimits[MICROS_VFS_PROCESS_CAPACITY][PM_RLIMIT_COUNT];
     struct micros_vfs_sandbox_state
         sandbox[MICROS_VFS_PROCESS_CAPACITY];
     struct micros_vfs_container_proc
@@ -1372,16 +1372,16 @@ struct micros_vfs_io {
         void *context, uint32_t max_samples, struct micros_perf_sample_batch *out
     );
     bool (*query_vm_stats)(
-        void *context, struct micros_vm_stats_snapshot *out
+        void *context, struct vm_stats_snapshot *out
     );
     bool (*query_vm_maps)(
-        void *context, micros_endpoint_t target, struct micros_vm_maps_snapshot *out
+        void *context, micros_endpoint_t target, struct vm_maps_snapshot *out
     );
     enum micros_vfs_result (*vm_aslr_ctl)(
         void *context, uint32_t op, uint32_t mode, uint32_t *mode_out
     );
     enum micros_vfs_result (*vm_swap_ctl)(
-        void *context, uint32_t op, const struct micros_vm_swap_chunk_desc *chunk,
+        void *context, uint32_t op, const struct vm_swap_chunk_desc *chunk,
         uint32_t arg, uint32_t *val_out
     );
     bool (*query_platform_info)(

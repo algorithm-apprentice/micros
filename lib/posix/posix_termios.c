@@ -292,7 +292,7 @@ int ioctl(int fd, unsigned long request, ...)
         struct micros_application_pm_result result = {0};
 
         enum micros_application_client_error error = micros_application_tiocsctty((uint32_t)fd, &result);
-        return error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_PM_RESULT_OK
+        return error == MICROS_APPLICATION_CLIENT_OK && result.result == PM_RESULT_OK
             ? 0 : micros_posix_fail_pm(error, result.result);
     }
     case TIOCGWINSZ:

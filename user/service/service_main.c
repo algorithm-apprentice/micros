@@ -27,14 +27,14 @@ static const char *rs_state_str(uint8_t st)
 static const char *pm_err_str(enum micros_pm_result r)
 {
     switch (r) {
-    case MICROS_PM_RESULT_ACCESS: return "permission denied";
-    case MICROS_PM_RESULT_NOT_FOUND: return "not found";
-    case MICROS_PM_RESULT_NO_SPACE: return "no space";
-    case MICROS_PM_RESULT_STATE: return "invalid state";
-    case MICROS_PM_RESULT_BUSY: return "busy";
-    case MICROS_PM_RESULT_EXECUTABLE: return "not executable";
-    case MICROS_PM_RESULT_MALFORMED: return "invalid arguments";
-    case MICROS_PM_RESULT_TOO_BIG: return "command too long";
+    case PM_RESULT_ACCESS: return "permission denied";
+    case PM_RESULT_NOT_FOUND: return "not found";
+    case PM_RESULT_NO_SPACE: return "no space";
+    case PM_RESULT_STATE: return "invalid state";
+    case PM_RESULT_BUSY: return "busy";
+    case PM_RESULT_EXECUTABLE: return "not executable";
+    case PM_RESULT_MALFORMED: return "invalid arguments";
+    case PM_RESULT_TOO_BIG: return "command too long";
     default: return "operation failed";
     }
 }
@@ -209,14 +209,14 @@ static int cmd_up(int argc, char **argv)
         const char *label = argv[i];
         const char *bin = argv[i + 1];
         size_t sv_argc = (size_t)(argc - (i + 1));
-        const char *sv_argv[MICROS_PM_SERVICE_MAX_ARGC];
+        const char *sv_argv[PM_SERVICE_MAX_ARGC];
         struct micros_application_service_status st;
         struct micros_application_pm_result pm_res;
         enum micros_application_client_error err;
 
-        if (sv_argc > MICROS_PM_SERVICE_MAX_ARGC) {
+        if (sv_argc > PM_SERVICE_MAX_ARGC) {
             (void)fprintf(stderr, "service: too many arguments (max %u)\n",
-                          (unsigned)MICROS_PM_SERVICE_MAX_ARGC);
+                          (unsigned)PM_SERVICE_MAX_ARGC);
             return 2;
         }
         for (size_t k = 0U; k < sv_argc; ++k) {
@@ -231,7 +231,7 @@ static int cmd_up(int argc, char **argv)
             (void)fprintf(stderr, "service: up %s: client error %d\n", label, (int)err);
             return 1;
         }
-        if (pm_res.result != MICROS_PM_RESULT_OK) {
+        if (pm_res.result != PM_RESULT_OK) {
             (void)fprintf(stderr, "service: up %s: %s\n", label, pm_err_str(pm_res.result));
             return 1;
         }
@@ -257,12 +257,12 @@ static int cmd_status(const char *label)
 
     memset(&st, 0, sizeof(st));
     memset(&pm_res, 0, sizeof(pm_res));
-    err = micros_application_service_control(MICROS_PM_SERVICE_OP_QUERY, label, &st, &pm_res);
+    err = micros_application_service_control(PM_SERVICE_OP_QUERY, label, &st, &pm_res);
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         (void)fprintf(stderr, "service: status %s: client error %d\n", label, (int)err);
         return 1;
     }
-    if (pm_res.result != MICROS_PM_RESULT_OK) {
+    if (pm_res.result != PM_RESULT_OK) {
         (void)fprintf(stderr, "service: status %s: %s\n", label, pm_err_str(pm_res.result));
         return 1;
     }
@@ -290,21 +290,21 @@ static int cmd_restart(const char *label)
     memset(&before, 0, sizeof(before));
     memset(&pm_res, 0, sizeof(pm_res));
     if (
-        micros_application_service_control(MICROS_PM_SERVICE_OP_QUERY, label, &before, &pm_res)
+        micros_application_service_control(PM_SERVICE_OP_QUERY, label, &before, &pm_res)
             == MICROS_APPLICATION_CLIENT_OK
-        && pm_res.result == MICROS_PM_RESULT_OK
+        && pm_res.result == PM_RESULT_OK
     ) {
         prev_inst = before.instance_id;
     }
 
     memset(&after, 0, sizeof(after));
     memset(&pm_res, 0, sizeof(pm_res));
-    err = micros_application_service_control(MICROS_PM_SERVICE_OP_RESTART, label, &after, &pm_res);
+    err = micros_application_service_control(PM_SERVICE_OP_RESTART, label, &after, &pm_res);
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         (void)fprintf(stderr, "service: restart %s: client error %d\n", label, (int)err);
         return 1;
     }
-    if (pm_res.result != MICROS_PM_RESULT_OK) {
+    if (pm_res.result != PM_RESULT_OK) {
         (void)fprintf(stderr, "service: restart %s: %s\n", label, pm_err_str(pm_res.result));
         return 1;
     }
@@ -315,8 +315,8 @@ static int cmd_restart(const char *label)
             break;
         }
         sleep_ms(10L);
-        err = micros_application_service_control(MICROS_PM_SERVICE_OP_QUERY, label, &after, &pm_res);
-        if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != MICROS_PM_RESULT_OK) {
+        err = micros_application_service_control(PM_SERVICE_OP_QUERY, label, &after, &pm_res);
+        if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
             break;
         }
     }
@@ -341,12 +341,12 @@ static int cmd_down(const char *label)
 
     memset(&st, 0, sizeof(st));
     memset(&pm_res, 0, sizeof(pm_res));
-    err = micros_application_service_control(MICROS_PM_SERVICE_OP_DOWN, label, &st, &pm_res);
+    err = micros_application_service_control(PM_SERVICE_OP_DOWN, label, &st, &pm_res);
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         (void)fprintf(stderr, "service: down %s: client error %d\n", label, (int)err);
         return 1;
     }
-    if (pm_res.result != MICROS_PM_RESULT_OK) {
+    if (pm_res.result != PM_RESULT_OK) {
         (void)fprintf(stderr, "service: down %s: %s\n", label, pm_err_str(pm_res.result));
         return 1;
     }
@@ -356,9 +356,9 @@ static int cmd_down(const char *label)
         for (int tries = 0; tries < 200; ++tries) {
             sleep_ms(10L);
             err = micros_application_service_control(
-                MICROS_PM_SERVICE_OP_QUERY, label, &st, &pm_res
+                PM_SERVICE_OP_QUERY, label, &st, &pm_res
             );
-            if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result == MICROS_PM_RESULT_NOT_FOUND) {
+            if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result == PM_RESULT_NOT_FOUND) {
                 break;
             }
         }

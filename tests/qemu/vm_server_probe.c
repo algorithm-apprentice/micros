@@ -1,7 +1,7 @@
 #include "tests/qemu/vm_server_internal.h"
 
 #if !defined(MICROS_PM_SERVICE_TEST) \
-    && !defined(MICROS_VM_TTY_HANDOFF_TEST) \
+    && !defined(VM_TTY_HANDOFF_TEST) \
     && !defined(MICROS_VM_SCRATCH_PREEMPTION_TEST)
 
 bool vm_server_serve_probe(struct vm_server_context *context)
@@ -29,10 +29,10 @@ bool vm_server_serve_probe(struct vm_server_context *context)
         || request.source
             != micros_bootstrap_service_config.services[probe_index]
                 .endpoint
-        || request.type != MICROS_VM_HANDOFF_TEST_REQUEST
+        || request.type != VM_HANDOFF_TEST_REQUEST
         || request.reply_token == 0
         || vm_server_read_u32_le(&request.payload[12])
-            != MICROS_VM_HANDOFF_TEST_PAYLOAD_MAGIC
+            != VM_HANDOFF_TEST_PAYLOAD_MAGIC
     ) {
         return false;
     }
@@ -40,7 +40,7 @@ bool vm_server_serve_probe(struct vm_server_context *context)
     length = vm_server_read_u32_le(&request.payload[8]);
     if (
         raw_grant > UINT32_MAX
-        || length != MICROS_VM_HANDOFF_TEST_DATA_SIZE
+        || length != VM_HANDOFF_TEST_DATA_SIZE
     ) {
         return false;
     }
@@ -74,11 +74,11 @@ bool vm_server_serve_probe(struct vm_server_context *context)
         return false;
     }
     vm_server_clear_bytes(&reply, sizeof(reply));
-    reply.type = MICROS_VM_HANDOFF_TEST_REPLY;
+    reply.type = VM_HANDOFF_TEST_REPLY;
     vm_server_write_u32_le(&reply.payload[0], sizeof(context->grant_buffer));
     vm_server_write_u32_le(
         &reply.payload[4],
-        MICROS_VM_HANDOFF_TEST_PAYLOAD_MAGIC
+        VM_HANDOFF_TEST_PAYLOAD_MAGIC
     );
     return micros_runtime_reply(request.reply_token, &reply)
         == MICROS_SYSCALL_ABI_OK;

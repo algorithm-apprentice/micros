@@ -33,7 +33,7 @@ static void psc_fetch_hostname(char dst[UTS_HOSTNAME_MAX])
     memset(dst, 0, UTS_HOSTNAME_MAX);
     if (micros_application_container_get_info(&info, dst, UTS_HOSTNAME_MAX, &pm_res)
             != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
+        || pm_res.result != PM_RESULT_OK
         || dst[0] == '\0') {
         memcpy(dst, "micros", 7U);
     }
@@ -92,16 +92,16 @@ static int psc_map_container_pm_error(
         return micros_posix_set_errno(EINVAL);
     }
     switch (res) {
-    case MICROS_PM_RESULT_OK:
+    case PM_RESULT_OK:
         return 0;
-    case MICROS_PM_RESULT_ACCESS:
-    case MICROS_PM_RESULT_SANDBOX:
+    case PM_RESULT_ACCESS:
+    case PM_RESULT_SANDBOX:
         return micros_posix_set_errno(EPERM);
-    case MICROS_PM_RESULT_NOT_FOUND:
+    case PM_RESULT_NOT_FOUND:
         return micros_posix_set_errno(ENOENT);
-    case MICROS_PM_RESULT_BUSY:
+    case PM_RESULT_BUSY:
         return micros_posix_set_errno(busy_as_eexist ? EEXIST : EBUSY);
-    case MICROS_PM_RESULT_NO_SPACE:
+    case PM_RESULT_NO_SPACE:
         return micros_posix_set_errno(ENOSPC);
     default:
         return micros_posix_set_errno(EINVAL);
@@ -196,8 +196,8 @@ int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask)
         enum micros_application_client_error err =
             micros_application_set_affinity((uint64_t)pid, bits, &eff, &res);
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_NOT_FOUND) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
                 return micros_posix_set_errno(ESRCH);
             }
             return psc_map_container_pm_error(err, res.result, false);
@@ -232,8 +232,8 @@ int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask)
         enum micros_application_client_error err =
             micros_application_get_affinity((uint64_t)pid, &eff, &res);
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_NOT_FOUND) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_NOT_FOUND) {
                 return micros_posix_set_errno(ESRCH);
             }
             return psc_map_container_pm_error(err, res.result, false);
@@ -288,7 +288,7 @@ int cgroup_attach(const char *name, pid_t pid)
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_container_cgroup_attach(name, (uint64_t)pid, &res);
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_NO_SPACE) {
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_NO_SPACE) {
         return micros_posix_set_errno(EAGAIN);
     }
     return psc_map_container_pm_error(err, res.result, false);
@@ -308,7 +308,7 @@ int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
         return micros_posix_set_errno(ENOMEM);
     }
     err = micros_application_container_cgroup_query(snap, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         free(snap);
         return psc_map_container_pm_error(err, res.result, false);
     }
@@ -337,7 +337,7 @@ static long psc_runtime_net_option(uint64_t feature_bit)
 
     if (
         micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
-        && pm_res.result == MICROS_PM_RESULT_OK
+        && pm_res.result == PM_RESULT_OK
         && (li.runtime_features & feature_bit) != 0U
     ) {
         result = _POSIX_VERSION;
@@ -363,9 +363,9 @@ long sysconf(int name)
         struct micros_application_pm_result pm_res = {0};
 
         if (
-            micros_application_getrlimit(MICROS_PM_RLIMIT_NOFILE, &cur, &max, &pm_res)
+            micros_application_getrlimit(PM_RLIMIT_NOFILE, &cur, &max, &pm_res)
                 == MICROS_APPLICATION_CLIENT_OK
-            && pm_res.result == MICROS_PM_RESULT_OK
+            && pm_res.result == PM_RESULT_OK
         ) {
             return (long)cur;
         }
@@ -384,7 +384,7 @@ long sysconf(int name)
 
         if (
             micros_application_sysconf_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
-            && pm_res.result == MICROS_PM_RESULT_OK
+            && pm_res.result == PM_RESULT_OK
             && li.online_harts > 0U
         ) {
             return (long)li.online_harts;

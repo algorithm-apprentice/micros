@@ -73,10 +73,10 @@ static uint32_t vfs_command_stage(uint32_t command)
 static uint32_t vm_command_stage(uint32_t command)
 {
     switch (command) {
-    case MICROS_VM_CONTROL_LOAD: return ELF_STAGE_LOAD;
-    case MICROS_VM_CONTROL_ABORT_LOAD: return ELF_STAGE_ABORT_LOAD;
-    case MICROS_VM_CONTROL_COMMIT_LOAD: return ELF_STAGE_COMMIT_LOAD;
-    case MICROS_VM_CONTROL_EXIT_RELEASE: return ELF_STAGE_EXIT_VM;
+    case VM_CONTROL_LOAD: return ELF_STAGE_LOAD;
+    case VM_CONTROL_ABORT_LOAD: return ELF_STAGE_ABORT_LOAD;
+    case VM_CONTROL_COMMIT_LOAD: return ELF_STAGE_COMMIT_LOAD;
+    case VM_CONTROL_EXIT_RELEASE: return ELF_STAGE_EXIT_VM;
     default: return 0;
     }
 }
@@ -94,7 +94,7 @@ micros_runtime_result_t elf_model_call(
         || !elf_model_kernel_require(context, (peer == ELF_MODEL_VFS || peer == ELF_MODEL_VM)
             && request.source == MICROS_ENDPOINT_NONE && request.reply_token == 0
             && request.type == (peer == ELF_MODEL_VFS ? MICROS_VFS_MESSAGE_PM_CONTROL
-                                                     : MICROS_VM_MESSAGE_PM_CONTROL))) {
+                                                     : VM_MESSAGE_PM_CONTROL))) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     request.source = ELF_MODEL_PM;
@@ -111,8 +111,8 @@ micros_runtime_result_t elf_model_call(
         *message = action.message;
     } else {
         if (!elf_model_kernel_require(context,
-            micros_vm_service_handle_message(&context->vm_service, elf_model_vm_backend(),
-                context, &request, message) == MICROS_VM_SERVICE_OK)) {
+            vm_service_handle_message(&context->vm_service, elf_model_vm_backend(),
+                context, &request, message) == VM_SERVICE_OK)) {
             return MICROS_SYSCALL_ABI_STATE;
         }
     }
@@ -131,11 +131,11 @@ micros_runtime_result_t elf_model_reply(
     struct elf_spawn_model_context *context = opaque;
 
     if (!elf_model_kernel_require(context, context->reply_count < 2 && token != 0
-        && message->type == MICROS_PM_MESSAGE_RESULT && message->reply_token == 0
+        && message->type == PM_MESSAGE_RESULT && message->reply_token == 0
         && elf_model_read_word(&message->payload[0])
-            == (UINT64_C(1) | (uint64_t)MICROS_PM_MESSAGE_WAIT << 32)
+            == (UINT64_C(1) | (uint64_t)PM_MESSAGE_WAIT << 32)
         && elf_model_read_word(&message->payload[8]) == 0
-        && (uint32_t)elf_model_read_word(&message->payload[24]) == MICROS_PM_EXIT_NORMAL
+        && (uint32_t)elf_model_read_word(&message->payload[24]) == PM_EXIT_NORMAL
         && vm_core_test_bytes_are_zero(&message->payload[32], 16))) {
         return MICROS_SYSCALL_ABI_STATE;
     }

@@ -35,7 +35,7 @@ scratch_authority_is_valid(const struct micros_user_address_space_vm_scratch_aut
     if (authority == NULL || !authority->active || authority->load_token == 0U
         || !process_is_valid(authority->process) || authority->reserved1 != 0U
         || !page_address_is_valid(authority->root_physical_address)
-        || authority->virtual_address != MICROS_VM_SCRATCH_VIRTUAL_ADDRESS
+        || authority->virtual_address != VM_SCRATCH_VIRTUAL_ADDRESS
         || !page_address_is_valid(authority->physical_address)) {
         return false;
     }
@@ -150,7 +150,7 @@ enum micros_user_address_space_error micros_user_address_space_classify_managed_
         && owner.slot == 0U
         && owner.generation != 0U
         && owner.reserved == 0U
-        && micros_vm_dynamic_address_is_valid(virtual_address)
+        && vm_dynamic_address_is_valid(virtual_address)
         && (
             (owner.kind == MICROS_FRAME_OWNER_VM_SHARED
              && (leaf->permissions & MICROS_SV39_PERMISSION_WRITE) == 0U)
@@ -215,12 +215,12 @@ static int permission_group(uint32_t permissions)
 }
 
 static enum micros_user_address_space_error prepare_table_frames(
-    const uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     size_t first_duplicate,
     struct micros_user_address_space_vm_table_plan *candidate
 )
 {
-    for (size_t index = 0U; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (size_t index = 0U; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         if (!page_address_is_valid(table_frames[index])) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
         }
@@ -233,7 +233,7 @@ static enum micros_user_address_space_error prepare_table_frames(
 }
 
 static enum micros_user_address_space_error prepare_table_links(
-    const uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_user_address_space_vm_table_plan *candidate
 )
 {
@@ -252,29 +252,29 @@ static enum micros_user_address_space_error prepare_table_links(
 }
 
 static bool first_duplicate_frame(
-    const uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct micros_user_address_space_vm_mapping *mappings,
     size_t mapping_count,
     size_t *first_duplicate
 )
 {
-    struct micros_vm_key_view keys;
-    size_t total = MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT + mapping_count;
+    struct vm_key_view keys;
+    size_t total = VM_LOAD_PAGE_TABLE_FRAME_COUNT + mapping_count;
 
-    if (!micros_vm_keys_begin64(&keys)) {
+    if (!vm_keys_begin64(&keys)) {
         return false;
     }
     for (size_t index = 0U; index < total; ++index) {
-        uint64_t physical = index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        uint64_t physical = index < VM_LOAD_PAGE_TABLE_FRAME_COUNT
             ? table_frames[index]
-            : mappings[index - MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT].physical_address;
+            : mappings[index - VM_LOAD_PAGE_TABLE_FRAME_COUNT].physical_address;
 
-        if (!micros_vm_keys_append_page(&keys, physical, index)) {
-            (void)micros_vm_keys_end(&keys);
+        if (!vm_keys_append_page(&keys, physical, index)) {
+            (void)vm_keys_end(&keys);
             return false;
         }
     }
-    return micros_vm_keys_finish_pages(&keys, first_duplicate);
+    return vm_keys_finish_pages(&keys, first_duplicate);
 }
 
 static enum micros_user_address_space_error
@@ -348,11 +348,11 @@ static enum micros_user_address_space_error prepare_mapping_leaf(
     const int group = permission_group(mapping->permissions);
 
     if (mapping->reserved != 0U || !mapping_address_is_valid(mapping->virtual_address)
-        || mapping->virtual_address == MICROS_VM_SCRATCH_VIRTUAL_ADDRESS
+        || mapping->virtual_address == VM_SCRATCH_VIRTUAL_ADDRESS
         || !page_address_is_valid(mapping->physical_address)) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    if (mapping_index + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT == builder->first_duplicate) {
+    if (mapping_index + VM_LOAD_PAGE_TABLE_FRAME_COUNT == builder->first_duplicate) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
     }
     error = read_mapping_indices(mapping->virtual_address, &indices);
@@ -377,7 +377,7 @@ static enum micros_user_address_space_error prepare_mapping_leaf(
 
 enum micros_user_address_space_error micros_user_address_space_prepare_vm_table_plan(
     struct micros_process_handle process,
-    const uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct micros_user_address_space_vm_mapping *mappings,
     size_t mapping_count,
     struct micros_user_address_space_vm_table_plan *plan

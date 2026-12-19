@@ -19,8 +19,8 @@ enum {
     MICROS_PERF_SAMPLE_SIZE = 40,
     MICROS_PERF_SAMPLE_BATCH_SIZE = 1312,
     MICROS_PERF_CONTROL_REQ_SIZE = 32,
-    MICROS_VM_STATS_VERSION = 1,
-    MICROS_VM_STATS_SNAPSHOT_SIZE = 224,
+    VM_STATS_VERSION = 1,
+    VM_STATS_SNAPSHOT_SIZE = 224,
 };
 
 #define MICROS_PERF_SAMPLE_USER UINT32_C(0x00000001)
@@ -149,7 +149,7 @@ _Static_assert(
     "micros_perf_control_req ABI size changed"
 );
 
-struct micros_vm_stats_snapshot {
+struct vm_stats_snapshot {
     uint32_t version;
     uint32_t size;
     uint64_t total_frames;
@@ -182,11 +182,11 @@ struct micros_vm_stats_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_vm_stats_snapshot) == MICROS_VM_STATS_SNAPSHOT_SIZE,
+    sizeof(struct vm_stats_snapshot) == VM_STATS_SNAPSHOT_SIZE,
     "micros_vm_stats_snapshot ABI size changed"
 );
 _Static_assert(
-    _Alignof(struct micros_vm_stats_snapshot) == 8,
+    _Alignof(struct vm_stats_snapshot) == 8,
     "micros_vm_stats_snapshot alignment changed"
 );
 

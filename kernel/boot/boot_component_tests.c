@@ -305,17 +305,17 @@ void boot_test_services(const struct boot_context *boot)
     || defined(MICROS_BUILD_VM_READY_EARLY_TEST) \
     || defined(MICROS_BUILD_VM_SELF_FAULT_TEST) \
     || defined(MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST)
-    micros_vm_handoff_test_launch();
+    vm_handoff_test_launch();
     MICROS_PANIC(boot->hart_id, "vm-handoff-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_PM_SERVICE_TEST
-    micros_pm_service_test_launch();
+    pm_service_test_launch();
     MICROS_PANIC(boot->hart_id, "pm-service-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
-    micros_vm_scratch_preemption_test_launch();
+    vm_scratch_preemption_test_launch();
     MICROS_PANIC(
         boot->hart_id,
         "vm-scratch-preemption-test-returned"

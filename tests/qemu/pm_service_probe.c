@@ -10,7 +10,7 @@
 
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
-const volatile uint64_t micros_pm_service_probe_rodata =
+const volatile uint64_t pm_service_probe_rodata =
     UINT64_C(0x504d50524f424552);
 static volatile uint64_t pm_service_probe_data =
     UINT64_C(0x504d50524f424544);
@@ -124,18 +124,18 @@ static bool result_matches(
 {
     return (
         message->source == pm_endpoint
-        && message->type == MICROS_PM_MESSAGE_RESULT
+        && message->type == PM_MESSAGE_RESULT
         && message->reply_token == 0
         && read_u32_le(&message->payload[0])
-            == MICROS_PM_PROTOCOL_VERSION
+            == PM_PROTOCOL_VERSION
         && read_u32_le(&message->payload[4])
-            == MICROS_PM_MESSAGE_WAIT
+            == PM_MESSAGE_WAIT
         && (int32_t)read_u32_le(&message->payload[8])
             == expected
         && read_u32_le(&message->payload[12]) == 0
         && read_u64_le(&message->payload[16]) == 0
         && read_u32_le(&message->payload[24])
-            == MICROS_PM_EXIT_NONE
+            == PM_EXIT_NONE
         && read_u32_le(&message->payload[28]) == 0
         && bytes_are_zero(
             &message->payload[32],
@@ -157,7 +157,7 @@ static bool call_pm(
         ].endpoint;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_PM_MESSAGE_WAIT;
+    message.type = PM_MESSAGE_WAIT;
     write_u32_le(&message.payload[0], version);
     write_u32_le(&message.payload[4], flags);
     if (
@@ -225,25 +225,25 @@ void micros_service_main(void)
     struct micros_ipc_message unexpected;
 
     if (
-        micros_pm_service_probe_rodata
+        pm_service_probe_rodata
             != UINT64_C(0x504d50524f424552)
         || pm_service_probe_data
             != UINT64_C(0x504d50524f424544)
         || !validate_configuration()
         || !call_pm(
-            MICROS_PM_PROTOCOL_VERSION + 1,
+            PM_PROTOCOL_VERSION + 1,
             0,
-            MICROS_PM_RESULT_BAD_VERSION
+            PM_RESULT_BAD_VERSION
         )
         || !call_pm(
-            MICROS_PM_PROTOCOL_VERSION,
+            PM_PROTOCOL_VERSION,
             UINT32_C(0x10),
-            MICROS_PM_RESULT_MALFORMED
+            PM_RESULT_MALFORMED
         )
         || !call_pm(
-            MICROS_PM_PROTOCOL_VERSION,
+            PM_PROTOCOL_VERSION,
             0,
-            MICROS_PM_RESULT_CALLER
+            PM_RESULT_CALLER
         )
         || !send_ready()
     ) {

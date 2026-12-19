@@ -91,7 +91,7 @@ static void release_scratch(
 }
 
 static void copy_vm_action_mappings(
-    const struct micros_vm_kernel_mapping_entry *entries,
+    const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
     struct micros_user_address_space_vm_mapping *mappings
 )
@@ -109,16 +109,16 @@ static void copy_vm_action_mappings(
 }
 
 static bool teardown_record_matches(
-    const struct micros_vm_handoff_state *state,
+    const struct vm_handoff_state *state,
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *entries,
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *entries,
     size_t entry_count
 )
 {
-    const struct micros_vm_kernel_mapping_record *record;
+    const struct vm_kernel_mapping_record *record;
 
     if (
         state == NULL
@@ -130,11 +130,11 @@ static bool teardown_record_matches(
     }
     record = &state->mappings[process.slot];
     return (
-        state->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        state->phase == VM_HANDOFF_PHASE_HANDED_OFF
         && (
-            record->phase == MICROS_VM_KERNEL_MAPPING_FROZEN
+            record->phase == VM_KERNEL_MAPPING_FROZEN
             || record->phase
-                == MICROS_VM_KERNEL_MAPPING_EXIT_DETACHED
+                == VM_KERNEL_MAPPING_EXIT_DETACHED
         )
         && micros_user_address_space_process_handles_equal(
             record->process,
@@ -168,13 +168,13 @@ preflight_vm_teardown(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *entries,
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
     struct vm_teardown_context *context
 )
 {
-    const struct micros_vm_handoff_state *state;
+    const struct vm_handoff_state *state;
     enum micros_user_address_space_error error;
 
     error = require_read_authority(
@@ -192,13 +192,13 @@ preflight_vm_teardown(
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
     }
-    state = micros_vm_handoff_runtime_state();
+    state = vm_handoff_runtime_state();
     if (
         state == NULL
-        || micros_vm_handoff_validate_selected(state)
-            != MICROS_VM_HANDOFF_OK
-        || !micros_vm_handoff_process_is_valid(process)
-        || !micros_vm_handoff_selected_record_is_valid(state, process.slot)
+        || vm_handoff_validate_selected(state)
+            != VM_HANDOFF_OK
+        || !vm_handoff_process_is_valid(process)
+        || !vm_handoff_selected_record_is_valid(state, process.slot)
         || !teardown_record_matches(
             state,
             process,
@@ -239,8 +239,8 @@ validate_vm_teardown_table_plan(
     struct micros_user_address_space_scratch_lease *scratch,
     struct micros_process_handle process,
     const uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *entries,
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *entries,
     size_t entry_count
 )
 {
@@ -268,8 +268,8 @@ static void prepare_vm_teardown_candidate(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *entries,
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
     struct micros_user_address_space_vm_teardown_plan *candidate
 )
@@ -282,7 +282,7 @@ static void prepare_vm_teardown_candidate(
     candidate->root_physical_address = root_physical_address;
     for (
         index = 0;
-        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        index < VM_LOAD_PAGE_TABLE_FRAME_COUNT;
         ++index
     ) {
         candidate->table_frames[index] = table_frames[index];
@@ -298,8 +298,8 @@ micros_user_address_space_prepare_vm_teardown(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *entries,
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
     struct micros_user_address_space_vm_teardown_plan *plan
 )
@@ -394,7 +394,7 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     }
     for (
         index = 0;
-        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        index < VM_LOAD_PAGE_TABLE_FRAME_COUNT;
         ++index
     ) {
         clear_page(plan->table_frames[index]);
@@ -408,13 +408,13 @@ enum micros_user_address_space_error
 micros_user_address_space_prepare_vm_exec_swap(
     struct micros_process_handle caller,
     uint64_t old_root_physical_address,
-    const uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *old_entries,
+    const uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *old_entries,
     size_t old_entry_count,
     struct micros_process_handle staging,
     uint64_t new_root_physical_address,
-    const uint64_t new_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *new_entries,
+    const uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *new_entries,
     size_t new_entry_count,
     struct micros_user_address_space_vm_exec_swap_plan *plan
 )
@@ -424,7 +424,7 @@ micros_user_address_space_prepare_vm_exec_swap(
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
     const struct micros_kernel_address_space_report *kernel_report;
-    const struct micros_vm_handoff_state *state;
+    const struct vm_handoff_state *state;
     const struct micros_process *caller_proc;
     const struct micros_process *staging_proc;
     enum micros_user_address_space_error error;
@@ -450,12 +450,12 @@ micros_user_address_space_prepare_vm_exec_swap(
         error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
         goto done;
     }
-    state = micros_vm_handoff_runtime_state();
+    state = vm_handoff_runtime_state();
     if (
         state == NULL
-        || micros_vm_handoff_validate_selected(state) != MICROS_VM_HANDOFF_OK
-        || !micros_vm_handoff_process_is_valid(caller)
-        || !micros_vm_handoff_process_is_valid(staging)
+        || vm_handoff_validate_selected(state) != VM_HANDOFF_OK
+        || !vm_handoff_process_is_valid(caller)
+        || !vm_handoff_process_is_valid(staging)
         || active_root() != state->root_physical_address
         || active_root() == old_root_physical_address
         || active_root() == new_root_physical_address
@@ -513,7 +513,7 @@ micros_user_address_space_prepare_vm_exec_swap(
     plan->staging = staging;
     plan->old_root_physical_address = old_root_physical_address;
     plan->new_root_physical_address = new_root_physical_address;
-    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         plan->old_table_frames[index] = old_table_frames[index];
     }
     for (index = 0; index < old_entry_count; ++index) {
@@ -559,7 +559,7 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
     for (index = 0; index < plan->old_entry_count; ++index) {
         clear_page(plan->old_data_frames[index]);
     }
-    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         clear_page(plan->old_table_frames[index]);
     }
     micros_riscv_publish_page_table_mm_locked();

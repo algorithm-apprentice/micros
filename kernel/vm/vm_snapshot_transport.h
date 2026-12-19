@@ -4,8 +4,8 @@
 #include "micros/vm_bootstrap.h"
 
 struct vm_snapshot_plan {
-    struct micros_vm_boot_header header;
-    struct micros_vm_address_space spaces[MICROS_VM_MAX_STATIC_ADDRESS_SPACES];
+    struct vm_boot_header header;
+    struct vm_address_space spaces[VM_MAX_STATIC_ADDRESS_SPACES];
     const struct micros_frame_allocator *allocator;
     const struct micros_frame_ownership *ownership;
     size_t vm_index;

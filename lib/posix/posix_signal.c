@@ -177,9 +177,9 @@ int sigaction(
     prev = sig_table[signum];
     if (act == NULL) {
         err = micros_application_sigaction(
-            (uint32_t)signum, MICROS_SIG_DFL, NULL, 0, MICROS_PM_SIGACTION_QUERY_ONLY, &res
+            (uint32_t)signum, MICROS_SIG_DFL, NULL, 0, PM_SIGACTION_QUERY_ONLY, &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
             return micros_posix_fail_pm(err, res.result);
         }
     } else {
@@ -235,7 +235,7 @@ int sigaction(
                 micros_application_sigprocmask(
                     MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT((uint32_t)signum), &mask_res
                 ) == MICROS_APPLICATION_CLIENT_OK
-                && mask_res.result == MICROS_PM_RESULT_OK
+                && mask_res.result == PM_RESULT_OK
             ) {
                 masked = true;
             }
@@ -245,7 +245,7 @@ int sigaction(
             sig_table[signum] = next;
         }
         err = micros_application_sigaction((uint32_t)signum, disp, fn, pm_mask, pm_flags, &res);
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
             if (disp == MICROS_SIG_CATCH) {
                 sig_table[signum] = prev;
             }
@@ -332,7 +332,7 @@ int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset
         pm_mask = *set & MICROS_SIGNAL_ALL_MASK;
     }
     err = micros_application_sigprocmask(pm_how, pm_mask, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     if (oldset != NULL) {
@@ -351,7 +351,7 @@ int sigpending(sigset_t *set)
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     pending = res.pending_mask & MICROS_SIGNAL_ALL_MASK;
@@ -375,7 +375,7 @@ int sigsuspend(const sigset_t *mask)
         return micros_posix_fail_pm(err, res.result);
     }
     return micros_posix_set_errno(
-        res.result == MICROS_PM_RESULT_INTERRUPTED ? EINTR : micros_posix_errno_from_pm(res.result)
+        res.result == PM_RESULT_INTERRUPTED ? EINTR : micros_posix_errno_from_pm(res.result)
     );
 }
 
@@ -425,7 +425,7 @@ int sigtimedwait(
             &res
         );
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
             return micros_posix_fail_pm(err, res.result);
         }
         got.si_signo = (int)res.signo;
@@ -489,7 +489,7 @@ int sigqueue(pid_t pid, int signo, const union sigval value)
         (uint64_t)(uintptr_t)value.sival_ptr,
         &res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -514,7 +514,7 @@ int kill(pid_t pid, int sig)
 
         err = micros_application_kill_group(pgid, (uint32_t)sig, &res);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -529,7 +529,7 @@ int killpg(pid_t pgrp, int sig)
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_kill_group((uint64_t)pgrp, (uint32_t)sig, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;

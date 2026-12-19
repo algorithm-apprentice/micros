@@ -31,11 +31,11 @@
 
 static bool prepare_initial_execution(
     struct pm_control_execution_test_context *context,
-    struct micros_pm_control_prepare_plan *prepare
+    struct pm_control_prepare_plan *prepare
 )
 {
-    struct micros_pm_control_execution_binding binding;
-    struct micros_pm_control_prepare_plan sentinel;
+    struct pm_control_execution_binding binding;
+    struct pm_control_prepare_plan sentinel;
 
     EXPECT_TRUE(
         pm_control_execution_test_initialize_fixture(context)
@@ -43,13 +43,13 @@ static bool prepare_initial_execution(
     memset(&sentinel, 0xa5, sizeof(sentinel));
     *prepare = sentinel;
     context->objects.threads[1].ipc_reply_token = 17;
-    EXPECT_TRUE(micros_pm_control_prepare_preflight(
+    EXPECT_TRUE(pm_control_prepare_preflight(
         &context->control, &context->objects, &context->endpoints, &context->vm,
         context->reservation_token, context->load_token, context->mapping_generation, prepare
-    ) == MICROS_PM_CONTROL_ERROR_INVARIANT && memcmp(prepare, &sentinel, sizeof(*prepare)) == 0);
+    ) == PM_CONTROL_ERROR_INVARIANT && memcmp(prepare, &sentinel, sizeof(*prepare)) == 0);
     context->objects.threads[1].ipc_reply_token = 0;
     EXPECT_TRUE(
-        micros_pm_control_prepare_preflight(
+        pm_control_prepare_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -58,7 +58,7 @@ static bool prepare_initial_execution(
             context->load_token,
             context->mapping_generation,
             prepare
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
         && prepare->process.slot == context->child.slot
         && prepare->thread.slot == 1
         && prepare->thread.generation == 1
@@ -67,14 +67,14 @@ static bool prepare_initial_execution(
                 context->child
             )
         && prepare->prepared_token == 1
-        && prepare->result.version == MICROS_PM_PREPARED_VERSION
-        && prepare->result.size == MICROS_PM_PREPARED_SIZE
+        && prepare->result.version == PM_PREPARED_VERSION
+        && prepare->result.size == PM_PREPARED_SIZE
         && prepare->result.prepared_token
             == prepare->prepared_token
         && prepare->result.endpoint == prepare->endpoint
     );
     binding = pm_control_execution_test_binding(context, prepare);
-    micros_pm_control_prepare_commit_prevalidated(
+    pm_control_prepare_commit_prevalidated(
         &context->control,
         &context->objects,
         &context->endpoints,
@@ -87,7 +87,7 @@ static bool prepare_initial_execution(
 
 static bool prepared_execution_is_valid(
     const struct pm_control_execution_test_context *context,
-    const struct micros_pm_control_prepare_plan *prepare
+    const struct pm_control_prepare_plan *prepare
 )
 {
     const struct micros_process *process;
@@ -97,7 +97,7 @@ static bool prepared_execution_is_valid(
     return (
         context->control.prepared.token == prepare->prepared_token
         && context->vm.mappings[context->child.slot].phase
-            == MICROS_VM_KERNEL_MAPPING_PREPARED
+            == VM_KERNEL_MAPPING_PREPARED
         && micros_process_resolve(
             &context->objects,
             context->child,
@@ -133,12 +133,12 @@ static bool prepared_execution_is_valid(
             &endpoint
         ) == MICROS_ENDPOINT_OK
         && endpoint->state == MICROS_ENDPOINT_STATE_RESERVED
-        && micros_pm_control_runtime_validate_reservation(
+        && pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
             &context->ownership,
             &context->vm
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
 }
 
@@ -147,24 +147,24 @@ static bool abort_initial_execution(
     uint64_t first_prepared_token
 )
 {
-    struct micros_pm_control_abort_prepared_plan abort;
-    struct micros_pm_control_abort_plan reserved, sentinel;
-    struct micros_pm_control_state before_state = context->control;
+    struct pm_control_abort_prepared_plan abort;
+    struct pm_control_abort_plan reserved, sentinel;
+    struct pm_control_state before_state = context->control;
     struct micros_kernel_objects before_objects = context->objects;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     reserved = sentinel;
     EXPECT_TRUE(
-        micros_pm_control_abort_preflight(
+        pm_control_abort_preflight(
             &context->control, &context->objects, context->reservation_token, &reserved
-        ) == MICROS_PM_CONTROL_ERROR_STATE
+        ) == PM_CONTROL_ERROR_STATE
         && memcmp(&reserved, &sentinel, sizeof(reserved)) == 0
         && memcmp(&context->control, &before_state, sizeof(before_state)) == 0
         && memcmp(&context->objects, &before_objects, sizeof(before_objects)) == 0
     );
 
     EXPECT_TRUE(
-        micros_pm_control_abort_prepared_preflight(
+        pm_control_abort_prepared_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -174,8 +174,8 @@ static bool abort_initial_execution(
             context->mapping_generation,
             first_prepared_token + 1,
             &abort
-        ) == MICROS_PM_CONTROL_ERROR_STATE
-        && micros_pm_control_abort_prepared_preflight(
+        ) == PM_CONTROL_ERROR_STATE
+        && pm_control_abort_prepared_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -185,9 +185,9 @@ static bool abort_initial_execution(
             context->mapping_generation,
             first_prepared_token,
             &abort
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
-    micros_pm_control_abort_prepared_commit_prevalidated(
+    pm_control_abort_prepared_commit_prevalidated(
         &context->control,
         &context->objects,
         &context->endpoints,
@@ -209,7 +209,7 @@ static bool abort_initial_execution(
         && !context->objects.processes[context->child.slot]
             .endpoint_lifecycle_consumed
         && context->vm.mappings[context->child.slot].phase
-            == MICROS_VM_KERNEL_MAPPING_FROZEN
+            == VM_KERNEL_MAPPING_FROZEN
     );
     return true;
 }
@@ -219,12 +219,12 @@ static bool reprepare_and_activate(
     uint64_t first_prepared_token
 )
 {
-    struct micros_pm_control_prepare_plan prepare;
-    struct micros_pm_control_execution_binding binding;
-    struct micros_pm_control_activate_plan activate;
+    struct pm_control_prepare_plan prepare;
+    struct pm_control_execution_binding binding;
+    struct pm_control_activate_plan activate;
 
     EXPECT_TRUE(
-        micros_pm_control_prepare_preflight(
+        pm_control_prepare_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -233,13 +233,13 @@ static bool reprepare_and_activate(
             context->load_token,
             context->mapping_generation,
             &prepare
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
         && prepare.prepared_token == first_prepared_token + 1
         && prepare.thread.slot == 1
         && prepare.thread.generation == 2
     );
     binding = pm_control_execution_test_binding(context, &prepare);
-    micros_pm_control_prepare_commit_prevalidated(
+    pm_control_prepare_commit_prevalidated(
         &context->control,
         &context->objects,
         &context->endpoints,
@@ -248,7 +248,7 @@ static bool reprepare_and_activate(
         &binding
     );
     EXPECT_TRUE(
-        micros_pm_control_activate_preflight(
+        pm_control_activate_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -258,9 +258,9 @@ static bool reprepare_and_activate(
             context->mapping_generation,
             prepare.prepared_token,
             &activate
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
-    micros_pm_control_activate_commit_prevalidated(
+    pm_control_activate_commit_prevalidated(
         &context->control,
         &context->objects,
         &context->endpoints,
@@ -272,7 +272,7 @@ static bool reprepare_and_activate(
         && context->control.reservation_origin == 4
         && context->control.prepared.token == 0
         && context->vm.mappings[context->child.slot].phase
-            == MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
+            == VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
         && context->endpoints.endpoints[context->child.slot].state
             == MICROS_ENDPOINT_STATE_ACTIVE
         && context->objects.threads[activate.thread.slot]
@@ -285,22 +285,22 @@ static bool reprepare_and_activate(
         && context->objects.harts[context->hart.slot]
             .ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY].slot
             == activate.thread.slot
-        && micros_pm_control_state_validate(&context->control)
-            == MICROS_PM_CONTROL_OK
+        && pm_control_state_validate(&context->control)
+            == PM_CONTROL_OK
         && micros_kernel_objects_validate(&context->objects)
             == MICROS_KERNEL_OBJECT_OK
         && micros_endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects
         ) == MICROS_ENDPOINT_OK
-        && micros_vm_handoff_state_validate(&context->vm)
-            == MICROS_VM_HANDOFF_OK
-        && micros_pm_control_runtime_validate_reservation(
+        && vm_handoff_state_validate(&context->vm)
+            == VM_HANDOFF_OK
+        && pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
             &context->ownership,
             &context->vm
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
     return true;
 }
@@ -309,7 +309,7 @@ bool test_prepare_abort_activate(
     struct pm_control_execution_test_context *context
 )
 {
-    struct micros_pm_control_prepare_plan prepare;
+    struct pm_control_prepare_plan prepare;
 
     EXPECT_TRUE(prepare_initial_execution(context, &prepare));
     EXPECT_TRUE(prepared_execution_is_valid(context, &prepare));
@@ -330,17 +330,17 @@ static bool activation_rejects_invariant(
     uint64_t prepared_token
 )
 {
-    struct micros_pm_control_activate_plan activate;
-    struct micros_pm_control_activate_plan sentinel;
+    struct pm_control_activate_plan activate;
+    struct pm_control_activate_plan sentinel;
     struct micros_kernel_objects before_objects = context->objects;
-    struct micros_pm_control_state before_state = context->control;
+    struct pm_control_state before_state = context->control;
     struct micros_endpoint_registry before_endpoints = context->endpoints;
-    struct micros_vm_handoff_state before_vm = context->vm;
+    struct vm_handoff_state before_vm = context->vm;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     activate = sentinel;
     return (
-        micros_pm_control_activate_preflight(
+        pm_control_activate_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -350,7 +350,7 @@ static bool activation_rejects_invariant(
             context->mapping_generation,
             prepared_token,
             &activate
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        ) == PM_CONTROL_ERROR_INVARIANT
         && memcmp(&activate, &sentinel, sizeof(activate)) == 0
         && memcmp(&context->objects, &before_objects, sizeof(before_objects)) == 0
         && memcmp(&context->control, &before_state, sizeof(before_state)) == 0
@@ -363,18 +363,18 @@ bool test_prepared_corruption_is_invariant(
     struct pm_control_execution_test_context *context
 )
 {
-    struct micros_pm_control_prepare_plan prepare;
-    struct micros_pm_control_execution_binding binding;
+    struct pm_control_prepare_plan prepare;
+    struct pm_control_execution_binding binding;
     struct micros_thread *thread;
     struct micros_process *process;
     struct micros_endpoint_record *endpoint;
     struct micros_frame_owner owner;
-    struct micros_pm_control_abort_prepared_plan abort;
+    struct pm_control_abort_prepared_plan abort;
     struct micros_hart *hart;
 
     EXPECT_TRUE(
         pm_control_execution_test_initialize_fixture(context)
-        && micros_pm_control_prepare_preflight(
+        && pm_control_prepare_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -383,10 +383,10 @@ bool test_prepared_corruption_is_invariant(
             context->load_token,
             context->mapping_generation,
             &prepare
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
     binding = pm_control_execution_test_binding(context, &prepare);
-    micros_pm_control_prepare_commit_prevalidated(
+    pm_control_prepare_commit_prevalidated(
         &context->control,
         &context->objects,
         &context->endpoints,
@@ -414,11 +414,11 @@ bool test_prepared_corruption_is_invariant(
     hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct micros_thread_handle){127, 1};
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token)
                 && micros_kernel_objects_validate(&context->objects) == MICROS_KERNEL_OBJECT_ERROR_INVARIANT
-                && micros_pm_control_abort_prepared_preflight(
+                && pm_control_abort_prepared_preflight(
                     &context->control, &context->objects, &context->endpoints, &context->vm,
                     context->reservation_token, context->load_token, context->mapping_generation,
                     prepare.prepared_token, &abort
-                ) == MICROS_PM_CONTROL_OK
+                ) == PM_CONTROL_OK
                 && abort.thread.slot == prepare.thread.slot && abort.thread.generation == prepare.thread.generation);
     hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct micros_thread_handle){0, 0};
 
@@ -445,22 +445,22 @@ bool test_prepared_corruption_is_invariant(
     owner = context->ownership.owners[0];
     ++context->ownership.owners[0].generation;
     EXPECT_TRUE(
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
             &context->ownership,
             &context->vm
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        ) == PM_CONTROL_ERROR_INVARIANT
     );
     context->ownership.owners[0] = owner;
     EXPECT_TRUE(
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
             &context->ownership,
             &context->vm
-        ) == MICROS_PM_CONTROL_OK
-        && micros_pm_control_activate_preflight(
+        ) == PM_CONTROL_OK
+        && pm_control_activate_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -469,8 +469,8 @@ bool test_prepared_corruption_is_invariant(
             context->load_token,
             context->mapping_generation,
             prepare.prepared_token,
-            &(struct micros_pm_control_activate_plan){0}
-        ) == MICROS_PM_CONTROL_OK
+            &(struct pm_control_activate_plan){0}
+        ) == PM_CONTROL_OK
     );
     return true;
 }

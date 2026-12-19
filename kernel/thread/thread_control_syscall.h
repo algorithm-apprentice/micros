@@ -26,7 +26,7 @@ bool micros_thread_control_cancel_futex_for_signal(
 bool micros_thread_control_terminate_other_threads(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
-    struct micros_vm_handoff_state *vm,
+    struct vm_handoff_state *vm,
     struct micros_process_handle process,
     struct micros_thread_handle survivor,
     const struct micros_hart *current_hart

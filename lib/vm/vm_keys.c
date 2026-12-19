@@ -16,14 +16,14 @@ struct vm_key_partition {
 
 struct vm_key_workspace {
     union {
-        uint32_t keys32[MICROS_VM_KEYS32_CAPACITY];
-        uint64_t keys64[MICROS_VM_KEYS64_CAPACITY];
+        uint32_t keys32[VM_KEYS32_CAPACITY];
+        uint64_t keys64[VM_KEYS64_CAPACITY];
     } values;
     struct vm_key_partition key_partitions[VM_KEY_PENDING_CAPACITY];
     size_t count;
     size_t pending_count;
     uint8_t width;
-    _Atomic(struct micros_vm_key_view *) borrower;
+    _Atomic(struct vm_key_view *) borrower;
 };
 
 _Static_assert(ATOMIC_POINTER_LOCK_FREE == 2, "VM key borrowing must be lock-free");
@@ -33,9 +33,9 @@ _Static_assert(sizeof(struct vm_key_workspace) <= 70 * 1024,
 
 static struct vm_key_workspace workspace;
 
-static bool begin_keys(struct micros_vm_key_view *view, uint8_t width)
+static bool begin_keys(struct vm_key_view *view, uint8_t width)
 {
-    struct micros_vm_key_view *expected = NULL;
+    struct vm_key_view *expected = NULL;
 
     if (view == NULL || (width != 32 && width != 64)
         || !atomic_compare_exchange_strong_explicit(
@@ -47,7 +47,7 @@ static bool begin_keys(struct micros_vm_key_view *view, uint8_t width)
         return false;
     }
     workspace.width = width;
-    *view = (struct micros_vm_key_view){
+    *view = (struct vm_key_view){
         .keys32 = width == 32 ? workspace.values.keys32 : NULL,
         .keys64 = width == 64 ? workspace.values.keys64 : NULL,
         .count = 0,
@@ -55,17 +55,17 @@ static bool begin_keys(struct micros_vm_key_view *view, uint8_t width)
     return true;
 }
 
-bool micros_vm_keys_begin32(struct micros_vm_key_view *view)
+bool vm_keys_begin32(struct vm_key_view *view)
 {
     return begin_keys(view, 32);
 }
 
-bool micros_vm_keys_begin64(struct micros_vm_key_view *view)
+bool vm_keys_begin64(struct vm_key_view *view)
 {
     return begin_keys(view, 64);
 }
 
-bool micros_vm_keys_view_is_valid(const struct micros_vm_key_view *view)
+bool vm_keys_view_is_valid(const struct vm_key_view *view)
 {
     if (view == NULL
         || atomic_load_explicit(&workspace.borrower, memory_order_acquire) != view
@@ -74,17 +74,17 @@ bool micros_vm_keys_view_is_valid(const struct micros_vm_key_view *view)
         return false;
     }
     if (workspace.width == 32) {
-        return workspace.count <= MICROS_VM_KEYS32_CAPACITY
+        return workspace.count <= VM_KEYS32_CAPACITY
             && view->keys32 == workspace.values.keys32 && view->keys64 == NULL;
     }
-    return workspace.width == 64 && workspace.count <= MICROS_VM_KEYS64_CAPACITY
+    return workspace.width == 64 && workspace.count <= VM_KEYS64_CAPACITY
         && view->keys64 == workspace.values.keys64 && view->keys32 == NULL;
 }
 
-bool micros_vm_keys_append32(struct micros_vm_key_view *view, uint32_t value)
+bool vm_keys_append32(struct vm_key_view *view, uint32_t value)
 {
-    if (!micros_vm_keys_view_is_valid(view) || workspace.width != 32
-        || workspace.count == MICROS_VM_KEYS32_CAPACITY) {
+    if (!vm_keys_view_is_valid(view) || workspace.width != 32
+        || workspace.count == VM_KEYS32_CAPACITY) {
         return false;
     }
     workspace.values.keys32[workspace.count] = value;
@@ -93,10 +93,10 @@ bool micros_vm_keys_append32(struct micros_vm_key_view *view, uint32_t value)
     return true;
 }
 
-bool micros_vm_keys_append64(struct micros_vm_key_view *view, uint64_t value)
+bool vm_keys_append64(struct vm_key_view *view, uint64_t value)
 {
-    if (!micros_vm_keys_view_is_valid(view) || workspace.width != 64
-        || workspace.count == MICROS_VM_KEYS64_CAPACITY) {
+    if (!vm_keys_view_is_valid(view) || workspace.width != 64
+        || workspace.count == VM_KEYS64_CAPACITY) {
         return false;
     }
     workspace.values.keys64[workspace.count] = value;
@@ -105,22 +105,22 @@ bool micros_vm_keys_append64(struct micros_vm_key_view *view, uint64_t value)
     return true;
 }
 
-bool micros_vm_keys_append_page(
-    struct micros_vm_key_view *view, uint64_t physical_address, size_t ordinal)
+bool vm_keys_append_page(
+    struct vm_key_view *view, uint64_t physical_address, size_t ordinal)
 {
-    if (!micros_vm_keys_view_is_valid(view) || workspace.width != 64 || ordinal >= MICROS_FRAME_SIZE) {
+    if (!vm_keys_view_is_valid(view) || workspace.width != 64 || ordinal >= MICROS_FRAME_SIZE) {
         return false;
     }
     /* Leave an unaligned input's error at its original per-item boundary. */
     return physical_address % MICROS_FRAME_SIZE != 0
-        || micros_vm_keys_append64(view, physical_address | ordinal);
+        || vm_keys_append64(view, physical_address | ordinal);
 }
 
-bool micros_vm_keys_finish_pages(struct micros_vm_key_view *view, size_t *first_duplicate)
+bool vm_keys_finish_pages(struct vm_key_view *view, size_t *first_duplicate)
 {
     size_t duplicate = SIZE_MAX;
-    bool valid = first_duplicate != NULL && micros_vm_keys_view_is_valid(view)
-        && workspace.width == 64 && micros_vm_keys_sort(view);
+    bool valid = first_duplicate != NULL && vm_keys_view_is_valid(view)
+        && workspace.width == 64 && vm_keys_sort(view);
 
     if (valid) {
         for (size_t index = 1; index < view->count; ++index) {
@@ -134,7 +134,7 @@ bool micros_vm_keys_finish_pages(struct micros_vm_key_view *view, size_t *first_
             }
         }
     }
-    if (!micros_vm_keys_end(view) || !valid) {
+    if (!vm_keys_end(view) || !valid) {
         return false;
     }
     *first_duplicate = duplicate;
@@ -177,11 +177,11 @@ static uint16_t partition_keys(struct vm_key_partition partition)
     return middle;
 }
 
-bool micros_vm_keys_sort(struct micros_vm_key_view *view)
+bool vm_keys_sort(struct vm_key_view *view)
 {
     struct vm_key_partition current;
 
-    if (!micros_vm_keys_view_is_valid(view) || workspace.pending_count != 0) {
+    if (!vm_keys_view_is_valid(view) || workspace.pending_count != 0) {
         return false;
     }
     current = (struct vm_key_partition){0, (uint16_t)workspace.count,
@@ -226,9 +226,9 @@ bool micros_vm_keys_sort(struct micros_vm_key_view *view)
     }
 }
 
-bool micros_vm_keys_end(struct micros_vm_key_view *view)
+bool vm_keys_end(struct vm_key_view *view)
 {
-    if (!micros_vm_keys_view_is_valid(view)) {
+    if (!vm_keys_view_is_valid(view)) {
         return false;
     }
     for (size_t index = 0; index < workspace.count; ++index) {
@@ -240,7 +240,7 @@ bool micros_vm_keys_end(struct micros_vm_key_view *view)
     workspace.count = 0;
     workspace.pending_count = 0;
     workspace.width = 0;
-    *view = (struct micros_vm_key_view){0};
+    *view = (struct vm_key_view){0};
     atomic_store_explicit(&workspace.borrower, NULL, memory_order_release);
     return true;
 }

@@ -25,10 +25,10 @@ enum {
     MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES = 8,
     MICROS_ELF_SPAWN_TABLE_CAPACITY =
 #ifdef MICROS_BUILD_SHELL_TEST
-        (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
             + MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #else
-        (MICROS_ELF_SPAWN_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        (MICROS_ELF_SPAWN_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
             + MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #endif
 };
@@ -44,15 +44,15 @@ struct micros_elf_spawn_kernel_resources {
     struct micros_grant_registry grants;
     struct micros_frame_allocator allocator;
     struct micros_frame_ownership ownership;
-    struct micros_vm_handoff_state vm;
-    struct micros_pm_control_state pm;
+    struct vm_handoff_state vm;
+    struct pm_control_state pm;
     uint32_t table_count;
     uint32_t reserved;
     struct micros_elf_spawn_page_table tables[MICROS_ELF_SPAWN_TABLE_CAPACITY];
 };
 
 struct micros_elf_spawn_service_resources {
-    struct micros_pm_table pm;
+    struct pm_table pm;
     struct micros_pm_coordinator coordinator;
     struct micros_vm_state vm;
     struct micros_vm_boot_info boot_info;

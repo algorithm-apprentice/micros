@@ -65,7 +65,7 @@ bool vm_server_complete_handoff(void)
         ) | micros_vm_boot_info.header.managed_range_count;
 
     return micros_runtime_raw_syscall(
-        MICROS_VM_HANDOFF_READY,
+        VM_HANDOFF_READY,
         micros_vm_boot_info.header.version,
         packed_counts,
         micros_vm_boot_info.header.managed_frame_count,

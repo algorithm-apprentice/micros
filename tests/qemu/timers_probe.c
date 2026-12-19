@@ -74,11 +74,11 @@ static bool check_clocks_and_cpu(void)
     if (
         micros_application_clock_getres(MICROS_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || tr.sec != 0 || tr.nsec != MICROS_CLOCK_RESOLUTION_NS
         || micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -86,7 +86,7 @@ static bool check_clocks_and_cpu(void)
     if (
         micros_application_clock_gettime(MICROS_CLOCK_PROCESS_CPUTIME_ID, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -99,7 +99,7 @@ static bool check_clocks_and_cpu(void)
     if (
         micros_application_clock_gettime(MICROS_CLOCK_PROCESS_CPUTIME_ID, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -108,7 +108,7 @@ static bool check_clocks_and_cpu(void)
         cpu1 <= cpu0
         || micros_application_clock_gettime(MICROS_CLOCK_THREAD_CPUTIME_ID, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || ts_to_ns(&tr) < cpu1
     ) {
         return false;
@@ -118,10 +118,10 @@ static bool check_clocks_and_cpu(void)
     if (
         micros_application_clock_settime(MICROS_CLOCK_REALTIME, 200, 0, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_clock_gettime(MICROS_CLOCK_REALTIME, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -129,7 +129,7 @@ static bool check_clocks_and_cpu(void)
     if (
         micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -145,17 +145,17 @@ static bool check_clocks_and_cpu(void)
     /* Non-root fork child must get MICROS_PM_RESULT_ACCESS from clock_settime(CLOCK_REALTIME). */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
     if (pm.pid == 0) {
         if (
             micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_clock_settime(MICROS_CLOCK_REALTIME, 300, 0, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_ACCESS
+            || tr.result != PM_RESULT_ACCESS
         ) {
             micros_application_exit(11);
         }
@@ -163,8 +163,8 @@ static bool check_clocks_and_cpu(void)
     }
     if (
         micros_application_wait(pm.pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
     ) {
         return false;
@@ -190,7 +190,7 @@ static bool check_sleeps_and_eintr(void)
     t0 = ts_to_ns(&tr);
     if (
         micros_application_nanosleep(0, UINT64_C(30000000), &tr) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
     ) {
@@ -208,7 +208,7 @@ static bool check_sleeps_and_eintr(void)
             MICROS_CLOCK_MONOTONIC, MICROS_TIMER_ABSTIME,
             target / MICROS_CLOCK_NS_PER_SEC, target % MICROS_CLOCK_NS_PER_SEC, &tr
         ) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &tr)
             != MICROS_APPLICATION_CLIENT_OK
         || ts_to_ns(&tr) < target
@@ -222,12 +222,12 @@ static bool check_sleeps_and_eintr(void)
     if (
         micros_application_sigaction(MICROS_SIGALRM, MICROS_SIG_CATCH, on_alarm, 0, 0, &sa)
             != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
+        || sa.result != PM_RESULT_OK
         || micros_application_setitimer(MICROS_ITIMER_REAL, UINT64_C(30000000), 0, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_nanosleep(2, 0, &tr) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_INTERRUPTED
+        || tr.result != PM_RESULT_INTERRUPTED
         || alarm_hits != 1U
         || ts_to_ns(&tr) < MICROS_CLOCK_NS_PER_SEC
         || ts_to_ns(&tr) >= UINT64_C(2) * MICROS_CLOCK_NS_PER_SEC
@@ -251,7 +251,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
         micros_application_setitimer(
             MICROS_ITIMER_REAL, UINT64_C(20000000), UINT64_C(20000000), &tr
         ) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -260,7 +260,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
     }
     if (
         micros_application_setitimer(MICROS_ITIMER_REAL, 0, 0, &tr) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || tr.nsec != UINT64_C(20000000)
     ) {
         return false;
@@ -271,7 +271,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
      * IS preserved across exec while POSIX timer IS deleted! */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -283,7 +283,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
         if (
             micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR1, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_OK
+            || tr.result != PM_RESULT_OK
         ) {
             micros_application_exit(21);
         }
@@ -291,11 +291,11 @@ static bool check_itimer_posix_exec_and_ordering(void)
         if (
             micros_application_timer_settime(child_tid, 0, UINT64_C(5) * MICROS_CLOCK_NS_PER_SEC, 0, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_OK
+            || tr.result != PM_RESULT_OK
             || micros_application_alarm(5, &tr) != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_OK
+            || tr.result != PM_RESULT_OK
             || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
         ) {
             micros_application_exit(22);
         }
@@ -304,11 +304,11 @@ static bool check_itimer_posix_exec_and_ordering(void)
             if (
                 micros_application_getitimer(MICROS_ITIMER_REAL, &tr)
                     != MICROS_APPLICATION_CLIENT_OK
-                || tr.result != MICROS_PM_RESULT_OK
+                || tr.result != PM_RESULT_OK
                 || tr.sec != 0 || tr.nsec != 0
                 || micros_application_timer_gettime(child_tid, &tr)
                     != MICROS_APPLICATION_CLIENT_OK
-                || tr.result != MICROS_PM_RESULT_NOT_FOUND
+                || tr.result != PM_RESULT_NOT_FOUND
             ) {
                 micros_application_exit(23);
             }
@@ -316,8 +316,8 @@ static bool check_itimer_posix_exec_and_ordering(void)
         }
         if (
             micros_application_wait(pm.pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
-            || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+            || pm.result != PM_RESULT_OK
+            || pm.exit_kind != PM_EXIT_NORMAL
             || pm.exit_code != 0
         ) {
             micros_application_exit(24);
@@ -327,8 +327,8 @@ static bool check_itimer_posix_exec_and_ordering(void)
     }
     if (
         micros_application_wait(pm.pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
     ) {
         return false;
@@ -345,14 +345,14 @@ static bool check_itimer_posix_exec_and_ordering(void)
             micros_application_sigaction(
                 MICROS_SIGUSR1, MICROS_SIG_CATCH, on_order_signal, order_mask, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
-            || sa.result != MICROS_PM_RESULT_OK
+            || sa.result != PM_RESULT_OK
             || micros_application_sigaction(
                 MICROS_SIGUSR2, MICROS_SIG_CATCH, on_order_signal, order_mask, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
-            || sa.result != MICROS_PM_RESULT_OK
+            || sa.result != PM_RESULT_OK
             || micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR2, &tr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_OK
+            || tr.result != PM_RESULT_OK
         ) {
             return false;
         }
@@ -361,7 +361,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
     if (
         micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR1, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -369,12 +369,12 @@ static bool check_itimer_posix_exec_and_ordering(void)
     if (
         micros_application_timer_settime(tid1, 0, UINT64_C(70000000), 0, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_timer_settime(tid2, 0, UINT64_C(20000000), 0, &tr)
             != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_timer_gettime(tid1, &tr) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || tr.sec == 0
     ) {
         return false;
@@ -386,11 +386,11 @@ static bool check_itimer_posix_exec_and_ordering(void)
         order_log[0] != MICROS_SIGUSR1
         || order_log[1] != MICROS_SIGUSR2
         || micros_application_timer_getoverrun(tid1, &tr) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_timer_delete(tid1, &tr) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
         || micros_application_timer_delete(tid2, &tr) != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
+        || tr.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -406,12 +406,12 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         /* Verify alarm(5) survived exec AND POSIX timer (id 1) was deleted by exec! */
         if (
             micros_application_getitimer(MICROS_ITIMER_REAL, &tr) != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_OK
+            || tr.result != PM_RESULT_OK
             || tr.sec == 0
             || micros_application_timer_gettime(1, &tr) != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_NOT_FOUND
+            || tr.result != PM_RESULT_NOT_FOUND
             || micros_application_alarm(0, &tr) != MICROS_APPLICATION_CLIENT_OK
-            || tr.result != MICROS_PM_RESULT_OK
+            || tr.result != PM_RESULT_OK
             || tr.value_u32 == 0
         ) {
             return 31;

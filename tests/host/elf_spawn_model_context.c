@@ -47,8 +47,8 @@ void elf_model_cancel_at(struct elf_spawn_model_context *context, uint32_t stage
         || (context->operation == ELF_MODEL_CANCEL_ACTIVE && stage == ELF_STAGE_ACTIVATE)
     ) {
         if (
-            micros_pm_coordinator_parent_lost(&context->coordinator, context->operation_reply)
-                != MICROS_PM_COORDINATOR_OK
+            pm_coordinator_parent_lost(&context->coordinator, context->operation_reply)
+                != PM_COORDINATOR_OK
         ) {
             context->violation = true;
         }
@@ -57,10 +57,10 @@ void elf_model_cancel_at(struct elf_spawn_model_context *context, uint32_t stage
 
 static bool initialize_services(struct elf_spawn_model_context *context)
 {
-    const struct micros_pm_coordinator_bindings pm = {
+    const struct pm_coordinator_bindings pm = {
         .self = ELF_MODEL_PM, .vm = ELF_MODEL_VM, .vfs = ELF_MODEL_VFS,
     };
-    const struct micros_vm_service_bindings vm = {
+    const struct vm_service_bindings vm = {
         .self = ELF_MODEL_VM, .pm = ELF_MODEL_PM, .vfs = ELF_MODEL_VFS,
     };
     struct micros_ipc_message sealed = {
@@ -69,12 +69,12 @@ static bool initialize_services(struct elf_spawn_model_context *context)
 
     vm_core_test_write_u64_le(sealed.payload, MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED);
     ELF_MODEL_EXPECT(context,
-        micros_pm_table_initialize(&context->pm) == MICROS_PM_MODEL_OK
-        && micros_pm_coordinator_initialize(&context->coordinator, &context->pm, &pm)
-            == MICROS_PM_COORDINATOR_OK
-        && micros_pm_enable_runtime(&context->pm, &sealed) == MICROS_PM_MODEL_OK
-        && micros_vm_service_initialize(&context->vm_service, &context->vm->state, &vm)
-            == MICROS_VM_SERVICE_OK
+        pm_table_initialize(&context->pm) == PM_MODEL_OK
+        && pm_coordinator_initialize(&context->coordinator, &context->pm, &pm)
+            == PM_COORDINATOR_OK
+        && pm_enable_runtime(&context->pm, &sealed) == PM_MODEL_OK
+        && vm_service_initialize(&context->vm_service, &context->vm->state, &vm)
+            == VM_SERVICE_OK
     );
     vfs_test_fixture_initialize(&context->filesystem, ELF_MODEL_VFS, ELF_MODEL_VM,
                                 ELF_MODEL_PM, UINT32_C(0x1004), UINT32_C(0x1003));
@@ -110,7 +110,7 @@ bool elf_model_initialize(struct elf_spawn_model_context *context)
     context->supplied_slot = ELF_MODEL_NO_SLOT;
     ELF_MODEL_EXPECT(context,
         vm_core_test_initialize_boot_info(context->vm, TEST_MANAGED_FRAME_COUNT)
-        && vm_core_test_initialize_state(context->vm) == MICROS_VM_CORE_OK
+        && vm_core_test_initialize_state(context->vm) == VM_CORE_OK
     );
     memcpy(context->initial_frames, context->vm->boot_info.frame_states, sizeof(context->initial_frames));
     context->executable_size = vm_core_test_build_elf(context->vm, 1, 1, 1);

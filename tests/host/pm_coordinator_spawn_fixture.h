@@ -29,7 +29,7 @@ enum coordinator_mock_step {
 };
 
 struct coordinator_spawn_fixture {
-    struct micros_pm_table table;
+    struct pm_table table;
     struct micros_pm_coordinator coordinator;
     uint8_t request[1024];
     size_t request_size;
@@ -78,7 +78,7 @@ void spawn_fixture_result(
     uint32_t type, uint32_t command, int32_t result
 );
 micros_runtime_result_t coordinator_exit_fixture_begin(
-    void *context, micros_endpoint_t endpoint, struct micros_pm_exit_begin_result *result
+    void *context, micros_endpoint_t endpoint, struct pm_exit_begin_result *result
 );
 micros_runtime_result_t coordinator_exit_fixture_detach(
     void *context, uint64_t transaction, micros_endpoint_t endpoint
@@ -100,7 +100,7 @@ struct micros_ipc_message coordinator_spawn_fixture_request(
 );
 int32_t coordinator_spawn_fixture_result_code(const struct micros_ipc_message *message);
 uint64_t coordinator_spawn_fixture_result_pid(const struct micros_ipc_message *message);
-const struct micros_pm_coordinator_backend *coordinator_spawn_fixture_backend(void);
+const struct pm_coordinator_backend *coordinator_spawn_fixture_backend(void);
 bool coordinator_spawn_fixture_resources_are_empty(const struct coordinator_spawn_fixture *fixture);
 
 #endif

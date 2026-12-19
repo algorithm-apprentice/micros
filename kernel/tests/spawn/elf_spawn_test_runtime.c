@@ -121,8 +121,8 @@ bool elf_spawn_test_runtime_valid(void)
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_vm_handoff_runtime_validate(bootstrap, endpoints, objects) != MICROS_VM_HANDOFF_OK
-        || micros_pm_control_runtime_validate(bootstrap, endpoints, objects) != MICROS_PM_CONTROL_OK
+        || vm_handoff_runtime_validate(bootstrap, endpoints, objects) != VM_HANDOFF_OK
+        || pm_control_runtime_validate(bootstrap, endpoints, objects) != PM_CONTROL_OK
         || micros_tty_handoff_runtime_validate(bootstrap, endpoints, objects) != TTY_HANDOFF_OK
         || tty->handoff.console_phase != TTY_CONSOLE_OWNED
         || tty->handoff.route_phase != TTY_ROUTE_IDLE

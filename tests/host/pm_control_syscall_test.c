@@ -23,7 +23,7 @@
 
 struct authority_fixture {
     struct micros_kernel_objects objects;
-    struct micros_pm_control_state state;
+    struct pm_control_state state;
     struct micros_bootstrap_binding binding;
     struct micros_bootstrap_manifest_entry entry;
     struct micros_syscall_context context;
@@ -73,11 +73,11 @@ static bool initialize_authority_fixture(
     return true;
 }
 
-static enum micros_pm_control_authority_result classify_authority(
+static enum pm_control_authority_result classify_authority(
     const struct authority_fixture *fixture
 )
 {
-    return micros_pm_control_syscall_authority_classify(
+    return pm_control_syscall_authority_classify(
         &fixture->state,
         3,
         fixture->state.service_id,
@@ -97,19 +97,19 @@ static bool test_authority_baseline_and_caller_corruption(void)
 
     EXPECT_TRUE(initialize_authority_fixture(&fixture));
     EXPECT_TRUE(
-        micros_pm_control_syscall_caller_classify(
+        pm_control_syscall_caller_classify(
             &fixture.state,
             &fixture.context,
             &fixture.process,
             &fixture.thread
-        ) == MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED
+        ) == PM_CONTROL_AUTHORITY_AUTHORIZED
         && classify_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED
+            == PM_CONTROL_AUTHORITY_AUTHORIZED
     );
     ++fixture.context.process.generation;
     EXPECT_TRUE(
         classify_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_INVARIANT
+            == PM_CONTROL_AUTHORITY_INVARIANT
     );
     fixture.context.process = fixture.state.process;
     fixture.endpoint.sender_head = (struct micros_thread_handle){
@@ -119,7 +119,7 @@ static bool test_authority_baseline_and_caller_corruption(void)
     fixture.profile.operations = UINT32_MAX;
     EXPECT_TRUE(
         classify_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED
+            == PM_CONTROL_AUTHORITY_AUTHORIZED
     );
     return true;
 }
@@ -136,7 +136,7 @@ static bool test_authority_binding_rejections(void)
     fixture.endpoint.value = fixture.binding.endpoint;
     EXPECT_TRUE(
         classify_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
+            == PM_CONTROL_AUTHORITY_UNAUTHORIZED
     );
 
     fixture.binding.endpoint -=
@@ -147,20 +147,20 @@ static bool test_authority_binding_rejections(void)
     ++fixture.endpoint.owner.generation;
     EXPECT_TRUE(
         classify_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
+            == PM_CONTROL_AUTHORITY_UNAUTHORIZED
     );
     fixture.endpoint.owner = fixture.state.process;
     fixture.entry.role_flags = 0;
     EXPECT_TRUE(
         classify_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
+            == PM_CONTROL_AUTHORITY_UNAUTHORIZED
     );
     fixture.entry.role_flags = MICROS_BOOTSTRAP_ROLE_PM;
     fixture.profile.kernel_operations |= UINT64_C(0x2);
     EXPECT_TRUE(
         classify_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
-        && micros_pm_control_syscall_authority_classify(
+            == PM_CONTROL_AUTHORITY_UNAUTHORIZED
+        && pm_control_syscall_authority_classify(
             &fixture.state,
             3,
             0,
@@ -171,8 +171,8 @@ static bool test_authority_binding_rejections(void)
             &fixture.thread,
             &fixture.endpoint,
             &fixture.profile
-        ) == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
-        && micros_pm_control_syscall_authority_classify(
+        ) == PM_CONTROL_AUTHORITY_UNAUTHORIZED
+        && pm_control_syscall_authority_classify(
             &fixture.state,
             MICROS_BOOTSTRAP_SERVICE_CAPACITY + 1,
             fixture.state.service_id,
@@ -183,7 +183,7 @@ static bool test_authority_binding_rejections(void)
             &fixture.thread,
             &fixture.endpoint,
             &fixture.profile
-        ) == MICROS_PM_CONTROL_AUTHORITY_INVARIANT
+        ) == PM_CONTROL_AUTHORITY_INVARIANT
     );
     return true;
 }
@@ -198,7 +198,7 @@ bool test_syscall_authority(void)
 
 struct authority_resolution_fixture {
     struct micros_kernel_objects objects;
-    struct micros_pm_control_state state;
+    struct pm_control_state state;
     struct micros_bootstrap_control_state bootstrap;
     struct micros_endpoint_registry registry;
     struct micros_syscall_context context;
@@ -272,11 +272,11 @@ static bool initialize_authority_resolution_fixture(
     return true;
 }
 
-static enum micros_pm_control_authority_result resolve_authority(
+static enum pm_control_authority_result resolve_authority(
     struct authority_resolution_fixture *fixture
 )
 {
-    return micros_pm_control_syscall_authority_resolve(
+    return pm_control_syscall_authority_resolve(
         &fixture->state,
         &fixture->bootstrap,
         &fixture->registry,
@@ -295,7 +295,7 @@ bool test_syscall_authority_resolution(void)
         &fixture.registry.endpoints[fixture.state.process.slot];
     EXPECT_TRUE(
         resolve_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED
+            == PM_CONTROL_AUTHORITY_AUTHORIZED
     );
     fixture.context.process = fixture.foreign_process;
     fixture.context.current = fixture.foreign_thread;
@@ -304,18 +304,18 @@ bool test_syscall_authority_resolution(void)
     endpoint->state = MICROS_ENDPOINT_STATE_RESERVED;
     EXPECT_TRUE(
         resolve_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
+            == PM_CONTROL_AUTHORITY_UNAUTHORIZED
     );
     fixture.bootstrap.entry_count = 1;
     EXPECT_TRUE(
         resolve_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
+            == PM_CONTROL_AUTHORITY_UNAUTHORIZED
     );
     fixture.objects.threads[fixture.foreign_thread.slot].owner =
         fixture.state.process;
     EXPECT_TRUE(
         resolve_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_INVARIANT
+            == PM_CONTROL_AUTHORITY_INVARIANT
     );
     fixture.objects.threads[fixture.foreign_thread.slot].owner =
         fixture.foreign_process;
@@ -325,12 +325,12 @@ bool test_syscall_authority_resolution(void)
         MICROS_BOOTSTRAP_SERVICE_CAPACITY + 1;
     EXPECT_TRUE(
         resolve_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_INVARIANT
+            == PM_CONTROL_AUTHORITY_INVARIANT
     );
     fixture.bootstrap.entry_count = 1;
     EXPECT_TRUE(
         resolve_authority(&fixture)
-            == MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED
+            == PM_CONTROL_AUTHORITY_UNAUTHORIZED
     );
     return true;
 }
@@ -338,24 +338,24 @@ bool test_syscall_authority_resolution(void)
 static bool test_phase_classification(void)
 {
     EXPECT_TRUE(
-        micros_pm_control_syscall_phase_is_ready(
+        pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_SEALED,
-            MICROS_VM_HANDOFF_PHASE_HANDED_OFF,
+            VM_HANDOFF_PHASE_HANDED_OFF,
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
-        && !micros_pm_control_syscall_phase_is_ready(
+        && !pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_RUNNING,
-            MICROS_VM_HANDOFF_PHASE_HANDED_OFF,
+            VM_HANDOFF_PHASE_HANDED_OFF,
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
-        && !micros_pm_control_syscall_phase_is_ready(
+        && !pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_SEALED,
-            MICROS_VM_HANDOFF_PHASE_PREPARED,
+            VM_HANDOFF_PHASE_PREPARED,
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
-        && !micros_pm_control_syscall_phase_is_ready(
+        && !pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_SEALED,
-            MICROS_VM_HANDOFF_PHASE_HANDED_OFF,
+            VM_HANDOFF_PHASE_HANDED_OFF,
             MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         )
     );
@@ -365,10 +365,10 @@ static bool test_phase_classification(void)
 static bool test_output_publication(void)
 {
     struct pm_control_output_translation_fixture fixture;
-    struct micros_pm_control_output_plan plan;
-    struct micros_pm_reservation_result result = {
-        .version = MICROS_PM_PROTOCOL_VERSION,
-        .size = sizeof(struct micros_pm_reservation_result),
+    struct pm_control_output_plan plan;
+    struct pm_reservation_result result = {
+        .version = PM_PROTOCOL_VERSION,
+        .size = sizeof(struct pm_reservation_result),
         .transaction = UINT64_C(0x0102030405060708),
         .reserved = {0, 0},
     };
@@ -379,17 +379,17 @@ static bool test_output_publication(void)
     fixture.chunk_count = 1;
     fixture.chunk_sizes[0] = sizeof(result);
     EXPECT_TRUE(
-        micros_pm_control_output_prepare(
+        pm_control_output_prepare(
             fixture.base,
             pm_control_test_fake_output_translate,
             &fixture,
             &plan
-        ) == MICROS_PM_CONTROL_OUTPUT_OK
+        ) == PM_CONTROL_OUTPUT_OK
         && plan.chunk_count == 1
         && plan.chunks[0].size == sizeof(result)
         && pm_control_test_output_chunks_are(&fixture, 0xa5)
     );
-    micros_pm_control_output_commit_prevalidated(&plan, &result);
+    pm_control_output_commit_prevalidated(&plan, &result);
     EXPECT_TRUE(
         memcmp(fixture.chunks[0], result_bytes, sizeof(result)) == 0
     );
@@ -399,18 +399,18 @@ static bool test_output_publication(void)
     fixture.chunk_sizes[0] = 8;
     fixture.chunk_sizes[1] = sizeof(result) - 8;
     EXPECT_TRUE(
-        micros_pm_control_output_prepare(
+        pm_control_output_prepare(
             fixture.base,
             pm_control_test_fake_output_translate,
             &fixture,
             &plan
-        ) == MICROS_PM_CONTROL_OUTPUT_OK
+        ) == PM_CONTROL_OUTPUT_OK
         && plan.chunk_count == 2
         && plan.chunks[0].size == 8
         && plan.chunks[1].size == sizeof(result) - 8
         && pm_control_test_output_chunks_are(&fixture, 0xa5)
     );
-    micros_pm_control_output_commit_prevalidated(&plan, &result);
+    pm_control_output_commit_prevalidated(&plan, &result);
     EXPECT_TRUE(
         memcmp(fixture.chunks[0], result_bytes, 8) == 0
         && memcmp(
@@ -424,16 +424,16 @@ static bool test_output_publication(void)
 
 static bool output_failure_is_preserved(
     struct pm_control_output_translation_fixture *fixture,
-    enum micros_pm_control_output_error expected
+    enum pm_control_output_error expected
 )
 {
-    struct micros_pm_control_output_plan plan;
-    struct micros_pm_control_output_plan sentinel;
+    struct pm_control_output_plan plan;
+    struct pm_control_output_plan sentinel;
 
     memset(&sentinel, 0x5a, sizeof(sentinel));
     plan = sentinel;
     return (
-        micros_pm_control_output_prepare(
+        pm_control_output_prepare(
             fixture->base,
             pm_control_test_fake_output_translate,
             fixture,
@@ -452,12 +452,12 @@ static bool test_output_failure_preservation(void)
     fixture.chunk_count = 2;
     fixture.chunk_sizes[0] = 8;
     fixture.chunk_sizes[1] =
-        sizeof(struct micros_pm_reservation_result) - 8;
+        sizeof(struct pm_reservation_result) - 8;
     fixture.fault_call = 1;
     EXPECT_TRUE(
         output_failure_is_preserved(
             &fixture,
-            MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT
+            PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT
         )
     );
 
@@ -467,7 +467,7 @@ static bool test_output_failure_preservation(void)
     EXPECT_TRUE(
         output_failure_is_preserved(
             &fixture,
-            MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT
+            PM_CONTROL_OUTPUT_ERROR_INVARIANT
         )
     );
 
@@ -476,11 +476,11 @@ static bool test_output_failure_preservation(void)
     fixture.chunk_sizes[0] = 8;
     fixture.chunk_sizes[1] = 8;
     fixture.chunk_sizes[2] =
-        sizeof(struct micros_pm_reservation_result) - 16;
+        sizeof(struct pm_reservation_result) - 16;
     EXPECT_TRUE(
         output_failure_is_preserved(
             &fixture,
-            MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT
+            PM_CONTROL_OUTPUT_ERROR_INVARIANT
         )
     );
     return true;
@@ -490,30 +490,30 @@ static bool test_preflight_failure_preserves_output(void)
 {
     struct pm_control_output_translation_fixture fixture;
     struct micros_kernel_objects objects;
-    struct micros_pm_control_state state;
-    struct micros_pm_control_reserve_plan reserve;
-    struct micros_pm_control_output_plan plan;
+    struct pm_control_state state;
+    struct pm_control_reserve_plan reserve;
+    struct pm_control_output_plan plan;
 
     pm_control_test_initialize_output_fixture(&fixture);
     fixture.chunk_count = 1;
     fixture.chunk_sizes[0] =
-        sizeof(struct micros_pm_reservation_result);
+        sizeof(struct pm_reservation_result);
     EXPECT_TRUE(
         pm_control_test_initialize_fixture(&objects, &state)
-        && micros_pm_control_output_prepare(
+        && pm_control_output_prepare(
             fixture.base,
             pm_control_test_fake_output_translate,
             &fixture,
             &plan
-        ) == MICROS_PM_CONTROL_OUTPUT_OK
+        ) == PM_CONTROL_OUTPUT_OK
     );
     state.last_transaction = UINT64_MAX;
     EXPECT_TRUE(
-        micros_pm_control_reserve_preflight(
+        pm_control_reserve_preflight(
             &state,
             &objects,
             &reserve
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        ) == PM_CONTROL_ERROR_INVARIANT
         && pm_control_test_output_chunks_are(&fixture, 0xa5)
     );
     return true;

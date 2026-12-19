@@ -68,7 +68,7 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
     const struct micros_ipc_message *request
 )
 {
-    struct micros_pm_reservation_result reservation;
+    struct pm_reservation_result reservation;
     struct micros_ipc_message reply;
     struct micros_ipc_message blocked;
     micros_endpoint_t driver_endpoint =
@@ -82,28 +82,28 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
     if (
         request == NULL
         || request->source != driver_endpoint
-        || request->type != MICROS_VM_SCRATCH_PREEMPTION_RESERVE
+        || request->type != VM_SCRATCH_PREEMPTION_RESERVE
         || request->reply_token == 0
         || pm_service_read_u32_le(&request->payload[0])
-            != MICROS_VM_SCRATCH_PREEMPTION_VERSION
+            != VM_SCRATCH_PREEMPTION_VERSION
         || !pm_common_bytes_are_zero(
             &request->payload[4],
             sizeof(request->payload) - 4
         )
-        || micros_pm_control_reserve(&reservation)
+        || pm_control_reserve(&reservation)
             != MICROS_SYSCALL_ABI_OK
-        || reservation.version != MICROS_PM_RESERVATION_VERSION
-        || reservation.size != MICROS_PM_RESERVATION_SIZE
+        || reservation.version != PM_RESERVATION_VERSION
+        || reservation.size != PM_RESERVATION_SIZE
         || reservation.transaction == 0
         || reservation.reserved[0] != 0
         || reservation.reserved[1] != 0
     ) {
         __builtin_trap();
     }
-    reply.type = MICROS_VM_SCRATCH_PREEMPTION_RESERVATION;
+    reply.type = VM_SCRATCH_PREEMPTION_RESERVATION;
     pm_service_write_u32_le(
         &reply.payload[0],
-        MICROS_VM_SCRATCH_PREEMPTION_VERSION
+        VM_SCRATCH_PREEMPTION_VERSION
     );
     pm_service_write_u64_le(
         &reply.payload[8],
@@ -116,10 +116,10 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
         __builtin_trap();
     }
     micros_vm_scratch_preemption_peer_hold(
-        MICROS_VM_SCRATCH_PREEMPTION_PEER_HOLD_MAGIC
+        VM_SCRATCH_PREEMPTION_PEER_HOLD_MAGIC
     );
     micros_vm_scratch_preemption_peer_run(
-        MICROS_VM_SCRATCH_PREEMPTION_PEER_RUN_MAGIC
+        VM_SCRATCH_PREEMPTION_PEER_RUN_MAGIC
     );
     if (
         micros_runtime_receive(MICROS_ENDPOINT_ANY, &blocked)
@@ -137,29 +137,29 @@ static void pm_drain_fault_exits(struct pm_service_context *context)
         __builtin_trap();
     }
     for (;;) {
-        struct micros_pm_fault_exit_info info;
+        struct pm_fault_exit_info info;
         micros_runtime_result_t status;
-        enum micros_pm_coordinator_error fault_error;
+        enum pm_coordinator_error fault_error;
 
         pm_service_clear_bytes(&info, sizeof(info));
-        status = micros_pm_control_fault_dequeue(&info);
+        status = pm_control_fault_dequeue(&info);
         if (status == MICROS_SYSCALL_ABI_STATE) {
             return;
         }
         if (
             status != MICROS_SYSCALL_ABI_OK
-            || info.version != MICROS_PM_FAULT_EXIT_INFO_VERSION
-            || info.size != MICROS_PM_FAULT_EXIT_INFO_SIZE
+            || info.version != PM_FAULT_EXIT_INFO_VERSION
+            || info.size != PM_FAULT_EXIT_INFO_SIZE
             || info.reserved[0] != 0
             || info.reserved[1] != 0
         ) {
             __builtin_trap();
         }
-        fault_error = micros_pm_coordinator_fault_exit(
+        fault_error = pm_coordinator_fault_exit(
             &context->coordinator, pm_service_backend_get(), context,
             info.endpoint, (int32_t)info.cause
         );
-        if (fault_error != MICROS_PM_COORDINATOR_OK) {
+        if (fault_error != PM_COORDINATOR_OK) {
             __builtin_trap();
         }
     }
@@ -173,8 +173,8 @@ void micros_service_main(void)
     if (
         context->pm_service_data != UINT64_C(0x504d534552564943)
         || !pm_service_validate_configuration()
-        || micros_pm_table_initialize(&context->process_table)
-            != MICROS_PM_MODEL_OK
+        || pm_table_initialize(&context->process_table)
+            != PM_MODEL_OK
     ) {
         __builtin_trap();
     }
@@ -211,8 +211,8 @@ void micros_service_main(void)
                     }
 #endif
                     if (
-                        micros_pm_enable_runtime(&context->process_table, &message)
-                            != MICROS_PM_MODEL_OK
+                        pm_enable_runtime(&context->process_table, &message)
+                            != PM_MODEL_OK
                     ) {
                         __builtin_trap();
                     }
@@ -223,12 +223,12 @@ void micros_service_main(void)
                     if (
                         context->coordinator_mode == PM_SERVICE_COORDINATOR_READY
                         && (
-                            micros_pm_coordinator_sync_clock(
+                            pm_coordinator_sync_clock(
                                 &context->coordinator, pm_service_backend_get(), context
-                            ) != MICROS_PM_COORDINATOR_OK
-                            || micros_pm_coordinator_register_core_services(
+                            ) != PM_COORDINATOR_OK
+                            || pm_coordinator_register_core_services(
                                 &context->coordinator, pm_service_backend_get(), context
-                            ) != MICROS_PM_COORDINATOR_OK
+                            ) != PM_COORDINATOR_OK
                         )
                     ) {
                         __builtin_trap();
@@ -247,9 +247,9 @@ void micros_service_main(void)
                 if ((events & MICROS_KERNEL_EVENT_PM_TIMER) != 0) {
                     if (
                         context->coordinator_mode == PM_SERVICE_COORDINATOR_READY
-                        && micros_pm_coordinator_timer_tick(
+                        && pm_coordinator_timer_tick(
                             &context->coordinator, pm_service_backend_get(), context
-                        ) != MICROS_PM_COORDINATOR_OK
+                        ) != PM_COORDINATOR_OK
                     ) {
                         __builtin_trap();
                     }
@@ -259,9 +259,9 @@ void micros_service_main(void)
                 && message.source == context->coordinator.bindings.vfs
             ) {
                 if (
-                    micros_pm_coordinator_vfs_notification(
+                    pm_coordinator_vfs_notification(
                         &context->coordinator, pm_service_backend_get(), context, events
-                    ) != MICROS_PM_COORDINATOR_OK
+                    ) != PM_COORDINATOR_OK
                 ) {
                     __builtin_trap();
                 }
@@ -290,10 +290,10 @@ void micros_service_main(void)
             struct micros_ipc_message reply;
             uint64_t reply_token = message.reply_token;
 
-            enum micros_pm_coordinator_response_kind kind =
+            enum pm_coordinator_response_kind kind =
                 pm_service_serve_request(context, &message, &reply);
             pm_service_clear_bytes(&message, sizeof(message));
-            if (kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY) {
+            if (kind == PM_COORDINATOR_RESPONSE_REPLY) {
                 micros_runtime_result_t rr = micros_runtime_reply_receive(
                     reply_token,
                     &reply,
@@ -308,13 +308,13 @@ void micros_service_main(void)
                     __builtin_trap();
                 }
             } else if (
-                kind == MICROS_PM_COORDINATOR_RESPONSE_PARENT_LOST
-                || kind == MICROS_PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED
-                || kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
-                || kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED
-                || kind == MICROS_PM_COORDINATOR_RESPONSE_EXEC_COMMITTED
-                || kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
-                || kind == MICROS_PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING
+                kind == PM_COORDINATOR_RESPONSE_PARENT_LOST
+                || kind == PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED
+                || kind == PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
+                || kind == PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED
+                || kind == PM_COORDINATOR_RESPONSE_EXEC_COMMITTED
+                || kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+                || kind == PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING
             ) {
                 if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
                     != MICROS_SYSCALL_ABI_OK) {

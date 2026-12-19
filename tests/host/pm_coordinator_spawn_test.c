@@ -3,7 +3,7 @@
 bool test_coordinator_directed_init(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_pm_coordinator_child child;
+    struct pm_coordinator_child child;
     const uint32_t expected[] = {
         COORDINATOR_MOCK_RESERVE, COORDINATOR_MOCK_GRANT_CREATE,
         COORDINATOR_MOCK_PREPARE_IMAGE, COORDINATOR_MOCK_GRANT_REVOKE,
@@ -16,23 +16,23 @@ bool test_coordinator_directed_init(void)
     COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(&fixture));
     memset(&child, 0xa5, sizeof(child));
     COORDINATOR_EXPECT(
-        micros_pm_coordinator_spawn_init(
+        pm_coordinator_spawn_init(
             &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
             fixture.request, fixture.request_size, &child
-        ) == MICROS_PM_COORDINATOR_OK
+        ) == PM_COORDINATOR_OK
         && !fixture.violation && child.pid == 1 && child.reserved == 0
         && child.process.slot == 0 && child.process.generation == 1
         && child.endpoint == fixture.table.records[0].endpoint
-        && fixture.table.records[0].state == MICROS_PM_PROCESS_RUNNING
+        && fixture.table.records[0].state == PM_PROCESS_RUNNING
         && fixture.table.records[0].reaper && fixture.table.records[0].load_token == 201
         && fixture.table.records[0].mapping_generation == 301
-        && fixture.table.records[0].spawn_stage == MICROS_PM_SPAWN_NONE
+        && fixture.table.records[0].spawn_stage == PM_SPAWN_NONE
         && fixture.coordinator.last_spawn_token == 1
         && !fixture.kernel_reserved && !fixture.grant_live && !fixture.image_live
         && fixture.published && fixture.vm_committed && fixture.vfs_process_live
         && fixture.trace_count == sizeof(expected) / sizeof(expected[0])
         && memcmp(fixture.trace, expected, sizeof(expected)) == 0
-        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
     return true;
 }
@@ -49,25 +49,25 @@ bool test_coordinator_init_failure_rollback(void)
 
     for (index = 0; index < sizeof(failures) / sizeof(failures[0]); ++index) {
         struct coordinator_spawn_fixture fixture;
-        struct micros_pm_coordinator_child child;
-        struct micros_pm_coordinator_child sentinel;
+        struct pm_coordinator_child child;
+        struct pm_coordinator_child sentinel;
 
         COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(&fixture));
         fixture.fail_step = failures[index];
         memset(&sentinel, 0xa5, sizeof(sentinel));
         child = sentinel;
         COORDINATOR_EXPECT(
-            micros_pm_coordinator_spawn_init(
+            pm_coordinator_spawn_init(
                 &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
                 fixture.request, fixture.request_size, &child
-            ) == MICROS_PM_COORDINATOR_ERROR_INVARIANT
+            ) == PM_COORDINATOR_ERROR_INVARIANT
             && !fixture.violation && coordinator_spawn_fixture_resources_are_empty(&fixture)
             && fixture.table.last_pid == 1 && fixture.table.init_attempted
-            && fixture.table.records[0].state == MICROS_PM_PROCESS_FREE
+            && fixture.table.records[0].state == PM_PROCESS_FREE
             && fixture.table.records[0].generation == 1
             && fixture.coordinator.last_spawn_token == 1
             && memcmp(&child, &sentinel, sizeof(child)) == 0
-            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+            && pm_table_validate(&fixture.table) == PM_MODEL_OK
         );
     }
     return true;
@@ -82,8 +82,8 @@ bool test_coordinator_init_postpublication_failures(void)
 
     for (index = 0; index < sizeof(failures) / sizeof(failures[0]); ++index) {
         struct coordinator_spawn_fixture fixture;
-        struct micros_pm_coordinator_child child;
-        struct micros_pm_coordinator_child sentinel;
+        struct pm_coordinator_child child;
+        struct pm_coordinator_child sentinel;
         size_t step;
 
         COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(&fixture));
@@ -91,12 +91,12 @@ bool test_coordinator_init_postpublication_failures(void)
         memset(&sentinel, 0xa5, sizeof(sentinel));
         child = sentinel;
         COORDINATOR_EXPECT(
-            micros_pm_coordinator_spawn_init(
+            pm_coordinator_spawn_init(
                 &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
                 fixture.request, fixture.request_size, &child
-            ) == MICROS_PM_COORDINATOR_ERROR_INVARIANT
+            ) == PM_COORDINATOR_ERROR_INVARIANT
             && !fixture.violation && fixture.published && fixture.execution_live
-            && fixture.table.records[0].state == MICROS_PM_PROCESS_RUNNING
+            && fixture.table.records[0].state == PM_PROCESS_RUNNING
             && fixture.table.records[0].reaper && fixture.table.records[0].load_token == 201
             && fixture.table.records[0].mapping_generation == 301
             && memcmp(&child, &sentinel, sizeof(child)) == 0
@@ -111,9 +111,9 @@ bool test_coordinator_init_postpublication_failures(void)
 bool test_coordinator_init_preflight_preserves_pid(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_pm_coordinator_child child;
-    struct micros_pm_coordinator_child sentinel;
-    struct micros_pm_table snapshot;
+    struct pm_coordinator_child child;
+    struct pm_coordinator_child sentinel;
+    struct pm_table snapshot;
 
     COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(&fixture));
     snapshot = fixture.table;
@@ -121,10 +121,10 @@ bool test_coordinator_init_preflight_preserves_pid(void)
     child = sentinel;
     fixture.request[0] = 2;
     COORDINATOR_EXPECT(
-        micros_pm_coordinator_spawn_init(
+        pm_coordinator_spawn_init(
             &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
             fixture.request, fixture.request_size, &child
-        ) == MICROS_PM_COORDINATOR_ERROR_ARGUMENT
+        ) == PM_COORDINATOR_ERROR_ARGUMENT
         && fixture.trace_count == 0 && fixture.coordinator.last_spawn_token == 0
         && memcmp(&fixture.table, &snapshot, sizeof(snapshot)) == 0
         && memcmp(&child, &sentinel, sizeof(child)) == 0
@@ -132,19 +132,19 @@ bool test_coordinator_init_preflight_preserves_pid(void)
     fixture.request[0] = 1;
     fixture.request[256] = 'b';
     COORDINATOR_EXPECT(
-        micros_pm_coordinator_spawn_init(
+        pm_coordinator_spawn_init(
             &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
             fixture.request, fixture.request_size, &child
-        ) == MICROS_PM_COORDINATOR_ERROR_ARGUMENT
+        ) == PM_COORDINATOR_ERROR_ARGUMENT
         && fixture.trace_count == 0 && memcmp(&fixture.table, &snapshot, sizeof(snapshot)) == 0
     );
     fixture.request[256] = '/';
     fixture.coordinator.bindings.vm = fixture.coordinator.bindings.self;
     COORDINATOR_EXPECT(
-        micros_pm_coordinator_spawn_init(
+        pm_coordinator_spawn_init(
             &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
             fixture.request, fixture.request_size, &child
-        ) == MICROS_PM_COORDINATOR_ERROR_INVARIANT
+        ) == PM_COORDINATOR_ERROR_INVARIANT
         && fixture.trace_count == 0 && memcmp(&fixture.table, &snapshot, sizeof(snapshot)) == 0
     );
     return true;

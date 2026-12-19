@@ -113,16 +113,16 @@ bool trap_test_hooks_scratch_fault(
         && !user_external
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        enum micros_vm_scratch_preemption_test_trap_result
+        enum vm_scratch_preemption_test_trap_result
             result =
-                micros_vm_scratch_preemption_test_handle_trap(
+                vm_scratch_preemption_test_handle_trap(
                     hart,
                     frame
                 );
 
         if (
             result
-                == MICROS_VM_SCRATCH_PREEMPTION_TEST_TRAP_USER_RETURN
+                == VM_SCRATCH_PREEMPTION_TEST_TRAP_USER_RETURN
         ) {
             if (
                 micros_scheduler_select_user_return(hart, frame)
@@ -266,7 +266,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_vm_handoff_test_handle_trap(hart, frame);
+        vm_handoff_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_PM_SERVICE_TEST
@@ -274,7 +274,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_pm_service_test_handle_trap(hart, frame);
+        pm_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
@@ -575,7 +575,7 @@ void trap_test_hooks_before_user_timer(
 {
 #ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
     if (
-        !micros_vm_scratch_preemption_test_before_user_timer(
+        !vm_scratch_preemption_test_before_user_timer(
             hart,
             frame
         )
@@ -758,7 +758,7 @@ void trap_test_hooks_after_syscall_return(
 {
 #ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
     if (
-        !micros_vm_scratch_preemption_test_after_syscall_return(
+        !vm_scratch_preemption_test_after_syscall_return(
             hart,
             frame,
             syscall_return
@@ -813,7 +813,7 @@ void trap_test_hooks_after_user_return(
 #ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
     if (
         user_timer
-        && !micros_vm_scratch_preemption_test_after_user_timer(
+        && !vm_scratch_preemption_test_after_user_timer(
             hart,
             frame
         )

@@ -1,5 +1,5 @@
-#ifndef MICROS_VM_HANDOFF_TEST_INTERNAL_H
-#define MICROS_VM_HANDOFF_TEST_INTERNAL_H
+#ifndef VM_HANDOFF_TEST_INTERNAL_H
+#define VM_HANDOFF_TEST_INTERNAL_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,25 +15,25 @@ struct vm_handoff_test_memory {
 
 struct vm_handoff_test_memory *vm_handoff_test_memory_get(void);
 bool vm_handoff_test_commit_scratch(
-    struct micros_vm_handoff_state *state, const struct micros_vm_scratch_plan *plan);
+    struct vm_handoff_state *state, const struct vm_scratch_plan *plan);
 bool vm_handoff_test_commit_freeze(
-    struct micros_vm_handoff_state *state, const struct micros_vm_load_freeze_state_plan *plan);
+    struct vm_handoff_state *state, const struct vm_load_freeze_state_plan *plan);
 bool vm_handoff_test_commit_abort(
-    struct micros_vm_handoff_state *state, const struct micros_vm_load_abort_action *action);
+    struct vm_handoff_state *state, const struct vm_load_abort_action *action);
 bool vm_handoff_test_commit_exit(
-    struct micros_vm_handoff_state *state, const struct micros_vm_exit_release_action *action);
+    struct vm_handoff_state *state, const struct vm_exit_release_action *action);
 
-struct micros_vm_boot_summary vm_handoff_test_valid_summary(void);
+struct vm_boot_summary vm_handoff_test_valid_summary(void);
 struct micros_syscall_arguments vm_handoff_test_valid_arguments(void);
 
 struct micros_syscall_arguments
 vm_handoff_test_valid_tty_mapping_arguments(void);
 
 struct micros_process_handle vm_handoff_test_dynamic_process(void);
-struct micros_vm_handoff_state vm_handoff_test_handed_off_state(void);
+struct vm_handoff_state vm_handoff_test_handed_off_state(void);
 
-struct micros_vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
-    const struct micros_vm_handoff_state *state
+struct vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
+    const struct vm_handoff_state *state
 );
 
 bool vm_handoff_test_decode_preserves_output(
@@ -45,14 +45,14 @@ bool vm_handoff_test_tty_mapping_decode_preserves_output(
 );
 
 bool vm_handoff_test_append_page(
-    struct micros_vm_handoff_state *state,
+    struct vm_handoff_state *state,
     uint64_t virtual_address,
     uint64_t physical_address,
     uint32_t permissions
 );
 
 bool vm_handoff_test_begin_and_fill_load(
-    struct micros_vm_handoff_state *state,
+    struct vm_handoff_state *state,
     uint64_t reservation_token
 );
 

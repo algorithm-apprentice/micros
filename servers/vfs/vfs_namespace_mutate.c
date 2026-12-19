@@ -1061,7 +1061,7 @@ enum micros_vfs_core_error vfs_namespace_handle_truncate(
         result = MICROS_VFS_RESULT_ACCESS;
     } else if (
         (uint64_t)request->seek_offset
-            > state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur
+            > state->process_rlimits[process_slot][PM_RLIMIT_FSIZE].cur
     ) {
         result = MICROS_VFS_RESULT_FILE_TOO_LARGE;
     } else if (
@@ -2227,7 +2227,7 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
 
             if (io->vm_swap_ctl != NULL) {
                 sw_res = io->vm_swap_ctl(
-                    io->context, MICROS_VM_SWAP_CTL_OFF, NULL, 0U, &unused_val
+                    io->context, VM_SWAP_CTL_OFF, NULL, 0U, &unused_val
                 );
             }
             if (sw_res == MICROS_VFS_RESULT_OK) {

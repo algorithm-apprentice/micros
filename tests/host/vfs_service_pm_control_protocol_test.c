@@ -346,7 +346,7 @@ static bool invalid_pm_control_results_preserve_output(void) {
                 == MICROS_VFS_CONTROL_PROTOCOL_MALFORMED
         );
         vfs_service_test_write_u32_le(&q_msg.payload[4], MICROS_VFS_CONTROL_SYNC_RLIMIT);
-        vfs_service_test_write_u64_le(&q_msg.payload[8], (UINT64_C(0x1005) << 32) | MICROS_PM_RLIMIT_FSIZE);
+        vfs_service_test_write_u64_le(&q_msg.payload[8], (UINT64_C(0x1005) << 32) | PM_RLIMIT_FSIZE);
         vfs_service_test_write_u64_le(&q_msg.payload[16], 512U);
         vfs_service_test_write_u64_le(&q_msg.payload[24], 4096U);
         vfs_service_test_write_u64_le(&q_msg.payload[32], 0U);

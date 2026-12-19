@@ -26,7 +26,7 @@
 
 struct vm_plan_fixture {
     struct micros_process_handle process;
-    uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     struct micros_user_address_space_vm_mapping mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     struct micros_user_address_space_vm_table_plan plan;
     struct micros_user_address_space_vm_table_plan sentinel;
@@ -198,16 +198,16 @@ static bool duplicate_checks_preserve_first_error(struct vm_plan_fixture *fixtur
 }
 
 static bool busy_key_storage_preserves_output(struct vm_plan_fixture *fixture) {
-    struct micros_vm_key_view keys;
+    struct vm_key_view keys;
     enum micros_user_address_space_error error;
 
     initialize_vm_plan_fixture(fixture);
     EXPECT_TRUE(valid_vm_table_plan_is_exact(fixture));
-    EXPECT_TRUE(micros_vm_keys_begin64(&keys));
+    EXPECT_TRUE(vm_keys_begin64(&keys));
     error = micros_user_address_space_prepare_vm_table_plan(
         fixture->process, fixture->table_frames, fixture->mappings,
         MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan);
-    EXPECT_TRUE(micros_vm_keys_end(&keys));
+    EXPECT_TRUE(vm_keys_end(&keys));
     EXPECT_TRUE(error == MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT);
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
     EXPECT_TRUE(valid_vm_table_plan_is_exact(fixture));

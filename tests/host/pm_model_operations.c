@@ -3,32 +3,32 @@
 static bool model_reserve_spawn(struct pm_model_context *context)
 {
     uint16_t slot = PM_MODEL_NO_SLOT;
-    struct micros_pm_process_handle child;
+    struct pm_process_handle child;
     uint64_t pid;
     uint64_t reply_token = UINT64_C(0x500000) + context->step;
 
     if (
         pm_model_select_state(
             &context->reference,
-            MICROS_PM_PROCESS_SPAWNING,
+            PM_PROCESS_SPAWNING,
             0
         ) == PM_MODEL_NO_SLOT
     ) {
         slot = pm_model_next_free_slot(&context->reference);
         if (slot == PM_MODEL_NO_SLOT) {
-            PM_MODEL_EXPECT(context, micros_pm_begin_spawn(
+            PM_MODEL_EXPECT(context, pm_begin_spawn(
                 &context->table, context->init, reply_token, &child, &pid
-            ) == MICROS_PM_MODEL_ERROR_CAPACITY);
+            ) == PM_MODEL_ERROR_CAPACITY);
             return true;
         }
         PM_MODEL_EXPECT(context,
-            micros_pm_begin_spawn(
+            pm_begin_spawn(
                 &context->table,
                 context->init,
                 reply_token,
                 &child,
                 &pid
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
         );
         context->operation_trace[context->step] |= (uint32_t)slot << 16;
         PM_MODEL_EXPECT(context,
@@ -40,13 +40,13 @@ static bool model_reserve_spawn(struct pm_model_context *context)
         );
         ++context->reference.generations[slot];
         ++context->reference.last_pid;
-        context->reference.allocation_origin = (slot + 1) % MICROS_PM_PROCESS_CAPACITY;
+        context->reference.allocation_origin = (slot + 1) % PM_PROCESS_CAPACITY;
         context->reference.records[slot].present = true;
         context->reference.records[slot].state
-            = MICROS_PM_PROCESS_SPAWNING;
+            = PM_PROCESS_SPAWNING;
         context->reference.records[slot].spawn_stage
-            = MICROS_PM_SPAWN_PM_RECORD_RESERVED;
-        context->reference.records[slot].handle = (struct micros_pm_process_handle){
+            = PM_SPAWN_PM_RECORD_RESERVED;
+        context->reference.records[slot].handle = (struct pm_process_handle){
             slot, 0, context->reference.generations[slot],
         };
         context->reference.records[slot].pid = context->reference.last_pid;
@@ -66,16 +66,16 @@ static bool activate_selected_spawn(
     uint64_t reply_token = 0;
 
     PM_MODEL_EXPECT(context,
-        micros_pm_spawn_activate(
+        pm_spawn_activate(
             &context->table,
             record->handle,
             endpoint,
             &reply_token
-        ) == MICROS_PM_MODEL_OK
+        ) == PM_MODEL_OK
         && reply_token == record->reply_token
     );
-    record->state = MICROS_PM_PROCESS_RUNNING;
-    record->spawn_stage = MICROS_PM_SPAWN_NONE;
+    record->state = PM_PROCESS_RUNNING;
+    record->spawn_stage = PM_SPAWN_NONE;
     record->endpoint = endpoint;
     return true;
 }
@@ -90,90 +90,90 @@ static bool advance_selected_spawn(struct pm_model_context *context, uint16_t sl
     context->operation_trace[context->step] |= (uint32_t)slot << 16;
     if (
         record->spawn_stage
-        == MICROS_PM_SPAWN_PM_RECORD_RESERVED
+        == PM_SPAWN_PM_RECORD_RESERVED
     ) {
         PM_MODEL_EXPECT(context,
-            micros_pm_spawn_reserve_kernel(
+            pm_spawn_reserve_kernel(
                 &context->table,
                 record->handle,
                 token
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
         );
         record->spawn_stage
-            = MICROS_PM_SPAWN_KERNEL_PROCESS_RESERVED;
+            = PM_SPAWN_KERNEL_PROCESS_RESERVED;
     } else if (
         record->spawn_stage
-        == MICROS_PM_SPAWN_KERNEL_PROCESS_RESERVED
+        == PM_SPAWN_KERNEL_PROCESS_RESERVED
     ) {
         PM_MODEL_EXPECT(context,
-            micros_pm_spawn_prepare_image(
+            pm_spawn_prepare_image(
                 &context->table,
                 record->handle,
                 token
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
         );
         record->spawn_stage
-            = MICROS_PM_SPAWN_VFS_IMAGE_PREPARED;
+            = PM_SPAWN_VFS_IMAGE_PREPARED;
     } else if (
         record->spawn_stage
-        == MICROS_PM_SPAWN_VFS_IMAGE_PREPARED
+        == PM_SPAWN_VFS_IMAGE_PREPARED
     ) {
         PM_MODEL_EXPECT(context,
-            micros_pm_spawn_freeze_mappings(
+            pm_spawn_freeze_mappings(
                 &context->table,
                 record->handle,
                 token,
                 token + 1
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
         );
         record->spawn_stage
-            = MICROS_PM_SPAWN_VM_MAPPINGS_FROZEN;
+            = PM_SPAWN_VM_MAPPINGS_FROZEN;
         record->load_token = token;
         record->mapping_generation = token + 1;
     } else if (
         record->spawn_stage
-        == MICROS_PM_SPAWN_VM_MAPPINGS_FROZEN
+        == PM_SPAWN_VM_MAPPINGS_FROZEN
     ) {
         PM_MODEL_EXPECT(context,
-            micros_pm_spawn_prepare_descriptors(
+            pm_spawn_prepare_descriptors(
                 &context->table,
                 record->handle,
                 token
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
         );
         record->spawn_stage
-            = MICROS_PM_SPAWN_VFS_DESCRIPTORS_PREPARED;
+            = PM_SPAWN_VFS_DESCRIPTORS_PREPARED;
     } else if (
         record->spawn_stage
-        == MICROS_PM_SPAWN_VFS_DESCRIPTORS_PREPARED
+        == PM_SPAWN_VFS_DESCRIPTORS_PREPARED
     ) {
         endpoint = (
             record->handle.generation
             << MICROS_ENDPOINT_SLOT_BITS
         ) | record->handle.slot;
         PM_MODEL_EXPECT(context,
-            micros_pm_spawn_prepare_execution(
+            pm_spawn_prepare_execution(
                 &context->table,
                 record->handle,
                 token,
                 endpoint
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
         );
         record->spawn_stage
-            = MICROS_PM_SPAWN_KERNEL_EXECUTION_PREPARED;
+            = PM_SPAWN_KERNEL_EXECUTION_PREPARED;
     } else if (
         record->spawn_stage
-        == MICROS_PM_SPAWN_KERNEL_EXECUTION_PREPARED
+        == PM_SPAWN_KERNEL_EXECUTION_PREPARED
     ) {
         PM_MODEL_EXPECT(context,
-            micros_pm_spawn_commit_hidden(
+            pm_spawn_commit_hidden(
                 &context->table,
                 record->handle,
                 token
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
         );
         record->spawn_stage
-            = MICROS_PM_SPAWN_PM_VFS_COMMITTED;
+            = PM_SPAWN_PM_VFS_COMMITTED;
     } else {
         endpoint = (
             record->handle.generation
@@ -189,7 +189,7 @@ static bool model_advance_spawn(struct pm_model_context *context, uint64_t choic
     uint16_t slot = PM_MODEL_NO_SLOT;
     slot = pm_model_select_state(
         &context->reference,
-        MICROS_PM_PROCESS_SPAWNING,
+        PM_PROCESS_SPAWNING,
         choice >> 8
     );
     if (slot != PM_MODEL_NO_SLOT) {
@@ -203,7 +203,7 @@ static bool model_abort_spawn(struct pm_model_context *context, uint64_t choice)
     uint16_t slot = PM_MODEL_NO_SLOT;
     slot = pm_model_select_state(
         &context->reference,
-        MICROS_PM_PROCESS_SPAWNING,
+        PM_PROCESS_SPAWNING,
         choice >> 8
     );
     if (slot != PM_MODEL_NO_SLOT) {
@@ -234,32 +234,32 @@ static bool model_begin_exit(struct pm_model_context *context, uint64_t choice)
     uint16_t slot = PM_MODEL_NO_SLOT;
     slot = pm_model_select_state(
         &context->reference,
-        MICROS_PM_PROCESS_RUNNING,
+        PM_PROCESS_RUNNING,
         choice >> 8
     );
     if (slot != PM_MODEL_NO_SLOT) {
         struct pm_model_record *record
             = &context->reference.records[slot];
-        struct micros_pm_exit_effects effects;
+        struct pm_exit_effects effects;
         uint64_t transaction
             = UINT64_C(0x200000) + context->step;
         int32_t exit_code = -(int32_t)(context->step + 1);
 
         context->operation_trace[context->step] |= (uint32_t)slot << 16;
         PM_MODEL_EXPECT(context,
-            micros_pm_exit_begin(
+            pm_exit_begin(
                 &context->table,
                 record->handle,
                 transaction,
-                MICROS_PM_EXIT_NORMAL,
+                PM_EXIT_NORMAL,
                 exit_code,
                 &effects
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
             && !effects.aborted_spawn
             && effects.reparented_count == 0
         );
-        record->state = MICROS_PM_PROCESS_EXITING;
-        record->exit_stage = MICROS_PM_EXIT_STAGE_STOPPED;
+        record->state = PM_PROCESS_EXITING;
+        record->exit_stage = PM_EXIT_STAGE_STOPPED;
         record->transaction = transaction;
         record->exit_code = exit_code;
     }
@@ -271,42 +271,42 @@ static bool model_advance_exit(struct pm_model_context *context, uint64_t choice
     uint16_t slot = PM_MODEL_NO_SLOT;
     slot = pm_model_select_state(
         &context->reference,
-        MICROS_PM_PROCESS_EXITING,
+        PM_PROCESS_EXITING,
         choice >> 8
     );
     if (slot != PM_MODEL_NO_SLOT) {
         struct pm_model_record *record
             = &context->reference.records[slot];
-        struct micros_pm_wait_outcomes outcomes;
+        struct pm_wait_outcomes outcomes;
 
         context->operation_trace[context->step] |= (uint32_t)slot << 16;
         if (
             record->exit_stage
-            == MICROS_PM_EXIT_STAGE_STOPPED
+            == PM_EXIT_STAGE_STOPPED
         ) {
             PM_MODEL_EXPECT(context,
-                micros_pm_exit_detach(
+                pm_exit_detach(
                     &context->table,
                     record->handle,
                     record->transaction
-                ) == MICROS_PM_MODEL_OK
+                ) == PM_MODEL_OK
             );
             record->exit_stage
-                = MICROS_PM_EXIT_STAGE_VM_RELEASE_PENDING;
+                = PM_EXIT_STAGE_VM_RELEASE_PENDING;
             record->endpoint = MICROS_ENDPOINT_NONE;
         } else if (
             record->exit_stage
-            == MICROS_PM_EXIT_STAGE_VM_RELEASE_PENDING
+            == PM_EXIT_STAGE_VM_RELEASE_PENDING
         ) {
             PM_MODEL_EXPECT(context,
-                micros_pm_exit_release_vm(
+                pm_exit_release_vm(
                     &context->table,
                     record->handle,
                     record->transaction
-                ) == MICROS_PM_MODEL_OK
+                ) == PM_MODEL_OK
             );
             record->exit_stage
-                = MICROS_PM_EXIT_STAGE_KERNEL_PROCESS_EMPTY;
+                = PM_EXIT_STAGE_KERNEL_PROCESS_EMPTY;
             record->load_token = 0;
             record->mapping_generation = 0;
         } else {
@@ -321,15 +321,15 @@ static bool model_advance_exit(struct pm_model_context *context, uint64_t choice
             }
 
             PM_MODEL_EXPECT(context,
-                micros_pm_exit_release_process(
+                pm_exit_release_process(
                     &context->table,
                     record->handle,
                     record->transaction,
                     &outcomes
-                ) == MICROS_PM_MODEL_OK
+                ) == PM_MODEL_OK
             );
-            record->state = MICROS_PM_PROCESS_ZOMBIE;
-            record->exit_stage = MICROS_PM_EXIT_STAGE_NONE;
+            record->state = PM_PROCESS_ZOMBIE;
+            record->exit_stage = PM_EXIT_STAGE_NONE;
             record->transaction = 0;
             if (zombie_slot != PM_MODEL_NO_SLOT) {
                 pm_model_set_wait_result(
@@ -339,7 +339,7 @@ static bool model_advance_exit(struct pm_model_context *context, uint64_t choice
                 PM_MODEL_EXPECT(context,
                     outcomes.count == 1
                     && outcomes.entries[0].action
-                        == MICROS_PM_WAIT_ACTION_REPLY
+                        == PM_WAIT_ACTION_REPLY
                     && outcomes.entries[0].reply_token
                         == context->reference.wait.reply_token
                     && outcomes.entries[0].child_pid
@@ -359,7 +359,7 @@ static bool model_advance_exit(struct pm_model_context *context, uint64_t choice
 
 static bool model_begin_wait(struct pm_model_context *context, uint64_t choice)
 {
-    struct micros_pm_wait_outcome outcome;
+    struct pm_wait_outcome outcome;
     uint64_t selector;
     uint32_t flags;
     uint64_t reply_token = UINT64_C(0x300000) + context->step;
@@ -379,33 +379,33 @@ static bool model_begin_wait(struct pm_model_context *context, uint64_t choice)
     }
     flags = (
         (choice & UINT64_C(0x200)) != 0
-            ? MICROS_PM_WAIT_NOHANG
+            ? PM_WAIT_NOHANG
             : 0
     );
     if (
         pm_model_select_state(
             &context->reference,
-            MICROS_PM_PROCESS_SPAWNING,
+            PM_PROCESS_SPAWNING,
             0
         ) != PM_MODEL_NO_SLOT
     ) {
-        flags = MICROS_PM_WAIT_NOHANG;
+        flags = PM_WAIT_NOHANG;
     }
     context->operation_trace[context->step] |= (uint32_t)flags << 16;
     PM_MODEL_EXPECT(context,
-        micros_pm_wait_begin(
+        pm_wait_begin(
             &context->table,
             context->init,
             selector,
             flags,
             reply_token,
             &outcome
-        ) == MICROS_PM_MODEL_OK
+        ) == PM_MODEL_OK
     );
     if (context->reference.wait.active) {
         PM_MODEL_EXPECT(context,
-            outcome.action == MICROS_PM_WAIT_ACTION_REPLY
-            && outcome.result == MICROS_PM_RESULT_BUSY
+            outcome.action == PM_WAIT_ACTION_REPLY
+            && outcome.result == PM_RESULT_BUSY
             && outcome.reply_token == reply_token
         );
     } else if (
@@ -423,8 +423,8 @@ static bool model_begin_wait(struct pm_model_context *context, uint64_t choice)
         context->reference.wait.pending_slot = zombie_slot;
         context->reference.records[zombie_slot].reap_pending = true;
         PM_MODEL_EXPECT(context,
-            outcome.action == MICROS_PM_WAIT_ACTION_REPLY
-            && outcome.result == MICROS_PM_RESULT_OK
+            outcome.action == PM_WAIT_ACTION_REPLY
+            && outcome.result == PM_RESULT_OK
             && outcome.child_pid
                 == context->reference.records[zombie_slot].pid
         );
@@ -433,15 +433,15 @@ static bool model_begin_wait(struct pm_model_context *context, uint64_t choice)
         if (!has_child) {
             PM_MODEL_EXPECT(context,
                 outcome.action
-                    == MICROS_PM_WAIT_ACTION_REPLY
+                    == PM_WAIT_ACTION_REPLY
                 && outcome.result
-                    == MICROS_PM_RESULT_NO_CHILD
+                    == PM_RESULT_NO_CHILD
             );
-        } else if ((flags & MICROS_PM_WAIT_NOHANG) != 0) {
+        } else if ((flags & PM_WAIT_NOHANG) != 0) {
             PM_MODEL_EXPECT(context,
                 outcome.action
-                    == MICROS_PM_WAIT_ACTION_REPLY
-                && outcome.result == MICROS_PM_RESULT_OK
+                    == PM_WAIT_ACTION_REPLY
+                && outcome.result == PM_RESULT_OK
                 && outcome.child_pid == 0
             );
         } else {
@@ -452,7 +452,7 @@ static bool model_begin_wait(struct pm_model_context *context, uint64_t choice)
             context->reference.wait.pending_slot = PM_MODEL_NO_SLOT;
             PM_MODEL_EXPECT(context,
                 outcome.action
-                    == MICROS_PM_WAIT_ACTION_BLOCKED
+                    == PM_WAIT_ACTION_BLOCKED
             );
         }
     }
@@ -462,7 +462,7 @@ static bool model_begin_wait(struct pm_model_context *context, uint64_t choice)
 static bool model_complete_wait(struct pm_model_context *context, uint64_t choice)
 {
     if (context->reference.wait.active) {
-        struct micros_pm_wait_outcome outcome;
+        struct pm_wait_outcome outcome;
 
         if (context->reference.wait.result_ready) {
             bool accepted = (choice & UINT64_C(0x100)) != 0;
@@ -473,12 +473,12 @@ static bool model_complete_wait(struct pm_model_context *context, uint64_t choic
                 accepted ? UINT32_C(0x00010000) : 0
             );
             PM_MODEL_EXPECT(context,
-                micros_pm_wait_reply_complete(
+                pm_wait_reply_complete(
                     &context->table,
                     context->init,
                     context->reference.wait.reply_token,
                     accepted
-                ) == MICROS_PM_MODEL_OK
+                ) == PM_MODEL_OK
             );
             if (accepted) {
                 memset(
@@ -509,11 +509,11 @@ static bool model_complete_wait(struct pm_model_context *context, uint64_t choic
             );
 
             PM_MODEL_EXPECT(context,
-                micros_pm_wait_resume(
+                pm_wait_resume(
                     &context->table,
                     context->init,
                     &outcome
-                ) == MICROS_PM_MODEL_OK
+                ) == PM_MODEL_OK
             );
             if (found) {
                 pm_model_set_wait_result(
@@ -522,14 +522,14 @@ static bool model_complete_wait(struct pm_model_context *context, uint64_t choic
                 );
                 PM_MODEL_EXPECT(context,
                     outcome.action
-                        == MICROS_PM_WAIT_ACTION_REPLY
+                        == PM_WAIT_ACTION_REPLY
                     && outcome.child_pid
                         == context->reference.records[zombie_slot].pid
                 );
             } else {
                 PM_MODEL_EXPECT(context,
                     outcome.action
-                        == MICROS_PM_WAIT_ACTION_BLOCKED
+                        == PM_WAIT_ACTION_BLOCKED
                 );
             }
         }
@@ -542,21 +542,21 @@ static bool model_lookup_endpoint(struct pm_model_context *context, uint64_t cho
     uint16_t slot = PM_MODEL_NO_SLOT;
     slot = pm_model_select_state(
         &context->reference,
-        MICROS_PM_PROCESS_RUNNING,
+        PM_PROCESS_RUNNING,
         choice >> 8
     );
     if (slot != PM_MODEL_NO_SLOT) {
-        struct micros_pm_process_handle process;
+        struct pm_process_handle process;
         uint64_t pid;
 
         context->operation_trace[context->step] |= (uint32_t)slot << 16;
         PM_MODEL_EXPECT(context,
-            micros_pm_find_running_by_endpoint(
+            pm_find_running_by_endpoint(
                 &context->table,
                 context->reference.records[slot].endpoint,
                 &process,
                 &pid
-            ) == MICROS_PM_MODEL_OK
+            ) == PM_MODEL_OK
             && process.slot == slot
             && process.generation
                 == context->reference.records[slot].handle.generation

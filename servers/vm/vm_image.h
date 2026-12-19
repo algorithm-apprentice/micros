@@ -8,12 +8,12 @@
 #include "micros/endpoint.h"
 #include "micros/spawn.h"
 
-#define MICROS_VM_SCRATCH_VIRTUAL_ADDRESS \
+#define VM_SCRATCH_VIRTUAL_ADDRESS \
     UINT64_C(0x000000007fffe000)
 
 enum {
-    MICROS_VM_ELF_HEADER_BYTES = 232,
-    MICROS_VM_ELF_HEADER_STORAGE_SIZE = 256,
+    VM_ELF_HEADER_BYTES = 232,
+    VM_ELF_HEADER_STORAGE_SIZE = 256,
 };
 
 enum micros_application_stack_error {
@@ -23,11 +23,11 @@ enum micros_application_stack_error {
     MICROS_APPLICATION_STACK_ERROR_TOO_BIG,
 };
 
-enum micros_vm_elf_error {
-    MICROS_VM_ELF_OK = 0,
-    MICROS_VM_ELF_ERROR_ARGUMENT,
-    MICROS_VM_ELF_ERROR_EXECUTABLE,
-    MICROS_VM_ELF_ERROR_TOO_BIG,
+enum vm_elf_error {
+    VM_ELF_OK = 0,
+    VM_ELF_ERROR_ARGUMENT,
+    VM_ELF_ERROR_EXECUTABLE,
+    VM_ELF_ERROR_TOO_BIG,
 };
 
 struct micros_application_stack_values {
@@ -48,7 +48,7 @@ struct micros_application_stack_plan {
     uint32_t strings_offset;
 };
 
-struct micros_vm_elf_segment {
+struct vm_elf_segment {
     uint64_t file_offset;
     uint64_t virtual_address;
     uint64_t file_size;
@@ -57,20 +57,20 @@ struct micros_vm_elf_segment {
     uint32_t reserved;
 };
 
-struct micros_vm_image_page {
+struct vm_image_page {
     uint64_t virtual_address;
     uint64_t file_offset;
     uint32_t file_size;
     uint32_t permissions;
 };
 
-struct micros_vm_elf_plan {
+struct vm_elf_plan {
     uint64_t entry;
     uint32_t segment_count;
     uint32_t page_count;
-    struct micros_vm_elf_segment
+    struct vm_elf_segment
         segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
-    struct micros_vm_image_page
+    struct vm_image_page
         pages[MICROS_APPLICATION_IMAGE_PAGE_MAX];
 };
 
@@ -89,30 +89,30 @@ enum micros_application_stack_error micros_application_stack_build(
     struct micros_application_stack_plan *plan
 );
 
-enum micros_vm_elf_error micros_vm_elf_plan_header(
+enum vm_elf_error vm_elf_plan_header(
     const uint8_t *header_bytes,
     size_t header_size,
     size_t file_size,
-    struct micros_vm_elf_plan *plan
+    struct vm_elf_plan *plan
 );
 
-enum micros_vm_elf_error micros_vm_elf_plan(
+enum vm_elf_error vm_elf_plan(
     const uint8_t *file_bytes,
     size_t file_size,
-    struct micros_vm_elf_plan *plan
+    struct vm_elf_plan *plan
 );
 
-bool micros_vm_elf_plan_matches_header(
+bool vm_elf_plan_matches_header(
     const uint8_t *header_bytes,
     size_t header_size,
     size_t file_size,
-    const struct micros_vm_elf_plan *expected
+    const struct vm_elf_plan *expected
 );
 
-bool micros_vm_elf_plan_matches(
+bool vm_elf_plan_matches(
     const uint8_t *file_bytes,
     size_t file_size,
-    const struct micros_vm_elf_plan *expected
+    const struct vm_elf_plan *expected
 );
 
 #endif

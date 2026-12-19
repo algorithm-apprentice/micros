@@ -27,7 +27,7 @@ int getloadinfo(struct micros_load_info *info)
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
-    if (pm_res.result != MICROS_PM_RESULT_OK) {
+    if (pm_res.result != PM_RESULT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_pm(pm_res.result));
     }
     return 0;

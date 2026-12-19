@@ -65,10 +65,10 @@ static bool vm_control_call(
     size_t i;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_VM_MESSAGE_PM_CONTROL;
+    msg.type = VM_MESSAGE_PM_CONTROL;
     ds_test_write_u64(
         &msg.payload[0],
-        (uint64_t)MICROS_VM_CONTROL_PROTOCOL_VERSION
+        (uint64_t)VM_CONTROL_PROTOCOL_VERSION
             | ((uint64_t)command << 32)
     );
     for (i = 0; i < 5; ++i) {
@@ -77,12 +77,12 @@ static bool vm_control_call(
     if (
         micros_runtime_call(vm_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != vm_endpoint
-        || msg.type != MICROS_VM_MESSAGE_PM_CONTROL_RESULT
+        || msg.type != VM_MESSAGE_PM_CONTROL_RESULT
         || (uint32_t)ds_test_read_u64(&msg.payload[0])
-            != MICROS_VM_CONTROL_PROTOCOL_VERSION
+            != VM_CONTROL_PROTOCOL_VERSION
         || (uint32_t)(ds_test_read_u64(&msg.payload[0]) >> 32) != command
         || (int32_t)ds_test_read_u64(&msg.payload[8])
-            != MICROS_VM_CONTROL_RESULT_OK
+            != VM_CONTROL_RESULT_OK
     ) {
         return false;
     }
@@ -97,8 +97,8 @@ static bool vm_control_call(
 static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
 {
     struct micros_ipc_message dep_msg;
-    struct micros_pm_reservation_result res = {0};
-    struct micros_pm_prepared_result prep = {0};
+    struct pm_reservation_result res = {0};
+    struct pm_prepared_result prep = {0};
     uint64_t elf_arg = 0;
     uint64_t req_arg = 0;
     uint64_t vm_args[5];
@@ -116,7 +116,7 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     elf_arg = ds_test_read_u64(&dep_msg.payload[0]);
     req_arg = ds_test_read_u64(&dep_msg.payload[8]);
 
-    if (micros_pm_control_reserve(&res) != MICROS_SYSCALL_ABI_OK) {
+    if (pm_control_reserve(&res) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
     vm_args[0] = res.transaction;
@@ -124,18 +124,18 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     vm_args[2] = elf_arg;
     vm_args[3] = req_arg;
     vm_args[4] = 0;
-    if (!vm_control_call(MICROS_VM_CONTROL_LOAD, vm_args, vm_out)) {
-        (void)micros_pm_control_abort(res.transaction);
+    if (!vm_control_call(VM_CONTROL_LOAD, vm_args, vm_out)) {
+        (void)pm_control_abort(res.transaction);
         return false;
     }
     if (
-        micros_pm_control_prepare_execution(
+        pm_control_prepare_execution(
             res.transaction,
             vm_out[0],
             vm_out[1],
             &prep
         ) != MICROS_SYSCALL_ABI_OK
-        || micros_pm_control_activate(
+        || pm_control_activate(
             res.transaction,
             vm_out[0],
             vm_out[1],
@@ -149,7 +149,7 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     vm_args[2] = pid;
     vm_args[3] = 0;
     vm_args[4] = 0;
-    if (!vm_control_call(MICROS_VM_CONTROL_COMMIT_LOAD, vm_args, NULL)) {
+    if (!vm_control_call(VM_CONTROL_COMMIT_LOAD, vm_args, NULL)) {
         return false;
     }
 
@@ -219,7 +219,7 @@ static bool release_worker_and_reap_exit(
 {
     struct micros_ipc_message reply;
     struct micros_ipc_message exit_msg;
-    struct micros_pm_exit_begin_result exit_res = {0};
+    struct pm_exit_begin_result exit_res = {0};
     uint64_t vm_args[5];
 
     ds_test_clear(&reply, sizeof(reply));
@@ -234,15 +234,15 @@ static bool release_worker_and_reap_exit(
         micros_runtime_receive(worker->endpoint, &exit_msg)
             != MICROS_SYSCALL_ABI_OK
         || exit_msg.source != worker->endpoint
-        || exit_msg.type != MICROS_PM_MESSAGE_EXIT
+        || exit_msg.type != PM_MESSAGE_EXIT
         || (int32_t)ds_test_read_u32(&exit_msg.payload[8]) != expected_exit_code
     ) {
         return false;
     }
     if (
-        micros_pm_control_exit_begin(worker->endpoint, &exit_res)
+        pm_control_exit_begin(worker->endpoint, &exit_res)
             != MICROS_SYSCALL_ABI_OK
-        || micros_pm_control_exit_detach(exit_res.exit_token, worker->endpoint)
+        || pm_control_exit_detach(exit_res.exit_token, worker->endpoint)
             != MICROS_SYSCALL_ABI_OK
     ) {
         return false;
@@ -253,8 +253,8 @@ static bool release_worker_and_reap_exit(
     vm_args[3] = worker->pid;
     vm_args[4] = 0;
     if (
-        !vm_control_call(MICROS_VM_CONTROL_EXIT_RELEASE, vm_args, NULL)
-        || micros_pm_control_release_exited_process(exit_res.exit_token)
+        !vm_control_call(VM_CONTROL_EXIT_RELEASE, vm_args, NULL)
+        || pm_control_release_exited_process(exit_res.exit_token)
             != MICROS_SYSCALL_ABI_OK
     ) {
         return false;

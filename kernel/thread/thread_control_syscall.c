@@ -388,7 +388,7 @@ static void clear_thread_ipc_fields(struct micros_thread *thread)
 static bool destroy_quiesced_sibling(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
-    struct micros_vm_handoff_state *vm,
+    struct vm_handoff_state *vm,
     struct micros_process_handle process,
     struct micros_thread_handle sibling
 )
@@ -489,7 +489,7 @@ static bool destroy_quiesced_sibling(
 bool micros_thread_control_terminate_other_threads(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
-    struct micros_vm_handoff_state *vm,
+    struct vm_handoff_state *vm,
     struct micros_process_handle process,
     struct micros_thread_handle survivor,
     const struct micros_hart *current_hart
@@ -553,8 +553,8 @@ static bool caller_is_active_application(
 )
 {
     const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-    const struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_state();
-    const struct micros_pm_control_state *pm = micros_pm_control_runtime_state();
+    const struct vm_handoff_state *vm = vm_handoff_runtime_state();
+    const struct pm_control_state *pm = pm_control_runtime_state();
     const struct micros_process *process;
     const struct micros_thread *thread;
 
@@ -562,14 +562,14 @@ static bool caller_is_active_application(
         bootstrap == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm == NULL
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || micros_process_resolve(objects, context->process, &process)
             != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, context->current, &thread)
             != MICROS_KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || context->process.slot >= MICROS_PROCESS_CAPACITY
-        || vm->mappings[context->process.slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || vm->mappings[context->process.slot].phase != VM_KERNEL_MAPPING_ACTIVE
         || !process_handles_equal(
             vm->mappings[context->process.slot].process, context->process
         )
@@ -579,9 +579,9 @@ static bool caller_is_active_application(
     if (
         pm != NULL
         && (
-            (pm->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+            (pm->exit.phase != PM_CONTROL_EXIT_NONE
                 && process_handles_equal(pm->exit.process, context->process))
-            || (pm->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
+            || (pm->exec.phase != PM_CONTROL_EXEC_NONE
                 && process_handles_equal(pm->exec.caller, context->process))
         )
     ) {
@@ -1023,8 +1023,8 @@ static enum micros_syscall_abi_result handle_terminate_siblings(
     const struct micros_process *process;
     const struct micros_thread *caller_thread;
     struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
-    struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
-    const struct micros_pm_control_state *pm = micros_pm_control_runtime_state();
+    struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
+    const struct pm_control_state *pm = pm_control_runtime_state();
     struct micros_smp_quiesce_set qset;
     struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
     size_t count = 0U;
@@ -1064,7 +1064,7 @@ static enum micros_syscall_abi_result handle_terminate_siblings(
     if (
         vm != NULL
         && context->process.slot < MICROS_PROCESS_CAPACITY
-        && vm->faults[context->process.slot].state != MICROS_VM_FAULT_STATE_NONE
+        && vm->faults[context->process.slot].state != VM_FAULT_STATE_NONE
     ) {
         busy = true;
     }
@@ -1091,9 +1091,9 @@ static enum micros_syscall_abi_result handle_terminate_siblings(
             if (
                 pm != NULL
                 && t->ipc_reply_callee == pm->endpoint
-                && t->ipc_call_type != MICROS_PM_MESSAGE_WAIT
-                && t->ipc_call_type != MICROS_PM_MESSAGE_SIGSUSPEND
-                && t->ipc_call_type != MICROS_PM_MESSAGE_SIGTIMEDWAIT
+                && t->ipc_call_type != PM_MESSAGE_WAIT
+                && t->ipc_call_type != PM_MESSAGE_SIGSUSPEND
+                && t->ipc_call_type != PM_MESSAGE_SIGTIMEDWAIT
             ) {
                 busy = true;
                 break;

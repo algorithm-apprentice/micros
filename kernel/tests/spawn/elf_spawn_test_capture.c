@@ -62,8 +62,8 @@ bool elf_spawn_test_capture_kernel(struct micros_elf_spawn_kernel_resources *sna
     const struct micros_grant_registry *grants = micros_grant_runtime_registry();
     const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
     const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    const struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_state();
-    const struct micros_pm_control_state *pm = micros_pm_control_runtime_state();
+    const struct vm_handoff_state *vm = vm_handoff_runtime_state();
+    const struct pm_control_state *pm = pm_control_runtime_state();
 
     if (objects == NULL || endpoints == NULL || grants == NULL || allocator == NULL
         || ownership == NULL || vm == NULL || pm == NULL) {

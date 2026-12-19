@@ -82,7 +82,7 @@ static bool ps_write_error(void)
 }
 
 static bool ps_command_valid(
-    const struct micros_pm_process_snapshot_record *record
+    const struct pm_process_snapshot_record *record
 )
 {
     size_t index;
@@ -90,7 +90,7 @@ static bool ps_command_valid(
     if (
         record->command_length == 0
         || record->command_length
-            > MICROS_PM_PROCESS_COMMAND_CAPACITY
+            > PM_PROCESS_COMMAND_CAPACITY
     ) {
         return false;
     }
@@ -104,7 +104,7 @@ static bool ps_command_valid(
     }
     for (
         index = record->command_length;
-        index < MICROS_PM_PROCESS_COMMAND_CAPACITY;
+        index < PM_PROCESS_COMMAND_CAPACITY;
         ++index
     ) {
         if (record->command[index] != 0) {
@@ -145,27 +145,27 @@ static bool ps_snapshot_valid(void)
     if (
         ps_snap.pm.record_count == 0
         || ps_snap.pm.record_count
-            > MICROS_PM_PROCESS_RECORD_CAPACITY
+            > PM_PROCESS_RECORD_CAPACITY
         || ps_snap.pm.reserved != 0
     ) {
         return false;
     }
     for (index = 0; index < ps_snap.pm.record_count; ++index) {
-        const struct micros_pm_process_snapshot_record *record =
+        const struct pm_process_snapshot_record *record =
             &ps_snap.pm.records[index];
 
         if (
-            record->version != MICROS_PM_PROCESS_RECORD_VERSION
-            || record->size != MICROS_PM_PROCESS_RECORD_SIZE
+            record->version != PM_PROCESS_RECORD_VERSION
+            || record->size != PM_PROCESS_RECORD_SIZE
             || (
                 record->state
-                    != MICROS_PM_PROCESS_PUBLIC_RUNNING
+                    != PM_PROCESS_PUBLIC_RUNNING
                 && record->state
-                    != MICROS_PM_PROCESS_PUBLIC_ZOMBIE
+                    != PM_PROCESS_PUBLIC_ZOMBIE
                 && record->state
-                    != MICROS_PM_PROCESS_PUBLIC_STOPPED
+                    != PM_PROCESS_PUBLIC_STOPPED
             )
-            || (record->flags & ~MICROS_PM_PROCESS_FLAG_REAPER) != 0
+            || (record->flags & ~PM_PROCESS_FLAG_REAPER) != 0
             || record->pid == 0
             || record->reserved != 0
             || !ps_command_valid(record)
@@ -182,9 +182,9 @@ static bool ps_snapshot_valid(void)
                 record->pid != 1
                 || record->parent_pid != 0
                 || record->state
-                    != MICROS_PM_PROCESS_PUBLIC_RUNNING
+                    != PM_PROCESS_PUBLIC_RUNNING
                 || record->flags
-                    != MICROS_PM_PROCESS_FLAG_REAPER
+                    != PM_PROCESS_FLAG_REAPER
             ) {
                 return false;
             }
@@ -201,13 +201,13 @@ static bool ps_snapshot_valid(void)
 }
 
 static int ps_write_record(
-    const struct micros_pm_process_snapshot_record *record
+    const struct pm_process_snapshot_record *record
 )
 {
     const char *state =
-        record->state == MICROS_PM_PROCESS_PUBLIC_RUNNING
+        record->state == PM_PROCESS_PUBLIC_RUNNING
             ? "RUN"
-            : (record->state == MICROS_PM_PROCESS_PUBLIC_STOPPED ? "STOP" : "ZOMBIE");
+            : (record->state == PM_PROCESS_PUBLIC_STOPPED ? "STOP" : "ZOMBIE");
     size_t length = 0;
 
     if (
@@ -457,19 +457,19 @@ static bool ps_system_snapshot_valid(void)
 {
     if (
         ps_snap.sys.record_count == 0
-        || ps_snap.sys.record_count > MICROS_PM_PROCESS_RECORD_CAPACITY
+        || ps_snap.sys.record_count > PM_PROCESS_RECORD_CAPACITY
         || ps_snap.sys.reserved != 0
     ) {
         return false;
     }
     for (size_t i = 0; i < ps_snap.sys.record_count; ++i) {
-        const struct micros_pm_system_snapshot_record *rec = &ps_snap.sys.records[i];
+        const struct pm_system_snapshot_record *rec = &ps_snap.sys.records[i];
 
         if (
-            rec->version != MICROS_PM_SYSTEM_RECORD_VERSION
-            || rec->size != MICROS_PM_SYSTEM_RECORD_SIZE
+            rec->version != PM_SYSTEM_RECORD_VERSION
+            || rec->size != PM_SYSTEM_RECORD_SIZE
             || rec->command_length == 0
-            || rec->command_length > MICROS_PM_SYSTEM_COMMAND_CAPACITY
+            || rec->command_length > PM_SYSTEM_COMMAND_CAPACITY
         ) {
             return false;
         }
@@ -532,11 +532,11 @@ static int ps_write_system_header(const struct ps_options *opts)
 
 static int ps_write_system_record(
     const struct ps_options *opts,
-    const struct micros_pm_system_snapshot_record *rec
+    const struct pm_system_snapshot_record *rec
 )
 {
     size_t length = 0;
-    bool is_svc = (rec->flags & MICROS_PM_PROCESS_FLAG_SERVICE) != 0;
+    bool is_svc = (rec->flags & PM_PROCESS_FLAG_SERVICE) != 0;
 
     for (size_t i = 0; i < opts->col_count; ++i) {
         if (i > 0 && !micros_text_append_string(ps_line, sizeof(ps_line), &length, " ")) {
@@ -566,20 +566,20 @@ static int ps_write_system_record(
             break;
         case PS_COL_STAT: {
             const char *st =
-                rec->state == MICROS_PM_PROCESS_PUBLIC_ZOMBIE ? "Z"
-                : (rec->state == MICROS_PM_PROCESS_PUBLIC_STOPPED ? "T"
-                : (rec->state == MICROS_PM_PROCESS_PUBLIC_SLEEPING ? "S" : "R"));
+                rec->state == PM_PROCESS_PUBLIC_ZOMBIE ? "Z"
+                : (rec->state == PM_PROCESS_PUBLIC_STOPPED ? "T"
+                : (rec->state == PM_PROCESS_PUBLIC_SLEEPING ? "S" : "R"));
             if (!micros_text_append_string(ps_line, sizeof(ps_line), &length, st)) return -1;
             if (is_svc && !micros_text_append_string(ps_line, sizeof(ps_line), &length, "K")) return -1;
-            if ((rec->flags & MICROS_PM_PROCESS_FLAG_TTY) != 0
+            if ((rec->flags & PM_PROCESS_FLAG_TTY) != 0
                 && !micros_text_append_string(ps_line, sizeof(ps_line), &length, "+")) return -1;
             break;
         }
         case PS_COL_STATE: {
             const char *st = is_svc ? "SVC"
-                : (rec->state == MICROS_PM_PROCESS_PUBLIC_ZOMBIE ? "ZOMBIE"
-                : (rec->state == MICROS_PM_PROCESS_PUBLIC_STOPPED ? "STOP"
-                : (rec->state == MICROS_PM_PROCESS_PUBLIC_SLEEPING ? "SLEEP" : "RUN")));
+                : (rec->state == PM_PROCESS_PUBLIC_ZOMBIE ? "ZOMBIE"
+                : (rec->state == PM_PROCESS_PUBLIC_STOPPED ? "STOP"
+                : (rec->state == PM_PROCESS_PUBLIC_SLEEPING ? "SLEEP" : "RUN")));
             if (!micros_text_append_string(ps_line, sizeof(ps_line), &length, st)) return -1;
             break;
         }
@@ -630,7 +630,7 @@ int micros_ps_run(
             return -1;
         }
         if (
-            result != MICROS_PM_RESULT_OK
+            result != PM_RESULT_OK
             || !ps_snapshot_valid()
         ) {
             return ps_write_error() ? 1 : -1;
@@ -663,7 +663,7 @@ int micros_ps_run(
         ) {
             return -1;
         }
-        if (result != MICROS_PM_RESULT_OK || !ps_system_snapshot_valid()) {
+        if (result != PM_RESULT_OK || !ps_system_snapshot_valid()) {
             return ps_write_error() ? 1 : -1;
         }
         status = ps_write_system_header(&opts);
@@ -671,8 +671,8 @@ int micros_ps_run(
             return status;
         }
         for (index = 0; index < ps_snap.sys.record_count; ++index) {
-            const struct micros_pm_system_snapshot_record *rec = &ps_snap.sys.records[index];
-            bool is_svc = (rec->flags & MICROS_PM_PROCESS_FLAG_SERVICE) != 0;
+            const struct pm_system_snapshot_record *rec = &ps_snap.sys.records[index];
+            bool is_svc = (rec->flags & PM_PROCESS_FLAG_SERVICE) != 0;
 
             if (is_svc && !opts.include_services) {
                 continue;

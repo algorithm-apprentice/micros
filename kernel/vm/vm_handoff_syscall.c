@@ -11,55 +11,55 @@ static enum micros_syscall_abi_result decode_request(
 )
 {
     switch (command) {
-    case MICROS_VM_HANDOFF_READY:
-        return micros_vm_handoff_decode(arguments, &request->ready);
-    case MICROS_VM_HANDOFF_MAP_TTY_UART:
-        return micros_vm_handoff_decode_tty_mapping(
+    case VM_HANDOFF_READY:
+        return vm_handoff_decode(arguments, &request->ready);
+    case VM_HANDOFF_MAP_TTY_UART:
+        return vm_handoff_decode_tty_mapping(
             arguments,
             &request->tty_mapping
         );
-    case MICROS_VM_LOAD_BEGIN:
-        return micros_vm_load_begin_decode(
+    case VM_LOAD_BEGIN:
+        return vm_load_begin_decode(
             arguments,
             &request->load_begin
         );
-    case MICROS_VM_SCRATCH_MAP:
-        return micros_vm_scratch_map_decode(
+    case VM_SCRATCH_MAP:
+        return vm_scratch_map_decode(
             arguments,
             &request->scratch_map
         );
-    case MICROS_VM_SCRATCH_COMMIT:
-        return micros_vm_scratch_commit_decode(
+    case VM_SCRATCH_COMMIT:
+        return vm_scratch_commit_decode(
             arguments,
             &request->scratch_commit
         );
-    case MICROS_VM_LOAD_FREEZE:
-        return micros_vm_load_freeze_decode(
+    case VM_LOAD_FREEZE:
+        return vm_load_freeze_decode(
             arguments,
             &request->load_freeze
         );
-    case MICROS_VM_LOAD_ABORT:
-        return micros_vm_load_abort_decode(
+    case VM_LOAD_ABORT:
+        return vm_load_abort_decode(
             arguments,
             &request->load_abort
         );
-    case MICROS_VM_LOAD_COMMIT:
-        return micros_vm_load_commit_decode(
+    case VM_LOAD_COMMIT:
+        return vm_load_commit_decode(
             arguments,
             &request->load_commit
         );
-    case MICROS_VM_EXIT_RELEASE:
-        return micros_vm_exit_release_decode(
+    case VM_EXIT_RELEASE:
+        return vm_exit_release_decode(
             arguments,
             &request->exit_release
         );
-    case MICROS_VM_EXEC_SWAP:
-        return micros_vm_exec_swap_decode(
+    case VM_EXEC_SWAP:
+        return vm_exec_swap_decode(
             arguments,
             &request->exec_swap
         );
-    case MICROS_VM_FORK_CLONE_STATIC:
-        return micros_vm_fork_clone_decode(
+    case VM_FORK_CLONE_STATIC:
+        return vm_fork_clone_decode(
             arguments,
             &request->fork_clone
         );
@@ -69,11 +69,11 @@ static enum micros_syscall_abi_result decode_request(
 }
 
 struct vm_handoff_syscall_authorities {
-    struct micros_vm_handoff_state *state;
+    struct vm_handoff_state *state;
     struct micros_bootstrap_control_state *bootstrap;
     struct micros_endpoint_registry *registry;
     const struct micros_frame_ownership *ownership;
-    const struct micros_pm_control_state *pm;
+    const struct pm_control_state *pm;
 };
 
 static void require_current_vm_thread(
@@ -94,7 +94,7 @@ static void require_current_vm_thread(
         || current_thread->owner.generation
             != context->process.generation
     ) {
-        micros_vm_handoff_syscall_panic(
+        vm_handoff_syscall_panic(
             hart,
             frame,
             "vm-handoff-current"
@@ -110,13 +110,13 @@ static bool acquire_vm_authorities(
 )
 {
     authorities->state =
-        micros_vm_handoff_runtime_authoritative_state();
+        vm_handoff_runtime_authoritative_state();
     authorities->bootstrap =
         micros_bootstrap_runtime_authoritative_state();
     authorities->registry =
         micros_ipc_runtime_authoritative_registry();
     if (
-        !micros_vm_handoff_syscall_vm_is_authorized(
+        !vm_handoff_syscall_vm_is_authorized(
             authorities->state,
             authorities->registry,
             context->objects,
@@ -135,7 +135,7 @@ static bool acquire_vm_authorities(
                 > MICROS_BOOTSTRAP_SERVICE_CAPACITY
         )
     ) {
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -154,8 +154,8 @@ static enum micros_syscall_return dispatch_boot_command(
     const struct vm_handoff_syscall_authorities *authorities
 )
 {
-    if (command == MICROS_VM_HANDOFF_READY) {
-        return micros_vm_handoff_syscall_handle_ready(
+    if (command == VM_HANDOFF_READY) {
+        return vm_handoff_syscall_handle_ready(
             hart,
             frame,
             authorities->state,
@@ -164,7 +164,7 @@ static enum micros_syscall_return dispatch_boot_command(
             &request->ready
         );
     }
-    return micros_vm_handoff_syscall_handle_tty_mapping(
+    return vm_handoff_syscall_handle_tty_mapping(
         hart,
         frame,
         context,
@@ -183,20 +183,20 @@ static void require_post_handoff_runtime(
     struct vm_handoff_syscall_authorities *authorities
 )
 {
-    authorities->pm = micros_pm_control_runtime_state();
+    authorities->pm = pm_control_runtime_state();
     if (
-        micros_vm_handoff_runtime_validate_command(
+        vm_handoff_runtime_validate_command(
             authorities->bootstrap,
             authorities->registry,
             context->objects
-        ) != MICROS_VM_HANDOFF_OK
-        || micros_pm_control_runtime_validate_vm_command(
+        ) != VM_HANDOFF_OK
+        || pm_control_runtime_validate_vm_command(
             authorities->bootstrap,
             authorities->registry,
             context->objects
-        ) != MICROS_PM_CONTROL_OK
+        ) != PM_CONTROL_OK
     ) {
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -215,8 +215,8 @@ static enum micros_syscall_return dispatch_dynamic_command(
 )
 {
     switch (command) {
-    case MICROS_VM_LOAD_BEGIN:
-        return micros_vm_handoff_syscall_handle_load_begin(
+    case VM_LOAD_BEGIN:
+        return vm_handoff_syscall_handle_load_begin(
             hart,
             frame,
             context,
@@ -224,22 +224,22 @@ static enum micros_syscall_return dispatch_dynamic_command(
             authorities->pm,
             &request->load_begin
         );
-    case MICROS_VM_SCRATCH_MAP:
-        return micros_vm_handoff_syscall_handle_scratch_map(
+    case VM_SCRATCH_MAP:
+        return vm_handoff_syscall_handle_scratch_map(
             hart,
             frame,
             authorities->state,
             &request->scratch_map
         );
-    case MICROS_VM_SCRATCH_COMMIT:
-        return micros_vm_handoff_syscall_handle_scratch_commit(
+    case VM_SCRATCH_COMMIT:
+        return vm_handoff_syscall_handle_scratch_commit(
             hart,
             frame,
             authorities->state,
             &request->scratch_commit
         );
-    case MICROS_VM_LOAD_FREEZE:
-        return micros_vm_handoff_syscall_handle_load_freeze(
+    case VM_LOAD_FREEZE:
+        return vm_handoff_syscall_handle_load_freeze(
             hart,
             frame,
             context,
@@ -247,8 +247,8 @@ static enum micros_syscall_return dispatch_dynamic_command(
             authorities->pm,
             &request->load_freeze
         );
-    case MICROS_VM_LOAD_ABORT:
-        return micros_vm_handoff_syscall_handle_load_abort(
+    case VM_LOAD_ABORT:
+        return vm_handoff_syscall_handle_load_abort(
             hart,
             frame,
             context,
@@ -256,30 +256,30 @@ static enum micros_syscall_return dispatch_dynamic_command(
             authorities->pm,
             &request->load_abort
         );
-    case MICROS_VM_LOAD_COMMIT:
-        return micros_vm_handoff_syscall_handle_load_commit(
+    case VM_LOAD_COMMIT:
+        return vm_handoff_syscall_handle_load_commit(
             hart,
             frame,
             authorities->state,
             &request->load_commit
         );
-    case MICROS_VM_EXIT_RELEASE:
-        return micros_vm_handoff_syscall_handle_exit_release(
+    case VM_EXIT_RELEASE:
+        return vm_handoff_syscall_handle_exit_release(
             hart,
             frame,
             authorities->state,
             &request->exit_release
         );
-    case MICROS_VM_EXEC_SWAP:
-        return micros_vm_handoff_syscall_handle_exec_swap(
+    case VM_EXEC_SWAP:
+        return vm_handoff_syscall_handle_exec_swap(
             hart,
             frame,
             authorities->state,
-            micros_pm_control_runtime_authoritative_state(),
+            pm_control_runtime_authoritative_state(),
             &request->exec_swap
         );
-    case MICROS_VM_FORK_CLONE_STATIC:
-        return micros_vm_handoff_syscall_handle_fork_clone(
+    case VM_FORK_CLONE_STATIC:
+        return vm_handoff_syscall_handle_fork_clone(
             hart,
             frame,
             context,
@@ -289,7 +289,7 @@ static enum micros_syscall_return dispatch_dynamic_command(
             &request->fork_clone
         );
     default:
-        return micros_vm_handoff_syscall_return_result(
+        return vm_handoff_syscall_return_result(
             frame,
             MICROS_SYSCALL_ABI_ARGUMENT
         );
@@ -297,7 +297,7 @@ static enum micros_syscall_return dispatch_dynamic_command(
 }
 
 enum micros_syscall_return
-micros_vm_handoff_handle_captured_user_ecall(
+vm_handoff_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
@@ -321,19 +321,19 @@ micros_vm_handoff_handle_captured_user_ecall(
         || arguments == NULL
         || context->objects == NULL
     ) {
-        micros_vm_handoff_syscall_panic(hart, frame, "vm-handoff-argument");
+        vm_handoff_syscall_panic(hart, frame, "vm-handoff-argument");
     }
     if (
-        micros_vm_handoff_decode_command(arguments, &command)
+        vm_handoff_decode_command(arguments, &command)
             != MICROS_SYSCALL_ABI_OK
     ) {
-        return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
+        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
     if (
         decode_request(arguments, command, &request)
             != MICROS_SYSCALL_ABI_OK
     ) {
-        return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
+        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
     require_current_vm_thread(hart, frame, context);
     if (!acquire_vm_authorities(
@@ -342,14 +342,14 @@ micros_vm_handoff_handle_captured_user_ecall(
         context,
         &authorities
     )) {
-        return micros_vm_handoff_syscall_return_result(
+        return vm_handoff_syscall_return_result(
             frame,
             MICROS_SYSCALL_ABI_UNAUTHORIZED
         );
     }
     if (
-        command == MICROS_VM_HANDOFF_READY
-        || command == MICROS_VM_HANDOFF_MAP_TTY_UART
+        command == VM_HANDOFF_READY
+        || command == VM_HANDOFF_MAP_TTY_UART
     ) {
         return dispatch_boot_command(
             hart,
@@ -361,13 +361,13 @@ micros_vm_handoff_handle_captured_user_ecall(
         );
     }
     if (
-        !micros_vm_handoff_syscall_post_handoff_phase_is_ready(
+        !vm_handoff_syscall_post_handoff_phase_is_ready(
             authorities.bootstrap,
             authorities.state,
             authorities.ownership
         )
     ) {
-        return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
     require_post_handoff_runtime(hart, frame, context, &authorities);
     return dispatch_dynamic_command(

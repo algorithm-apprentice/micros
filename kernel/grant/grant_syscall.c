@@ -323,7 +323,7 @@ bool micros_grant_try_bkl_free_ecall(
 )
 {
     const struct micros_bootstrap_control_state *bootstrap;
-    const struct micros_vm_handoff_state *vm;
+    const struct vm_handoff_state *vm;
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
     struct micros_grant_registry *grant_registry;
@@ -352,7 +352,7 @@ bool micros_grant_try_bkl_free_ecall(
         return false;
     }
     bootstrap = micros_bootstrap_runtime_state();
-    vm = micros_vm_handoff_runtime_state();
+    vm = vm_handoff_runtime_state();
     ledger = micros_frame_ownership_runtime_ledger();
     objects = micros_kernel_object_runtime_registry();
     grant_registry = micros_grant_runtime_authoritative_registry();
@@ -361,7 +361,7 @@ bool micros_grant_try_bkl_free_ecall(
         bootstrap == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm == NULL
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ledger == NULL
         || ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || objects == NULL

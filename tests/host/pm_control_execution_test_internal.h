@@ -14,8 +14,8 @@
 struct pm_control_execution_test_context {
     struct micros_kernel_objects objects;
     struct micros_endpoint_registry endpoints;
-    struct micros_pm_control_state control;
-    struct micros_vm_handoff_state vm;
+    struct pm_control_state control;
+    struct vm_handoff_state vm;
     struct micros_frame_allocator allocator;
     struct micros_frame_ownership ownership;
     struct micros_process_handle child;
@@ -33,7 +33,7 @@ struct pm_control_execution_test_context {
 struct pm_control_execution_test_context *
 pm_control_execution_test_context_get(void);
 
-bool micros_pm_control_execution_test_run(void);
+bool pm_control_execution_test_run(void);
 
 uint32_t pm_control_execution_test_process_endpoint(
     struct micros_process_handle process
@@ -43,10 +43,10 @@ bool pm_control_execution_test_initialize_fixture(
     struct pm_control_execution_test_context *context
 );
 
-struct micros_pm_control_execution_binding
+struct pm_control_execution_binding
 pm_control_execution_test_binding(
     const struct pm_control_execution_test_context *context,
-    const struct micros_pm_control_prepare_plan *plan
+    const struct pm_control_prepare_plan *plan
 );
 
 bool pm_control_execution_test_activate_child(

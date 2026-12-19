@@ -2,8 +2,8 @@
 
 uint16_t pm_model_next_free_slot(const struct pm_model_reference *reference)
 {
-    for (uint16_t offset = 0; offset < MICROS_PM_PROCESS_CAPACITY; ++offset) {
-        uint16_t slot = (reference->allocation_origin + offset) % MICROS_PM_PROCESS_CAPACITY;
+    for (uint16_t offset = 0; offset < PM_PROCESS_CAPACITY; ++offset) {
+        uint16_t slot = (reference->allocation_origin + offset) % PM_PROCESS_CAPACITY;
 
         if (!reference->records[slot].present && reference->generations[slot] < UINT32_MAX) {
             return slot;
@@ -14,15 +14,15 @@ uint16_t pm_model_next_free_slot(const struct pm_model_reference *reference)
 
 uint16_t pm_model_select_state(
     const struct pm_model_reference *reference,
-    enum micros_pm_process_state state,
+    enum pm_process_state state,
     uint64_t choice
 )
 {
-    uint16_t slots[MICROS_PM_PROCESS_CAPACITY];
+    uint16_t slots[PM_PROCESS_CAPACITY];
     uint16_t count = 0;
     uint16_t index;
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
         if (
             reference->records[index].present
             && !reference->records[index].reaper
@@ -43,11 +43,11 @@ uint16_t pm_model_select_present(
     uint64_t choice
 )
 {
-    uint16_t slots[MICROS_PM_PROCESS_CAPACITY];
+    uint16_t slots[PM_PROCESS_CAPACITY];
     uint16_t count = 0;
     uint16_t index;
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
         if (
             reference->records[index].present
             && !reference->records[index].reaper
@@ -70,14 +70,14 @@ bool pm_model_find_zombie(
 {
     uint16_t index;
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
         const struct pm_model_record *record
             = &reference->records[index];
 
         if (
             record->present
             && !record->reaper
-            && record->state == MICROS_PM_PROCESS_ZOMBIE
+            && record->state == PM_PROCESS_ZOMBIE
             && !record->reap_pending
             && (selector == 0 || selector == record->pid)
         ) {
@@ -95,7 +95,7 @@ bool pm_model_has_child(
 {
     uint16_t index;
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
         const struct pm_model_record *record
             = &reference->records[index];
 
@@ -121,12 +121,12 @@ void pm_model_set_wait_result(
 }
 
 bool pm_model_compare(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     const struct pm_model_reference *reference,
-    struct micros_pm_process_handle init
+    struct pm_process_handle init
 )
 {
-    const struct micros_pm_process_record *init_record
+    const struct pm_process_record *init_record
         = &table->records[init.slot];
     uint16_t index;
 
@@ -135,7 +135,7 @@ bool pm_model_compare(
         || table->allocation_origin != reference->allocation_origin
         || !table->runtime_enabled
         || !pm_test_handles_equal(table->reaper, init)
-        || init_record->state != MICROS_PM_PROCESS_RUNNING
+        || init_record->state != PM_PROCESS_RUNNING
         || !init_record->reaper
         || init_record->pid != 1
         || init_record->endpoint != UINT32_C(0x00001000)
@@ -152,7 +152,7 @@ bool pm_model_compare(
     ) {
         return false;
     }
-    uint16_t spawning = pm_model_select_state(reference, MICROS_PM_PROCESS_SPAWNING, 0);
+    uint16_t spawning = pm_model_select_state(reference, PM_PROCESS_SPAWNING, 0);
     if (spawning == PM_MODEL_NO_SLOT
         ? !pm_test_handle_is_none(table->spawning)
         : !pm_test_handles_equal(table->spawning, reference->records[spawning].handle)) {
@@ -161,13 +161,13 @@ bool pm_model_compare(
     for (uint16_t kernel_slot = 0; kernel_slot < MICROS_PROCESS_CAPACITY; ++kernel_slot) {
         uint16_t owner = 0;
 
-        for (uint16_t slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+        for (uint16_t slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
             const struct pm_model_record *record = &reference->records[slot];
 
             if (record->present
-                && (record->state == MICROS_PM_PROCESS_RUNNING
-                    || (record->state == MICROS_PM_PROCESS_EXITING
-                        && record->exit_stage == MICROS_PM_EXIT_STAGE_STOPPED))
+                && (record->state == PM_PROCESS_RUNNING
+                    || (record->state == PM_PROCESS_EXITING
+                        && record->exit_stage == PM_EXIT_STAGE_STOPPED))
                 && (record->endpoint & UINT32_C(0xfff)) == kernel_slot) {
                 if (owner != 0) {
                     return false;
@@ -197,10 +197,10 @@ bool pm_model_compare(
         }
     }
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
         const struct pm_model_record *expected
             = &reference->records[index];
-        const struct micros_pm_process_record *actual
+        const struct pm_process_record *actual
             = &table->records[index];
 
         if (index == init.slot) {
@@ -208,7 +208,7 @@ bool pm_model_compare(
         }
         if (!expected->present) {
             if (
-                actual->state != MICROS_PM_PROCESS_FREE
+                actual->state != PM_PROCESS_FREE
                 || actual->generation
                     != reference->generations[index]
                 || actual->load_token != 0
@@ -228,7 +228,7 @@ bool pm_model_compare(
             || actual->reap_pending != expected->reap_pending
             || actual->spawn_stage != expected->spawn_stage
             || (
-                expected->state == MICROS_PM_PROCESS_SPAWNING
+                expected->state == PM_PROCESS_SPAWNING
                 && actual->spawn.parent_reply_token
                     != expected->reply_token
             )
@@ -236,11 +236,11 @@ bool pm_model_compare(
             || actual->exit_transaction != expected->transaction
             || actual->endpoint != expected->endpoint
             || actual->load_token != (
-                expected->state == MICROS_PM_PROCESS_SPAWNING
+                expected->state == PM_PROCESS_SPAWNING
                     ? 0 : expected->load_token
             )
             || actual->mapping_generation != (
-                expected->state == MICROS_PM_PROCESS_SPAWNING
+                expected->state == PM_PROCESS_SPAWNING
                     ? 0 : expected->mapping_generation
             )
         ) {
@@ -248,11 +248,11 @@ bool pm_model_compare(
         }
         if (
             (
-                expected->state == MICROS_PM_PROCESS_EXITING
-                || expected->state == MICROS_PM_PROCESS_ZOMBIE
+                expected->state == PM_PROCESS_EXITING
+                || expected->state == PM_PROCESS_ZOMBIE
             )
             && (
-                actual->exit_kind != MICROS_PM_EXIT_NORMAL
+                actual->exit_kind != PM_EXIT_NORMAL
                 || actual->exit_code != expected->exit_code
             )
         ) {

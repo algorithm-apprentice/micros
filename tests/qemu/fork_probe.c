@@ -114,19 +114,19 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
      *    p3: populated ("HIDDEN-V0") then PROT_NONE (VM_HIDDEN) */
     if (
         micros_application_mmap(
-            0, 4 * MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &vm_res
+            0, 4 * VM_DYNAMIC_PAGE_SIZE,
+            VM_PROT_READ | VM_PROT_WRITE,
+            VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm_res
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_res.result != MICROS_VM_USER_RESULT_OK
+        || vm_res.result != VM_USER_RESULT_OK
     ) {
         return false;
     }
     base = vm_res.address;
-    p0 = (volatile uint8_t *)(uintptr_t)(base + 0 * MICROS_VM_DYNAMIC_PAGE_SIZE);
-    p1 = (volatile uint8_t *)(uintptr_t)(base + 1 * MICROS_VM_DYNAMIC_PAGE_SIZE);
-    p2 = (volatile uint8_t *)(uintptr_t)(base + 2 * MICROS_VM_DYNAMIC_PAGE_SIZE);
-    p3 = (volatile uint8_t *)(uintptr_t)(base + 3 * MICROS_VM_DYNAMIC_PAGE_SIZE);
+    p0 = (volatile uint8_t *)(uintptr_t)(base + 0 * VM_DYNAMIC_PAGE_SIZE);
+    p1 = (volatile uint8_t *)(uintptr_t)(base + 1 * VM_DYNAMIC_PAGE_SIZE);
+    p2 = (volatile uint8_t *)(uintptr_t)(base + 2 * VM_DYNAMIC_PAGE_SIZE);
+    p3 = (volatile uint8_t *)(uintptr_t)(base + 3 * VM_DYNAMIC_PAGE_SIZE);
 
     copy_tag(p0, "PARENT-P0", 9);
     copy_tag(p1, "SHARED-RO", 9);
@@ -134,15 +134,15 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
 
     if (
         micros_application_mprotect(
-            base + 1 * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_PROT_READ, &vm_res
+            base + 1 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
+            VM_PROT_READ, &vm_res
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_res.result != MICROS_VM_USER_RESULT_OK
+        || vm_res.result != VM_USER_RESULT_OK
         || micros_application_mprotect(
-            base + 3 * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_PROT_NONE, &vm_res
+            base + 3 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
+            VM_PROT_NONE, &vm_res
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_res.result != MICROS_VM_USER_RESULT_OK
+        || vm_res.result != VM_USER_RESULT_OK
     ) {
         return false;
     }
@@ -174,7 +174,7 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
     /* 4. Fork! */
     if (
         micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
+        || pm_res.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -201,10 +201,10 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
         /* Un-hide COW p3 -> read intact bytes -> store triggers COW split! */
         if (
             micros_application_mprotect(
-                base + 3 * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
-                MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, &vm_res
+                base + 3 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
+                VM_PROT_READ | VM_PROT_WRITE, &vm_res
             ) != MICROS_APPLICATION_CLIENT_OK
-            || vm_res.result != MICROS_VM_USER_RESULT_OK
+            || vm_res.result != VM_USER_RESULT_OK
             || !tag_equals(p3, "HIDDEN-V0", 9)
         ) {
             micros_application_exit(14);
@@ -233,8 +233,8 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
         || !read_eof(pipe_r)
         || !close_fd(pipe_r)
         || micros_application_wait(child_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
-        || pm_res.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm_res.result != PM_RESULT_OK
+        || pm_res.exit_kind != PM_EXIT_NORMAL
         || pm_res.exit_code != 41
     ) {
         return false;
@@ -259,10 +259,10 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
     /* Verify hidden COW p3 un-hides intact and promotes in place on store! */
     if (
         micros_application_mprotect(
-            base + 3 * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, &vm_res
+            base + 3 * VM_DYNAMIC_PAGE_SIZE, VM_DYNAMIC_PAGE_SIZE,
+            VM_PROT_READ | VM_PROT_WRITE, &vm_res
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_res.result != MICROS_VM_USER_RESULT_OK
+        || vm_res.result != VM_USER_RESULT_OK
         || !tag_equals(p3, "HIDDEN-V0", 9)
     ) {
         return false;
@@ -309,7 +309,7 @@ static bool scenario_fork_exec_pipeline(void)
 
     if (
         micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
+        || pm_res.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -346,8 +346,8 @@ static bool scenario_fork_exec_pipeline(void)
         || !read_eof(out_r)
         || !close_fd(out_r)
         || micros_application_wait(child_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
-        || pm_res.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm_res.result != PM_RESULT_OK
+        || pm_res.exit_kind != PM_EXIT_NORMAL
         || pm_res.exit_code != 0
     ) {
         return false;
@@ -362,7 +362,7 @@ static bool scenario_nested_fork_cow(uint64_t base)
 
     if (
         micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
+        || pm_res.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -373,7 +373,7 @@ static bool scenario_nested_fork_cow(uint64_t base)
         }
         if (
             micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
-            || pm_res.result != MICROS_PM_RESULT_OK
+            || pm_res.result != PM_RESULT_OK
         ) {
             micros_application_exit(31);
         }
@@ -391,8 +391,8 @@ static bool scenario_nested_fork_cow(uint64_t base)
         uint64_t grand_pid = pm_res.pid;
         if (
             micros_application_wait(grand_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
-            || pm_res.result != MICROS_PM_RESULT_OK
-            || pm_res.exit_kind != MICROS_PM_EXIT_NORMAL
+            || pm_res.result != PM_RESULT_OK
+            || pm_res.exit_kind != PM_EXIT_NORMAL
             || pm_res.exit_code != 77
             || !tag_equals(p0, "PARENT-UP", 9)
         ) {
@@ -409,8 +409,8 @@ static bool scenario_nested_fork_cow(uint64_t base)
     uint64_t mid_pid = pm_res.pid;
     if (
         micros_application_wait(mid_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
-        || pm_res.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm_res.result != PM_RESULT_OK
+        || pm_res.exit_kind != PM_EXIT_NORMAL
         || pm_res.exit_code != 66
         || !tag_equals(p0, "PARENT-UP", 9)
     ) {
@@ -423,11 +423,11 @@ static bool scenario_cow_ro_fault_isolation(uint64_t base)
 {
     struct micros_application_pm_result pm_res;
     struct micros_application_vm_result vm_res;
-    volatile uint8_t *p1 = (volatile uint8_t *)(uintptr_t)(base + MICROS_VM_DYNAMIC_PAGE_SIZE);
+    volatile uint8_t *p1 = (volatile uint8_t *)(uintptr_t)(base + VM_DYNAMIC_PAGE_SIZE);
 
     if (
         micros_application_fork(&pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
+        || pm_res.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -440,12 +440,12 @@ static bool scenario_cow_ro_fault_isolation(uint64_t base)
     uint64_t child_pid = pm_res.pid;
     if (
         micros_application_wait(child_pid, &pm_res) != MICROS_APPLICATION_CLIENT_OK
-        || pm_res.result != MICROS_PM_RESULT_OK
-        || pm_res.exit_kind != MICROS_PM_EXIT_FAULT
+        || pm_res.result != PM_RESULT_OK
+        || pm_res.exit_kind != PM_EXIT_FAULT
         || !tag_equals(p1, "SHARED-RO", 9)
-        || micros_application_munmap(base, 4 * MICROS_VM_DYNAMIC_PAGE_SIZE, &vm_res)
+        || micros_application_munmap(base, 4 * VM_DYNAMIC_PAGE_SIZE, &vm_res)
             != MICROS_APPLICATION_CLIENT_OK
-        || vm_res.result != MICROS_VM_USER_RESULT_OK
+        || vm_res.result != VM_USER_RESULT_OK
     ) {
         return false;
     }

@@ -371,7 +371,7 @@ bool vfs_find_free_descriptor(
 )
 {
     const struct micros_vfs_process_record *process = &state->processes[process_slot];
-    uint64_t soft = state->process_rlimits[process_slot][MICROS_PM_RLIMIT_NOFILE].cur;
+    uint64_t soft = state->process_rlimits[process_slot][PM_RLIMIT_NOFILE].cur;
     size_t limit = soft <= MICROS_VFS_DESCRIPTOR_CAPACITY
         ? (size_t)soft
         : (size_t)MICROS_VFS_DESCRIPTOR_CAPACITY;

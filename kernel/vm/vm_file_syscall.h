@@ -3,7 +3,7 @@
 
 #include "kernel/trap/syscall.h"
 
-enum micros_syscall_return micros_vm_file_syscall_handle(
+enum micros_syscall_return vm_file_syscall_handle(
     struct micros_hart *hart, struct micros_trap_frame *frame,
     const struct micros_syscall_arguments *arguments, const struct micros_syscall_context *context
 );

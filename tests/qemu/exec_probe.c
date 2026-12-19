@@ -119,26 +119,26 @@ static int run_stage1(void)
     /* 2. Allocate dynamic VM memory: 1 mapped RW page + 1 hidden PROT_NONE page + dynamic L0 table. */
     if (
         micros_application_mmap(
-            0, 3 * MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+            0, 3 * VM_DYNAMIC_PAGE_SIZE,
+            VM_PROT_READ | VM_PROT_WRITE,
+            VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
             &vm_result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_result.result != MICROS_VM_USER_RESULT_OK
+        || vm_result.result != VM_USER_RESULT_OK
     ) {
         return 12;
     }
     dyn = (volatile uint8_t *)(uintptr_t)vm_result.address;
     dyn[0] = UINT8_C(0x5a);
-    dyn[2 * MICROS_VM_DYNAMIC_PAGE_SIZE] = UINT8_C(0xa5);
+    dyn[2 * VM_DYNAMIC_PAGE_SIZE] = UINT8_C(0xa5);
     if (
         micros_application_mprotect(
-            vm_result.address + 2 * MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_PROT_NONE,
+            vm_result.address + 2 * VM_DYNAMIC_PAGE_SIZE,
+            VM_DYNAMIC_PAGE_SIZE,
+            VM_PROT_NONE,
             &vm_result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_result.result != MICROS_VM_USER_RESULT_OK
+        || vm_result.result != VM_USER_RESULT_OK
     ) {
         return 13;
     }
@@ -148,7 +148,7 @@ static int run_stage1(void)
         micros_application_exec(
             &client, "/bin/nonexistent", bad_argv, 1, NULL, 0, &pm_result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || pm_result.result != MICROS_PM_RESULT_NOT_FOUND
+        || pm_result.result != PM_RESULT_NOT_FOUND
         || dyn[0] != UINT8_C(0x5a)
         || !fd_flags_are(3, MICROS_VFS_FD_CLOEXEC)
     ) {
@@ -214,12 +214,12 @@ static int run_stage2(int argc, char *argv[], char *envp[])
     /* 3. Verify fresh dynamic mmap works post-exec (and leave it mapped across chained exec!). */
     if (
         micros_application_mmap(
-            0, MICROS_VM_DYNAMIC_PAGE_SIZE,
-            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+            0, VM_DYNAMIC_PAGE_SIZE,
+            VM_PROT_READ | VM_PROT_WRITE,
+            VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
             &vm_result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_result.result != MICROS_VM_USER_RESULT_OK
+        || vm_result.result != VM_USER_RESULT_OK
     ) {
         return 23;
     }
@@ -306,7 +306,7 @@ static bool run_parent(void)
         micros_application_spawn(
             &client, "/sbin/exectest", stage1_argv, 2, NULL, 0, actions, 3, &child
         ) != MICROS_APPLICATION_CLIENT_OK
-        || child.result != MICROS_PM_RESULT_OK
+        || child.result != PM_RESULT_OK
         || !close_fd(cloexec_w)
         || !close_fd(keep_w)
         || !close_fd(motd_fd)
@@ -367,9 +367,9 @@ static bool run_parent(void)
     /* Wait for child (which exec'd twice with the same PID) and verify clean exit! */
     if (
         micros_application_wait(child.pid, &reaped) != MICROS_APPLICATION_CLIENT_OK
-        || reaped.result != MICROS_PM_RESULT_OK
+        || reaped.result != PM_RESULT_OK
         || reaped.pid != child.pid
-        || reaped.exit_kind != MICROS_PM_EXIT_NORMAL
+        || reaped.exit_kind != PM_EXIT_NORMAL
         || reaped.exit_code != 0
     ) {
         return false;

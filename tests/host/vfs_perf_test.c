@@ -23,7 +23,7 @@ struct vfs_perf_harness {
     struct vfs_core_test_context vfs;
     struct micros_perf_state perf;
     struct micros_kernel_objects objs;
-    struct micros_vm_stats_snapshot vm_stats;
+    struct vm_stats_snapshot vm_stats;
     struct micros_vfs_io io;
     uint32_t drain_calls;
 };
@@ -56,7 +56,7 @@ static bool h_drain_perf(void *ctx, uint32_t max_s, struct micros_perf_sample_ba
     return true;
 }
 
-static bool h_query_vm(void *ctx, struct micros_vm_stats_snapshot *out)
+static bool h_query_vm(void *ctx, struct vm_stats_snapshot *out)
 {
     (void)ctx;
     *out = g_perf_h->vm_stats;
@@ -94,8 +94,8 @@ static bool init_harness(struct vfs_perf_harness *h)
     micros_perf_record_timer_tick(&h->perf, 0U, 0U, 20000U, 0x40001000U, 0x40002000U, h->vfs.application_endpoint, 0U, MICROS_PERF_SAMPLE_USER);
     micros_perf_record_timer_tick(&h->perf, 1U, 1U, 20100U, 0x80200000U, 0U, MICROS_ENDPOINT_NONE, 0U, MICROS_PERF_SAMPLE_IDLE);
 
-    h->vm_stats.version = MICROS_VM_STATS_VERSION;
-    h->vm_stats.size = MICROS_VM_STATS_SNAPSHOT_SIZE;
+    h->vm_stats.version = VM_STATS_VERSION;
+    h->vm_stats.size = VM_STATS_SNAPSHOT_SIZE;
     h->vm_stats.total_frames = 4096U;
     h->vm_stats.free_frames = 3000U;
     h->vm_stats.wired_frames = 900U;

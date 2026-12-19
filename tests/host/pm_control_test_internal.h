@@ -14,7 +14,7 @@
 struct pm_control_test_context {
     struct micros_frame_allocator runtime_allocator;
     struct micros_frame_ownership runtime_ownership;
-    struct micros_vm_handoff_state runtime_vm;
+    struct vm_handoff_state runtime_vm;
 };
 
 struct pm_control_output_translation_fixture {
@@ -24,12 +24,12 @@ struct pm_control_output_translation_fixture {
     size_t chunk_sizes[3];
     size_t fault_call;
     unsigned char
-        chunks[3][sizeof(struct micros_pm_reservation_result)];
+        chunks[3][sizeof(struct pm_reservation_result)];
 };
 
 struct pm_control_test_context *pm_control_test_context_get(void);
 
-bool micros_pm_control_test_run(void);
+bool pm_control_test_run(void);
 
 uint32_t pm_control_test_process_endpoint(
     struct micros_process_handle process
@@ -37,10 +37,10 @@ uint32_t pm_control_test_process_endpoint(
 
 bool pm_control_test_initialize_fixture(
     struct micros_kernel_objects *objects,
-    struct micros_pm_control_state *state
+    struct pm_control_state *state
 );
 
-enum micros_pm_control_output_error
+enum pm_control_output_error
 pm_control_test_fake_output_translate(
     void *context,
     uint64_t user_address,

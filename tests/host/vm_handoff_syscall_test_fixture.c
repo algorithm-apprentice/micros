@@ -131,8 +131,8 @@ static void reset_vm_pm_tty_state(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    const struct micros_vm_boot_summary summary = {
-        .version = MICROS_VM_BOOT_INFO_VERSION,
+    const struct vm_boot_summary summary = {
+        .version = VM_BOOT_INFO_VERSION,
         .managed_range_count = 1,
         .address_space_count = 1,
         .mapping_count = 1,
@@ -142,8 +142,8 @@ static void reset_vm_pm_tty_state(
         .digest = UINT64_C(0x1234),
     };
 
-    fixture->vm_state = (struct micros_vm_handoff_state){0};
-    if (micros_vm_handoff_state_prepare(
+    fixture->vm_state = (struct vm_handoff_state){0};
+    if (vm_handoff_state_prepare(
         &fixture->vm_state,
         TEST_VM_SERVICE_ID,
         fixture->vm_endpoint,
@@ -155,11 +155,11 @@ static void reset_vm_pm_tty_state(
         UINT64_C(0x300000),
         MICROS_VM_BOOT_INFO_SIZE,
         &summary
-    ) != MICROS_VM_HANDOFF_OK) {
+    ) != VM_HANDOFF_OK) {
         abort();
     }
-    micros_vm_handoff_commit_prevalidated(&fixture->vm_state);
-    fixture->pm_state = (struct micros_pm_control_state){
+    vm_handoff_commit_prevalidated(&fixture->vm_state);
+    fixture->pm_state = (struct pm_control_state){
         .service_id = 3,
         .endpoint = UINT32_C(0x00001002),
         .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -281,7 +281,7 @@ struct micros_syscall_arguments vm_handoff_syscall_test_mapping_arguments(
 )
 {
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_HANDOFF_MAP_TTY_UART,
+        .a0 = VM_HANDOFF_MAP_TTY_UART,
         .a1 = TTY_MAPPING_VERSION,
         .a2 = TTY_SERVICE_ID,
         .a3 = fixture->tty_endpoint,
@@ -297,11 +297,11 @@ struct micros_syscall_arguments vm_handoff_syscall_test_mapping_arguments(
 struct micros_syscall_arguments vm_handoff_syscall_test_load_begin_arguments(void)
 {
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_LOAD_BEGIN,
+        .a0 = VM_LOAD_BEGIN,
         .a1 = 1,
         .a2 = MICROS_USER_VIRTUAL_BASE
             + MICROS_SV39_PAGE_SIZE - 8,
-        .a3 = MICROS_VM_LOAD_BEGIN_RESULT_SIZE,
+        .a3 = VM_LOAD_BEGIN_RESULT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
 }
@@ -321,7 +321,7 @@ bool vm_handoff_syscall_test_invoke_vm_command(
         .process = fixture->vm_process,
     };
 
-    return micros_vm_handoff_handle_captured_user_ecall(
+    return vm_handoff_handle_captured_user_ecall(
         &hart,
         frame,
         &context,
@@ -371,13 +371,13 @@ struct micros_syscall_arguments vm_handoff_syscall_test_scratch_map_arguments(
     };
 
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_SCRATCH_MAP,
+        .a0 = VM_SCRATCH_MAP,
         .a1 = load_token,
         .a2 = virtual_addresses[page_index],
         .a3 = UINT64_C(0x00800000)
             + page_index * MICROS_SV39_PAGE_SIZE,
         .a4 = permissions[page_index],
-        .a5 = MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
+        .a5 = VM_SCRATCH_VIRTUAL_ADDRESS,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
 }
@@ -387,11 +387,11 @@ struct micros_syscall_arguments vm_handoff_syscall_test_scratch_commit_arguments
 )
 {
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_SCRATCH_COMMIT,
+        .a0 = VM_SCRATCH_COMMIT,
         .a1 = map->a1,
         .a2 = map->a2,
         .a3 = map->a3,
-        .a4 = MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
+        .a4 = VM_SCRATCH_VIRTUAL_ADDRESS,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
 }
@@ -457,19 +457,19 @@ bool vm_handoff_syscall_test_fill_minimum_load(
     return true;
 }
 
-struct micros_vm_load_freeze_plan *vm_handoff_syscall_test_prepare_freeze_plan(
+struct vm_load_freeze_plan *vm_handoff_syscall_test_prepare_freeze_plan(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_vm_load_freeze_plan *plan =
-        (struct micros_vm_load_freeze_plan *)
+    struct vm_load_freeze_plan *plan =
+        (struct vm_load_freeze_plan *)
             &fixture->user_memory[MICROS_SV39_PAGE_SIZE - 40];
-    const struct micros_vm_kernel_mapping_record *record =
+    const struct vm_kernel_mapping_record *record =
         &fixture->vm_state.mappings[fixture->child_process.slot];
 
-    *plan = (struct micros_vm_load_freeze_plan){
-        .version = MICROS_VM_LOAD_FREEZE_PLAN_VERSION,
-        .size = MICROS_VM_LOAD_FREEZE_PLAN_SIZE,
+    *plan = (struct vm_load_freeze_plan){
+        .version = VM_LOAD_FREEZE_PLAN_VERSION,
+        .size = VM_LOAD_FREEZE_PLAN_SIZE,
         .load_token = fixture->vm_state.load.load_token,
         .table_frames = {
             UINT64_C(0x00810000),
@@ -482,7 +482,7 @@ struct micros_vm_load_freeze_plan *vm_handoff_syscall_test_prepare_freeze_plan(
         .image_page_count = 3,
         .data_page_count = 4,
     };
-    plan->page_plan_digest = micros_vm_load_page_plan_digest(
+    plan->page_plan_digest = vm_load_page_plan_digest(
         plan->image_page_count,
         plan->data_page_count,
         record->entries
@@ -496,20 +496,20 @@ bool vm_handoff_syscall_test_freeze_load(
     uint64_t *mapping_generation
 )
 {
-    struct micros_vm_load_freeze_plan *plan =
-        (struct micros_vm_load_freeze_plan *)
+    struct vm_load_freeze_plan *plan =
+        (struct vm_load_freeze_plan *)
             &fixture->user_memory[MICROS_SV39_PAGE_SIZE - 40];
-    const struct micros_vm_load_freeze_result *result =
-        (const struct micros_vm_load_freeze_result *)
+    const struct vm_load_freeze_result *result =
+        (const struct vm_load_freeze_result *)
             &fixture->user_memory[2 * MICROS_SV39_PAGE_SIZE - 8];
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_VM_LOAD_FREEZE,
+        .a0 = VM_LOAD_FREEZE,
         .a1 = MICROS_USER_VIRTUAL_BASE
             + MICROS_SV39_PAGE_SIZE - 40,
-        .a2 = MICROS_VM_LOAD_FREEZE_PLAN_SIZE,
+        .a2 = VM_LOAD_FREEZE_PLAN_SIZE,
         .a3 = MICROS_USER_VIRTUAL_BASE
             + 2 * MICROS_SV39_PAGE_SIZE - 8,
-        .a4 = MICROS_VM_LOAD_FREEZE_RESULT_SIZE,
+        .a4 = VM_LOAD_FREEZE_RESULT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
     struct micros_trap_frame frame = {0};
@@ -523,12 +523,12 @@ bool vm_handoff_syscall_test_freeze_load(
         || frame.a0 != MICROS_SYSCALL_ABI_OK
         || fixture->vm_operation_stage != 5
         || fixture->vm_order_violation
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_FROZEN
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_FROZEN
         || fixture->child_process_record.address_space_root
             != UINT64_C(0x00810000)
         || result->version
-            != MICROS_VM_LOAD_FREEZE_RESULT_VERSION
-        || result->size != MICROS_VM_LOAD_FREEZE_RESULT_SIZE
+            != VM_LOAD_FREEZE_RESULT_VERSION
+        || result->size != VM_LOAD_FREEZE_RESULT_SIZE
         || result->mapping_generation == 0
     ) {
         return false;
@@ -560,7 +560,7 @@ bool vm_handoff_syscall_test_invoke_mapping(
     };
     struct micros_syscall_arguments arguments = vm_handoff_syscall_test_mapping_arguments(fixture);
 
-    return micros_vm_handoff_handle_captured_user_ecall(
+    return vm_handoff_handle_captured_user_ecall(
         &hart,
         frame,
         &context,

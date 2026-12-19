@@ -280,7 +280,7 @@ enum micros_user_execution_error
 micros_user_execution_prepare_post_handoff_context(
     struct micros_process_handle process,
     const struct micros_user_context *initial_context,
-    const struct micros_vm_kernel_mapping_record *mapping,
+    const struct vm_kernel_mapping_record *mapping,
     struct micros_user_context *prepared
 )
 {
@@ -323,7 +323,7 @@ enum micros_user_execution_error
 micros_user_execution_prepare_post_handoff_fork_context(
     struct micros_process_handle process,
     const struct micros_user_context *parent_context,
-    const struct micros_vm_kernel_mapping_record *mapping,
+    const struct vm_kernel_mapping_record *mapping,
     struct micros_user_context *prepared
 )
 {

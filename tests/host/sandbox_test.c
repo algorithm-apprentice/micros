@@ -95,7 +95,7 @@ static enum micros_syscall_abi_result vm_mock_ok_unmap(void *c, micros_endpoint_
 static bool test_vm_prot_exec_pledge(void)
 {
     static struct micros_vm_region_store store;
-    const struct micros_vm_dynamic_backend be = {
+    const struct vm_dynamic_backend be = {
         .resolve_application = vm_mock_resolve,
         .alloc_frame = vm_mock_alloc,
         .free_frame = vm_mock_free,
@@ -107,62 +107,62 @@ static bool test_vm_prot_exec_pledge(void)
     };
     micros_endpoint_t ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 5U);
     struct micros_ipc_message req, rep;
-    struct micros_vm_user_reply reply;
+    struct vm_user_reply reply;
     uint64_t addr = 0U;
 
-    micros_vm_region_store_init(&store);
+    vm_region_store_init(&store);
 
     /* Activate strict pledge without PROT_EXEC */
-    CHECK(micros_vm_dynamic_set_sandbox(&store, 5U, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO));
+    CHECK(vm_dynamic_set_sandbox(&store, 5U, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO));
 
     /* RW anon mmap succeeds */
-    micros_vm_user_encode_mmap(
+    vm_user_encode_mmap(
         0U, 4096U,
-        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+        VM_PROT_READ | VM_PROT_WRITE,
+        VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &req
     );
     req.source = ep;
     req.reply_token = 1U;
-    micros_vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
-    CHECK(micros_vm_user_decode_reply(&rep, &reply));
-    CHECK(reply.result == MICROS_VM_USER_RESULT_OK && reply.address >= MICROS_VM_DYNAMIC_BASE);
+    vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
+    CHECK(vm_user_decode_reply(&rep, &reply));
+    CHECK(reply.result == VM_USER_RESULT_OK && reply.address >= VM_DYNAMIC_BASE);
     addr = reply.address;
 
     /* RX mmap rejected with SANDBOX (strict kill) */
-    micros_vm_user_encode_mmap(
+    vm_user_encode_mmap(
         0U, 4096U,
-        MICROS_VM_PROT_READ | MICROS_VM_PROT_EXEC,
-        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+        VM_PROT_READ | VM_PROT_EXEC,
+        VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &req
     );
     req.source = ep;
     req.reply_token = 2U;
-    micros_vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
-    CHECK(micros_vm_user_decode_reply(&rep, &reply));
-    CHECK(reply.result == MICROS_VM_USER_RESULT_SANDBOX);
+    vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
+    CHECK(vm_user_decode_reply(&rep, &reply));
+    CHECK(reply.result == VM_USER_RESULT_SANDBOX);
 
     /* mprotect -> RX rejected with SANDBOX (strict kill) */
-    micros_vm_user_encode_mprotect(addr, 4096U, MICROS_VM_PROT_READ | MICROS_VM_PROT_EXEC, &req);
+    vm_user_encode_mprotect(addr, 4096U, VM_PROT_READ | VM_PROT_EXEC, &req);
     req.source = ep;
     req.reply_token = 3U;
-    micros_vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
-    CHECK(micros_vm_user_decode_reply(&rep, &reply));
-    CHECK(reply.result == MICROS_VM_USER_RESULT_SANDBOX);
+    vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
+    CHECK(vm_user_decode_reply(&rep, &reply));
+    CHECK(reply.result == VM_USER_RESULT_SANDBOX);
 
     /* PLEDGE_ERROR mode returns ACCESS (EACCES/EPERM) instead of SANDBOX */
-    CHECK(micros_vm_dynamic_set_sandbox(
+    CHECK(vm_dynamic_set_sandbox(
         &store, 5U, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR
     ));
-    micros_vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
-    CHECK(micros_vm_user_decode_reply(&rep, &reply));
-    CHECK(reply.result == MICROS_VM_USER_RESULT_ACCESS);
+    vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
+    CHECK(vm_user_decode_reply(&rep, &reply));
+    CHECK(reply.result == VM_USER_RESULT_ACCESS);
 
     /* With MICROS_PLEDGE_PROT_EXEC, mprotect(RX) succeeds */
-    CHECK(micros_vm_dynamic_set_sandbox(
+    CHECK(vm_dynamic_set_sandbox(
         &store, 5U, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO | MICROS_PLEDGE_PROT_EXEC
     ));
-    micros_vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
-    CHECK(micros_vm_user_decode_reply(&rep, &reply));
-    CHECK(reply.result == MICROS_VM_USER_RESULT_OK);
+    vm_dynamic_handle_user_message(&store, &be, NULL, &req, &rep);
+    CHECK(vm_user_decode_reply(&rep, &reply));
+    CHECK(reply.result == VM_USER_RESULT_OK);
 
     return true;
 }
@@ -644,9 +644,9 @@ static uint32_t rd32(const uint8_t *p)
 
 static bool test_pm_sandbox_policy(void)
 {
-    static struct micros_pm_table table;
+    static struct pm_table table;
     static struct micros_pm_coordinator coord;
-    struct micros_pm_coordinator_bindings bindings = {
+    struct pm_coordinator_bindings bindings = {
         .self = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 1U),
         .vm = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 2U),
         .vfs = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 3U),
@@ -654,19 +654,19 @@ static bool test_pm_sandbox_policy(void)
     micros_endpoint_t init_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U);
     micros_endpoint_t proc_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 8U);
     struct micros_ipc_message msg = {0};
-    struct micros_pm_coordinator_response resp = {0};
-    struct micros_pm_process_handle init_h = {0}, child_h = {0};
-    struct micros_pm_command_name cmd_init = {.length = 4U, .bytes = "init"};
-    struct micros_pm_command_name cmd_app = {.length = 3U, .bytes = "app"};
+    struct pm_coordinator_response resp = {0};
+    struct pm_process_handle init_h = {0}, child_h = {0};
+    struct pm_command_name cmd_init = {.length = 4U, .bytes = "init"};
+    struct pm_command_name cmd_app = {.length = 3U, .bytes = "app"};
     struct pm_spawn_activation_plan aplan;
     uint64_t init_pid = 0, dummy_tok = 0;
     bool blocked = false;
 
-    CHECK(micros_pm_table_initialize(&table) == MICROS_PM_MODEL_OK);
-    CHECK(micros_pm_coordinator_initialize(&coord, &table, &bindings) == MICROS_PM_COORDINATOR_OK);
+    CHECK(pm_table_initialize(&table) == PM_MODEL_OK);
+    CHECK(pm_coordinator_initialize(&coord, &table, &bindings) == PM_COORDINATOR_OK);
     table.runtime_enabled = true;
-    CHECK(micros_pm_begin_init_named(&table, &cmd_init, &init_h, &init_pid) == MICROS_PM_MODEL_OK);
-    table.records[init_h.slot].spawn_stage = MICROS_PM_SPAWN_PM_VFS_COMMITTED;
+    CHECK(pm_begin_init_named(&table, &cmd_init, &init_h, &init_pid) == PM_MODEL_OK);
+    table.records[init_h.slot].spawn_stage = PM_SPAWN_PM_VFS_COMMITTED;
     table.records[init_h.slot].spawn.kernel_transaction = 1U;
     table.records[init_h.slot].spawn.vfs_image_token = 1U;
     table.records[init_h.slot].spawn.vm_load_token = 100U;
@@ -675,9 +675,9 @@ static bool test_pm_sandbox_policy(void)
     table.records[init_h.slot].spawn.kernel_prepared_token = 1U;
     table.records[init_h.slot].spawn.pm_vfs_commit_token = 1U;
     table.records[init_h.slot].spawn.prepared_endpoint = init_ep;
-    CHECK(pm_spawn_prepare_activation(&table, init_h, init_ep, &aplan) == MICROS_PM_MODEL_OK);
+    CHECK(pm_spawn_prepare_activation(&table, init_h, init_ep, &aplan) == PM_MODEL_OK);
     pm_spawn_commit_activation(&aplan, &dummy_tok);
-    CHECK(micros_pm_fork_complete(&table, init_h, &cmd_app, 2U, proc_ep, 200U, 2U, &child_h) == MICROS_PM_MODEL_OK);
+    CHECK(pm_fork_complete(&table, init_h, &cmd_app, 2U, proc_ep, 200U, 2U, &child_h) == PM_MODEL_OK);
     table.records[child_h.slot].ruid = 1000U;
     table.records[child_h.slot].euid = 1000U;
     table.records[child_h.slot].suid = 1000U;
@@ -685,114 +685,114 @@ static bool test_pm_sandbox_policy(void)
 
     /* Initial GET returns flags=0 */
     msg.source = proc_ep;
-    msg.type = MICROS_PM_MESSAGE_SANDBOX;
+    msg.type = PM_MESSAGE_SANDBOX;
     msg.reply_token = 1U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    wr32(&msg.payload[4], MICROS_PM_SANDBOX_OP_GET);
-    CHECK(micros_pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == MICROS_PM_COORDINATOR_OK);
-    CHECK(resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY);
-    CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[4], PM_SANDBOX_OP_GET);
+    CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
+    CHECK(resp.kind == PM_COORDINATOR_RESPONSE_REPLY);
+    CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
     CHECK(pm_common_read_u64_le(&resp.message.payload[16]) == 0U);
 
     /* Non-root pledge("stdio exec error", "stdio error") auto-latches NO_NEW_PRIVS */
     memset(&msg, 0, sizeof(msg));
     msg.source = proc_ep;
-    msg.type = MICROS_PM_MESSAGE_SANDBOX;
+    msg.type = PM_MESSAGE_SANDBOX;
     msg.reply_token = 2U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    wr32(&msg.payload[4], MICROS_PM_SANDBOX_OP_PLEDGE);
-    wr32(&msg.payload[8], MICROS_PM_SANDBOX_PLEDGE_SET_CUR | MICROS_PM_SANDBOX_PLEDGE_SET_EXEC);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[4], PM_SANDBOX_OP_PLEDGE);
+    wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_CUR | PM_SANDBOX_PLEDGE_SET_EXEC);
     pm_common_write_u64_le(&msg.payload[16], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_EXEC | MICROS_PLEDGE_ERROR);
     pm_common_write_u64_le(&msg.payload[24], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR);
-    CHECK(micros_pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+    CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
     CHECK(pm_sandbox_blocks_setid(&table, cslot));
     CHECK((table.sandbox[cslot].flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) != 0U);
 
     /* Widening promises MUST fail with ACCESS (EPERM) */
     pm_common_write_u64_le(&msg.payload[16], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_PROC | MICROS_PLEDGE_ERROR);
-    wr32(&msg.payload[8], MICROS_PM_SANDBOX_PLEDGE_SET_CUR);
+    wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_CUR);
     pm_common_write_u64_le(&msg.payload[24], 0U);
-    CHECK(micros_pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS);
+    CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_ACCESS);
 
     /* Enforcement: FORK blocked (needs PROC), EXEC allowed, KILL(self) allowed, KILL(other) blocked */
     memset(&msg, 0, sizeof(msg));
     msg.source = proc_ep;
-    msg.type = MICROS_PM_MESSAGE_FORK;
+    msg.type = PM_MESSAGE_FORK;
     msg.reply_token = 3U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
-    CHECK(blocked && (int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
+    CHECK(blocked && (int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_ACCESS);
 
-    msg.type = MICROS_PM_MESSAGE_EXEC;
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    msg.type = PM_MESSAGE_EXEC;
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(!blocked);
 
     /* SPAWN requires BOTH PROC and EXEC -> blocked under STDIO | EXEC! */
-    msg.type = MICROS_PM_MESSAGE_SPAWN;
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    msg.type = PM_MESSAGE_SPAWN;
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(blocked);
 
     /* RLIMIT GET allowed under STDIO, RLIMIT SET requires PROC -> blocked! */
     memset(&msg, 0, sizeof(msg));
     msg.source = proc_ep;
-    msg.type = MICROS_PM_MESSAGE_RLIMIT;
+    msg.type = PM_MESSAGE_RLIMIT;
     msg.reply_token = 4U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    wr32(&msg.payload[4], MICROS_PM_RLIMIT_GET);
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[4], PM_RLIMIT_GET);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(!blocked);
-    wr32(&msg.payload[4], MICROS_PM_RLIMIT_SET);
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    wr32(&msg.payload[4], PM_RLIMIT_SET);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(blocked);
 
     /* LOAD_INFO: full telemetry (flags=0) requires VMINFO -> blocked; SYSCONF subset allowed under STDIO! */
     memset(&msg, 0, sizeof(msg));
     msg.source = proc_ep;
-    msg.type = MICROS_PM_MESSAGE_LOAD_INFO;
+    msg.type = PM_MESSAGE_LOAD_INFO;
     msg.reply_token = 44U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr32(&msg.payload[4], 0U);
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(blocked);
-    wr32(&msg.payload[4], MICROS_PM_LOAD_INFO_FLAG_SYSCONF);
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    wr32(&msg.payload[4], PM_LOAD_INFO_FLAG_SYSCONF);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(!blocked);
 
     /* SIGQUEUE payload layout: si_code at [8..11], target_pid at [16..23] */
     memset(&msg, 0, sizeof(msg));
     msg.source = proc_ep;
-    msg.type = MICROS_PM_MESSAGE_SIGQUEUE;
+    msg.type = PM_MESSAGE_SIGQUEUE;
     msg.reply_token = 5U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
     wr32(&msg.payload[8], UINT32_C(0xffffffff)); /* si_code = -1 (SI_QUEUE) */
     pm_common_write_u64_le(&msg.payload[16], 2U); /* self pid */
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(!blocked);
     wr32(&msg.payload[8], 0U); /* si_code = 0 */
     pm_common_write_u64_le(&msg.payload[16], 99U); /* other pid */
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(blocked);
 
     memset(&msg, 0, sizeof(msg));
     msg.source = proc_ep;
     msg.reply_token = 6U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    msg.type = MICROS_PM_MESSAGE_KILL;
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    msg.type = PM_MESSAGE_KILL;
     pm_common_write_u64_le(&msg.payload[8], 2U); /* self pid */
-    wr32(&msg.payload[16], MICROS_PM_KILL_TARGET_PID);
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    wr32(&msg.payload[16], PM_KILL_TARGET_PID);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(!blocked);
 
     pm_common_write_u64_le(&msg.payload[8], 99U); /* other pid */
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(blocked);
 
     /* Fork inherits sandbox state verbatim */
-    struct micros_pm_process_handle grand_h = {0};
+    struct pm_process_handle grand_h = {0};
     micros_endpoint_t grand_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 9U);
-    CHECK(micros_pm_fork_complete(&table, child_h, &cmd_app, 3U, grand_ep, 300U, 3U, &grand_h) == MICROS_PM_MODEL_OK);
+    CHECK(pm_fork_complete(&table, child_h, &cmd_app, 3U, grand_ep, 300U, 3U, &grand_h) == PM_MODEL_OK);
     CHECK(table.sandbox[grand_h.slot].flags == table.sandbox[cslot].flags
           && table.sandbox[grand_h.slot].promises == table.sandbox[cslot].promises
           && table.sandbox[grand_h.slot].exec_promises == table.sandbox[cslot].exec_promises);
@@ -802,44 +802,44 @@ static bool test_pm_sandbox_policy(void)
     table.sandbox[grand_h.slot].exec_promises = MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_EXEC;
     memset(&msg, 0, sizeof(msg));
     msg.source = grand_ep;
-    msg.type = MICROS_PM_MESSAGE_SANDBOX;
+    msg.type = PM_MESSAGE_SANDBOX;
     msg.reply_token = 7U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    wr32(&msg.payload[4], MICROS_PM_SANDBOX_OP_PLEDGE);
-    wr32(&msg.payload[8], MICROS_PM_SANDBOX_PLEDGE_SET_CUR);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[4], PM_SANDBOX_OP_PLEDGE);
+    wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_CUR);
     pm_common_write_u64_le(&msg.payload[16], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_EXEC);
-    CHECK(micros_pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+    CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
     CHECK(table.sandbox[grand_h.slot].exec_promises == (MICROS_PLEDGE_STDIO | MICROS_PLEDGE_EXEC));
     /* Trying to set exec_promises wider than current promises MUST fail with ACCESS! */
-    wr32(&msg.payload[8], MICROS_PM_SANDBOX_PLEDGE_SET_EXEC);
+    wr32(&msg.payload[8], PM_SANDBOX_PLEDGE_SET_EXEC);
     pm_common_write_u64_le(&msg.payload[16], 0U);
     pm_common_write_u64_le(&msg.payload[24], MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_EXEC);
-    CHECK(micros_pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS);
+    CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_ACCESS);
 
     /* NNP_IF_NONROOT does NOT latch for root (init_ep), DOES latch for non-root! */
     memset(&msg, 0, sizeof(msg));
     msg.source = init_ep;
-    msg.type = MICROS_PM_MESSAGE_SANDBOX;
+    msg.type = PM_MESSAGE_SANDBOX;
     msg.reply_token = 8U;
-    wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    wr32(&msg.payload[4], MICROS_PM_SANDBOX_OP_SET_NO_NEW_PRIVS);
-    wr32(&msg.payload[8], MICROS_PM_SANDBOX_NNP_IF_NONROOT);
-    CHECK(micros_pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+    wr32(&msg.payload[0], PM_PROTOCOL_VERSION);
+    wr32(&msg.payload[4], PM_SANDBOX_OP_SET_NO_NEW_PRIVS);
+    wr32(&msg.payload[8], PM_SANDBOX_NNP_IF_NONROOT);
+    CHECK(pm_coordinator_sandbox_request(&coord, NULL, NULL, &msg, &resp) == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&resp.message.payload[8]) == PM_RESULT_OK);
     CHECK((table.sandbox[init_h.slot].flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) == 0U);
 
     /* pm_sandbox_on_exec promotes exec_promises -> promises (dropping EXEC!) */
-    CHECK(pm_sandbox_on_exec(&coord, NULL, NULL, cslot) == MICROS_PM_COORDINATOR_OK);
+    CHECK(pm_sandbox_on_exec(&coord, NULL, NULL, cslot) == PM_COORDINATOR_OK);
     CHECK(table.sandbox[cslot].promises == (MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR));
 
     msg.source = proc_ep;
-    msg.type = MICROS_PM_MESSAGE_EXEC;
-    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == MICROS_PM_COORDINATOR_OK);
+    msg.type = PM_MESSAGE_EXEC;
+    CHECK(pm_sandbox_enforce_request(&coord, NULL, NULL, &msg, &resp, &blocked) == PM_COORDINATOR_OK);
     CHECK(blocked);
 
-    CHECK(micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK);
+    CHECK(pm_table_validate(&table) == PM_MODEL_OK);
 
     return true;
 }

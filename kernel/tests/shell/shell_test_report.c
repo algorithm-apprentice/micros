@@ -104,7 +104,7 @@ static bool init_shell_capture(
 
 static uint32_t init_shell_expected_table_count(void)
 {
-    uint32_t total = MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    uint32_t total = VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
     for (size_t i = 0; i < MICROS_INIT_SHELL_SERVICE_COUNT; ++i) {
         const struct micros_bootstrap_image *img = &micros_init_shell_boot_images[i];
@@ -138,11 +138,11 @@ static bool init_shell_runtime_idle(
         && resources->kernel.pm.active_transaction == 0
         && resources->kernel.pm.prepared.token == 0
         && resources->kernel.pm.exit.phase
-            == MICROS_PM_CONTROL_EXIT_NONE
+            == PM_CONTROL_EXIT_NONE
         && resources->kernel.vm.load.phase
-            == MICROS_VM_LOAD_PHASE_IDLE
+            == VM_LOAD_PHASE_IDLE
         && resources->kernel.vm.load.scratch_phase
-            == MICROS_VM_SCRATCH_CLEAR
+            == VM_SCRATCH_CLEAR
         && resources->kernel.ownership.owner_counts[
             MICROS_FRAME_OWNER_VM_TRANSFERABLE
         ] == 0

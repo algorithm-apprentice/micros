@@ -14,7 +14,7 @@ static void copy_cstr(char *dst, size_t cap, const char *src)
     dst[i] = '\0';
 }
 
-void pm_container_table_init(struct micros_pm_table *table)
+void pm_container_table_init(struct pm_table *table)
 {
     if (table == NULL) {
         return;
@@ -37,12 +37,12 @@ void pm_container_table_init(struct micros_pm_table *table)
 }
 
 void pm_container_init_root_process(
-    struct micros_pm_table *table,
+    struct pm_table *table,
     uint16_t slot,
     uint64_t pid
 )
 {
-    if (table == NULL || slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || slot >= PM_PROCESS_CAPACITY) {
         return;
     }
     pm_common_zero_bytes(&table->container[slot], sizeof(table->container[slot]));
@@ -53,14 +53,14 @@ void pm_container_init_root_process(
 }
 
 bool pm_container_can_fork(
-    struct micros_pm_table *table,
+    struct pm_table *table,
     uint16_t parent_slot
 )
 {
-    if (table == NULL || parent_slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || parent_slot >= PM_PROCESS_CAPACITY) {
         return false;
     }
-    const struct micros_pm_container_proc *pcp = &table->container[parent_slot];
+    const struct pm_container_proc *pcp = &table->container[parent_slot];
     uint8_t cg_id = pcp->cgroup_id;
     uint8_t target_pid_ns = pcp->pending_pid_ns != 0U ? pcp->pending_pid_ns : pcp->pid_ns;
 
@@ -79,15 +79,15 @@ bool pm_container_can_fork(
 }
 
 uint64_t pm_container_predict_child_ns_pid(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t parent_slot,
     uint64_t child_global_pid
 )
 {
-    if (table == NULL || parent_slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || parent_slot >= PM_PROCESS_CAPACITY) {
         return child_global_pid;
     }
-    const struct micros_pm_container_proc *pcp = &table->container[parent_slot];
+    const struct pm_container_proc *pcp = &table->container[parent_slot];
     uint8_t target_pid_ns = pcp->pending_pid_ns != 0U ? pcp->pending_pid_ns : pcp->pid_ns;
 
     if (target_pid_ns == 0U || target_pid_ns >= PID_NS_CAPACITY) {
@@ -97,18 +97,18 @@ uint64_t pm_container_predict_child_ns_pid(
 }
 
 void pm_container_inherit_child(
-    struct micros_pm_table *table,
+    struct pm_table *table,
     uint16_t child_slot,
     uint16_t parent_slot,
     uint64_t child_global_pid
 )
 {
-    if (table == NULL || child_slot >= MICROS_PM_PROCESS_CAPACITY
-        || parent_slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || child_slot >= PM_PROCESS_CAPACITY
+        || parent_slot >= PM_PROCESS_CAPACITY) {
         return;
     }
-    const struct micros_pm_container_proc *pcp = &table->container[parent_slot];
-    struct micros_pm_container_proc *ccp = &table->container[child_slot];
+    const struct pm_container_proc *pcp = &table->container[parent_slot];
+    struct pm_container_proc *ccp = &table->container[child_slot];
     uint8_t target_pid_ns = pcp->pending_pid_ns != 0U ? pcp->pending_pid_ns : pcp->pid_ns;
 
     pm_common_zero_bytes(ccp, sizeof(*ccp));
@@ -135,25 +135,25 @@ void pm_container_inherit_child(
     ++table->cgroups[ccp->cgroup_id].pids_current;
 }
 
-struct micros_pm_process_handle pm_container_reaper_for_child(
-    const struct micros_pm_table *table,
+struct pm_process_handle pm_container_reaper_for_child(
+    const struct pm_table *table,
     uint16_t child_slot,
-    struct micros_pm_process_handle exiting_parent
+    struct pm_process_handle exiting_parent
 )
 {
-    if (table == NULL || child_slot >= MICROS_PM_PROCESS_CAPACITY) {
-        return table != NULL ? table->reaper : (struct micros_pm_process_handle){0};
+    if (table == NULL || child_slot >= PM_PROCESS_CAPACITY) {
+        return table != NULL ? table->reaper : (struct pm_process_handle){0};
     }
     uint8_t pns = table->container[child_slot].pid_ns;
 
     if (pns != 0U && pns < PID_NS_CAPACITY && table->pid_ns[pns].init_exited == 0U) {
-        struct micros_pm_process_handle init_h = table->pid_ns[pns].init_process;
-        const struct micros_pm_process_record *init_rec = NULL;
+        struct pm_process_handle init_h = table->pid_ns[pns].init_process;
+        const struct pm_process_record *init_rec = NULL;
 
         if (!pm_common_handle_is_none(init_h)
             && !pm_common_handles_equal(init_h, exiting_parent)
-            && pm_common_resolve_record(table, init_h, &init_rec) == MICROS_PM_MODEL_OK
-            && init_rec->state == MICROS_PM_PROCESS_RUNNING) {
+            && pm_common_resolve_record(table, init_h, &init_rec) == PM_MODEL_OK
+            && init_rec->state == PM_PROCESS_RUNNING) {
             return init_h;
         }
     }
@@ -161,14 +161,14 @@ struct micros_pm_process_handle pm_container_reaper_for_child(
 }
 
 void pm_container_on_exit_begin(
-    struct micros_pm_table *table,
+    struct pm_table *table,
     uint16_t slot
 )
 {
-    if (table == NULL || slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || slot >= PM_PROCESS_CAPACITY) {
         return;
     }
-    struct micros_pm_container_proc *cp = &table->container[slot];
+    struct pm_container_proc *cp = &table->container[slot];
     uint8_t pns = cp->pid_ns;
 
     if (cp->pending_pid_ns != 0U && cp->pending_pid_ns < PID_NS_CAPACITY) {
@@ -183,7 +183,7 @@ void pm_container_on_exit_begin(
         }
     }
     if (pns != 0U && pns < PID_NS_CAPACITY) {
-        struct micros_pm_process_handle self =
+        struct pm_process_handle self =
             pm_common_record_handle(slot, &table->records[slot]);
 
         if (pm_common_handles_equal(table->pid_ns[pns].init_process, self)) {
@@ -196,16 +196,16 @@ void pm_container_on_exit_begin(
 }
 
 static void pm_container_release_slot_internal(
-    struct micros_pm_table *table,
+    struct pm_table *table,
     uint16_t slot,
     uint64_t expected_generation,
     bool is_rollback
 )
 {
-    if (table == NULL || slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || slot >= PM_PROCESS_CAPACITY) {
         return;
     }
-    struct micros_pm_container_proc *cp = &table->container[slot];
+    struct pm_container_proc *cp = &table->container[slot];
     uint8_t uts = cp->uts_ns;
     uint8_t pns = cp->pid_ns;
     uint8_t pend = cp->pending_pid_ns;
@@ -255,34 +255,34 @@ static void pm_container_release_slot_internal(
 }
 
 void pm_container_release_slot(
-    struct micros_pm_table *table,
+    struct pm_table *table,
     uint16_t slot
 )
 {
-    uint64_t gen = (table != NULL && slot < MICROS_PM_PROCESS_CAPACITY)
+    uint64_t gen = (table != NULL && slot < PM_PROCESS_CAPACITY)
         ? table->records[slot].generation : 0U;
 
     pm_container_release_slot_internal(table, slot, gen, false);
 }
 
 void pm_container_rollback_slot(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child
+    struct pm_table *table,
+    struct pm_process_handle child
 )
 {
     pm_container_release_slot_internal(table, child.slot, child.generation, true);
 }
 
 uint64_t pm_container_visible_pid(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t viewer_slot,
     uint16_t target_slot
 )
 {
-    if (table == NULL || target_slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || target_slot >= PM_PROCESS_CAPACITY) {
         return 0U;
     }
-    uint8_t viewer_pns = (viewer_slot < MICROS_PM_PROCESS_CAPACITY)
+    uint8_t viewer_pns = (viewer_slot < PM_PROCESS_CAPACITY)
         ? table->container[viewer_slot].pid_ns : 0U;
 
     if (viewer_pns == 0U) {
@@ -295,7 +295,7 @@ uint64_t pm_container_visible_pid(
 }
 
 uint64_t pm_container_visible_global_id(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t viewer_slot,
     uint64_t global_id
 )
@@ -303,18 +303,18 @@ uint64_t pm_container_visible_global_id(
     if (table == NULL || global_id == 0U) {
         return 0U;
     }
-    uint8_t viewer_pns = (viewer_slot < MICROS_PM_PROCESS_CAPACITY)
+    uint8_t viewer_pns = (viewer_slot < PM_PROCESS_CAPACITY)
         ? table->container[viewer_slot].pid_ns : 0U;
 
     if (viewer_pns == 0U) {
         return global_id;
     }
-    for (uint16_t i = 0U; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        const struct micros_pm_process_record *rec = &table->records[i];
+    for (uint16_t i = 0U; i < PM_PROCESS_CAPACITY; ++i) {
+        const struct pm_process_record *rec = &table->records[i];
 
-        if ((rec->state == MICROS_PM_PROCESS_RUNNING
-                || rec->state == MICROS_PM_PROCESS_EXITING
-                || rec->state == MICROS_PM_PROCESS_ZOMBIE)
+        if ((rec->state == PM_PROCESS_RUNNING
+                || rec->state == PM_PROCESS_EXITING
+                || rec->state == PM_PROCESS_ZOMBIE)
             && rec->pid == global_id
             && table->container[i].pid_ns == viewer_pns) {
             return table->container[i].ns_pid;
@@ -324,7 +324,7 @@ uint64_t pm_container_visible_global_id(
 }
 
 uint64_t pm_container_resolve_pgrp_for_caller(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t caller_slot,
     uint64_t req_pgid
 )
@@ -332,18 +332,18 @@ uint64_t pm_container_resolve_pgrp_for_caller(
     if (table == NULL || req_pgid == 0U) {
         return 0U;
     }
-    uint8_t caller_pns = (caller_slot < MICROS_PM_PROCESS_CAPACITY)
+    uint8_t caller_pns = (caller_slot < PM_PROCESS_CAPACITY)
         ? table->container[caller_slot].pid_ns : 0U;
 
     if (caller_pns == 0U) {
         return req_pgid;
     }
-    for (uint16_t i = 0U; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        const struct micros_pm_process_record *rec = &table->records[i];
+    for (uint16_t i = 0U; i < PM_PROCESS_CAPACITY; ++i) {
+        const struct pm_process_record *rec = &table->records[i];
 
-        if ((rec->state == MICROS_PM_PROCESS_RUNNING
-                || rec->state == MICROS_PM_PROCESS_EXITING
-                || rec->state == MICROS_PM_PROCESS_ZOMBIE)
+        if ((rec->state == PM_PROCESS_RUNNING
+                || rec->state == PM_PROCESS_EXITING
+                || rec->state == PM_PROCESS_ZOMBIE)
             && table->container[i].pid_ns == caller_pns
             && table->container[i].ns_pid == req_pgid) {
             return rec->pid;
@@ -353,21 +353,21 @@ uint64_t pm_container_resolve_pgrp_for_caller(
 }
 
 bool pm_container_find_running_for_caller(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t caller_slot,
     uint64_t pid,
-    struct micros_pm_process_handle *out
+    struct pm_process_handle *out
 )
 {
     if (table == NULL || pid == 0U || out == NULL) {
         return false;
     }
-    for (uint16_t i = 0U; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        const struct micros_pm_process_record *rec = &table->records[i];
+    for (uint16_t i = 0U; i < PM_PROCESS_CAPACITY; ++i) {
+        const struct pm_process_record *rec = &table->records[i];
 
-        if ((rec->state == MICROS_PM_PROCESS_RUNNING
-                || rec->state == MICROS_PM_PROCESS_EXITING
-                || rec->state == MICROS_PM_PROCESS_ZOMBIE)
+        if ((rec->state == PM_PROCESS_RUNNING
+                || rec->state == PM_PROCESS_EXITING
+                || rec->state == PM_PROCESS_ZOMBIE)
             && pm_container_visible_pid(table, caller_slot, i) == pid) {
             *out = pm_common_record_handle(i, rec);
             return true;
@@ -377,14 +377,14 @@ bool pm_container_find_running_for_caller(
 }
 
 uint64_t pm_container_resolve_wait_selector(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t parent_slot,
     uint64_t selector,
     uint32_t flags
 )
 {
-    if (table == NULL || parent_slot >= MICROS_PM_PROCESS_CAPACITY
-        || selector == 0U || (flags & MICROS_PM_WAIT_PGID) != 0U) {
+    if (table == NULL || parent_slot >= PM_PROCESS_CAPACITY
+        || selector == 0U || (flags & PM_WAIT_PGID) != 0U) {
         return selector;
     }
     uint8_t pns = table->container[parent_slot].pid_ns;
@@ -392,14 +392,14 @@ uint64_t pm_container_resolve_wait_selector(
     if (pns == 0U) {
         return selector;
     }
-    struct micros_pm_process_handle parent_h =
+    struct pm_process_handle parent_h =
         pm_common_record_handle(parent_slot, &table->records[parent_slot]);
 
-    for (uint16_t i = 0U; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        const struct micros_pm_process_record *rec = &table->records[i];
+    for (uint16_t i = 0U; i < PM_PROCESS_CAPACITY; ++i) {
+        const struct pm_process_record *rec = &table->records[i];
 
-        if (rec->state != MICROS_PM_PROCESS_FREE
-            && rec->state != MICROS_PM_PROCESS_QUARANTINED
+        if (rec->state != PM_PROCESS_FREE
+            && rec->state != PM_PROCESS_QUARANTINED
             && pm_common_handles_equal(rec->parent, parent_h)
             && table->container[i].pid_ns == pns
             && table->container[i].ns_pid == selector) {
@@ -411,14 +411,14 @@ uint64_t pm_container_resolve_wait_selector(
 }
 
 bool pm_container_is_ns_init(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t slot
 )
 {
-    if (table == NULL || slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || slot >= PM_PROCESS_CAPACITY) {
         return false;
     }
-    const struct micros_pm_process_record *rec = &table->records[slot];
+    const struct pm_process_record *rec = &table->records[slot];
 
     if (rec->reaper) {
         return true;
@@ -433,7 +433,7 @@ bool pm_container_is_ns_init(
     );
 }
 
-bool pm_container_table_is_valid(const struct micros_pm_table *table)
+bool pm_container_table_is_valid(const struct pm_table *table)
 {
     uint32_t uts_refs[UTS_NS_CAPACITY] = {0};
     uint32_t pid_refs[PID_NS_CAPACITY] = {0};
@@ -448,11 +448,11 @@ bool pm_container_table_is_valid(const struct micros_pm_table *table)
         || table->cgroups[0].id != 0U) {
         return false;
     }
-    for (uint16_t slot = 0U; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
-        const struct micros_pm_process_record *rec = &table->records[slot];
-        const struct micros_pm_container_proc *cp = &table->container[slot];
+    for (uint16_t slot = 0U; slot < PM_PROCESS_CAPACITY; ++slot) {
+        const struct pm_process_record *rec = &table->records[slot];
+        const struct pm_container_proc *cp = &table->container[slot];
 
-        if (rec->state == MICROS_PM_PROCESS_FREE || rec->state == MICROS_PM_PROCESS_QUARANTINED) {
+        if (rec->state == PM_PROCESS_FREE || rec->state == PM_PROCESS_QUARANTINED) {
             if (!pm_common_bytes_are_zero((const uint8_t *)cp, sizeof(*cp))) {
                 return false;
             }

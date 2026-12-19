@@ -132,7 +132,7 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_UMASK:
         return descriptor == 0 && (mode & ~UINT32_C(0777)) == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_MAP_FILE:
-        return descriptor == 0 && mode == 0 && count == 0 && position == MICROS_VM_FILE_ADDRESS;
+        return descriptor == 0 && mode == 0 && count == 0 && position == VM_FILE_ADDRESS;
     case MICROS_VFS_MESSAGE_READ:
         return descriptor == 0 && count <= MICROS_VFS_TRANSFER_MAX
             && (mode == 0 || (position != 0 && count != 0 && micros_vfs_read_timing_is_valid(mode, count)));

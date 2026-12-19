@@ -135,9 +135,9 @@ struct micros_address_space_handoff_test_context {
     struct micros_thread_handle threads[HANDOFF_PROCESS_COUNT];
     micros_endpoint_t endpoints[HANDOFF_PROCESS_COUNT];
     const struct micros_vm_boot_info *handoff_snapshot_info;
-    _Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
+    _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info snapshot_capture;
-    struct micros_vm_boot_summary snapshot_summary;
+    struct vm_boot_summary snapshot_summary;
     struct handoff_syscall_script
         syscall_scripts[HANDOFF_PROCESS_COUNT];
     micros_grant_t syscall_read_grant;

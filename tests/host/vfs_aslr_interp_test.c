@@ -23,7 +23,7 @@
 struct vfs_aslr_harness {
     struct vfs_core_test_context vfs;
     struct micros_vfs_io io;
-    struct micros_vm_maps_snapshot maps;
+    struct vm_maps_snapshot maps;
     uint32_t aslr_mode;
 };
 
@@ -32,7 +32,7 @@ static struct vfs_aslr_harness *g_h;
 static bool h_query_vm_maps(
     void *ctx,
     micros_endpoint_t target,
-    struct micros_vm_maps_snapshot *out
+    struct vm_maps_snapshot *out
 )
 {
     (void)ctx;
@@ -49,13 +49,13 @@ static enum micros_vfs_result h_vm_aslr_ctl(
 )
 {
     (void)ctx;
-    if (op == MICROS_VM_ASLR_CTL_GET) {
+    if (op == VM_ASLR_CTL_GET) {
         if (mode_out != NULL) {
             *mode_out = g_h->aslr_mode;
         }
         return MICROS_VFS_RESULT_OK;
     }
-    if (op == MICROS_VM_ASLR_CTL_SET) {
+    if (op == VM_ASLR_CTL_SET) {
         if (mode > 2U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
@@ -81,42 +81,42 @@ static bool init_harness(struct vfs_aslr_harness *h)
     h->io.vm_aslr_ctl = h_vm_aslr_ctl;
     h->aslr_mode = 2U;
 
-    h->maps.version = MICROS_VM_MAPS_VERSION;
-    h->maps.size = MICROS_VM_MAPS_SNAPSHOT_SIZE;
+    h->maps.version = VM_MAPS_VERSION;
+    h->maps.size = VM_MAPS_SNAPSHOT_SIZE;
     h->maps.aslr_mode = 2U;
     h->maps.entry_count = 4U;
     h->maps.total_count = 4U;
-    h->maps.entries[0] = (struct micros_vm_map_entry){
+    h->maps.entries[0] = (struct vm_map_entry){
         .start = UINT64_C(0x40000000),
         .end = UINT64_C(0x40005000),
         .offset = 0U,
-        .prot = MICROS_VM_PROT_READ | MICROS_VM_PROT_EXEC,
-        .flags = MICROS_VM_MAP_PRIVATE,
-        .kind = MICROS_VM_MAP_ENTRY_KIND_IMAGE,
+        .prot = VM_PROT_READ | VM_PROT_EXEC,
+        .flags = VM_MAP_PRIVATE,
+        .kind = VM_MAP_ENTRY_KIND_IMAGE,
     };
-    h->maps.entries[1] = (struct micros_vm_map_entry){
+    h->maps.entries[1] = (struct vm_map_entry){
         .start = UINT64_C(0x5b412000),
         .end = UINT64_C(0x5b413000),
         .offset = 0U,
-        .prot = MICROS_VM_PROT_NONE,
-        .flags = MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
-        .kind = MICROS_VM_MAP_ENTRY_KIND_GUARD,
+        .prot = VM_PROT_NONE,
+        .flags = VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
+        .kind = VM_MAP_ENTRY_KIND_GUARD,
     };
-    h->maps.entries[2] = (struct micros_vm_map_entry){
+    h->maps.entries[2] = (struct vm_map_entry){
         .start = UINT64_C(0x5b413000),
         .end = UINT64_C(0x5b41b000),
         .offset = 0U,
-        .prot = MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-        .flags = MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
-        .kind = MICROS_VM_MAP_ENTRY_KIND_ANON,
+        .prot = VM_PROT_READ | VM_PROT_WRITE,
+        .flags = VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
+        .kind = VM_MAP_ENTRY_KIND_ANON,
     };
-    h->maps.entries[3] = (struct micros_vm_map_entry){
+    h->maps.entries[3] = (struct vm_map_entry){
         .start = UINT64_C(0x7ffff000),
         .end = UINT64_C(0x80000000),
         .offset = 0U,
-        .prot = MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-        .flags = MICROS_VM_MAP_PRIVATE,
-        .kind = MICROS_VM_MAP_ENTRY_KIND_STACK,
+        .prot = VM_PROT_READ | VM_PROT_WRITE,
+        .flags = VM_MAP_PRIVATE,
+        .kind = VM_MAP_ENTRY_KIND_STACK,
     };
     return true;
 }

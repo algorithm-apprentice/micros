@@ -21,7 +21,7 @@ uint32_t pm_control_test_process_endpoint(struct micros_process_handle process)
 
 bool pm_control_test_initialize_fixture(
     struct micros_kernel_objects *objects,
-    struct micros_pm_control_state *state
+    struct pm_control_state *state
 )
 {
     struct micros_process_handle process;
@@ -41,22 +41,22 @@ bool pm_control_test_initialize_fixture(
             == MICROS_KERNEL_OBJECT_OK
         && micros_thread_create(objects, pm_process, &pm_thread)
             == MICROS_KERNEL_OBJECT_OK
-        && micros_pm_control_state_prepare(
+        && pm_control_state_prepare(
             state,
             3,
             pm_control_test_process_endpoint(pm_process),
             MICROS_PRIVILEGE_PROFILE_PM,
             pm_process,
             pm_thread
-        ) == MICROS_PM_CONTROL_OK
-        && micros_pm_control_state_validate(state)
-            == MICROS_PM_CONTROL_OK
-        && micros_pm_control_state_validate_objects(state, objects)
-            == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
+        && pm_control_state_validate(state)
+            == PM_CONTROL_OK
+        && pm_control_state_validate_objects(state, objects)
+            == PM_CONTROL_OK
     );
 }
 
-enum micros_pm_control_output_error pm_control_test_fake_output_translate(
+enum pm_control_output_error pm_control_test_fake_output_translate(
     void *context,
     uint64_t user_address,
     size_t requested_size,
@@ -75,14 +75,14 @@ enum micros_pm_control_output_error pm_control_test_fake_output_translate(
         || physical_address == NULL
         || contiguous_size == NULL
     ) {
-        return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
+        return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
     }
     call = fixture->call_count++;
     if (call == fixture->fault_call) {
-        return MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT;
+        return PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT;
     }
     if (call >= fixture->chunk_count) {
-        return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
+        return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
     }
     for (index = 0; index < call; ++index) {
         offset += fixture->chunk_sizes[index];
@@ -90,13 +90,13 @@ enum micros_pm_control_output_error pm_control_test_fake_output_translate(
     if (
         user_address != fixture->base + offset
         || requested_size
-            != sizeof(struct micros_pm_reservation_result) - offset
+            != sizeof(struct pm_reservation_result) - offset
     ) {
-        return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
+        return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
     }
     *physical_address = (uintptr_t)&fixture->chunks[call][0];
     *contiguous_size = fixture->chunk_sizes[call];
-    return MICROS_PM_CONTROL_OUTPUT_OK;
+    return PM_CONTROL_OUTPUT_OK;
 }
 
 bool pm_control_test_output_chunks_are(

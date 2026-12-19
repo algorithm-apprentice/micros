@@ -15,34 +15,34 @@
 #include "micros/pm.h"
 
 enum {
-    MICROS_PM_CONTROL_OUTPUT_CHUNK_CAPACITY = 2,
+    PM_CONTROL_OUTPUT_CHUNK_CAPACITY = 2,
 };
 
-enum micros_pm_control_output_error {
-    MICROS_PM_CONTROL_OUTPUT_OK = 0,
-    MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT,
-    MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT,
+enum pm_control_output_error {
+    PM_CONTROL_OUTPUT_OK = 0,
+    PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT,
+    PM_CONTROL_OUTPUT_ERROR_INVARIANT,
 };
 
-enum micros_pm_control_authority_result {
-    MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED = 0,
-    MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED,
-    MICROS_PM_CONTROL_AUTHORITY_INVARIANT,
+enum pm_control_authority_result {
+    PM_CONTROL_AUTHORITY_AUTHORIZED = 0,
+    PM_CONTROL_AUTHORITY_UNAUTHORIZED,
+    PM_CONTROL_AUTHORITY_INVARIANT,
 };
 
-struct micros_pm_control_output_chunk {
+struct pm_control_output_chunk {
     uintptr_t physical_address;
     size_t size;
 };
 
-struct micros_pm_control_output_plan {
+struct pm_control_output_plan {
     size_t chunk_count;
-    struct micros_pm_control_output_chunk
-        chunks[MICROS_PM_CONTROL_OUTPUT_CHUNK_CAPACITY];
+    struct pm_control_output_chunk
+        chunks[PM_CONTROL_OUTPUT_CHUNK_CAPACITY];
 };
 
-typedef enum micros_pm_control_output_error
-(*micros_pm_control_output_translate)(
+typedef enum pm_control_output_error
+(*pm_control_output_translate)(
     void *context,
     uint64_t user_address,
     size_t requested_size,
@@ -50,23 +50,23 @@ typedef enum micros_pm_control_output_error
     size_t *contiguous_size
 );
 
-bool micros_pm_control_syscall_phase_is_ready(
+bool pm_control_syscall_phase_is_ready(
     enum micros_bootstrap_phase bootstrap_phase,
     enum micros_vm_handoff_phase vm_handoff_phase,
     enum micros_frame_ownership_phase ownership_phase
 );
 
-enum micros_pm_control_authority_result
-micros_pm_control_syscall_caller_classify(
-    const struct micros_pm_control_state *state,
+enum pm_control_authority_result
+pm_control_syscall_caller_classify(
+    const struct pm_control_state *state,
     const struct micros_syscall_context *context,
     const struct micros_process *caller_process,
     const struct micros_thread *caller_thread
 );
 
-enum micros_pm_control_authority_result
-micros_pm_control_syscall_authority_classify(
-    const struct micros_pm_control_state *state,
+enum pm_control_authority_result
+pm_control_syscall_authority_classify(
+    const struct pm_control_state *state,
     size_t bootstrap_entry_count,
     uint32_t planned_pm_service_id,
     const struct micros_bootstrap_binding *binding,
@@ -78,25 +78,25 @@ micros_pm_control_syscall_authority_classify(
     const struct micros_privilege_profile *profile
 );
 
-enum micros_pm_control_authority_result
-micros_pm_control_syscall_authority_resolve(
-    const struct micros_pm_control_state *state,
+enum pm_control_authority_result
+pm_control_syscall_authority_resolve(
+    const struct pm_control_state *state,
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     const struct micros_syscall_context *context
 );
 
-enum micros_pm_control_output_error
-micros_pm_control_output_prepare(
+enum pm_control_output_error
+pm_control_output_prepare(
     uint64_t user_address,
-    micros_pm_control_output_translate translate,
+    pm_control_output_translate translate,
     void *translate_context,
-    struct micros_pm_control_output_plan *plan
+    struct pm_control_output_plan *plan
 );
 
-void micros_pm_control_output_commit_prevalidated(
-    const struct micros_pm_control_output_plan *plan,
+void pm_control_output_commit_prevalidated(
+    const struct pm_control_output_plan *plan,
     const void *result
 );
 

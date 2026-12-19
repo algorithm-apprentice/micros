@@ -19,7 +19,7 @@ static uint64_t file_wire_serial(const uint8_t *bytes)
 }
 
 static void file_wire_header(struct micros_ipc_message *message, uint32_t type,
-                             enum micros_vm_file_command command, uint64_t serial)
+                             enum vm_file_command command, uint64_t serial)
 {
     *message = (struct micros_ipc_message){.type = type};
     file_wire_write32(message->payload, 1);
@@ -45,51 +45,51 @@ static bool file_wire_application_is_valid(micros_endpoint_t endpoint)
     return (endpoint & slot_mask) < MICROS_PROCESS_CAPACITY && (endpoint >> MICROS_ENDPOINT_SLOT_BITS) != 0;
 }
 
-void micros_vm_file_encode_request(
-    struct micros_ipc_message *message, const struct micros_vm_file_request *request
+void vm_file_encode_request(
+    struct micros_ipc_message *message, const struct vm_file_request *request
 )
 {
-    file_wire_header(message, MICROS_VM_FILE_MESSAGE_CONTROL, request->command, request->serial);
+    file_wire_header(message, VM_FILE_MESSAGE_CONTROL, request->command, request->serial);
     file_wire_write32(message->payload + 16, request->application);
     file_wire_write32(message->payload + 20, request->grant);
     file_wire_write32(message->payload + 24, (uint32_t)(int32_t)request->result);
 }
 
-bool micros_vm_file_decode_request(
-    const struct micros_ipc_message *message, struct micros_vm_file_request *request
+bool vm_file_decode_request(
+    const struct micros_ipc_message *message, struct vm_file_request *request
 )
 {
     const uint8_t *bytes = message->payload;
-    struct micros_vm_file_request decoded = {
+    struct vm_file_request decoded = {
         .command = file_wire_read32(bytes + 4),
         .serial = file_wire_serial(bytes),
         .application = file_wire_read32(bytes + 16),
         .grant = file_wire_read32(bytes + 20),
-        .result = (enum micros_vm_file_result)(int32_t)file_wire_read32(bytes + 24),
+        .result = (enum vm_file_result)(int32_t)file_wire_read32(bytes + 24),
     };
 
-    if (message->type != MICROS_VM_FILE_MESSAGE_CONTROL || message->reply_token == 0
+    if (message->type != VM_FILE_MESSAGE_CONTROL || message->reply_token == 0
         || file_wire_read32(bytes) != 1 || !file_wire_zero_tail(message, 28)
         || !file_wire_application_is_valid(decoded.application)) {
         return false;
     }
     switch (decoded.command) {
-    case MICROS_VM_FILE_PREPARE:
-        if (decoded.serial == 0 || decoded.grant != 0 || decoded.result != MICROS_VM_FILE_OK) {
+    case VM_FILE_PREPARE:
+        if (decoded.serial == 0 || decoded.grant != 0 || decoded.result != VM_FILE_OK) {
             return false;
         }
         break;
-    case MICROS_VM_FILE_COMPLETE:
-        if (decoded.serial == 0 || (decoded.result == MICROS_VM_FILE_OK
+    case VM_FILE_COMPLETE:
+        if (decoded.serial == 0 || (decoded.result == VM_FILE_OK
             ? decoded.grant == 0 || decoded.grant == MICROS_GRANT_NONE
-            : decoded.grant != 0 || (decoded.result != MICROS_VM_FILE_NO_SPACE
-                && decoded.result != MICROS_VM_FILE_IO))) {
+            : decoded.grant != 0 || (decoded.result != VM_FILE_NO_SPACE
+                && decoded.result != VM_FILE_IO))) {
             return false;
         }
         break;
-    case MICROS_VM_FILE_UNMAP:
-    case MICROS_VM_FILE_EXIT:
-        if (decoded.serial != 0 || decoded.grant != 0 || decoded.result != MICROS_VM_FILE_OK) {
+    case VM_FILE_UNMAP:
+    case VM_FILE_EXIT:
+        if (decoded.serial != 0 || decoded.grant != 0 || decoded.result != VM_FILE_OK) {
             return false;
         }
         break;
@@ -100,28 +100,28 @@ bool micros_vm_file_decode_request(
     return true;
 }
 
-void micros_vm_file_encode_result(
-    struct micros_ipc_message *message, enum micros_vm_file_command command,
-    uint64_t serial, enum micros_vm_file_result result
+void vm_file_encode_result(
+    struct micros_ipc_message *message, enum vm_file_command command,
+    uint64_t serial, enum vm_file_result result
 )
 {
-    file_wire_header(message, MICROS_VM_FILE_MESSAGE_RESULT, command, serial);
+    file_wire_header(message, VM_FILE_MESSAGE_RESULT, command, serial);
     file_wire_write32(message->payload + 16, (uint32_t)(int32_t)result);
 }
 
-bool micros_vm_file_decode_result(
+bool vm_file_decode_result(
     const struct micros_ipc_message *message, micros_endpoint_t source,
-    const struct micros_vm_file_request *request, enum micros_vm_file_result *result
+    const struct vm_file_request *request, enum vm_file_result *result
 )
 {
     int32_t status = (int32_t)file_wire_read32(message->payload + 16);
 
-    if (message->source != source || message->reply_token != 0 || message->type != MICROS_VM_FILE_MESSAGE_RESULT
+    if (message->source != source || message->reply_token != 0 || message->type != VM_FILE_MESSAGE_RESULT
         || file_wire_read32(message->payload) != 1 || file_wire_read32(message->payload + 4) != request->command
         || file_wire_serial(message->payload) != request->serial || !file_wire_zero_tail(message, 20)
-        || status < MICROS_VM_FILE_IO || status > MICROS_VM_FILE_OK) {
+        || status < VM_FILE_IO || status > VM_FILE_OK) {
         return false;
     }
-    *result = (enum micros_vm_file_result)status;
+    *result = (enum vm_file_result)status;
     return true;
 }

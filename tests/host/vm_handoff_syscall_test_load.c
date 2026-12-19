@@ -9,8 +9,8 @@ bool vm_handoff_syscall_test_load_begin_dispatches(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    const struct micros_vm_load_begin_result *result =
-        (const struct micros_vm_load_begin_result *)
+    const struct vm_load_begin_result *result =
+        (const struct vm_load_begin_result *)
             &fixture->user_memory[MICROS_SV39_PAGE_SIZE - 8];
     struct micros_hart hart = {
         .hardware_id = 0,
@@ -27,19 +27,19 @@ bool vm_handoff_syscall_test_load_begin_dispatches(
     vm_handoff_syscall_test_reset(fixture);
     fixture->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_SEALED;
     return (
-        micros_vm_handoff_handle_captured_user_ecall(
+        vm_handoff_handle_captured_user_ecall(
             &hart,
             &frame,
             &context,
             &arguments
         ) == MICROS_SYSCALL_RETURN_NORMAL
         && frame.a0 == MICROS_SYSCALL_ABI_OK
-        && result->version == MICROS_VM_LOAD_BEGIN_RESULT_VERSION
-        && result->size == MICROS_VM_LOAD_BEGIN_RESULT_SIZE
+        && result->version == VM_LOAD_BEGIN_RESULT_VERSION
+        && result->size == VM_LOAD_BEGIN_RESULT_SIZE
         && result->load_token == fixture->child_process.slot
         && result->process_slot == fixture->child_process.slot
         && result->process_generation == fixture->child_process.generation
-        && fixture->vm_state.load.phase == MICROS_VM_LOAD_PHASE_LOADING
+        && fixture->vm_state.load.phase == VM_LOAD_PHASE_LOADING
     );
 }
 
@@ -60,11 +60,11 @@ bool vm_handoff_syscall_test_load_begin_failures(
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
             != (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_IDLE
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_VM_LOAD_BEGIN_RESULT_SIZE; ++index) {
+    for (index = 0; index < VM_LOAD_BEGIN_RESULT_SIZE; ++index) {
         if (
             fixture->user_memory[MICROS_SV39_PAGE_SIZE - 8 + index]
                 != UINT8_C(0xa5)
@@ -83,7 +83,7 @@ bool vm_handoff_syscall_test_load_begin_failures(
         || frame.a0
             != (uint64_t)(int64_t)
                 MICROS_SYSCALL_ABI_MEMORY_FAULT
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_IDLE
     ) {
         return false;
     }
@@ -104,7 +104,7 @@ bool vm_handoff_syscall_test_load_begin_failures(
         || frame.a0
             != (uint64_t)(int64_t)
                 MICROS_SYSCALL_ABI_MEMORY_FAULT
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_IDLE
     ) {
         return false;
     }
@@ -132,7 +132,7 @@ bool vm_handoff_syscall_test_phase_and_authority(
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
             != (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_IDLE
     ) {
         return false;
     }
@@ -141,7 +141,7 @@ bool vm_handoff_syscall_test_phase_and_authority(
     fixture->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_SEALED;
     frame = (struct micros_trap_frame){0};
     return (
-        micros_vm_handoff_handle_captured_user_ecall(
+        vm_handoff_handle_captured_user_ecall(
             &hart,
             &frame,
             &foreign_context,
@@ -150,7 +150,7 @@ bool vm_handoff_syscall_test_phase_and_authority(
         && frame.a0
             == (uint64_t)(int64_t)
                 MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && fixture->vm_state.load.phase == MICROS_VM_LOAD_PHASE_IDLE
+        && fixture->vm_state.load.phase == VM_LOAD_PHASE_IDLE
     );
 }
 
@@ -158,15 +158,15 @@ bool vm_handoff_syscall_test_freeze_failure(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_vm_load_freeze_plan *plan;
+    struct vm_load_freeze_plan *plan;
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_VM_LOAD_FREEZE,
+        .a0 = VM_LOAD_FREEZE,
         .a1 = MICROS_USER_VIRTUAL_BASE
             + MICROS_SV39_PAGE_SIZE - 40,
-        .a2 = MICROS_VM_LOAD_FREEZE_PLAN_SIZE,
+        .a2 = VM_LOAD_FREEZE_PLAN_SIZE,
         .a3 = MICROS_USER_VIRTUAL_BASE
             + 2 * MICROS_SV39_PAGE_SIZE - 8,
-        .a4 = MICROS_VM_LOAD_FREEZE_RESULT_SIZE,
+        .a4 = VM_LOAD_FREEZE_RESULT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
     struct micros_trap_frame frame = {0};
@@ -187,7 +187,7 @@ bool vm_handoff_syscall_test_freeze_failure(
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
             != (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_LOADING
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_LOADING
         || fixture->child_process_record.address_space_root != 0
         || fixture->vm_operation_stage != 0
     ) {
@@ -207,13 +207,13 @@ bool vm_handoff_syscall_test_freeze_failure(
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
             != (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_LOADING
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_LOADING
         || fixture->child_process_record.address_space_root != 0
         || fixture->vm_operation_stage != 0
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_VM_LOAD_FREEZE_RESULT_SIZE; ++index) {
+    for (index = 0; index < VM_LOAD_FREEZE_RESULT_SIZE; ++index) {
         if (fixture->user_memory[output_offset + index] != UINT8_C(0xa5)) {
             return false;
         }
@@ -235,7 +235,7 @@ bool vm_handoff_syscall_test_invariants_are_fatal(
     if (
         !vm_handoff_syscall_test_invoke_vm_command_panics(fixture, &arguments, &frame)
         || fixture->failure_reason != 0
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_IDLE
     ) {
         return false;
     }
@@ -256,7 +256,7 @@ bool vm_handoff_syscall_test_invariants_are_fatal(
         !vm_handoff_syscall_test_invoke_vm_command_panics(fixture, &arguments, &frame)
         || fixture->failure_reason != 0
         || fixture->vm_state.load.scratch_phase
-            != MICROS_VM_SCRATCH_CLEAR
+            != VM_SCRATCH_CLEAR
         || fixture->vm_operation_stage != 0
     ) {
         return false;
@@ -278,7 +278,7 @@ bool vm_handoff_syscall_test_invariants_are_fatal(
         vm_handoff_syscall_test_invoke_vm_command_panics(fixture, &arguments, &frame)
         && fixture->failure_reason == 0
         && fixture->vm_state.load.scratch_phase
-            == MICROS_VM_SCRATCH_CLEAR
+            == VM_SCRATCH_CLEAR
         && fixture->vm_operation_stage == 1
     );
 }
@@ -303,20 +303,20 @@ bool vm_handoff_syscall_test_lifecycle_commit_and_exit(
     }
     load_token = fixture->vm_state.load.load_token;
     if (
-        micros_vm_load_mark_prepared(
+        vm_load_mark_prepared(
             &fixture->vm_state,
             fixture->child_process,
             fixture->pm_state.active_transaction,
             load_token,
             mapping_generation
-        ) != MICROS_VM_HANDOFF_OK
-        || micros_vm_load_mark_activated(
+        ) != VM_HANDOFF_OK
+        || vm_load_mark_activated(
             &fixture->vm_state,
             fixture->child_process,
             fixture->pm_state.active_transaction,
             load_token,
             mapping_generation
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
     ) {
         return false;
     }
@@ -324,7 +324,7 @@ bool vm_handoff_syscall_test_lifecycle_commit_and_exit(
     fixture->pm_state.reserved_process =
         (struct micros_process_handle){0};
     commit = (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_LOAD_COMMIT,
+        .a0 = VM_LOAD_COMMIT,
         .a1 = load_token,
         .a2 = mapping_generation,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
@@ -333,25 +333,25 @@ bool vm_handoff_syscall_test_lifecycle_commit_and_exit(
     if (
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &commit, &frame)
         || frame.a0 != MICROS_SYSCALL_ABI_OK
-        || fixture->vm_state.load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || fixture->vm_state.load.phase != VM_LOAD_PHASE_IDLE
         || fixture->vm_state.mappings[fixture->child_process.slot].phase
-            != MICROS_VM_KERNEL_MAPPING_ACTIVE
+            != VM_KERNEL_MAPPING_ACTIVE
     ) {
         return false;
     }
     if (
-        micros_vm_load_mark_exit_detached(
+        vm_load_mark_exit_detached(
             &fixture->vm_state,
             fixture->child_process,
             UINT64_C(0x77),
             load_token,
             mapping_generation
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
     ) {
         return false;
     }
     release = (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_EXIT_RELEASE,
+        .a0 = VM_EXIT_RELEASE,
         .a1 = UINT64_C(0x77),
         .a2 = load_token,
         .a3 = mapping_generation,
@@ -367,7 +367,7 @@ bool vm_handoff_syscall_test_lifecycle_commit_and_exit(
         && !fixture->vm_order_violation
         && fixture->child_process_record.address_space_root == 0
         && fixture->vm_state.mappings[fixture->child_process.slot].phase
-            == MICROS_VM_KERNEL_MAPPING_UNUSED
+            == VM_KERNEL_MAPPING_UNUSED
     );
 }
 
@@ -391,12 +391,12 @@ bool vm_handoff_syscall_test_abort_loading_scratch(
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &map, &frame)
         || frame.a0 != MICROS_SYSCALL_ABI_OK
         || fixture->vm_state.load.scratch_phase
-            != MICROS_VM_SCRATCH_MAPPED
+            != VM_SCRATCH_MAPPED
     ) {
         return false;
     }
     abort_arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_LOAD_ABORT,
+        .a0 = VM_LOAD_ABORT,
         .a1 = fixture->vm_state.load.load_token,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
@@ -409,9 +409,9 @@ bool vm_handoff_syscall_test_abort_loading_scratch(
         && frame.a0 == MICROS_SYSCALL_ABI_OK
         && fixture->vm_operation_stage == 4
         && !fixture->vm_order_violation
-        && fixture->vm_state.load.phase == MICROS_VM_LOAD_PHASE_IDLE
+        && fixture->vm_state.load.phase == VM_LOAD_PHASE_IDLE
         && fixture->vm_state.mappings[fixture->child_process.slot].phase
-            == MICROS_VM_KERNEL_MAPPING_UNUSED
+            == VM_KERNEL_MAPPING_UNUSED
     );
 }
 
@@ -427,7 +427,7 @@ bool vm_handoff_syscall_test_abort_loading_clear(
         return false;
     }
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_LOAD_ABORT,
+        .a0 = VM_LOAD_ABORT,
         .a1 = fixture->vm_state.load.load_token,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
@@ -440,7 +440,7 @@ bool vm_handoff_syscall_test_abort_loading_clear(
         && frame.a0 == MICROS_SYSCALL_ABI_OK
         && fixture->vm_operation_stage == 4
         && !fixture->vm_order_violation
-        && fixture->vm_state.load.phase == MICROS_VM_LOAD_PHASE_IDLE
+        && fixture->vm_state.load.phase == VM_LOAD_PHASE_IDLE
     );
 }
 
@@ -461,7 +461,7 @@ bool vm_handoff_syscall_test_abort_frozen(
         return false;
     }
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_LOAD_ABORT,
+        .a0 = VM_LOAD_ABORT,
         .a1 = fixture->vm_state.load.load_token,
         .a2 = mapping_generation,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
@@ -475,6 +475,6 @@ bool vm_handoff_syscall_test_abort_frozen(
         && fixture->vm_operation_stage == 4
         && !fixture->vm_order_violation
         && fixture->child_process_record.address_space_root == 0
-        && fixture->vm_state.load.phase == MICROS_VM_LOAD_PHASE_IDLE
+        && fixture->vm_state.load.phase == VM_LOAD_PHASE_IDLE
     );
 }

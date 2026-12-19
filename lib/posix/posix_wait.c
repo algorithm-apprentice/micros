@@ -26,20 +26,20 @@ static int wai_fault_cause_to_sig(int32_t cause)
     }
 }
 
-int micros_posix_encode_wait_status(enum micros_pm_exit_kind kind, int32_t code)
+int micros_posix_encode_wait_status(enum pm_exit_kind kind, int32_t code)
 {
     switch (kind) {
-    case MICROS_PM_EXIT_NORMAL:
+    case PM_EXIT_NORMAL:
         return (code & 0xff) << 8;
-    case MICROS_PM_EXIT_SIGNALED:
+    case PM_EXIT_SIGNALED:
         return code & 0xff;
-    case MICROS_PM_EXIT_FAULT:
+    case PM_EXIT_FAULT:
         return wai_fault_cause_to_sig(code) | (code & 0x80);
-    case MICROS_PM_EXIT_STOPPED:
+    case PM_EXIT_STOPPED:
         return ((code & 0xff) << 8) | 0x7f;
-    case MICROS_PM_EXIT_CONTINUED:
+    case PM_EXIT_CONTINUED:
         return 0xffff;
-    case MICROS_PM_EXIT_NONE:
+    case PM_EXIT_NONE:
     default:
         return 0;
     }
@@ -55,13 +55,13 @@ pid_t waitpid(pid_t pid, int *wstatus, int options)
         return micros_posix_set_errno(EINVAL);
     }
     if ((options & WNOHANG) != 0) {
-        pm_flags |= MICROS_PM_WAIT_NOHANG;
+        pm_flags |= PM_WAIT_NOHANG;
     }
     if ((options & WUNTRACED) != 0) {
-        pm_flags |= MICROS_PM_WAIT_UNTRACED;
+        pm_flags |= PM_WAIT_UNTRACED;
     }
     if ((options & WCONTINUED) != 0) {
-        pm_flags |= MICROS_PM_WAIT_CONTINUED;
+        pm_flags |= PM_WAIT_CONTINUED;
     }
     if (pid > 0) {
         err = micros_application_wait_flags((uint64_t)pid, pm_flags, &res);
@@ -74,7 +74,7 @@ pid_t waitpid(pid_t pid, int *wstatus, int options)
 
         err = micros_application_wait_pgid(pgid, pm_flags, &res);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
@@ -113,19 +113,19 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
         return micros_posix_set_errno(EFAULT);
     }
     if ((options & WNOHANG) != 0) {
-        pm_flags |= MICROS_PM_WAIT_NOHANG;
+        pm_flags |= PM_WAIT_NOHANG;
     }
     if ((options & WSTOPPED) != 0) {
-        pm_flags |= MICROS_PM_WAIT_UNTRACED;
+        pm_flags |= PM_WAIT_UNTRACED;
     }
     if ((options & WCONTINUED) != 0) {
-        pm_flags |= MICROS_PM_WAIT_CONTINUED;
+        pm_flags |= PM_WAIT_CONTINUED;
     }
     if ((options & WEXITED) == 0) {
-        pm_flags |= MICROS_PM_WAIT_NOEXITED;
+        pm_flags |= PM_WAIT_NOEXITED;
     }
     if ((options & WNOWAIT) != 0) {
-        pm_flags |= MICROS_PM_WAIT_NOWAIT;
+        pm_flags |= PM_WAIT_NOWAIT;
     }
     if (idtype == P_PID) {
         if (id == 0) {
@@ -136,11 +136,11 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
         if (id == 0) {
             return micros_posix_set_errno(ECHILD);
         }
-        pm_flags |= MICROS_PM_WAIT_PGID;
+        pm_flags |= PM_WAIT_PGID;
         selector = (uint64_t)id;
     }
     err = micros_application_waitid(selector, pm_flags, &child_uid, &traced_stop, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     *infop = (siginfo_t){0};
@@ -151,27 +151,27 @@ int waitid(idtype_t idtype, id_t id, siginfo_t *infop, int options)
     infop->si_pid = (pid_t)res.pid;
     infop->si_uid = child_uid;
     switch (res.exit_kind) {
-    case MICROS_PM_EXIT_NORMAL:
+    case PM_EXIT_NORMAL:
         infop->si_code = CLD_EXITED;
         infop->si_status = res.exit_code & 0xff;
         break;
-    case MICROS_PM_EXIT_SIGNALED:
+    case PM_EXIT_SIGNALED:
         infop->si_code = (res.exit_code & 0x80) != 0 ? CLD_DUMPED : CLD_KILLED;
         infop->si_status = res.exit_code & 0x7f;
         break;
-    case MICROS_PM_EXIT_FAULT:
+    case PM_EXIT_FAULT:
         infop->si_code = (res.exit_code & 0x80) != 0 ? CLD_DUMPED : CLD_KILLED;
         infop->si_status = wai_fault_cause_to_sig(res.exit_code);
         break;
-    case MICROS_PM_EXIT_STOPPED:
+    case PM_EXIT_STOPPED:
         infop->si_code = traced_stop ? CLD_TRAPPED : CLD_STOPPED;
         infop->si_status = res.exit_code & 0xff;
         break;
-    case MICROS_PM_EXIT_CONTINUED:
+    case PM_EXIT_CONTINUED:
         infop->si_code = CLD_CONTINUED;
         infop->si_status = SIGCONT;
         break;
-    case MICROS_PM_EXIT_NONE:
+    case PM_EXIT_NONE:
     default:
         break;
     }

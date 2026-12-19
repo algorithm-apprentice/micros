@@ -48,8 +48,8 @@ void micros_irq_routing_test_handle_trap(
 {
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_vm_handoff_state *vm =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *vm =
+        vm_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
         micros_ipc_runtime_registry();
     const struct micros_grant_registry *grants =
@@ -103,7 +103,7 @@ void micros_irq_routing_test_handle_trap(
         || grants == NULL
         || router == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || objects->live_process_count != MICROS_IRQ_TEST_SERVICE_COUNT
         || grants->active_count != 0
         || router->active_hook_count != 0
@@ -112,8 +112,8 @@ void micros_irq_routing_test_handle_trap(
         || !riscv_external_interrupt_is_enabled()
         || !micros_plic_validate(MICROS_PLIC_ENABLED)
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
-        || micros_vm_handoff_runtime_validate(bootstrap, registry, objects)
-            != MICROS_VM_HANDOFF_OK
+        || vm_handoff_runtime_validate(bootstrap, registry, objects)
+            != VM_HANDOFF_OK
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
             != TTY_HANDOFF_OK
         || micros_scheduler_core_validate(objects) != MICROS_KERNEL_OBJECT_OK

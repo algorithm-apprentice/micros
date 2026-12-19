@@ -315,7 +315,7 @@ micros_frame_ownership_vm_freeze_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
-    const uint64_t table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_freeze_plan *plan
 )
 {
@@ -343,12 +343,12 @@ micros_frame_ownership_vm_freeze_preflight(
     if (
         data_physical_address_count
             > ownership->owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE]
-        || MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT > ownership->allocator->free_frame_count
-        || MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        || VM_LOAD_PAGE_TABLE_FRAME_COUNT > ownership->allocator->free_frame_count
+        || VM_LOAD_PAGE_TABLE_FRAME_COUNT
             > ownership->managed_frame_count - ownership->owned_frame_count
         || data_physical_address_count
             > ownership->managed_frame_count - ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED]
-        || MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        || VM_LOAD_PAGE_TABLE_FRAME_COUNT
             > ownership->managed_frame_count
                 - ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE]
     ) {
@@ -384,7 +384,7 @@ void micros_frame_ownership_vm_freeze_commit_prevalidated(
         ownership->owners[frame_index] = wired;
         micros_frame_ownership_index_insert_prevalidated(ownership, frame_index);
     }
-    for (size_t index = 0U; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (size_t index = 0U; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         uint64_t frame_index = plan->table_frame_indices[index];
 
         micros_frame_ownership_allocator_mark_allocated(ownership->allocator, frame_index);
@@ -392,12 +392,12 @@ void micros_frame_ownership_vm_freeze_commit_prevalidated(
         ownership->handoff_targets[frame_index] = MICROS_FRAME_HANDOFF_NONE;
         micros_frame_ownership_index_insert_prevalidated(ownership, frame_index);
     }
-    ownership->allocator->free_frame_count -= MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
-    ownership->owned_frame_count += MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    ownership->allocator->free_frame_count -= VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    ownership->owned_frame_count += VM_LOAD_PAGE_TABLE_FRAME_COUNT;
     ownership->owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] -= plan->data_frame_count;
     ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED] += plan->data_frame_count;
     ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE] +=
-        MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 }
 
 enum micros_frame_ownership_error
@@ -406,7 +406,7 @@ micros_frame_ownership_vm_fork_clone_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
-    const uint64_t table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_freeze_plan *plan
 )
 {
@@ -432,13 +432,13 @@ micros_frame_ownership_vm_fork_clone_preflight(
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
     }
-    total_frames = data_physical_address_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    total_frames = data_physical_address_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT;
     if (
         total_frames > ownership->allocator->free_frame_count
         || total_frames > ownership->managed_frame_count - ownership->owned_frame_count
         || data_physical_address_count
             > ownership->managed_frame_count - ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED]
-        || MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        || VM_LOAD_PAGE_TABLE_FRAME_COUNT
             > ownership->managed_frame_count
                 - ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE]
     ) {
@@ -467,7 +467,7 @@ void micros_frame_ownership_vm_fork_clone_commit_prevalidated(
         MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
         0,
     };
-    size_t total_frames = plan->data_frame_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    size_t total_frames = plan->data_frame_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
     for (size_t index = 0U; index < plan->data_frame_count; ++index) {
         uint64_t frame_index = plan->data_frame_indices[index];
@@ -477,7 +477,7 @@ void micros_frame_ownership_vm_fork_clone_commit_prevalidated(
         ownership->handoff_targets[frame_index] = MICROS_FRAME_HANDOFF_NONE;
         micros_frame_ownership_index_insert_prevalidated(ownership, frame_index);
     }
-    for (size_t index = 0U; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (size_t index = 0U; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         uint64_t frame_index = plan->table_frame_indices[index];
 
         micros_frame_ownership_allocator_mark_allocated(ownership->allocator, frame_index);
@@ -489,7 +489,7 @@ void micros_frame_ownership_vm_fork_clone_commit_prevalidated(
     ownership->owned_frame_count += total_frames;
     ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED] += plan->data_frame_count;
     ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE] +=
-        MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 }
 
 /* ---- VM release & exec rebind ---- */
@@ -592,7 +592,7 @@ micros_frame_ownership_vm_release_process_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
-    const uint64_t table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_process_release_plan *plan
 )
 {
@@ -618,10 +618,10 @@ micros_frame_ownership_vm_release_process_preflight(
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
     }
-    release_count = data_physical_address_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    release_count = data_physical_address_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT;
     if (
         data_physical_address_count > ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED]
-        || MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        || VM_LOAD_PAGE_TABLE_FRAME_COUNT
             > ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE]
         || release_count > ownership->owned_frame_count
         || release_count > ownership->managed_frame_count - ownership->allocator->free_frame_count
@@ -639,7 +639,7 @@ void micros_frame_ownership_vm_release_process_commit_prevalidated(
     const struct micros_frame_vm_process_release_plan *plan
 )
 {
-    size_t release_count = plan->data_frame_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    size_t release_count = plan->data_frame_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
     for (size_t index = 0U; index < plan->data_frame_count; ++index) {
         uint64_t frame_index = plan->data_frame_indices[index];
@@ -649,7 +649,7 @@ void micros_frame_ownership_vm_release_process_commit_prevalidated(
         ownership->owners[frame_index] = (struct micros_frame_owner){0, 0, 0, 0};
         ownership->handoff_targets[frame_index] = MICROS_FRAME_HANDOFF_NONE;
     }
-    for (size_t index = 0U; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (size_t index = 0U; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         uint64_t frame_index = plan->table_frame_indices[index];
 
         micros_frame_ownership_index_remove_prevalidated(ownership, frame_index);
@@ -661,7 +661,7 @@ void micros_frame_ownership_vm_release_process_commit_prevalidated(
     ownership->owned_frame_count -= release_count;
     ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED] -= plan->data_frame_count;
     ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE] -=
-        MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 }
 
 enum micros_frame_ownership_error
@@ -672,7 +672,7 @@ micros_frame_ownership_vm_rebind_process_preflight(
     uint32_t expected_to_frame_count,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
-    const uint64_t table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const uint64_t table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_process_rebind_plan *plan
 )
 {
@@ -738,7 +738,7 @@ void micros_frame_ownership_vm_rebind_process_commit_prevalidated(
         };
         micros_frame_ownership_index_insert_prevalidated(ownership, frame_index);
     }
-    for (size_t index = 0U; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (size_t index = 0U; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         uint64_t frame_index = plan->table_frame_indices[index];
 
         micros_frame_ownership_index_remove_prevalidated(ownership, frame_index);

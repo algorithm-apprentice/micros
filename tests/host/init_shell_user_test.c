@@ -25,7 +25,7 @@ enum fake_scenario {
 struct fake_userland {
     enum fake_scenario scenario;
     enum micros_pm_result spawn_result;
-    enum micros_pm_exit_kind wait_kind;
+    enum pm_exit_kind wait_kind;
     int32_t wait_exit_code;
     uint32_t orphan_reaps_remaining;
     uint64_t next_pid;
@@ -86,8 +86,8 @@ static void fake_reset(enum fake_scenario scenario)
     memset(&fake, 0, sizeof(fake));
     micros_init_reset_boot_state();
     fake.scenario = scenario;
-    fake.spawn_result = MICROS_PM_RESULT_OK;
-    fake.wait_kind = MICROS_PM_EXIT_NORMAL;
+    fake.spawn_result = PM_RESULT_OK;
+    fake.wait_kind = PM_EXIT_NORMAL;
     fake.next_pid = 2;
 }
 
@@ -179,7 +179,7 @@ enum micros_application_client_error micros_application_spawn(
     ++fake.spawn_calls;
     memset(result, 0, sizeof(*result));
     result->result = fake.spawn_result;
-    if (fake.spawn_result == MICROS_PM_RESULT_OK) {
+    if (fake.spawn_result == PM_RESULT_OK) {
         result->pid = fake.next_pid++;
         if (argument_count == 1U && strcmp(path, "/bin/sh") == 0) {
             fake.pending_shell_pid = result->pid;
@@ -199,7 +199,7 @@ enum micros_application_client_error micros_application_wait(
     fake.waited_pid = pid;
     ++fake.wait_calls;
     memset(result, 0, sizeof(*result));
-    result->result = MICROS_PM_RESULT_OK;
+    result->result = PM_RESULT_OK;
     result->pid = pid;
     result->exit_kind = fake.wait_kind;
     result->exit_code = fake.wait_exit_code;
@@ -212,12 +212,12 @@ enum micros_application_client_error micros_application_wait_flags(
     struct micros_application_pm_result *result
 )
 {
-    if (result == NULL || (flags & ~MICROS_PM_WAIT_DEFINED_MASK) != 0) {
+    if (result == NULL || (flags & ~PM_WAIT_DEFINED_MASK) != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     memset(result, 0, sizeof(*result));
-    if (pid == 0 && flags == MICROS_PM_WAIT_NOHANG) {
-        result->result = MICROS_PM_RESULT_NO_CHILD;
+    if (pid == 0 && flags == PM_WAIT_NOHANG) {
+        result->result = PM_RESULT_NO_CHILD;
         return MICROS_APPLICATION_CLIENT_OK;
     }
     if (pid == 0 && flags == 0) {
@@ -227,7 +227,7 @@ enum micros_application_client_error micros_application_wait_flags(
             fake.pending_shell_pid = 0U;
             fake.waited_pid = sh_pid;
             ++fake.wait_calls;
-            result->result = MICROS_PM_RESULT_OK;
+            result->result = PM_RESULT_OK;
             result->pid = sh_pid;
             result->exit_kind = fake.wait_kind;
             result->exit_code = fake.wait_exit_code;
@@ -236,12 +236,12 @@ enum micros_application_client_error micros_application_wait_flags(
         if (fake.orphan_reaps_remaining > 0) {
             --fake.orphan_reaps_remaining;
             ++fake.wait_calls;
-            result->result = MICROS_PM_RESULT_OK;
+            result->result = PM_RESULT_OK;
             result->pid = 99;
-            result->exit_kind = MICROS_PM_EXIT_NORMAL;
+            result->exit_kind = PM_EXIT_NORMAL;
             return MICROS_APPLICATION_CLIENT_OK;
         }
-        result->result = MICROS_PM_RESULT_NO_CHILD;
+        result->result = PM_RESULT_NO_CHILD;
         return MICROS_APPLICATION_CLIENT_OK;
     }
     return micros_application_wait(pid, result);
@@ -258,7 +258,7 @@ enum micros_application_client_error micros_application_process_list(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     *snapshot = fake.snapshot;
-    *result = MICROS_PM_RESULT_OK;
+    *result = PM_RESULT_OK;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -273,7 +273,7 @@ enum micros_application_client_error micros_application_system_process_list(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     *snapshot = fake.sys_snapshot;
-    *result = MICROS_PM_RESULT_OK;
+    *result = PM_RESULT_OK;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -530,11 +530,11 @@ static bool test_init_policy(void)
         && fake.wait_calls == 1
         && fake.waited_pid == 2
     );
-    fake.wait_kind = MICROS_PM_EXIT_FAULT;
+    fake.wait_kind = PM_EXIT_FAULT;
     EXPECT_TRUE(!micros_init_run_session(&client));
     /* SOM-27: shell terminated by SIGTERM/SIGKILL during shutdown reaps orphans cleanly. */
     fake_reset(FAKE_INIT);
-    fake.wait_kind = MICROS_PM_EXIT_SIGNALED;
+    fake.wait_kind = PM_EXIT_SIGNALED;
     fake.wait_exit_code = MICROS_SIGTERM;
     fake.orphan_reaps_remaining = 2;
     EXPECT_TRUE(
@@ -545,7 +545,7 @@ static bool test_init_policy(void)
     );
     /* SOM-27: spawn returning BUSY during shutdown reaps orphans cleanly without trapping PID 1. */
     fake_reset(FAKE_INIT);
-    fake.spawn_result = MICROS_PM_RESULT_BUSY;
+    fake.spawn_result = PM_RESULT_BUSY;
     fake.orphan_reaps_remaining = 1;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -635,7 +635,7 @@ static bool test_init_policy(void)
     fake.rc_present = true;
     fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 0U;
-    fake.spawn_result = MICROS_PM_RESULT_BUSY;
+    fake.spawn_result = PM_RESULT_BUSY;
     fake.orphan_reaps_remaining = 1;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -648,7 +648,7 @@ static bool test_init_policy(void)
     fake.rc_present = true;
     fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 0U;
-    fake.wait_kind = MICROS_PM_EXIT_SIGNALED;
+    fake.wait_kind = PM_EXIT_SIGNALED;
     fake.wait_exit_code = MICROS_SIGTERM;
     fake.orphan_reaps_remaining = 1;
     EXPECT_TRUE(
@@ -723,7 +723,7 @@ static bool test_shell_loop(void)
     );
 
     fake_reset(FAKE_SHELL);
-    fake.spawn_result = MICROS_PM_RESULT_NOT_FOUND;
+    fake.spawn_result = PM_RESULT_NOT_FOUND;
     fake.input_lines[0] = "missing\n";
     fake.input_lines[1] = "exit\n";
     fake.input_count = 2;
@@ -828,7 +828,7 @@ static bool test_ls(void)
 }
 
 static void fill_process(
-    struct micros_pm_process_snapshot_record *record,
+    struct pm_process_snapshot_record *record,
     uint32_t state,
     uint32_t flags,
     uint64_t pid,
@@ -839,8 +839,8 @@ static void fill_process(
     size_t length = strlen(command);
 
     memset(record, 0, sizeof(*record));
-    record->version = MICROS_PM_PROCESS_RECORD_VERSION;
-    record->size = MICROS_PM_PROCESS_RECORD_SIZE;
+    record->version = PM_PROCESS_RECORD_VERSION;
+    record->size = PM_PROCESS_RECORD_SIZE;
     record->state = state;
     record->flags = flags;
     record->pid = pid;
@@ -858,15 +858,15 @@ static bool test_ps(void)
     fake.snapshot.record_count = 3;
     fill_process(
         &fake.snapshot.records[0],
-        MICROS_PM_PROCESS_PUBLIC_RUNNING,
-        MICROS_PM_PROCESS_FLAG_REAPER,
+        PM_PROCESS_PUBLIC_RUNNING,
+        PM_PROCESS_FLAG_REAPER,
         1,
         0,
         "init"
     );
     fill_process(
         &fake.snapshot.records[1],
-        MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        PM_PROCESS_PUBLIC_RUNNING,
         0,
         2,
         1,
@@ -874,7 +874,7 @@ static bool test_ps(void)
     );
     fill_process(
         &fake.snapshot.records[2],
-        MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        PM_PROCESS_PUBLIC_RUNNING,
         0,
         6,
         2,
@@ -904,8 +904,8 @@ static bool test_ps(void)
     fake.snapshot.record_count = 1;
     fill_process(
         &fake.snapshot.records[0],
-        MICROS_PM_PROCESS_PUBLIC_RUNNING,
-        MICROS_PM_PROCESS_FLAG_REAPER,
+        PM_PROCESS_PUBLIC_RUNNING,
+        PM_PROCESS_FLAG_REAPER,
         1,
         0,
         "init"
@@ -916,20 +916,20 @@ static bool test_ps(void)
     /* SOM-22: system-wide ps -e, ps -ef, ps -p 1 -o pid,ppid,stat,comm */
     fake_reset(FAKE_PS);
     fake.sys_snapshot.record_count = 2;
-    fake.sys_snapshot.records[0] = (struct micros_pm_system_snapshot_record){
-        .version = MICROS_PM_SYSTEM_RECORD_VERSION,
-        .size = MICROS_PM_SYSTEM_RECORD_SIZE,
-        .state = MICROS_PM_PROCESS_PUBLIC_SLEEPING,
-        .flags = MICROS_PM_PROCESS_FLAG_SERVICE,
+    fake.sys_snapshot.records[0] = (struct pm_system_snapshot_record){
+        .version = PM_SYSTEM_RECORD_VERSION,
+        .size = PM_SYSTEM_RECORD_SIZE,
+        .state = PM_PROCESS_PUBLIC_SLEEPING,
+        .flags = PM_PROCESS_FLAG_SERVICE,
         .pid = 0, .ppid = 0, .pgid = 0, .uid = 0, .endpoint = 0x1001,
         .priority = 2, .thread_count = 1, .profile = 2, .command_length = 2,
         .cpu_ms = 5000, .rss_kib = 96, .command = "vm",
     };
-    fake.sys_snapshot.records[1] = (struct micros_pm_system_snapshot_record){
-        .version = MICROS_PM_SYSTEM_RECORD_VERSION,
-        .size = MICROS_PM_SYSTEM_RECORD_SIZE,
-        .state = MICROS_PM_PROCESS_PUBLIC_RUNNING,
-        .flags = MICROS_PM_PROCESS_FLAG_REAPER | MICROS_PM_PROCESS_FLAG_READY | MICROS_PM_PROCESS_FLAG_TTY,
+    fake.sys_snapshot.records[1] = (struct pm_system_snapshot_record){
+        .version = PM_SYSTEM_RECORD_VERSION,
+        .size = PM_SYSTEM_RECORD_SIZE,
+        .state = PM_PROCESS_PUBLIC_RUNNING,
+        .flags = PM_PROCESS_FLAG_REAPER | PM_PROCESS_FLAG_READY | PM_PROCESS_FLAG_TTY,
         .pid = 1, .ppid = 0, .pgid = 1, .uid = 0, .endpoint = 0x1007,
         .priority = 7, .thread_count = 1, .profile = 11, .command_length = 4,
         .cpu_ms = 65000, .rss_kib = 32, .command = "init",

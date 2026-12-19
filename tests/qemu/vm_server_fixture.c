@@ -3,7 +3,7 @@
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
-_Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
+_Alignas(VM_BOOT_INFO_ALIGNMENT)
 __attribute__((section(".data.vm_boot_info"), used))
 struct micros_vm_boot_info micros_vm_boot_info = {0};
 

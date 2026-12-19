@@ -31,13 +31,13 @@ static bool rusage_grant_failure_expected(micros_runtime_result_t status)
 }
 
 static void counts_to_snapshot(
-    const struct micros_pm_rusage_counts *c,
-    struct micros_pm_rusage_snapshot *out
+    const struct pm_rusage_counts *c,
+    struct pm_rusage_snapshot *out
 )
 {
     pm_common_zero_bytes(out, sizeof(*out));
-    out->version = MICROS_PM_RUSAGE_SNAPSHOT_VERSION;
-    out->size = MICROS_PM_RUSAGE_SNAPSHOT_SIZE;
+    out->version = PM_RUSAGE_SNAPSHOT_VERSION;
+    out->size = PM_RUSAGE_SNAPSHOT_SIZE;
     out->utime_ns = c->utime_ns;
     out->stime_ns = c->stime_ns;
     out->maxrss_kib = c->maxrss_kib;
@@ -48,29 +48,29 @@ static void counts_to_snapshot(
 }
 
 void pm_rusage_snapshot_process(
-    struct micros_pm_table *table,
-    const struct micros_pm_coordinator_backend *backend,
+    struct pm_table *table,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t slot,
     micros_endpoint_t endpoint
 )
 {
-    struct micros_pm_rusage_snapshot snap;
-    struct micros_pm_rusage_counts *dst;
+    struct pm_rusage_snapshot snap;
+    struct pm_rusage_counts *dst;
 
     if (
         table == NULL
         || backend == NULL
         || backend->rusage_read == NULL
-        || slot >= MICROS_PM_PROCESS_CAPACITY
+        || slot >= PM_PROCESS_CAPACITY
         || !pm_common_endpoint_is_concrete(endpoint)
     ) {
         return;
     }
     pm_common_zero_bytes(&snap, sizeof(snap));
     if (backend->rusage_read(backend_context, endpoint, &snap) != MICROS_SYSCALL_ABI_OK
-        || snap.version != MICROS_PM_RUSAGE_SNAPSHOT_VERSION
-        || snap.size != MICROS_PM_RUSAGE_SNAPSHOT_SIZE) {
+        || snap.version != PM_RUSAGE_SNAPSHOT_VERSION
+        || snap.size != PM_RUSAGE_SNAPSHOT_SIZE) {
         return;
     }
     dst = &table->ext[slot].self_rusage;
@@ -85,9 +85,9 @@ void pm_rusage_snapshot_process(
     dst->nivcsw = snap.nivcsw;
 }
 
-enum micros_pm_coordinator_error pm_rusage_copy_wait_grant(
-    const struct micros_pm_table *table,
-    const struct micros_pm_coordinator_backend *backend,
+enum pm_coordinator_error pm_rusage_copy_wait_grant(
+    const struct pm_table *table,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t parent_slot,
     uint16_t child_slot,
@@ -95,16 +95,16 @@ enum micros_pm_coordinator_error pm_rusage_copy_wait_grant(
     bool *rejected_out
 )
 {
-    struct micros_pm_rusage_counts total;
-    struct micros_pm_rusage_snapshot snap;
+    struct pm_rusage_counts total;
+    struct pm_rusage_snapshot snap;
     micros_runtime_result_t status;
 
     *rejected_out = false;
     if (grant == 0 || grant == MICROS_GRANT_NONE) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     if (backend == NULL || backend->grant_copy_to == NULL) {
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        return PM_COORDINATOR_ERROR_INVARIANT;
     }
     pm_common_copy_bytes(&total, &table->ext[child_slot].self_rusage, sizeof(total));
     pm_common_rusage_add(&total, &table->ext[child_slot].child_rusage);
@@ -114,13 +114,13 @@ enum micros_pm_coordinator_error pm_rusage_copy_wait_grant(
         (uintptr_t)&snap, sizeof(snap)
     );
     if (status == MICROS_SYSCALL_ABI_OK) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     if (rusage_grant_failure_expected(status)) {
         *rejected_out = true;
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
-    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    return PM_COORDINATOR_ERROR_INVARIANT;
 }
 
 static void build_custom_reply(
@@ -134,8 +134,8 @@ static void build_custom_reply(
 )
 {
     pm_common_zero_bytes(reply, sizeof(*reply));
-    reply->type = MICROS_PM_MESSAGE_RESULT;
-    rusage_write_u32_le(&reply->payload[0], MICROS_PM_PROTOCOL_VERSION);
+    reply->type = PM_MESSAGE_RESULT;
+    rusage_write_u32_le(&reply->payload[0], PM_PROTOCOL_VERSION);
     rusage_write_u32_le(&reply->payload[4], request_type);
     rusage_write_u32_le(&reply->payload[8], (uint32_t)(int32_t)result);
     rusage_write_u32_le(&reply->payload[12], 0);
@@ -145,60 +145,60 @@ static void build_custom_reply(
     pm_common_write_u64_le(&reply->payload[40], v3);
 }
 
-enum micros_pm_coordinator_error micros_pm_coordinator_rusage_request(
+enum pm_coordinator_error pm_coordinator_rusage_request(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_response *response
+    struct pm_coordinator_response *response
 )
 {
-    struct micros_pm_request request;
-    struct micros_pm_process_handle caller;
+    struct pm_request request;
+    struct pm_process_handle caller;
     enum micros_pm_result rejection;
     enum pm_coordinator_step step;
-    struct micros_pm_process_record *proc;
-    struct micros_pm_process_ext *ext;
+    struct pm_process_record *proc;
+    struct pm_process_ext *ext;
 
     if (coordinator == NULL || backend == NULL || message == NULL || response == NULL) {
-        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+        return PM_COORDINATOR_ERROR_ARGUMENT;
     }
     step = pm_coordinator_preflight_call(
-        coordinator, MICROS_PM_MESSAGE_GETRUSAGE, message, &request, &caller, &rejection
+        coordinator, PM_MESSAGE_GETRUSAGE, message, &request, &caller, &rejection
     );
     if (step == PM_COORDINATOR_CORRUPT) {
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        return PM_COORDINATOR_ERROR_INVARIANT;
     }
     if (step == PM_COORDINATOR_REJECTED) {
-        response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+        response->kind = PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = message->reply_token;
         build_custom_reply(message->type, rejection, 0, 0, 0, 0, &response->message);
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     proc = &coordinator->table->records[caller.slot];
     ext = &coordinator->table->ext[caller.slot];
     pm_rusage_snapshot_process(
         coordinator->table, backend, backend_context, caller.slot, proc->endpoint
     );
-    response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    response->kind = PM_COORDINATOR_RESPONSE_REPLY;
     response->reply_token = request.reply_token;
     if (request.grant == 0) {
         build_custom_reply(
-            MICROS_PM_MESSAGE_GETRUSAGE, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_GETRUSAGE, PM_RESULT_OK,
             ext->self_rusage.utime_ns, ext->self_rusage.stime_ns,
             ext->child_rusage.utime_ns, ext->child_rusage.stime_ns,
             &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     {
-        const struct micros_pm_rusage_counts *src =
-            request.flags == MICROS_PM_RUSAGE_CHILDREN ? &ext->child_rusage : &ext->self_rusage;
-        struct micros_pm_rusage_snapshot snap;
+        const struct pm_rusage_counts *src =
+            request.flags == PM_RUSAGE_CHILDREN ? &ext->child_rusage : &ext->self_rusage;
+        struct pm_rusage_snapshot snap;
         micros_runtime_result_t status;
 
         if (backend->grant_copy_to == NULL) {
-            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            return PM_COORDINATOR_ERROR_INVARIANT;
         }
         counts_to_snapshot(src, &snap);
         status = backend->grant_copy_to(
@@ -207,120 +207,120 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rusage_request(
         );
         if (status != MICROS_SYSCALL_ABI_OK) {
             if (!rusage_grant_failure_expected(status)) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                return PM_COORDINATOR_ERROR_INVARIANT;
             }
             build_custom_reply(
-                MICROS_PM_MESSAGE_GETRUSAGE, MICROS_PM_RESULT_GRANT, 0, 0, 0, 0,
+                PM_MESSAGE_GETRUSAGE, PM_RESULT_GRANT, 0, 0, 0, 0,
                 &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         build_custom_reply(
-            MICROS_PM_MESSAGE_GETRUSAGE, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_GETRUSAGE, PM_RESULT_OK,
             snap.utime_ns, snap.stime_ns, snap.maxrss_kib, 0,
             &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 }
 
-enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
+enum pm_coordinator_error pm_coordinator_rlimit_request(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_response *response
+    struct pm_coordinator_response *response
 )
 {
-    struct micros_pm_request request;
-    struct micros_pm_process_handle caller;
+    struct pm_request request;
+    struct pm_process_handle caller;
     enum micros_pm_result rejection;
     enum pm_coordinator_step step;
-    struct micros_pm_process_record *proc;
-    struct micros_pm_process_ext *ext;
+    struct pm_process_record *proc;
+    struct pm_process_ext *ext;
     uint64_t cur = 0;
     uint64_t max = 0;
 
     if (coordinator == NULL || message == NULL || response == NULL) {
-        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+        return PM_COORDINATOR_ERROR_ARGUMENT;
     }
     step = pm_coordinator_preflight_call(
-        coordinator, MICROS_PM_MESSAGE_RLIMIT, message, &request, &caller, &rejection
+        coordinator, PM_MESSAGE_RLIMIT, message, &request, &caller, &rejection
     );
     if (step == PM_COORDINATOR_CORRUPT) {
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        return PM_COORDINATOR_ERROR_INVARIANT;
     }
-    response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    response->kind = PM_COORDINATOR_RESPONSE_REPLY;
     response->reply_token = message->reply_token;
     if (step == PM_COORDINATOR_REJECTED) {
         build_custom_reply(message->type, rejection, 0, 0, 0, 0, &response->message);
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     proc = &coordinator->table->records[caller.slot];
     ext = &coordinator->table->ext[caller.slot];
     {
         uint64_t ceiling = 0;
 
-        if (request.time_arg0 == MICROS_PM_RLIMIT_CORE) {
+        if (request.time_arg0 == PM_RLIMIT_CORE) {
             cur = ext->rlim_core_cur;
             max = ext->rlim_core_max;
-        } else if (request.time_arg0 == MICROS_PM_RLIMIT_NOFILE) {
+        } else if (request.time_arg0 == PM_RLIMIT_NOFILE) {
             cur = ext->rlim_nofile_cur;
             max = ext->rlim_nofile_max;
             ceiling = MICROS_SPAWN_DESCRIPTOR_CAPACITY;
-        } else if (request.time_arg0 == MICROS_PM_RLIMIT_STACK) {
+        } else if (request.time_arg0 == PM_RLIMIT_STACK) {
             cur = ext->rlim_stack_cur;
             max = ext->rlim_stack_max;
             ceiling = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
-        } else if (request.time_arg0 == MICROS_PM_RLIMIT_AS) {
+        } else if (request.time_arg0 == PM_RLIMIT_AS) {
             cur = ext->rlim_as_cur;
             max = ext->rlim_as_max;
-            ceiling = MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
-        } else if (request.time_arg0 == MICROS_PM_RLIMIT_FSIZE) {
+            ceiling = VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
+        } else if (request.time_arg0 == PM_RLIMIT_FSIZE) {
             cur = ext->rlim_fsize_cur;
             max = ext->rlim_fsize_max;
-        } else if (request.time_arg0 == MICROS_PM_RLIMIT_DATA) {
+        } else if (request.time_arg0 == PM_RLIMIT_DATA) {
             cur = ext->rlim_data_cur;
             max = ext->rlim_data_max;
         } else {
             cur = ext->rlim_cpu_cur;
             max = ext->rlim_cpu_max;
         }
-        if (request.flags == MICROS_PM_RLIMIT_SET) {
+        if (request.flags == PM_RLIMIT_SET) {
             if (
                 (request.time_val1 > max && proc->euid != MICROS_CRED_UID_ROOT)
                 || (ceiling != 0 && request.time_val1 > ceiling)
             ) {
                 build_custom_reply(
-                    MICROS_PM_MESSAGE_RLIMIT, MICROS_PM_RESULT_ACCESS, 0, 0, 0, 0,
+                    PM_MESSAGE_RLIMIT, PM_RESULT_ACCESS, 0, 0, 0, 0,
                     &response->message
                 );
-                return MICROS_PM_COORDINATOR_OK;
+                return PM_COORDINATOR_OK;
             }
             cur = request.time_val0;
             max = request.time_val1;
             if (backend != NULL && backend->call != NULL) {
                 if (
-                    request.time_arg0 == MICROS_PM_RLIMIT_AS
-                    || request.time_arg0 == MICROS_PM_RLIMIT_DATA
+                    request.time_arg0 == PM_RLIMIT_AS
+                    || request.time_arg0 == PM_RLIMIT_DATA
                 ) {
                     uint64_t vm_args[5] = {
                         proc->endpoint,
-                        request.time_arg0 == MICROS_PM_RLIMIT_AS ? cur : (uint64_t)ext->rlim_as_cur,
-                        request.time_arg0 == MICROS_PM_RLIMIT_DATA ? cur : ext->rlim_data_cur,
+                        request.time_arg0 == PM_RLIMIT_AS ? cur : (uint64_t)ext->rlim_as_cur,
+                        request.time_arg0 == PM_RLIMIT_DATA ? cur : ext->rlim_data_cur,
                         0,
                         0,
                     };
-                    struct micros_pm_coordinator_control_result vm_res;
+                    struct pm_coordinator_control_result vm_res;
 
                     if (
                         pm_coordinator_vm_exchange(
                             coordinator, backend, backend_context,
-                            MICROS_VM_CONTROL_SYNC_RLIMIT, vm_args, &vm_res
-                        ) != MICROS_PM_COORDINATOR_OK
-                        || vm_res.result != MICROS_VM_CONTROL_RESULT_OK
+                            VM_CONTROL_SYNC_RLIMIT, vm_args, &vm_res
+                        ) != PM_COORDINATOR_OK
+                        || vm_res.result != VM_CONTROL_RESULT_OK
                     ) {
-                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                        return PM_COORDINATOR_ERROR_INVARIANT;
                     }
                 }
                 {
@@ -331,35 +331,35 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
                         0,
                         0,
                     };
-                    struct micros_pm_coordinator_control_result vfs_res;
+                    struct pm_coordinator_control_result vfs_res;
 
                     if (
                         pm_coordinator_vfs_exchange(
                             coordinator, backend, backend_context,
                             MICROS_VFS_CONTROL_SYNC_RLIMIT, vfs_args, &vfs_res
-                        ) != MICROS_PM_COORDINATOR_OK
+                        ) != PM_COORDINATOR_OK
                         || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
                     ) {
-                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                        return PM_COORDINATOR_ERROR_INVARIANT;
                     }
                 }
             }
-            if (request.time_arg0 == MICROS_PM_RLIMIT_CORE) {
+            if (request.time_arg0 == PM_RLIMIT_CORE) {
                 ext->rlim_core_cur = cur;
                 ext->rlim_core_max = max;
-            } else if (request.time_arg0 == MICROS_PM_RLIMIT_NOFILE) {
+            } else if (request.time_arg0 == PM_RLIMIT_NOFILE) {
                 ext->rlim_nofile_cur = (uint8_t)cur;
                 ext->rlim_nofile_max = (uint8_t)max;
-            } else if (request.time_arg0 == MICROS_PM_RLIMIT_STACK) {
+            } else if (request.time_arg0 == PM_RLIMIT_STACK) {
                 ext->rlim_stack_cur = (uint32_t)cur;
                 ext->rlim_stack_max = (uint32_t)max;
-            } else if (request.time_arg0 == MICROS_PM_RLIMIT_AS) {
+            } else if (request.time_arg0 == PM_RLIMIT_AS) {
                 ext->rlim_as_cur = cur;
                 ext->rlim_as_max = max;
-            } else if (request.time_arg0 == MICROS_PM_RLIMIT_FSIZE) {
+            } else if (request.time_arg0 == PM_RLIMIT_FSIZE) {
                 ext->rlim_fsize_cur = cur;
                 ext->rlim_fsize_max = max;
-            } else if (request.time_arg0 == MICROS_PM_RLIMIT_DATA) {
+            } else if (request.time_arg0 == PM_RLIMIT_DATA) {
                 ext->rlim_data_cur = cur;
                 ext->rlim_data_max = max;
             } else {
@@ -367,37 +367,37 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
                 ext->rlim_cpu_max = max;
                 ext->rlim_cpu_warn_count = 0;
                 if (pm_timer_arm_kernel(coordinator, backend, backend_context)
-                    != MICROS_PM_COORDINATOR_OK) {
-                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    != PM_COORDINATOR_OK) {
+                    return PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }
         }
     }
     build_custom_reply(
-        MICROS_PM_MESSAGE_RLIMIT, MICROS_PM_RESULT_OK, cur, max, 0, 0, &response->message
+        PM_MESSAGE_RLIMIT, PM_RESULT_OK, cur, max, 0, 0, &response->message
     );
-    return MICROS_PM_COORDINATOR_OK;
+    return PM_COORDINATOR_OK;
 }
 
-uint8_t micros_pm_nice_to_kernel_priority(int8_t nice_value)
+uint8_t pm_nice_to_kernel_priority(int8_t nice_value)
 {
     int32_t v = (int32_t)nice_value;
     int32_t prio;
 
-    if (v < MICROS_PM_NICE_MIN) {
-        v = MICROS_PM_NICE_MIN;
-    } else if (v > MICROS_PM_NICE_MAX) {
-        v = MICROS_PM_NICE_MAX;
+    if (v < PM_NICE_MIN) {
+        v = PM_NICE_MIN;
+    } else if (v > PM_NICE_MAX) {
+        v = PM_NICE_MAX;
     }
     if (v == 0) {
         prio = MICROS_APPLICATION_SCHEDULER_PRIORITY;
     } else if (v < 0) {
         int32_t delta = ((-v) * (MICROS_APPLICATION_SCHEDULER_PRIORITY - MICROS_APPLICATION_PRIORITY_MIN)
-            + (-MICROS_PM_NICE_MIN - 1)) / (-MICROS_PM_NICE_MIN);
+            + (-PM_NICE_MIN - 1)) / (-PM_NICE_MIN);
         prio = MICROS_APPLICATION_SCHEDULER_PRIORITY - delta;
     } else {
         int32_t delta = (v * (MICROS_APPLICATION_PRIORITY_MAX - MICROS_APPLICATION_SCHEDULER_PRIORITY)
-            + (MICROS_PM_NICE_MAX - 1)) / MICROS_PM_NICE_MAX;
+            + (PM_NICE_MAX - 1)) / PM_NICE_MAX;
         prio = MICROS_APPLICATION_SCHEDULER_PRIORITY + delta;
     }
     if (prio < MICROS_APPLICATION_PRIORITY_MIN) {
@@ -409,86 +409,86 @@ uint8_t micros_pm_nice_to_kernel_priority(int8_t nice_value)
 }
 
 static bool priority_record_matches(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t caller_slot,
     uint16_t slot,
     uint32_t which,
     uint64_t target_id
 )
 {
-    const struct micros_pm_process_record *rec = &table->records[slot];
+    const struct pm_process_record *rec = &table->records[slot];
     uint64_t vis_pid;
 
-    if (rec->state != MICROS_PM_PROCESS_RUNNING) {
+    if (rec->state != PM_PROCESS_RUNNING) {
         return false;
     }
     vis_pid = pm_container_visible_pid(table, caller_slot, slot);
     if (vis_pid == 0U) {
         return false;
     }
-    if (which == MICROS_PM_PRIO_PROCESS) {
+    if (which == PM_PRIO_PROCESS) {
         return vis_pid == target_id;
     }
-    if (which == MICROS_PM_PRIO_PGRP) {
+    if (which == PM_PRIO_PGRP) {
         return rec->pgid == target_id;
     }
     return (uint64_t)rec->ruid == target_id;
 }
 
-enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
+enum pm_coordinator_error pm_coordinator_priority_request(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_response *response
+    struct pm_coordinator_response *response
 )
 {
-    struct micros_pm_request request;
-    struct micros_pm_process_handle caller;
+    struct pm_request request;
+    struct pm_process_handle caller;
     enum micros_pm_result rejection;
     enum pm_coordinator_step step;
-    const struct micros_pm_process_record *proc;
+    const struct pm_process_record *proc;
     uint32_t which;
     uint64_t target_id;
     size_t matched = 0;
 
     if (coordinator == NULL || message == NULL || response == NULL) {
-        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+        return PM_COORDINATOR_ERROR_ARGUMENT;
     }
     step = pm_coordinator_preflight_call(
-        coordinator, MICROS_PM_MESSAGE_PRIORITY, message, &request, &caller, &rejection
+        coordinator, PM_MESSAGE_PRIORITY, message, &request, &caller, &rejection
     );
     if (step == PM_COORDINATOR_CORRUPT) {
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        return PM_COORDINATOR_ERROR_INVARIANT;
     }
-    response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    response->kind = PM_COORDINATOR_RESPONSE_REPLY;
     response->reply_token = message->reply_token;
     if (step == PM_COORDINATOR_REJECTED) {
         build_custom_reply(message->type, rejection, 0, 0, 0, 0, &response->message);
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     proc = &coordinator->table->records[caller.slot];
     which = request.time_arg0;
     target_id = request.time_val0;
     if (target_id == 0) {
-        if (which == MICROS_PM_PRIO_PROCESS) {
+        if (which == PM_PRIO_PROCESS) {
             target_id = pm_container_visible_pid(coordinator->table, caller.slot, caller.slot);
-        } else if (which == MICROS_PM_PRIO_PGRP) {
+        } else if (which == PM_PRIO_PGRP) {
             target_id = proc->pgid;
         } else {
             target_id = (uint64_t)proc->ruid;
         }
-    } else if (which == MICROS_PM_PRIO_PGRP) {
+    } else if (which == PM_PRIO_PGRP) {
         target_id = pm_container_resolve_pgrp_for_caller(
             coordinator->table, caller.slot, target_id
         );
     }
 
-    if (request.flags == MICROS_PM_PRIO_GET) {
-        int32_t best = MICROS_PM_NICE_MAX + 1;
+    if (request.flags == PM_PRIO_GET) {
+        int32_t best = PM_NICE_MAX + 1;
 
-        for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-            const struct micros_pm_process_record *rec = &coordinator->table->records[i];
+        for (size_t i = 0; i < PM_PROCESS_CAPACITY; ++i) {
+            const struct pm_process_record *rec = &coordinator->table->records[i];
 
             if (!priority_record_matches(coordinator->table, caller.slot, (uint16_t)i, which, target_id)) {
                 continue;
@@ -500,16 +500,16 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
         }
         if (matched == 0) {
             build_custom_reply(
-                MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
+                PM_MESSAGE_PRIORITY, PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
                 &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         build_custom_reply(
-            MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_PRIORITY, PM_RESULT_OK,
             (uint64_t)(int64_t)best, 0, 0, 0, &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 
     {
@@ -519,13 +519,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
         bool had_eacces = false;
         size_t changed = 0;
 
-        if (clamped < MICROS_PM_NICE_MIN) {
-            clamped = MICROS_PM_NICE_MIN;
-        } else if (clamped > MICROS_PM_NICE_MAX) {
-            clamped = MICROS_PM_NICE_MAX;
+        if (clamped < PM_NICE_MIN) {
+            clamped = PM_NICE_MIN;
+        } else if (clamped > PM_NICE_MAX) {
+            clamped = PM_NICE_MAX;
         }
-        for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-            struct micros_pm_process_record *rec = &coordinator->table->records[i];
+        for (size_t i = 0; i < PM_PROCESS_CAPACITY; ++i) {
+            struct pm_process_record *rec = &coordinator->table->records[i];
 
             if (!priority_record_matches(coordinator->table, caller.slot, (uint16_t)i, which, target_id)) {
                 continue;
@@ -549,64 +549,64 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
 
                 if (st != MICROS_SYSCALL_ABI_OK && st != MICROS_SYSCALL_ABI_STATE) {
                     rec->nice_value = prev_nice;
-                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    return PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }
             ++changed;
         }
         if (matched == 0) {
             build_custom_reply(
-                MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
+                PM_MESSAGE_PRIORITY, PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
                 &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         if (changed == 0) {
             build_custom_reply(
-                MICROS_PM_MESSAGE_PRIORITY,
-                had_eacces ? MICROS_PM_RESULT_DENIED : (had_eperm ? MICROS_PM_RESULT_ACCESS : MICROS_PM_RESULT_ACCESS),
+                PM_MESSAGE_PRIORITY,
+                had_eacces ? PM_RESULT_DENIED : (had_eperm ? PM_RESULT_ACCESS : PM_RESULT_ACCESS),
                 0, 0, 0, 0, &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         build_custom_reply(
-            MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_PRIORITY, PM_RESULT_OK,
             (uint64_t)(int64_t)clamped, 0, 0, 0, &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 }
 
-enum micros_pm_coordinator_error micros_pm_coordinator_affinity_request(
+enum pm_coordinator_error pm_coordinator_affinity_request(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_response *response
+    struct pm_coordinator_response *response
 )
 {
-    struct micros_pm_request request;
-    struct micros_pm_process_handle caller;
-    struct micros_pm_process_handle target;
+    struct pm_request request;
+    struct pm_process_handle caller;
+    struct pm_process_handle target;
     enum micros_pm_result rejection;
     enum pm_coordinator_step step;
-    const struct micros_pm_process_record *proc;
-    const struct micros_pm_process_record *trec;
+    const struct pm_process_record *proc;
+    const struct pm_process_record *trec;
 
     if (coordinator == NULL || message == NULL || response == NULL) {
-        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+        return PM_COORDINATOR_ERROR_ARGUMENT;
     }
     step = pm_coordinator_preflight_call(
-        coordinator, MICROS_PM_MESSAGE_AFFINITY, message, &request, &caller, &rejection
+        coordinator, PM_MESSAGE_AFFINITY, message, &request, &caller, &rejection
     );
     if (step == PM_COORDINATOR_CORRUPT) {
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        return PM_COORDINATOR_ERROR_INVARIANT;
     }
-    response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    response->kind = PM_COORDINATOR_RESPONSE_REPLY;
     response->reply_token = message->reply_token;
     if (step == PM_COORDINATOR_REJECTED) {
         build_custom_reply(message->type, rejection, 0, 0, 0, 0, &response->message);
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     proc = &coordinator->table->records[caller.slot];
     target = caller;
@@ -614,37 +614,37 @@ enum micros_pm_coordinator_error micros_pm_coordinator_affinity_request(
         if (!pm_container_find_running_for_caller(
                 coordinator->table, caller.slot, request.child_pid, &target
             )
-            || coordinator->table->records[target.slot].state != MICROS_PM_PROCESS_RUNNING) {
+            || coordinator->table->records[target.slot].state != PM_PROCESS_RUNNING) {
             build_custom_reply(
-                MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
+                PM_MESSAGE_AFFINITY, PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
                 &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
     }
     trec = &coordinator->table->records[target.slot];
-    if (request.flags == MICROS_PM_AFFINITY_GET) {
+    if (request.flags == PM_AFFINITY_GET) {
         if (backend == NULL || backend->get_affinity == NULL) {
             build_custom_reply(
-                MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_STATE, 0, 0, 0, 0,
+                PM_MESSAGE_AFFINITY, PM_RESULT_STATE, 0, 0, 0, 0,
                 &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         micros_runtime_result_t st = backend->get_affinity(backend_context, trec->endpoint);
         if (st <= 0) {
             build_custom_reply(
-                MICROS_PM_MESSAGE_AFFINITY,
-                st == MICROS_SYSCALL_ABI_ARGUMENT ? MICROS_PM_RESULT_MALFORMED : MICROS_PM_RESULT_STATE,
+                PM_MESSAGE_AFFINITY,
+                st == MICROS_SYSCALL_ABI_ARGUMENT ? PM_RESULT_MALFORMED : PM_RESULT_STATE,
                 0, 0, 0, 0, &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         build_custom_reply(
-            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_AFFINITY, PM_RESULT_OK,
             (uint64_t)st, 0, 0, 0, &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 
     /* MICROS_PM_AFFINITY_SET */
@@ -655,17 +655,17 @@ enum micros_pm_coordinator_error micros_pm_coordinator_affinity_request(
         && proc->ruid != trec->euid
     ) {
         build_custom_reply(
-            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_ACCESS, 0, 0, 0, 0,
+            PM_MESSAGE_AFFINITY, PM_RESULT_ACCESS, 0, 0, 0, 0,
             &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     if (backend == NULL || backend->set_affinity == NULL) {
         build_custom_reply(
-            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_STATE, 0, 0, 0, 0,
+            PM_MESSAGE_AFFINITY, PM_RESULT_STATE, 0, 0, 0, 0,
             &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     {
         micros_runtime_result_t st = backend->set_affinity(
@@ -673,17 +673,17 @@ enum micros_pm_coordinator_error micros_pm_coordinator_affinity_request(
         );
         if (st <= 0) {
             build_custom_reply(
-                MICROS_PM_MESSAGE_AFFINITY,
-                st == MICROS_SYSCALL_ABI_ARGUMENT ? MICROS_PM_RESULT_MALFORMED : MICROS_PM_RESULT_STATE,
+                PM_MESSAGE_AFFINITY,
+                st == MICROS_SYSCALL_ABI_ARGUMENT ? PM_RESULT_MALFORMED : PM_RESULT_STATE,
                 0, 0, 0, 0, &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         build_custom_reply(
-            MICROS_PM_MESSAGE_AFFINITY, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_AFFINITY, PM_RESULT_OK,
             (uint64_t)st, 0, 0, 0, &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 }
 
@@ -701,9 +701,9 @@ enum {
 };
 
 static bool process_is_dumpable(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t slot,
-    const struct micros_pm_process_record *rec
+    const struct pm_process_record *rec
 )
 {
     if ((table->sandbox[slot].flags
@@ -719,16 +719,16 @@ static bool process_is_dumpable(
 
 bool pm_core_dump_try_write(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
-    struct micros_pm_process_handle process,
+    struct pm_process_handle process,
     micros_endpoint_t endpoint,
     uint32_t signo
 )
 {
-    const struct micros_pm_table *table;
-    const struct micros_pm_process_record *rec;
-    const struct micros_pm_process_ext *ext;
+    const struct pm_table *table;
+    const struct pm_process_record *rec;
+    const struct pm_process_ext *ext;
     struct micros_user_context regs;
     uint64_t rlim;
     uint64_t ppid = 0;
@@ -740,7 +740,7 @@ bool pm_core_dump_try_write(
     uint64_t stack_off = 0;
     uint32_t total_size;
     micros_grant_t grant = MICROS_GRANT_NONE;
-    struct micros_pm_coordinator_control_result vfs_res;
+    struct pm_coordinator_control_result vfs_res;
     bool written = false;
 
     if (
@@ -783,8 +783,8 @@ bool pm_core_dump_try_write(
     ) {
         uint64_t max_stack = cap - stack_off_cand;
 
-        if (max_stack > MICROS_PM_TRACE_MEM_MAX) {
-            max_stack = MICROS_PM_TRACE_MEM_MAX;
+        if (max_stack > PM_TRACE_MEM_MAX) {
+            max_stack = PM_TRACE_MEM_MAX;
         }
         /* Align down to 8 bytes within the same 4 KiB page so PT_LOAD satisfies
          * p_offset % p_align == p_vaddr % p_align (p_align == 8) for any crashing sp. */
@@ -797,7 +797,7 @@ bool pm_core_dump_try_write(
         }
         if (want > 0
             && backend->trace_mem(
-                   backend_context, endpoint, MICROS_PM_TRACE_MEM_READ, aligned_sp,
+                   backend_context, endpoint, PM_TRACE_MEM_READ, aligned_sp,
                    buf + stack_off_cand, (uint32_t)want
                ) == MICROS_SYSCALL_ABI_OK) {
             phnum = 2;
@@ -892,7 +892,7 @@ bool pm_core_dump_try_write(
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
                 MICROS_VFS_CONTROL_WRITE_CORE, args, &vfs_res
-            ) == MICROS_PM_COORDINATOR_OK
+            ) == PM_COORDINATOR_OK
             && vfs_res.result == MICROS_VFS_CONTROL_RESULT_OK
         ) {
             written = true;

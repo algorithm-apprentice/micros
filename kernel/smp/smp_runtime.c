@@ -822,14 +822,14 @@ void micros_riscv_publish_instructions(void)
 static bool thread_is_pending_vm_commit(struct micros_thread_handle thread)
 {
     const struct micros_kernel_objects *objects;
-    const struct micros_vm_handoff_state *vm;
+    const struct vm_handoff_state *vm;
     uint16_t proc_slot;
 
     if (thread.generation == 0U || thread.slot >= MICROS_THREAD_CAPACITY) {
         return false;
     }
     objects = micros_kernel_object_runtime_registry();
-    vm = micros_vm_handoff_runtime_state();
+    vm = vm_handoff_runtime_state();
     if (objects == NULL || vm == NULL) {
         return false;
     }
@@ -843,7 +843,7 @@ static bool thread_is_pending_vm_commit(struct micros_thread_handle thread)
     return (
         proc_slot < MICROS_PROCESS_CAPACITY
         && __atomic_load_n(&vm->mappings[proc_slot].phase, __ATOMIC_ACQUIRE)
-            == MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
+            == VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
     );
 }
 
@@ -1470,7 +1470,7 @@ bool micros_smp_try_steal_for_hart(
 )
 {
     uint64_t combined_mask[(MICROS_THREAD_CAPACITY + 63U) / 64U];
-    const struct micros_vm_handoff_state *vm;
+    const struct vm_handoff_state *vm;
     bool stolen = false;
 
     if (!micros_smp_is_active()) {
@@ -1479,13 +1479,13 @@ bool micros_smp_try_steal_for_hart(
     for (size_t i = 0; i < (MICROS_THREAD_CAPACITY + 63U) / 64U; ++i) {
         combined_mask[i] = smp_quiesce_bitmap[i];
     }
-    vm = micros_vm_handoff_runtime_state();
+    vm = vm_handoff_runtime_state();
     if (vm != NULL && objects != NULL && vm->load.process.slot < MICROS_PROCESS_CAPACITY) {
         uint16_t pslot = vm->load.process.slot;
 
         if (
             vm->mappings[pslot].phase
-                == MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
+                == VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
             && objects->processes[pslot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
         ) {
             struct micros_thread_handle sole = objects->processes[pslot].sole_thread;

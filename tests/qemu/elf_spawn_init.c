@@ -20,8 +20,8 @@ static void elf_spawn_parent_rollback(void)
         !micros_elf_spawn_client_spawn(
             &client, MICROS_ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR, &result
         )
-        || result.result != MICROS_PM_RESULT_DESCRIPTOR || result.pid != 0
-        || result.exit_kind != MICROS_PM_EXIT_NONE || result.exit_code != 0
+        || result.result != PM_RESULT_DESCRIPTOR || result.pid != 0
+        || result.exit_kind != PM_EXIT_NONE || result.exit_code != 0
     ) {
         elf_spawn_init_fail(UINT64_C(0x102));
     }
@@ -46,23 +46,23 @@ static void elf_spawn_parent_waits(void)
 
     if (
         !micros_elf_spawn_client_spawn(&client, MICROS_ELF_SPAWN_REQUEST_CHILD, &result)
-        || result.result != MICROS_PM_RESULT_OK || result.pid != MICROS_ELF_SPAWN_CHILD_PID
+        || result.result != PM_RESULT_OK || result.pid != MICROS_ELF_SPAWN_CHILD_PID
     ) {
         elf_spawn_init_fail(UINT64_C(0x105));
     }
     if (
         !micros_elf_spawn_client_wait(MICROS_ELF_SPAWN_CHILD_PID, &result)
-        || result.result != MICROS_PM_RESULT_OK
+        || result.result != PM_RESULT_OK
         || result.pid != MICROS_ELF_SPAWN_CHILD_PID
-        || result.exit_kind != MICROS_PM_EXIT_NORMAL
+        || result.exit_kind != PM_EXIT_NORMAL
         || result.exit_code != MICROS_ELF_SPAWN_CHILD_EXIT_CODE
     ) {
         elf_spawn_init_fail(UINT64_C(0x106));
     }
     if (
         !micros_elf_spawn_client_wait(MICROS_ELF_SPAWN_CHILD_PID, &result)
-        || result.result != MICROS_PM_RESULT_NO_CHILD || result.pid != 0
-        || result.exit_kind != MICROS_PM_EXIT_NONE || result.exit_code != 0
+        || result.result != PM_RESULT_NO_CHILD || result.pid != 0
+        || result.exit_kind != PM_EXIT_NONE || result.exit_code != 0
     ) {
         elf_spawn_init_fail(UINT64_C(0x107));
     }

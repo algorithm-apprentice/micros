@@ -66,8 +66,8 @@ static bool elf_spawn_decode_pm_result(
 
     if (
         message->source != micros_application_pm_endpoint
-        || message->type != MICROS_PM_MESSAGE_RESULT || message->reply_token != 0
-        || elf_spawn_client_read_u32(message->payload) != MICROS_PM_PROTOCOL_VERSION
+        || message->type != PM_MESSAGE_RESULT || message->reply_token != 0
+        || elf_spawn_client_read_u32(message->payload) != PM_PROTOCOL_VERSION
         || elf_spawn_client_read_u32(message->payload + 4) != request_type
         || elf_spawn_client_read_u32(message->payload + 12) != 0
         || !elf_spawn_client_bytes_zero(message->payload + 32, 16)
@@ -76,22 +76,22 @@ static bool elf_spawn_decode_pm_result(
     }
     candidate.result = (enum micros_pm_result)(int32_t)elf_spawn_client_read_u32(message->payload + 8);
     candidate.pid = elf_spawn_client_read_u64(message->payload + 16);
-    candidate.exit_kind = (enum micros_pm_exit_kind)elf_spawn_client_read_u32(message->payload + 24);
+    candidate.exit_kind = (enum pm_exit_kind)elf_spawn_client_read_u32(message->payload + 24);
     candidate.exit_code = (int32_t)elf_spawn_client_read_u32(message->payload + 28);
-    if (candidate.result < MICROS_PM_RESULT_DESCRIPTOR || candidate.result > MICROS_PM_RESULT_OK) {
+    if (candidate.result < PM_RESULT_DESCRIPTOR || candidate.result > PM_RESULT_OK) {
         return false;
     }
-    if (candidate.result != MICROS_PM_RESULT_OK) {
-        if (candidate.pid != 0 || candidate.exit_kind != MICROS_PM_EXIT_NONE || candidate.exit_code != 0) {
+    if (candidate.result != PM_RESULT_OK) {
+        if (candidate.pid != 0 || candidate.exit_kind != PM_EXIT_NONE || candidate.exit_code != 0) {
             return false;
         }
     } else if (
         candidate.pid == 0
-        || (request_type == MICROS_PM_MESSAGE_SPAWN
-            && (candidate.exit_kind != MICROS_PM_EXIT_NONE || candidate.exit_code != 0))
-        || (request_type == MICROS_PM_MESSAGE_WAIT
-            && candidate.exit_kind != MICROS_PM_EXIT_NORMAL
-            && candidate.exit_kind != MICROS_PM_EXIT_FAULT)
+        || (request_type == PM_MESSAGE_SPAWN
+            && (candidate.exit_kind != PM_EXIT_NONE || candidate.exit_code != 0))
+        || (request_type == PM_MESSAGE_WAIT
+            && candidate.exit_kind != PM_EXIT_NORMAL
+            && candidate.exit_kind != PM_EXIT_FAULT)
     ) {
         return false;
     }
@@ -123,13 +123,13 @@ bool micros_elf_spawn_client_spawn(
     ) {
         return false;
     }
-    message.type = MICROS_PM_MESSAGE_SPAWN;
-    elf_spawn_client_write_u32(message.payload, MICROS_PM_PROTOCOL_VERSION);
+    message.type = PM_MESSAGE_SPAWN;
+    elf_spawn_client_write_u32(message.payload, PM_PROTOCOL_VERSION);
     elf_spawn_client_write_u32(message.payload + 8, grant);
     elf_spawn_client_write_u32(message.payload + 12, (uint32_t)size);
     called = micros_runtime_call(micros_application_pm_endpoint, &message) == MICROS_SYSCALL_ABI_OK;
     revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
-    return called && revoked && elf_spawn_decode_pm_result(&message, MICROS_PM_MESSAGE_SPAWN, result);
+    return called && revoked && elf_spawn_decode_pm_result(&message, PM_MESSAGE_SPAWN, result);
 }
 
 bool micros_elf_spawn_client_wait(uint64_t pid, struct micros_elf_spawn_pm_result *result)
@@ -140,13 +140,13 @@ bool micros_elf_spawn_client_wait(uint64_t pid, struct micros_elf_spawn_pm_resul
     if (pid == 0 || result == NULL) {
         return false;
     }
-    message.type = MICROS_PM_MESSAGE_WAIT;
-    elf_spawn_client_write_u32(message.payload, MICROS_PM_PROTOCOL_VERSION);
+    message.type = PM_MESSAGE_WAIT;
+    elf_spawn_client_write_u32(message.payload, PM_PROTOCOL_VERSION);
     elf_spawn_client_write_u64(message.payload + 8, pid);
     if (
         micros_runtime_call(micros_application_pm_endpoint, &message) != MICROS_SYSCALL_ABI_OK
-        || !elf_spawn_decode_pm_result(&message, MICROS_PM_MESSAGE_WAIT, &candidate)
-        || (candidate.result == MICROS_PM_RESULT_OK && candidate.pid != pid)
+        || !elf_spawn_decode_pm_result(&message, PM_MESSAGE_WAIT, &candidate)
+        || (candidate.result == PM_RESULT_OK && candidate.pid != pid)
     ) {
         return false;
     }

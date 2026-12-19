@@ -38,44 +38,44 @@ static bool backend_registers_are(
     return true;
 }
 
-static bool test_backend_kernel_ports(const struct micros_pm_coordinator_backend *backend)
+static bool test_backend_kernel_ports(const struct pm_coordinator_backend *backend)
 {
-    struct micros_pm_reservation_result reservation;
-    struct micros_pm_prepared_result prepared;
-    struct micros_pm_exit_begin_result exit;
+    struct pm_reservation_result reservation;
+    struct pm_prepared_result prepared;
+    struct pm_exit_begin_result exit;
 
     backend_capture.result = MICROS_SYSCALL_ABI_UNAUTHORIZED;
     COORDINATOR_EXPECT(
         backend->reserve(NULL, &reservation) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_RESERVE, (uintptr_t)&reservation, 32,
+        && backend_registers_are(PM_CONTROL_RESERVE, (uintptr_t)&reservation, 32,
                                 0, 0, 0, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
         && backend->abort_reserved(NULL, 101) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_ABORT_RESERVED, 101, 0, 0,
+        && backend_registers_are(PM_CONTROL_ABORT_RESERVED, 101, 0, 0,
                                 0, 0, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
         && backend->prepare_execution(NULL, 101, 201, 301, &prepared)
             == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_PREPARE_EXECUTION, 101, 201, 301,
+        && backend_registers_are(PM_CONTROL_PREPARE_EXECUTION, 101, 201, 301,
                                 (uintptr_t)&prepared, 32, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
         && backend->abort_prepared(NULL, 101, 201, 301, 401) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_ABORT_PREPARED, 101, 201, 301,
+        && backend_registers_are(PM_CONTROL_ABORT_PREPARED, 101, 201, 301,
                                 401, 0, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
         && backend->activate(NULL, 101, 201, 301, 401) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_ACTIVATE, 101, 201, 301,
+        && backend_registers_are(PM_CONTROL_ACTIVATE, 101, 201, 301,
                                 401, 0, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
         && backend->exit_begin(NULL, UINT32_C(0x1007), &exit) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_EXIT_BEGIN, UINT32_C(0x1007),
+        && backend_registers_are(PM_CONTROL_EXIT_BEGIN, UINT32_C(0x1007),
                                 (uintptr_t)&exit, 32, 0, 0, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
         && backend->exit_detach(NULL, 701, UINT32_C(0x1007)) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_EXIT_DETACH, 701, UINT32_C(0x1007), 0,
+        && backend_registers_are(PM_CONTROL_EXIT_DETACH, 701, UINT32_C(0x1007), 0,
                                 0, 0, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
         && backend->release_exited_process(NULL, 701) == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        && backend_registers_are(MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS, 701, 0, 0,
+        && backend_registers_are(PM_CONTROL_RELEASE_EXITED_PROCESS, 701, 0, 0,
                                 0, 0, 0, MICROS_SYSCALL_ABI_PM_CONTROL)
     );
     return true;
 }
 
-static bool test_backend_transport_ports(const struct micros_pm_coordinator_backend *backend)
+static bool test_backend_transport_ports(const struct pm_coordinator_backend *backend)
 {
     struct micros_ipc_message message;
     micros_grant_t grant = UINT32_MAX;
@@ -110,7 +110,7 @@ static bool test_backend_transport_ports(const struct micros_pm_coordinator_back
 
 bool test_coordinator_real_runtime_backend(void)
 {
-    const struct micros_pm_coordinator_backend *backend = pm_service_backend_get();
+    const struct pm_coordinator_backend *backend = pm_service_backend_get();
 
     memset(&backend_capture, 0, sizeof(backend_capture));
     COORDINATOR_EXPECT(

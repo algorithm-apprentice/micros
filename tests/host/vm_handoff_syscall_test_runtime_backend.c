@@ -87,8 +87,8 @@ micros_bootstrap_control_find_binding(
     );
 }
 
-struct micros_vm_handoff_state *
-micros_vm_handoff_runtime_authoritative_state(void)
+struct vm_handoff_state *
+vm_handoff_runtime_authoritative_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -98,8 +98,8 @@ micros_vm_handoff_runtime_authoritative_state(void)
     return &fixture->vm_state;
 }
 
-const struct micros_vm_handoff_state *
-micros_vm_handoff_runtime_state(void)
+const struct vm_handoff_state *
+vm_handoff_runtime_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -109,7 +109,7 @@ micros_vm_handoff_runtime_state(void)
     return &fixture->vm_state;
 }
 
-enum micros_vm_handoff_error micros_vm_handoff_runtime_validate(
+enum vm_handoff_error vm_handoff_runtime_validate(
     const struct micros_bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -124,11 +124,11 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_validate(
         state == &fixture->bootstrap
         && endpoint_registry == &fixture->registry
         && kernel_objects == &fixture->objects
-    ) ? MICROS_VM_HANDOFF_OK : MICROS_VM_HANDOFF_ERROR_INVARIANT;
+    ) ? VM_HANDOFF_OK : VM_HANDOFF_ERROR_INVARIANT;
 }
 
-const struct micros_pm_control_state *
-micros_pm_control_runtime_state(void)
+const struct pm_control_state *
+pm_control_runtime_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -138,8 +138,8 @@ micros_pm_control_runtime_state(void)
     return &fixture->pm_state;
 }
 
-struct micros_pm_control_state *
-micros_pm_control_runtime_authoritative_state(void)
+struct pm_control_state *
+pm_control_runtime_authoritative_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -147,27 +147,27 @@ micros_pm_control_runtime_authoritative_state(void)
     return &fixture->pm_state;
 }
 
-void micros_pm_control_exec_mark_swapped_prevalidated(
-    struct micros_pm_control_state *state,
+void pm_control_exec_mark_swapped_prevalidated(
+    struct pm_control_state *state,
     uint64_t final_load_token
 )
 {
-    state->exec.phase = MICROS_PM_CONTROL_EXEC_SWAPPED;
+    state->exec.phase = PM_CONTROL_EXEC_SWAPPED;
     state->exec.final_load_token = final_load_token;
 }
 
-enum micros_vm_handoff_error micros_vm_handoff_runtime_validate_command(
+enum vm_handoff_error vm_handoff_runtime_validate_command(
     const struct micros_bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
 {
     /* Retain this legacy dispatch seam; VM01 authority evidence uses the real owners and guest. */
-    return micros_vm_handoff_runtime_validate(state, endpoint_registry, kernel_objects);
+    return vm_handoff_runtime_validate(state, endpoint_registry, kernel_objects);
 }
 
-enum micros_pm_control_error micros_pm_control_state_validate(
-    const struct micros_pm_control_state *state
+enum pm_control_error pm_control_state_validate(
+    const struct pm_control_state *state
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -189,11 +189,11 @@ enum micros_pm_control_error micros_pm_control_state_validate(
                         fixture->child_process
                     )
         )
-    ) ? MICROS_PM_CONTROL_OK
-      : MICROS_PM_CONTROL_ERROR_INVARIANT;
+    ) ? PM_CONTROL_OK
+      : PM_CONTROL_ERROR_INVARIANT;
 }
 
-enum micros_pm_control_error micros_pm_control_runtime_validate(
+enum pm_control_error pm_control_runtime_validate(
     const struct micros_bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -208,8 +208,8 @@ enum micros_pm_control_error micros_pm_control_runtime_validate(
         state == &fixture->bootstrap
         && endpoint_registry == &fixture->registry
         && kernel_objects == &fixture->objects
-    ) ? MICROS_PM_CONTROL_OK
-      : MICROS_PM_CONTROL_ERROR_INVARIANT;
+    ) ? PM_CONTROL_OK
+      : PM_CONTROL_ERROR_INVARIANT;
 }
 
 struct micros_endpoint_registry *
@@ -223,13 +223,13 @@ micros_ipc_runtime_authoritative_registry(void)
     return &fixture->registry;
 }
 
-enum micros_pm_control_error micros_pm_control_runtime_validate_vm_command(
+enum pm_control_error pm_control_runtime_validate_vm_command(
     const struct micros_bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
 {
-    return micros_pm_control_runtime_validate(state, endpoint_registry, kernel_objects);
+    return pm_control_runtime_validate(state, endpoint_registry, kernel_objects);
 }
 
 const struct micros_frame_ownership *

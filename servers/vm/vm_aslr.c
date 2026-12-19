@@ -90,8 +90,8 @@ static uint64_t aslr_read_u64_le(const uint8_t bytes[8])
     return v;
 }
 
-void micros_vm_aslr_init(
-    struct micros_vm_aslr_state *state,
+void vm_aslr_init(
+    struct vm_aslr_state *state,
     uint8_t mode
 )
 {
@@ -99,23 +99,23 @@ void micros_vm_aslr_init(
         return;
     }
     aslr_wipe(state, sizeof(*state));
-    state->mode = mode <= MICROS_VM_ASLR_FULL ? mode : MICROS_VM_ASLR_OFF;
+    state->mode = mode <= VM_ASLR_FULL ? mode : VM_ASLR_OFF;
 }
 
-bool micros_vm_aslr_set_mode(
-    struct micros_vm_aslr_state *state,
+bool vm_aslr_set_mode(
+    struct vm_aslr_state *state,
     uint8_t mode
 )
 {
-    if (state == NULL || mode > MICROS_VM_ASLR_FULL) {
+    if (state == NULL || mode > VM_ASLR_FULL) {
         return false;
     }
     state->mode = mode;
     return true;
 }
 
-void micros_vm_aslr_seed(
-    struct micros_vm_aslr_state *state,
+void vm_aslr_seed(
+    struct vm_aslr_state *state,
     uint64_t ticks,
     uint64_t entropy_a,
     uint64_t entropy_b,
@@ -146,8 +146,8 @@ void micros_vm_aslr_seed(
     state->seeded = 1U;
 }
 
-void micros_vm_aslr_mix(
-    struct micros_vm_aslr_state *state,
+void vm_aslr_mix(
+    struct vm_aslr_state *state,
     uint64_t ticks,
     uint64_t salt_a,
     uint64_t salt_b
@@ -156,11 +156,11 @@ void micros_vm_aslr_mix(
     if (state == NULL) {
         return;
     }
-    micros_vm_aslr_seed(state, ticks, salt_a, salt_b, state->counter);
+    vm_aslr_seed(state, ticks, salt_a, salt_b, state->counter);
 }
 
-uint64_t micros_vm_aslr_next_u64(
-    struct micros_vm_aslr_state *state,
+uint64_t vm_aslr_next_u64(
+    struct vm_aslr_state *state,
     uint64_t ticks,
     uint64_t salt
 )
@@ -174,7 +174,7 @@ uint64_t micros_vm_aslr_next_u64(
         return 0U;
     }
     if (!state->seeded) {
-        micros_vm_aslr_seed(state, ticks, salt, UINT64_C(0x243f6a8885a308d3), UINT64_C(0x13198a2e03707344));
+        vm_aslr_seed(state, ticks, salt, UINT64_C(0x243f6a8885a308d3), UINT64_C(0x13198a2e03707344));
     }
     ++state->counter;
     {
@@ -197,53 +197,53 @@ uint64_t micros_vm_aslr_next_u64(
     return value;
 }
 
-uint64_t micros_vm_aslr_pick_base(
-    struct micros_vm_aslr_state *state,
+uint64_t vm_aslr_pick_base(
+    struct vm_aslr_state *state,
     uint64_t ticks,
     uint64_t process_salt
 )
 {
     const uint64_t root_span = (uint64_t)(
-        MICROS_VM_ASLR_ROOT_SLOT_MAX - MICROS_VM_ASLR_ROOT_SLOT_MIN + 1
+        VM_ASLR_ROOT_SLOT_MAX - VM_ASLR_ROOT_SLOT_MIN + 1
     );
     const uint64_t l0_span = (uint64_t)(
-        MICROS_VM_ASLR_L0_SLOT_MAX - MICROS_VM_ASLR_L0_SLOT_MIN + 1
+        VM_ASLR_L0_SLOT_MAX - VM_ASLR_L0_SLOT_MIN + 1
     );
-    const uint64_t page_span = (uint64_t)MICROS_VM_ASLR_PAGE_OFFSET_LIMIT;
+    const uint64_t page_span = (uint64_t)VM_ASLR_PAGE_OFFSET_LIMIT;
     uint64_t rnd;
     uint64_t root_slot;
     uint64_t l0_slot;
     uint64_t page_off;
     uint64_t base;
 
-    if (state == NULL || state->mode == MICROS_VM_ASLR_OFF) {
-        return MICROS_VM_DYNAMIC_BASE;
+    if (state == NULL || state->mode == VM_ASLR_OFF) {
+        return VM_DYNAMIC_BASE;
     }
-    rnd = micros_vm_aslr_next_u64(state, ticks, process_salt);
-    root_slot = (uint64_t)MICROS_VM_ASLR_ROOT_SLOT_MIN + ((rnd >> 32) % root_span);
-    l0_slot = (uint64_t)MICROS_VM_ASLR_L0_SLOT_MIN + (((rnd >> 16) & UINT64_C(0xffff)) % l0_span);
+    rnd = vm_aslr_next_u64(state, ticks, process_salt);
+    root_slot = (uint64_t)VM_ASLR_ROOT_SLOT_MIN + ((rnd >> 32) % root_span);
+    l0_slot = (uint64_t)VM_ASLR_L0_SLOT_MIN + (((rnd >> 16) & UINT64_C(0xffff)) % l0_span);
     page_off = (rnd & UINT64_C(0xffff)) % page_span;
     base = (root_slot << 30) | (l0_slot << 21) | (page_off << 12);
-    if (!micros_vm_dynamic_address_is_valid(base)) {
-        return MICROS_VM_DYNAMIC_BASE;
+    if (!vm_dynamic_address_is_valid(base)) {
+        return VM_DYNAMIC_BASE;
     }
     return base;
 }
 
-uint32_t micros_vm_aslr_pick_jitter_pages(
-    struct micros_vm_aslr_state *state,
+uint32_t vm_aslr_pick_jitter_pages(
+    struct vm_aslr_state *state,
     uint64_t ticks,
     uint64_t mapping_salt
 )
 {
     const uint64_t span = (uint64_t)(
-        MICROS_VM_ASLR_JITTER_PAGES_MAX - MICROS_VM_ASLR_JITTER_PAGES_MIN + 1
+        VM_ASLR_JITTER_PAGES_MAX - VM_ASLR_JITTER_PAGES_MIN + 1
     );
     uint64_t rnd;
 
-    if (state == NULL || state->mode < MICROS_VM_ASLR_FULL) {
+    if (state == NULL || state->mode < VM_ASLR_FULL) {
         return 0U;
     }
-    rnd = micros_vm_aslr_next_u64(state, ticks, mapping_salt);
-    return (uint32_t)((uint64_t)MICROS_VM_ASLR_JITTER_PAGES_MIN + (rnd % span));
+    rnd = vm_aslr_next_u64(state, ticks, mapping_salt);
+    return (uint32_t)((uint64_t)VM_ASLR_JITTER_PAGES_MIN + (rnd % span));
 }

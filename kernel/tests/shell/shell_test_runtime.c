@@ -289,16 +289,16 @@ bool init_shell_test_runtime_valid(void)
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_frame_ownership_runtime_validate(objects)
             != MICROS_FRAME_OWNERSHIP_OK
-        || micros_vm_handoff_runtime_validate(
+        || vm_handoff_runtime_validate(
             bootstrap,
             endpoints,
             objects
-        ) != MICROS_VM_HANDOFF_OK
-        || micros_pm_control_runtime_validate(
+        ) != VM_HANDOFF_OK
+        || pm_control_runtime_validate(
             bootstrap,
             endpoints,
             objects
-        ) != MICROS_PM_CONTROL_OK
+        ) != PM_CONTROL_OK
         || micros_tty_handoff_runtime_validate(
             bootstrap,
             endpoints,

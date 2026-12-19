@@ -567,32 +567,32 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     }
 
     /* 4d. PM MICROS_PM_MESSAGE_AFFINITY: GET, SET, privilege & PID-ns isolation */
-    static struct micros_pm_table table;
+    static struct pm_table table;
     static struct micros_pm_coordinator coord;
-    struct micros_pm_coordinator_bindings bindings = {
+    struct pm_coordinator_bindings bindings = {
         .self = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 1U),
         .vm = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 2U),
         .vfs = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 3U),
     };
-    const struct micros_pm_coordinator_backend pm_be = {
+    const struct pm_coordinator_backend pm_be = {
         .set_affinity = mock_pm_set_affinity,
         .get_affinity = mock_pm_get_affinity,
     };
     micros_endpoint_t init_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U);
     micros_endpoint_t user_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 8U);
-    struct micros_pm_process_handle init_h = {0}, user_h = {0};
-    struct micros_pm_command_name cmd_init = {.length = 4U, .bytes = "init"};
-    struct micros_pm_command_name cmd_app = {.length = 3U, .bytes = "app"};
+    struct pm_process_handle init_h = {0}, user_h = {0};
+    struct pm_command_name cmd_init = {.length = 4U, .bytes = "init"};
+    struct pm_command_name cmd_app = {.length = 3U, .bytes = "app"};
     struct pm_spawn_activation_plan aplan;
-    struct micros_pm_coordinator_response pm_resp = {0};
+    struct pm_coordinator_response pm_resp = {0};
     uint64_t init_pid = 0U, dummy_tok = 0U;
 
     memset(g_pm_ep_mask, 0, sizeof(g_pm_ep_mask));
-    CHECK(micros_pm_table_initialize(&table) == MICROS_PM_MODEL_OK);
-    CHECK(micros_pm_coordinator_initialize(&coord, &table, &bindings) == MICROS_PM_COORDINATOR_OK);
+    CHECK(pm_table_initialize(&table) == PM_MODEL_OK);
+    CHECK(pm_coordinator_initialize(&coord, &table, &bindings) == PM_COORDINATOR_OK);
     table.runtime_enabled = true;
-    CHECK(micros_pm_begin_init_named(&table, &cmd_init, &init_h, &init_pid) == MICROS_PM_MODEL_OK);
-    table.records[init_h.slot].spawn_stage = MICROS_PM_SPAWN_PM_VFS_COMMITTED;
+    CHECK(pm_begin_init_named(&table, &cmd_init, &init_h, &init_pid) == PM_MODEL_OK);
+    table.records[init_h.slot].spawn_stage = PM_SPAWN_PM_VFS_COMMITTED;
     table.records[init_h.slot].spawn.kernel_transaction = 1U;
     table.records[init_h.slot].spawn.vfs_image_token = 1U;
     table.records[init_h.slot].spawn.vm_load_token = 100U;
@@ -601,9 +601,9 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     table.records[init_h.slot].spawn.kernel_prepared_token = 1U;
     table.records[init_h.slot].spawn.pm_vfs_commit_token = 1U;
     table.records[init_h.slot].spawn.prepared_endpoint = init_ep;
-    CHECK(pm_spawn_prepare_activation(&table, init_h, init_ep, &aplan) == MICROS_PM_MODEL_OK);
+    CHECK(pm_spawn_prepare_activation(&table, init_h, init_ep, &aplan) == PM_MODEL_OK);
     pm_spawn_commit_activation(&aplan, &dummy_tok);
-    CHECK(micros_pm_fork_complete(&table, init_h, &cmd_app, 2U, user_ep, 200U, 2U, &user_h) == MICROS_PM_MODEL_OK);
+    CHECK(pm_fork_complete(&table, init_h, &cmd_app, 2U, user_ep, 200U, 2U, &user_h) == PM_MODEL_OK);
     table.records[user_h.slot].ruid = 1000U;
     table.records[user_h.slot].euid = 1000U;
     table.records[user_h.slot].suid = 1000U;
@@ -611,41 +611,41 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     /* Root sets user (pid 2) affinity to 0x05 -> OK! */
     memset(&req, 0, sizeof(req));
     req.source = init_ep;
-    req.type = MICROS_PM_MESSAGE_AFFINITY;
+    req.type = PM_MESSAGE_AFFINITY;
     req.reply_token = 10U;
-    wr32(&req.payload[0], MICROS_PM_PROTOCOL_VERSION);
-    wr32(&req.payload[4], MICROS_PM_AFFINITY_SET);
+    wr32(&req.payload[0], PM_PROTOCOL_VERSION);
+    wr32(&req.payload[4], PM_AFFINITY_SET);
     wr64(&req.payload[8], 2U);
     wr64(&req.payload[16], 0x05U);
-    CHECK(micros_pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
-          == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+    CHECK(pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
+          == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == PM_RESULT_OK);
     CHECK(rd64(&pm_resp.message.payload[16]) == 0x05U);
 
     /* Query pid 2 affinity -> returns 0x05! */
-    wr32(&req.payload[4], MICROS_PM_AFFINITY_GET);
+    wr32(&req.payload[4], PM_AFFINITY_GET);
     wr64(&req.payload[16], 0U);
-    CHECK(micros_pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
-          == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+    CHECK(pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
+          == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == PM_RESULT_OK);
     CHECK(rd64(&pm_resp.message.payload[16]) == 0x05U);
 
     /* Non-root user_ep trying to set root init (pid 1) affinity -> ACCESS (EPERM)! */
     req.source = user_ep;
-    wr32(&req.payload[4], MICROS_PM_AFFINITY_SET);
+    wr32(&req.payload[4], PM_AFFINITY_SET);
     wr64(&req.payload[8], 1U);
     wr64(&req.payload[16], 0x01U);
-    CHECK(micros_pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
-          == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS);
+    CHECK(pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
+          == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == PM_RESULT_ACCESS);
 
     /* Invalid CPU mask (0xf0 outside 0x0f) -> MALFORMED (EINVAL)! */
     req.source = init_ep;
     wr64(&req.payload[8], 2U);
     wr64(&req.payload[16], 0xf0U);
-    CHECK(micros_pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
-          == MICROS_PM_COORDINATOR_OK);
-    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == MICROS_PM_RESULT_MALFORMED);
+    CHECK(pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
+          == PM_COORDINATOR_OK);
+    CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == PM_RESULT_MALFORMED);
 
     /* Child PID-namespace isolation: process inside child PID ns cannot see or modify host PID 1 */
     {
@@ -662,18 +662,18 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
 
         /* Inside child_pid_ns, pid 1 resolves to user_h itself (not host init), and pid 2 is NOT_FOUND! */
         req.source = user_ep;
-        wr32(&req.payload[4], MICROS_PM_AFFINITY_GET);
+        wr32(&req.payload[4], PM_AFFINITY_GET);
         wr64(&req.payload[8], 1U);
         wr64(&req.payload[16], 0U);
-        CHECK(micros_pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
-              == MICROS_PM_COORDINATOR_OK);
-        CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == MICROS_PM_RESULT_OK);
+        CHECK(pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
+              == PM_COORDINATOR_OK);
+        CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == PM_RESULT_OK);
         CHECK(rd64(&pm_resp.message.payload[16]) == 0x05U);
 
         wr64(&req.payload[8], 2U);
-        CHECK(micros_pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
-              == MICROS_PM_COORDINATOR_OK);
-        CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == MICROS_PM_RESULT_NOT_FOUND);
+        CHECK(pm_coordinator_affinity_request(&coord, &pm_be, NULL, &req, &pm_resp)
+              == PM_COORDINATOR_OK);
+        CHECK((int32_t)rd32(&pm_resp.message.payload[8]) == PM_RESULT_NOT_FOUND);
     }
     return true;
 }

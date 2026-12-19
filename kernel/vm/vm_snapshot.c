@@ -37,7 +37,7 @@ static enum micros_bootstrap_error find_vm_binding(
 
     if (manifest == NULL || bindings == NULL || vm_index == NULL || binding_count == 0U
         || binding_count != manifest->header.entry_count
-        || binding_count > MICROS_VM_MAX_STATIC_ADDRESS_SPACES) {
+        || binding_count > VM_MAX_STATIC_ADDRESS_SPACES) {
         return MICROS_BOOTSTRAP_ERROR_ARGUMENT;
     }
     for (size_t index = 0U; index < binding_count; ++index) {
@@ -70,7 +70,7 @@ static bool count_mapping(
 {
     size_t *count = context;
 
-    if (*count >= MICROS_VM_MAX_STATIC_MAPPINGS || virtual_address % MICROS_FRAME_SIZE != 0U
+    if (*count >= VM_MAX_STATIC_MAPPINGS || virtual_address % MICROS_FRAME_SIZE != 0U
         || physical_address == 0U || physical_address % MICROS_FRAME_SIZE != 0U
         || permissions > UINT8_MAX) {
         return false;
@@ -115,7 +115,7 @@ static enum micros_bootstrap_error capture_plan(
         if (micros_user_address_space_inventory(
             binding->process, count_mapping, &count, &root, &observed
         ) != MICROS_USER_ADDRESS_SPACE_OK || root != binding->root || count != observed
-            || count == 0U || count > MICROS_VM_MAX_STATIC_MAPPINGS - mapping_count) {
+            || count == 0U || count > VM_MAX_STATIC_MAPPINGS - mapping_count) {
             return MICROS_BOOTSTRAP_ERROR_INVARIANT;
         }
         plan->spaces[index].service_id = binding->service_id;
@@ -136,7 +136,7 @@ static enum micros_bootstrap_error capture_plan(
 
         if (vm_boot_authoritative_frame_state(
             allocator, ownership, bindings[plan->vm_index].process, index, &state
-        ) != MICROS_VM_BOOT_OK || !vm_boot_count_frame_state(&plan->header, state)) {
+        ) != VM_BOOT_OK || !vm_boot_count_frame_state(&plan->header, state)) {
             return MICROS_BOOTSTRAP_ERROR_INVARIANT;
         }
     }
@@ -153,7 +153,7 @@ static bool destination_is_valid(const struct vm_snapshot_destination *destinati
 {
     size_t offset = 0U;
 
-    if (destination == NULL || destination->address % MICROS_VM_BOOT_INFO_ALIGNMENT != 0U
+    if (destination == NULL || destination->address % VM_BOOT_INFO_ALIGNMENT != 0U
         || destination->address < MICROS_USER_VIRTUAL_BASE
         || destination->address > MICROS_USER_VIRTUAL_END - MICROS_VM_BOOT_INFO_SIZE) {
         return false;
@@ -166,8 +166,8 @@ static bool destination_is_valid(const struct vm_snapshot_destination *destinati
         if (micros_user_address_space_translate(
             destination->process, destination->address + offset, &physical, &permissions, &contiguous
         ) != MICROS_USER_ADDRESS_SPACE_OK || physical == 0U || contiguous == 0U
-            || (permissions & (MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_WRITE))
-                != (MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_WRITE)) {
+            || (permissions & (VM_PERMISSION_READ | VM_PERMISSION_WRITE))
+                != (VM_PERMISSION_READ | VM_PERMISSION_WRITE)) {
             return false;
         }
         offset += contiguous < MICROS_VM_BOOT_INFO_SIZE - offset
@@ -197,7 +197,7 @@ static bool compare_chunk(void *context, uint64_t offset, const uint8_t *bytes, 
 }
 
 static bool summary_matches(
-    const struct micros_vm_boot_header *header, const struct micros_vm_boot_summary *expected
+    const struct vm_boot_header *header, const struct vm_boot_summary *expected
 )
 {
     return header->version == expected->version
@@ -210,10 +210,10 @@ static bool summary_matches(
 }
 
 static void publish_result(
-    const struct vm_snapshot_plan *plan, struct micros_vm_snapshot_result *result
+    const struct vm_snapshot_plan *plan, struct vm_snapshot_result *result
 )
 {
-    struct micros_vm_snapshot_result candidate;
+    struct vm_snapshot_result candidate;
 
     (void)micros_runtime_memset(&candidate, 0, sizeof(candidate));
     vm_boot_publish_summary(&plan->header, plan->header.digest, &candidate.summary);
@@ -221,12 +221,12 @@ static void publish_result(
     (void)micros_runtime_memcpy(result, &candidate, sizeof(candidate));
 }
 
-enum micros_bootstrap_error micros_vm_snapshot_prepare(
+enum micros_bootstrap_error vm_snapshot_prepare(
     const struct micros_bootstrap_manifest *manifest,
     const struct micros_bootstrap_binding *bindings,
     size_t binding_count,
     const struct micros_bootstrap_image *image,
-    struct micros_vm_snapshot_result *result
+    struct vm_snapshot_result *result
 )
 {
     struct vm_snapshot_plan plan;
@@ -247,7 +247,7 @@ enum micros_bootstrap_error micros_vm_snapshot_prepare(
     if (image->image_id != manifest->entries[bindings[plan.vm_index].manifest_index].image_id
         || image->vm_boot_info_size != MICROS_VM_BOOT_INFO_SIZE
         || image->vm_boot_info_address == 0U
-        || image->vm_boot_info_address % MICROS_VM_BOOT_INFO_ALIGNMENT != 0U) {
+        || image->vm_boot_info_address % VM_BOOT_INFO_ALIGNMENT != 0U) {
         return MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
     if (micros_user_address_space_prepare_wired_handoff() != MICROS_USER_ADDRESS_SPACE_OK) {
@@ -267,12 +267,12 @@ enum micros_bootstrap_error micros_vm_snapshot_prepare(
     return MICROS_BOOTSTRAP_OK;
 }
 
-enum micros_bootstrap_error micros_vm_snapshot_validate_current(
+enum micros_bootstrap_error vm_snapshot_validate_current(
     const struct micros_bootstrap_manifest *manifest,
     const struct micros_bootstrap_binding *bindings,
     size_t binding_count,
     uint64_t boot_info_address,
-    const struct micros_vm_boot_summary *expected
+    const struct vm_boot_summary *expected
 )
 {
     struct vm_snapshot_plan plan;

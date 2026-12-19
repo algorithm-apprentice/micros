@@ -81,7 +81,7 @@ static bool vm_boot_range_is_valid(uint64_t base, uint64_t size)
 }
 
 static bool vm_boot_physical_ranges_are_canonical(
-    const struct micros_vm_physical_range *ranges,
+    const struct vm_physical_range *ranges,
     size_t count
 )
 {
@@ -113,7 +113,7 @@ static bool vm_boot_managed_range_matches(
     uint64_t frame_index
 )
 {
-    const struct micros_vm_managed_range *range;
+    const struct vm_managed_range *range;
 
     if (
         base >= end
@@ -142,7 +142,7 @@ static bool vm_boot_managed_ranges_match_physical_database(
         memory_index < info->header.memory_range_count;
         ++memory_index
     ) {
-        const struct micros_vm_physical_range *memory =
+        const struct vm_physical_range *memory =
             &info->memory_ranges[memory_index];
         uint64_t cursor = memory->base;
         uint64_t memory_end = memory->base + memory->size;
@@ -153,7 +153,7 @@ static bool vm_boot_managed_ranges_match_physical_database(
             reserved_index < info->header.reserved_range_count;
             ++reserved_index
         ) {
-            const struct micros_vm_physical_range *reserved =
+            const struct vm_physical_range *reserved =
                 &info->reserved_ranges[reserved_index];
             uint64_t reserved_end = reserved->base + reserved->size;
             uint64_t available_end;
@@ -173,7 +173,7 @@ static bool vm_boot_managed_ranges_match_physical_database(
                     (available_end - cursor) / MICROS_FRAME_SIZE;
                 if (
                     frame_count
-                        > MICROS_VM_MAX_MANAGED_FRAMES - frame_index
+                        > VM_MAX_MANAGED_FRAMES - frame_index
                     || !vm_boot_managed_range_matches(
                         info,
                         managed_index,
@@ -199,7 +199,7 @@ static bool vm_boot_managed_ranges_match_physical_database(
                 (memory_end - cursor) / MICROS_FRAME_SIZE;
 
             if (
-                frame_count > MICROS_VM_MAX_MANAGED_FRAMES - frame_index
+                frame_count > VM_MAX_MANAGED_FRAMES - frame_index
                 || !vm_boot_managed_range_matches(
                     info,
                     managed_index,
@@ -238,7 +238,7 @@ bool vm_boot_physical_to_frame_index(
     end = info->header.managed_range_count;
     while (first < end) {
         size_t middle = first + (end - first) / 2;
-        const struct micros_vm_managed_range *range = &info->managed_ranges[middle];
+        const struct vm_managed_range *range = &info->managed_ranges[middle];
 
         if (physical_address < range->base) {
             end = middle;
@@ -261,23 +261,23 @@ static bool vm_boot_permissions_are_valid(uint8_t permissions)
     return (
         permissions != 0
         && (
-            permissions & ~MICROS_VM_PERMISSION_DEFINED_MASK
+            permissions & ~VM_PERMISSION_DEFINED_MASK
         ) == 0
         && (
-            (permissions & MICROS_VM_PERMISSION_WRITE) == 0
+            (permissions & VM_PERMISSION_WRITE) == 0
             || (
-                permissions & MICROS_VM_PERMISSION_READ
+                permissions & VM_PERMISSION_READ
             ) != 0
         )
         && (
             permissions
             & (
-                MICROS_VM_PERMISSION_WRITE
-                | MICROS_VM_PERMISSION_EXECUTE
+                VM_PERMISSION_WRITE
+                | VM_PERMISSION_EXECUTE
             )
         ) != (
-            MICROS_VM_PERMISSION_WRITE
-            | MICROS_VM_PERMISSION_EXECUTE
+            VM_PERMISSION_WRITE
+            | VM_PERMISSION_EXECUTE
         )
     );
 }
@@ -311,7 +311,7 @@ static bool vm_boot_endpoint_matches_process(
         );
 }
 
-enum micros_vm_boot_error micros_vm_boot_digest(
+enum vm_boot_error vm_boot_digest(
     const struct micros_vm_boot_info *info,
     uint64_t *digest
 )
@@ -325,9 +325,9 @@ enum micros_vm_boot_error micros_vm_boot_digest(
     if (
         info == NULL
         || digest == NULL
-        || (uintptr_t)info % MICROS_VM_BOOT_INFO_ALIGNMENT != 0
+        || (uintptr_t)info % VM_BOOT_INFO_ALIGNMENT != 0
     ) {
-        return MICROS_VM_BOOT_ERROR_ARGUMENT;
+        return VM_BOOT_ERROR_ARGUMENT;
     }
     value = vm_boot_digest_bytes(value, bytes, digest_offset);
     for (index = 0; index < sizeof(info->header.digest); ++index) {
@@ -339,7 +339,7 @@ enum micros_vm_boot_error micros_vm_boot_digest(
         sizeof(*info) - digest_offset - sizeof(info->header.digest)
     );
     *digest = value;
-    return MICROS_VM_BOOT_OK;
+    return VM_BOOT_OK;
 }
 
 struct vm_boot_validation_counts {
@@ -356,35 +356,35 @@ bool vm_boot_header_is_valid(
 )
 {
     return (
-        info->header.version == MICROS_VM_BOOT_INFO_VERSION
-        && info->header.header_size == MICROS_VM_BOOT_HEADER_SIZE
+        info->header.version == VM_BOOT_INFO_VERSION
+        && info->header.header_size == VM_BOOT_HEADER_SIZE
         && info->header.total_size == MICROS_VM_BOOT_INFO_SIZE
         && info->header.physical_range_size
-            == MICROS_VM_PHYSICAL_RANGE_SIZE
+            == VM_PHYSICAL_RANGE_SIZE
         && info->header.managed_range_size
-            == MICROS_VM_MANAGED_RANGE_SIZE
+            == VM_MANAGED_RANGE_SIZE
         && info->header.address_space_entry_size
-            == MICROS_VM_ADDRESS_SPACE_SIZE
-        && info->header.mapping_entry_size == MICROS_VM_MAPPING_SIZE
+            == VM_ADDRESS_SPACE_SIZE
+        && info->header.mapping_entry_size == VM_MAPPING_SIZE
         && info->header.memory_range_capacity
-            == MICROS_VM_MAX_MEMORY_RANGES
+            == VM_MAX_MEMORY_RANGES
         && info->header.reserved_range_capacity
-            == MICROS_VM_MAX_RESERVED_RANGES
+            == VM_MAX_RESERVED_RANGES
         && info->header.managed_range_capacity
-            == MICROS_VM_MAX_MANAGED_RANGES
+            == VM_MAX_MANAGED_RANGES
         && info->header.address_space_capacity
-            == MICROS_VM_MAX_STATIC_ADDRESS_SPACES
+            == VM_MAX_STATIC_ADDRESS_SPACES
         && info->header.mapping_capacity
-            == MICROS_VM_MAX_STATIC_MAPPINGS
+            == VM_MAX_STATIC_MAPPINGS
         && info->header.frame_state_capacity
-            == MICROS_VM_MAX_MANAGED_FRAMES
+            == VM_MAX_MANAGED_FRAMES
         && info->header.frame_state_size == 1
         && info->header.service_id != 0
         && info->header.service_id <= VM_SERVICE_ID_MAX
         && vm_boot_endpoint_is_valid(info->header.self_endpoint)
         && info->header.ownership_phase
             == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        && info->header.flags == MICROS_VM_BOOT_FLAG_NONE
+        && info->header.flags == VM_BOOT_FLAG_NONE
         && info->header.reserved0 == 0
         && vm_boot_bytes_are_zero(
             info->header.reserved,
@@ -392,21 +392,21 @@ bool vm_boot_header_is_valid(
         )
         && info->header.memory_range_count != 0
         && info->header.memory_range_count
-            <= MICROS_VM_MAX_MEMORY_RANGES
+            <= VM_MAX_MEMORY_RANGES
         && info->header.reserved_range_count
-            <= MICROS_VM_MAX_RESERVED_RANGES
+            <= VM_MAX_RESERVED_RANGES
         && info->header.managed_range_count != 0
         && info->header.managed_range_count
-            <= MICROS_VM_MAX_MANAGED_RANGES
+            <= VM_MAX_MANAGED_RANGES
         && info->header.address_space_count != 0
         && info->header.address_space_count
-            <= MICROS_VM_MAX_STATIC_ADDRESS_SPACES
+            <= VM_MAX_STATIC_ADDRESS_SPACES
         && info->header.mapping_count != 0
         && info->header.mapping_count
-            <= MICROS_VM_MAX_STATIC_MAPPINGS
+            <= VM_MAX_STATIC_MAPPINGS
         && info->header.managed_frame_count != 0
         && info->header.managed_frame_count
-            <= MICROS_VM_MAX_MANAGED_FRAMES
+            <= VM_MAX_MANAGED_FRAMES
     );
 }
 
@@ -427,21 +427,21 @@ static bool vm_boot_ranges_are_valid(
         && vm_boot_bytes_are_zero(
             &info->memory_ranges[info->header.memory_range_count],
             (
-                MICROS_VM_MAX_MEMORY_RANGES
+                VM_MAX_MEMORY_RANGES
                 - info->header.memory_range_count
             ) * sizeof(info->memory_ranges[0])
         )
         && vm_boot_bytes_are_zero(
             &info->reserved_ranges[info->header.reserved_range_count],
             (
-                MICROS_VM_MAX_RESERVED_RANGES
+                VM_MAX_RESERVED_RANGES
                 - info->header.reserved_range_count
             ) * sizeof(info->reserved_ranges[0])
         )
         && vm_boot_bytes_are_zero(
             &info->managed_ranges[info->header.managed_range_count],
             (
-                MICROS_VM_MAX_MANAGED_RANGES
+                VM_MAX_MANAGED_RANGES
                 - info->header.managed_range_count
             ) * sizeof(info->managed_ranges[0])
         )
@@ -452,22 +452,22 @@ static bool vm_boot_first_duplicate_root(
     const struct micros_vm_boot_info *info, size_t *first_duplicate
 )
 {
-    struct micros_vm_key_view keys;
+    struct vm_key_view keys;
 
-    if (!micros_vm_keys_begin64(&keys)) {
+    if (!vm_keys_begin64(&keys)) {
         return false;
     }
     for (size_t index = 0; index < info->header.address_space_count; ++index) {
-        if (!micros_vm_keys_append_page(
+        if (!vm_keys_append_page(
             &keys, info->address_spaces[index].root_physical_address, index)) {
-            (void)micros_vm_keys_end(&keys);
+            (void)vm_keys_end(&keys);
             return false;
         }
     }
-    return micros_vm_keys_finish_pages(&keys, first_duplicate);
+    return vm_keys_finish_pages(&keys, first_duplicate);
 }
 
-static enum micros_vm_boot_error vm_boot_validate_address_spaces(
+static enum vm_boot_error vm_boot_validate_address_spaces(
     const struct micros_vm_boot_info *info
 )
 {
@@ -479,14 +479,14 @@ static enum micros_vm_boot_error vm_boot_validate_address_spaces(
     size_t index;
 
     if (!vm_boot_first_duplicate_root(info, &first_duplicate)) {
-        return MICROS_VM_BOOT_ERROR_STATE;
+        return VM_BOOT_ERROR_STATE;
     }
     for (
         index = 0;
         index < info->header.address_space_count;
         ++index
     ) {
-        const struct micros_vm_address_space *space =
+        const struct vm_address_space *space =
             &info->address_spaces[index];
         uint64_t root_frame_index;
         uint32_t mapping_end;
@@ -513,19 +513,19 @@ static enum micros_vm_boot_error vm_boot_validate_address_spaces(
                 &root_frame_index
             )
             || info->frame_states[root_frame_index]
-                != MICROS_VM_FRAME_KERNEL
+                != VM_FRAME_KERNEL
             || space->mapping_index > UINT32_MAX - space->mapping_count
         ) {
-            return MICROS_VM_BOOT_ERROR_IDENTITY;
+            return VM_BOOT_ERROR_IDENTITY;
         }
         mapping_end = space->mapping_index + space->mapping_count;
         if (mapping_end > info->header.mapping_count) {
-            return MICROS_VM_BOOT_ERROR_RANGE;
+            return VM_BOOT_ERROR_RANGE;
         }
         if (index == first_duplicate
             || (services & (UINT64_C(1) << space->service_id)) != 0
             || (processes & (UINT64_C(1) << space->process_slot)) != 0) {
-            return MICROS_VM_BOOT_ERROR_IDENTITY;
+            return VM_BOOT_ERROR_IDENTITY;
         }
         services |= UINT64_C(1) << space->service_id;
         processes |= UINT64_C(1) << space->process_slot;
@@ -534,7 +534,7 @@ static enum micros_vm_boot_error vm_boot_validate_address_spaces(
                 found_self
                 || space->endpoint != info->header.self_endpoint
             ) {
-                return MICROS_VM_BOOT_ERROR_IDENTITY;
+                return VM_BOOT_ERROR_IDENTITY;
             }
             found_self = true;
         }
@@ -546,33 +546,33 @@ static enum micros_vm_boot_error vm_boot_validate_address_spaces(
         || !vm_boot_bytes_are_zero(
             &info->address_spaces[info->header.address_space_count],
             (
-                MICROS_VM_MAX_STATIC_ADDRESS_SPACES
+                VM_MAX_STATIC_ADDRESS_SPACES
                 - info->header.address_space_count
             ) * sizeof(info->address_spaces[0])
         )
-    ) ? MICROS_VM_BOOT_ERROR_IDENTITY : MICROS_VM_BOOT_OK;
+    ) ? VM_BOOT_ERROR_IDENTITY : VM_BOOT_OK;
 }
 
-static enum micros_vm_boot_error vm_boot_validate_mappings(
+static enum vm_boot_error vm_boot_validate_mappings(
     const struct micros_vm_boot_info *info,
     struct vm_boot_validation_counts *counts
 )
 {
-    struct micros_vm_key_view keys;
-    enum micros_vm_boot_error error = MICROS_VM_BOOT_OK;
+    struct vm_key_view keys;
+    enum vm_boot_error error = VM_BOOT_OK;
 
-    if (!micros_vm_keys_begin32(&keys)) {
-        return MICROS_VM_BOOT_ERROR_STATE;
+    if (!vm_keys_begin32(&keys)) {
+        return VM_BOOT_ERROR_STATE;
     }
     for (size_t space_index = 0; space_index < info->header.address_space_count; ++space_index) {
-        const struct micros_vm_address_space *space = &info->address_spaces[space_index];
+        const struct vm_address_space *space = &info->address_spaces[space_index];
         uint8_t expected_state = space->service_id == info->header.service_id
-            ? MICROS_VM_FRAME_SELF_WIRED
-            : MICROS_VM_FRAME_SERVICE_WIRED;
+            ? VM_FRAME_SELF_WIRED
+            : VM_FRAME_SERVICE_WIRED;
 
         for (size_t offset = 0; offset < space->mapping_count; ++offset) {
             size_t index = space->mapping_index + offset;
-            const struct micros_vm_mapping *mapping = &info->mappings[index];
+            const struct vm_mapping *mapping = &info->mappings[index];
             uint64_t frame_index;
 
             if (
@@ -584,30 +584,30 @@ static enum micros_vm_boot_error vm_boot_validate_mappings(
                 || mapping->virtual_address < MICROS_USER_VIRTUAL_BASE
                 || mapping->virtual_address >= MICROS_USER_VIRTUAL_END
                 || !vm_boot_physical_to_frame_index(info, mapping->physical_address, &frame_index)
-                || mapping->role != (expected_state == MICROS_VM_FRAME_SELF_WIRED
-                                    ? MICROS_VM_MAPPING_SELF_WIRED : MICROS_VM_MAPPING_SERVICE_WIRED)
+                || mapping->role != (expected_state == VM_FRAME_SELF_WIRED
+                                    ? VM_MAPPING_SELF_WIRED : VM_MAPPING_SERVICE_WIRED)
                 || info->frame_states[frame_index] != expected_state
                 || (offset != 0
                     && info->mappings[index - 1].virtual_address >= mapping->virtual_address)
             ) {
-                error = MICROS_VM_BOOT_ERROR_MAPPING;
+                error = VM_BOOT_ERROR_MAPPING;
                 goto done;
             }
             if (frame_index > UINT32_MAX
-                || !micros_vm_keys_append32(&keys, (uint32_t)frame_index)) {
-                error = MICROS_VM_BOOT_ERROR_STATE;
+                || !vm_keys_append32(&keys, (uint32_t)frame_index)) {
+                error = VM_BOOT_ERROR_STATE;
                 goto done;
             }
             ++counts->wired_mappings;
         }
     }
-    if (!micros_vm_keys_sort(&keys)) {
-        error = MICROS_VM_BOOT_ERROR_STATE;
+    if (!vm_keys_sort(&keys)) {
+        error = VM_BOOT_ERROR_STATE;
         goto done;
     }
     for (size_t index = 1; index < keys.count; ++index) {
         if (keys.keys32[index - 1] == keys.keys32[index]) {
-            error = MICROS_VM_BOOT_ERROR_MAPPING;
+            error = VM_BOOT_ERROR_MAPPING;
             goto done;
         }
     }
@@ -615,18 +615,18 @@ static enum micros_vm_boot_error vm_boot_validate_mappings(
         !vm_boot_bytes_are_zero(
             &info->mappings[info->header.mapping_count],
             (
-                MICROS_VM_MAX_STATIC_MAPPINGS
+                VM_MAX_STATIC_MAPPINGS
                 - info->header.mapping_count
             ) * sizeof(info->mappings[0])
         )
     ) {
-        error = MICROS_VM_BOOT_ERROR_MAPPING;
+        error = VM_BOOT_ERROR_MAPPING;
     }
 done:
-    return micros_vm_keys_end(&keys) ? error : MICROS_VM_BOOT_ERROR_STATE;
+    return vm_keys_end(&keys) ? error : VM_BOOT_ERROR_STATE;
 }
 
-static enum micros_vm_boot_error vm_boot_validate_frame_counts(
+static enum vm_boot_error vm_boot_validate_frame_counts(
     const struct micros_vm_boot_info *info,
     struct vm_boot_validation_counts *counts
 )
@@ -639,29 +639,29 @@ static enum micros_vm_boot_error vm_boot_validate_frame_counts(
         ++index
     ) {
         switch (info->frame_states[index]) {
-        case MICROS_VM_FRAME_FREE:
+        case VM_FRAME_FREE:
             ++counts->free;
             break;
-        case MICROS_VM_FRAME_KERNEL:
+        case VM_FRAME_KERNEL:
             ++counts->kernel;
             break;
-        case MICROS_VM_FRAME_SELF_WIRED:
+        case VM_FRAME_SELF_WIRED:
             ++counts->self;
             break;
-        case MICROS_VM_FRAME_SERVICE_WIRED:
+        case VM_FRAME_SERVICE_WIRED:
             ++counts->service;
             break;
-        case MICROS_VM_FRAME_TRANSFERABLE:
+        case VM_FRAME_TRANSFERABLE:
             ++counts->transferable;
             break;
         default:
-            return MICROS_VM_BOOT_ERROR_MAPPING;
+            return VM_BOOT_ERROR_MAPPING;
         }
     }
     if (
         !vm_boot_bytes_are_zero(
             &info->frame_states[info->header.managed_frame_count],
-            MICROS_VM_MAX_MANAGED_FRAMES
+            VM_MAX_MANAGED_FRAMES
                 - info->header.managed_frame_count
         )
         || counts->free != info->header.free_frame_count
@@ -678,18 +678,18 @@ static enum micros_vm_boot_error vm_boot_validate_frame_counts(
                 + counts->service + counts->transferable
             != info->header.managed_frame_count
     ) {
-        return MICROS_VM_BOOT_ERROR_COUNT;
+        return VM_BOOT_ERROR_COUNT;
     }
-    return MICROS_VM_BOOT_OK;
+    return VM_BOOT_OK;
 }
 
 void vm_boot_publish_summary(
-    const struct micros_vm_boot_header *header,
+    const struct vm_boot_header *header,
     uint64_t digest,
-    struct micros_vm_boot_summary *summary
+    struct vm_boot_summary *summary
 )
 {
-    struct micros_vm_boot_summary candidate;
+    struct vm_boot_summary candidate;
 
     candidate.version = header->version;
     candidate.managed_range_count =
@@ -706,46 +706,46 @@ void vm_boot_publish_summary(
     vm_boot_copy_bytes(summary, &candidate, sizeof(*summary));
 }
 
-enum micros_vm_boot_error micros_vm_boot_validate(
+enum vm_boot_error micros_vm_boot_validate(
     const struct micros_vm_boot_info *info,
-    struct micros_vm_boot_summary *summary
+    struct vm_boot_summary *summary
 )
 {
     struct vm_boot_validation_counts counts = {0};
-    enum micros_vm_boot_error error;
+    enum vm_boot_error error;
     uint64_t digest;
 
     if (
         info == NULL
         || summary == NULL
-        || (uintptr_t)info % MICROS_VM_BOOT_INFO_ALIGNMENT != 0
+        || (uintptr_t)info % VM_BOOT_INFO_ALIGNMENT != 0
     ) {
-        return MICROS_VM_BOOT_ERROR_ARGUMENT;
+        return VM_BOOT_ERROR_ARGUMENT;
     }
     if (!vm_boot_header_is_valid(info)) {
-        return MICROS_VM_BOOT_ERROR_SHAPE;
+        return VM_BOOT_ERROR_SHAPE;
     }
     if (!vm_boot_ranges_are_valid(info)) {
-        return MICROS_VM_BOOT_ERROR_RANGE;
+        return VM_BOOT_ERROR_RANGE;
     }
     error = vm_boot_validate_address_spaces(info);
-    if (error != MICROS_VM_BOOT_OK) {
+    if (error != VM_BOOT_OK) {
         return error;
     }
     error = vm_boot_validate_mappings(info, &counts);
-    if (error != MICROS_VM_BOOT_OK) {
+    if (error != VM_BOOT_OK) {
         return error;
     }
     error = vm_boot_validate_frame_counts(info, &counts);
-    if (error != MICROS_VM_BOOT_OK) {
+    if (error != VM_BOOT_OK) {
         return error;
     }
     if (
-        micros_vm_boot_digest(info, &digest) != MICROS_VM_BOOT_OK
+        vm_boot_digest(info, &digest) != VM_BOOT_OK
         || digest != info->header.digest
     ) {
-        return MICROS_VM_BOOT_ERROR_DIGEST;
+        return VM_BOOT_ERROR_DIGEST;
     }
     vm_boot_publish_summary(&info->header, digest, summary);
-    return MICROS_VM_BOOT_OK;
+    return VM_BOOT_OK;
 }

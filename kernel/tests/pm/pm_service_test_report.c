@@ -66,8 +66,8 @@ static bool bytes_are_zero(const void *storage, size_t size)
 
 struct pm_report_authority {
     const struct micros_bootstrap_control_state *bootstrap;
-    const struct micros_vm_handoff_state *handoff;
-    const struct micros_pm_control_state *control;
+    const struct vm_handoff_state *handoff;
+    const struct pm_control_state *control;
     const struct micros_frame_ownership *ownership;
     const struct micros_endpoint_registry *registry;
     const struct micros_grant_registry *grants;
@@ -79,8 +79,8 @@ static struct pm_report_authority acquire_report_authority(void)
     struct pm_report_authority authority;
 
     authority.bootstrap = micros_bootstrap_runtime_state();
-    authority.handoff = micros_vm_handoff_runtime_state();
-    authority.control = micros_pm_control_runtime_state();
+    authority.handoff = vm_handoff_runtime_state();
+    authority.control = pm_control_runtime_state();
     authority.ownership = micros_frame_ownership_runtime_ledger();
     authority.registry = micros_ipc_runtime_registry();
     authority.grants = micros_grant_runtime_registry();
@@ -102,10 +102,10 @@ static bool report_fault_and_authority_are_valid(const struct pm_report_authorit
         || authority->objects == NULL
         || frame->scause != MICROS_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_pm_service_test_report_address
-        || frame->a0 != MICROS_PM_TEST_REPORT_MAGIC
+        || frame->a0 != PM_TEST_REPORT_MAGIC
         || frame->a1 != UINT64_C(1)
         || authority->bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
-        || authority->handoff->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || authority->handoff->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || authority->ownership->phase
             != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
     );
@@ -125,9 +125,9 @@ static bool report_transactions_are_clear(const struct pm_report_authority *auth
         )
         || authority->control->last_exit_token != UINT64_C(1)
         || !bytes_are_zero(&authority->control->exit, sizeof(authority->control->exit))
-        || authority->handoff->last_load_token != MICROS_PM_TEST_RESERVED_PROCESS_SLOT
+        || authority->handoff->last_load_token != PM_TEST_RESERVED_PROCESS_SLOT
         || authority->handoff->last_mapping_generation != UINT64_C(1)
-        || authority->handoff->load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || authority->handoff->load.phase != VM_LOAD_PHASE_IDLE
         || !bytes_are_zero(
             &authority->handoff->mappings[consumed.slot],
             sizeof(authority->handoff->mappings[consumed.slot])
@@ -197,16 +197,16 @@ static bool report_runtime_and_current_thread_are_valid(const struct pm_report_a
     return !(
         micros_bootstrap_runtime_validate()
             != MICROS_BOOTSTRAP_OK
-        || micros_vm_handoff_runtime_validate(
+        || vm_handoff_runtime_validate(
             authority->bootstrap,
             authority->registry,
             authority->objects
-        ) != MICROS_VM_HANDOFF_OK
-        || micros_pm_control_runtime_validate(
+        ) != VM_HANDOFF_OK
+        || pm_control_runtime_validate(
             authority->bootstrap,
             authority->registry,
             authority->objects
-        ) != MICROS_PM_CONTROL_OK
+        ) != PM_CONTROL_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_hart_current_thread(
             authority->objects,
@@ -272,14 +272,14 @@ static _Noreturn void report_success_and_shutdown(void)
     }
 }
 
-_Noreturn void micros_pm_service_test_handle_trap(
+_Noreturn void pm_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
     struct pm_report_authority authority = acquire_report_authority();
     struct micros_process_handle consumed = {
-        .slot = MICROS_PM_TEST_RESERVED_PROCESS_SLOT, .generation = 1,
+        .slot = PM_TEST_RESERVED_PROCESS_SLOT, .generation = 1,
     };
     struct micros_thread_handle current;
 

@@ -367,7 +367,7 @@ _Noreturn void micros_vfs_service_test_launch(void)
 
 struct vfs_test_terminal_state {
     const struct micros_bootstrap_control_state *bootstrap;
-    const struct micros_vm_handoff_state *vm;
+    const struct vm_handoff_state *vm;
     const struct micros_tty_handoff_runtime_state *tty;
     const struct micros_endpoint_registry *registry;
     const struct micros_grant_registry *grants;
@@ -383,7 +383,7 @@ static bool vfs_test_match_report_trap(
 )
 {
     state->bootstrap = micros_bootstrap_runtime_state();
-    state->vm = micros_vm_handoff_runtime_state();
+    state->vm = vm_handoff_runtime_state();
     state->tty = micros_tty_handoff_runtime_state();
     state->registry = micros_ipc_runtime_registry();
     state->grants = micros_grant_runtime_registry();
@@ -456,7 +456,7 @@ static bool vfs_test_terminal_state_is_valid(
         && state->bootstrap->entry_count
             == MICROS_VFS_TEST_SERVICE_COUNT
         && state->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
-        && state->vm->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        && state->vm->phase == VM_HANDOFF_PHASE_HANDED_OFF
         && state->tty->handoff.console_phase == TTY_CONSOLE_OWNED
         && state->tty->handoff.route_phase == TTY_ROUTE_IDLE
         && state->tty->handoff.claimed_source == 0
@@ -467,11 +467,11 @@ static bool vfs_test_terminal_state_is_valid(
         && micros_plic_validate(MICROS_PLIC_ENABLED)
         && state->grants->active_count == 0
         && micros_bootstrap_runtime_validate() == MICROS_BOOTSTRAP_OK
-        && micros_vm_handoff_runtime_validate(
+        && vm_handoff_runtime_validate(
             state->bootstrap,
             state->registry,
             state->objects
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
         && micros_tty_handoff_runtime_validate(
             state->bootstrap,
             state->registry,

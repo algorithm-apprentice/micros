@@ -84,9 +84,9 @@ static __attribute__((noinline)) ssize_t read_timed(
         struct micros_application_time_result wait;
 
         error = micros_application_clock_nanosleep(MICROS_CLOCK_MONOTONIC, 0, 0, poll_interval, &wait);
-        if (error != MICROS_APPLICATION_CLIENT_OK || wait.result != MICROS_PM_RESULT_OK) {
+        if (error != MICROS_APPLICATION_CLIENT_OK || wait.result != PM_RESULT_OK) {
             return received != 0 ? (ssize_t)received : micros_posix_fail_pm(
-                error, error == MICROS_APPLICATION_CLIENT_OK ? wait.result : MICROS_PM_RESULT_STATE
+                error, error == MICROS_APPLICATION_CLIENT_OK ? wait.result : PM_RESULT_STATE
             );
         }
     }
@@ -1431,7 +1431,7 @@ pid_t _Fork(void)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_posix_fork_call(&res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     if (res.pid == 0) {
@@ -1499,7 +1499,7 @@ pid_t fork(void)
     }
     micros_posix_crt_atfork_prepare();
     err = micros_posix_fork_call(&res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         micros_posix_crt_atfork_parent();
         if (locked_syslog) {
             void (*slog_parent)(void) =
@@ -1785,7 +1785,7 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
             exec_failed();
         }
     }
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_EXECUTABLE) {
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_EXECUTABLE) {
         int override_err = 0;
 
         if (try_execve_shebang(pathname, av, argc, ev, envc, &res, &err, &override_err)) {
@@ -1795,10 +1795,10 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
         }
     }
     if (err == MICROS_APPLICATION_CLIENT_OK) {
-        if (res.result == MICROS_PM_RESULT_NOT_FOUND) {
+        if (res.result == PM_RESULT_NOT_FOUND) {
             return micros_posix_set_errno(ENOENT);
         }
-        if (res.result == MICROS_PM_RESULT_ACCESS) {
+        if (res.result == PM_RESULT_ACCESS) {
             return micros_posix_set_errno(EACCES);
         }
     }
@@ -1877,10 +1877,10 @@ int fexecve(int fd, char *const argv[], char *const envp[])
         }
     }
     if (err == MICROS_APPLICATION_CLIENT_OK) {
-        if (res.result == MICROS_PM_RESULT_ACCESS) {
+        if (res.result == PM_RESULT_ACCESS) {
             return micros_posix_set_errno(EACCES);
         }
-        if (res.result == MICROS_PM_RESULT_DESCRIPTOR) {
+        if (res.result == PM_RESULT_DESCRIPTOR) {
             return micros_posix_set_errno(EBADF);
         }
     }
@@ -2085,7 +2085,7 @@ pid_t getpid(void)
 
         if (micros_application_container_get_info(&info, NULL, 0U, &cres)
                 == MICROS_APPLICATION_CLIENT_OK
-            && cres.result == MICROS_PM_RESULT_OK
+            && cres.result == PM_RESULT_OK
             && info.ns_pid != 0U) {
             micros_application_pid = info.ns_pid;
         }
@@ -2103,7 +2103,7 @@ pid_t getppid(void)
 
     if (micros_application_container_get_info(&info, NULL, 0U, &cres)
             == MICROS_APPLICATION_CLIENT_OK
-        && cres.result == MICROS_PM_RESULT_OK) {
+        && cres.result == PM_RESULT_OK) {
         errno = saved_errno;
         return (pid_t)info.ns_ppid;
     }
@@ -2111,14 +2111,14 @@ pid_t getppid(void)
     struct micros_application_client *client;
     int slot = -1;
     uint64_t ppid = 1;
-    enum micros_pm_result pm_res = MICROS_PM_RESULT_OK;
+    enum micros_pm_result pm_res = PM_RESULT_OK;
 
     client = micros_posix_acquire_client(&slot);
     if (client != NULL) {
         if (
             micros_application_getppid(client, &ppid, &pm_res)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm_res != MICROS_PM_RESULT_OK
+            || pm_res != PM_RESULT_OK
         ) {
             ppid = 1;
         }
@@ -2140,10 +2140,10 @@ int setpgid(pid_t pid, pid_t pgid)
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
-    if (res.result == MICROS_PM_RESULT_ACCESS) {
+    if (res.result == PM_RESULT_ACCESS) {
         return micros_posix_set_errno(EACCES);
     }
-    if (res.result != MICROS_PM_RESULT_OK) {
+    if (res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2158,7 +2158,7 @@ pid_t getpgid(pid_t pid)
         return (pid_t)micros_posix_set_errno(EINVAL);
     }
     err = micros_application_getpgid((uint64_t)pid, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2174,7 +2174,7 @@ pid_t setsid(void)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setsid(&res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2189,7 +2189,7 @@ pid_t getsid(pid_t pid)
         return (pid_t)micros_posix_set_errno(EINVAL);
     }
     err = micros_application_getsid((uint64_t)pid, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2204,7 +2204,7 @@ pid_t tcgetpgrp(int fd)
         return (pid_t)micros_posix_set_errno(EBADF);
     }
     err = micros_application_tcgetpgrp((uint32_t)fd, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
     }
     return (pid_t)res.pid;
@@ -2222,7 +2222,7 @@ int tcsetpgrp(int fd, pid_t pgrp)
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_tcsetpgrp((uint32_t)fd, (uint64_t)pgrp, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2231,7 +2231,7 @@ int tcsetpgrp(int fd, pid_t pgrp)
 static bool uni_getcred(struct micros_application_cred_result *out)
 {
     return micros_application_getcred(out) == MICROS_APPLICATION_CLIENT_OK
-        && out->result == MICROS_PM_RESULT_OK;
+        && out->result == PM_RESULT_OK;
 }
 
 uid_t getuid(void)
@@ -2267,7 +2267,7 @@ int setuid(uid_t uid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setuid(uid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2278,7 +2278,7 @@ int seteuid(uid_t euid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_seteuid(euid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2289,7 +2289,7 @@ int setreuid(uid_t ruid, uid_t euid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setreuid(ruid, euid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2304,7 +2304,7 @@ int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid)
         return micros_posix_set_errno(EFAULT);
     }
     err = micros_application_getcred(&c);
-    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, c.result);
     }
     *ruid = c.ruid;
@@ -2318,7 +2318,7 @@ int setresuid(uid_t ruid, uid_t euid, uid_t suid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setresuid(ruid, euid, suid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2329,7 +2329,7 @@ int setgid(gid_t gid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setgid(gid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2340,7 +2340,7 @@ int setegid(gid_t egid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setegid(egid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2351,7 +2351,7 @@ int setregid(gid_t rgid, gid_t egid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setregid(rgid, egid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2366,7 +2366,7 @@ int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid)
         return micros_posix_set_errno(EFAULT);
     }
     err = micros_application_getcred(&c);
-    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, c.result);
     }
     *rgid = c.rgid;
@@ -2380,7 +2380,7 @@ int setresgid(gid_t rgid, gid_t egid, gid_t sgid)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setresgid(rgid, egid, sgid, &res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2391,7 +2391,7 @@ int getgroups(int size, gid_t list[])
     struct micros_application_groups_result grps = {0};
     enum micros_application_client_error err = micros_application_getgroups(&grps);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || grps.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || grps.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, grps.result);
     }
     if (size < 0) {
@@ -2421,7 +2421,7 @@ int setgroups(size_t size, const gid_t *list)
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_setgroups((uint32_t)size, list, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
     return 0;
@@ -2462,7 +2462,7 @@ unsigned int alarm(unsigned int seconds)
 
     if (
         micros_application_alarm(seconds, &tr) == MICROS_APPLICATION_CLIENT_OK
-        && tr.result == MICROS_PM_RESULT_OK
+        && tr.result == PM_RESULT_OK
     ) {
         return tr.value_u32;
     }

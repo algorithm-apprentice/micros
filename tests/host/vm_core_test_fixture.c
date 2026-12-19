@@ -76,33 +76,33 @@ static void initialize_boot_header(
     size_t managed_frame_count
 )
 {
-    info->header.version = MICROS_VM_BOOT_INFO_VERSION;
-    info->header.header_size = MICROS_VM_BOOT_HEADER_SIZE;
+    info->header.version = VM_BOOT_INFO_VERSION;
+    info->header.header_size = VM_BOOT_HEADER_SIZE;
     info->header.total_size = MICROS_VM_BOOT_INFO_SIZE;
     info->header.physical_range_size =
-        MICROS_VM_PHYSICAL_RANGE_SIZE;
+        VM_PHYSICAL_RANGE_SIZE;
     info->header.managed_range_size =
-        MICROS_VM_MANAGED_RANGE_SIZE;
+        VM_MANAGED_RANGE_SIZE;
     info->header.address_space_entry_size =
-        MICROS_VM_ADDRESS_SPACE_SIZE;
-    info->header.mapping_entry_size = MICROS_VM_MAPPING_SIZE;
+        VM_ADDRESS_SPACE_SIZE;
+    info->header.mapping_entry_size = VM_MAPPING_SIZE;
     info->header.memory_range_capacity =
-        MICROS_VM_MAX_MEMORY_RANGES;
+        VM_MAX_MEMORY_RANGES;
     info->header.memory_range_count = 1;
     info->header.reserved_range_capacity =
-        MICROS_VM_MAX_RESERVED_RANGES;
+        VM_MAX_RESERVED_RANGES;
     info->header.reserved_range_count = 1;
     info->header.managed_range_capacity =
-        MICROS_VM_MAX_MANAGED_RANGES;
+        VM_MAX_MANAGED_RANGES;
     info->header.managed_range_count = 1;
     info->header.address_space_capacity =
-        MICROS_VM_MAX_STATIC_ADDRESS_SPACES;
+        VM_MAX_STATIC_ADDRESS_SPACES;
     info->header.address_space_count =
         TEST_BOOT_ADDRESS_SPACE_COUNT;
-    info->header.mapping_capacity = MICROS_VM_MAX_STATIC_MAPPINGS;
+    info->header.mapping_capacity = VM_MAX_STATIC_MAPPINGS;
     info->header.mapping_count = 3;
     info->header.frame_state_capacity =
-        MICROS_VM_MAX_MANAGED_FRAMES;
+        VM_MAX_MANAGED_FRAMES;
     info->header.frame_state_size = 1;
     info->header.service_id = TEST_VM_SERVICE_ID;
     info->header.self_endpoint = TEST_VM_ENDPOINT;
@@ -114,15 +114,15 @@ static void initialize_boot_header(
     info->header.kernel_frame_count = 3;
     info->header.vm_self_wired_frame_count = 2;
     info->header.service_wired_frame_count = 1;
-    info->memory_ranges[0] = (struct micros_vm_physical_range){
+    info->memory_ranges[0] = (struct vm_physical_range){
         .base = UINT64_C(0x80000000),
         .size = (managed_frame_count + 1) * MICROS_FRAME_SIZE,
     };
-    info->reserved_ranges[0] = (struct micros_vm_physical_range){
+    info->reserved_ranges[0] = (struct vm_physical_range){
         .base = UINT64_C(0x80000000),
         .size = MICROS_FRAME_SIZE,
     };
-    info->managed_ranges[0] = (struct micros_vm_managed_range){
+    info->managed_ranges[0] = (struct vm_managed_range){
         .base = UINT64_C(0x80001000),
         .frame_count = managed_frame_count,
         .frame_index = 0,
@@ -132,7 +132,7 @@ static void initialize_boot_header(
 static void initialize_boot_mappings(struct micros_vm_boot_info *info)
 {
     info->address_spaces[0] =
-        (struct micros_vm_address_space){
+        (struct vm_address_space){
             .service_id = TEST_VM_SERVICE_ID,
             .endpoint = TEST_VM_ENDPOINT,
             .process_generation = 1,
@@ -142,7 +142,7 @@ static void initialize_boot_mappings(struct micros_vm_boot_info *info)
             .root_physical_address = vm_core_test_frame_address(0),
         };
     info->address_spaces[1] =
-        (struct micros_vm_address_space){
+        (struct vm_address_space){
             .service_id = 1,
             .endpoint = UINT32_C(0x00001000),
             .process_generation = 1,
@@ -151,30 +151,30 @@ static void initialize_boot_mappings(struct micros_vm_boot_info *info)
             .mapping_index = 2,
             .root_physical_address = vm_core_test_frame_address(3),
         };
-    info->mappings[0] = (struct micros_vm_mapping){
+    info->mappings[0] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 1,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_EXECUTE,
-        .role = MICROS_VM_MAPPING_SELF_WIRED,
+            VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
+        .role = VM_MAPPING_SELF_WIRED,
         .virtual_address = MICROS_USER_VIRTUAL_BASE,
         .physical_address = vm_core_test_frame_address(1),
     };
-    info->mappings[1] = (struct micros_vm_mapping){
+    info->mappings[1] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 1,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_WRITE,
-        .role = MICROS_VM_MAPPING_SELF_WIRED,
+            VM_PERMISSION_READ | VM_PERMISSION_WRITE,
+        .role = VM_MAPPING_SELF_WIRED,
         .virtual_address = MICROS_USER_VIRTUAL_BASE + MICROS_FRAME_SIZE,
         .physical_address = vm_core_test_frame_address(2),
     };
-    info->mappings[2] = (struct micros_vm_mapping){
+    info->mappings[2] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 0,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_EXECUTE,
-        .role = MICROS_VM_MAPPING_SERVICE_WIRED,
+            VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
+        .role = VM_MAPPING_SERVICE_WIRED,
         .virtual_address = MICROS_USER_VIRTUAL_BASE,
         .physical_address = vm_core_test_frame_address(4),
     };
@@ -187,18 +187,18 @@ static void initialize_boot_frame_states(
 {
     size_t index;
 
-    info->frame_states[0] = MICROS_VM_FRAME_KERNEL;
-    info->frame_states[1] = MICROS_VM_FRAME_SELF_WIRED;
-    info->frame_states[2] = MICROS_VM_FRAME_SELF_WIRED;
-    info->frame_states[3] = MICROS_VM_FRAME_KERNEL;
-    info->frame_states[4] = MICROS_VM_FRAME_SERVICE_WIRED;
-    info->frame_states[5] = MICROS_VM_FRAME_KERNEL;
+    info->frame_states[0] = VM_FRAME_KERNEL;
+    info->frame_states[1] = VM_FRAME_SELF_WIRED;
+    info->frame_states[2] = VM_FRAME_SELF_WIRED;
+    info->frame_states[3] = VM_FRAME_KERNEL;
+    info->frame_states[4] = VM_FRAME_SERVICE_WIRED;
+    info->frame_states[5] = VM_FRAME_KERNEL;
     for (
         index = TEST_FIRST_FREE_FRAME;
         index < managed_frame_count;
         ++index
     ) {
-        info->frame_states[index] = MICROS_VM_FRAME_FREE;
+        info->frame_states[index] = VM_FRAME_FREE;
     }
 }
 
@@ -207,11 +207,11 @@ bool vm_core_test_initialize_boot_info(
     size_t managed_frame_count
 )
 {
-    struct micros_vm_boot_summary summary;
+    struct vm_boot_summary summary;
 
     if (
         managed_frame_count < TEST_FIRST_FREE_FRAME
-        || managed_frame_count > MICROS_VM_MAX_MANAGED_FRAMES
+        || managed_frame_count > VM_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
@@ -222,15 +222,15 @@ bool vm_core_test_initialize_boot_info(
         &context->boot_info,
         managed_frame_count
     );
-    return micros_vm_boot_finalize(&context->boot_info, &summary)
-        == MICROS_VM_BOOT_OK;
+    return vm_boot_finalize(&context->boot_info, &summary)
+        == VM_BOOT_OK;
 }
 
-enum micros_vm_core_error vm_core_test_initialize_state(
+enum vm_core_error vm_core_test_initialize_state(
     struct vm_core_test_context *context
 )
 {
-    return micros_vm_state_initialize(
+    return vm_state_initialize(
         &context->state,
         &context->boot_info,
         TEST_VM_SERVICE_ID,
@@ -377,18 +377,18 @@ bool vm_core_test_prepare_minimal_load(
     size_t executable_size = vm_core_test_build_elf(context, 1, 1, 1);
     size_t request_size = vm_core_test_build_request(context);
 
-    return micros_vm_load_prepare(
+    return vm_load_prepare(
         &context->state,
         UINT64_C(0x1111),
         values.pid,
         context->executable,
-        executable_size < MICROS_VM_ELF_HEADER_BYTES
-            ? executable_size : MICROS_VM_ELF_HEADER_BYTES,
+        executable_size < VM_ELF_HEADER_BYTES
+            ? executable_size : VM_ELF_HEADER_BYTES,
         executable_size,
         context->request,
         request_size,
         &values
-    ) == MICROS_VM_CORE_OK;
+    ) == VM_CORE_OK;
 }
 
 static uint64_t digest_byte(uint64_t digest, uint8_t byte)
@@ -427,7 +427,7 @@ uint64_t vm_core_test_expected_page_digest(
     const struct vm_core_test_context *context
 )
 {
-    const struct micros_vm_service_load_transaction *transaction =
+    const struct vm_service_load_transaction *transaction =
         &context->state.transaction;
     uint64_t digest = UINT64_C(14695981039346656037);
     size_t index;
@@ -462,16 +462,16 @@ bool vm_core_test_run_to_frozen(
     uint64_t mapping_generation
 )
 {
-    struct micros_vm_load_page_action action;
+    struct vm_load_page_action action;
     uint32_t page_index;
 
     if (
         !vm_core_test_prepare_minimal_load(context)
-        || micros_vm_load_bind(
+        || vm_load_bind(
             &context->state,
             (struct micros_process_handle){2, 7},
             UINT64_C(0x2202)
-        ) != MICROS_VM_CORE_OK
+        ) != VM_CORE_OK
     ) {
         return false;
     }
@@ -481,32 +481,32 @@ bool vm_core_test_run_to_frozen(
         ++page_index
     ) {
         if (
-            micros_vm_load_next_page(&context->state, &action)
-                != MICROS_VM_CORE_OK
+            vm_load_next_page(&context->state, &action)
+                != VM_CORE_OK
         ) {
             break;
         }
         if (
             action.page_index != page_index
-            || micros_vm_load_scratch_mapped(&context->state, page_index)
-                != MICROS_VM_CORE_OK
-            || micros_vm_load_fill_scratch(
+            || vm_load_scratch_mapped(&context->state, page_index)
+                != VM_CORE_OK
+            || vm_load_fill_scratch(
                 &context->state,
                 page_index,
                 action.file_size != 0 ? &context->executable[action.file_offset] : NULL,
                 action.file_size,
                 context->scratch_page,
                 sizeof(context->scratch_page)
-            ) != MICROS_VM_CORE_OK
-            || micros_vm_load_scratch_committed(&context->state, page_index)
-                != MICROS_VM_CORE_OK
+            ) != VM_CORE_OK
+            || vm_load_scratch_committed(&context->state, page_index)
+                != VM_CORE_OK
         ) {
             return false;
         }
     }
     return (
         page_index == context->state.transaction.page_count
-        && micros_vm_load_frozen(&context->state, mapping_generation)
-            == MICROS_VM_CORE_OK
+        && vm_load_frozen(&context->state, mapping_generation)
+            == VM_CORE_OK
     );
 }

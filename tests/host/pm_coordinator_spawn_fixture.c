@@ -40,8 +40,8 @@ bool spawn_fixture_step(struct coordinator_spawn_fixture *fixture, uint32_t step
         fixture->violation = true;
     }
     if (valid && !fixture->init_mode && fixture->cancel_step == step) {
-        if (micros_pm_coordinator_parent_lost(&fixture->coordinator, fixture->parent_reply)
-            != MICROS_PM_COORDINATOR_OK) {
+        if (pm_coordinator_parent_lost(&fixture->coordinator, fixture->parent_reply)
+            != PM_COORDINATOR_OK) {
             fixture->violation = true;
             return false;
         }
@@ -55,21 +55,21 @@ static micros_endpoint_t spawn_fixture_endpoint(const struct coordinator_spawn_f
         | (fixture->init_mode ? UINT32_C(6) : UINT32_C(7));
 }
 
-static micros_runtime_result_t spawn_fixture_reserve(void *context, struct micros_pm_reservation_result *result)
+static micros_runtime_result_t spawn_fixture_reserve(void *context, struct pm_reservation_result *result)
 {
     struct coordinator_spawn_fixture *fixture = context;
 
     if (!spawn_fixture_step(fixture, COORDINATOR_MOCK_RESERVE,
         !fixture->kernel_reserved && fixture->table.records[fixture->child_slot].spawn_stage
-            == MICROS_PM_SPAWN_PM_RECORD_RESERVED)) {
+            == PM_SPAWN_PM_RECORD_RESERVED)) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_RESERVE) {
         return MICROS_SYSCALL_ABI_CAPACITY;
     }
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_PM_RESERVATION_VERSION;
-    result->size = MICROS_PM_RESERVATION_SIZE;
+    result->version = PM_RESERVATION_VERSION;
+    result->size = PM_RESERVATION_SIZE;
     result->transaction = 101;
     fixture->kernel_reserved = true;
     return MICROS_SYSCALL_ABI_OK;
@@ -90,7 +90,7 @@ static micros_runtime_result_t spawn_fixture_abort_reserved(void *context, uint6
 
 static micros_runtime_result_t spawn_fixture_prepare(
     void *context, uint64_t transaction, uint64_t load_token,
-    uint64_t mapping_generation, struct micros_pm_prepared_result *result
+    uint64_t mapping_generation, struct pm_prepared_result *result
 )
 {
     struct coordinator_spawn_fixture *fixture = context;
@@ -99,15 +99,15 @@ static micros_runtime_result_t spawn_fixture_prepare(
         transaction == 101 && load_token == 201 && mapping_generation == 301
             && fixture->descriptors_live && fixture->mappings_frozen
             && fixture->table.records[fixture->child_slot].spawn_stage
-                == MICROS_PM_SPAWN_VFS_DESCRIPTORS_PREPARED)) {
+                == PM_SPAWN_VFS_DESCRIPTORS_PREPARED)) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_PREPARE_EXECUTION) {
         return MICROS_SYSCALL_ABI_CAPACITY;
     }
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_PM_PREPARED_VERSION;
-    result->size = MICROS_PM_PREPARED_SIZE;
+    result->version = PM_PREPARED_VERSION;
+    result->size = PM_PREPARED_SIZE;
     result->prepared_token = 401;
     result->endpoint = spawn_fixture_endpoint(fixture);
     fixture->execution_live = true;
@@ -141,9 +141,9 @@ static micros_runtime_result_t spawn_fixture_activate(
     if (!spawn_fixture_step(fixture, COORDINATOR_MOCK_ACTIVATE,
         transaction == 101 && load_token == 201 && mapping_generation == 301
             && prepared_token == 401 && fixture->hidden_live
-            && fixture->table.records[fixture->child_slot].state == MICROS_PM_PROCESS_SPAWNING
+            && fixture->table.records[fixture->child_slot].state == PM_PROCESS_SPAWNING
             && fixture->table.records[fixture->child_slot].spawn_stage
-                == MICROS_PM_SPAWN_PM_VFS_COMMITTED)) {
+                == PM_SPAWN_PM_VFS_COMMITTED)) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_ACTIVATE) {
@@ -303,13 +303,13 @@ static micros_runtime_result_t spawn_fixture_vm_call(
     bool valid;
     size_t index;
 
-    if (command == MICROS_VM_CONTROL_EXIT_RELEASE) {
+    if (command == VM_CONTROL_EXIT_RELEASE) {
         return coordinator_exit_fixture_vm(fixture, message);
     }
     for (index = 0; index < 5; ++index) {
         words[index] = spawn_fixture_read_word(&message->payload[(index + 1) * 8]);
     }
-    if (command == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+    if (command == VM_CONTROL_SYNC_RLIMIT) {
         if (!fixture->mappings_frozen || fixture->published || words[0] == 0
             || words[0] > UINT32_MAX || words[3] != 0 || words[4] != 0) {
             fixture->violation = true;
@@ -321,26 +321,26 @@ static micros_runtime_result_t spawn_fixture_vm_call(
         fixture->vm_rlimit_sync_data = words[2];
         spawn_fixture_result(
             message, fixture->coordinator.bindings.vm,
-            MICROS_VM_MESSAGE_PM_CONTROL_RESULT, command, MICROS_VM_CONTROL_RESULT_OK
+            VM_MESSAGE_PM_CONTROL_RESULT, command, VM_CONTROL_RESULT_OK
         );
         return MICROS_SYSCALL_ABI_OK;
     }
-    if (command == MICROS_VM_CONTROL_LOAD) {
+    if (command == VM_CONTROL_LOAD) {
         step = COORDINATOR_MOCK_LOAD;
         valid = fixture->image_live && !fixture->grant_live && words[0] == 101
             && words[1] == fixture->expected_pid
             && words[2] == (UINT64_C(4096) << 32 | UINT64_C(0x301))
             && words[3] == ((uint64_t)fixture->request_size << 32 | UINT64_C(0x300))
             && words[4] == 0;
-    } else if (command == MICROS_VM_CONTROL_ABORT_LOAD) {
+    } else if (command == VM_CONTROL_ABORT_LOAD) {
         step = COORDINATOR_MOCK_ABORT_LOAD;
         valid = fixture->mappings_frozen && !fixture->execution_live && !fixture->published
             && words[0] == 201 && words[1] == 301 && words[2] == fixture->expected_pid
             && words[3] == 0 && words[4] == 0;
-    } else if (command == MICROS_VM_CONTROL_COMMIT_LOAD) {
+    } else if (command == VM_CONTROL_COMMIT_LOAD) {
         step = COORDINATOR_MOCK_COMMIT_LOAD;
         valid = fixture->published
-            && fixture->table.records[fixture->child_slot].state == MICROS_PM_PROCESS_RUNNING
+            && fixture->table.records[fixture->child_slot].state == PM_PROCESS_RUNNING
             && fixture->table.records[fixture->child_slot].load_token == 201
             && fixture->table.records[fixture->child_slot].mapping_generation == 301
             && words[0] == 201 && words[1] == 301 && words[2] == fixture->expected_pid
@@ -353,9 +353,9 @@ static micros_runtime_result_t spawn_fixture_vm_call(
         return MICROS_SYSCALL_ABI_STATE;
     }
     spawn_fixture_result(message, fixture->coordinator.bindings.vm,
-                         MICROS_VM_MESSAGE_PM_CONTROL_RESULT, command,
-                         fixture->fail_step == step ? MICROS_VM_CONTROL_RESULT_EXECUTABLE
-                            : MICROS_VM_CONTROL_RESULT_OK);
+                         VM_MESSAGE_PM_CONTROL_RESULT, command,
+                         fixture->fail_step == step ? VM_CONTROL_RESULT_EXECUTABLE
+                            : VM_CONTROL_RESULT_OK);
     if (fixture->fail_step == step) {
         return MICROS_SYSCALL_ABI_OK;
     }
@@ -385,7 +385,7 @@ static micros_runtime_result_t spawn_fixture_call(
         return spawn_fixture_vfs_call(fixture, message);
     }
     if (peer == fixture->coordinator.bindings.vm
-        && message->type == MICROS_VM_MESSAGE_PM_CONTROL) {
+        && message->type == VM_MESSAGE_PM_CONTROL) {
         return spawn_fixture_vm_call(fixture, message);
     }
     fixture->violation = true;
@@ -418,9 +418,9 @@ static micros_runtime_result_t spawn_fixture_copy_parent(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-const struct micros_pm_coordinator_backend *coordinator_spawn_fixture_backend(void)
+const struct pm_coordinator_backend *coordinator_spawn_fixture_backend(void)
 {
-    static const struct micros_pm_coordinator_backend backend = {
+    static const struct pm_coordinator_backend backend = {
         .reserve = spawn_fixture_reserve,
         .abort_reserved = spawn_fixture_abort_reserved,
         .prepare_execution = spawn_fixture_prepare,
@@ -441,7 +441,7 @@ const struct micros_pm_coordinator_backend *coordinator_spawn_fixture_backend(vo
 
 bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixture)
 {
-    struct micros_pm_coordinator_bindings bindings = {
+    struct pm_coordinator_bindings bindings = {
         .self = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2),
         .vm = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1),
         .vfs = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5),
@@ -458,10 +458,10 @@ bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixt
     event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
     event.payload[0] = (uint8_t)MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED;
     COORDINATOR_EXPECT(
-        micros_pm_table_initialize(&fixture->table) == MICROS_PM_MODEL_OK
-        && micros_pm_coordinator_initialize(&fixture->coordinator, &fixture->table, &bindings)
-            == MICROS_PM_COORDINATOR_OK
-        && micros_pm_enable_runtime(&fixture->table, &event) == MICROS_PM_MODEL_OK
+        pm_table_initialize(&fixture->table) == PM_MODEL_OK
+        && pm_coordinator_initialize(&fixture->coordinator, &fixture->table, &bindings)
+            == PM_COORDINATOR_OK
+        && pm_enable_runtime(&fixture->table, &event) == PM_MODEL_OK
     );
     fixture->request_size = MICROS_SPAWN_REQUEST_HEADER_SIZE + 15;
     spawn_fixture_write_u32(&fixture->request[0], MICROS_SPAWN_REQUEST_VERSION);
@@ -483,23 +483,23 @@ bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixt
 
 bool coordinator_spawn_fixture_initialize_parent(struct coordinator_spawn_fixture *fixture)
 {
-    struct micros_pm_process_handle parent;
+    struct pm_process_handle parent;
     uint64_t pid;
     uint64_t reply_token;
     micros_endpoint_t endpoint = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(6);
 
     COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(fixture));
     COORDINATOR_EXPECT(
-        micros_pm_begin_init(&fixture->table, &parent, &pid) == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_reserve_kernel(&fixture->table, parent, 1001) == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_prepare_image(&fixture->table, parent, 5001) == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_freeze_mappings(&fixture->table, parent, 2001, 3001) == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_prepare_descriptors(&fixture->table, parent, 6001) == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_prepare_execution(&fixture->table, parent, 4001, endpoint)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_commit_hidden(&fixture->table, parent, 1) == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_activate(&fixture->table, parent, endpoint, &reply_token)
-            == MICROS_PM_MODEL_OK
+        pm_begin_init(&fixture->table, &parent, &pid) == PM_MODEL_OK
+        && pm_spawn_reserve_kernel(&fixture->table, parent, 1001) == PM_MODEL_OK
+        && pm_spawn_prepare_image(&fixture->table, parent, 5001) == PM_MODEL_OK
+        && pm_spawn_freeze_mappings(&fixture->table, parent, 2001, 3001) == PM_MODEL_OK
+        && pm_spawn_prepare_descriptors(&fixture->table, parent, 6001) == PM_MODEL_OK
+        && pm_spawn_prepare_execution(&fixture->table, parent, 4001, endpoint)
+            == PM_MODEL_OK
+        && pm_spawn_commit_hidden(&fixture->table, parent, 1) == PM_MODEL_OK
+        && pm_spawn_activate(&fixture->table, parent, endpoint, &reply_token)
+            == PM_MODEL_OK
         && pid == 1 && reply_token == 0
     );
     fixture->coordinator.last_spawn_token = 1;
@@ -518,10 +518,10 @@ struct micros_ipc_message coordinator_spawn_fixture_request(
     struct micros_ipc_message message;
 
     memset(&message, 0, sizeof(message));
-    message.type = MICROS_PM_MESSAGE_SPAWN;
+    message.type = PM_MESSAGE_SPAWN;
     message.source = fixture->table.records[0].endpoint;
     message.reply_token = fixture->parent_reply;
-    spawn_fixture_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    spawn_fixture_write_u32(&message.payload[0], PM_PROTOCOL_VERSION);
     spawn_fixture_write_u32(&message.payload[8], UINT32_C(0x700));
     spawn_fixture_write_u32(&message.payload[12], (uint32_t)fixture->request_size);
     return message;

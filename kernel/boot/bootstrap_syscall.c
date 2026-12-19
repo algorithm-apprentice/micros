@@ -179,7 +179,7 @@ bool bootstrap_syscall_role_gate_ready(
         );
     }
     if (!release && (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) != 0U) {
-        return micros_vm_handoff_runtime_role_ready(
+        return vm_handoff_runtime_role_ready(
             state, registry, objects, service_id, binding->process, binding->endpoint
         );
     }

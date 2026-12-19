@@ -841,7 +841,7 @@ static int pt_sigwait_hook(
         if (err != MICROS_APPLICATION_CLIENT_OK) {
             return micros_posix_errno_from_client(err);
         }
-        if (res.result != MICROS_PM_RESULT_OK) {
+        if (res.result != PM_RESULT_OK) {
             return micros_posix_errno_from_pm(res.result);
         }
         if (info_out != NULL) {
@@ -892,7 +892,7 @@ static int pt_sigwait_hook(
         if (err != MICROS_APPLICATION_CLIENT_OK) {
             return micros_posix_errno_from_client(err);
         }
-        if (res.result == MICROS_PM_RESULT_OK) {
+        if (res.result == PM_RESULT_OK) {
             if (info_out != NULL) {
                 memset(info_out, 0, sizeof(*info_out));
                 info_out->si_signo = (int)res.signo;
@@ -903,7 +903,7 @@ static int pt_sigwait_hook(
             }
             return 0;
         }
-        if (res.result != MICROS_PM_RESULT_AGAIN) {
+        if (res.result != PM_RESULT_AGAIN) {
             return micros_posix_errno_from_pm(res.result);
         }
         if (micros_posix_signal_epoch != epoch) {
@@ -1026,7 +1026,7 @@ static bool pt_ensure_init(void)
             }
             if (micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &mres)
                     == MICROS_APPLICATION_CLIENT_OK
-                && mres.result == MICROS_PM_RESULT_OK) {
+                && mres.result == PM_RESULT_OK) {
                 main_tcb->sig_mask = mres.old_mask & MICROS_SIGNAL_ALL_MASK;
             }
             __atomic_store_n(&pthread_slots, slots, __ATOMIC_RELEASE);
@@ -1083,18 +1083,18 @@ bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
                     : NULL;
 
             if (client != NULL && snap != NULL) {
-                enum micros_pm_result pm_res = MICROS_PM_RESULT_MALFORMED;
+                enum micros_pm_result pm_res = PM_RESULT_MALFORMED;
                 enum micros_application_client_error err = micros_application_process_list(
                     client, snap, &pm_res
                 );
 
-                if (err == MICROS_APPLICATION_CLIENT_OK && pm_res == MICROS_PM_RESULT_OK) {
+                if (err == MICROS_APPLICATION_CLIENT_OK && pm_res == PM_RESULT_OK) {
                     bool found_live = false;
 
                     for (uint32_t i = 0; i < snap->record_count; ++i) {
                         if (snap->records[i].pid == (uint64_t)owner_pid) {
                             found_live =
-                                snap->records[i].state != MICROS_PM_PROCESS_PUBLIC_ZOMBIE;
+                                snap->records[i].state != PM_PROCESS_PUBLIC_ZOMBIE;
                             break;
                         }
                     }

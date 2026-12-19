@@ -17,7 +17,7 @@
 #include "micros/ipc_core.h"
 #include "micros/kernel_object_runtime.h"
 
-static struct micros_pm_control_state control_state;
+static struct pm_control_state control_state;
 static uint64_t pm_clock_boot_counter;
 static bool pm_timer_armed;
 static uint64_t pm_timer_deadline_counter;
@@ -92,7 +92,7 @@ static bool process_frame_owners_are_live(
     return true;
 }
 
-enum micros_pm_control_error micros_pm_control_runtime_prepare(
+enum pm_control_error pm_control_runtime_prepare(
     const struct micros_bootstrap_binding *binding,
     const struct micros_bootstrap_manifest_entry *entry
 )
@@ -104,12 +104,12 @@ enum micros_pm_control_error micros_pm_control_runtime_prepare(
         || binding->process.slot != entry->process_slot
         || entry->role_flags != MICROS_BOOTSTRAP_ROLE_PM
     ) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     pm_clock_boot_counter = riscv_read_time();
     pm_timer_armed = false;
     pm_timer_deadline_counter = 0;
-    return micros_pm_control_state_prepare(
+    return pm_control_state_prepare(
         &control_state,
         binding->service_id,
         binding->endpoint,
@@ -119,48 +119,48 @@ enum micros_pm_control_error micros_pm_control_runtime_prepare(
     );
 }
 
-enum micros_pm_control_error micros_pm_control_runtime_reset(void)
+enum pm_control_error pm_control_runtime_reset(void)
 {
     if (control_state.service_id == 0) {
         clear_bytes(&control_state, sizeof(control_state));
         pm_clock_boot_counter = 0;
         pm_timer_armed = false;
         pm_timer_deadline_counter = 0;
-        return MICROS_PM_CONTROL_OK;
+        return PM_CONTROL_OK;
     }
     if (
-        micros_pm_control_state_validate(&control_state)
-            != MICROS_PM_CONTROL_OK
+        pm_control_state_validate(&control_state)
+            != PM_CONTROL_OK
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     if (
         control_state.active_transaction != 0
-        || control_state.exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || control_state.exit.phase != PM_CONTROL_EXIT_NONE
     ) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
     clear_bytes(&control_state, sizeof(control_state));
     pm_clock_boot_counter = 0;
     pm_timer_armed = false;
     pm_timer_deadline_counter = 0;
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
-const struct micros_pm_control_state *micros_pm_control_runtime_state(
+const struct pm_control_state *pm_control_runtime_state(
     void
 )
 {
     return control_state.service_id == 0 ? NULL : &control_state;
 }
 
-struct micros_pm_control_state *
-micros_pm_control_runtime_authoritative_state(void)
+struct pm_control_state *
+pm_control_runtime_authoritative_state(void)
 {
     return control_state.service_id == 0 ? NULL : &control_state;
 }
 
-enum micros_pm_control_error micros_pm_control_runtime_validate(
+enum pm_control_error pm_control_runtime_validate(
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
@@ -182,15 +182,15 @@ enum micros_pm_control_error micros_pm_control_runtime_validate(
         || registry == NULL
         || objects == NULL
         || ownership == NULL
-        || micros_pm_control_runtime_validate_reservation(
+        || pm_control_runtime_validate_reservation(
             &control_state,
             objects,
             ownership,
-            micros_vm_handoff_runtime_state()
-        ) != MICROS_PM_CONTROL_OK
+            vm_handoff_runtime_state()
+        ) != PM_CONTROL_OK
         || !process_frame_owners_are_live(ownership, objects)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     binding = micros_bootstrap_control_find_binding(
         bootstrap,
@@ -200,7 +200,7 @@ enum micros_pm_control_error micros_pm_control_runtime_validate(
         binding == NULL
         || binding->manifest_index >= bootstrap->entry_count
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     entry = &bootstrap->manifest.entries[binding->manifest_index];
     if (
@@ -257,12 +257,12 @@ enum micros_pm_control_error micros_pm_control_runtime_validate(
             2
         ) != MICROS_ENDPOINT_OK
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_runtime_validate_vm_command(
+enum pm_control_error pm_control_runtime_validate_vm_command(
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
@@ -271,14 +271,14 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_vm_command(
     MICROS_VM01_WORK_HIT("vm01-pm-selected", MICROS_WORK_OWNER_KERNEL_PM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
     const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    const struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct micros_privilege_profile *profile;
     struct micros_bootstrap_service_selection selected;
     struct micros_frame_owner root;
 
     if (ownership == NULL || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
-        || micros_pm_control_runtime_validate_vm_reservation(&control_state, objects, ownership, vm)
-            != MICROS_PM_CONTROL_OK
+        || pm_control_runtime_validate_vm_reservation(&control_state, objects, ownership, vm)
+            != PM_CONTROL_OK
         || micros_bootstrap_control_select_sealed_service(
             bootstrap, registry, objects, control_state.service_id, &selected
         ) != MICROS_BOOTSTRAP_OK
@@ -298,11 +298,11 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_vm_command(
         || root.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE || root.reserved != 0
         || root.slot != control_state.process.slot || root.generation != control_state.process.generation
         || (control_state.prepared.token != 0
-            && (!micros_pm_control_application_profile_is_exact(registry)
-                || !micros_pm_control_vm_prepared_binding_is_valid(&control_state, objects, registry, vm)))) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            && (!pm_control_application_profile_is_exact(registry)
+                || !pm_control_vm_prepared_binding_is_valid(&control_state, objects, registry, vm)))) {
+        return PM_CONTROL_ERROR_INVARIANT;
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
 static uint64_t pm_ticks_to_ns(uint64_t ticks)
@@ -310,12 +310,12 @@ static uint64_t pm_ticks_to_ns(uint64_t ticks)
     return micros_platform_ticks_to_ns(ticks);
 }
 
-enum micros_syscall_abi_result micros_pm_control_runtime_clock_read(
+enum micros_syscall_abi_result pm_control_runtime_clock_read(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     uint32_t endpoint,
     uint64_t now_counter,
-    struct micros_pm_clock_info *info_out
+    struct pm_clock_info *info_out
 )
 {
     uint64_t elapsed;
@@ -383,9 +383,9 @@ enum micros_syscall_abi_result micros_pm_control_runtime_clock_read(
         }
         process_cpu_ns = pm_ticks_to_ns(total_ticks);
     }
-    *info_out = (struct micros_pm_clock_info){
-        .version = MICROS_PM_CLOCK_INFO_VERSION,
-        .size = MICROS_PM_CLOCK_INFO_SIZE,
+    *info_out = (struct pm_clock_info){
+        .version = PM_CLOCK_INFO_VERSION,
+        .size = PM_CLOCK_INFO_SIZE,
         .monotonic_ns = pm_ticks_to_ns(elapsed),
         .process_cpu_ns = process_cpu_ns,
         .boot_ns = pm_ticks_to_ns(pm_clock_boot_counter),
@@ -393,7 +393,7 @@ enum micros_syscall_abi_result micros_pm_control_runtime_clock_read(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result micros_pm_control_runtime_timer_arm(
+enum micros_syscall_abi_result pm_control_runtime_timer_arm(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     uint64_t deadline_ns,
@@ -441,7 +441,7 @@ enum micros_syscall_abi_result micros_pm_control_runtime_timer_arm(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-void micros_pm_control_runtime_check_timer(uint64_t now_counter)
+void pm_control_runtime_check_timer(uint64_t now_counter)
 {
     struct micros_kernel_objects *objects;
     struct micros_endpoint_registry *registry;

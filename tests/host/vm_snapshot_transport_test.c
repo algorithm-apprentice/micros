@@ -52,14 +52,14 @@ enum micros_user_address_space_error micros_user_address_space_snapshot_visit_pr
     const struct micros_vm_boot_info *reference = &vm_bootstrap_test_context()->info;
 
     for (size_t space = 0; space < reference->header.address_space_count; ++space) {
-        const struct micros_vm_address_space *record = &reference->address_spaces[space];
+        const struct vm_address_space *record = &reference->address_spaces[space];
 
         if (record->process_slot != process.slot || record->process_generation != process.generation
             || record->root_physical_address != root || record->mapping_count != count) {
             continue;
         }
         for (size_t index = record->mapping_index; index < record->mapping_index + record->mapping_count; ++index) {
-            const struct micros_vm_mapping *mapping = &reference->mappings[index];
+            const struct vm_mapping *mapping = &reference->mappings[index];
 
             if (!visitor(context, mapping->virtual_address, mapping->physical_address, mapping->permissions)) {
                 return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
@@ -78,7 +78,7 @@ static bool make_dense_reference(
     const struct micros_process_handle vm = {1, 1};
     const struct micros_frame_owner retained = {.kind = MICROS_FRAME_OWNER_KERNEL_RETAINED};
     struct micros_frame_owner tables, user;
-    struct micros_vm_boot_summary summary;
+    struct vm_boot_summary summary;
     uint64_t physical, root;
 
     memset(&context->info, 0, sizeof(context->info));
@@ -98,7 +98,7 @@ static bool make_dense_reference(
             == MICROS_FRAME_OWNERSHIP_OK);
     REQUIRE(micros_frame_ownership_allocate(&context->build_ownership, tables, &root)
             == MICROS_FRAME_OWNERSHIP_OK);
-    context->info.address_spaces[0] = (struct micros_vm_address_space){
+    context->info.address_spaces[0] = (struct vm_address_space){
         .service_id = 2, .endpoint = UINT32_C(0x1001), .process_generation = 1,
         .process_slot = 1, .root_physical_address = root, .mapping_count = mapping_count,
     };
@@ -108,17 +108,17 @@ static bool make_dense_reference(
         REQUIRE(micros_frame_ownership_prepare_handoff(
             &context->build_ownership, physical, user, MICROS_FRAME_HANDOFF_VM_WIRED
         ) == MICROS_FRAME_OWNERSHIP_OK);
-        context->info.mappings[index] = (struct micros_vm_mapping){
+        context->info.mappings[index] = (struct vm_mapping){
             .process_generation = 1, .process_slot = 1,
-            .permissions = MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_WRITE,
+            .permissions = VM_PERMISSION_READ | VM_PERMISSION_WRITE,
             .virtual_address = MICROS_USER_VIRTUAL_BASE + index * MICROS_FRAME_SIZE,
             .physical_address = physical,
         };
     }
-    REQUIRE(micros_vm_boot_build(
+    REQUIRE(vm_boot_build(
         &context->info, 1, mapping_count, &context->build_allocator, &context->build_ownership,
         2, UINT32_C(0x1001), vm, &summary
-    ) == MICROS_VM_BOOT_OK);
+    ) == VM_BOOT_OK);
     return true;
 }
 
@@ -220,7 +220,7 @@ static bool check_transport_phases(struct vm_bootstrap_test_context *context, st
 bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context *context)
 {
     const struct micros_process_handle vm = {1, 1};
-    struct micros_vm_boot_summary summary;
+    struct vm_boot_summary summary;
     struct vm_snapshot_plan plan;
 
     for (unsigned dense = 0; dense < 5; ++dense) {
@@ -229,19 +229,19 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
 
         if (dense != 0 && dense != 4) {
             REQUIRE(make_dense_reference(
-                context, dense == 1 ? 261 : dense == 2 ? MICROS_VM_MAX_MANAGED_FRAMES : 3,
-                dense == 1 ? 257 : dense == 2 ? MICROS_VM_MAX_STATIC_MAPPINGS : 1
+                context, dense == 1 ? 261 : dense == 2 ? VM_MAX_MANAGED_FRAMES : 3,
+                dense == 1 ? 257 : dense == 2 ? VM_MAX_STATIC_MAPPINGS : 1
             ));
         } else {
             REQUIRE(vm_bootstrap_test_initialize_build_fixture(context));
             if (dense == 4) {
-                context->info.mappings[0].permissions = MICROS_VM_PERMISSION_EXECUTE;
-                context->info.mappings[2].permissions = MICROS_VM_PERMISSION_EXECUTE;
+                context->info.mappings[0].permissions = VM_PERMISSION_EXECUTE;
+                context->info.mappings[2].permissions = VM_PERMISSION_EXECUTE;
             }
-            REQUIRE(micros_vm_boot_build(
+            REQUIRE(vm_boot_build(
                 &context->info, 2, 3, &context->build_allocator, &context->build_ownership,
                 2, UINT32_C(0x1001), vm, &summary
-            ) == MICROS_VM_BOOT_OK);
+            ) == VM_BOOT_OK);
         }
         memset(&plan, 0, sizeof(plan));
         plan.header = context->info.header;
@@ -253,7 +253,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
         REQUIRE(digest == context->info.header.digest && capture.offset == sizeof(context->info)
                 && capture.calls == (sizeof(context->info) + MICROS_FRAME_SIZE - 1) / MICROS_FRAME_SIZE
                 && memcmp(&context->transported, &context->info, sizeof(context->info)) == 0);
-        REQUIRE(micros_vm_boot_validate(&context->transported, &summary) == MICROS_VM_BOOT_OK);
+        REQUIRE(micros_vm_boot_validate(&context->transported, &summary) == VM_BOOT_OK);
         capture = (struct capture){.output = &context->transported, .fail_at = SIZE_MAX, .compare = true};
         REQUIRE(vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest));
         for (size_t fail = 0; fail < 3; ++fail) {
@@ -280,7 +280,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
                 } else if (invalid == 1) {
                     rejected.header.mapping_count = 0;
                 } else {
-                    rejected.header.managed_frame_count = MICROS_VM_MAX_MANAGED_FRAMES + 1;
+                    rejected.header.managed_frame_count = VM_MAX_MANAGED_FRAMES + 1;
                 }
                 digest = UINT64_MAX;
                 capture = (struct capture){.output = &context->transported, .fail_at = SIZE_MAX};
@@ -290,7 +290,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
         }
         if (dense == 4) {
             const uint8_t invalid_permissions[] = {
-                0, MICROS_VM_PERMISSION_WRITE, MICROS_VM_PERMISSION_DEFINED_MASK, 0x80,
+                0, VM_PERMISSION_WRITE, VM_PERMISSION_DEFINED_MASK, 0x80,
             };
 
             for (size_t index = 0; index < sizeof(invalid_permissions); ++index) {
@@ -300,7 +300,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
                 REQUIRE(!vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest)
                         && digest == UINT64_MAX);
             }
-            context->info.mappings[0].permissions = MICROS_VM_PERMISSION_EXECUTE;
+            context->info.mappings[0].permissions = VM_PERMISSION_EXECUTE;
         }
     }
     return true;

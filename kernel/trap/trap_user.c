@@ -66,7 +66,7 @@ static bool trap_route_user_faults(
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
         (void)trap_handle_vm_self_fault(hart, frame, cause_code);
-        if (micros_vm_dynamic_handle_user_page_fault(hart, frame, cause_code)) {
+        if (vm_dynamic_handle_user_page_fault(hart, frame, cause_code)) {
             return true;
         }
         trap_fail_active_bootstrap_service_trap(hart);
@@ -199,7 +199,7 @@ void trap_handle_user_trap(
         !user_timer
         && !user_external
         && cause_code != MICROS_EXCEPTION_USER_ECALL
-        && micros_vm_dynamic_handle_user_exception(hart, frame, cause_code)
+        && vm_dynamic_handle_user_exception(hart, frame, cause_code)
     ) {
         return;
     }

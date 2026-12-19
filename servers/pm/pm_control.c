@@ -7,17 +7,17 @@
 #include "micros/endpoint.h"
 #include "micros/syscall_abi.h"
 
-micros_runtime_result_t micros_pm_control_reserve(
-    struct micros_pm_reservation_result *result
+micros_runtime_result_t pm_control_reserve(
+    struct pm_reservation_result *result
 )
 {
     if (result == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_RESERVE,
+        PM_CONTROL_RESERVE,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_RESERVATION_SIZE,
+        PM_RESERVATION_SIZE,
         0,
         0,
         0,
@@ -26,13 +26,13 @@ micros_runtime_result_t micros_pm_control_reserve(
     );
 }
 
-micros_runtime_result_t micros_pm_control_abort(uint64_t transaction)
+micros_runtime_result_t pm_control_abort(uint64_t transaction)
 {
     if (transaction == 0) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_ABORT_RESERVED,
+        PM_CONTROL_ABORT_RESERVED,
         transaction,
         0,
         0,
@@ -43,11 +43,11 @@ micros_runtime_result_t micros_pm_control_abort(uint64_t transaction)
     );
 }
 
-micros_runtime_result_t micros_pm_control_prepare_execution(
+micros_runtime_result_t pm_control_prepare_execution(
     uint64_t transaction,
     uint64_t load_token,
     uint64_t mapping_generation,
-    struct micros_pm_prepared_result *result
+    struct pm_prepared_result *result
 )
 {
     if (
@@ -59,18 +59,18 @@ micros_runtime_result_t micros_pm_control_prepare_execution(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_PREPARE_EXECUTION,
+        PM_CONTROL_PREPARE_EXECUTION,
         transaction,
         load_token,
         mapping_generation,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_PREPARED_SIZE,
+        PM_PREPARED_SIZE,
         0,
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
 
-micros_runtime_result_t micros_pm_control_abort_prepared(
+micros_runtime_result_t pm_control_abort_prepared(
     uint64_t transaction,
     uint64_t load_token,
     uint64_t mapping_generation,
@@ -86,7 +86,7 @@ micros_runtime_result_t micros_pm_control_abort_prepared(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_ABORT_PREPARED,
+        PM_CONTROL_ABORT_PREPARED,
         transaction,
         load_token,
         mapping_generation,
@@ -97,7 +97,7 @@ micros_runtime_result_t micros_pm_control_abort_prepared(
     );
 }
 
-micros_runtime_result_t micros_pm_control_activate(
+micros_runtime_result_t pm_control_activate(
     uint64_t transaction,
     uint64_t load_token,
     uint64_t mapping_generation,
@@ -113,7 +113,7 @@ micros_runtime_result_t micros_pm_control_activate(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_ACTIVATE,
+        PM_CONTROL_ACTIVATE,
         transaction,
         load_token,
         mapping_generation,
@@ -124,9 +124,9 @@ micros_runtime_result_t micros_pm_control_activate(
     );
 }
 
-micros_runtime_result_t micros_pm_control_exit_begin(
+micros_runtime_result_t pm_control_exit_begin(
     uint32_t endpoint,
-    struct micros_pm_exit_begin_result *result
+    struct pm_exit_begin_result *result
 )
 {
     if (
@@ -137,10 +137,10 @@ micros_runtime_result_t micros_pm_control_exit_begin(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_EXIT_BEGIN,
+        PM_CONTROL_EXIT_BEGIN,
         endpoint,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_EXIT_BEGIN_SIZE,
+        PM_EXIT_BEGIN_SIZE,
         0,
         0,
         0,
@@ -148,7 +148,7 @@ micros_runtime_result_t micros_pm_control_exit_begin(
     );
 }
 
-micros_runtime_result_t micros_pm_control_exit_detach(
+micros_runtime_result_t pm_control_exit_detach(
     uint64_t exit_token,
     uint32_t endpoint
 )
@@ -161,7 +161,7 @@ micros_runtime_result_t micros_pm_control_exit_detach(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_EXIT_DETACH,
+        PM_CONTROL_EXIT_DETACH,
         exit_token,
         endpoint,
         0,
@@ -172,7 +172,7 @@ micros_runtime_result_t micros_pm_control_exit_detach(
     );
 }
 
-micros_runtime_result_t micros_pm_control_release_exited_process(
+micros_runtime_result_t pm_control_release_exited_process(
     uint64_t exit_token
 )
 {
@@ -180,7 +180,7 @@ micros_runtime_result_t micros_pm_control_release_exited_process(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS,
+        PM_CONTROL_RELEASE_EXITED_PROCESS,
         exit_token,
         0,
         0,
@@ -191,17 +191,17 @@ micros_runtime_result_t micros_pm_control_release_exited_process(
     );
 }
 
-micros_runtime_result_t micros_pm_control_fault_dequeue(
-    struct micros_pm_fault_exit_info *info
+micros_runtime_result_t pm_control_fault_dequeue(
+    struct pm_fault_exit_info *info
 )
 {
     if (info == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_FAULT_DEQUEUE,
+        PM_CONTROL_FAULT_DEQUEUE,
         (uint64_t)(uintptr_t)info,
-        MICROS_PM_FAULT_EXIT_INFO_SIZE,
+        PM_FAULT_EXIT_INFO_SIZE,
         0,
         0,
         0,
@@ -210,7 +210,7 @@ micros_runtime_result_t micros_pm_control_fault_dequeue(
     );
 }
 
-micros_runtime_result_t micros_pm_control_exec_begin(
+micros_runtime_result_t pm_control_exec_begin(
     uint32_t caller_endpoint,
     uint64_t reservation_token,
     uint64_t staging_load_token,
@@ -227,7 +227,7 @@ micros_runtime_result_t micros_pm_control_exec_begin(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_EXEC_BEGIN,
+        PM_CONTROL_EXEC_BEGIN,
         caller_endpoint,
         reservation_token,
         staging_load_token,
@@ -238,7 +238,7 @@ micros_runtime_result_t micros_pm_control_exec_begin(
     );
 }
 
-micros_runtime_result_t micros_pm_control_exec_finish(
+micros_runtime_result_t pm_control_exec_finish(
     uint32_t caller_endpoint,
     uint64_t reservation_token,
     uint64_t final_load_token,
@@ -256,7 +256,7 @@ micros_runtime_result_t micros_pm_control_exec_finish(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_EXEC_FINISH,
+        PM_CONTROL_EXEC_FINISH,
         caller_endpoint,
         reservation_token,
         final_load_token,
@@ -267,13 +267,13 @@ micros_runtime_result_t micros_pm_control_exec_finish(
     );
 }
 
-micros_runtime_result_t micros_pm_control_prepare_fork(
+micros_runtime_result_t pm_control_prepare_fork(
     uint64_t transaction,
     uint64_t load_token,
     uint64_t mapping_generation,
     uint32_t parent_endpoint,
     uint64_t child_pid,
-    struct micros_pm_prepared_result *result
+    struct pm_prepared_result *result
 )
 {
     if (
@@ -288,7 +288,7 @@ micros_runtime_result_t micros_pm_control_prepare_fork(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_PREPARE_FORK,
+        PM_CONTROL_PREPARE_FORK,
         transaction,
         load_token,
         mapping_generation,
@@ -299,9 +299,9 @@ micros_runtime_result_t micros_pm_control_prepare_fork(
     );
 }
 
-micros_runtime_result_t micros_pm_control_signal_stage(
+micros_runtime_result_t pm_control_signal_stage(
     uint32_t endpoint,
-    const struct micros_pm_signal_delivery *delivery
+    const struct pm_signal_delivery *delivery
 )
 {
     if (
@@ -312,7 +312,7 @@ micros_runtime_result_t micros_pm_control_signal_stage(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SIGNAL_STAGE,
+        PM_CONTROL_SIGNAL_STAGE,
         endpoint,
         ((uint64_t)(delivery->signo & UINT32_C(0xff)))
             | ((uint64_t)(uint8_t)(int8_t)delivery->si_code << 8)
@@ -327,10 +327,10 @@ micros_runtime_result_t micros_pm_control_signal_stage(
     );
 }
 
-micros_runtime_result_t micros_pm_control_signal_return(
+micros_runtime_result_t pm_control_signal_return(
     uint32_t endpoint,
     uint64_t frame_sp,
-    struct micros_pm_signal_return_result *result
+    struct pm_signal_return_result *result
 )
 {
     if (
@@ -342,18 +342,18 @@ micros_runtime_result_t micros_pm_control_signal_return(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SIGNAL_RETURN,
+        PM_CONTROL_SIGNAL_RETURN,
         endpoint,
         frame_sp,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_SIGNAL_RETURN_SIZE,
+        PM_SIGNAL_RETURN_SIZE,
         0,
         0,
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
 
-micros_runtime_result_t micros_pm_control_signal_stop(
+micros_runtime_result_t pm_control_signal_stop(
     uint32_t endpoint,
     bool stop
 )
@@ -362,7 +362,7 @@ micros_runtime_result_t micros_pm_control_signal_stop(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SIGNAL_STOP,
+        PM_CONTROL_SIGNAL_STOP,
         endpoint,
         stop ? 1 : 0,
         0,
@@ -373,9 +373,9 @@ micros_runtime_result_t micros_pm_control_signal_stop(
     );
 }
 
-micros_runtime_result_t micros_pm_control_kill_begin(
+micros_runtime_result_t pm_control_kill_begin(
     uint32_t endpoint,
-    struct micros_pm_exit_begin_result *result
+    struct pm_exit_begin_result *result
 )
 {
     if (
@@ -386,10 +386,10 @@ micros_runtime_result_t micros_pm_control_kill_begin(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_KILL_BEGIN,
+        PM_CONTROL_KILL_BEGIN,
         endpoint,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_EXIT_BEGIN_SIZE,
+        PM_EXIT_BEGIN_SIZE,
         0,
         0,
         0,
@@ -397,9 +397,9 @@ micros_runtime_result_t micros_pm_control_kill_begin(
     );
 }
 
-micros_runtime_result_t micros_pm_control_clock_read(
+micros_runtime_result_t pm_control_clock_read(
     uint32_t endpoint,
-    struct micros_pm_clock_info *result
+    struct pm_clock_info *result
 )
 {
     if (
@@ -410,10 +410,10 @@ micros_runtime_result_t micros_pm_control_clock_read(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_CLOCK_READ,
+        PM_CONTROL_CLOCK_READ,
         endpoint,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_CLOCK_INFO_SIZE,
+        PM_CLOCK_INFO_SIZE,
         0,
         0,
         0,
@@ -421,10 +421,10 @@ micros_runtime_result_t micros_pm_control_clock_read(
     );
 }
 
-micros_runtime_result_t micros_pm_control_timer_arm(uint64_t deadline_ns)
+micros_runtime_result_t pm_control_timer_arm(uint64_t deadline_ns)
 {
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_TIMER_ARM,
+        PM_CONTROL_TIMER_ARM,
         deadline_ns,
         0,
         0,
@@ -435,9 +435,9 @@ micros_runtime_result_t micros_pm_control_timer_arm(uint64_t deadline_ns)
     );
 }
 
-micros_runtime_result_t micros_pm_control_rusage_read(
+micros_runtime_result_t pm_control_rusage_read(
     uint32_t endpoint,
-    struct micros_pm_rusage_snapshot *result
+    struct pm_rusage_snapshot *result
 )
 {
     if (
@@ -448,10 +448,10 @@ micros_runtime_result_t micros_pm_control_rusage_read(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_RUSAGE_READ,
+        PM_CONTROL_RUSAGE_READ,
         endpoint,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_RUSAGE_SNAPSHOT_SIZE,
+        PM_RUSAGE_SNAPSHOT_SIZE,
         0,
         0,
         0,
@@ -459,7 +459,7 @@ micros_runtime_result_t micros_pm_control_rusage_read(
     );
 }
 
-micros_runtime_result_t micros_pm_control_trace_regs(
+micros_runtime_result_t pm_control_trace_regs(
     uint32_t endpoint,
     bool write,
     struct micros_user_context *context
@@ -473,7 +473,7 @@ micros_runtime_result_t micros_pm_control_trace_regs(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_TRACE_REGS,
+        PM_CONTROL_TRACE_REGS,
         endpoint,
         write ? 1U : 0U,
         (uint64_t)(uintptr_t)context,
@@ -484,7 +484,7 @@ micros_runtime_result_t micros_pm_control_trace_regs(
     );
 }
 
-micros_runtime_result_t micros_pm_control_trace_mem(
+micros_runtime_result_t pm_control_trace_mem(
     uint32_t endpoint,
     uint32_t mode,
     uint64_t target_va,
@@ -495,16 +495,16 @@ micros_runtime_result_t micros_pm_control_trace_mem(
     if (
         endpoint == MICROS_ENDPOINT_NONE
         || endpoint == MICROS_ENDPOINT_ANY
-        || mode > MICROS_PM_TRACE_MEM_WRITE_TEXT
+        || mode > PM_TRACE_MEM_WRITE_TEXT
         || target_va == 0
         || buffer == NULL
         || length == 0
-        || length > MICROS_PM_TRACE_MEM_MAX
+        || length > PM_TRACE_MEM_MAX
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_TRACE_MEM,
+        PM_CONTROL_TRACE_MEM,
         endpoint,
         mode,
         target_va,
@@ -515,13 +515,13 @@ micros_runtime_result_t micros_pm_control_trace_mem(
     );
 }
 
-micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint)
+micros_runtime_result_t pm_control_trace_resume(uint32_t endpoint)
 {
     if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_TRACE_RESUME,
+        PM_CONTROL_TRACE_RESUME,
         endpoint,
         0,
         0,
@@ -532,7 +532,7 @@ micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint)
     );
 }
 
-micros_runtime_result_t micros_pm_control_trace_syscall(
+micros_runtime_result_t pm_control_trace_syscall(
     uint32_t endpoint,
     bool enable
 )
@@ -541,7 +541,7 @@ micros_runtime_result_t micros_pm_control_trace_syscall(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_TRACE_SYSCALL,
+        PM_CONTROL_TRACE_SYSCALL,
         endpoint,
         enable ? 1U : 0U,
         0,
@@ -552,17 +552,17 @@ micros_runtime_result_t micros_pm_control_trace_syscall(
     );
 }
 
-micros_runtime_result_t micros_pm_control_shutdown(uint32_t mode)
+micros_runtime_result_t pm_control_shutdown(uint32_t mode)
 {
     if (
-        mode != MICROS_PM_SHUTDOWN_POWEROFF
-        && mode != MICROS_PM_SHUTDOWN_REBOOT
-        && mode != MICROS_PM_SHUTDOWN_HALT
+        mode != PM_SHUTDOWN_POWEROFF
+        && mode != PM_SHUTDOWN_REBOOT
+        && mode != PM_SHUTDOWN_HALT
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SHUTDOWN,
+        PM_CONTROL_SHUTDOWN,
         mode,
         0,
         0,
@@ -573,7 +573,7 @@ micros_runtime_result_t micros_pm_control_shutdown(uint32_t mode)
     );
 }
 
-micros_runtime_result_t micros_pm_control_query_load(
+micros_runtime_result_t pm_control_query_load(
     struct micros_load_info *info_out
 )
 {
@@ -581,7 +581,7 @@ micros_runtime_result_t micros_pm_control_query_load(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_QUERY_LOAD,
+        PM_CONTROL_QUERY_LOAD,
         (uint64_t)(uintptr_t)info_out,
         MICROS_LOAD_INFO_SIZE,
         0,
@@ -592,7 +592,7 @@ micros_runtime_result_t micros_pm_control_query_load(
     );
 }
 
-micros_runtime_result_t micros_pm_control_system_snapshot(
+micros_runtime_result_t pm_control_system_snapshot(
     struct micros_kernel_system_snapshot *snapshot_out
 )
 {
@@ -600,7 +600,7 @@ micros_runtime_result_t micros_pm_control_system_snapshot(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SYSTEM_SNAPSHOT,
+        PM_CONTROL_SYSTEM_SNAPSHOT,
         (uint64_t)(uintptr_t)snapshot_out,
         MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE,
         0,
@@ -611,7 +611,7 @@ micros_runtime_result_t micros_pm_control_system_snapshot(
     );
 }
 
-micros_runtime_result_t micros_pm_control_set_priority(
+micros_runtime_result_t pm_control_set_priority(
     uint32_t endpoint,
     uint8_t priority
 )
@@ -620,7 +620,7 @@ micros_runtime_result_t micros_pm_control_set_priority(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SET_PRIORITY,
+        PM_CONTROL_SET_PRIORITY,
         endpoint,
         (uint64_t)priority,
         0,
@@ -631,7 +631,7 @@ micros_runtime_result_t micros_pm_control_set_priority(
     );
 }
 
-micros_runtime_result_t micros_pm_control_set_affinity(
+micros_runtime_result_t pm_control_set_affinity(
     uint32_t endpoint,
     uint64_t cpu_mask
 )
@@ -640,7 +640,7 @@ micros_runtime_result_t micros_pm_control_set_affinity(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SET_AFFINITY,
+        PM_CONTROL_SET_AFFINITY,
         endpoint,
         cpu_mask,
         0,
@@ -651,7 +651,7 @@ micros_runtime_result_t micros_pm_control_set_affinity(
     );
 }
 
-micros_runtime_result_t micros_pm_control_get_affinity(
+micros_runtime_result_t pm_control_get_affinity(
     uint32_t endpoint
 )
 {
@@ -659,7 +659,7 @@ micros_runtime_result_t micros_pm_control_get_affinity(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_GET_AFFINITY,
+        PM_CONTROL_GET_AFFINITY,
         endpoint,
         0,
         0,
@@ -670,9 +670,9 @@ micros_runtime_result_t micros_pm_control_get_affinity(
     );
 }
 
-micros_runtime_result_t micros_pm_control_service_reincarnate(
+micros_runtime_result_t pm_control_service_reincarnate(
     uint32_t endpoint,
-    struct micros_pm_reincarnate_result *result
+    struct pm_reincarnate_result *result
 )
 {
     if (
@@ -683,10 +683,10 @@ micros_runtime_result_t micros_pm_control_service_reincarnate(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
-        MICROS_PM_CONTROL_SERVICE_REINCARNATE,
+        PM_CONTROL_SERVICE_REINCARNATE,
         endpoint,
         (uint64_t)(uintptr_t)result,
-        MICROS_PM_REINCARNATE_RESULT_SIZE,
+        PM_REINCARNATE_RESULT_SIZE,
         0,
         0,
         0,

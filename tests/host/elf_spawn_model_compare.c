@@ -8,7 +8,7 @@ static micros_endpoint_t reference_endpoint(const struct elf_reference_process *
 }
 
 static void expected_pm_record(
-    const struct elf_reference_state *reference, size_t slot, struct micros_pm_process_record *record
+    const struct elf_reference_state *reference, size_t slot, struct pm_process_record *record
 )
 {
     const struct elf_reference_process *process = &reference->processes[slot];
@@ -33,12 +33,12 @@ static void expected_pm_record(
         record->parent.generation = reference->processes[process->parent].generation;
     }
     if (process->state == ELF_REFERENCE_ZOMBIE) {
-        record->state = MICROS_PM_PROCESS_ZOMBIE;
-        record->exit_kind = MICROS_PM_EXIT_NORMAL;
+        record->state = PM_PROCESS_ZOMBIE;
+        record->exit_kind = PM_EXIT_NORMAL;
         record->exit_code = process->status;
         return;
     }
-    record->state = MICROS_PM_PROCESS_RUNNING;
+    record->state = PM_PROCESS_RUNNING;
     record->reaper = process->pid == 1;
     record->endpoint = reference_endpoint(process);
     record->load_token = process->load;
@@ -55,7 +55,7 @@ static bool compare_pm(const struct elf_spawn_model_context *context)
 {
     size_t slot;
 
-    if (micros_pm_table_validate(&context->pm) != MICROS_PM_MODEL_OK
+    if (pm_table_validate(&context->pm) != PM_MODEL_OK
         || !context->pm.runtime_enabled || !context->pm.init_attempted || context->pm.pid_exhausted
         || context->pm.last_pid != context->reference.last_pid
         || context->pm.allocation_origin != context->reference.allocation_origin
@@ -66,8 +66,8 @@ static bool compare_pm(const struct elf_spawn_model_context *context)
         || context->coordinator.pending_parent_reply != 0) {
         return false;
     }
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
-        struct micros_pm_process_record expected;
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
+        struct pm_process_record expected;
 
         expected_pm_record(&context->reference, slot, &expected);
         if (memcmp(&expected, &context->pm.records[slot], sizeof(expected)) != 0) {
@@ -86,7 +86,7 @@ static uint32_t expected_page_permissions(size_t index)
 }
 
 static void expected_vm_record(
-    const struct elf_reference_process *process, struct micros_vm_mapping_record *record
+    const struct elf_reference_process *process, struct vm_mapping_record *record
 )
 {
     size_t index;
@@ -97,21 +97,21 @@ static void expected_vm_record(
     record->semantic_pid = process->pid;
     record->process_generation = process->kernel_generation;
     record->process_slot = process->kernel_slot;
-    record->phase = MICROS_VM_MAPPING_RECORD_ACTIVE;
+    record->phase = VM_MAPPING_RECORD_ACTIVE;
     record->entry_count = 8;
     for (index = 0; index < 8; ++index) {
-        struct micros_vm_mapping_entry *entry = &record->entries[index];
+        struct vm_mapping_entry *entry = &record->entries[index];
 
         entry->physical_address = UINT64_C(0x80001000) + process->frames[index] * UINT64_C(4096);
         if (index < 4) {
-            entry->role = (uint8_t)(MICROS_VM_MAPPING_ENTRY_ROOT_PAGE_TABLE + index);
+            entry->role = (uint8_t)(VM_MAPPING_ENTRY_ROOT_PAGE_TABLE + index);
         } else {
             size_t page = index - 4;
 
             entry->virtual_address = page < 3
                 ? MICROS_APPLICATION_ENTRY + page * UINT64_C(4096) : MICROS_APPLICATION_STACK_BASE;
             entry->permissions = expected_page_permissions(page);
-            entry->role = MICROS_VM_MAPPING_ENTRY_USER_PAGE;
+            entry->role = VM_MAPPING_ENTRY_USER_PAGE;
         }
     }
 }
@@ -122,7 +122,7 @@ static const struct elf_reference_process *reference_for_kernel_slot(
 {
     size_t slot;
 
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         if (reference->processes[slot].state == ELF_REFERENCE_RUNNING
             && reference->processes[slot].kernel_slot == kernel_slot) {
             return &reference->processes[slot];
@@ -135,9 +135,9 @@ static bool compare_vm_records(const struct elf_spawn_model_context *context)
 {
     size_t slot;
 
-    for (slot = 0; slot < MICROS_VM_MAPPING_RECORD_CAPACITY; ++slot) {
+    for (slot = 0; slot < VM_MAPPING_RECORD_CAPACITY; ++slot) {
         const struct elf_reference_process *process = reference_for_kernel_slot(&context->reference, slot);
-        struct micros_vm_mapping_record expected = {0};
+        struct vm_mapping_record expected = {0};
         struct elf_model_kernel_process kernel = {.generation = context->kernel[slot].generation};
 
         if (process != NULL) {
@@ -186,7 +186,7 @@ static bool compare_vm_frames(const struct elf_spawn_model_context *context)
     for (index = 0; index < TEST_MANAGED_FRAME_COUNT; ++index) {
         kernel[index] = index < TEST_FIRST_FREE_FRAME ? ELF_FRAME_BOOT : ELF_FRAME_FREE;
     }
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         const struct elf_reference_process *process = &context->reference.processes[slot];
 
         if (process->state != ELF_REFERENCE_RUNNING) {
@@ -198,8 +198,8 @@ static bool compare_vm_frames(const struct elf_spawn_model_context *context)
             if (frame >= TEST_MANAGED_FRAME_COUNT || kernel[frame] != ELF_FRAME_FREE) {
                 return false;
             }
-            expected[frame] = index < 4 ? MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE
-                : MICROS_VM_LOCAL_FRAME_PROCESS_WIRED;
+            expected[frame] = index < 4 ? VM_LOCAL_FRAME_PROCESS_PAGE_TABLE
+                : VM_LOCAL_FRAME_PROCESS_WIRED;
             kernel[frame] = index < 4 ? ELF_FRAME_TABLE : ELF_FRAME_USER;
         }
     }
@@ -215,7 +215,7 @@ static size_t expected_vfs_process(
     size_t running = 0;
 
     memset(record, 0, sizeof(*record));
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         const struct elf_reference_process *process = &reference->processes[slot];
 
         if (process->state != ELF_REFERENCE_RUNNING) {
@@ -290,7 +290,7 @@ static bool compare_idle_resources(const struct elf_spawn_model_context *context
 {
     size_t slot;
 
-    if (context->vm->state.phase != MICROS_VM_LOADER_IDLE || context->kernel_slot != ELF_MODEL_NO_SLOT
+    if (context->vm->state.phase != VM_LOADER_IDLE || context->kernel_slot != ELF_MODEL_NO_SLOT
         || !vm_core_test_bytes_are_zero(&context->vm->state.transaction, sizeof(context->vm->state.transaction))
         || !vm_core_test_bytes_are_zero(context->vm->state.executable_header, sizeof(context->vm->state.executable_header))
         || !vm_core_test_bytes_are_zero(context->vm->state.executable_page, sizeof(context->vm->state.executable_page))
@@ -324,7 +324,7 @@ bool elf_model_compare(const struct elf_spawn_model_context *context)
     size_t index;
 
     if (context->violation || !compare_pm(context)
-        || micros_vm_state_validate(&context->vm->state) != MICROS_VM_CORE_OK
+        || vm_state_validate(&context->vm->state) != VM_CORE_OK
         || micros_vfs_state_validate(&context->vfs) != MICROS_VFS_CORE_OK
         || !compare_vm_records(context) || !compare_vm_frames(context)
         || !compare_vfs_ownership(context) || !compare_idle_resources(context)
@@ -347,21 +347,21 @@ bool elf_model_compare(const struct elf_spawn_model_context *context)
 }
 
 bool elf_model_compare_response(
-    const struct elf_spawn_model_context *context, const struct micros_pm_coordinator_response *response,
-    enum micros_pm_coordinator_response_kind kind, uint32_t type,
+    const struct elf_spawn_model_context *context, const struct pm_coordinator_response *response,
+    enum pm_coordinator_response_kind kind, uint32_t type,
     enum micros_pm_result result, uint64_t pid
 )
 {
     if (response->kind != kind || response->reserved != 0) {
         return false;
     }
-    if (kind != MICROS_PM_COORDINATOR_RESPONSE_REPLY) {
+    if (kind != PM_COORDINATOR_RESPONSE_REPLY) {
         return response->reply_token == 0 && response->message.source == MICROS_ENDPOINT_NONE
             && response->message.type == 0 && response->message.reply_token == 0
             && vm_core_test_bytes_are_zero(response->message.payload, sizeof(response->message.payload));
     }
     return response->reply_token == context->operation_reply
-        && response->message.type == MICROS_PM_MESSAGE_RESULT && response->message.reply_token == 0
+        && response->message.type == PM_MESSAGE_RESULT && response->message.reply_token == 0
         && elf_model_read_word(&response->message.payload[0]) == (UINT64_C(1) | (uint64_t)type << 32)
         && elf_model_read_word(&response->message.payload[8]) == (uint32_t)result
         && elf_model_read_word(&response->message.payload[16]) == pid

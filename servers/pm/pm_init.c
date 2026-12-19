@@ -31,7 +31,7 @@ void pm_service_start_production_init(
     struct pm_service_context *context
 )
 {
-    struct micros_pm_coordinator_child child;
+    struct pm_coordinator_child child;
     size_t request_size;
 
     if (
@@ -45,14 +45,14 @@ void pm_service_start_production_init(
             sizeof(context->coordinator.request_bytes),
             &request_size
         )
-        || micros_pm_coordinator_spawn_init(
+        || pm_coordinator_spawn_init(
             &context->coordinator,
             pm_service_backend_get(),
             context,
             context->coordinator.request_bytes,
             request_size,
             &child
-        ) != MICROS_PM_COORDINATOR_OK
+        ) != PM_COORDINATOR_OK
         || child.pid != 1
     ) {
         __builtin_trap();

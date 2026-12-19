@@ -99,7 +99,7 @@ struct micros_user_address_space_vm_teardown_plan {
     uint32_t reserved1;
     uint64_t root_physical_address;
     uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint64_t
         data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };
@@ -313,7 +313,7 @@ enum micros_user_address_space_error micros_user_address_space_validate_vm_kerne
 
 enum micros_user_address_space_error micros_user_address_space_validate_pm_execution_mapping(
     struct micros_process_handle process,
-    const struct micros_vm_kernel_mapping_record *mapping
+    const struct vm_kernel_mapping_record *mapping
 );
 
 enum micros_user_address_space_error
@@ -396,13 +396,13 @@ void micros_user_address_space_commit_vm_scratch_removal(
 
 enum micros_user_address_space_error
 micros_user_address_space_prepare_vm_freeze(
-    const struct micros_vm_load_freeze_action *action,
+    const struct vm_load_freeze_action *action,
     struct micros_user_address_space_vm_freeze_plan *plan
 );
 
 enum micros_user_address_space_error
 micros_user_address_space_prepare_vm_fork_clone(
-    const struct micros_vm_load_freeze_action *action,
+    const struct vm_load_freeze_action *action,
     struct micros_user_address_space_vm_freeze_plan *plan
 );
 
@@ -419,8 +419,8 @@ micros_user_address_space_prepare_vm_teardown(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *entries,
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
     struct micros_user_address_space_vm_teardown_plan *plan
 );
@@ -437,7 +437,7 @@ struct micros_user_address_space_vm_exec_swap_plan {
     struct micros_process_handle staging;
     uint64_t old_root_physical_address;
     uint64_t new_root_physical_address;
-    uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };
 
@@ -445,13 +445,13 @@ enum micros_user_address_space_error
 micros_user_address_space_prepare_vm_exec_swap(
     struct micros_process_handle caller,
     uint64_t old_root_physical_address,
-    const uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *old_entries,
+    const uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *old_entries,
     size_t old_entry_count,
     struct micros_process_handle staging,
     uint64_t new_root_physical_address,
-    const uint64_t new_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    const struct micros_vm_kernel_mapping_entry *new_entries,
+    const uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct vm_kernel_mapping_entry *new_entries,
     size_t new_entry_count,
     struct micros_user_address_space_vm_exec_swap_plan *plan
 );

@@ -57,8 +57,8 @@ void sched_service_test_handle_trap(
 {
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_vm_handoff_state *vm =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *vm =
+        vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
@@ -118,10 +118,10 @@ void sched_service_test_handle_trap(
         || registry == NULL
         || grants == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
-        || micros_vm_handoff_runtime_validate(bootstrap, registry, objects)
-            != MICROS_VM_HANDOFF_OK
+        || vm_handoff_runtime_validate(bootstrap, registry, objects)
+            != VM_HANDOFF_OK
     ) {
         MICROS_TRAP_PANIC(hart->hardware_id, "sched-test-bootstrap-state", frame);
     }

@@ -27,14 +27,14 @@ bool test_record_abi(
 )
 {
     return (
-        sizeof(struct micros_vm_mapping_entry) == 24
-        && sizeof(struct micros_vm_mapping_record) == MICROS_VM_MAPPING_RECORD_SIZE
-        && sizeof(context->state.mapping_records) == 64 * MICROS_VM_MAPPING_RECORD_SIZE
+        sizeof(struct vm_mapping_entry) == 24
+        && sizeof(struct vm_mapping_record) == VM_MAPPING_RECORD_SIZE
+        && sizeof(context->state.mapping_records) == 64 * VM_MAPPING_RECORD_SIZE
         && sizeof(context->state.free_bitmap) == 32768
         && sizeof(struct micros_vm_state)
             <= 192 * MICROS_APPLICATION_STACK_PAGE_SIZE
-        && offsetof(struct micros_vm_mapping_record, entries) == 32
-        && MICROS_VM_MAPPING_ENTRY_CAPACITY == 132
+        && offsetof(struct vm_mapping_record, entries) == 32
+        && VM_MAPPING_ENTRY_CAPACITY == 132
     );
 }
 
@@ -50,38 +50,38 @@ bool test_boot_import(
     context->boot_info.header.digest ^= 1;
     EXPECT_TRUE(
         vm_core_test_initialize_state(context)
-            == MICROS_VM_CORE_ERROR_BOOT
+            == VM_CORE_ERROR_BOOT
         && memcmp(&context->state, &sentinel, sizeof(context->state)) == 0
     );
     context->boot_info.header.digest ^= 1;
     EXPECT_TRUE(
-        micros_vm_state_initialize(
+        vm_state_initialize(
             &context->state,
             &context->boot_info,
             TEST_VM_SERVICE_ID + 1,
             TEST_VM_ENDPOINT,
             TEST_BOOT_ADDRESS_SPACE_COUNT
-        ) == MICROS_VM_CORE_ERROR_BOOT
+        ) == VM_CORE_ERROR_BOOT
         && memcmp(&context->state, &sentinel, sizeof(context->state)) == 0
-        && micros_vm_state_initialize(
+        && vm_state_initialize(
             &context->state,
             &context->boot_info,
             TEST_VM_SERVICE_ID,
             TEST_VM_ENDPOINT + 1,
             TEST_BOOT_ADDRESS_SPACE_COUNT
-        ) == MICROS_VM_CORE_ERROR_BOOT
+        ) == VM_CORE_ERROR_BOOT
         && memcmp(&context->state, &sentinel, sizeof(context->state)) == 0
-        && micros_vm_state_initialize(
+        && vm_state_initialize(
             &context->state,
             &context->boot_info,
             TEST_VM_SERVICE_ID,
             TEST_VM_ENDPOINT,
             TEST_BOOT_ADDRESS_SPACE_COUNT + 1
-        ) == MICROS_VM_CORE_ERROR_BOOT
+        ) == VM_CORE_ERROR_BOOT
         && memcmp(&context->state, &sentinel, sizeof(context->state)) == 0
         && vm_core_test_initialize_state(context)
-            == MICROS_VM_CORE_OK
-        && context->state.phase == MICROS_VM_LOADER_IDLE
+            == VM_CORE_OK
+        && context->state.phase == VM_LOADER_IDLE
         && context->state.boot_info == &context->boot_info
         && context->state.boot_summary.managed_frame_count
             == TEST_MANAGED_FRAME_COUNT
@@ -102,7 +102,7 @@ bool test_boot_import(
             context->state.mapping_records,
             sizeof(context->state.mapping_records)
         )
-        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+        && vm_state_validate(&context->state) == VM_CORE_OK
     );
     return true;
 }

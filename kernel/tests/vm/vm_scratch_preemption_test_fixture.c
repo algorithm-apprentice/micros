@@ -238,5 +238,5 @@ const struct micros_bootstrap_runtime_config vm_scratch_test_runtime_config = {
     .policies = policies,
     .policy_count = sizeof(policies) / sizeof(policies[0]),
     .scheduler_preemption_interval =
-        MICROS_VM_SCRATCH_PREEMPTION_SCHEDULER_INTERVAL,
+        VM_SCRATCH_PREEMPTION_SCHEDULER_INTERVAL,
 };

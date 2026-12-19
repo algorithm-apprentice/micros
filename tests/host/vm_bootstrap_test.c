@@ -1,6 +1,6 @@
 #include "vm_bootstrap_test_internal.h"
 
-bool micros_vm_handoff_test_run(void);
+bool vm_handoff_test_run(void);
 
 int main(void)
 {
@@ -16,7 +16,7 @@ int main(void)
         && vm_bootstrap_test_test_builds_from_authoritative_state(context)
         && vm_bootstrap_test_test_build_failure_clears_candidate(context)
         && vm_bootstrap_test_test_streaming_snapshot(context)
-        && micros_vm_handoff_test_run()
+        && vm_handoff_test_run()
     )
         ? 0
         : 1;
