@@ -1464,11 +1464,13 @@ bool vfs_virtual_file_is_valid(const struct micros_vfs_open_file *file)
 
 uint64_t vfs_virt_query_monotonic_ticks(const struct micros_vfs_io *io)
 {
-    struct micros_vfs_tty_request req = {
-        .operation = MICROS_VFS_TTY_CLOCK,
-        .request_id = UINT64_MAX,
-    };
-    struct micros_vfs_tty_response resp = {0};
+    struct micros_vfs_tty_request req;
+    struct micros_vfs_tty_response resp;
+
+    vfs_zero_bytes(&req, sizeof(req));
+    req.operation = MICROS_VFS_TTY_CLOCK;
+    req.request_id = UINT64_MAX;
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     if (io == NULL || io->tty_call == NULL) {
         return 0;

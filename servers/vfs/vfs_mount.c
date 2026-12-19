@@ -946,13 +946,16 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
     const struct micros_vfs_process_record *proc = &state->processes[process_slot];
     struct micros_vfs_mount_wire *wire_ptr = &vfs_mount_wire_scratch;
     #define wire (*wire_ptr)
-    struct micros_vfs_ramfs_response target_resp = {0};
-    struct micros_vfs_ramfs_response source_resp = {0};
+    struct micros_vfs_ramfs_response target_resp;
+    struct micros_vfs_ramfs_response source_resp;
     uint8_t target_mid = 0U;
     uint8_t source_mid = 0U;
     char *canon_target = vfs_mount_canon_target;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error;
+
+    vfs_zero_bytes(&target_resp, sizeof(target_resp));
+    vfs_zero_bytes(&source_resp, sizeof(source_resp));
 
     if (
         request->descriptor != 0U || request->open_flags != 0U || request->mode != 0U
@@ -1525,10 +1528,12 @@ enum micros_vfs_core_error vfs_mount_handle_umount(
 )
 {
     const struct micros_vfs_process_record *proc = &state->processes[process_slot];
-    struct micros_vfs_ramfs_response target_resp = {0};
+    struct micros_vfs_ramfs_response target_resp;
     uint8_t target_mid = 0U;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error;
+
+    vfs_zero_bytes(&target_resp, sizeof(target_resp));
 
     if (
         request->descriptor != 0U || request->open_flags != 0U || request->mode != 0U
@@ -1794,10 +1799,12 @@ enum micros_vfs_core_error vfs_mount_handle_swapon(
 )
 {
     const struct micros_vfs_process_record *proc = &state->processes[process_slot];
-    struct micros_vfs_ramfs_response target_resp = {0};
+    struct micros_vfs_ramfs_response target_resp;
     uint8_t target_mid = 0U;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error;
+
+    vfs_zero_bytes(&target_resp, sizeof(target_resp));
     char saved_path[64];
     int32_t priority = -2;
     uint32_t swap_pages = 0U;
@@ -1893,16 +1900,19 @@ enum micros_vfs_core_error vfs_mount_handle_swapon(
         vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
         return MICROS_VFS_CORE_OK;
     }
-    struct micros_vfs_ramfs_request read_req = {
-        .operation = MICROS_VFS_RAMFS_READ,
-        .node = target_resp.node,
-        .file_offset = 0U,
-        .file_size = target_resp.file_size,
-        .grant = hdr_grant,
-        .count = MICROS_VM_DYNAMIC_PAGE_SIZE,
-    };
-    struct micros_vfs_ramfs_response read_resp = {0};
-    enum micros_vfs_backend_status st = io->ramfs_call(io->context, &read_req, &read_resp);
+    struct micros_vfs_ramfs_request read_req;
+    struct micros_vfs_ramfs_response read_resp;
+    enum micros_vfs_backend_status st;
+
+    vfs_zero_bytes(&read_req, sizeof(read_req));
+    read_req.operation = MICROS_VFS_RAMFS_READ;
+    read_req.node = target_resp.node;
+    read_req.file_offset = 0U;
+    read_req.file_size = target_resp.file_size;
+    read_req.grant = hdr_grant;
+    read_req.count = MICROS_VM_DYNAMIC_PAGE_SIZE;
+    vfs_zero_bytes(&read_resp, sizeof(read_resp));
+    st = io->ramfs_call(io->context, &read_req, &read_resp);
     (void)io->backend_grant_revoke(io->context, hdr_grant);
     if (st != MICROS_VFS_BACKEND_OK) {
         (void)vfs_putnode(state, io, target_resp.node, 1U);
@@ -1951,7 +1961,9 @@ enum micros_vfs_core_error vfs_mount_handle_swapon(
             .length = chunk_bytes,
             .count = chunk_slots,
         };
-        struct micros_vfs_ramfs_response map_resp = {0};
+        struct micros_vfs_ramfs_response map_resp;
+
+        vfs_zero_bytes(&map_resp, sizeof(map_resp));
         st = io->ramfs_call(io->context, &map_req, &map_resp);
         (void)io->backend_grant_revoke(io->context, map_grant);
         map_grant = MICROS_GRANT_NONE;
@@ -2006,12 +2018,13 @@ enum micros_vfs_core_error vfs_mount_handle_swapon(
             (void)io->vm_swap_ctl(io->context, MICROS_VM_SWAP_CTL_ABORT, NULL, 0U, NULL);
         }
         if (mfs_pinned) {
-            struct micros_vfs_ramfs_request unpin_req = {
-                .operation = MICROS_VFS_RAMFS_SWAP_UNPIN,
-                .node = target_resp.node,
-            };
-            struct micros_vfs_ramfs_response unpin_resp = {0};
+            struct micros_vfs_ramfs_request unpin_req;
+            struct micros_vfs_ramfs_response unpin_resp;
 
+            vfs_zero_bytes(&unpin_req, sizeof(unpin_req));
+            unpin_req.operation = MICROS_VFS_RAMFS_SWAP_UNPIN;
+            unpin_req.node = target_resp.node;
+            vfs_zero_bytes(&unpin_resp, sizeof(unpin_resp));
             (void)io->ramfs_call(io->context, &unpin_req, &unpin_resp);
         }
         if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
@@ -2039,10 +2052,12 @@ enum micros_vfs_core_error vfs_mount_handle_swapoff(
 )
 {
     const struct micros_vfs_process_record *proc = &state->processes[process_slot];
-    struct micros_vfs_ramfs_response target_resp = {0};
+    struct micros_vfs_ramfs_response target_resp;
     uint8_t target_mid = 0U;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error;
+
+    vfs_zero_bytes(&target_resp, sizeof(target_resp));
 
     if (
         request->descriptor != 0U || request->open_flags != 0U || request->mode != 0U
@@ -2103,11 +2118,13 @@ enum micros_vfs_core_error vfs_mount_handle_swapoff(
         return MICROS_VFS_CORE_OK;
     }
 
-    struct micros_vfs_ramfs_request unpin_req = {
-        .operation = MICROS_VFS_RAMFS_SWAP_UNPIN,
-        .node = state->swap_node,
-    };
-    struct micros_vfs_ramfs_response unpin_resp = {0};
+    struct micros_vfs_ramfs_request unpin_req;
+    struct micros_vfs_ramfs_response unpin_resp;
+
+    vfs_zero_bytes(&unpin_req, sizeof(unpin_req));
+    unpin_req.operation = MICROS_VFS_RAMFS_SWAP_UNPIN;
+    unpin_req.node = state->swap_node;
+    vfs_zero_bytes(&unpin_resp, sizeof(unpin_resp));
 
     if (io->ramfs_call(io->context, &unpin_req, &unpin_resp) != MICROS_VFS_BACKEND_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;

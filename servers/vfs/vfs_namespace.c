@@ -9,11 +9,13 @@ enum micros_vfs_core_error vfs_namespace_mount(
     const struct micros_vfs_io *io
 )
 {
-    struct micros_vfs_ramfs_request request = {
-        .operation = MICROS_VFS_RAMFS_MOUNT,
-    };
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_request request;
+    struct micros_vfs_ramfs_response response;
     struct micros_vfs_vnode *root;
+
+    vfs_zero_bytes(&request, sizeof(request));
+    request.operation = MICROS_VFS_RAMFS_MOUNT;
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (
         io->ramfs_call(
@@ -281,17 +283,18 @@ enum micros_vfs_core_error vfs_ns_call_create(
     enum micros_vfs_result *result
 )
 {
-    struct micros_vfs_ramfs_request request = {
-        .operation = operation,
-        .node = parent,
-        .mode = mode,
-        .uid = uid,
-        .gid = gid,
-        .length = (uint32_t)(name_length + 1),
-    };
+    struct micros_vfs_ramfs_request request;
     micros_grant_t grant = MICROS_GRANT_NONE;
     enum micros_vfs_core_error error;
     bool called;
+
+    vfs_zero_bytes(&request, sizeof(request));
+    request.operation = operation;
+    request.node = parent;
+    request.mode = mode;
+    request.uid = uid;
+    request.gid = gid;
+    request.length = (uint32_t)(name_length + 1);
 
     if (
         state->client_page_owner
@@ -355,14 +358,16 @@ static enum micros_vfs_core_error create_regular_file(
     uint8_t *mount_id_out
 )
 {
-    struct micros_vfs_request parent_request = *request;
-    struct micros_vfs_ramfs_response parent_response = {0};
+    struct micros_vfs_request parent_request;
+    struct micros_vfs_ramfs_response parent_response;
     uint8_t *name = vfs_ns_name_buf0;
     size_t name_length;
     size_t parent_length;
     uint8_t parent_mid = 0U;
     enum micros_vfs_core_error error;
 
+    vfs_copy_bytes(&parent_request, request, sizeof(parent_request));
+    vfs_zero_bytes(&parent_response, sizeof(parent_response));
     vfs_zero_bytes(name, MICROS_VFS_NAME_MAX + 1U);
 
     enum extract_component_status extracted;
@@ -898,7 +903,7 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
 {
     struct micros_vfs_process_record *process =
         &state->processes[process_slot];
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_result result;
     enum micros_vfs_core_error error;
     size_t descriptor;
@@ -907,6 +912,8 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
     uint32_t access =
         request->open_flags & MICROS_VFS_ACCESS_DEFINED_MASK;
     bool created = false;
+
+    vfs_zero_bytes(&response, sizeof(response));
 
     error = prepare_open_request(
         state,
@@ -1003,7 +1010,9 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
     if (error != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    struct micros_vfs_request create_request = *request;
+    struct micros_vfs_request create_request;
+
+    vfs_copy_bytes(&create_request, request, sizeof(create_request));
     create_request.path_length = resolved_length;
     error = create_missing_open_target(
         state,
@@ -1120,9 +1129,10 @@ enum micros_vfs_core_error vfs_ns_require_missing_mkdir_target(
     struct micros_vfs_result_action *action
 )
 {
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_core_error error;
 
+    vfs_zero_bytes(&response, sizeof(response));
     error = vfs_ns_lookup_path(
         state,
         request,
@@ -1167,9 +1177,11 @@ static enum micros_vfs_core_error lookup_mkdir_parent(
     struct micros_vfs_result_action *action
 )
 {
-    struct micros_vfs_request parent_request = *request;
+    struct micros_vfs_request parent_request;
     size_t parent_length;
     enum micros_vfs_core_error error;
+
+    vfs_copy_bytes(&parent_request, request, sizeof(parent_request));
 
     enum extract_component_status extracted = vfs_ns_extract_final_component(
         state,
@@ -1274,7 +1286,7 @@ static enum micros_vfs_core_error create_mkdir_target(
     struct micros_vfs_result_action *action
 )
 {
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_response response;
     uint32_t parent_uid = (uint32_t)parent_response->position;
     uint32_t parent_gid = (uint32_t)(parent_response->position >> 32);
     uint32_t created_mode;
@@ -1283,6 +1295,8 @@ static enum micros_vfs_core_error create_mkdir_target(
     enum micros_vfs_core_error error;
     uint32_t parent_want = parent_dirfd_search
         ? MICROS_VFS_W_OK : (MICROS_VFS_W_OK | MICROS_VFS_X_OK);
+
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (
         !vfs_cred_check_permission(
@@ -1352,12 +1366,13 @@ enum micros_vfs_core_error vfs_namespace_handle_mkdir(
 {
     struct micros_vfs_process_record *process =
         &state->processes[process_slot];
-    struct micros_vfs_ramfs_response parent_response = {0};
+    struct micros_vfs_ramfs_response parent_response;
     uint8_t *name = vfs_ns_name_buf0;
     size_t name_length;
     enum micros_vfs_result result;
     enum micros_vfs_core_error error;
 
+    vfs_zero_bytes(&parent_response, sizeof(parent_response));
     vfs_zero_bytes(name, MICROS_VFS_NAME_MAX + 1U);
 
     error = vfs_ns_prepare_mkdir_request(
@@ -1432,12 +1447,14 @@ static enum micros_vfs_core_error change_process_dir_vnode(
 {
     struct micros_vfs_process_record *process =
         &state->processes[process_slot];
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_result result;
     size_t vnode_scratch;
     size_t vnode_slot;
     size_t old_vnode_slot;
     enum micros_vfs_core_error error;
+
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (
         request->descriptor != 0
@@ -1639,11 +1656,11 @@ enum micros_vfs_core_error vfs_namespace_query_stat_meta(
     enum micros_vfs_result *result
 )
 {
-    struct micros_vfs_ramfs_request ramfs_req = {
-        .operation = MICROS_VFS_RAMFS_STAT_META,
-        .node = node,
-    };
+    struct micros_vfs_ramfs_request ramfs_req;
 
+    vfs_zero_bytes(&ramfs_req, sizeof(ramfs_req));
+    ramfs_req.operation = MICROS_VFS_RAMFS_STAT_META;
+    ramfs_req.node = node;
     vfs_zero_bytes(meta_out, sizeof(*meta_out));
     if (vfs_backend_call(state, io, &ramfs_req, meta_out) != MICROS_VFS_BACKEND_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -1712,12 +1729,15 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
     const struct micros_vfs_io *io, struct micros_vfs_result_action *action
 )
 {
-    struct micros_vfs_ramfs_response response = {0};
-    struct micros_vfs_ramfs_response meta = {0};
+    struct micros_vfs_ramfs_response response;
+    struct micros_vfs_ramfs_response meta;
     enum micros_vfs_result result;
     enum micros_vfs_core_error error;
     bool want_info = request->count != 0;
     uint8_t stat_mid = 0U;
+
+    vfs_zero_bytes(&response, sizeof(response));
+    vfs_zero_bytes(&meta, sizeof(meta));
 
     if (request->path_length < 2 || request->path_length > MICROS_VFS_PATH_MAX
         || request->descriptor != 0

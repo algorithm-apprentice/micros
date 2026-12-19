@@ -131,8 +131,10 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
         .mtime_ns = (attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0 ? new_mtime_ns : 0,
         .ctime_ns = (attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0 ? new_ctime_ns : 0,
     };
-    struct micros_vfs_ramfs_response resp = {0};
+    struct micros_vfs_ramfs_response resp;
     size_t vnode_slot;
+
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     if (attr_mask == 0) {
         *result = MICROS_VFS_RESULT_OK;
@@ -306,8 +308,9 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
         target_uid = vnode->uid;
         target_gid = vnode->gid;
     } else {
-        struct micros_vfs_ramfs_response resp = {0};
+        struct micros_vfs_ramfs_response resp;
 
+        vfs_zero_bytes(&resp, sizeof(resp));
         error = vfs_copy_application_path(state, request, io, &result);
         if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
             if (error == MICROS_VFS_CORE_OK) {
@@ -447,8 +450,9 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
         cur_uid = vnode->uid;
         cur_gid = vnode->gid;
     } else {
-        struct micros_vfs_ramfs_response resp = {0};
+        struct micros_vfs_ramfs_response resp;
 
+        vfs_zero_bytes(&resp, sizeof(resp));
         error = vfs_copy_application_path(state, request, io, &result);
         if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
             if (error == MICROS_VFS_CORE_OK) {
@@ -527,11 +531,13 @@ enum micros_vfs_core_error vfs_cred_handle_access(
 )
 {
     const struct micros_vfs_process_record *proc = &state->processes[process_slot];
-    struct micros_vfs_ramfs_response resp = {0};
+    struct micros_vfs_ramfs_response resp;
     bool use_real;
     uint32_t want;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error;
+
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     if (
         (request->mode & ~MICROS_VFS_ACCESS_FLAGS_MASK) != 0
@@ -650,13 +656,15 @@ static bool cred_read_realtime_ns(
     uint64_t *now_ns_out
 )
 {
-    struct micros_vfs_tty_request req = {
-        .operation = MICROS_VFS_TTY_CLOCK,
-        .request_id = UINT64_MAX,
-    };
-    struct micros_vfs_tty_response resp = {0};
+    struct micros_vfs_tty_request req;
+    struct micros_vfs_tty_response resp;
     uint64_t ticks;
     uint64_t mono_ns;
+
+    vfs_zero_bytes(&req, sizeof(req));
+    req.operation = MICROS_VFS_TTY_CLOCK;
+    req.request_id = UINT64_MAX;
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     if (vfs_console_call(io, &req, &resp) != MICROS_VFS_CORE_OK
         || resp.request_id != UINT64_MAX || resp.result != MICROS_TTY_RESULT_OK) {
@@ -831,8 +839,9 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             break;
         case MICROS_VFS_OBJECT_PTY_MASTER:
         case MICROS_VFS_OBJECT_PTY_SLAVE: {
-            struct micros_vfs_result_action meta = {0};
+            struct micros_vfs_result_action meta;
 
+            vfs_zero_bytes(&meta, sizeof(meta));
             vfs_pty_fstat(state, open_file, &meta);
             target_mode = meta.mode;
             target_uid = meta.uid;
@@ -845,8 +854,9 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             target_gid = proc->egid;
             break;
         case MICROS_VFS_OBJECT_CHARDEV: {
-            struct micros_vfs_result_action meta = {0};
+            struct micros_vfs_result_action meta;
 
+            vfs_zero_bytes(&meta, sizeof(meta));
             vfs_virtual_fstat(state, process_slot, open_file, io, &meta);
             target_mode = meta.mode;
             target_uid = meta.uid;
@@ -867,9 +877,11 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         }
     } else {
         struct micros_vfs_utimens ut;
-        struct micros_vfs_ramfs_response resp = {0};
+        struct micros_vfs_ramfs_response resp;
         enum micros_vfs_client_result cr;
         size_t total = sizeof(ut) + request->path_length;
+
+        vfs_zero_bytes(&resp, sizeof(resp));
 
         if (io == NULL || io->client_copy == NULL || state->client_page_owner != MICROS_VFS_PAGE_FREE) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -911,8 +923,11 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         mtime_ns = ut.mtime_ns;
         if (vfs_pty_path_selected_for(state, process_slot, state->client_page, request->path_length)
             || vfs_ctty_path_selected_for(state, process_slot, state->client_page, request->path_length)) {
-            struct micros_vfs_request stat_probe = *request;
-            struct micros_vfs_result_action probe = {0};
+            struct micros_vfs_request stat_probe;
+            struct micros_vfs_result_action probe;
+
+            vfs_copy_bytes(&stat_probe, request, sizeof(stat_probe));
+            vfs_zero_bytes(&probe, sizeof(probe));
 
             if (!vfs_sandbox_check_virtual_path(
                     state, process_slot, request, state->client_page, request->path_length,
@@ -948,7 +963,9 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         } else if (vfs_virtual_path_is_selected(
                        state, process_slot, request, state->client_page, request->path_length
                    )) {
-            struct micros_vfs_result_action probe = {0};
+            struct micros_vfs_result_action probe;
+
+            vfs_zero_bytes(&probe, sizeof(probe));
 
             if (!vfs_sandbox_check_virtual_path(
                     state, process_slot, request, state->client_page, request->path_length,

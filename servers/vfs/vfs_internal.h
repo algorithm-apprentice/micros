@@ -11,8 +11,8 @@
 void vfs_zero_bytes(void *storage, size_t size);
 
 void vfs_copy_bytes(
-    void *restrict destination,
-    const void *restrict source,
+    void *destination,
+    const void *source,
     size_t size
 );
 

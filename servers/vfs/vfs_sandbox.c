@@ -88,7 +88,9 @@ static bool clone_unveil_entries(
             clear_process_unveil_entries(state, dst_slot);
             return false;
         }
-        state->unveil_pool[free_idx] = state->unveil_pool[i];
+        vfs_copy_bytes(
+            &state->unveil_pool[free_idx], &state->unveil_pool[i], sizeof(state->unveil_pool[free_idx])
+        );
         state->unveil_pool[free_idx].owner_slot = (uint16_t)dst_slot;
         ++state->unveil_used_count;
         ++copied;
@@ -858,7 +860,9 @@ enum micros_vfs_core_error vfs_sandbox_handle_unveil(
 
     uint32_t plen = request->path_length;
     uint8_t saved_sb_flags = state->active_sandbox_flags;
-    struct micros_vfs_request vreq = {0};
+    struct micros_vfs_request vreq;
+
+    vfs_zero_bytes(&vreq, sizeof(vreq));
 
     state->active_sandbox_flags |= MICROS_VFS_ACTIVE_SB_SKIP_UNVEIL;
 
@@ -887,9 +891,12 @@ enum micros_vfs_core_error vfs_sandbox_handle_unveil(
     }
 
     /* 2. Try looking up target directly in real VFS (following symlinks). */
-    struct micros_vfs_ramfs_response resp = {0};
-    struct vfs_unveil_lookup_target resolved_target = {0};
+    struct micros_vfs_ramfs_response resp;
+    struct vfs_unveil_lookup_target resolved_target;
     uint8_t mid = 0U;
+
+    vfs_zero_bytes(&resp, sizeof(resp));
+    vfs_zero_bytes(&resolved_target, sizeof(resolved_target));
 
     err = vfs_namespace_lookup_for_unveil(
         state, proc, state->client_page, plen, io, &resp, &res, &mid, &resolved_target

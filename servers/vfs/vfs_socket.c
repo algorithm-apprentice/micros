@@ -275,8 +275,9 @@ void vfs_socket_enqueue_waiter(
     uint16_t *first = is_tx ? &sock->tx_waiter_first : &sock->rx_waiter_first;
     uint16_t *last = is_tx ? &sock->tx_waiter_last : &sock->rx_waiter_last;
     uint16_t self = (uint16_t)(process_slot + 1U);
-    struct micros_vfs_socket_waiter stored = *waiter;
+    struct micros_vfs_socket_waiter stored;
 
+    vfs_copy_bytes(&stored, waiter, sizeof(stored));
     stored.socket = socket_ref;
     stored.previous = *last;
     stored.next = 0;
@@ -286,7 +287,7 @@ void vfs_socket_enqueue_waiter(
         *first = self;
     }
     *last = self;
-    state->waiters[process_slot].socket = stored;
+    vfs_copy_bytes(&state->waiters[process_slot].socket, &stored, sizeof(stored));
     state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_SOCKET;
 }
 
@@ -801,9 +802,11 @@ static enum micros_vfs_core_error handle_bind(
     struct micros_vfs_result_action *action
 )
 {
-    struct micros_vfs_socket_wire wire = {0};
+    struct micros_vfs_socket_wire wire;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
 
     if (request->argument != 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
@@ -940,8 +943,10 @@ static enum micros_vfs_core_error complete_accept_now(
     struct micros_vfs_process_record *proc = &state->processes[process_slot];
     size_t new_fd = 0;
     size_t new_file = 0;
-    struct micros_vfs_socket_wire wire = {0};
+    struct micros_vfs_socket_wire wire;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
 
     if (!vfs_find_free_descriptor(state, process_slot, 0, &new_fd)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, action);
@@ -1066,9 +1071,11 @@ static enum micros_vfs_core_error handle_connect(
 )
 {
     const struct micros_vfs_process_record *proc = &state->processes[process_slot];
-    struct micros_vfs_socket_wire wire = {0};
+    struct micros_vfs_socket_wire wire;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
 
     if (request->argument != 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
@@ -1347,9 +1354,11 @@ static enum micros_vfs_core_error handle_getname(
     struct micros_vfs_result_action *action
 )
 {
-    struct micros_vfs_socket_wire wire = {0};
+    struct micros_vfs_socket_wire wire;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
     bool finish_connecting = false;
 
     if (request->argument != 0) {
@@ -1385,9 +1394,11 @@ static enum micros_vfs_core_error handle_getsockopt(
 {
     uint32_t level = request->argument >> 16;
     uint32_t opt = request->argument & UINT32_C(0xffff);
-    struct micros_vfs_socket_wire wire = {0};
+    struct micros_vfs_socket_wire wire;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
     bool clear_so_error = false;
 
     if (level == MICROS_VFS_SOL_SOCKET) {
@@ -1487,9 +1498,11 @@ static enum micros_vfs_core_error handle_setsockopt(
 {
     uint32_t level = request->argument >> 16;
     uint32_t opt = request->argument & UINT32_C(0xffff);
-    struct micros_vfs_socket_wire wire = {0};
+    struct micros_vfs_socket_wire wire;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
 
     err = copy_wire_from_app(request, io, &wire, &res);
     if (err != MICROS_VFS_CORE_OK || res != MICROS_VFS_RESULT_OK) {

@@ -1572,10 +1572,12 @@ static enum micros_vfs_core_error blk_pin_regular_file(
 )
 {
     uint8_t path_buf[MICROS_VFS_BLK_PATH_MAX];
-    struct micros_vfs_ramfs_response resp = {0};
+    struct micros_vfs_ramfs_response resp;
     uint8_t mid = 0U;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     uint8_t saved_unveil_req = state->active_unveil_req;
 
@@ -2424,11 +2426,17 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
     if (state == NULL) {
         return false;
     }
-    uint32_t expected_loop_open[MICROS_VFS_LOOP_CAPACITY] = {0};
-    uint32_t expected_crypt_open[MICROS_VFS_CRYPT_CAPACITY] = {0};
-    uint32_t expected_vdisk_open[MICROS_VFS_VDISK_CAPACITY] = {0};
-    uint32_t expected_part_open[MICROS_VFS_PART_CAPACITY] = {0};
-    uint32_t expected_loop_crypt[MICROS_VFS_LOOP_CAPACITY] = {0};
+    uint32_t expected_loop_open[MICROS_VFS_LOOP_CAPACITY];
+    uint32_t expected_crypt_open[MICROS_VFS_CRYPT_CAPACITY];
+    uint32_t expected_vdisk_open[MICROS_VFS_VDISK_CAPACITY];
+    uint32_t expected_part_open[MICROS_VFS_PART_CAPACITY];
+    uint32_t expected_loop_crypt[MICROS_VFS_LOOP_CAPACITY];
+
+    vfs_zero_bytes(expected_loop_open, sizeof(expected_loop_open));
+    vfs_zero_bytes(expected_crypt_open, sizeof(expected_crypt_open));
+    vfs_zero_bytes(expected_vdisk_open, sizeof(expected_vdisk_open));
+    vfs_zero_bytes(expected_part_open, sizeof(expected_part_open));
+    vfs_zero_bytes(expected_loop_crypt, sizeof(expected_loop_crypt));
 
     for (size_t f = 0U; f < MICROS_VFS_OPEN_FILE_CAPACITY; ++f) {
         const struct micros_vfs_open_file *of = &state->open_files[f];
@@ -2543,10 +2551,15 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             return false;
         }
     }
-    uint32_t expected_loop_mounted[MICROS_VFS_LOOP_CAPACITY] = {0};
-    uint32_t expected_crypt_mounted[MICROS_VFS_CRYPT_CAPACITY] = {0};
-    uint32_t expected_vdisk_mounted[MICROS_VFS_VDISK_CAPACITY] = {0};
-    uint32_t expected_part_mounted[MICROS_VFS_PART_CAPACITY] = {0};
+    uint32_t expected_loop_mounted[MICROS_VFS_LOOP_CAPACITY];
+    uint32_t expected_crypt_mounted[MICROS_VFS_CRYPT_CAPACITY];
+    uint32_t expected_vdisk_mounted[MICROS_VFS_VDISK_CAPACITY];
+    uint32_t expected_part_mounted[MICROS_VFS_PART_CAPACITY];
+
+    vfs_zero_bytes(expected_loop_mounted, sizeof(expected_loop_mounted));
+    vfs_zero_bytes(expected_crypt_mounted, sizeof(expected_crypt_mounted));
+    vfs_zero_bytes(expected_vdisk_mounted, sizeof(expected_vdisk_mounted));
+    vfs_zero_bytes(expected_part_mounted, sizeof(expected_part_mounted));
 
     #define ACCOUNT_BLK_MOUNT(kind_val, slot_val) \
         do { \

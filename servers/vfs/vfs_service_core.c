@@ -20,14 +20,28 @@ static void clear_bytes(void *storage, size_t size)
     (void)micros_runtime_memset(storage, 0, size);
 }
 
+static void vfs_svc_copy_bytes(void *destination, const void *source, size_t size)
+{
+    if (destination != source) {
+        (void)micros_runtime_memcpy(destination, source, size);
+    }
+}
+
 static bool bytes_are_zero(const uint8_t *bytes, size_t size)
 {
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
+    while (size >= 8U) {
+        if ((bytes[0] | bytes[1] | bytes[2] | bytes[3]
+             | bytes[4] | bytes[5] | bytes[6] | bytes[7]) != 0U) {
             return false;
         }
+        bytes += 8U;
+        size -= 8U;
+    }
+    while (size != 0U) {
+        if (*bytes++ != 0U) {
+            return false;
+        }
+        --size;
     }
     return true;
 }
@@ -672,9 +686,11 @@ static bool validate_configuration_shape(
     struct micros_vfs_service_endpoints *endpoints
 )
 {
-    struct micros_vfs_service_endpoints selected = {0};
+    struct micros_vfs_service_endpoints selected;
     size_t index;
     size_t other;
+
+    clear_bytes(&selected, sizeof(selected));
 
     if (
         config == NULL
@@ -747,7 +763,7 @@ static bool validate_configuration_shape(
     ) {
         return false;
     }
-    *endpoints = selected;
+    vfs_svc_copy_bytes(endpoints, &selected, sizeof(*endpoints));
     return true;
 }
 
@@ -1192,7 +1208,7 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
     if (message->reply_token == 0) {
         return MICROS_VFS_PROTOCOL_INVARIANT;
     }
-    *request = decoded;
+    vfs_svc_copy_bytes(request, &decoded, sizeof(*request));
     return MICROS_VFS_PROTOCOL_OK;
 }
 
@@ -1444,7 +1460,7 @@ micros_vfs_service_decode_pm_control(
         decoded.extra = read_u64_le(&message->payload[40]);
         break;
     }
-    *request = decoded;
+    vfs_svc_copy_bytes(request, &decoded, sizeof(*request));
     return MICROS_VFS_CONTROL_PROTOCOL_OK;
 }
 
@@ -1515,7 +1531,7 @@ enum micros_vfs_service_error micros_vfs_service_build_result(
     write_u64_le(&built.payload[32], result->position);
     write_u32_le(&built.payload[40], result->uid);
     write_u32_le(&built.payload[44], result->gid);
-    *message = built;
+    vfs_svc_copy_bytes(message, &built, sizeof(*message));
     return MICROS_VFS_SERVICE_OK;
 }
 
@@ -1729,7 +1745,7 @@ micros_vfs_service_build_pm_control_result(
         (uint32_t)(int32_t)result->result
     );
     encode_pm_control_result_payload(result, &built);
-    *message = built;
+    vfs_svc_copy_bytes(message, &built, sizeof(*message));
     return MICROS_VFS_SERVICE_OK;
 }
 
@@ -1866,7 +1882,7 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
         write_u32_le(&built.payload[16], request->count);
         break;
     }
-    *message = built;
+    vfs_svc_copy_bytes(message, &built, sizeof(*message));
     return MICROS_VFS_SERVICE_OK;
 }
 
@@ -1932,7 +1948,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_ramfs_result(
     ) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
-    *response = decoded;
+    vfs_svc_copy_bytes(response, &decoded, sizeof(*response));
     return MICROS_VFS_SERVICE_OK;
 }
 
@@ -1963,7 +1979,7 @@ enum micros_vfs_service_error micros_vfs_service_build_tty_call(
     built.payload[20] = request->interval;
     write_u64_le(&built.payload[32], request->count);
     write_u64_le(&built.payload[40], request->deadline);
-    *message = built;
+    vfs_svc_copy_bytes(message, &built, sizeof(*message));
     return MICROS_VFS_SERVICE_OK;
 }
 
@@ -2063,7 +2079,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
             break;
         }
     }
-    *response = decoded;
+    vfs_svc_copy_bytes(response, &decoded, sizeof(*response));
     return MICROS_VFS_SERVICE_OK;
 }
 
@@ -2103,7 +2119,7 @@ static enum micros_vfs_service_error publish_result(
     }
     candidate.active = true;
     candidate.reply_token = result->reply_token;
-    *action = candidate;
+    vfs_svc_copy_bytes(action, &candidate, sizeof(*action));
     return MICROS_VFS_SERVICE_OK;
 }
 
@@ -2125,7 +2141,7 @@ static enum micros_vfs_service_error publish_control_result(
     }
     candidate.active = true;
     candidate.reply_token = result->reply_token;
-    *action = candidate;
+    vfs_svc_copy_bytes(action, &candidate, sizeof(*action));
     return MICROS_VFS_SERVICE_OK;
 }
 

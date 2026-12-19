@@ -65,11 +65,13 @@ static enum micros_vfs_client_result pty_copy(
 
 static bool pty_read_clock(const struct micros_vfs_io *io, uint64_t *now)
 {
-    struct micros_vfs_tty_request request = {
-        .operation = MICROS_VFS_TTY_CLOCK,
-        .request_id = UINT64_MAX,
-    };
-    struct micros_vfs_tty_response response = {0};
+    struct micros_vfs_tty_request request;
+    struct micros_vfs_tty_response response;
+
+    vfs_zero_bytes(&request, sizeof(request));
+    request.operation = MICROS_VFS_TTY_CLOCK;
+    request.request_id = UINT64_MAX;
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (vfs_console_call(io, &request, &response) != MICROS_VFS_CORE_OK
         || response.request_id != UINT64_MAX || response.result != MICROS_TTY_RESULT_OK) {
@@ -395,7 +397,9 @@ static enum micros_vfs_core_error pty_progress(
     bool nonblocking, uint64_t admitted_at, uint16_t *committed, struct micros_vfs_result_action *action
 )
 {
-    struct micros_vfs_request suffix = *request;
+    struct micros_vfs_request suffix;
+
+    vfs_copy_bytes(&suffix, request, sizeof(suffix));
 
     suffix.count -= *committed;
     suffix.grant_offset += *committed;
@@ -773,9 +777,13 @@ enum micros_vfs_core_error vfs_pty_transfer(
 
 bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
 {
-    bool seen[MICROS_VFS_PROCESS_CAPACITY] = {false};
-    uint16_t masters[MICROS_VFS_PTY_CAPACITY] = {0};
-    uint16_t slaves[MICROS_VFS_PTY_CAPACITY] = {0};
+    bool seen[MICROS_VFS_PROCESS_CAPACITY];
+    uint16_t masters[MICROS_VFS_PTY_CAPACITY];
+    uint16_t slaves[MICROS_VFS_PTY_CAPACITY];
+
+    vfs_zero_bytes(seen, sizeof(seen));
+    vfs_zero_bytes(masters, sizeof(masters));
+    vfs_zero_bytes(slaves, sizeof(slaves));
 
     for (size_t i = 0; i < MICROS_VFS_OPEN_FILE_CAPACITY; ++i) {
         const struct micros_vfs_open_file *file = &state->open_files[i];

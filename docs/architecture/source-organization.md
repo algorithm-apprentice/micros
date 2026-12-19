@@ -105,14 +105,12 @@ The target production layout is:
 | --- | --- |
 | `vfs_core.c` | Public portable facade, application dispatch, PM-control dispatch, notification dispatch, and result shaping |
 | `vfs_state.c` | Initialization, canonical whole-state validation, and validation-only helpers |
-| `vfs_ownership.c` | Fixed-table lookup, slot reservation, descriptor/open-file/vnode reference primitives, and reference release |
-| `vfs_transfer.c` | Checked client access plus VFS-owned direct-grant and bounce-page transfer primitives |
+| `vfs_ownership.c` | Fixed-table lookup, slot reservation, descriptor/open-file/vnode reference primitives, reference release, and checked client/grant/bounce-page transfer primitives (consolidated from `vfs_transfer.c` under ADR-0266 Phase S4c) |
 | `vfs_namespace.c` | One-time root mount, path lookup dispatch, vnode integration, open/create, mkdir, chdir, and stat |
 | `vfs_io.c` | Close, regular-file read/write, getdents, and common application transfer routing |
 | `vfs_descriptor.c` | Pipe descriptor publication, descriptor duplication and flags, seek, and fstat |
 | `vfs_pipe.c` | Pipe buffer, deferred direct-grant transfers, waiter lifecycle, and end closure |
-| `vfs_console.c` | TTY submission, collection, retry, cancellation, pending-operation state, notification handling, and test drain |
-| `vfs_tty_ioctl.c` | Descriptor-based terminal control dispatch and synchronous console controls |
+| `vfs_console.c` | TTY submission, collection, retry, cancellation, pending-operation state, notification handling, test drain, and descriptor-based terminal control dispatch (consolidated from `vfs_tty_ioctl.c` under ADR-0266 Phase S4c) |
 | `vfs_pty.c` | PTY paths and permissions, allocation and close, pair metadata, and terminal controls |
 | `vfs_pty_io.c` | PTY byte flow through the shared line discipline, per-pair wait queues, and waiter validation |
 | `vfs_process.c` | Process attach, trusted descriptor sharing, detach orchestration, and process-owned cleanup |
@@ -126,9 +124,8 @@ The target production layout is:
 
 The private dependency direction is:
 
-- `vfs_transfer.c` is a low-level leaf;
-- `vfs_pipe.c` uses transfer and state helpers; `vfs_ownership.c` calls pipe
-  end release when it drops the last reference to a pipe open file;
+- `vfs_ownership.c` owns low-level table lookup, reference, and transfer primitives (calling pipe end release when it drops the last reference to a pipe open file);
+- `vfs_pipe.c` uses ownership/transfer and state helpers;
 - `vfs_descriptor.c` uses the ownership primitives to reserve and replace
   descriptors;
 - `vfs_namespace.c` depends on ownership and transfer primitives and routes

@@ -323,11 +323,13 @@ static enum micros_vfs_core_error sync_regular_vnode(
     enum micros_vfs_result *result_out
 )
 {
-    struct micros_vfs_ramfs_request req = {
-        .operation = MICROS_VFS_RAMFS_FSYNC,
-        .node = vnode->node,
-    };
-    struct micros_vfs_ramfs_response resp = {0};
+    struct micros_vfs_ramfs_request req;
+    struct micros_vfs_ramfs_response resp;
+
+    vfs_zero_bytes(&req, sizeof(req));
+    req.operation = MICROS_VFS_RAMFS_FSYNC;
+    req.node = vnode->node;
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     *result_out = MICROS_VFS_RESULT_OK;
     if (vfs_node_is_tmpfs(vnode->node)) {
@@ -391,17 +393,19 @@ enum micros_vfs_core_error vfs_io_handle_regular_read(
 {
     struct micros_vfs_vnode *vnode =
         &state->vnodes[open_file->vnode - 1];
-    struct micros_vfs_ramfs_request ramfs_request = {
-        .operation = MICROS_VFS_RAMFS_READ,
-        .node = vnode->node,
-        .file_offset = open_file->position,
-        .count = request->count,
-        .file_size = vnode->size,
-    };
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_request ramfs_request;
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_result result;
     enum micros_vfs_core_error error;
     micros_grant_t grant = MICROS_GRANT_NONE;
+
+    vfs_zero_bytes(&ramfs_request, sizeof(ramfs_request));
+    ramfs_request.operation = MICROS_VFS_RAMFS_READ;
+    ramfs_request.node = vnode->node;
+    ramfs_request.file_offset = open_file->position;
+    ramfs_request.count = request->count;
+    ramfs_request.file_size = vnode->size;
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (
         (open_file->open_flags & MICROS_VFS_OPEN_RSYNC) != 0
@@ -479,12 +483,14 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur;
     uint32_t write_count = request->count;
     struct micros_vfs_ramfs_request ramfs_request;
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_result result;
     enum micros_vfs_client_result copy_result;
     micros_grant_t grant = MICROS_GRANT_NONE;
     uint64_t expected_position;
     uint64_t expected_size;
+
+    vfs_zero_bytes(&response, sizeof(response));
     if (vfs_mount_is_readonly(state, (uint8_t)open_file->mount_id)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
         return MICROS_VFS_CORE_OK;
@@ -498,13 +504,12 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
             write_count = (uint32_t)(fsize_limit - write_offset);
         }
     }
-    ramfs_request = (struct micros_vfs_ramfs_request){
-        .operation = MICROS_VFS_RAMFS_WRITE,
-        .node = vnode->node,
-        .file_offset = write_offset,
-        .count = write_count,
-        .file_size = vnode->size,
-    };
+    vfs_zero_bytes(&ramfs_request, sizeof(ramfs_request));
+    ramfs_request.operation = MICROS_VFS_RAMFS_WRITE;
+    ramfs_request.node = vnode->node;
+    ramfs_request.file_offset = write_offset;
+    ramfs_request.count = write_count;
+    ramfs_request.file_size = vnode->size;
     if (
         io == NULL
         || io->client_copy == NULL
@@ -1043,18 +1048,20 @@ enum micros_vfs_core_error vfs_io_handle_getdents(
     bool posix_mode = (request->flags & MICROS_VFS_GETDENTS_POSIX) != 0;
     struct micros_vfs_vnode *vnode =
         &state->vnodes[open_file->vnode - 1];
-    struct micros_vfs_ramfs_request ramfs_request = {
-        .operation = MICROS_VFS_RAMFS_GETDENTS,
-        .node = vnode->node,
-        .cursor = open_file->position,
-        .attr_mask = (state->mfs_root && posix_mode) ? MICROS_MFS_GETDENTS_FLAG_EXT : 0U,
-    };
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_request ramfs_request;
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_result result;
     enum micros_vfs_core_error error;
     micros_grant_t grant = MICROS_GRANT_NONE;
     size_t backend_count;
     size_t application_count;
+
+    vfs_zero_bytes(&ramfs_request, sizeof(ramfs_request));
+    ramfs_request.operation = MICROS_VFS_RAMFS_GETDENTS;
+    ramfs_request.node = vnode->node;
+    ramfs_request.cursor = open_file->position;
+    ramfs_request.attr_mask = (state->mfs_root && posix_mode) ? MICROS_MFS_GETDENTS_FLAG_EXT : 0U;
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (open_file->position == vfs_node_directory_end(state, vnode->node)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
@@ -1452,17 +1459,19 @@ static enum micros_vfs_core_error map_io_pread(
 )
 {
     uint64_t offset = (uint64_t)request->seek_offset;
-    struct micros_vfs_ramfs_request ramfs_req = {
-        .operation = MICROS_VFS_RAMFS_READ,
-        .node = vnode->node,
-        .file_offset = offset,
-        .count = request->count,
-        .file_size = vnode->size,
-    };
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_request ramfs_req;
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error error;
     micros_grant_t grant = MICROS_GRANT_NONE;
+
+    vfs_zero_bytes(&ramfs_req, sizeof(ramfs_req));
+    ramfs_req.operation = MICROS_VFS_RAMFS_READ;
+    ramfs_req.node = vnode->node;
+    ramfs_req.file_offset = offset;
+    ramfs_req.count = request->count;
+    ramfs_req.file_size = vnode->size;
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (request->count == 0 || offset >= vnode->size) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
@@ -1561,15 +1570,17 @@ static enum micros_vfs_core_error map_io_pwrite(
         }
     }
     if (write_count != 0) {
-        struct micros_vfs_ramfs_request ramfs_req = {
-            .operation = MICROS_VFS_RAMFS_WRITE,
-            .node = vnode->node,
-            .file_offset = write_offset,
-            .count = write_count,
-            .file_size = vnode->size,
-        };
-        struct micros_vfs_ramfs_response response = {0};
+        struct micros_vfs_ramfs_request ramfs_req;
+        struct micros_vfs_ramfs_response response;
         micros_grant_t grant = MICROS_GRANT_NONE;
+
+        vfs_zero_bytes(&ramfs_req, sizeof(ramfs_req));
+        ramfs_req.operation = MICROS_VFS_RAMFS_WRITE;
+        ramfs_req.node = vnode->node;
+        ramfs_req.file_offset = write_offset;
+        ramfs_req.count = write_count;
+        ramfs_req.file_size = vnode->size;
+        vfs_zero_bytes(&response, sizeof(response));
 
         if (io == NULL || io->client_copy == NULL || state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -1923,15 +1934,17 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
         if (offset < vnode->size) {
             uint32_t to_read = vnode->size - offset < MICROS_VFS_TRANSFER_MAX
                 ? (uint32_t)(vnode->size - offset) : MICROS_VFS_TRANSFER_MAX;
-            struct micros_vfs_ramfs_request rreq = {
-                .operation = MICROS_VFS_RAMFS_READ,
-                .node = vnode->node,
-                .file_offset = offset,
-                .count = to_read,
-                .file_size = vnode->size,
-            };
-            struct micros_vfs_ramfs_response rresp = {0};
+            struct micros_vfs_ramfs_request rreq;
+            struct micros_vfs_ramfs_response rresp;
             micros_grant_t fs_grant = MICROS_GRANT_NONE;
+
+            vfs_zero_bytes(&rreq, sizeof(rreq));
+            rreq.operation = MICROS_VFS_RAMFS_READ;
+            rreq.node = vnode->node;
+            rreq.file_offset = offset;
+            rreq.count = to_read;
+            rreq.file_size = vnode->size;
+            vfs_zero_bytes(&rresp, sizeof(rresp));
 
             if (vfs_node_is_tmpfs(vnode->node)) {
                 rreq.direct_buf = state->backend_page;

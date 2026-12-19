@@ -12,12 +12,14 @@ void vfs_zero_bytes(void *storage, size_t size)
 }
 
 void vfs_copy_bytes(
-    void *restrict destination,
-    const void *restrict source,
+    void *destination,
+    const void *source,
     size_t size
 )
 {
-    (void)micros_runtime_memcpy(destination, source, size);
+    if (destination != source) {
+        (void)micros_runtime_memcpy(destination, source, size);
+    }
 }
 
 bool vfs_bytes_are_zero(const void *storage, size_t size)
@@ -1219,8 +1221,10 @@ validate_public_spawn_descriptors(
 {
     uint16_t expected_descriptors[
         MICROS_VFS_DESCRIPTOR_CAPACITY
-    ] = {0};
+    ];
     size_t descriptor;
+
+    vfs_zero_bytes(expected_descriptors, sizeof(expected_descriptors));
 
     if (
         spawn->child_root_vnode != parent->root_vnode

@@ -11,11 +11,13 @@ struct poll_masks {
 
 static bool poll_query_console_in(const struct micros_vfs_io *io, bool *ready_out)
 {
-    struct micros_vfs_tty_request req = {
-        .operation = MICROS_VFS_TTY_POLL,
-        .request_id = UINT64_MAX,
-    };
-    struct micros_vfs_tty_response resp = {0};
+    struct micros_vfs_tty_request req;
+    struct micros_vfs_tty_response resp;
+
+    vfs_zero_bytes(&req, sizeof(req));
+    req.operation = MICROS_VFS_TTY_POLL;
+    req.request_id = UINT64_MAX;
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     if (io == NULL || io->tty_call == NULL) {
         *ready_out = false;

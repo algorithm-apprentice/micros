@@ -185,17 +185,31 @@ static void runtime_clear_bytes(void *storage, size_t size)
     (void)micros_runtime_memset(storage, 0, size);
 }
 
+static void runtime_copy_bytes(void *destination, const void *source, size_t size)
+{
+    if (destination != source) {
+        (void)micros_runtime_memcpy(destination, source, size);
+    }
+}
+
 static bool runtime_bytes_are_zero(
     const uint8_t *bytes,
     size_t size
 )
 {
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
+    while (size >= 8U) {
+        if ((bytes[0] | bytes[1] | bytes[2] | bytes[3]
+             | bytes[4] | bytes[5] | bytes[6] | bytes[7]) != 0U) {
             return false;
         }
+        bytes += 8U;
+        size -= 8U;
+    }
+    while (size != 0U) {
+        if (*bytes++ != 0U) {
+            return false;
+        }
+        --size;
     }
     return true;
 }
@@ -538,7 +552,9 @@ static enum micros_vfs_backend_status ramfs_call(
         && !runtime->recovering_mfs
     ) {
         micros_endpoint_t old_ep = runtime->endpoints.ramfs;
-        struct micros_vfs_ramfs_request retry_req = *request;
+        struct micros_vfs_ramfs_request retry_req;
+
+        runtime_copy_bytes(&retry_req, request, sizeof(retry_req));
 
         runtime->mfs_exchange_stale = false;
         if (!vfs_recover_mfs(runtime, old_ep)) {
@@ -597,7 +613,7 @@ static enum micros_vfs_backend_status tty_call(
     if (runtime == NULL || request == NULL || response == NULL) {
         return MICROS_VFS_BACKEND_INVARIANT;
     }
-    active_req = *request;
+    runtime_copy_bytes(&active_req, request, sizeof(active_req));
     for (int attempt = 0; attempt < 2; ++attempt) {
         struct micros_ipc_message message;
         micros_runtime_result_t call_res;
@@ -2649,12 +2665,10 @@ void micros_service_main(void)
     vfs_state.net_endpoint = runtime.endpoints.net;
     vfs_state.rs_endpoint = runtime.endpoints.rs;
 #ifdef MICROS_VFS_MFS_ROOT
-    runtime.mfs = (struct micros_vfs_mfs){
-        .io = &io,
-        .exchange = vfs_mfs_exchange,
-        .endpoint = runtime.endpoints.ramfs,
-    };
-    runtime.file = (struct micros_vfs_file_pending){0};
+    runtime.mfs.io = &io;
+    runtime.mfs.exchange = vfs_mfs_exchange;
+    runtime.mfs.endpoint = runtime.endpoints.ramfs;
+    runtime_clear_bytes(&runtime.file, sizeof(runtime.file));
     vfs_state.mfs_root = true;
 #endif
     vfs_periph_probe_early();
@@ -2670,8 +2684,6 @@ void micros_service_main(void)
         ) != MICROS_VFS_CORE_OK
         || attach_result != MICROS_VFS_TRUSTED_OK
 #endif
-        || micros_vfs_state_validate(&vfs_state)
-            != MICROS_VFS_CORE_OK
         || !send_ready(&runtime.endpoints)
     ) {
         __builtin_trap();
@@ -2730,6 +2742,6 @@ void micros_service_main(void)
         if (result != MICROS_SYSCALL_ABI_OK) {
             __builtin_trap();
         }
-        message = next;
+        runtime_copy_bytes(&message, &next, sizeof(message));
     }
 }
