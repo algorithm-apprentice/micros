@@ -113,9 +113,9 @@ pm_service_serve_process_list(
                     uint64_t viewer_pid = 0;
                     uint16_t viewer_slot = UINT16_MAX;
 
-                    if (micros_pm_find_running_by_endpoint(
+                    if (pm_common_find_running_by_endpoint_fast(
                             &context->process_table, decoded.source, &viewer, &viewer_pid
-                        ) == MICROS_PM_MODEL_OK) {
+                        )) {
                         viewer_slot = viewer.slot;
                     }
                     error = micros_pm_system_snapshot_build_for_caller(
@@ -141,9 +141,9 @@ pm_service_serve_process_list(
             uint64_t viewer_pid = 0;
             uint16_t viewer_slot = UINT16_MAX;
 
-            if (micros_pm_find_running_by_endpoint(
+            if (pm_common_find_running_by_endpoint_fast(
                     &context->process_table, decoded.source, &viewer, &viewer_pid
-                ) == MICROS_PM_MODEL_OK) {
+                )) {
                 viewer_slot = viewer.slot;
             }
             error = micros_pm_process_snapshot_build_for_caller(
@@ -271,7 +271,7 @@ pm_service_serve_load_info(
                 info.online_harts = full_info.online_harts;
                 info.runtime_features = pm_runtime_feature_flags(context);
             } else {
-                info = full_info;
+                pm_common_copy_bytes(&info, &full_info, sizeof(info));
                 info.runtime_features = pm_runtime_feature_flags(context);
             }
         }
@@ -466,7 +466,7 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
         __builtin_trap();
     }
     if (response.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY) {
-        *reply = response.message;
+        pm_common_copy_bytes(reply, &response.message, sizeof(*reply));
     }
     return response.kind;
 }
@@ -492,9 +492,9 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
         uint64_t caller_pid = 0;
 
         if (
-            micros_pm_find_running_by_endpoint(
+            pm_common_find_running_by_endpoint_fast(
                 &context->process_table, request->source, &caller, &caller_pid
-            ) == MICROS_PM_MODEL_OK
+            )
             && context->process_table.records[caller.slot].signals.deferred_kill_signal != 0
         ) {
             uint32_t sig = context->process_table.records[caller.slot].signals.deferred_kill_signal;
@@ -527,7 +527,7 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
             }
             if (sandbox_blocked) {
                 if (sb_response.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY) {
-                    *reply = sb_response.message;
+                    pm_common_copy_bytes(reply, &sb_response.message, sizeof(*reply));
                 }
                 if (pm_service_drain_pending_restarts(&context->coordinator, backend, context)
                     != MICROS_PM_COORDINATOR_OK) {
@@ -590,9 +590,9 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
         uint64_t caller_pid = 0;
 
         if (
-            micros_pm_find_running_by_endpoint(
+            pm_common_find_running_by_endpoint_fast(
                 &context->process_table, request->source, &caller, &caller_pid
-            ) == MICROS_PM_MODEL_OK
+            )
             && context->process_table.records[caller.slot].signals.pending != 0
         ) {
             bool reply_consumed = false;
@@ -614,9 +614,6 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
                 kind = MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED;
             }
         }
-    }
-    if (micros_pm_table_validate_metadata(&context->process_table) != MICROS_PM_MODEL_OK) {
-        __builtin_trap();
     }
 #ifdef MICROS_PM_SERVICE_TEST
     if (!pm_service_matches_initial_table(&context->process_table)) {

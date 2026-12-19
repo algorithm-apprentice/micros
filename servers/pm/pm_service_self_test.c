@@ -1,4 +1,5 @@
 #include "servers/pm/pm_service_internal.h"
+#include "servers/pm/pm_internal.h"
 
 #ifdef MICROS_PM_SERVICE_TEST
 static bool pm_service_vm_load(
@@ -83,7 +84,7 @@ static bool pm_service_vm_commit(
             != load_token
         || pm_service_read_u64_le(&message.payload[16])
             != mapping_generation
-        || !pm_service_bytes_are_zero(
+        || !pm_common_bytes_are_zero(
             &message.payload[24],
             sizeof(message.payload) - 24
         )
@@ -127,7 +128,7 @@ static bool pm_service_vm_exit_release(
             != MICROS_PM_TEST_PROTOCOL_VERSION
         || pm_service_read_u64_le(&message.payload[8])
             != exit_token
-        || !pm_service_bytes_are_zero(
+        || !pm_common_bytes_are_zero(
             &message.payload[16],
             sizeof(message.payload) - 16
         )

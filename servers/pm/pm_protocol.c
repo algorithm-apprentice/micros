@@ -831,7 +831,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             decoded.time_arg0 = read_u32_le(&message->payload[16]);
         }
     }
-    *request = decoded;
+    pm_common_copy_bytes(request, &decoded, sizeof(*request));
     return MICROS_PM_PROTOCOL_OK;
 }
 
@@ -929,7 +929,7 @@ enum micros_pm_model_error micros_pm_build_result(
     pm_common_write_u64_le(&built.payload[16], child_pid);
     write_u32_le(&built.payload[24], (uint32_t)exit_kind);
     write_u32_le(&built.payload[28], (uint32_t)exit_code);
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -974,7 +974,7 @@ enum micros_pm_model_error micros_pm_build_process_list_result(
             MICROS_PM_PROCESS_RECORD_CAPACITY
         );
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -1009,7 +1009,7 @@ enum micros_pm_model_error micros_pm_build_service_result(
         write_u32_le(&built.payload[28], instance_id);
         write_u32_le(&built.payload[32], endpoint);
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -1048,7 +1048,7 @@ enum micros_pm_model_error micros_pm_build_sigaction_result(
         pm_common_write_u64_le(&built.payload[24], old_restorer_pc);
         pm_common_write_u64_le(&built.payload[32], old_mask);
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -1077,7 +1077,7 @@ enum micros_pm_model_error micros_pm_build_sigprocmask_result(
         pm_common_write_u64_le(&built.payload[16], old_mask);
         pm_common_write_u64_le(&built.payload[24], pending_mask);
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -1115,7 +1115,7 @@ enum micros_pm_model_error micros_pm_build_sigwait_result(
         write_u32_le(&built.payload[24], si_uid);
         pm_common_write_u64_le(&built.payload[32], si_value);
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -1157,7 +1157,7 @@ enum micros_pm_model_error micros_pm_build_cred_result(
         write_u32_le(&built.payload[32], egid);
         write_u32_le(&built.payload[36], sgid);
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -1190,6 +1190,6 @@ enum micros_pm_model_error micros_pm_build_groups_result(
             write_u32_le(&built.payload[16 + i * 4], groups[i]);
         }
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
     return MICROS_PM_MODEL_OK;
 }

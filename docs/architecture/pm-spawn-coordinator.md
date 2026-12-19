@@ -39,13 +39,9 @@ The responsibility owners are:
 
 | Owner | Task |
 | --- | --- |
-| `servers/pm/pm_coordinator.c` | Configuration, public request preflight, trusted-init entry, and dispatch |
-| `servers/pm/pm_coordinator_requests.c` | Application spawn preflight, parent grant snapshot, lifecycle reservation, and returning result |
-| `servers/pm/pm_coordinator_frontend.c` | Shared application envelope/caller preflight and canonical reply/no-reply shaping |
-| `servers/pm/pm_coordinator_peers.c` | Validated peer exchange and phase-specific forward result classification |
+| `servers/pm/pm_coordinator.c` | Configuration, shared application envelope/caller preflight, canonical reply/no-reply shaping, validated VFS/VM peer exchange and result classification, trusted-init entry, and public spawn request dispatch (consolidated from `pm_coordinator_frontend.c`, `pm_coordinator_peers.c`, and `pm_coordinator_requests.c` under ADR-0266 Phase S4b) |
 | `servers/pm/pm_coordinator_protocol.c` | Exact VFS/VM request words, reply validation, and result mapping |
-| `servers/pm/pm_coordinator_spawn.c` | Forward spawn phases and sole activation boundary |
-| `servers/pm/pm_coordinator_rollback.c` | Reverse collaborator release and exact PM acknowledgments |
+| `servers/pm/pm_coordinator_spawn.c` | Forward spawn phases, sole activation boundary, and reverse collaborator rollback (consolidated from `pm_coordinator_rollback.c` under ADR-0266 Phase S4b) |
 | `servers/pm/pm_coordinator_exit.c` | Stop, VFS release, detach, VM release, process release, and zombie publication |
 | `servers/pm/pm_coordinator_wait.c` | Immediate/deferred waits and independent token-bound reply completion |
 | `servers/pm/pm_coordinator.h` | Supported portable coordinator and transport contract |

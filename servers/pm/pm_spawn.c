@@ -143,7 +143,7 @@ static enum micros_pm_model_error allocate_record(
     record->pid = new_pid;
     record->parent = parent;
     record->init_candidate = init_candidate;
-    record->command = *command;
+    pm_common_copy_bytes(&record->command, command, sizeof(record->command));
     record->spawn.parent_reply_token = parent_reply_token;
     record->spawn_stage = MICROS_PM_SPAWN_PM_RECORD_RESERVED;
 
@@ -306,7 +306,7 @@ enum micros_pm_model_error micros_pm_spawn_reserve_kernel(
     if (table == NULL || transaction == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -337,7 +337,7 @@ enum micros_pm_model_error micros_pm_spawn_prepare_image(
     if (table == NULL || image_token == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -373,7 +373,7 @@ enum micros_pm_model_error micros_pm_spawn_freeze_mappings(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -405,7 +405,7 @@ enum micros_pm_model_error micros_pm_spawn_prepare_descriptors(
     if (table == NULL || descriptor_token == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -442,7 +442,7 @@ enum micros_pm_model_error micros_pm_spawn_prepare_execution(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -479,7 +479,7 @@ enum micros_pm_model_error micros_pm_spawn_commit_hidden(
     if (table == NULL || commit_token == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -516,7 +516,7 @@ enum micros_pm_model_error pm_spawn_prepare_activation(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -546,7 +546,7 @@ enum micros_pm_model_error pm_spawn_prepare_activation(
     candidate.parent_reply_token = record->spawn.parent_reply_token;
     candidate.load_token = record->spawn.vm_load_token;
     candidate.mapping_generation = record->spawn.mapping_generation;
-    *plan = candidate;
+    pm_common_copy_bytes(plan, &candidate, sizeof(*plan));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -658,7 +658,7 @@ enum micros_pm_model_error micros_pm_exec_complete(
     }
     record->load_token = final_load_token;
     record->mapping_generation = mapping_generation;
-    record->command = *command;
+    pm_common_copy_bytes(&record->command, command, sizeof(record->command));
     record->has_execd = true;
     record->suid = record->euid;
     record->sgid = record->egid;
@@ -752,7 +752,7 @@ enum micros_pm_model_error micros_pm_fork_complete(
     record->endpoint = child_endpoint;
     record->load_token = load_token;
     record->mapping_generation = mapping_generation;
-    record->command = *command;
+    pm_common_copy_bytes(&record->command, command, sizeof(record->command));
     record->pgid = parent_record->pgid;
     record->sid = parent_record->sid;
     record->has_ctty = parent_record->has_ctty;

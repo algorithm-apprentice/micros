@@ -158,7 +158,7 @@ enum micros_pm_coordinator_error pm_sandbox_drain_vfs_kills(
         }
         victim_ep = (micros_endpoint_t)res.output[0];
         if (
-            micros_pm_find_running_by_endpoint(
+            pm_core_find_running_by_endpoint_prevalidated(
                 coordinator->table, victim_ep, &victim, &victim_pid
             ) != MICROS_PM_MODEL_OK
         ) {
@@ -292,9 +292,9 @@ enum micros_pm_coordinator_error pm_sandbox_enforce_request(
         !coordinator->table->runtime_enabled
         || message->type == MICROS_PM_MESSAGE_EXIT
         || message->type == MICROS_PM_MESSAGE_SANDBOX
-        || micros_pm_find_running_by_endpoint(
+        || !pm_common_find_running_by_endpoint_fast(
             coordinator->table, message->source, &caller, &caller_pid
-        ) != MICROS_PM_MODEL_OK
+        )
     ) {
         return MICROS_PM_COORDINATOR_OK;
     }

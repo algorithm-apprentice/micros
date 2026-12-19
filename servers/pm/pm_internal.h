@@ -29,7 +29,30 @@ struct pm_exit_begin_plan {
 };
 
 void pm_common_zero_bytes(void *value, size_t size);
+void pm_common_copy_bytes(void *destination, const void *source, size_t size);
 bool pm_common_bytes_are_zero(const uint8_t *bytes, size_t size);
+static inline enum micros_pm_model_error pm_table_is_initialized(
+    const struct micros_pm_table *table
+)
+{
+    if (table == NULL) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    return table->initialization_magic == MICROS_PM_INITIALIZATION_MAGIC
+        ? MICROS_PM_MODEL_OK : MICROS_PM_MODEL_ERROR_INVARIANT;
+}
+enum micros_pm_model_error pm_core_find_running_by_endpoint_prevalidated(
+    const struct micros_pm_table *table,
+    micros_endpoint_t endpoint,
+    struct micros_pm_process_handle *process,
+    uint64_t *pid
+);
+bool pm_common_find_running_by_endpoint_fast(
+    const struct micros_pm_table *table,
+    micros_endpoint_t endpoint,
+    struct micros_pm_process_handle *process,
+    uint64_t *pid
+);
 uint64_t pm_common_read_u64_le(const uint8_t *bytes);
 void pm_common_write_u64_le(uint8_t *bytes, uint64_t value);
 bool pm_common_handle_is_none(struct micros_pm_process_handle handle);

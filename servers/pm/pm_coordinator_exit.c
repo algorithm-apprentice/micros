@@ -356,7 +356,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
         return pm_service_drain_pending_restarts(coordinator, backend, backend_context);
     }
     pm_common_zero_bytes(&exit, sizeof(exit));
-    model_error = micros_pm_find_running_by_endpoint(
+    model_error = pm_core_find_running_by_endpoint_prevalidated(
         coordinator->table, endpoint, &exit.process, &pid
     );
     if (model_error != MICROS_PM_MODEL_OK) {

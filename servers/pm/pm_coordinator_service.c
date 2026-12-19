@@ -126,7 +126,7 @@ static enum micros_pm_coordinator_error svc_reply_raw(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    *response = built;
+    pm_common_copy_bytes(response, &built, sizeof(*response));
     return MICROS_PM_COORDINATOR_OK;
 }
 
@@ -388,7 +388,7 @@ static enum micros_pm_coordinator_error svc_spawn_incarnation(
     }
     reaper = coordinator->table->reaper;
     if (
-        micros_pm_process_resolve(coordinator->table, reaper, &reaper_rec)
+        pm_validation_resolve_record(coordinator->table, reaper, &reaper_rec)
             != MICROS_PM_MODEL_OK
         || reaper_rec->state != MICROS_PM_PROCESS_RUNNING
     ) {
@@ -479,12 +479,7 @@ static enum micros_pm_coordinator_error svc_spawn_incarnation(
     coordinator->spawn_pending = true;
     coordinator->pending_parent_reply = 1U;
     coordinator->parent_lost = false;
-    if (
-        micros_pm_process_resolve(coordinator->table, spawn.child, &spawn.record)
-            != MICROS_PM_MODEL_OK
-    ) {
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-    }
+    spawn.record = &coordinator->table->records[spawn.child.slot];
 
     step = pm_coordinator_run_spawn(&spawn);
     if (step == PM_COORDINATOR_REJECTED || step == PM_COORDINATOR_PARENT_GONE) {
@@ -698,7 +693,7 @@ static enum micros_pm_coordinator_error svc_handle_up(
     slot->argc = argc;
     slot->cmdline_len = cmdline_len;
     slot->has_hw_policy = has_hw_policy;
-    slot->hw_policy = hw_policy;
+    pm_common_copy_bytes(&slot->hw_policy, &hw_policy, sizeof(slot->hw_policy));
     (void)micros_runtime_memcpy(slot->label, label, label_len);
     (void)micros_runtime_memcpy(
         slot->cmdline,
@@ -838,7 +833,7 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
             const struct micros_pm_process_record *rec = NULL;
 
             if (
-                micros_pm_process_resolve(coordinator->table, slot->current_process, &rec)
+                pm_validation_resolve_record(coordinator->table, slot->current_process, &rec)
                     == MICROS_PM_MODEL_OK
                 && rec->state == MICROS_PM_PROCESS_RUNNING
             ) {
@@ -915,7 +910,7 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
         enum micros_pm_coordinator_error err;
 
         if (
-            micros_pm_process_resolve(coordinator->table, slot->current_process, &rec)
+            pm_validation_resolve_record(coordinator->table, slot->current_process, &rec)
                 != MICROS_PM_MODEL_OK
             || rec->state != MICROS_PM_PROCESS_RUNNING
         ) {

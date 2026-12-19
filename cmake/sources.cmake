@@ -671,7 +671,6 @@ set(
 set(
     MICROS_PM_CORE_SOURCES
     lib/algorithm/bounded_sort.c
-    servers/pm/pm_common.c
     servers/pm/pm_core.c
     servers/pm/pm_protocol.c
     servers/pm/pm_validation.c
@@ -688,7 +687,6 @@ set(
     MICROS_PM_COORDINATOR_SOURCES
     servers/pm/pm_coordinator.c
     servers/pm/pm_coordinator_protocol.c
-    servers/pm/pm_coordinator_peers.c
     servers/pm/pm_coordinator_spawn.c
     servers/pm/pm_coordinator_exec.c
     servers/pm/pm_coordinator_fork.c
@@ -702,9 +700,6 @@ set(
     servers/pm/pm_coordinator_ptrace.c
     servers/pm/pm_coordinator_shutdown.c
     servers/pm/pm_coordinator_service.c
-    servers/pm/pm_coordinator_rollback.c
-    servers/pm/pm_coordinator_requests.c
-    servers/pm/pm_coordinator_frontend.c
     servers/pm/pm_coordinator_exit.c
     servers/pm/pm_coordinator_wait.c
 )
@@ -740,10 +735,8 @@ set(
     MICROS_PM_SERVICE_SOURCES
     servers/pm/pm_service.c
     servers/pm/pm_service_fixture.c
-    servers/pm/pm_service_bootstrap.c
     servers/pm/pm_service_requests.c
     servers/pm/pm_service_self_test.c
-    servers/pm/pm_service_scratch.c
     servers/pm/pm_init.c
 )
 

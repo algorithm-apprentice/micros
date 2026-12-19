@@ -29,8 +29,10 @@ static enum micros_pm_coordinator_error shutdown_quiesce_and_reset(
     void *backend_context
 )
 {
-    uint64_t zero_args[5] = {0, 0, 0, 0, 0};
+    uint64_t zero_args[5];
     struct micros_pm_coordinator_control_result vfs_res;
+
+    pm_common_zero_bytes(zero_args, sizeof(zero_args));
 
     if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_COMPLETED) {
         return MICROS_PM_COORDINATOR_OK;

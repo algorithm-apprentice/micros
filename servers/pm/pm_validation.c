@@ -441,7 +441,8 @@ bool pm_validation_record_is_valid(
         || record->reaper != pm_common_handles_equal(table->reaper, handle)
         || (record->state == MICROS_PM_PROCESS_SPAWNING)
             != pm_common_handles_equal(table->spawning, handle)
-        || (!record->init_candidate && !record->reaper && pm_common_handle_is_none(table->reaper))) {
+        || (!record->init_candidate && !record->reaper && pm_common_handle_is_none(table->reaper))
+        || (record->init_candidate && !pm_common_handle_is_none(table->reaper))) {
         return false;
     }
     switch (record->state) {

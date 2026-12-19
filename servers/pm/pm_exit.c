@@ -59,7 +59,7 @@ enum micros_pm_model_error pm_exit_prepare_begin(
     candidate.reaper = table->reaper;
     candidate.exit_kind = exit_kind;
     candidate.exit_code = exit_code;
-    *plan = candidate;
+    pm_common_copy_bytes(plan, &candidate, sizeof(*plan));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -117,7 +117,7 @@ void pm_exit_commit_begin(
     record->exit_kind = plan->exit_kind;
     record->exit_code = plan->exit_code;
     record->exit_transaction = transaction;
-    *effects = committed;
+    pm_common_copy_bytes(effects, &committed, sizeof(*effects));
 }
 
 enum micros_pm_model_error micros_pm_exit_begin(
@@ -158,7 +158,7 @@ enum micros_pm_model_error micros_pm_exit_detach(
     if (table == NULL || transaction == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -196,7 +196,7 @@ enum micros_pm_model_error micros_pm_exit_release_vm(
     if (table == NULL || transaction == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate_metadata(table);
+    error = pm_table_is_initialized(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -312,6 +312,6 @@ enum micros_pm_model_error micros_pm_exit_release_process(
             }
         }
     }
-    *outcomes = committed;
+    pm_common_copy_bytes(outcomes, &committed, sizeof(*outcomes));
     return MICROS_PM_MODEL_OK;
 }

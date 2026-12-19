@@ -118,21 +118,6 @@ bool pm_service_bytes_have_value(
 }
 #endif
 
-bool pm_service_bytes_are_zero(
-    const uint8_t *bytes,
-    size_t size
-)
-{
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
-            return false;
-        }
-    }
-    return true;
-}
-
 void pm_service_write_u32_le(
     uint8_t *bytes,
     uint32_t value

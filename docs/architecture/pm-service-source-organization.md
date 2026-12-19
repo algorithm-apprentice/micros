@@ -152,8 +152,7 @@ replies, and parent-loss suppression return to plain receive.
 
 | Path | Responsibility |
 | --- | --- |
-| `servers/pm/pm_common.c` | Shared byte, identity, record-resolution, reset/release, and child-query primitives |
-| `servers/pm/pm_core.c` | Table initialization, bootstrap-sealed runtime gate, public record resolution, and endpoint lookup |
+| `servers/pm/pm_core.c` | Shared byte/identity/record/child-query primitives, table initialization, bootstrap-sealed runtime gate, public record resolution, and endpoint lookup (consolidated from `pm_common.c` under ADR-0266 Phase S4b) |
 | `servers/pm/pm_protocol.c` | Public request decoding and result construction |
 | `servers/pm/pm_validation.c` | Complete read-only table, record, relationship, wait, and global-shape validation |
 | `servers/pm/pm_spawn.c` | Allocation, PID consumption, forward stage updates, and activation |
@@ -162,12 +161,8 @@ replies, and parent-loss suppression return to plain receive.
 | `servers/pm/pm_wait.c` | Child selection, wait staging, resume, and reply completion |
 | `servers/pm/pm_internal.h` | Sole declarations-only portable private contract |
 
-The common owner is a leaf. It exists separately from the facade because
-runtime enable and public lookups call complete validation, while validation
-needs lower-level identity and record queries. Keeping both in one owner
-would create a facade/validation dependency cycle.
-
-The original shared helpers move into `pm_common.c` with private
+The shared `pm_common_*` primitives and the core facade live together in
+`servers/pm/pm_core.c` (consolidated under ADR-0266 Phase S4b) with private
 `pm_common_*` names:
 
 ```text
@@ -255,12 +250,10 @@ construction and ELF planning remain in the already merged VM image owners.
 
 | Path | Responsibility |
 | --- | --- |
-| `servers/pm/pm_service.c` | Sole entry, startup, notification/request branch selection, and receive/reply-receive loop |
+| `servers/pm/pm_service.c` | Sole entry, startup, token-bound launcher readiness, scratch-preemption peer adapter, notification/request branch selection, and receive/reply-receive loop (consolidated from `pm_service_bootstrap.c` and `pm_service_scratch.c` under ADR-0266 Phase S4b) |
 | `servers/pm/pm_service_fixture.c` | Bootstrap configuration, sole mutable service context, byte helpers, and configuration validation |
-| `servers/pm/pm_service_bootstrap.c` | Token-bound launcher readiness |
 | `servers/pm/pm_service_requests.c` | Existing ordinary request classification, response building, and preservation checks |
 | `servers/pm/pm_service_self_test.c` | Existing synthetic prepare/abort/activate/exit scenario and its VM exchanges |
-| `servers/pm/pm_service_scratch.c` | Existing scratch driver's reserve/reply/peer-hold/peer-run/block path |
 | `servers/pm/pm_service_internal.h` | Declarations-only adapter/fixture contract |
 
 One `pm_service_context` owns the original `process_table`, volatile initialized
@@ -273,11 +266,11 @@ Preserve initialization and validation before readiness, the initial receive,
 kernel-notification-first dispatch, exact one-shot runtime enable, self-test
 entry only under its existing guard, and ordinary atomic reply/receive.
 
-Move the original `pm_service_*` byte helpers and `validate_configuration`
-to the fixture, `send_ready` to bootstrap, `protocol_result`/`serve_request`
-to requests, the three VM exchange helpers and `run_self_test` to self-test,
-and `run_scratch_preemption_test` to scratch. Retain narrow private
-`pm_service_*` names.
+The original `pm_service_*` byte helpers and `validate_configuration` live
+in the fixture, `send_ready` and `run_scratch_preemption_test` live as
+static helpers inside `pm_service.c`, `protocol_result`/`serve_request`
+live in requests, and the three VM exchange helpers and `run_self_test`
+live in self-test. Retain narrow private `pm_service_*` names.
 
 `run_self_test` becomes named output-initialization, reserve/load, prepare/
 stale-token/abort/re-prepare, activate/commit/child-exit capture, exit-begin
@@ -410,14 +403,13 @@ output baseline during implementation.
 ## Dependency direction
 
 ```text
-pm_common -> no PM responsibility owner
-pm_core -> pm_common + pm_validation
-pm_protocol -> pm_common
-pm_validation -> pm_common
-pm_spawn -> pm_common + pm_validation
-pm_rollback -> pm_common + pm_validation
-pm_wait -> pm_common + pm_validation
-pm_exit -> pm_common + pm_validation + private wait staging
+pm_core (pm_common_* primitives + public facade) -> pm_validation
+pm_protocol -> pm_core (pm_common_*)
+pm_validation -> pm_core (pm_common_*)
+pm_spawn -> pm_core (pm_common_*) + pm_validation
+pm_rollback -> pm_core (pm_common_*) + pm_validation
+pm_wait -> pm_core (pm_common_*) + pm_validation
+pm_exit -> pm_core (pm_common_*) + pm_validation + private wait staging
 ```
 
 Complete validation calls no transition. Spawn, rollback, and exit do not
@@ -434,7 +426,6 @@ production private helpers.
 
 ```text
 MICROS_PM_CORE_SOURCES
-  servers/pm/pm_common.c
   servers/pm/pm_core.c
   servers/pm/pm_protocol.c
   servers/pm/pm_validation.c
@@ -450,10 +441,8 @@ MICROS_SPAWN_REQUEST_SOURCES
 MICROS_PM_SERVICE_SOURCES
   servers/pm/pm_service.c
   servers/pm/pm_service_fixture.c
-  servers/pm/pm_service_bootstrap.c
   servers/pm/pm_service_requests.c
   servers/pm/pm_service_self_test.c
-  servers/pm/pm_service_scratch.c
 
 MICROS_PM_CORE_HOST_TEST_SOURCES
   tests/host/pm_test.c

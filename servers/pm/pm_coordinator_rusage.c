@@ -106,7 +106,7 @@ enum micros_pm_coordinator_error pm_rusage_copy_wait_grant(
     if (backend == NULL || backend->grant_copy_to == NULL) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    total = table->ext[child_slot].self_rusage;
+    pm_common_copy_bytes(&total, &table->ext[child_slot].self_rusage, sizeof(total));
     pm_common_rusage_add(&total, &table->ext[child_slot].child_rusage);
     counts_to_snapshot(&total, &snap);
     status = backend->grant_copy_to(

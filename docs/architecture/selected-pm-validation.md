@@ -32,7 +32,7 @@ byte movement; LIFE01 still owns broader cross-service plan composition.
 `pm_validation.c` owns both selected predicates and complete diagnostics,
 without transitions or recursive parent validation.
 `pm_internal.h` carries only the required selected-scope declarations.
-`pm_common.c` remains a leaf for identity, record and byte primitives.
+`pm_core.c` owns the shared `pm_common_*` identity, record, and byte primitives alongside the public facade (consolidated from `pm_common.c` under ADR-0266 Phase S4b).
 
 The existing spawn, rollback, exit and wait owners maintain their own index
 and lifecycle transitions. The coordinator retains peer sequencing and

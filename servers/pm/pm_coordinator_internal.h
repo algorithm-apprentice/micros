@@ -45,9 +45,6 @@ enum pm_coordinator_step pm_coordinator_prepare_snapshot(
     struct micros_pm_coordinator *coordinator, const uint8_t *bytes, size_t size,
     bool init, struct micros_spawn_stack_layout *layout, enum micros_pm_result *rejection
 );
-enum pm_coordinator_step pm_coordinator_complete_phase(
-    const struct pm_coordinator_spawn *spawn
-);
 enum pm_coordinator_step pm_coordinator_preflight_call(
     const struct micros_pm_coordinator *coordinator, uint32_t expected_type,
     const struct micros_ipc_message *message, struct micros_pm_request *request,

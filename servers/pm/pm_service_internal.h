@@ -40,7 +40,6 @@ extern volatile struct micros_bootstrap_service_config
 
 struct pm_service_context *pm_service_context_get(void);
 void pm_service_clear_bytes(void *storage, size_t size);
-bool pm_service_bytes_are_zero(const uint8_t *bytes, size_t size);
 void pm_service_write_u32_le(uint8_t *bytes, uint32_t value);
 uint32_t pm_service_read_u32_le(const uint8_t *bytes);
 bool pm_service_validate_configuration(void);
@@ -57,7 +56,6 @@ void pm_service_start_production_init(
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
 void pm_service_start_elf_spawn_init(struct pm_service_context *context);
 #endif
-bool pm_service_send_ready(void);
 #if defined(MICROS_VM_SCRATCH_PREEMPTION_TEST) \
     || defined(MICROS_PM_SERVICE_TEST)
 void pm_service_write_u64_le(uint8_t *bytes, uint64_t value);
@@ -93,11 +91,6 @@ pm_service_serve_load_info(
     void *backend_context,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *reply
-);
-#endif
-#ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
-_Noreturn void pm_service_run_scratch_preemption_test(
-    const struct micros_ipc_message *request
 );
 #endif
 
