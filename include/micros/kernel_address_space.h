@@ -1,36 +1,36 @@
-#ifndef MICROS_KERNEL_ADDRESS_SPACE_H
-#define MICROS_KERNEL_ADDRESS_SPACE_H
+#ifndef KERNEL_ADDRESS_SPACE_H
+#define KERNEL_ADDRESS_SPACE_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
 struct micros_trap_frame;
 
-enum micros_kernel_address_space_error {
-    MICROS_KERNEL_ADDRESS_SPACE_OK = 0,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_ALREADY_INITIALIZED,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_INTERRUPTS_ENABLED,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_LINKER_LAYOUT,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_ALLOCATOR_STATE,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_ALLOCATION,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_CAPACITY,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_RANGE,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_PTE,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_CONFLICT,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_INVARIANT,
-    MICROS_KERNEL_ADDRESS_SPACE_ERROR_SATP,
+enum kernel_address_space_error {
+    KERNEL_ADDRESS_SPACE_OK = 0,
+    KERNEL_ADDRESS_SPACE_ERROR_ALREADY_INITIALIZED,
+    KERNEL_ADDRESS_SPACE_ERROR_INTERRUPTS_ENABLED,
+    KERNEL_ADDRESS_SPACE_ERROR_LINKER_LAYOUT,
+    KERNEL_ADDRESS_SPACE_ERROR_ALLOCATOR_STATE,
+    KERNEL_ADDRESS_SPACE_ERROR_ALLOCATION,
+    KERNEL_ADDRESS_SPACE_ERROR_CAPACITY,
+    KERNEL_ADDRESS_SPACE_ERROR_RANGE,
+    KERNEL_ADDRESS_SPACE_ERROR_PTE,
+    KERNEL_ADDRESS_SPACE_ERROR_CONFLICT,
+    KERNEL_ADDRESS_SPACE_ERROR_INVARIANT,
+    KERNEL_ADDRESS_SPACE_ERROR_SATP,
 };
 
-struct micros_kernel_address_space_report {
+struct kernel_address_space_report {
     uint64_t root_physical_address;
     uint64_t table_count;
 };
 
-enum micros_kernel_address_space_error
-micros_kernel_address_space_initialize(void);
+enum kernel_address_space_error
+kernel_address_space_initialize(void);
 
-const struct micros_kernel_address_space_report *
-micros_kernel_address_space_report(void);
+const struct kernel_address_space_report *
+kernel_address_space_report(void);
 
 #ifdef MICROS_BUILD_MMU_TEST
 enum micros_mmu_test_trap_result {
@@ -39,10 +39,10 @@ enum micros_mmu_test_trap_result {
     MICROS_MMU_TEST_TRAP_MISMATCH,
 };
 
-bool micros_kernel_address_space_run_self_test(void);
+bool kernel_address_space_run_self_test(void);
 
 enum micros_mmu_test_trap_result
-micros_kernel_address_space_handle_test_trap(
+kernel_address_space_handle_test_trap(
     struct micros_trap_frame *frame
 );
 #endif

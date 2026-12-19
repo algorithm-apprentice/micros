@@ -86,14 +86,14 @@ enum micros_ipc_error ipc_deliver_selected_sender(
         &registry->endpoints[destination->record->owner.slot];
     struct micros_thread *receiver = &objects->threads[selected->handle.slot];
     uintptr_t receive_buffer = receiver->ipc_receive_buffer;
-    enum micros_kernel_object_error error = reply_token == 0
+    enum kernel_object_error error = reply_token == 0
         ? micros_scheduler_commit_ipc_wake_pair(
             objects, sender->handle, MICROS_THREAD_RTS_INACTIVE,
             selected->handle, MICROS_THREAD_RTS_IPC_RECEIVE
         )
         : micros_scheduler_commit_ipc_call_delivery(objects, sender->handle, selected->handle);
 
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return ipc_scheduler_error_to_ipc(error);
     }
     ipc_unlink_thread(
@@ -328,13 +328,13 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
 {
     struct micros_endpoint_record *endpoint =
         &registry->endpoints[selection->receiver.endpoint.record->owner.slot];
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (selection->choice == IPC_RECEIVE_ALARM) {
         error = micros_scheduler_commit_ipc_wake(
             objects, selection->receiver.handle, MICROS_THREAD_RTS_INACTIVE
         );
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return ipc_scheduler_error_to_ipc(error);
         }
         micros_ipc_filter_consume_pending_alarm(
@@ -347,7 +347,7 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
         error = micros_scheduler_commit_ipc_wake(
             objects, selection->receiver.handle, MICROS_THREAD_RTS_INACTIVE
         );
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return ipc_scheduler_error_to_ipc(error);
         }
         ipc_consume_pending_notification(endpoint, &selection->notification);
@@ -358,7 +358,7 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
         error = micros_scheduler_commit_ipc_wake(
             objects, selection->receiver.handle, MICROS_THREAD_RTS_INACTIVE
         );
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return ipc_scheduler_error_to_ipc(error);
         }
         micros_ipc_async_consume_pending(async_reg, selection->notification.async_slot_ref);
@@ -375,7 +375,7 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
             objects, selection->receiver.handle, MICROS_THREAD_RTS_INACTIVE,
             selection->sender.handle, MICROS_THREAD_RTS_IPC_SEND
         );
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return ipc_scheduler_error_to_ipc(error);
         }
         ipc_unlink_thread(

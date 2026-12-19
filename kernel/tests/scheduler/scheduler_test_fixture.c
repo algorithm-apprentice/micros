@@ -21,7 +21,7 @@ bool scheduler_test_reserve_process(
 {
     if (
         micros_process_create(objects, &fixture->processes[index])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_endpoint_reserve(
             fixture->registry,
             objects,
@@ -63,7 +63,7 @@ bool scheduler_test_reserve_process(
             objects,
             fixture->processes[index],
             &fixture->threads[index]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !micros_user_execution_test_stack_bounds(
             fixture->threads[index],
             &fixture->kernel_stack_bottom[index],
@@ -92,7 +92,7 @@ bool scheduler_test_prepare_process_image(
     );
     fixture->prepared_contexts[index].sepc = TEST_CODE_VIRTUAL_ADDRESS;
     fixture->prepared_contexts[index].sp =
-        TEST_STACK_VIRTUAL_ADDRESS + MICROS_SV39_PAGE_SIZE;
+        TEST_STACK_VIRTUAL_ADDRESS + SV39_PAGE_SIZE;
     fixture->prepared_contexts[index].s0 = TEST_COUNTER_VIRTUAL_ADDRESS;
     fixture->prepared_contexts[index].s1 = 0;
     fixture->prepared_contexts[index].t1 = 1;
@@ -176,7 +176,7 @@ bool scheduler_test_prove_start_program_failure(
     struct micros_kernel_objects *objects
 )
 {
-    micros_timer_test_fail_next_program();
+    timer_test_fail_next_program();
     if (
         !scheduler_test_snapshot_start_state(fixture, objects)
         || micros_scheduler_start() != MICROS_SCHEDULER_ERROR_TIMER
@@ -185,9 +185,9 @@ bool scheduler_test_prove_start_program_failure(
         return false;
     }
     fixture->kernel_ticks_before_start =
-        micros_kernel_object_runtime_boot_hart()
+        kernel_object_runtime_boot_hart()
             ->kernel_counter_ticks;
-    micros_timer_test_delay_next_program(
+    timer_test_delay_next_program(
         TEST_START_TIMER_DELAY
     );
     return true;
@@ -205,7 +205,7 @@ bool scheduler_test_snapshot_start_state(
     fixture->start_satp_snapshot = scheduler_test_read_satp();
     fixture->start_sie_snapshot = riscv_irq_is_enabled();
     fixture->start_stie_snapshot = riscv_timer_interrupt_is_enabled();
-    fixture->start_timer_attempts = micros_timer_test_program_attempts();
+    fixture->start_timer_attempts = timer_test_program_attempts();
     return true;
 }
 
@@ -224,7 +224,7 @@ bool scheduler_test_start_state_matches(
         && scheduler_test_read_satp() == fixture->start_satp_snapshot
         && riscv_irq_is_enabled() == fixture->start_sie_snapshot
         && riscv_timer_interrupt_is_enabled() == fixture->start_stie_snapshot
-        && micros_timer_test_program_attempts()
+        && timer_test_program_attempts()
             == fixture->start_timer_attempts + 1
     );
 }

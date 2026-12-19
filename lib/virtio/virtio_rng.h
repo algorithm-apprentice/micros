@@ -36,14 +36,14 @@ struct virtio_rng_used {
  * 4 KiB-aligned virtual address.
  */
 struct virtio_rng_layout {
-    _Alignas(64) uint8_t bounce[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
+    _Alignas(64) uint8_t bounce[PLATFORM_ENTROPY_MAX_BYTES];
     _Alignas(16) struct virtq_desc desc[VIRTIO_RNG_QUEUE_SIZE];
     _Alignas(2) struct virtio_rng_avail avail;
     _Alignas(4) struct virtio_rng_used used;
 };
 
 struct virtio_rng_dma {
-    _Alignas(64) uint8_t bounce[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
+    _Alignas(64) uint8_t bounce[PLATFORM_ENTROPY_MAX_BYTES];
     _Alignas(16) struct virtq_desc desc[VIRTIO_RNG_QUEUE_SIZE];
     _Alignas(2) struct virtio_rng_avail avail;
     _Alignas(4) struct virtio_rng_used used;
@@ -87,14 +87,14 @@ bool virtio_rng_init_slot(
     struct virtio_rng_dma *dma,
     const struct virtio_mmio_ops *ops,
     uint32_t slot_index,
-    const struct micros_fdt_virtio_slot *slot
+    const struct fdt_virtio_slot *slot
 );
 
 bool virtio_rng_probe_slots(
     struct virtio_rng_device *device,
     struct virtio_rng_dma *dma,
     const struct virtio_mmio_ops *ops,
-    const struct micros_fdt_virtio_slot *slots,
+    const struct fdt_virtio_slot *slots,
     size_t slot_count
 );
 

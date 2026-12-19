@@ -8,122 +8,122 @@
 static size_t perf_hart_slot(const struct micros_hart *hart)
 {
     struct micros_hart_handle handle = hart != NULL
-        ? micros_kernel_object_runtime_hart_handle(hart)
-        : micros_kernel_object_runtime_current_hart_handle();
+        ? kernel_object_runtime_hart_handle(hart)
+        : kernel_object_runtime_current_hart_handle();
 
-    return handle.generation != 0U && handle.slot < MICROS_HART_CAPACITY
+    return handle.generation != 0U && handle.slot < HART_CAPACITY
         ? (size_t)handle.slot
-        : MICROS_HART_CAPACITY;
+        : HART_CAPACITY;
 }
 
-void micros_perf_runtime_record_syscall(
+void perf_runtime_record_syscall(
     const struct micros_hart *hart,
     uint64_t syscall_op
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_syscall(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_syscall(
         micros_perf_runtime_state(),
         perf_hart_slot(hart),
         syscall_op
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_ext_irq(
+void perf_runtime_record_ext_irq(
     const struct micros_hart *hart
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_ext_irq(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_ext_irq(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_soft_irq(
+void perf_runtime_record_soft_irq(
     const struct micros_hart *hart
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_soft_irq(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_soft_irq(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_context_switch(
+void perf_runtime_record_context_switch(
     const struct micros_hart *hart
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_context_switch(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_context_switch(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_thread_enter(
+void perf_runtime_record_thread_enter(
     const struct micros_hart *hart,
     struct micros_thread_handle next_thread
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_thread_enter(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_thread_enter(
         micros_perf_runtime_state(),
         perf_hart_slot(hart),
         next_thread
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_idle_enter(
+void perf_runtime_record_idle_enter(
     const struct micros_hart *hart
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_idle_enter(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_idle_enter(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_page_fault(
+void perf_runtime_record_page_fault(
     const struct micros_hart *hart
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_page_fault(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_page_fault(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_tlb_shootdown(
+void perf_runtime_record_tlb_shootdown(
     const struct micros_hart *hart
 )
 {
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_tlb_shootdown(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_tlb_shootdown(
         micros_perf_runtime_state(),
         perf_hart_slot(hart)
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }
 
-void micros_perf_runtime_record_timer_tick(
+void perf_runtime_record_timer_tick(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame,
     uint32_t sample_mode
 )
 {
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     size_t hslot = perf_hart_slot(hart);
     uint32_t hid = hart != NULL ? (uint32_t)hart->hardware_id : (uint32_t)hslot;
     uint64_t pc = frame != NULL ? frame->sepc : 0U;
@@ -132,7 +132,7 @@ void micros_perf_runtime_record_timer_tick(
     uint8_t tslot = 0U;
 
     if (
-        sample_mode != MICROS_PERF_SAMPLE_IDLE
+        sample_mode != PERF_SAMPLE_IDLE
         && objects != NULL
         && hart != NULL
         && hart->current_thread.generation != 0U
@@ -141,14 +141,14 @@ void micros_perf_runtime_record_timer_tick(
         const struct micros_thread *t = &objects->threads[hart->current_thread.slot];
 
         if (
-            t->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            t->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && t->generation == hart->current_thread.generation
         ) {
             tslot = (uint8_t)(hart->current_thread.slot & 0xffU);
             if (
                 t->owner.generation != 0U
                 && t->owner.slot < MICROS_PROCESS_CAPACITY
-                && objects->processes[t->owner.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                && objects->processes[t->owner.slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
                 && objects->processes[t->owner.slot].generation == t->owner.generation
             ) {
                 ep = objects->processes[t->owner.slot].primary_endpoint;
@@ -156,8 +156,8 @@ void micros_perf_runtime_record_timer_tick(
         }
     }
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-    micros_perf_record_timer_tick(
+    smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+    perf_record_timer_tick(
         micros_perf_runtime_state(),
         hslot,
         hid,
@@ -168,5 +168,5 @@ void micros_perf_runtime_record_timer_tick(
         tslot,
         sample_mode
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+    smp_domain_lock_release(LOCK_DOMAIN_PERF);
 }

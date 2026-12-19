@@ -50,7 +50,7 @@ static _Noreturn void fail_tty_control(
         micros_bootstrap_runtime_fail(reason, state->service_id, state->endpoint, 0);
     }
     tty_owner_fault_record();
-    MICROS_TRAP_PANIC(hart == NULL ? 0 : hart->hardware_id, "tty-control-invariant", frame);
+    TRAP_PANIC(hart == NULL ? 0 : hart->hardware_id, "tty-control-invariant", frame);
 }
 
 static enum micros_syscall_return handle_commit(
@@ -62,7 +62,7 @@ static enum micros_syscall_return handle_commit(
 )
 {
     struct tty_handoff handoff;
-    struct micros_plic_tty_enable_plan plic_plan;
+    struct plic_tty_enable_plan plic_plan;
     enum tty_handoff_error error;
 
     error = tty_handoff_runtime_prepare_commit(&handoff);
@@ -80,16 +80,16 @@ static enum micros_syscall_return handle_commit(
     if (!tty_control_commit_tuple_matches(request, state->service_id, state->endpoint)) {
         return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
-    if (!micros_plic_prepare_tty_enable(&plic_plan)) {
+    if (!plic_prepare_tty_enable(&plic_plan)) {
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
     }
 
     tty_handoff_runtime_commit_console_prevalidated(&handoff);
-    micros_plic_commit_tty_prepare_prevalidated(&plic_plan);
-    micros_plic_commit_tty_enable_prevalidated(&plic_plan);
+    plic_commit_tty_prepare_prevalidated(&plic_plan);
+    plic_commit_tty_enable_prevalidated(&plic_plan);
     riscv_external_interrupt_enable();
 #if defined(__riscv)
-    micros_smp_kick_all_other_harts(hart);
+    smp_kick_all_other_harts(hart);
 #endif
     return return_result(frame, MICROS_SYSCALL_ABI_OK);
 }
@@ -103,7 +103,7 @@ static enum micros_syscall_return handle_complete(
 {
     struct tty_handoff handoff;
     enum tty_handoff_error error;
-    uint32_t irq_source = micros_platform_uart_irq_source();
+    uint32_t irq_source = platform_uart_irq_source();
 
     error = tty_handoff_runtime_prepare_complete(irq_source, &handoff);
     if (error == TTY_HANDOFF_ERROR_STATE) {
@@ -161,11 +161,11 @@ enum micros_syscall_return tty_control_handle_captured_user_ecall(
         return handle_complete(hart, frame, &request, state);
     case TTY_CONTROL_DIAGNOSTIC_REGISTER:
     case TTY_CONTROL_DIAGNOSTIC_READ:
-        frame->a0 = micros_diagnostic_control_dispatch(hart, frame, &request, state);
+        frame->a0 = diagnostic_control_dispatch(hart, frame, &request, state);
         return MICROS_SYSCALL_RETURN_NORMAL;
     case TTY_CONTROL_CLOCK_READ:
         /* Normalize hardware timebase to 10 MHz ticks (100 ns) for TTY VTIME timing. */
-        frame->a0 = micros_platform_ticks_to_ns(riscv_read_time()) / UINT64_C(100);
+        frame->a0 = platform_ticks_to_ns(riscv_read_time()) / UINT64_C(100);
         return MICROS_SYSCALL_RETURN_NORMAL;
     default:
         return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);

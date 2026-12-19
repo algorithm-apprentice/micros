@@ -24,8 +24,8 @@
 #define PM_USER_SSTATUS_CONTROL_MASK \
     ( \
         MICROS_RISCV_SSTATUS_SIE \
-        | MICROS_RISCV_SSTATUS_SPIE \
-        | MICROS_RISCV_SSTATUS_SPP \
+        | RISCV_SSTATUS_SPIE \
+        | RISCV_SSTATUS_SPP \
         | PM_USER_SSTATUS_UBE \
         | PM_USER_SSTATUS_VS \
         | PM_USER_SSTATUS_FS \
@@ -70,7 +70,7 @@ uint64_t pm_control_derive_user_sstatus(uint64_t status)
     return (
         status
         & ~(PM_USER_SSTATUS_CONTROL_MASK | PM_USER_SSTATUS_SD)
-    ) | MICROS_RISCV_SSTATUS_SPIE;
+    ) | RISCV_SSTATUS_SPIE;
 }
 
 bool pm_control_sstatus_is_canonical(uint64_t status)
@@ -84,7 +84,7 @@ bool pm_control_sstatus_is_canonical(uint64_t status)
                 PM_USER_SSTATUS_CONTROL_MASK
                 | PM_USER_SSTATUS_SD
             )
-        ) == MICROS_RISCV_SSTATUS_SPIE
+        ) == RISCV_SSTATUS_SPIE
     );
 }
 
@@ -300,14 +300,14 @@ static enum pm_control_error validate_stopped_objects(
             objects,
             state->exit.thread,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(
             thread->owner,
             state->exit.process
         )
         || !thread->context_attached
         || !thread->scheduler_assigned
-        || micros_hart_resolve(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
+        || hart_resolve(objects, thread->scheduler_hart, &hart) != KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
         || thread->quantum_counter_ticks == 0
@@ -362,7 +362,7 @@ static enum pm_control_error validate_detached_objects(
         && process->privilege_profile == 0
         && process->endpoint_lifecycle_consumed
         && released->slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         && released->generation == state->exit.thread.generation
     ) ? PM_CONTROL_OK
       : PM_CONTROL_ERROR_INVARIANT;
@@ -390,7 +390,7 @@ static enum pm_control_error validate_prepared_objects(
             objects,
             state->prepared.thread,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(
             thread->owner,
             state->prepared.process
@@ -398,7 +398,7 @@ static enum pm_control_error validate_prepared_objects(
         || !thread->context_attached
         || thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
         || !thread->scheduler_assigned
-        || micros_hart_resolve(objects, state->prepared.hart, &hart) != MICROS_KERNEL_OBJECT_OK
+        || hart_resolve(objects, state->prepared.hart, &hart) != KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
         || thread->scheduler_priority
             != MICROS_APPLICATION_SCHEDULER_PRIORITY
@@ -446,7 +446,7 @@ static enum pm_control_error validate_exec_objects(
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (
-        micros_process_resolve(objects, state->exec.caller, &caller) != MICROS_KERNEL_OBJECT_OK
+        micros_process_resolve(objects, state->exec.caller, &caller) != KERNEL_OBJECT_OK
         || caller->live_thread_count != 1
         || caller->sole_thread.slot != state->exec.caller_thread.slot
         || caller->sole_thread.generation != state->exec.caller_thread.generation
@@ -455,11 +455,11 @@ static enum pm_control_error validate_exec_objects(
         || caller->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || !caller->endpoint_lifecycle_consumed
         || micros_thread_resolve(objects, state->exec.caller_thread, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(thread->owner, state->exec.caller)
         || !thread->context_attached
         || !thread->scheduler_assigned
-        || micros_hart_resolve(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
+        || hart_resolve(objects, thread->scheduler_hart, &hart) != KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
         || thread->quantum_counter_ticks == 0
@@ -506,7 +506,7 @@ enum pm_control_error pm_control_validate_vm_objects(
                 objects,
                 state->exit.process,
                 &process
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return PM_CONTROL_ERROR_INVARIANT;
         }
@@ -524,7 +524,7 @@ enum pm_control_error pm_control_validate_vm_objects(
             objects,
             state->reserved_process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -549,7 +549,7 @@ enum pm_control_error pm_control_state_validate_objects(
         return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (pm_control_state_validate(state) != PM_CONTROL_OK
-        || micros_kernel_objects_validate(objects) != MICROS_KERNEL_OBJECT_OK) {
+        || kernel_objects_validate(objects) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     return pm_control_validate_vm_objects(state, objects);
@@ -571,7 +571,7 @@ enum pm_control_error pm_control_validate_selected_objects(
     if (pm_control_state_validate(state) != PM_CONTROL_OK
         || (unsigned)state->exit.phase > PM_CONTROL_EXIT_DETACHED
         || (unsigned)state->exec.phase > PM_CONTROL_EXEC_SWAPPED
-        || scheduler_core_preflight_registry(objects) != MICROS_KERNEL_OBJECT_OK
+        || scheduler_core_preflight_registry(objects) != KERNEL_OBJECT_OK
         || pm_control_validate_vm_objects(state, objects) != PM_CONTROL_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -583,14 +583,14 @@ enum pm_control_error pm_control_validate_selected_objects(
     }
     if (state->exit.phase == PM_CONTROL_EXIT_DETACHED) {
         uint32_t next;
-        enum micros_kernel_object_error generation_error;
+        enum kernel_object_error generation_error;
 
         thread = &objects->threads[state->exit.thread.slot];
         generation_error = micros_thread_next_generation(thread->generation, &next);
         return kernel_object_thread_resources_are_clear(thread)
-            && ((thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE && generation_error == MICROS_KERNEL_OBJECT_OK)
-                || (thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
-                    && generation_error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED))
+            && ((thread->slot_state == KERNEL_OBJECT_SLOT_FREE && generation_error == KERNEL_OBJECT_OK)
+                || (thread->slot_state == KERNEL_OBJECT_SLOT_QUARANTINED
+                    && generation_error == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED))
             ? PM_CONTROL_OK : PM_CONTROL_ERROR_INVARIANT;
     }
     if (state->prepared.token == 0 && state->exit.phase == PM_CONTROL_EXIT_NONE
@@ -604,8 +604,8 @@ enum pm_control_error pm_control_validate_selected_objects(
     } else {
         handle = state->exit.thread;
     }
-    if (scheduler_core_preflight_thread(objects, handle, &thread) != MICROS_KERNEL_OBJECT_OK
-        || scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
+    if (scheduler_core_preflight_thread(objects, handle, &thread) != KERNEL_OBJECT_OK
+        || scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != KERNEL_OBJECT_OK
         || objects->registered_hart_count == 0
         || (hart->current_thread.slot == handle.slot && hart->current_thread.generation == handle.generation)) {
         return PM_CONTROL_ERROR_INVARIANT;
@@ -718,7 +718,7 @@ bool pm_control_vm_prepared_binding_is_valid(
             objects,
             state->prepared.thread,
             &thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && (
             state->prepared.fork_parent_endpoint == 0
                 ? prepared_context_matches(

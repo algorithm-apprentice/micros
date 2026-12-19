@@ -5,26 +5,26 @@
 
 enum {
     MICROS_LOCKSTAT_VERSION = 2U,
-    MICROS_LOCK_DOMAIN_KERNEL = 0U,
-    MICROS_LOCK_DOMAIN_MM = 1U,
-    MICROS_LOCK_DOMAIN_GRANT = 2U,
-    MICROS_LOCK_DOMAIN_FUTEX = 3U,
-    MICROS_LOCK_DOMAIN_IPC = 4U,
-    MICROS_LOCK_DOMAIN_PERF = 5U,
-    MICROS_LOCK_DOMAIN_RQ_BASE = 6U,
-    MICROS_LOCK_DOMAIN_RQ_COUNT = 8U,
-    MICROS_LOCK_DOMAIN_COUNT = 14U,
+    LOCK_DOMAIN_KERNEL = 0U,
+    LOCK_DOMAIN_MM = 1U,
+    LOCK_DOMAIN_GRANT = 2U,
+    LOCK_DOMAIN_FUTEX = 3U,
+    LOCK_DOMAIN_IPC = 4U,
+    LOCK_DOMAIN_PERF = 5U,
+    LOCK_DOMAIN_RQ_BASE = 6U,
+    LOCK_DOMAIN_RQ_COUNT = 8U,
+    LOCK_DOMAIN_COUNT = 14U,
 };
 
-enum micros_lock_rank {
-    MICROS_LOCK_RANK_KERNEL = 0,
-    MICROS_LOCK_RANK_MM = 1,
-    MICROS_LOCK_RANK_GRANT = 2,
-    MICROS_LOCK_RANK_FUTEX = 3,
-    MICROS_LOCK_RANK_IPC = 3,
-    MICROS_LOCK_RANK_RQ = 4,
-    MICROS_LOCK_RANK_PERF = 5,
-    MICROS_LOCK_RANK_COUNT = 6,
+enum lock_rank {
+    LOCK_RANK_KERNEL = 0,
+    LOCK_RANK_MM = 1,
+    LOCK_RANK_GRANT = 2,
+    LOCK_RANK_FUTEX = 3,
+    LOCK_RANK_IPC = 3,
+    LOCK_RANK_RQ = 4,
+    LOCK_RANK_PERF = 5,
+    LOCK_RANK_COUNT = 6,
 };
 
 struct micros_lockstat_entry {
@@ -48,7 +48,7 @@ struct micros_lockstat_snapshot {
     uint64_t affinity_migrations;
     uint64_t steal_successes;
     uint64_t order_violations;
-    struct micros_lockstat_entry locks[MICROS_LOCK_DOMAIN_COUNT];
+    struct micros_lockstat_entry locks[LOCK_DOMAIN_COUNT];
 };
 
 _Static_assert(

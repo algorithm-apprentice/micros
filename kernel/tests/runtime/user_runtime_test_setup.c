@@ -25,7 +25,7 @@ bool user_runtime_test_preflight(
         || micros_user_runtime_test_image.segment_count
             != MICROS_USER_RUNTIME_IMAGE_SEGMENT_COUNT
         || micros_user_runtime_test_image.image_end
-            > MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE
+            > MICROS_USER_STACK_TOP - SV39_PAGE_SIZE
     ) {
         return false;
     }
@@ -73,7 +73,7 @@ bool user_runtime_test_prepare_identities(
     for (actor = 0; actor < USER_RUNTIME_PROCESS_COUNT; ++actor) {
         if (
             micros_process_create(objects, &runtime->processes[actor])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 runtime->endpoint_registry,
                 objects,
@@ -106,7 +106,7 @@ static bool user_runtime_test_prepare_process(
 {
     struct micros_user_context context;
     uint64_t stack_address =
-        MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE;
+        MICROS_USER_STACK_TOP - SV39_PAGE_SIZE;
 
     if (
         micros_user_address_space_create(runtime->processes[actor])
@@ -117,8 +117,8 @@ static bool user_runtime_test_prepare_process(
         || micros_user_address_space_allocate_page(
             runtime->processes[actor],
             stack_address,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE,
             &runtime->images[actor].stack_physical
         ) != MICROS_USER_ADDRESS_SPACE_OK
     ) {
@@ -127,16 +127,16 @@ static bool user_runtime_test_prepare_process(
     user_runtime_test_fill_bytes(
         micros_phys_to_virt(runtime->images[actor].stack_physical),
         (unsigned char)(UINT8_C(0xd0) + actor),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     user_runtime_test_clear_bytes(
         micros_phys_to_virt(runtime->images[actor].stack_physical),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     if (
         !user_runtime_test_bytes_are_zero(
             micros_phys_to_virt_const(runtime->images[actor].stack_physical),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         )
         || !user_runtime_test_patch_configuration(runtime, actor)
         || !user_runtime_test_snapshot_writable_pages(runtime, actor)
@@ -144,7 +144,7 @@ static bool user_runtime_test_prepare_process(
             objects,
             runtime->processes[actor],
             &runtime->threads[actor]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -208,10 +208,10 @@ bool user_runtime_test_admit_threads(
         ) != MICROS_SCHEDULER_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }

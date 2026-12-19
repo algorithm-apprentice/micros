@@ -193,7 +193,7 @@ bool vm_handoff_test_test_load_failures_preserve_state(void)
         .virtual_address = MICROS_USER_VIRTUAL_BASE,
         .physical_address = UINT64_C(0x00900000),
         .permissions =
-            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ,
+            SV39_PERMISSION_USER | SV39_PERMISSION_READ,
     };
     EXPECT_TRUE(
         vm_scratch_map_preflight(&state, &vm_handoff_test_memory_get()->ownership, &map_request, &scratch)
@@ -343,20 +343,20 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
     vm_load_begin_commit_prevalidated(&state, &begin);
     EXPECT_TRUE(
         vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY, base_pa,
-            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE)
-        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + MICROS_FRAME_SIZE,
-            base_pa + MICROS_FRAME_SIZE, MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ)
-        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + 2 * MICROS_FRAME_SIZE,
-            base_pa + 2 * MICROS_FRAME_SIZE,
-            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE)
+            SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE)
+        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + FRAME_SIZE,
+            base_pa + FRAME_SIZE, SV39_PERMISSION_USER | SV39_PERMISSION_READ)
+        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + 2 * FRAME_SIZE,
+            base_pa + 2 * FRAME_SIZE,
+            SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE)
         && vm_handoff_test_append_page(&state, MICROS_APPLICATION_STACK_BASE,
-            base_pa + 3 * MICROS_FRAME_SIZE,
-            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE)
+            base_pa + 3 * FRAME_SIZE,
+            SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE)
     );
     request = vm_handoff_test_valid_freeze_plan(&state);
     request.stack_pointer = MICROS_APPLICATION_STACK_TOP - 64;
     for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
-        request.table_frames[index] = base_pa + (4 + index) * MICROS_FRAME_SIZE;
+        request.table_frames[index] = base_pa + (4 + index) * FRAME_SIZE;
     }
     EXPECT_TRUE(
         vm_load_freeze_preflight(&state, &vm_handoff_test_memory_get()->ownership, &request, &freeze)
@@ -383,7 +383,7 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
         ) == VM_HANDOFF_ERROR_STATE
     );
     state.mappings[caller.slot].hidden_page_count = 0;
-    state.mappings[caller.slot].file_page = base_pa + 10 * MICROS_FRAME_SIZE;
+    state.mappings[caller.slot].file_page = base_pa + 10 * FRAME_SIZE;
     EXPECT_TRUE(
         vm_exec_swap_preflight(
             &state, caller, old_load_token, old_generation,
@@ -415,7 +415,7 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
         && state.mappings[caller.slot].load_token == swap.final_load_token
         && state.mappings[caller.slot].mapping_generation == staging_generation
         && state.mappings[caller.slot].stack_pointer == MICROS_APPLICATION_STACK_TOP - 64
-        && state.mappings[caller.slot].root_physical_address == base_pa + 4 * MICROS_FRAME_SIZE
+        && state.mappings[caller.slot].root_physical_address == base_pa + 4 * FRAME_SIZE
         && vm_handoff_state_validate(&state) == VM_HANDOFF_OK
     );
 
@@ -425,7 +425,7 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
         struct vm_fork_clone_plan clone_req = {0};
         struct vm_fork_clone_state_plan clone_plan = {0};
         struct vm_load_abort_action abort_action = {0};
-        uint64_t fork_pa = base_pa + 16 * MICROS_FRAME_SIZE;
+        uint64_t fork_pa = base_pa + 16 * FRAME_SIZE;
 
         EXPECT_TRUE(
             vm_load_begin_preflight(&state, UINT64_C(0xc1), child, true, &begin)
@@ -440,14 +440,14 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
         clone_req.parent_load_token = state.mappings[caller.slot].load_token;
         clone_req.child_load_token = begin.load_token;
         for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
-            clone_req.table_frames[index] = fork_pa + index * MICROS_FRAME_SIZE;
+            clone_req.table_frames[index] = fork_pa + index * FRAME_SIZE;
         }
         for (index = 0; index < clone_req.entry_count; ++index) {
             clone_req.data_frames[index] =
-                fork_pa + (VM_LOAD_PAGE_TABLE_FRAME_COUNT + index) * MICROS_FRAME_SIZE;
+                fork_pa + (VM_LOAD_PAGE_TABLE_FRAME_COUNT + index) * FRAME_SIZE;
         }
         /* Reject if parent has active legacy file_page. */
-        state.mappings[caller.slot].file_page = fork_pa + 32 * MICROS_FRAME_SIZE;
+        state.mappings[caller.slot].file_page = fork_pa + 32 * FRAME_SIZE;
         EXPECT_TRUE(
             vm_fork_clone_preflight(
                 &state, &vm_handoff_test_memory_get()->ownership, caller, &clone_req, &clone_plan
@@ -462,7 +462,7 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
                 &state, &vm_handoff_test_memory_get()->ownership, caller, &clone_req, &clone_plan
             ) == VM_HANDOFF_ERROR_ARGUMENT
         );
-        clone_req.data_frames[0] = fork_pa + VM_LOAD_PAGE_TABLE_FRAME_COUNT * MICROS_FRAME_SIZE;
+        clone_req.data_frames[0] = fork_pa + VM_LOAD_PAGE_TABLE_FRAME_COUNT * FRAME_SIZE;
 
         /* Valid fork static clone preflight and commit. */
         EXPECT_TRUE(
@@ -518,7 +518,7 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
             &state, UINT64_C(0xb1), swap.final_load_token, staging_generation, &release
         ) == VM_HANDOFF_OK
         && release.process.slot == caller.slot
-        && release.root_physical_address == base_pa + 4 * MICROS_FRAME_SIZE
+        && release.root_physical_address == base_pa + 4 * FRAME_SIZE
     );
     return true;
 }

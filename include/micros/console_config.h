@@ -14,7 +14,7 @@ enum {
     MICROS_CONSOLE_SIFIVE_REG_SPAN = 0x18,
 };
 
-struct micros_platform_console_config {
+struct platform_console_config {
     uint64_t physical_base;
     uint32_t mapped_length;
     uint32_t irq_source;
@@ -37,33 +37,33 @@ static inline bool micros_console_uart_geometry_valid(
     if (reg_shift > 3U || (reg_io_width != 1U && reg_io_width != 4U)) {
         return false;
     }
-    if (page_offset >= MICROS_SV39_PAGE_SIZE) {
+    if (page_offset >= SV39_PAGE_SIZE) {
         return false;
     }
     switch (kind) {
-    case MICROS_UART_KIND_SIFIVE:
+    case UART_KIND_SIFIVE:
         if (reg_io_width != 4U || (page_offset & 3U) != 0U) {
             return false;
         }
         span = MICROS_CONSOLE_SIFIVE_REG_SPAN;
         break;
-    case MICROS_UART_KIND_DW_APB:
+    case UART_KIND_DW_APB:
         if (reg_io_width == 4U && ((page_offset & 3U) != 0U || reg_shift < 2U)) {
             return false;
         }
         span = (31U << reg_shift) + reg_io_width;
         break;
-    case MICROS_UART_KIND_NS16550A:
+    case UART_KIND_NS16550A:
         if (reg_io_width == 4U && ((page_offset & 3U) != 0U || reg_shift < 2U)) {
             return false;
         }
         span = (7U << reg_shift) + reg_io_width;
         break;
-    case MICROS_UART_KIND_NONE:
+    case UART_KIND_NONE:
     default:
         return false;
     }
-    if (span == 0U || page_offset > MICROS_SV39_PAGE_SIZE - span) {
+    if (span == 0U || page_offset > SV39_PAGE_SIZE - span) {
         return false;
     }
     if (reg_span_out != NULL) {
@@ -84,7 +84,7 @@ static inline void micros_console_config_pack(
     uint64_t *word2_out
 )
 {
-    uint64_t pages = mapped_length / MICROS_SV39_PAGE_SIZE;
+    uint64_t pages = mapped_length / SV39_PAGE_SIZE;
 
     *word1_out = physical_base;
     *word2_out =
@@ -99,7 +99,7 @@ static inline void micros_console_config_pack(
 static inline bool micros_console_config_unpack(
     uint64_t word1,
     uint64_t word2,
-    struct micros_platform_console_config *out
+    struct platform_console_config *out
 )
 {
     uint32_t irq;
@@ -116,7 +116,7 @@ static inline bool micros_console_config_unpack(
         out->physical_base = MICROS_TTY_UART_PHYSICAL_BASE;
         out->mapped_length = (uint32_t)MICROS_TTY_UART_MAPPED_LENGTH;
         out->irq_source = MICROS_TTY_UART_IRQ_SOURCE;
-        out->uart_kind = MICROS_UART_KIND_NS16550A;
+        out->uart_kind = UART_KIND_NS16550A;
         out->reg_shift = 0U;
         out->reg_io_width = 1U;
         out->page_offset = 0U;
@@ -130,7 +130,7 @@ static inline bool micros_console_config_unpack(
     pages = (uint32_t)((word2 >> 48) & 0xffffU);
     if (
         word1 == 0U
-        || (word1 % MICROS_SV39_PAGE_SIZE) != 0U
+        || (word1 % SV39_PAGE_SIZE) != 0U
         || irq == 0U
         || irq > MICROS_CONSOLE_CONFIG_MAX_IRQ
         || pages != 1U
@@ -141,7 +141,7 @@ static inline bool micros_console_config_unpack(
         return false;
     }
     out->physical_base = word1;
-    out->mapped_length = pages * MICROS_SV39_PAGE_SIZE;
+    out->mapped_length = pages * SV39_PAGE_SIZE;
     out->irq_source = irq;
     out->uart_kind = (enum micros_uart_kind)kind;
     out->reg_shift = shift;

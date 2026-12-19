@@ -131,7 +131,7 @@ static bool test_source_ten_is_retained_and_notified(void)
         && claim_count == 1
         && notification_committed
         && notified_endpoint == tty_endpoint
-        && notified_events == MICROS_KERNEL_EVENT_TTY_IRQ
+        && notified_events == KERNEL_EVENT_TTY_IRQ
         && tty_state.handoff.console_phase
             == TTY_CONSOLE_OWNED
         && tty_state.handoff.route_phase
@@ -232,7 +232,7 @@ _Noreturn void micros_bootstrap_runtime_fail(
 }
 
 struct micros_kernel_objects *
-micros_kernel_object_runtime_authoritative_registry(void)
+kernel_object_runtime_authoritative_registry(void)
 {
     return &objects;
 }
@@ -310,7 +310,7 @@ enum micros_ipc_error micros_ipc_prepare_kernel_notification(
         endpoint_registry != &registry
         || kernel_objects != &objects
         || destination != tty_endpoint
-        || event_mask != MICROS_KERNEL_EVENT_TTY_IRQ
+        || event_mask != KERNEL_EVENT_TTY_IRQ
         || plan == NULL
         || operation_stage != 3
     ) {
@@ -351,12 +351,12 @@ void micros_ipc_commit_kernel_notification_prevalidated(
     operation_stage = 5;
 }
 
-bool micros_plic_validate(enum micros_plic_phase expected_phase)
+bool plic_validate(enum micros_plic_phase expected_phase)
 {
-    return expected_phase == MICROS_PLIC_ENABLED;
+    return expected_phase == PLIC_ENABLED;
 }
 
-bool micros_plic_claim(uint32_t *source)
+bool plic_claim(uint32_t *source)
 {
     if (source == NULL || operation_stage != 0) {
         order_violation = true;
@@ -368,10 +368,10 @@ bool micros_plic_claim(uint32_t *source)
     return true;
 }
 
-bool micros_plic_claim_on_hart(uint64_t hart_id, uint32_t *source)
+bool plic_claim_on_hart(uint64_t hart_id, uint32_t *source)
 {
     (void)hart_id;
-    return micros_plic_claim(source);
+    return plic_claim(source);
 }
 
 bool uart_console_handoff_is_active(void)
@@ -407,22 +407,22 @@ uint64_t micros_smp_online_slot_mask(void)
     return UINT64_C(1);
 }
 
-void micros_smp_domain_lock_acquire(uint32_t domain)
+void smp_domain_lock_acquire(uint32_t domain)
 {
     (void)domain;
 }
 
-void micros_smp_domain_lock_release(uint32_t domain)
+void smp_domain_lock_release(uint32_t domain)
 {
     (void)domain;
 }
 
-void micros_smp_rq_lock_mask(uint64_t slot_mask)
+void smp_rq_lock_mask(uint64_t slot_mask)
 {
     (void)slot_mask;
 }
 
-void micros_smp_rq_unlock_mask(uint64_t slot_mask)
+void smp_rq_unlock_mask(uint64_t slot_mask)
 {
     (void)slot_mask;
 }

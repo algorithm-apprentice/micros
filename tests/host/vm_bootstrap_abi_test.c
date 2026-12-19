@@ -64,7 +64,7 @@ bool vm_bootstrap_test_test_abi_contract(
         && offsetof(struct micros_vm_boot_info, mappings) == 4416
         && offsetof(struct micros_vm_boot_info, frame_states) == 102720
         && sizeof(struct micros_vm_boot_info)
-            <= 90 * MICROS_FRAME_SIZE
+            <= 90 * FRAME_SIZE
     );
 }
 
@@ -135,7 +135,7 @@ bool vm_bootstrap_test_test_rejections(
     EXPECT_TRUE(vm_bootstrap_test_expect_error(context, VM_BOOT_ERROR_SHAPE));
 
     vm_bootstrap_test_initialize_valid_info(context);
-    context->info.memory_ranges[0].size += MICROS_FRAME_SIZE;
+    context->info.memory_ranges[0].size += FRAME_SIZE;
     EXPECT_TRUE(vm_bootstrap_test_expect_error(context, VM_BOOT_ERROR_RANGE));
 
     vm_bootstrap_test_initialize_valid_info(context);

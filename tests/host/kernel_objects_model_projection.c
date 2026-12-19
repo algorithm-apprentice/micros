@@ -29,8 +29,8 @@ static bool kernel_object_test_model_processes_match(
             actual->slot_state
                 != (
                     expected->live
-                        ? MICROS_KERNEL_OBJECT_SLOT_LIVE
-                        : MICROS_KERNEL_OBJECT_SLOT_FREE
+                        ? KERNEL_OBJECT_SLOT_LIVE
+                        : KERNEL_OBJECT_SLOT_FREE
                 )
             || actual->generation != expected->generation
             || actual->live_thread_count != expected->thread_count
@@ -64,8 +64,8 @@ static bool kernel_object_test_model_threads_match(
             actual->slot_state
                 != (
                     expected->live
-                        ? MICROS_KERNEL_OBJECT_SLOT_LIVE
-                        : MICROS_KERNEL_OBJECT_SLOT_FREE
+                        ? KERNEL_OBJECT_SLOT_LIVE
+                        : KERNEL_OBJECT_SLOT_FREE
                 )
             || actual->generation != expected->generation
         ) {
@@ -119,12 +119,12 @@ static bool kernel_object_test_model_harts_match(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
+    for (index = 0; index < HART_CAPACITY; ++index) {
         const struct micros_hart *actual = &fixture->harts[index];
 
         if (index < 2) {
             if (
-                actual->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                actual->slot_state != KERNEL_OBJECT_SLOT_LIVE
                 || actual->generation != 1
                 || actual->hardware_id != index
                 || actual->trap_installed
@@ -138,7 +138,7 @@ static bool kernel_object_test_model_harts_match(
                 return false;
             }
         } else if (
-            actual->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE
+            actual->slot_state != KERNEL_OBJECT_SLOT_FREE
             || actual->generation != 0
         ) {
             return false;
@@ -172,8 +172,8 @@ bool kernel_object_test_lifecycle_model_matches_registry(
     }
 
     if (
-        micros_kernel_objects_validate(fixture)
-        != MICROS_KERNEL_OBJECT_OK
+        kernel_objects_validate(fixture)
+        != KERNEL_OBJECT_OK
     ) {
         goto mismatch;
     }

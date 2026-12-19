@@ -132,11 +132,11 @@ static bool user_runtime_test_release_process(
         micros_thread_scheduler_remove(
             objects,
             runtime->threads[actor]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_user_execution_detach(runtime->threads[actor])
             != MICROS_USER_EXECUTION_OK
         || micros_thread_release(objects, runtime->threads[actor])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -160,16 +160,16 @@ static bool user_runtime_test_release_process(
     if (
         micros_user_address_space_release_page(
             runtime->processes[actor],
-            MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE,
+            MICROS_USER_STACK_TOP - SV39_PAGE_SIZE,
             &released
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || released != runtime->images[actor].stack_physical
         || micros_user_address_space_destroy(runtime->processes[actor])
             != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_frame_ownership_runtime_release_process(
+        || frame_ownership_runtime_release_process(
             objects,
             runtime->processes[actor]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -199,7 +199,7 @@ static bool user_runtime_test_scheduler_is_idle(
 {
     const struct micros_hart *hart =
         &objects->harts[
-            micros_kernel_object_runtime_boot_hart_handle().slot
+            kernel_object_runtime_boot_hart_handle().slot
         ];
     size_t priority;
 
@@ -234,11 +234,11 @@ _Noreturn void micros_user_runtime_test_finish(void)
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
-    const struct micros_kernel_address_space_report *kernel_space =
-        micros_kernel_address_space_report();
+        frame_ownership_runtime_ledger();
+    const struct kernel_address_space_report *kernel_space =
+        kernel_address_space_report();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t actor;
     uint64_t failure_stage = 1;
 
@@ -280,15 +280,15 @@ _Noreturn void micros_user_runtime_test_finish(void)
         || !user_runtime_test_scheduler_is_idle(objects)
         || user_runtime_test_read_satp()
             != (
-                MICROS_RISCV_SATP_MODE_SV39
+                RISCV_SATP_MODE_SV39
                 | (kernel_space->root_physical_address >> 12)
             )
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         goto failure;
     }

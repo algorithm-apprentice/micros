@@ -297,7 +297,7 @@ static bool reject_stale_or_runnable_closing_identity(
 
     EXPECT_TRUE(ipc_close_test_setup_fixture(fixture, 3, 1));
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_runtime_flags_unset(
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_CLOSING],
@@ -521,13 +521,13 @@ bool test_close_accepts_full_capacity_queue(struct ipc_close_test_context *fixtu
 
     EXPECT_TRUE(ipc_close_test_setup_fixture(fixture, 2, MICROS_THREAD_CAPACITY));
     closing = fixture->primary_threads[CLOSE_PROCESS_CLOSING];
-    EXPECT_OBJECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_scheduler_remove(
+    EXPECT_OBJECT_ERROR(KERNEL_OBJECT_OK, micros_thread_scheduler_remove(
         &fixture->objects, closing
     ));
-    EXPECT_OBJECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_detach_execution_context(
+    EXPECT_OBJECT_ERROR(KERNEL_OBJECT_OK, micros_thread_detach_execution_context(
         &fixture->objects, closing
     ));
-    EXPECT_OBJECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(
+    EXPECT_OBJECT_ERROR(KERNEL_OBJECT_OK, micros_thread_release(
         &fixture->objects, closing
     ));
     senders[0] = fixture->primary_threads[CLOSE_PROCESS_FOREIGN_SEND];

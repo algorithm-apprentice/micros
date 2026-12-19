@@ -101,7 +101,7 @@ micros_tty_handoff_runtime_state(void)
     return &tty_state;
 }
 
-void micros_panic_seize(void)
+void panic_seize(void)
 {
     seizure_count += 1;
     tty_state.handoff.console_phase = TTY_CONSOLE_PANIC;

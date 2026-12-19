@@ -13,7 +13,7 @@ bool micros_scheduler_invalid_test_before_user_timer(
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
 
     if (
         objects == NULL
@@ -44,15 +44,15 @@ bool micros_scheduler_invalid_test_after_user_timer(
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        kernel_object_runtime_boot_hart_handle();
 
     if (
         objects == NULL
         || hart == NULL
         || frame == NULL
-        || hart_handle.slot >= MICROS_HART_CAPACITY
+        || hart_handle.slot >= HART_CAPACITY
     ) {
         return false;
     }
@@ -121,9 +121,9 @@ bool micros_scheduler_invalid_test_report(
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        kernel_object_runtime_boot_hart_handle();
     const struct micros_process *process;
     bool expected_outgoing;
 
@@ -132,7 +132,7 @@ bool micros_scheduler_invalid_test_report(
 #else
     expected_outgoing = false;
 #endif
-    if (objects != NULL && hart_handle.slot < MICROS_HART_CAPACITY) {
+    if (objects != NULL && hart_handle.slot < HART_CAPACITY) {
         scheduler_invalid_test_copy_bytes(
             &fixture->scheduler_snapshot_candidate,
             objects,
@@ -164,13 +164,13 @@ bool micros_scheduler_invalid_test_report(
             objects,
             fixture->processes[0],
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || scheduler_invalid_test_read_satp()
             != (
-                MICROS_RISCV_SATP_MODE_SV39
+                RISCV_SATP_MODE_SV39
                 | (process->address_space_root >> 12)
             )
-        || (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+        || (frame->sstatus & RISCV_SSTATUS_SPP) != 0
         || !scheduler_invalid_test_bytes_equal(
             &fixture->scheduler_snapshot_candidate,
             &fixture->timer_objects_snapshot,

@@ -161,7 +161,7 @@ static bool accept_standard_profiles(struct tty_contract_fixture *fixture)
                 UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
             )
         && fixture->profiles[3].kernel_operations
-            == MICROS_KERNEL_OPERATION_TTY_CONTROL
+            == KERNEL_OPERATION_TTY_CONTROL
         && fixture->profiles[4].operations
             == (
                 MICROS_PRIVILEGE_OPERATION_RECEIVE

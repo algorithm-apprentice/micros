@@ -232,7 +232,7 @@ static enum micros_ipc_error deliver_notification_to_receiver(
     const struct micros_ipc_message *notification
 )
 {
-    enum micros_kernel_object_error scheduler_error;
+    enum kernel_object_error scheduler_error;
 
     if (
         (
@@ -249,7 +249,7 @@ static enum micros_ipc_error deliver_notification_to_receiver(
         receiver_handle,
         MICROS_THREAD_RTS_IPC_RECEIVE
     );
-    if (scheduler_error != MICROS_KERNEL_OBJECT_OK) {
+    if (scheduler_error != KERNEL_OBJECT_OK) {
         return ipc_scheduler_error_to_ipc(scheduler_error);
     }
 
@@ -276,13 +276,13 @@ static enum micros_ipc_error coalesce_notification(
     uint64_t event_mask
 )
 {
-    enum micros_kernel_object_error scheduler_error =
+    enum kernel_object_error scheduler_error =
         micros_scheduler_commit_ipc_wake(
             objects,
             notifier_handle,
             MICROS_THREAD_RTS_INACTIVE
         );
-    if (scheduler_error != MICROS_KERNEL_OBJECT_OK) {
+    if (scheduler_error != KERNEL_OBJECT_OK) {
         return ipc_scheduler_error_to_ipc(scheduler_error);
     }
     destination->pending_events[source_slot] |= event_mask;
@@ -421,7 +421,7 @@ enum micros_ipc_error micros_ipc_prepare_kernel_notification_with_filter(
     struct micros_endpoint_selection destination;
     struct ipc_queue_selection receiver;
     enum micros_ipc_error error;
-    enum micros_kernel_object_error scheduler_error;
+    enum kernel_object_error scheduler_error;
 
     if (
         registry == NULL
@@ -456,7 +456,7 @@ enum micros_ipc_error micros_ipc_prepare_kernel_notification_with_filter(
             MICROS_THREAD_RTS_IPC_RECEIVE,
             &candidate.wake
         );
-        if (scheduler_error != MICROS_KERNEL_OBJECT_OK) {
+        if (scheduler_error != KERNEL_OBJECT_OK) {
             return ipc_scheduler_error_to_ipc(scheduler_error);
         }
         candidate.deliver_to_receiver = true;

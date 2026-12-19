@@ -456,7 +456,7 @@ bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixt
     memset(&event, 0, sizeof(event));
     event.source = MICROS_ENDPOINT_NONE;
     event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
-    event.payload[0] = (uint8_t)MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED;
+    event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     COORDINATOR_EXPECT(
         pm_table_initialize(&fixture->table) == PM_MODEL_OK
         && pm_coordinator_initialize(&fixture->coordinator, &fixture->table, &bindings)

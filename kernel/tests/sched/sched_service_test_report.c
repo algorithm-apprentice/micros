@@ -31,7 +31,7 @@
 static bool uart_is_physically_drained(void)
 {
     volatile uint8_t *uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
-        micros_platform_uart_physical_base()
+        platform_uart_physical_base()
     );
     uint64_t attempt;
 
@@ -66,7 +66,7 @@ void sched_service_test_handle_trap(
     const struct micros_grant_registry *grants =
         micros_grant_runtime_registry();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *controller;
     const struct micros_bootstrap_binding *worker;
     const struct micros_thread *worker_thread;
@@ -94,18 +94,18 @@ void sched_service_test_handle_trap(
     if (
         controller == NULL
         || worker == NULL
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || current.slot != controller->thread.slot
         || current.generation != controller->thread.generation
     ) {
         return;
     }
     if (frame->a0 != SCHED_TEST_REPORT_MAGIC || frame->a1 != 0) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "sched-service-test-reported-failure",
             frame
@@ -123,7 +123,7 @@ void sched_service_test_handle_trap(
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
     ) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "sched-test-bootstrap-state", frame);
+        TRAP_PANIC(hart->hardware_id, "sched-test-bootstrap-state", frame);
     }
     if (
         tty->handoff.console_phase != TTY_CONSOLE_OWNED
@@ -133,7 +133,7 @@ void sched_service_test_handle_trap(
         || tty->service_id != MICROS_SCHED_TEST_TTY_SERVICE_ID
         || !uart_console_handoff_is_active()
         || !riscv_external_interrupt_is_enabled()
-        || !micros_plic_validate(MICROS_PLIC_ENABLED)
+        || !plic_validate(PLIC_ENABLED)
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
             != TTY_HANDOFF_OK
         || micros_user_address_space_validate_tty_uart_mapping(
@@ -142,36 +142,36 @@ void sched_service_test_handle_trap(
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || !uart_is_physically_drained()
     ) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "sched-test-tty-state", frame);
+        TRAP_PANIC(hart->hardware_id, "sched-test-tty-state", frame);
     }
     if (
         worker_thread->sched_managed
         || (worker_thread->runtime_flags & MICROS_THREAD_RTS_NO_QUANTUM) != 0
     ) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "sched-test-worker-state", frame);
+        TRAP_PANIC(hart->hardware_id, "sched-test-worker-state", frame);
     }
-    if (micros_scheduler_core_validate(objects) != MICROS_KERNEL_OBJECT_OK) {
-        MICROS_TRAP_PANIC(
+    if (micros_scheduler_core_validate(objects) != KERNEL_OBJECT_OK) {
+        TRAP_PANIC(
             hart->hardware_id,
             "sched-test-scheduler-validate",
             frame
         );
     }
     if (micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "sched-test-ipc-validate", frame);
+        TRAP_PANIC(hart->hardware_id, "sched-test-ipc-validate", frame);
     }
     if (
         grants->active_count != 0
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
     ) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "sched-test-grant-validate", frame);
+        TRAP_PANIC(hart->hardware_id, "sched-test-grant-validate", frame);
     }
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
                 != MICROS_BOOTSTRAP_SERVICE_READY
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "sched-service-test-readiness",
                 frame

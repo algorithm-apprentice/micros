@@ -109,28 +109,28 @@ static bool setup_endpoints(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
         ) != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_initialize(
+        || kernel_objects_initialize(
             &fixture->objects,
             max_threads_per_process,
             1
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&fixture->objects, 0, &fixture->hart)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        ) != KERNEL_OBJECT_OK
+        || hart_register(&fixture->objects, 0, &fixture->hart)
+            != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             &fixture->objects,
             fixture->hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
     for (index = 0; index < process_count; ++index) {
         if (
             micros_process_create(&fixture->objects, &fixture->processes[index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 &fixture->registry,
                 &fixture->objects,
@@ -170,7 +170,7 @@ bool ipc_close_test_prepare_thread(
             &fixture->objects,
             fixture->processes[process_index],
             thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -188,7 +188,7 @@ bool ipc_close_test_prepare_thread(
             stack_bottom,
             stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
             &context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
             &fixture->objects,
             fixture->hart,
@@ -196,9 +196,9 @@ bool ipc_close_test_prepare_thread(
             priority,
             100,
             true
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_hold(&fixture->objects, *thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -239,7 +239,7 @@ bool ipc_close_test_hold_thread_for_close(struct ipc_close_test_context *fixture
             & MICROS_THREAD_RTS_INACTIVE
         ) != 0
         || micros_thread_scheduler_hold(&fixture->objects, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -251,7 +251,7 @@ bool ipc_close_test_thread_has_dead_endpoint_result(
     const struct micros_thread *thread = &fixture->objects.threads[handle.slot];
 
     return (
-        thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == handle.generation
         && (
             thread->runtime_flags
@@ -368,18 +368,18 @@ static bool make_current_held(struct ipc_close_test_context *fixture, struct mic
 
     return (
         micros_scheduler_accounting_initialize(&fixture->objects, fixture->hart, 100)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_runtime_flags_unset(
             &fixture->objects,
             thread,
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_plan_user_return(&fixture->objects, fixture->hart, &plan)
-            == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_commit_user_return(&fixture->objects, &plan)
-            == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
+        && hart_plan_user_return(&fixture->objects, fixture->hart, &plan)
+            == KERNEL_OBJECT_OK
+        && hart_commit_user_return(&fixture->objects, &plan)
+            == KERNEL_OBJECT_OK
         && micros_thread_scheduler_hold(&fixture->objects, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 

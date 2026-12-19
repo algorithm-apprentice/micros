@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_ELF_SPAWN_TEST_INTERNAL_H
-#define MICROS_KERNEL_ELF_SPAWN_TEST_INTERNAL_H
+#ifndef KERNEL_ELF_SPAWN_TEST_INTERNAL_H
+#define KERNEL_ELF_SPAWN_TEST_INTERNAL_H
 
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/tests/spawn/elf_spawn_test.h"

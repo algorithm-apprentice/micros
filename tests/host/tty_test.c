@@ -6,7 +6,7 @@
 #include <string.h>
 
 bool tty_handoff_test_run(void);
-bool micros_plic_test_run(void);
+bool plic_test_run(void);
 bool tty_control_test_run(void);
 
 #define EXPECT_TRUE(expression) \
@@ -662,7 +662,7 @@ static bool test_receive_status_saturates_independently(void)
 int main(void)
 {
     if (
-        !micros_plic_test_run()
+        !plic_test_run()
         || !tty_handoff_test_run()
         || !tty_control_test_run()
         || !test_protocol_contract()

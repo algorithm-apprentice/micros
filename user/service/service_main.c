@@ -97,7 +97,7 @@ static bool parse_mmio_spec(const char *spec, struct rs_hw_policy *hw)
     const char *c3;
     uint64_t base = 0U;
     uint64_t len = 0U;
-    uint64_t qoff = MICROS_DEVICE_QUIESCE_NONE;
+    uint64_t qoff = DEVICE_QUIESCE_NONE;
     uint64_t qval = 0U;
 
     c1 = strchr(p, ':');
@@ -140,7 +140,7 @@ static int cmd_up(int argc, char **argv)
     int i = 2;
 
     memset(&hw, 0, sizeof(hw));
-    hw.quiesce_offset = MICROS_DEVICE_QUIESCE_NONE;
+    hw.quiesce_offset = DEVICE_QUIESCE_NONE;
 
     while (i < argc && argv[i][0] == '-') {
         if (strcmp(argv[i], "-r") == 0 && i + 1 < argc) {
@@ -175,9 +175,9 @@ static int cmd_up(int argc, char **argv)
             long v = strtol(argv[i + 1], &end, 10);
 
             if (end == argv[i + 1] || *end != '\0' || v < 0
-                || v > (long)MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
+                || v > (long)DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
                 (void)fprintf(stderr, "service: invalid -D value (0..%u)\n",
-                              (unsigned)MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT);
+                              (unsigned)DEVICE_MAX_DMA_PAGES_PER_ENDPOINT);
                 return 2;
             }
             hw.max_dma_pages = (uint32_t)v;

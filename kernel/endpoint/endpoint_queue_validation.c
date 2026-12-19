@@ -128,7 +128,7 @@ bool micros_endpoint_queue_member_is_valid(
         || (destination->record->state != MICROS_ENDPOINT_STATE_ACTIVE
             && destination->record->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY)
         || scheduler_core_preflight_thread(objects, handle, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || (thread->ipc_reply_token != 0
             && (thread->ipc_reply_token > registry->last_reply_token
                 || !micros_endpoint_reply_token_slot(thread->ipc_reply_token, &token_slot)
@@ -136,7 +136,7 @@ bool micros_endpoint_queue_member_is_valid(
         || (!endpoint_thread_handle_is_zero(thread->ipc_next)
             && (endpoint_thread_handles_equal(handle, thread->ipc_next)
                 || micros_thread_resolve(objects, thread->ipc_next, &next)
-                    != MICROS_KERNEL_OBJECT_OK))
+                    != KERNEL_OBJECT_OK))
     ) {
         return false;
     }
@@ -195,7 +195,7 @@ bool endpoint_queue_is_valid(
             || current.generation == 0
             || seen[current.slot]
             || micros_thread_resolve(objects, current, &thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
         ) {
             return false;
         }

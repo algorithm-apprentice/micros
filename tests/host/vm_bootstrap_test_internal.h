@@ -13,11 +13,11 @@ struct vm_bootstrap_test_context {
     struct micros_vm_boot_info info;
     _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info transported;
-    uint8_t transport_suffix[MICROS_FRAME_SIZE - MICROS_VM_BOOT_INFO_SIZE % MICROS_FRAME_SIZE];
+    uint8_t transport_suffix[FRAME_SIZE - MICROS_VM_BOOT_INFO_SIZE % FRAME_SIZE];
     struct micros_frame_allocator build_allocator;
     struct micros_frame_ownership build_ownership;
-    uint64_t build_bitmap[MICROS_FRAME_ALLOCATOR_BITMAP_WORDS];
-    struct micros_frame_selection build_selection;
+    uint64_t build_bitmap[FRAME_ALLOCATOR_BITMAP_WORDS];
+    struct frame_selection build_selection;
     uint64_t build_frames[8];
 };
 

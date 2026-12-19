@@ -20,21 +20,21 @@ extern unsigned char micros_trap_entry[];
 
 void micros_riscv_trap_install(struct micros_hart *hart);
 
-bool micros_trap_install(void)
+bool trap_install(void)
 {
     struct micros_hart *hart;
 
     if (
-        micros_kernel_object_runtime_install_trap_stacks(
+        kernel_object_runtime_install_trap_stacks(
             (uintptr_t)__trap_stack_bottom,
             (uintptr_t)__trap_stack_top,
             (uintptr_t)__trap_emergency_stack_bottom,
             (uintptr_t)__trap_emergency_stack_top
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    hart = micros_kernel_object_runtime_boot_hart();
+    hart = kernel_object_runtime_boot_hart();
     if (hart == NULL) {
         return false;
     }
@@ -49,29 +49,29 @@ bool micros_trap_install(void)
 void micros_trap_dispatch(struct micros_trap_frame *frame)
 {
     struct micros_hart *hart = trap_resolve_trap_hart(frame);
-    enum micros_trap_interrupt_route interrupt_route;
+    enum trap_interrupt_route interrupt_route;
     uint64_t cause_code;
 
     if (hart == NULL) {
         struct micros_hart *boot_hart =
-            micros_kernel_object_runtime_boot_hart();
+            kernel_object_runtime_boot_hart();
         uintptr_t hart_id =
             boot_hart == NULL ? 0 : boot_hart->hardware_id;
 
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart_id,
             "trap-route-invalid",
             frame
         );
     }
     cause_code = frame->scause & MICROS_SCAUSE_CODE_MASK;
-    interrupt_route = micros_trap_interrupt_route_classify(
-        (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0,
+    interrupt_route = trap_interrupt_route_classify(
+        (frame->sstatus & RISCV_SSTATUS_SPP) != 0,
         frame->scause
     );
-    if (micros_smp_is_active() && (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) == 0) {
+    if (smp_is_active() && (frame->sstatus & RISCV_SSTATUS_SPP) == 0) {
         if (
-            interrupt_route == MICROS_TRAP_INTERRUPT_NONE
+            interrupt_route == TRAP_INTERRUPT_NONE
             && cause_code == MICROS_EXCEPTION_USER_ECALL
             && (
                 micros_thread_control_try_bkl_free_ecall(hart, frame)
@@ -79,26 +79,26 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
                 || micros_ipc_try_bkl_free_ecall(hart, frame)
             )
         ) {
-            micros_smp_exit_to_user_unlocked(
+            smp_exit_to_user_unlocked(
                 hart, (const struct micros_user_context *)frame
             );
         }
         if (
-            interrupt_route == MICROS_TRAP_INTERRUPT_USER_TIMER
+            interrupt_route == TRAP_INTERRUPT_USER_TIMER
             && micros_scheduler_try_bkl_free_timer_tick(hart, frame)
         ) {
-            micros_smp_exit_to_user_unlocked(
+            smp_exit_to_user_unlocked(
                 hart, (const struct micros_user_context *)frame
             );
         }
     }
-    micros_smp_kernel_lock_acquire();
-    micros_smp_sync_local_external_interrupt_enable();
+    smp_kernel_lock_acquire();
+    smp_sync_local_external_interrupt_enable();
 
-    if ((frame->sstatus & MICROS_RISCV_SSTATUS_SPP) == 0) {
+    if ((frame->sstatus & RISCV_SSTATUS_SPP) == 0) {
         trap_handle_user_trap(hart, frame, interrupt_route, cause_code);
-        if (micros_smp_is_active()) {
-            micros_smp_exit_to_user(
+        if (smp_is_active()) {
+            smp_exit_to_user(
                 hart,
                 (const struct micros_user_context *)frame
             );
@@ -117,7 +117,7 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
         micros_smp_kernel_lock_release_if_held();
         return;
     }
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart->hardware_id,
         "unexpected-exception",
         frame
@@ -132,7 +132,7 @@ _Noreturn void micros_trap_nested_panic(
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
     const uint64_t poison_tp = UINT64_C(0x4e45535445445450);
     struct micros_hart *resolved =
-        micros_kernel_object_runtime_hart_from_context(
+        kernel_object_runtime_hart_from_context(
             (uintptr_t)hart
         );
     uintptr_t stack_probe = (uintptr_t)&resolved;
@@ -155,7 +155,7 @@ _Noreturn void micros_trap_nested_panic(
         || trap_read_tp() != (uintptr_t)resolved
     ) {
         struct micros_hart *boot_hart =
-            micros_kernel_object_runtime_boot_hart();
+            kernel_object_runtime_boot_hart();
         uintptr_t hart_id =
             boot_hart == NULL ? 0 : boot_hart->hardware_id;
 
@@ -177,11 +177,11 @@ _Noreturn void micros_trap_nested_panic(
     }
 #else
     struct micros_hart *resolved =
-        micros_kernel_object_runtime_hart_from_context(
+        kernel_object_runtime_hart_from_context(
             (uintptr_t)hart
         );
     struct micros_hart *boot_hart =
-        micros_kernel_object_runtime_boot_hart();
+        kernel_object_runtime_boot_hart();
     uintptr_t hart_id;
 
     (void)outer_frame;

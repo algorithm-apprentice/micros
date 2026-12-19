@@ -132,7 +132,7 @@ bool ipc_test_snapshot_execution_state(
                 &fixture->context_snapshots[index],
                 &stack_bottom,
                 &stack_top
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || stack_bottom
                 != (uintptr_t)&fixture->ipc_test_stacks[index][0]
             || stack_top
@@ -176,7 +176,7 @@ bool ipc_test_execution_state_matches(
                 &observed,
                 &stack_bottom,
                 &stack_top
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || !ipc_test_bytes_equal(
                 &observed,
                 &fixture->context_snapshots[index],
@@ -285,14 +285,14 @@ bool ipc_test_prepare_thread(
 
     return (
         micros_thread_create(objects, process, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_attach_execution_context(
             objects,
             *thread,
             stack_bottom,
             stack_top,
             &context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
             objects,
             hart,
@@ -300,9 +300,9 @@ bool ipc_test_prepare_thread(
             MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_hold(objects, *thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -319,7 +319,7 @@ bool ipc_test_hold_thread(
         && resolved->ready_linked
         && !resolved->ipc_delivery_pending
         && micros_thread_scheduler_hold(objects, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -465,10 +465,10 @@ bool ipc_test_cleanup_thread(
 {
     return (
         micros_thread_scheduler_remove(objects, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_detach_execution_context(objects, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_release(objects, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }

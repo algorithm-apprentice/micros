@@ -66,9 +66,9 @@ static bool setup_slot(struct filter_env *env, size_t i, uint8_t pid)
 
     memset(&ctx, 0, sizeof(ctx));
     ctx.sepc = UINT64_C(0x100000);
-    return micros_process_create(&env->objects, &env->procs[i]) == MICROS_KERNEL_OBJECT_OK
+    return micros_process_create(&env->objects, &env->procs[i]) == KERNEL_OBJECT_OK
         && micros_process_attach_address_space(&env->objects, env->procs[i], root)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_endpoint_reserve(&env->registry, &env->objects, env->procs[i], &env->eps[i])
             == MICROS_ENDPOINT_OK
         && micros_endpoint_install_profile(&env->registry, &env->objects, env->procs[i], pid)
@@ -76,15 +76,15 @@ static bool setup_slot(struct filter_env *env, size_t i, uint8_t pid)
         && micros_endpoint_activate(&env->registry, &env->objects, env->eps[i])
             == MICROS_ENDPOINT_OK
         && micros_thread_create(&env->objects, env->procs[i], &env->threads[i])
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_attach_execution_context(
                &env->objects, env->threads[i],
                stack_bottom, stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE, &ctx
-           ) == MICROS_KERNEL_OBJECT_OK
+           ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
                &env->objects, env->hart, env->threads[i],
                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER, 100, true
-           ) == MICROS_KERNEL_OBJECT_OK;
+           ) == KERNEL_OBJECT_OK;
 }
 
 static bool env_init(struct filter_env *env, size_t proc_count)
@@ -92,8 +92,8 @@ static bool env_init(struct filter_env *env, size_t proc_count)
     struct micros_privilege_profile profiles[2];
 
     memset(env, 0, sizeof(*env));
-    CHECK(micros_kernel_objects_initialize(&env->objects, 1, 1) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_hart_register(&env->objects, 0, &env->hart) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(kernel_objects_initialize(&env->objects, 1, 1) == KERNEL_OBJECT_OK);
+    CHECK(hart_register(&env->objects, 0, &env->hart) == KERNEL_OBJECT_OK);
 
     memset(profiles, 0, sizeof(profiles));
     /* Profile 1: FULL (includes MICROS_PRIVILEGE_OPERATION_IPC_FILTER) */
@@ -131,7 +131,7 @@ static bool hold_thread(struct filter_env *env, struct micros_thread_handle th)
     struct micros_thread *t = &env->objects.threads[th.slot];
 
     if (t->runtime_flags == 0) {
-        return micros_thread_scheduler_hold(&env->objects, th) == MICROS_KERNEL_OBJECT_OK;
+        return micros_thread_scheduler_hold(&env->objects, th) == KERNEL_OBJECT_OK;
     }
     return t->runtime_flags == MICROS_THREAD_RTS_INACTIVE;
 }
@@ -208,7 +208,7 @@ static bool close_and_recreate(
     }
     if (env->objects.threads[env->threads[idx].slot].runtime_flags == 0) {
         CHECK(micros_thread_scheduler_hold(&env->objects, env->threads[idx])
-              == MICROS_KERNEL_OBJECT_OK);
+              == KERNEL_OBJECT_OK);
     }
     CHECK(micros_ipc_async_close_endpoint(&env->async_reg, ep));
     CHECK(micros_ipc_filter_close_endpoint(&env->filter_reg, ep));
@@ -219,20 +219,20 @@ static bool close_and_recreate(
         if (i == idx) {
             continue;
         }
-        if (env->objects.threads[env->threads[i].slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (env->objects.threads[env->threads[i].slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
             && env->objects.threads[env->threads[i].slot].ipc_delivery_pending) {
             consume_staged(env, env->threads[i], NULL, NULL);
         }
     }
 
     CHECK(micros_thread_scheduler_remove(&env->objects, env->threads[idx])
-          == MICROS_KERNEL_OBJECT_OK);
+          == KERNEL_OBJECT_OK);
     CHECK(micros_thread_detach_execution_context(&env->objects, env->threads[idx])
-          == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_thread_release(&env->objects, env->threads[idx]) == MICROS_KERNEL_OBJECT_OK);
+          == KERNEL_OBJECT_OK);
+    CHECK(micros_thread_release(&env->objects, env->threads[idx]) == KERNEL_OBJECT_OK);
     CHECK(micros_process_detach_address_space(&env->objects, env->procs[idx], root)
-          == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_process_release(&env->objects, env->procs[idx]) == MICROS_KERNEL_OBJECT_OK);
+          == KERNEL_OBJECT_OK);
+    CHECK(micros_process_release(&env->objects, env->procs[idx]) == KERNEL_OBJECT_OK);
     CHECK(setup_slot(env, idx, pid));
     CHECK(env->eps[idx] != ep);
     CHECK(validate_all(env));
@@ -659,11 +659,11 @@ static bool test_unit(void)
 
         CHECK(micros_ipc_prepare_kernel_notification_with_filter(
                   &env.registry, &env.filter_reg, &env.objects,
-                  env.eps[0], MICROS_KERNEL_EVENT_PM_TIMER, &kplan
+                  env.eps[0], KERNEL_EVENT_PM_TIMER, &kplan
               ) == MICROS_IPC_OK && !kplan.deliver_to_receiver);
         micros_ipc_commit_kernel_notification_prevalidated(&env.registry, &env.objects, &kplan);
         CHECK(!thread_is_runnable(&env, env.threads[0]));
-        CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_PM_TIMER) != 0);
+        CHECK((env.registry.endpoints[0].pending_kernel_events & KERNEL_EVENT_PM_TIMER) != 0);
         CHECK(micros_endpoint_registry_validate_objects(&env.registry, &env.objects)
               == MICROS_ENDPOINT_OK);
     }
@@ -680,7 +680,7 @@ static bool test_unit(void)
     CHECK(thread_is_runnable(&env, env.threads[0]));
     consume_staged(&env, env.threads[0], &got, NULL);
     CHECK(got.source == MICROS_ENDPOINT_NONE && got.type == MICROS_IPC_TYPE_KERNEL_ALARM);
-    CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_PM_TIMER) != 0);
+    CHECK((env.registry.endpoints[0].pending_kernel_events & KERNEL_EVENT_PM_TIMER) != 0);
 
     /* (c) Stale unconsumed alarm_pending is delivered on RECEIVE(ANY) OR cleared by SET_ALARM(0)
      * WITHOUT clearing pending_kernel_events! */
@@ -693,7 +693,7 @@ static bool test_unit(void)
               &env.filter_reg, &env.registry, &env.objects, env.eps[0], 0U, 2002U
           ) == MICROS_IPC_OK);
     CHECK(env.filter_reg.endpoints[0].alarm_pending == 0);
-    CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_PM_TIMER) != 0);
+    CHECK((env.registry.endpoints[0].pending_kernel_events & KERNEL_EVENT_PM_TIMER) != 0);
 
     /* Regression #2: public micros_ipc_receiver_enqueue() / commit_delivery() respect bound filter! */
     micros_ipc_filter_bind_runtime_registry(&env.filter_reg);
@@ -985,7 +985,7 @@ static bool test_random_model(void)
                         }
                         if (micros_scheduler_commit_ipc_wake(
                                 &env.objects, env.threads[a], MICROS_THREAD_RTS_INACTIVE
-                            ) != MICROS_KERNEL_OBJECT_OK) {
+                            ) != KERNEL_OBJECT_OK) {
                             ok = false;
                         }
                     }
@@ -1008,7 +1008,7 @@ static bool test_random_model(void)
                     if (err == MICROS_IPC_ERROR_DEADLOCK) {
                         if (micros_scheduler_commit_ipc_wake(
                                 &env.objects, env.threads[a], MICROS_THREAD_RTS_INACTIVE
-                            ) != MICROS_KERNEL_OBJECT_OK) {
+                            ) != KERNEL_OBJECT_OK) {
                             ok = false;
                         }
                     } else if (err != MICROS_IPC_OK) {
@@ -1076,7 +1076,7 @@ static bool test_random_model(void)
                     if (err == MICROS_IPC_ERROR_DEADLOCK) {
                         if (micros_scheduler_commit_ipc_wake(
                                 &env.objects, env.threads[a], MICROS_THREAD_RTS_INACTIVE
-                            ) != MICROS_KERNEL_OBJECT_OK) {
+                            ) != KERNEL_OBJECT_OK) {
                             ok = false;
                         }
                     } else if (err != MICROS_IPC_OK) {

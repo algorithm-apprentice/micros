@@ -359,12 +359,12 @@ bool test_staged_inputs_and_immutable_database(
         && vm_state_validate(&context->state) == VM_CORE_OK
     );
 
-    context->boot_info.mappings[0].physical_address += MICROS_FRAME_SIZE;
+    context->boot_info.mappings[0].physical_address += FRAME_SIZE;
     EXPECT_TRUE(
         vm_state_validate(&context->state)
             == VM_CORE_ERROR_INVARIANT
     );
-    context->boot_info.mappings[0].physical_address -= MICROS_FRAME_SIZE;
+    context->boot_info.mappings[0].physical_address -= FRAME_SIZE;
     EXPECT_TRUE(vm_state_validate(&context->state) == VM_CORE_OK);
     context->state.free_bitmap[0] ^= UINT64_C(1) << TEST_FIRST_FREE_FRAME;
     EXPECT_TRUE(

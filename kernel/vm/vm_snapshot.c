@@ -70,8 +70,8 @@ static bool count_mapping(
 {
     size_t *count = context;
 
-    if (*count >= VM_MAX_STATIC_MAPPINGS || virtual_address % MICROS_FRAME_SIZE != 0U
-        || physical_address == 0U || physical_address % MICROS_FRAME_SIZE != 0U
+    if (*count >= VM_MAX_STATIC_MAPPINGS || virtual_address % FRAME_SIZE != 0U
+        || physical_address == 0U || physical_address % FRAME_SIZE != 0U
         || permissions > UINT8_MAX) {
         return false;
     }
@@ -87,7 +87,7 @@ static enum micros_bootstrap_error capture_plan(
 )
 {
     const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     enum micros_bootstrap_error error;
     size_t mapping_count = 0U;
 
@@ -95,8 +95,8 @@ static enum micros_bootstrap_error capture_plan(
         return MICROS_BOOTSTRAP_ERROR_ARGUMENT;
     }
     if (allocator == NULL || ownership == NULL || ownership->allocator != allocator
-        || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        || micros_frame_ownership_validate_active(ownership) != MICROS_FRAME_OWNERSHIP_OK) {
+        || ownership->phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        || frame_ownership_validate_active(ownership) != FRAME_OWNERSHIP_OK) {
         return MICROS_BOOTSTRAP_ERROR_STATE;
     }
     (void)micros_runtime_memset(plan, 0, sizeof(*plan));
@@ -231,13 +231,13 @@ enum micros_bootstrap_error vm_snapshot_prepare(
 {
     struct vm_snapshot_plan plan;
     struct vm_snapshot_destination destination;
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     enum micros_bootstrap_error error;
 
     if (image == NULL || result == NULL || riscv_irq_is_enabled()) {
         return MICROS_BOOTSTRAP_ERROR_ARGUMENT;
     }
-    if (ownership == NULL || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP) {
+    if (ownership == NULL || ownership->phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP) {
         return MICROS_BOOTSTRAP_ERROR_STATE;
     }
     error = find_vm_binding(manifest, bindings, binding_count, &plan.vm_index);

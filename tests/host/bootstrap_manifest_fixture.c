@@ -28,7 +28,7 @@ struct micros_privilege_profile bootstrap_manifest_test_profile(
             MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_REPLY;
         result.kernel_operations =
-            MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL;
+            KERNEL_OPERATION_BOOTSTRAP_CONTROL;
     } else if (id == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
         result.operations = MICROS_PRIVILEGE_OPERATION_CALL;
         result.call_targets =
@@ -48,7 +48,7 @@ struct micros_privilege_profile bootstrap_manifest_test_profile(
         if (id == MICROS_PRIVILEGE_PROFILE_VM) {
             result.operations |= MICROS_PRIVILEGE_OPERATION_REPLY;
             result.kernel_operations =
-                MICROS_KERNEL_OPERATION_VM_HANDOFF;
+                KERNEL_OPERATION_VM_HANDOFF;
         } else if (id == MICROS_PRIVILEGE_PROFILE_PM) {
             result.operations |=
                 MICROS_PRIVILEGE_OPERATION_REPLY
@@ -60,7 +60,7 @@ struct micros_privilege_profile bootstrap_manifest_test_profile(
                     UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
                 );
             result.kernel_operations =
-                MICROS_KERNEL_OPERATION_PM_CONTROL;
+                KERNEL_OPERATION_PM_CONTROL;
         } else if (id == MICROS_PRIVILEGE_PROFILE_TTY) {
             result.operations |=
                 MICROS_PRIVILEGE_OPERATION_REPLY
@@ -68,7 +68,7 @@ struct micros_privilege_profile bootstrap_manifest_test_profile(
             result.notify_targets =
                 UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
             result.kernel_operations =
-                MICROS_KERNEL_OPERATION_TTY_CONTROL;
+                KERNEL_OPERATION_TTY_CONTROL;
         } else if (id == MICROS_PRIVILEGE_PROFILE_RAMFS) {
             result.operations |=
                 MICROS_PRIVILEGE_OPERATION_REPLY

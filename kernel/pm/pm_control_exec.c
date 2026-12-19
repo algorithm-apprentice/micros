@@ -26,9 +26,9 @@ static bool exec_caller_thread_is_valid(
         || !thread->scheduler_assigned
         || !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
-        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.slot >= HART_CAPACITY
         || objects->harts[thread->scheduler_hart.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || thread->scheduler_hart.generation
             != objects->harts[thread->scheduler_hart.slot].generation
         || thread->quantum_counter_ticks == 0
@@ -100,7 +100,7 @@ enum pm_control_error pm_control_exec_begin_preflight(
     }
     if (
         pm_control_state_validate(state) != PM_CONTROL_OK
-        || scheduler_core_preflight_registry(objects) != MICROS_KERNEL_OBJECT_OK
+        || scheduler_core_preflight_registry(objects) != KERNEL_OBJECT_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || !pm_control_application_profile_is_exact(registry)
@@ -127,7 +127,7 @@ enum pm_control_error pm_control_exec_begin_preflight(
         vm->load.process_reservation_token != state->active_transaction
         || !pm_control_process_handles_equal(vm->load.process, state->reserved_process)
         || micros_process_resolve(objects, state->reserved_process, &staging)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !vm_handoff_selected_record_is_valid(vm, state->reserved_process.slot)
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
@@ -176,7 +176,7 @@ enum pm_control_error pm_control_exec_begin_preflight(
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if (micros_process_resolve(objects, endpoint->owner, &caller) != MICROS_KERNEL_OBJECT_OK) {
+    if (micros_process_resolve(objects, endpoint->owner, &caller) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (caller->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
@@ -207,7 +207,7 @@ enum pm_control_error pm_control_exec_begin_preflight(
     }
     if (
         scheduler_core_preflight_thread(objects, caller->sole_thread, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(thread->owner, endpoint->owner)
         || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, caller->sole_thread)
     ) {
@@ -218,7 +218,7 @@ enum pm_control_error pm_control_exec_begin_preflight(
     }
     if (
         scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || objects->registered_hart_count == 0
         || (hart->current_thread.slot == caller->sole_thread.slot
             && hart->current_thread.generation == caller->sole_thread.generation)
@@ -294,7 +294,7 @@ enum pm_control_error pm_control_exec_finish_preflight(
     const struct micros_process *staging;
     const struct micros_thread *thread;
     const struct vm_kernel_mapping_record *caller_record;
-    enum micros_kernel_object_error generation_error;
+    enum kernel_object_error generation_error;
     uint32_t unused_generation;
     uint64_t new_sstatus;
 
@@ -334,12 +334,12 @@ enum pm_control_error pm_control_exec_finish_preflight(
             != MICROS_ENDPOINT_OK
         || !pm_control_process_handles_equal(endpoint->owner, state->exec.caller)
         || micros_process_resolve(objects, state->exec.caller, &caller)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_resolve(objects, state->reserved_process, &staging)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !pm_control_process_is_empty(staging)
         || micros_thread_resolve(objects, state->exec.caller_thread, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !micros_endpoint_thread_ipc_state_is_valid(
             registry, objects, state->exec.caller_thread
         )
@@ -379,7 +379,7 @@ enum pm_control_error pm_control_exec_finish_preflight(
             objects,
             &objects->harts[thread->scheduler_hart.slot],
             thread->scheduler_priority
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -393,8 +393,8 @@ enum pm_control_error pm_control_exec_finish_preflight(
         &unused_generation
     );
     if (
-        generation_error != MICROS_KERNEL_OBJECT_OK
-        && generation_error != MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
+        generation_error != KERNEL_OBJECT_OK
+        && generation_error != KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -407,7 +407,7 @@ enum pm_control_error pm_control_exec_finish_preflight(
     candidate.caller_endpoint = caller_endpoint;
     candidate.priority = thread->scheduler_priority;
     candidate.quarantine_staging =
-        generation_error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+        generation_error == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     candidate.stop_on_entry = stop_on_entry;
     candidate.new_context.sp = caller_record->stack_pointer;
     candidate.new_context.sepc = caller_record->entry;
@@ -429,8 +429,8 @@ void pm_control_exec_finish_commit_prevalidated(
     struct micros_thread_handle *tail = &hart->ready_tail[plan->priority];
 
     staging->slot_state = plan->quarantine_staging
-        ? MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
-        : MICROS_KERNEL_OBJECT_SLOT_FREE;
+        ? KERNEL_OBJECT_SLOT_QUARANTINED
+        : KERNEL_OBJECT_SLOT_FREE;
     staging->live_thread_count = 0;
     staging->sole_thread = (struct micros_thread_handle){0, 0};
     staging->address_space_root = 0;

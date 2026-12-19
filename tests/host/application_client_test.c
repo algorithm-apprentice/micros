@@ -799,13 +799,13 @@ micros_runtime_result_t micros_runtime_call(
             uint32_t req_size = read_u32(message->payload + 12);
             struct micros_load_info li = {0};
 
-            valid = grant == runtime.grant && req_size == MICROS_LOAD_INFO_SIZE
-                && runtime.grant_active && runtime.grant_length == MICROS_LOAD_INFO_SIZE;
+            valid = grant == runtime.grant && req_size == LOAD_INFO_SIZE
+                && runtime.grant_active && runtime.grant_length == LOAD_INFO_SIZE;
             if (valid) {
-                li.version = MICROS_LOAD_INFO_VERSION;
-                li.size = MICROS_LOAD_INFO_SIZE;
-                li.fixed_scale = MICROS_LOAD_FIXED_SCALE;
-                li.history_capacity = MICROS_LOAD_HISTORY_SLOTS;
+                li.version = LOAD_INFO_VERSION;
+                li.size = LOAD_INFO_SIZE;
+                li.fixed_scale = LOAD_FIXED_SCALE;
+                li.history_capacity = LOAD_HISTORY_SLOTS;
                 li.current_runnable = 4;
                 li.sample_count = 19;
                 li.live_processes = 7;

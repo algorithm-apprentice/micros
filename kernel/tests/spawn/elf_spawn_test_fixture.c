@@ -16,7 +16,7 @@ static const struct micros_privilege_profile profiles[] = {
         .id = MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .name = "BOOTSTRAP_LAUNCHER",
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_REPLY,
-        .kernel_operations = MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_VM,
@@ -24,7 +24,7 @@ static const struct micros_privilege_profile profiles[] = {
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_CALL | MICROS_PRIVILEGE_OPERATION_REPLY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF,
+        .kernel_operations = KERNEL_OPERATION_VM_HANDOFF,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -32,7 +32,7 @@ static const struct micros_privilege_profile profiles[] = {
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL
             | MICROS_PRIVILEGE_OPERATION_REPLY | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(VM) | TARGET(VFS),
-        .kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_TTY,
@@ -41,7 +41,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY | MICROS_PRIVILEGE_OPERATION_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         .notify_targets = TARGET(VFS),
-        .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_RAMFS,

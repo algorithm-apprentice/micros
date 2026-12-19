@@ -33,7 +33,7 @@ static enum micros_syscall_abi_result resolve_user_write_spans(
 
     if (
         length == 0
-        || length > sizeof(struct micros_irq_source_info)
+        || length > sizeof(struct irq_source_info)
         || user_address < MICROS_USER_VIRTUAL_BASE
         || length > MICROS_USER_VIRTUAL_END
         || user_address > MICROS_USER_VIRTUAL_END - length
@@ -56,7 +56,7 @@ static enum micros_syscall_abi_result resolve_user_write_spans(
 
         if (
             error != MICROS_USER_ADDRESS_SPACE_OK
-            || (permissions & MICROS_SV39_PERMISSION_WRITE) != MICROS_SV39_PERMISSION_WRITE
+            || (permissions & SV39_PERMISSION_WRITE) != SV39_PERMISSION_WRITE
             || contiguous == 0
             || span_count >= 2
         ) {
@@ -91,17 +91,17 @@ static void copy_to_spans(
     }
 }
 
-enum micros_syscall_return micros_irq_handle_captured_user_ecall(
+enum micros_syscall_return irq_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
     const struct micros_syscall_arguments *arguments
 )
 {
-    struct micros_irq_router *router = micros_irq_runtime_router();
-    const struct micros_irq_ops *ops = micros_irq_runtime_ops();
+    struct micros_irq_router *router = irq_runtime_router();
+    const struct irq_ops *ops = irq_runtime_ops();
     const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
-    const struct micros_kernel_objects *objects = micros_kernel_object_runtime_registry();
+    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     micros_endpoint_t caller_endpoint = MICROS_ENDPOINT_NONE;
     enum micros_syscall_abi_result result = MICROS_SYSCALL_ABI_ARGUMENT;
 
@@ -123,10 +123,10 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
     }
 
     switch (arguments->a0) {
-    case MICROS_IRQ_CONTROL_REGISTER: {
+    case IRQ_CONTROL_REGISTER: {
         struct irq_user_span spans[2];
         size_t span_count = 0;
-        micros_irq_hook_t hook = MICROS_IRQ_HOOK_NONE;
+        irq_hook_t hook = IRQ_HOOK_NONE;
 
         if (arguments->a1 > UINT32_MAX || arguments->a2 > UINT32_MAX) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
@@ -138,7 +138,7 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
         if (result != MICROS_SYSCALL_ABI_OK) {
             break;
         }
-        result = micros_irq_router_register(
+        result = irq_router_register(
             router,
             registry,
             objects,
@@ -155,40 +155,40 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
         }
         break;
     }
-    case MICROS_IRQ_CONTROL_UNREGISTER:
+    case IRQ_CONTROL_UNREGISTER:
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = micros_irq_router_unregister(
+        result = irq_router_unregister(
             router, context->process, caller_endpoint, arguments->a1, ops
         );
         break;
-    case MICROS_IRQ_CONTROL_REENABLE:
+    case IRQ_CONTROL_REENABLE:
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = micros_irq_router_reenable(
+        result = irq_router_reenable(
             router, context->process, caller_endpoint, arguments->a1, ops
         );
         break;
-    case MICROS_IRQ_CONTROL_MASK:
+    case IRQ_CONTROL_MASK:
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = micros_irq_router_mask(
+        result = irq_router_mask(
             router, context->process, caller_endpoint, arguments->a1, ops
         );
         break;
-    case MICROS_IRQ_CONTROL_SET_POLICY:
+    case IRQ_CONTROL_SET_POLICY:
         if (arguments->a1 > UINT32_MAX || arguments->a2 > UINT32_MAX
             || arguments->a3 != 0 || arguments->a4 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = micros_irq_router_set_policy(
+        result = irq_router_set_policy(
             router,
             registry,
             objects,
@@ -198,16 +198,16 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
             ops
         );
         break;
-    case MICROS_IRQ_CONTROL_QUERY: {
+    case IRQ_CONTROL_QUERY: {
         struct irq_user_span spans[2];
         size_t span_count = 0;
-        struct micros_irq_source_info info = {0};
+        struct irq_source_info info = {0};
 
         if (arguments->a1 > UINT32_MAX || arguments->a3 != 0 || arguments->a4 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = micros_irq_router_query(
+        result = irq_router_query(
             router,
             registry,
             objects,
@@ -227,12 +227,12 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
         }
         break;
     }
-    case MICROS_IRQ_CONTROL_SET_AFFINITY:
+    case IRQ_CONTROL_SET_AFFINITY:
         if (arguments->a1 > UINT32_MAX || arguments->a3 != 0 || arguments->a4 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = micros_irq_router_set_affinity(
+        result = irq_router_set_affinity(
             router,
             registry,
             objects,
@@ -243,16 +243,16 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
             ops
         );
         break;
-    case MICROS_IRQ_CONTROL_GET_AFFINITY: {
+    case IRQ_CONTROL_GET_AFFINITY: {
         struct irq_user_span spans[2];
         size_t span_count = 0;
-        struct micros_irq_affinity_info info;
+        struct irq_affinity_info info;
 
         if (arguments->a1 > UINT32_MAX || arguments->a3 != 0 || arguments->a4 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = micros_irq_router_get_affinity(
+        result = irq_router_get_affinity(
             router,
             registry,
             objects,

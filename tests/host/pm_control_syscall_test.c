@@ -69,7 +69,7 @@ static bool initialize_authority_fixture(
     fixture->endpoint.value = fixture->state.endpoint;
     fixture->profile.id = MICROS_PRIVILEGE_PROFILE_PM;
     fixture->profile.kernel_operations =
-        MICROS_KERNEL_OPERATION_PM_CONTROL;
+        KERNEL_OPERATION_PM_CONTROL;
     return true;
 }
 
@@ -233,7 +233,7 @@ static bool initialize_authority_resolution_fixture(
             &fixture->objects,
             fixture->foreign_process,
             &fixture->foreign_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -263,7 +263,7 @@ static bool initialize_authority_resolution_fixture(
     profile =
         &fixture->registry.profiles[MICROS_PRIVILEGE_PROFILE_PM];
     profile->id = MICROS_PRIVILEGE_PROFILE_PM;
-    profile->kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL;
+    profile->kernel_operations = KERNEL_OPERATION_PM_CONTROL;
     fixture->registry.profile_count =
         MICROS_PRIVILEGE_PROFILE_CAPACITY + 1;
     fixture->context.objects = &fixture->objects;
@@ -341,22 +341,22 @@ static bool test_phase_classification(void)
         pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_SEALED,
             VM_HANDOFF_PHASE_HANDED_OFF,
-            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
         && !pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_RUNNING,
             VM_HANDOFF_PHASE_HANDED_OFF,
-            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
         && !pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_SEALED,
             VM_HANDOFF_PHASE_PREPARED,
-            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
         && !pm_control_syscall_phase_is_ready(
             MICROS_BOOTSTRAP_PHASE_SEALED,
             VM_HANDOFF_PHASE_HANDED_OFF,
-            MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+            FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         )
     );
     return true;

@@ -31,7 +31,7 @@ bool ipc_test_cleanup_resources(
             || micros_user_address_space_destroy(state->processes[state->index])
                 != MICROS_USER_ADDRESS_SPACE_OK
             || micros_process_release(state->objects, state->processes[state->index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -68,22 +68,22 @@ bool ipc_test_validate_final_baseline(
         return false;
     }
     if (
-        micros_frame_ownership_runtime_validate(state->objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_validate(state->objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         state->failure_stage = UINT64_C(0x1108);
         return false;
     }
     if (
-        micros_kernel_objects_validate(state->objects)
-            != MICROS_KERNEL_OBJECT_OK
+        kernel_objects_validate(state->objects)
+            != KERNEL_OBJECT_OK
     ) {
         state->failure_stage = UINT64_C(0x1105);
         return false;
     }
     if (
         micros_scheduler_core_validate(state->objects)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         state->failure_stage = UINT64_C(0x1106);
         return false;

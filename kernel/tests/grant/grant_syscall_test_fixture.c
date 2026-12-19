@@ -3,7 +3,7 @@
 const uint64_t TEST_CODE_ADDRESS =
     MICROS_USER_VIRTUAL_BASE;
 const uint64_t TEST_STACK_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + MICROS_SV39_PAGE_SIZE;
+    MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE;
 const uint64_t TEST_DATA_ADDRESS =
     MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000);
 const uint64_t TEST_DATA_SECOND_ADDRESS =
@@ -82,7 +82,7 @@ uint64_t grant_syscall_test_user_address_of(const unsigned char *symbol)
 
 uint64_t grant_syscall_test_expected_satp(uint64_t root)
 {
-    return MICROS_RISCV_SATP_MODE_SV39 | (root >> 12);
+    return RISCV_SATP_MODE_SV39 | (root >> 12);
 }
 
 uint64_t grant_syscall_test_abi_result(int64_t result)
@@ -105,18 +105,18 @@ uint64_t grant_syscall_test_physical_for(
         || virtual_address
             >= TEST_CODE_ADDRESS
                 + GRANT_SYSCALL_PAGE_COUNT
-                    * MICROS_SV39_PAGE_SIZE
+                    * SV39_PAGE_SIZE
     ) {
         return 0;
     }
     page_index = (size_t)(
         (virtual_address - TEST_CODE_ADDRESS)
-        / MICROS_SV39_PAGE_SIZE
+        / SV39_PAGE_SIZE
     );
     if (fixture->user_physical[process_index][page_index] == 0) {
         return 0;
     }
-    offset = virtual_address % MICROS_SV39_PAGE_SIZE;
+    offset = virtual_address % SV39_PAGE_SIZE;
     return fixture->user_physical[process_index][page_index] + offset;
 }
 
@@ -277,7 +277,7 @@ static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *o
         objects->threads[index].page_faults = 0;
         objects->threads[index].maxrss_kib = 0;
     }
-    for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
+    for (index = 0; index < HART_CAPACITY; ++index) {
         objects->harts[index].trap.entry_t0 = 0;
         objects->harts[index].trap.entry_t1 = 0;
         objects->harts[index].trap.entry_t2 = 0;
@@ -296,11 +296,11 @@ static bool grant_syscall_test_capture_page_tables(
     const struct micros_kernel_objects *objects,
     bool roots[GRANT_SYSCALL_PROCESS_COUNT],
     unsigned char tables[GRANT_SYSCALL_PROCESS_COUNT][3]
-        [MICROS_SV39_PAGE_SIZE]
+        [SV39_PAGE_SIZE]
 )
 {
     struct page_table {
-        uint64_t entries[MICROS_SV39_TABLE_ENTRY_COUNT];
+        uint64_t entries[SV39_TABLE_ENTRY_COUNT];
     };
     uint16_t root_index;
     uint16_t middle_index;
@@ -310,16 +310,16 @@ static bool grant_syscall_test_capture_page_tables(
     grant_syscall_test_fill_bytes(
         tables,
         0,
-        GRANT_SYSCALL_PROCESS_COUNT * 3 * MICROS_SV39_PAGE_SIZE
+        GRANT_SYSCALL_PROCESS_COUNT * 3 * SV39_PAGE_SIZE
     );
     if (
-        micros_sv39_vpn_index(TEST_CODE_ADDRESS, 2, &root_index)
-            != MICROS_SV39_OK
-        || micros_sv39_vpn_index(
+        sv39_vpn_index(TEST_CODE_ADDRESS, 2, &root_index)
+            != SV39_OK
+        || sv39_vpn_index(
             TEST_CODE_ADDRESS,
             1,
             &middle_index
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return false;
     }
@@ -333,11 +333,11 @@ static bool grant_syscall_test_capture_page_tables(
         struct page_table *root;
         struct page_table *middle;
         struct page_table *leaf;
-        struct micros_sv39_decoded_pte root_entry;
-        struct micros_sv39_decoded_pte middle_entry;
+        struct sv39_decoded_pte root_entry;
+        struct sv39_decoded_pte middle_entry;
 
         if (
-            record->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            record->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || record->generation
                 != fixture->processes[process_index].generation
         ) {
@@ -350,11 +350,11 @@ static bool grant_syscall_test_capture_page_tables(
             record->address_space_root
         );
         if (
-            micros_sv39_decode_pte(
+            sv39_decode_pte(
                 root->entries[root_index],
                 &root_entry
-            ) != MICROS_SV39_OK
-            || root_entry.kind != MICROS_SV39_PTE_TABLE
+            ) != SV39_OK
+            || root_entry.kind != SV39_PTE_TABLE
         ) {
             return false;
         }
@@ -362,11 +362,11 @@ static bool grant_syscall_test_capture_page_tables(
             root_entry.physical_address
         );
         if (
-            micros_sv39_decode_pte(
+            sv39_decode_pte(
                 middle->entries[middle_index],
                 &middle_entry
-            ) != MICROS_SV39_OK
-            || middle_entry.kind != MICROS_SV39_PTE_TABLE
+            ) != SV39_OK
+            || middle_entry.kind != SV39_PTE_TABLE
         ) {
             return false;
         }
@@ -377,17 +377,17 @@ static bool grant_syscall_test_capture_page_tables(
         grant_syscall_test_copy_bytes(
             tables[process_index][0],
             root,
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         grant_syscall_test_copy_bytes(
             tables[process_index][1],
             middle,
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         grant_syscall_test_copy_bytes(
             tables[process_index][2],
             leaf,
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
     }
     return true;
@@ -428,7 +428,7 @@ static void grant_syscall_test_snapshot_user_bytes(
                 micros_phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
         }
     }
@@ -471,7 +471,7 @@ static bool grant_syscall_test_user_bytes_match(
                 micros_phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
         }
     }
@@ -487,9 +487,9 @@ bool grant_syscall_test_snapshot_failure_state(
 )
 {
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t bitmap_words;
 
     if (
@@ -499,7 +499,7 @@ bool grant_syscall_test_snapshot_failure_state(
         || fixture->endpoint_registry == NULL
         || fixture->grant_registry == NULL
         || ledger->managed_frame_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
@@ -569,9 +569,9 @@ bool grant_syscall_test_failure_state_matches(
 )
 {
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t bitmap_words;
 
     if (
@@ -582,7 +582,7 @@ bool grant_syscall_test_failure_state_matches(
         || ledger->managed_frame_count
             != fixture->ownership_snapshot.managed_frame_count
         || ledger->managed_frame_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
@@ -675,7 +675,7 @@ bool grant_syscall_test_scheduler_state_valid(
 )
 {
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_thread *thread;
     const struct micros_process *process;
 
@@ -690,9 +690,9 @@ bool grant_syscall_test_scheduler_state_valid(
     thread = &objects->threads[fixture->threads[actor].slot];
     process = &objects->processes[fixture->processes[actor].slot];
     return (
-        thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == fixture->threads[actor].generation
-        && process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && process->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && process->generation == fixture->processes[actor].generation
         && hart->current_thread.slot == fixture->threads[actor].slot
         && hart->current_thread.generation

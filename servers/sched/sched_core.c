@@ -580,7 +580,7 @@ static void handle_query_load(
     }
     grant = (micros_grant_t)read_u32_le(&request->payload[8]);
     size = read_u32_le(&request->payload[12]);
-    if (grant == 0 || grant == MICROS_GRANT_NONE || size != MICROS_LOAD_INFO_SIZE) {
+    if (grant == 0 || grant == MICROS_GRANT_NONE || size != LOAD_INFO_SIZE) {
         format_reply(response, SCHED_MESSAGE_QUERY_LOAD, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
@@ -606,8 +606,8 @@ static void handle_query_load(
 }
 
 static union {
-    struct micros_perf_snapshot snap;
-    struct micros_perf_sample_batch batch;
+    struct perf_snapshot snap;
+    struct perf_sample_batch batch;
     struct micros_lockstat_snapshot lockstat;
 } sched_perf_buf;
 
@@ -630,7 +630,7 @@ static void handle_perf_query(
     }
     grant = (micros_grant_t)read_u32_le(&request->payload[8]);
     size = read_u32_le(&request->payload[12]);
-    if (grant == 0U || grant == MICROS_GRANT_NONE || size != MICROS_PERF_SNAPSHOT_SIZE) {
+    if (grant == 0U || grant == MICROS_GRANT_NONE || size != PERF_SNAPSHOT_SIZE) {
         format_reply(response, SCHED_MESSAGE_PERF_QUERY, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
@@ -721,7 +721,7 @@ static void handle_perf_control(
     period_ticks = read_u32_le(&request->payload[8]);
     flags = read_u32_le(&request->payload[12]);
     target_endpoint = (micros_endpoint_t)read_u32_le(&request->payload[16]);
-    if (op < MICROS_PERF_CTL_START || op > MICROS_PERF_CTL_INJECT_FAULT) {
+    if (op < PERF_CTL_START || op > PERF_CTL_INJECT_FAULT) {
         format_reply(response, SCHED_MESSAGE_PERF_CONTROL, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
@@ -761,10 +761,10 @@ static void handle_perf_drain(
     size = read_u32_le(&request->payload[12]);
     if (
         max_samples == 0U
-        || max_samples > MICROS_PERF_DRAIN_MAX
+        || max_samples > PERF_DRAIN_MAX
         || grant == 0U
         || grant == MICROS_GRANT_NONE
-        || size != MICROS_PERF_SAMPLE_BATCH_SIZE
+        || size != PERF_SAMPLE_BATCH_SIZE
     ) {
         format_reply(response, SCHED_MESSAGE_PERF_DRAIN, SCHED_RESULT_MALFORMED, NULL);
         return;

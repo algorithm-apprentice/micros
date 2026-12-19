@@ -39,13 +39,13 @@ static void prepare_frozen_abort_release(
         data_frames[index] =
             plans->action.entries[index].physical_address;
     }
-    if (micros_frame_ownership_runtime_vm_release_process_preflight(
+    if (frame_ownership_runtime_vm_release_process_preflight(
         process,
         data_frames,
         plans->action.entry_count,
         plans->action.table_frames,
         &plans->process
-    ) != MICROS_FRAME_OWNERSHIP_OK) {
+    ) != FRAME_OWNERSHIP_OK) {
         vm_handoff_syscall_fail(
             hart,
             frame,
@@ -100,11 +100,11 @@ static void prepare_loading_abort_release(
             );
         }
     }
-    if (micros_frame_ownership_runtime_vm_release_transferable_preflight(
+    if (frame_ownership_runtime_vm_release_transferable_preflight(
         data_frames,
         data_frame_count,
         &plans->transferable
-    ) != MICROS_FRAME_OWNERSHIP_OK) {
+    ) != FRAME_OWNERSHIP_OK) {
         vm_handoff_syscall_fail(
             hart,
             frame,
@@ -123,24 +123,24 @@ static void commit_abort_release(
         micros_user_address_space_commit_vm_teardown_prevalidated(
             &plans->teardown
         );
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        frame_ownership_runtime_vm_release_process_commit_prevalidated(
             &plans->process
         );
         vm_load_abort_commit_prevalidated(state);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
     } else {
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         if (plans->action.scratch_mapped) {
             micros_user_address_space_commit_vm_scratch_removal(
                 &plans->scratch
             );
         }
-        micros_frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
+        frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
             &plans->transferable
         );
         vm_load_abort_commit_prevalidated(state);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
 }
 
@@ -232,7 +232,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
         &vm_handoff_syscall_plans()->exit_release;
     enum vm_handoff_error vm_error;
     enum micros_user_address_space_error address_error;
-    enum micros_frame_ownership_error ownership_error;
+    enum frame_ownership_error ownership_error;
     enum micros_syscall_abi_result result;
     size_t index;
 
@@ -278,14 +278,14 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
             plans->action.entries[index].physical_address;
     }
     ownership_error =
-        micros_frame_ownership_runtime_vm_release_process_preflight(
+        frame_ownership_runtime_vm_release_process_preflight(
             plans->action.process,
             plans->data_frames,
             plans->action.entry_count,
             plans->action.table_frames,
             &plans->ownership_plan
         );
-    if (ownership_error != MICROS_FRAME_OWNERSHIP_OK) {
+    if (ownership_error != FRAME_OWNERSHIP_OK) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
             hart,
@@ -298,15 +298,15 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
     micros_user_address_space_commit_vm_teardown_prevalidated(
         &plans->address_plan
     );
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_vm_release_process_commit_prevalidated(
         &plans->ownership_plan
     );
     vm_exit_release_commit_prevalidated(
         state,
         plans->action.process
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
     return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }

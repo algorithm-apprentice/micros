@@ -34,7 +34,7 @@ static _Noreturn void ramfs_test_failure(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -44,7 +44,7 @@ static _Noreturn void ramfs_test_failure(
 static bool ramfs_test_uart_is_physically_drained(void)
 {
     volatile uint8_t *uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
-        micros_platform_uart_physical_base()
+        platform_uart_physical_base()
     );
     uint64_t attempt;
 
@@ -147,7 +147,7 @@ static void validate_reported_runtime(
         || tty->service_id != MICROS_RAMFS_TEST_TTY_SERVICE_ID
         || !uart_console_handoff_is_active()
         || !riscv_external_interrupt_is_enabled()
-        || !micros_plic_validate(MICROS_PLIC_ENABLED)
+        || !plic_validate(PLIC_ENABLED)
         || grants->active_count != 0
         || micros_bootstrap_runtime_validate()
             != MICROS_BOOTSTRAP_OK
@@ -188,7 +188,7 @@ ramfs_service_test_handle_trap(
     const struct micros_grant_registry *grants =
         micros_grant_runtime_registry();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *vfs;
     struct micros_thread_handle current;
     size_t index;
@@ -210,11 +210,11 @@ ramfs_service_test_handle_trap(
     );
     if (
         vfs == NULL
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || current.slot != vfs->thread.slot
         || current.generation != vfs->thread.generation
     ) {

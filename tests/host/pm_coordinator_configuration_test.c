@@ -172,7 +172,7 @@ bool test_coordinator_table_failures(void)
     memset(&event, 0, sizeof(event));
     event.source = MICROS_ENDPOINT_NONE;
     event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
-    event.payload[0] = (uint8_t)MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED;
+    event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     COORDINATOR_EXPECT(
         pm_enable_runtime(&table, &event) == PM_MODEL_OK
         && pm_begin_init(&table, &child, &pid) == PM_MODEL_OK

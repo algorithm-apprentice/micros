@@ -31,7 +31,7 @@ enum micros_endpoint_error micros_ipc_runtime_initialize(
         error = MICROS_ENDPOINT_ERROR_ALREADY_INITIALIZED;
         goto done;
     }
-    if (micros_kernel_object_runtime_registry() == NULL) {
+    if (kernel_object_runtime_registry() == NULL) {
         error = MICROS_ENDPOINT_ERROR_NOT_INITIALIZED;
         goto done;
     }
@@ -76,7 +76,7 @@ enum micros_endpoint_error micros_ipc_runtime_validate(void)
         error = MICROS_ENDPOINT_ERROR_NOT_INITIALIZED;
         goto done;
     }
-    objects = micros_kernel_object_runtime_registry();
+    objects = kernel_object_runtime_registry();
     if (objects == NULL) {
         error = MICROS_ENDPOINT_ERROR_INVARIANT;
         goto done;
@@ -124,7 +124,7 @@ bool micros_ipc_async_runtime_validate(void)
         &authoritative_async_registry,
         micros_ipc_filter_runtime_registry(),
         micros_ipc_runtime_registry(),
-        micros_kernel_object_runtime_registry()
+        kernel_object_runtime_registry()
     );
 }
 
@@ -167,7 +167,7 @@ bool micros_ipc_filter_runtime_validate(void)
     return micros_ipc_filter_registry_validate(
         &authoritative_filter_registry,
         micros_ipc_runtime_registry(),
-        micros_kernel_object_runtime_registry()
+        kernel_object_runtime_registry()
     );
 }
 
@@ -189,16 +189,16 @@ void micros_ipc_filter_runtime_check_alarms(uint64_t now_counter)
         return;
     }
     registry = micros_ipc_runtime_authoritative_registry();
-    objects = micros_kernel_object_runtime_authoritative_registry();
+    objects = kernel_object_runtime_authoritative_registry();
     if (registry == NULL || objects == NULL) {
         return;
     }
     rq_mask = micros_smp_online_slot_mask();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
     (void)micros_ipc_filter_check_alarms(
         &authoritative_filter_registry, registry, objects, now_counter
     );
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
 }

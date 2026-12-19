@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_OBJECTS_H
-#define MICROS_KERNEL_OBJECTS_H
+#ifndef KERNEL_OBJECTS_H
+#define KERNEL_OBJECTS_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,10 +13,10 @@ enum {
     MICROS_PROCESS_CAPACITY = 64,
     MICROS_THREAD_CAPACITY = 128,
     MICROS_PROCESS_MAX_THREADS = 32,
-    MICROS_HART_CAPACITY = 8,
+    HART_CAPACITY = 8,
     MICROS_PROCESS_SLOT_BITS = 12,
     MICROS_PROCESS_GENERATION_BITS = 20,
-    MICROS_TRAP_STACK_ALIGNMENT = 16,
+    TRAP_STACK_ALIGNMENT = 16,
     MICROS_PRIMARY_TRAP_STACK_MIN_SIZE = 16 * 1024,
     MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE = 4 * 1024,
     MICROS_THREAD_KERNEL_STACK_SIZE = 16 * 1024,
@@ -74,10 +74,10 @@ struct micros_hart_handle {
     uint32_t generation;
 };
 
-enum micros_kernel_object_slot_state {
-    MICROS_KERNEL_OBJECT_SLOT_FREE = 0,
-    MICROS_KERNEL_OBJECT_SLOT_LIVE,
-    MICROS_KERNEL_OBJECT_SLOT_QUARANTINED,
+enum kernel_object_slot_state {
+    KERNEL_OBJECT_SLOT_FREE = 0,
+    KERNEL_OBJECT_SLOT_LIVE,
+    KERNEL_OBJECT_SLOT_QUARANTINED,
 };
 
 enum micros_scheduler_accounting_owner {
@@ -95,7 +95,7 @@ enum micros_ipc_reply_phase {
 };
 
 struct micros_process {
-    enum micros_kernel_object_slot_state slot_state;
+    enum kernel_object_slot_state slot_state;
     uint32_t generation;
     size_t live_thread_count;
     uintptr_t address_space_root;
@@ -108,7 +108,7 @@ struct micros_process {
 };
 
 struct micros_thread {
-    enum micros_kernel_object_slot_state slot_state;
+    enum kernel_object_slot_state slot_state;
     uint32_t generation;
     struct micros_process_handle owner;
     bool context_attached;
@@ -152,7 +152,7 @@ struct micros_thread {
     struct pm_signal_delivery signal_delivery;
 };
 
-struct micros_hart_trap_anchor {
+struct hart_trap_anchor {
     uintptr_t primary_stack_top;
     uintptr_t primary_stack_bottom;
     uintptr_t emergency_stack_top;
@@ -162,7 +162,7 @@ struct micros_hart_trap_anchor {
     uintptr_t entry_t2;
 };
 
-struct micros_hart_timer_state {
+struct hart_timer_state {
     bool initialized;
     volatile bool active;
     uint64_t interval;
@@ -172,8 +172,8 @@ struct micros_hart_timer_state {
 };
 
 struct micros_hart {
-    struct micros_hart_trap_anchor trap;
-    enum micros_kernel_object_slot_state slot_state;
+    struct hart_trap_anchor trap;
+    enum kernel_object_slot_state slot_state;
     uint32_t generation;
     uintptr_t hardware_id;
     bool trap_installed;
@@ -193,7 +193,7 @@ struct micros_hart {
     uint32_t preempt_disable_count;
     uint32_t ready_count;
     bool reschedule_pending;
-    struct micros_hart_timer_state timer;
+    struct hart_timer_state timer;
 };
 
 struct micros_kernel_objects {
@@ -205,90 +205,90 @@ struct micros_kernel_objects {
     size_t registered_hart_count;
     struct micros_process processes[MICROS_PROCESS_CAPACITY];
     struct micros_thread threads[MICROS_THREAD_CAPACITY];
-    struct micros_hart harts[MICROS_HART_CAPACITY];
+    struct micros_hart harts[HART_CAPACITY];
 };
 
 bool micros_thread_ipc_state_is_clear(
     const struct micros_thread *thread
 );
 
-enum micros_kernel_object_error {
-    MICROS_KERNEL_OBJECT_OK = 0,
-    MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
-    MICROS_KERNEL_OBJECT_ERROR_STORAGE,
-    MICROS_KERNEL_OBJECT_ERROR_ALREADY_INITIALIZED,
-    MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-    MICROS_KERNEL_OBJECT_ERROR_POLICY,
-    MICROS_KERNEL_OBJECT_ERROR_EXHAUSTED,
-    MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
-    MICROS_KERNEL_OBJECT_ERROR_STALE,
-    MICROS_KERNEL_OBJECT_ERROR_STATE,
-    MICROS_KERNEL_OBJECT_ERROR_THREAD_LIMIT,
-    MICROS_KERNEL_OBJECT_ERROR_DUPLICATE_HART,
-    MICROS_KERNEL_OBJECT_ERROR_STACK,
-    MICROS_KERNEL_OBJECT_ERROR_EMPTY,
-    MICROS_KERNEL_OBJECT_ERROR_OVERFLOW,
-    MICROS_KERNEL_OBJECT_ERROR_INVARIANT,
+enum kernel_object_error {
+    KERNEL_OBJECT_OK = 0,
+    KERNEL_OBJECT_ERROR_ARGUMENT,
+    KERNEL_OBJECT_ERROR_STORAGE,
+    KERNEL_OBJECT_ERROR_ALREADY_INITIALIZED,
+    KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+    KERNEL_OBJECT_ERROR_POLICY,
+    KERNEL_OBJECT_ERROR_EXHAUSTED,
+    KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
+    KERNEL_OBJECT_ERROR_STALE,
+    KERNEL_OBJECT_ERROR_STATE,
+    KERNEL_OBJECT_ERROR_THREAD_LIMIT,
+    KERNEL_OBJECT_ERROR_DUPLICATE_HART,
+    KERNEL_OBJECT_ERROR_STACK,
+    KERNEL_OBJECT_ERROR_EMPTY,
+    KERNEL_OBJECT_ERROR_OVERFLOW,
+    KERNEL_OBJECT_ERROR_INVARIANT,
 };
 
-enum micros_kernel_object_error micros_process_next_generation(
+enum kernel_object_error micros_process_next_generation(
     uint16_t slot,
     uint32_t current_generation,
     uint32_t *next_generation
 );
 
-enum micros_kernel_object_error micros_thread_next_generation(
+enum kernel_object_error micros_thread_next_generation(
     uint32_t current_generation,
     uint32_t *next_generation
 );
 
-enum micros_kernel_object_error micros_kernel_objects_initialize(
+enum kernel_object_error kernel_objects_initialize(
     struct micros_kernel_objects *objects,
     size_t max_threads_per_process,
     size_t max_harts
 );
 
-enum micros_kernel_object_error micros_kernel_objects_validate(
+enum kernel_object_error kernel_objects_validate(
     const struct micros_kernel_objects *objects
 );
 
-enum micros_kernel_object_error micros_process_create(
+enum kernel_object_error micros_process_create(
     struct micros_kernel_objects *objects,
     struct micros_process_handle *handle
 );
 
-enum micros_kernel_object_error micros_process_create_at(
+enum kernel_object_error micros_process_create_at(
     struct micros_kernel_objects *objects,
     uint16_t slot,
     struct micros_process_handle *handle
 );
 
-enum micros_kernel_object_error micros_process_release(
+enum kernel_object_error micros_process_release(
     struct micros_kernel_objects *objects,
     struct micros_process_handle handle
 );
 
-enum micros_kernel_object_error micros_process_resolve(
+enum kernel_object_error micros_process_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle handle,
     const struct micros_process **process
 );
 
-enum micros_kernel_object_error
+enum kernel_object_error
 micros_process_attach_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uintptr_t root
 );
 
-enum micros_kernel_object_error
+enum kernel_object_error
 micros_process_detach_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uintptr_t expected_root
 );
 
-enum micros_kernel_object_error
+enum kernel_object_error
 micros_process_replace_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process,
@@ -296,24 +296,24 @@ micros_process_replace_address_space(
     uintptr_t new_root
 );
 
-enum micros_kernel_object_error micros_thread_create(
+enum kernel_object_error micros_thread_create(
     struct micros_kernel_objects *objects,
     struct micros_process_handle owner,
     struct micros_thread_handle *handle
 );
 
-enum micros_kernel_object_error micros_thread_release(
+enum kernel_object_error micros_thread_release(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle
 );
 
-enum micros_kernel_object_error micros_thread_resolve(
+enum kernel_object_error micros_thread_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     const struct micros_thread **thread
 );
 
-enum micros_kernel_object_error
+enum kernel_object_error
 micros_thread_attach_execution_context(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
@@ -322,14 +322,14 @@ micros_thread_attach_execution_context(
     const struct micros_user_context *context
 );
 
-enum micros_kernel_object_error
+enum kernel_object_error
 micros_thread_capture_execution_context(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     const struct micros_user_context *context
 );
 
-enum micros_kernel_object_error
+enum kernel_object_error
 micros_thread_inspect_execution_context(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
@@ -338,31 +338,31 @@ micros_thread_inspect_execution_context(
     uintptr_t *kernel_stack_top
 );
 
-enum micros_kernel_object_error
+enum kernel_object_error
 micros_thread_detach_execution_context(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread
 );
 
-enum micros_kernel_object_error micros_hart_register(
+enum kernel_object_error hart_register(
     struct micros_kernel_objects *objects,
     uintptr_t hardware_id,
     struct micros_hart_handle *handle
 );
 
-enum micros_kernel_object_error micros_hart_resolve(
+enum kernel_object_error hart_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle handle,
     const struct micros_hart **hart
 );
 
-enum micros_kernel_object_error micros_hart_resolve_context(
+enum kernel_object_error hart_resolve_context(
     const struct micros_kernel_objects *objects,
     uintptr_t hart_context,
     const struct micros_hart **hart
 );
 
-enum micros_kernel_object_error micros_hart_install_trap_stacks(
+enum kernel_object_error hart_install_trap_stacks(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle handle,
     uintptr_t primary_stack_bottom,
@@ -371,7 +371,7 @@ enum micros_kernel_object_error micros_hart_install_trap_stacks(
     uintptr_t emergency_stack_top
 );
 
-enum micros_kernel_object_error micros_hart_current_thread(
+enum kernel_object_error hart_current_thread(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart,
     struct micros_thread_handle *thread

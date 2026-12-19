@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SCHEDULER_CORE_PRIVATE_H
-#define MICROS_KERNEL_SCHEDULER_CORE_PRIVATE_H
+#ifndef KERNEL_SCHEDULER_CORE_PRIVATE_H
+#define KERNEL_SCHEDULER_CORE_PRIVATE_H
 
 #include "micros/scheduler_core.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
@@ -30,13 +30,13 @@ bool scheduler_core_hart_handle_is_null(struct micros_hart_handle handle);
 
 struct micros_thread_handle scheduler_core_null_thread_handle(void);
 
-enum micros_kernel_object_error scheduler_core_resolve_thread_mutable(
+enum kernel_object_error scheduler_core_resolve_thread_mutable(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     struct micros_thread **thread
 );
 
-enum micros_kernel_object_error scheduler_core_resolve_hart_mutable(
+enum kernel_object_error scheduler_core_resolve_hart_mutable(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle handle,
     struct micros_hart **hart
@@ -55,19 +55,19 @@ void scheduler_core_bitmap_set(uint64_t *bitmap, size_t slot);
 
 bool scheduler_core_bitmap_test(const uint64_t *bitmap, size_t slot);
 
-enum micros_kernel_object_error scheduler_core_queue_dequeue(
+enum kernel_object_error scheduler_core_queue_dequeue(
     struct micros_kernel_objects *objects,
     struct micros_hart *hart,
     struct micros_thread_handle thread_handle
 );
 
-enum micros_kernel_object_error scheduler_core_queue_pick(
+enum kernel_object_error scheduler_core_queue_pick(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
     struct micros_thread_handle *result
 );
 
-enum micros_kernel_object_error scheduler_core_preflight_tail_enqueue(
+enum kernel_object_error scheduler_core_preflight_tail_enqueue(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
     struct micros_thread_handle thread_handle,

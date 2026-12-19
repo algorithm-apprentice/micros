@@ -642,7 +642,7 @@ static bool mock_p9_transact(
 struct harness {
     struct vfs_core_test_context vfs;
     struct micros_vfs_io io;
-    struct micros_platform_snapshot snap;
+    struct platform_snapshot snap;
     struct mock_p9_server p9;
     bool hw_rng_online;
     uint32_t hw_rng_calls;
@@ -651,7 +651,7 @@ struct harness {
 
 static struct harness *g_h;
 
-static bool h_query_platform(void *ctx, struct micros_platform_snapshot *out)
+static bool h_query_platform(void *ctx, struct platform_snapshot *out)
 {
     (void)ctx;
     *out = g_h->snap;
@@ -679,7 +679,7 @@ static bool h_p9_info(void *ctx, uint32_t device_index, struct p9_device_info *o
         return false;
     }
     memset(out, 0, sizeof(*out));
-    out->version = MICROS_PLATFORM_CONTROL_VERSION;
+    out->version = PLATFORM_CONTROL_VERSION;
     out->device_index = 0U;
     out->slot_index = 6U;
     out->irq_source = 7U;
@@ -715,11 +715,11 @@ static bool init_h(struct harness *h, bool rng_online)
     h->io.p9_transact = h_p9_transact;
     h->hw_rng_online = rng_online;
 
-    h->snap.version = MICROS_PLATFORM_SNAPSHOT_VERSION;
+    h->snap.version = PLATFORM_SNAPSHOT_VERSION;
     h->snap.size = sizeof(h->snap);
-    h->snap.flags = MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT
-        | MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT
-        | (rng_online ? MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT : 0U);
+    h->snap.flags = PLATFORM_SNAPSHOT_FLAG_FROM_FDT
+        | PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT
+        | (rng_online ? PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT : 0U);
     h->snap.online_harts = 4U;
     h->snap.boot_hart_id = 0U;
     h->snap.timebase_hz = 10000000U;
@@ -729,7 +729,7 @@ static bool init_h(struct harness *h, bool rng_online)
     for (size_t i = 0; i < 4U; ++i) {
         h->snap.sv39_hart_ids[i] = i;
     }
-    h->snap.uart_kind = MICROS_UART_KIND_NS16550A;
+    h->snap.uart_kind = UART_KIND_NS16550A;
     h->snap.uart_page_base = 0x10000000U;
     h->snap.uart_mapped_length = 0x1000U;
     h->snap.uart_irq_source = 10U;

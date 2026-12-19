@@ -75,11 +75,11 @@ static bool release_test_process(
         micros_thread_scheduler_remove(
             objects,
             fixture->threads[index]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_user_execution_detach(fixture->threads[index])
             != MICROS_USER_EXECUTION_OK
         || micros_thread_release(objects, fixture->threads[index])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_ipc_endpoint_close(
             fixture->registry,
             objects,
@@ -105,10 +105,10 @@ static bool release_test_process(
         || released != fixture->stack_physical[index]
         || micros_user_address_space_destroy(fixture->processes[index])
             != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_frame_ownership_runtime_release_process(
+        || frame_ownership_runtime_release_process(
             objects,
             fixture->processes[index]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -124,11 +124,11 @@ static bool cleanup_balance_matches(
     if (
         ledger->owned_frame_count != fixture->baseline_owned
         || ledger->allocator->free_frame_count != fixture->baseline_free
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
@@ -162,9 +162,9 @@ static void report_scheduler_success(void)
 _Noreturn void scheduler_test_finish_test(struct scheduler_test_context *fixture)
 {
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t index;
 
     if (!scheduler_test_run_supervisor_external_test(fixture)) {

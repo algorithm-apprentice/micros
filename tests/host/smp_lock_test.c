@@ -63,65 +63,65 @@ static uint64_t rd64(const uint8_t *p)
 
 static bool test_lock_hierarchy_and_inversions(void)
 {
-    struct micros_smp_lock_table tbl;
+    struct smp_lock_table tbl;
     struct micros_lockstat_snapshot snap;
 
-    micros_smp_lock_table_init(&tbl);
+    smp_lock_table_init(&tbl);
 
     /* Full strictly-ordered nesting chain: KERNEL -> MM -> GRANT -> FUTEX -> RQ0 -> RQ3 -> PERF */
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_KERNEL));
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_MM));
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_GRANT));
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_FUTEX));
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 0U));
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 3U));
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_PERF));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_KERNEL));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_MM));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_GRANT));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_FUTEX));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 0U));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 3U));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_PERF));
 
     /* All invalid inversions / re-entries while holding locks must fail deterministically! */
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_PERF));
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 2U));
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_KERNEL));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_PERF));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 2U));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_KERNEL));
 
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_PERF));
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 1U)); /* 1 < 3 forbidden */
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_FUTEX));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 3U));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 0U));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_FUTEX));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_PERF));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 1U)); /* 1 < 3 forbidden */
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_FUTEX));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 3U));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 0U));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_FUTEX));
     /* IPC shares rank 3 with FUTEX: legal under GRANT(2) -> IPC(3) -> RQ(4),
      * and mutually exclusive (cannot nest) with FUTEX(3) or invert into GRANT(2)/MM(1). */
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_IPC));
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_FUTEX));
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_GRANT));
-    CHECK(micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 2U));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_RQ_BASE + 2U));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_IPC));
-    CHECK(!micros_smp_lock_acquire(&tbl, 0U, MICROS_LOCK_DOMAIN_MM));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_GRANT));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_MM));
-    CHECK(micros_smp_lock_release(&tbl, 0U, MICROS_LOCK_DOMAIN_KERNEL));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_IPC));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_FUTEX));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_GRANT));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 2U));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 2U));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_IPC));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_MM));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_GRANT));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_MM));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_KERNEL));
 
     /* Pair helper accepts unordered (3, 1) and acquires (1, 3) cleanly! */
-    CHECK(micros_smp_rq_lock_pair(&tbl, 1U, 3U, 1U));
-    CHECK(micros_smp_lock_is_held(&tbl, 1U, MICROS_LOCK_DOMAIN_RQ_BASE + 1U));
-    CHECK(micros_smp_lock_is_held(&tbl, 1U, MICROS_LOCK_DOMAIN_RQ_BASE + 3U));
-    CHECK(micros_smp_rq_unlock_pair(&tbl, 1U, 3U, 1U));
-    CHECK(!micros_smp_lock_is_held(&tbl, 1U, MICROS_LOCK_DOMAIN_RQ_BASE + 1U));
-    CHECK(!micros_smp_lock_is_held(&tbl, 1U, MICROS_LOCK_DOMAIN_RQ_BASE + 3U));
+    CHECK(smp_rq_lock_pair(&tbl, 1U, 3U, 1U));
+    CHECK(smp_lock_is_held(&tbl, 1U, LOCK_DOMAIN_RQ_BASE + 1U));
+    CHECK(smp_lock_is_held(&tbl, 1U, LOCK_DOMAIN_RQ_BASE + 3U));
+    CHECK(smp_rq_unlock_pair(&tbl, 1U, 3U, 1U));
+    CHECK(!smp_lock_is_held(&tbl, 1U, LOCK_DOMAIN_RQ_BASE + 1U));
+    CHECK(!smp_lock_is_held(&tbl, 1U, LOCK_DOMAIN_RQ_BASE + 3U));
 
     /* Same-hart pair (2, 2) acquires once and releases once. */
-    CHECK(micros_smp_rq_lock_pair(&tbl, 2U, 2U, 2U));
-    CHECK(micros_smp_rq_unlock_pair(&tbl, 2U, 2U, 2U));
+    CHECK(smp_rq_lock_pair(&tbl, 2U, 2U, 2U));
+    CHECK(smp_rq_unlock_pair(&tbl, 2U, 2U, 2U));
 
-    micros_smp_lock_note_bkl_bypass_syscall(&tbl);
-    micros_smp_lock_note_bkl_bypass_timer(&tbl);
-    micros_smp_lock_note_bkl_bypass_futex_wake(&tbl);
-    micros_smp_lock_note_bkl_bypass_grant(&tbl);
-    micros_smp_lock_note_bkl_bypass_ipc(&tbl);
-    micros_smp_lock_note_affinity_migration(&tbl);
-    micros_smp_lock_note_steal_success(&tbl);
+    smp_lock_note_bkl_bypass_syscall(&tbl);
+    smp_lock_note_bkl_bypass_timer(&tbl);
+    smp_lock_note_bkl_bypass_futex_wake(&tbl);
+    smp_lock_note_bkl_bypass_grant(&tbl);
+    smp_lock_note_bkl_bypass_ipc(&tbl);
+    smp_lock_note_affinity_migration(&tbl);
+    smp_lock_note_steal_success(&tbl);
 
-    micros_smp_lockstat_capture(&tbl, 4U, &snap);
+    smp_lockstat_capture(&tbl, 4U, &snap);
     CHECK(snap.version == MICROS_LOCKSTAT_VERSION);
     CHECK(snap.size == sizeof(snap));
     CHECK(snap.online_harts == 4U);
@@ -133,19 +133,19 @@ static bool test_lock_hierarchy_and_inversions(void)
     CHECK(snap.bkl_bypass_ipc == 1U);
     CHECK(snap.affinity_migrations == 1U);
     CHECK(snap.steal_successes == 1U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_KERNEL].acquisitions == 1U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_IPC].acquisitions == 1U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_IPC].rank == MICROS_LOCK_RANK_IPC);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 1U].acquisitions == 1U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 2U].acquisitions == 2U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 3U].acquisitions == 2U);
+    CHECK(snap.locks[LOCK_DOMAIN_KERNEL].acquisitions == 1U);
+    CHECK(snap.locks[LOCK_DOMAIN_IPC].acquisitions == 1U);
+    CHECK(snap.locks[LOCK_DOMAIN_IPC].rank == LOCK_RANK_IPC);
+    CHECK(snap.locks[LOCK_DOMAIN_RQ_BASE + 1U].acquisitions == 1U);
+    CHECK(snap.locks[LOCK_DOMAIN_RQ_BASE + 2U].acquisitions == 2U);
+    CHECK(snap.locks[LOCK_DOMAIN_RQ_BASE + 3U].acquisitions == 2U);
     return true;
 }
 
 /* ---------- 2. 4-Thread Concurrent Pair-Lock Deadlock-Freedom Stress Test ---------- */
 
 struct stress_ctx {
-    struct micros_smp_lock_table *tbl;
+    struct smp_lock_table *tbl;
     size_t hart_slot;
     uint64_t *shared_counters;
     bool ok;
@@ -163,7 +163,7 @@ static void *stress_worker(void *arg)
         size_t b = (size_t)((rng >> 20) & 3U);
 
         /* Opposite-order pairs (a,b) vs (b,a) across 4 threads must NEVER deadlock! */
-        if (!micros_smp_rq_lock_pair(ctx->tbl, ctx->hart_slot, a, b)) {
+        if (!smp_rq_lock_pair(ctx->tbl, ctx->hart_slot, a, b)) {
             ctx->ok = false;
             return NULL;
         }
@@ -172,56 +172,56 @@ static void *stress_worker(void *arg)
             ++ctx->shared_counters[b];
         }
         if ((iter & 3) == 0) {
-            if (!micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_PERF)) {
+            if (!smp_lock_acquire(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_PERF)) {
                 ctx->ok = false;
-                (void)micros_smp_rq_unlock_pair(ctx->tbl, ctx->hart_slot, a, b);
+                (void)smp_rq_unlock_pair(ctx->tbl, ctx->hart_slot, a, b);
                 return NULL;
             }
             ++ctx->shared_counters[4];
-            if (!micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_PERF)) {
+            if (!smp_lock_release(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_PERF)) {
                 ctx->ok = false;
-                (void)micros_smp_rq_unlock_pair(ctx->tbl, ctx->hart_slot, a, b);
+                (void)smp_rq_unlock_pair(ctx->tbl, ctx->hart_slot, a, b);
                 return NULL;
             }
         }
-        if (!micros_smp_rq_unlock_pair(ctx->tbl, ctx->hart_slot, a, b)) {
+        if (!smp_rq_unlock_pair(ctx->tbl, ctx->hart_slot, a, b)) {
             ctx->ok = false;
             return NULL;
         }
         if ((iter & 7) == 0) {
-            if (!micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_FUTEX)) {
+            if (!smp_lock_acquire(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_FUTEX)) {
                 ctx->ok = false;
                 return NULL;
             }
             ++ctx->shared_counters[5];
-            if (!micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_FUTEX)) {
+            if (!smp_lock_release(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_FUTEX)) {
                 ctx->ok = false;
                 return NULL;
             }
         } else if ((iter & 7) == 3) {
             /* BKL-free GRANT_COPY pattern: MM(1) -> GRANT(2). */
-            if (!micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_MM)
-                || !micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_GRANT)) {
+            if (!smp_lock_acquire(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_MM)
+                || !smp_lock_acquire(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_GRANT)) {
                 ctx->ok = false;
                 return NULL;
             }
             ++ctx->shared_counters[6];
-            if (!micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_GRANT)
-                || !micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_MM)) {
+            if (!smp_lock_release(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_GRANT)
+                || !smp_lock_release(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_MM)) {
                 ctx->ok = false;
                 return NULL;
             }
         } else if ((iter & 7) == 5) {
             /* BKL-free IPC wake pattern: IPC(3) -> RQ[a](4). */
-            if (!micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_IPC)
-                || !micros_smp_lock_acquire(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_RQ_BASE + (uint32_t)a)) {
+            if (!smp_lock_acquire(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_IPC)
+                || !smp_lock_acquire(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_RQ_BASE + (uint32_t)a)) {
                 ctx->ok = false;
                 return NULL;
             }
             ++ctx->shared_counters[a];
             ++ctx->shared_counters[7];
-            if (!micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_RQ_BASE + (uint32_t)a)
-                || !micros_smp_lock_release(ctx->tbl, ctx->hart_slot, MICROS_LOCK_DOMAIN_IPC)) {
+            if (!smp_lock_release(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_RQ_BASE + (uint32_t)a)
+                || !smp_lock_release(ctx->tbl, ctx->hart_slot, LOCK_DOMAIN_IPC)) {
                 ctx->ok = false;
                 return NULL;
             }
@@ -232,13 +232,13 @@ static void *stress_worker(void *arg)
 
 static bool test_multithread_lock_stress(void)
 {
-    struct micros_smp_lock_table tbl;
+    struct smp_lock_table tbl;
     struct micros_lockstat_snapshot snap;
     uint64_t shared_counters[8] = {0};
     pthread_t th[4];
     struct stress_ctx ctx[4];
 
-    micros_smp_lock_table_init(&tbl);
+    smp_lock_table_init(&tbl);
     for (size_t i = 0U; i < 4U; ++i) {
         ctx[i].tbl = &tbl;
         ctx[i].hart_slot = i;
@@ -250,22 +250,22 @@ static bool test_multithread_lock_stress(void)
         CHECK(pthread_join(th[i], NULL) == 0);
         CHECK(ctx[i].ok);
     }
-    micros_smp_lockstat_capture(&tbl, 4U, &snap);
+    smp_lockstat_capture(&tbl, 4U, &snap);
     CHECK(snap.order_violations == 0U);
     CHECK(shared_counters[4] == 4U * 750U);
     CHECK(shared_counters[5] == 4U * 375U);
     CHECK(shared_counters[6] == 4U * 375U);
     CHECK(shared_counters[7] == 4U * 375U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_PERF].acquisitions == 4U * 750U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_FUTEX].acquisitions == 4U * 375U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_MM].acquisitions == 4U * 375U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_GRANT].acquisitions == 4U * 375U);
-    CHECK(snap.locks[MICROS_LOCK_DOMAIN_IPC].acquisitions == 4U * 375U);
+    CHECK(snap.locks[LOCK_DOMAIN_PERF].acquisitions == 4U * 750U);
+    CHECK(snap.locks[LOCK_DOMAIN_FUTEX].acquisitions == 4U * 375U);
+    CHECK(snap.locks[LOCK_DOMAIN_MM].acquisitions == 4U * 375U);
+    CHECK(snap.locks[LOCK_DOMAIN_GRANT].acquisitions == 4U * 375U);
+    CHECK(snap.locks[LOCK_DOMAIN_IPC].acquisitions == 4U * 375U);
     CHECK(
-        snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 0U].acquisitions
-            + snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 1U].acquisitions
-            + snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 2U].acquisitions
-            + snap.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 3U].acquisitions
+        snap.locks[LOCK_DOMAIN_RQ_BASE + 0U].acquisitions
+            + snap.locks[LOCK_DOMAIN_RQ_BASE + 1U].acquisitions
+            + snap.locks[LOCK_DOMAIN_RQ_BASE + 2U].acquisitions
+            + snap.locks[LOCK_DOMAIN_RQ_BASE + 3U].acquisitions
         == shared_counters[0] + shared_counters[1] + shared_counters[2] + shared_counters[3]
     );
     return true;
@@ -286,33 +286,33 @@ static bool test_affinity_steal_and_migrate(void)
     size_t victim = 99U;
     struct micros_thread_handle stolen = {0, 0};
 
-    CHECK(micros_smp_affinity_canonicalize(0x0fU, online, &stored, &eff) && stored == 0U && eff == 0x0fU);
-    CHECK(micros_smp_affinity_canonicalize(0x04U, online, &stored, &eff) && stored == 0x04U && eff == 0x04U);
-    CHECK(!micros_smp_affinity_canonicalize(0xf0U, online, &stored, &eff));
-    CHECK(micros_smp_affinity_allows_slot(0x04U, online, 2U));
-    CHECK(!micros_smp_affinity_allows_slot(0x04U, online, 1U));
-    CHECK(micros_smp_affinity_allows_slot(0U, online, 3U));
+    CHECK(smp_affinity_canonicalize(0x0fU, online, &stored, &eff) && stored == 0U && eff == 0x0fU);
+    CHECK(smp_affinity_canonicalize(0x04U, online, &stored, &eff) && stored == 0x04U && eff == 0x04U);
+    CHECK(!smp_affinity_canonicalize(0xf0U, online, &stored, &eff));
+    CHECK(smp_affinity_allows_slot(0x04U, online, 2U));
+    CHECK(!smp_affinity_allows_slot(0x04U, online, 1U));
+    CHECK(smp_affinity_allows_slot(0U, online, 3U));
 
     memset(&objects, 0, sizeof(objects));
     memset(&uctx, 0, sizeof(uctx));
     uctx.sepc = UINT64_C(0x40001000);
     uctx.sp = UINT64_C(0x7ffff000);
-    CHECK(micros_kernel_objects_initialize(&objects, 8U, 4U) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(kernel_objects_initialize(&objects, 8U, 4U) == KERNEL_OBJECT_OK);
     for (size_t i = 0U; i < 4U; ++i) {
         uintptr_t pbot = UINT64_C(0x81000000) + i * UINT64_C(0x10000);
         uintptr_t ebot = pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE;
 
-        CHECK(micros_hart_register(&objects, i, &harts[i]) == MICROS_KERNEL_OBJECT_OK);
-        CHECK(micros_hart_install_trap_stacks(
+        CHECK(hart_register(&objects, i, &harts[i]) == KERNEL_OBJECT_OK);
+        CHECK(hart_install_trap_stacks(
             &objects, harts[i], pbot, pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
             ebot, ebot + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
-        ) == MICROS_KERNEL_OBJECT_OK);
+        ) == KERNEL_OBJECT_OK);
         objects.harts[i].trap_installed = true;
     }
-    CHECK(micros_process_create(&objects, &proc) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_thread_create(&objects, proc, &t_cur) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_thread_create(&objects, proc, &t_pinned) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_thread_create(&objects, proc, &t_pair) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(micros_process_create(&objects, &proc) == KERNEL_OBJECT_OK);
+    CHECK(micros_thread_create(&objects, proc, &t_cur) == KERNEL_OBJECT_OK);
+    CHECK(micros_thread_create(&objects, proc, &t_pinned) == KERNEL_OBJECT_OK);
+    CHECK(micros_thread_create(&objects, proc, &t_pair) == KERNEL_OBJECT_OK);
 
     for (size_t k = 0U; k < 3U; ++k) {
         struct micros_thread_handle th = (k == 0U) ? t_cur : ((k == 1U) ? t_pinned : t_pair);
@@ -320,10 +320,10 @@ static bool test_affinity_steal_and_migrate(void)
 
         CHECK(micros_thread_attach_execution_context(
             &objects, th, kbot, kbot + MICROS_THREAD_KERNEL_STACK_SIZE, &uctx
-        ) == MICROS_KERNEL_OBJECT_OK);
+        ) == KERNEL_OBJECT_OK);
         CHECK(micros_thread_scheduler_admit(
             &objects, harts[0], th, MICROS_SCHEDULER_PRIORITY_DEFAULT_USER, 100U, true
-        ) == MICROS_KERNEL_OBJECT_OK);
+        ) == KERNEL_OBJECT_OK);
     }
     objects.harts[0].current_thread = t_cur;
     objects.harts[0].trap.primary_stack_bottom = objects.threads[t_cur.slot].kernel_stack_bottom;
@@ -334,25 +334,25 @@ static bool test_affinity_steal_and_migrate(void)
     objects.threads[t_pair.slot].cpu_affinity_mask = (UINT64_C(1) << 1U) | (UINT64_C(1) << 3U); /* CPU 1 or 3 */
 
     /* Idle hart selection for mask {2} selects hart 2 ONLY! */
-    CHECK(micros_smp_select_idle_hart_for_mask(&objects, online, UINT64_C(1) << 2U, 0U, &target_slot));
+    CHECK(smp_select_idle_hart_for_mask(&objects, online, UINT64_C(1) << 2U, 0U, &target_slot));
     CHECK(target_slot == 2U);
 
     /* Hart 1 trying to steal from hart 0 skips t_pinned (CPU 2 only) and steals t_pair! */
-    CHECK(micros_smp_select_steal_candidate_filtered(&objects, online, 1U, NULL, &victim, &stolen));
+    CHECK(smp_select_steal_candidate_filtered(&objects, online, 1U, NULL, &victim, &stolen));
     CHECK(victim == 0U && stolen.slot == t_pair.slot);
-    CHECK(micros_smp_steal_runnable_thread_filtered(&objects, online, harts[1], NULL, &stolen));
+    CHECK(smp_steal_runnable_thread_filtered(&objects, online, harts[1], NULL, &stolen));
     CHECK(stolen.slot == t_pair.slot && objects.threads[t_pair.slot].scheduler_hart.slot == 1U);
 
     /* Hart 3 trying to steal from hart 0 cannot steal t_pinned (CPU 2 only)! */
-    CHECK(!micros_smp_select_steal_candidate_filtered(&objects, online, 3U, NULL, &victim, &stolen));
+    CHECK(!smp_select_steal_candidate_filtered(&objects, online, 3U, NULL, &victim, &stolen));
 
     /* Explicit migration moves t_pinned from hart 0 -> hart 2 cleanly! */
-    CHECK(micros_smp_migrate_thread_to_hart(&objects, t_pinned, harts[2]));
+    CHECK(smp_migrate_thread_to_hart(&objects, t_pinned, harts[2]));
     CHECK(objects.threads[t_pinned.slot].scheduler_hart.slot == 2U);
     CHECK(objects.harts[2].ready_count == 1U);
     CHECK(objects.harts[0].ready_count == 1U);
-    CHECK(micros_kernel_objects_validate(&objects) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_scheduler_core_validate(&objects) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(kernel_objects_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     return true;
 }
 
@@ -453,16 +453,16 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
         static struct micros_futex_table ftab;
         struct micros_process_handle proc = {.slot = 2U, .generation = 1U};
         struct micros_thread_handle th = {.slot = 3U, .generation = 1U};
-        struct micros_futex_key k1 = micros_futex_key_private(proc, 0x40001000U);
-        struct micros_futex_key k2 = micros_futex_key_private(proc, 0x40002000U);
+        struct futex_key k1 = futex_key_private(proc, 0x40001000U);
+        struct futex_key k2 = futex_key_private(proc, 0x40002000U);
 
-        micros_futex_table_init(&ftab);
-        CHECK(!micros_futex_has_waiter(&ftab, k1));
-        CHECK(micros_futex_wait_register(&ftab, th, k1, 0U));
-        CHECK(micros_futex_has_waiter(&ftab, k1));
-        CHECK(!micros_futex_has_waiter(&ftab, k2));
-        CHECK(micros_futex_cancel_thread(&ftab, th));
-        CHECK(!micros_futex_has_waiter(&ftab, k1));
+        futex_table_init(&ftab);
+        CHECK(!futex_has_waiter(&ftab, k1));
+        CHECK(futex_wait_register(&ftab, th, k1, 0U));
+        CHECK(futex_has_waiter(&ftab, k1));
+        CHECK(!futex_has_waiter(&ftab, k2));
+        CHECK(futex_cancel_thread(&ftab, th));
+        CHECK(!futex_has_waiter(&ftab, k1));
     }
 
     /* 4b. SCHED_CONTROL decode + SCHED IPC handler for MICROS_SCHED_MESSAGE_LOCKSTAT */
@@ -487,11 +487,11 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     g_mock_ls.affinity_migrations = 5U;
     g_mock_ls.steal_successes = 3U;
     g_mock_ls.order_violations = 0U;
-    g_mock_ls.locks[MICROS_LOCK_DOMAIN_KERNEL].acquisitions = 100U;
-    g_mock_ls.locks[MICROS_LOCK_DOMAIN_IPC].acquisitions = 211U;
-    g_mock_ls.locks[MICROS_LOCK_DOMAIN_IPC].rank = MICROS_LOCK_RANK_IPC;
-    g_mock_ls.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 2U].acquisitions = 88U;
-    g_mock_ls.locks[MICROS_LOCK_DOMAIN_RQ_BASE + 2U].rank = MICROS_LOCK_RANK_RQ;
+    g_mock_ls.locks[LOCK_DOMAIN_KERNEL].acquisitions = 100U;
+    g_mock_ls.locks[LOCK_DOMAIN_IPC].acquisitions = 211U;
+    g_mock_ls.locks[LOCK_DOMAIN_IPC].rank = LOCK_RANK_IPC;
+    g_mock_ls.locks[LOCK_DOMAIN_RQ_BASE + 2U].acquisitions = 88U;
+    g_mock_ls.locks[LOCK_DOMAIN_RQ_BASE + 2U].rank = LOCK_RANK_RQ;
 
     static struct micros_sched_state sched_st;
     micros_endpoint_t sched_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 4U);

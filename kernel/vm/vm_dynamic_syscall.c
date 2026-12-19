@@ -30,19 +30,19 @@
 
 static bool prot_to_sv39(uint32_t prot, uint32_t *permissions_out)
 {
-    uint32_t perms = MICROS_SV39_PERMISSION_USER;
+    uint32_t perms = SV39_PERMISSION_USER;
 
     if (!vm_prot_is_valid(prot) || prot == VM_PROT_NONE) {
         return false;
     }
     if ((prot & VM_PROT_READ) != 0) {
-        perms |= MICROS_SV39_PERMISSION_READ;
+        perms |= SV39_PERMISSION_READ;
     }
     if ((prot & VM_PROT_WRITE) != 0) {
-        perms |= MICROS_SV39_PERMISSION_WRITE;
+        perms |= SV39_PERMISSION_WRITE;
     }
     if ((prot & VM_PROT_EXEC) != 0) {
-        perms |= MICROS_SV39_PERMISSION_EXECUTE;
+        perms |= SV39_PERMISSION_EXECUTE;
     }
     *permissions_out = perms;
     return true;
@@ -51,7 +51,7 @@ static bool prot_to_sv39(uint32_t prot, uint32_t *permissions_out)
 static bool dynamic_va_is_valid(uint64_t va)
 {
     return vm_dynamic_address_is_valid(va)
-        && (va & (MICROS_SV39_PAGE_SIZE - 1U)) == 0;
+        && (va & (SV39_PAGE_SIZE - 1U)) == 0;
 }
 
 static bool dynamic_table_key_is_valid(uint64_t table_key)
@@ -133,7 +133,7 @@ static bool resolve_active_target(
 
     if (
         micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || !micros_process_collect_live_threads(
                objects, endpoint->owner, threads, MICROS_PROCESS_MAX_THREADS, &thread_count
@@ -146,7 +146,7 @@ static bool resolve_active_target(
         const struct micros_thread *thread;
 
         if (
-            micros_thread_resolve(objects, threads[i], &thread) == MICROS_KERNEL_OBJECT_OK
+            micros_thread_resolve(objects, threads[i], &thread) == KERNEL_OBJECT_OK
             && vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             && target_thread_allows_vm_mutation(
                    vm, thread, threads[i], endpoint->owner.slot, endpoint_value, allow_exec_teardown
@@ -184,9 +184,9 @@ static bool target_page_is_reclaim_pinned_locked(
 {
     const struct micros_grant_registry *grants = micros_grant_runtime_registry();
     const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
-    uint64_t page_end = va + MICROS_SV39_PAGE_SIZE;
+    uint64_t page_end = va + SV39_PAGE_SIZE;
 
-    if (micros_device_runtime_page_is_dma_pinned(target_process, va)) {
+    if (device_runtime_page_is_dma_pinned(target_process, va)) {
         return true;
     }
 
@@ -309,13 +309,13 @@ static bool target_page_is_reclaim_pinned(
 {
     bool pinned;
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     pinned = target_page_is_reclaim_pinned_locked(
         objects, target_process, target_endpoint, va
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     return pinned;
 }
 
@@ -335,7 +335,7 @@ static bool resolve_reclaim_target(
 
     if (
         micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || process->live_thread_count == 0U
     ) {
@@ -417,12 +417,12 @@ static bool verify_dynamic_l1_table(
     uint64_t **l1_entries_out
 )
 {
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     const uint64_t *root_entries;
-    struct micros_sv39_decoded_pte decoded;
-    struct micros_frame_owner owner;
+    struct sv39_decoded_pte decoded;
+    struct frame_owner owner;
 
-    if (root_index >= MICROS_SV39_USER_ROOT_SLOT_COUNT) {
+    if (root_index >= SV39_USER_ROOT_SLOT_COUNT) {
         return false;
     }
     if (root_index == VM_STATIC_ROOT_INDEX) {
@@ -436,11 +436,11 @@ static bool verify_dynamic_l1_table(
     }
     root_entries = (const uint64_t *)micros_phys_to_virt_const(mapping->root_physical_address);
     if (
-        micros_sv39_decode_pte(root_entries[root_index], &decoded) != MICROS_SV39_OK
-        || decoded.kind != MICROS_SV39_PTE_TABLE
-        || micros_frame_ownership_lookup(ownership, decoded.physical_address, &owner)
-            != MICROS_FRAME_OWNERSHIP_OK
-        || owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+        sv39_decode_pte(root_entries[root_index], &decoded) != SV39_OK
+        || decoded.kind != SV39_PTE_TABLE
+        || frame_ownership_lookup(ownership, decoded.physical_address, &owner)
+            != FRAME_OWNERSHIP_OK
+        || owner.kind != FRAME_OWNER_PROCESS_PAGE_TABLE
         || owner.slot != process.slot
         || owner.generation != process.generation
     ) {
@@ -458,20 +458,20 @@ static bool verify_dynamic_l0_table(
     uint64_t **l0_entries_out
 )
 {
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     uint64_t *middle_entries = NULL;
-    struct micros_sv39_decoded_pte decoded;
-    struct micros_frame_owner owner;
+    struct sv39_decoded_pte decoded;
+    struct frame_owner owner;
 
     if (
         ownership == NULL
         || !vm_table_key_is_valid(vm_table_key_for_l0(root_index, middle_index))
         || !verify_dynamic_l1_table(mapping, process, root_index, &middle_entries)
-        || micros_sv39_decode_pte(middle_entries[middle_index], &decoded) != MICROS_SV39_OK
-        || decoded.kind != MICROS_SV39_PTE_TABLE
-        || micros_frame_ownership_lookup(ownership, decoded.physical_address, &owner)
-            != MICROS_FRAME_OWNERSHIP_OK
-        || owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+        || sv39_decode_pte(middle_entries[middle_index], &decoded) != SV39_OK
+        || decoded.kind != SV39_PTE_TABLE
+        || frame_ownership_lookup(ownership, decoded.physical_address, &owner)
+            != FRAME_OWNERSHIP_OK
+        || owner.kind != FRAME_OWNER_PROCESS_PAGE_TABLE
         || owner.slot != process.slot
         || owner.generation != process.generation
     ) {
@@ -494,7 +494,7 @@ static bool verify_dynamic_leaf_absent(
     uint64_t *l1_entries = NULL;
     uint64_t *l0_entries = NULL;
 
-    if (root_index >= MICROS_SV39_USER_ROOT_SLOT_COUNT) {
+    if (root_index >= SV39_USER_ROOT_SLOT_COUNT) {
         return false;
     }
     if (root_index != VM_STATIC_ROOT_INDEX && root_entries[root_index] == 0) {
@@ -538,19 +538,19 @@ static enum micros_syscall_abi_result do_install_table(
     }
     if (
         parent_entries[parent_slot] != 0
-        || micros_sv39_make_table_pte(table_pa, &table_pte) != MICROS_SV39_OK
-        || micros_frame_ownership_runtime_dynamic_table_preflight(process, table_pa, true, &frame_index)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || sv39_make_table_pte(table_pa, &table_pte) != SV39_OK
+        || frame_ownership_runtime_dynamic_table_preflight(process, table_pa, true, &frame_index)
+            != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    vm_handoff_syscall_clear_bytes(micros_phys_to_virt(table_pa), MICROS_SV39_PAGE_SIZE);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, true);
+    vm_handoff_syscall_clear_bytes(micros_phys_to_virt(table_pa), SV39_PAGE_SIZE);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_dynamic_table_commit(process, frame_index, true);
     parent_entries[parent_slot] = table_pte;
     ++mapping->dynamic_table_count;
-    micros_riscv_publish_page_table_mm_locked();
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    riscv_publish_page_table_mm_locked();
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -563,7 +563,7 @@ static enum micros_syscall_abi_result do_remove_table(
 {
     uint64_t *parent_entries = NULL;
     uint16_t parent_slot = 0;
-    struct micros_sv39_decoded_pte decoded;
+    struct sv39_decoded_pte decoded;
     const uint64_t *child_entries;
     uint64_t frame_index = 0;
 
@@ -582,30 +582,30 @@ static enum micros_syscall_abi_result do_remove_table(
         parent_slot = vm_table_key_l0_middle(table_key);
     }
     if (
-        micros_sv39_decode_pte(parent_entries[parent_slot], &decoded) != MICROS_SV39_OK
-        || decoded.kind != MICROS_SV39_PTE_TABLE
+        sv39_decode_pte(parent_entries[parent_slot], &decoded) != SV39_OK
+        || decoded.kind != SV39_PTE_TABLE
         || decoded.physical_address != expected_table_pa
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     child_entries = (const uint64_t *)micros_phys_to_virt_const(expected_table_pa);
-    for (size_t i = 0; i < MICROS_SV39_TABLE_ENTRY_COUNT; ++i) {
+    for (size_t i = 0; i < SV39_TABLE_ENTRY_COUNT; ++i) {
         if (child_entries[i] != 0) {
             return MICROS_SYSCALL_ABI_STATE;
         }
     }
     if (
-        micros_frame_ownership_runtime_dynamic_table_preflight(process, expected_table_pa, false, &frame_index)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_dynamic_table_preflight(process, expected_table_pa, false, &frame_index)
+            != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     parent_entries[parent_slot] = 0;
-    micros_riscv_publish_page_table_mm_locked();
-    micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, false);
+    riscv_publish_page_table_mm_locked();
+    frame_ownership_runtime_dynamic_table_commit(process, frame_index, false);
     --mapping->dynamic_table_count;
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -627,8 +627,8 @@ static enum micros_syscall_abi_result do_map_page(
     uint32_t sv39_perms = 0;
     uint64_t leaf_pte = 0;
     uint64_t frame_index = 0;
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    struct micros_frame_owner owner;
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct frame_owner owner;
     struct vm_fixed_object_plan source_plan;
     bool is_load = flags == VM_DYNAMIC_MAP_LOAD_PRIVATE
         || flags == VM_DYNAMIC_MAP_LOAD_SHARED
@@ -644,8 +644,8 @@ static enum micros_syscall_abi_result do_map_page(
     }
     if (is_load) {
         if (vm_handoff_syscall_prepare_fixed_object(
-                vm->process, source_va, MICROS_SV39_PAGE_SIZE,
-                MICROS_SV39_PERMISSION_READ, &source_plan) != VM_FIXED_OBJECT_OK) {
+                vm->process, source_va, SV39_PAGE_SIZE,
+                SV39_PERMISSION_READ, &source_plan) != VM_FIXED_OBJECT_OK) {
             return MICROS_SYSCALL_ABI_MEMORY_FAULT;
         }
     } else if (source_va != 0) {
@@ -654,8 +654,8 @@ static enum micros_syscall_abi_result do_map_page(
 
     if (flags == VM_DYNAMIC_MAP_OVERWRITE_SHARED) {
         if (
-            micros_frame_ownership_lookup(ownership, pa, &owner) != MICROS_FRAME_OWNERSHIP_OK
-            || owner.kind != MICROS_FRAME_OWNER_VM_SHARED_RW
+            frame_ownership_lookup(ownership, pa, &owner) != FRAME_OWNERSHIP_OK
+            || owner.kind != FRAME_OWNER_VM_SHARED_RW
             || owner.slot != 0
             || owner.generation == 0
             || owner.reserved != 0
@@ -663,13 +663,13 @@ static enum micros_syscall_abi_result do_map_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (prot != VM_PROT_NONE) {
-            struct micros_sv39_decoded_pte current;
+            struct sv39_decoded_pte current;
 
             if (
                 mapping->shared_mapped_count == 0
                 || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
-                || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
-                || current.kind != MICROS_SV39_PTE_LEAF
+                || sv39_decode_pte(l0_entries[leaf_index], &current) != SV39_OK
+                || current.kind != SV39_PTE_LEAF
                 || current.physical_address != pa
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
@@ -685,7 +685,7 @@ static enum micros_syscall_abi_result do_map_page(
         vm_handoff_syscall_read_fixed_object_prevalidated(
             &source_plan, micros_phys_to_virt(pa)
         );
-        micros_riscv_publish_instructions();
+        riscv_publish_instructions();
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -699,7 +699,7 @@ static enum micros_syscall_abi_result do_map_page(
                 !prot_to_sv39(prot, &sv39_perms)
                 || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
                 || l0_entries[leaf_index] != 0
-                || micros_sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+                || sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != SV39_OK
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
@@ -709,51 +709,51 @@ static enum micros_syscall_abi_result do_map_page(
             }
         }
         if (flags == VM_DYNAMIC_MAP_SHARED_ATTACH) {
-            if (micros_frame_ownership_runtime_shared_rw_attach_preflight(pa, &frame_index)
-                != MICROS_FRAME_OWNERSHIP_OK) {
+            if (frame_ownership_runtime_shared_rw_attach_preflight(pa, &frame_index)
+                != FRAME_OWNERSHIP_OK) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-            micros_frame_ownership_runtime_shared_rw_attach_commit(frame_index);
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            frame_ownership_runtime_shared_rw_attach_commit(frame_index);
         } else {
-            if (micros_frame_ownership_runtime_shared_rw_create_preflight(pa, &frame_index)
-                != MICROS_FRAME_OWNERSHIP_OK) {
+            if (frame_ownership_runtime_shared_rw_create_preflight(pa, &frame_index)
+                != FRAME_OWNERSHIP_OK) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
             if (flags == VM_DYNAMIC_MAP_SHARED_NEW) {
-                vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
+                vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
             } else {
                 vm_handoff_syscall_read_fixed_object_prevalidated(
                     &source_plan, micros_phys_to_virt(pa)
                 );
             }
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-            micros_frame_ownership_runtime_shared_rw_create_commit(frame_index);
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            frame_ownership_runtime_shared_rw_create_commit(frame_index);
         }
         if (prot != VM_PROT_NONE) {
             l0_entries[leaf_index] = leaf_pte;
             ++mapping->shared_mapped_count;
-            micros_riscv_publish_page_table_mm_locked();
+            riscv_publish_page_table_mm_locked();
             if ((prot & VM_PROT_EXEC) != 0) {
-                micros_riscv_publish_instructions_mm_locked();
+                riscv_publish_instructions_mm_locked();
             }
         } else {
             ++mapping->shared_hidden_count;
         }
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
     if (flags == VM_DYNAMIC_MAP_LOAD_PRIVATE) {
-        enum micros_frame_owner_kind to_kind =
-            prot == VM_PROT_NONE ? MICROS_FRAME_OWNER_VM_HIDDEN : MICROS_FRAME_OWNER_VM_WIRED;
+        enum frame_owner_kind to_kind =
+            prot == VM_PROT_NONE ? FRAME_OWNER_VM_HIDDEN : FRAME_OWNER_VM_WIRED;
 
         if (prot != VM_PROT_NONE) {
             if (
                 !prot_to_sv39(prot, &sv39_perms)
                 || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
                 || l0_entries[leaf_index] != 0
-                || micros_sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+                || sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != SV39_OK
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
@@ -762,29 +762,29 @@ static enum micros_syscall_abi_result do_map_page(
                 return MICROS_SYSCALL_ABI_STATE;
             }
         }
-        if (micros_frame_ownership_runtime_dynamic_page_preflight(
-                process, pa, MICROS_FRAME_OWNER_FREE, to_kind, &frame_index)
-            != MICROS_FRAME_OWNERSHIP_OK) {
+        if (frame_ownership_runtime_dynamic_page_preflight(
+                process, pa, FRAME_OWNER_FREE, to_kind, &frame_index)
+            != FRAME_OWNERSHIP_OK) {
             return MICROS_SYSCALL_ABI_STATE;
         }
         vm_handoff_syscall_read_fixed_object_prevalidated(
             &source_plan, micros_phys_to_virt(pa)
         );
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        micros_frame_ownership_runtime_dynamic_page_commit(
-            process, frame_index, MICROS_FRAME_OWNER_FREE, to_kind
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        frame_ownership_runtime_dynamic_page_commit(
+            process, frame_index, FRAME_OWNER_FREE, to_kind
         );
         if (prot != VM_PROT_NONE) {
             l0_entries[leaf_index] = leaf_pte;
             ++mapping->dynamic_page_count;
-            micros_riscv_publish_page_table_mm_locked();
+            riscv_publish_page_table_mm_locked();
             if ((prot & VM_PROT_EXEC) != 0) {
-                micros_riscv_publish_instructions_mm_locked();
+                riscv_publish_instructions_mm_locked();
             }
         } else {
             ++mapping->hidden_page_count;
         }
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -793,64 +793,64 @@ static enum micros_syscall_abi_result do_map_page(
         !prot_to_sv39(prot, &sv39_perms)
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || l0_entries[leaf_index] != 0
-        || micros_sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+        || sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != SV39_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (
         restore
-        && micros_frame_ownership_lookup(ownership, pa, &owner) == MICROS_FRAME_OWNERSHIP_OK
-        && (owner.kind == MICROS_FRAME_OWNER_VM_SHARED
-            || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW)
+        && frame_ownership_lookup(ownership, pa, &owner) == FRAME_OWNERSHIP_OK
+        && (owner.kind == FRAME_OWNER_VM_SHARED
+            || owner.kind == FRAME_OWNER_VM_SHARED_RW)
         && owner.slot == 0
         && owner.generation != 0
         && owner.reserved == 0
     ) {
         if (
             mapping->shared_hidden_count == 0
-            || (owner.kind == MICROS_FRAME_OWNER_VM_SHARED && (prot & VM_PROT_WRITE) != 0)
+            || (owner.kind == FRAME_OWNER_VM_SHARED && (prot & VM_PROT_WRITE) != 0)
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = leaf_pte;
         --mapping->shared_hidden_count;
         ++mapping->shared_mapped_count;
-        micros_riscv_publish_page_table_mm_locked();
+        riscv_publish_page_table_mm_locked();
         if ((prot & VM_PROT_EXEC) != 0) {
-            micros_riscv_publish_instructions_mm_locked();
+            riscv_publish_instructions_mm_locked();
         }
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
-    enum micros_frame_owner_kind from_kind =
-        restore ? MICROS_FRAME_OWNER_VM_HIDDEN : MICROS_FRAME_OWNER_FREE;
+    enum frame_owner_kind from_kind =
+        restore ? FRAME_OWNER_VM_HIDDEN : FRAME_OWNER_FREE;
     if (
         (restore && mapping->hidden_page_count == 0)
-        || micros_frame_ownership_runtime_dynamic_page_preflight(
-               process, pa, from_kind, MICROS_FRAME_OWNER_VM_WIRED, &frame_index
-           ) != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_dynamic_page_preflight(
+               process, pa, from_kind, FRAME_OWNER_VM_WIRED, &frame_index
+           ) != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (!restore) {
-        vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
+        vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_dynamic_page_commit(
-        process, frame_index, from_kind, MICROS_FRAME_OWNER_VM_WIRED
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_dynamic_page_commit(
+        process, frame_index, from_kind, FRAME_OWNER_VM_WIRED
     );
     l0_entries[leaf_index] = leaf_pte;
     if (restore) {
         --mapping->hidden_page_count;
     }
     ++mapping->dynamic_page_count;
-    micros_riscv_publish_page_table_mm_locked();
+    riscv_publish_page_table_mm_locked();
     if ((prot & VM_PROT_EXEC) != 0) {
-        micros_riscv_publish_instructions_mm_locked();
+        riscv_publish_instructions_mm_locked();
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -869,57 +869,57 @@ static enum micros_syscall_abi_result do_protect_page(
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t *l0_entries = NULL;
-    struct micros_sv39_decoded_pte current;
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    struct micros_frame_owner owner;
+    struct sv39_decoded_pte current;
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct frame_owner owner;
 
     if (
         !dynamic_va_is_valid(va)
         || !vm_prot_is_valid(new_prot)
         || ownership == NULL
-        || micros_device_runtime_page_is_dma_pinned(process, va)
+        || device_runtime_page_is_dma_pinned(process, va)
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
-        || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
-        || current.kind != MICROS_SV39_PTE_LEAF
+        || sv39_decode_pte(l0_entries[leaf_index], &current) != SV39_OK
+        || current.kind != SV39_PTE_LEAF
         || current.physical_address != expected_pa
-        || micros_frame_ownership_lookup(ownership, expected_pa, &owner) != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_lookup(ownership, expected_pa, &owner) != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (
-        (owner.kind == MICROS_FRAME_OWNER_VM_SHARED
-         || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW)
+        (owner.kind == FRAME_OWNER_VM_SHARED
+         || owner.kind == FRAME_OWNER_VM_SHARED_RW)
         && owner.slot == 0
         && owner.generation != 0
         && owner.reserved == 0
     ) {
-        bool is_cow = owner.kind == MICROS_FRAME_OWNER_VM_SHARED;
+        bool is_cow = owner.kind == FRAME_OWNER_VM_SHARED;
 
         if (mapping->shared_mapped_count == 0
-            || (is_cow && (current.permissions & MICROS_SV39_PERMISSION_WRITE) != 0)) {
+            || (is_cow && (current.permissions & SV39_PERMISSION_WRITE) != 0)) {
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (new_prot == VM_PROT_NONE) {
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             if (reclaim_age) {
-                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+                smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+                smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
                 if (target_page_is_reclaim_pinned_locked(objects, process, target_endpoint, va)) {
-                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+                    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+                    smp_domain_lock_release(LOCK_DOMAIN_MM);
                     return MICROS_SYSCALL_ABI_WOULD_BLOCK;
                 }
                 l0_entries[leaf_index] = 0;
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             } else {
                 l0_entries[leaf_index] = 0;
             }
-            micros_riscv_publish_page_table_mm_locked();
+            riscv_publish_page_table_mm_locked();
             --mapping->shared_mapped_count;
             ++mapping->shared_hidden_count;
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
         uint32_t sv39_perms = 0;
@@ -927,17 +927,17 @@ static enum micros_syscall_abi_result do_protect_page(
         if (
             (is_cow && (new_prot & VM_PROT_WRITE) != 0)
             || !prot_to_sv39(new_prot, &sv39_perms)
-            || micros_sv39_make_leaf_pte(expected_pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+            || sv39_make_leaf_pte(expected_pa, sv39_perms, &leaf_pte) != SV39_OK
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = leaf_pte;
-        micros_riscv_publish_page_table_mm_locked();
+        riscv_publish_page_table_mm_locked();
         if ((new_prot & VM_PROT_EXEC) != 0) {
-            micros_riscv_publish_instructions_mm_locked();
+            riscv_publish_instructions_mm_locked();
         }
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -948,36 +948,36 @@ static enum micros_syscall_abi_result do_protect_page(
         uint64_t frame_index = 0;
 
         if (
-            micros_frame_ownership_runtime_dynamic_page_preflight(
-                process, expected_pa, MICROS_FRAME_OWNER_VM_WIRED,
-                MICROS_FRAME_OWNER_VM_HIDDEN, &frame_index
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            frame_ownership_runtime_dynamic_page_preflight(
+                process, expected_pa, FRAME_OWNER_VM_WIRED,
+                FRAME_OWNER_VM_HIDDEN, &frame_index
+            ) != FRAME_OWNERSHIP_OK
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         if (reclaim_age) {
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+            smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
             if (target_page_is_reclaim_pinned_locked(objects, process, target_endpoint, va)) {
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+                smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+                smp_domain_lock_release(LOCK_DOMAIN_MM);
                 return MICROS_SYSCALL_ABI_WOULD_BLOCK;
             }
             l0_entries[leaf_index] = 0;
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         } else {
             l0_entries[leaf_index] = 0;
         }
-        micros_riscv_publish_page_table_mm_locked();
-        micros_frame_ownership_runtime_dynamic_page_commit(
-            process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_VM_HIDDEN
+        riscv_publish_page_table_mm_locked();
+        frame_ownership_runtime_dynamic_page_commit(
+            process, frame_index, FRAME_OWNER_VM_WIRED, FRAME_OWNER_VM_HIDDEN
         );
         --mapping->dynamic_page_count;
         ++mapping->hidden_page_count;
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -986,20 +986,20 @@ static enum micros_syscall_abi_result do_protect_page(
 
     if (
         !prot_to_sv39(new_prot, &sv39_perms)
-        || owner.kind != MICROS_FRAME_OWNER_VM_WIRED
+        || owner.kind != FRAME_OWNER_VM_WIRED
         || owner.slot != process.slot
         || owner.generation != process.generation
-        || micros_sv39_make_leaf_pte(expected_pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+        || sv39_make_leaf_pte(expected_pa, sv39_perms, &leaf_pte) != SV39_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     l0_entries[leaf_index] = leaf_pte;
-    micros_riscv_publish_page_table_mm_locked();
+    riscv_publish_page_table_mm_locked();
     if ((new_prot & VM_PROT_EXEC) != 0) {
-        micros_riscv_publish_instructions_mm_locked();
+        riscv_publish_instructions_mm_locked();
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1015,25 +1015,25 @@ static enum micros_syscall_abi_result do_unmap_page(
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t frame_index = 0;
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    struct micros_frame_owner owner;
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct frame_owner owner;
 
     if (
         !dynamic_va_is_valid(va)
         || ownership == NULL
-        || micros_device_runtime_page_is_dma_pinned(process, va)
-        || micros_frame_ownership_lookup(ownership, expected_pa, &owner) != MICROS_FRAME_OWNERSHIP_OK
+        || device_runtime_page_is_dma_pinned(process, va)
+        || frame_ownership_lookup(ownership, expected_pa, &owner) != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (
-        (owner.kind == MICROS_FRAME_OWNER_VM_SHARED
-         || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW)
+        (owner.kind == FRAME_OWNER_VM_SHARED
+         || owner.kind == FRAME_OWNER_VM_SHARED_RW)
         && owner.slot == 0
         && owner.generation != 0
         && owner.reserved == 0
     ) {
-        bool is_cow = owner.kind == MICROS_FRAME_OWNER_VM_SHARED;
+        bool is_cow = owner.kind == FRAME_OWNER_VM_SHARED;
 
         if (!is_cow && owner.generation < 2) {
             return MICROS_SYSCALL_ABI_STATE;
@@ -1045,38 +1045,38 @@ static enum micros_syscall_abi_result do_unmap_page(
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
-            if (micros_frame_ownership_runtime_shared_release_preflight(expected_pa, &frame_index)
-                != MICROS_FRAME_OWNERSHIP_OK) {
+            if (frame_ownership_runtime_shared_release_preflight(expected_pa, &frame_index)
+                != FRAME_OWNERSHIP_OK) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-            micros_frame_ownership_runtime_shared_release_commit(frame_index);
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            frame_ownership_runtime_shared_release_commit(frame_index);
             --mapping->shared_hidden_count;
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
         if (flags != VM_DYNAMIC_UNMAP_MAPPED || mapping->shared_mapped_count == 0) {
             return MICROS_SYSCALL_ABI_STATE;
         }
         uint64_t *l0_entries = NULL;
-        struct micros_sv39_decoded_pte current;
+        struct sv39_decoded_pte current;
         if (
             !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
-            || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
-            || current.kind != MICROS_SV39_PTE_LEAF
+            || sv39_decode_pte(l0_entries[leaf_index], &current) != SV39_OK
+            || current.kind != SV39_PTE_LEAF
             || current.physical_address != expected_pa
-            || (is_cow && (current.permissions & MICROS_SV39_PERMISSION_WRITE) != 0)
-            || micros_frame_ownership_runtime_shared_release_preflight(expected_pa, &frame_index)
-                != MICROS_FRAME_OWNERSHIP_OK
+            || (is_cow && (current.permissions & SV39_PERMISSION_WRITE) != 0)
+            || frame_ownership_runtime_shared_release_preflight(expected_pa, &frame_index)
+                != FRAME_OWNERSHIP_OK
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = 0;
-        micros_riscv_publish_page_table_mm_locked();
-        micros_frame_ownership_runtime_shared_release_commit(frame_index);
+        riscv_publish_page_table_mm_locked();
+        frame_ownership_runtime_shared_release_commit(frame_index);
         --mapping->shared_mapped_count;
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -1088,46 +1088,46 @@ static enum micros_syscall_abi_result do_unmap_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (
-            micros_frame_ownership_runtime_dynamic_page_preflight(
-                process, expected_pa, MICROS_FRAME_OWNER_VM_HIDDEN,
-                MICROS_FRAME_OWNER_FREE, &frame_index
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            frame_ownership_runtime_dynamic_page_preflight(
+                process, expected_pa, FRAME_OWNER_VM_HIDDEN,
+                FRAME_OWNER_FREE, &frame_index
+            ) != FRAME_OWNERSHIP_OK
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        micros_frame_ownership_runtime_dynamic_page_commit(
-            process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        frame_ownership_runtime_dynamic_page_commit(
+            process, frame_index, FRAME_OWNER_VM_HIDDEN, FRAME_OWNER_FREE
         );
         --mapping->hidden_page_count;
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
     if (flags != VM_DYNAMIC_UNMAP_MAPPED || mapping->dynamic_page_count == 0) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     uint64_t *l0_entries = NULL;
-    struct micros_sv39_decoded_pte current;
+    struct sv39_decoded_pte current;
     if (
         !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
-        || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
-        || current.kind != MICROS_SV39_PTE_LEAF
+        || sv39_decode_pte(l0_entries[leaf_index], &current) != SV39_OK
+        || current.kind != SV39_PTE_LEAF
         || current.physical_address != expected_pa
-        || micros_frame_ownership_runtime_dynamic_page_preflight(
-               process, expected_pa, MICROS_FRAME_OWNER_VM_WIRED,
-               MICROS_FRAME_OWNER_FREE, &frame_index
-           ) != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_dynamic_page_preflight(
+               process, expected_pa, FRAME_OWNER_VM_WIRED,
+               FRAME_OWNER_FREE, &frame_index
+           ) != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     l0_entries[leaf_index] = 0;
-    micros_riscv_publish_page_table_mm_locked();
-    micros_frame_ownership_runtime_dynamic_page_commit(
-        process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
+    riscv_publish_page_table_mm_locked();
+    frame_ownership_runtime_dynamic_page_commit(
+        process, frame_index, FRAME_OWNER_VM_WIRED, FRAME_OWNER_FREE
     );
     --mapping->dynamic_page_count;
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1147,8 +1147,8 @@ static enum micros_syscall_abi_result do_evict_page(
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t frame_index = 0;
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    struct micros_frame_owner owner;
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct frame_owner owner;
     struct vm_fixed_object_plan dst_plan;
 
     if (
@@ -1161,8 +1161,8 @@ static enum micros_syscall_abi_result do_evict_page(
     }
     if (
         vm_handoff_syscall_prepare_fixed_object(
-            vm->process, dst_va, MICROS_SV39_PAGE_SIZE,
-            MICROS_SV39_PERMISSION_WRITE, &dst_plan
+            vm->process, dst_va, SV39_PAGE_SIZE,
+            SV39_PERMISSION_WRITE, &dst_plan
         ) != VM_FIXED_OBJECT_OK
     ) {
         return MICROS_SYSCALL_ABI_MEMORY_FAULT;
@@ -1170,13 +1170,13 @@ static enum micros_syscall_abi_result do_evict_page(
     if (target_page_is_reclaim_pinned(objects, process, target_endpoint, va)) {
         return MICROS_SYSCALL_ABI_WOULD_BLOCK;
     }
-    if (micros_frame_ownership_lookup(ownership, expected_pa, &owner) != MICROS_FRAME_OWNERSHIP_OK) {
+    if (frame_ownership_lookup(ownership, expected_pa, &owner) != FRAME_OWNERSHIP_OK) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (flags == VM_DYNAMIC_EVICT_HIDDEN) {
         if (
             mapping->hidden_page_count == 0
-            || owner.kind != MICROS_FRAME_OWNER_VM_HIDDEN
+            || owner.kind != FRAME_OWNER_VM_HIDDEN
             || owner.slot != process.slot
             || owner.generation != process.generation
             || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
@@ -1184,10 +1184,10 @@ static enum micros_syscall_abi_result do_evict_page(
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (
-            micros_frame_ownership_runtime_dynamic_page_preflight(
-                process, expected_pa, MICROS_FRAME_OWNER_VM_HIDDEN,
-                MICROS_FRAME_OWNER_FREE, &frame_index
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            frame_ownership_runtime_dynamic_page_preflight(
+                process, expected_pa, FRAME_OWNER_VM_HIDDEN,
+                FRAME_OWNER_FREE, &frame_index
+            ) != FRAME_OWNERSHIP_OK
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
@@ -1195,59 +1195,59 @@ static enum micros_syscall_abi_result do_evict_page(
         vm_handoff_syscall_write_fixed_object_prevalidated(
             &dst_plan, micros_phys_to_virt_const(expected_pa)
         );
-        vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), MICROS_SV39_PAGE_SIZE);
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        micros_frame_ownership_runtime_dynamic_page_commit(
-            process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
+        vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), SV39_PAGE_SIZE);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        frame_ownership_runtime_dynamic_page_commit(
+            process, frame_index, FRAME_OWNER_VM_HIDDEN, FRAME_OWNER_FREE
         );
         --mapping->hidden_page_count;
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
     uint64_t *l0_entries = NULL;
-    struct micros_sv39_decoded_pte current;
+    struct sv39_decoded_pte current;
 
     if (
         mapping->dynamic_page_count == 0
-        || owner.kind != MICROS_FRAME_OWNER_VM_WIRED
+        || owner.kind != FRAME_OWNER_VM_WIRED
         || owner.slot != process.slot
         || owner.generation != process.generation
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
-        || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
-        || current.kind != MICROS_SV39_PTE_LEAF
+        || sv39_decode_pte(l0_entries[leaf_index], &current) != SV39_OK
+        || current.kind != SV39_PTE_LEAF
         || current.physical_address != expected_pa
-        || micros_frame_ownership_runtime_dynamic_page_preflight(
-               process, expected_pa, MICROS_FRAME_OWNER_VM_WIRED,
-               MICROS_FRAME_OWNER_FREE, &frame_index
-           ) != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_dynamic_page_preflight(
+               process, expected_pa, FRAME_OWNER_VM_WIRED,
+               FRAME_OWNER_FREE, &frame_index
+           ) != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     /* Strict SMP order: atomically verify reclaim pins + clear leaf PTE under MM->GRANT->IPC,
      * then 4-hart remote TLB shootdown -> copy quiescent page -> zero -> free under MM. */
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (target_page_is_reclaim_pinned_locked(objects, process, target_endpoint, va)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_WOULD_BLOCK;
     }
     l0_entries[leaf_index] = 0;
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-    micros_riscv_publish_page_table_mm_locked();
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    riscv_publish_page_table_mm_locked();
     vm_handoff_syscall_write_fixed_object_prevalidated(
         &dst_plan, micros_phys_to_virt_const(expected_pa)
     );
-    vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), MICROS_SV39_PAGE_SIZE);
-    micros_frame_ownership_runtime_dynamic_page_commit(
-        process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
+    vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), SV39_PAGE_SIZE);
+    frame_ownership_runtime_dynamic_page_commit(
+        process, frame_index, FRAME_OWNER_VM_WIRED, FRAME_OWNER_FREE
     );
     --mapping->dynamic_page_count;
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1309,13 +1309,13 @@ static bool resolve_fork_prepared_child(
                 != MICROS_ENDPOINT_OK
             || endpoint->owner.slot == child_proc.slot
             || micros_process_resolve(objects, endpoint->owner, &parent_proc)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || parent_proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
             || !micros_process_find_ipc_reply_thread(
                    objects, endpoint->owner, pm_control->endpoint, &parent_thread_handle
                )
             || micros_thread_resolve(objects, parent_thread_handle, &parent_thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(parent_thread->owner, endpoint->owner)
         ) {
             return false;
@@ -1364,13 +1364,13 @@ static enum micros_syscall_abi_result do_fork_share_page(
     bool promoted = false;
     bool mapped;
 
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    struct micros_frame_owner owner;
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct frame_owner owner;
 
     if (
         !dynamic_va_is_valid(va)
         || ownership == NULL
-        || micros_device_runtime_page_is_dma_pinned(parent_process, va)
+        || device_runtime_page_is_dma_pinned(parent_process, va)
         || (flags != VM_DYNAMIC_FORK_SHARE_MAPPED
             && flags != VM_DYNAMIC_FORK_SHARE_HIDDEN)
     ) {
@@ -1378,38 +1378,38 @@ static enum micros_syscall_abi_result do_fork_share_page(
     }
     mapped = flags == VM_DYNAMIC_FORK_SHARE_MAPPED;
     if (
-        micros_frame_ownership_lookup(ownership, pa, &owner) == MICROS_FRAME_OWNERSHIP_OK
-        && owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+        frame_ownership_lookup(ownership, pa, &owner) == FRAME_OWNERSHIP_OK
+        && owner.kind == FRAME_OWNER_VM_SHARED_RW
         && owner.slot == 0
         && owner.generation != 0
         && owner.reserved == 0
     ) {
-        if (micros_frame_ownership_runtime_shared_rw_attach_preflight(pa, &frame_index)
-            != MICROS_FRAME_OWNERSHIP_OK) {
+        if (frame_ownership_runtime_shared_rw_attach_preflight(pa, &frame_index)
+            != FRAME_OWNERSHIP_OK) {
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (mapped) {
             uint64_t *parent_l0 = NULL;
             uint64_t *child_l0 = NULL;
-            struct micros_sv39_decoded_pte parent_leaf;
+            struct sv39_decoded_pte parent_leaf;
 
             if (
                 parent_mapping->shared_mapped_count == 0
                 || !verify_dynamic_l0_table(parent_mapping, parent_process, root_index, middle_index, &parent_l0)
                 || !verify_dynamic_l0_table(child_mapping, child_process, root_index, middle_index, &child_l0)
-                || micros_sv39_decode_pte(parent_l0[leaf_index], &parent_leaf) != MICROS_SV39_OK
-                || parent_leaf.kind != MICROS_SV39_PTE_LEAF
+                || sv39_decode_pte(parent_l0[leaf_index], &parent_leaf) != SV39_OK
+                || parent_leaf.kind != SV39_PTE_LEAF
                 || parent_leaf.physical_address != pa
                 || child_l0[leaf_index] != 0
             ) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-            micros_frame_ownership_runtime_shared_rw_attach_commit(frame_index);
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            frame_ownership_runtime_shared_rw_attach_commit(frame_index);
             child_l0[leaf_index] = parent_l0[leaf_index];
             ++child_mapping->shared_mapped_count;
-            micros_riscv_publish_page_table_mm_locked();
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+            riscv_publish_page_table_mm_locked();
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return MICROS_SYSCALL_ABI_OK;
         }
         if (
@@ -1419,46 +1419,46 @@ static enum micros_syscall_abi_result do_fork_share_page(
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        micros_frame_ownership_runtime_shared_rw_attach_commit(frame_index);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        frame_ownership_runtime_shared_rw_attach_commit(frame_index);
         ++child_mapping->shared_hidden_count;
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
     if (
-        micros_frame_ownership_runtime_shared_share_preflight(
+        frame_ownership_runtime_shared_share_preflight(
             parent_process, pa, mapped, &frame_index, &promoted
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (mapped) {
         uint64_t *parent_l0 = NULL;
         uint64_t *child_l0 = NULL;
-        struct micros_sv39_decoded_pte parent_leaf;
+        struct sv39_decoded_pte parent_leaf;
         uint32_t ro_perms;
         uint64_t ro_pte = 0;
 
         if (
             !verify_dynamic_l0_table(parent_mapping, parent_process, root_index, middle_index, &parent_l0)
             || !verify_dynamic_l0_table(child_mapping, child_process, root_index, middle_index, &child_l0)
-            || micros_sv39_decode_pte(parent_l0[leaf_index], &parent_leaf) != MICROS_SV39_OK
-            || parent_leaf.kind != MICROS_SV39_PTE_LEAF
+            || sv39_decode_pte(parent_l0[leaf_index], &parent_leaf) != SV39_OK
+            || parent_leaf.kind != SV39_PTE_LEAF
             || parent_leaf.physical_address != pa
             || child_l0[leaf_index] != 0
             || (promoted
                 ? parent_mapping->dynamic_page_count == 0
                 : (parent_mapping->shared_mapped_count == 0
-                    || (parent_leaf.permissions & MICROS_SV39_PERMISSION_WRITE) != 0))
+                    || (parent_leaf.permissions & SV39_PERMISSION_WRITE) != 0))
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        ro_perms = parent_leaf.permissions & ~MICROS_SV39_PERMISSION_WRITE;
-        if (micros_sv39_make_leaf_pte(pa, ro_perms, &ro_pte) != MICROS_SV39_OK) {
+        ro_perms = parent_leaf.permissions & ~SV39_PERMISSION_WRITE;
+        if (sv39_make_leaf_pte(pa, ro_perms, &ro_pte) != SV39_OK) {
             return MICROS_SYSCALL_ABI_STATE;
         }
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        micros_frame_ownership_runtime_shared_share_commit(frame_index, promoted, true);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        frame_ownership_runtime_shared_share_commit(frame_index, promoted, true);
         parent_l0[leaf_index] = ro_pte;
         child_l0[leaf_index] = ro_pte;
         if (promoted) {
@@ -1466,8 +1466,8 @@ static enum micros_syscall_abi_result do_fork_share_page(
             ++parent_mapping->shared_mapped_count;
         }
         ++child_mapping->shared_mapped_count;
-        micros_riscv_publish_page_table_mm_locked();
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        riscv_publish_page_table_mm_locked();
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -1478,14 +1478,14 @@ static enum micros_syscall_abi_result do_fork_share_page(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_shared_share_commit(frame_index, promoted, false);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_shared_share_commit(frame_index, promoted, false);
     if (promoted) {
         --parent_mapping->hidden_page_count;
         ++parent_mapping->shared_hidden_count;
     }
     ++child_mapping->shared_hidden_count;
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1516,19 +1516,19 @@ static enum micros_syscall_abi_result do_cow_split(
         || (flags != VM_DYNAMIC_COW_FROM_MAPPED
             && flags != VM_DYNAMIC_COW_FROM_HIDDEN)
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
-        || micros_sv39_make_leaf_pte(new_pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+        || sv39_make_leaf_pte(new_pa, sv39_perms, &leaf_pte) != SV39_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     from_mapped = flags == VM_DYNAMIC_COW_FROM_MAPPED;
     if (from_mapped) {
-        struct micros_sv39_decoded_pte current;
+        struct sv39_decoded_pte current;
         if (
             mapping->shared_mapped_count == 0
-            || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
-            || current.kind != MICROS_SV39_PTE_LEAF
+            || sv39_decode_pte(l0_entries[leaf_index], &current) != SV39_OK
+            || current.kind != SV39_PTE_LEAF
             || current.physical_address != old_pa
-            || (current.permissions & MICROS_SV39_PERMISSION_WRITE) != 0
+            || (current.permissions & SV39_PERMISSION_WRITE) != 0
         ) {
             return MICROS_SYSCALL_ABI_STATE;
         }
@@ -1538,19 +1538,19 @@ static enum micros_syscall_abi_result do_cow_split(
         }
     }
     if (
-        micros_frame_ownership_runtime_shared_split_preflight(
+        frame_ownership_runtime_shared_split_preflight(
             process, old_pa, new_pa, &old_index, &new_index
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (new_pa != old_pa) {
         vm_handoff_syscall_copy_bytes(
-            micros_phys_to_virt(new_pa), micros_phys_to_virt_const(old_pa), MICROS_SV39_PAGE_SIZE
+            micros_phys_to_virt(new_pa), micros_phys_to_virt_const(old_pa), SV39_PAGE_SIZE
         );
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_shared_split_commit(process, old_index, new_index);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_shared_split_commit(process, old_index, new_index);
     l0_entries[leaf_index] = leaf_pte;
     if (from_mapped) {
         --mapping->shared_mapped_count;
@@ -1558,11 +1558,11 @@ static enum micros_syscall_abi_result do_cow_split(
         --mapping->shared_hidden_count;
     }
     ++mapping->dynamic_page_count;
-    micros_riscv_publish_page_table_mm_locked();
+    riscv_publish_page_table_mm_locked();
     if ((new_prot & VM_PROT_EXEC) != 0) {
-        micros_riscv_publish_instructions_mm_locked();
+        riscv_publish_instructions_mm_locked();
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -1602,7 +1602,7 @@ bool vm_dynamic_handle_user_page_fault(
 {
     const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
     struct micros_thread_handle current_thread;
     const struct micros_thread *thread;
@@ -1618,17 +1618,17 @@ bool vm_dynamic_handle_user_page_fault(
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || objects == NULL
         || registry == NULL
-        || micros_hart_current_thread(
-               objects, micros_kernel_object_runtime_hart_handle(hart), &current_thread
-           ) != MICROS_KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
-        || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || hart_current_thread(
+               objects, kernel_object_runtime_hart_handle(hart), &current_thread
+           ) != KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, current_thread, &thread) != KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
     if (profile_is_recoverable_core_service(bootstrap, process->privilege_profile)) {
         struct micros_hart_handle hart_handle =
-            micros_kernel_object_runtime_hart_handle(hart);
+            kernel_object_runtime_hart_handle(hart);
         struct micros_process_handle fault_owner = thread->owner;
         micros_endpoint_t fault_endpoint = process->primary_endpoint;
         uint8_t fault_profile = (uint8_t)process->privilege_profile;
@@ -1647,17 +1647,17 @@ bool vm_dynamic_handle_user_page_fault(
             || cause_code == MICROS_EXCEPTION_LOAD_PAGE_FAULT
             || cause_code == MICROS_EXCEPTION_STORE_PAGE_FAULT
         ) {
-            micros_perf_runtime_record_page_fault(hart);
+            perf_runtime_record_page_fault(hart);
         }
         /* Detach the faulted core-service thread from this hart BEFORE tearing down its
          * endpoint so ipc_endpoint_close() sees !current_thread and runs even when no
          * other thread was runnable yet (preventing publish_idle_return() from skipping
          * teardown and immediately waking VFS/RS callers with DEAD_ENDPOINT). */
-        micros_smp_rq_lock(hart_handle.slot);
+        smp_rq_lock(hart_handle.slot);
         hart->current_thread = (struct micros_thread_handle){0U, 0U};
         hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
-        micros_smp_rq_unlock(hart_handle.slot);
+        smp_rq_unlock(hart_handle.slot);
 
         if (grants != NULL) {
             (void)micros_bootstrap_runtime_teardown_faulted_core_service(
@@ -1669,7 +1669,7 @@ bool vm_dynamic_handle_user_page_fault(
             micros_scheduler_select_captured_user_return(hart, frame)
                 != MICROS_SCHEDULER_OK
         ) {
-            MICROS_TRAP_PANIC(hart->hardware_id, "core-service-fault-return", frame);
+            TRAP_PANIC(hart->hardware_id, "core-service-fault-return", frame);
         }
         return true;
     }
@@ -1706,18 +1706,18 @@ bool vm_dynamic_handle_user_page_fault(
 
         {
             uint64_t rq_mask = micros_smp_online_slot_mask();
-            enum micros_kernel_object_error set_err;
+            enum kernel_object_error set_err;
 
-            micros_smp_rq_lock_mask(rq_mask);
+            smp_rq_lock_mask(rq_mask);
             set_err = micros_thread_runtime_flags_set(objects, current_thread, wait_flags);
-            micros_smp_rq_unlock_mask(rq_mask);
-            if (set_err != MICROS_KERNEL_OBJECT_OK) {
+            smp_rq_unlock_mask(rq_mask);
+            if (set_err != KERNEL_OBJECT_OK) {
                 return false;
             }
         }
-        micros_perf_runtime_record_page_fault(hart);
+        perf_runtime_record_page_fault(hart);
         if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
-            MICROS_TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
+            TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
         }
         return true;
     }
@@ -1730,23 +1730,23 @@ bool vm_dynamic_handle_user_page_fault(
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         if (
             micros_ipc_prepare_kernel_notification(
-                registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
+                registry, objects, vm->endpoint, KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
             ) != MICROS_IPC_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         if (
             micros_thread_runtime_flags_set(objects, current_thread, MICROS_THREAD_RTS_PAGEFAULT)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
 
@@ -1768,13 +1768,13 @@ bool vm_dynamic_handle_user_page_fault(
         vm->vm_fault_queue[tail] = slot;
         ++vm->vm_fault_count;
         micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
-    micros_perf_runtime_record_page_fault(hart);
+    perf_runtime_record_page_fault(hart);
 
     if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
+        TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
     }
     return true;
 }
@@ -1789,7 +1789,7 @@ bool vm_dynamic_enqueue_vm_fault(
 {
     const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
     const struct micros_process *process;
     const struct micros_thread *thread;
@@ -1808,9 +1808,9 @@ bool vm_dynamic_enqueue_vm_fault(
         || !vm_dynamic_address_is_valid(fault_address)
         || vm->mappings[slot].phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
-        || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-        || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, owner)
         || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
     ) {
@@ -1828,12 +1828,12 @@ bool vm_dynamic_enqueue_vm_fault(
 
         {
             uint64_t rq_mask = micros_smp_online_slot_mask();
-            enum micros_kernel_object_error set_err;
+            enum kernel_object_error set_err;
 
-            micros_smp_rq_lock_mask(rq_mask);
+            smp_rq_lock_mask(rq_mask);
             set_err = micros_thread_runtime_flags_set(objects, thread_handle, wait_flags);
-            micros_smp_rq_unlock_mask(rq_mask);
-            return set_err == MICROS_KERNEL_OBJECT_OK;
+            smp_rq_unlock_mask(rq_mask);
+            return set_err == KERNEL_OBJECT_OK;
         }
     }
     if (
@@ -1845,24 +1845,24 @@ bool vm_dynamic_enqueue_vm_fault(
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         if (
             micros_ipc_prepare_kernel_notification(
-                registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
+                registry, objects, vm->endpoint, KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
             ) != MICROS_IPC_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         if (
             micros_thread_runtime_flags_set(
                 objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         if (objects->threads[thread_handle.slot].page_faults < UINT32_MAX) {
@@ -1883,8 +1883,8 @@ bool vm_dynamic_enqueue_vm_fault(
         vm->vm_fault_queue[tail] = slot;
         ++vm->vm_fault_count;
         micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     return true;
 }
@@ -1898,7 +1898,7 @@ bool vm_dynamic_enqueue_pm_fault(
     const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     const struct pm_control_state *pm_control = pm_control_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
     const struct micros_process *process;
     const struct micros_thread *thread;
@@ -1915,8 +1915,8 @@ bool vm_dynamic_enqueue_pm_fault(
         || objects == NULL
         || registry == NULL
         || slot >= MICROS_PROCESS_CAPACITY
-        || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, owner, &process) != KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, owner)
     ) {
         return false;
@@ -1947,14 +1947,14 @@ bool vm_dynamic_enqueue_pm_fault(
         }
         {
             uint64_t rq_mask = micros_smp_online_slot_mask();
-            enum micros_kernel_object_error set_err;
+            enum kernel_object_error set_err;
 
-            micros_smp_rq_lock_mask(rq_mask);
+            smp_rq_lock_mask(rq_mask);
             set_err = micros_thread_runtime_flags_set(
                 objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
             );
-            micros_smp_rq_unlock_mask(rq_mask);
-            return set_err == MICROS_KERNEL_OBJECT_OK;
+            smp_rq_unlock_mask(rq_mask);
+            return set_err == KERNEL_OBJECT_OK;
         }
     }
     if (vm->pm_fault_count >= MICROS_PROCESS_CAPACITY) {
@@ -1963,24 +1963,24 @@ bool vm_dynamic_enqueue_pm_fault(
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         if (
             micros_ipc_prepare_kernel_notification(
-                registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
+                registry, objects, pm_control->endpoint, KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
             ) != MICROS_IPC_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         if (
             micros_thread_runtime_flags_set(
                 objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         vm->faults[slot] = (struct vm_fault_record){
@@ -1994,8 +1994,8 @@ bool vm_dynamic_enqueue_pm_fault(
         vm->pm_fault_queue[tail] = slot;
         ++vm->pm_fault_count;
         micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     return true;
 }
@@ -2007,7 +2007,7 @@ bool vm_dynamic_handle_user_exception(
 )
 {
     const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
     struct micros_thread_handle current_thread;
     const struct micros_thread *thread;
@@ -2028,11 +2028,11 @@ bool vm_dynamic_handle_user_exception(
     if (
         objects == NULL
         || registry == NULL
-        || micros_hart_current_thread(
-               objects, micros_kernel_object_runtime_hart_handle(hart), &current_thread
-           ) != MICROS_KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
-        || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || hart_current_thread(
+               objects, kernel_object_runtime_hart_handle(hart), &current_thread
+           ) != KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, current_thread, &thread) != KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
         || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
         || !vm_dynamic_enqueue_pm_fault(thread->owner, current_thread, (uint32_t)cause_code)
     ) {
@@ -2043,17 +2043,17 @@ bool vm_dynamic_handle_user_exception(
         && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
         && profile_is_recoverable_core_service(bootstrap, process->privilege_profile)
     ) {
-        struct micros_hart_handle hart_handle = micros_kernel_object_runtime_hart_handle(hart);
+        struct micros_hart_handle hart_handle = kernel_object_runtime_hart_handle(hart);
         struct micros_process_handle fault_owner = thread->owner;
         micros_endpoint_t fault_endpoint = process->primary_endpoint;
         uint8_t fault_profile = (uint8_t)process->privilege_profile;
         struct micros_grant_registry *grants = micros_grant_runtime_authoritative_registry();
 
-        micros_smp_rq_lock(hart_handle.slot);
+        smp_rq_lock(hart_handle.slot);
         hart->current_thread = (struct micros_thread_handle){0U, 0U};
         hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
-        micros_smp_rq_unlock(hart_handle.slot);
+        smp_rq_unlock(hart_handle.slot);
 
         if (grants != NULL) {
             (void)micros_bootstrap_runtime_teardown_faulted_core_service(
@@ -2065,12 +2065,12 @@ bool vm_dynamic_handle_user_exception(
             micros_scheduler_select_captured_user_return(hart, frame)
                 != MICROS_SCHEDULER_OK
         ) {
-            MICROS_TRAP_PANIC(hart->hardware_id, "core-service-exception-return", frame);
+            TRAP_PANIC(hart->hardware_id, "core-service-exception-return", frame);
         }
         return true;
     }
     if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "user-exception-return", frame);
+        TRAP_PANIC(hart->hardware_id, "user-exception-return", frame);
     }
     return true;
 }
@@ -2091,7 +2091,7 @@ static enum micros_syscall_abi_result handle_fault_dequeue(
     if (
         vm_handoff_syscall_prepare_fixed_object(
             vm->process, output_address, VM_PAGE_FAULT_INFO_SIZE,
-            MICROS_SV39_PERMISSION_WRITE, &output_plan
+            SV39_PERMISSION_WRITE, &output_plan
         ) != VM_FIXED_OBJECT_OK
     ) {
         return MICROS_SYSCALL_ABI_MEMORY_FAULT;
@@ -2142,7 +2142,7 @@ static enum micros_syscall_abi_result handle_fault_resume(
     struct micros_thread_handle fault_thread;
     struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
     size_t thread_count = 0U;
-    const struct micros_hart *current_hart = micros_kernel_object_runtime_current_hart();
+    const struct micros_hart *current_hart = kernel_object_runtime_current_hart();
     uint16_t slot;
 
     if (fault_token == 0) {
@@ -2150,7 +2150,7 @@ static enum micros_syscall_abi_result handle_fault_resume(
     }
     if (
         micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
         return MICROS_SYSCALL_ABI_STATE;
@@ -2171,7 +2171,7 @@ static enum micros_syscall_abi_result handle_fault_resume(
         const struct micros_thread *thread;
 
         if (
-            micros_thread_resolve(objects, fault_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+            micros_thread_resolve(objects, fault_thread, &thread) != KERNEL_OBJECT_OK
             || (thread->runtime_flags
                 & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP))
                 != MICROS_THREAD_RTS_PAGEFAULT
@@ -2191,26 +2191,26 @@ static enum micros_syscall_abi_result handle_fault_resume(
             const struct micros_thread *t;
 
             if (
-                micros_thread_resolve(objects, threads[i], &t) == MICROS_KERNEL_OBJECT_OK
+                micros_thread_resolve(objects, threads[i], &t) == KERNEL_OBJECT_OK
                 && (t->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
                 && (t->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0U
             ) {
                 size_t rq_slot = t->scheduler_hart.slot;
-                enum micros_kernel_object_error unset_err;
+                enum kernel_object_error unset_err;
 
-                if (rq_slot < MICROS_HART_CAPACITY) {
-                    micros_smp_rq_lock(rq_slot);
+                if (rq_slot < HART_CAPACITY) {
+                    smp_rq_lock(rq_slot);
                 }
                 unset_err = micros_thread_runtime_flags_unset(
                     objects, threads[i], MICROS_THREAD_RTS_PAGEFAULT
                 );
-                if (rq_slot < MICROS_HART_CAPACITY) {
-                    micros_smp_rq_unlock(rq_slot);
+                if (rq_slot < HART_CAPACITY) {
+                    smp_rq_unlock(rq_slot);
                 }
-                if (unset_err != MICROS_KERNEL_OBJECT_OK) {
+                if (unset_err != KERNEL_OBJECT_OK) {
                     return MICROS_SYSCALL_ABI_STATE;
                 }
-                micros_smp_notify_runnable_thread(objects, threads[i], current_hart);
+                smp_notify_runnable_thread(objects, threads[i], current_hart);
             }
         }
     }
@@ -2241,7 +2241,7 @@ static enum micros_syscall_abi_result handle_fault_kill(
     }
     if (
         micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
         return MICROS_SYSCALL_ABI_STATE;
@@ -2255,7 +2255,7 @@ static enum micros_syscall_abi_result handle_fault_kill(
         vm->faults[slot].state != VM_FAULT_STATE_CLAIMED
         || vm->faults[slot].endpoint != endpoint_value
         || vm->faults[slot].fault_token != fault_token
-        || micros_thread_resolve(objects, fault_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, fault_thread, &thread) != KERNEL_OBJECT_OK
         || (thread->runtime_flags
             & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP))
             != MICROS_THREAD_RTS_PAGEFAULT
@@ -2265,23 +2265,23 @@ static enum micros_syscall_abi_result handle_fault_kill(
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         if (
             micros_ipc_prepare_kernel_notification(
-                registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
+                registry, objects, pm_control->endpoint, KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
             ) != MICROS_IPC_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (
             micros_thread_runtime_flags_set(objects, fault_thread, MICROS_THREAD_RTS_INACTIVE)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (
@@ -2303,8 +2303,8 @@ static enum micros_syscall_abi_result handle_fault_kill(
         vm->pm_fault_queue[tail] = slot;
         ++vm->pm_fault_count;
         micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -2315,7 +2315,7 @@ static void vm_dynamic_refresh_maxrss(
     struct micros_process_handle process
 )
 {
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct micros_thread_handle first_thread = {0, 0};
     struct micros_thread *thread;
     uint64_t pages;
@@ -2391,7 +2391,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         break;
     case VM_DYNAMIC_INSTALL_TABLE:
         if (args->a1 > UINT32_MAX || !dynamic_table_key_is_valid(args->a2)
-            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
@@ -2403,7 +2403,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         break;
     case VM_DYNAMIC_REMOVE_TABLE:
         if (args->a1 > UINT32_MAX || !dynamic_table_key_is_valid(args->a2)
-            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
@@ -2421,7 +2421,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
             && args->a4 == VM_PROT_NONE;
 
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
-            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 > UINT32_MAX || args->a5 > VM_DYNAMIC_MAP_OVERWRITE_SHARED
             || (!load_flag && args->a6 != 0)) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
@@ -2449,7 +2449,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
             && args->a4 == VM_PROT_NONE;
 
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
-            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 > UINT32_MAX
             || (args->a5 != VM_DYNAMIC_PROTECT_NORMAL && !reclaim_age)
             || args->a6 != 0) {
@@ -2472,7 +2472,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
     }
     case VM_DYNAMIC_EVICT_PAGE:
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
-            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || (args->a4 != VM_DYNAMIC_EVICT_MAPPED && args->a4 != VM_DYNAMIC_EVICT_HIDDEN)
             || args->a5 == 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
@@ -2488,7 +2488,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         break;
     case VM_DYNAMIC_UNMAP_PAGE:
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
-            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 > UINT32_MAX || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
@@ -2500,7 +2500,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         break;
     case VM_DYNAMIC_EXIT_UNMAP_PAGE:
         if (!dynamic_va_is_valid(args->a3) || args->a4 == 0
-            || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0 || args->a5 > UINT32_MAX) {
+            || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a5 > UINT32_MAX) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_exit_target(vm, args->a1, args->a2, args->a6, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
@@ -2510,7 +2510,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         break;
     case VM_DYNAMIC_EXIT_REMOVE_TABLE:
         if (!dynamic_table_key_is_valid(args->a3) || args->a4 == 0
-            || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0 || args->a5 != 0) {
+            || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a5 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_exit_target(vm, args->a1, args->a2, args->a6, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
@@ -2520,7 +2520,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         break;
     case VM_DYNAMIC_FORK_INSTALL_TABLE:
         if (args->a1 == 0 || args->a2 == 0 || !dynamic_table_key_is_valid(args->a3)
-            || args->a4 == 0 || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a4 == 0 || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_fork_prepared_child(
@@ -2538,7 +2538,7 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         if (args->a1 > UINT32_MAX || args->a1 == MICROS_ENDPOINT_NONE
             || args->a1 == MICROS_ENDPOINT_ANY || args->a2 == 0 || args->a3 == 0
             || !dynamic_va_is_valid(args->a4) || args->a5 == 0
-            || (args->a5 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0 || args->a6 > UINT32_MAX) {
+            || (args->a5 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a6 > UINT32_MAX) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_fork_prepared_child(
                        vm, registry, context->objects, (micros_endpoint_t)args->a1,
@@ -2555,8 +2555,8 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
     }
     case VM_DYNAMIC_COW_SPLIT:
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
-            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
-            || args->a4 == 0 || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
+            || args->a4 == 0 || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a5 > UINT32_MAX || args->a6 > UINT32_MAX) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
@@ -2573,29 +2573,29 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         }
         break;
     case VM_DYNAMIC_RELEASE_SHARED_FRAME: {
-        const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-        struct micros_frame_owner owner;
+        const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+        struct frame_owner owner;
         uint64_t frame_index = 0;
 
-        if (args->a1 == 0 || (args->a1 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+        if (args->a1 == 0 || (args->a1 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (
             ownership == NULL
             || micros_user_address_space_active_root() != vm->root_physical_address
-            || micros_frame_ownership_lookup(ownership, args->a1, &owner) != MICROS_FRAME_OWNERSHIP_OK
-            || owner.kind != MICROS_FRAME_OWNER_VM_SHARED_RW
+            || frame_ownership_lookup(ownership, args->a1, &owner) != FRAME_OWNERSHIP_OK
+            || owner.kind != FRAME_OWNER_VM_SHARED_RW
             || owner.slot != 0
             || owner.generation != 1
             || owner.reserved != 0
-            || micros_frame_ownership_runtime_shared_release_preflight(args->a1, &frame_index)
-                != MICROS_FRAME_OWNERSHIP_OK
+            || frame_ownership_runtime_shared_release_preflight(args->a1, &frame_index)
+                != FRAME_OWNERSHIP_OK
         ) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-            micros_frame_ownership_runtime_shared_release_commit(frame_index);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            frame_ownership_runtime_shared_release_commit(frame_index);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             result = MICROS_SYSCALL_ABI_OK;
         }
         break;
@@ -2610,13 +2610,13 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         } else if (
             vm_handoff_syscall_prepare_fixed_object(
                 vm->process, args->a1, sizeof(entropy_word),
-                MICROS_SV39_PERMISSION_WRITE, &output_plan
+                SV39_PERMISSION_WRITE, &output_plan
             ) != VM_FIXED_OBJECT_OK
         ) {
             result = MICROS_SYSCALL_ABI_MEMORY_FAULT;
         } else {
             static uint64_t vm_aslr_entropy_seq;
-            const struct micros_hart *cur_hart = micros_kernel_object_runtime_current_hart();
+            const struct micros_hart *cur_hart = kernel_object_runtime_current_hart();
             uint64_t hart_mix = cur_hart != NULL ? ((uint64_t)cur_hart->hardware_id << 56) : 0U;
             uint64_t seq = __atomic_add_fetch(&vm_aslr_entropy_seq, 1U, __ATOMIC_RELAXED);
 

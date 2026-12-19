@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_GRANT_INTERNAL_H
-#define MICROS_KERNEL_GRANT_INTERNAL_H
+#ifndef KERNEL_GRANT_INTERNAL_H
+#define KERNEL_GRANT_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>

@@ -57,7 +57,7 @@ static bool pm_test_collect_free_frames(
                     == VM_FRAME_FREE
             ) {
                 frames[count] =
-                    range->base + offset * MICROS_SV39_PAGE_SIZE;
+                    range->base + offset * SV39_PAGE_SIZE;
                 ++count;
                 if (count == PM_TEST_FRAME_COUNT) {
                     return true;
@@ -109,8 +109,8 @@ static uint64_t pm_test_page_plan_digest(
         PM_TEST_DATA_FRAME_COUNT
     ] = {
         MICROS_APPLICATION_ENTRY,
-        MICROS_APPLICATION_ENTRY + MICROS_SV39_PAGE_SIZE,
-        MICROS_APPLICATION_ENTRY + 2 * MICROS_SV39_PAGE_SIZE,
+        MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
+        MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
         MICROS_APPLICATION_STACK_BASE,
     };
     uint64_t digest = PM_TEST_PAGE_DIGEST_OFFSET;
@@ -158,8 +158,8 @@ static bool pm_test_initialize_pages(
         PM_TEST_DATA_FRAME_COUNT
     ] = {
         MICROS_APPLICATION_ENTRY,
-        MICROS_APPLICATION_ENTRY + MICROS_SV39_PAGE_SIZE,
-        MICROS_APPLICATION_ENTRY + 2 * MICROS_SV39_PAGE_SIZE,
+        MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
+        MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
         MICROS_APPLICATION_STACK_BASE,
     };
     volatile uint8_t *scratch =
@@ -240,17 +240,17 @@ static bool pm_test_load_child(
     static const uint32_t permissions[
         PM_TEST_DATA_FRAME_COUNT
     ] = {
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_EXECUTE,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_EXECUTE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_WRITE,
     };
     struct vm_load_begin_result begin_result;
     struct vm_load_freeze_plan freeze_plan;

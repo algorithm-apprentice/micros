@@ -583,7 +583,7 @@ micros_runtime_result_t pm_control_query_load(
     return micros_runtime_raw_syscall(
         PM_CONTROL_QUERY_LOAD,
         (uint64_t)(uintptr_t)info_out,
-        MICROS_LOAD_INFO_SIZE,
+        LOAD_INFO_SIZE,
         0,
         0,
         0,
@@ -593,7 +593,7 @@ micros_runtime_result_t pm_control_query_load(
 }
 
 micros_runtime_result_t pm_control_system_snapshot(
-    struct micros_kernel_system_snapshot *snapshot_out
+    struct kernel_system_snapshot *snapshot_out
 )
 {
     if (snapshot_out == NULL) {
@@ -602,7 +602,7 @@ micros_runtime_result_t pm_control_system_snapshot(
     return micros_runtime_raw_syscall(
         PM_CONTROL_SYSTEM_SNAPSHOT,
         (uint64_t)(uintptr_t)snapshot_out,
-        MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE,
+        KERNEL_SYSTEM_SNAPSHOT_SIZE,
         0,
         0,
         0,

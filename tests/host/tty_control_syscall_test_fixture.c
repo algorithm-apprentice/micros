@@ -96,8 +96,8 @@ void tty_control_syscall_test_reset_fixture(
     };
     fixture->authority_result = TTY_CONTROL_AUTHORITY_AUTHORIZED;
     fixture->plic_phase = in_service
-        ? MICROS_PLIC_ENABLED
-        : MICROS_PLIC_DISABLED;
+        ? PLIC_ENABLED
+        : PLIC_DISABLED;
     fixture->runtime_valid = true;
     fixture->mapping_valid = true;
     fixture->uart_active = true;

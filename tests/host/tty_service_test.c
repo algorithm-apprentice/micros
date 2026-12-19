@@ -1503,7 +1503,7 @@ static bool test_sifive_and_dw_apb_uart_bus_adapters(void)
     memset(&sf, 0, sizeof(sf));
     /* Seed one stale byte that FCR RX-clear during init must flush. */
     sf.rx_fifo[sf.rx_head++] = '!';
-    tty_hw_bus_init(&hw, MICROS_UART_KIND_SIFIVE, 0x1000U, 0U, 4U, &sf_mmio);
+    tty_hw_bus_init(&hw, UART_KIND_SIFIVE, 0x1000U, 0U, 4U, &sf_mmio);
     EXPECT_TRUE(
         tty_state_initialize(&term) == TTY_CORE_OK
         && tty_uart_initialize(&ustate, &hw_bus, &term) == TTY_UART_OK
@@ -1570,7 +1570,7 @@ static bool test_sifive_and_dw_apb_uart_bus_adapters(void)
         dw.regs[2] = 0x01U; /* NO_PENDING after USR clear */
         dw.regs[5] = 0x60U; /* LSR idle */
         dw.busy_once = true;
-        tty_hw_bus_init(&hw, MICROS_UART_KIND_DW_APB, 0x2000U, 2U, 4U, &dw_mmio);
+        tty_hw_bus_init(&hw, UART_KIND_DW_APB, 0x2000U, 2U, 4U, &dw_mmio);
         EXPECT_TRUE(
             tty_uart_initialize(&ustate, &hw_bus, &term) == TTY_UART_OK
             && dw.usr_read
@@ -1584,7 +1584,7 @@ static bool test_sifive_and_dw_apb_uart_bus_adapters(void)
         dw.regs[0] = 0x51U; /* Firmware baud divisor LSB (e.g. PolarFire 150 MHz -> 81) */
         dw.regs[2] = 0x01U; /* NO_PENDING */
         dw.regs[5] = 0x60U; /* LSR idle */
-        tty_hw_bus_init(&hw, MICROS_UART_KIND_NS16550A, 0x2000U, 2U, 4U, &dw_mmio);
+        tty_hw_bus_init(&hw, UART_KIND_NS16550A, 0x2000U, 2U, 4U, &dw_mmio);
         EXPECT_TRUE(
             tty_uart_initialize(&ustate, &hw_bus, &term) == TTY_UART_OK
             && !dw.usr_read

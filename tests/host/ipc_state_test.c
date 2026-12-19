@@ -48,7 +48,7 @@ bool micros_ipc_state_test_run(void);
 
 #define EXPECT_OBJECT_ERROR(expected, expression) \
     do { \
-        enum micros_kernel_object_error actual = (expression); \
+        enum kernel_object_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -91,12 +91,12 @@ static bool setup_fixture(void)
     return (
         micros_endpoint_registry_initialize(&registry, &profile, 1)
             == MICROS_ENDPOINT_OK
-        && micros_kernel_objects_initialize(&objects, 1, 1)
-            == MICROS_KERNEL_OBJECT_OK
+        && kernel_objects_initialize(&objects, 1, 1)
+            == KERNEL_OBJECT_OK
         && micros_process_create(&objects, &process)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_create(&objects, process, &thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -145,7 +145,7 @@ static bool test_dormant_state_is_zero(void)
         ) == MICROS_THREAD_RTS_IPC_MASK
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_resolve(&objects, thread, &resolved)
     );
     EXPECT_TRUE(
@@ -310,7 +310,7 @@ static bool test_scheduler_api_cannot_forge_ipc_state(void)
     EXPECT_TRUE(setup_fixture());
     snapshot = objects;
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_thread_runtime_flags_set(
             &objects,
             thread,
@@ -319,7 +319,7 @@ static bool test_scheduler_api_cannot_forge_ipc_state(void)
     );
     EXPECT_TRUE(memcmp(&objects, &snapshot, sizeof(objects)) == 0);
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_thread_runtime_flags_unset(
             &objects,
             thread,

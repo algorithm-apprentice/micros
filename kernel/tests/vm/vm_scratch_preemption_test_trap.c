@@ -123,7 +123,7 @@ static enum vm_scratch_preemption_test_trap_result hold_peer(
     frame->sepc = micros_vm_scratch_preemption_peer_hold_resume_address;
     if (
         micros_thread_scheduler_hold(authority->objects, authority->peer->thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_MISMATCH;
     }
@@ -144,7 +144,7 @@ static enum vm_scratch_preemption_test_trap_result arm_vm_preemption(
     if (
         micros_thread_runtime_flags_unset(
             authority->objects, authority->peer->thread, MICROS_THREAD_RTS_INACTIVE
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_MISMATCH;
     }
@@ -167,7 +167,7 @@ vm_scratch_preemption_test_handle_trap(
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
     authority.registry = micros_ipc_runtime_registry();
-    authority.objects = micros_kernel_object_runtime_authoritative_registry();
+    authority.objects = kernel_object_runtime_authoritative_registry();
     if (
         hart == NULL || frame == NULL
         || authority.bootstrap == NULL || authority.objects == NULL

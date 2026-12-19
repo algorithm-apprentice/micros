@@ -26,8 +26,8 @@
 #define USER_SSTATUS_CONTROL_MASK \
     ( \
         MICROS_RISCV_SSTATUS_SIE \
-        | MICROS_RISCV_SSTATUS_SPIE \
-        | MICROS_RISCV_SSTATUS_SPP \
+        | RISCV_SSTATUS_SPIE \
+        | RISCV_SSTATUS_SPP \
         | USER_SSTATUS_UBE \
         | USER_SSTATUS_VS \
         | USER_SSTATUS_FS \
@@ -101,7 +101,7 @@ static uint64_t derive_user_status(uint64_t live_status)
     return (
         live_status
         & ~(USER_SSTATUS_CONTROL_MASK | USER_SSTATUS_SD)
-    ) | MICROS_RISCV_SSTATUS_SPIE;
+    ) | RISCV_SSTATUS_SPIE;
 }
 
 static bool status_is_valid_user_return(
@@ -137,7 +137,7 @@ static enum micros_user_execution_error validate_user_mappings(
         return MICROS_USER_EXECUTION_ERROR_CONTEXT;
     }
     pc_page = context->sepc
-        & ~((uint64_t)MICROS_SV39_PAGE_SIZE - 1);
+        & ~((uint64_t)SV39_PAGE_SIZE - 1);
     if (
         micros_user_address_space_lookup(
             process,
@@ -145,12 +145,12 @@ static enum micros_user_execution_error validate_user_mappings(
             &physical_address,
             &permissions
         ) != MICROS_USER_ADDRESS_SPACE_OK
-        || (permissions & MICROS_SV39_PERMISSION_EXECUTE) == 0
+        || (permissions & SV39_PERMISSION_EXECUTE) == 0
     ) {
         return MICROS_USER_EXECUTION_ERROR_MAPPING;
     }
     stack_page = (context->sp - 1)
-        & ~((uint64_t)MICROS_SV39_PAGE_SIZE - 1);
+        & ~((uint64_t)SV39_PAGE_SIZE - 1);
     if (
         micros_user_address_space_lookup(
             process,
@@ -161,13 +161,13 @@ static enum micros_user_execution_error validate_user_mappings(
         || (
             permissions
             & (
-                MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+                SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
             )
         )
             != (
-                MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+                SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
             )
     ) {
         return MICROS_USER_EXECUTION_ERROR_MAPPING;
@@ -177,21 +177,21 @@ static enum micros_user_execution_error validate_user_mappings(
 
 enum micros_user_execution_error
 micros_user_execution_map_object_error(
-    enum micros_kernel_object_error error
+    enum kernel_object_error error
 )
 {
     switch (error) {
-    case MICROS_KERNEL_OBJECT_OK:
+    case KERNEL_OBJECT_OK:
         return MICROS_USER_EXECUTION_OK;
-    case MICROS_KERNEL_OBJECT_ERROR_ARGUMENT:
+    case KERNEL_OBJECT_ERROR_ARGUMENT:
         return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
-    case MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED:
+    case KERNEL_OBJECT_ERROR_NOT_INITIALIZED:
         return MICROS_USER_EXECUTION_ERROR_NOT_INITIALIZED;
-    case MICROS_KERNEL_OBJECT_ERROR_STALE:
+    case KERNEL_OBJECT_ERROR_STALE:
         return MICROS_USER_EXECUTION_ERROR_STALE;
-    case MICROS_KERNEL_OBJECT_ERROR_STACK:
+    case KERNEL_OBJECT_ERROR_STACK:
         return MICROS_USER_EXECUTION_ERROR_STACK;
-    case MICROS_KERNEL_OBJECT_ERROR_STATE:
+    case KERNEL_OBJECT_ERROR_STATE:
         return MICROS_USER_EXECUTION_ERROR_STATE;
     default:
         return MICROS_USER_EXECUTION_ERROR_INVARIANT;
@@ -207,10 +207,10 @@ micros_user_execution_resolve_thread_and_process(
 )
 {
     struct micros_kernel_objects *registry =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     const struct micros_thread *resolved_thread;
     const struct micros_process *resolved_process;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (registry == NULL) {
         return MICROS_USER_EXECUTION_ERROR_NOT_INITIALIZED;
@@ -220,7 +220,7 @@ micros_user_execution_resolve_thread_and_process(
         thread_handle,
         &resolved_thread
     );
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return micros_user_execution_map_object_error(error);
     }
     error = micros_process_resolve(
@@ -228,7 +228,7 @@ micros_user_execution_resolve_thread_and_process(
         resolved_thread->owner,
         &resolved_process
     );
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return micros_user_execution_map_object_error(error);
     }
     *objects = registry;
@@ -389,9 +389,9 @@ micros_user_execution_validate_trap_capture(
 )
 {
     struct micros_kernel_objects *registry =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_hart_handle(hart);
+        kernel_object_runtime_hart_handle(hart);
     const struct micros_thread *thread;
     const struct micros_process *process;
     uintptr_t frame_address = (uintptr_t)frame;
@@ -407,21 +407,21 @@ micros_user_execution_validate_trap_capture(
     if (registry == NULL) {
         return MICROS_USER_EXECUTION_ERROR_NOT_INITIALIZED;
     }
-    if ((frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0) {
+    if ((frame->sstatus & RISCV_SSTATUS_SPP) != 0) {
         return MICROS_USER_EXECUTION_ERROR_CONTEXT;
     }
     if (
         hart != &registry->harts[hart_handle.slot]
-        || micros_hart_current_thread(
+        || hart_current_thread(
             registry,
             hart_handle,
             thread_handle
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_resolve(
             registry,
             *thread_handle,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !thread->context_attached
         || hart->trap.primary_stack_bottom
             != thread->kernel_stack_bottom
@@ -434,10 +434,10 @@ micros_user_execution_validate_trap_capture(
             registry,
             thread->owner,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || read_satp()
             != (
-                MICROS_RISCV_SATP_MODE_SV39
+                RISCV_SATP_MODE_SV39
                 | (process->address_space_root >> 12)
             )
     ) {
@@ -454,9 +454,9 @@ micros_user_execution_validate_return(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_hart_handle(hart);
+        kernel_object_runtime_hart_handle(hart);
     struct micros_thread_handle thread_handle;
     const struct micros_thread *thread;
     const struct micros_process *process;
@@ -469,16 +469,16 @@ micros_user_execution_validate_return(
     if (
         objects == NULL
         || hart != &objects->harts[hart_handle.slot]
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
             hart_handle,
             &thread_handle
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_resolve(
             objects,
             thread_handle,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !thread->context_attached
         || frame->hart_context != (uintptr_t)hart
         || frame_address < thread->kernel_stack_bottom
@@ -488,10 +488,10 @@ micros_user_execution_validate_return(
             objects,
             thread->owner,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || read_satp()
             != (
-                MICROS_RISCV_SATP_MODE_SV39
+                RISCV_SATP_MODE_SV39
                 | (process->address_space_root >> 12)
             )
     ) {

@@ -11,7 +11,7 @@ static bool resolve_queue_member(
     const struct micros_thread *thread;
 
     if (
-        micros_thread_resolve(objects, handle, &thread) != MICROS_KERNEL_OBJECT_OK
+        micros_thread_resolve(objects, handle, &thread) != KERNEL_OBJECT_OK
         || thread->ipc_queue_kind != kind
     ) {
         return false;

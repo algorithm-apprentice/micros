@@ -97,7 +97,7 @@ bool vm_handoff_process_handles_equal(
 
 bool vm_handoff_address_is_page_aligned(uint64_t address)
 {
-    return address != 0 && address % MICROS_FRAME_SIZE == 0;
+    return address != 0 && address % FRAME_SIZE == 0;
 }
 
 bool vm_handoff_user_page_is_valid(uint64_t virtual_address)
@@ -105,25 +105,25 @@ bool vm_handoff_user_page_is_valid(uint64_t virtual_address)
     return (
         virtual_address >= MICROS_USER_VIRTUAL_BASE
         && virtual_address < MICROS_USER_VIRTUAL_END
-        && virtual_address % MICROS_FRAME_SIZE == 0
+        && virtual_address % FRAME_SIZE == 0
     );
 }
 
 bool vm_handoff_user_permissions_are_valid(uint32_t permissions)
 {
-    const uint32_t defined = MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE
-        | MICROS_SV39_PERMISSION_EXECUTE
-        | MICROS_SV39_PERMISSION_USER;
+    const uint32_t defined = SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE
+        | SV39_PERMISSION_EXECUTE
+        | SV39_PERMISSION_USER;
 
     return (
         (permissions & ~defined) == 0
-        && (permissions & MICROS_SV39_PERMISSION_USER) != 0
-        && (permissions & MICROS_SV39_PERMISSION_READ) != 0
+        && (permissions & SV39_PERMISSION_USER) != 0
+        && (permissions & SV39_PERMISSION_READ) != 0
         && (
-            (permissions & MICROS_SV39_PERMISSION_WRITE) == 0
+            (permissions & SV39_PERMISSION_WRITE) == 0
             || (
-                (permissions & MICROS_SV39_PERMISSION_EXECUTE) == 0
+                (permissions & SV39_PERMISSION_EXECUTE) == 0
             )
         )
     );
@@ -206,14 +206,14 @@ bool vm_handoff_mapping_record_is_zero(
 
 static int permission_group(uint32_t permissions)
 {
-    const uint32_t text = MICROS_SV39_PERMISSION_USER
-        | MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_EXECUTE;
+    const uint32_t text = SV39_PERMISSION_USER
+        | SV39_PERMISSION_READ
+        | SV39_PERMISSION_EXECUTE;
     const uint32_t read_only =
-        MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ;
-    const uint32_t writable = MICROS_SV39_PERMISSION_USER
-        | MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE;
+        SV39_PERMISSION_USER | SV39_PERMISSION_READ;
+    const uint32_t writable = SV39_PERMISSION_USER
+        | SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE;
 
     if (permissions == text) {
         return 0;
@@ -256,7 +256,7 @@ static bool record_entries_have_loading_layout(
         if (
             index >= MICROS_APPLICATION_IMAGE_PAGE_MAX
             || entry->virtual_address
-                != MICROS_APPLICATION_ENTRY + index * MICROS_FRAME_SIZE
+                != MICROS_APPLICATION_ENTRY + index * FRAME_SIZE
         ) {
             return false;
         }
@@ -320,7 +320,7 @@ static bool loading_record_has_valid_selected_prefix(
         return index >= MICROS_APPLICATION_IMAGE_PAGE_MIN && group == 2;
     }
     return index < MICROS_APPLICATION_IMAGE_PAGE_MAX
-        && previous->virtual_address == MICROS_APPLICATION_ENTRY + index * MICROS_FRAME_SIZE
+        && previous->virtual_address == MICROS_APPLICATION_ENTRY + index * FRAME_SIZE
         && group >= 0 && (size_t)group <= index;
 }
 
@@ -361,7 +361,7 @@ bool vm_handoff_loading_record_can_append(
         record->entry_count >= MICROS_APPLICATION_IMAGE_PAGE_MAX
         || entry->virtual_address
             != MICROS_APPLICATION_ENTRY
-                + record->entry_count * MICROS_FRAME_SIZE
+                + record->entry_count * FRAME_SIZE
         || next_group < 0
     ) {
         return false;
@@ -490,30 +490,30 @@ enum vm_handoff_error vm_handoff_frame_membership_prevalidated(
     bool *present
 )
 {
-    struct micros_frame_reference reference;
+    struct frame_reference reference;
     const struct vm_kernel_mapping_record *record;
-    enum micros_frame_ownership_error error;
+    enum frame_ownership_error error;
     size_t slot;
 
-    error = micros_frame_ownership_lookup_prevalidated(ownership, physical_address, &reference);
-    if (error == MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED) {
+    error = frame_ownership_lookup_prevalidated(ownership, physical_address, &reference);
+    if (error == FRAME_OWNERSHIP_ERROR_UNMANAGED) {
         *present = false;
         return VM_HANDOFF_OK;
     }
-    if (error != MICROS_FRAME_OWNERSHIP_OK) {
+    if (error != FRAME_OWNERSHIP_OK) {
         return VM_HANDOFF_ERROR_INVARIANT;
     }
-    if (reference.owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE) {
+    if (reference.owner.kind == FRAME_OWNER_VM_TRANSFERABLE) {
         slot = state->load.process.slot;
     } else if (
-        reference.owner.kind == MICROS_FRAME_OWNER_VM_SHARED
-        || reference.owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+        reference.owner.kind == FRAME_OWNER_VM_SHARED
+        || reference.owner.kind == FRAME_OWNER_VM_SHARED_RW
     ) {
         *present = true;
         return VM_HANDOFF_OK;
-    } else if (reference.owner.kind == MICROS_FRAME_OWNER_VM_WIRED
-               || reference.owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-               || reference.owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN) {
+    } else if (reference.owner.kind == FRAME_OWNER_VM_WIRED
+               || reference.owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE
+               || reference.owner.kind == FRAME_OWNER_VM_HIDDEN) {
         slot = reference.owner.slot;
     } else {
         *present = false;
@@ -528,11 +528,11 @@ enum vm_handoff_error vm_handoff_frame_membership_prevalidated(
         return VM_HANDOFF_OK;
     }
     bool dynamic_match =
-        (reference.owner.kind == MICROS_FRAME_OWNER_VM_WIRED && record->dynamic_page_count > 0)
-        || (reference.owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE && record->dynamic_table_count > 0)
-        || (reference.owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN && record->hidden_page_count > 0);
+        (reference.owner.kind == FRAME_OWNER_VM_WIRED && record->dynamic_page_count > 0)
+        || (reference.owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE && record->dynamic_table_count > 0)
+        || (reference.owner.kind == FRAME_OWNER_VM_HIDDEN && record->hidden_page_count > 0);
     if (!vm_handoff_selected_record_is_valid(state, slot)
-        || (reference.owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE
+        || (reference.owner.kind == FRAME_OWNER_VM_TRANSFERABLE
             ? record->phase != VM_KERNEL_MAPPING_LOADING
                 || !vm_handoff_process_handles_equal(record->process, state->load.process)
                 || record->load_token != state->load.load_token
@@ -775,7 +775,7 @@ bool vm_handoff_identity_is_valid(
             && state->profile_id < MICROS_PRIVILEGE_PROFILE_CAPACITY
             && vm_handoff_thread_is_valid(state->thread)
             && state->root_physical_address != 0
-            && state->root_physical_address % MICROS_FRAME_SIZE == 0
+            && state->root_physical_address % FRAME_SIZE == 0
             && state->boot_info_address != 0
             && state->boot_info_address
                 % VM_BOOT_INFO_ALIGNMENT == 0

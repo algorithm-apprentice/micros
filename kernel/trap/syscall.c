@@ -136,17 +136,17 @@ static enum micros_syscall_return syscall_dispatch_operation(
     case MICROS_SYSCALL_ABI_VM_DYNAMIC:
         return vm_dynamic_syscall_handle(hart, frame, arguments, context);
     case MICROS_SYSCALL_ABI_IRQ_CONTROL:
-        return micros_irq_handle_captured_user_ecall(hart, frame, context, arguments);
+        return irq_handle_captured_user_ecall(hart, frame, context, arguments);
     case MICROS_SYSCALL_ABI_THREAD_CONTROL:
         return micros_thread_control_handle_captured_user_ecall(
             hart, frame, context, arguments
         );
     case MICROS_SYSCALL_ABI_PLATFORM_CONTROL:
-        return micros_platform_control_handle_captured_user_ecall(
+        return platform_control_handle_captured_user_ecall(
             hart, frame, context, arguments
         );
     case MICROS_SYSCALL_ABI_DEVICE_CONTROL:
-        return micros_device_control_handle_captured_user_ecall(
+        return device_control_handle_captured_user_ecall(
             hart, frame, context, arguments
         );
     default:
@@ -162,7 +162,7 @@ static bool syscall_try_trace_entry(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_hart_handle hart_handle;
     struct micros_thread_handle current;
     struct micros_thread *thread;
@@ -170,14 +170,14 @@ static bool syscall_try_trace_entry(
     if (objects == NULL || hart == NULL) {
         return false;
     }
-    hart_handle = micros_kernel_object_runtime_hart_handle(hart);
+    hart_handle = kernel_object_runtime_hart_handle(hart);
     if (
-        hart_handle.slot >= MICROS_HART_CAPACITY
+        hart_handle.slot >= HART_CAPACITY
         || hart != &objects->harts[hart_handle.slot]
-        || micros_hart_current_thread(objects, hart_handle, &current)
-            != MICROS_KERNEL_OBJECT_OK
+        || hart_current_thread(objects, hart_handle, &current)
+            != KERNEL_OBJECT_OK
         || current.slot >= MICROS_THREAD_CAPACITY
-        || objects->threads[current.slot].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || objects->threads[current.slot].slot_state != KERNEL_OBJECT_SLOT_LIVE
         || objects->threads[current.slot].generation != current.generation
     ) {
         return false;

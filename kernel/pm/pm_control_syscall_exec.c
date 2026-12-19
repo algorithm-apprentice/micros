@@ -39,14 +39,14 @@ static enum micros_syscall_return handle_exec_begin(
                    runtime->registry, runtime->objects, request->endpoint, &ep_rec
                ) == MICROS_ENDPOINT_OK
             && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
-                == MICROS_KERNEL_OBJECT_OK
+                == KERNEL_OBJECT_OK
             && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
             struct micros_thread_handle caller_thread = {0, 0};
             struct micros_thread_handle all_threads[MICROS_PROCESS_MAX_THREADS];
-            struct micros_smp_quiesce_set qset;
-            enum micros_smp_quiesce_result qres;
+            struct smp_quiesce_set qset;
+            enum smp_quiesce_result qres;
             size_t count = 0U;
             bool blocked_on_vm = false;
 
@@ -66,10 +66,10 @@ static enum micros_syscall_return handle_exec_begin(
                     runtime, MICROS_SYSCALL_ABI_STATE
                 );
             }
-            qres = micros_smp_quiesce_process(
+            qres = smp_quiesce_process(
                 runtime->objects, ep_rec->owner, runtime->hart, caller_thread, &qset
             );
-            if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+            if (qres == SMP_QUIESCE_TIMEOUT) {
                 return pm_control_syscall_return_result(
                     runtime, MICROS_SYSCALL_ABI_STATE
                 );
@@ -85,8 +85,8 @@ static enum micros_syscall_return handle_exec_begin(
                        &count
                    )
             ) {
-                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                    micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+                if (qres == SMP_QUIESCE_ACTIVE) {
+                    smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
                 return pm_control_syscall_return_result(
                     runtime, MICROS_SYSCALL_ABI_STATE
@@ -114,15 +114,15 @@ static enum micros_syscall_return handle_exec_begin(
                        runtime->hart
                    )
             ) {
-                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                    micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+                if (qres == SMP_QUIESCE_ACTIVE) {
+                    smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
                 return pm_control_syscall_return_result(
                     runtime, MICROS_SYSCALL_ABI_STATE
                 );
             }
-            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            if (qres == SMP_QUIESCE_ACTIVE) {
+                smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
             }
         }
     }
@@ -130,8 +130,8 @@ static enum micros_syscall_return handle_exec_begin(
         uint64_t rq_mask = micros_smp_online_slot_mask();
         bool cancel_ok;
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         control_error = pm_control_exec_begin_preflight(
             runtime->state,
             runtime->objects,
@@ -144,8 +144,8 @@ static enum micros_syscall_return handle_exec_begin(
             &begin
         );
         if (control_error == PM_CONTROL_ERROR_STATE) {
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             return pm_control_syscall_return_result(
                 runtime,
                 MICROS_SYSCALL_ABI_STATE
@@ -158,11 +158,11 @@ static enum micros_syscall_return handle_exec_begin(
                 runtime->objects, runtime->ownership, runtime->handoff, begin.caller
             ) != PM_CONTROL_OK
         ) {
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             pm_control_syscall_fail(runtime);
         }
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_lock_mask(rq_mask);
         cancel_ok = (
             micros_grant_prepare_endpoint_cancel(
                 grant_registry,
@@ -186,14 +186,14 @@ static enum micros_syscall_return handle_exec_begin(
                 &begin
             );
         }
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         if (!cancel_ok) {
             pm_control_syscall_fail(runtime);
         }
-        (void)micros_irq_runtime_detach_endpoint(begin.caller_endpoint);
-        micros_device_runtime_detach_endpoint(begin.caller_endpoint);
+        (void)irq_runtime_detach_endpoint(begin.caller_endpoint);
+        device_runtime_detach_endpoint(begin.caller_endpoint);
     }
     return pm_control_syscall_return_result(
         runtime,
@@ -215,8 +215,8 @@ static enum micros_syscall_return handle_exec_finish(
         uint64_t rq_mask = micros_smp_online_slot_mask();
         bool finish_ok;
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         control_error = pm_control_exec_finish_preflight(
             runtime->state,
             runtime->objects,
@@ -230,8 +230,8 @@ static enum micros_syscall_return handle_exec_finish(
             &finish
         );
         if (control_error == PM_CONTROL_ERROR_STATE) {
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             return pm_control_syscall_return_result(
                 runtime,
                 MICROS_SYSCALL_ABI_STATE
@@ -251,11 +251,11 @@ static enum micros_syscall_return handle_exec_finish(
                 runtime->objects, runtime->ownership, runtime->handoff, finish.caller
             ) != PM_CONTROL_OK
         ) {
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             pm_control_syscall_fail(runtime);
         }
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_lock_mask(rq_mask);
         finish_ok = (
             micros_grant_prepare_endpoint_cancel(
                 grant_registry,
@@ -275,14 +275,14 @@ static enum micros_syscall_return handle_exec_finish(
                 &finish
             );
         }
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         if (!finish_ok) {
             pm_control_syscall_fail(runtime);
         }
-        (void)micros_irq_runtime_detach_endpoint(finish.caller_endpoint);
-        micros_device_runtime_detach_endpoint(finish.caller_endpoint);
+        (void)irq_runtime_detach_endpoint(finish.caller_endpoint);
+        device_runtime_detach_endpoint(finish.caller_endpoint);
     }
     return pm_control_syscall_return_result(
         runtime,

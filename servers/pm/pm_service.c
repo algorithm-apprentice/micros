@@ -198,13 +198,13 @@ void micros_service_main(void)
             if (message.source == MICROS_ENDPOINT_NONE) {
                 if (
                     events == 0
-                    || (events & ~(MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
-                                   | MICROS_KERNEL_EVENT_PM_FAULT_EXIT
-                                   | MICROS_KERNEL_EVENT_PM_TIMER)) != 0
+                    || (events & ~(KERNEL_EVENT_BOOTSTRAP_SEALED
+                                   | KERNEL_EVENT_PM_FAULT_EXIT
+                                   | KERNEL_EVENT_PM_TIMER)) != 0
                 ) {
                     __builtin_trap();
                 }
-                if ((events & MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED) != 0) {
+                if ((events & KERNEL_EVENT_BOOTSTRAP_SEALED) != 0) {
 #ifdef MICROS_PM_SERVICE_TEST
                     if (!pm_service_matches_initial_table(&context->process_table)) {
                         __builtin_trap();
@@ -241,10 +241,10 @@ void micros_service_main(void)
                     pm_service_start_production_init(context);
 #endif
                 }
-                if ((events & MICROS_KERNEL_EVENT_PM_FAULT_EXIT) != 0) {
+                if ((events & KERNEL_EVENT_PM_FAULT_EXIT) != 0) {
                     pm_drain_fault_exits(context);
                 }
-                if ((events & MICROS_KERNEL_EVENT_PM_TIMER) != 0) {
+                if ((events & KERNEL_EVENT_PM_TIMER) != 0) {
                     if (
                         context->coordinator_mode == PM_SERVICE_COORDINATOR_READY
                         && pm_coordinator_timer_tick(

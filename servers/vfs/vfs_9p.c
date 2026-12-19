@@ -740,7 +740,7 @@ enum micros_vfs_result vfs_9p_mount(
         return VFS_RESULT_NOT_SUPPORTED;
     }
 
-    for (uint32_t d = 0U; d < MICROS_PLATFORM_MAX_P9_DEVICES; ++d) {
+    for (uint32_t d = 0U; d < PLATFORM_MAX_P9_DEVICES; ++d) {
         vfs_zero_bytes(&dev_info, sizeof(dev_info));
         if (!io->p9_info(io->context, d, &dev_info)) {
             continue;

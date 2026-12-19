@@ -513,7 +513,7 @@ static enum micros_ipc_error model_resolve_reply_waiter(
         const struct model_thread *thread = &model->threads[index];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->ipc_reply_token == reply_token
         ) {
             if (matched != MICROS_THREAD_CAPACITY) {
@@ -596,7 +596,7 @@ static enum micros_ipc_error model_reply_preflight(
         const struct model_thread *thread = &model->threads[index];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->ipc_delivery_pending
             && thread->ipc_staged_result == MICROS_IPC_OK
             && thread->ipc_inbound_message.reply_token

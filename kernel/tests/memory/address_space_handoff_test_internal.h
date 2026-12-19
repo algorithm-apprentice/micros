@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_ADDRESS_SPACE_HANDOFF_TEST_INTERNAL_H
-#define MICROS_KERNEL_ADDRESS_SPACE_HANDOFF_TEST_INTERNAL_H
+#ifndef KERNEL_ADDRESS_SPACE_HANDOFF_TEST_INTERNAL_H
+#define KERNEL_ADDRESS_SPACE_HANDOFF_TEST_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -86,7 +86,7 @@ struct managed_inventory_context {
 
 #define TEST_CODE_ADDRESS MICROS_USER_VIRTUAL_BASE
 #define TEST_STACK_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + MICROS_SV39_PAGE_SIZE)
+    (MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE)
 #define TEST_DATA_ADDRESS \
     (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000))
 #define TEST_DATA_SECOND_ADDRESS \
@@ -100,7 +100,7 @@ struct managed_inventory_context {
 #define TEST_SNAPSHOT_ADDRESS \
     (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x80000))
 #define TEST_TTY_STACK_ADDRESS \
-    (MICROS_TTY_UART_VIRTUAL_BASE + MICROS_SV39_PAGE_SIZE)
+    (MICROS_TTY_UART_VIRTUAL_BASE + SV39_PAGE_SIZE)
 #define TEST_SYSCALL_CONTROL_MAGIC UINT64_C(0x48414e444f464653)
 
 struct micros_address_space_handoff_test_context {
@@ -114,16 +114,16 @@ struct micros_address_space_handoff_test_context {
         kernel_stack_snapshot[MICROS_THREAD_KERNEL_STACK_SIZE];
     unsigned char page_table_snapshot[
         HANDOFF_PROCESS_COUNT
-    ][3][MICROS_SV39_PAGE_SIZE];
+    ][3][SV39_PAGE_SIZE];
     unsigned char page_table_observed[
         HANDOFF_PROCESS_COUNT
-    ][3][MICROS_SV39_PAGE_SIZE];
+    ][3][SV39_PAGE_SIZE];
     unsigned char user_bytes_snapshot[
         HANDOFF_PROCESS_COUNT
-    ][HANDOFF_PAGE_COUNT][MICROS_SV39_PAGE_SIZE];
+    ][HANDOFF_PAGE_COUNT][SV39_PAGE_SIZE];
     unsigned char user_bytes_observed[
         HANDOFF_PROCESS_COUNT
-    ][HANDOFF_PAGE_COUNT][MICROS_SV39_PAGE_SIZE];
+    ][HANDOFF_PAGE_COUNT][SV39_PAGE_SIZE];
     uint64_t user_physical[
         HANDOFF_PROCESS_COUNT
     ][HANDOFF_PAGE_COUNT];
@@ -163,9 +163,9 @@ struct micros_address_space_handoff_test_context {
     struct micros_thread thread_snapshot;
     struct micros_ipc_message message;
     struct micros_ipc_message observed_message;
-    struct micros_frame_owner process_user_owner;
-    struct micros_frame_owner retained_owner;
-    struct micros_frame_owner saved_owner;
+    struct frame_owner process_user_owner;
+    struct frame_owner retained_owner;
+    struct frame_owner saved_owner;
     struct micros_grant_record grant_record;
     struct micros_user_address_space_tty_uart_plan tty_map_plan;
     struct micros_user_address_space_tty_uart_plan tty_map_sentinel;

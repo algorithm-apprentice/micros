@@ -8,7 +8,7 @@
 
 #include "tests/work/work_counts.h"
 
-struct micros_panic_machine_context;
+struct panic_machine_context;
 
 enum micros_terminal_test_phase {
     MICROS_TERMINAL_SETUP,
@@ -51,7 +51,7 @@ _Noreturn void micros_terminal_test_error(void);
 uint8_t micros_terminal_test_lsr(uint8_t value, bool drain);
 void micros_terminal_test_thr(void);
 void micros_terminal_test_seizure(void);
-void micros_terminal_test_report(const struct micros_panic_machine_context *context);
+void micros_terminal_test_report(const struct panic_machine_context *context);
 void micros_terminal_test_after_seize(uintptr_t hart_id);
 void micros_terminal_test_reset(uint32_t type, uint32_t reason);
 void micros_terminal_test_corrupt_console(void);

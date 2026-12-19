@@ -120,7 +120,7 @@ static uint64_t map_ipc_result_u64(
     uint64_t mapped = 0;
 
     if (!micros_ipc_abi_map_error(err, &mapped)) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart == NULL ? 0 : hart->hardware_id, "ipc-filter-invariant", frame
         );
     }
@@ -139,7 +139,7 @@ enum micros_syscall_return micros_ipc_filter_handle_captured_user_ecall(
     struct micros_ipc_filter_registry *filter_reg =
         micros_ipc_filter_runtime_authoritative_registry();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     micros_endpoint_t caller_endpoint = MICROS_ENDPOINT_NONE;
 
     if (frame == NULL || context == NULL || arguments == NULL) {
@@ -158,7 +158,7 @@ enum micros_syscall_return micros_ipc_filter_handle_captured_user_ecall(
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     switch (arguments->a0) {
     case MICROS_IPC_FILTER_ADD_BLACKLIST:
     case MICROS_IPC_FILTER_ADD_WHITELIST: {
@@ -183,7 +183,7 @@ enum micros_syscall_return micros_ipc_filter_handle_captured_user_ecall(
             context->process,
             arguments->a1,
             count * sizeof(struct micros_ipc_filter_element),
-            MICROS_SV39_PERMISSION_READ,
+            SV39_PERMISSION_READ,
             spans,
             &span_count
         );
@@ -242,7 +242,7 @@ enum micros_syscall_return micros_ipc_filter_handle_captured_user_ecall(
             context->process,
             arguments->a1,
             sizeof(status),
-            MICROS_SV39_PERMISSION_WRITE,
+            SV39_PERMISSION_WRITE,
             spans,
             &span_count
         );
@@ -272,6 +272,6 @@ enum micros_syscall_return micros_ipc_filter_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
         break;
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     return MICROS_SYSCALL_RETURN_NORMAL;
 }

@@ -10,13 +10,13 @@ static uint32_t segment_permissions(uint32_t flags)
     uint32_t permissions = 0;
 
     if ((flags & MICROS_BOOTSTRAP_IMAGE_READ) != 0) {
-        permissions |= MICROS_SV39_PERMISSION_READ;
+        permissions |= SV39_PERMISSION_READ;
     }
     if ((flags & MICROS_BOOTSTRAP_IMAGE_WRITE) != 0) {
-        permissions |= MICROS_SV39_PERMISSION_WRITE;
+        permissions |= SV39_PERMISSION_WRITE;
     }
     if ((flags & MICROS_BOOTSTRAP_IMAGE_EXECUTE) != 0) {
-        permissions |= MICROS_SV39_PERMISSION_EXECUTE;
+        permissions |= SV39_PERMISSION_EXECUTE;
     }
     return permissions;
 }
@@ -40,7 +40,7 @@ bool bootstrap_preparation_allocate_image(
         for (
             offset = 0;
             offset < segment->memory_size;
-            offset += MICROS_SV39_PAGE_SIZE
+            offset += SV39_PAGE_SIZE
         ) {
             uint64_t physical_address;
             size_t copy_size = 0;
@@ -57,14 +57,14 @@ bool bootstrap_preparation_allocate_image(
             }
             bootstrap_runtime_clear_bytes(
                 micros_phys_to_virt(physical_address),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
             if (offset < segment->file_size) {
                 uint64_t remaining = segment->file_size - offset;
 
-                copy_size = remaining < MICROS_SV39_PAGE_SIZE
+                copy_size = remaining < SV39_PAGE_SIZE
                     ? (size_t)remaining
-                    : MICROS_SV39_PAGE_SIZE;
+                    : SV39_PAGE_SIZE;
                 bootstrap_runtime_copy_bytes(
                     micros_phys_to_virt(physical_address),
                     segment->file_bytes + offset,
@@ -97,7 +97,7 @@ bool bootstrap_preparation_verify_image(
         for (
             offset = 0;
             offset < segment->memory_size;
-            offset += MICROS_SV39_PAGE_SIZE
+            offset += SV39_PAGE_SIZE
         ) {
             uint64_t physical_address;
             uint32_t permissions;
@@ -118,7 +118,7 @@ bool bootstrap_preparation_verify_image(
             bytes = (const unsigned char *)micros_phys_to_virt_const(physical_address);
             for (
                 byte_index = 0;
-                byte_index < MICROS_SV39_PAGE_SIZE;
+                byte_index < SV39_PAGE_SIZE;
                 ++byte_index
             ) {
                 uint64_t file_offset = offset + byte_index;
@@ -142,15 +142,15 @@ bool bootstrap_preparation_allocate_stack(struct preparation_record *record)
 
     for (index = 0; index < record->entry->stack_page_count; ++index) {
         uint64_t virtual_address = MICROS_USER_STACK_TOP
-            - ((uint64_t)index + 1) * MICROS_SV39_PAGE_SIZE;
+            - ((uint64_t)index + 1) * SV39_PAGE_SIZE;
         uint64_t physical_address;
 
         if (
             micros_user_address_space_allocate_page(
                 record->process,
                 virtual_address,
-                MICROS_SV39_PERMISSION_READ
-                    | MICROS_SV39_PERMISSION_WRITE,
+                SV39_PERMISSION_READ
+                    | SV39_PERMISSION_WRITE,
                 &physical_address
             ) != MICROS_USER_ADDRESS_SPACE_OK
         ) {
@@ -158,7 +158,7 @@ bool bootstrap_preparation_allocate_stack(struct preparation_record *record)
         }
         bootstrap_runtime_clear_bytes(
             micros_phys_to_virt(physical_address),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         ++record->stack_pages_allocated;
     }
@@ -171,7 +171,7 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
 
     for (index = 0; index < record->stack_pages_allocated; ++index) {
         uint64_t virtual_address = MICROS_USER_STACK_TOP
-            - ((uint64_t)index + 1) * MICROS_SV39_PAGE_SIZE;
+            - ((uint64_t)index + 1) * SV39_PAGE_SIZE;
         uint64_t physical_address;
         uint32_t permissions;
         const unsigned char *bytes;
@@ -186,8 +186,8 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || permissions
                 != (
-                    MICROS_SV39_PERMISSION_READ
-                    | MICROS_SV39_PERMISSION_WRITE
+                    SV39_PERMISSION_READ
+                    | SV39_PERMISSION_WRITE
                 )
         ) {
             return false;
@@ -195,7 +195,7 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
         bytes = (const unsigned char *)micros_phys_to_virt_const(physical_address);
         for (
             byte_index = 0;
-            byte_index < MICROS_SV39_PAGE_SIZE;
+            byte_index < SV39_PAGE_SIZE;
             ++byte_index
         ) {
             if (bytes[byte_index] != 0) {
@@ -225,7 +225,7 @@ bool bootstrap_preparation_allocate_manifest_view(
         micros_user_address_space_allocate_page(
             record->process,
             MICROS_BOOTSTRAP_MANIFEST_VIEW,
-            MICROS_SV39_PERMISSION_READ,
+            SV39_PERMISSION_READ,
             &physical_address
         ) != MICROS_USER_ADDRESS_SPACE_OK
     ) {
@@ -233,7 +233,7 @@ bool bootstrap_preparation_allocate_manifest_view(
     }
     bootstrap_runtime_clear_bytes(
         micros_phys_to_virt(physical_address),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     bootstrap_runtime_copy_bytes(
         micros_phys_to_virt(physical_address),
@@ -273,7 +273,7 @@ bool bootstrap_preparation_write_user_range(
                 &contiguous
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || (
-                permissions & MICROS_SV39_PERMISSION_WRITE
+                permissions & SV39_PERMISSION_WRITE
             ) == 0
             || contiguous == 0
         ) {
@@ -317,7 +317,7 @@ static bool read_user_range(
                 &contiguous
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || (
-                permissions & MICROS_SV39_PERMISSION_READ
+                permissions & SV39_PERMISSION_READ
             ) == 0
             || contiguous == 0
         ) {
@@ -361,7 +361,7 @@ bool bootstrap_preparation_user_range_matches(
                 &contiguous
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || (
-                permissions & MICROS_SV39_PERMISSION_READ
+                permissions & SV39_PERMISSION_READ
             ) == 0
             || contiguous == 0
         ) {
@@ -497,7 +497,7 @@ bool bootstrap_preparation_patch_configurations(
                     | MICROS_BOOTSTRAP_ROLE_VM
                     | MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER)) != 0U
         ) {
-            micros_platform_pack_console_config(
+            platform_pack_console_config(
                 &micros_platform_info()->uart,
                 &config.reserved[1],
                 &config.reserved[2]

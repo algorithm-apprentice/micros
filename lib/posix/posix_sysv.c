@@ -408,7 +408,7 @@ static void sysv_exit_cleanup(void)
                     s->otime = cred.now_sec;
                     __atomic_fetch_add(&s->wait_seq, 1U, __ATOMIC_RELEASE);
                     (void)micros_runtime_futex_wake(
-                        &s->wait_seq, UINT32_MAX, MICROS_FUTEX_SHARED, NULL
+                        &s->wait_seq, UINT32_MAX, FUTEX_SHARED, NULL
                     );
                 }
             }
@@ -1064,7 +1064,7 @@ int semop(int semid, struct sembuf *sops, size_t nsops)
             sysv_spin_unlock(&reg->lock);
             sysv_spin_unlock(&sysv_local_lock);
             if (wptr != NULL) {
-                (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
+                (void)micros_runtime_futex_wake(wptr, UINT32_MAX, FUTEX_SHARED, NULL);
             }
             return 0;
         }
@@ -1090,7 +1090,7 @@ int semop(int semid, struct sembuf *sops, size_t nsops)
             sysv_spin_unlock(&reg->lock);
 
             micros_runtime_result_t fw = micros_runtime_futex_wait(
-                &e->wait_seq, observed, SYSV_WAIT_SLICE_NS, MICROS_FUTEX_SHARED
+                &e->wait_seq, observed, SYSV_WAIT_SLICE_NS, FUTEX_SHARED
             );
             waited = true;
             sysv_deliver_pending_signals();
@@ -1145,7 +1145,7 @@ int semctl(int semid, int semnum, int cmd, ...)
             return micros_posix_set_errno(rc);
         }
         if (wptr != NULL) {
-            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
+            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, FUTEX_SHARED, NULL);
         }
         return 0;
     }
@@ -1257,7 +1257,7 @@ int semctl(int semid, int semnum, int cmd, ...)
         sysv_clear_undo_for_semid_locked((int32_t)semid, semnum);
         sysv_spin_unlock(&reg->lock);
         sysv_spin_unlock(&sysv_local_lock);
-        (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
+        (void)micros_runtime_futex_wake(wptr, UINT32_MAX, FUTEX_SHARED, NULL);
         return 0;
     }
     case GETALL: {
@@ -1314,7 +1314,7 @@ int semctl(int semid, int semnum, int cmd, ...)
         sysv_clear_undo_for_semid_locked((int32_t)semid, -1);
         sysv_spin_unlock(&reg->lock);
         sysv_spin_unlock(&sysv_local_lock);
-        (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
+        (void)micros_runtime_futex_wake(wptr, UINT32_MAX, FUTEX_SHARED, NULL);
         return 0;
     }
     default:
@@ -1440,7 +1440,7 @@ int msgsnd(int msqid, const void *msgp, size_t msgsz, int msgflg)
             const uint32_t *wptr = &e->wait_seq;
 
             sysv_spin_unlock(&reg->lock);
-            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
+            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, FUTEX_SHARED, NULL);
             return 0;
         }
         if (rc != MICROS_POSIX_EAGAIN || (msgflg & IPC_NOWAIT) != 0) {
@@ -1451,7 +1451,7 @@ int msgsnd(int msqid, const void *msgp, size_t msgsz, int msgflg)
 
         sysv_spin_unlock(&reg->lock);
         micros_runtime_result_t fw = micros_runtime_futex_wait(
-            &e->wait_seq, observed, SYSV_WAIT_SLICE_NS, MICROS_FUTEX_SHARED
+            &e->wait_seq, observed, SYSV_WAIT_SLICE_NS, FUTEX_SHARED
         );
         waited = true;
         sysv_deliver_pending_signals();
@@ -1514,7 +1514,7 @@ ssize_t msgrcv(int msqid, void *msgp, size_t msgsz, long msgtyp, int msgflg)
 
             memcpy(msgp, &mt, sizeof(mt));
             sysv_spin_unlock(&reg->lock);
-            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
+            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, FUTEX_SHARED, NULL);
             return (ssize_t)out_len;
         }
         if (rc != MICROS_POSIX_ENOMSG || (msgflg & IPC_NOWAIT) != 0) {
@@ -1525,7 +1525,7 @@ ssize_t msgrcv(int msqid, void *msgp, size_t msgsz, long msgtyp, int msgflg)
 
         sysv_spin_unlock(&reg->lock);
         micros_runtime_result_t fw = micros_runtime_futex_wait(
-            &e->wait_seq, observed, SYSV_WAIT_SLICE_NS, MICROS_FUTEX_SHARED
+            &e->wait_seq, observed, SYSV_WAIT_SLICE_NS, FUTEX_SHARED
         );
         waited = true;
         sysv_deliver_pending_signals();
@@ -1570,7 +1570,7 @@ int msgctl(int msqid, int cmd, struct msqid_ds *buf)
             (void)unlink(path);
         }
         if (wptr != NULL) {
-            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, MICROS_FUTEX_SHARED, NULL);
+            (void)micros_runtime_futex_wake(wptr, UINT32_MAX, FUTEX_SHARED, NULL);
         }
         return 0;
     }

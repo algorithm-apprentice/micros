@@ -9,11 +9,11 @@ bool ipc_syscall_test_prepare_process(
 )
 {
     const uint32_t code_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_EXECUTE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_EXECUTE;
     const uint32_t data_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE;
     struct micros_user_context context;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
@@ -49,7 +49,7 @@ bool ipc_syscall_test_prepare_process(
             objects,
             fixture->processes[index],
             &fixture->threads[index]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !micros_user_execution_test_stack_bounds(
             fixture->threads[index],
             &kernel_stack_bottom,
@@ -67,11 +67,11 @@ bool ipc_syscall_test_prepare_process(
     );
     ipc_syscall_test_clear_bytes(
         micros_phys_to_virt(fixture->data_physical[index][0]),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     ipc_syscall_test_clear_bytes(
         micros_phys_to_virt(fixture->data_physical[index][1]),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     ipc_syscall_test_fill_context_pattern(
         &context,
@@ -80,7 +80,7 @@ bool ipc_syscall_test_prepare_process(
     context.sepc =
         ipc_syscall_test_user_address_of(micros_ipc_syscall_test_payload_ecall);
     context.sp =
-        IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS + MICROS_SV39_PAGE_SIZE;
+        IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS + SV39_PAGE_SIZE;
     context.a4 = UINT64_C(0x4400) + index;
     context.a5 = UINT64_C(0x5500) + index;
     context.a6 = UINT64_C(0x6600) + index;
@@ -132,11 +132,11 @@ bool ipc_syscall_test_cleanup_process(
         micros_thread_scheduler_remove(
             objects,
             fixture->threads[index]
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_user_execution_detach(fixture->threads[index])
             == MICROS_USER_EXECUTION_OK
         && micros_thread_release(objects, fixture->threads[index])
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_user_address_space_release_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_CODE_VIRTUAL_ADDRESS,
@@ -163,10 +163,10 @@ bool ipc_syscall_test_cleanup_process(
         && released == fixture->stack_physical[index]
         && micros_user_address_space_destroy(fixture->processes[index])
             == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_frame_ownership_runtime_release_process(
+        && frame_ownership_runtime_release_process(
             objects,
             fixture->processes[index]
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 }
 
@@ -210,8 +210,8 @@ static bool initialize_syscall_fixture_runtime(
             .notify_targets = UINT32_C(1) << 2,
         },
     };
-    state->ledger = micros_frame_ownership_runtime_ledger();
-    state->objects = micros_kernel_object_runtime_test_registry();
+    state->ledger = frame_ownership_runtime_ledger();
+    state->objects = kernel_object_runtime_test_registry();
     if (state->ledger == NULL || state->objects == NULL) {
         return false;
     }
@@ -235,7 +235,7 @@ static bool initialize_syscall_fixture_runtime(
     if (
         fixture->registry == NULL
         || state->payload_size == 0
-        || state->payload_size > MICROS_SV39_PAGE_SIZE
+        || state->payload_size > SV39_PAGE_SIZE
     ) {
         return false;
     }
@@ -250,7 +250,7 @@ static bool prepare_syscall_fixture_endpoints(
     for (state->index = 0; state->index < IPC_SYSCALL_PROCESS_COUNT; ++state->index) {
         if (
             micros_process_create(state->objects, &fixture->processes[state->index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 fixture->registry,
                 state->objects,

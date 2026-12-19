@@ -49,23 +49,23 @@ static bool handoff_test_snapshot_page_tables(
 )
 {
     struct page_table {
-        uint64_t entries[MICROS_SV39_TABLE_ENTRY_COUNT];
+        uint64_t entries[SV39_TABLE_ENTRY_COUNT];
     };
     uint16_t root_index;
     uint16_t middle_index;
     size_t process_index;
 
     if (
-        micros_sv39_vpn_index(
+        sv39_vpn_index(
             TEST_CODE_ADDRESS,
             2,
             &root_index
-        ) != MICROS_SV39_OK
-        || micros_sv39_vpn_index(
+        ) != SV39_OK
+        || sv39_vpn_index(
             TEST_CODE_ADDRESS,
             1,
             &middle_index
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return false;
     }
@@ -78,21 +78,21 @@ static bool handoff_test_snapshot_page_tables(
             &objects->processes[fixture->processes[process_index].slot];
         struct page_table *root =
             (struct page_table *)micros_phys_to_virt(record->address_space_root);
-        struct micros_sv39_decoded_pte root_entry;
-        struct micros_sv39_decoded_pte middle_entry;
+        struct sv39_decoded_pte root_entry;
+        struct sv39_decoded_pte middle_entry;
         struct page_table *middle;
         struct page_table *leaf;
 
         if (
-            record->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            record->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || record->generation
                 != fixture->processes[process_index].generation
             || record->address_space_root == 0
-            || micros_sv39_decode_pte(
+            || sv39_decode_pte(
                 root->entries[root_index],
                 &root_entry
-            ) != MICROS_SV39_OK
-            || root_entry.kind != MICROS_SV39_PTE_TABLE
+            ) != SV39_OK
+            || root_entry.kind != SV39_PTE_TABLE
         ) {
             return false;
         }
@@ -100,11 +100,11 @@ static bool handoff_test_snapshot_page_tables(
             root_entry.physical_address
         );
         if (
-            micros_sv39_decode_pte(
+            sv39_decode_pte(
                 middle->entries[middle_index],
                 &middle_entry
-            ) != MICROS_SV39_OK
-            || middle_entry.kind != MICROS_SV39_PTE_TABLE
+            ) != SV39_OK
+            || middle_entry.kind != SV39_PTE_TABLE
         ) {
             return false;
         }
@@ -114,17 +114,17 @@ static bool handoff_test_snapshot_page_tables(
         handoff_test_copy_bytes(fixture,
             fixture->page_table_snapshot[process_index][0],
             root,
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         handoff_test_copy_bytes(fixture,
             fixture->page_table_snapshot[process_index][1],
             middle,
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         handoff_test_copy_bytes(fixture,
             fixture->page_table_snapshot[process_index][2],
             leaf,
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
     }
     return true;
@@ -180,7 +180,7 @@ static void handoff_test_snapshot_user_bytes(
                 micros_phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
         }
     }
@@ -208,7 +208,7 @@ static bool handoff_test_user_bytes_match(
                 micros_phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
         }
     }
@@ -322,7 +322,7 @@ static void handoff_test_normalize_syscall_objects(
         objects->threads[index].page_faults = 0;
         objects->threads[index].maxrss_kib = 0;
     }
-    for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
+    for (index = 0; index < HART_CAPACITY; ++index) {
         objects->harts[index].trap.entry_t0 = 0;
         objects->harts[index].trap.entry_t1 = 0;
         objects->harts[index].trap.entry_t2 = 0;
@@ -353,7 +353,7 @@ bool handoff_test_snapshot_syscall_state(
         || endpoint_registry == NULL
         || grant_registry == NULL
         || ledger->managed_frame_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
@@ -431,7 +431,7 @@ bool handoff_test_syscall_state_matches(
         || ledger->managed_frame_count
             != fixture->ownership_snapshot.managed_frame_count
         || ledger->managed_frame_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
@@ -507,7 +507,7 @@ static bool capture_vm_snapshot(struct micros_address_space_handoff_test_context
             fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + offset,
             &physical, &permissions, &contiguous
         ) != MICROS_USER_ADDRESS_SPACE_OK || contiguous == 0
-            || (permissions & MICROS_SV39_PERMISSION_READ) == 0) {
+            || (permissions & SV39_PERMISSION_READ) == 0) {
             return false;
         }
         size = contiguous < MICROS_VM_BOOT_INFO_SIZE - offset
@@ -569,7 +569,7 @@ static bool reject_partial_snapshot_destination(
         return false;
     }
     handoff_test_fill_bytes(fixture, micros_phys_to_virt(physical), 0xa5, contiguous);
-    image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS + (HANDOFF_SNAPSHOT_MAPPING_COUNT - 1) * MICROS_FRAME_SIZE;
+    image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS + (HANDOFF_SNAPSHOT_MAPPING_COUNT - 1) * FRAME_SIZE;
     if (micros_user_address_space_translate(
         fixture->processes[HANDOFF_GRANTEE], image->vm_boot_info_address,
         &physical, &permissions, &contiguous
@@ -591,12 +591,12 @@ static bool reject_partial_snapshot_destination(
         const struct micros_managed_frame_range *managed = &fixture->ledger->allocator->managed_ranges[range];
 
         for (uint64_t index = 0; index < managed->frame_count; ++index) {
-            struct micros_frame_owner owner = fixture->ledger->owners[managed->bitmap_offset + index];
+            struct frame_owner owner = fixture->ledger->owners[managed->bitmap_offset + index];
 
-            if (owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
-                && micros_frame_ownership_runtime_prepare_handoff(
-                    managed->base + index * MICROS_FRAME_SIZE, owner, MICROS_FRAME_HANDOFF_NONE
-                ) != MICROS_FRAME_OWNERSHIP_OK) {
+            if (owner.kind == FRAME_OWNER_PROCESS_USER
+                && frame_ownership_runtime_prepare_handoff(
+                    managed->base + index * FRAME_SIZE, owner, FRAME_HANDOFF_NONE
+                ) != FRAME_OWNERSHIP_OK) {
                 return false;
             }
         }
@@ -607,7 +607,7 @@ static bool reject_partial_snapshot_destination(
 static bool reject_snapshot_byte_corruption(struct micros_address_space_handoff_test_context *fixture)
 {
     const size_t offsets[] = {0, offsetof(struct micros_vm_boot_info, header.digest),
-                              3 * MICROS_FRAME_SIZE + 7, MICROS_VM_BOOT_INFO_SIZE - 1};
+                              3 * FRAME_SIZE + 7, MICROS_VM_BOOT_INFO_SIZE - 1};
 
     for (size_t index = 0; index < sizeof(offsets) / sizeof(offsets[0]); ++index) {
         uint64_t physical;
@@ -638,7 +638,7 @@ bool handoff_test_stage_wired_pages(
 )
 {
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     struct micros_bootstrap_manifest manifest;
     struct micros_bootstrap_binding
         bindings[HANDOFF_PROCESS_COUNT];
@@ -658,8 +658,8 @@ bool handoff_test_stage_wired_pages(
         uint64_t physical;
 
         if (micros_user_address_space_allocate_page(
-            fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + index * MICROS_FRAME_SIZE,
-            MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, &physical
+            fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + index * FRAME_SIZE,
+            SV39_PERMISSION_READ | SV39_PERMISSION_WRITE, &physical
         ) != MICROS_USER_ADDRESS_SPACE_OK) {
             return false;
         }
@@ -738,7 +738,7 @@ bool handoff_test_validate_wired_snapshot(
 )
 {
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     struct micros_bootstrap_manifest manifest;
     struct micros_bootstrap_binding
         bindings[HANDOFF_PROCESS_COUNT];

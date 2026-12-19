@@ -612,8 +612,8 @@ static bool build_load_data_entries(
                 : MICROS_APPLICATION_STACK_BASE;
             entry->permissions = index < state->transaction.elf_plan.page_count
                 ? state->transaction.elf_plan.pages[index].permissions
-                : MICROS_SV39_PERMISSION_USER
-                    | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
+                : SV39_PERMISSION_USER
+                    | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE;
         }
         entry->physical_address = physical;
         entry->role = VM_MAPPING_ENTRY_USER_PAGE;
@@ -724,9 +724,9 @@ enum vm_core_error vm_load_next_page(
     candidate.permissions = page_index
             < state->transaction.elf_plan.page_count
         ? state->transaction.elf_plan.pages[page_index].permissions
-        : MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE;
+        : SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_WRITE;
     candidate.page_index = (uint32_t)page_index;
     if (page_index < state->transaction.elf_plan.page_count) {
         const struct vm_image_page *image_page =

@@ -436,14 +436,14 @@ bool test_grant_wrappers(void)
 
 bool test_irq_wrappers(void)
 {
-    micros_irq_hook_t hook = UINT64_C(0x102);
-    struct micros_irq_source_info info = {0};
+    irq_hook_t hook = UINT64_C(0x102);
+    struct irq_source_info info = {0};
     const micros_endpoint_t target = UINT32_C(0x00001003);
 
     /* NULL out pointers reject locally without issuing a raw syscall */
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
     EXPECT_TRUE(
-        micros_runtime_irq_register(1U, MICROS_IRQ_FLAG_SHARED, UINT64_C(1) << 16, NULL)
+        micros_runtime_irq_register(1U, IRQ_FLAG_SHARED, UINT64_C(1) << 16, NULL)
             == MICROS_SYSCALL_ABI_ARGUMENT
         && runtime_test_capture()->calls == 0
         && micros_runtime_irq_query(1U, NULL) == MICROS_SYSCALL_ABI_ARGUMENT
@@ -452,12 +452,12 @@ bool test_irq_wrappers(void)
 
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
     EXPECT_TRUE(
-        micros_runtime_irq_register(5U, MICROS_IRQ_FLAG_SHARED, UINT64_C(1) << 20, &hook)
+        micros_runtime_irq_register(5U, IRQ_FLAG_SHARED, UINT64_C(1) << 20, &hook)
             == MICROS_SYSCALL_ABI_OK
         && runtime_test_arguments_match(
-            MICROS_IRQ_CONTROL_REGISTER,
+            IRQ_CONTROL_REGISTER,
             5U,
-            MICROS_IRQ_FLAG_SHARED,
+            IRQ_FLAG_SHARED,
             UINT64_C(1) << 20,
             (uint64_t)(uintptr_t)&hook,
             0,
@@ -470,7 +470,7 @@ bool test_irq_wrappers(void)
     EXPECT_TRUE(
         micros_runtime_irq_unregister(hook) == MICROS_SYSCALL_ABI_OK
         && runtime_test_arguments_match(
-            MICROS_IRQ_CONTROL_UNREGISTER,
+            IRQ_CONTROL_UNREGISTER,
             hook,
             0,
             0,
@@ -485,7 +485,7 @@ bool test_irq_wrappers(void)
     EXPECT_TRUE(
         micros_runtime_irq_reenable(hook) == MICROS_SYSCALL_ABI_OK
         && runtime_test_arguments_match(
-            MICROS_IRQ_CONTROL_REENABLE,
+            IRQ_CONTROL_REENABLE,
             hook,
             0,
             0,
@@ -500,7 +500,7 @@ bool test_irq_wrappers(void)
     EXPECT_TRUE(
         micros_runtime_irq_mask(hook) == MICROS_SYSCALL_ABI_OK
         && runtime_test_arguments_match(
-            MICROS_IRQ_CONTROL_MASK,
+            IRQ_CONTROL_MASK,
             hook,
             0,
             0,
@@ -513,12 +513,12 @@ bool test_irq_wrappers(void)
 
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
     EXPECT_TRUE(
-        micros_runtime_irq_set_policy(target, MICROS_IRQ_VIRTIO_MASK)
+        micros_runtime_irq_set_policy(target, IRQ_VIRTIO_MASK)
             == MICROS_SYSCALL_ABI_OK
         && runtime_test_arguments_match(
-            MICROS_IRQ_CONTROL_SET_POLICY,
+            IRQ_CONTROL_SET_POLICY,
             target,
-            MICROS_IRQ_VIRTIO_MASK,
+            IRQ_VIRTIO_MASK,
             0,
             0,
             0,
@@ -531,7 +531,7 @@ bool test_irq_wrappers(void)
     EXPECT_TRUE(
         micros_runtime_irq_query(5U, &info) == MICROS_SYSCALL_ABI_OK
         && runtime_test_arguments_match(
-            MICROS_IRQ_CONTROL_QUERY,
+            IRQ_CONTROL_QUERY,
             5U,
             (uint64_t)(uintptr_t)&info,
             0,
@@ -543,7 +543,7 @@ bool test_irq_wrappers(void)
     );
 
     {
-        struct micros_irq_affinity_info aff = {0};
+        struct irq_affinity_info aff = {0};
 
         runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
         EXPECT_TRUE(
@@ -554,7 +554,7 @@ bool test_irq_wrappers(void)
         EXPECT_TRUE(
             micros_runtime_irq_set_affinity(5U, 2U) == MICROS_SYSCALL_ABI_OK
             && runtime_test_arguments_match(
-                MICROS_IRQ_CONTROL_SET_AFFINITY,
+                IRQ_CONTROL_SET_AFFINITY,
                 5U,
                 2U,
                 0,
@@ -568,7 +568,7 @@ bool test_irq_wrappers(void)
         EXPECT_TRUE(
             micros_runtime_irq_get_affinity(5U, &aff) == MICROS_SYSCALL_ABI_OK
             && runtime_test_arguments_match(
-                MICROS_IRQ_CONTROL_GET_AFFINITY,
+                IRQ_CONTROL_GET_AFFINITY,
                 5U,
                 (uint64_t)(uintptr_t)&aff,
                 0,

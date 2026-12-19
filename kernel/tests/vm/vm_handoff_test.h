@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_VM_HANDOFF_TEST_H
-#define MICROS_KERNEL_VM_HANDOFF_TEST_H
+#ifndef KERNEL_VM_HANDOFF_TEST_H
+#define KERNEL_VM_HANDOFF_TEST_H
 
 struct micros_hart;
 struct micros_trap_frame;

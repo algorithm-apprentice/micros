@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_PM_CONTROL_CORE_H
-#define MICROS_KERNEL_PM_CONTROL_CORE_H
+#ifndef KERNEL_PM_CONTROL_CORE_H
+#define KERNEL_PM_CONTROL_CORE_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -622,7 +622,7 @@ enum pm_control_error pm_control_system_snapshot_fill(
     const struct micros_bootstrap_binding *bindings,
     size_t binding_count,
     uint64_t uptime_ns,
-    struct micros_kernel_system_snapshot *snapshot_out
+    struct kernel_system_snapshot *snapshot_out
 );
 
 enum pm_control_error pm_control_set_priority_apply(

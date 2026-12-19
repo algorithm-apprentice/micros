@@ -255,7 +255,7 @@ bool endpoint_model_create(
 
         if (
             micros_process_create(&fixture->objects, &process)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || process.slot != iteration->slot
             || process.generation
                 != run->model[iteration->slot].generation + 1
@@ -263,7 +263,7 @@ bool endpoint_model_create(
                 &fixture->objects,
                 process,
                 &thread
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return endpoint_model_model_fail(
                 fixture,
@@ -547,11 +547,11 @@ bool endpoint_model_release(
             micros_thread_release(
                 &fixture->objects,
                 run->model[iteration->slot].thread
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_process_release(
                 &fixture->objects,
                 run->model[iteration->slot].process
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return endpoint_model_model_fail(
                 fixture,

@@ -538,13 +538,13 @@ static uint32_t sv39_perms_to_vm_prot(uint32_t perms)
 {
     uint32_t prot = VM_PROT_NONE;
 
-    if ((perms & MICROS_SV39_PERMISSION_READ) != 0U) {
+    if ((perms & SV39_PERMISSION_READ) != 0U) {
         prot |= VM_PROT_READ;
     }
-    if ((perms & MICROS_SV39_PERMISSION_WRITE) != 0U) {
+    if ((perms & SV39_PERMISSION_WRITE) != 0U) {
         prot |= VM_PROT_WRITE;
     }
-    if ((perms & MICROS_SV39_PERMISSION_EXECUTE) != 0U) {
+    if ((perms & SV39_PERMISSION_EXECUTE) != 0U) {
         prot |= VM_PROT_EXEC;
     }
     return prot;

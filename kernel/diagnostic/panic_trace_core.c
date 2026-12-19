@@ -19,7 +19,7 @@ static bool trace_separate(uintptr_t first_bottom, uintptr_t first_top, uintptr_
     return first_top <= second_bottom || second_top <= first_bottom;
 }
 
-static bool trace_layout(const struct micros_panic_trace_view *view)
+static bool trace_layout(const struct panic_trace_view *view)
 {
     return trace_extent(view->boot_bottom, view->boot_top, 16384)
         && trace_extent(view->primary_bottom, view->primary_top, 16384)
@@ -40,13 +40,13 @@ static bool trace_contains(uintptr_t sp, uintptr_t bottom, uintptr_t top)
 }
 
 static void trace_select(
-    enum micros_panic_trace_owner selected,
+    enum panic_trace_owner selected,
     uintptr_t bottom,
     uintptr_t top,
     uintptr_t root,
     uintptr_t sp,
-    enum micros_panic_trace_owner *owner,
-    struct micros_panic_trace_bounds *bounds
+    enum panic_trace_owner *owner,
+    struct panic_trace_bounds *bounds
 )
 {
     if (trace_contains(sp, bottom, root)) {
@@ -57,7 +57,7 @@ static void trace_select(
     }
 }
 
-static bool trace_hart(const struct micros_panic_trace_view *view)
+static bool trace_hart(const struct panic_trace_view *view)
 {
     return view->registry_ready && view->hart_live && view->traps_installed && view->anchor != 0
         && view->idle_bottom == view->primary_bottom && view->idle_top == view->primary_top
@@ -65,10 +65,10 @@ static bool trace_hart(const struct micros_panic_trace_view *view)
         && view->installed_emergency_top == view->emergency_top;
 }
 
-bool micros_panic_trace_owner_select(
-    const struct micros_panic_trace_view *view,
-    enum micros_panic_trace_owner *owner,
-    struct micros_panic_trace_bounds *bounds
+bool panic_trace_owner_select(
+    const struct panic_trace_view *view,
+    enum panic_trace_owner *owner,
+    struct panic_trace_bounds *bounds
 )
 {
     uintptr_t bottom;
@@ -78,7 +78,7 @@ bool micros_panic_trace_owner_select(
     if (view == NULL || owner == NULL || bounds == NULL) {
         return false;
     }
-    *owner = MICROS_PANIC_TRACE_OWNER_UNAVAILABLE;
+    *owner = PANIC_TRACE_OWNER_UNAVAILABLE;
     bounds->bottom = 0;
     bounds->top = 0;
     bounds->root = 0;
@@ -87,7 +87,7 @@ bool micros_panic_trace_owner_select(
     }
     if (trace_contains(view->sp, view->boot_bottom, view->boot_top)) {
         trace_select(
-            MICROS_PANIC_TRACE_OWNER_BOOT, view->boot_bottom, view->boot_top,
+            PANIC_TRACE_OWNER_BOOT, view->boot_bottom, view->boot_top,
             view->boot_top, view->sp, owner, bounds
         );
         return true;
@@ -98,7 +98,7 @@ bool micros_panic_trace_owner_select(
     if (trace_contains(view->sp, view->primary_bottom, view->primary_top)) {
         if (view->scratch == 0 || view->scratch == view->anchor) {
             trace_select(
-                MICROS_PANIC_TRACE_OWNER_PRIMARY, view->primary_bottom, view->primary_top,
+                PANIC_TRACE_OWNER_PRIMARY, view->primary_bottom, view->primary_top,
                 view->primary_top - (view->scratch == 0 ? 288 : 0), view->sp, owner, bounds
             );
         }
@@ -109,7 +109,7 @@ bool micros_panic_trace_owner_select(
     }
     if (trace_contains(view->sp, view->emergency_bottom, view->emergency_top)) {
         trace_select(
-            MICROS_PANIC_TRACE_OWNER_EMERGENCY, view->emergency_bottom, view->emergency_top,
+            PANIC_TRACE_OWNER_EMERGENCY, view->emergency_bottom, view->emergency_top,
             view->emergency_top, view->sp, owner, bounds
         );
         return true;
@@ -125,7 +125,7 @@ bool micros_panic_trace_owner_select(
         && view->attached_bottom == bottom && view->attached_top == top
         && view->selected_bottom == bottom && view->selected_top == top
     ) {
-        trace_select(MICROS_PANIC_TRACE_OWNER_THREAD, bottom, top, top - 288, view->sp, owner, bounds);
+        trace_select(PANIC_TRACE_OWNER_THREAD, bottom, top, top - 288, view->sp, owner, bounds);
     }
     return true;
 }
@@ -135,24 +135,24 @@ static bool trace_frame(uintptr_t lower, uintptr_t root, uintptr_t frame)
     return (frame & 15) == 0 && frame >= 16 && lower <= frame - 16 && frame <= root;
 }
 
-bool micros_panic_trace_cursor_open(
-    enum micros_panic_trace_owner owner,
-    const struct micros_panic_trace_bounds *bounds,
+bool panic_trace_cursor_open(
+    enum panic_trace_owner owner,
+    const struct panic_trace_bounds *bounds,
     uintptr_t sp,
     uintptr_t frame,
     uintptr_t text_bottom,
     uintptr_t text_top,
-    struct micros_panic_trace_cursor *cursor
+    struct panic_trace_cursor *cursor
 )
 {
     if (
         cursor == NULL || bounds == NULL
-        || owner < MICROS_PANIC_TRACE_OWNER_UNAVAILABLE || owner > MICROS_PANIC_TRACE_OWNER_EMERGENCY
+        || owner < PANIC_TRACE_OWNER_UNAVAILABLE || owner > PANIC_TRACE_OWNER_EMERGENCY
         || text_bottom == 0 || text_top <= text_bottom || ((text_bottom | text_top) & 1) != 0
     ) {
         return false;
     }
-    if (owner == MICROS_PANIC_TRACE_OWNER_UNAVAILABLE) {
+    if (owner == PANIC_TRACE_OWNER_UNAVAILABLE) {
         if (bounds->bottom != 0 || bounds->top != 0 || bounds->root != 0) {
             return false;
         }
@@ -164,36 +164,36 @@ bool micros_panic_trace_cursor_open(
     ) {
         return false;
     }
-    cursor->lower = owner == MICROS_PANIC_TRACE_OWNER_UNAVAILABLE ? 0 : sp;
+    cursor->lower = owner == PANIC_TRACE_OWNER_UNAVAILABLE ? 0 : sp;
     cursor->root = bounds->root;
     cursor->text_bottom = text_bottom;
     cursor->text_top = text_top;
-    cursor->frame = owner == MICROS_PANIC_TRACE_OWNER_UNAVAILABLE ? 0 : frame;
+    cursor->frame = owner == PANIC_TRACE_OWNER_UNAVAILABLE ? 0 : frame;
     cursor->last = 0;
     cursor->count = 0;
-    if (owner == MICROS_PANIC_TRACE_OWNER_UNAVAILABLE) {
-        cursor->stop = MICROS_PANIC_TRACE_OWNER;
+    if (owner == PANIC_TRACE_OWNER_UNAVAILABLE) {
+        cursor->stop = PANIC_TRACE_OWNER;
     } else if (frame == 0) {
-        cursor->stop = MICROS_PANIC_TRACE_END;
+        cursor->stop = PANIC_TRACE_END;
     } else {
         cursor->stop = trace_frame(sp, bounds->root, frame)
-            ? MICROS_PANIC_TRACE_ACTIVE : MICROS_PANIC_TRACE_INVALID_FRAME;
+            ? PANIC_TRACE_ACTIVE : PANIC_TRACE_INVALID_FRAME;
     }
     return true;
 }
 
-static bool trace_advance(struct micros_panic_trace_cursor *cursor)
+static bool trace_advance(struct panic_trace_cursor *cursor)
 {
     if (cursor->frame == cursor->root) {
-        cursor->stop = MICROS_PANIC_TRACE_BOUNDARY;
+        cursor->stop = PANIC_TRACE_BOUNDARY;
     } else if (cursor->last == 0) {
-        cursor->stop = MICROS_PANIC_TRACE_END;
+        cursor->stop = PANIC_TRACE_END;
     } else if (cursor->last <= cursor->frame) {
-        cursor->stop = MICROS_PANIC_TRACE_NONMONOTONIC;
+        cursor->stop = PANIC_TRACE_NONMONOTONIC;
     } else if (!trace_frame(cursor->lower, cursor->root, cursor->last)) {
-        cursor->stop = MICROS_PANIC_TRACE_INVALID_FRAME;
+        cursor->stop = PANIC_TRACE_INVALID_FRAME;
     } else if (cursor->count == 32) {
-        cursor->stop = MICROS_PANIC_TRACE_LIMIT;
+        cursor->stop = PANIC_TRACE_LIMIT;
     } else {
         cursor->frame = cursor->last;
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
@@ -206,8 +206,8 @@ static bool trace_advance(struct micros_panic_trace_cursor *cursor)
     return false;
 }
 
-bool micros_panic_trace_cursor_plan(
-    struct micros_panic_trace_cursor *cursor,
+bool panic_trace_cursor_plan(
+    struct panic_trace_cursor *cursor,
     uintptr_t *pc_address,
     uintptr_t *link_address
 )
@@ -215,38 +215,38 @@ bool micros_panic_trace_cursor_plan(
     if (cursor == NULL || pc_address == NULL || link_address == NULL || pc_address == link_address) {
         return false;
     }
-    if (cursor->stop == MICROS_PANIC_TRACE_HAVE_VALUES) {
+    if (cursor->stop == PANIC_TRACE_HAVE_VALUES) {
         if (cursor->count == 0 || cursor->count > 32 || !trace_advance(cursor)) {
             return false;
         }
-    } else if (cursor->stop != MICROS_PANIC_TRACE_ACTIVE || cursor->count != 0) {
+    } else if (cursor->stop != PANIC_TRACE_ACTIVE || cursor->count != 0) {
         return false;
     }
     if (!trace_frame(cursor->lower, cursor->root, cursor->frame)) {
-        cursor->stop = MICROS_PANIC_TRACE_INVALID_FRAME;
+        cursor->stop = PANIC_TRACE_INVALID_FRAME;
         return false;
     }
     *pc_address = cursor->frame - 8;
     *link_address = cursor->frame - 16;
-    cursor->stop = MICROS_PANIC_TRACE_READ_PENDING;
+    cursor->stop = PANIC_TRACE_READ_PENDING;
     return true;
 }
 
-bool micros_panic_trace_cursor_consume(
-    struct micros_panic_trace_cursor *cursor,
+bool panic_trace_cursor_consume(
+    struct panic_trace_cursor *cursor,
     uint64_t pc,
     uint64_t previous
 )
 {
-    if (cursor == NULL || cursor->stop != MICROS_PANIC_TRACE_READ_PENDING || cursor->count >= 32) {
+    if (cursor == NULL || cursor->stop != PANIC_TRACE_READ_PENDING || cursor->count >= 32) {
         return false;
     }
     if (pc == 0 || (pc & 1) != 0 || pc < cursor->text_bottom || pc >= cursor->text_top) {
-        cursor->stop = MICROS_PANIC_TRACE_INVALID_PC;
+        cursor->stop = PANIC_TRACE_INVALID_PC;
         return false;
     }
     cursor->last = previous;
     ++cursor->count;
-    cursor->stop = MICROS_PANIC_TRACE_HAVE_VALUES;
+    cursor->stop = PANIC_TRACE_HAVE_VALUES;
     return true;
 }

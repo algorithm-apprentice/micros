@@ -106,7 +106,7 @@ static enum micros_ipc_error preflight_close_threads(
 
         if (
             thread->slot_state
-                != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                != KERNEL_OBJECT_SLOT_LIVE
         ) {
             continue;
         }
@@ -535,7 +535,7 @@ enum micros_ipc_error micros_ipc_endpoint_close(
 )
 {
     struct ipc_endpoint_close_plan plan;
-    enum micros_kernel_object_error scheduler_error;
+    enum kernel_object_error scheduler_error;
     enum micros_ipc_error error;
 
     if (registry == NULL || objects == NULL) {
@@ -556,7 +556,7 @@ enum micros_ipc_error micros_ipc_endpoint_close(
             plan.transitions,
             plan.transition_count
         );
-        if (scheduler_error != MICROS_KERNEL_OBJECT_OK) {
+        if (scheduler_error != KERNEL_OBJECT_OK) {
             return ipc_scheduler_error_to_ipc(scheduler_error);
         }
     }

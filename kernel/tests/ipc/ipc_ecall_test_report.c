@@ -7,7 +7,7 @@ bool micros_ipc_ecall_core_test_finish_trap(
 {
     struct ipc_ecall_test_context *fixture = ipc_ecall_test_context_get();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     const struct micros_thread *thread;
     const struct micros_endpoint_record *server;
     const uint64_t control =
@@ -16,8 +16,8 @@ bool micros_ipc_ecall_core_test_finish_trap(
         );
     const uint64_t control_mask =
         MICROS_RISCV_SSTATUS_SIE
-        | MICROS_RISCV_SSTATUS_SPIE
-        | MICROS_RISCV_SSTATUS_SPP
+        | RISCV_SSTATUS_SPIE
+        | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
         | IPC_ECALL_TEST_SSTATUS_UBE
         | IPC_ECALL_TEST_SSTATUS_VS
@@ -65,7 +65,7 @@ bool micros_ipc_ecall_core_test_finish_trap(
     frame->sepc =
         (uintptr_t)micros_ipc_ecall_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
-    frame->sstatus |= MICROS_RISCV_SSTATUS_SPP;
+    frame->sstatus |= RISCV_SSTATUS_SPP;
     return true;
 }
 
@@ -80,11 +80,11 @@ static bool detach_ecall_client_execution(
         micros_thread_scheduler_remove(
             objects,
             fixture->client_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_user_execution_detach(fixture->client_thread)
             != MICROS_USER_EXECUTION_OK
         || micros_thread_release(objects, fixture->client_thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -122,10 +122,10 @@ static bool release_ecall_client_image_and_process(
         || micros_user_address_space_destroy(
             fixture->processes[IPC_ECALL_CLIENT]
         ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_frame_ownership_runtime_release_process(
+        || frame_ownership_runtime_release_process(
             objects,
             fixture->processes[IPC_ECALL_CLIENT]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -136,9 +136,9 @@ _Noreturn void micros_ipc_ecall_core_test_finish(void)
 {
     struct ipc_ecall_test_context *fixture = ipc_ecall_test_context_get();
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     uint64_t failure_stage = 1;
 
     if (
@@ -166,10 +166,10 @@ _Noreturn void micros_ipc_ecall_core_test_finish(void)
     }
     failure_stage = 4;
     if (
-        micros_frame_ownership_runtime_release_process(
+        frame_ownership_runtime_release_process(
             objects,
             fixture->processes[IPC_ECALL_SERVER]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         goto failure;
     }
@@ -186,10 +186,10 @@ _Noreturn void micros_ipc_ecall_core_test_finish(void)
     failure_stage = 6;
     if (
         micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         goto failure;
     }

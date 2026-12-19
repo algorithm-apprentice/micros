@@ -6,10 +6,10 @@
 
 #include "arch/riscv64/trap_context.h"
 
-#define MICROS_RISCV_SIE_SSIE (UINT64_C(1) << 1)
-#define MICROS_RISCV_SIE_STIE (UINT64_C(1) << 5)
-#define MICROS_RISCV_SIE_SEIE (UINT64_C(1) << 9)
-#define MICROS_RISCV_SIP_SSIP (UINT64_C(1) << 1)
+#define RISCV_SIE_SSIE (UINT64_C(1) << 1)
+#define RISCV_SIE_STIE (UINT64_C(1) << 5)
+#define RISCV_SIE_SEIE (UINT64_C(1) << 9)
+#define RISCV_SIP_SSIP (UINT64_C(1) << 1)
 
 static inline uintptr_t riscv_read_tp(void)
 {
@@ -21,14 +21,14 @@ static inline uintptr_t riscv_read_tp(void)
 
 static inline void riscv_software_interrupt_enable(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIE_SSIE;
+    uintptr_t mask = RISCV_SIE_SSIE;
 
     __asm__ volatile("csrs sie, %0" : : "r"(mask) : "memory");
 }
 
 static inline void riscv_software_interrupt_disable(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIE_SSIE;
+    uintptr_t mask = RISCV_SIE_SSIE;
 
     __asm__ volatile("csrc sie, %0" : : "r"(mask) : "memory");
 }
@@ -38,19 +38,19 @@ static inline bool riscv_software_interrupt_is_enabled(void)
     uintptr_t enabled;
 
     __asm__ volatile("csrr %0, sie" : "=r"(enabled));
-    return (enabled & MICROS_RISCV_SIE_SSIE) != 0;
+    return (enabled & RISCV_SIE_SSIE) != 0;
 }
 
 static inline void riscv_software_interrupt_raise_self(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIP_SSIP;
+    uintptr_t mask = RISCV_SIP_SSIP;
 
     __asm__ volatile("csrs sip, %0" : : "r"(mask) : "memory");
 }
 
 static inline void riscv_software_interrupt_clear(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIP_SSIP;
+    uintptr_t mask = RISCV_SIP_SSIP;
 
     __asm__ volatile("csrc sip, %0" : : "r"(mask) : "memory");
 }
@@ -86,14 +86,14 @@ static inline bool riscv_irq_is_enabled(void)
 
 static inline void riscv_timer_interrupt_enable(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIE_STIE;
+    uintptr_t mask = RISCV_SIE_STIE;
 
     __asm__ volatile("csrs sie, %0" : : "r"(mask) : "memory");
 }
 
 static inline void riscv_timer_interrupt_disable(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIE_STIE;
+    uintptr_t mask = RISCV_SIE_STIE;
 
     __asm__ volatile("csrc sie, %0" : : "r"(mask) : "memory");
 }
@@ -103,19 +103,19 @@ static inline bool riscv_timer_interrupt_is_enabled(void)
     uintptr_t enabled;
 
     __asm__ volatile("csrr %0, sie" : "=r"(enabled));
-    return (enabled & MICROS_RISCV_SIE_STIE) != 0;
+    return (enabled & RISCV_SIE_STIE) != 0;
 }
 
 static inline void riscv_external_interrupt_enable(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIE_SEIE;
+    uintptr_t mask = RISCV_SIE_SEIE;
 
     __asm__ volatile("csrs sie, %0" : : "r"(mask) : "memory");
 }
 
 static inline void riscv_external_interrupt_disable(void)
 {
-    uintptr_t mask = MICROS_RISCV_SIE_SEIE;
+    uintptr_t mask = RISCV_SIE_SEIE;
 
     __asm__ volatile("csrc sie, %0" : : "r"(mask) : "memory");
 }
@@ -125,7 +125,7 @@ static inline bool riscv_external_interrupt_is_enabled(void)
     uintptr_t enabled;
 
     __asm__ volatile("csrr %0, sie" : "=r"(enabled));
-    return (enabled & MICROS_RISCV_SIE_SEIE) != 0;
+    return (enabled & RISCV_SIE_SEIE) != 0;
 }
 
 static inline void riscv_mmio_fence(void)

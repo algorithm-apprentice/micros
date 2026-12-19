@@ -13,7 +13,7 @@ static bool transition_client_send_one(
             fixture->threads[IPC_SYSCALL_SERVER],
             IPC_SYSCALL_TEST_SERVER_PRIORITY,
             UINT64_MAX
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -222,17 +222,17 @@ static bool transition_client_call_two(
         MICROS_ENDPOINT_ANY
     );
     {
-        enum micros_kernel_object_error admit_error =
+        enum kernel_object_error admit_error =
             micros_thread_scheduler_admit(
                 objects,
-                micros_kernel_object_runtime_boot_hart_handle(),
+                kernel_object_runtime_boot_hart_handle(),
                 fixture->threads[IPC_SYSCALL_PEER],
                 MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
                 UINT64_MAX,
                 true
             );
 
-        if (admit_error != MICROS_KERNEL_OBJECT_OK) {
+        if (admit_error != KERNEL_OBJECT_OK) {
             const struct micros_thread *peer =
                 &objects->threads[
                     fixture->threads[IPC_SYSCALL_PEER].slot
@@ -301,7 +301,7 @@ static bool transition_server_reply_receive_two(
             fixture->threads[IPC_SYSCALL_PEER],
             IPC_SYSCALL_TEST_PEER_PRIORITY,
             UINT64_MAX
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -452,7 +452,7 @@ static bool transition_server_receive_notify(
             fixture->threads[IPC_SYSCALL_PEER],
             IPC_SYSCALL_TEST_BACKGROUND_PRIORITY,
             UINT64_MAX
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -556,7 +556,7 @@ static bool transition_client_error_argument(
         MICROS_IPC_ABI_SEND,
         fixture->endpoints[IPC_SYSCALL_SERVER],
         IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS
-            + MICROS_SV39_PAGE_SIZE,
+            + SV39_PAGE_SIZE,
         0,
         0
     );
@@ -612,8 +612,8 @@ static bool transition_client_error_fault(
         );
     frame->sepc = fixture->timer_expected_context.sepc;
     if (
-        !micros_timer_stop(hart)
-        || !micros_timer_start(
+        !timer_stop(hart)
+        || !timer_start(
             hart,
             IPC_SYSCALL_TEST_DEFERRED_TIMER_INTERVAL
         )
@@ -637,7 +637,7 @@ bool ipc_syscall_test_transition_after_return(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_user_context *context =
         (struct micros_user_context *)frame;
 

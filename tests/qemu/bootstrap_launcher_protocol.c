@@ -9,7 +9,7 @@ bool bootstrap_launcher_console_mapped_notification_is_canonical(
         && message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
         && message->reply_token == 0
         && bootstrap_launcher_read_u64_le(&message->payload[0])
-            == MICROS_KERNEL_EVENT_CONSOLE_MAPPED
+            == KERNEL_EVENT_CONSOLE_MAPPED
         && bootstrap_launcher_bytes_are_zero(
             &message->payload[8],
             sizeof(message->payload) - 8

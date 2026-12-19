@@ -201,7 +201,7 @@ bool scheduler_model_model_matches(
 
     if (
         micros_scheduler_core_validate(&fixture->objects)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         MODEL_FAIL(step, operation, value, "production validator");
     }

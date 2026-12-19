@@ -38,7 +38,7 @@ static const struct micros_privilege_profile profiles[] = {
             MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_REPLY,
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL,
+            KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_VM,
@@ -50,7 +50,7 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets =
             UINT32_C(1)
             << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-        .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF,
+        .kernel_operations = KERNEL_OPERATION_VM_HANDOFF,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -65,7 +65,7 @@ static const struct micros_privilege_profile profiles[] = {
                 << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
             | UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM
             | UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
-        .kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_TTY,
@@ -80,7 +80,7 @@ static const struct micros_privilege_profile profiles[] = {
             << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .notify_targets =
             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
-        .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_RAMFS,
@@ -321,7 +321,7 @@ static _Noreturn void vfs_test_failure(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -331,7 +331,7 @@ static _Noreturn void vfs_test_failure(
 static bool vfs_test_uart_is_physically_drained(void)
 {
     volatile uint8_t *uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
-        micros_platform_uart_physical_base()
+        platform_uart_physical_base()
     );
     uint64_t attempt;
 
@@ -387,7 +387,7 @@ static bool vfs_test_match_report_trap(
     state->tty = micros_tty_handoff_runtime_state();
     state->registry = micros_ipc_runtime_registry();
     state->grants = micros_grant_runtime_registry();
-    state->objects = micros_kernel_object_runtime_registry();
+    state->objects = kernel_object_runtime_registry();
     return (
         hart != NULL
         && frame != NULL
@@ -408,11 +408,11 @@ static bool vfs_test_authenticate_reporter(
     );
     return (
         state->application != NULL
-        && micros_hart_current_thread(
+        && hart_current_thread(
             state->objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &state->current
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && state->current.slot == state->application->thread.slot
         && state->current.generation
             == state->application->thread.generation
@@ -464,7 +464,7 @@ static bool vfs_test_terminal_state_is_valid(
         && state->tty->service_id == MICROS_VFS_TEST_TTY_SERVICE_ID
         && uart_console_handoff_is_active()
         && riscv_external_interrupt_is_enabled()
-        && micros_plic_validate(MICROS_PLIC_ENABLED)
+        && plic_validate(PLIC_ENABLED)
         && state->grants->active_count == 0
         && micros_bootstrap_runtime_validate() == MICROS_BOOTSTRAP_OK
         && vm_handoff_runtime_validate(

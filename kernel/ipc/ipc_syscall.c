@@ -40,7 +40,7 @@ static _Noreturn void ipc_syscall_panic(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(hart == NULL ? 0U : hart->hardware_id, reason, frame);
+    TRAP_PANIC(hart == NULL ? 0U : hart->hardware_id, reason, frame);
 }
 
 static enum micros_syscall_return ipc_syscall_return_abi_error(
@@ -248,7 +248,7 @@ static void begin_current_guard(
             context->objects,
             context->hart,
             guard
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         ipc_syscall_panic(hart, frame, "ipc-guard-begin");
     }
@@ -266,7 +266,7 @@ static enum micros_syscall_return rollback_current_error(
 
     if (
         micros_scheduler_rollback_current_ipc(context->objects, guard)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !micros_ipc_abi_map_error(ipc_error, &abi_result)
     ) {
         ipc_syscall_panic(hart, frame, "ipc-portable-invariant");
@@ -337,8 +337,8 @@ enum micros_syscall_return micros_ipc_handle_captured_user_ecall(
     }
     (void)micros_runtime_memset(&guard, 0, sizeof(guard));
     rq_mask = micros_smp_online_slot_mask();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
     begin_current_guard(hart, frame, context, &guard);
     ipc_error = ipc_syscall_execute_portable(
         registry, context->objects, context->current, &request
@@ -347,19 +347,19 @@ enum micros_syscall_return micros_ipc_handle_captured_user_ecall(
         enum micros_syscall_return result =
             rollback_current_error(hart, frame, context, &guard, ipc_error);
 
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         MICROS_IPC01_SYSCALL_END(false);
         return result;
     }
     stage_immediate_completion(hart, frame, context, request.operation);
-    if (micros_scheduler_commit_current_ipc(context->objects, &guard) != MICROS_KERNEL_OBJECT_OK) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    if (micros_scheduler_commit_current_ipc(context->objects, &guard) != KERNEL_OBJECT_OK) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         ipc_syscall_panic(hart, frame, "ipc-guard-commit");
     }
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     MICROS_IPC01_SYSCALL_END(true);
     return MICROS_SYSCALL_RETURN_CAPTURED;
 }

@@ -33,9 +33,9 @@ static struct scratch_report_authority acquire_report_authority(
     authority.bootstrap = micros_bootstrap_runtime_state();
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
-    authority.ownership = micros_frame_ownership_runtime_ledger();
+    authority.ownership = frame_ownership_runtime_ledger();
     authority.registry = micros_ipc_runtime_registry();
-    authority.objects = micros_kernel_object_runtime_registry();
+    authority.objects = kernel_object_runtime_registry();
     authority.vm = authority.bootstrap == NULL
         ? NULL
         : micros_bootstrap_control_find_binding(
@@ -110,8 +110,8 @@ static bool report_load_record_is_valid(
         && record->entries[0].physical_address == context->scratch_physical_address
         && record->entries[0].permissions
             == (
-                MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE
+                SV39_PERMISSION_USER | SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE
             )
     );
 }
@@ -121,7 +121,7 @@ static bool report_removed_mapping_is_valid(
     const struct scratch_report_authority *authority
 )
 {
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
     uint64_t physical = UINT64_C(0x1122334455667788);
     uint32_t permissions = UINT32_C(0xa5a5a5a5);
 
@@ -134,10 +134,10 @@ static bool report_removed_mapping_is_valid(
         && permissions == UINT32_C(0xa5a5a5a5)
         && micros_user_address_space_validate(authority->vm->process)
             == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_frame_ownership_lookup(
+        && frame_ownership_lookup(
             authority->ownership, context->scratch_physical_address, &owner
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE
+        ) == FRAME_OWNERSHIP_OK
+        && owner.kind == FRAME_OWNER_VM_TRANSFERABLE
         && owner.slot == 0 && owner.generation == 0 && owner.reserved == 0
         && *(const volatile uint64_t *)micros_phys_to_virt_const(
             context->scratch_physical_address

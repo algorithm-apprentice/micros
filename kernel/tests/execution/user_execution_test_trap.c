@@ -22,7 +22,7 @@ static bool frame_has_user_origin(
         && (frame->scause & MICROS_SCAUSE_INTERRUPT) == 0
         && (frame->scause & MICROS_SCAUSE_CODE_MASK) == cause
         && frame->sepc == sepc
-        && (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) == 0
+        && (frame->sstatus & RISCV_SSTATUS_SPP) == 0
         && (frame->sstatus & MICROS_RISCV_SSTATUS_SUM) == 0
         && frame->hart_context != 0
     );
@@ -124,11 +124,11 @@ static bool current_thread_and_hart_are_valid(
     struct micros_thread_handle current;
 
     return (
-        micros_hart_current_thread(
+        hart_current_thread(
             objects,
             hart_handle,
             &current
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && current.slot == context->test_thread.slot
         && current.generation == context->test_thread.generation
         && hart == &objects->harts[hart_handle.slot]
@@ -166,10 +166,10 @@ static bool active_root_is_valid(
             objects,
             context->test_process,
             &process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_user_execution_test_read_satp()
             == (
-                MICROS_RISCV_SATP_MODE_SV39
+                RISCV_SATP_MODE_SV39
                 | (process->address_space_root >> 12)
             )
     );
@@ -225,9 +225,9 @@ bool micros_user_execution_test_pre_capture(
     struct micros_user_execution_test_context *context =
         micros_user_execution_test_context();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        kernel_object_runtime_boot_hart_handle();
     uint64_t expected_sepc;
     uint64_t expected_a0;
     uint64_t expected_a7;
@@ -333,7 +333,7 @@ static bool invalid_stack_returns_are_rejected(
     );
     invalid_return.sp =
         MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
-        + MICROS_SV39_PAGE_SIZE;
+        + SV39_PAGE_SIZE;
     if (
         micros_user_execution_validate_return(
             hart,
@@ -381,8 +381,8 @@ static bool invalid_status_returns_are_rejected(
         uint64_t set_mask;
     } invalid_statuses[] = {
         {0, MICROS_RISCV_SSTATUS_SIE},
-        {MICROS_RISCV_SSTATUS_SPIE, 0},
-        {0, MICROS_RISCV_SSTATUS_SPP},
+        {RISCV_SSTATUS_SPIE, 0},
+        {0, RISCV_SSTATUS_SPP},
         {0, MICROS_USER_EXECUTION_TEST_SSTATUS_UBE},
         {0, UINT64_C(1) << 9},
         {0, UINT64_C(1) << 13},
@@ -449,7 +449,7 @@ handle_kernel_fault(
                 micros_user_execution_payload_kernel_fault
             )
         )
-        || frame->stval != MICROS_KERNEL_VIRTUAL_BASE
+        || frame->stval != KERNEL_VIRTUAL_BASE
     ) {
         return MICROS_USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
@@ -496,11 +496,11 @@ static enum micros_user_execution_test_trap_result handle_second_ecall(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     uint64_t control_mask =
         MICROS_RISCV_SSTATUS_SIE
-        | MICROS_RISCV_SSTATUS_SPIE
-        | MICROS_RISCV_SSTATUS_SPP
+        | RISCV_SSTATUS_SPIE
+        | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
         | MICROS_USER_EXECUTION_TEST_SSTATUS_UBE
         | MICROS_USER_EXECUTION_TEST_SSTATUS_VS
@@ -531,7 +531,7 @@ static enum micros_user_execution_test_trap_result handle_second_ecall(
     frame->sepc =
         (uintptr_t)micros_user_execution_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
-    frame->sstatus |= MICROS_RISCV_SSTATUS_SPP;
+    frame->sstatus |= RISCV_SSTATUS_SPP;
     context->test_state = MICROS_USER_EXECUTION_TEST_SUPERVISOR;
     return MICROS_USER_EXECUTION_TEST_TRAP_SUPERVISOR_RETURN;
 }

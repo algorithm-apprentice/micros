@@ -73,7 +73,7 @@
 #endif
 #include "tests/qemu/diagnostic_history_kernel.h"
 #ifdef MICROS_BUILD_OBJECT_MODEL_TEST
-bool micros_kernel_object_runtime_run_self_test(void);
+bool kernel_object_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_ENDPOINT_TEST
 bool micros_endpoint_runtime_run_self_test(void);
@@ -100,7 +100,7 @@ _Noreturn void micros_grant_syscall_runtime_run_self_test(void);
 _Noreturn void micros_user_runtime_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_FRAME_OWNERSHIP_TEST
-bool micros_frame_ownership_runtime_run_self_test(void);
+bool frame_ownership_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
 bool micros_user_address_space_runtime_run_self_test(void);
@@ -127,15 +127,15 @@ void boot_test_foundation(const struct boot_context *boot)
 {
     (void)boot;
 #ifdef MICROS_BUILD_UART_CONSOLE_TEST
-    micros_uart_console_runtime_run_self_test(boot->hart_id);
+    uart_console_runtime_run_self_test(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_PANIC_TEST
-    micros_diagnostic_test_seed_panic();
+    diagnostic_test_seed_panic();
     MICROS_PANIC(boot->hart_id, "intentional-test");
 #endif
 
 #ifdef MICROS_BUILD_TRAP_TEST
-    if (!micros_trap_run_self_test()) {
+    if (!trap_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "trap-test-restore");
     }
     uart_write(
@@ -148,12 +148,12 @@ void boot_test_foundation(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_TRAP_PANIC_TEST
-    micros_trap_run_panic_test();
+    trap_run_panic_test();
 #endif
 
 #ifdef MICROS_BUILD_TIMER_TEST
     if (
-        !micros_timer_run_self_test(
+        !timer_run_self_test(
             boot->boot_hart,
             UINT64_C(0x00000000000186a0),
             UINT64_C(3)
@@ -162,7 +162,7 @@ void boot_test_foundation(const struct boot_context *boot)
         MICROS_PANIC(boot->hart_id, "timer-test-failed");
     }
     uart_write("MICROS_TIMER_TEST_PASS ticks=");
-    uart_write_hex64(micros_timer_ticks(boot->boot_hart));
+    uart_write_hex64(timer_ticks(boot->boot_hart));
     uart_write(" interval=");
     uart_write_hex64(UINT64_C(0x00000000000186a0));
     uart_write(" active=");
@@ -188,8 +188,8 @@ void boot_test_foundation(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_MMU_TEST
     if (
-        !micros_kernel_address_space_run_self_test()
-        || !micros_plic_runtime_run_self_test()
+        !kernel_address_space_run_self_test()
+        || !plic_runtime_run_self_test()
     ) {
         MICROS_PANIC(boot->hart_id, "mmu-test-failed");
     }
@@ -211,7 +211,7 @@ void boot_test_address_spaces(const struct boot_context *boot)
 {
     (void)boot;
 #ifdef MICROS_BUILD_FRAME_OWNERSHIP_TEST
-    if (!micros_frame_ownership_runtime_run_self_test()) {
+    if (!frame_ownership_runtime_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "frame-ownership-test");
     }
     uart_write(
@@ -353,7 +353,7 @@ void boot_test_services(const struct boot_context *boot)
     MICROS_PANIC(boot->hart_id, "blk-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_IRQ_ROUTING_TEST
-    micros_irq_routing_test_run(boot->hart_id);
+    irq_routing_test_run(boot->hart_id);
     MICROS_PANIC(boot->hart_id, "irq-routing-test-returned");
 #endif
 #ifdef MICROS_BUILD_IPC_ASYNC_TEST
@@ -383,7 +383,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
 {
     (void)boot;
 #ifdef MICROS_BUILD_OBJECT_MODEL_TEST
-    if (!micros_kernel_object_runtime_run_self_test()) {
+    if (!kernel_object_runtime_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "object-model-test");
     }
     uart_write(
@@ -444,7 +444,7 @@ void boot_test_nested_trap(const struct boot_context *boot)
     (void)boot;
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
     if (
-        !micros_kernel_object_runtime_set_test_emergency_stack(
+        !kernel_object_runtime_set_test_emergency_stack(
             (uintptr_t)
                 micros_nested_trap_test_emergency_stack_bottom,
             (uintptr_t)
@@ -460,6 +460,6 @@ void boot_test_nested_trap(const struct boot_context *boot)
     micros_terminal_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    micros_panic_trace_test_run(boot->hart_id);
+    panic_trace_test_run(boot->hart_id);
 #endif
 }

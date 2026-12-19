@@ -9,7 +9,7 @@
 #ifdef MICROS_BUILD_FULL_OS
 #define ROOT_FS_TARGETS (TARGET(MFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
-#define VM_FILE_OPERATION MICROS_KERNEL_OPERATION_VM_FILE
+#define VM_FILE_OPERATION KERNEL_OPERATION_VM_FILE
 #define VM_FILE_NOTIFY MICROS_PRIVILEGE_OPERATION_NOTIFY
 #define VFS_NET_TARGET (TARGET(NET) | TARGET(DS) | TARGET(RS) | TARGET(SCHED))
 #define PM_RS_TARGET TARGET(RS)
@@ -17,7 +17,7 @@
 #elif defined(MICROS_BUILD_MFS_ROOT)
 #define ROOT_FS_TARGETS (TARGET(MFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
-#define VM_FILE_OPERATION MICROS_KERNEL_OPERATION_VM_FILE
+#define VM_FILE_OPERATION KERNEL_OPERATION_VM_FILE
 #define VM_FILE_NOTIFY MICROS_PRIVILEGE_OPERATION_NOTIFY
 #define VFS_NET_TARGET UINT32_C(0)
 #define PM_RS_TARGET UINT32_C(0)
@@ -47,7 +47,7 @@ static const struct micros_privilege_profile profiles[] = {
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_REPLY,
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL,
+            KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_VM,
@@ -61,7 +61,7 @@ static const struct micros_privilege_profile profiles[] = {
 #else
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
 #endif
-        .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF | VM_FILE_OPERATION,
+        .kernel_operations = KERNEL_OPERATION_VM_HANDOFF | VM_FILE_OPERATION,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -74,7 +74,7 @@ static const struct micros_privilege_profile profiles[] = {
             | TARGET(VM)
             | TARGET(VFS)
             | PM_RS_TARGET,
-        .kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_TTY,
@@ -85,7 +85,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         .notify_targets = TARGET(VFS),
-        .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
 #ifdef MICROS_BUILD_MFS_ROOT
     {
@@ -96,7 +96,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_MFS,
@@ -132,8 +132,8 @@ static const struct micros_privilege_profile profiles[] = {
             | VFS_NET_TARGET,
         .notify_targets = TARGET(PM),
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
-            | MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
+            KERNEL_OPERATION_PLATFORM_CONTROL
+            | KERNEL_OPERATION_DEVICE_CONTROL,
     },
 #if defined(MICROS_BUILD_NET_TEST) || defined(MICROS_BUILD_FULL_OS)
     {
@@ -148,9 +148,9 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         .notify_targets = TARGET(VFS),
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_DEVICE_CONTROL
-            | MICROS_KERNEL_OPERATION_IRQ_CONTROL,
-        .irq_mask = MICROS_IRQ_VIRTIO_MASK,
+            KERNEL_OPERATION_DEVICE_CONTROL
+            | KERNEL_OPERATION_IRQ_CONTROL,
+        .irq_mask = IRQ_VIRTIO_MASK,
     },
 #endif
 #ifdef MICROS_BUILD_FULL_OS
@@ -173,7 +173,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS),
-        .kernel_operations = MICROS_KERNEL_OPERATION_SCHED_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_SCHED_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_RS,
@@ -186,8 +186,8 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS) | TARGET(SCHED),
         .notify_targets = TARGET(PM) | TARGET(VFS),
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_DEVICE_POLICY
-            | MICROS_KERNEL_OPERATION_IRQ_POLICY,
+            KERNEL_OPERATION_DEVICE_POLICY
+            | KERNEL_OPERATION_IRQ_POLICY,
     },
 #endif
     {

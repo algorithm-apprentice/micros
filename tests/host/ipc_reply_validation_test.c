@@ -182,7 +182,7 @@ static bool reject_queued_unauthorized_and_current_reply(
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && ipc_reply_test_expect_reply_failure_unchanged(
             fixture,
             MICROS_IPC_ERROR_STATE,

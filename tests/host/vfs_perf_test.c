@@ -21,7 +21,7 @@
 
 struct vfs_perf_harness {
     struct vfs_core_test_context vfs;
-    struct micros_perf_state perf;
+    struct perf_state perf;
     struct micros_kernel_objects objs;
     struct vm_stats_snapshot vm_stats;
     struct micros_vfs_io io;
@@ -30,27 +30,27 @@ struct vfs_perf_harness {
 
 static struct vfs_perf_harness *g_perf_h;
 
-static bool h_query_perf(void *ctx, struct micros_perf_snapshot *out)
+static bool h_query_perf(void *ctx, struct perf_snapshot *out)
 {
     (void)ctx;
-    return micros_perf_snapshot(&g_perf_h->perf, &g_perf_h->objs, UINT64_C(50000), out);
+    return perf_snapshot(&g_perf_h->perf, &g_perf_h->objs, UINT64_C(50000), out);
 }
 
-static enum micros_vfs_result h_perf_ctl(void *ctx, const struct micros_perf_control_req *req)
+static enum micros_vfs_result h_perf_ctl(void *ctx, const struct perf_control_req *req)
 {
     (void)ctx;
     return micros_perf_control(&g_perf_h->perf, req)
         ? VFS_RESULT_OK : VFS_RESULT_MALFORMED;
 }
 
-static bool h_drain_perf(void *ctx, uint32_t max_s, struct micros_perf_sample_batch *out)
+static bool h_drain_perf(void *ctx, uint32_t max_s, struct perf_sample_batch *out)
 {
     (void)ctx;
     ++g_perf_h->drain_calls;
-    if (!micros_perf_drain_peek(&g_perf_h->perf, max_s, out)) {
+    if (!perf_drain_peek(&g_perf_h->perf, max_s, out)) {
         return false;
     }
-    if (out->count > 0U && !micros_perf_drain_commit(&g_perf_h->perf, out->count)) {
+    if (out->count > 0U && !perf_drain_commit(&g_perf_h->perf, out->count)) {
         return false;
     }
     return true;
@@ -75,24 +75,24 @@ static bool init_harness(struct vfs_perf_harness *h)
     h->io.query_vm_stats = h_query_vm;
 
     for (size_t i = 0U; i < 4U; ++i) {
-        h->objs.harts[i].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+        h->objs.harts[i].slot_state = KERNEL_OBJECT_SLOT_LIVE;
         h->objs.harts[i].hardware_id = i;
     }
-    h->objs.threads[0].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    h->objs.threads[0].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     h->objs.threads[0].runtime_flags = 0U;
-    h->objs.threads[1].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    h->objs.threads[1].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     h->objs.threads[1].runtime_flags = MICROS_THREAD_RTS_IPC_RECEIVE;
 
-    micros_perf_initialize(&h->perf, UINT64_C(10000));
-    micros_perf_record_syscall(&h->perf, 0U, MICROS_SYSCALL_ABI_CALL);
-    micros_perf_record_syscall(&h->perf, 1U, MICROS_SYSCALL_ABI_VM_DYNAMIC);
-    micros_perf_record_context_switch(&h->perf, 0U);
-    micros_perf_record_page_fault(&h->perf, 2U);
-    micros_perf_record_tlb_shootdown(&h->perf, 3U);
-    micros_perf_record_ext_irq(&h->perf, 0U);
-    micros_perf_record_soft_irq(&h->perf, 1U);
-    micros_perf_record_timer_tick(&h->perf, 0U, 0U, 20000U, 0x40001000U, 0x40002000U, h->vfs.application_endpoint, 0U, MICROS_PERF_SAMPLE_USER);
-    micros_perf_record_timer_tick(&h->perf, 1U, 1U, 20100U, 0x80200000U, 0U, MICROS_ENDPOINT_NONE, 0U, MICROS_PERF_SAMPLE_IDLE);
+    perf_initialize(&h->perf, UINT64_C(10000));
+    perf_record_syscall(&h->perf, 0U, MICROS_SYSCALL_ABI_CALL);
+    perf_record_syscall(&h->perf, 1U, MICROS_SYSCALL_ABI_VM_DYNAMIC);
+    perf_record_context_switch(&h->perf, 0U);
+    perf_record_page_fault(&h->perf, 2U);
+    perf_record_tlb_shootdown(&h->perf, 3U);
+    perf_record_ext_irq(&h->perf, 0U);
+    perf_record_soft_irq(&h->perf, 1U);
+    perf_record_timer_tick(&h->perf, 0U, 0U, 20000U, 0x40001000U, 0x40002000U, h->vfs.application_endpoint, 0U, PERF_SAMPLE_USER);
+    perf_record_timer_tick(&h->perf, 1U, 1U, 20100U, 0x80200000U, 0U, MICROS_ENDPOINT_NONE, 0U, PERF_SAMPLE_IDLE);
 
     h->vm_stats.version = VM_STATS_VERSION;
     h->vm_stats.size = VM_STATS_SNAPSHOT_SIZE;
@@ -256,24 +256,24 @@ static bool write_ctl(
 
 static bool test_perf_ctl_parser(void)
 {
-    struct micros_perf_control_req req;
+    struct perf_control_req req;
     uint64_t pid = 0U;
 
     CHECK(vfs_perf_ctl_parse("start\n", 6U, &req, &pid));
-    CHECK(req.op == MICROS_PERF_CTL_START && req.period_ticks == 1U
-          && req.flags == (MICROS_PERF_SAMPLE_USER | MICROS_PERF_SAMPLE_KERNEL)
+    CHECK(req.op == PERF_CTL_START && req.period_ticks == 1U
+          && req.flags == (PERF_SAMPLE_USER | PERF_SAMPLE_KERNEL)
           && pid == 0U);
 
     CHECK(vfs_perf_ctl_parse("start period=10 pid=42 mode=user,idle\n", 38U, &req, &pid));
-    CHECK(req.op == MICROS_PERF_CTL_START && req.period_ticks == 10U
-          && req.flags == (MICROS_PERF_SAMPLE_USER | MICROS_PERF_SAMPLE_IDLE)
+    CHECK(req.op == PERF_CTL_START && req.period_ticks == 10U
+          && req.flags == (PERF_SAMPLE_USER | PERF_SAMPLE_IDLE)
           && pid == 42U);
 
     CHECK(vfs_perf_ctl_parse("start mode=all\n", 15U, &req, &pid));
-    CHECK(req.flags == MICROS_PERF_SAMPLE_ALL_MASK);
+    CHECK(req.flags == PERF_SAMPLE_ALL_MASK);
 
-    CHECK(vfs_perf_ctl_parse("stop\n", 5U, &req, &pid) && req.op == MICROS_PERF_CTL_STOP);
-    CHECK(vfs_perf_ctl_parse("reset\n", 6U, &req, &pid) && req.op == MICROS_PERF_CTL_RESET);
+    CHECK(vfs_perf_ctl_parse("stop\n", 5U, &req, &pid) && req.op == PERF_CTL_STOP);
+    CHECK(vfs_perf_ctl_parse("reset\n", 6U, &req, &pid) && req.op == PERF_CTL_RESET);
 
     /* Reject malformed inputs */
     CHECK(!vfs_perf_ctl_parse("", 0U, &req, &pid));
@@ -404,13 +404,13 @@ static bool test_proc_telemetry_security_and_streaming(void)
 
     /* Record 50 samples (> MICROS_PERF_DRAIN_MAX=32) across 4 harts */
     for (uint32_t i = 0U; i < 50U; ++i) {
-        micros_perf_record_timer_tick(
+        perf_record_timer_tick(
             &h.perf, i % 4U, i % 4U, 30000U + i * 100U,
             UINT64_C(0x40001000) + i * 4U,
             UINT64_C(0x40002000) + i * 4U,
             (i % 2U == 0U) ? root_ep : user_ep,
             (uint8_t)(i % 4U),
-            MICROS_PERF_SAMPLE_USER
+            PERF_SAMPLE_USER
         );
     }
 
@@ -441,7 +441,7 @@ static bool test_proc_telemetry_security_and_streaming(void)
     CHECK(len == 0U);
 
     /* Review regression (Finding #4): single-active-open EBUSY & mid-line RESET -> clean EOF */
-    micros_perf_record_timer_tick(&h.perf, 0U, 0U, 40000U, 0x40001000U, 0x40002000U, root_ep, 0U, MICROS_PERF_SAMPLE_USER);
+    perf_record_timer_tick(&h.perf, 0U, 0U, 40000U, 0x40001000U, 0x40002000U, root_ep, 0U, PERF_SAMPLE_USER);
     CHECK(dispatch_path_req(&h, root_ep, VFS_MESSAGE_OPEN, "/proc/perf/samples", VFS_OPEN_READ, 0U, &act)
           && act.result == VFS_RESULT_OK);
     uint32_t sfd1 = act.descriptor;
@@ -460,7 +460,7 @@ static bool test_proc_telemetry_security_and_streaming(void)
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
 
     CHECK(write_ctl(&h, root_ep, "reset\n", VFS_RESULT_OK));
-    micros_perf_record_timer_tick(&h.perf, 0U, 0U, 41000U, 0x40001004U, 0x40002004U, root_ep, 0U, MICROS_PERF_SAMPLE_USER);
+    perf_record_timer_tick(&h.perf, 0U, 0U, 41000U, 0x40001004U, 0x40002004U, root_ep, 0U, PERF_SAMPLE_USER);
 
     CHECK(add_grant(&h, root_ep, NULL, 64U, MICROS_GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);

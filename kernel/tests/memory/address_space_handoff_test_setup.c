@@ -35,16 +35,16 @@ static const struct micros_privilege_profile profiles[] = {
         .id = MICROS_PRIVILEGE_PROFILE_TTY,
         .name = "TTY",
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
-        .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
 };
 
 static const uint32_t page_permissions[HANDOFF_PAGE_COUNT] = {
-    MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE,
-    MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
-    MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
-    MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
-    MICROS_SV39_PERMISSION_READ,
+    SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE,
+    SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+    SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+    SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+    SV39_PERMISSION_READ,
 };
 
 bool handoff_test_setup_runtime(
@@ -52,8 +52,8 @@ bool handoff_test_setup_runtime(
 )
 {
     fixture->failure_stage = 1;
-    fixture->objects = micros_kernel_object_runtime_test_registry();
-    fixture->ledger = micros_frame_ownership_runtime_ledger();
+    fixture->objects = kernel_object_runtime_test_registry();
+    fixture->ledger = frame_ownership_runtime_ledger();
     if (
         fixture->objects == NULL
         || fixture->ledger == NULL
@@ -95,7 +95,7 @@ static bool create_reserved_processes(
             micros_process_create(
                 fixture->objects,
                 &fixture->reserved_processes[process_index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -119,7 +119,7 @@ static bool create_live_processes(
             micros_process_create(
                 fixture->objects,
                 &fixture->processes[process_index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_user_address_space_create(
                 fixture->processes[process_index]
             ) != MICROS_USER_ADDRESS_SPACE_OK
@@ -135,7 +135,7 @@ static bool create_live_processes(
                 micros_user_address_space_allocate_page(
                     fixture->processes[process_index],
                     TEST_CODE_ADDRESS
-                        + page_index * MICROS_SV39_PAGE_SIZE,
+                        + page_index * SV39_PAGE_SIZE,
                     page_permissions[page_index],
                     &fixture->user_physical[process_index][page_index]
                 ) != MICROS_USER_ADDRESS_SPACE_OK
@@ -147,7 +147,7 @@ static bool create_live_processes(
                     fixture->user_physical[process_index][page_index]
                 ),
                 (unsigned char)(UINT8_C(0xb0) + process_index),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
         }
         if (
@@ -155,7 +155,7 @@ static bool create_live_processes(
                 fixture->objects,
                 fixture->processes[process_index],
                 &fixture->threads[process_index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 fixture->endpoint_registry,
                 fixture->objects,
@@ -189,15 +189,15 @@ static bool prepare_tty_bootstrap_fixture(
         || micros_user_address_space_allocate_page(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_TTY_SPARE_ADDRESS,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE,
             &fixture->tty_spare_physical
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || micros_user_address_space_allocate_page(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_TTY_STACK_ADDRESS,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE,
             &fixture->tty_stack_physical
         ) != MICROS_USER_ADDRESS_SPACE_OK
     ) {
@@ -206,12 +206,12 @@ static bool prepare_tty_bootstrap_fixture(
     handoff_test_fill_bytes(fixture,
         micros_phys_to_virt(fixture->tty_spare_physical),
         UINT8_C(0xc3),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     handoff_test_fill_bytes(fixture,
         micros_phys_to_virt(fixture->tty_stack_physical),
         UINT8_C(0x3c),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     handoff_test_fill_bytes(fixture, &fixture->tty_binding, 0, sizeof(fixture->tty_binding));
     handoff_test_fill_bytes(fixture, &fixture->tty_entry, 0, sizeof(fixture->tty_entry));
@@ -277,7 +277,7 @@ static bool create_empty_process(
 {
     if (
         micros_process_create(fixture->objects, &fixture->empty_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || fixture->objects->processes[fixture->empty_process.slot].address_space_root != 0
         || fixture->objects->processes[fixture->empty_process.slot].live_thread_count != 0
         || fixture->objects->processes[fixture->empty_process.slot].primary_endpoint
@@ -310,7 +310,7 @@ bool handoff_test_setup_execution_and_grants(
     fixture->payload_size =
         (uintptr_t)micros_address_space_handoff_payload_end
         - (uintptr_t)micros_address_space_handoff_payload_start;
-    if (fixture->payload_size == 0 || fixture->payload_size > MICROS_SV39_PAGE_SIZE) {
+    if (fixture->payload_size == 0 || fixture->payload_size > SV39_PAGE_SIZE) {
         return false;
     }
     for (

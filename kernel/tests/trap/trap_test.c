@@ -100,7 +100,7 @@ static bool trap_test_has_expected_exception(
         && (frame->scause & MICROS_SCAUSE_CODE_MASK)
             == MICROS_EXCEPTION_ILLEGAL_INSTRUCTION
         && frame->sepc == (uintptr_t)micros_trap_test_fault
-        && (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+        && (frame->sstatus & RISCV_SSTATUS_SPP) != 0
         && (frame->sstatus & MICROS_RISCV_SSTATUS_SIE) == 0
         && (frame->sstatus & MICROS_RISCV_SSTATUS_SUM) != 0
         && (trap_read_sstatus() & MICROS_RISCV_SSTATUS_SUM) == 0
@@ -118,7 +118,7 @@ static bool trap_test_has_sum_restore_exception(
             == MICROS_EXCEPTION_ILLEGAL_INSTRUCTION
         && frame->sepc
             == (uintptr_t)micros_trap_sum_restore_test_fault
-        && (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+        && (frame->sstatus & RISCV_SSTATUS_SPP) != 0
         && (frame->sstatus & MICROS_RISCV_SSTATUS_SIE) == 0
         && (frame->sstatus & MICROS_RISCV_SSTATUS_SUM) == 0
         && (trap_read_sstatus() & MICROS_RISCV_SSTATUS_SUM) == 0
@@ -196,8 +196,8 @@ static bool trap_test_has_return_registers(void)
         (observed_status & MICROS_RISCV_SSTATUS_SUM)
             == (expected_status & MICROS_RISCV_SSTATUS_SUM)
         && (observed_status & MICROS_RISCV_SSTATUS_SIE) == 0
-        && (observed_status & MICROS_RISCV_SSTATUS_SPIE) != 0
-        && (observed_status & MICROS_RISCV_SSTATUS_SPP) == 0
+        && (observed_status & RISCV_SSTATUS_SPIE) != 0
+        && (observed_status & RISCV_SSTATUS_SPP) == 0
     );
 }
 
@@ -221,7 +221,7 @@ static bool trap_panic_test_has_expected_exception(
         && (frame->scause & MICROS_SCAUSE_CODE_MASK)
             == MICROS_EXCEPTION_ILLEGAL_INSTRUCTION
         && frame->sepc == (uintptr_t)micros_trap_panic_test_fault
-        && (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+        && (frame->sstatus & RISCV_SSTATUS_SPP) != 0
         && frame->hart_context != 0
     );
 }
@@ -238,7 +238,7 @@ bool trap_handle_supervisor_test(
             !trap_test_has_expected_exception(frame)
             || !trap_test_has_entry_registers(frame)
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "trap-test-capture",
                 frame
@@ -252,7 +252,7 @@ bool trap_handle_supervisor_test(
     }
     if (test_context.trap_test_state == TRAP_TEST_SUM_RESTORE_ARMED) {
         if (!trap_test_has_sum_restore_exception(frame)) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "trap-test-sum-capture",
                 frame
@@ -267,7 +267,7 @@ bool trap_handle_supervisor_test(
 
 #ifdef MICROS_BUILD_TRAP_PANIC_TEST
     if (!trap_panic_test_has_expected_exception(frame)) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "trap-test-mismatch",
             frame
@@ -280,10 +280,10 @@ bool trap_handle_supervisor_test(
 }
 
 #ifdef MICROS_BUILD_TRAP_TEST
-bool micros_trap_run_self_test(void)
+bool trap_run_self_test(void)
 {
     struct micros_hart *hart =
-        micros_kernel_object_runtime_boot_hart();
+        kernel_object_runtime_boot_hart();
     bool passed;
 
     if (hart == NULL) {
@@ -317,8 +317,8 @@ bool micros_trap_run_self_test(void)
         passed
         && trap_read_sscratch() == (uintptr_t)hart
         && trap_read_tp() == (uintptr_t)hart
-        && micros_kernel_object_runtime_validate()
-            == MICROS_KERNEL_OBJECT_OK
+        && kernel_object_runtime_validate()
+            == KERNEL_OBJECT_OK
     );
     test_context.trap_test_state = TRAP_TEST_IDLE;
     return passed;
@@ -326,10 +326,10 @@ bool micros_trap_run_self_test(void)
 #endif
 
 #ifdef MICROS_BUILD_TRAP_PANIC_TEST
-_Noreturn void micros_trap_run_panic_test(void)
+_Noreturn void trap_run_panic_test(void)
 {
     struct micros_hart *hart =
-        micros_kernel_object_runtime_boot_hart();
+        kernel_object_runtime_boot_hart();
 
     micros_trap_panic_test_trigger();
     MICROS_PANIC(

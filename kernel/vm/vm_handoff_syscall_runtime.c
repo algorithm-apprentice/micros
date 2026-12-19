@@ -53,7 +53,7 @@ _Noreturn void vm_handoff_syscall_panic(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -134,7 +134,7 @@ bool vm_handoff_syscall_vm_is_authorized(
             objects,
             context->process,
             &process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && process->primary_endpoint == state->endpoint
         && process->privilege_profile == state->profile_id
         && state->profile_id != 0
@@ -173,7 +173,7 @@ bool vm_handoff_syscall_vm_phase_is_ready(
             != state->service_id
         || state->phase != VM_HANDOFF_PHASE_PREPARED
         || ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+            != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
     ) {
         return false;
     }
@@ -206,7 +206,7 @@ bool vm_handoff_syscall_post_handoff_phase_is_ready(
         && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
         && state->phase == VM_HANDOFF_PHASE_HANDED_OFF
         && ownership->phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            == FRAME_OWNERSHIP_PHASE_HANDED_OFF
     );
 }
 
@@ -247,7 +247,7 @@ enum reservation_check_result vm_handoff_syscall_check_reservation(
             objects,
             pm->reserved_process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return RESERVATION_CHECK_INVARIANT;
     }

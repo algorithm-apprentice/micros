@@ -11,10 +11,10 @@
 #include "micros/vfs.h"
 #include "micros/vm_file.h"
 
-_Static_assert(VM_FILE_PAGE_SIZE == MICROS_SV39_PAGE_SIZE, "file page size");
-_Static_assert(VM_FILE_ADDRESS % MICROS_SV39_PAGE_SIZE == 0, "file page alignment");
+_Static_assert(VM_FILE_PAGE_SIZE == SV39_PAGE_SIZE, "file page size");
+_Static_assert(VM_FILE_ADDRESS % SV39_PAGE_SIZE == 0, "file page alignment");
 _Static_assert(VM_FILE_ADDRESS >= MICROS_APPLICATION_ENTRY
-        + MICROS_APPLICATION_IMAGE_PAGE_MAX * (uint64_t)MICROS_SV39_PAGE_SIZE,
+        + MICROS_APPLICATION_IMAGE_PAGE_MAX * (uint64_t)SV39_PAGE_SIZE,
     "file page must not overlap the ELF image");
 _Static_assert((VM_FILE_ADDRESS >> 21) == (MICROS_APPLICATION_ENTRY >> 21),
     "file page must use the ELF level-zero table");
@@ -50,13 +50,13 @@ static enum micros_syscall_abi_result file_page_transition(
 {
     const bool install = args->a0 == VM_FILE_INSTALL_PAGE;
     const bool exiting = args->a0 == VM_FILE_RELEASE_EXIT_PAGE;
-    const uint32_t permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ;
+    const uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
     const struct micros_endpoint_record *endpoint;
     const struct micros_process *process;
     const struct micros_thread *thread;
     struct vm_kernel_mapping_record *mapping;
     struct micros_user_address_space_runtime_view runtime;
-    struct micros_sv39_decoded_pte current;
+    struct sv39_decoded_pte current;
     struct vm_fixed_object_plan source;
     uint64_t *leaf;
     uint64_t leaf_table;
@@ -78,13 +78,13 @@ static enum micros_syscall_abi_result file_page_transition(
         || endpoint->state
             != ((exiting && !exec_teardown)
                 ? MICROS_ENDPOINT_STATE_SOURCE_ONLY : MICROS_ENDPOINT_STATE_ACTIVE)
-        || micros_process_resolve(context->objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(context->objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (exiting) {
         target_thread = process->sole_thread;
-        if (micros_thread_resolve(context->objects, target_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        if (micros_thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             || !file_page_target_is_stopped(thread, pm, vm->endpoint, true, !exec_teardown)) {
             return MICROS_SYSCALL_ABI_STATE;
@@ -93,7 +93,7 @@ static enum micros_syscall_abi_result file_page_transition(
         if (!micros_process_find_ipc_reply_thread(
                 context->objects, endpoint->owner, vfs, &target_thread
             )
-            || micros_thread_resolve(context->objects, target_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+            || micros_thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             || !file_page_target_is_stopped(thread, vfs, vm->endpoint, false, false)) {
             return MICROS_SYSCALL_ABI_STATE;
@@ -134,38 +134,38 @@ static enum micros_syscall_abi_result file_page_transition(
     }
     physical = install ? args->a2 : mapping->file_page;
     if (install) {
-        if (*leaf != 0 || micros_sv39_make_leaf_pte(physical, permissions, &pte) != MICROS_SV39_OK) {
+        if (*leaf != 0 || sv39_make_leaf_pte(physical, permissions, &pte) != SV39_OK) {
             return MICROS_SYSCALL_ABI_STATE;
         }
         if (vm_handoff_syscall_prepare_fixed_object(vm->process, args->a3,
-                VM_FILE_PAGE_SIZE, MICROS_SV39_PERMISSION_READ, &source) != VM_FIXED_OBJECT_OK) {
+                VM_FILE_PAGE_SIZE, SV39_PERMISSION_READ, &source) != VM_FIXED_OBJECT_OK) {
             return MICROS_SYSCALL_ABI_MEMORY_FAULT;
         }
     } else if (physical == 0) {
         return exiting && *leaf == 0 ? MICROS_SYSCALL_ABI_OK : MICROS_SYSCALL_ABI_STATE;
-    } else if (current.kind != MICROS_SV39_PTE_LEAF || current.physical_address != physical
+    } else if (current.kind != SV39_PTE_LEAF || current.physical_address != physical
         || current.permissions != permissions) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    if (micros_frame_ownership_runtime_file_page_preflight(endpoint->owner, physical, install, &frame)
-        != MICROS_FRAME_OWNERSHIP_OK) {
+    if (frame_ownership_runtime_file_page_preflight(endpoint->owner, physical, install, &frame)
+        != FRAME_OWNERSHIP_OK) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (install) {
         vm_handoff_syscall_read_fixed_object_prevalidated(&source, micros_phys_to_virt(physical));
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-        micros_frame_ownership_runtime_file_page_commit(endpoint->owner, frame, true);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        frame_ownership_runtime_file_page_commit(endpoint->owner, frame, true);
         mapping->file_page = physical;
         *leaf = pte;
-        micros_riscv_publish_page_table_mm_locked();
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        riscv_publish_page_table_mm_locked();
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
     } else {
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         *leaf = 0;
         mapping->file_page = 0;
-        micros_riscv_publish_page_table_mm_locked();
-        micros_frame_ownership_runtime_file_page_commit(endpoint->owner, frame, false);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        riscv_publish_page_table_mm_locked();
+        frame_ownership_runtime_file_page_commit(endpoint->owner, frame, false);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -192,11 +192,11 @@ enum micros_syscall_return vm_file_syscall_handle(
     }
     if (!vm_handoff_syscall_vm_is_authorized(vm, registry, context->objects, context)
         || micros_privilege_profile_resolve(registry, MICROS_PRIVILEGE_PROFILE_VM, &profile) != MICROS_ENDPOINT_OK
-        || (profile->kernel_operations & MICROS_KERNEL_OPERATION_VM_FILE) == 0) {
+        || (profile->kernel_operations & KERNEL_OPERATION_VM_FILE) == 0) {
         return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_UNAUTHORIZED);
     }
     if (!vm_handoff_syscall_post_handoff_phase_is_ready(
-            bootstrap, vm, micros_frame_ownership_runtime_ledger()
+            bootstrap, vm, frame_ownership_runtime_ledger()
         )) {
         return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }

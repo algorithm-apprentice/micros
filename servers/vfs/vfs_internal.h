@@ -737,7 +737,7 @@ bool vfs_net_ctl_parse(
 bool vfs_perf_ctl_parse(
     const char *buf,
     size_t len,
-    struct micros_perf_control_req *req_out,
+    struct perf_control_req *req_out,
     uint64_t *target_pid_out
 );
 

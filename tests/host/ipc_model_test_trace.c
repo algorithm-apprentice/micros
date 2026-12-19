@@ -141,8 +141,8 @@ void ipc_model_dump_state(struct ipc_model_test_context *fixture, const struct m
         const struct micros_thread *actual = &fixture->objects.threads[index];
 
         if (
-            expected->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-            && actual->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            expected->slot_state != KERNEL_OBJECT_SLOT_LIVE
+            && actual->slot_state != KERNEL_OBJECT_SLOT_LIVE
         ) {
             continue;
         }

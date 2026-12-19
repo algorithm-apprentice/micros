@@ -6,7 +6,7 @@
 
 static uint32_t user_permissions(void)
 {
-    return (MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE);
+    return (SV39_PERMISSION_READ | SV39_PERMISSION_WRITE);
 }
 
 static bool invalid_permission_is_rejected(
@@ -137,14 +137,14 @@ bool micros_user_address_space_test_mapping_rejections(
 )
 {
     static const uint32_t invalid_permissions[] = {
-        MICROS_SV39_PERMISSION_USER,
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_USER,
-        MICROS_SV39_PERMISSION_WRITE,
-        MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_EXECUTE,
+        SV39_PERMISSION_USER,
+        SV39_PERMISSION_READ | SV39_PERMISSION_USER,
+        SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_WRITE | SV39_PERMISSION_EXECUTE,
         UINT32_C(0x80000000),
     };
     static const uint64_t invalid_addresses[] = {
-        MICROS_USER_VIRTUAL_BASE - MICROS_SV39_PAGE_SIZE,
+        MICROS_USER_VIRTUAL_BASE - SV39_PAGE_SIZE,
         MICROS_USER_VIRTUAL_BASE + 1,
         MICROS_USER_VIRTUAL_END,
     };
@@ -220,19 +220,19 @@ static bool allocate_isolated_pages(
         micros_user_address_space_test_frame_has_exact_owner(
             context->ledger,
             context->process_one_frame,
-            MICROS_FRAME_OWNER_PROCESS_USER,
+            FRAME_OWNER_PROCESS_USER,
             context->process_one
         )
         && micros_user_address_space_test_frame_has_exact_owner(
             context->ledger,
             context->process_two_frame,
-            MICROS_FRAME_OWNER_PROCESS_USER,
+            FRAME_OWNER_PROCESS_USER,
             context->process_two
         )
         && micros_user_address_space_test_frame_has_exact_owner(
             context->ledger,
             context->guard_frame,
-            MICROS_FRAME_OWNER_PROCESS_USER,
+            FRAME_OWNER_PROCESS_USER,
             context->process_one
         )
         && micros_user_address_space_validate(context->process_one)
@@ -305,7 +305,7 @@ static void prepare_ipc_message(
         ((unsigned char *)message)[index] = value;
         if (index < 32) {
             ((unsigned char *)micros_phys_to_virt(
-                 first_frame))[MICROS_SV39_PAGE_SIZE - 32 + index]
+                 first_frame))[SV39_PAGE_SIZE - 32 + index]
                 = value;
         } else {
             ((unsigned char *)micros_phys_to_virt(second_frame))[index - 32]
@@ -339,7 +339,7 @@ static bool ipc_cross_page_transfer_works(
             &contiguous_bytes
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || physical_address
-            != context->process_two_frame + MICROS_SV39_PAGE_SIZE - 32
+            != context->process_two_frame + SV39_PAGE_SIZE - 32
         || permissions != user_permissions() || contiguous_bytes != 32
         || micros_ipc_buffer_snapshot(
                context->process_two,
@@ -367,7 +367,7 @@ static bool ipc_cross_page_transfer_works(
         ) == MICROS_IPC_BUFFER_OK
         && micros_user_address_space_test_bytes_equal(
             micros_phys_to_virt_const(context->process_two_frame
-                                      + MICROS_SV39_PAGE_SIZE - 32),
+                                      + SV39_PAGE_SIZE - 32),
             expected,
             32
         )
@@ -449,7 +449,7 @@ static bool ipc_permissions_are_enforced(
         micros_user_address_space_allocate_page(
             context->process_two,
             MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
-            MICROS_SV39_PERMISSION_READ,
+            SV39_PERMISSION_READ,
             &second_frame
         ) == MICROS_USER_ADDRESS_SPACE_OK
         && micros_ipc_buffer_validate(
@@ -568,7 +568,7 @@ static bool active_mutations_are_rejected(
 
 static uint64_t satp_for_root(uint64_t root)
 {
-    return MICROS_RISCV_SATP_MODE_SV39 | (root >> 12);
+    return RISCV_SATP_MODE_SV39 | (root >> 12);
 }
 
 static bool activation_and_sum_are_isolated(

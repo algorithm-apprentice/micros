@@ -121,7 +121,7 @@ static bool reserve_initial_process(
             objects,
             reserve->process,
             &process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && process->live_thread_count == 0
         && process->sole_thread.slot == 0
         && process->sole_thread.generation == 0
@@ -239,7 +239,7 @@ static bool abort_and_reuse_process(
         && state->reserved_process.generation == 0
         && objects->live_process_count == 3
         && objects->processes[3].slot_state
-            == MICROS_KERNEL_OBJECT_SLOT_FREE
+            == KERNEL_OBJECT_SLOT_FREE
         && objects->processes[3].generation == 1
         && pm_control_state_validate_objects(
             state,
@@ -311,7 +311,7 @@ bool test_rotating_kernel_process_slots(void)
             && abort.process.slot == expected_slot
             && abort.process.generation == expected_generation && !abort.quarantine);
         pm_control_abort_commit_prevalidated(&state, &objects, &abort);
-        EXPECT_TRUE(objects.processes[expected_slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
+        EXPECT_TRUE(objects.processes[expected_slot].slot_state == KERNEL_OBJECT_SLOT_FREE
             && objects.processes[expected_slot].generation == expected_generation
             && state.reservation_origin == (uint64_t)(expected_slot + 1) % MICROS_PROCESS_CAPACITY
             && state.active_transaction == 0
@@ -329,7 +329,7 @@ bool test_kernel_cursor_preflight_and_wrap(void)
 
     EXPECT_TRUE(pm_control_test_initialize_fixture(&objects, &state));
     state.reservation_origin = 63;
-    objects.processes[63].slot_state = MICROS_KERNEL_OBJECT_SLOT_QUARANTINED;
+    objects.processes[63].slot_state = KERNEL_OBJECT_SLOT_QUARANTINED;
     objects.processes[63].generation = MICROS_PROCESS_GENERATION_MAX;
     objects.processes[3].generation = MICROS_PROCESS_GENERATION_MAX - 1;
     before_state = state;
@@ -348,7 +348,7 @@ bool test_kernel_cursor_preflight_and_wrap(void)
                 && abort.quarantine);
     pm_control_abort_commit_prevalidated(&state, &objects, &abort);
     EXPECT_TRUE(state.reservation_origin == 4
-                && objects.processes[3].slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED);
+                && objects.processes[3].slot_state == KERNEL_OBJECT_SLOT_QUARANTINED);
     memset(&sentinel, 0xa5, sizeof(sentinel));
     for (unsigned mutation = 0; mutation < 4; ++mutation) {
         enum pm_control_error expected = PM_CONTROL_ERROR_INVARIANT;
@@ -360,7 +360,7 @@ bool test_kernel_cursor_preflight_and_wrap(void)
             objects.processes[4].generation = MICROS_PROCESS_GENERATION_MAX;
         } else {
             for (size_t index = 4; index < MICROS_PROCESS_CAPACITY; ++index) {
-                objects.processes[index].slot_state = MICROS_KERNEL_OBJECT_SLOT_QUARANTINED;
+                objects.processes[index].slot_state = KERNEL_OBJECT_SLOT_QUARANTINED;
                 objects.processes[index].generation = MICROS_PROCESS_GENERATION_MAX;
             }
             expected = PM_CONTROL_ERROR_CAPACITY;
@@ -407,13 +407,13 @@ bool test_capacity_and_quarantine(void)
     EXPECT_TRUE(pm_control_test_initialize_fixture(&objects, &state));
     for (index = 3; index < MICROS_PROCESS_CAPACITY; ++index) {
         objects.processes[index].slot_state =
-            MICROS_KERNEL_OBJECT_SLOT_QUARANTINED;
+            KERNEL_OBJECT_SLOT_QUARANTINED;
         objects.processes[index].generation =
             MICROS_PROCESS_GENERATION_MAX;
     }
     EXPECT_TRUE(
-        micros_kernel_objects_validate(&objects)
-            == MICROS_KERNEL_OBJECT_OK
+        kernel_objects_validate(&objects)
+            == KERNEL_OBJECT_OK
     );
     reserve = sentinel;
     EXPECT_TRUE(
@@ -459,7 +459,7 @@ bool test_capacity_and_quarantine(void)
     );
     EXPECT_TRUE(
         objects.processes[3].slot_state
-            == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
+            == KERNEL_OBJECT_SLOT_QUARANTINED
         && objects.processes[3].generation
             == MICROS_PROCESS_GENERATION_MAX
         && state.last_transaction == 1

@@ -104,7 +104,7 @@ void tty_hw_bus_init(
     if (hw == NULL) {
         return;
     }
-    hw->kind = kind != MICROS_UART_KIND_NONE ? kind : MICROS_UART_KIND_NS16550A;
+    hw->kind = kind != UART_KIND_NONE ? kind : UART_KIND_NS16550A;
     hw->base = base;
     hw->reg_shift = reg_shift;
     hw->reg_io_width = reg_io_width == 4U ? 4U : 1U;
@@ -121,7 +121,7 @@ uint8_t tty_hw_bus_read(void *context, uint8_t offset)
     if (hw == NULL) {
         return 0U;
     }
-    if (hw->kind == MICROS_UART_KIND_SIFIVE) {
+    if (hw->kind == UART_KIND_SIFIVE) {
         switch (offset) {
         case TTY_UART_REGISTER_RBR_THR_DLL: {
             uint32_t rx;
@@ -174,11 +174,11 @@ uint8_t tty_hw_bus_read(void *context, uint8_t offset)
     }
 
     if (
-        hw->kind == MICROS_UART_KIND_DW_APB
-        || (hw->kind == MICROS_UART_KIND_NS16550A
+        hw->kind == UART_KIND_DW_APB
+        || (hw->kind == UART_KIND_NS16550A
             && (hw->reg_shift != 0U || hw->reg_io_width == 4U))
     ) {
-        if (hw->kind == MICROS_UART_KIND_DW_APB && offset == TTY_UART_REGISTER_IIR_FCR) {
+        if (hw->kind == UART_KIND_DW_APB && offset == TTY_UART_REGISTER_IIR_FCR) {
             uint8_t iir = ns_read(hw, offset);
 
             if ((iir & 0x0fU) == DW_UART_IIR_BUSY_DETECT) {
@@ -206,7 +206,7 @@ void tty_hw_bus_write(void *context, uint8_t offset, uint8_t value)
     if (hw == NULL) {
         return;
     }
-    if (hw->kind == MICROS_UART_KIND_SIFIVE) {
+    if (hw->kind == UART_KIND_SIFIVE) {
         switch (offset) {
         case TTY_UART_REGISTER_RBR_THR_DLL:
             if ((hw->lcr_shadow & NS_LCR_DLAB) == 0U) {
@@ -250,8 +250,8 @@ void tty_hw_bus_write(void *context, uint8_t offset, uint8_t value)
     }
 
     if (
-        hw->kind == MICROS_UART_KIND_DW_APB
-        || (hw->kind == MICROS_UART_KIND_NS16550A
+        hw->kind == UART_KIND_DW_APB
+        || (hw->kind == UART_KIND_NS16550A
             && (hw->reg_shift != 0U || hw->reg_io_width == 4U))
     ) {
         /* Preserve firmware baud divisor on DW-APB and strided/32-bit SoC NS16550A UARTs. */
@@ -261,7 +261,7 @@ void tty_hw_bus_write(void *context, uint8_t offset, uint8_t value)
                 return;
             }
             if (
-                hw->kind == MICROS_UART_KIND_DW_APB
+                hw->kind == UART_KIND_DW_APB
                 && (ns_read(hw, DW_UART_USR_INDEX) & DW_UART_USR_BUSY) != 0U
             ) {
                 return;

@@ -1281,7 +1281,7 @@ static enum pm_coordinator_error pm_tmr_handle_posix_timer(
             );
             return PM_COORDINATOR_OK;
         }
-        if (request->time_arg1 == MICROS_TIMER_SIGEV_NONE) {
+        if (request->time_arg1 == TIMER_SIGEV_NONE) {
             flags |= PM_TIMER_FLAG_SIGEV_NONE;
             signo = 0;
         } else {

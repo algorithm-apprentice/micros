@@ -178,10 +178,10 @@ void ipc_syscall_test_copy_to_user_buffer(
         uint64_t offset =
             user_address - IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS + index;
         uint64_t physical =
-            offset < MICROS_SV39_PAGE_SIZE
+            offset < SV39_PAGE_SIZE
                 ? fixture->data_physical[process_index][0] + offset
                 : fixture->data_physical[process_index][1]
-                    + offset - MICROS_SV39_PAGE_SIZE;
+                    + offset - SV39_PAGE_SIZE;
 
         *(unsigned char *)micros_phys_to_virt(physical) = input[index];
     }
@@ -201,10 +201,10 @@ void ipc_syscall_test_copy_from_user_buffer(
         uint64_t offset =
             user_address - IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS + index;
         uint64_t physical =
-            offset < MICROS_SV39_PAGE_SIZE
+            offset < SV39_PAGE_SIZE
                 ? fixture->data_physical[process_index][0] + offset
                 : fixture->data_physical[process_index][1]
-                    + offset - MICROS_SV39_PAGE_SIZE;
+                    + offset - SV39_PAGE_SIZE;
 
         output[index] =
             *(const unsigned char *)micros_phys_to_virt_const(physical);
@@ -273,7 +273,7 @@ bool ipc_syscall_test_negative_state_matches(
 )
 {
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        kernel_object_runtime_boot_hart_handle();
     struct ipc_negative_buffer_snapshot observed;
     size_t index;
     bool matches;
@@ -283,7 +283,7 @@ bool ipc_syscall_test_negative_state_matches(
         || fixture->negative_snapshot_command != command
         || objects == NULL
         || fixture->registry == NULL
-        || hart_handle.slot >= MICROS_HART_CAPACITY
+        || hart_handle.slot >= HART_CAPACITY
     ) {
         return false;
     }

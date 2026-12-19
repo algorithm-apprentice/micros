@@ -49,13 +49,13 @@ static bool thread_handles_equal(
     );
 }
 
-static bool owner_is_process_bound(struct micros_frame_owner owner)
+static bool owner_is_process_bound(struct frame_owner owner)
 {
     return (
-        owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-        || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
-        || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
-        || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
+        owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE
+        || owner.kind == FRAME_OWNER_PROCESS_USER
+        || owner.kind == FRAME_OWNER_VM_WIRED
+        || owner.kind == FRAME_OWNER_VM_HIDDEN
     );
 }
 
@@ -71,7 +71,7 @@ static bool process_frame_owners_are_live(
         frame_index < ownership->managed_frame_count;
         ++frame_index
     ) {
-        struct micros_frame_owner owner =
+        struct frame_owner owner =
             ownership->owners[frame_index];
         const struct micros_process *process;
 
@@ -83,7 +83,7 @@ static bool process_frame_owners_are_live(
         }
         process = &objects->processes[owner.slot];
         if (
-            process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            process->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || process->generation != owner.generation
         ) {
             return false;
@@ -175,7 +175,7 @@ enum pm_control_error pm_control_runtime_validate(
     const struct micros_thread *thread;
     const struct micros_endpoint_record *endpoint;
     const struct micros_frame_ownership *ownership =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
 
     if (
         bootstrap == NULL
@@ -220,7 +220,7 @@ enum pm_control_error pm_control_runtime_validate(
             objects,
             control_state.process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || process->address_space_root != binding->root
         || process->primary_endpoint != control_state.endpoint
         || process->privilege_profile != control_state.profile_id
@@ -228,7 +228,7 @@ enum pm_control_error pm_control_runtime_validate(
             objects,
             control_state.thread,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !process_handles_equal(
             thread->owner,
             control_state.process
@@ -250,7 +250,7 @@ enum pm_control_error pm_control_runtime_validate(
             &profile
         ) != MICROS_ENDPOINT_OK
         || profile->kernel_operations
-            != MICROS_KERNEL_OPERATION_PM_CONTROL
+            != KERNEL_OPERATION_PM_CONTROL
         || micros_privilege_profile_allows_kernel_operation(
             registry,
             (uint8_t)control_state.profile_id,
@@ -270,13 +270,13 @@ enum pm_control_error pm_control_runtime_validate_vm_command(
 {
     MICROS_VM01_WORK_HIT("vm01-pm-selected", MICROS_WORK_OWNER_KERNEL_PM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct micros_privilege_profile *profile;
     struct micros_bootstrap_service_selection selected;
-    struct micros_frame_owner root;
+    struct frame_owner root;
 
-    if (ownership == NULL || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+    if (ownership == NULL || ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || pm_control_runtime_validate_vm_reservation(&control_state, objects, ownership, vm)
             != PM_CONTROL_OK
         || micros_bootstrap_control_select_sealed_service(
@@ -290,12 +290,12 @@ enum pm_control_error pm_control_runtime_validate_vm_command(
         || !thread_handles_equal(selected.binding->thread, control_state.thread)
         || micros_privilege_profile_resolve(registry, (uint8_t)control_state.profile_id, &profile)
             != MICROS_ENDPOINT_OK
-        || profile->kernel_operations != MICROS_KERNEL_OPERATION_PM_CONTROL
+        || profile->kernel_operations != KERNEL_OPERATION_PM_CONTROL
         || micros_privilege_profile_allows_kernel_operation(
             registry, (uint8_t)control_state.profile_id, 2
         ) != MICROS_ENDPOINT_OK
-        || micros_frame_ownership_lookup(ownership, selected.binding->root, &root) != MICROS_FRAME_OWNERSHIP_OK
-        || root.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE || root.reserved != 0
+        || frame_ownership_lookup(ownership, selected.binding->root, &root) != FRAME_OWNERSHIP_OK
+        || root.kind != FRAME_OWNER_PROCESS_PAGE_TABLE || root.reserved != 0
         || root.slot != control_state.process.slot || root.generation != control_state.process.generation
         || (control_state.prepared.token != 0
             && (!pm_control_application_profile_is_exact(registry)
@@ -307,7 +307,7 @@ enum pm_control_error pm_control_runtime_validate_vm_command(
 
 static uint64_t pm_ticks_to_ns(uint64_t ticks)
 {
-    return micros_platform_ticks_to_ns(ticks);
+    return platform_ticks_to_ns(ticks);
 }
 
 enum micros_syscall_abi_result pm_control_runtime_clock_read(
@@ -337,7 +337,7 @@ enum micros_syscall_abi_result pm_control_runtime_clock_read(
             micros_endpoint_resolve_active(registry, objects, endpoint, &ep_rec)
                 != MICROS_ENDPOINT_OK
             || micros_process_resolve(objects, ep_rec->owner, &process)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || process->live_thread_count == 0U
             || !micros_process_collect_live_threads(
                 objects, ep_rec->owner, threads, MICROS_PROCESS_MAX_THREADS, &count
@@ -353,17 +353,17 @@ enum micros_syscall_abi_result pm_control_runtime_clock_read(
 
             if (
                 thread->scheduler_assigned
-                && thread->scheduler_hart.slot < MICROS_HART_CAPACITY
+                && thread->scheduler_hart.slot < HART_CAPACITY
             ) {
                 size_t th_slot = thread->scheduler_hart.slot;
                 const struct micros_hart *h = &objects->harts[th_slot];
                 uint64_t sample_now;
 
-                micros_smp_rq_lock(th_slot);
+                smp_rq_lock(th_slot);
                 t_ticks = thread->cpu_counter_ticks;
                 sample_now = riscv_read_time();
                 if (
-                    h->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                    h->slot_state == KERNEL_OBJECT_SLOT_LIVE
                     && h->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
                     && h->accounted_thread.slot == threads[i].slot
                     && h->accounted_thread.generation == threads[i].generation
@@ -374,7 +374,7 @@ enum micros_syscall_abi_result pm_control_runtime_clock_read(
                     t_ticks = UINT64_MAX - t_ticks < live_delta
                         ? UINT64_MAX : t_ticks + live_delta;
                 }
-                micros_smp_rq_unlock(th_slot);
+                smp_rq_unlock(th_slot);
             } else {
                 t_ticks = thread->cpu_counter_ticks;
             }
@@ -411,7 +411,7 @@ enum micros_syscall_abi_result pm_control_runtime_timer_arm(
         pm_timer_deadline_counter = 0;
         return MICROS_SYSCALL_ABI_OK;
     }
-    target_ticks = micros_platform_ns_to_ticks_ceil(deadline_ns);
+    target_ticks = platform_ns_to_ticks_ceil(deadline_ns);
     target_counter = UINT64_MAX - pm_clock_boot_counter < target_ticks
         ? UINT64_MAX
         : pm_clock_boot_counter + target_ticks;
@@ -422,18 +422,18 @@ enum micros_syscall_abi_result pm_control_runtime_timer_arm(
 
         pm_timer_armed = false;
         pm_timer_deadline_counter = 0;
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         if (
             micros_ipc_prepare_kernel_notification(
                 registry, objects, control_state.endpoint,
-                MICROS_KERNEL_EVENT_PM_TIMER, &plan
+                KERNEL_EVENT_PM_TIMER, &plan
             ) == MICROS_IPC_OK
         ) {
             micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
         }
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return MICROS_SYSCALL_ABI_OK;
     }
     pm_timer_armed = true;
@@ -456,7 +456,7 @@ void pm_control_runtime_check_timer(uint64_t now_counter)
     }
     pm_timer_armed = false;
     pm_timer_deadline_counter = 0;
-    objects = micros_kernel_object_runtime_authoritative_registry();
+    objects = kernel_object_runtime_authoritative_registry();
     registry = micros_ipc_runtime_authoritative_registry();
     if (objects == NULL || registry == NULL) {
         return;
@@ -464,17 +464,17 @@ void pm_control_runtime_check_timer(uint64_t now_counter)
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         if (
             micros_ipc_prepare_kernel_notification(
                 registry, objects, control_state.endpoint,
-                MICROS_KERNEL_EVENT_PM_TIMER, &plan
+                KERNEL_EVENT_PM_TIMER, &plan
             ) == MICROS_IPC_OK
         ) {
             micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
         }
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
 }

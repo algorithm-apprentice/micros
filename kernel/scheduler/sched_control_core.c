@@ -56,13 +56,13 @@ static bool thread_is_hart_current(
 
     if (
         !thread->scheduler_assigned
-        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.slot >= HART_CAPACITY
         || thread->scheduler_hart.generation == 0
     ) {
         return false;
     }
     hart = &objects->harts[thread->scheduler_hart.slot];
-    return hart->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+    return hart->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && hart->generation == thread->scheduler_hart.generation
         && thread_handles_equal(hart->current_thread, handle);
 }
@@ -86,7 +86,7 @@ static bool caller_has_sched_authority(
     }
     process = &objects->processes[caller_process.slot];
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != caller_process.generation
         || process->privilege_profile == 0
         || process->privilege_profile >= MICROS_PRIVILEGE_PROFILE_CAPACITY
@@ -102,7 +102,7 @@ static bool caller_has_sched_authority(
     ) {
         return false;
     }
-    return (profile->kernel_operations & MICROS_KERNEL_OPERATION_SCHED_CONTROL)
+    return (profile->kernel_operations & KERNEL_OPERATION_SCHED_CONTROL)
         != 0;
 }
 
@@ -123,7 +123,7 @@ static bool event_endpoint_is_live_managed(
     }
     proc = &objects->processes[owner_handle.slot];
     if (
-        proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        proc->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || proc->generation != owner_handle.generation
         || proc->primary_endpoint != endpoint
         || proc->live_thread_count == 0
@@ -313,7 +313,7 @@ enum micros_syscall_abi_result sched_control_decode(
         if (
             arguments->a1 == 0
             || (arguments->a1 % _Alignof(struct micros_load_info)) != 0
-            || arguments->a2 != MICROS_LOAD_INFO_SIZE
+            || arguments->a2 != LOAD_INFO_SIZE
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0
@@ -328,8 +328,8 @@ enum micros_syscall_abi_result sched_control_decode(
     case SCHED_CONTROL_PERF_QUERY:
         if (
             arguments->a1 == 0
-            || (arguments->a1 % _Alignof(struct micros_perf_snapshot)) != 0
-            || arguments->a2 != MICROS_PERF_SNAPSHOT_SIZE
+            || (arguments->a1 % _Alignof(struct perf_snapshot)) != 0
+            || arguments->a2 != PERF_SNAPSHOT_SIZE
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0
@@ -362,10 +362,10 @@ enum micros_syscall_abi_result sched_control_decode(
     case SCHED_CONTROL_PERF_DRAIN:
         if (
             arguments->a1 == 0
-            || (arguments->a1 % _Alignof(struct micros_perf_sample_batch)) != 0
-            || arguments->a2 != MICROS_PERF_SAMPLE_BATCH_SIZE
+            || (arguments->a1 % _Alignof(struct perf_sample_batch)) != 0
+            || arguments->a2 != PERF_SAMPLE_BATCH_SIZE
             || arguments->a3 == 0
-            || arguments->a3 > MICROS_PERF_DRAIN_MAX
+            || arguments->a3 > PERF_DRAIN_MAX
             || arguments->a4 != 0
             || arguments->a5 != 0
             || arguments->a6 != 0
@@ -451,7 +451,7 @@ enum micros_syscall_abi_result sched_control_attach(
     }
     thread = &objects->threads[proc->sole_thread.slot];
     if (
-        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != proc->sole_thread.generation
         || !thread->scheduler_assigned
         || thread->scheduler_priority >= SCHED_USER_PRIORITY_MIN
@@ -502,7 +502,7 @@ enum micros_syscall_abi_result sched_control_detach(
     for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
         struct micros_thread *thread = &objects->threads[index];
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         thread->sched_managed = false;
@@ -577,7 +577,7 @@ bool sched_control_can_quiesce_target(
     }
     target_process = &objects->processes[target_handle.slot];
     if (
-        target_process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        target_process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || target_process->generation != target_handle.generation
         || target_process->primary_endpoint != target_endpoint
         || target_process->live_thread_count == 0
@@ -611,7 +611,7 @@ enum micros_syscall_abi_result sched_control_set_policy(
     struct micros_thread_handle target_thread_handle;
     struct micros_thread *target_thread;
     enum micros_endpoint_error endpoint_error;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (
         state == NULL
@@ -656,7 +656,7 @@ enum micros_syscall_abi_result sched_control_set_policy(
     }
     target_process = &objects->processes[target_handle.slot];
     if (
-        target_process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        target_process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || target_process->generation != target_handle.generation
         || target_process->primary_endpoint != target_endpoint
         || target_process->live_thread_count == 0
@@ -685,7 +685,7 @@ enum micros_syscall_abi_result sched_control_set_policy(
             target_thread_handle = threads[i];
             target_thread = &objects->threads[target_thread_handle.slot];
             if (
-                target_thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                target_thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
                 || target_thread->generation != target_thread_handle.generation
                 || (target_thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
             ) {
@@ -701,7 +701,7 @@ enum micros_syscall_abi_result sched_control_set_policy(
                 priority,
                 quantum_counter_ticks
             );
-            if (error != MICROS_KERNEL_OBJECT_OK) {
+            if (error != KERNEL_OBJECT_OK) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
             if ((flags & SCHED_CONTROL_FLAG_MANAGE) != 0) {
@@ -739,7 +739,7 @@ bool sched_control_thread_needs_quantum(
         return false;
     }
     thread = &objects->threads[thread_handle.slot];
-    return thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+    return thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == thread_handle.generation
         && thread->scheduler_assigned
         && thread->sched_managed
@@ -781,7 +781,7 @@ enum micros_syscall_abi_result sched_control_on_thread_quantum(
 {
     struct micros_thread *thread;
     const struct micros_process *owner;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (should_notify == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
@@ -794,7 +794,7 @@ enum micros_syscall_abi_result sched_control_on_thread_quantum(
     if (
         thread->owner.slot >= MICROS_PROCESS_CAPACITY
         || objects->processes[thread->owner.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || objects->processes[thread->owner.slot].generation
             != thread->owner.generation
     ) {
@@ -816,7 +816,7 @@ enum micros_syscall_abi_result sched_control_on_thread_quantum(
         thread_handle,
         MICROS_THREAD_RTS_NO_QUANTUM
     );
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (!thread->sched_event_queued) {
@@ -925,7 +925,7 @@ enum micros_syscall_abi_result sched_control_pop_event(
         const struct micros_process *proc = &objects->processes[owner_handle.slot];
 
         if (
-            proc->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            proc->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && proc->generation == owner_handle.generation
             && proc->live_thread_count > 0
         ) {
@@ -975,7 +975,7 @@ void sched_control_cancel_thread_event(
         const struct micros_process *proc = &objects->processes[owner_handle.slot];
 
         if (
-            proc->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            proc->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && proc->generation == owner_handle.generation
             && proc->live_thread_count > 0
         ) {

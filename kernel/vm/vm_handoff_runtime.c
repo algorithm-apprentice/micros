@@ -122,8 +122,8 @@ enum vm_handoff_error vm_handoff_runtime_validate(
     const struct micros_thread *thread;
     const struct micros_endpoint_record *endpoint;
     const struct micros_frame_ownership *ownership =
-        micros_frame_ownership_runtime_ledger();
-    enum micros_frame_ownership_phase expected_ownership_phase;
+        frame_ownership_runtime_ledger();
+    enum frame_ownership_phase expected_ownership_phase;
 
     if (
         bootstrap == NULL
@@ -146,8 +146,8 @@ enum vm_handoff_error vm_handoff_runtime_validate(
     expected_ownership_phase = (
         handoff_state.phase == VM_HANDOFF_PHASE_PREPARED
     )
-        ? MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        : MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF;
+        ? FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        : FRAME_OWNERSHIP_PHASE_HANDED_OFF;
     if (
         bootstrap->plan.vm_service_id != handoff_state.service_id
         || (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) == 0
@@ -164,13 +164,13 @@ enum vm_handoff_error vm_handoff_runtime_validate(
             handoff_state.thread
         )
         || ownership->phase != expected_ownership_phase
-        || micros_frame_ownership_runtime_validate_metadata(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate_metadata(objects)
+            != FRAME_OWNERSHIP_OK
         || micros_process_resolve(
             objects,
             handoff_state.process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || process->address_space_root
             != handoff_state.root_physical_address
         || process->primary_endpoint != handoff_state.endpoint
@@ -179,7 +179,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
             objects,
             handoff_state.thread,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !process_handles_equal(
             thread->owner,
             handoff_state.process
@@ -214,11 +214,11 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
 {
     MICROS_VM01_WORK_HIT("vm01-command-selected", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct micros_bootstrap_service_selection selected;
-    struct micros_frame_owner root;
+    struct frame_owner root;
 
-    if (ownership == NULL || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+    if (ownership == NULL || ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || vm_handoff_validate_selected(&handoff_state) != VM_HANDOFF_OK
         || handoff_state.phase != VM_HANDOFF_PHASE_HANDED_OFF
         || micros_bootstrap_control_select_sealed_service(
@@ -235,9 +235,9 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
         || micros_privilege_profile_allows_kernel_operation(
             registry, (uint8_t)handoff_state.profile_id, 1
         ) != MICROS_ENDPOINT_OK
-        || micros_frame_ownership_lookup(ownership, handoff_state.root_physical_address, &root)
-            != MICROS_FRAME_OWNERSHIP_OK
-        || root.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE || root.reserved != 0
+        || frame_ownership_lookup(ownership, handoff_state.root_physical_address, &root)
+            != FRAME_OWNERSHIP_OK
+        || root.kind != FRAME_OWNER_PROCESS_PAGE_TABLE || root.reserved != 0
         || root.slot != handoff_state.process.slot || root.generation != handoff_state.process.generation) {
         return VM_HANDOFF_ERROR_INVARIANT;
     }
@@ -254,9 +254,9 @@ bool vm_handoff_runtime_role_ready(
 )
 {
     const struct micros_frame_ownership *ownership =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_bootstrap_service_selection selected;
-    struct micros_frame_owner root_owner;
+    struct frame_owner root_owner;
 
     return (
         vm_handoff_identity_is_valid(&handoff_state)
@@ -264,7 +264,7 @@ bool vm_handoff_runtime_role_ready(
             == VM_HANDOFF_PHASE_HANDED_OFF
         && ownership != NULL
         && ownership->phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            == FRAME_OWNERSHIP_PHASE_HANDED_OFF
         && handoff_state.service_id == service_id
         && handoff_state.endpoint == endpoint
         && process_handles_equal(handoff_state.process, process)
@@ -282,10 +282,10 @@ bool vm_handoff_runtime_role_ready(
         && micros_privilege_profile_allows_kernel_operation(
             registry, (uint8_t)handoff_state.profile_id, 1
         ) == MICROS_ENDPOINT_OK
-        && micros_frame_ownership_lookup(
+        && frame_ownership_lookup(
             ownership, handoff_state.root_physical_address, &root_owner
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && root_owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+        ) == FRAME_OWNERSHIP_OK
+        && root_owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE
         && root_owner.slot == handoff_state.process.slot
         && root_owner.generation == handoff_state.process.generation
     );

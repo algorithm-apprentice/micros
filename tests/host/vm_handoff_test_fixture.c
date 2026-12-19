@@ -15,16 +15,16 @@ struct vm_handoff_test_memory *vm_handoff_test_memory_get(void)
 static void reset_memory(void)
 {
     const struct micros_physical_range ranges[] = {
-        {UINT64_C(0x200000), 512 * MICROS_FRAME_SIZE},
-        {UINT64_C(0x800000), 3584 * MICROS_FRAME_SIZE},
+        {UINT64_C(0x200000), 512 * FRAME_SIZE},
+        {UINT64_C(0x800000), 3584 * FRAME_SIZE},
     };
 
     memset(&memory, 0, sizeof(memory));
-    if (micros_frame_allocator_initialize(&memory.allocator, ranges, 2, NULL, 0)
-            != MICROS_FRAME_ALLOCATOR_OK
-        || micros_frame_ownership_initialize(&memory.ownership, &memory.allocator)
-            != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_ownership_complete_handoff(&memory.ownership) != MICROS_FRAME_OWNERSHIP_OK) {
+    if (frame_allocator_initialize(&memory.allocator, ranges, 2, NULL, 0)
+            != FRAME_ALLOCATOR_OK
+        || frame_ownership_initialize(&memory.ownership, &memory.allocator)
+            != FRAME_OWNERSHIP_OK
+        || frame_ownership_complete_handoff(&memory.ownership) != FRAME_OWNERSHIP_OK) {
         abort();
     }
 }
@@ -32,14 +32,14 @@ static void reset_memory(void)
 bool vm_handoff_test_commit_scratch(
     struct vm_handoff_state *state, const struct vm_scratch_plan *plan)
 {
-    struct micros_frame_vm_claim_plan claim;
+    struct frame_vm_claim_plan claim;
 
-    if (micros_frame_ownership_vm_claim_preflight(
-        &memory.ownership, plan->entry.physical_address, &claim) != MICROS_FRAME_OWNERSHIP_OK) {
+    if (frame_ownership_vm_claim_preflight(
+        &memory.ownership, plan->entry.physical_address, &claim) != FRAME_OWNERSHIP_OK) {
         return false;
     }
     vm_scratch_map_bind_prevalidated(state, plan);
-    micros_frame_ownership_vm_claim_commit_prevalidated(&memory.ownership, &claim);
+    frame_ownership_vm_claim_commit_prevalidated(&memory.ownership, &claim);
     vm_scratch_map_finish_prevalidated(state);
     return true;
 }
@@ -47,7 +47,7 @@ bool vm_handoff_test_commit_scratch(
 bool vm_handoff_test_commit_freeze(
     struct vm_handoff_state *state, const struct vm_load_freeze_state_plan *plan)
 {
-    struct micros_frame_vm_freeze_plan freeze;
+    struct frame_vm_freeze_plan freeze;
     uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 
     if (plan->action.entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
@@ -56,12 +56,12 @@ bool vm_handoff_test_commit_freeze(
     for (size_t index = 0; index < plan->action.entry_count; ++index) {
         frames[index] = plan->action.entries[index].physical_address;
     }
-    if (micros_frame_ownership_vm_freeze_preflight(
+    if (frame_ownership_vm_freeze_preflight(
         &memory.ownership, plan->action.process, frames, plan->action.entry_count,
-        plan->action.table_frames, &freeze) != MICROS_FRAME_OWNERSHIP_OK) {
+        plan->action.table_frames, &freeze) != FRAME_OWNERSHIP_OK) {
         return false;
     }
-    micros_frame_ownership_vm_freeze_commit_prevalidated(&memory.ownership, &freeze);
+    frame_ownership_vm_freeze_commit_prevalidated(&memory.ownership, &freeze);
     vm_load_freeze_commit_prevalidated(state, plan);
     return true;
 }
@@ -79,16 +79,16 @@ bool vm_handoff_test_commit_abort(
         frames[index] = action->entries[index].physical_address;
     }
     if (action->frozen) {
-        struct micros_frame_vm_process_release_plan release;
+        struct frame_vm_process_release_plan release;
 
-        if (micros_frame_ownership_vm_release_process_preflight(
+        if (frame_ownership_vm_release_process_preflight(
             &memory.ownership, action->process, frames, count, action->table_frames, &release)
-                != MICROS_FRAME_OWNERSHIP_OK) {
+                != FRAME_OWNERSHIP_OK) {
             return false;
         }
-        micros_frame_ownership_vm_release_process_commit_prevalidated(&memory.ownership, &release);
+        frame_ownership_vm_release_process_commit_prevalidated(&memory.ownership, &release);
     } else {
-        struct micros_frame_vm_transferable_release_plan release;
+        struct frame_vm_transferable_release_plan release;
 
         if (action->scratch_mapped) {
             if (count == MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
@@ -96,11 +96,11 @@ bool vm_handoff_test_commit_abort(
             }
             frames[count++] = action->scratch_physical_address;
         }
-        if (micros_frame_ownership_vm_release_transferable_preflight(
-            &memory.ownership, frames, count, &release) != MICROS_FRAME_OWNERSHIP_OK) {
+        if (frame_ownership_vm_release_transferable_preflight(
+            &memory.ownership, frames, count, &release) != FRAME_OWNERSHIP_OK) {
             return false;
         }
-        micros_frame_ownership_vm_release_transferable_commit_prevalidated(&memory.ownership, &release);
+        frame_ownership_vm_release_transferable_commit_prevalidated(&memory.ownership, &release);
     }
     vm_load_abort_commit_prevalidated(state);
     return true;
@@ -109,7 +109,7 @@ bool vm_handoff_test_commit_abort(
 bool vm_handoff_test_commit_exit(
     struct vm_handoff_state *state, const struct vm_exit_release_action *action)
 {
-    struct micros_frame_vm_process_release_plan release;
+    struct frame_vm_process_release_plan release;
     uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 
     if (action->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
@@ -118,12 +118,12 @@ bool vm_handoff_test_commit_exit(
     for (size_t index = 0; index < action->entry_count; ++index) {
         frames[index] = action->entries[index].physical_address;
     }
-    if (micros_frame_ownership_vm_release_process_preflight(
+    if (frame_ownership_vm_release_process_preflight(
         &memory.ownership, action->process, frames, action->entry_count, action->table_frames, &release)
-            != MICROS_FRAME_OWNERSHIP_OK) {
+            != FRAME_OWNERSHIP_OK) {
         return false;
     }
-    micros_frame_ownership_vm_release_process_commit_prevalidated(&memory.ownership, &release);
+    frame_ownership_vm_release_process_commit_prevalidated(&memory.ownership, &release);
     vm_exit_release_commit_prevalidated(state, action->process);
     return true;
 }
@@ -341,31 +341,31 @@ bool vm_handoff_test_begin_and_fill_load(
             state,
             MICROS_USER_IMAGE_BASE,
             UINT64_C(0x00800000),
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE
         )
         && vm_handoff_test_append_page(
             state,
             MICROS_USER_IMAGE_BASE + UINT64_C(0x1000),
             UINT64_C(0x00801000),
-            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ
+            SV39_PERMISSION_USER | SV39_PERMISSION_READ
         )
         && vm_handoff_test_append_page(
             state,
             MICROS_USER_IMAGE_BASE + UINT64_C(0x2000),
             UINT64_C(0x00802000),
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
         )
         && vm_handoff_test_append_page(
             state,
             MICROS_USER_STACK_TOP - UINT64_C(0x1000),
             UINT64_C(0x00803000),
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
         )
     );
 }

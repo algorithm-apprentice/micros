@@ -33,12 +33,12 @@ void micros_bootstrap_allocation_native_bounds(
 );
 
 bool micros_bootstrap_allocation_native_validate(
-    const struct micros_fdt_memory_map *memory_map,
+    const struct fdt_memory_map *memory_map,
     bool require_all_free
 );
 
 bool micros_bootstrap_allocation_native_frame_allowed(
-    const struct micros_fdt_memory_map *memory_map,
+    const struct fdt_memory_map *memory_map,
     uint64_t physical_address
 );
 

@@ -16,9 +16,9 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
         scheduler_runtime_state();
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart *hart =
-        micros_kernel_object_runtime_boot_hart();
+        kernel_object_runtime_boot_hart();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        kernel_object_runtime_boot_hart_handle();
     struct micros_scheduler_return_plan plan;
     struct scheduler_accounting_commit accounting;
     uintptr_t saved_status = riscv_irq_save();
@@ -31,7 +31,7 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
             objects,
             hart_handle,
             riscv_read_time()
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         MICROS_PANIC(
             hart == NULL ? 0 : hart->hardware_id,
@@ -47,12 +47,12 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
             MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX,
             true
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_plan_user_return(
+        ) != KERNEL_OBJECT_OK
+        || hart_plan_user_return(
             objects,
             hart_handle,
             &plan
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || scheduler_runtime_validate_selected_thread(
             runtime,
             objects,
@@ -93,7 +93,7 @@ micros_scheduler_test_prepare_supervisor_return(
         scheduler_runtime_state();
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        kernel_object_runtime_boot_hart_handle();
     struct micros_scheduler_return_plan plan;
     struct micros_thread_handle current;
 
@@ -103,32 +103,32 @@ micros_scheduler_test_prepare_supervisor_return(
         || frame == NULL
         || hart->accounting_owner
             != MICROS_SCHEDULER_ACCOUNTING_KERNEL
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
             hart_handle,
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return MICROS_SCHEDULER_ERROR_STATE;
     }
     if (
         runtime->scheduler_timer_enabled
         && hart->timer.active
-        && !micros_timer_stop(hart)
+        && !timer_stop(hart)
     ) {
         return MICROS_SCHEDULER_ERROR_TIMER;
     }
     if (
         micros_thread_scheduler_hold(objects, current)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_plan_user_return(
+            != KERNEL_OBJECT_OK
+        || hart_plan_user_return(
             objects,
             hart_handle,
             &plan
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || plan.action != MICROS_SCHEDULER_RETURN_ENTER_IDLE
-        || micros_hart_commit_user_return(objects, &plan)
-            != MICROS_KERNEL_OBJECT_OK
+        || hart_commit_user_return(objects, &plan)
+            != KERNEL_OBJECT_OK
         || micros_user_address_space_activate_kernel()
             != MICROS_USER_ADDRESS_SPACE_OK
     ) {

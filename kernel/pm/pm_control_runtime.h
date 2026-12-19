@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_PM_CONTROL_RUNTIME_H
-#define MICROS_KERNEL_PM_CONTROL_RUNTIME_H
+#ifndef KERNEL_PM_CONTROL_RUNTIME_H
+#define KERNEL_PM_CONTROL_RUNTIME_H
 
 #include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/pm/pm_control_core.h"

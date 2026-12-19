@@ -21,7 +21,7 @@ static struct virtio_mmio_ops blk_mmio_ops;
 static struct virtio_blk_device blk_dev;
 static uint8_t sector_buf[BLK_SECTOR_SIZE];
 static uint32_t blk_irq_source;
-static micros_irq_hook_t blk_hook;
+static irq_hook_t blk_hook;
 static uint64_t latched_irq_events;
 static uint32_t irq_notify_count;
 static volatile uint64_t blk_irq_data = UINT64_C(0x424c4b4952510001);
@@ -87,7 +87,7 @@ static bool send_ready(void)
 
 static bool probe_blk_device(void)
 {
-    struct micros_device_slot_snapshot snap;
+    struct device_slot_snapshot snap;
 
     clear_bytes(&snap, sizeof(snap));
     if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
@@ -95,24 +95,24 @@ static bool probe_blk_device(void)
     }
     for (uint32_t rev = snap.slot_count; rev > 0U; --rev) {
         uint32_t slot = rev - 1U;
-        const struct micros_device_slot_entry *entry = &snap.slots[slot];
-        struct micros_device_mmio_map_request req;
+        const struct device_slot_entry *entry = &snap.slots[slot];
+        struct device_mmio_map_request req;
         uint64_t va = 0U;
         uint32_t magic;
         uint32_t version;
         uint32_t dev_id;
 
         if (
-            entry->bus_kind != MICROS_DEVICE_BUS_VIRTIO_MMIO
-            || (entry->flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U
+            entry->bus_kind != DEVICE_BUS_VIRTIO_MMIO
+            || (entry->flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U
         ) {
             continue;
         }
         clear_bytes(&req, sizeof(req));
-        req.version = MICROS_DEVICE_CONTROL_VERSION;
+        req.version = DEVICE_CONTROL_VERSION;
         req.physical_base = entry->physical_base;
         req.length = entry->length;
-        req.quiesce_offset = MICROS_DEVICE_QUIESCE_NONE;
+        req.quiesce_offset = DEVICE_QUIESCE_NONE;
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
             continue;
         }
@@ -163,7 +163,7 @@ static bool probe_blk_device(void)
 
 static int32_t handle_init(void)
 {
-    micros_irq_hook_t bad_hook = 0;
+    irq_hook_t bad_hook = 0;
 
     if (!probe_blk_device()) {
         return -101;
@@ -175,7 +175,7 @@ static int32_t handle_init(void)
     /* Seed LBA 0 and LBA 1 with distinct deterministic patterns via sync write. */
     for (uint64_t lba = 0; lba < 2; ++lba) {
         for (uint32_t i = 0; i < BLK_SECTOR_SIZE; ++i) {
-            blk_dma->bounce[i] = micros_irq_test_sector_byte(lba, i);
+            blk_dma->bounce[i] = irq_test_sector_byte(lba, i);
         }
         if (
             !virtio_blk_transfer(
@@ -187,32 +187,32 @@ static int32_t handle_init(void)
     }
 
     /* Negative authority & argument checks on IRQ_CONTROL */
-    if (micros_runtime_irq_register(9U, MICROS_IRQ_FLAG_SHARED,
-                                    MICROS_IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
+    if (micros_runtime_irq_register(9U, IRQ_FLAG_SHARED,
+                                    IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
             != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
         return -105;
     }
-    if (micros_runtime_irq_register(MICROS_TTY_UART_IRQ_SOURCE, MICROS_IRQ_FLAG_SHARED,
-                                    MICROS_IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
+    if (micros_runtime_irq_register(MICROS_TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
+                                    IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
             != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
         return -106;
     }
     if (micros_runtime_irq_register(blk_irq_source,
-                                    MICROS_IRQ_FLAG_SHARED | MICROS_IRQ_FLAG_EXCLUSIVE,
-                                    MICROS_IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
+                                    IRQ_FLAG_SHARED | IRQ_FLAG_EXCLUSIVE,
+                                    IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
             != MICROS_SYSCALL_ABI_ARGUMENT) {
         return -107;
     }
-    if (micros_runtime_irq_register(blk_irq_source, MICROS_IRQ_FLAG_SHARED,
+    if (micros_runtime_irq_register(blk_irq_source, IRQ_FLAG_SHARED,
                                     UINT64_C(1) << 3, &bad_hook)
             != MICROS_SYSCALL_ABI_ARGUMENT) {
         return -108;
     }
 
     /* Register shared hook on real VirtIO-MMIO PLIC source */
-    if (micros_runtime_irq_register(blk_irq_source, MICROS_IRQ_FLAG_SHARED,
-                                    MICROS_IRQ_TEST_BLK_NOTIFY_BIT, &blk_hook)
-            != MICROS_SYSCALL_ABI_OK || blk_hook == MICROS_IRQ_HOOK_NONE) {
+    if (micros_runtime_irq_register(blk_irq_source, IRQ_FLAG_SHARED,
+                                    IRQ_TEST_BLK_NOTIFY_BIT, &blk_hook)
+            != MICROS_SYSCALL_ABI_OK || blk_hook == IRQ_HOOK_NONE) {
         return -109;
     }
     return 0;
@@ -231,10 +231,10 @@ static int32_t handle_drain_reenable(uint64_t lba)
 {
     uint32_t completed_sectors = 0U;
 
-    if ((latched_irq_events & MICROS_IRQ_TEST_BLK_NOTIFY_BIT) == 0) {
+    if ((latched_irq_events & IRQ_TEST_BLK_NOTIFY_BIT) == 0) {
         return -301;
     }
-    latched_irq_events &= ~MICROS_IRQ_TEST_BLK_NOTIFY_BIT;
+    latched_irq_events &= ~IRQ_TEST_BLK_NOTIFY_BIT;
     clear_bytes(sector_buf, sizeof(sector_buf));
     if (
         virtio_blk_complete_read(&blk_dev, &blk_mmio_ops, &completed_sectors)
@@ -245,7 +245,7 @@ static int32_t handle_drain_reenable(uint64_t lba)
     }
     copy_bytes(sector_buf, blk_dma->bounce, BLK_SECTOR_SIZE);
     for (uint32_t i = 0; i < BLK_SECTOR_SIZE; ++i) {
-        if (sector_buf[i] != micros_irq_test_sector_byte(lba, i)) {
+        if (sector_buf[i] != irq_test_sector_byte(lba, i)) {
             return -303;
         }
     }
@@ -296,24 +296,24 @@ void micros_service_main(void)
         if (req.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
             uint64_t ev = read_u64_le(&req.payload[0]);
 
-            if ((ev & MICROS_IRQ_TEST_BLK_NOTIFY_BIT) != 0) {
+            if ((ev & IRQ_TEST_BLK_NOTIFY_BIT) != 0) {
                 latched_irq_events |= ev;
                 ++irq_notify_count;
             }
             continue;
         }
         clear_bytes(&rep, sizeof(rep));
-        rep.type = MICROS_IRQ_MSG_REPLY;
-        if (req.type == MICROS_IRQ_MSG_BLK_INIT) {
+        rep.type = IRQ_MSG_REPLY;
+        if (req.type == IRQ_MSG_BLK_INIT) {
             rc = handle_init();
             write_u32_le(&rep.payload[4], blk_irq_source);
             write_u64_le(&rep.payload[8], blk_hook);
-        } else if (req.type == MICROS_IRQ_MSG_BLK_SUBMIT_READ) {
+        } else if (req.type == IRQ_MSG_BLK_SUBMIT_READ) {
             rc = handle_submit_read(read_u64_le(&req.payload[0]));
-        } else if (req.type == MICROS_IRQ_MSG_BLK_DRAIN_REENABLE) {
+        } else if (req.type == IRQ_MSG_BLK_DRAIN_REENABLE) {
             rc = handle_drain_reenable(read_u64_le(&req.payload[0]));
             write_u32_le(&rep.payload[4], irq_notify_count);
-        } else if (req.type == MICROS_IRQ_MSG_BLK_TEARDOWN) {
+        } else if (req.type == IRQ_MSG_BLK_TEARDOWN) {
             rc = handle_teardown();
         }
         write_u32_le(&rep.payload[0], (uint32_t)rc);

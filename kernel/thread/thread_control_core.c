@@ -87,7 +87,7 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             arguments->a1 == 0U
             || (arguments->a1 & 3U) != 0U
             || arguments->a2 > UINT32_MAX
-            || (arguments->a4 & ~(uint64_t)MICROS_FUTEX_FLAG_MASK) != 0U
+            || (arguments->a4 & ~(uint64_t)FUTEX_FLAG_MASK) != 0U
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
@@ -104,7 +104,7 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             arguments->a1 == 0U
             || (arguments->a1 & 3U) != 0U
             || arguments->a2 > UINT32_MAX
-            || (arguments->a3 & ~(uint64_t)MICROS_FUTEX_FLAG_MASK) != 0U
+            || (arguments->a3 & ~(uint64_t)FUTEX_FLAG_MASK) != 0U
             || (arguments->a4 != 0U && (arguments->a4 & 3U) != 0U)
             || arguments->a5 != 0U
             || arguments->a6 != 0U
@@ -223,7 +223,7 @@ enum micros_syscall_abi_result micros_thread_control_decode(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-void micros_futex_table_init(struct micros_futex_table *table)
+void futex_table_init(struct micros_futex_table *table)
 {
     if (table == NULL) {
         return;
@@ -232,12 +232,12 @@ void micros_futex_table_init(struct micros_futex_table *table)
     table->next_sequence = 1U;
 }
 
-struct micros_futex_key micros_futex_key_private(
+struct futex_key futex_key_private(
     struct micros_process_handle process,
     uint64_t user_va
 )
 {
-    return (struct micros_futex_key){
+    return (struct futex_key){
         .address = user_va,
         .process_generation = process.generation,
         .process_slot = process.slot,
@@ -246,9 +246,9 @@ struct micros_futex_key micros_futex_key_private(
     };
 }
 
-struct micros_futex_key micros_futex_key_shared(uint64_t physical_address)
+struct futex_key futex_key_shared(uint64_t physical_address)
 {
-    return (struct micros_futex_key){
+    return (struct futex_key){
         .address = physical_address,
         .process_generation = 0U,
         .process_slot = 0U,
@@ -257,9 +257,9 @@ struct micros_futex_key micros_futex_key_shared(uint64_t physical_address)
     };
 }
 
-bool micros_futex_keys_equal(
-    const struct micros_futex_key *a,
-    const struct micros_futex_key *b
+bool futex_keys_equal(
+    const struct futex_key *a,
+    const struct futex_key *b
 )
 {
     if (a == NULL || b == NULL) {
@@ -271,14 +271,14 @@ bool micros_futex_keys_equal(
         && a->process_generation == b->process_generation;
 }
 
-bool micros_futex_wait_register(
+bool futex_wait_register(
     struct micros_futex_table *table,
     struct micros_thread_handle thread,
-    struct micros_futex_key key,
+    struct futex_key key,
     uint64_t deadline_ticks
 )
 {
-    struct micros_futex_waiter *slot;
+    struct futex_waiter *slot;
 
     if (
         table == NULL
@@ -303,12 +303,12 @@ bool micros_futex_wait_register(
     return true;
 }
 
-bool micros_futex_cancel_thread(
+bool futex_cancel_thread(
     struct micros_futex_table *table,
     struct micros_thread_handle thread
 )
 {
-    struct micros_futex_waiter *slot;
+    struct futex_waiter *slot;
 
     if (
         table == NULL
@@ -328,12 +328,12 @@ bool micros_futex_cancel_thread(
     return true;
 }
 
-bool micros_futex_thread_is_waiting(
+bool futex_thread_is_waiting(
     const struct micros_futex_table *table,
     struct micros_thread_handle thread
 )
 {
-    const struct micros_futex_waiter *slot;
+    const struct futex_waiter *slot;
 
     if (
         table == NULL
@@ -346,27 +346,27 @@ bool micros_futex_thread_is_waiting(
     return slot->active && slot->thread.generation == thread.generation;
 }
 
-bool micros_futex_has_waiter(
+bool futex_has_waiter(
     const struct micros_futex_table *table,
-    struct micros_futex_key key
+    struct futex_key key
 )
 {
     if (table == NULL || table->active_count == 0U) {
         return false;
     }
     for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
-        const struct micros_futex_waiter *w = &table->waiters[i];
+        const struct futex_waiter *w = &table->waiters[i];
 
-        if (w->active && micros_futex_keys_equal(&w->key, &key)) {
+        if (w->active && futex_keys_equal(&w->key, &key)) {
             return true;
         }
     }
     return false;
 }
 
-size_t micros_futex_wake(
+size_t futex_wake(
     struct micros_futex_table *table,
-    struct micros_futex_key key,
+    struct futex_key key,
     uint32_t max_wake,
     struct micros_thread_handle *woken_out,
     size_t woken_capacity
@@ -382,9 +382,9 @@ size_t micros_futex_wake(
         uint64_t best_seq = UINT64_MAX;
 
         for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
-            const struct micros_futex_waiter *w = &table->waiters[i];
+            const struct futex_waiter *w = &table->waiters[i];
 
-            if (!w->active || !micros_futex_keys_equal(&w->key, &key)) {
+            if (!w->active || !futex_keys_equal(&w->key, &key)) {
                 continue;
             }
             if (best_index == MICROS_THREAD_CAPACITY || w->sequence < best_seq) {
@@ -408,7 +408,7 @@ size_t micros_futex_wake(
     return woken;
 }
 
-size_t micros_futex_expire_timeouts(
+size_t futex_expire_timeouts(
     struct micros_futex_table *table,
     uint64_t now_ticks,
     struct micros_thread_handle *expired_out,
@@ -421,7 +421,7 @@ size_t micros_futex_expire_timeouts(
         return 0U;
     }
     for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
-        struct micros_futex_waiter *w = &table->waiters[i];
+        struct futex_waiter *w = &table->waiters[i];
 
         if (!w->active || w->deadline_ticks == 0U || now_ticks < w->deadline_ticks) {
             continue;
@@ -457,7 +457,7 @@ bool micros_process_collect_live_threads(
         objects == NULL
         || threads_out == NULL
         || count_out == NULL
-        || micros_process_resolve(objects, process, &proc) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -470,7 +470,7 @@ bool micros_process_collect_live_threads(
         if (
             capacity < 1U
             || micros_thread_resolve(objects, proc->sole_thread, &sole)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || sole->owner.slot != process.slot
             || sole->owner.generation != process.generation
         ) {
@@ -484,7 +484,7 @@ bool micros_process_collect_live_threads(
         const struct micros_thread *thread = &objects->threads[i];
 
         if (
-            thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || thread->owner.slot != process.slot
             || thread->owner.generation != process.generation
         ) {
@@ -519,7 +519,7 @@ bool micros_process_find_first_live_thread(
     if (
         objects == NULL
         || thread_out == NULL
-        || micros_process_resolve(objects, process, &proc) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
         || proc->live_thread_count == 0U
     ) {
         return false;
@@ -529,7 +529,7 @@ bool micros_process_find_first_live_thread(
 
         if (
             micros_thread_resolve(objects, proc->sole_thread, &sole)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || sole->owner.slot != process.slot
             || sole->owner.generation != process.generation
         ) {
@@ -542,7 +542,7 @@ bool micros_process_find_first_live_thread(
         const struct micros_thread *thread = &objects->threads[i];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->owner.slot == process.slot
             && thread->owner.generation == process.generation
         ) {
@@ -572,7 +572,7 @@ bool micros_process_find_ipc_reply_thread_by_type(
     if (
         objects == NULL
         || thread_out == NULL
-        || micros_process_resolve(objects, process, &proc) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
         || proc->live_thread_count == 0U
     ) {
         return false;
@@ -582,7 +582,7 @@ bool micros_process_find_ipc_reply_thread_by_type(
 
         if (
             micros_thread_resolve(objects, proc->sole_thread, &sole)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || sole->owner.slot != process.slot
             || sole->owner.generation != process.generation
         ) {
@@ -605,7 +605,7 @@ bool micros_process_find_ipc_reply_thread_by_type(
         const struct micros_thread *thread = &objects->threads[i];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->owner.slot == process.slot
             && thread->owner.generation == process.generation
             && (thread->runtime_flags & MICROS_THREAD_RTS_IPC_REPLY) != 0U

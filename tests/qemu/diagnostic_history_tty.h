@@ -3,13 +3,13 @@
 
 struct micros_tty_diagnostic;
 
-enum micros_diagnostic_test_transfer_result {
-    MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED = 0,
-    MICROS_DIAGNOSTIC_TEST_TRANSFER_DEFERRED,
-    MICROS_DIAGNOSTIC_TEST_TRANSFER_COMPLETE,
+enum diagnostic_test_transfer_result {
+    DIAGNOSTIC_TEST_TRANSFER_FAILED = 0,
+    DIAGNOSTIC_TEST_TRANSFER_DEFERRED,
+    DIAGNOSTIC_TEST_TRANSFER_COMPLETE,
 };
 
-enum micros_diagnostic_test_transfer_result micros_diagnostic_test_tty_transfer(
+enum diagnostic_test_transfer_result diagnostic_test_tty_transfer(
     struct micros_tty_diagnostic *diagnostic
 );
 

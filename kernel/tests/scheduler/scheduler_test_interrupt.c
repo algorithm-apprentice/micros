@@ -19,24 +19,24 @@ bool scheduler_test_arm_external_interrupt(
     enum test_external_origin origin
 )
 {
-    struct micros_plic_tty_enable_plan plan;
+    struct plic_tty_enable_plan plan;
 
     if (
         origin == TEST_EXTERNAL_NONE
         || fixture->external_origin != TEST_EXTERNAL_NONE
-        || !micros_plic_prepare_tty_enable(&plan)
+        || !plic_prepare_tty_enable(&plan)
     ) {
         return false;
     }
     fixture->external_origin = origin;
-    micros_plic_commit_tty_prepare_prevalidated(&plan);
-    micros_plic_commit_tty_enable_prevalidated(&plan);
+    plic_commit_tty_prepare_prevalidated(&plan);
+    plic_commit_tty_enable_prevalidated(&plan);
     riscv_external_interrupt_enable();
     *test_uart_interrupt_enable() =
         TEST_UART_INTERRUPT_TX_EMPTY;
     riscv_mmio_fence();
     return (
-        micros_plic_validate(MICROS_PLIC_ENABLED)
+        plic_validate(PLIC_ENABLED)
         && riscv_external_interrupt_is_enabled()
     );
 }
@@ -68,7 +68,7 @@ bool scheduler_test_run_supervisor_external_test(struct scheduler_test_context *
         fixture->supervisor_external_observed
         && fixture->external_origin == TEST_EXTERNAL_NONE
         && !riscv_external_interrupt_is_enabled()
-        && micros_plic_validate(MICROS_PLIC_DISABLED)
+        && plic_validate(PLIC_DISABLED)
     );
 }
 
@@ -88,7 +88,7 @@ bool micros_scheduler_test_handle_external_interrupt(
     }
     supervisor_origin = (
         frame != NULL
-        && (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+        && (frame->sstatus & RISCV_SSTATUS_SPP) != 0
     );
     if (
         hart == NULL
@@ -116,7 +116,7 @@ bool micros_scheduler_test_handle_external_interrupt(
                     != fixture->selector_entries_before_spurious + 1
             )
         )
-        || !micros_plic_claim(&source)
+        || !plic_claim(&source)
         || source != MICROS_TTY_UART_IRQ_SOURCE
     ) {
         return false;
@@ -126,7 +126,7 @@ bool micros_scheduler_test_handle_external_interrupt(
     riscv_external_interrupt_disable();
     if (
         !micros_plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
-        || !micros_plic_disable_tty()
+        || !plic_disable_tty()
     ) {
         return false;
     }
@@ -137,7 +137,7 @@ bool micros_scheduler_test_handle_external_interrupt(
         fixture->supervisor_external_observed = true;
     } else {
         struct micros_kernel_objects *objects =
-            micros_kernel_object_runtime_test_registry();
+            kernel_object_runtime_test_registry();
 
         if (objects == NULL) {
             return false;
@@ -157,7 +157,7 @@ bool micros_scheduler_test_handle_external_interrupt(
                 objects,
                 fixture->threads[0],
                 MICROS_THREAD_RTS_INACTIVE
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -178,7 +178,7 @@ bool micros_scheduler_test_handle_idle_timer(struct micros_hart *hart)
     struct scheduler_test_context *fixture =
         scheduler_test_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
 
     if (
         objects == NULL
@@ -209,7 +209,7 @@ bool micros_scheduler_test_handle_idle_timer(struct micros_hart *hart)
             objects,
             fixture->threads[0],
             MICROS_THREAD_RTS_INACTIVE
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }

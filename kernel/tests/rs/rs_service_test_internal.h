@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_RS_SERVICE_TEST_INTERNAL_H
-#define MICROS_KERNEL_RS_SERVICE_TEST_INTERNAL_H
+#ifndef KERNEL_RS_SERVICE_TEST_INTERNAL_H
+#define KERNEL_RS_SERVICE_TEST_INTERNAL_H
 
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/tests/rs/rs_service_test.h"

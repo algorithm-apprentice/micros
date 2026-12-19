@@ -37,8 +37,8 @@ enum test_vm_operation {
 };
 
 struct vm_handoff_syscall_test_context {
-    _Alignas(MICROS_SV39_PAGE_SIZE)
-    unsigned char user_memory[3 * MICROS_SV39_PAGE_SIZE];
+    _Alignas(SV39_PAGE_SIZE)
+    unsigned char user_memory[3 * SV39_PAGE_SIZE];
     struct micros_process_handle vm_process;
     struct micros_thread_handle vm_thread;
     struct micros_thread_handle launcher_thread;
@@ -77,7 +77,7 @@ struct vm_handoff_syscall_test_context {
     bool vm_order_violation;
     bool mutate_freeze_input;
     bool abort_has_scratch;
-    enum micros_frame_ownership_error claim_preflight_error;
+    enum frame_ownership_error claim_preflight_error;
     enum micros_user_address_space_error scratch_mapping_error;
     enum micros_bootstrap_diagnostic_reason failure_reason;
 };

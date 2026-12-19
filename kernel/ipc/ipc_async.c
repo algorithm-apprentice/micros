@@ -483,7 +483,7 @@ static enum micros_ipc_error admit_senda_caller(
 )
 {
     const struct micros_thread *resolved;
-    enum micros_kernel_object_error obj_err;
+    enum kernel_object_error obj_err;
     enum micros_endpoint_error ep_err;
     micros_endpoint_t ep;
 
@@ -492,10 +492,10 @@ static enum micros_ipc_error admit_senda_caller(
         return ipc_endpoint_error_to_ipc(ep_err);
     }
     obj_err = scheduler_core_preflight_thread(objects, handle, &resolved);
-    if (obj_err == MICROS_KERNEL_OBJECT_ERROR_STALE) {
+    if (obj_err == KERNEL_OBJECT_ERROR_STALE) {
         return MICROS_IPC_ERROR_DEAD_ENDPOINT;
     }
-    if (obj_err != MICROS_KERNEL_OBJECT_OK) {
+    if (obj_err != KERNEL_OBJECT_OK) {
         return MICROS_IPC_ERROR_INVARIANT;
     }
     if (!micros_endpoint_thread_ipc_state_is_valid(registry, objects, handle)) {
@@ -661,12 +661,12 @@ enum micros_ipc_error micros_ipc_senda_batch_with_filter(
                 &registry->endpoints[target.record->owner.slot];
             struct micros_thread *recv_thread = &objects->threads[receiver.handle.slot];
             uintptr_t recv_buf = recv_thread->ipc_receive_buffer;
-            enum micros_kernel_object_error sched_err =
+            enum kernel_object_error sched_err =
                 micros_scheduler_commit_ipc_wake(
                     objects, receiver.handle, MICROS_THREAD_RTS_IPC_RECEIVE
                 );
 
-            if (sched_err != MICROS_KERNEL_OBJECT_OK) {
+            if (sched_err != KERNEL_OBJECT_OK) {
                 enum micros_ipc_error wake_err = ipc_scheduler_error_to_ipc(sched_err);
 
                 if (wake_err == MICROS_IPC_ERROR_INVARIANT) {
@@ -765,7 +765,7 @@ static enum micros_ipc_error resolve_senda_authorized_endpoint(
     if (ep_err != MICROS_ENDPOINT_OK) {
         return ipc_endpoint_error_to_ipc(ep_err);
     }
-    if (micros_process_resolve(objects, rec->owner, &proc) != MICROS_KERNEL_OBJECT_OK
+    if (micros_process_resolve(objects, rec->owner, &proc) != KERNEL_OBJECT_OK
         || proc == NULL) {
         return MICROS_IPC_ERROR_INVARIANT;
     }

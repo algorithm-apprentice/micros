@@ -31,7 +31,7 @@ enum micros_ipc_error micros_ipc_reply_expected_caller(
         registry, objects, replier, reply_token, expected_caller, message,
         MICROS_PRIVILEGE_OPERATION_REPLY, &plan
     );
-    enum micros_kernel_object_error scheduler_error;
+    enum kernel_object_error scheduler_error;
 
     if (error != MICROS_IPC_OK) {
         return error;
@@ -40,7 +40,7 @@ enum micros_ipc_error micros_ipc_reply_expected_caller(
         objects, replier, MICROS_THREAD_RTS_INACTIVE,
         plan.caller_handle, MICROS_THREAD_RTS_IPC_REPLY
     );
-    if (scheduler_error != MICROS_KERNEL_OBJECT_OK) {
+    if (scheduler_error != KERNEL_OBJECT_OK) {
         return ipc_scheduler_error_to_ipc(scheduler_error);
     }
     ipc_commit_reply_delivery(&plan);
@@ -63,7 +63,7 @@ static enum micros_ipc_error commit_reply_receive_scheduler(
 )
 {
     const struct ipc_receive_selection *receive = &selection->receive;
-    enum micros_kernel_object_error scheduler_error;
+    enum kernel_object_error scheduler_error;
     enum micros_ipc_error error;
 
     if (receive->choice == IPC_RECEIVE_ALARM

@@ -99,15 +99,15 @@ uint64_t handoff_test_physical_for(
         || virtual_address < TEST_CODE_ADDRESS
         || virtual_address
             >= TEST_CODE_ADDRESS
-                + HANDOFF_PAGE_COUNT * MICROS_SV39_PAGE_SIZE
+                + HANDOFF_PAGE_COUNT * SV39_PAGE_SIZE
     ) {
         return 0;
     }
     page_index = (size_t)(
         (virtual_address - TEST_CODE_ADDRESS)
-        / MICROS_SV39_PAGE_SIZE
+        / SV39_PAGE_SIZE
     );
-    offset = virtual_address % MICROS_SV39_PAGE_SIZE;
+    offset = virtual_address % SV39_PAGE_SIZE;
     return fixture->user_physical[process_index][page_index] + offset;
 }
 
@@ -211,7 +211,7 @@ bool handoff_test_frame_index_for_physical(
         range_index < ledger->managed_range_count;
         ++range_index
     ) {
-        const struct micros_frame_range_snapshot *range =
+        const struct frame_range_snapshot *range =
             &ledger->managed_ranges[range_index];
         uint64_t offset;
 
@@ -220,12 +220,12 @@ bool handoff_test_frame_index_for_physical(
         }
         offset = physical_address - range->base;
         if (
-            offset / MICROS_SV39_PAGE_SIZE
+            offset / SV39_PAGE_SIZE
                 < range->frame_count
-            && offset % MICROS_SV39_PAGE_SIZE == 0
+            && offset % SV39_PAGE_SIZE == 0
         ) {
             *frame_index = range->bitmap_offset
-                + offset / MICROS_SV39_PAGE_SIZE;
+                + offset / SV39_PAGE_SIZE;
             return true;
         }
     }
@@ -240,14 +240,14 @@ uint64_t *handoff_test_leaf_pte_for(
 )
 {
     struct page_table {
-        uint64_t entries[MICROS_SV39_TABLE_ENTRY_COUNT];
+        uint64_t entries[SV39_TABLE_ENTRY_COUNT];
     };
     const struct micros_process *record =
         &objects->processes[process.slot];
     struct page_table *root =
         (struct page_table *)micros_phys_to_virt(record->address_space_root);
-    struct micros_sv39_decoded_pte root_entry;
-    struct micros_sv39_decoded_pte middle_entry;
+    struct sv39_decoded_pte root_entry;
+    struct sv39_decoded_pte middle_entry;
     struct page_table *middle;
     struct page_table *leaf;
     uint16_t root_index;
@@ -257,19 +257,19 @@ uint64_t *handoff_test_leaf_pte_for(
     (void)fixture;
 
     if (
-        record->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        record->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || record->generation != process.generation
-        || micros_sv39_vpn_index(virtual_address, 2, &root_index)
-            != MICROS_SV39_OK
-        || micros_sv39_vpn_index(virtual_address, 1, &middle_index)
-            != MICROS_SV39_OK
-        || micros_sv39_vpn_index(virtual_address, 0, &leaf_index)
-            != MICROS_SV39_OK
-        || micros_sv39_decode_pte(
+        || sv39_vpn_index(virtual_address, 2, &root_index)
+            != SV39_OK
+        || sv39_vpn_index(virtual_address, 1, &middle_index)
+            != SV39_OK
+        || sv39_vpn_index(virtual_address, 0, &leaf_index)
+            != SV39_OK
+        || sv39_decode_pte(
             root->entries[root_index],
             &root_entry
-        ) != MICROS_SV39_OK
-        || root_entry.kind != MICROS_SV39_PTE_TABLE
+        ) != SV39_OK
+        || root_entry.kind != SV39_PTE_TABLE
     ) {
         return NULL;
     }
@@ -277,11 +277,11 @@ uint64_t *handoff_test_leaf_pte_for(
         root_entry.physical_address
     );
     if (
-        micros_sv39_decode_pte(
+        sv39_decode_pte(
             middle->entries[middle_index],
             &middle_entry
-        ) != MICROS_SV39_OK
-        || middle_entry.kind != MICROS_SV39_PTE_TABLE
+        ) != SV39_OK
+        || middle_entry.kind != SV39_PTE_TABLE
     ) {
         return NULL;
     }
@@ -316,7 +316,7 @@ void handoff_test_prepare_context(
             (uintptr_t)micros_address_space_handoff_payload_spin
             - (uintptr_t)micros_address_space_handoff_payload_start
         );
-    context->sp = TEST_STACK_ADDRESS + MICROS_SV39_PAGE_SIZE;
+    context->sp = TEST_STACK_ADDRESS + SV39_PAGE_SIZE;
     context->sstatus = 0;
 }
 
@@ -344,7 +344,7 @@ uint64_t handoff_test_user_address_of(
 
 uint64_t handoff_test_expected_satp(uint64_t root)
 {
-    return MICROS_RISCV_SATP_MODE_SV39 | (root >> 12);
+    return RISCV_SATP_MODE_SV39 | (root >> 12);
 }
 
 uint64_t handoff_test_abi_result(int64_t result)
@@ -386,7 +386,7 @@ bool handoff_test_scheduler_state_valid(
 )
 {
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_thread *thread;
     const struct micros_process *process;
 
@@ -400,9 +400,9 @@ bool handoff_test_scheduler_state_valid(
     thread = &objects->threads[fixture->threads[actor].slot];
     process = &objects->processes[fixture->processes[actor].slot];
     return (
-        thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == fixture->threads[actor].generation
-        && process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && process->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && process->generation == fixture->processes[actor].generation
         && hart->current_thread.slot == fixture->threads[actor].slot
         && hart->current_thread.generation

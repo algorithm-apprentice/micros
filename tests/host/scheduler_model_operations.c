@@ -12,7 +12,7 @@ static bool apply_hold(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "hold";
     *operation_out = operation;
@@ -31,7 +31,7 @@ static bool apply_hold(
         thread->assigned
         && (thread->flags & MICROS_THREAD_RTS_INACTIVE) == 0
     ) {
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         if (thread->flags == 0) {
@@ -46,7 +46,7 @@ static bool apply_hold(
             ++model->coverage.flag_additional;
         }
         thread->flags |= MICROS_THREAD_RTS_INACTIVE;
-    } else if (error != MICROS_KERNEL_OBJECT_ERROR_STATE) {
+    } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
     return true;
@@ -64,7 +64,7 @@ static bool apply_wake(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "wake";
     *operation_out = operation;
@@ -91,7 +91,7 @@ static bool apply_wake(
             ) != 0
         )
     ) {
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         thread->flags &= ~MICROS_THREAD_RTS_INACTIVE;
@@ -107,8 +107,8 @@ static bool apply_wake(
             ++model->coverage.flag_partial_clear;
         }
     } else if (
-        error != MICROS_KERNEL_OBJECT_ERROR_STATE
-        && error != MICROS_KERNEL_OBJECT_ERROR_ARGUMENT
+        error != KERNEL_OBJECT_ERROR_STATE
+        && error != KERNEL_OBJECT_ERROR_ARGUMENT
     ) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
@@ -127,7 +127,7 @@ static bool apply_set_no_quantum(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "set-no-quantum";
     *operation_out = operation;
@@ -144,7 +144,7 @@ static bool apply_set_no_quantum(
         MICROS_THREAD_RTS_NO_QUANTUM
     );
     if (thread->assigned) {
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         if (thread->flags == 0) {
@@ -159,7 +159,7 @@ static bool apply_set_no_quantum(
             ++model->coverage.flag_additional;
         }
         thread->flags |= MICROS_THREAD_RTS_NO_QUANTUM;
-    } else if (error != MICROS_KERNEL_OBJECT_ERROR_STATE) {
+    } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
     return true;
@@ -177,7 +177,7 @@ static bool apply_clear_no_quantum(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "clear-no-quantum";
     *operation_out = operation;
@@ -204,7 +204,7 @@ static bool apply_clear_no_quantum(
             ) != 0
         )
     ) {
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         thread->flags &= ~MICROS_THREAD_RTS_NO_QUANTUM;
@@ -220,8 +220,8 @@ static bool apply_clear_no_quantum(
             ++model->coverage.flag_partial_clear;
         }
     } else if (
-        error != MICROS_KERNEL_OBJECT_ERROR_STATE
-        && error != MICROS_KERNEL_OBJECT_ERROR_ARGUMENT
+        error != KERNEL_OBJECT_ERROR_STATE
+        && error != KERNEL_OBJECT_ERROR_ARGUMENT
     ) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
@@ -263,7 +263,7 @@ static bool apply_enter_thread(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "enter-thread";
     *operation_out = operation;
@@ -288,7 +288,7 @@ static bool apply_enter_thread(
             model->harts[hart].counter
             - model->harts[hart].accounting_started_at;
 
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         model->harts[hart].kernel_ticks += delta;
@@ -299,7 +299,7 @@ static bool apply_enter_thread(
         model->harts[hart].accounted_thread =
             model->harts[hart].current;
         ++model->coverage.kernel_to_thread;
-    } else if (error != MICROS_KERNEL_OBJECT_ERROR_STATE) {
+    } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
     return true;
@@ -315,7 +315,7 @@ static bool apply_user_trap(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "user-trap";
     *operation_out = operation;
@@ -335,7 +335,7 @@ static bool apply_user_trap(
             model->harts[hart].counter
             - model->harts[hart].accounting_started_at;
 
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         model->threads[accounted].remaining =
@@ -348,7 +348,7 @@ static bool apply_user_trap(
             model->harts[hart].counter;
         model->harts[hart].accounted_thread = MODEL_NONE;
         ++model->coverage.thread_to_kernel;
-    } else if (error != MICROS_KERNEL_OBJECT_ERROR_STATE) {
+    } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
     return true;
@@ -364,7 +364,7 @@ static bool apply_enter_idle(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "enter-idle";
     *operation_out = operation;
@@ -383,7 +383,7 @@ static bool apply_enter_idle(
             model->harts[hart].counter
             - model->harts[hart].accounting_started_at;
 
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         model->harts[hart].kernel_ticks += delta;
@@ -392,7 +392,7 @@ static bool apply_enter_idle(
         model->harts[hart].accounting_started_at =
             model->harts[hart].counter;
         ++model->coverage.kernel_to_idle;
-    } else if (error != MICROS_KERNEL_OBJECT_ERROR_STATE) {
+    } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
     return true;
@@ -408,7 +408,7 @@ static bool apply_idle_trap(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     operation = "idle-trap";
     *operation_out = operation;
@@ -426,7 +426,7 @@ static bool apply_idle_trap(
             model->harts[hart].counter
             - model->harts[hart].accounting_started_at;
 
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         model->harts[hart].idle_ticks += delta;
@@ -435,7 +435,7 @@ static bool apply_idle_trap(
         model->harts[hart].accounting_started_at =
             model->harts[hart].counter;
         ++model->coverage.idle_to_kernel;
-    } else if (error != MICROS_KERNEL_OBJECT_ERROR_STATE) {
+    } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
     return true;
@@ -453,7 +453,7 @@ static bool apply_policy(
 )
 {
     const char *operation;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     uint8_t priority = (uint8_t)((value >> 20) & 15U);
     uint64_t quantum = 32 + (value & 63U);
@@ -479,7 +479,7 @@ static bool apply_policy(
     ) {
         bool was_runnable = thread->flags == 0;
 
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
         if (was_runnable) {
@@ -500,7 +500,7 @@ static bool apply_policy(
         if (thread->flags == 0) {
             scheduler_model_queue_tail(model, hart, priority, slot);
         }
-    } else if (error != MICROS_KERNEL_OBJECT_ERROR_STATE) {
+    } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
     return true;

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_USER_RUNTIME_TEST_INTERNAL_H
-#define MICROS_KERNEL_USER_RUNTIME_TEST_INTERNAL_H
+#ifndef KERNEL_USER_RUNTIME_TEST_INTERNAL_H
+#define KERNEL_USER_RUNTIME_TEST_INTERNAL_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -50,7 +50,7 @@ struct user_runtime_test_context {
     struct process_image images[USER_RUNTIME_PROCESS_COUNT];
     unsigned char writable_snapshots[
         USER_RUNTIME_PROCESS_COUNT
-    ][USER_RUNTIME_MAX_IMAGE_PAGES][MICROS_SV39_PAGE_SIZE];
+    ][USER_RUNTIME_MAX_IMAGE_PAGES][SV39_PAGE_SIZE];
     bool writable_snapshot_valid[
         USER_RUNTIME_PROCESS_COUNT
     ][USER_RUNTIME_MAX_IMAGE_PAGES];

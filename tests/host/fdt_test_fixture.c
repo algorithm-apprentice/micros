@@ -41,7 +41,7 @@ struct fdt_build_context {
     struct property_location memory_reg;
     struct property_location reserved_address;
     struct property_location reserved_size;
-    uint8_t memory_ranges[16 * (MICROS_FDT_MAX_MEMORY_RANGES + 1)];
+    uint8_t memory_ranges[16 * (FDT_MAX_MEMORY_RANGES + 1)];
     uint8_t device_memory_range[16];
     uint8_t reserved_range[16];
     uint8_t nonempty_ranges[4];

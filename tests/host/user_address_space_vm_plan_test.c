@@ -64,22 +64,22 @@ static void initialize_vm_plan_fixture(struct vm_plan_fixture *fixture) {
     };
     for (index = 0; index < MICROS_APPLICATION_IMAGE_PAGE_MAX; ++index) {
         fixture->mappings[index].virtual_address =
-            MICROS_APPLICATION_ENTRY + index * MICROS_SV39_PAGE_SIZE;
+            MICROS_APPLICATION_ENTRY + index * SV39_PAGE_SIZE;
         fixture->mappings[index].physical_address =
-            UINT64_C(0x00300000) + index * MICROS_SV39_PAGE_SIZE;
+            UINT64_C(0x00300000) + index * SV39_PAGE_SIZE;
         fixture->mappings[index].permissions =
-            index == 0   ? MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE |
-                               MICROS_SV39_PERMISSION_USER
-            : index == 1 ? MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_USER
-                         : MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE |
-                               MICROS_SV39_PERMISSION_USER;
+            index == 0   ? SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE |
+                               SV39_PERMISSION_USER
+            : index == 1 ? SV39_PERMISSION_READ | SV39_PERMISSION_USER
+                         : SV39_PERMISSION_READ | SV39_PERMISSION_WRITE |
+                               SV39_PERMISSION_USER;
     }
     fixture->mappings[MICROS_APPLICATION_IMAGE_PAGE_MAX] =
         (struct micros_user_address_space_vm_mapping){
             .virtual_address = MICROS_APPLICATION_STACK_BASE,
             .physical_address = UINT64_C(0x00400000),
-            .permissions = MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE |
-                           MICROS_SV39_PERMISSION_USER,
+            .permissions = SV39_PERMISSION_READ | SV39_PERMISSION_WRITE |
+                           SV39_PERMISSION_USER,
     };
 }
 
@@ -96,18 +96,18 @@ static bool plan_metadata_is_exact(const struct vm_plan_fixture *fixture) {
 
 static bool table_links_are_exact(const struct vm_plan_fixture *fixture) {
     const struct micros_user_address_space_vm_table_plan *plan = &fixture->plan;
-    struct micros_sv39_decoded_pte decoded;
+    struct sv39_decoded_pte decoded;
 
-    EXPECT_TRUE(micros_sv39_decode_pte(plan->root_pte, &decoded) == MICROS_SV39_OK &&
-                decoded.kind == MICROS_SV39_PTE_TABLE &&
+    EXPECT_TRUE(sv39_decode_pte(plan->root_pte, &decoded) == SV39_OK &&
+                decoded.kind == SV39_PTE_TABLE &&
                 decoded.physical_address ==
                     fixture->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE] &&
-                micros_sv39_decode_pte(plan->image_middle_pte, &decoded) == MICROS_SV39_OK &&
-                decoded.kind == MICROS_SV39_PTE_TABLE &&
+                sv39_decode_pte(plan->image_middle_pte, &decoded) == SV39_OK &&
+                decoded.kind == SV39_PTE_TABLE &&
                 decoded.physical_address ==
                     fixture->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_IMAGE] &&
-                micros_sv39_decode_pte(plan->stack_middle_pte, &decoded) == MICROS_SV39_OK &&
-                decoded.kind == MICROS_SV39_PTE_TABLE &&
+                sv39_decode_pte(plan->stack_middle_pte, &decoded) == SV39_OK &&
+                decoded.kind == SV39_PTE_TABLE &&
                 decoded.physical_address ==
                     fixture->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_STACK]);
     return true;
@@ -115,19 +115,19 @@ static bool table_links_are_exact(const struct vm_plan_fixture *fixture) {
 
 static bool leaf_plans_are_exact(const struct vm_plan_fixture *fixture) {
     const struct micros_user_address_space_vm_table_plan *plan = &fixture->plan;
-    struct micros_sv39_decoded_pte decoded;
+    struct sv39_decoded_pte decoded;
 
     EXPECT_TRUE(plan->leaves[0].table_role == MICROS_USER_ADDRESS_SPACE_VM_TABLE_IMAGE &&
                 plan->leaves[0].leaf_index == 0 &&
                 plan->leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX - 1].table_role ==
                     MICROS_USER_ADDRESS_SPACE_VM_TABLE_STACK &&
                 plan->leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX - 1].leaf_index == 511 &&
-                micros_sv39_decode_pte(plan->leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX - 1].pte,
-                                       &decoded) == MICROS_SV39_OK &&
-                decoded.kind == MICROS_SV39_PTE_LEAF &&
+                sv39_decode_pte(plan->leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX - 1].pte,
+                                       &decoded) == SV39_OK &&
+                decoded.kind == SV39_PTE_LEAF &&
                 decoded.physical_address == UINT64_C(0x00400000) &&
-                decoded.permissions == (MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE |
-                                        MICROS_SV39_PERMISSION_USER));
+                decoded.permissions == (SV39_PERMISSION_READ | SV39_PERMISSION_WRITE |
+                                        SV39_PERMISSION_USER));
     return true;
 }
 
@@ -149,7 +149,7 @@ static bool permission_failure_preserves_output(struct vm_plan_fixture *fixture)
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
-    fixture->mappings[1].permissions = MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_USER;
+    fixture->mappings[1].permissions = SV39_PERMISSION_READ | SV39_PERMISSION_USER;
     return true;
 }
 
@@ -166,14 +166,14 @@ static bool table_alias_is_rejected_without_output_change(struct vm_plan_fixture
 static bool duplicate_checks_preserve_first_error(struct vm_plan_fixture *fixture) {
     initialize_vm_plan_fixture(fixture);
     EXPECT_TRUE(valid_vm_table_plan_is_exact(fixture));
-    fixture->mappings[1].permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_WRITE;
+    fixture->mappings[1].permissions = SV39_PERMISSION_USER | SV39_PERMISSION_WRITE;
     fixture->mappings[15].physical_address = fixture->mappings[14].physical_address;
     EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION,
                          micros_user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
-    fixture->mappings[1].permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ;
+    fixture->mappings[1].permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
     fixture->mappings[2].physical_address = fixture->mappings[0].physical_address;
     fixture->mappings[3].physical_address |= 1;
     EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,

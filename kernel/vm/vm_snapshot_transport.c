@@ -31,7 +31,7 @@ static bool append_bytes(
         return false;
     }
     while (size != 0) {
-        size_t room = MICROS_FRAME_SIZE - stream->used;
+        size_t room = FRAME_SIZE - stream->used;
         size_t chunk = size < room ? size : room;
 
         (void)micros_runtime_memcpy(&stream->page[stream->used], bytes, chunk);
@@ -41,7 +41,7 @@ static bool append_bytes(
         stream->used = (uint16_t)(stream->used + chunk);
         bytes += chunk;
         size -= chunk;
-        if (stream->used == MICROS_FRAME_SIZE && !flush_page(stream)) {
+        if (stream->used == FRAME_SIZE && !flush_page(stream)) {
             return false;
         }
     }
@@ -56,14 +56,14 @@ static bool append_zeros(struct vm_snapshot_stream *stream, size_t size)
         return false;
     }
     while (size != 0) {
-        size_t room = MICROS_FRAME_SIZE - stream->used;
+        size_t room = FRAME_SIZE - stream->used;
         size_t chunk = size < room ? size : room;
 
         (void)micros_runtime_memset(&stream->page[stream->used], 0, chunk);
         stream->digest = vm_boot_digest_bytes(stream->digest, &stream->page[stream->used], chunk);
         stream->used = (uint16_t)(stream->used + chunk);
         size -= chunk;
-        if (stream->used == MICROS_FRAME_SIZE && !flush_page(stream)) {
+        if (stream->used == FRAME_SIZE && !flush_page(stream)) {
             return false;
         }
     }
@@ -187,8 +187,8 @@ bool vm_snapshot_stream_mapping(
         || stream->mapping_count < space->mapping_index
         || stream->mapping_count - space->mapping_index >= space->mapping_count
         || virtual_address < MICROS_USER_VIRTUAL_BASE || virtual_address >= MICROS_USER_VIRTUAL_END
-        || virtual_address % MICROS_FRAME_SIZE != 0 || physical_address == 0
-        || physical_address % MICROS_FRAME_SIZE != 0
+        || virtual_address % FRAME_SIZE != 0 || physical_address == 0
+        || physical_address % FRAME_SIZE != 0
         || permissions == 0
         || ((permissions & VM_PERMISSION_WRITE) != 0
             && (permissions & VM_PERMISSION_READ) == 0)
@@ -221,7 +221,7 @@ static bool append_frames(struct vm_snapshot_stream *stream)
     uint64_t index = 0;
 
     while (index < plan->header.managed_frame_count) {
-        size_t chunk = MICROS_FRAME_SIZE - stream->used;
+        size_t chunk = FRAME_SIZE - stream->used;
 
         if (chunk > plan->header.managed_frame_count - index) {
             chunk = (size_t)(plan->header.managed_frame_count - index);
@@ -236,7 +236,7 @@ static bool append_frames(struct vm_snapshot_stream *stream)
         stream->digest = vm_boot_digest_bytes(stream->digest, &stream->page[stream->used], chunk);
         stream->used = (uint16_t)(stream->used + chunk);
         index += chunk;
-        if (stream->used == MICROS_FRAME_SIZE && !flush_page(stream)) {
+        if (stream->used == FRAME_SIZE && !flush_page(stream)) {
             return false;
         }
     }

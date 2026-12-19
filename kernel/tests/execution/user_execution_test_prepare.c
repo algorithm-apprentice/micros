@@ -6,16 +6,16 @@
 static uint32_t code_permissions(void)
 {
     return (
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_EXECUTE
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_EXECUTE
     );
 }
 
 static uint32_t stack_permissions(void)
 {
     return (
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE
     );
 }
 
@@ -27,7 +27,7 @@ static bool create_first_process(
         micros_process_create(
             context->objects,
             &context->test_process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_user_address_space_create(context->test_process)
             == MICROS_USER_ADDRESS_SPACE_OK
         && micros_user_address_space_allocate_page(
@@ -46,7 +46,7 @@ static bool create_first_process(
             context->objects,
             context->test_process,
             &context->test_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 }
 
@@ -58,7 +58,7 @@ static bool create_second_process(
         micros_process_create(
             context->objects,
             &context->second_process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_user_address_space_create(context->second_process)
             == MICROS_USER_ADDRESS_SPACE_OK
         && micros_user_address_space_allocate_page(
@@ -77,7 +77,7 @@ static bool create_second_process(
             context->objects,
             context->second_process,
             &context->second_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 }
 
@@ -155,7 +155,7 @@ bool micros_user_execution_test_install_payload(
         - (uintptr_t)micros_user_execution_payload_start;
     if (
         payload_size == 0
-        || payload_size > MICROS_SV39_PAGE_SIZE
+        || payload_size > SV39_PAGE_SIZE
     ) {
         return false;
     }
@@ -188,9 +188,9 @@ bool micros_user_execution_test_initialize_prepare_state(
         MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS;
     context->initial_context.sp =
         MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS
-        + MICROS_SV39_PAGE_SIZE;
+        + SV39_PAGE_SIZE;
     context->initial_context.sstatus = 0;
-    context->initial_context.t0 = MICROS_KERNEL_VIRTUAL_BASE;
+    context->initial_context.t0 = KERNEL_VIRTUAL_BASE;
     micros_user_execution_test_fill_stack(
         context->kernel_stack_bottom,
         UINT64_C(0xa5a5a5a5a5a5a5a5)
@@ -312,7 +312,7 @@ bool micros_user_execution_test_reject_invalid_preparations(
     );
     invalid_context.sp =
         MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
-        + MICROS_SV39_PAGE_SIZE;
+        + SV39_PAGE_SIZE;
     if (
         !preparation_is_rejected(
             context,

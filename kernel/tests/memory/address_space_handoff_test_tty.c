@@ -305,13 +305,13 @@ static bool verify_tty_stage_1109(
 {
     fixture->failure_stage = UINT64_C(0x1109);
     if (
-        micros_sv39_make_leaf_pte(
+        sv39_make_leaf_pte(
             MICROS_TTY_UART_PHYSICAL_BASE,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE
-                | MICROS_SV39_PERMISSION_USER,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE
+                | SV39_PERMISSION_USER,
             &fixture->saved_pte
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return false;
     }
@@ -324,14 +324,14 @@ static bool verify_tty_stage_1109(
         return false;
     }
     if (
-        micros_sv39_make_leaf_pte(
+        sv39_make_leaf_pte(
             MICROS_TTY_UART_PHYSICAL_BASE
-                + MICROS_SV39_PAGE_SIZE,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
-                | MICROS_SV39_PERMISSION_USER,
+                + SV39_PAGE_SIZE,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+                | SV39_PERMISSION_USER,
             &fixture->saved_pte
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return false;
     }
@@ -408,12 +408,12 @@ static bool verify_tty_stage_1110(
         ) != MICROS_ENDPOINT_OK
         || micros_thread_scheduler_admit(
             fixture->objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             fixture->threads[HANDOFF_GRANTEE],
             fixture->tty_binding.scheduler_priority,
             fixture->tty_binding.scheduler_quantum_counter_ticks,
             fixture->tty_binding.scheduler_preemptible
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || tty_handoff_release(&fixture->tty_runtime->handoff)
             != TTY_HANDOFF_OK
     ) {

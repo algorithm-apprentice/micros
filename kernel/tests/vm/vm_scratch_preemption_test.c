@@ -64,7 +64,7 @@ bool vm_scratch_preemption_test_after_user_timer(
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *peer =
         bootstrap == NULL
             ? NULL
@@ -109,7 +109,7 @@ bool vm_scratch_preemption_test_after_syscall_return(
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *vm =
         bootstrap == NULL
             ? NULL

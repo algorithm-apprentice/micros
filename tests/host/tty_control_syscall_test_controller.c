@@ -1,7 +1,7 @@
 #include "tty_control_syscall_test_internal.h"
 #include "kernel/diagnostic/diagnostic_history.h"
 
-uint64_t micros_diagnostic_control_dispatch(
+uint64_t diagnostic_control_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_tty_control_request *request,
@@ -119,8 +119,8 @@ void tty_handoff_runtime_commit_complete_prevalidated(
     fixture->operation_stage = 3;
 }
 
-bool micros_plic_prepare_tty_enable(
-    struct micros_plic_tty_enable_plan *plan
+bool plic_prepare_tty_enable(
+    struct plic_tty_enable_plan *plan
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -137,8 +137,8 @@ bool micros_plic_prepare_tty_enable(
     return true;
 }
 
-void micros_plic_commit_tty_prepare_prevalidated(
-    const struct micros_plic_tty_enable_plan *plan
+void plic_commit_tty_prepare_prevalidated(
+    const struct plic_tty_enable_plan *plan
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -151,12 +151,12 @@ void micros_plic_commit_tty_prepare_prevalidated(
         fixture->order_violation = true;
         return;
     }
-    fixture->plic_phase = MICROS_PLIC_PREPARED;
+    fixture->plic_phase = PLIC_PREPARED;
     fixture->operation_stage = 4;
 }
 
-void micros_plic_commit_tty_enable_prevalidated(
-    struct micros_plic_tty_enable_plan *plan
+void plic_commit_tty_enable_prevalidated(
+    struct plic_tty_enable_plan *plan
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -170,7 +170,7 @@ void micros_plic_commit_tty_enable_prevalidated(
         return;
     }
     plan->validation_magic = 0;
-    fixture->plic_phase = MICROS_PLIC_ENABLED;
+    fixture->plic_phase = PLIC_ENABLED;
     fixture->operation_stage = 5;
 }
 
@@ -180,7 +180,7 @@ bool micros_plic_complete(uint32_t source)
 
     if (
         source != MICROS_TTY_UART_IRQ_SOURCE
-        || fixture->plic_phase != MICROS_PLIC_ENABLED
+        || fixture->plic_phase != PLIC_ENABLED
         || fixture->operation_stage != 1
     ) {
         fixture->order_violation = true;

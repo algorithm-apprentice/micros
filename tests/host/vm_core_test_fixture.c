@@ -68,7 +68,7 @@ bool vm_core_test_bytes_are_zero(const void *storage, size_t size)
 uint64_t vm_core_test_frame_address(size_t frame_index)
 {
     return UINT64_C(0x80001000)
-        + frame_index * MICROS_FRAME_SIZE;
+        + frame_index * FRAME_SIZE;
 }
 
 static void initialize_boot_header(
@@ -107,7 +107,7 @@ static void initialize_boot_header(
     info->header.service_id = TEST_VM_SERVICE_ID;
     info->header.self_endpoint = TEST_VM_ENDPOINT;
     info->header.ownership_phase =
-        MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
+        FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
     info->header.managed_frame_count = managed_frame_count;
     info->header.free_frame_count =
         managed_frame_count - TEST_FIRST_FREE_FRAME;
@@ -116,11 +116,11 @@ static void initialize_boot_header(
     info->header.service_wired_frame_count = 1;
     info->memory_ranges[0] = (struct vm_physical_range){
         .base = UINT64_C(0x80000000),
-        .size = (managed_frame_count + 1) * MICROS_FRAME_SIZE,
+        .size = (managed_frame_count + 1) * FRAME_SIZE,
     };
     info->reserved_ranges[0] = (struct vm_physical_range){
         .base = UINT64_C(0x80000000),
-        .size = MICROS_FRAME_SIZE,
+        .size = FRAME_SIZE,
     };
     info->managed_ranges[0] = (struct vm_managed_range){
         .base = UINT64_C(0x80001000),
@@ -166,7 +166,7 @@ static void initialize_boot_mappings(struct micros_vm_boot_info *info)
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_WRITE,
         .role = VM_MAPPING_SELF_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE + MICROS_FRAME_SIZE,
+        .virtual_address = MICROS_USER_VIRTUAL_BASE + FRAME_SIZE,
         .physical_address = vm_core_test_frame_address(2),
     };
     info->mappings[2] = (struct vm_mapping){
@@ -442,9 +442,9 @@ uint64_t vm_core_test_expected_page_digest(
         uint32_t permissions = index
                 < transaction->elf_plan.page_count
             ? transaction->elf_plan.pages[index].permissions
-            : MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE;
+            : SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE;
 
         digest = digest_u64(digest, virtual_address);
         digest = digest_u64(

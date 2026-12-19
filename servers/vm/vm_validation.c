@@ -529,9 +529,9 @@ static bool vm_core_record_matches_transaction(
                 : MICROS_APPLICATION_STACK_BASE;
             permissions = index < transaction->elf_plan.page_count
                 ? transaction->elf_plan.pages[index].permissions
-                : MICROS_SV39_PERMISSION_USER
-                    | MICROS_SV39_PERMISSION_READ
-                    | MICROS_SV39_PERMISSION_WRITE;
+                : SV39_PERMISSION_USER
+                    | SV39_PERMISSION_READ
+                    | SV39_PERMISSION_WRITE;
         }
 
         if (
@@ -665,11 +665,11 @@ static bool validate_data_entry(
     size_t data_count = record->entry_count - VM_PAGE_TABLE_FRAME_COUNT;
     uint64_t expected_address = data_index + 1 == data_count
         ? MICROS_APPLICATION_STACK_BASE
-        : MICROS_APPLICATION_ENTRY + data_index * MICROS_FRAME_SIZE;
+        : MICROS_APPLICATION_ENTRY + data_index * FRAME_SIZE;
     uint32_t stack_permissions =
-        MICROS_SV39_PERMISSION_USER
-        | MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE;
+        SV39_PERMISSION_USER
+        | SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE;
     uint8_t expected_state = VM_LOCAL_FRAME_PROCESS_WIRED;
 
     if (
@@ -710,7 +710,7 @@ static bool validate_record_entries(
         bool role_is_valid;
 
         if (
-            entry->physical_address % MICROS_FRAME_SIZE != 0
+            entry->physical_address % FRAME_SIZE != 0
             || !vm_core_physical_to_frame_index(
                 state, entry->physical_address, &frame_index
             )
@@ -1109,15 +1109,15 @@ static bool selected_geometry_is_valid(const struct micros_vm_state *state)
     for (size_t index = 0; index < header->managed_range_count; ++index) {
         const struct vm_managed_range *range = &state->boot_info->managed_ranges[index];
 
-        if (range->base % MICROS_FRAME_SIZE != 0 || range->frame_count == 0
-            || range->frame_count > (UINT64_MAX - range->base) / MICROS_FRAME_SIZE
+        if (range->base % FRAME_SIZE != 0 || range->frame_count == 0
+            || range->frame_count > (UINT64_MAX - range->base) / FRAME_SIZE
             || range->frame_index != total
             || range->frame_count > header->managed_frame_count - total
             || (index != 0 && range->base < previous_end)) {
             return false;
         }
         total += range->frame_count;
-        previous_end = range->base + range->frame_count * MICROS_FRAME_SIZE;
+        previous_end = range->base + range->frame_count * FRAME_SIZE;
     }
     return total == header->managed_frame_count;
 }
@@ -1187,21 +1187,21 @@ static bool retained_segments_are_valid(const struct micros_vm_state *state)
     }
     for (size_t index = 0; index < MICROS_APPLICATION_ELF_SEGMENT_COUNT; ++index) {
         const struct vm_elf_segment *segment = &plan->segments[index];
-        uint32_t permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ
-            | (index == 0 ? MICROS_SV39_PERMISSION_EXECUTE : index == 2 ? MICROS_SV39_PERMISSION_WRITE : 0);
+        uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ
+            | (index == 0 ? SV39_PERMISSION_EXECUTE : index == 2 ? SV39_PERMISSION_WRITE : 0);
 
         if (segment->reserved != 0 || segment->permissions != permissions
             || segment->virtual_address != virtual_end
-            || segment->memory_size == 0 || segment->memory_size % MICROS_FRAME_SIZE != 0
-            || segment->memory_size / MICROS_FRAME_SIZE > MICROS_APPLICATION_IMAGE_PAGE_MAX - pages
+            || segment->memory_size == 0 || segment->memory_size % FRAME_SIZE != 0
+            || segment->memory_size / FRAME_SIZE > MICROS_APPLICATION_IMAGE_PAGE_MAX - pages
             || segment->file_size > segment->memory_size
-            || segment->file_offset % MICROS_FRAME_SIZE != 0
+            || segment->file_offset % FRAME_SIZE != 0
             || segment->file_offset < file_end
             || segment->file_offset > state->transaction.executable_size
             || segment->file_size > state->transaction.executable_size - segment->file_offset) {
             return false;
         }
-        pages += segment->memory_size / MICROS_FRAME_SIZE;
+        pages += segment->memory_size / FRAME_SIZE;
         virtual_end += segment->memory_size;
         file_end = segment->file_offset + segment->file_size;
     }
@@ -1234,7 +1234,7 @@ static bool retained_image_page_is_valid(const struct micros_vm_state *state, si
 {
     const struct vm_elf_plan *plan = &state->transaction.elf_plan;
     const struct vm_image_page *page = &plan->pages[page_index];
-    uint64_t virtual_address = MICROS_APPLICATION_ENTRY + page_index * MICROS_FRAME_SIZE;
+    uint64_t virtual_address = MICROS_APPLICATION_ENTRY + page_index * FRAME_SIZE;
 
     if (page->virtual_address != virtual_address) {
         return false;
@@ -1251,8 +1251,8 @@ static bool retained_image_page_is_valid(const struct micros_vm_state *state, si
         if (offset < segment->file_size) {
             file_offset = segment->file_offset + offset;
             file_size = segment->file_size - offset;
-            if (file_size > MICROS_FRAME_SIZE) {
-                file_size = MICROS_FRAME_SIZE;
+            if (file_size > FRAME_SIZE) {
+                file_size = FRAME_SIZE;
             }
         }
         return page->permissions == segment->permissions
@@ -1267,7 +1267,7 @@ static bool selected_load_page_is_valid(const struct micros_vm_state *state, siz
     const struct vm_mapping_record *record = &state->mapping_records[transaction->process.slot];
     size_t entry_index = VM_PAGE_TABLE_FRAME_COUNT + index;
     const struct vm_mapping_entry *entry = &record->entries[entry_index];
-    uint32_t permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
+    uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE;
     uint64_t frame_index;
 
     if (transaction->fork_parent_load_token != 0) {

@@ -65,13 +65,13 @@ static void tty_handoff_test_seed_runtime_records(
     fixture->runtime_process_handle = process;
     fixture->runtime_thread_handle = thread;
     fixture->runtime_process = (struct micros_process){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = process.generation,
         .address_space_root = root,
         .primary_endpoint = endpoint,
     };
     fixture->runtime_thread = (struct micros_thread){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = thread.generation,
         .owner = process,
         .context_attached = true,

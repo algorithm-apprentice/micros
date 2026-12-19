@@ -59,7 +59,7 @@ enum {
     VFS_UNVEIL_NAME_CAP = 48,
     VFS_9P_CAPACITY = 2,
     VFS_9P_NODE_CAPACITY = 64,
-    VFS_VDISK_CAPACITY = MICROS_PLATFORM_MAX_BLK_DEVICES,
+    VFS_VDISK_CAPACITY = PLATFORM_MAX_BLK_DEVICES,
     VFS_PART_CAPACITY = 16,
     VFS_VFAT_CAPACITY = 2,
     VFS_VFAT_NODE_CAPACITY = 64,
@@ -1360,16 +1360,16 @@ struct micros_vfs_io {
         void *context, const struct net_config_req *req, uint32_t *val_out
     );
     bool (*query_perf_snapshot)(
-        void *context, struct micros_perf_snapshot *out
+        void *context, struct perf_snapshot *out
     );
     bool (*query_lockstat)(
         void *context, struct micros_lockstat_snapshot *out
     );
     enum micros_vfs_result (*perf_control)(
-        void *context, const struct micros_perf_control_req *req
+        void *context, const struct perf_control_req *req
     );
     bool (*drain_perf_samples)(
-        void *context, uint32_t max_samples, struct micros_perf_sample_batch *out
+        void *context, uint32_t max_samples, struct perf_sample_batch *out
     );
     bool (*query_vm_stats)(
         void *context, struct vm_stats_snapshot *out
@@ -1385,7 +1385,7 @@ struct micros_vfs_io {
         uint32_t arg, uint32_t *val_out
     );
     bool (*query_platform_info)(
-        void *context, struct micros_platform_snapshot *out
+        void *context, struct platform_snapshot *out
     );
     bool (*read_hw_entropy)(
         void *context, uint8_t *buf, size_t len

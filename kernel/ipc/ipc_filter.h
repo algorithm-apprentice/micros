@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_IPC_FILTER_H
-#define MICROS_KERNEL_IPC_FILTER_H
+#ifndef KERNEL_IPC_FILTER_H
+#define KERNEL_IPC_FILTER_H
 
 #include <stdbool.h>
 #include <stddef.h>

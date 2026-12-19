@@ -40,7 +40,7 @@ static bool initialize_reserved_runtime(
     const uint64_t frame_base = UINT64_C(0x00100000);
     struct micros_physical_range range = {
         .base = frame_base,
-        .size = 8 * MICROS_FRAME_SIZE,
+        .size = 8 * FRAME_SIZE,
     };
 
     EXPECT_TRUE(scenario->context != NULL);
@@ -71,20 +71,20 @@ static bool initialize_reserved_runtime(
         sizeof(scenario->context->runtime_ownership)
     );
     EXPECT_TRUE(
-        micros_frame_allocator_initialize(
+        frame_allocator_initialize(
             &scenario->context->runtime_allocator,
             &range,
             1,
             NULL,
             0
-        ) == MICROS_FRAME_ALLOCATOR_OK
-        && micros_frame_ownership_initialize(
+        ) == FRAME_ALLOCATOR_OK
+        && frame_ownership_initialize(
             &scenario->context->runtime_ownership,
             &scenario->context->runtime_allocator
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_complete_handoff(
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_complete_handoff(
             &scenario->context->runtime_ownership
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && pm_control_runtime_validate_reservation(
             &scenario->state,
             &scenario->objects,
@@ -212,35 +212,35 @@ static bool append_runtime_pages(
 {
     const uint64_t frame_base = UINT64_C(0x00100000);
     const uint32_t permissions[] = {
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_EXECUTE,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_EXECUTE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_WRITE,
     };
     const uint64_t virtual_addresses[] = {
         MICROS_APPLICATION_ENTRY,
-        MICROS_APPLICATION_ENTRY + MICROS_SV39_PAGE_SIZE,
-        MICROS_APPLICATION_ENTRY + 2 * MICROS_SV39_PAGE_SIZE,
+        MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
+        MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
         MICROS_APPLICATION_STACK_BASE,
     };
     size_t index;
 
     for (index = 0; index < 4; ++index) {
-        struct micros_frame_vm_claim_plan claim;
+        struct frame_vm_claim_plan claim;
         struct vm_scratch_plan scratch;
         struct vm_scratch_map_request map_request = {
             .load_token =
                 scenario->context->runtime_vm.load.load_token,
             .virtual_address = virtual_addresses[index],
             .physical_address =
-                frame_base + index * MICROS_FRAME_SIZE,
+                frame_base + index * FRAME_SIZE,
             .permissions = permissions[index],
         };
         struct vm_scratch_commit_request commit_request = {
@@ -253,11 +253,11 @@ static bool append_runtime_pages(
         scenario->data_frames[index] =
             map_request.physical_address;
         EXPECT_TRUE(
-            micros_frame_ownership_vm_claim_preflight(
+            frame_ownership_vm_claim_preflight(
                 &scenario->context->runtime_ownership,
                 map_request.physical_address,
                 &claim
-            ) == MICROS_FRAME_OWNERSHIP_OK
+            ) == FRAME_OWNERSHIP_OK
             && vm_scratch_map_preflight(
                 &scenario->context->runtime_vm,
                 &scenario->context->runtime_ownership,
@@ -265,7 +265,7 @@ static bool append_runtime_pages(
                 &scratch
             ) == VM_HANDOFF_OK
         );
-        micros_frame_ownership_vm_claim_commit_prevalidated(
+        frame_ownership_vm_claim_commit_prevalidated(
             &scenario->context->runtime_ownership,
             &claim
         );
@@ -293,7 +293,7 @@ static bool freeze_runtime_mapping(
 )
 {
     const uint64_t frame_base = UINT64_C(0x00100000);
-    struct micros_frame_vm_freeze_plan ownership_freeze;
+    struct frame_vm_freeze_plan ownership_freeze;
     struct vm_load_freeze_plan request;
     size_t index;
 
@@ -303,7 +303,7 @@ static bool freeze_runtime_mapping(
         ++index
     ) {
         scenario->table_frames[index] =
-            frame_base + (4 + index) * MICROS_FRAME_SIZE;
+            frame_base + (4 + index) * FRAME_SIZE;
     }
     request = (struct vm_load_freeze_plan){
         .version = VM_LOAD_FREEZE_PLAN_VERSION,
@@ -334,16 +334,16 @@ static bool freeze_runtime_mapping(
             &request,
             &scenario->vm_freeze
         ) == VM_HANDOFF_OK
-        && micros_frame_ownership_vm_freeze_preflight(
+        && frame_ownership_vm_freeze_preflight(
             &scenario->context->runtime_ownership,
             scenario->reserve.process,
             scenario->data_frames,
             4,
             scenario->table_frames,
             &ownership_freeze
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
     );
-    micros_frame_ownership_vm_freeze_commit_prevalidated(
+    frame_ownership_vm_freeze_commit_prevalidated(
         &scenario->context->runtime_ownership,
         &ownership_freeze
     );
@@ -401,7 +401,7 @@ static bool validate_frozen_runtime(
         &scenario->context->runtime_vm
     ) == PM_CONTROL_ERROR_INVARIANT);
     scenario->context->runtime_vm.mappings[MICROS_PROCESS_CAPACITY - 1].entry_count = 0;
-    process->address_space_root += MICROS_FRAME_SIZE;
+    process->address_space_root += FRAME_SIZE;
     EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm

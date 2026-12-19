@@ -4,14 +4,14 @@ enum {
     FRAME_SHIFT = 12,
 };
 
-#define FRAME_MASK ((uint64_t)MICROS_FRAME_SIZE - 1)
+#define FRAME_MASK ((uint64_t)FRAME_SIZE - 1)
 
 _Static_assert(
-    MICROS_FRAME_SIZE == (1U << FRAME_SHIFT),
+    FRAME_SIZE == (1U << FRAME_SHIFT),
     "frame size and shift must agree"
 );
 _Static_assert(
-    MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES % 64 == 0,
+    FRAME_ALLOCATOR_MAX_MANAGED_FRAMES % 64 == 0,
     "allocation bitmap requires complete words"
 );
 
@@ -32,7 +32,7 @@ static bool align_up_frame(uint64_t value, uint64_t *result)
         *result = value;
         return true;
     }
-    if (!add_u64(value, MICROS_FRAME_SIZE, &adjusted)) {
+    if (!add_u64(value, FRAME_SIZE, &adjusted)) {
         return false;
     }
     *result = adjusted & ~FRAME_MASK;
@@ -103,7 +103,7 @@ static size_t merge_ranges(
     return output_count;
 }
 
-static enum micros_frame_allocator_error normalize_ranges(
+static enum frame_allocator_error normalize_ranges(
     const struct micros_physical_range *input_ranges,
     size_t input_count,
     struct micros_physical_range *output_ranges,
@@ -127,7 +127,7 @@ static enum micros_frame_allocator_error normalize_ranges(
                 &end
             )
         ) {
-            return MICROS_FRAME_ALLOCATOR_ERROR_RANGE;
+            return FRAME_ALLOCATOR_ERROR_RANGE;
         }
 
         if (align_inward) {
@@ -137,7 +137,7 @@ static enum micros_frame_allocator_error normalize_ranges(
                     &aligned_base
                 )
             ) {
-                return MICROS_FRAME_ALLOCATOR_ERROR_RANGE;
+                return FRAME_ALLOCATOR_ERROR_RANGE;
             }
             aligned_end = end & ~FRAME_MASK;
             if (aligned_base >= aligned_end) {
@@ -146,7 +146,7 @@ static enum micros_frame_allocator_error normalize_ranges(
         } else {
             aligned_base = input_ranges[input_index].base & ~FRAME_MASK;
             if (!align_up_frame(end, &aligned_end)) {
-                return MICROS_FRAME_ALLOCATOR_ERROR_RANGE;
+                return FRAME_ALLOCATOR_ERROR_RANGE;
             }
         }
 
@@ -157,10 +157,10 @@ static enum micros_frame_allocator_error normalize_ranges(
 
     sort_ranges(output_ranges, count);
     *output_count = merge_ranges(output_ranges, count);
-    return MICROS_FRAME_ALLOCATOR_OK;
+    return FRAME_ALLOCATOR_OK;
 }
 
-static enum micros_frame_allocator_error append_managed_range(
+static enum frame_allocator_error append_managed_range(
     struct micros_managed_frame_range *managed_ranges,
     size_t *managed_range_count,
     uint64_t *managed_frame_count,
@@ -171,22 +171,22 @@ static enum micros_frame_allocator_error append_managed_range(
     uint64_t frame_count;
 
     if (base >= end) {
-        return MICROS_FRAME_ALLOCATOR_OK;
+        return FRAME_ALLOCATOR_OK;
     }
     if (
         *managed_range_count
-        >= MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+        >= FRAME_ALLOCATOR_MAX_MANAGED_RANGES
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY;
+        return FRAME_ALLOCATOR_ERROR_CAPACITY;
     }
 
     frame_count = (end - base) >> FRAME_SHIFT;
     if (
         frame_count
-        > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
             - *managed_frame_count
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY;
+        return FRAME_ALLOCATOR_ERROR_CAPACITY;
     }
 
     managed_ranges[*managed_range_count].base = base;
@@ -195,10 +195,10 @@ static enum micros_frame_allocator_error append_managed_range(
         *managed_frame_count;
     ++*managed_range_count;
     *managed_frame_count += frame_count;
-    return MICROS_FRAME_ALLOCATOR_OK;
+    return FRAME_ALLOCATOR_OK;
 }
 
-static enum micros_frame_allocator_error subtract_reserved_ranges(
+static enum frame_allocator_error subtract_reserved_ranges(
     const struct micros_physical_range *memory_ranges,
     size_t memory_range_count,
     const struct micros_physical_range *reserved_ranges,
@@ -227,7 +227,7 @@ static enum micros_frame_allocator_error subtract_reserved_ranges(
             uint64_t reserved_base = reserved_ranges[reserved_index].base;
             uint64_t reserved_end =
                 reserved_base + reserved_ranges[reserved_index].size;
-            enum micros_frame_allocator_error error;
+            enum frame_allocator_error error;
 
             if (reserved_end <= cursor) {
                 continue;
@@ -247,7 +247,7 @@ static enum micros_frame_allocator_error subtract_reserved_ranges(
                     cursor,
                     available_end
                 );
-                if (error != MICROS_FRAME_ALLOCATOR_OK) {
+                if (error != FRAME_ALLOCATOR_OK) {
                     return error;
                 }
             }
@@ -260,7 +260,7 @@ static enum micros_frame_allocator_error subtract_reserved_ranges(
         }
 
         if (cursor < memory_end) {
-            enum micros_frame_allocator_error error =
+            enum frame_allocator_error error =
                 append_managed_range(
                     managed_ranges,
                     managed_range_count,
@@ -269,18 +269,18 @@ static enum micros_frame_allocator_error subtract_reserved_ranges(
                     memory_end
                 );
 
-            if (error != MICROS_FRAME_ALLOCATOR_OK) {
+            if (error != FRAME_ALLOCATOR_OK) {
                 return error;
             }
         }
     }
     if (*managed_frame_count == 0) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY;
+        return FRAME_ALLOCATOR_ERROR_NO_MEMORY;
     }
-    return MICROS_FRAME_ALLOCATOR_OK;
+    return FRAME_ALLOCATOR_OK;
 }
 
-enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
+enum frame_allocator_error frame_allocator_window_ranges(
     const struct micros_physical_range *memory_ranges,
     size_t memory_range_count,
     const struct micros_physical_range *reserved_ranges,
@@ -293,9 +293,9 @@ enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
 )
 {
     struct micros_physical_range
-        norm_mem[MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+        norm_mem[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
     struct micros_physical_range
-        norm_res[MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
+        norm_res[FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
     size_t norm_mem_count = 0;
     size_t norm_res_count = 0;
     size_t out_count = 0;
@@ -304,7 +304,7 @@ enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
     uint64_t total_usable_bytes = 0;
     uint64_t managed_frames = 0;
     uint64_t budget;
-    enum micros_frame_allocator_error error;
+    enum frame_allocator_error error;
 
     if (
         memory_ranges == NULL
@@ -313,30 +313,30 @@ enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
         || memory_range_count == 0
         || (reserved_range_count != 0 && reserved_ranges == NULL)
         || max_managed_frames == 0
-        || max_managed_frames > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || max_managed_frames > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || (max_physical_end != 0 && (max_physical_end & FRAME_MASK) != 0)
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT;
+        return FRAME_ALLOCATOR_ERROR_ARGUMENT;
     }
     if (
-        memory_range_count > MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES
-        || reserved_range_count > MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES
+        memory_range_count > FRAME_ALLOCATOR_MAX_MEMORY_RANGES
+        || reserved_range_count > FRAME_ALLOCATOR_MAX_RESERVED_RANGES
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY;
+        return FRAME_ALLOCATOR_ERROR_CAPACITY;
     }
     error = normalize_ranges(
         memory_ranges, memory_range_count, norm_mem, &norm_mem_count, true
     );
-    if (error != MICROS_FRAME_ALLOCATOR_OK) {
+    if (error != FRAME_ALLOCATOR_OK) {
         return error;
     }
     if (norm_mem_count == 0) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY;
+        return FRAME_ALLOCATOR_ERROR_NO_MEMORY;
     }
     error = normalize_ranges(
         reserved_ranges, reserved_range_count, norm_res, &norm_res_count, false
     );
-    if (error != MICROS_FRAME_ALLOCATOR_OK) {
+    if (error != FRAME_ALLOCATOR_OK) {
         return error;
     }
 
@@ -381,7 +381,7 @@ enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
                 }
                 if (
                     budget > 0
-                    && kept_spans < MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+                    && kept_spans < FRAME_ALLOCATOR_MAX_MANAGED_RANGES
                     && elig_end > cursor
                 ) {
                     uint64_t avail_frames = (elig_end - cursor) >> FRAME_SHIFT;
@@ -408,7 +408,7 @@ enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
         }
     }
     if (out_count == 0 || managed_frames == 0) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY;
+        return FRAME_ALLOCATOR_ERROR_NO_MEMORY;
     }
     *windowed_count = out_count;
     if (summary_out != NULL) {
@@ -420,7 +420,7 @@ enum micros_frame_allocator_error micros_frame_allocator_window_ranges(
             ? (total_usable_bytes - managed_bytes)
             : 0;
     }
-    return MICROS_FRAME_ALLOCATOR_OK;
+    return FRAME_ALLOCATOR_OK;
 }
 
 static void commit_initialized_state(
@@ -446,7 +446,7 @@ static void commit_initialized_state(
 
     for (
         index = 0;
-        index < MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES;
+        index < FRAME_ALLOCATOR_MAX_MEMORY_RANGES;
         ++index
     ) {
         allocator->memory_ranges[index] =
@@ -458,7 +458,7 @@ static void commit_initialized_state(
 
     for (
         index = 0;
-        index < MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES;
+        index < FRAME_ALLOCATOR_MAX_RESERVED_RANGES;
         ++index
     ) {
         allocator->reserved_ranges[index] =
@@ -470,7 +470,7 @@ static void commit_initialized_state(
 
     for (
         index = 0;
-        index < MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES;
+        index < FRAME_ALLOCATOR_MAX_MANAGED_RANGES;
         ++index
     ) {
         allocator->managed_ranges[index] =
@@ -482,7 +482,7 @@ static void commit_initialized_state(
 
     for (
         index = 0;
-        index < MICROS_FRAME_ALLOCATOR_BITMAP_WORDS;
+        index < FRAME_ALLOCATOR_BITMAP_WORDS;
         ++index
     ) {
         allocator->allocated_bitmap[index] = 0;
@@ -490,7 +490,7 @@ static void commit_initialized_state(
     allocator->initialized = true;
 }
 
-enum micros_frame_allocator_error micros_frame_allocator_initialize(
+enum frame_allocator_error frame_allocator_initialize(
     struct micros_frame_allocator *allocator,
     const struct micros_physical_range *memory_ranges,
     size_t memory_range_count,
@@ -499,33 +499,33 @@ enum micros_frame_allocator_error micros_frame_allocator_initialize(
 )
 {
     struct micros_physical_range
-        canonical_memory[MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+        canonical_memory[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
     struct micros_physical_range
-        canonical_reserved[MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
+        canonical_reserved[FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
     struct micros_managed_frame_range
-        managed_ranges[MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES];
+        managed_ranges[FRAME_ALLOCATOR_MAX_MANAGED_RANGES];
     size_t canonical_memory_count;
     size_t canonical_reserved_count;
     size_t managed_range_count;
     uint64_t managed_frame_count;
-    enum micros_frame_allocator_error error;
+    enum frame_allocator_error error;
 
     if (allocator == NULL) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT;
+        return FRAME_ALLOCATOR_ERROR_ARGUMENT;
     }
     if (
-        memory_range_count > MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES
+        memory_range_count > FRAME_ALLOCATOR_MAX_MEMORY_RANGES
         || reserved_range_count
-            > MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES
+            > FRAME_ALLOCATOR_MAX_RESERVED_RANGES
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY;
+        return FRAME_ALLOCATOR_ERROR_CAPACITY;
     }
     if (
         memory_range_count == 0
         || memory_ranges == NULL
         || (reserved_range_count != 0 && reserved_ranges == NULL)
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT;
+        return FRAME_ALLOCATOR_ERROR_ARGUMENT;
     }
 
     error = normalize_ranges(
@@ -535,11 +535,11 @@ enum micros_frame_allocator_error micros_frame_allocator_initialize(
         &canonical_memory_count,
         true
     );
-    if (error != MICROS_FRAME_ALLOCATOR_OK) {
+    if (error != FRAME_ALLOCATOR_OK) {
         return error;
     }
     if (canonical_memory_count == 0) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY;
+        return FRAME_ALLOCATOR_ERROR_NO_MEMORY;
     }
     error = normalize_ranges(
         reserved_ranges,
@@ -548,7 +548,7 @@ enum micros_frame_allocator_error micros_frame_allocator_initialize(
         &canonical_reserved_count,
         false
     );
-    if (error != MICROS_FRAME_ALLOCATOR_OK) {
+    if (error != FRAME_ALLOCATOR_OK) {
         return error;
     }
     error = subtract_reserved_ranges(
@@ -560,7 +560,7 @@ enum micros_frame_allocator_error micros_frame_allocator_initialize(
         &managed_range_count,
         &managed_frame_count
     );
-    if (error != MICROS_FRAME_ALLOCATOR_OK) {
+    if (error != FRAME_ALLOCATOR_OK) {
         return error;
     }
 
@@ -574,10 +574,10 @@ enum micros_frame_allocator_error micros_frame_allocator_initialize(
         managed_range_count,
         managed_frame_count
     );
-    return MICROS_FRAME_ALLOCATOR_OK;
+    return FRAME_ALLOCATOR_OK;
 }
 
-enum micros_frame_allocator_error micros_frame_allocator_allocate(
+enum frame_allocator_error frame_allocator_allocate(
     struct micros_frame_allocator *allocator,
     uint64_t *physical_address
 )
@@ -589,20 +589,20 @@ enum micros_frame_allocator_error micros_frame_allocator_allocate(
         || physical_address == NULL
         || !allocator->initialized
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT;
+        return FRAME_ALLOCATOR_ERROR_ARGUMENT;
     }
     if (
         allocator->managed_range_count == 0
-        || allocator->managed_range_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+        || allocator->managed_range_count > FRAME_ALLOCATOR_MAX_MANAGED_RANGES
         || allocator->managed_frame_count == 0
-        || allocator->managed_frame_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || allocator->managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || allocator->free_frame_count > allocator->managed_frame_count
         || allocator->allocation_cursor > allocator->managed_frame_count
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_INVARIANT;
+        return FRAME_ALLOCATOR_ERROR_INVARIANT;
     }
     if (allocator->free_frame_count == 0) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_EXHAUSTED;
+        return FRAME_ALLOCATOR_ERROR_EXHAUSTED;
     }
 
     for (
@@ -622,10 +622,10 @@ enum micros_frame_allocator_error micros_frame_allocator_allocate(
             || range->bitmap_offset > allocator->managed_frame_count
             || range->frame_count > allocator->managed_frame_count - range->bitmap_offset
             || (range->base & FRAME_MASK) != 0
-            || range->frame_count > UINT64_MAX / MICROS_FRAME_SIZE
-            || range->base > UINT64_MAX - range->frame_count * MICROS_FRAME_SIZE
+            || range->frame_count > UINT64_MAX / FRAME_SIZE
+            || range->base > UINT64_MAX - range->frame_count * FRAME_SIZE
         ) {
-            return MICROS_FRAME_ALLOCATOR_ERROR_INVARIANT;
+            return FRAME_ALLOCATOR_ERROR_INVARIANT;
         }
         range_end_index = range->bitmap_offset + range->frame_count;
         if (range_end_index <= allocator->allocation_cursor) {
@@ -670,14 +670,14 @@ enum micros_frame_allocator_error micros_frame_allocator_allocate(
                 --allocator->free_frame_count;
                 allocator->allocation_cursor = bitmap_index + 1;
                 *physical_address = address;
-                return MICROS_FRAME_ALLOCATOR_OK;
+                return FRAME_ALLOCATOR_OK;
             }
         }
     }
-    return MICROS_FRAME_ALLOCATOR_ERROR_EXHAUSTED;
+    return FRAME_ALLOCATOR_ERROR_EXHAUSTED;
 }
 
-enum micros_frame_allocator_error micros_frame_allocator_release(
+enum frame_allocator_error frame_allocator_release(
     struct micros_frame_allocator *allocator,
     uint64_t physical_address
 )
@@ -685,20 +685,20 @@ enum micros_frame_allocator_error micros_frame_allocator_release(
     size_t range_index;
 
     if (allocator == NULL || !allocator->initialized) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT;
+        return FRAME_ALLOCATOR_ERROR_ARGUMENT;
     }
     if ((physical_address & FRAME_MASK) != 0) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_UNALIGNED;
+        return FRAME_ALLOCATOR_ERROR_UNALIGNED;
     }
     if (
         allocator->managed_range_count == 0
-        || allocator->managed_range_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+        || allocator->managed_range_count > FRAME_ALLOCATOR_MAX_MANAGED_RANGES
         || allocator->managed_frame_count == 0
-        || allocator->managed_frame_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || allocator->managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || allocator->free_frame_count > allocator->managed_frame_count
         || allocator->allocation_cursor > allocator->managed_frame_count
     ) {
-        return MICROS_FRAME_ALLOCATOR_ERROR_INVARIANT;
+        return FRAME_ALLOCATOR_ERROR_INVARIANT;
     }
 
     for (
@@ -719,10 +719,10 @@ enum micros_frame_allocator_error micros_frame_allocator_release(
             || range->bitmap_offset > allocator->managed_frame_count
             || range->frame_count > allocator->managed_frame_count - range->bitmap_offset
             || (range->base & FRAME_MASK) != 0
-            || range->frame_count > UINT64_MAX / MICROS_FRAME_SIZE
-            || range->base > UINT64_MAX - range->frame_count * MICROS_FRAME_SIZE
+            || range->frame_count > UINT64_MAX / FRAME_SIZE
+            || range->base > UINT64_MAX - range->frame_count * FRAME_SIZE
         ) {
-            return MICROS_FRAME_ALLOCATOR_ERROR_INVARIANT;
+            return FRAME_ALLOCATOR_ERROR_INVARIANT;
         }
         range_size = range->frame_count << FRAME_SHIFT;
         if (physical_address < range->base) {
@@ -738,17 +738,17 @@ enum micros_frame_allocator_error micros_frame_allocator_release(
         word_index = (size_t)(bitmap_index / 64);
         bit = UINT64_C(1) << (bitmap_index % 64);
         if ((allocator->allocated_bitmap[word_index] & bit) == 0) {
-            return MICROS_FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED;
+            return FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED;
         }
         if (allocator->free_frame_count == allocator->managed_frame_count) {
-            return MICROS_FRAME_ALLOCATOR_ERROR_INVARIANT;
+            return FRAME_ALLOCATOR_ERROR_INVARIANT;
         }
         allocator->allocated_bitmap[word_index] &= ~bit;
         ++allocator->free_frame_count;
         if (bitmap_index < allocator->allocation_cursor) {
             allocator->allocation_cursor = bitmap_index;
         }
-        return MICROS_FRAME_ALLOCATOR_OK;
+        return FRAME_ALLOCATOR_OK;
     }
-    return MICROS_FRAME_ALLOCATOR_ERROR_UNMANAGED;
+    return FRAME_ALLOCATOR_ERROR_UNMANAGED;
 }

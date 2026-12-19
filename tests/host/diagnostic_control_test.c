@@ -45,9 +45,9 @@ enum micros_user_address_space_error micros_user_address_space_translate(
         physical_page = 1;
     }
     *physical_address = (uint64_t)(uintptr_t)translation.pages[physical_page];
-    *permissions = MICROS_SV39_PERMISSION_READ;
+    *permissions = SV39_PERMISSION_READ;
     if (!translation.readonly || page != translation.rejected_page) {
-        *permissions |= MICROS_SV39_PERMISSION_WRITE;
+        *permissions |= SV39_PERMISSION_WRITE;
     }
     *contiguous_bytes = 4096;
     return MICROS_USER_ADDRESS_SPACE_OK;
@@ -101,22 +101,22 @@ static bool registration_and_three_page_wrapped_read(void)
     uint32_t index;
 
     reset_translation();
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 10000)
-        == MICROS_DIAGNOSTIC_CONTROL_STATE);
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(
+    DIAGNOSTIC_EXPECT(diagnostic_read(&reader, &history, 10000)
+        == DIAGNOSTIC_CONTROL_STATE);
+    DIAGNOSTIC_EXPECT(diagnostic_register(
         &reader, process, UINT64_C(0x40010000), 10016
-    ) == MICROS_DIAGNOSTIC_CONTROL_OK);
+    ) == DIAGNOSTIC_CONTROL_OK);
     DIAGNOSTIC_EXPECT(reader.registered && translation.calls == 3);
     DIAGNOSTIC_EXPECT(untouched_destination(0));
     before = reader;
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, 0, 0)
-        == MICROS_DIAGNOSTIC_CONTROL_STATE);
+    DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, 0, 0)
+        == DIAGNOSTIC_CONTROL_STATE);
     DIAGNOSTIC_EXPECT(translation.calls == 3 && memcmp(&reader, &before, sizeof(reader)) == 0);
     for (index = 0; index < 10013; ++index) {
-        DIAGNOSTIC_EXPECT(micros_diagnostic_append(&history, (uint8_t)(1 + index % 251)));
+        DIAGNOSTIC_EXPECT(diagnostic_append(&history, (uint8_t)(1 + index % 251)));
     }
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 1820)
-        == MICROS_DIAGNOSTIC_CONTROL_OK);
+    DIAGNOSTIC_EXPECT(diagnostic_read(&reader, &history, 1820)
+        == DIAGNOSTIC_CONTROL_OK);
     DIAGNOSTIC_EXPECT(translation.calls == 3);
     DIAGNOSTIC_EXPECT(destination_u32(0) == 1 && destination_u32(4) == 13);
     DIAGNOSTIC_EXPECT(destination_u32(8) == 8193 && destination_u32(12) == 0);
@@ -125,8 +125,8 @@ static bool registration_and_three_page_wrapped_read(void)
     }
     DIAGNOSTIC_EXPECT(untouched_destination(16 + 8193));
     memset(translation.pages, 0xcd, sizeof(translation.pages));
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 13)
-        == MICROS_DIAGNOSTIC_CONTROL_OK);
+    DIAGNOSTIC_EXPECT(diagnostic_read(&reader, &history, 13)
+        == DIAGNOSTIC_CONTROL_OK);
     DIAGNOSTIC_EXPECT(destination_u32(4) == 13 && destination_u32(8) == 0);
     DIAGNOSTIC_EXPECT(translation.calls == 3 && untouched_destination(16));
     return true;
@@ -147,16 +147,16 @@ static bool registration_failure_is_atomic(void)
 
     reset_translation();
     for (index = 0; index < sizeof(invalid_addresses) / sizeof(invalid_addresses[0]); ++index) {
-        DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, invalid_addresses[index], 10016)
-            == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
+        DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, invalid_addresses[index], 10016)
+            == DIAGNOSTIC_CONTROL_ARGUMENT);
         DIAGNOSTIC_EXPECT(translation.calls == 0 && memcmp(&reader, &before, sizeof(reader)) == 0);
     }
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10015)
-        == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
+    DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, UINT64_C(0x40010000), 10015)
+        == DIAGNOSTIC_CONTROL_ARGUMENT);
     for (page = 0; page < 3; ++page) {
         for (mode = 0; mode < 3; ++mode) {
-            enum micros_diagnostic_control_result expected = mode == 2
-                ? MICROS_DIAGNOSTIC_CONTROL_INVARIANT : MICROS_DIAGNOSTIC_CONTROL_MEMORY_FAULT;
+            enum diagnostic_control_result expected = mode == 2
+                ? DIAGNOSTIC_CONTROL_INVARIANT : DIAGNOSTIC_CONTROL_MEMORY_FAULT;
 
             reset_translation();
             translation.rejected_page = page;
@@ -164,7 +164,7 @@ static bool registration_failure_is_atomic(void)
             if (mode == 2) {
                 translation.rejected_result = MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
             }
-            DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
+            DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
                 == expected);
             DIAGNOSTIC_EXPECT(translation.calls == page + 1);
             DIAGNOSTIC_EXPECT(memcmp(&reader, &before, sizeof(reader)) == 0 && untouched_destination(0));
@@ -172,8 +172,8 @@ static bool registration_failure_is_atomic(void)
     }
     reset_translation();
     translation.duplicate = true;
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
-        == MICROS_DIAGNOSTIC_CONTROL_INVARIANT);
+    DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
+        == DIAGNOSTIC_CONTROL_INVARIANT);
     DIAGNOSTIC_EXPECT(memcmp(&reader, &before, sizeof(reader)) == 0 && untouched_destination(0));
     return true;
 }
@@ -185,12 +185,12 @@ static bool invalid_cursor_fails_before_copy(void)
     struct micros_diagnostic_history history = {0};
 
     reset_translation();
-    DIAGNOSTIC_EXPECT(micros_diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
-        == MICROS_DIAGNOSTIC_CONTROL_OK);
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 1)
-        == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
-    DIAGNOSTIC_EXPECT(micros_diagnostic_read(&reader, &history, 10000)
-        == MICROS_DIAGNOSTIC_CONTROL_ARGUMENT);
+    DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
+        == DIAGNOSTIC_CONTROL_OK);
+    DIAGNOSTIC_EXPECT(diagnostic_read(&reader, &history, 1)
+        == DIAGNOSTIC_CONTROL_ARGUMENT);
+    DIAGNOSTIC_EXPECT(diagnostic_read(&reader, &history, 10000)
+        == DIAGNOSTIC_CONTROL_ARGUMENT);
     DIAGNOSTIC_EXPECT(translation.calls == 3 && untouched_destination(0));
     return true;
 }

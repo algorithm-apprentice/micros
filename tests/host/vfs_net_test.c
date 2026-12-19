@@ -420,13 +420,13 @@ static micros_endpoint_t harness_net_refresh(void *ctx, bool force_refresh)
 
 static enum micros_vfs_result harness_perf_control(
     void *ctx,
-    const struct micros_perf_control_req *req
+    const struct perf_control_req *req
 )
 {
     (void)ctx;
     struct vfs_net_harness *h = g_active_harness;
 
-    if (req->op == MICROS_PERF_CTL_INJECT_FAULT) {
+    if (req->op == PERF_CTL_INJECT_FAULT) {
         ++h->perf_fault_injected;
         return VFS_RESULT_OK;
     }

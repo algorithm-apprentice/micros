@@ -23,7 +23,7 @@ extern unsigned char micros_nested_trap_test_emergency_stack_bottom[];
 extern unsigned char micros_nested_trap_test_emergency_stack_top[];
 #endif
 
-static void trace_view_initialize(struct micros_panic_trace_view *view, uintptr_t sp, uintptr_t scratch)
+static void trace_view_initialize(struct panic_trace_view *view, uintptr_t sp, uintptr_t scratch)
 {
     view->sp = sp;
     view->scratch = scratch;
@@ -58,7 +58,7 @@ static void trace_view_initialize(struct micros_panic_trace_view *view, uintptr_
     view->context_attached = false;
 }
 
-static void trace_resolve_owners(struct micros_panic_trace_view *view)
+static void trace_resolve_owners(struct panic_trace_view *view)
 {
     const struct micros_kernel_objects *objects;
     const struct micros_hart *hart;
@@ -70,12 +70,12 @@ static void trace_resolve_owners(struct micros_panic_trace_view *view)
     if (view->boot_bottom <= view->sp && view->sp < view->boot_top) {
         return;
     }
-    objects = micros_kernel_object_runtime_registry();
+    objects = kernel_object_runtime_registry();
     if (objects == NULL || objects->max_harts == 0 || objects->registered_hart_count == 0) {
         return;
     }
-    handle = micros_kernel_object_runtime_current_hart_handle();
-    if (micros_hart_resolve(objects, handle, &hart) != MICROS_KERNEL_OBJECT_OK) {
+    handle = kernel_object_runtime_current_hart_handle();
+    if (hart_resolve(objects, handle, &hart) != KERNEL_OBJECT_OK) {
         return;
     }
     view->registry_ready = true;
@@ -101,7 +101,7 @@ static void trace_resolve_owners(struct micros_panic_trace_view *view)
     view->current_slot = hart->current_thread.slot;
     if (
         slot >= MICROS_THREAD_CAPACITY || slot != view->current_slot
-        || micros_thread_resolve(objects, hart->current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, hart->current_thread, &thread) != KERNEL_OBJECT_OK
     ) {
         return;
     }
@@ -109,44 +109,44 @@ static void trace_resolve_owners(struct micros_panic_trace_view *view)
     view->context_attached = thread->context_attached;
     view->attached_bottom = thread->kernel_stack_bottom;
     view->attached_top = thread->kernel_stack_top;
-    view->process_live = micros_process_resolve(objects, thread->owner, &process) == MICROS_KERNEL_OBJECT_OK;
+    view->process_live = micros_process_resolve(objects, thread->owner, &process) == KERNEL_OBJECT_OK;
 }
 
-static const char *trace_owner_name(enum micros_panic_trace_owner owner)
+static const char *trace_owner_name(enum panic_trace_owner owner)
 {
-    if (owner == MICROS_PANIC_TRACE_OWNER_BOOT) {
+    if (owner == PANIC_TRACE_OWNER_BOOT) {
         return "boot";
     }
-    if (owner == MICROS_PANIC_TRACE_OWNER_PRIMARY) {
+    if (owner == PANIC_TRACE_OWNER_PRIMARY) {
         return "primary";
     }
-    if (owner == MICROS_PANIC_TRACE_OWNER_THREAD) {
+    if (owner == PANIC_TRACE_OWNER_THREAD) {
         return "thread";
     }
-    if (owner == MICROS_PANIC_TRACE_OWNER_EMERGENCY) {
+    if (owner == PANIC_TRACE_OWNER_EMERGENCY) {
         return "emergency";
     }
     return "unavailable";
 }
 
-static const char *trace_stop_name(enum micros_panic_trace_stop stop)
+static const char *trace_stop_name(enum panic_trace_stop stop)
 {
-    if (stop == MICROS_PANIC_TRACE_END) {
+    if (stop == PANIC_TRACE_END) {
         return "end";
     }
-    if (stop == MICROS_PANIC_TRACE_BOUNDARY) {
+    if (stop == PANIC_TRACE_BOUNDARY) {
         return "boundary";
     }
-    if (stop == MICROS_PANIC_TRACE_LIMIT) {
+    if (stop == PANIC_TRACE_LIMIT) {
         return "limit";
     }
-    if (stop == MICROS_PANIC_TRACE_OWNER) {
+    if (stop == PANIC_TRACE_OWNER) {
         return "owner";
     }
-    if (stop == MICROS_PANIC_TRACE_INVALID_PC) {
+    if (stop == PANIC_TRACE_INVALID_PC) {
         return "invalid-pc";
     }
-    if (stop == MICROS_PANIC_TRACE_NONMONOTONIC) {
+    if (stop == PANIC_TRACE_NONMONOTONIC) {
         return "nonmonotonic";
     }
     return "invalid-frame";
@@ -163,12 +163,12 @@ static void trace_emit_frame(uint32_t index, uint64_t pc, uintptr_t frame)
     uart_write("\n");
 }
 
-void micros_panic_trace_report(void)
+void panic_trace_report(void)
 {
-    struct micros_panic_trace_view view;
-    struct micros_panic_trace_bounds bounds;
-    struct micros_panic_trace_cursor cursor;
-    enum micros_panic_trace_owner owner;
+    struct panic_trace_view view;
+    struct panic_trace_bounds bounds;
+    struct panic_trace_cursor cursor;
+    enum panic_trace_owner owner;
     uintptr_t sp;
     uintptr_t scratch;
     uintptr_t frame;
@@ -184,34 +184,34 @@ void micros_panic_trace_report(void)
     trace_view_initialize(&view, sp, scratch);
     trace_resolve_owners(&view);
     /* Local outputs, fixed text and selector-authenticated bounds satisfy the API preconditions. */
-    (void)micros_panic_trace_owner_select(&view, &owner, &bounds);
-    (void)micros_panic_trace_cursor_open(
+    (void)panic_trace_owner_select(&view, &owner, &bounds);
+    (void)panic_trace_cursor_open(
         owner, &bounds, sp, frame, (uintptr_t)__kernel_text_start, (uintptr_t)__kernel_text_end, &cursor
     );
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    micros_panic_trace_test_enter(sp, frame);
-    micros_panic_trace_test_owner((uint32_t)owner, bounds.bottom, bounds.root);
+    panic_trace_test_enter(sp, frame);
+    panic_trace_test_owner((uint32_t)owner, bounds.bottom, bounds.root);
 #endif
     uart_write("MICROS_TRACE_BEGIN version=1 owner=");
     name = trace_owner_name(owner);
     uart_write(name);
     uart_write(" limit=0x0000000000000020\n");
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    micros_panic_trace_test_header();
+    panic_trace_test_header();
     micros_panic_trace_test_started();
 #endif
     for (;;) {
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
         uintptr_t prior_frame = cursor.frame;
 #endif
-        if (!micros_panic_trace_cursor_plan(&cursor, &pc_address, &link_address)) {
+        if (!panic_trace_cursor_plan(&cursor, &pc_address, &link_address)) {
             break;
         }
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
         if (cursor.frame != prior_frame) {
-            micros_panic_trace_test_link();
+            panic_trace_test_link();
         }
-        micros_panic_trace_test_before_word();
+        panic_trace_test_before_word();
 #endif
         pc = micros_panic_trace_load_word(pc_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
@@ -220,7 +220,7 @@ void micros_panic_trace_report(void)
         );
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-        micros_panic_trace_test_word();
+        panic_trace_test_word();
 #endif
         previous = micros_panic_trace_load_word(link_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
@@ -229,9 +229,9 @@ void micros_panic_trace_report(void)
         );
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-        micros_panic_trace_test_word();
+        panic_trace_test_word();
 #endif
-        if (!micros_panic_trace_cursor_consume(&cursor, pc, previous)) {
+        if (!panic_trace_cursor_consume(&cursor, pc, previous)) {
             break;
         }
         trace_emit_frame(cursor.count - 1, pc, cursor.frame);
@@ -243,6 +243,6 @@ void micros_panic_trace_report(void)
     uart_write(name);
     uart_write("\n");
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    micros_panic_trace_test_complete(cursor.count, (uint32_t)cursor.stop);
+    panic_trace_test_complete(cursor.count, (uint32_t)cursor.stop);
 #endif
 }

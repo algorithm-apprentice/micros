@@ -23,7 +23,7 @@ static _Noreturn void test_failure(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -41,7 +41,7 @@ static bool process_has_no_thread(
         const struct micros_thread *thread = &objects->threads[index];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->owner.slot == process.slot
             && thread->owner.generation == process.generation
         ) {
@@ -81,10 +81,10 @@ static struct pm_report_authority acquire_report_authority(void)
     authority.bootstrap = micros_bootstrap_runtime_state();
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
-    authority.ownership = micros_frame_ownership_runtime_ledger();
+    authority.ownership = frame_ownership_runtime_ledger();
     authority.registry = micros_ipc_runtime_registry();
     authority.grants = micros_grant_runtime_registry();
-    authority.objects = micros_kernel_object_runtime_registry();
+    authority.objects = kernel_object_runtime_registry();
     return authority;
 }
 
@@ -107,7 +107,7 @@ static bool report_fault_and_authority_are_valid(const struct pm_report_authorit
         || authority->bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || authority->handoff->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || authority->ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     );
 }
 
@@ -141,7 +141,7 @@ static bool report_execution_resources_are_clear(const struct pm_report_authorit
         authority->objects->live_process_count != MICROS_PM_TEST_SERVICE_COUNT
         || authority->objects->live_thread_count != MICROS_PM_TEST_SERVICE_COUNT
         || authority->objects->processes[consumed.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_FREE
+            != KERNEL_OBJECT_SLOT_FREE
         || authority->objects->processes[consumed.slot].generation
             != consumed.generation
         || authority->objects->processes[consumed.slot].live_thread_count != 0
@@ -160,7 +160,7 @@ static bool report_execution_resources_are_clear(const struct pm_report_authorit
                 - sizeof(authority->registry->endpoints[consumed.slot].state)
         )
         || authority->objects->threads[MICROS_PM_TEST_SERVICE_COUNT].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_FREE
+            != KERNEL_OBJECT_SLOT_FREE
         || authority->objects->threads[MICROS_PM_TEST_SERVICE_COUNT].generation != 2
         || !process_has_no_thread(authority->objects, consumed)
     );
@@ -174,20 +174,20 @@ static bool report_generation_and_frames_are_valid(const struct pm_report_author
 
     return !(
         authority->grants->active_count != 0
-        || micros_frame_ownership_count_process(
+        || frame_ownership_count_process(
             authority->ownership,
             consumed,
             &frame_count
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
         || frame_count != 0
         || micros_process_resolve(authority->objects, consumed, &stale)
-            != MICROS_KERNEL_OBJECT_ERROR_STALE
+            != KERNEL_OBJECT_ERROR_STALE
         || stale != NULL
         || micros_process_next_generation(
             consumed.slot,
             consumed.generation,
             &next_generation
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || next_generation != 2
     );
 }
@@ -208,11 +208,11 @@ static bool report_runtime_and_current_thread_are_valid(const struct pm_report_a
             authority->objects
         ) != PM_CONTROL_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_hart_current_thread(
+        || hart_current_thread(
             authority->objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     );
 }
 

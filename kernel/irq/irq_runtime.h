@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_IRQ_RUNTIME_H
-#define MICROS_KERNEL_IRQ_RUNTIME_H
+#ifndef KERNEL_IRQ_RUNTIME_H
+#define KERNEL_IRQ_RUNTIME_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -9,23 +9,23 @@
 struct micros_hart;
 struct micros_trap_frame;
 
-void micros_irq_runtime_initialize(void);
+void irq_runtime_initialize(void);
 
-struct micros_irq_router *micros_irq_runtime_router(void);
+struct micros_irq_router *irq_runtime_router(void);
 
-const struct micros_irq_ops *micros_irq_runtime_ops(void);
+const struct irq_ops *irq_runtime_ops(void);
 
-bool micros_irq_runtime_handles_source(uint32_t source);
+bool irq_runtime_handles_source(uint32_t source);
 
-bool micros_irq_runtime_has_enabled_sources(void);
+bool irq_runtime_has_enabled_sources(void);
 
-void micros_irq_runtime_dispatch_external(
+void irq_runtime_dispatch_external(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 );
 
-bool micros_irq_runtime_detach_endpoint(micros_endpoint_t endpoint);
+bool irq_runtime_detach_endpoint(micros_endpoint_t endpoint);
 
-void micros_irq_runtime_panic_disable(void);
+void irq_runtime_panic_disable(void);
 
 #endif

@@ -47,18 +47,18 @@ static bool process_is_empty(const struct micros_process *process)
 static bool frame_has_process_owner(
     const struct micros_frame_ownership *ownership,
     uint64_t physical_address,
-    enum micros_frame_owner_kind kind,
+    enum frame_owner_kind kind,
     struct micros_process_handle process
 )
 {
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
 
     return (
-        micros_frame_ownership_lookup(
+        frame_ownership_lookup(
             ownership,
             physical_address,
             &owner
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && owner.kind == kind
         && owner.slot == process.slot
         && owner.generation == process.generation
@@ -111,24 +111,24 @@ static bool mapping_frames_match(
     uint64_t count;
 
     if (ownership->process_frames[process.slot].count != expected
-        || micros_frame_ownership_count_process(ownership, process, &count) != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_count_process(ownership, process, &count) != FRAME_OWNERSHIP_OK
         || count != expected) {
         return false;
     }
     for (size_t index = 0; index < record->entry_count; ++index) {
         if (!frame_has_process_owner(ownership, record->entries[index].physical_address,
-                                     MICROS_FRAME_OWNER_VM_WIRED, process)) {
+                                     FRAME_OWNER_VM_WIRED, process)) {
             return false;
         }
     }
     for (size_t index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         if (!frame_has_process_owner(ownership, record->table_frames[index],
-                                     MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE, process)) {
+                                     FRAME_OWNER_PROCESS_PAGE_TABLE, process)) {
             return false;
         }
     }
     return record->file_page == 0
-        || frame_has_process_owner(ownership, record->file_page, MICROS_FRAME_OWNER_VM_WIRED, process);
+        || frame_has_process_owner(ownership, record->file_page, FRAME_OWNER_VM_WIRED, process);
 }
 
 enum pm_control_error pm_control_runtime_validate_active_mapping(
@@ -145,12 +145,12 @@ enum pm_control_error pm_control_runtime_validate_active_mapping(
         || !pm_control_process_handle_is_valid(handle)) {
         return PM_CONTROL_ERROR_ARGUMENT;
     }
-    if (micros_frame_ownership_validate_metadata(ownership) != MICROS_FRAME_OWNERSHIP_OK
-        || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+    if (frame_ownership_validate_metadata(ownership) != FRAME_OWNERSHIP_OK
+        || ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || !vm_handoff_selected_record_is_valid(vm, handle.slot)
-        || micros_process_resolve(objects, handle, &process) != MICROS_KERNEL_OBJECT_OK) {
+        || micros_process_resolve(objects, handle, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     record = &vm->mappings[handle.slot];
@@ -202,11 +202,11 @@ static bool frozen_vm_reservation_relation_is_valid(
         || process->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
         || process->privilege_profile != 0
         || process->endpoint_lifecycle_consumed
-        || micros_frame_ownership_count_process(
+        || frame_ownership_count_process(
             ownership,
             state->reserved_process,
             &frame_count
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
         || frame_count
             != record->entry_count
                 + VM_LOAD_PAGE_TABLE_FRAME_COUNT
@@ -218,7 +218,7 @@ static bool frozen_vm_reservation_relation_is_valid(
             !frame_has_process_owner(
                 ownership,
                 record->entries[index].physical_address,
-                MICROS_FRAME_OWNER_VM_WIRED,
+                FRAME_OWNER_VM_WIRED,
                 state->reserved_process
             )
         ) {
@@ -234,7 +234,7 @@ static bool frozen_vm_reservation_relation_is_valid(
             !frame_has_process_owner(
                 ownership,
                 record->table_frames[index],
-                MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+                FRAME_OWNER_PROCESS_PAGE_TABLE,
                 state->reserved_process
             )
         ) {
@@ -290,11 +290,11 @@ static bool prepared_vm_reservation_relation_is_valid(
                 || record->shared_hidden_count != 0))
         || process->address_space_root
             != record->root_physical_address
-        || micros_frame_ownership_count_process(
+        || frame_ownership_count_process(
             ownership,
             state->prepared.process,
             &frame_count
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
         || frame_count
             != record->entry_count
                 + VM_LOAD_PAGE_TABLE_FRAME_COUNT
@@ -307,7 +307,7 @@ static bool prepared_vm_reservation_relation_is_valid(
             !frame_has_process_owner(
                 ownership,
                 record->entries[index].physical_address,
-                MICROS_FRAME_OWNER_VM_WIRED,
+                FRAME_OWNER_VM_WIRED,
                 state->prepared.process
             )
         ) {
@@ -323,7 +323,7 @@ static bool prepared_vm_reservation_relation_is_valid(
             !frame_has_process_owner(
                 ownership,
                 record->table_frames[index],
-                MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+                FRAME_OWNER_PROCESS_PAGE_TABLE,
                 state->prepared.process
             )
         ) {
@@ -420,11 +420,11 @@ static bool exit_vm_state_relation_is_valid(
     ) {
         return (
             process->address_space_root == 0
-            && micros_frame_ownership_count_process(
+            && frame_ownership_count_process(
                 ownership,
                 state->exit.process,
                 &frame_count
-            ) == MICROS_FRAME_OWNERSHIP_OK
+            ) == FRAME_OWNERSHIP_OK
             && frame_count == 0
         );
     }
@@ -596,7 +596,7 @@ static bool exec_vm_state_relation_is_valid(
         state->exec.phase == PM_CONTROL_EXEC_NONE
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
-        || micros_process_resolve(objects, state->exec.caller, &caller) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, state->exec.caller, &caller) != KERNEL_OBJECT_OK
         || !vm_handoff_selected_record_is_valid(vm, state->exec.caller.slot)
     ) {
         return false;
@@ -616,8 +616,8 @@ static bool exec_vm_state_relation_is_valid(
             && mapping_frames_match(ownership, caller_record, state->exec.caller);
     }
     return process_is_empty(reserved_process)
-        && micros_frame_ownership_count_process(ownership, state->reserved_process, &frame_count)
-            == MICROS_FRAME_OWNERSHIP_OK
+        && frame_ownership_count_process(ownership, state->reserved_process, &frame_count)
+            == FRAME_OWNERSHIP_OK
         && frame_count == 0
         && vm->load.phase == VM_LOAD_PHASE_IDLE
         && bytes_are_zero(
@@ -697,10 +697,10 @@ pm_control_runtime_validate_reservation(
         || ownership == NULL
         || pm_control_state_validate(state)
             != PM_CONTROL_OK
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_validate_metadata(ownership)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_validate_metadata(ownership)
+            != FRAME_OWNERSHIP_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -711,7 +711,7 @@ pm_control_runtime_validate_reservation(
                     objects,
                     state->exit.process,
                     &process
-                ) != MICROS_KERNEL_OBJECT_OK
+                ) != KERNEL_OBJECT_OK
                 || pm_control_state_validate_objects(
                     state,
                     objects
@@ -742,7 +742,7 @@ pm_control_runtime_validate_reservation(
             objects,
             state->reserved_process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -779,11 +779,11 @@ pm_control_runtime_validate_reservation(
           : PM_CONTROL_ERROR_INVARIANT;
     }
     if (
-        micros_frame_ownership_count_process(
+        frame_ownership_count_process(
             ownership,
             state->reserved_process,
             &frame_count
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && frame_count == 0
     ) {
         if (
@@ -811,15 +811,15 @@ enum pm_control_error pm_control_runtime_validate_vm_reservation(
 
     if (state == NULL || objects == NULL || ownership == NULL || vm == NULL
         || pm_control_state_validate(state) != PM_CONTROL_OK
-        || micros_process_resolve(objects, state->process, &process) != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_validate_metadata(ownership) != MICROS_FRAME_OWNERSHIP_OK
+        || micros_process_resolve(objects, state->process, &process) != KERNEL_OBJECT_OK
+        || frame_ownership_validate_metadata(ownership) != FRAME_OWNERSHIP_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (state->active_transaction == 0) {
         if (state->exit.phase != PM_CONTROL_EXIT_NONE) {
-            return micros_process_resolve(objects, state->exit.process, &process) == MICROS_KERNEL_OBJECT_OK
+            return micros_process_resolve(objects, state->exit.process, &process) == KERNEL_OBJECT_OK
                 && pm_control_validate_vm_objects(state, objects) == PM_CONTROL_OK
                 && vm_handoff_selected_record_is_valid(vm, state->exit.process.slot)
                 && exit_vm_state_relation_is_valid(state, process, ownership, vm)
@@ -829,7 +829,7 @@ enum pm_control_error pm_control_runtime_validate_vm_reservation(
             || activated_pending_vm_load_relation_is_valid(state, vm)
             ? PM_CONTROL_OK : PM_CONTROL_ERROR_INVARIANT;
     }
-    if (micros_process_resolve(objects, state->reserved_process, &process) != MICROS_KERNEL_OBJECT_OK) {
+    if (micros_process_resolve(objects, state->reserved_process, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (state->exec.phase != PM_CONTROL_EXEC_NONE) {
@@ -846,8 +846,8 @@ enum pm_control_error pm_control_runtime_validate_vm_reservation(
         return frozen_vm_reservation_relation_is_valid(state, process, ownership, vm)
             ? PM_CONTROL_OK : PM_CONTROL_ERROR_INVARIANT;
     }
-    if (micros_frame_ownership_count_process(ownership, state->reserved_process, &frame_count)
-            != MICROS_FRAME_OWNERSHIP_OK || frame_count != 0) {
+    if (frame_ownership_count_process(ownership, state->reserved_process, &frame_count)
+            != FRAME_OWNERSHIP_OK || frame_count != 0) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     return vm->load.phase == VM_LOAD_PHASE_IDLE || loading_vm_reservation_relation_is_valid(state, vm)

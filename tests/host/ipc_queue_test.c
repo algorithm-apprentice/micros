@@ -87,18 +87,18 @@ static bool setup_queue_fixture(void)
     if (
         micros_endpoint_registry_initialize(&registry, &profile, 1)
             != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_initialize(&objects, 1, 1)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&objects, 0, &hart)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        || kernel_objects_initialize(&objects, 1, 1)
+            != KERNEL_OBJECT_OK
+        || hart_register(&objects, 0, &hart)
+            != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             &objects,
             hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -111,12 +111,12 @@ static bool setup_queue_fixture(void)
 
         if (
             micros_process_create(&objects, &processes[index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_thread_create(
                 &objects,
                 processes[index],
                 &threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 &registry,
                 &objects,
@@ -140,7 +140,7 @@ static bool setup_queue_fixture(void)
                 stack_bottom,
                 stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
                 &context
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_admit(
                 &objects,
                 hart,
@@ -148,11 +148,11 @@ static bool setup_queue_fixture(void)
                 MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
                 100,
                 true
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_hold(
                 &objects,
                 threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -235,7 +235,7 @@ static bool test_valid_queue_topology(void)
         micros_thread_scheduler_hold(
             &objects,
             threads[0]
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     EXPECT_ENDPOINT_ERROR(
         MICROS_ENDPOINT_OK,
@@ -457,7 +457,7 @@ static bool test_staged_delivery_state(void)
             &objects,
             threads[0],
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     delivered = &objects.threads[threads[0].slot];
     delivered->ipc_receive_buffer = UINT64_C(0x40006000);

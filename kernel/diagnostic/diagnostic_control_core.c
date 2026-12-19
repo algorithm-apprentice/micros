@@ -9,10 +9,10 @@
 static bool snapshot_range_valid(uint64_t address, uint64_t length)
 {
     return (
-        length == MICROS_DIAGNOSTIC_SNAPSHOT_SIZE
+        length == DIAGNOSTIC_SNAPSHOT_SIZE
         && address >= MICROS_USER_IMAGE_BASE
-        && (address % MICROS_SV39_PAGE_SIZE) == 0U
-        && address <= MICROS_TTY_UART_VIRTUAL_BASE - MICROS_DIAGNOSTIC_SNAPSHOT_SIZE
+        && (address % SV39_PAGE_SIZE) == 0U
+        && address <= MICROS_TTY_UART_VIRTUAL_BASE - DIAGNOSTIC_SNAPSHOT_SIZE
     );
 }
 
@@ -21,8 +21,8 @@ static bool translated_pages_valid(const uint64_t pages[3])
     for (unsigned i = 0U; i < 3U; ++i) {
         if (
             pages[i] == 0U
-            || (pages[i] % MICROS_SV39_PAGE_SIZE) != 0U
-            || pages[i] > UINT64_MAX - (MICROS_SV39_PAGE_SIZE - 1U)
+            || (pages[i] % SV39_PAGE_SIZE) != 0U
+            || pages[i] > UINT64_MAX - (SV39_PAGE_SIZE - 1U)
         ) {
             return false;
         }
@@ -35,7 +35,7 @@ static bool translated_pages_valid(const uint64_t pages[3])
     return true;
 }
 
-enum micros_diagnostic_control_result micros_diagnostic_register(
+enum diagnostic_control_result diagnostic_register(
     struct micros_diagnostic_reader *reader,
     struct micros_process_handle process,
     uint64_t virtual_base,
@@ -45,17 +45,17 @@ enum micros_diagnostic_control_result micros_diagnostic_register(
     uint64_t pages[3] = {0};
 
     if (reader->registered) {
-        return MICROS_DIAGNOSTIC_CONTROL_STATE;
+        return DIAGNOSTIC_CONTROL_STATE;
     }
     if (!snapshot_range_valid(virtual_base, length)) {
-        return MICROS_DIAGNOSTIC_CONTROL_ARGUMENT;
+        return DIAGNOSTIC_CONTROL_ARGUMENT;
     }
     for (unsigned i = 0U; i < 3U; ++i) {
         uint32_t permissions;
         size_t contiguous;
         enum micros_user_address_space_error error = micros_user_address_space_translate(
             process,
-            virtual_base + (uint64_t)i * MICROS_SV39_PAGE_SIZE,
+            virtual_base + (uint64_t)i * SV39_PAGE_SIZE,
             &pages[i],
             &permissions,
             &contiguous
@@ -65,20 +65,20 @@ enum micros_diagnostic_control_result micros_diagnostic_register(
             error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
             || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
         ) {
-            return MICROS_DIAGNOSTIC_CONTROL_MEMORY_FAULT;
+            return DIAGNOSTIC_CONTROL_MEMORY_FAULT;
         }
         if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-            return MICROS_DIAGNOSTIC_CONTROL_INVARIANT;
+            return DIAGNOSTIC_CONTROL_INVARIANT;
         }
-        if ((permissions & MICROS_SV39_PERMISSION_WRITE) == 0U) {
-            return MICROS_DIAGNOSTIC_CONTROL_MEMORY_FAULT;
+        if ((permissions & SV39_PERMISSION_WRITE) == 0U) {
+            return DIAGNOSTIC_CONTROL_MEMORY_FAULT;
         }
-        if (contiguous < MICROS_SV39_PAGE_SIZE) {
-            return MICROS_DIAGNOSTIC_CONTROL_INVARIANT;
+        if (contiguous < SV39_PAGE_SIZE) {
+            return DIAGNOSTIC_CONTROL_INVARIANT;
         }
     }
     if (!translated_pages_valid(pages)) {
-        return MICROS_DIAGNOSTIC_CONTROL_INVARIANT;
+        return DIAGNOSTIC_CONTROL_INVARIANT;
     }
     reader->registered = true;
     reader->process = process;
@@ -86,22 +86,22 @@ enum micros_diagnostic_control_result micros_diagnostic_register(
     reader->pages[0] = pages[0];
     reader->pages[1] = pages[1];
     reader->pages[2] = pages[2];
-    return MICROS_DIAGNOSTIC_CONTROL_OK;
+    return DIAGNOSTIC_CONTROL_OK;
 }
 
-enum micros_diagnostic_control_result micros_diagnostic_prepare_read(
+enum diagnostic_control_result diagnostic_prepare_read(
     const struct micros_diagnostic_reader *reader,
     const struct micros_diagnostic_history *history,
     uint32_t previous,
-    struct micros_diagnostic_span *span
+    struct diagnostic_span *span
 )
 {
     if (!reader->registered) {
-        return MICROS_DIAGNOSTIC_CONTROL_STATE;
+        return DIAGNOSTIC_CONTROL_STATE;
     }
-    return micros_diagnostic_span(history, previous, span)
-        ? MICROS_DIAGNOSTIC_CONTROL_OK
-        : MICROS_DIAGNOSTIC_CONTROL_ARGUMENT;
+    return diagnostic_span(history, previous, span)
+        ? DIAGNOSTIC_CONTROL_OK
+        : DIAGNOSTIC_CONTROL_ARGUMENT;
 }
 
 static void copy_to_snapshot(
@@ -112,9 +112,9 @@ static void copy_to_snapshot(
 )
 {
     while (length != 0U) {
-        uint32_t page = offset / MICROS_SV39_PAGE_SIZE;
-        uint32_t within = offset % MICROS_SV39_PAGE_SIZE;
-        uint32_t count = MICROS_SV39_PAGE_SIZE - within;
+        uint32_t page = offset / SV39_PAGE_SIZE;
+        uint32_t within = offset % SV39_PAGE_SIZE;
+        uint32_t count = SV39_PAGE_SIZE - within;
 
         if (count > length) {
             count = length;
@@ -138,41 +138,41 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
     bytes[3] = (uint8_t)(value >> 24);
 }
 
-void micros_diagnostic_copy(
+void diagnostic_copy(
     const struct micros_diagnostic_reader *reader,
     const struct micros_diagnostic_history *history,
-    const struct micros_diagnostic_span *span
+    const struct diagnostic_span *span
 )
 {
-    uint8_t header[MICROS_DIAGNOSTIC_HEADER_SIZE] = {0};
+    uint8_t header[DIAGNOSTIC_HEADER_SIZE] = {0};
 
-    write_u32_le(header, MICROS_DIAGNOSTIC_VERSION);
+    write_u32_le(header, DIAGNOSTIC_VERSION);
     write_u32_le(header + 4, span->next);
     write_u32_le(header + 8, span->length);
     copy_to_snapshot(
-        reader, MICROS_DIAGNOSTIC_HEADER_SIZE,
+        reader, DIAGNOSTIC_HEADER_SIZE,
         history->ring + span->first_start, span->first_length
     );
     copy_to_snapshot(
-        reader, MICROS_DIAGNOSTIC_HEADER_SIZE + span->first_length,
+        reader, DIAGNOSTIC_HEADER_SIZE + span->first_length,
         history->ring, span->length - span->first_length
     );
     copy_to_snapshot(reader, 0U, header, sizeof(header));
 }
 
-enum micros_diagnostic_control_result micros_diagnostic_read(
+enum diagnostic_control_result diagnostic_read(
     const struct micros_diagnostic_reader *reader,
     const struct micros_diagnostic_history *history,
     uint32_t previous
 )
 {
-    struct micros_diagnostic_span span;
-    enum micros_diagnostic_control_result result =
-        micros_diagnostic_prepare_read(reader, history, previous, &span);
+    struct diagnostic_span span;
+    enum diagnostic_control_result result =
+        diagnostic_prepare_read(reader, history, previous, &span);
 
-    if (result != MICROS_DIAGNOSTIC_CONTROL_OK) {
+    if (result != DIAGNOSTIC_CONTROL_OK) {
         return result;
     }
-    micros_diagnostic_copy(reader, history, &span);
-    return MICROS_DIAGNOSTIC_CONTROL_OK;
+    diagnostic_copy(reader, history, &span);
+    return DIAGNOSTIC_CONTROL_OK;
 }

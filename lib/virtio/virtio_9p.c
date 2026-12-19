@@ -251,7 +251,7 @@ bool virtio_9p_init_mapped(
     device->initialized = true;
     device->mmio_base = mapped_base;
     device->queue_dma = queue_dma;
-    device->info.version = MICROS_PLATFORM_CONTROL_VERSION;
+    device->info.version = PLATFORM_CONTROL_VERSION;
     device->info.device_index = device_index;
     device->info.slot_index = slot_index;
     device->info.irq_source = irq_source;
@@ -270,7 +270,7 @@ bool virtio_9p_init_slot(
     const struct virtio_mmio_ops *ops,
     uint32_t device_index,
     uint32_t slot_index,
-    const struct micros_fdt_virtio_slot *slot
+    const struct fdt_virtio_slot *slot
 )
 {
     if (slot == NULL || slot->base == 0U) {

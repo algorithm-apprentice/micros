@@ -27,20 +27,20 @@ static bool kernel_object_test_prepare_context_peers(
 {
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 2, 2)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 2, 2)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 0, &work->hart)
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 0, &work->hart)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 1, &work->second_hart)
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 1, &work->second_hart)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_install_trap_stacks(
+        KERNEL_OBJECT_OK,
+        hart_install_trap_stacks(
             fixture,
             work->hart,
             idle_bottom,
@@ -50,15 +50,15 @@ static bool kernel_object_test_prepare_context_peers(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->process)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, work->process, &work->first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, work->process, &work->second)
     );
     work->stale = work->first;
@@ -73,7 +73,7 @@ static bool kernel_object_test_first_context_attach_and_inspect(
 )
 {
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_thread_attach_execution_context(
             fixture,
             work->first,
@@ -83,7 +83,7 @@ static bool kernel_object_test_first_context_attach_and_inspect(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STACK,
+        KERNEL_OBJECT_ERROR_STACK,
         micros_thread_attach_execution_context(
             fixture,
             work->first,
@@ -93,7 +93,7 @@ static bool kernel_object_test_first_context_attach_and_inspect(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STACK,
+        KERNEL_OBJECT_ERROR_STACK,
         micros_thread_attach_execution_context(
             fixture,
             work->first,
@@ -104,7 +104,7 @@ static bool kernel_object_test_first_context_attach_and_inspect(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_attach_execution_context(
             fixture,
             work->first,
@@ -114,7 +114,7 @@ static bool kernel_object_test_first_context_attach_and_inspect(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_inspect_execution_context(
             fixture,
             work->first,
@@ -142,7 +142,7 @@ static bool kernel_object_test_context_peer_stack_conflicts(
 )
 {
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_thread_attach_execution_context(
             fixture,
             work->first,
@@ -152,7 +152,7 @@ static bool kernel_object_test_context_peer_stack_conflicts(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STACK,
+        KERNEL_OBJECT_ERROR_STACK,
         micros_thread_attach_execution_context(
             fixture,
             work->second,
@@ -162,7 +162,7 @@ static bool kernel_object_test_context_peer_stack_conflicts(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STACK,
+        KERNEL_OBJECT_ERROR_STACK,
         micros_thread_attach_execution_context(
             fixture,
             work->second,
@@ -172,7 +172,7 @@ static bool kernel_object_test_context_peer_stack_conflicts(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STACK,
+        KERNEL_OBJECT_ERROR_STACK,
         micros_thread_attach_execution_context(
             fixture,
             work->second,
@@ -182,7 +182,7 @@ static bool kernel_object_test_context_peer_stack_conflicts(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_attach_execution_context(
             fixture,
             work->second,
@@ -192,11 +192,11 @@ static bool kernel_object_test_context_peer_stack_conflicts(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_thread_release(fixture, work->first)
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_thread_capture_execution_context(
             fixture,
             work->first,
@@ -219,18 +219,18 @@ static bool kernel_object_test_context_current_capture(
         struct micros_scheduler_return_plan plan;
 
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
+            KERNEL_OBJECT_OK,
             micros_thread_scheduler_admit(
                 fixture, work->hart, work->first, 7, 100, true
             )
         );
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
-            micros_hart_plan_user_return(fixture, work->hart, &plan)
+            KERNEL_OBJECT_OK,
+            hart_plan_user_return(fixture, work->hart, &plan)
         );
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
-            micros_hart_commit_user_return(fixture, &plan)
+            KERNEL_OBJECT_OK,
+            hart_commit_user_return(fixture, &plan)
         );
     }
     EXPECT_TRUE(
@@ -242,8 +242,8 @@ static bool kernel_object_test_context_current_capture(
             == first_stack_top
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STACK,
-        micros_hart_install_trap_stacks(
+        KERNEL_OBJECT_ERROR_STACK,
+        hart_install_trap_stacks(
             fixture,
             work->second_hart,
             idle_bottom,
@@ -253,7 +253,7 @@ static bool kernel_object_test_context_current_capture(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_capture_execution_context(
             fixture,
             work->first,
@@ -262,7 +262,7 @@ static bool kernel_object_test_context_current_capture(
     );
     work->observed = work->unchanged;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_inspect_execution_context(
             fixture,
             work->first,
@@ -285,26 +285,26 @@ static bool kernel_object_test_context_idle_detach_and_stale(
 )
 {
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_thread_detach_execution_context(fixture, work->first)
     );
     {
         struct micros_scheduler_return_plan plan;
 
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
+            KERNEL_OBJECT_OK,
             micros_thread_scheduler_hold(fixture, work->first)
         );
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
-            micros_hart_plan_user_return(fixture, work->hart, &plan)
+            KERNEL_OBJECT_OK,
+            hart_plan_user_return(fixture, work->hart, &plan)
         );
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
-            micros_hart_commit_user_return(fixture, &plan)
+            KERNEL_OBJECT_OK,
+            hart_commit_user_return(fixture, &plan)
         );
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
+            KERNEL_OBJECT_OK,
             micros_thread_scheduler_remove(fixture, work->first)
         );
     }
@@ -316,20 +316,20 @@ static bool kernel_object_test_context_idle_detach_and_stale(
         fixture->harts[work->hart.slot].trap.primary_stack_top == idle_top
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_detach_execution_context(fixture, work->first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(fixture, work->first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, work->process, &work->first)
     );
     work->snapshot = *fixture;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_thread_attach_execution_context(
             fixture,
             work->stale,
@@ -343,7 +343,7 @@ static bool kernel_object_test_context_idle_detach_and_stale(
     work->observed_bottom = UINTPTR_MAX;
     work->observed_top = UINTPTR_MAX;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_thread_inspect_execution_context(
             fixture,
             work->stale,
@@ -364,19 +364,19 @@ static bool kernel_object_test_context_lifecycle_cleanup(
 )
 {
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_detach_execution_context(fixture, work->second)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(fixture, work->second)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(fixture, work->first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_release(fixture, work->process)
     );
     return true;
@@ -469,48 +469,48 @@ bool kernel_object_test_thread_slots_reuse_with_new_generations(void)
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &owner)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, owner, &first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(fixture, first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, owner, &replacement)
     );
     EXPECT_TRUE(replacement.slot == first.slot);
     EXPECT_TRUE(replacement.generation == first.generation + 1);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_thread_resolve(fixture, first, &resolved)
     );
     EXPECT_TRUE(resolved == NULL);
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_thread_release(fixture, first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 0, &hart)
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 0, &hart)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_resolve(fixture, replacement, &resolved)
     );
     EXPECT_TRUE(resolved == &fixture->threads[replacement.slot]);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
     return true;
 }
@@ -529,19 +529,19 @@ bool kernel_object_test_thread_ownership_and_production_limit(void)
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &owner)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &other)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, owner, &first)
     );
     EXPECT_TRUE(fixture->processes[owner.slot].live_thread_count == 1);
@@ -549,7 +549,7 @@ bool kernel_object_test_thread_ownership_and_production_limit(void)
                 && fixture->processes[owner.slot].sole_thread.generation == first.generation);
     snapshot = *fixture;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_THREAD_LIMIT,
+        KERNEL_OBJECT_ERROR_THREAD_LIMIT,
         micros_thread_create(fixture, owner, &second)
     );
     EXPECT_TRUE(memcmp(fixture, &snapshot, sizeof(*fixture)) == 0);
@@ -558,32 +558,32 @@ bool kernel_object_test_thread_ownership_and_production_limit(void)
         && second.generation == UINT32_MAX
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_process_release(fixture, owner)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, other, &second)
     );
     EXPECT_TRUE(second.slot == 1 && second.generation == 1);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(fixture, first)
     );
     EXPECT_TRUE(fixture->processes[owner.slot].live_thread_count == 0);
     EXPECT_TRUE(fixture->processes[owner.slot].sole_thread.slot == 0
                 && fixture->processes[owner.slot].sole_thread.generation == 0);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_release(fixture, owner)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_thread_create(fixture, owner, &first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
     return true;
 }
@@ -598,16 +598,16 @@ bool kernel_object_test_model_policy_supports_multiple_threads(void)
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 4, 2)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 4, 2)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &owner)
     );
     for (index = 0; index < 4; ++index) {
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
+            KERNEL_OBJECT_OK,
             micros_thread_create(fixture, owner, &threads[index])
         );
         EXPECT_TRUE(threads[index].slot == index);
@@ -616,26 +616,26 @@ bool kernel_object_test_model_policy_supports_multiple_threads(void)
                     == (index == 0 ? threads[0].generation : 0));
     }
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_THREAD_LIMIT,
+        KERNEL_OBJECT_ERROR_THREAD_LIMIT,
         micros_thread_create(fixture, owner, &unchanged)
     );
     EXPECT_TRUE(fixture->processes[owner.slot].live_thread_count == 4);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[1]));
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[3]));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[1]));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[3]));
     EXPECT_TRUE(fixture->processes[owner.slot].sole_thread.slot == 0
                 && fixture->processes[owner.slot].sole_thread.generation == 0);
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[0]));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[0]));
     EXPECT_TRUE(fixture->processes[owner.slot].sole_thread.slot == threads[2].slot
                 && fixture->processes[owner.slot].sole_thread.generation == threads[2].generation);
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_kernel_objects_validate(fixture));
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[2]));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, kernel_objects_validate(fixture));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_release(fixture, threads[2]));
     EXPECT_TRUE(fixture->processes[owner.slot].sole_thread.slot == 0
                 && fixture->processes[owner.slot].sole_thread.generation == 0);
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_kernel_objects_validate(fixture));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, kernel_objects_validate(fixture));
     return true;
 }
 
@@ -649,41 +649,41 @@ bool kernel_object_test_thread_index_corruption_is_atomic(void)
     struct micros_thread_handle foreign;
 
     kernel_object_test_reset_objects(fixture);
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_kernel_objects_initialize(fixture, 3, 1));
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_process_create(fixture, &owner));
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_process_create(fixture, &other));
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_create(fixture, owner, &first));
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_create(fixture, other, &foreign));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, kernel_objects_initialize(fixture, 3, 1));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_process_create(fixture, &owner));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_process_create(fixture, &other));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_create(fixture, owner, &first));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_create(fixture, other, &foreign));
     const struct micros_thread_handle invalid[] = {
         {0, 0}, {MICROS_THREAD_CAPACITY, 1}, {first.slot, 0},
         {first.slot, first.generation + 1}, foreign,
     };
     for (size_t index = 0; index < sizeof(invalid) / sizeof(invalid[0]); ++index) {
         fixture->processes[owner.slot].sole_thread = invalid[index];
-        EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
+        EXPECT_ERROR(KERNEL_OBJECT_ERROR_INVARIANT, kernel_objects_validate(fixture));
     }
     fixture->processes[owner.slot].sole_thread = first;
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_create(fixture, owner, &second));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_create(fixture, owner, &second));
     fixture->processes[owner.slot].sole_thread = first;
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
+    EXPECT_ERROR(KERNEL_OBJECT_ERROR_INVARIANT, kernel_objects_validate(fixture));
     fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){0, 0};
     fixture->threads[second.slot].owner = other;
-    EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_release(fixture, first));
+    EXPECT_ERROR_UNCHANGED(KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_release(fixture, first));
     fixture->threads[second.slot].owner = owner;
     fixture->threads[foreign.slot].owner = owner;
-    EXPECT_ERROR_UNCHANGED(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_release(fixture, first));
+    EXPECT_ERROR_UNCHANGED(KERNEL_OBJECT_ERROR_INVARIANT, micros_thread_release(fixture, first));
     fixture->threads[foreign.slot].owner = other;
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_kernel_objects_validate(fixture));
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(fixture, first));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, kernel_objects_validate(fixture));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_release(fixture, first));
     EXPECT_TRUE(fixture->processes[owner.slot].sole_thread.slot == second.slot
                 && fixture->processes[owner.slot].sole_thread.generation == second.generation);
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_thread_release(fixture, second));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, micros_thread_release(fixture, second));
     fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){1, 0};
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
+    EXPECT_ERROR(KERNEL_OBJECT_ERROR_INVARIANT, kernel_objects_validate(fixture));
     fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){0, 0};
     fixture->processes[2].sole_thread = foreign;
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_ERROR_INVARIANT, micros_kernel_objects_validate(fixture));
+    EXPECT_ERROR(KERNEL_OBJECT_ERROR_INVARIANT, kernel_objects_validate(fixture));
     fixture->processes[2].sole_thread = (struct micros_thread_handle){0, 0};
-    EXPECT_ERROR(MICROS_KERNEL_OBJECT_OK, micros_kernel_objects_validate(fixture));
+    EXPECT_ERROR(KERNEL_OBJECT_OK, kernel_objects_validate(fixture));
     return true;
 }

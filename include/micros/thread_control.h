@@ -20,9 +20,9 @@ enum micros_thread_control_command {
 };
 
 enum micros_futex_flags {
-    MICROS_FUTEX_PRIVATE = 0,
-    MICROS_FUTEX_SHARED = 1,
-    MICROS_FUTEX_FLAG_MASK = MICROS_FUTEX_SHARED,
+    FUTEX_PRIVATE = 0,
+    FUTEX_SHARED = 1,
+    FUTEX_FLAG_MASK = FUTEX_SHARED,
 };
 
 struct micros_thread_self_info {

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_IPC_INTERNAL_H
-#define MICROS_KERNEL_IPC_INTERNAL_H
+#ifndef KERNEL_IPC_INTERNAL_H
+#define KERNEL_IPC_INTERNAL_H
 
 #include "micros/ipc_core.h"
 #include "kernel/endpoint/endpoint_internal.h"
@@ -78,7 +78,7 @@ bool ipc_thread_is_current(
     struct micros_thread_handle thread
 );
 enum micros_ipc_error ipc_endpoint_error_to_ipc(enum micros_endpoint_error error);
-enum micros_ipc_error ipc_scheduler_error_to_ipc(enum micros_kernel_object_error error);
+enum micros_ipc_error ipc_scheduler_error_to_ipc(enum kernel_object_error error);
 void ipc_canonicalize_message(
     struct micros_ipc_message *destination,
     const struct micros_ipc_message *source,

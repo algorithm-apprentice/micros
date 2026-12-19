@@ -4,102 +4,102 @@
 
 #include "lib/runtime/memory.h"
 
-enum micros_uart_console_error micros_uart_console_validate(
+enum uart_console_error uart_console_validate(
     const struct micros_uart_console_state *state
 )
 {
     if (state == NULL) {
-        return MICROS_UART_CONSOLE_ERROR_ARGUMENT;
+        return UART_CONSOLE_ERROR_ARGUMENT;
     }
-    if (state->initialization_magic != MICROS_UART_CONSOLE_INITIALIZATION_MAGIC) {
-        return MICROS_UART_CONSOLE_ERROR_INVARIANT;
+    if (state->initialization_magic != UART_CONSOLE_INITIALIZATION_MAGIC) {
+        return UART_CONSOLE_ERROR_INVARIANT;
     }
     switch (state->owner) {
-    case MICROS_UART_CONSOLE_OWNER_EARLY:
-        return MICROS_UART_CONSOLE_OK;
-    case MICROS_UART_CONSOLE_OWNER_TTY:
-    case MICROS_UART_CONSOLE_OWNER_PANIC:
+    case UART_CONSOLE_OWNER_EARLY:
+        return UART_CONSOLE_OK;
+    case UART_CONSOLE_OWNER_TTY:
+    case UART_CONSOLE_OWNER_PANIC:
         return state->quiesced
-            ? MICROS_UART_CONSOLE_OK
-            : MICROS_UART_CONSOLE_ERROR_INVARIANT;
+            ? UART_CONSOLE_OK
+            : UART_CONSOLE_ERROR_INVARIANT;
     }
-    return MICROS_UART_CONSOLE_ERROR_INVARIANT;
+    return UART_CONSOLE_ERROR_INVARIANT;
 }
 
-enum micros_uart_console_error micros_uart_console_initialize(
+enum uart_console_error uart_console_initialize(
     struct micros_uart_console_state *state
 )
 {
     if (state == NULL) {
-        return MICROS_UART_CONSOLE_ERROR_ARGUMENT;
+        return UART_CONSOLE_ERROR_ARGUMENT;
     }
     (void)micros_runtime_memset(state, 0, sizeof(*state));
-    state->initialization_magic = MICROS_UART_CONSOLE_INITIALIZATION_MAGIC;
-    state->owner = MICROS_UART_CONSOLE_OWNER_EARLY;
-    return MICROS_UART_CONSOLE_OK;
+    state->initialization_magic = UART_CONSOLE_INITIALIZATION_MAGIC;
+    state->owner = UART_CONSOLE_OWNER_EARLY;
+    return UART_CONSOLE_OK;
 }
 
-enum micros_uart_console_error micros_uart_console_preflight_begin(
+enum uart_console_error uart_console_preflight_begin(
     const struct micros_uart_console_state *state
 )
 {
-    enum micros_uart_console_error error = micros_uart_console_validate(state);
+    enum uart_console_error error = uart_console_validate(state);
 
-    if (error != MICROS_UART_CONSOLE_OK) {
+    if (error != UART_CONSOLE_OK) {
         return error;
     }
-    return (state->owner == MICROS_UART_CONSOLE_OWNER_EARLY && !state->quiesced)
-        ? MICROS_UART_CONSOLE_OK
-        : MICROS_UART_CONSOLE_ERROR_STATE;
+    return (state->owner == UART_CONSOLE_OWNER_EARLY && !state->quiesced)
+        ? UART_CONSOLE_OK
+        : UART_CONSOLE_ERROR_STATE;
 }
 
-enum micros_uart_console_error micros_uart_console_quiesce(
+enum uart_console_error uart_console_quiesce(
     struct micros_uart_console_state *state
 )
 {
-    enum micros_uart_console_error error = micros_uart_console_preflight_begin(state);
+    enum uart_console_error error = uart_console_preflight_begin(state);
 
-    if (error != MICROS_UART_CONSOLE_OK) {
+    if (error != UART_CONSOLE_OK) {
         return error;
     }
     state->quiesced = true;
-    return MICROS_UART_CONSOLE_OK;
+    return UART_CONSOLE_OK;
 }
 
-enum micros_uart_console_error micros_uart_console_commit_handoff(
+enum uart_console_error uart_console_commit_handoff(
     struct micros_uart_console_state *state
 )
 {
-    enum micros_uart_console_error error = micros_uart_console_validate(state);
+    enum uart_console_error error = uart_console_validate(state);
 
-    if (error != MICROS_UART_CONSOLE_OK) {
+    if (error != UART_CONSOLE_OK) {
         return error;
     }
-    if (state->owner != MICROS_UART_CONSOLE_OWNER_EARLY || !state->quiesced) {
-        return MICROS_UART_CONSOLE_ERROR_STATE;
+    if (state->owner != UART_CONSOLE_OWNER_EARLY || !state->quiesced) {
+        return UART_CONSOLE_ERROR_STATE;
     }
-    state->owner = MICROS_UART_CONSOLE_OWNER_TTY;
-    return MICROS_UART_CONSOLE_OK;
+    state->owner = UART_CONSOLE_OWNER_TTY;
+    return UART_CONSOLE_OK;
 }
 
-enum micros_uart_console_error micros_uart_console_panic(
+enum uart_console_error uart_console_panic(
     struct micros_uart_console_state *state
 )
 {
     if (state == NULL) {
-        return MICROS_UART_CONSOLE_ERROR_ARGUMENT;
+        return UART_CONSOLE_ERROR_ARGUMENT;
     }
-    if (state->initialization_magic != MICROS_UART_CONSOLE_INITIALIZATION_MAGIC) {
-        return MICROS_UART_CONSOLE_ERROR_INVARIANT;
+    if (state->initialization_magic != UART_CONSOLE_INITIALIZATION_MAGIC) {
+        return UART_CONSOLE_ERROR_INVARIANT;
     }
-    state->owner = MICROS_UART_CONSOLE_OWNER_PANIC;
+    state->owner = UART_CONSOLE_OWNER_PANIC;
     state->quiesced = true;
-    return MICROS_UART_CONSOLE_OK;
+    return UART_CONSOLE_OK;
 }
 
-bool micros_uart_console_output_allowed(
+bool uart_console_output_allowed(
     const struct micros_uart_console_state *state
 )
 {
-    return state != NULL && state->owner != MICROS_UART_CONSOLE_OWNER_TTY;
+    return state != NULL && state->owner != UART_CONSOLE_OWNER_TTY;
 }

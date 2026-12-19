@@ -15,7 +15,7 @@ static bool tty_control_syscall_test_commit_orders_state_before_delivery(void)
         && fixture->tty_state.handoff.console_phase
             == TTY_CONSOLE_OWNED
         && fixture->tty_state.handoff.route_phase == TTY_ROUTE_IDLE
-        && fixture->plic_phase == MICROS_PLIC_ENABLED
+        && fixture->plic_phase == PLIC_ENABLED
         && fixture->external_enabled
         && fixture->timer_enabled
         && !fixture->irq_enabled
@@ -46,7 +46,7 @@ static bool tty_control_syscall_test_completion_orders_hardware_before_idle(void
             == TTY_CONSOLE_OWNED
         && fixture->tty_state.handoff.route_phase == TTY_ROUTE_IDLE
         && fixture->tty_state.handoff.claimed_source == 0
-        && fixture->plic_phase == MICROS_PLIC_ENABLED
+        && fixture->plic_phase == PLIC_ENABLED
         && fixture->external_enabled
         && fixture->operation_stage == 3
         && !fixture->order_violation
@@ -75,7 +75,7 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
         tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
         && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_UNAUTHORIZED
         && memcmp(&fixture->tty_state.handoff, &snapshot, sizeof(snapshot)) == 0
-        && fixture->plic_phase == MICROS_PLIC_DISABLED
+        && fixture->plic_phase == PLIC_DISABLED
         && !fixture->external_enabled
         && fixture->operation_stage == 0
         && !fixture->order_violation
@@ -96,7 +96,7 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
         tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
         && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_STATE
         && memcmp(&fixture->tty_state.handoff, &snapshot, sizeof(snapshot)) == 0
-        && fixture->plic_phase == MICROS_PLIC_ENABLED
+        && fixture->plic_phase == PLIC_ENABLED
         && fixture->external_enabled
         && fixture->operation_stage == 0
     );
@@ -109,7 +109,7 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
         tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
         && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_ARGUMENT
         && memcmp(&fixture->tty_state.handoff, &snapshot, sizeof(snapshot)) == 0
-        && fixture->plic_phase == MICROS_PLIC_DISABLED
+        && fixture->plic_phase == PLIC_DISABLED
         && fixture->operation_stage == 1
     );
 
@@ -178,7 +178,7 @@ static bool tty_control_syscall_test_invariant_failure_is_fatal_before_mutation(
     return (
         fixture->owner_fault_count == 1
         && memcmp(&fixture->tty_state.handoff, &snapshot, sizeof(snapshot)) == 0
-        && fixture->plic_phase == MICROS_PLIC_DISABLED
+        && fixture->plic_phase == PLIC_DISABLED
         && !fixture->external_enabled
         && fixture->operation_stage == 1
         && !fixture->order_violation
@@ -213,7 +213,7 @@ static bool tty_control_syscall_test_authority_and_plic_failures_are_fatal(void)
     tty_control_syscall_test_reset_fixture(fixture, true);
     arguments = tty_control_syscall_test_complete_arguments();
     snapshot = fixture->tty_state.handoff;
-    fixture->plic_phase = MICROS_PLIC_DISABLED;
+    fixture->plic_phase = PLIC_DISABLED;
     fixture->panic_armed = true;
     if (setjmp(fixture->panic_target) == 0) {
         (void)tty_control_syscall_test_invoke(fixture, &arguments, &frame);

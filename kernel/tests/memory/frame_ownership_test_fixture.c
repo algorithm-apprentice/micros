@@ -2,7 +2,7 @@
 
 static struct micros_frame_ownership_test_context test_context;
 
-void micros_frame_ownership_test_copy_bytes(
+void frame_ownership_test_copy_bytes(
     void *destination,
     const void *source,
     size_t size
@@ -17,7 +17,7 @@ void micros_frame_ownership_test_copy_bytes(
     }
 }
 
-bool micros_frame_ownership_test_bytes_equal(
+bool frame_ownership_test_bytes_equal(
     const void *left,
     const void *right,
     size_t size
@@ -41,7 +41,7 @@ micros_frame_ownership_test_context(void)
     return &test_context;
 }
 
-bool micros_frame_ownership_test_snapshot_runtime_state(
+bool frame_ownership_test_snapshot_runtime_state(
     struct micros_frame_ownership_test_context *context
 )
 {
@@ -53,17 +53,17 @@ bool micros_frame_ownership_test_snapshot_runtime_state(
     ) {
         return false;
     }
-    micros_frame_ownership_test_copy_bytes(
+    frame_ownership_test_copy_bytes(
         &context->ownership_state_snapshot,
         context->ledger,
         sizeof(context->ownership_state_snapshot)
     );
-    micros_frame_ownership_test_copy_bytes(
+    frame_ownership_test_copy_bytes(
         &context->allocator_state_snapshot,
         context->ledger->allocator,
         sizeof(context->allocator_state_snapshot)
     );
-    micros_frame_ownership_test_copy_bytes(
+    frame_ownership_test_copy_bytes(
         &context->object_state_snapshot,
         context->objects,
         sizeof(context->object_state_snapshot)
@@ -71,7 +71,7 @@ bool micros_frame_ownership_test_snapshot_runtime_state(
     return true;
 }
 
-bool micros_frame_ownership_test_runtime_state_matches_snapshot(
+bool frame_ownership_test_runtime_state_matches_snapshot(
     const struct micros_frame_ownership_test_context *context
 )
 {
@@ -80,17 +80,17 @@ bool micros_frame_ownership_test_runtime_state_matches_snapshot(
         && context->ledger != NULL
         && context->ledger->allocator != NULL
         && context->objects != NULL
-        && micros_frame_ownership_test_bytes_equal(
+        && frame_ownership_test_bytes_equal(
             context->ledger,
             &context->ownership_state_snapshot,
             sizeof(context->ownership_state_snapshot)
         )
-        && micros_frame_ownership_test_bytes_equal(
+        && frame_ownership_test_bytes_equal(
             context->ledger->allocator,
             &context->allocator_state_snapshot,
             sizeof(context->allocator_state_snapshot)
         )
-        && micros_frame_ownership_test_bytes_equal(
+        && frame_ownership_test_bytes_equal(
             context->objects,
             &context->object_state_snapshot,
             sizeof(context->object_state_snapshot)
@@ -99,8 +99,8 @@ bool micros_frame_ownership_test_runtime_state_matches_snapshot(
 }
 
 bool micros_frame_ownership_test_owners_equal(
-    struct micros_frame_owner left,
-    struct micros_frame_owner right
+    struct frame_owner left,
+    struct frame_owner right
 )
 {
     return (
@@ -111,7 +111,7 @@ bool micros_frame_ownership_test_owners_equal(
     );
 }
 
-bool micros_frame_ownership_test_frame_index_for_address(
+bool frame_ownership_test_frame_index_for_address(
     const struct micros_frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
@@ -122,7 +122,7 @@ bool micros_frame_ownership_test_frame_index_for_address(
     if (
         ledger == NULL
         || frame_index == NULL
-        || physical_address % MICROS_FRAME_SIZE != 0
+        || physical_address % FRAME_SIZE != 0
     ) {
         return false;
     }
@@ -131,7 +131,7 @@ bool micros_frame_ownership_test_frame_index_for_address(
         range_index < ledger->managed_range_count;
         ++range_index
     ) {
-        const struct micros_frame_range_snapshot *range =
+        const struct frame_range_snapshot *range =
             &ledger->managed_ranges[range_index];
         uint64_t offset;
         uint64_t index_in_range;
@@ -140,9 +140,9 @@ bool micros_frame_ownership_test_frame_index_for_address(
             continue;
         }
         offset = physical_address - range->base;
-        index_in_range = offset / MICROS_FRAME_SIZE;
+        index_in_range = offset / FRAME_SIZE;
         if (
-            offset % MICROS_FRAME_SIZE == 0
+            offset % FRAME_SIZE == 0
             && index_in_range < range->frame_count
         ) {
             *frame_index = range->bitmap_offset + index_in_range;
@@ -152,11 +152,11 @@ bool micros_frame_ownership_test_frame_index_for_address(
     return false;
 }
 
-bool micros_frame_ownership_test_frame_state_matches(
+bool frame_ownership_test_frame_state_matches(
     const struct micros_frame_ownership *ledger,
     uint64_t frame_index,
-    struct micros_frame_owner expected_owner,
-    enum micros_frame_handoff_target expected_target,
+    struct frame_owner expected_owner,
+    enum frame_handoff_target expected_target,
     uint64_t expected_owned,
     const uint64_t *expected_counts
 )
@@ -176,7 +176,7 @@ bool micros_frame_ownership_test_frame_state_matches(
     ) {
         return false;
     }
-    for (kind = 0; kind < MICROS_FRAME_OWNER_KIND_COUNT; ++kind) {
+    for (kind = 0; kind < FRAME_OWNER_KIND_COUNT; ++kind) {
         if (ledger->owner_counts[kind] != expected_counts[kind]) {
             return false;
         }

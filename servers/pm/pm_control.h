@@ -138,7 +138,7 @@ micros_runtime_result_t pm_control_query_load(
 );
 
 micros_runtime_result_t pm_control_system_snapshot(
-    struct micros_kernel_system_snapshot *snapshot_out
+    struct kernel_system_snapshot *snapshot_out
 );
 
 micros_runtime_result_t pm_control_set_priority(

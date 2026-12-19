@@ -109,11 +109,11 @@ static bool prepare_process(
 )
 {
     const uint32_t code_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_EXECUTE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_EXECUTE;
     const uint32_t data_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE;
     struct micros_user_context context;
     struct micros_ipc_message *message;
     uintptr_t kernel_stack_bottom;
@@ -122,7 +122,7 @@ static bool prepare_process(
 
     if (
         micros_process_create(objects, &processes[index])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_endpoint_reserve(
             registry,
             objects,
@@ -164,7 +164,7 @@ static bool prepare_process(
             objects,
             processes[index],
             &threads[index]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !micros_user_execution_test_stack_bounds(
             threads[index],
             &kernel_stack_bottom,
@@ -182,12 +182,12 @@ static bool prepare_process(
     );
     clear_bytes(
         micros_phys_to_virt(data_physical[index]),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     clear_bytes(&context, sizeof(context));
     context.sepc = TEST_CODE_VIRTUAL_ADDRESS;
     context.sp =
-        TEST_STACK_VIRTUAL_ADDRESS + MICROS_SV39_PAGE_SIZE;
+        TEST_STACK_VIRTUAL_ADDRESS + SV39_PAGE_SIZE;
     if (index == IPC_PANIC_CLIENT) {
         context.a0 = MICROS_ENDPOINT_ANY;
         context.a1 =
@@ -237,8 +237,8 @@ _Noreturn void micros_ipc_syscall_panic_runtime_run_self_test(void)
     size_t index;
     uintptr_t saved_status = riscv_irq_save();
 
-    ledger = micros_frame_ownership_runtime_ledger();
-    objects = micros_kernel_object_runtime_test_registry();
+    ledger = frame_ownership_runtime_ledger();
+    objects = kernel_object_runtime_test_registry();
     payload_size =
         (uintptr_t)micros_ipc_syscall_panic_payload_end
         - (uintptr_t)micros_ipc_syscall_panic_payload_start;
@@ -246,7 +246,7 @@ _Noreturn void micros_ipc_syscall_panic_runtime_run_self_test(void)
         ledger == NULL
         || objects == NULL
         || payload_size == 0
-        || payload_size > MICROS_SV39_PAGE_SIZE
+        || payload_size > SV39_PAGE_SIZE
         || micros_ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])

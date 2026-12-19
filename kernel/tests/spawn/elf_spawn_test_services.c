@@ -19,7 +19,7 @@ static bool elf_spawn_read_object(
         && offset <= object->size && size <= object->size - offset
         && elf_spawn_test_read_process(
             binding->process, object->address + offset, destination, size,
-            MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE
+            SV39_PERMISSION_READ | SV39_PERMISSION_WRITE
         )
     );
 }
@@ -32,7 +32,7 @@ static bool elf_spawn_read_vm_boot_info(struct micros_vm_boot_info *info)
 
     return binding != NULL && elf_spawn_test_read_process(
         binding->process, micros_elf_spawn_test_images[1].vm_boot_info_address,
-        info, sizeof(*info), MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE
+        info, sizeof(*info), SV39_PERMISSION_READ | SV39_PERMISSION_WRITE
     );
 }
 

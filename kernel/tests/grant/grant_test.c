@@ -136,14 +136,14 @@ static uint64_t physical_for(
         process_index >= GRANT_TEST_PROCESS_COUNT
         || virtual_address < TEST_DATA_ADDRESS
         || virtual_address
-            >= TEST_READ_ONLY_ADDRESS + MICROS_SV39_PAGE_SIZE
+            >= TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE
     ) {
         return 0;
     }
     page =
         (virtual_address - TEST_DATA_ADDRESS)
-        / MICROS_SV39_PAGE_SIZE;
-    offset = virtual_address % MICROS_SV39_PAGE_SIZE;
+        / SV39_PAGE_SIZE;
+    offset = virtual_address % SV39_PAGE_SIZE;
     return data_physical[process_index][page] + offset;
 }
 
@@ -244,7 +244,7 @@ struct grant_mechanism_case {
     unsigned char grantee_local_before;
     unsigned char grantor_read_only_before;
     unsigned char grantee_read_only_before;
-    enum micros_frame_ownership_phase saved_phase;
+    enum frame_ownership_phase saved_phase;
 };
 
 static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *work)
@@ -420,7 +420,7 @@ static bool grant_test_mechanism_prepare_processes(struct grant_mechanism_case *
             micros_process_create(
                 work->objects,
                 &work->processes[work->process_index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_user_address_space_create(
                 work->processes[work->process_index]
             ) != MICROS_USER_ADDRESS_SPACE_OK
@@ -446,16 +446,16 @@ static bool grant_test_mechanism_prepare_processes(struct grant_mechanism_case *
         }
         for (work->page_index = 0; work->page_index < 3; ++work->page_index) {
             uint32_t permissions =
-                MICROS_SV39_PERMISSION_READ;
+                SV39_PERMISSION_READ;
 
             if (work->page_index < 2) {
-                permissions |= MICROS_SV39_PERMISSION_WRITE;
+                permissions |= SV39_PERMISSION_WRITE;
             }
             if (
                 micros_user_address_space_allocate_page(
                     work->processes[work->process_index],
                     TEST_DATA_ADDRESS
-                        + work->page_index * MICROS_SV39_PAGE_SIZE,
+                        + work->page_index * SV39_PAGE_SIZE,
                     permissions,
                     &data_physical[work->process_index][work->page_index]
                 ) != MICROS_USER_ADDRESS_SPACE_OK
@@ -467,7 +467,7 @@ static bool grant_test_mechanism_prepare_processes(struct grant_mechanism_case *
                     data_physical[work->process_index][work->page_index]
                 ),
                 (unsigned char)(UINT8_C(0xc0) + work->process_index),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
         }
     }
@@ -541,7 +541,7 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             work->processes[GRANT_TEST_GRANTOR],
             work->endpoints[GRANT_TEST_GRANTEE],
             TEST_READ_ONLY_ADDRESS
-                + MICROS_SV39_PAGE_SIZE - 32,
+                + SV39_PAGE_SIZE - 32,
             64,
             MICROS_GRANT_PERMISSION_READ,
             &work->cross_remote_unmapped_grant
@@ -563,12 +563,12 @@ static bool grant_test_mechanism_cross_from(struct grant_mechanism_case *work)
     fill_bytes(
         micros_phys_to_virt(data_physical[GRANT_TEST_GRANTEE][0]),
         UINT8_C(0xcc),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     fill_bytes(
         micros_phys_to_virt(data_physical[GRANT_TEST_GRANTEE][1]),
         UINT8_C(0xcc),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     if (
         micros_grant_copy_from(
@@ -619,12 +619,12 @@ static bool grant_test_mechanism_cross_to_and_local(struct grant_mechanism_case 
     fill_bytes(
         micros_phys_to_virt(data_physical[GRANT_TEST_GRANTOR][0]),
         UINT8_C(0xdd),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     fill_bytes(
         micros_phys_to_virt(data_physical[GRANT_TEST_GRANTOR][1]),
         UINT8_C(0xdd),
-        MICROS_SV39_PAGE_SIZE
+        SV39_PAGE_SIZE
     );
     if (
         micros_grant_copy_to(
@@ -709,7 +709,7 @@ static void grant_test_mechanism_prepare_fault_canaries(struct grant_mechanism_c
     );
     write_pattern(
         GRANT_TEST_GRANTOR,
-        TEST_READ_ONLY_ADDRESS + MICROS_SV39_PAGE_SIZE - 32,
+        TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
         32,
         UINT8_C(0xd1)
     );
@@ -788,7 +788,7 @@ static bool grant_test_mechanism_cross_faults(struct grant_mechanism_case *work)
         ) != MICROS_GRANT_ERROR_FAULT
         || !pattern_matches(
             GRANT_TEST_GRANTOR,
-            TEST_READ_ONLY_ADDRESS + MICROS_SV39_PAGE_SIZE - 32,
+            TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
             32,
             UINT8_C(0xd1)
         )
@@ -808,7 +808,7 @@ static bool grant_test_mechanism_unmapped_local_fault(struct grant_mechanism_cas
 {
     write_pattern(
         GRANT_TEST_GRANTEE,
-        TEST_READ_ONLY_ADDRESS + MICROS_SV39_PAGE_SIZE - 32,
+        TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
         32,
         UINT8_C(0x21)
     );
@@ -827,12 +827,12 @@ static bool grant_test_mechanism_unmapped_local_fault(struct grant_mechanism_cas
             work->endpoints[GRANT_TEST_GRANTOR],
             work->write_grant,
             0,
-            TEST_READ_ONLY_ADDRESS + MICROS_SV39_PAGE_SIZE - 32,
+            TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
             64
         ) != MICROS_GRANT_ERROR_FAULT
         || !pattern_matches(
             GRANT_TEST_GRANTEE,
-            TEST_READ_ONLY_ADDRESS + MICROS_SV39_PAGE_SIZE - 32,
+            TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
             32,
             UINT8_C(0x21)
         )
@@ -896,7 +896,7 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
 
     work->saved_phase = work->ledger->phase;
     ((struct micros_frame_ownership *)(uintptr_t)work->ledger)->phase =
-        MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF;
+        FRAME_OWNERSHIP_PHASE_HANDED_OFF;
     if (
         micros_grant_copy_from(
             work->grant_registry,
@@ -917,8 +917,8 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
     ((struct micros_frame_ownership *)(uintptr_t)work->ledger)->phase =
         work->saved_phase;
     if (
-        micros_frame_ownership_runtime_validate(work->objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_validate(work->objects)
+            != FRAME_OWNERSHIP_OK
         || !failure_state_matches(
             work->grant_registry,
             work->endpoint_registry,
@@ -1085,9 +1085,9 @@ static bool grant_test_mechanism_cancel_close_reuse(struct grant_mechanism_case 
         || micros_process_release(
             work->objects,
             work->processes[GRANT_TEST_GRANTOR]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_process_create(work->objects, &work->replacement)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || work->replacement.slot != work->processes[GRANT_TEST_GRANTOR].slot
         || work->replacement.generation
             != work->processes[GRANT_TEST_GRANTOR].generation + 1
@@ -1192,7 +1192,7 @@ static bool grant_test_mechanism_cleanup_baseline(struct grant_mechanism_case *w
             || micros_process_release(
                 work->objects,
                 work->processes[work->process_index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -1201,10 +1201,10 @@ static bool grant_test_mechanism_cleanup_baseline(struct grant_mechanism_case *w
         work->grant_registry->active_count != 0
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_validate(work->objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_runtime_validate(work->objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(work->objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_runtime_validate(work->objects)
+            != FRAME_OWNERSHIP_OK
         || work->objects->live_process_count != work->baseline_processes
         || work->objects->live_thread_count != work->baseline_threads
         || work->ledger->owned_frame_count != work->baseline_owned
@@ -1228,8 +1228,8 @@ bool micros_grant_runtime_run_self_test(void)
     work.failure_stage = 1;
 
     saved_status = riscv_irq_save();
-    work.objects = micros_kernel_object_runtime_test_registry();
-    work.ledger = micros_frame_ownership_runtime_ledger();
+    work.objects = kernel_object_runtime_test_registry();
+    work.ledger = frame_ownership_runtime_ledger();
     if (work.objects == NULL || work.ledger == NULL) {
         goto done;
     }

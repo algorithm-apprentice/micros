@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_VM_HANDOFF_INTERNAL_H
-#define MICROS_KERNEL_VM_HANDOFF_INTERNAL_H
+#ifndef KERNEL_VM_HANDOFF_INTERNAL_H
+#define KERNEL_VM_HANDOFF_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>

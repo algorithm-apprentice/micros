@@ -578,7 +578,7 @@ enum pm_protocol_status pm_decode_request(
         if (flags == PM_TIMER_CREATE) {
             if (
                 (arg0 != MICROS_CLOCK_REALTIME && arg0 != MICROS_CLOCK_MONOTONIC)
-                || (arg1 != 0 && arg1 != MICROS_TIMER_SIGEV_NONE
+                || (arg1 != 0 && arg1 != TIMER_SIGEV_NONE
                     && !micros_signal_is_valid(arg1))
                 || val_ns != 0
             ) {
@@ -695,7 +695,7 @@ enum pm_protocol_status pm_decode_request(
             (flags & ~PM_LOAD_INFO_FLAG_SYSCONF) != 0U
             || grant == 0
             || grant == MICROS_GRANT_NONE
-            || req_size != MICROS_LOAD_INFO_SIZE
+            || req_size != LOAD_INFO_SIZE
             || !pm_common_bytes_are_zero(&message->payload[16], 32)
         ) {
             return PM_PROTOCOL_MALFORMED;

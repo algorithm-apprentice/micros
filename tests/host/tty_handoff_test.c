@@ -121,38 +121,38 @@ static bool tty_handoff_test_uart_console_ownership(void)
     struct micros_uart_console_state snapshot;
 
     EXPECT_TRUE(
-        micros_uart_console_initialize(&state)
-            == MICROS_UART_CONSOLE_OK
-        && micros_uart_console_validate(&state)
-            == MICROS_UART_CONSOLE_OK
-        && micros_uart_console_preflight_begin(&state)
-            == MICROS_UART_CONSOLE_OK
-        && micros_uart_console_output_allowed(&state)
+        uart_console_initialize(&state)
+            == UART_CONSOLE_OK
+        && uart_console_validate(&state)
+            == UART_CONSOLE_OK
+        && uart_console_preflight_begin(&state)
+            == UART_CONSOLE_OK
+        && uart_console_output_allowed(&state)
     );
     EXPECT_TRUE(
-        micros_uart_console_quiesce(&state)
-            == MICROS_UART_CONSOLE_OK
-        && state.owner == MICROS_UART_CONSOLE_OWNER_EARLY
+        uart_console_quiesce(&state)
+            == UART_CONSOLE_OK
+        && state.owner == UART_CONSOLE_OWNER_EARLY
         && state.quiesced
-        && micros_uart_console_output_allowed(&state)
-        && micros_uart_console_commit_handoff(&state)
-            == MICROS_UART_CONSOLE_OK
-        && state.owner == MICROS_UART_CONSOLE_OWNER_TTY
-        && !micros_uart_console_output_allowed(&state)
+        && uart_console_output_allowed(&state)
+        && uart_console_commit_handoff(&state)
+            == UART_CONSOLE_OK
+        && state.owner == UART_CONSOLE_OWNER_TTY
+        && !uart_console_output_allowed(&state)
     );
     snapshot = state;
     EXPECT_TRUE(
-        micros_uart_console_preflight_begin(&state)
-            == MICROS_UART_CONSOLE_ERROR_STATE
+        uart_console_preflight_begin(&state)
+            == UART_CONSOLE_ERROR_STATE
         && memcmp(&state, &snapshot, sizeof(state)) == 0
-        && micros_uart_console_panic(&state)
-            == MICROS_UART_CONSOLE_OK
-        && state.owner == MICROS_UART_CONSOLE_OWNER_PANIC
-        && micros_uart_console_output_allowed(&state)
-        && micros_uart_console_panic(&state)
-            == MICROS_UART_CONSOLE_OK
-        && micros_uart_console_validate(&state)
-            == MICROS_UART_CONSOLE_OK
+        && uart_console_panic(&state)
+            == UART_CONSOLE_OK
+        && state.owner == UART_CONSOLE_OWNER_PANIC
+        && uart_console_output_allowed(&state)
+        && uart_console_panic(&state)
+            == UART_CONSOLE_OK
+        && uart_console_validate(&state)
+            == UART_CONSOLE_OK
     );
     return true;
 }

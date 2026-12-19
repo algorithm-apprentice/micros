@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_TRAP_INTERNAL_H
-#define MICROS_KERNEL_TRAP_INTERNAL_H
+#ifndef KERNEL_TRAP_INTERNAL_H
+#define KERNEL_TRAP_INTERNAL_H
 
 #include "kernel/trap/syscall.h"
 #include "kernel/trap/trap_route_core.h"
@@ -49,7 +49,7 @@ bool trap_handle_vm_self_fault(
 void trap_handle_user_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_trap_interrupt_route interrupt_route,
+    enum trap_interrupt_route interrupt_route,
     uint64_t cause_code
 );
 void trap_handle_user_external(
@@ -63,7 +63,7 @@ void trap_handle_user_timer(
 bool trap_handle_supervisor_interrupt(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_trap_interrupt_route interrupt_route
+    enum trap_interrupt_route interrupt_route
 );
 void trap_handle_user_ecall(
     struct micros_hart *hart,

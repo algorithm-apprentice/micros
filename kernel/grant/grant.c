@@ -202,7 +202,7 @@ enum micros_grant_error micros_grant_preflight_context(
         return MICROS_GRANT_ERROR_NOT_INITIALIZED;
     }
     if (endpoint_preflight_registry(endpoint_registry) != MICROS_ENDPOINT_OK
-        || objects->initialization_magic != MICROS_KERNEL_OBJECTS_MAGIC) {
+        || objects->initialization_magic != KERNEL_OBJECTS_MAGIC) {
         return MICROS_GRANT_ERROR_INVARIANT;
     }
     return MICROS_GRANT_OK;
@@ -219,13 +219,13 @@ static enum micros_grant_error resolve_active_process_endpoint(
 {
     const struct micros_process *resolved_process;
     const struct micros_endpoint_record *record;
-    enum micros_kernel_object_error obj_error =
+    enum kernel_object_error obj_error =
         micros_process_resolve(objects, process_handle, &resolved_process);
 
-    if (obj_error == MICROS_KERNEL_OBJECT_ERROR_STALE) {
+    if (obj_error == KERNEL_OBJECT_ERROR_STALE) {
         return MICROS_GRANT_ERROR_DEAD_ENDPOINT;
     }
-    if (obj_error != MICROS_KERNEL_OBJECT_OK) {
+    if (obj_error != KERNEL_OBJECT_OK) {
         return MICROS_GRANT_ERROR_INVARIANT;
     }
     if (resolved_process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE) {
@@ -522,7 +522,7 @@ enum micros_grant_error micros_grant_registry_validate(
             continue;
         }
         if (
-            micros_process_resolve(objects, record->grantor, &grantor_process) != MICROS_KERNEL_OBJECT_OK
+            micros_process_resolve(objects, record->grantor, &grantor_process) != KERNEL_OBJECT_OK
             || grantor_process->primary_endpoint != record->grantor_endpoint
             || grantor_process->privilege_profile == 0U
             || micros_endpoint_resolve_internal(

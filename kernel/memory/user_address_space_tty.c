@@ -41,10 +41,10 @@ require_read_authority(
     struct micros_user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
-    const struct micros_kernel_address_space_report **kernel_report
+    const struct kernel_address_space_report **kernel_report
 )
 {
-    enum micros_frame_owner_kind leaf_owner_kind;
+    enum frame_owner_kind leaf_owner_kind;
     enum micros_user_address_space_error error =
         micros_user_address_space_runtime_require_read(view);
 
@@ -102,9 +102,9 @@ prepare_tty_uart_leaf(
 )
 {
     struct micros_user_address_space_page_indices indices;
-    struct micros_sv39_decoded_pte leaf_entry;
-    struct micros_frame_owner ignored_owner;
-    enum micros_frame_ownership_error ownership_error;
+    struct sv39_decoded_pte leaf_entry;
+    struct frame_owner ignored_owner;
+    enum frame_ownership_error ownership_error;
     enum micros_user_address_space_error error;
     uint64_t *leaf_pte;
     uint64_t leaf_table_physical_address;
@@ -128,27 +128,27 @@ prepare_tty_uart_leaf(
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         return error;
     }
-    if (leaf_entry.kind != MICROS_SV39_PTE_ABSENT) {
+    if (leaf_entry.kind != SV39_PTE_ABSENT) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_CONFLICT;
     }
-    ownership_error = micros_frame_ownership_lookup(
+    ownership_error = frame_ownership_lookup(
         ledger,
-        micros_platform_uart_physical_base(),
+        platform_uart_physical_base(),
         &ignored_owner
     );
-    if (ownership_error != MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED) {
-        return ownership_error == MICROS_FRAME_OWNERSHIP_OK
+    if (ownership_error != FRAME_OWNERSHIP_ERROR_UNMANAGED) {
+        return ownership_error == FRAME_OWNERSHIP_OK
             ? MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
             : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     if (
-        micros_sv39_make_leaf_pte(
-            micros_platform_uart_physical_base(),
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
-                | MICROS_SV39_PERMISSION_USER,
+        sv39_make_leaf_pte(
+            platform_uart_physical_base(),
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+                | SV39_PERMISSION_USER,
             &candidate->leaf_pte
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
     }
@@ -171,19 +171,19 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
 #endif
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_bindings bindings;
     struct micros_user_address_space_path path;
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
     enum micros_user_address_space_error error;
-    enum micros_frame_ownership_error owner_error;
+    enum frame_ownership_error owner_error;
     bool is_device = false;
     uintptr_t saved_status;
 
     if (expected_root_physical_address == 0
-        || expected_root_physical_address % MICROS_SV39_PAGE_SIZE != 0) {
+        || expected_root_physical_address % SV39_PAGE_SIZE != 0) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     saved_status = micros_user_address_space_runtime_lock();
@@ -191,7 +191,7 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
     }
-    if (runtime.ownership_phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+    if (runtime.ownership_phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
         goto done;
     }
@@ -217,7 +217,7 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
     }
-    if (path.table_count != MICROS_SV39_LEVEL_COUNT) {
+    if (path.table_count != SV39_LEVEL_COUNT) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
         goto done;
     }
@@ -225,20 +225,20 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
         error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
         goto done;
     }
-    owner_error = micros_frame_ownership_lookup(
-        ledger, micros_platform_uart_physical_base(), &owner
+    owner_error = frame_ownership_lookup(
+        ledger, platform_uart_physical_base(), &owner
     );
-    if (owner_error != MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED) {
-        error = owner_error == MICROS_FRAME_OWNERSHIP_OK
+    if (owner_error != FRAME_OWNERSHIP_ERROR_UNMANAGED) {
+        error = owner_error == FRAME_OWNERSHIP_OK
             ? MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         goto done;
     }
     if (!mapped) {
-        error = path.leaf.kind == MICROS_SV39_PTE_ABSENT
+        error = path.leaf.kind == SV39_PTE_ABSENT
             ? MICROS_USER_ADDRESS_SPACE_OK : MICROS_USER_ADDRESS_SPACE_ERROR_CONFLICT;
         goto done;
     }
-    if (path.leaf.kind == MICROS_SV39_PTE_ABSENT) {
+    if (path.leaf.kind == SV39_PTE_ABSENT) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
         goto done;
     }
@@ -274,7 +274,7 @@ micros_user_address_space_prepare_tty_uart_mapping(
 #endif
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
     const struct micros_process *resolved;
@@ -286,7 +286,7 @@ micros_user_address_space_prepare_tty_uart_mapping(
         plan == NULL
         || expected_root_physical_address == 0
         || expected_root_physical_address
-            % MICROS_SV39_PAGE_SIZE != 0
+            % SV39_PAGE_SIZE != 0
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
@@ -303,7 +303,7 @@ micros_user_address_space_prepare_tty_uart_mapping(
     }
     if (
         ledger->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
         goto done;
@@ -373,7 +373,7 @@ void micros_user_address_space_commit_tty_uart_mapping(
         || plan->process.generation == 0
         || plan->root_physical_address == 0
         || plan->leaf_table_physical_address == 0
-        || plan->leaf_index >= MICROS_SV39_TABLE_ENTRY_COUNT
+        || plan->leaf_index >= SV39_TABLE_ENTRY_COUNT
         || plan->leaf_pte == 0
     ) {
         panic_invariant("tty-uart-map-commit-plan");
@@ -383,7 +383,7 @@ void micros_user_address_space_commit_tty_uart_mapping(
         panic_invariant("tty-uart-map-commit-conflict");
     }
     leaf->entries[plan->leaf_index] = plan->leaf_pte;
-    micros_riscv_publish_page_table();
+    riscv_publish_page_table();
     clear_bytes(plan, sizeof(*plan));
 }
 
@@ -399,10 +399,10 @@ micros_user_address_space_validate_tty_uart_mapping(
 #endif
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
     struct tty_device_authority authority;
-    struct micros_sv39_decoded_pte leaf_entry;
+    struct sv39_decoded_pte leaf_entry;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
     enum micros_user_address_space_error error;
@@ -413,7 +413,7 @@ micros_user_address_space_validate_tty_uart_mapping(
     if (
         expected_root_physical_address == 0
         || expected_root_physical_address
-            % MICROS_SV39_PAGE_SIZE != 0
+            % SV39_PAGE_SIZE != 0
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
@@ -516,7 +516,7 @@ micros_user_address_space_map_device_mmio(
     struct micros_user_address_space_runtime_view runtime;
     const struct micros_process *resolved;
     struct micros_user_address_space_page_indices indices;
-    struct micros_sv39_decoded_pte leaf_entry;
+    struct sv39_decoded_pte leaf_entry;
     struct micros_user_address_space_page_table *leaf_table;
     uint64_t *first_leaf_pte = NULL;
     uint64_t leaf_table_pa = 0U;
@@ -526,17 +526,17 @@ micros_user_address_space_map_device_mmio(
 
     if (
         page_count == 0U
-        || page_count > MICROS_DEVICE_MMIO_PAGE_COUNT
-        || (virtual_base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
-        || (physical_base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
-        || virtual_base < MICROS_DEVICE_MMIO_VA_BASE
-        || virtual_base >= MICROS_DEVICE_MMIO_VA_END
+        || page_count > DEVICE_MMIO_PAGE_COUNT
+        || (virtual_base & (SV39_PAGE_SIZE - 1U)) != 0U
+        || (physical_base & (SV39_PAGE_SIZE - 1U)) != 0U
+        || virtual_base < DEVICE_MMIO_VA_BASE
+        || virtual_base >= DEVICE_MMIO_VA_END
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    total_len = (uint64_t)page_count * MICROS_SV39_PAGE_SIZE;
+    total_len = (uint64_t)page_count * SV39_PAGE_SIZE;
     if (
-        total_len > MICROS_DEVICE_MMIO_VA_END - virtual_base
+        total_len > DEVICE_MMIO_VA_END - virtual_base
         || physical_base > UINT64_MAX - total_len
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
@@ -544,19 +544,19 @@ micros_user_address_space_map_device_mmio(
     if (
         micros_user_address_space_read_page_indices(virtual_base, &indices)
             != MICROS_USER_ADDRESS_SPACE_OK
-        || (size_t)indices.leaf + page_count > MICROS_SV39_TABLE_ENTRY_COUNT
+        || (size_t)indices.leaf + page_count > SV39_TABLE_ENTRY_COUNT
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
     }
 
     saved_status = micros_user_address_space_runtime_lock();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
 
     error = micros_user_address_space_runtime_require_read(&runtime);
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
     }
-    if (runtime.ownership_phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+    if (runtime.ownership_phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
         goto done;
     }
@@ -577,30 +577,30 @@ micros_user_address_space_map_device_mmio(
     leaf_table = micros_user_address_space_table_at(leaf_table_pa);
 
     for (size_t i = 0U; i < page_count; ++i) {
-        struct micros_frame_owner ignored;
-        enum micros_frame_ownership_error own_err;
-        uint64_t pa = physical_base + (uint64_t)i * MICROS_SV39_PAGE_SIZE;
+        struct frame_owner ignored;
+        enum frame_ownership_error own_err;
+        uint64_t pa = physical_base + (uint64_t)i * SV39_PAGE_SIZE;
         uint64_t encoded = 0U;
 
         if (leaf_table->entries[(size_t)indices.leaf + i] != 0U) {
             error = MICROS_USER_ADDRESS_SPACE_ERROR_CONFLICT;
             goto done;
         }
-        own_err = micros_frame_ownership_lookup(runtime.ledger, pa, &ignored);
-        if (own_err != MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED) {
-            error = own_err == MICROS_FRAME_OWNERSHIP_OK
+        own_err = frame_ownership_lookup(runtime.ledger, pa, &ignored);
+        if (own_err != FRAME_OWNERSHIP_ERROR_UNMANAGED) {
+            error = own_err == FRAME_OWNERSHIP_OK
                 ? MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
                 : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
             goto done;
         }
         if (
-            micros_sv39_make_leaf_pte(
+            sv39_make_leaf_pte(
                 pa,
-                MICROS_SV39_PERMISSION_READ
-                    | MICROS_SV39_PERMISSION_WRITE
-                    | MICROS_SV39_PERMISSION_USER,
+                SV39_PERMISSION_READ
+                    | SV39_PERMISSION_WRITE
+                    | SV39_PERMISSION_USER,
                 &encoded
-            ) != MICROS_SV39_OK
+            ) != SV39_OK
         ) {
             error = MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
             goto done;
@@ -608,23 +608,23 @@ micros_user_address_space_map_device_mmio(
     }
 
     for (size_t i = 0U; i < page_count; ++i) {
-        uint64_t pa = physical_base + (uint64_t)i * MICROS_SV39_PAGE_SIZE;
+        uint64_t pa = physical_base + (uint64_t)i * SV39_PAGE_SIZE;
         uint64_t encoded = 0U;
 
-        (void)micros_sv39_make_leaf_pte(
+        (void)sv39_make_leaf_pte(
             pa,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
-                | MICROS_SV39_PERMISSION_USER,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+                | SV39_PERMISSION_USER,
             &encoded
         );
         leaf_table->entries[(size_t)indices.leaf + i] = encoded;
     }
-    micros_riscv_publish_page_table_mm_locked();
+    riscv_publish_page_table_mm_locked();
     error = MICROS_USER_ADDRESS_SPACE_OK;
 
 done:
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     micros_user_address_space_runtime_unlock(saved_status);
     return error;
 }
@@ -640,7 +640,7 @@ micros_user_address_space_unmap_device_mmio(
     struct micros_user_address_space_runtime_view runtime;
     const struct micros_process *resolved;
     struct micros_user_address_space_page_indices indices;
-    struct micros_sv39_decoded_pte leaf_entry;
+    struct sv39_decoded_pte leaf_entry;
     struct micros_user_address_space_page_table *leaf_table;
     uint64_t *first_leaf_pte = NULL;
     uint64_t leaf_table_pa = 0U;
@@ -650,17 +650,17 @@ micros_user_address_space_unmap_device_mmio(
 
     if (
         page_count == 0U
-        || page_count > MICROS_DEVICE_MMIO_PAGE_COUNT
-        || (virtual_base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
-        || (physical_base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
-        || virtual_base < MICROS_DEVICE_MMIO_VA_BASE
-        || virtual_base >= MICROS_DEVICE_MMIO_VA_END
+        || page_count > DEVICE_MMIO_PAGE_COUNT
+        || (virtual_base & (SV39_PAGE_SIZE - 1U)) != 0U
+        || (physical_base & (SV39_PAGE_SIZE - 1U)) != 0U
+        || virtual_base < DEVICE_MMIO_VA_BASE
+        || virtual_base >= DEVICE_MMIO_VA_END
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    total_len = (uint64_t)page_count * MICROS_SV39_PAGE_SIZE;
+    total_len = (uint64_t)page_count * SV39_PAGE_SIZE;
     if (
-        total_len > MICROS_DEVICE_MMIO_VA_END - virtual_base
+        total_len > DEVICE_MMIO_VA_END - virtual_base
         || physical_base > UINT64_MAX - total_len
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
@@ -668,13 +668,13 @@ micros_user_address_space_unmap_device_mmio(
     if (
         micros_user_address_space_read_page_indices(virtual_base, &indices)
             != MICROS_USER_ADDRESS_SPACE_OK
-        || (size_t)indices.leaf + page_count > MICROS_SV39_TABLE_ENTRY_COUNT
+        || (size_t)indices.leaf + page_count > SV39_TABLE_ENTRY_COUNT
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
     }
 
     saved_status = micros_user_address_space_runtime_lock();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
 
     error = micros_user_address_space_runtime_require_read(&runtime);
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
@@ -697,14 +697,14 @@ micros_user_address_space_unmap_device_mmio(
     leaf_table = micros_user_address_space_table_at(leaf_table_pa);
 
     for (size_t i = 0U; i < page_count; ++i) {
-        struct micros_sv39_decoded_pte decoded;
-        uint64_t expected_pa = physical_base + (uint64_t)i * MICROS_SV39_PAGE_SIZE;
+        struct sv39_decoded_pte decoded;
+        uint64_t expected_pa = physical_base + (uint64_t)i * SV39_PAGE_SIZE;
 
         if (
-            micros_sv39_decode_pte(
+            sv39_decode_pte(
                 leaf_table->entries[(size_t)indices.leaf + i], &decoded
-            ) != MICROS_SV39_OK
-            || decoded.kind != MICROS_SV39_PTE_LEAF
+            ) != SV39_OK
+            || decoded.kind != SV39_PTE_LEAF
             || decoded.physical_address != expected_pa
         ) {
             error = MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
@@ -714,11 +714,11 @@ micros_user_address_space_unmap_device_mmio(
     for (size_t i = 0U; i < page_count; ++i) {
         leaf_table->entries[(size_t)indices.leaf + i] = 0U;
     }
-    micros_riscv_publish_page_table_mm_locked();
+    riscv_publish_page_table_mm_locked();
     error = MICROS_USER_ADDRESS_SPACE_OK;
 
 done:
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     micros_user_address_space_runtime_unlock(saved_status);
     return error;
 }

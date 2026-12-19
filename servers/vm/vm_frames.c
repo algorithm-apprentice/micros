@@ -4,7 +4,7 @@
 #include "micros/sv39.h"
 #include "tests/qemu/vm_validation_work.h"
 
-_Static_assert(VM_MAPPING_RECORD_CAPACITY < MICROS_FRAME_SIZE,
+_Static_assert(VM_MAPPING_RECORD_CAPACITY < FRAME_SIZE,
                "membership slots and their multiple-owner marker fit a page key");
 
 bool vm_core_physical_to_frame_index(
@@ -13,7 +13,7 @@ bool vm_core_physical_to_frame_index(
     uint64_t *frame_index
 )
 {
-    return physical_address % MICROS_FRAME_SIZE == 0 && frame_index != NULL
+    return physical_address % FRAME_SIZE == 0 && frame_index != NULL
         && vm_boot_physical_to_frame_index(state->boot_info, physical_address, frame_index);
 }
 
@@ -45,7 +45,7 @@ bool vm_core_frame_index_to_physical(
             if (offset >= range->frame_count) {
                 first = middle + 1;
             } else {
-                *physical_address = range->base + offset * MICROS_FRAME_SIZE;
+                *physical_address = range->base + offset * FRAME_SIZE;
                 return true;
             }
         }
@@ -91,13 +91,13 @@ static void reduce_membership_keys(struct vm_core_membership_view *view)
 
     while (index < view->keys.count) {
         uint64_t key = view->keys.keys64[index++];
-        uint64_t physical = key & ~(uint64_t)(MICROS_FRAME_SIZE - 1);
-        uint64_t slot = key & (MICROS_FRAME_SIZE - 1);
+        uint64_t physical = key & ~(uint64_t)(FRAME_SIZE - 1);
+        uint64_t slot = key & (FRAME_SIZE - 1);
         bool multiple = false;
 
         while (index < view->keys.count
-               && (view->keys.keys64[index] & ~(uint64_t)(MICROS_FRAME_SIZE - 1)) == physical) {
-            if ((view->keys.keys64[index] & (MICROS_FRAME_SIZE - 1)) != slot) {
+               && (view->keys.keys64[index] & ~(uint64_t)(FRAME_SIZE - 1)) == physical) {
+            if ((view->keys.keys64[index] & (FRAME_SIZE - 1)) != slot) {
                 multiple = true;
             }
             ++index;
@@ -152,21 +152,21 @@ enum vm_core_error vm_core_membership_query(
 
     if (view == NULL || present == NULL || !vm_keys_view_is_valid(&view->keys)
         || view->keys.keys64 == NULL || view->group_count > view->keys.count
-        || physical_address % MICROS_FRAME_SIZE != 0) {
+        || physical_address % FRAME_SIZE != 0) {
         return VM_CORE_ERROR_INVARIANT;
     }
     end = view->group_count;
     while (first < end) {
         size_t middle = first + (end - first) / 2;
         uint64_t key = view->keys.keys64[middle];
-        uint64_t physical = key & ~(uint64_t)(MICROS_FRAME_SIZE - 1);
+        uint64_t physical = key & ~(uint64_t)(FRAME_SIZE - 1);
 
         if (physical_address < physical) {
             end = middle;
         } else if (physical_address > physical) {
             first = middle + 1;
         } else {
-            uint64_t slot = key & (MICROS_FRAME_SIZE - 1);
+            uint64_t slot = key & (FRAME_SIZE - 1);
 
             if (slot > VM_MAPPING_RECORD_CAPACITY) {
                 return VM_CORE_ERROR_INVARIANT;

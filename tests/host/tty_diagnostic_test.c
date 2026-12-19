@@ -414,16 +414,16 @@ static bool probe_deferral_preserves_then_completes_the_same_snapshot(void)
 
     DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
     raw.failure = MICROS_SYSCALL_ABI_STATE;
-    DIAGNOSTIC_EXPECT(micros_diagnostic_test_tty_transfer(&diagnostic) == MICROS_DIAGNOSTIC_TEST_TRANSFER_DEFERRED);
+    DIAGNOSTIC_EXPECT(diagnostic_test_tty_transfer(&diagnostic) == DIAGNOSTIC_TEST_TRANSFER_DEFERRED);
     DIAGNOSTIC_EXPECT(raw.reads == 1 && diagnostic.previous == 9980);
     DIAGNOSTIC_EXPECT(diagnostic.length == 0 && diagnostic.offset == 0);
     DIAGNOSTIC_EXPECT(!diagnostic.pending && diagnostic.initialized);
     raw.failure = 0;
     raw.length = 8193;
-    DIAGNOSTIC_EXPECT(micros_diagnostic_test_tty_transfer(&diagnostic) == MICROS_DIAGNOSTIC_TEST_TRANSFER_COMPLETE);
+    DIAGNOSTIC_EXPECT(diagnostic_test_tty_transfer(&diagnostic) == DIAGNOSTIC_TEST_TRANSFER_COMPLETE);
     DIAGNOSTIC_EXPECT(raw.reads == 2 && diagnostic.previous == (9980 + 8193) % 10000);
     DIAGNOSTIC_EXPECT(diagnostic.length == 8193 && diagnostic.offset == 8193 && !diagnostic.pending);
-    DIAGNOSTIC_EXPECT(micros_diagnostic_test_tty_transfer(&diagnostic) == MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED);
+    DIAGNOSTIC_EXPECT(diagnostic_test_tty_transfer(&diagnostic) == DIAGNOSTIC_TEST_TRANSFER_FAILED);
     DIAGNOSTIC_EXPECT(raw.reads == 2 && !service.pending_write.active && !service.write_completion.active);
     return true;
 }
@@ -439,7 +439,7 @@ static bool probe_deferral_rejects_mutation_and_other_results(void)
         DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
         raw.failure = MICROS_SYSCALL_ABI_STATE;
         raw.failed_mutation = mutation;
-        DIAGNOSTIC_EXPECT(micros_diagnostic_test_tty_transfer(&diagnostic) == MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED);
+        DIAGNOSTIC_EXPECT(diagnostic_test_tty_transfer(&diagnostic) == DIAGNOSTIC_TEST_TRANSFER_FAILED);
         DIAGNOSTIC_EXPECT(raw.reads == 1 && !service.pending_write.active && !service.write_completion.active);
     }
     for (result = -12; result <= 1; ++result) {
@@ -448,7 +448,7 @@ static bool probe_deferral_rejects_mutation_and_other_results(void)
         }
         DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
         raw.failure = result;
-        DIAGNOSTIC_EXPECT(micros_diagnostic_test_tty_transfer(&diagnostic) == MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED);
+        DIAGNOSTIC_EXPECT(diagnostic_test_tty_transfer(&diagnostic) == DIAGNOSTIC_TEST_TRANSFER_FAILED);
         DIAGNOSTIC_EXPECT(diagnostic.previous == 9980 && diagnostic.length == 0 && diagnostic.offset == 0);
     }
     return true;

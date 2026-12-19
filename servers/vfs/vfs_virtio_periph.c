@@ -22,7 +22,7 @@ _Static_assert(
 struct vfs_periph_dma_storage {
     struct virtio_rng_dma rng;
     struct vfs_p9_dma_arena p9;
-    struct virtio_blk_dma blks[MICROS_PLATFORM_MAX_BLK_DEVICES];
+    struct virtio_blk_dma blks[PLATFORM_MAX_BLK_DEVICES];
 };
 
 static uint8_t vfs_periph_dma_raw[
@@ -38,13 +38,13 @@ static struct virtio_dma_region vfs_p9_dma_region;
 static struct virtio_mmio_ops vfs_p9_mmio_ops;
 static bool vfs_p9_dma_pinned;
 
-static struct virtio_dma_region vfs_blk_dma_regions[MICROS_PLATFORM_MAX_BLK_DEVICES];
-static struct virtio_mmio_ops vfs_blk_mmio_ops[MICROS_PLATFORM_MAX_BLK_DEVICES];
-static struct virtio_blk_device vfs_blk_devs[MICROS_PLATFORM_MAX_BLK_DEVICES];
-static uint64_t vfs_blk_phys_bases[MICROS_PLATFORM_MAX_BLK_DEVICES];
+static struct virtio_dma_region vfs_blk_dma_regions[PLATFORM_MAX_BLK_DEVICES];
+static struct virtio_mmio_ops vfs_blk_mmio_ops[PLATFORM_MAX_BLK_DEVICES];
+static struct virtio_blk_device vfs_blk_devs[PLATFORM_MAX_BLK_DEVICES];
+static uint64_t vfs_blk_phys_bases[PLATFORM_MAX_BLK_DEVICES];
 static uint32_t vfs_blk_count;
 
-static struct virtio_9p_device vfs_p9_devs[MICROS_PLATFORM_MAX_P9_DEVICES];
+static struct virtio_9p_device vfs_p9_devs[PLATFORM_MAX_P9_DEVICES];
 static uint32_t vfs_p9_count;
 
 enum {
@@ -66,7 +66,7 @@ static size_t vfs_rng_driver_len;
 static bool vfs_primary_blk_present;
 static bool vfs_periph_probed;
 static uint32_t vfs_slot_count;
-static struct micros_platform_virtio_slot_snapshot vfs_slot_snaps[MICROS_FDT_MAX_VIRTIO_SLOTS];
+static struct platform_virtio_slot_snapshot vfs_slot_snaps[FDT_MAX_VIRTIO_SLOTS];
 
 static void vp_clear(void *dst, size_t len)
 {
@@ -130,7 +130,7 @@ static bool vp_ensure_p9_dma_pinned(void)
 
 static void vp_ensure_probed(void)
 {
-    struct micros_device_slot_snapshot snap;
+    struct device_slot_snapshot snap;
 
     if (vfs_periph_probed) {
         return;
@@ -140,9 +140,9 @@ static void vp_ensure_probed(void)
     if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
         return;
     }
-    vfs_slot_count = snap.slot_count <= MICROS_FDT_MAX_VIRTIO_SLOTS
+    vfs_slot_count = snap.slot_count <= FDT_MAX_VIRTIO_SLOTS
         ? snap.slot_count
-        : MICROS_FDT_MAX_VIRTIO_SLOTS;
+        : FDT_MAX_VIRTIO_SLOTS;
     for (uint32_t i = 0U; i < vfs_slot_count; ++i) {
         vp_clear(&vfs_slot_snaps[i], sizeof(vfs_slot_snaps[i]));
         vfs_slot_snaps[i].base = snap.slots[i].physical_base;
@@ -156,9 +156,9 @@ static void vp_ensure_probed(void)
      */
     for (uint32_t rev = vfs_slot_count; rev > 0U; --rev) {
         uint32_t slot = rev - 1U;
-        const struct micros_device_slot_entry *entry = &snap.slots[slot];
-        struct micros_platform_virtio_slot_snapshot *ss = &vfs_slot_snaps[slot];
-        struct micros_device_mmio_map_request req;
+        const struct device_slot_entry *entry = &snap.slots[slot];
+        struct platform_virtio_slot_snapshot *ss = &vfs_slot_snaps[slot];
+        struct device_mmio_map_request req;
         uint64_t va = 0U;
         uint32_t magic;
         uint32_t version;
@@ -166,25 +166,25 @@ static void vp_ensure_probed(void)
         uint32_t vendor_id;
 
         if (
-            entry->bus_kind != MICROS_DEVICE_BUS_VIRTIO_MMIO
+            entry->bus_kind != DEVICE_BUS_VIRTIO_MMIO
             || entry->physical_base == 0U
             || entry->length < 4096U
         ) {
             continue;
         }
-        if ((entry->flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U) {
-            ss->flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+        if ((entry->flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U) {
+            ss->flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
             continue;
         }
 
         vp_clear(&req, sizeof(req));
-        req.version = MICROS_DEVICE_CONTROL_VERSION;
+        req.version = DEVICE_CONTROL_VERSION;
         req.physical_base = entry->physical_base;
         req.length = entry->length;
-        req.quiesce_offset = MICROS_DEVICE_QUIESCE_NONE;
+        req.quiesce_offset = DEVICE_QUIESCE_NONE;
         req.quiesce_value = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
-            ss->flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+            ss->flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
             continue;
         }
         magic = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_MAGIC_VALUE);
@@ -196,7 +196,7 @@ static void vp_ensure_probed(void)
         if (magic != VIRTIO_MMIO_MAGIC) {
             continue;
         }
-        ss->flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_MAGIC_OK;
+        ss->flags |= PLATFORM_VIRTIO_SLOT_FLAG_MAGIC_OK;
         ss->version = version;
         ss->device_id = dev_id;
         ss->vendor_id = vendor_id;
@@ -213,7 +213,7 @@ static void vp_ensure_probed(void)
             vfs_rng_irq_source = entry->irq_source;
         } else if (
             dev_id == VIRTIO_DEVICE_ID_9P
-            && vfs_p9_count < MICROS_PLATFORM_MAX_P9_DEVICES
+            && vfs_p9_count < PLATFORM_MAX_P9_DEVICES
         ) {
             uint32_t idx = vfs_p9_count;
 
@@ -238,7 +238,7 @@ static void vp_ensure_probed(void)
                     entry->irq_source
                 )
             ) {
-                ss->flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+                ss->flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
                 ss->tag_len = vfs_p9_devs[idx].info.tag_len;
                 vp_copy_str(ss->tag, sizeof(ss->tag), vfs_p9_devs[idx].info.tag);
                 ++vfs_p9_count;
@@ -247,7 +247,7 @@ static void vp_ensure_probed(void)
             }
         } else if (
             dev_id == VIRTIO_DEVICE_ID_BLOCK
-            && vfs_blk_count < MICROS_PLATFORM_MAX_BLK_DEVICES
+            && vfs_blk_count < PLATFORM_MAX_BLK_DEVICES
         ) {
             uint32_t idx = vfs_blk_count;
             struct virtio_blk_dma *bdma = &vp_dma_storage()->blks[idx];
@@ -284,7 +284,7 @@ static void vp_ensure_probed(void)
                 )
             ) {
                 vfs_blk_phys_bases[idx] = entry->physical_base;
-                ss->flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+                ss->flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
                 ++vfs_blk_count;
             } else {
                 (void)micros_runtime_device_mmio_unmap(va);
@@ -307,9 +307,9 @@ void vfs_periph_set_primary_blk_present(bool present)
     vfs_primary_blk_present = present;
 }
 
-void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap)
+void vfs_periph_overlay_platform_snapshot(struct platform_snapshot *snap)
 {
-    struct micros_device_slot_snapshot live_slots;
+    struct device_slot_snapshot live_slots;
     bool have_live = false;
 
     if (snap == NULL) {
@@ -321,9 +321,9 @@ void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap)
         have_live = true;
     }
     if (vfs_rng_present || vfs_rng_driver_active) {
-        snap->flags |= MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT;
+        snap->flags |= PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT;
         if (vfs_rng_driver_active) {
-            snap->flags |= MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC;
+            snap->flags |= PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC;
         }
         snap->rng_slot_index = vfs_rng_slot_index;
         snap->rng_mmio_base = vfs_rng_mmio_base;
@@ -335,8 +335,8 @@ void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap)
     for (uint32_t i = 0U; i < vfs_slot_count && i < snap->virtio_slot_count; ++i) {
         vp_copy(&snap->virtio_slots[i], &vfs_slot_snaps[i], sizeof(snap->virtio_slots[i]));
         if (have_live && i < live_slots.slot_count) {
-            if ((live_slots.slots[i].flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U) {
-                snap->virtio_slots[i].flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
+            if ((live_slots.slots[i].flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U) {
+                snap->virtio_slots[i].flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
             }
         }
     }
@@ -361,7 +361,7 @@ bool vfs_periph_rng_driver_feed(
         driver_ep == MICROS_ENDPOINT_NONE
         || buf == NULL
         || len == 0U
-        || len > MICROS_PLATFORM_ENTROPY_MAX_BYTES
+        || len > PLATFORM_ENTROPY_MAX_BYTES
     ) {
         return false;
     }
@@ -393,10 +393,10 @@ uint32_t vfs_periph_rng_driver_need(micros_endpoint_t driver_ep)
         return 0U;
     }
     if (!vfs_rng_driver_active || vfs_rng_driver_endpoint != driver_ep) {
-        return MICROS_PLATFORM_ENTROPY_MAX_BYTES;
+        return PLATFORM_ENTROPY_MAX_BYTES;
     }
-    if (vfs_rng_driver_len + MICROS_PLATFORM_ENTROPY_MAX_BYTES <= VFS_RNG_DRIVER_POOL_CAP) {
-        return MICROS_PLATFORM_ENTROPY_MAX_BYTES;
+    if (vfs_rng_driver_len + PLATFORM_ENTROPY_MAX_BYTES <= VFS_RNG_DRIVER_POOL_CAP) {
+        return PLATFORM_ENTROPY_MAX_BYTES;
     }
     return 0U;
 }
@@ -414,14 +414,14 @@ void vfs_periph_rng_driver_detach(micros_endpoint_t driver_ep)
 
 bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
 {
-    struct micros_device_mmio_map_request req;
+    struct device_mmio_map_request req;
     struct virtio_dma_region dma_reg;
     struct virtio_mmio_ops ops;
     struct virtio_rng_device dev;
     uint64_t va = 0U;
     bool ok = false;
 
-    if (buf == NULL || len == 0U || len > MICROS_PLATFORM_ENTROPY_MAX_BYTES) {
+    if (buf == NULL || len == 0U || len > PLATFORM_ENTROPY_MAX_BYTES) {
         return false;
     }
     vp_ensure_probed();
@@ -442,7 +442,7 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
         return false;
     }
     vp_clear(&req, sizeof(req));
-    req.version = MICROS_DEVICE_CONTROL_VERSION;
+    req.version = DEVICE_CONTROL_VERSION;
     req.physical_base = vfs_rng_mmio_base;
     req.length = 4096U;
     req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
@@ -493,7 +493,7 @@ bool vfs_periph_p9_info(
         return false;
     }
     vp_copy(out, &vfs_p9_devs[device_index].info, sizeof(*out));
-    return out->version == MICROS_PLATFORM_CONTROL_VERSION;
+    return out->version == PLATFORM_CONTROL_VERSION;
 }
 
 bool vfs_periph_p9_transact(
@@ -564,15 +564,15 @@ bool vfs_periph_blk_info(
     }
     dev = &vfs_blk_devs[device_index];
     if ((dev->info.flags & BLK_INFO_FLAG_READ_ONLY) != 0U) {
-        flags |= MICROS_PLATFORM_BLK_FLAG_READ_ONLY;
+        flags |= PLATFORM_BLK_FLAG_READ_ONLY;
     }
     if ((dev->info.flags & BLK_INFO_FLAG_FLUSH) != 0U) {
-        flags |= MICROS_PLATFORM_BLK_FLAG_FLUSH;
+        flags |= PLATFORM_BLK_FLAG_FLUSH;
     }
     if (vfs_primary_blk_present) {
-        flags |= MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT;
+        flags |= PLATFORM_BLK_FLAG_PRIMARY_PRESENT;
     }
-    out->version = MICROS_PLATFORM_BLK_INFO_VERSION;
+    out->version = PLATFORM_BLK_INFO_VERSION;
     out->device_index = device_index;
     out->slot_index = dev->slot_index;
     out->irq_source = dev->irq_source;

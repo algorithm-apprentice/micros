@@ -59,13 +59,13 @@ bool micros_user_execution_test_acquire(
     for (index = 0; index < sizeof(*context); ++index) {
         bytes[index] = 0;
     }
-    context->objects = micros_kernel_object_runtime_test_registry();
-    context->ledger = micros_frame_ownership_runtime_ledger();
+    context->objects = kernel_object_runtime_test_registry();
+    context->ledger = frame_ownership_runtime_ledger();
     if (
         context->objects == NULL
         || context->ledger == NULL
-        || micros_frame_ownership_runtime_validate(context->objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate(context->objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
@@ -272,8 +272,8 @@ bool micros_user_execution_test_context_has_valid_status(
 {
     const uint64_t control_mask =
         MICROS_RISCV_SSTATUS_SIE
-        | MICROS_RISCV_SSTATUS_SPIE
-        | MICROS_RISCV_SSTATUS_SPP
+        | RISCV_SSTATUS_SPIE
+        | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
         | MICROS_USER_EXECUTION_TEST_SSTATUS_UBE
         | MICROS_USER_EXECUTION_TEST_SSTATUS_VS
@@ -288,7 +288,7 @@ bool micros_user_execution_test_context_has_valid_status(
     expected = (
         context->live_sstatus_before_prepare
         & ~(control_mask | MICROS_USER_EXECUTION_TEST_SSTATUS_SD)
-    ) | MICROS_RISCV_SSTATUS_SPIE;
+    ) | RISCV_SSTATUS_SPIE;
     return (
         user_context->sstatus == expected
         && (

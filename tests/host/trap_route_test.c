@@ -23,58 +23,58 @@
 int main(void)
 {
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             false,
             SCAUSE_INTERRUPT | UINT64_C(9)
-        ) == MICROS_TRAP_INTERRUPT_USER_EXTERNAL
+        ) == TRAP_INTERRUPT_USER_EXTERNAL
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             true,
             SCAUSE_INTERRUPT | UINT64_C(9)
-        ) == MICROS_TRAP_INTERRUPT_SUPERVISOR_EXTERNAL
+        ) == TRAP_INTERRUPT_SUPERVISOR_EXTERNAL
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             false,
             SCAUSE_INTERRUPT | UINT64_C(5)
-        ) == MICROS_TRAP_INTERRUPT_USER_TIMER
+        ) == TRAP_INTERRUPT_USER_TIMER
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             true,
             SCAUSE_INTERRUPT | UINT64_C(5)
-        ) == MICROS_TRAP_INTERRUPT_SUPERVISOR_TIMER
+        ) == TRAP_INTERRUPT_SUPERVISOR_TIMER
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             false,
             SCAUSE_INTERRUPT | UINT64_C(1)
-        ) == MICROS_TRAP_INTERRUPT_USER_SOFTWARE
+        ) == TRAP_INTERRUPT_USER_SOFTWARE
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             true,
             SCAUSE_INTERRUPT | UINT64_C(1)
-        ) == MICROS_TRAP_INTERRUPT_SUPERVISOR_SOFTWARE
+        ) == TRAP_INTERRUPT_SUPERVISOR_SOFTWARE
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             false,
             SCAUSE_INTERRUPT | UINT64_C(3)
-        ) == MICROS_TRAP_INTERRUPT_USER_OTHER
+        ) == TRAP_INTERRUPT_USER_OTHER
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(
+        trap_interrupt_route_classify(
             true,
             SCAUSE_INTERRUPT | UINT64_C(3)
-        ) == MICROS_TRAP_INTERRUPT_SUPERVISOR_OTHER
+        ) == TRAP_INTERRUPT_SUPERVISOR_OTHER
     );
     EXPECT_TRUE(
-        micros_trap_interrupt_route_classify(false, UINT64_C(9))
-            == MICROS_TRAP_INTERRUPT_NONE
-        && micros_trap_interrupt_route_classify(true, UINT64_C(9))
-            == MICROS_TRAP_INTERRUPT_NONE
+        trap_interrupt_route_classify(false, UINT64_C(9))
+            == TRAP_INTERRUPT_NONE
+        && trap_interrupt_route_classify(true, UINT64_C(9))
+            == TRAP_INTERRUPT_NONE
     );
     return 0;
 }

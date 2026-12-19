@@ -51,13 +51,13 @@ static _Noreturn void panic_invariant(const char *reason)
 }
 
 static enum micros_user_address_space_error
-map_object_error(enum micros_kernel_object_error error)
+map_object_error(enum kernel_object_error error)
 {
     return micros_user_address_space_map_object_error(error);
 }
 
 static enum micros_user_address_space_error
-map_ownership_error(enum micros_frame_ownership_error error)
+map_ownership_error(enum frame_ownership_error error)
 {
     return micros_user_address_space_map_ownership_error(error);
 }
@@ -67,7 +67,7 @@ require_bootstrap(
     struct micros_user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
-    const struct micros_kernel_address_space_report **kernel_report
+    const struct kernel_address_space_report **kernel_report
 )
 {
     enum micros_user_address_space_error error =
@@ -124,29 +124,29 @@ static bool physical_address_for_frame_index(
 }
 
 static void release_owned_frame_or_panic(
-    struct micros_frame_owner owner,
+    struct frame_owner owner,
     uint64_t physical_address
 )
 {
     if (
-        micros_frame_ownership_runtime_release(
+        frame_ownership_runtime_release(
             owner,
             physical_address
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         panic_invariant("user-address-space-rollback");
     }
 }
 
 static enum micros_user_address_space_error make_process_owner(
-    enum micros_frame_owner_kind kind,
+    enum frame_owner_kind kind,
     struct micros_process_handle process,
-    struct micros_frame_owner *owner
+    struct frame_owner *owner
 )
 {
     if (
-        micros_frame_owner_make_process(kind, process, owner)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_owner_make_process(kind, process, owner)
+            != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
@@ -159,7 +159,7 @@ static bool kernel_root_user_half_is_empty(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++index) {
+    for (index = 0; index < SV39_USER_ROOT_SLOT_COUNT; ++index) {
         if (kernel_root->entries[index] != 0) {
             return false;
         }
@@ -175,8 +175,8 @@ static void copy_shared_kernel_entries(
     size_t index;
 
     for (
-        index = MICROS_SV39_USER_ROOT_SLOT_COUNT;
-        index < MICROS_SV39_TABLE_ENTRY_COUNT;
+        index = SV39_USER_ROOT_SLOT_COUNT;
+        index < SV39_TABLE_ENTRY_COUNT;
         ++index
     ) {
         if (kernel_root->entries[index] != 0) {
@@ -190,13 +190,13 @@ micros_user_address_space_create(struct micros_process_handle process)
 {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
     const struct micros_user_address_space_page_table *kernel_root;
     struct micros_user_address_space_page_table *root;
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
     uint64_t root_physical_address;
     enum micros_user_address_space_error error;
     uintptr_t saved_status;
@@ -224,8 +224,8 @@ micros_user_address_space_create(struct micros_process_handle process)
         goto done;
     }
     if (
-        micros_frame_ownership_runtime_validate_metadata(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_validate_metadata(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         goto done_with_scratch;
@@ -236,7 +236,7 @@ micros_user_address_space_create(struct micros_process_handle process)
         goto done_with_scratch;
     }
     error = make_process_owner(
-        MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+        FRAME_OWNER_PROCESS_PAGE_TABLE,
         process,
         &owner
     );
@@ -254,13 +254,13 @@ micros_user_address_space_create(struct micros_process_handle process)
     root = table_at(root_physical_address);
     copy_shared_kernel_entries(root, kernel_root);
     {
-        enum micros_kernel_object_error attach_error =
-            micros_kernel_object_runtime_attach_address_space(
+        enum kernel_object_error attach_error =
+            kernel_object_runtime_attach_address_space(
                 process,
                 root_physical_address
             );
 
-        if (attach_error != MICROS_KERNEL_OBJECT_OK) {
+        if (attach_error != KERNEL_OBJECT_OK) {
             clear_page(root_physical_address);
             release_owned_frame_or_panic(
                 owner,
@@ -278,10 +278,10 @@ micros_user_address_space_create(struct micros_process_handle process)
     );
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         if (
-            micros_kernel_object_runtime_detach_address_space(
+            kernel_object_runtime_detach_address_space(
                 process,
                 root_physical_address
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             panic_invariant("user-address-space-create-detach");
         }
@@ -301,7 +301,7 @@ static void clear_released_frames_or_panic(
     const struct micros_user_address_space_scratch_lease *scratch
 )
 {
-    const struct micros_frame_selection *selection = scratch->release_selection;
+    const struct frame_selection *selection = scratch->release_selection;
     uint64_t frame_index;
     uint64_t physical_address;
     uint64_t word;
@@ -330,7 +330,7 @@ micros_user_address_space_destroy(struct micros_process_handle process)
 {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
@@ -377,7 +377,7 @@ micros_user_address_space_destroy(struct micros_process_handle process)
         goto done_with_scratch;
     }
     root_physical_address = plan.root_physical_address;
-    mutable_objects = micros_kernel_object_runtime_authoritative_registry();
+    mutable_objects = kernel_object_runtime_authoritative_registry();
     if (mutable_objects == NULL || mutable_objects != objects) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         goto done_with_scratch;
@@ -389,7 +389,7 @@ micros_user_address_space_destroy(struct micros_process_handle process)
         goto done_with_scratch;
     }
     error = map_ownership_error(
-        micros_frame_ownership_runtime_release_process_set(
+        frame_ownership_runtime_release_process_set(
             process,
             scratch.release_selection
         )
@@ -416,10 +416,10 @@ require_read_authority(
     struct micros_user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
-    const struct micros_kernel_address_space_report **kernel_report
+    const struct kernel_address_space_report **kernel_report
 )
 {
-    enum micros_frame_owner_kind leaf_owner_kind;
+    enum frame_owner_kind leaf_owner_kind;
     enum micros_user_address_space_error error =
         micros_user_address_space_runtime_require_read(view);
 
@@ -446,7 +446,7 @@ micros_user_address_space_prepare_activation(
 {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_bindings bindings;
@@ -503,8 +503,8 @@ micros_user_address_space_activate(struct micros_process_handle process)
 enum micros_user_address_space_error
 micros_user_address_space_activate_kernel(void)
 {
-    const struct micros_kernel_address_space_report *kernel_report =
-        micros_kernel_address_space_report();
+    const struct kernel_address_space_report *kernel_report =
+        kernel_address_space_report();
     uint64_t observed_satp;
     uintptr_t saved_status;
 
@@ -528,26 +528,26 @@ static bool build_handoff_summary(
     struct micros_user_address_space_handoff_process summary[MICROS_PROCESS_CAPACITY]
 )
 {
-    if (ledger->managed_frame_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
+    if (ledger->managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
         return false;
     }
     for (size_t slot = 0U; slot < MICROS_PROCESS_CAPACITY; ++slot) {
         summary[slot] = (struct micros_user_address_space_handoff_process){0, 0, 0, 0};
     }
     for (uint64_t frame_index = 0U; frame_index < ledger->managed_frame_count; ++frame_index) {
-        struct micros_frame_owner owner = ledger->owners[frame_index];
+        struct frame_owner owner = ledger->owners[frame_index];
         const struct micros_process *process;
 
         if (
-            owner.kind == MICROS_FRAME_OWNER_FREE
-            || owner.kind == MICROS_FRAME_OWNER_VM_SHARED
-            || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+            owner.kind == FRAME_OWNER_FREE
+            || owner.kind == FRAME_OWNER_VM_SHARED
+            || owner.kind == FRAME_OWNER_VM_SHARED_RW
             || owner.slot >= MICROS_PROCESS_CAPACITY
         ) {
             continue;
         }
         process = &objects->processes[owner.slot];
-        if (process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (process->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && process->generation == owner.generation) {
             ++summary[owner.slot].owned_frame_count;
         }
@@ -555,7 +555,7 @@ static bool build_handoff_summary(
     for (size_t thread_index = 0U; thread_index < MICROS_THREAD_CAPACITY; ++thread_index) {
         const struct micros_thread *thread = &objects->threads[thread_index];
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         if (thread->owner.slot >= MICROS_PROCESS_CAPACITY) {
@@ -582,7 +582,7 @@ validate_handoff_processes(
         struct micros_thread_handle thread_handle;
         enum micros_user_execution_error execution_error;
 
-        if (record->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (record->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         process = (struct micros_process_handle){
@@ -638,7 +638,7 @@ wired_handoff_step(bool complete)
 {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
     struct micros_user_address_space_handoff_process summary[MICROS_PROCESS_CAPACITY];
@@ -651,8 +651,8 @@ wired_handoff_step(bool complete)
         goto done;
     }
     if (
-        micros_frame_ownership_runtime_validate_metadata(objects) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_kernel_objects_validate(objects) != MICROS_KERNEL_OBJECT_OK
+        frame_ownership_runtime_validate_metadata(objects) != FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects) != KERNEL_OBJECT_OK
     ) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         goto done;
@@ -673,7 +673,7 @@ wired_handoff_step(bool complete)
         const struct micros_process *record = &objects->processes[index];
         struct micros_process_handle process;
 
-        if (record->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (record->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || record->address_space_root == 0U) {
             continue;
         }
@@ -695,8 +695,8 @@ wired_handoff_step(bool complete)
     }
     error = map_ownership_error(
         complete
-            ? micros_frame_ownership_runtime_complete_handoff(objects)
-            : micros_frame_ownership_runtime_prepare_wired_process_user_set(
+            ? frame_ownership_runtime_complete_handoff(objects)
+            : frame_ownership_runtime_prepare_wired_process_user_set(
                   scratch.release_selection
               )
     );

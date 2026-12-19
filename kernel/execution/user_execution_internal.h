@@ -1,11 +1,11 @@
-#ifndef MICROS_KERNEL_USER_EXECUTION_INTERNAL_H
-#define MICROS_KERNEL_USER_EXECUTION_INTERNAL_H
+#ifndef KERNEL_USER_EXECUTION_INTERNAL_H
+#define KERNEL_USER_EXECUTION_INTERNAL_H
 
 #include "micros/user_execution.h"
 
 enum micros_user_execution_error
 micros_user_execution_map_object_error(
-    enum micros_kernel_object_error error
+    enum kernel_object_error error
 );
 
 enum micros_user_execution_error

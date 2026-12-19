@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_USER_RUNTIME_IMAGE_H
-#define MICROS_KERNEL_USER_RUNTIME_IMAGE_H
+#ifndef KERNEL_USER_RUNTIME_IMAGE_H
+#define KERNEL_USER_RUNTIME_IMAGE_H
 
 #include <stddef.h>
 #include <stdint.h>

@@ -23,31 +23,31 @@ struct scheduler_runtime_context *scheduler_runtime_state(void)
 size_t scheduler_runtime_hart_slot(const struct micros_hart *hart)
 {
     struct micros_hart_handle handle =
-        micros_kernel_object_runtime_hart_handle(hart);
+        kernel_object_runtime_hart_handle(hart);
 
-    return handle.generation != 0U && handle.slot < MICROS_HART_CAPACITY
+    return handle.generation != 0U && handle.slot < HART_CAPACITY
         ? (size_t)handle.slot
         : 0U;
 }
 
 enum micros_scheduler_error scheduler_runtime_map_object_error(
-    enum micros_kernel_object_error error
+    enum kernel_object_error error
 )
 {
     switch (error) {
-    case MICROS_KERNEL_OBJECT_OK:
+    case KERNEL_OBJECT_OK:
         return MICROS_SCHEDULER_OK;
-    case MICROS_KERNEL_OBJECT_ERROR_ARGUMENT:
-    case MICROS_KERNEL_OBJECT_ERROR_POLICY:
+    case KERNEL_OBJECT_ERROR_ARGUMENT:
+    case KERNEL_OBJECT_ERROR_POLICY:
         return MICROS_SCHEDULER_ERROR_ARGUMENT;
-    case MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED:
+    case KERNEL_OBJECT_ERROR_NOT_INITIALIZED:
         return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
-    case MICROS_KERNEL_OBJECT_ERROR_EMPTY:
+    case KERNEL_OBJECT_ERROR_EMPTY:
         return MICROS_SCHEDULER_ERROR_EMPTY;
-    case MICROS_KERNEL_OBJECT_ERROR_STATE:
-    case MICROS_KERNEL_OBJECT_ERROR_STALE:
+    case KERNEL_OBJECT_ERROR_STATE:
+    case KERNEL_OBJECT_ERROR_STALE:
         return MICROS_SCHEDULER_ERROR_STATE;
-    case MICROS_KERNEL_OBJECT_ERROR_STACK:
+    case KERNEL_OBJECT_ERROR_STACK:
         return MICROS_SCHEDULER_ERROR_CONTEXT;
     default:
         return MICROS_SCHEDULER_ERROR_INVARIANT;
@@ -56,7 +56,7 @@ enum micros_scheduler_error scheduler_runtime_map_object_error(
 
 struct micros_kernel_objects *scheduler_runtime_authoritative_objects(void)
 {
-    return micros_kernel_object_runtime_authoritative_registry();
+    return kernel_object_runtime_authoritative_registry();
 }
 
 void scheduler_runtime_copy_user_context(
@@ -90,14 +90,14 @@ enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
             objects,
             thread_handle,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !thread->scheduler_assigned
         || !thread->context_attached
         || micros_process_resolve(
             objects,
             thread->owner,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || process->address_space_root == 0
         || micros_user_address_space_prepare_activation(thread->owner, &root)
             != MICROS_USER_ADDRESS_SPACE_OK
@@ -164,12 +164,12 @@ void scheduler_runtime_activate_prevalidated_root(
 {
     if (
         micros_riscv_activate_sv39(root)
-            == (MICROS_RISCV_SATP_MODE_SV39 | (root >> 12))
+            == (RISCV_SATP_MODE_SV39 | (root >> 12))
     ) {
         return;
     }
     if (frame != NULL) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart == NULL ? 0 : hart->hardware_id,
             "scheduler-satp-commit",
             frame
@@ -201,7 +201,7 @@ void scheduler_runtime_enter_selected_thread(
     }
     {
         struct micros_kernel_objects *objects =
-            micros_kernel_object_runtime_authoritative_registry();
+            kernel_object_runtime_authoritative_registry();
 
         if (objects != NULL && selected.slot < MICROS_THREAD_CAPACITY) {
             uint64_t kernel_delta = accounting->kernel_total - hart->kernel_counter_ticks;
@@ -213,7 +213,7 @@ void scheduler_runtime_enter_selected_thread(
                     : selected_thread->sys_counter_ticks + kernel_delta;
         }
     }
-    micros_smp_rq_lock(slot);
+    smp_rq_lock(slot);
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
     hart->accounted_thread = selected;
@@ -222,7 +222,7 @@ void scheduler_runtime_enter_selected_thread(
         MICROS_SCHEDULER_ACCOUNTING_THREAD,
         __ATOMIC_RELEASE
     );
-    micros_smp_rq_unlock(slot);
+    smp_rq_unlock(slot);
 #ifdef MICROS_BUILD_SCHEDULER_TEST
     if (
         frame != NULL
@@ -231,7 +231,7 @@ void scheduler_runtime_enter_selected_thread(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "scheduler-return-test",
             frame
@@ -246,7 +246,7 @@ _Noreturn void scheduler_runtime_panic_scheduler_invariant(
     struct micros_trap_frame *frame
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame

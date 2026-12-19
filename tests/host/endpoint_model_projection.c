@@ -13,7 +13,7 @@ static bool endpoint_model_live_process_and_thread_match(
 )
 {
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != expected->generation
         || process->live_thread_count != 1
         || process->sole_thread.slot != expected->thread.slot
@@ -30,7 +30,7 @@ static bool endpoint_model_live_process_and_thread_match(
     }
     if (
         fixture->objects.threads[expected->thread.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || fixture->objects.threads[expected->thread.slot].generation
             != expected->thread.generation
         || fixture->objects.threads[expected->thread.slot].owner.slot
@@ -166,7 +166,7 @@ bool endpoint_model_validate_model(
         if (!expected->process_live) {
             if (
                 process->slot_state
-                    != MICROS_KERNEL_OBJECT_SLOT_FREE
+                    != KERNEL_OBJECT_SLOT_FREE
                 || process->generation != expected->generation
                 || endpoint->state != MICROS_ENDPOINT_STATE_FREE
             ) {

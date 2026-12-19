@@ -128,14 +128,14 @@ static bool prepare_thread(
 
     return (
         micros_thread_create(&objects, owner, thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_attach_execution_context(
             &objects,
             *thread,
             stack_bottom,
             stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
             &context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
             &objects,
             hart,
@@ -143,9 +143,9 @@ static bool prepare_thread(
             MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_hold(&objects, *thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -169,25 +169,25 @@ static bool setup_delivery_fixture(void)
     if (
         micros_endpoint_registry_initialize(&registry, &profile, 1)
             != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_initialize(&objects, 4, 1)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&objects, 0, &hart)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        || kernel_objects_initialize(&objects, 4, 1)
+            != KERNEL_OBJECT_OK
+        || hart_register(&objects, 0, &hart)
+            != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             &objects,
             hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
     for (index = 0; index < DELIVERY_PROCESS_COUNT; ++index) {
         if (
             micros_process_create(&objects, &processes[index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 &registry,
                 &objects,
@@ -253,7 +253,7 @@ static bool make_anchor_ready(void)
         &objects,
         anchor_thread,
         MICROS_THREAD_RTS_INACTIVE
-    ) == MICROS_KERNEL_OBJECT_OK;
+    ) == KERNEL_OBJECT_OK;
 }
 
 static bool ready_queue_equals(
@@ -384,7 +384,7 @@ static bool enqueue_sender(size_t index, bool call)
             const struct micros_thread *queued;
 
             if (steps++ == MICROS_THREAD_CAPACITY
-                || micros_thread_resolve(&objects, *link, &queued) != MICROS_KERNEL_OBJECT_OK) {
+                || micros_thread_resolve(&objects, *link, &queued) != KERNEL_OBJECT_OK) {
                 return false;
             }
             link = &objects.threads[link->slot].ipc_next;
@@ -918,28 +918,28 @@ static bool test_delivery_preempts_through_scheduler(void)
             anchor_thread,
             MICROS_SCHEDULER_PRIORITY_LOWEST,
             100
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_install_policy(
             &objects,
             source_threads[2],
             MICROS_SCHEDULER_PRIORITY_LOWEST,
             100
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_scheduler_accounting_initialize(
             &objects,
             hart,
             100
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && make_anchor_ready()
         && micros_thread_runtime_flags_unset(
             &objects,
             source_threads[2],
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_plan_user_return(&objects, hart, &plan)
-            == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_commit_user_return(&objects, &plan)
-            == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
+        && hart_plan_user_return(&objects, hart, &plan)
+            == KERNEL_OBJECT_OK
+        && hart_commit_user_return(&objects, &plan)
+            == KERNEL_OBJECT_OK
     );
     EXPECT_IPC_ERROR(
         MICROS_IPC_OK,
@@ -1004,24 +1004,24 @@ static bool test_scheduler_rejection_preserves_delivery(void)
             anchor_thread,
             MICROS_SCHEDULER_PRIORITY_LOWEST,
             100
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         micros_scheduler_accounting_initialize(&objects, hart, 100)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(make_anchor_ready());
     EXPECT_TRUE(
-        micros_hart_plan_user_return(&objects, hart, &plan)
-            == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_commit_user_return(&objects, &plan)
-            == MICROS_KERNEL_OBJECT_OK
+        hart_plan_user_return(&objects, hart, &plan)
+            == KERNEL_OBJECT_OK
+        && hart_commit_user_return(&objects, &plan)
+            == KERNEL_OBJECT_OK
         && micros_scheduler_account_enter_thread(
             &objects,
             hart,
             anchor_thread,
             120
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     registry_snapshot = registry;
     objects_snapshot = objects;

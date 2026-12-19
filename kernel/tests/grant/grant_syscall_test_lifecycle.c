@@ -22,7 +22,7 @@ bool grant_syscall_test_release_address_space(
             micros_user_address_space_release_page(
                 fixture->processes[actor],
                 TEST_CODE_ADDRESS
-                    + page_index * MICROS_SV39_PAGE_SIZE,
+                    + page_index * SV39_PAGE_SIZE,
                 &released
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || released != fixture->user_physical[actor][page_index]
@@ -53,11 +53,11 @@ bool grant_syscall_test_release_thread(
     }
     if (
         micros_thread_scheduler_remove(objects, fixture->threads[actor])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_user_execution_detach(fixture->threads[actor])
             != MICROS_USER_EXECUTION_OK
         || micros_thread_release(objects, fixture->threads[actor])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -98,7 +98,7 @@ bool grant_syscall_test_reuse_grantor(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_process_handle replacement;
     micros_endpoint_t replacement_endpoint;
     uint32_t old_generation =
@@ -115,12 +115,12 @@ bool grant_syscall_test_reuse_grantor(
             objects,
             GRANT_SYSCALL_GRANTOR
         )
-        || micros_frame_ownership_runtime_release_process(
+        || frame_ownership_runtime_release_process(
             objects,
             fixture->processes[GRANT_SYSCALL_GRANTOR]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_process_create(objects, &replacement)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || replacement.slot != old_slot
         || replacement.generation != old_generation + 1
         || micros_endpoint_reserve(
@@ -150,10 +150,10 @@ bool grant_syscall_test_reuse_grantor(
         fixture->grant_registry->active_count == 0
         && micros_grant_runtime_validate() == MICROS_GRANT_OK
         && micros_ipc_runtime_validate() == MICROS_ENDPOINT_OK
-        && micros_kernel_objects_validate(objects)
-            == MICROS_KERNEL_OBJECT_OK
-        && micros_frame_ownership_runtime_validate(objects)
-            == MICROS_FRAME_OWNERSHIP_OK
+        && kernel_objects_validate(objects)
+            == KERNEL_OBJECT_OK
+        && frame_ownership_runtime_validate(objects)
+            == FRAME_OWNERSHIP_OK
     );
 }
 
@@ -168,11 +168,11 @@ bool grant_syscall_test_prepare_process(
     static const uint32_t page_permissions[
         GRANT_SYSCALL_PAGE_COUNT
     ] = {
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE,
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
-        MICROS_SV39_PERMISSION_READ,
+        SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE,
+        SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_READ,
     };
     struct micros_user_context context;
     size_t page_index;
@@ -193,7 +193,7 @@ bool grant_syscall_test_prepare_process(
             micros_user_address_space_allocate_page(
                 fixture->processes[actor],
                 TEST_CODE_ADDRESS
-                    + page_index * MICROS_SV39_PAGE_SIZE,
+                    + page_index * SV39_PAGE_SIZE,
                 page_permissions[page_index],
                 &fixture->user_physical[actor][page_index]
             ) != MICROS_USER_ADDRESS_SPACE_OK
@@ -205,7 +205,7 @@ bool grant_syscall_test_prepare_process(
                 fixture->user_physical[actor][page_index]
             ),
             (unsigned char)(UINT8_C(0xc0) + actor),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
     }
     if (
@@ -213,7 +213,7 @@ bool grant_syscall_test_prepare_process(
             objects,
             fixture->processes[actor],
             &fixture->threads[actor]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -229,7 +229,7 @@ bool grant_syscall_test_prepare_process(
     );
     context.sepc =
         grant_syscall_test_user_address_of(micros_grant_syscall_payload_spin);
-    context.sp = TEST_STACK_ADDRESS + MICROS_SV39_PAGE_SIZE;
+    context.sp = TEST_STACK_ADDRESS + SV39_PAGE_SIZE;
     context.sstatus = 0;
     return micros_user_execution_prepare(fixture->threads[actor], &context)
         == MICROS_USER_EXECUTION_OK;
@@ -258,7 +258,7 @@ bool grant_syscall_test_scheduler_is_at_idle_baseline(
 {
     const struct micros_hart *hart =
         &objects->harts[
-            micros_kernel_object_runtime_boot_hart_handle().slot
+            kernel_object_runtime_boot_hart_handle().slot
         ];
     size_t priority;
 

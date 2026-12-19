@@ -19,7 +19,7 @@ micros_bootstrap_control_find_binding(
     );
 }
 
-enum micros_kernel_object_error micros_process_resolve(
+enum kernel_object_error micros_process_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle handle,
     const struct micros_process **process
@@ -33,13 +33,13 @@ enum micros_kernel_object_error micros_process_resolve(
         || handle.slot != fixture->runtime_process_handle.slot
         || handle.generation != fixture->runtime_process_handle.generation
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     *process = &fixture->runtime_process;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_thread_resolve(
+enum kernel_object_error micros_thread_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     const struct micros_thread **thread
@@ -53,10 +53,10 @@ enum micros_kernel_object_error micros_thread_resolve(
         || handle.slot != fixture->runtime_thread_handle.slot
         || handle.generation != fixture->runtime_thread_handle.generation
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     *thread = &fixture->runtime_thread;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
 enum micros_endpoint_error micros_endpoint_resolve_internal(

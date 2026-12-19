@@ -63,7 +63,7 @@ static enum tty_map_phase_result tty_map_phase(
     if (
         vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_RUNNING
         || tty->handoff.console_phase
             != TTY_CONSOLE_MAP_REQUESTED
@@ -127,7 +127,7 @@ static bool vm_console_event_state_is_clear(
             objects,
             vm->thread,
             &thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && endpoint->pending_kernel_events == 0
         && micros_thread_ipc_state_is_clear(thread)
     );
@@ -155,7 +155,7 @@ static bool launcher_console_event_state_is_clear(
             objects,
             launcher->thread,
             &thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && !micros_ipc_thread_has_staged_kernel_notification(
             thread
         )
@@ -261,7 +261,7 @@ require_tty_mapping_runtime(
             registry,
             context->objects
         ) != TTY_HANDOFF_OK
-        || !micros_plic_validate(MICROS_PLIC_DISABLED)
+        || !plic_validate(PLIC_DISABLED)
         || !uart_console_handoff_is_quiesced()
         || micros_user_address_space_validate(tty->process)
             != MICROS_USER_ADDRESS_SPACE_OK
@@ -356,7 +356,7 @@ static void prepare_tty_mapping_plans(
         registry,
         context->objects,
         launcher->endpoint,
-        MICROS_KERNEL_EVENT_CONSOLE_MAPPED,
+        KERNEL_EVENT_CONSOLE_MAPPED,
         notification
     ) != MICROS_IPC_OK) {
         fail_console_map(hart, frame, tty, UINT64_C(0x200));

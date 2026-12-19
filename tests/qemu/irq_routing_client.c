@@ -67,7 +67,7 @@ static uint64_t read_u64_le(const uint8_t *p)
 
 static void fail(uint64_t step, uint64_t detail)
 {
-    micros_irq_routing_test_report(MICROS_IRQ_TEST_FAIL_BASE + step, detail);
+    micros_irq_routing_test_report(IRQ_TEST_FAIL_BASE + step, detail);
 }
 
 static bool send_ready(void)
@@ -95,9 +95,9 @@ static bool wait_bootstrap_sealed(void)
         if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg) != MICROS_SYSCALL_ABI_OK) {
             return false;
         }
-        if (msg.type == MICROS_IRQ_MSG_START) {
+        if (msg.type == IRQ_MSG_START) {
             clear_bytes(&ack, sizeof(ack));
-            ack.type = MICROS_IRQ_MSG_REPLY;
+            ack.type = IRQ_MSG_REPLY;
             return micros_runtime_reply(msg.reply_token, &ack) == MICROS_SYSCALL_ABI_OK;
         }
     }
@@ -108,7 +108,7 @@ static bool rs_set_policy(micros_endpoint_t rs_ep, micros_endpoint_t target, uin
     struct micros_ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_RS_SET_POLICY;
+    msg.type = IRQ_MSG_RS_SET_POLICY;
     write_u32_le(&msg.payload[0], target);
     write_u32_le(&msg.payload[4], mask);
     return micros_runtime_call(rs_ep, &msg) == MICROS_SYSCALL_ABI_OK
@@ -118,13 +118,13 @@ static bool rs_set_policy(micros_endpoint_t rs_ep, micros_endpoint_t target, uin
 static bool rs_query(
     micros_endpoint_t rs_ep,
     uint32_t source,
-    struct micros_irq_source_info *info_out
+    struct irq_source_info *info_out
 )
 {
     struct micros_ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_RS_QUERY;
+    msg.type = IRQ_MSG_RS_QUERY;
     write_u32_le(&msg.payload[0], source);
     if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != MICROS_SYSCALL_ABI_OK) {
@@ -143,7 +143,7 @@ static int32_t rs_set_affinity(
     struct micros_ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_RS_SET_AFFINITY;
+    msg.type = IRQ_MSG_RS_SET_AFFINITY;
     write_u32_le(&msg.payload[0], source);
     write_u64_le(&msg.payload[8], target_hart);
     if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
@@ -155,13 +155,13 @@ static int32_t rs_set_affinity(
 static bool rs_get_affinity(
     micros_endpoint_t rs_ep,
     uint32_t source,
-    struct micros_irq_affinity_info *info_out
+    struct irq_affinity_info *info_out
 )
 {
     struct micros_ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_RS_GET_AFFINITY;
+    msg.type = IRQ_MSG_RS_GET_AFFINITY;
     write_u32_le(&msg.payload[0], source);
     if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != MICROS_SYSCALL_ABI_OK) {
@@ -182,7 +182,7 @@ static int32_t rs_peer_cmd(
     struct micros_ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_RS_FORWARD_PEER;
+    msg.type = IRQ_MSG_RS_FORWARD_PEER;
     write_u32_le(&msg.payload[0], peer_msg_type);
     write_u32_le(&msg.payload[8], source);
     write_u64_le(&msg.payload[16], foreign_hook);
@@ -305,7 +305,7 @@ static bool wait_for_claim_gen(
     micros_endpoint_t rs_ep,
     uint32_t source,
     uint32_t target_gen,
-    struct micros_irq_source_info *info_out
+    struct irq_source_info *info_out
 )
 {
     for (uint32_t attempt = 0; attempt < 10000; ++attempt) {
@@ -326,9 +326,9 @@ void micros_service_main(void)
     micros_endpoint_t rs_ep;
     micros_endpoint_t blk_ep;
     struct micros_ipc_message msg;
-    struct micros_irq_source_info info;
+    struct irq_source_info info;
     uint32_t irq_source = 0;
-    micros_irq_hook_t blk_hook = 0;
+    irq_hook_t blk_hook = 0;
     int32_t rc = 0;
     uint32_t count = 0;
 
@@ -346,7 +346,7 @@ void micros_service_main(void)
     /* Phase 1: BLK identifies VirtIO-blk, discovers PLIC source s, runs negative checks,
      * registers shared hook. */
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_INIT;
+    msg.type = IRQ_MSG_BLK_INIT;
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
         fail(10, 0);
     }
@@ -359,7 +359,7 @@ void micros_service_main(void)
 
     /* Phase 2: PEER fails before policy; RS grants policy for source + UART 10;
      * PEER checks TTY reservation, EXCLUSIVE conflict, registers SHARED, fails foreign hook. */
-    rc = rs_peer_cmd(rs_ep, MICROS_IRQ_MSG_PEER_PRE_POLICY, irq_source, 0, NULL);
+    rc = rs_peer_cmd(rs_ep, IRQ_MSG_PEER_PRE_POLICY, irq_source, 0, NULL);
     if (rc != 0) {
         fail(20, (uint64_t)(int64_t)rc);
     }
@@ -367,37 +367,37 @@ void micros_service_main(void)
                        (UINT32_C(1) << irq_source) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))) {
         fail(21, irq_source);
     }
-    rc = rs_peer_cmd(rs_ep, MICROS_IRQ_MSG_PEER_REGISTER, irq_source, blk_hook, NULL);
+    rc = rs_peer_cmd(rs_ep, IRQ_MSG_PEER_REGISTER, irq_source, blk_hook, NULL);
     if (rc != 0) {
         fail(22, (uint64_t)(int64_t)rc);
     }
     if (!rs_query(rs_ep, irq_source, &info)
-        || info.phase != MICROS_IRQ_SOURCE_ARMED
+        || info.phase != IRQ_SOURCE_ARMED
         || info.route_count != 2U
         || info.pending_acks != 0U
-        || (info.flags & MICROS_IRQ_INFO_FLAG_PLIC_ENABLED) == 0) {
+        || (info.flags & IRQ_INFO_FLAG_PLIC_ENABLED) == 0) {
         fail(23, info.phase);
     }
 
     /* Phase 3: Real shared hardware PLIC interrupt #1 on LBA 0. */
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_SUBMIT_READ;
+    msg.type = IRQ_MSG_BLK_SUBMIT_READ;
     write_u64_le(&msg.payload[0], 0);
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(30, 0);
     }
     if (!wait_for_claim_gen(rs_ep, irq_source, 1U, &info)
-        || info.phase != MICROS_IRQ_SOURCE_IN_SERVICE
+        || info.phase != IRQ_SOURCE_IN_SERVICE
         || info.route_count != 2U
         || info.pending_acks != 2U
         || info.delivered_count != 2U
-        || (info.flags & MICROS_IRQ_INFO_FLAG_PLIC_ENABLED) != 0) {
+        || (info.flags & IRQ_INFO_FLAG_PLIC_ENABLED) != 0) {
         fail(31, ((uint64_t)info.phase << 32) | info.pending_acks);
     }
     /* First owner (BLK) drains VirtIO read & reenables -> source STILL IN_SERVICE (1 ack left). */
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_DRAIN_REENABLE;
+    msg.type = IRQ_MSG_BLK_DRAIN_REENABLE;
     write_u64_le(&msg.payload[0], 0);
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
         fail(32, 0);
@@ -407,30 +407,30 @@ void micros_service_main(void)
         fail(33, (uint64_t)(int64_t)rc);
     }
     if (!rs_query(rs_ep, irq_source, &info)
-        || info.phase != MICROS_IRQ_SOURCE_IN_SERVICE
+        || info.phase != IRQ_SOURCE_IN_SERVICE
         || info.pending_acks != 1U) {
         fail(34, ((uint64_t)info.phase << 32) | info.pending_acks);
     }
     /* Second owner (PEER) consumes shared notification & reenables -> PLIC completes + re-arms! */
-    rc = rs_peer_cmd(rs_ep, MICROS_IRQ_MSG_PEER_CONSUME_REENABLE, irq_source, 0, &count);
+    rc = rs_peer_cmd(rs_ep, IRQ_MSG_PEER_CONSUME_REENABLE, irq_source, 0, &count);
     if (rc != 0 || count != 1U) {
         fail(35, (uint64_t)(int64_t)rc);
     }
     if (!rs_query(rs_ep, irq_source, &info)
-        || info.phase != MICROS_IRQ_SOURCE_ARMED
+        || info.phase != IRQ_SOURCE_ARMED
         || info.pending_acks != 0U
-        || (info.flags & MICROS_IRQ_INFO_FLAG_PLIC_ENABLED) == 0) {
+        || (info.flags & IRQ_INFO_FLAG_PLIC_ENABLED) == 0) {
         fail(36, info.phase);
     }
     /* Verify per-hart PLIC affinity query/set and offline-hart rejection after real claim #1. */
     {
-        struct micros_irq_affinity_info aff;
+        struct irq_affinity_info aff;
 
         clear_bytes(&aff, sizeof(aff));
         if (!rs_get_affinity(rs_ep, irq_source, &aff)
-            || aff.version != MICROS_IRQ_ABI_VERSION
+            || aff.version != IRQ_ABI_VERSION
             || aff.source != irq_source
-            || (aff.flags & MICROS_IRQ_AFFINITY_FLAG_CLAIMED) == 0U
+            || (aff.flags & IRQ_AFFINITY_FLAG_CLAIMED) == 0U
             || aff.last_claimed_hart_id != aff.target_hart_id) {
             fail(37, aff.flags);
         }
@@ -438,7 +438,7 @@ void micros_service_main(void)
             fail(38, 63U);
         }
         if (rs_set_affinity(rs_ep, irq_source, aff.target_hart_id) != MICROS_SYSCALL_ABI_OK
-            || rs_set_affinity(rs_ep, irq_source, MICROS_IRQ_AFFINITY_AUTO)
+            || rs_set_affinity(rs_ep, irq_source, IRQ_AFFINITY_AUTO)
                 != MICROS_SYSCALL_ABI_OK) {
             fail(39, aff.target_hart_id);
         }
@@ -449,26 +449,26 @@ void micros_service_main(void)
         fail(40, 0);
     }
     if (!rs_query(rs_ep, irq_source, &info)
-        || info.phase != MICROS_IRQ_SOURCE_ARMED
+        || info.phase != IRQ_SOURCE_ARMED
         || info.claim_generation != 1U) {
         fail(41, info.claim_generation);
     }
 
     /* Phase 5: Real shared PLIC interrupt #2 on LBA 1 + mid-service RS policy revocation! */
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_SUBMIT_READ;
+    msg.type = IRQ_MSG_BLK_SUBMIT_READ;
     write_u64_le(&msg.payload[0], 1);
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(50, 0);
     }
     if (!wait_for_claim_gen(rs_ep, irq_source, 2U, &info)
-        || info.phase != MICROS_IRQ_SOURCE_IN_SERVICE
+        || info.phase != IRQ_SOURCE_IN_SERVICE
         || info.pending_acks != 2U) {
         fail(51, info.pending_acks);
     }
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_DRAIN_REENABLE;
+    msg.type = IRQ_MSG_BLK_DRAIN_REENABLE;
     write_u64_le(&msg.payload[0], 1);
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
@@ -479,39 +479,39 @@ void micros_service_main(void)
         fail(53, 0);
     }
     if (!rs_query(rs_ep, irq_source, &info)
-        || info.phase != MICROS_IRQ_SOURCE_ARMED
+        || info.phase != IRQ_SOURCE_ARMED
         || info.route_count != 1U
         || info.pending_acks != 0U) {
         fail(54, ((uint64_t)info.phase << 32) | info.route_count);
     }
-    rc = rs_peer_cmd(rs_ep, MICROS_IRQ_MSG_PEER_VERIFY_REVOKED, irq_source, 0, &count);
+    rc = rs_peer_cmd(rs_ep, IRQ_MSG_PEER_VERIFY_REVOKED, irq_source, 0, &count);
     if (rc != 0) {
         fail(55, (uint64_t)(int64_t)rc);
     }
 
     /* Phase 6: Third real hardware PLIC interrupt post-revocation + clean mask/reenable/unregister */
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_SUBMIT_READ;
+    msg.type = IRQ_MSG_BLK_SUBMIT_READ;
     write_u64_le(&msg.payload[0], 0);
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(60, 0);
     }
     if (!wait_for_claim_gen(rs_ep, irq_source, 3U, &info)
-        || info.phase != MICROS_IRQ_SOURCE_IN_SERVICE
+        || info.phase != IRQ_SOURCE_IN_SERVICE
         || info.route_count != 1U
         || info.pending_acks != 1U) {
         fail(61, info.claim_generation);
     }
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_DRAIN_REENABLE;
+    msg.type = IRQ_MSG_BLK_DRAIN_REENABLE;
     write_u64_le(&msg.payload[0], 0);
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(62, 0);
     }
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_IRQ_MSG_BLK_TEARDOWN;
+    msg.type = IRQ_MSG_BLK_TEARDOWN;
     if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
         fail(63, 0);
     }
@@ -520,7 +520,7 @@ void micros_service_main(void)
         fail(64, (uint64_t)(int64_t)rc);
     }
     if (!rs_query(rs_ep, irq_source, &info)
-        || info.phase != MICROS_IRQ_SOURCE_UNROUTED
+        || info.phase != IRQ_SOURCE_UNROUTED
         || info.route_count != 0U
         || info.pending_acks != 0U
         || info.claim_generation != 3U
@@ -528,5 +528,5 @@ void micros_service_main(void)
         fail(65, ((uint64_t)info.phase << 32) | info.delivered_count);
     }
 
-    micros_irq_routing_test_report(MICROS_IRQ_TEST_PASS_MAGIC, 0);
+    micros_irq_routing_test_report(IRQ_TEST_PASS_MAGIC, 0);
 }

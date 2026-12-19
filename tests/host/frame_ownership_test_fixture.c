@@ -13,8 +13,8 @@ frame_ownership_test_context(void)
 }
 
 bool frame_ownership_test_owners_equal(
-    struct micros_frame_owner left,
-    struct micros_frame_owner right
+    struct frame_owner left,
+    struct frame_owner right
 )
 {
     return (
@@ -25,11 +25,11 @@ bool frame_ownership_test_owners_equal(
     );
 }
 
-struct micros_frame_owner frame_ownership_test_raw_kernel_owner(
-    enum micros_frame_owner_kind kind
+struct frame_owner frame_ownership_test_raw_kernel_owner(
+    enum frame_owner_kind kind
 )
 {
-    struct micros_frame_owner owner = {
+    struct frame_owner owner = {
         0,
         0,
         (uint8_t)kind,
@@ -39,13 +39,13 @@ struct micros_frame_owner frame_ownership_test_raw_kernel_owner(
     return owner;
 }
 
-struct micros_frame_owner frame_ownership_test_raw_process_owner(
-    enum micros_frame_owner_kind kind,
+struct frame_owner frame_ownership_test_raw_process_owner(
+    enum frame_owner_kind kind,
     uint16_t slot,
     uint32_t generation
 )
 {
-    struct micros_frame_owner owner = {
+    struct frame_owner owner = {
         generation,
         slot,
         (uint8_t)kind,
@@ -64,28 +64,28 @@ bool frame_ownership_test_initialize_fixture(
 
     if (
         frame_count == 0
-        || frame_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
     memset(&context->allocator, 0, sizeof(context->allocator));
     memset(&context->ownership, 0, sizeof(context->ownership));
     range.base = TEST_BASE;
-    range.size = frame_count * MICROS_FRAME_SIZE;
+    range.size = frame_count * FRAME_SIZE;
     return (
-        micros_frame_allocator_initialize(
+        frame_allocator_initialize(
             &context->allocator,
             &range,
             1,
             NULL,
             0
-        ) == MICROS_FRAME_ALLOCATOR_OK
-        && micros_frame_ownership_initialize(
+        ) == FRAME_ALLOCATOR_OK
+        && frame_ownership_initialize(
             &context->ownership,
             &context->allocator
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_validate(&context->ownership)
-            == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_validate(&context->ownership)
+            == FRAME_OWNERSHIP_OK
     );
 }
 
@@ -105,15 +105,15 @@ void frame_ownership_test_select_release_index(
         |= UINT64_C(1) << (frame_index % 64);
 }
 
-struct micros_frame_selection *frame_ownership_test_selection_input(
+struct frame_selection *frame_ownership_test_selection_input(
     struct frame_ownership_test_context *context
 )
 {
-    struct micros_frame_selection *selection = &context->selection;
+    struct frame_selection *selection = &context->selection;
     size_t word;
 
     memset(selection, 0, sizeof(*selection));
-    for (word = 0; word < MICROS_FRAME_ALLOCATOR_BITMAP_WORDS; ++word) {
+    for (word = 0; word < FRAME_ALLOCATOR_BITMAP_WORDS; ++word) {
         uint64_t bits = context->release_bitmap[word];
 
         if (bits == 0) {

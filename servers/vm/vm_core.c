@@ -120,34 +120,34 @@ bool vm_core_process_is_canonical(struct micros_process_handle process)
 bool vm_core_user_permissions_are_canonical(uint32_t permissions)
 {
     const uint32_t defined =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE
-        | MICROS_SV39_PERMISSION_EXECUTE
-        | MICROS_SV39_PERMISSION_USER;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE
+        | SV39_PERMISSION_EXECUTE
+        | SV39_PERMISSION_USER;
 
     return (
         (permissions & ~defined) == 0
         && (
-            permissions & MICROS_SV39_PERMISSION_USER
+            permissions & SV39_PERMISSION_USER
         ) != 0
         && (
-            permissions & MICROS_SV39_PERMISSION_READ
+            permissions & SV39_PERMISSION_READ
         ) != 0
         && (
-            (permissions & MICROS_SV39_PERMISSION_WRITE) == 0
+            (permissions & SV39_PERMISSION_WRITE) == 0
             || (
-                permissions & MICROS_SV39_PERMISSION_READ
+                permissions & SV39_PERMISSION_READ
             ) != 0
         )
         && (
             permissions
             & (
-                MICROS_SV39_PERMISSION_WRITE
-                | MICROS_SV39_PERMISSION_EXECUTE
+                SV39_PERMISSION_WRITE
+                | SV39_PERMISSION_EXECUTE
             )
         ) != (
-            MICROS_SV39_PERMISSION_WRITE
-            | MICROS_SV39_PERMISSION_EXECUTE
+            SV39_PERMISSION_WRITE
+            | SV39_PERMISSION_EXECUTE
         )
     );
 }
@@ -307,9 +307,9 @@ uint64_t vm_core_load_page_digest(
         uint32_t permissions = index
                 < transaction->elf_plan.page_count
             ? transaction->elf_plan.pages[index].permissions
-            : MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE;
+            : SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE;
 
         digest = vm_core_page_digest_u64(digest, virtual_address);
         digest = vm_core_page_digest_u64(

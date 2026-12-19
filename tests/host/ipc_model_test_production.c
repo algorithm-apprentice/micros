@@ -10,7 +10,7 @@ static enum micros_ipc_error production_drain_thread(struct ipc_model_test_conte
     }
     thread = &fixture->objects.threads[thread_slot];
     if (
-        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || !thread->ipc_delivery_pending
     ) {
         return MICROS_IPC_ERROR_STATE;
@@ -34,12 +34,12 @@ static enum micros_ipc_error production_drain_thread(struct ipc_model_test_conte
 static enum micros_ipc_error production_hold_thread(struct ipc_model_test_context *fixture, size_t thread_slot)
 {
     struct micros_thread_handle thread;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (
         thread_slot >= MICROS_THREAD_CAPACITY
         || fixture->objects.threads[thread_slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
     ) {
         return MICROS_IPC_ERROR_ARGUMENT;
     }
@@ -48,10 +48,10 @@ static enum micros_ipc_error production_hold_thread(struct ipc_model_test_contex
         .generation = fixture->objects.threads[thread_slot].generation,
     };
     error = micros_thread_scheduler_hold(&fixture->objects, thread);
-    if (error == MICROS_KERNEL_OBJECT_OK) {
+    if (error == KERNEL_OBJECT_OK) {
         return MICROS_IPC_OK;
     }
-    return error == MICROS_KERNEL_OBJECT_ERROR_STATE
+    return error == KERNEL_OBJECT_ERROR_STATE
         ? MICROS_IPC_ERROR_STATE
         : MICROS_IPC_ERROR_INVARIANT;
 }
@@ -69,15 +69,15 @@ static enum micros_ipc_error release_acceptance_owned_threads(
             micros_thread_scheduler_remove(
                 &fixture->objects,
                 owned_threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_detach_execution_context(
                 &fixture->objects,
                 owned_threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_release(
                 &fixture->objects,
                 owned_threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return MICROS_IPC_ERROR_INVARIANT;
         }
@@ -111,7 +111,7 @@ static enum micros_ipc_error recreate_acceptance_thread_slots(
                 &fixture->objects,
                 new_process,
                 &thread
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || thread.slot != owned_threads[index].slot
             || micros_thread_attach_execution_context(
                 &fixture->objects,
@@ -119,7 +119,7 @@ static enum micros_ipc_error recreate_acceptance_thread_slots(
                 stack_bottom,
                 stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
                 &context
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_admit(
                 &fixture->objects,
                 (struct micros_hart_handle){0, 1},
@@ -127,9 +127,9 @@ static enum micros_ipc_error recreate_acceptance_thread_slots(
                 MODEL_PRIORITY,
                 100,
                 true
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_hold(&fixture->objects, thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
         ) {
             return MICROS_IPC_ERROR_INVARIANT;
         }
@@ -152,7 +152,7 @@ static enum micros_ipc_error production_reuse_process(
     if (
         process_slot >= MICROS_PROCESS_CAPACITY
         || fixture->objects.processes[process_slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
     ) {
         return MICROS_IPC_ERROR_INVARIANT;
     }
@@ -164,7 +164,7 @@ static enum micros_ipc_error production_reuse_process(
         const struct micros_thread *thread = &fixture->objects.threads[index];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && ipc_model_process_handles_equal(thread->owner, old_process)
         ) {
             if (
@@ -186,9 +186,9 @@ static enum micros_ipc_error production_reuse_process(
     }
     if (
         micros_process_release(&fixture->objects, old_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_create(&fixture->objects, &new_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || new_process.slot != process_slot
         || micros_endpoint_reserve(
             &fixture->registry,
@@ -239,7 +239,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
         action->operation != MODEL_OPERATION_CLOSE_REUSE
         && action->thread_slot < MICROS_THREAD_CAPACITY
         && fixture->objects.threads[action->thread_slot].slot_state
-            == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            == KERNEL_OBJECT_SLOT_LIVE
     ) {
         thread = (struct micros_thread_handle){
             .slot = (uint16_t)action->thread_slot,

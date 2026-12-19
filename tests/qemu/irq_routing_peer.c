@@ -9,7 +9,7 @@
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
-static micros_irq_hook_t peer_hook;
+static irq_hook_t peer_hook;
 static uint64_t latched_irq_events;
 static uint32_t peer_irq_count;
 static volatile uint64_t peer_data = UINT64_C(0x5045455249525102);
@@ -83,11 +83,11 @@ void micros_service_main(void)
             __builtin_trap();
         }
         if (notif.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
-            && (read_u64_le(&notif.payload[0]) & MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED) != 0) {
+            && (read_u64_le(&notif.payload[0]) & KERNEL_EVENT_BOOTSTRAP_SEALED) != 0) {
             struct micros_ipc_message start;
 
             clear_bytes(&start, sizeof(start));
-            start.type = MICROS_IRQ_MSG_START;
+            start.type = IRQ_MSG_START;
             if (micros_runtime_call(client_ep, &start) != MICROS_SYSCALL_ABI_OK) {
                 __builtin_trap();
             }
@@ -106,7 +106,7 @@ void micros_service_main(void)
         if (req.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
             uint64_t ev = read_u64_le(&req.payload[0]);
 
-            if ((ev & MICROS_IRQ_TEST_PEER_NOTIFY_BIT) != 0) {
+            if ((ev & IRQ_TEST_PEER_NOTIFY_BIT) != 0) {
                 latched_irq_events |= ev;
                 ++peer_irq_count;
             }
@@ -115,14 +115,14 @@ void micros_service_main(void)
 
         uint32_t source = read_u32_le(&req.payload[0]);
         uint64_t foreign_hook = read_u64_le(&req.payload[8]);
-        micros_irq_hook_t bad = 0;
+        irq_hook_t bad = 0;
 
         clear_bytes(&rep, sizeof(rep));
-        rep.type = MICROS_IRQ_MSG_REPLY;
-        if (req.type == MICROS_IRQ_MSG_PEER_PRE_POLICY) {
+        rep.type = IRQ_MSG_REPLY;
+        if (req.type == IRQ_MSG_PEER_PRE_POLICY) {
             /* Zero static IRQ authority -> register & set_policy must fail UNAUTHORIZED */
-            if (micros_runtime_irq_register(source, MICROS_IRQ_FLAG_SHARED,
-                                            MICROS_IRQ_TEST_PEER_NOTIFY_BIT, &bad)
+            if (micros_runtime_irq_register(source, IRQ_FLAG_SHARED,
+                                            IRQ_TEST_PEER_NOTIFY_BIT, &bad)
                     != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
                 rc = -501;
             } else if (micros_runtime_irq_set_policy(
@@ -133,20 +133,20 @@ void micros_service_main(void)
             } else {
                 rc = 0;
             }
-        } else if (req.type == MICROS_IRQ_MSG_PEER_REGISTER) {
+        } else if (req.type == IRQ_MSG_PEER_REGISTER) {
             /* Policy now includes source + UART source 10; UART 10 must be STATE,
              * EXCLUSIVE on shared source must be STATE, wrong-owner hook UNAUTHORIZED. */
-            if (micros_runtime_irq_register(MICROS_TTY_UART_IRQ_SOURCE, MICROS_IRQ_FLAG_SHARED,
-                                            MICROS_IRQ_TEST_PEER_NOTIFY_BIT, &bad)
+            if (micros_runtime_irq_register(MICROS_TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
+                                            IRQ_TEST_PEER_NOTIFY_BIT, &bad)
                     != MICROS_SYSCALL_ABI_STATE) {
                 rc = -511;
-            } else if (micros_runtime_irq_register(source, MICROS_IRQ_FLAG_EXCLUSIVE,
-                                                   MICROS_IRQ_TEST_PEER_NOTIFY_BIT, &bad)
+            } else if (micros_runtime_irq_register(source, IRQ_FLAG_EXCLUSIVE,
+                                                   IRQ_TEST_PEER_NOTIFY_BIT, &bad)
                     != MICROS_SYSCALL_ABI_STATE) {
                 rc = -512;
-            } else if (micros_runtime_irq_register(source, MICROS_IRQ_FLAG_SHARED,
-                                                   MICROS_IRQ_TEST_PEER_NOTIFY_BIT, &peer_hook)
-                    != MICROS_SYSCALL_ABI_OK || peer_hook == MICROS_IRQ_HOOK_NONE) {
+            } else if (micros_runtime_irq_register(source, IRQ_FLAG_SHARED,
+                                                   IRQ_TEST_PEER_NOTIFY_BIT, &peer_hook)
+                    != MICROS_SYSCALL_ABI_OK || peer_hook == IRQ_HOOK_NONE) {
                 rc = -513;
             } else if (micros_runtime_irq_reenable(foreign_hook)
                     != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
@@ -154,11 +154,11 @@ void micros_service_main(void)
             } else {
                 rc = 0;
             }
-        } else if (req.type == MICROS_IRQ_MSG_PEER_CONSUME_REENABLE) {
-            if ((latched_irq_events & MICROS_IRQ_TEST_PEER_NOTIFY_BIT) == 0) {
+        } else if (req.type == IRQ_MSG_PEER_CONSUME_REENABLE) {
+            if ((latched_irq_events & IRQ_TEST_PEER_NOTIFY_BIT) == 0) {
                 rc = -521;
             } else {
-                latched_irq_events &= ~MICROS_IRQ_TEST_PEER_NOTIFY_BIT;
+                latched_irq_events &= ~IRQ_TEST_PEER_NOTIFY_BIT;
                 if (micros_runtime_irq_reenable(peer_hook) != MICROS_SYSCALL_ABI_OK) {
                     rc = -522;
                 } else {
@@ -166,12 +166,12 @@ void micros_service_main(void)
                 }
             }
             write_u32_le(&rep.payload[4], peer_irq_count);
-        } else if (req.type == MICROS_IRQ_MSG_PEER_VERIFY_REVOKED) {
+        } else if (req.type == IRQ_MSG_PEER_VERIFY_REVOKED) {
             /* Stale revoked hook rejected with STATE; re-register rejected UNAUTHORIZED */
             if (micros_runtime_irq_reenable(peer_hook) != MICROS_SYSCALL_ABI_STATE) {
                 rc = -531;
-            } else if (micros_runtime_irq_register(source, MICROS_IRQ_FLAG_SHARED,
-                                                   MICROS_IRQ_TEST_PEER_NOTIFY_BIT, &bad)
+            } else if (micros_runtime_irq_register(source, IRQ_FLAG_SHARED,
+                                                   IRQ_TEST_PEER_NOTIFY_BIT, &bad)
                     != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
                 rc = -532;
             } else {

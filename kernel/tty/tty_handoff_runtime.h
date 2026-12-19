@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_TTY_HANDOFF_RUNTIME_H
-#define MICROS_KERNEL_TTY_HANDOFF_RUNTIME_H
+#ifndef KERNEL_TTY_HANDOFF_RUNTIME_H
+#define KERNEL_TTY_HANDOFF_RUNTIME_H
 
 #include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/tty/tty_handoff_core.h"

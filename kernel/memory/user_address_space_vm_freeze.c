@@ -49,10 +49,10 @@ require_read_authority(
     struct micros_user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
-    const struct micros_kernel_address_space_report **kernel_report
+    const struct kernel_address_space_report **kernel_report
 )
 {
-    enum micros_frame_owner_kind leaf_owner_kind;
+    enum frame_owner_kind leaf_owner_kind;
     enum micros_user_address_space_error error =
         micros_user_address_space_runtime_require_read(view);
 
@@ -87,8 +87,8 @@ static enum micros_user_address_space_error resolve_process(
 }
 
 static bool owner_is_ownerless_kind(
-    struct micros_frame_owner owner,
-    enum micros_frame_owner_kind kind
+    struct frame_owner owner,
+    enum frame_owner_kind kind
 )
 {
     return (
@@ -190,7 +190,7 @@ static void copy_vm_action_mappings(
 struct vm_freeze_context {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *process;
 };
 
@@ -216,7 +216,7 @@ preflight_vm_freeze(
     }
     if (
         context->ledger->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
     }
@@ -252,8 +252,8 @@ validate_vm_freeze_address_space(
     const struct micros_process_frame_index *index;
 
     if (
-        micros_frame_ownership_runtime_validate_metadata(context->objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_validate_metadata(context->objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
@@ -268,10 +268,10 @@ static enum micros_user_address_space_error
 validate_vm_freeze_data_frames(
     const struct micros_frame_ownership *ledger,
     const struct vm_load_freeze_action *action,
-    enum micros_frame_owner_kind expected_kind
+    enum frame_owner_kind expected_kind
 )
 {
-    struct micros_frame_reference reference;
+    struct frame_reference reference;
     size_t index;
 
     if (
@@ -282,11 +282,11 @@ validate_vm_freeze_data_frames(
     }
     for (index = 0; index < action->entry_count; ++index) {
         if (
-            micros_frame_ownership_lookup_prevalidated(
+            frame_ownership_lookup_prevalidated(
                 ledger,
                 action->entries[index].physical_address,
                 &reference
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            ) != FRAME_OWNERSHIP_OK
             || !owner_is_ownerless_kind(
                 reference.owner,
                 expected_kind
@@ -304,7 +304,7 @@ validate_vm_freeze_table_frames(
     const struct vm_load_freeze_action *action
 )
 {
-    struct micros_frame_reference reference;
+    struct frame_reference reference;
     size_t index;
 
     for (
@@ -313,14 +313,14 @@ validate_vm_freeze_table_frames(
         ++index
     ) {
         if (
-            micros_frame_ownership_lookup_prevalidated(
+            frame_ownership_lookup_prevalidated(
                 ledger,
                 action->table_frames[index],
                 &reference
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            ) != FRAME_OWNERSHIP_OK
             || !owner_is_ownerless_kind(
                 reference.owner,
-                MICROS_FRAME_OWNER_FREE
+                FRAME_OWNER_FREE
             )
         ) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
@@ -401,7 +401,7 @@ prepare_vm_freeze_common(
     error = validate_vm_freeze_data_frames(
         context.ledger,
         action,
-        is_fork_clone ? MICROS_FRAME_OWNER_FREE : MICROS_FRAME_OWNER_VM_TRANSFERABLE
+        is_fork_clone ? FRAME_OWNER_FREE : FRAME_OWNER_VM_TRANSFERABLE
     );
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
@@ -447,8 +447,8 @@ void micros_user_address_space_construct_vm_freeze_prevalidated(
     struct micros_user_address_space_vm_freeze_plan *plan
 )
 {
-    const struct micros_kernel_address_space_report *kernel_report =
-        micros_kernel_address_space_report();
+    const struct kernel_address_space_report *kernel_report =
+        kernel_address_space_report();
     const struct micros_user_address_space_page_table *kernel_root;
     struct micros_user_address_space_page_table *root;
     struct micros_user_address_space_page_table *middle;
@@ -506,7 +506,7 @@ void micros_user_address_space_construct_vm_freeze_prevalidated(
             MICROS_USER_ADDRESS_SPACE_VM_TABLE_STACK
         ]
     );
-    for (index = 0; index < MICROS_SV39_TABLE_ENTRY_COUNT; ++index) {
+    for (index = 0; index < SV39_TABLE_ENTRY_COUNT; ++index) {
         if (index != plan->tables.root_index) {
             root->entries[index] = kernel_root->entries[index];
         }
@@ -535,7 +535,7 @@ void micros_user_address_space_construct_vm_freeze_prevalidated(
             panic_invariant("vm-freeze-construct-leaf");
         }
     }
-    micros_riscv_publish_page_table();
+    riscv_publish_page_table();
     plan->phase =
         MICROS_USER_ADDRESS_SPACE_VM_FREEZE_PLAN_CONSTRUCTED;
 }
@@ -573,12 +573,12 @@ void micros_user_address_space_install_vm_freeze_prevalidated(
     micros_user_address_space_release_scratch(&scratch);
     if (
         error != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_kernel_object_runtime_attach_address_space(
+        || kernel_object_runtime_attach_address_space(
             plan->tables.process,
             plan->tables.table_frames[
                 MICROS_USER_ADDRESS_SPACE_VM_TABLE_ROOT
             ]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_user_address_space_runtime_resolve_process(
             &runtime, plan->tables.process, true, &resolved) != MICROS_USER_ADDRESS_SPACE_OK
         || resolved->address_space_root

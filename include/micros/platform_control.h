@@ -1,5 +1,5 @@
-#ifndef MICROS_PLATFORM_CONTROL_H
-#define MICROS_PLATFORM_CONTROL_H
+#ifndef PLATFORM_CONTROL_H
+#define PLATFORM_CONTROL_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -7,31 +7,31 @@
 #include "micros/fdt.h"
 
 enum {
-    MICROS_PLATFORM_CONTROL_VERSION = 1,
-    MICROS_PLATFORM_SNAPSHOT_VERSION = 1,
-    MICROS_PLATFORM_BLK_INFO_VERSION = 1,
-    MICROS_PLATFORM_MAX_P9_DEVICES = 4,
-    MICROS_PLATFORM_MAX_BLK_DEVICES = 4,
+    PLATFORM_CONTROL_VERSION = 1,
+    PLATFORM_SNAPSHOT_VERSION = 1,
+    PLATFORM_BLK_INFO_VERSION = 1,
+    PLATFORM_MAX_P9_DEVICES = 4,
+    PLATFORM_MAX_BLK_DEVICES = 4,
     P9_MOUNT_TAG_MAX = 31,
     P9_MOUNT_TAG_BUF = 32,
     P9_MIN_MESSAGE_SIZE = 7,
     P9_MAX_MESSAGE_SIZE = 8208,
-    MICROS_PLATFORM_ENTROPY_MAX_BYTES = 64,
+    PLATFORM_ENTROPY_MAX_BYTES = 64,
 };
 
-enum micros_platform_control_command {
-    MICROS_PLATFORM_CONTROL_QUERY_INFO = 1,
-    MICROS_PLATFORM_CONTROL_READ_ENTROPY = 2,
-    MICROS_PLATFORM_CONTROL_P9_INFO = 3,
-    MICROS_PLATFORM_CONTROL_P9_TRANSACT = 4,
-    MICROS_PLATFORM_CONTROL_BLK_INFO = 5,
-    MICROS_PLATFORM_CONTROL_BLK_TRANSFER = 6,
-    MICROS_PLATFORM_CONTROL_BLK_FLUSH = 7,
+enum platform_control_command {
+    PLATFORM_CONTROL_QUERY_INFO = 1,
+    PLATFORM_CONTROL_READ_ENTROPY = 2,
+    PLATFORM_CONTROL_P9_INFO = 3,
+    PLATFORM_CONTROL_P9_TRANSACT = 4,
+    PLATFORM_CONTROL_BLK_INFO = 5,
+    PLATFORM_CONTROL_BLK_TRANSFER = 6,
+    PLATFORM_CONTROL_BLK_FLUSH = 7,
 };
 
-#define MICROS_PLATFORM_BLK_FLAG_READ_ONLY UINT32_C(0x00000001)
-#define MICROS_PLATFORM_BLK_FLAG_FLUSH UINT32_C(0x00000002)
-#define MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT UINT32_C(0x00000004)
+#define PLATFORM_BLK_FLAG_READ_ONLY UINT32_C(0x00000001)
+#define PLATFORM_BLK_FLAG_FLUSH UINT32_C(0x00000002)
+#define PLATFORM_BLK_FLAG_PRIMARY_PRESENT UINT32_C(0x00000004)
 
 struct micros_platform_blk_info {
     uint32_t version;
@@ -51,13 +51,13 @@ _Static_assert(
     "micros_platform_blk_info ABI must remain 48 bytes"
 );
 
-#define MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT UINT32_C(0x00000001)
-#define MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT UINT32_C(0x00000002)
-#define MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT UINT32_C(0x00000004)
-#define MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC UINT32_C(0x00000008)
+#define PLATFORM_SNAPSHOT_FLAG_FROM_FDT UINT32_C(0x00000001)
+#define PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT UINT32_C(0x00000002)
+#define PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT UINT32_C(0x00000004)
+#define PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC UINT32_C(0x00000008)
 
-#define MICROS_PLATFORM_VIRTIO_SLOT_FLAG_MAGIC_OK UINT32_C(0x00000001)
-#define MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND UINT32_C(0x00000002)
+#define PLATFORM_VIRTIO_SLOT_FLAG_MAGIC_OK UINT32_C(0x00000001)
+#define PLATFORM_VIRTIO_SLOT_FLAG_BOUND UINT32_C(0x00000002)
 
 struct p9_device_info {
     uint32_t version;
@@ -75,7 +75,7 @@ _Static_assert(
     "micros_p9_device_info ABI must remain 64 bytes"
 );
 
-struct micros_platform_virtio_slot_snapshot {
+struct platform_virtio_slot_snapshot {
     uint64_t base;
     uint64_t size;
     uint32_t irq_source;
@@ -88,23 +88,23 @@ struct micros_platform_virtio_slot_snapshot {
 };
 
 _Static_assert(
-    sizeof(struct micros_platform_virtio_slot_snapshot) == 72U,
+    sizeof(struct platform_virtio_slot_snapshot) == 72U,
     "micros_platform_virtio_slot_snapshot ABI must remain 72 bytes"
 );
 
-struct micros_platform_snapshot {
+struct platform_snapshot {
     uint32_t version;
     uint32_t size;
     uint32_t flags;
     uint32_t online_harts;
     uint64_t boot_hart_id;
     uint64_t timebase_hz;
-    char model[MICROS_FDT_MAX_MODEL_LEN];
-    char compatible[MICROS_FDT_MAX_MODEL_LEN];
+    char model[FDT_MAX_MODEL_LEN];
+    char compatible[FDT_MAX_MODEL_LEN];
 
     uint32_t sv39_cpu_count;
     uint32_t uart_kind;
-    uint64_t sv39_hart_ids[MICROS_FDT_MAX_CPUS];
+    uint64_t sv39_hart_ids[FDT_MAX_CPUS];
 
     uint64_t uart_page_base;
     uint32_t uart_page_offset;
@@ -135,12 +135,12 @@ struct micros_platform_snapshot {
     uint64_t fdt_ram_bytes;
     uint64_t managed_ram_bytes;
     uint64_t clamped_ram_bytes;
-    struct micros_platform_virtio_slot_snapshot
-        virtio_slots[MICROS_FDT_MAX_VIRTIO_SLOTS];
+    struct platform_virtio_slot_snapshot
+        virtio_slots[FDT_MAX_VIRTIO_SLOTS];
 };
 
 _Static_assert(
-    sizeof(struct micros_platform_snapshot) == 1592U,
+    sizeof(struct platform_snapshot) == 1592U,
     "micros_platform_snapshot ABI must remain 1592 bytes"
 );
 

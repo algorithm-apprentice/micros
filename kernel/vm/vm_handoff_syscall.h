@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_VM_HANDOFF_SYSCALL_H
-#define MICROS_KERNEL_VM_HANDOFF_SYSCALL_H
+#ifndef KERNEL_VM_HANDOFF_SYSCALL_H
+#define KERNEL_VM_HANDOFF_SYSCALL_H
 
 #include "kernel/trap/syscall.h"
 

@@ -22,7 +22,7 @@
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_frame_ownership_error actual_error = (expression); \
+        enum frame_ownership_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
                 stderr, \
@@ -37,7 +37,7 @@
     } while (false)
 static bool expect_geometry_allocate_failure(
     struct frame_ownership_test_context *context,
-    struct micros_frame_owner owner
+    struct frame_owner owner
 )
 {
     uint64_t unchanged = UINT64_C(0x1122334455667788);
@@ -53,8 +53,8 @@ static bool expect_geometry_allocate_failure(
         sizeof(context->allocator_snapshot)
     );
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_allocate(
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_allocate(
             &context->ownership,
             owner,
             &unchanged
@@ -80,7 +80,7 @@ static bool expect_geometry_allocate_failure(
 
 static bool expect_geometry_release_failure(
     struct frame_ownership_test_context *context,
-    struct micros_frame_owner owner,
+    struct frame_owner owner,
     uint64_t physical_address
 )
 {
@@ -95,8 +95,8 @@ static bool expect_geometry_release_failure(
         sizeof(context->allocator_snapshot)
     );
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_release(
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_release(
             &context->ownership,
             owner,
             physical_address
@@ -121,13 +121,13 @@ static bool expect_geometry_release_failure(
 
 static bool expect_inactive_owner_corruption(
     struct frame_ownership_test_context *context,
-    struct micros_frame_owner owner
+    struct frame_owner owner
 )
 {
     context->ownership.owners[TEST_FRAME_COUNT] = owner;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     memset(
         &context->ownership.owners[TEST_FRAME_COUNT],
@@ -141,8 +141,8 @@ bool frame_ownership_test_rejects_geometry_changes_before_mutation(
     struct frame_ownership_test_context *context
 )
 {
-    const struct micros_frame_owner temporary = frame_ownership_test_raw_kernel_owner(
-        MICROS_FRAME_OWNER_KERNEL_TEMPORARY
+    const struct frame_owner temporary = frame_ownership_test_raw_kernel_owner(
+        FRAME_OWNER_KERNEL_TEMPORARY
     );
     uint64_t frame;
     size_t original_range_count;
@@ -156,7 +156,7 @@ bool frame_ownership_test_rejects_geometry_changes_before_mutation(
     context->allocator.managed_range_count = original_range_count;
 
     context->allocator.managed_range_count =
-        MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES + 1;
+        FRAME_ALLOCATOR_MAX_MANAGED_RANGES + 1;
     EXPECT_TRUE(expect_geometry_allocate_failure(context, temporary));
     context->allocator.managed_range_count = original_range_count;
 
@@ -189,22 +189,22 @@ bool frame_ownership_test_rejects_geometry_changes_before_mutation(
 
     context->allocator.managed_ranges[1].base = UINT64_C(0xdead0000);
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->allocator.managed_ranges[1].base = 0;
 
     context->allocator.allocated_bitmap[0] |= UINT64_C(1) << TEST_FRAME_COUNT;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->allocator.allocated_bitmap[0] &=
         ~(UINT64_C(1) << TEST_FRAME_COUNT);
 
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_allocate(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_allocate(
             &context->ownership,
             temporary,
             &frame
@@ -240,16 +240,16 @@ bool frame_ownership_test_rejects_geometry_changes_before_mutation(
     context->ownership.allocator = &context->allocator;
 
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_release(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_release(
             &context->ownership,
             temporary,
             frame
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_validate(&context->ownership)
     );
     return true;
 }
@@ -258,8 +258,8 @@ bool frame_ownership_test_validator_rejects_independent_corruption(
     struct frame_ownership_test_context *context
 )
 {
-    const struct micros_frame_owner process_user = frame_ownership_test_raw_process_owner(
-        MICROS_FRAME_OWNER_PROCESS_USER,
+    const struct frame_owner process_user = frame_ownership_test_raw_process_owner(
+        FRAME_OWNER_PROCESS_USER,
         3,
         4
     );
@@ -268,89 +268,89 @@ bool frame_ownership_test_validator_rejects_independent_corruption(
 
     EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, TEST_FRAME_COUNT));
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_allocate(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_allocate(
             &context->ownership,
             process_user,
             &frame
         )
     );
-    frame_index = (frame - TEST_BASE) / MICROS_FRAME_SIZE;
+    frame_index = (frame - TEST_BASE) / FRAME_SIZE;
 
     ++context->ownership.owned_frame_count;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     --context->ownership.owned_frame_count;
-    ++context->ownership.owner_counts[MICROS_FRAME_OWNER_PROCESS_USER];
+    ++context->ownership.owner_counts[FRAME_OWNER_PROCESS_USER];
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
-    --context->ownership.owner_counts[MICROS_FRAME_OWNER_PROCESS_USER];
+    --context->ownership.owner_counts[FRAME_OWNER_PROCESS_USER];
 
     context->ownership.owners[frame_index].reserved = 1;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->ownership.owners[frame_index].reserved = 0;
     context->ownership.owners[frame_index].slot = MICROS_PROCESS_CAPACITY;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->ownership.owners[frame_index].slot = process_user.slot;
     context->ownership.owners[frame_index].generation = 0;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->ownership.owners[frame_index].generation =
         MICROS_PROCESS_GENERATION_MAX + UINT32_C(1);
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->ownership.owners[frame_index].generation = process_user.generation;
     context->ownership.owners[frame_index].kind = UINT8_MAX;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->ownership.owners[frame_index] = process_user;
 
     context->ownership.handoff_targets[frame_index] = UINT8_MAX;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
-    context->ownership.handoff_targets[frame_index] = MICROS_FRAME_HANDOFF_NONE;
+    context->ownership.handoff_targets[frame_index] = FRAME_HANDOFF_NONE;
 
     context->allocator.allocated_bitmap[0] &= ~UINT64_C(1);
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->allocator.allocated_bitmap[0] |= UINT64_C(1);
 
-    context->ownership.phase = (enum micros_frame_ownership_phase)99;
+    context->ownership.phase = (enum frame_ownership_phase)99;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
-    context->ownership.phase = MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
+    context->ownership.phase = FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
 
     ++context->ownership.allocator_identity;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     --context->ownership.allocator_identity;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_validate(&context->ownership)
     );
     return true;
 }
@@ -368,31 +368,31 @@ bool frame_ownership_test_rejects_inactive_corruption(
     EXPECT_TRUE(
         expect_inactive_owner_corruption(
             context,
-            (struct micros_frame_owner){.generation = 1}
+            (struct frame_owner){.generation = 1}
         )
         && expect_inactive_owner_corruption(
             context,
-            (struct micros_frame_owner){.slot = 1}
+            (struct frame_owner){.slot = 1}
         )
         && expect_inactive_owner_corruption(
             context,
-            (struct micros_frame_owner){
-                .kind = MICROS_FRAME_OWNER_KERNEL_RETAINED,
+            (struct frame_owner){
+                .kind = FRAME_OWNER_KERNEL_RETAINED,
             }
         )
         && expect_inactive_owner_corruption(
             context,
-            (struct micros_frame_owner){.reserved = 1}
+            (struct frame_owner){.reserved = 1}
         )
     );
     context->ownership.handoff_targets[TEST_FRAME_COUNT] =
-        MICROS_FRAME_HANDOFF_VM_WIRED;
+        FRAME_HANDOFF_VM_WIRED;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_ERROR_INVARIANT,
+        frame_ownership_validate(&context->ownership)
     );
     context->ownership.handoff_targets[TEST_FRAME_COUNT] =
-        MICROS_FRAME_HANDOFF_NONE;
+        FRAME_HANDOFF_NONE;
     return true;
 }
 
@@ -406,8 +406,8 @@ bool frame_ownership_test_validates_bitmap_word_boundaries(
         64,
         65,
         UINT64_C(28904),
-        MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES - 1,
-        MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+        FRAME_ALLOCATOR_MAX_MANAGED_FRAMES - 1,
+        FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
     };
     size_t index;
 
@@ -416,15 +416,15 @@ bool frame_ownership_test_validates_bitmap_word_boundaries(
 
         EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, frame_count));
         EXPECT_ERROR(
-            MICROS_FRAME_OWNERSHIP_OK,
-            micros_frame_ownership_validate(&context->ownership)
+            FRAME_OWNERSHIP_OK,
+            frame_ownership_validate(&context->ownership)
         );
-        if (frame_count < MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
+        if (frame_count < FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
             context->allocator.allocated_bitmap[frame_count / 64]
                 |= UINT64_C(1) << (frame_count % 64);
             EXPECT_ERROR(
-                MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
-                micros_frame_ownership_validate(&context->ownership)
+                FRAME_OWNERSHIP_ERROR_INVARIANT,
+                frame_ownership_validate(&context->ownership)
             );
             context->allocator.allocated_bitmap[frame_count / 64]
                 &= ~(UINT64_C(1) << (frame_count % 64));
@@ -437,20 +437,20 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
     struct frame_ownership_test_context *context
 )
 {
-    const struct micros_frame_owner temporary = frame_ownership_test_raw_kernel_owner(
-        MICROS_FRAME_OWNER_KERNEL_TEMPORARY
+    const struct frame_owner temporary = frame_ownership_test_raw_kernel_owner(
+        FRAME_OWNER_KERNEL_TEMPORARY
     );
     const struct micros_process_handle boundary_process = {1, 1};
-    const struct micros_frame_owner boundary_owner = frame_ownership_test_raw_process_owner(
-        MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+    const struct frame_owner boundary_owner = frame_ownership_test_raw_process_owner(
+        FRAME_OWNER_PROCESS_PAGE_TABLE,
         boundary_process.slot,
         boundary_process.generation
     );
     const uint64_t frame_count =
-        MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES;
+        FRAME_ALLOCATOR_MAX_MANAGED_FRAMES;
     const uint64_t last_address =
-        TEST_BASE + ((frame_count - 1) * MICROS_FRAME_SIZE);
-    struct micros_frame_owner observed;
+        TEST_BASE + ((frame_count - 1) * FRAME_SIZE);
+    struct frame_owner observed;
     uint64_t output;
     size_t index;
 
@@ -467,15 +467,15 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
     }
     context->allocator.free_frame_count = 1;
     context->ownership.owned_frame_count = frame_count - 1;
-    context->ownership.owner_counts[MICROS_FRAME_OWNER_KERNEL_TEMPORARY] =
+    context->ownership.owner_counts[FRAME_OWNER_KERNEL_TEMPORARY] =
         frame_count - 1;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_validate(&context->ownership)
     );
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_allocate(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_allocate(
             &context->ownership,
             boundary_owner,
             &output
@@ -483,8 +483,8 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
     );
     EXPECT_TRUE(output == last_address);
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_lookup(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_lookup(
             &context->ownership,
             last_address,
             &observed
@@ -494,8 +494,8 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
 
     output = UINT64_C(0xfeedfacefeedface);
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_ERROR_EXHAUSTED,
-        micros_frame_ownership_allocate(
+        FRAME_OWNERSHIP_ERROR_EXHAUSTED,
+        frame_ownership_allocate(
             &context->ownership,
             temporary,
             &output
@@ -505,8 +505,8 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
     frame_ownership_test_clear_release_bitmap(context);
     frame_ownership_test_select_release_index(context, frame_count - 1);
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_release_process_set(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_release_process_set(
             &context->ownership,
             boundary_process,
             frame_ownership_test_selection_input(context)
@@ -514,8 +514,8 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
     );
     output = 0;
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_allocate(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_allocate(
             &context->ownership,
             boundary_owner,
             &output
@@ -523,8 +523,8 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
     );
     EXPECT_TRUE(output == last_address);
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_validate(&context->ownership)
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_validate(&context->ownership)
     );
     return true;
 }

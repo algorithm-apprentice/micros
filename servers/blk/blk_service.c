@@ -251,7 +251,7 @@ static void blk_svc_copy(void *dst, const void *src, size_t len)
 
 static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
 {
-    struct micros_device_slot_snapshot snap;
+    struct device_slot_snapshot snap;
 
     blk_svc_clear(&snap, sizeof(snap));
     if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
@@ -261,26 +261,26 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
      * binds as the primary root BLK device when multiple disks are attached. */
     for (uint32_t rev = snap.slot_count; rev > 0U; --rev) {
         uint32_t slot = rev - 1U;
-        const struct micros_device_slot_entry *entry = &snap.slots[slot];
-        struct micros_device_mmio_map_request req;
+        const struct device_slot_entry *entry = &snap.slots[slot];
+        struct device_mmio_map_request req;
         uint64_t va = 0U;
         uint32_t magic;
         uint32_t version;
         uint32_t dev_id;
 
         if (
-            entry->bus_kind != MICROS_DEVICE_BUS_VIRTIO_MMIO
-            || (entry->flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U
+            entry->bus_kind != DEVICE_BUS_VIRTIO_MMIO
+            || (entry->flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U
             || entry->physical_base == 0U
             || entry->length < 4096U
         ) {
             continue;
         }
         blk_svc_clear(&req, sizeof(req));
-        req.version = MICROS_DEVICE_CONTROL_VERSION;
+        req.version = DEVICE_CONTROL_VERSION;
         req.physical_base = entry->physical_base;
         req.length = entry->length;
-        req.quiesce_offset = MICROS_DEVICE_QUIESCE_NONE;
+        req.quiesce_offset = DEVICE_QUIESCE_NONE;
         req.quiesce_value = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
             continue;

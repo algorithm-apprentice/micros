@@ -670,10 +670,10 @@ static bool rs_backend_hw_policy_apply(
         return false;
     }
     if (hw->mmio_base != 0U || hw->max_dma_pages != 0U) {
-        struct micros_device_policy_spec spec;
+        struct device_policy_spec spec;
 
         rs_svc_clear_bytes(&spec, sizeof(spec));
-        spec.version = MICROS_DEVICE_CONTROL_VERSION;
+        spec.version = DEVICE_CONTROL_VERSION;
         spec.max_dma_pages = hw->max_dma_pages;
         if (hw->mmio_base != 0U) {
             spec.window_count = 1U;
@@ -690,10 +690,10 @@ static bool rs_backend_hw_policy_apply(
     if (hw->irq_mask != 0U) {
         if (micros_runtime_irq_set_policy(target, hw->irq_mask) != MICROS_SYSCALL_ABI_OK) {
             if (applied_dev) {
-                struct micros_device_policy_spec empty;
+                struct device_policy_spec empty;
 
                 rs_svc_clear_bytes(&empty, sizeof(empty));
-                empty.version = MICROS_DEVICE_CONTROL_VERSION;
+                empty.version = DEVICE_CONTROL_VERSION;
                 (void)micros_runtime_device_set_policy(target, &empty);
             }
             return false;
@@ -716,10 +716,10 @@ static void rs_backend_hw_policy_revoke(
         (void)micros_runtime_irq_set_policy(target, 0U);
     }
     if (hw->mmio_base != 0U || hw->max_dma_pages != 0U) {
-        struct micros_device_policy_spec empty;
+        struct device_policy_spec empty;
 
         rs_svc_clear_bytes(&empty, sizeof(empty));
-        empty.version = MICROS_DEVICE_CONTROL_VERSION;
+        empty.version = DEVICE_CONTROL_VERSION;
         (void)micros_runtime_device_set_policy(target, &empty);
     }
 }

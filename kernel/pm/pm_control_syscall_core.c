@@ -112,14 +112,14 @@ static const struct micros_privilege_profile *authority_profile(
 bool pm_control_syscall_phase_is_ready(
     enum micros_bootstrap_phase bootstrap_phase,
     enum micros_vm_handoff_phase vm_handoff_phase,
-    enum micros_frame_ownership_phase ownership_phase
+    enum frame_ownership_phase ownership_phase
 )
 {
     return (
         bootstrap_phase == MICROS_BOOTSTRAP_PHASE_SEALED
         && vm_handoff_phase == VM_HANDOFF_PHASE_HANDED_OFF
         && ownership_phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            == FRAME_OWNERSHIP_PHASE_HANDED_OFF
     );
 }
 
@@ -141,11 +141,11 @@ pm_control_syscall_caller_classify(
     }
     if (
         caller_process->slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || caller_process->generation
             != context->process.generation
         || caller_thread->slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || caller_thread->generation
             != context->current.generation
         || !process_handles_equal(
@@ -227,7 +227,7 @@ pm_control_syscall_authority_classify(
         )
         || profile->id != entry->profile_id
         || profile->kernel_operations
-            != MICROS_KERNEL_OPERATION_PM_CONTROL
+            != KERNEL_OPERATION_PM_CONTROL
     ) {
         return PM_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
@@ -259,12 +259,12 @@ pm_control_syscall_authority_resolve(
             objects,
             context->process,
             &caller_process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_resolve(
             objects,
             context->current,
             &caller_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_AUTHORITY_INVARIANT;
     }

@@ -172,9 +172,9 @@ static bool decodes_scratch_commands(void)
         .a1 = UINT64_C(0x10),
         .a2 = MICROS_USER_VIRTUAL_BASE,
         .a3 = UINT64_C(0x00800000),
-        .a4 = MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_EXECUTE,
+        .a4 = SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_EXECUTE,
         .a5 = VM_SCRATCH_VIRTUAL_ADDRESS,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
@@ -187,9 +187,9 @@ static bool decodes_scratch_commands(void)
         && map.virtual_address == MICROS_USER_VIRTUAL_BASE
         && map.physical_address == UINT64_C(0x00800000)
         && map.permissions
-            == (MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE)
+            == (SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE)
     );
 
     arguments = (struct micros_syscall_arguments){

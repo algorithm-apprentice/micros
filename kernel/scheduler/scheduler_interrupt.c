@@ -22,8 +22,8 @@ enum micros_scheduler_error micros_scheduler_user_trap_enter(
         scheduler_runtime_state();
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_hart_handle(hart);
-    enum micros_kernel_object_error error;
+        kernel_object_runtime_hart_handle(hart);
+    enum kernel_object_error error;
 
     if (
         !runtime->scheduler_initialized
@@ -34,35 +34,35 @@ enum micros_scheduler_error micros_scheduler_user_trap_enter(
         return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
     }
     if (
-        (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+        (frame->sstatus & RISCV_SSTATUS_SPP) != 0
         || hart_handle.generation == 0U
         || hart != &objects->harts[hart_handle.slot]
     ) {
         return MICROS_SCHEDULER_ERROR_STATE;
     }
-    micros_smp_rq_lock(hart_handle.slot);
+    smp_rq_lock(hart_handle.slot);
     error = micros_scheduler_account_user_trap(
         objects,
         hart_handle,
         riscv_read_time()
     );
-    micros_smp_rq_unlock(hart_handle.slot);
+    smp_rq_unlock(hart_handle.slot);
     return scheduler_runtime_map_object_error(error);
 }
 
 static enum micros_scheduler_error handle_timer_result(
-    enum micros_timer_interrupt_result result
+    enum timer_interrupt_result result
 )
 {
     switch (result) {
-    case MICROS_TIMER_INTERRUPT_HANDLED:
-    case MICROS_TIMER_INTERRUPT_HANDLED_SPURIOUS:
+    case TIMER_INTERRUPT_HANDLED:
+    case TIMER_INTERRUPT_HANDLED_SPURIOUS:
         return MICROS_SCHEDULER_OK;
-    case MICROS_TIMER_INTERRUPT_INACTIVE:
+    case TIMER_INTERRUPT_INACTIVE:
         return MICROS_SCHEDULER_ERROR_TIMER_INACTIVE;
-    case MICROS_TIMER_INTERRUPT_TICK_OVERFLOW:
+    case TIMER_INTERRUPT_TICK_OVERFLOW:
         return MICROS_SCHEDULER_ERROR_TIMER_TICK_OVERFLOW;
-    case MICROS_TIMER_INTERRUPT_REARM_FAILED:
+    case TIMER_INTERRUPT_REARM_FAILED:
         return MICROS_SCHEDULER_ERROR_TIMER_REARM_FAILED;
     }
     return MICROS_SCHEDULER_ERROR_INVARIANT;
@@ -74,13 +74,13 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    enum micros_timer_interrupt_result timer_result;
+    enum timer_interrupt_result timer_result;
     enum micros_scheduler_error error;
 
     if (!runtime->scheduler_initialized || hart == NULL) {
         return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
     }
-    timer_result = micros_timer_handle_interrupt(hart);
+    timer_result = timer_handle_interrupt(hart);
     error = handle_timer_result(timer_result);
     if (error == MICROS_SCHEDULER_OK) {
         uint64_t now = riscv_read_time();
@@ -89,18 +89,18 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
         micros_bootstrap_runtime_check_deadline(now);
         if (
             objects != NULL
-            && hart == micros_kernel_object_runtime_boot_hart()
+            && hart == kernel_object_runtime_boot_hart()
         ) {
-            micros_load_accounting_on_tick(
-                micros_load_accounting_runtime_state(),
+            load_accounting_on_tick(
+                load_accounting_runtime_state(),
                 objects,
                 now
             );
         }
     }
     if (
-        timer_result == MICROS_TIMER_INTERRUPT_HANDLED
-        && hart == micros_kernel_object_runtime_boot_hart()
+        timer_result == TIMER_INTERRUPT_HANDLED
+        && hart == kernel_object_runtime_boot_hart()
     ) {
         sched_control_note_user_timer_tick();
     }
@@ -127,11 +127,11 @@ bool micros_scheduler_try_bkl_free_timer_tick(
     uint64_t delta;
     uint64_t next_deadline;
 
-    if (!micros_smp_is_active() || !runtime->scheduler_initialized || hart == NULL) {
+    if (!smp_is_active() || !runtime->scheduler_initialized || hart == NULL) {
         return false;
     }
-    hh = micros_kernel_object_runtime_hart_handle(hart);
-    if (hh.generation == 0U || hh.slot == 0U || hh.slot >= MICROS_HART_CAPACITY) {
+    hh = kernel_object_runtime_hart_handle(hart);
+    if (hh.generation == 0U || hh.slot == 0U || hh.slot >= HART_CAPACITY) {
         /* Boot hart (slot 0) services global load/PM/sched timers under KERNEL lock. */
         return false;
     }
@@ -143,7 +143,7 @@ bool micros_scheduler_try_bkl_free_timer_tick(
         return false;
     }
     hart_slot = hh.slot;
-    micros_smp_rq_lock(hart_slot);
+    smp_rq_lock(hart_slot);
     if (
         !hart->timer.initialized
         || !hart->timer.active
@@ -153,7 +153,7 @@ bool micros_scheduler_try_bkl_free_timer_tick(
         || hart->ready_count > 1U
         || hart->reschedule_pending
     ) {
-        micros_smp_rq_unlock(hart_slot);
+        smp_rq_unlock(hart_slot);
         return false;
     }
     cur = hart->current_thread;
@@ -163,23 +163,23 @@ bool micros_scheduler_try_bkl_free_timer_tick(
         || hart->accounted_thread.slot != cur.slot
         || hart->accounted_thread.generation != cur.generation
     ) {
-        micros_smp_rq_unlock(hart_slot);
+        smp_rq_unlock(hart_slot);
         return false;
     }
     thread = &objects->threads[cur.slot];
     if (
-        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != cur.generation
         || thread->runtime_flags != 0U
         || !thread->scheduler_preemptible
         || thread->signal_frame_pending
-        || micros_smp_thread_is_quiesced(cur)
-        || micros_smp_process_is_quiesced(thread->owner)
-        || !micros_smp_affinity_allows_slot(
+        || smp_thread_is_quiesced(cur)
+        || smp_process_is_quiesced(thread->owner)
+        || !smp_affinity_allows_slot(
             thread->cpu_affinity_mask, micros_smp_online_slot_mask(), hart_slot
         )
     ) {
-        micros_smp_rq_unlock(hart_slot);
+        smp_rq_unlock(hart_slot);
         return false;
     }
     now = riscv_read_time();
@@ -188,7 +188,7 @@ bool micros_scheduler_try_bkl_free_timer_tick(
         || now <= hart->accounting_started_at
         || hart->timer.ticks == UINT64_MAX
     ) {
-        micros_smp_rq_unlock(hart_slot);
+        smp_rq_unlock(hart_slot);
         return false;
     }
     delta = now - hart->accounting_started_at;
@@ -197,12 +197,12 @@ bool micros_scheduler_try_bkl_free_timer_tick(
         || UINT64_MAX - thread->cpu_counter_ticks < delta
         || UINT64_MAX - now < hart->timer.interval
     ) {
-        micros_smp_rq_unlock(hart_slot);
+        smp_rq_unlock(hart_slot);
         return false;
     }
     next_deadline = now + hart->timer.interval;
     if (sbi_set_timer(next_deadline) != 0) {
-        micros_smp_rq_unlock(hart_slot);
+        smp_rq_unlock(hart_slot);
         return false;
     }
     thread->cpu_counter_ticks += delta;
@@ -210,9 +210,9 @@ bool micros_scheduler_try_bkl_free_timer_tick(
     hart->accounting_started_at = now;
     hart->timer.deadline = next_deadline;
     ++hart->timer.ticks;
-    micros_perf_runtime_record_timer_tick(hart, frame, MICROS_PERF_SAMPLE_USER);
-    micros_smp_lock_note_bkl_bypass_timer(micros_smp_lock_table_global());
-    micros_smp_rq_unlock(hart_slot);
+    perf_runtime_record_timer_tick(hart, frame, PERF_SAMPLE_USER);
+    smp_lock_note_bkl_bypass_timer(smp_lock_table_global());
+    smp_rq_unlock(hart_slot);
     return true;
 #endif
 }
@@ -226,8 +226,8 @@ micros_scheduler_enter_supervisor_interrupt(
         scheduler_runtime_state();
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_hart_handle(hart);
-    enum micros_kernel_object_error error;
+        kernel_object_runtime_hart_handle(hart);
+    enum kernel_object_error error;
 
     if (
         !runtime->scheduler_initialized
@@ -237,7 +237,7 @@ micros_scheduler_enter_supervisor_interrupt(
     ) {
         return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
     }
-    micros_smp_rq_lock(hart_handle.slot);
+    smp_rq_lock(hart_handle.slot);
     if (
         hart->accounting_owner
             == MICROS_SCHEDULER_ACCOUNTING_IDLE
@@ -247,18 +247,18 @@ micros_scheduler_enter_supervisor_interrupt(
             hart_handle,
             riscv_read_time()
         );
-        micros_smp_rq_unlock(hart_handle.slot);
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        smp_rq_unlock(hart_handle.slot);
+        if (error != KERNEL_OBJECT_OK) {
             return scheduler_runtime_map_object_error(error);
         }
     } else if (
         hart->accounting_owner
             != MICROS_SCHEDULER_ACCOUNTING_KERNEL
     ) {
-        micros_smp_rq_unlock(hart_handle.slot);
+        smp_rq_unlock(hart_handle.slot);
         return MICROS_SCHEDULER_ERROR_INVARIANT;
     } else {
-        micros_smp_rq_unlock(hart_handle.slot);
+        smp_rq_unlock(hart_handle.slot);
     }
     return MICROS_SCHEDULER_OK;
 }
@@ -267,7 +267,7 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
     struct micros_hart *hart
 )
 {
-    enum micros_timer_interrupt_result timer_result;
+    enum timer_interrupt_result timer_result;
     enum micros_scheduler_error scheduler_error;
 
     scheduler_error =
@@ -275,10 +275,10 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
     if (scheduler_error != MICROS_SCHEDULER_OK) {
         return scheduler_error;
     }
-    timer_result = micros_timer_handle_interrupt(hart);
+    timer_result = timer_handle_interrupt(hart);
     if (
-        timer_result == MICROS_TIMER_INTERRUPT_HANDLED
-        || timer_result == MICROS_TIMER_INTERRUPT_HANDLED_SPURIOUS
+        timer_result == TIMER_INTERRUPT_HANDLED
+        || timer_result == TIMER_INTERRUPT_HANDLED_SPURIOUS
     ) {
         uint64_t now = riscv_read_time();
         struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
@@ -287,27 +287,27 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
         /* Sample runnable count BEFORE waking sleeping timers/alarms so idle ticks record 0. */
         if (
             objects != NULL
-            && hart == micros_kernel_object_runtime_boot_hart()
+            && hart == kernel_object_runtime_boot_hart()
         ) {
-            micros_load_accounting_on_tick(
-                micros_load_accounting_runtime_state(),
+            load_accounting_on_tick(
+                load_accounting_runtime_state(),
                 objects,
                 now
             );
         }
     }
-    if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
+    if (timer_result == TIMER_INTERRUPT_HANDLED) {
         struct micros_hart_handle hh =
-            micros_kernel_object_runtime_hart_handle(hart);
+            kernel_object_runtime_hart_handle(hart);
 
-        if (hh.generation != 0U && hh.slot < MICROS_HART_CAPACITY) {
-            micros_smp_rq_lock(hh.slot);
+        if (hh.generation != 0U && hh.slot < HART_CAPACITY) {
+            smp_rq_lock(hh.slot);
             hart->reschedule_pending = true;
-            micros_smp_rq_unlock(hh.slot);
+            smp_rq_unlock(hh.slot);
         } else {
             hart->reschedule_pending = true;
         }
-        if (hart == micros_kernel_object_runtime_boot_hart()) {
+        if (hart == kernel_object_runtime_boot_hart()) {
             sched_control_runtime_timer_tick();
         }
         pm_control_runtime_check_timer(riscv_read_time());

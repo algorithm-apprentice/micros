@@ -40,8 +40,8 @@ static bool init_shell_read_object(
             object->address + offset,
             destination,
             size,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
         );
 }
 
@@ -60,8 +60,8 @@ static bool init_shell_read_vm_boot_info(
             micros_init_shell_boot_images[1].vm_boot_info_address,
             info,
             sizeof(*info),
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
         );
 }
 
@@ -70,18 +70,18 @@ static bool init_shell_read_vm_boot_info(
 static bool test_private_file_leaf(struct micros_process_handle process, uint64_t *physical)
 {
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    struct micros_frame_owner owner;
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct frame_owner owner;
     uint32_t permissions;
 
     return vm != NULL && ownership != NULL
         && micros_user_address_space_lookup(process, VM_FILE_ADDRESS, physical, &permissions)
             == MICROS_USER_ADDRESS_SPACE_OK
         /* Successful user lookup already requires the U bit. */
-        && permissions == MICROS_SV39_PERMISSION_READ
+        && permissions == SV39_PERMISSION_READ
         && vm->mappings[process.slot].file_page == *physical
-        && micros_frame_ownership_lookup(ownership, *physical, &owner) == MICROS_FRAME_OWNERSHIP_OK
-        && owner.kind == MICROS_FRAME_OWNER_VM_WIRED && owner.slot == process.slot
+        && frame_ownership_lookup(ownership, *physical, &owner) == FRAME_OWNERSHIP_OK
+        && owner.kind == FRAME_OWNER_VM_WIRED && owner.slot == process.slot
         && owner.generation == process.generation;
 }
 
@@ -118,7 +118,7 @@ static bool test_file_child_parent(
 
 bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_trap_frame *frame)
 {
-    const struct micros_kernel_objects *objects = micros_kernel_object_runtime_registry();
+    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
     const struct micros_endpoint_record *parent;
     struct micros_process_handle child;
@@ -134,7 +134,7 @@ bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_t
             != MICROS_ENDPOINT_OK
         || !test_private_file_leaf(child, &child_page) || !test_private_file_leaf(parent->owner, &parent_page)
         || child_page == parent_page) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "mfs-root-file-leaves", frame);
+        TRAP_PANIC(hart->hardware_id, "mfs-root-file-leaves", frame);
     }
     init_shell_test_context_get()->file_leaves_checked = true;
     frame->sepc += 4;

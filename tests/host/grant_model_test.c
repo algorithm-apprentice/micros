@@ -286,7 +286,7 @@ static bool grant_test_model_compare_state(
             )
             || fixture->endpoints[iteration->slot] != run->expected_endpoint[iteration->slot]
             || process->slot_state
-                != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                != KERNEL_OBJECT_SLOT_LIVE
             || process->generation
                 != run->expected_process_generation[iteration->slot]
             || process->primary_endpoint

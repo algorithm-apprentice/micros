@@ -201,7 +201,7 @@ static micros_runtime_result_t service_backend_query_load(
 }
 
 static micros_runtime_result_t service_backend_system_snapshot(
-    void *context, struct micros_kernel_system_snapshot *snapshot_out
+    void *context, struct kernel_system_snapshot *snapshot_out
 )
 {
     (void)context;

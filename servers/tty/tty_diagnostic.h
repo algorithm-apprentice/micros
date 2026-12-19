@@ -5,7 +5,7 @@
 #include "servers/tty/tty_service_core.h"
 
 struct micros_tty_diagnostic {
-    _Alignas(4096) uint8_t snapshot[MICROS_DIAGNOSTIC_SNAPSHOT_SIZE];
+    _Alignas(4096) uint8_t snapshot[DIAGNOSTIC_SNAPSHOT_SIZE];
     uint32_t previous;
     uint32_t length;
     uint32_t offset;

@@ -18,7 +18,7 @@ static bool grant_syscall_test_prepare_actors(
     ) {
         if (
             micros_process_create(objects, &fixture->processes[*actor])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 fixture->endpoint_registry,
                 objects,
@@ -78,8 +78,8 @@ _Noreturn void micros_grant_syscall_runtime_run_self_test(void)
     size_t actor;
     uintptr_t saved_status = riscv_irq_save();
 
-    ledger = micros_frame_ownership_runtime_ledger();
-    objects = micros_kernel_object_runtime_test_registry();
+    ledger = frame_ownership_runtime_ledger();
+    objects = kernel_object_runtime_test_registry();
     if (ledger == NULL || objects == NULL) {
         goto failure;
     }
@@ -110,7 +110,7 @@ _Noreturn void micros_grant_syscall_runtime_run_self_test(void)
         - (uintptr_t)micros_grant_syscall_payload_start;
     if (
         payload_size == 0
-        || payload_size > MICROS_SV39_PAGE_SIZE
+        || payload_size > SV39_PAGE_SIZE
     ) {
         goto failure;
     }
@@ -132,10 +132,10 @@ _Noreturn void micros_grant_syscall_runtime_run_self_test(void)
     if (
         micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         goto failure;
     }
@@ -201,10 +201,10 @@ static bool grant_syscall_test_release_all_resources(
         if (
             !grant_syscall_test_release_thread(fixture, objects, *actor)
             || !grant_syscall_test_release_address_space(fixture, objects, *actor)
-            || micros_frame_ownership_runtime_release_process(
+            || frame_ownership_runtime_release_process(
                 objects,
                 fixture->processes[*actor]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             *failure_stage = UINT64_C(0x20) + *actor;
             return false;
@@ -218,11 +218,11 @@ _Noreturn void micros_grant_syscall_test_finish(void)
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
 
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
-    const struct micros_kernel_address_space_report *kernel_space =
-        micros_kernel_address_space_report();
+        frame_ownership_runtime_ledger();
+    const struct kernel_address_space_report *kernel_space =
+        kernel_address_space_report();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t actor;
     uint64_t failure_stage = 1;
 
@@ -261,10 +261,10 @@ _Noreturn void micros_grant_syscall_test_finish(void)
     if (
         micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         goto failure;
     }

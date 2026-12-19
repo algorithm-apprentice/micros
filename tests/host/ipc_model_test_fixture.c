@@ -117,20 +117,20 @@ static bool initialize_acceptance_profiles_and_hart(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
         ) != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_initialize(&fixture->objects, 2, 1)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&fixture->objects, 0, &setup->hart)
-            != MICROS_KERNEL_OBJECT_OK
+        || kernel_objects_initialize(&fixture->objects, 2, 1)
+            != KERNEL_OBJECT_OK
+        || hart_register(&fixture->objects, 0, &setup->hart)
+            != KERNEL_OBJECT_OK
         || setup->hart.slot != 0
         || setup->hart.generation != 1
-        || micros_hart_install_trap_stacks(
+        || hart_install_trap_stacks(
             &fixture->objects,
             setup->hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -155,7 +155,7 @@ static bool prepare_acceptance_process_and_thread_inventory(
 
         if (
             micros_process_create(&fixture->objects, &process)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || process.slot != setup->process_slot
             || process.generation != 1
             || micros_endpoint_reserve(
@@ -168,7 +168,7 @@ static bool prepare_acceptance_process_and_thread_inventory(
             return false;
         }
         model->processes[setup->process_slot].slot_state =
-            MICROS_KERNEL_OBJECT_SLOT_LIVE;
+            KERNEL_OBJECT_SLOT_LIVE;
         model->processes[setup->process_slot].generation = 1;
         model->processes[setup->process_slot].primary_endpoint = endpoint;
         model->processes[setup->process_slot].privilege_profile = profile_id;
@@ -190,14 +190,14 @@ static bool prepare_acceptance_process_and_thread_inventory(
                     &fixture->objects,
                     process,
                     &thread
-                ) != MICROS_KERNEL_OBJECT_OK
+                ) != KERNEL_OBJECT_OK
                 || thread.slot != setup->next_thread_slot
                 || thread.generation != 1
             ) {
                 return false;
             }
             model->threads[setup->next_thread_slot].slot_state =
-                MICROS_KERNEL_OBJECT_SLOT_LIVE;
+                KERNEL_OBJECT_SLOT_LIVE;
             model->threads[setup->next_thread_slot].generation = 1;
             model->threads[setup->next_thread_slot].owner = process;
             model->threads[setup->next_thread_slot].runtime_flags =
@@ -256,7 +256,7 @@ static bool prepare_acceptance_execution_and_scheduler(
                 stack_bottom,
                 stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
                 &context
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_admit(
                 &fixture->objects,
                 setup->hart,
@@ -264,9 +264,9 @@ static bool prepare_acceptance_execution_and_scheduler(
                 MODEL_PRIORITY,
                 100,
                 true
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_hold(&fixture->objects, thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
         ) {
             return false;
         }

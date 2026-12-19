@@ -112,7 +112,7 @@ bool vm_handoff_syscall_test_uncleared_console_event(
         fixture->vm_thread_record.ipc_delivery_pending = true;
     } else if (event_state == 2) {
         fixture->launcher_endpoint_record.pending_kernel_events =
-            MICROS_KERNEL_EVENT_CONSOLE_MAPPED;
+            KERNEL_EVENT_CONSOLE_MAPPED;
     } else if (event_state == 3) {
         fixture->launcher_thread_record.ipc_delivery_pending = true;
         fixture->launcher_thread_record.ipc_staged_result = MICROS_IPC_OK;
@@ -122,7 +122,7 @@ bool vm_handoff_syscall_test_uncleared_console_event(
             MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
     } else {
         fixture->vm_endpoint_record.pending_kernel_events =
-            MICROS_KERNEL_EVENT_CONSOLE_MAP_REQUEST;
+            KERNEL_EVENT_CONSOLE_MAP_REQUEST;
     }
     fixture->panic_armed = true;
     if (setjmp(fixture->panic_target) == 0) {

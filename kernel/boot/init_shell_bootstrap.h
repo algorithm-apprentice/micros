@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_INIT_SHELL_BOOTSTRAP_H
-#define MICROS_KERNEL_INIT_SHELL_BOOTSTRAP_H
+#ifndef KERNEL_INIT_SHELL_BOOTSTRAP_H
+#define KERNEL_INIT_SHELL_BOOTSTRAP_H
 
 #include "kernel/boot/bootstrap_runtime.h"
 #include "micros/init_shell_bootstrap.h"

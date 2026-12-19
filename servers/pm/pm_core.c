@@ -283,7 +283,7 @@ enum pm_model_error pm_enable_runtime(
         || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
         || message->reply_token != 0
         || pm_common_read_u64_le(&message->payload[0])
-            != MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+            != KERNEL_EVENT_BOOTSTRAP_SEALED
         || !pm_common_bytes_are_zero(&message->payload[8], 40)
     ) {
         return PM_MODEL_ERROR_ARGUMENT;

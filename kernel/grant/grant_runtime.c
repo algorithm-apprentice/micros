@@ -24,7 +24,7 @@ enum micros_grant_error micros_grant_runtime_initialize(void)
         error = MICROS_GRANT_ERROR_ALREADY_INITIALIZED;
         goto done;
     }
-    if (micros_ipc_runtime_registry() == NULL || micros_kernel_object_runtime_registry() == NULL) {
+    if (micros_ipc_runtime_registry() == NULL || kernel_object_runtime_registry() == NULL) {
         error = MICROS_GRANT_ERROR_NOT_INITIALIZED;
         goto done;
     }
@@ -66,7 +66,7 @@ enum micros_grant_error micros_grant_runtime_validate(void)
         goto done;
     }
     endpoint_registry = micros_ipc_runtime_registry();
-    objects = micros_kernel_object_runtime_registry();
+    objects = kernel_object_runtime_registry();
     if (endpoint_registry == NULL || objects == NULL) {
         error = MICROS_GRANT_ERROR_INVARIANT;
         goto done;
@@ -105,7 +105,7 @@ bool micros_grant_ext_runtime_validate(void)
     return micros_grant_ext_registry_validate(
         &authoritative_ext_registry,
         micros_ipc_runtime_registry(),
-        micros_kernel_object_runtime_registry()
+        kernel_object_runtime_registry()
     );
 }
 

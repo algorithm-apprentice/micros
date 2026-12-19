@@ -16,10 +16,10 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
 {
     struct micros_kernel_objects *objects;
 
-    if (!micros_smp_is_active()) {
+    if (!smp_is_active()) {
         return;
     }
-    objects = micros_kernel_object_runtime_authoritative_registry();
+    objects = kernel_object_runtime_authoritative_registry();
     if (objects == NULL) {
         return;
     }
@@ -27,16 +27,16 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
         bool other_busy = false;
         struct micros_thread_handle self_thr = self->current_thread;
 
-        for (size_t i = 0; i < MICROS_HART_CAPACITY; ++i) {
+        for (size_t i = 0; i < HART_CAPACITY; ++i) {
             const struct micros_hart *h = &objects->harts[i];
 
-            if (h == self || h->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+            if (h == self || h->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
                 continue;
             }
             if (h->current_thread.generation != 0U || h->ready_count != 0U) {
                 other_busy = true;
                 if (h->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_IDLE && h->ready_count != 0U) {
-                    micros_smp_send_reschedule_ipi_to_slot(i);
+                    smp_send_reschedule_ipi_to_slot(i);
                 }
             }
         }
@@ -44,7 +44,7 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
             const struct micros_thread *thr = &objects->threads[t];
 
             if (
-                thr->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                thr->slot_state != KERNEL_OBJECT_SLOT_LIVE
                 || !thr->scheduler_assigned
             ) {
                 continue;
@@ -54,7 +54,7 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
             }
             if (thr->runtime_flags == 0U || thr->ready_linked) {
                 other_busy = true;
-                micros_smp_kick_idle_hart(self);
+                smp_kick_idle_hart(self);
                 break;
             }
         }
@@ -70,10 +70,10 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
             }
             return;
         }
-        micros_smp_kernel_lock_release();
+        smp_kernel_lock_release();
         for (volatile int spin = 0; spin < 64; ++spin) {
         }
-        micros_smp_kernel_lock_acquire();
+        smp_kernel_lock_acquire();
     }
 }
 
@@ -83,14 +83,14 @@ static _Noreturn void init_shell_report_failure(
     const char *reason
 )
 {
-    micros_panic_seize();
+    panic_seize();
     uart_write("MICROS_SHELL_TEST_FAILURE stage=");
     uart_write_hex64(frame->a0);
     uart_write(" detail=");
     uart_write_hex64(frame->a1);
     uart_write("\n");
     uart_flush();
-    MICROS_TRAP_PANIC(hart->hardware_id, reason, frame);
+    TRAP_PANIC(hart->hardware_id, reason, frame);
 }
 
 static bool init_shell_capture(
@@ -144,16 +144,16 @@ static bool init_shell_runtime_idle(
         && resources->kernel.vm.load.scratch_phase
             == VM_SCRATCH_CLEAR
         && resources->kernel.ownership.owner_counts[
-            MICROS_FRAME_OWNER_VM_TRANSFERABLE
+            FRAME_OWNER_VM_TRANSFERABLE
         ] == 0
         && resources->kernel.ownership.owner_counts[
-            MICROS_FRAME_OWNER_VM_HIDDEN
+            FRAME_OWNER_VM_HIDDEN
         ] == 0
         && resources->kernel.ownership.owner_counts[
-            MICROS_FRAME_OWNER_VM_SHARED
+            FRAME_OWNER_VM_SHARED
         ] == 0
         && resources->kernel.ownership.owner_counts[
-            MICROS_FRAME_OWNER_VM_SHARED_RW
+            FRAME_OWNER_VM_SHARED_RW
         ] == 0
         && resources->kernel.vm.vm_fault_count == 0
         && resources->kernel.vm.pm_fault_count == 0;
@@ -225,18 +225,18 @@ static _Noreturn void init_shell_finish(
 {
     const struct micros_tty_handoff_runtime_state *tty;
 
-    micros_panic_seize();
+    panic_seize();
     tty = micros_tty_handoff_runtime_state();
     if (
         tty == NULL
         || tty->handoff.console_phase != TTY_CONSOLE_PANIC
         || tty->handoff.route_phase != TTY_ROUTE_PANIC
         || tty->handoff.claimed_source != 0
-        || !micros_plic_validate(MICROS_PLIC_DISABLED)
+        || !plic_validate(PLIC_DISABLED)
         || riscv_external_interrupt_is_enabled()
         || !uart_console_panic_is_active()
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "shell-test-terminal-seize",
             frame

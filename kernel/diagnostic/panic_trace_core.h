@@ -1,31 +1,31 @@
-#ifndef MICROS_KERNEL_PANIC_TRACE_CORE_H
-#define MICROS_KERNEL_PANIC_TRACE_CORE_H
+#ifndef KERNEL_PANIC_TRACE_CORE_H
+#define KERNEL_PANIC_TRACE_CORE_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
-enum micros_panic_trace_owner {
-    MICROS_PANIC_TRACE_OWNER_UNAVAILABLE = 0,
-    MICROS_PANIC_TRACE_OWNER_BOOT = 1,
-    MICROS_PANIC_TRACE_OWNER_PRIMARY = 2,
-    MICROS_PANIC_TRACE_OWNER_THREAD = 3,
-    MICROS_PANIC_TRACE_OWNER_EMERGENCY = 4,
+enum panic_trace_owner {
+    PANIC_TRACE_OWNER_UNAVAILABLE = 0,
+    PANIC_TRACE_OWNER_BOOT = 1,
+    PANIC_TRACE_OWNER_PRIMARY = 2,
+    PANIC_TRACE_OWNER_THREAD = 3,
+    PANIC_TRACE_OWNER_EMERGENCY = 4,
 };
 
-enum micros_panic_trace_stop {
-    MICROS_PANIC_TRACE_ACTIVE = 0,
-    MICROS_PANIC_TRACE_END = 1,
-    MICROS_PANIC_TRACE_BOUNDARY = 2,
-    MICROS_PANIC_TRACE_LIMIT = 3,
-    MICROS_PANIC_TRACE_OWNER = 4,
-    MICROS_PANIC_TRACE_INVALID_FRAME = 5,
-    MICROS_PANIC_TRACE_INVALID_PC = 6,
-    MICROS_PANIC_TRACE_NONMONOTONIC = 7,
-    MICROS_PANIC_TRACE_READ_PENDING = 8,
-    MICROS_PANIC_TRACE_HAVE_VALUES = 9,
+enum panic_trace_stop {
+    PANIC_TRACE_ACTIVE = 0,
+    PANIC_TRACE_END = 1,
+    PANIC_TRACE_BOUNDARY = 2,
+    PANIC_TRACE_LIMIT = 3,
+    PANIC_TRACE_OWNER = 4,
+    PANIC_TRACE_INVALID_FRAME = 5,
+    PANIC_TRACE_INVALID_PC = 6,
+    PANIC_TRACE_NONMONOTONIC = 7,
+    PANIC_TRACE_READ_PENDING = 8,
+    PANIC_TRACE_HAVE_VALUES = 9,
 };
 
-struct micros_panic_trace_view {
+struct panic_trace_view {
     uintptr_t sp;
     uintptr_t scratch;
     uintptr_t anchor;
@@ -54,13 +54,13 @@ struct micros_panic_trace_view {
     bool context_attached;
 };
 
-struct micros_panic_trace_bounds {
+struct panic_trace_bounds {
     uintptr_t bottom;
     uintptr_t top;
     uintptr_t root;
 };
 
-struct micros_panic_trace_cursor {
+struct panic_trace_cursor {
     uintptr_t lower;
     uintptr_t root;
     uintptr_t text_bottom;
@@ -68,38 +68,38 @@ struct micros_panic_trace_cursor {
     uintptr_t frame;
     uintptr_t last;
     uint32_t count;
-    enum micros_panic_trace_stop stop;
+    enum panic_trace_stop stop;
 };
 
 _Static_assert(sizeof(uintptr_t) == 8, "panic trace requires RV64-width addresses");
-_Static_assert(sizeof(struct micros_panic_trace_cursor) <= 64, "panic trace cursor exceeds fixed storage");
+_Static_assert(sizeof(struct panic_trace_cursor) <= 64, "panic trace cursor exceeds fixed storage");
 _Static_assert(
-    sizeof(struct micros_panic_trace_view) + sizeof(struct micros_panic_trace_bounds)
-        + sizeof(enum micros_panic_trace_owner) <= 256,
+    sizeof(struct panic_trace_view) + sizeof(struct panic_trace_bounds)
+        + sizeof(enum panic_trace_owner) <= 256,
     "panic trace ownership exceeds fixed storage"
 );
 
-bool micros_panic_trace_owner_select(
-    const struct micros_panic_trace_view *view,
-    enum micros_panic_trace_owner *owner,
-    struct micros_panic_trace_bounds *bounds
+bool panic_trace_owner_select(
+    const struct panic_trace_view *view,
+    enum panic_trace_owner *owner,
+    struct panic_trace_bounds *bounds
 );
-bool micros_panic_trace_cursor_open(
-    enum micros_panic_trace_owner owner,
-    const struct micros_panic_trace_bounds *bounds,
+bool panic_trace_cursor_open(
+    enum panic_trace_owner owner,
+    const struct panic_trace_bounds *bounds,
     uintptr_t sp,
     uintptr_t frame,
     uintptr_t text_bottom,
     uintptr_t text_top,
-    struct micros_panic_trace_cursor *cursor
+    struct panic_trace_cursor *cursor
 );
-bool micros_panic_trace_cursor_plan(
-    struct micros_panic_trace_cursor *cursor,
+bool panic_trace_cursor_plan(
+    struct panic_trace_cursor *cursor,
     uintptr_t *pc_address,
     uintptr_t *link_address
 );
-bool micros_panic_trace_cursor_consume(
-    struct micros_panic_trace_cursor *cursor,
+bool panic_trace_cursor_consume(
+    struct panic_trace_cursor *cursor,
     uint64_t pc,
     uint64_t previous
 );

@@ -25,7 +25,7 @@ static struct micros_platform_info active_platform = {
     .model = "riscv-virtio,qemu",
     .compatible = "riscv-virtio",
     .uart = {
-        .kind = MICROS_UART_KIND_NS16550A,
+        .kind = UART_KIND_NS16550A,
         .page_base = MICROS_TTY_UART_PHYSICAL_BASE,
         .page_offset = 0U,
         .mapped_length = (uint32_t)MICROS_TTY_UART_MAPPED_LENGTH,
@@ -71,8 +71,8 @@ static struct micros_platform_info active_platform = {
         {VIRT_DEFAULT_VIRTIO_BASE + 6U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 7U, 0U},
         {VIRT_DEFAULT_VIRTIO_BASE + 7U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 8U, 0U},
     },
-    .virtio_irq_mask = MICROS_IRQ_VIRTIO_MASK,
-    .timebase_hz = MICROS_PLATFORM_DEFAULT_TIMEBASE_HZ,
+    .virtio_irq_mask = IRQ_VIRTIO_MASK,
+    .timebase_hz = PLATFORM_DEFAULT_TIMEBASE_HZ,
     .sv39_cpu_count = 1U,
     .sv39_hart_ids = {0U},
     .rtc = {false, 0U, 0U, 0U},
@@ -113,14 +113,14 @@ const struct micros_platform_info *micros_platform_info(void)
     return &active_platform;
 }
 
-void micros_platform_info_reset_defaults(void)
+void platform_info_reset_defaults(void)
 {
     static const struct micros_platform_info defaults = {
         .from_fdt = false,
         .model = "riscv-virtio,qemu",
         .compatible = "riscv-virtio",
         .uart = {
-            .kind = MICROS_UART_KIND_NS16550A,
+            .kind = UART_KIND_NS16550A,
             .page_base = MICROS_TTY_UART_PHYSICAL_BASE,
             .page_offset = 0U,
             .mapped_length = (uint32_t)MICROS_TTY_UART_MAPPED_LENGTH,
@@ -166,8 +166,8 @@ void micros_platform_info_reset_defaults(void)
             {VIRT_DEFAULT_VIRTIO_BASE + 6U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 7U, 0U},
             {VIRT_DEFAULT_VIRTIO_BASE + 7U * VIRT_DEFAULT_VIRTIO_STRIDE, 0x1000U, 8U, 0U},
         },
-        .virtio_irq_mask = MICROS_IRQ_VIRTIO_MASK,
-        .timebase_hz = MICROS_PLATFORM_DEFAULT_TIMEBASE_HZ,
+        .virtio_irq_mask = IRQ_VIRTIO_MASK,
+        .timebase_hz = PLATFORM_DEFAULT_TIMEBASE_HZ,
         .sv39_cpu_count = 1U,
         .sv39_hart_ids = {0U},
         .rtc = {false, 0U, 0U, 0U},
@@ -176,7 +176,7 @@ void micros_platform_info_reset_defaults(void)
     copy_bytes(&active_platform, &defaults, sizeof(active_platform));
 }
 
-void micros_platform_info_set_memory_summary(
+void platform_info_set_memory_summary(
     uint64_t fdt_ram_bytes,
     uint64_t managed_ram_bytes,
     uint64_t clamped_ram_bytes
@@ -192,8 +192,8 @@ static bool sv39_identity_range_valid(uint64_t base, uint64_t size)
     return base != 0U
         && size != 0U
         && size <= UINT64_MAX - base
-        && base < MICROS_KERNEL_PHYSMAP_SIZE
-        && size <= MICROS_KERNEL_PHYSMAP_SIZE - base;
+        && base < KERNEL_PHYSMAP_SIZE
+        && size <= KERNEL_PHYSMAP_SIZE - base;
 }
 
 static bool ranges_overlap(uint64_t a_base, uint64_t a_size, uint64_t b_base, uint64_t b_size)
@@ -201,8 +201,8 @@ static bool ranges_overlap(uint64_t a_base, uint64_t a_size, uint64_t b_base, ui
     return a_base < b_base + b_size && b_base < a_base + a_size;
 }
 
-bool micros_platform_info_apply_fdt(
-    const struct micros_fdt_platform_info *fdt,
+bool platform_info_apply_fdt(
+    const struct fdt_platform_info *fdt,
     uintptr_t boot_hart_id
 )
 {
@@ -221,8 +221,8 @@ bool micros_platform_info_apply_fdt(
         fdt == NULL
         || !fdt->has_uart
         || !fdt->has_plic
-        || fdt->cpu_count > MICROS_FDT_MAX_CPUS
-        || fdt->virtio_slot_count > MICROS_FDT_MAX_VIRTIO_SLOTS
+        || fdt->cpu_count > FDT_MAX_CPUS
+        || fdt->virtio_slot_count > FDT_MAX_VIRTIO_SLOTS
     ) {
         return false;
     }
@@ -232,13 +232,13 @@ bool micros_platform_info_apply_fdt(
         || fdt->uart.size == 0U
         || fdt->uart.size > UINT64_MAX - fdt->uart.base
         || fdt->uart.irq_source == 0U
-        || fdt->uart.irq_source > MICROS_PLATFORM_PLIC_MAX_SOURCES
+        || fdt->uart.irq_source > PLATFORM_PLIC_MAX_SOURCES
     ) {
         return false;
     }
 
-    uart_page_base = fdt->uart.base & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
-    uart_page_offset = (uint32_t)(fdt->uart.base & (MICROS_SV39_PAGE_SIZE - 1U));
+    uart_page_base = fdt->uart.base & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
+    uart_page_offset = (uint32_t)(fdt->uart.base & (SV39_PAGE_SIZE - 1U));
     if (
         !micros_console_uart_geometry_valid(
             fdt->uart.kind,
@@ -248,14 +248,14 @@ bool micros_platform_info_apply_fdt(
             &uart_reg_span
         )
         || fdt->uart.size < (uint64_t)uart_reg_span
-        || !sv39_identity_range_valid(uart_page_base, MICROS_SV39_PAGE_SIZE)
+        || !sv39_identity_range_valid(uart_page_base, SV39_PAGE_SIZE)
     ) {
         return false;
     }
-    uart_span = MICROS_SV39_PAGE_SIZE;
+    uart_span = SV39_PAGE_SIZE;
 
     if (
-        (fdt->plic.base % MICROS_SV39_PAGE_SIZE) != 0U
+        (fdt->plic.base % SV39_PAGE_SIZE) != 0U
         || fdt->plic.size < PLIC_CONTEXT_OFFSET + PLIC_CONTEXT_STRIDE
         || !sv39_identity_range_valid(fdt->plic.base, fdt->plic.size)
         || ranges_overlap(uart_page_base, uart_span, fdt->plic.base, fdt->plic.size)
@@ -293,8 +293,8 @@ bool micros_platform_info_apply_fdt(
     if (source_count < fdt->uart.irq_source) {
         return false;
     }
-    if (source_count > MICROS_PLATFORM_PLIC_MAX_SOURCES) {
-        source_count = MICROS_PLATFORM_PLIC_MAX_SOURCES;
+    if (source_count > PLATFORM_PLIC_MAX_SOURCES) {
+        source_count = PLATFORM_PLIC_MAX_SOURCES;
     }
 
     candidate.from_fdt = true;
@@ -315,7 +315,7 @@ bool micros_platform_info_apply_fdt(
     candidate.plic.priority_page_base = fdt->plic.base;
     candidate.plic.enable_word_base = fdt->plic.base + enable_offset;
     candidate.plic.enable_page_base =
-        candidate.plic.enable_word_base & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
+        candidate.plic.enable_word_base & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
     candidate.plic.context_page_base = fdt->plic.base + context_offset;
     candidate.plic.supervisor_context = (uint32_t)plic_ctx;
     candidate.plic.source_count = source_count;
@@ -342,7 +342,7 @@ bool micros_platform_info_apply_fdt(
         if (s_ctx < 0) {
             continue;
         }
-        if (candidate.plic.hart_count >= MICROS_FDT_MAX_CPUS) {
+        if (candidate.plic.hart_count >= FDT_MAX_CPUS) {
             return false;
         }
         for (size_t prev = 0U; prev < candidate.plic.hart_count; ++prev) {
@@ -366,13 +366,13 @@ bool micros_platform_info_apply_fdt(
         }
         {
             uint64_t h_en_word = fdt->plic.base + h_en_off;
-            uint64_t h_en_page = h_en_word & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
+            uint64_t h_en_page = h_en_word & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
             uint64_t h_ctx_page = fdt->plic.base + h_ctx_off;
             size_t slot = candidate.plic.hart_count;
 
             if (
-                !sv39_identity_range_valid(h_en_page, MICROS_SV39_PAGE_SIZE)
-                || !sv39_identity_range_valid(h_ctx_page, MICROS_SV39_PAGE_SIZE)
+                !sv39_identity_range_valid(h_en_page, SV39_PAGE_SIZE)
+                || !sv39_identity_range_valid(h_ctx_page, SV39_PAGE_SIZE)
             ) {
                 return false;
             }
@@ -389,15 +389,15 @@ bool micros_platform_info_apply_fdt(
     candidate.virtio_slot_count = 0U;
     candidate.virtio_irq_mask = 0U;
     for (size_t i = 0; i < fdt->virtio_slot_count; ++i) {
-        const struct micros_fdt_virtio_slot *s = &fdt->virtio_slots[i];
+        const struct fdt_virtio_slot *s = &fdt->virtio_slots[i];
 
         if (
-            (s->base % MICROS_SV39_PAGE_SIZE) != 0U
+            (s->base % SV39_PAGE_SIZE) != 0U
             || s->size == 0U
-            || s->size > MICROS_SV39_PAGE_SIZE
-            || !sv39_identity_range_valid(s->base, MICROS_SV39_PAGE_SIZE)
-            || ranges_overlap(s->base, MICROS_SV39_PAGE_SIZE, uart_page_base, uart_span)
-            || ranges_overlap(s->base, MICROS_SV39_PAGE_SIZE, fdt->plic.base, fdt->plic.size)
+            || s->size > SV39_PAGE_SIZE
+            || !sv39_identity_range_valid(s->base, SV39_PAGE_SIZE)
+            || ranges_overlap(s->base, SV39_PAGE_SIZE, uart_page_base, uart_span)
+            || ranges_overlap(s->base, SV39_PAGE_SIZE, fdt->plic.base, fdt->plic.size)
         ) {
             return false;
         }
@@ -405,7 +405,7 @@ bool micros_platform_info_apply_fdt(
             if (
                 ranges_overlap(
                     s->base,
-                    MICROS_SV39_PAGE_SIZE,
+                    SV39_PAGE_SIZE,
                     candidate.virtio_slots[prev].base,
                     candidate.virtio_slots[prev].size
                 )
@@ -414,7 +414,7 @@ bool micros_platform_info_apply_fdt(
             }
         }
         candidate.virtio_slots[candidate.virtio_slot_count].base = s->base;
-        candidate.virtio_slots[candidate.virtio_slot_count].size = MICROS_SV39_PAGE_SIZE;
+        candidate.virtio_slots[candidate.virtio_slot_count].size = SV39_PAGE_SIZE;
         candidate.virtio_slots[candidate.virtio_slot_count].irq_source = s->irq_source;
         candidate.virtio_slots[candidate.virtio_slot_count].reserved = 0U;
         ++candidate.virtio_slot_count;
@@ -430,8 +430,8 @@ bool micros_platform_info_apply_fdt(
 
     candidate.timebase_hz = fdt->timebase_hz != 0U
         ? fdt->timebase_hz
-        : (uint64_t)MICROS_PLATFORM_DEFAULT_TIMEBASE_HZ;
-    if (candidate.timebase_hz < 1000U || candidate.timebase_hz > MICROS_PLATFORM_NS_PER_SEC) {
+        : (uint64_t)PLATFORM_DEFAULT_TIMEBASE_HZ;
+    if (candidate.timebase_hz < 1000U || candidate.timebase_hz > PLATFORM_NS_PER_SEC) {
         return false;
     }
 
@@ -442,7 +442,7 @@ bool micros_platform_info_apply_fdt(
         }
     }
     candidate.sv39_cpu_count = 0U;
-    for (size_t i = 0; i < fdt->cpu_count && candidate.sv39_cpu_count < MICROS_FDT_MAX_CPUS; ++i) {
+    for (size_t i = 0; i < fdt->cpu_count && candidate.sv39_cpu_count < FDT_MAX_CPUS; ++i) {
         bool usable = (fdt->cpu_hart_ids[i] == (uint64_t)boot_hart_id)
             || (any_explicit_sv39 ? fdt->cpu_has_sv39[i] : (fdt->plic.hart_s_contexts[i] >= 0));
 
@@ -459,77 +459,77 @@ bool micros_platform_info_apply_fdt(
     return true;
 }
 
-uint64_t micros_platform_uart_physical_base(void)
+uint64_t platform_uart_physical_base(void)
 {
     return active_platform.uart.page_base;
 }
 
-uint32_t micros_platform_uart_page_offset(void)
+uint32_t platform_uart_page_offset(void)
 {
     return active_platform.uart.page_offset;
 }
 
-uint64_t micros_platform_uart_mapped_length(void)
+uint64_t platform_uart_mapped_length(void)
 {
     return (uint64_t)active_platform.uart.mapped_length;
 }
 
-uint32_t micros_platform_uart_irq_source(void)
+uint32_t platform_uart_irq_source(void)
 {
     return active_platform.uart.irq_source;
 }
 
-enum micros_uart_kind micros_platform_uart_kind(void)
+enum micros_uart_kind platform_uart_kind(void)
 {
     return active_platform.uart.kind;
 }
 
-uint32_t micros_platform_uart_reg_shift(void)
+uint32_t platform_uart_reg_shift(void)
 {
     return active_platform.uart.reg_shift;
 }
 
-uint32_t micros_platform_uart_reg_io_width(void)
+uint32_t platform_uart_reg_io_width(void)
 {
     return active_platform.uart.reg_io_width;
 }
 
-uint64_t micros_platform_plic_priority_page_base(void)
+uint64_t platform_plic_priority_page_base(void)
 {
     return active_platform.plic.priority_page_base;
 }
 
-uint64_t micros_platform_plic_enable_page_base(void)
+uint64_t platform_plic_enable_page_base(void)
 {
     return active_platform.plic.enable_page_base;
 }
 
-uint64_t micros_platform_plic_enable_word_base(void)
+uint64_t platform_plic_enable_word_base(void)
 {
     return active_platform.plic.enable_word_base;
 }
 
-uint64_t micros_platform_plic_context_page_base(void)
+uint64_t platform_plic_context_page_base(void)
 {
     return active_platform.plic.context_page_base;
 }
 
-uint32_t micros_platform_plic_source_count(void)
+uint32_t platform_plic_source_count(void)
 {
     return active_platform.plic.source_count;
 }
 
-uint64_t micros_platform_plic_target_hart_id(void)
+uint64_t platform_plic_target_hart_id(void)
 {
     return active_platform.plic.target_hart_id;
 }
 
-size_t micros_platform_plic_hart_count(void)
+size_t platform_plic_hart_count(void)
 {
     return active_platform.plic.hart_count;
 }
 
-const struct micros_platform_plic_hart_context *micros_platform_plic_hart_context(
+const struct platform_plic_hart_context *platform_plic_hart_context(
     size_t index
 )
 {
@@ -539,7 +539,7 @@ const struct micros_platform_plic_hart_context *micros_platform_plic_hart_contex
     return &active_platform.plic.harts[index];
 }
 
-size_t micros_platform_plic_hart_index_for_hart_id(uint64_t hart_id)
+size_t platform_plic_hart_index_for_hart_id(uint64_t hart_id)
 {
     for (size_t i = 0U; i < active_platform.plic.hart_count; ++i) {
         if (active_platform.plic.harts[i].hart_id == hart_id) {
@@ -549,12 +549,12 @@ size_t micros_platform_plic_hart_index_for_hart_id(uint64_t hart_id)
     return SIZE_MAX;
 }
 
-size_t micros_platform_virtio_slot_count(void)
+size_t platform_virtio_slot_count(void)
 {
     return active_platform.virtio_slot_count;
 }
 
-const struct micros_fdt_virtio_slot *micros_platform_virtio_slot(size_t index)
+const struct fdt_virtio_slot *platform_virtio_slot(size_t index)
 {
     if (index >= active_platform.virtio_slot_count) {
         return NULL;
@@ -562,57 +562,57 @@ const struct micros_fdt_virtio_slot *micros_platform_virtio_slot(size_t index)
     return &active_platform.virtio_slots[index];
 }
 
-uint32_t micros_platform_virtio_irq_mask(void)
+uint32_t platform_virtio_irq_mask(void)
 {
     return active_platform.virtio_irq_mask;
 }
 
-uint64_t micros_platform_timebase_hz(void)
+uint64_t platform_timebase_hz(void)
 {
     return active_platform.timebase_hz != 0U
         ? active_platform.timebase_hz
-        : (uint64_t)MICROS_PLATFORM_DEFAULT_TIMEBASE_HZ;
+        : (uint64_t)PLATFORM_DEFAULT_TIMEBASE_HZ;
 }
 
-uint64_t micros_platform_ticks_to_ns(uint64_t ticks)
+uint64_t platform_ticks_to_ns(uint64_t ticks)
 {
-    uint64_t hz = micros_platform_timebase_hz();
+    uint64_t hz = platform_timebase_hz();
     uint64_t sec = ticks / hz;
     uint64_t rem = ticks % hz;
     uint64_t rem_ns;
 
-    if (sec > UINT64_MAX / (uint64_t)MICROS_PLATFORM_NS_PER_SEC) {
+    if (sec > UINT64_MAX / (uint64_t)PLATFORM_NS_PER_SEC) {
         return UINT64_MAX;
     }
     /* rem < hz <= 1e9, so rem * 1e9 <= 1e18 < UINT64_MAX (1.84e19). */
-    rem_ns = (rem * (uint64_t)MICROS_PLATFORM_NS_PER_SEC) / hz;
-    if (sec * (uint64_t)MICROS_PLATFORM_NS_PER_SEC > UINT64_MAX - rem_ns) {
+    rem_ns = (rem * (uint64_t)PLATFORM_NS_PER_SEC) / hz;
+    if (sec * (uint64_t)PLATFORM_NS_PER_SEC > UINT64_MAX - rem_ns) {
         return UINT64_MAX;
     }
-    return sec * (uint64_t)MICROS_PLATFORM_NS_PER_SEC + rem_ns;
+    return sec * (uint64_t)PLATFORM_NS_PER_SEC + rem_ns;
 }
 
-uint64_t micros_platform_ns_to_ticks_ceil(uint64_t ns)
+uint64_t platform_ns_to_ticks_ceil(uint64_t ns)
 {
-    uint64_t hz = micros_platform_timebase_hz();
-    uint64_t sec = ns / (uint64_t)MICROS_PLATFORM_NS_PER_SEC;
-    uint64_t rem = ns % (uint64_t)MICROS_PLATFORM_NS_PER_SEC;
+    uint64_t hz = platform_timebase_hz();
+    uint64_t sec = ns / (uint64_t)PLATFORM_NS_PER_SEC;
+    uint64_t rem = ns % (uint64_t)PLATFORM_NS_PER_SEC;
     uint64_t rem_ticks;
 
     if (sec > UINT64_MAX / hz) {
         return UINT64_MAX;
     }
     /* rem < 1e9 and hz <= 1e9, so rem * hz + (1e9 - 1) <= 1e18 < UINT64_MAX. */
-    rem_ticks = (rem * hz + ((uint64_t)MICROS_PLATFORM_NS_PER_SEC - 1U))
-        / (uint64_t)MICROS_PLATFORM_NS_PER_SEC;
+    rem_ticks = (rem * hz + ((uint64_t)PLATFORM_NS_PER_SEC - 1U))
+        / (uint64_t)PLATFORM_NS_PER_SEC;
     if (sec * hz > UINT64_MAX - rem_ticks) {
         return UINT64_MAX;
     }
     return sec * hz + rem_ticks;
 }
 
-void micros_platform_pack_console_config(
-    const struct micros_platform_uart *uart,
+void platform_pack_console_config(
+    const struct platform_uart *uart,
     uint64_t *word1_out,
     uint64_t *word2_out
 )
@@ -633,10 +633,10 @@ void micros_platform_pack_console_config(
     );
 }
 
-bool micros_platform_unpack_console_config(
+bool platform_unpack_console_config(
     uint64_t word1,
     uint64_t word2,
-    struct micros_platform_console_config *out
+    struct platform_console_config *out
 )
 {
     return micros_console_config_unpack(word1, word2, out);

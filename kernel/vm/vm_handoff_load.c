@@ -27,9 +27,9 @@ bool vm_tty_mapping_matches(
         && request->service_id == TTY_SERVICE_ID
         && request->endpoint == tty_endpoint
         && request->virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
-        && request->physical_base == micros_platform_uart_physical_base()
-        && request->irq_source == micros_platform_uart_irq_source()
-        && request->mapped_length == micros_platform_uart_mapped_length()
+        && request->physical_base == platform_uart_physical_base()
+        && request->irq_source == platform_uart_irq_source()
+        && request->mapped_length == platform_uart_mapped_length()
     );
 }
 
@@ -71,7 +71,7 @@ enum vm_handoff_error vm_handoff_state_prepare(
         || profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
         || !vm_handoff_thread_is_valid(thread)
         || root_physical_address == 0U
-        || root_physical_address % MICROS_FRAME_SIZE != 0U
+        || root_physical_address % FRAME_SIZE != 0U
         || boot_info_address == 0U
         || boot_info_address % VM_BOOT_INFO_ALIGNMENT != 0U
         || boot_info_size != MICROS_VM_BOOT_INFO_SIZE
@@ -290,8 +290,8 @@ enum vm_handoff_error vm_scratch_map_preflight(
         return VM_HANDOFF_ERROR_STATE;
     }
     if (
-        micros_frame_ownership_validate_metadata(ownership) != MICROS_FRAME_OWNERSHIP_OK
-        || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        frame_ownership_validate_metadata(ownership) != FRAME_OWNERSHIP_OK
+        || ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         return VM_HANDOFF_ERROR_INVARIANT;
     }

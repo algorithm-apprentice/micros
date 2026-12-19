@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_TESTS_IRQ_IRQ_ROUTING_TEST_INTERNAL_H
-#define MICROS_KERNEL_TESTS_IRQ_IRQ_ROUTING_TEST_INTERNAL_H
+#ifndef KERNEL_TESTS_IRQ_IRQ_ROUTING_TEST_INTERNAL_H
+#define KERNEL_TESTS_IRQ_IRQ_ROUTING_TEST_INTERNAL_H
 
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/tests/irq/irq_routing_test.h"

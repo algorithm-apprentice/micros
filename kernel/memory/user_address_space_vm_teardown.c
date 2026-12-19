@@ -38,10 +38,10 @@ require_read_authority(
     struct micros_user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
-    const struct micros_kernel_address_space_report **kernel_report
+    const struct kernel_address_space_report **kernel_report
 )
 {
-    enum micros_frame_owner_kind leaf_owner_kind;
+    enum frame_owner_kind leaf_owner_kind;
     enum micros_user_address_space_error error =
         micros_user_address_space_runtime_require_read(view);
 
@@ -158,7 +158,7 @@ static bool teardown_record_matches(
 struct vm_teardown_context {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *process;
 };
 
@@ -188,7 +188,7 @@ preflight_vm_teardown(
     }
     if (
         context->ledger->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
     }
@@ -370,7 +370,7 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
 {
     size_t index;
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         plan == NULL
         || !plan->active
@@ -381,12 +381,12 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
         || plan->reserved1 != 0
         || plan->root_physical_address == 0
         || active_root() == plan->root_physical_address
-        || micros_kernel_object_runtime_detach_address_space(
+        || kernel_object_runtime_detach_address_space(
             plan->process,
             plan->root_physical_address
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         panic_invariant("vm-teardown-commit");
     }
     for (index = 0; index < plan->entry_count; ++index) {
@@ -399,8 +399,8 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     ) {
         clear_page(plan->table_frames[index]);
     }
-    micros_riscv_publish_page_table_mm_locked();
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    riscv_publish_page_table_mm_locked();
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     clear_bytes(plan, sizeof(*plan));
 }
 
@@ -423,7 +423,7 @@ micros_user_address_space_prepare_vm_exec_swap(
     struct micros_user_address_space_scratch_lease scratch;
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct vm_handoff_state *state;
     const struct micros_process *caller_proc;
     const struct micros_process *staging_proc;
@@ -446,7 +446,7 @@ micros_user_address_space_prepare_vm_exec_swap(
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
     }
-    if (ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+    if (ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
         goto done;
     }
@@ -534,7 +534,7 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
 {
     size_t index;
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         plan == NULL
         || !plan->active
@@ -546,14 +546,14 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
         || plan->new_root_physical_address == 0
         || active_root() == plan->old_root_physical_address
         || active_root() == plan->new_root_physical_address
-        || micros_kernel_object_runtime_detach_address_space(
+        || kernel_object_runtime_detach_address_space(
             plan->staging, plan->new_root_physical_address
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_kernel_object_runtime_replace_address_space(
+        ) != KERNEL_OBJECT_OK
+        || kernel_object_runtime_replace_address_space(
             plan->caller, plan->old_root_physical_address, plan->new_root_physical_address
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         panic_invariant("vm-exec-swap-commit");
     }
     for (index = 0; index < plan->old_entry_count; ++index) {
@@ -562,8 +562,8 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
     for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         clear_page(plan->old_table_frames[index]);
     }
-    micros_riscv_publish_page_table_mm_locked();
-    micros_riscv_publish_instructions_mm_locked();
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    riscv_publish_page_table_mm_locked();
+    riscv_publish_instructions_mm_locked();
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     clear_bytes(plan, sizeof(*plan));
 }

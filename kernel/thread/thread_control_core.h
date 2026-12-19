@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_THREAD_CONTROL_CORE_H
-#define MICROS_KERNEL_THREAD_CONTROL_CORE_H
+#ifndef KERNEL_THREAD_CONTROL_CORE_H
+#define KERNEL_THREAD_CONTROL_CORE_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -26,7 +26,7 @@ struct micros_thread_control_request {
     uint64_t affinity_mask;
 };
 
-struct micros_futex_key {
+struct futex_key {
     uint64_t address;
     uint32_t process_generation;
     uint16_t process_slot;
@@ -34,10 +34,10 @@ struct micros_futex_key {
     uint8_t reserved;
 };
 
-struct micros_futex_waiter {
+struct futex_waiter {
     bool active;
     struct micros_thread_handle thread;
-    struct micros_futex_key key;
+    struct futex_key key;
     uint64_t sequence;
     uint64_t deadline_ticks;
 };
@@ -45,7 +45,7 @@ struct micros_futex_waiter {
 struct micros_futex_table {
     uint64_t next_sequence;
     size_t active_count;
-    struct micros_futex_waiter waiters[MICROS_THREAD_CAPACITY];
+    struct futex_waiter waiters[MICROS_THREAD_CAPACITY];
 };
 
 enum micros_syscall_abi_result micros_thread_control_decode(
@@ -53,51 +53,51 @@ enum micros_syscall_abi_result micros_thread_control_decode(
     struct micros_thread_control_request *request_out
 );
 
-void micros_futex_table_init(struct micros_futex_table *table);
+void futex_table_init(struct micros_futex_table *table);
 
-struct micros_futex_key micros_futex_key_private(
+struct futex_key futex_key_private(
     struct micros_process_handle process,
     uint64_t user_va
 );
 
-struct micros_futex_key micros_futex_key_shared(uint64_t physical_address);
+struct futex_key futex_key_shared(uint64_t physical_address);
 
-bool micros_futex_keys_equal(
-    const struct micros_futex_key *a,
-    const struct micros_futex_key *b
+bool futex_keys_equal(
+    const struct futex_key *a,
+    const struct futex_key *b
 );
 
-bool micros_futex_wait_register(
+bool futex_wait_register(
     struct micros_futex_table *table,
     struct micros_thread_handle thread,
-    struct micros_futex_key key,
+    struct futex_key key,
     uint64_t deadline_ticks
 );
 
-bool micros_futex_cancel_thread(
+bool futex_cancel_thread(
     struct micros_futex_table *table,
     struct micros_thread_handle thread
 );
 
-bool micros_futex_thread_is_waiting(
+bool futex_thread_is_waiting(
     const struct micros_futex_table *table,
     struct micros_thread_handle thread
 );
 
-bool micros_futex_has_waiter(
+bool futex_has_waiter(
     const struct micros_futex_table *table,
-    struct micros_futex_key key
+    struct futex_key key
 );
 
-size_t micros_futex_wake(
+size_t futex_wake(
     struct micros_futex_table *table,
-    struct micros_futex_key key,
+    struct futex_key key,
     uint32_t max_wake,
     struct micros_thread_handle *woken_out,
     size_t woken_capacity
 );
 
-size_t micros_futex_expire_timeouts(
+size_t futex_expire_timeouts(
     struct micros_futex_table *table,
     uint64_t now_ticks,
     struct micros_thread_handle *expired_out,

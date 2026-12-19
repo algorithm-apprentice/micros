@@ -44,7 +44,7 @@ static enum pm_control_error resolve_running_process(
     if (pm_control_process_handles_equal((*endpoint)->owner, state->process)) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if (micros_process_resolve(objects, (*endpoint)->owner, process) != MICROS_KERNEL_OBJECT_OK) {
+    if (micros_process_resolve(objects, (*endpoint)->owner, process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if ((*process)->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
@@ -90,9 +90,9 @@ static bool blocked_exit_thread_is_valid(
         || !thread->scheduler_assigned
         || !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
-        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.slot >= HART_CAPACITY
         || objects->harts[thread->scheduler_hart.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || thread->scheduler_hart.generation
             != objects->harts[thread->scheduler_hart.slot].generation
         || thread->quantum_counter_ticks == 0
@@ -155,7 +155,7 @@ static enum pm_control_error running_application_resolve(
         return error;
     }
     *thread_handle = process->sole_thread;
-    if (scheduler_core_preflight_thread(objects, *thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
+    if (scheduler_core_preflight_thread(objects, *thread_handle, &thread) != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(thread->owner, endpoint->owner)
         || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, *thread_handle)) {
         return PM_CONTROL_ERROR_INVARIANT;
@@ -163,7 +163,7 @@ static enum pm_control_error running_application_resolve(
     if (!blocked_exit_thread_is_valid(state, objects, vm, endpoint->owner.slot, endpoint_value, thread)) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if (scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
+    if (scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != KERNEL_OBJECT_OK
         || objects->registered_hart_count == 0
         || (hart->current_thread.slot == thread_handle->slot
             && hart->current_thread.generation == thread_handle->generation)) {
@@ -348,7 +348,7 @@ enum pm_control_error pm_control_exit_detach_preflight(
 {
     struct pm_control_exit_detach_plan candidate;
     uint32_t unused_generation;
-    enum micros_kernel_object_error generation_error;
+    enum kernel_object_error generation_error;
     enum pm_control_error exit_error;
 
     if (
@@ -380,9 +380,9 @@ enum pm_control_error pm_control_exit_detach_preflight(
         &unused_generation
     );
     if (
-        generation_error != MICROS_KERNEL_OBJECT_OK
+        generation_error != KERNEL_OBJECT_OK
         && generation_error
-            != MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
+            != KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -392,7 +392,7 @@ enum pm_control_error pm_control_exit_detach_preflight(
     candidate.endpoint = state->exit.endpoint;
     candidate.quarantine_thread =
         generation_error
-            == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+            == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     candidate.exit_token = state->exit.token;
     candidate.load_token = state->exit.load_token;
     candidate.mapping_generation =
@@ -428,8 +428,8 @@ void pm_control_exit_detach_commit_prevalidated(
     pm_control_clear_bytes(&thread->user_context, sizeof(thread->user_context));
     pm_control_clear_bytes(thread, sizeof(*thread));
     thread->slot_state = plan->quarantine_thread
-        ? MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
-        : MICROS_KERNEL_OBJECT_SLOT_FREE;
+        ? KERNEL_OBJECT_SLOT_QUARANTINED
+        : KERNEL_OBJECT_SLOT_FREE;
     thread->generation = generation;
     --process->live_thread_count;
     --objects->live_thread_count;
@@ -456,7 +456,7 @@ pm_control_release_exited_preflight(
     struct pm_control_release_exited_plan candidate;
     const struct micros_process *process;
     uint32_t unused_generation;
-    enum micros_kernel_object_error generation_error;
+    enum kernel_object_error generation_error;
 
     if (
         state == NULL
@@ -490,7 +490,7 @@ pm_control_release_exited_preflight(
             objects,
             state->exit.process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || process->live_thread_count != 0
         || process->address_space_root != 0
         || process->primary_endpoint
@@ -514,9 +514,9 @@ pm_control_release_exited_preflight(
         &unused_generation
     );
     if (
-        generation_error != MICROS_KERNEL_OBJECT_OK
+        generation_error != KERNEL_OBJECT_OK
         && generation_error
-            != MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
+            != KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -524,7 +524,7 @@ pm_control_release_exited_preflight(
     candidate.process = state->exit.process;
     candidate.quarantine_process =
         generation_error
-            == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+            == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
     return PM_CONTROL_OK;
 }
@@ -539,8 +539,8 @@ void pm_control_release_exited_commit_prevalidated(
         &objects->processes[plan->process.slot];
 
     process->slot_state = plan->quarantine_process
-        ? MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
-        : MICROS_KERNEL_OBJECT_SLOT_FREE;
+        ? KERNEL_OBJECT_SLOT_QUARANTINED
+        : KERNEL_OBJECT_SLOT_FREE;
     process->live_thread_count = 0;
     process->sole_thread = (struct micros_thread_handle){0, 0};
     process->address_space_root = 0;

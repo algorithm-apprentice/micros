@@ -369,7 +369,7 @@ static void pm_write_system_record(
 enum pm_model_error pm_system_snapshot_build_for_caller(
     const struct pm_table *table,
     uint16_t viewer_slot,
-    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    const struct kernel_system_snapshot *kernel_snapshot,
     uint8_t page[PM_PROCESS_LIST_BUFFER_SIZE],
     uint32_t *record_count
 )
@@ -389,9 +389,9 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
     }
     if (
         pm_table_validate_metadata(table) != PM_MODEL_OK
-        || kernel_snapshot->version != MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION
-        || kernel_snapshot->size != MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
-        || kernel_snapshot->record_count > MICROS_KERNEL_SYSTEM_SNAPSHOT_CAPACITY
+        || kernel_snapshot->version != KERNEL_SYSTEM_SNAPSHOT_VERSION
+        || kernel_snapshot->size != KERNEL_SYSTEM_SNAPSHOT_SIZE
+        || kernel_snapshot->record_count > KERNEL_SYSTEM_SNAPSHOT_CAPACITY
     ) {
         return PM_MODEL_ERROR_INVARIANT;
     }
@@ -485,7 +485,7 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
         !viewer_in_ns && i < kernel_snapshot->record_count && out_count < PM_PROCESS_RECORD_CAPACITY;
         ++i
     ) {
-        const struct micros_kernel_process_info *krec = &kernel_snapshot->records[i];
+        const struct kernel_process_info *krec = &kernel_snapshot->records[i];
         static const uint8_t fallback_name[3] = {'s', 'v', 'c'};
         uint32_t kstate;
         uint32_t kflags;
@@ -528,7 +528,7 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
         ++i
     ) {
         const struct pm_process_record *rec = &table->records[entries[i].slot];
-        const struct micros_kernel_process_info *krec = NULL;
+        const struct kernel_process_info *krec = NULL;
         uint32_t ustate;
         uint32_t uflags = 0;
         uint8_t prio = 0;
@@ -543,7 +543,7 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
         ) {
             uint32_t slot = rec->endpoint & slot_mask;
             if (slot < MICROS_PROCESS_CAPACITY && slot_to_krec[slot] >= 0) {
-                const struct micros_kernel_process_info *cand =
+                const struct kernel_process_info *cand =
                     &kernel_snapshot->records[slot_to_krec[slot]];
                 if (cand->endpoint == rec->endpoint) {
                     krec = cand;
@@ -601,7 +601,7 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
 
 enum pm_model_error pm_system_snapshot_build(
     const struct pm_table *table,
-    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    const struct kernel_system_snapshot *kernel_snapshot,
     uint8_t page[PM_PROCESS_LIST_BUFFER_SIZE],
     uint32_t *record_count
 )

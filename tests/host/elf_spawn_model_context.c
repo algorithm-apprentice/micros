@@ -67,7 +67,7 @@ static bool initialize_services(struct elf_spawn_model_context *context)
         .source = MICROS_ENDPOINT_NONE, .type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION,
     };
 
-    vm_core_test_write_u64_le(sealed.payload, MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED);
+    vm_core_test_write_u64_le(sealed.payload, KERNEL_EVENT_BOOTSTRAP_SEALED);
     ELF_MODEL_EXPECT(context,
         pm_table_initialize(&context->pm) == PM_MODEL_OK
         && pm_coordinator_initialize(&context->coordinator, &context->pm, &pm)

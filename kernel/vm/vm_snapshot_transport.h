@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_VM_SNAPSHOT_TRANSPORT_H
-#define MICROS_KERNEL_VM_SNAPSHOT_TRANSPORT_H
+#ifndef KERNEL_VM_SNAPSHOT_TRANSPORT_H
+#define KERNEL_VM_SNAPSHOT_TRANSPORT_H
 
 #include "micros/vm_bootstrap.h"
 
@@ -32,11 +32,11 @@ struct vm_snapshot_stream {
     uint32_t mapping_count;
     uint16_t used;
     uint16_t space_index;
-    uint8_t page[MICROS_FRAME_SIZE];
+    uint8_t page[FRAME_SIZE];
 };
 
 _Static_assert(
-    sizeof(struct vm_snapshot_plan) + sizeof(struct vm_snapshot_stream) - MICROS_FRAME_SIZE
+    sizeof(struct vm_snapshot_plan) + sizeof(struct vm_snapshot_stream) - FRAME_SIZE
         + sizeof(struct vm_snapshot_destination) + sizeof(uint64_t) <= 704,
     "snapshot plan, stream metadata and destination binding must stay within 704 bytes"
 );

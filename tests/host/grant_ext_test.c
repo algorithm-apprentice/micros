@@ -59,9 +59,9 @@ static bool setup_slot(struct grant_env *env, size_t i, uint8_t pid)
 
     memset(&ctx, 0, sizeof(ctx));
     ctx.sepc = UINT64_C(0x100000);
-    return micros_process_create(&env->objects, &env->procs[i]) == MICROS_KERNEL_OBJECT_OK
+    return micros_process_create(&env->objects, &env->procs[i]) == KERNEL_OBJECT_OK
         && micros_process_attach_address_space(&env->objects, env->procs[i], root)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_endpoint_reserve(&env->registry, &env->objects, env->procs[i], &env->eps[i])
             == MICROS_ENDPOINT_OK
         && micros_endpoint_install_profile(&env->registry, &env->objects, env->procs[i], pid)
@@ -69,15 +69,15 @@ static bool setup_slot(struct grant_env *env, size_t i, uint8_t pid)
         && micros_endpoint_activate(&env->registry, &env->objects, env->eps[i])
             == MICROS_ENDPOINT_OK
         && micros_thread_create(&env->objects, env->procs[i], &env->threads[i])
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_attach_execution_context(
                &env->objects, env->threads[i],
                stack_bottom, stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE, &ctx
-           ) == MICROS_KERNEL_OBJECT_OK
+           ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
                &env->objects, env->hart, env->threads[i],
                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER, 100, true
-           ) == MICROS_KERNEL_OBJECT_OK;
+           ) == KERNEL_OBJECT_OK;
 }
 
 static bool env_init(struct grant_env *env, size_t count)
@@ -85,8 +85,8 @@ static bool env_init(struct grant_env *env, size_t count)
     struct micros_privilege_profile profiles[3];
 
     memset(env, 0, sizeof(*env));
-    CHECK(micros_kernel_objects_initialize(&env->objects, 1, 1) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_hart_register(&env->objects, 0, &env->hart) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(kernel_objects_initialize(&env->objects, 1, 1) == KERNEL_OBJECT_OK);
+    CHECK(hart_register(&env->objects, 0, &env->hart) == KERNEL_OBJECT_OK);
 
     memset(profiles, 0, sizeof(profiles));
     /* Profile 1: NORMAL (no MAGIC, no WILDCARD) */
@@ -99,14 +99,14 @@ static bool env_init(struct grant_env *env, size_t count)
     profiles[1].id = 2;
     strcpy(profiles[1].name, "MAGIC_ONLY");
     profiles[1].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE;
-    profiles[1].kernel_operations = MICROS_KERNEL_OPERATION_GRANT_MAGIC;
+    profiles[1].kernel_operations = KERNEL_OPERATION_GRANT_MAGIC;
 
     /* Profile 3: TRUSTED_BOTH (GRANT_MAGIC | GRANT_WILDCARD) */
     profiles[2].id = 3;
     strcpy(profiles[2].name, "TRUSTED");
     profiles[2].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE;
     profiles[2].kernel_operations =
-        MICROS_KERNEL_OPERATION_GRANT_MAGIC | MICROS_KERNEL_OPERATION_GRANT_WILDCARD;
+        KERNEL_OPERATION_GRANT_MAGIC | KERNEL_OPERATION_GRANT_WILDCARD;
 
     CHECK(micros_endpoint_registry_initialize(&env->registry, profiles, 3) == MICROS_ENDPOINT_OK);
     CHECK(micros_grant_registry_initialize(&env->direct_reg) == MICROS_GRANT_OK);
@@ -173,20 +173,20 @@ static bool close_and_recreate(struct grant_env *env, size_t idx, uint8_t pid)
     struct micros_grant_cancel_plan dplan;
 
     CHECK(micros_thread_scheduler_hold(&env->objects, env->threads[idx])
-          == MICROS_KERNEL_OBJECT_OK);
+          == KERNEL_OBJECT_OK);
     CHECK(micros_grant_prepare_endpoint_cancel(&env->direct_reg, &env->registry, &env->objects, ep, &dplan)
           == MICROS_GRANT_OK);
     CHECK(micros_grant_commit_endpoint_cancel(&env->direct_reg, &dplan) == MICROS_GRANT_OK);
     CHECK(micros_grant_ext_close_endpoint(&env->ext_reg, ep));
     CHECK(micros_endpoint_close(&env->registry, &env->objects, ep) == MICROS_ENDPOINT_OK);
     CHECK(micros_thread_scheduler_remove(&env->objects, env->threads[idx])
-          == MICROS_KERNEL_OBJECT_OK);
+          == KERNEL_OBJECT_OK);
     CHECK(micros_thread_detach_execution_context(&env->objects, env->threads[idx])
-          == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_thread_release(&env->objects, env->threads[idx]) == MICROS_KERNEL_OBJECT_OK);
+          == KERNEL_OBJECT_OK);
+    CHECK(micros_thread_release(&env->objects, env->threads[idx]) == KERNEL_OBJECT_OK);
     CHECK(micros_process_detach_address_space(&env->objects, env->procs[idx], root)
-          == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_process_release(&env->objects, env->procs[idx]) == MICROS_KERNEL_OBJECT_OK);
+          == KERNEL_OBJECT_OK);
+    CHECK(micros_process_release(&env->objects, env->procs[idx]) == KERNEL_OBJECT_OK);
     CHECK(setup_slot(env, idx, pid));
     CHECK(env->eps[idx] != ep);
     CHECK(validate_all(env));

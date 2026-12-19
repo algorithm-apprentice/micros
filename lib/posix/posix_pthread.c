@@ -242,7 +242,7 @@ static void pt_wake_thread_event(struct micros_pthread_tcb *t)
     uint64_t ktok = __atomic_load_n(&t->kernel_token, __ATOMIC_ACQUIRE);
 
     __atomic_fetch_add(&t->wake_seq, 1U, __ATOMIC_ACQ_REL);
-    (void)micros_posix_futex_wake_retry(&t->wake_seq, UINT32_MAX, MICROS_FUTEX_PRIVATE, NULL);
+    (void)micros_posix_futex_wake_retry(&t->wake_seq, UINT32_MAX, FUTEX_PRIVATE, NULL);
     if (ktok != 0U) {
         (void)micros_runtime_thread_interrupt(ktok);
     }
@@ -470,7 +470,7 @@ int micros_pthread_futex_wait_abs(
 )
 {
     uint64_t timeout_ns = 0U;
-    uint32_t flags = pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+    uint32_t flags = pshared ? FUTEX_SHARED : FUTEX_PRIVATE;
     micros_runtime_result_t fres;
 
     if (has_timeout) {
@@ -506,7 +506,7 @@ void micros_pthread_futex_wake(
     bool pshared
 )
 {
-    uint32_t flags = pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+    uint32_t flags = pshared ? FUTEX_SHARED : FUTEX_PRIVATE;
 
     (void)micros_posix_futex_wake_retry(uaddr, max_wake, flags, NULL);
 }
@@ -600,7 +600,7 @@ static int pt_sleep_hook(
             return rerr;
         }
         (void)micros_runtime_futex_wait(
-            &self->wake_seq, seq, rem_ns, MICROS_FUTEX_PRIVATE
+            &self->wake_seq, seq, rem_ns, FUTEX_PRIVATE
         );
     }
 }
@@ -622,7 +622,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
     if (for_write) {
         __atomic_fetch_add(&pthread_io_wake_seq, 1U, __ATOMIC_ACQ_REL);
         (void)micros_posix_futex_wake_retry(
-            &pthread_io_wake_seq, UINT32_MAX, MICROS_FUTEX_PRIVATE, NULL
+            &pthread_io_wake_seq, UINT32_MAX, FUTEX_PRIVATE, NULL
         );
     }
     fl = fcntl(fd, F_GETFL);
@@ -657,7 +657,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
             return 0;
         }
         (void)micros_runtime_futex_wait(
-            &pthread_io_wake_seq, io_seq, UINT64_C(2000000), MICROS_FUTEX_PRIVATE
+            &pthread_io_wake_seq, io_seq, UINT64_C(2000000), FUTEX_PRIVATE
         );
     }
 }
@@ -923,7 +923,7 @@ static int pt_sigwait_hook(
                 wait_ns = rem;
             }
         }
-        (void)micros_runtime_futex_wait(&self->wake_seq, seq, wait_ns, MICROS_FUTEX_PRIVATE);
+        (void)micros_runtime_futex_wait(&self->wake_seq, seq, wait_ns, FUTEX_PRIVATE);
     }
 }
 
@@ -1552,7 +1552,7 @@ int pthread_join(pthread_t thread, void **value_ptr)
             pt_spin_unlock(&pthread_table_lock);
             pthread_testcancel();
         }
-        (void)micros_runtime_futex_wait(&t->kernel_alive, 1U, 0U, MICROS_FUTEX_PRIVATE);
+        (void)micros_runtime_futex_wait(&t->kernel_alive, 1U, 0U, FUTEX_PRIVATE);
         pt_spin_lock(&pthread_table_lock);
         if (t->id != thread) {
             pt_spin_unlock(&pthread_table_lock);
@@ -1617,7 +1617,7 @@ int pthread_detach(pthread_t thread)
         t->detached = true;
         pt_spin_unlock(&pthread_table_lock);
         while (__atomic_load_n(&t->kernel_alive, __ATOMIC_ACQUIRE) != 0U) {
-            (void)micros_runtime_futex_wait(&t->kernel_alive, 1U, 0U, MICROS_FUTEX_PRIVATE);
+            (void)micros_runtime_futex_wait(&t->kernel_alive, 1U, 0U, FUTEX_PRIVATE);
         }
         pt_spin_lock(&pthread_table_lock);
         if (t->id == thread && t->state == PT_EXITED) {
@@ -1674,7 +1674,7 @@ int pthread_once(pthread_once_t *once_control, void (*init_routine)(void))
             }
         } else {
             (void)micros_runtime_futex_wait(
-                &once_control->__state, 1U, 0U, MICROS_FUTEX_PRIVATE
+                &once_control->__state, 1U, 0U, FUTEX_PRIVATE
             );
         }
     }

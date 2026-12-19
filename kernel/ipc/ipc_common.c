@@ -102,18 +102,18 @@ enum micros_ipc_error ipc_endpoint_error_to_ipc(enum micros_endpoint_error error
     }
 }
 
-enum micros_ipc_error ipc_scheduler_error_to_ipc(enum micros_kernel_object_error error)
+enum micros_ipc_error ipc_scheduler_error_to_ipc(enum kernel_object_error error)
 {
     switch (error) {
-    case MICROS_KERNEL_OBJECT_OK:
+    case KERNEL_OBJECT_OK:
         return MICROS_IPC_OK;
-    case MICROS_KERNEL_OBJECT_ERROR_ARGUMENT:
+    case KERNEL_OBJECT_ERROR_ARGUMENT:
         return MICROS_IPC_ERROR_ARGUMENT;
-    case MICROS_KERNEL_OBJECT_ERROR_STALE:
+    case KERNEL_OBJECT_ERROR_STALE:
         return MICROS_IPC_ERROR_DEAD_ENDPOINT;
-    case MICROS_KERNEL_OBJECT_ERROR_STATE:
+    case KERNEL_OBJECT_ERROR_STATE:
         return MICROS_IPC_ERROR_STATE;
-    case MICROS_KERNEL_OBJECT_ERROR_INVARIANT:
+    case KERNEL_OBJECT_ERROR_INVARIANT:
     default:
         return MICROS_IPC_ERROR_INVARIANT;
     }
@@ -184,14 +184,14 @@ enum micros_ipc_error ipc_admit_held_thread(
     const struct micros_thread *thread;
     const struct micros_process *process;
     enum micros_endpoint_error endpoint_error = endpoint_preflight_registry(registry);
-    enum micros_kernel_object_error object_error;
+    enum kernel_object_error object_error;
 
     if (endpoint_error != MICROS_ENDPOINT_OK) {
         return ipc_endpoint_error_to_ipc(endpoint_error);
     }
     object_error = scheduler_core_preflight_thread(objects, handle, &thread);
-    if (object_error != MICROS_KERNEL_OBJECT_OK) {
-        return object_error == MICROS_KERNEL_OBJECT_ERROR_STALE
+    if (object_error != KERNEL_OBJECT_OK) {
+        return object_error == KERNEL_OBJECT_ERROR_STALE
             ? MICROS_IPC_ERROR_DEAD_ENDPOINT
             : MICROS_IPC_ERROR_INVARIANT;
     }
@@ -313,7 +313,7 @@ enum micros_ipc_error micros_ipc_stage_no_message_completion(
     struct micros_thread *thread;
     const struct micros_endpoint_record *owner;
     enum micros_endpoint_error endpoint_error;
-    enum micros_kernel_object_error object_error;
+    enum kernel_object_error object_error;
 
     if (
         registry == NULL
@@ -327,10 +327,10 @@ enum micros_ipc_error micros_ipc_stage_no_message_completion(
         return ipc_endpoint_error_to_ipc(endpoint_error);
     }
     object_error = scheduler_core_preflight_thread(objects, thread_handle, &resolved);
-    if (object_error == MICROS_KERNEL_OBJECT_ERROR_STALE) {
+    if (object_error == KERNEL_OBJECT_ERROR_STALE) {
         return MICROS_IPC_ERROR_DEAD_ENDPOINT;
     }
-    if (object_error != MICROS_KERNEL_OBJECT_OK) {
+    if (object_error != KERNEL_OBJECT_OK) {
         return MICROS_IPC_ERROR_INVARIANT;
     }
     owner = &registry->endpoints[resolved->owner.slot];
@@ -397,7 +397,7 @@ enum micros_ipc_error ipc_preflight_reply(
     if (micros_endpoint_reply_token_slot(reply_token, &slot)) {
         struct micros_thread *candidate = &objects->threads[slot];
 
-        if (candidate->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (candidate->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && candidate->ipc_reply_token == reply_token) {
             caller = candidate;
             caller_handle = (struct micros_thread_handle){slot, candidate->generation};

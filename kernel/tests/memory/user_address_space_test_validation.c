@@ -29,7 +29,7 @@ bool micros_user_address_space_test_root_matches_kernel(
         context->kernel_report->root_physical_address
     );
     root = micros_user_address_space_test_table_at(root_address);
-    for (index = 0; index < MICROS_SV39_TABLE_ENTRY_COUNT; ++index) {
+    for (index = 0; index < SV39_TABLE_ENTRY_COUNT; ++index) {
         if (root->entries[index] != kernel_root->entries[index]) {
             return false;
         }
@@ -62,13 +62,13 @@ bool micros_user_address_space_test_validate_kernel_roots(
         micros_user_address_space_test_frame_has_exact_owner(
             context->ledger,
             context->process_one_root,
-            MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+            FRAME_OWNER_PROCESS_PAGE_TABLE,
             context->process_one
         )
         && micros_user_address_space_test_frame_has_exact_owner(
             context->ledger,
             context->process_two_root,
-            MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+            FRAME_OWNER_PROCESS_PAGE_TABLE,
             context->process_two
         )
     );
@@ -104,9 +104,9 @@ static bool poisoned_table_is_rejected(
     bool state_unchanged;
     bool outputs_unchanged;
 
-    if (before_satp != (MICROS_RISCV_SATP_MODE_SV39
+    if (before_satp != (RISCV_SATP_MODE_SV39
             | (context->kernel_report->root_physical_address >> 12))
-        || micros_sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != MICROS_SV39_OK
+        || sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != SV39_OK
         || !micros_user_address_space_test_snapshot_runtime(
             context, context->process_one, MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
         )) {
@@ -158,13 +158,13 @@ static bool corrupted_tree_is_rejected(
     uint64_t before_satp = micros_user_address_space_test_read_satp();
     uint64_t after_satp;
     uint64_t restored_satp;
-    uint64_t process_satp = MICROS_RISCV_SATP_MODE_SV39 | (context->process_one_root >> 12);
+    uint64_t process_satp = RISCV_SATP_MODE_SV39 | (context->process_one_root >> 12);
     enum micros_user_address_space_error diagnostic;
     enum micros_user_address_space_error activation;
     enum micros_user_address_space_error destroy;
     bool state_unchanged;
 
-    if (before_satp != (MICROS_RISCV_SATP_MODE_SV39
+    if (before_satp != (RISCV_SATP_MODE_SV39
             | (context->kernel_report->root_physical_address >> 12))
         || !micros_user_address_space_test_snapshot_runtime(
             context, context->process_one, virtual_address
@@ -211,12 +211,12 @@ static bool foreign_owner_leaf_is_rejected(
     uint64_t corrupted_pte;
     bool rejected;
 
-    if (micros_sv39_make_leaf_pte(
+    if (sv39_make_leaf_pte(
             context->process_two_frame,
-            permissions | MICROS_SV39_PERMISSION_USER,
+            permissions | SV39_PERMISSION_USER,
             &corrupted_pte
         )
-        != MICROS_SV39_OK) {
+        != SV39_OK) {
         return false;
     }
     *leaf = corrupted_pte;
@@ -242,12 +242,12 @@ static bool page_table_leaf_is_rejected(
     uint64_t corrupted_pte;
     bool rejected;
 
-    if (micros_sv39_make_leaf_pte(
+    if (sv39_make_leaf_pte(
             context->process_one_root,
-            permissions | MICROS_SV39_PERMISSION_USER,
+            permissions | SV39_PERMISSION_USER,
             &corrupted_pte
         )
-        != MICROS_SV39_OK) {
+        != SV39_OK) {
         return false;
     }
     *leaf = corrupted_pte;
@@ -371,18 +371,18 @@ static bool create_isolated_release_case(
 {
     test->free_before = context->ledger->allocator->free_frame_count;
     test->owned_before = context->ledger->owned_frame_count;
-    if (micros_process_create(context->objects, &test->process) != MICROS_KERNEL_OBJECT_OK
+    if (micros_process_create(context->objects, &test->process) != KERNEL_OBJECT_OK
         || micros_user_address_space_create(test->process) != MICROS_USER_ADDRESS_SPACE_OK
         || micros_user_address_space_allocate_page(
             test->process, MICROS_USER_VIRTUAL_BASE,
-            MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, &test->frame
+            SV39_PERMISSION_READ | SV39_PERMISSION_WRITE, &test->frame
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || !micros_user_address_space_test_resolve_process_root(context->objects, test->process, &test->root)
         || !micros_user_address_space_test_resolve_leaf_entry(
             context->objects, test->process, MICROS_USER_VIRTUAL_BASE, &test->leaf
         )
         || !micros_user_address_space_test_resolve_leaf_entry(
-            context->objects, test->process, MICROS_USER_VIRTUAL_BASE + MICROS_SV39_PAGE_SIZE, &test->alias
+            context->objects, test->process, MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE, &test->alias
         )
         || *test->alias != 0) {
         return false;
@@ -400,11 +400,11 @@ static bool cleanup_isolated_release_case(
     const struct micros_process *resolved;
 
     return micros_user_address_space_destroy(test->process) == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_frame_ownership_runtime_release_process(context->objects, test->process) == MICROS_KERNEL_OBJECT_OK
-        && micros_process_resolve(context->objects, test->process, &resolved) == MICROS_KERNEL_OBJECT_ERROR_STALE
+        && frame_ownership_runtime_release_process(context->objects, test->process) == KERNEL_OBJECT_OK
+        && micros_process_resolve(context->objects, test->process, &resolved) == KERNEL_OBJECT_ERROR_STALE
         && context->ledger->allocator->free_frame_count == test->free_before
         && context->ledger->owned_frame_count == test->owned_before
-        && micros_frame_ownership_runtime_validate(context->objects) == MICROS_FRAME_OWNERSHIP_OK;
+        && frame_ownership_runtime_validate(context->objects) == FRAME_OWNERSHIP_OK;
 }
 
 static bool isolated_table_is_rejected(
@@ -426,7 +426,7 @@ static bool isolated_table_is_rejected(
     bool cleanup_complete;
 
     if (!create_isolated_release_case(context, &test)
-        || micros_sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != MICROS_SV39_OK
+        || sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != SV39_OK
         || !micros_user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)) {
         return false;
     }
@@ -476,11 +476,11 @@ static bool inject_isolated_release_corruption(
 )
 {
     if (case_id < 2) {
-        return micros_sv39_make_leaf_pte(
+        return sv39_make_leaf_pte(
             case_id == 0 ? context->process_two_frame : test->root,
-            MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER,
+            SV39_PERMISSION_READ | SV39_PERMISSION_WRITE | SV39_PERMISSION_USER,
             test->leaf
-        ) == MICROS_SV39_OK;
+        ) == SV39_OK;
     }
     if (case_id == 2) {
         *test->leaf = (UINT64_C(1) << 63) | UINT64_C(1);
@@ -503,15 +503,15 @@ static bool released_frame_index(
     size_t index;
 
     for (index = 0; index < ledger->managed_range_count; ++index) {
-        const struct micros_frame_range_snapshot *range = &ledger->managed_ranges[index];
+        const struct frame_range_snapshot *range = &ledger->managed_ranges[index];
         uint64_t offset;
 
         if (physical_address < range->base) {
             continue;
         }
         offset = physical_address - range->base;
-        if (offset % MICROS_SV39_PAGE_SIZE == 0 && offset / MICROS_SV39_PAGE_SIZE < range->frame_count) {
-            *frame_index = range->bitmap_offset + offset / MICROS_SV39_PAGE_SIZE;
+        if (offset % SV39_PAGE_SIZE == 0 && offset / SV39_PAGE_SIZE < range->frame_count) {
+            *frame_index = range->bitmap_offset + offset / SV39_PAGE_SIZE;
             return true;
         }
     }
@@ -529,13 +529,13 @@ static bool expect_isolated_release_delta(
 
     if (!released_frame_index(context->ledger, test->frame, &frame_index)
         || frame_index >= context->ledger->managed_frame_count
-        || context->ownership_snapshot.owners[frame_index].kind != MICROS_FRAME_OWNER_PROCESS_USER) {
+        || context->ownership_snapshot.owners[frame_index].kind != FRAME_OWNER_PROCESS_USER) {
         return false;
     }
-    context->ownership_snapshot.owners[frame_index] = (struct micros_frame_owner){0};
-    context->ownership_snapshot.handoff_targets[frame_index] = MICROS_FRAME_HANDOFF_NONE;
+    context->ownership_snapshot.owners[frame_index] = (struct frame_owner){0};
+    context->ownership_snapshot.handoff_targets[frame_index] = FRAME_HANDOFF_NONE;
     --context->ownership_snapshot.owned_frame_count;
-    --context->ownership_snapshot.owner_counts[MICROS_FRAME_OWNER_PROCESS_USER];
+    --context->ownership_snapshot.owner_counts[FRAME_OWNER_PROCESS_USER];
     context->allocator_snapshot.allocated_bitmap[frame_index / 64] &= ~(UINT64_C(1) << (frame_index % 64));
     ++context->allocator_snapshot.free_frame_count;
     if (frame_index < context->allocator_snapshot.allocation_cursor) {
@@ -544,7 +544,7 @@ static bool expect_isolated_release_delta(
     for (index = 0; index < context->tree_snapshot_count; ++index) {
         uintptr_t base = (uintptr_t)micros_phys_to_virt(context->tree_snapshot_addresses[index]);
 
-        if (leaf_address >= base && leaf_address - base < MICROS_SV39_PAGE_SIZE) {
+        if (leaf_address >= base && leaf_address - base < SV39_PAGE_SIZE) {
             context->tree_snapshots[index].entries[(leaf_address - base) / sizeof(uint64_t)] = 0;
             return true;
         }
@@ -578,7 +578,7 @@ static bool isolated_user_data_matches(
     for (index = 0; index < context->user_snapshot_count; ++index) {
         if (!micros_user_address_space_test_bytes_equal(
             micros_phys_to_virt_const(context->user_snapshot_addresses[index]),
-            context->user_frame_snapshots[index], MICROS_SV39_PAGE_SIZE
+            context->user_frame_snapshots[index], SV39_PAGE_SIZE
         )) {
             return false;
         }
@@ -601,7 +601,7 @@ static bool isolated_metadata_matches(
         && micros_user_address_space_test_bytes_equal(
             &context->objects_snapshot, context->objects, sizeof(context->objects_snapshot)
         )
-        && micros_frame_ownership_validate(context->ledger) == MICROS_FRAME_OWNERSHIP_OK;
+        && frame_ownership_validate(context->ledger) == FRAME_OWNERSHIP_OK;
 }
 
 static void write_release_observation(
@@ -638,7 +638,7 @@ static bool isolated_release_is_scoped(
 {
     struct isolated_release_case test;
     struct release_observation observation;
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
     enum micros_user_address_space_error expected =
         case_id == 2 ? MICROS_USER_ADDRESS_SPACE_ERROR_PTE
         : case_id == 3 ? MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
@@ -648,7 +648,7 @@ static bool isolated_release_is_scoped(
     if (!create_isolated_release_case(context, &test)
         || !inject_isolated_release_corruption(context, &test, case_id)
         || !micros_user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)
-        || micros_frame_ownership_lookup(context->ledger, test.frame, &owner) != MICROS_FRAME_OWNERSHIP_OK) {
+        || frame_ownership_lookup(context->ledger, test.frame, &owner) != FRAME_OWNERSHIP_OK) {
         return false;
     }
     observation.owner_before = owner.kind;
@@ -663,7 +663,7 @@ static bool isolated_release_is_scoped(
     observation.after_satp = micros_user_address_space_test_read_satp();
     observation.selected_after = *test.leaf;
     observation.state_unchanged = micros_user_address_space_test_snapshot_matches(context);
-    if (micros_frame_ownership_lookup(context->ledger, test.frame, &owner) != MICROS_FRAME_OWNERSHIP_OK) {
+    if (frame_ownership_lookup(context->ledger, test.frame, &owner) != FRAME_OWNERSHIP_OK) {
         return false;
     }
     observation.owner_after = owner.kind;
@@ -673,7 +673,7 @@ static bool isolated_release_is_scoped(
             && expect_isolated_release_delta(context, &test)
             && isolated_metadata_matches(context) && isolated_tables_match(context)
             && observation.output == test.frame && observation.selected_after == 0
-            && observation.owner_after == MICROS_FRAME_OWNER_FREE;
+            && observation.owner_after == FRAME_OWNER_FREE;
         observation.unrelated_unchanged = observation.effect_matches && observation.data_unchanged;
     } else {
         observation.effect_matches = observation.state_unchanged
@@ -715,7 +715,7 @@ bool micros_user_address_space_test_reject_corruption(
 )
 {
     const uint32_t permissions
-        = MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
+        = SV39_PERMISSION_READ | SV39_PERMISSION_WRITE;
     uint64_t *leaf;
     uint64_t original_pte;
 

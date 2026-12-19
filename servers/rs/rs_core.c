@@ -640,7 +640,7 @@ static bool rs_hw_policy_is_valid(const struct rs_hw_policy *hw)
     if (hw->mmio_base == 0U && hw->max_dma_pages == 0U && hw->irq_mask == 0U) {
         return false;
     }
-    if (hw->max_dma_pages > MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
+    if (hw->max_dma_pages > DEVICE_MAX_DMA_PAGES_PER_ENDPOINT) {
         return false;
     }
     if (hw->mmio_base != 0U) {
@@ -653,7 +653,7 @@ static bool rs_hw_policy_is_valid(const struct rs_hw_policy *hw)
             return false;
         }
         if (
-            hw->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
+            hw->quiesce_offset != DEVICE_QUIESCE_NONE
             && ((hw->quiesce_offset & 3U) != 0U
                 || (uint64_t)hw->quiesce_offset + 4U > hw->mmio_length)
         ) {
@@ -661,7 +661,7 @@ static bool rs_hw_policy_is_valid(const struct rs_hw_policy *hw)
         }
     } else if (
         hw->mmio_length != 0U
-        || (hw->quiesce_offset != 0U && hw->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE)
+        || (hw->quiesce_offset != 0U && hw->quiesce_offset != DEVICE_QUIESCE_NONE)
         || hw->quiesce_value != 0U
     ) {
         return false;

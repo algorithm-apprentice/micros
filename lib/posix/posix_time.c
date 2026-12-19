@@ -696,7 +696,7 @@ int timer_create(
     }
     if (sevp != NULL) {
         if (sevp->sigev_notify == SIGEV_NONE) {
-            signo = MICROS_TIMER_SIGEV_NONE;
+            signo = TIMER_SIGEV_NONE;
             notify_kind = SIGEV_NONE;
             notify_signo = 0;
         } else if (sevp->sigev_notify == SIGEV_SIGNAL) {

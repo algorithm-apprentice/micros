@@ -32,7 +32,7 @@ micros_runtime_result_t sched_control_query_load_syscall(
 );
 
 micros_runtime_result_t sched_control_perf_query_syscall(
-    struct micros_perf_snapshot *snap_out
+    struct perf_snapshot *snap_out
 );
 
 micros_runtime_result_t sched_control_perf_control_syscall(
@@ -43,7 +43,7 @@ micros_runtime_result_t sched_control_perf_control_syscall(
 );
 
 micros_runtime_result_t sched_control_perf_drain_syscall(
-    struct micros_perf_sample_batch *batch_out,
+    struct perf_sample_batch *batch_out,
     uint32_t max_samples
 );
 

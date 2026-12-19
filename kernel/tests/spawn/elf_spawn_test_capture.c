@@ -16,11 +16,11 @@ static bool elf_spawn_frame_address(
     size_t index;
 
     for (index = 0; index < ledger->managed_range_count; ++index) {
-        const struct micros_frame_range_snapshot *range = &ledger->managed_ranges[index];
+        const struct frame_range_snapshot *range = &ledger->managed_ranges[index];
 
         if (frame >= range->bitmap_offset
             && frame - range->bitmap_offset < range->frame_count) {
-            *address = range->base + (frame - range->bitmap_offset) * MICROS_FRAME_SIZE;
+            *address = range->base + (frame - range->bitmap_offset) * FRAME_SIZE;
             return true;
         }
     }
@@ -35,7 +35,7 @@ static bool elf_spawn_capture_page_tables(struct micros_elf_spawn_kernel_resourc
     snapshot->table_count = 0;
     snapshot->reserved = 0;
     for (frame = 0; frame < ledger->managed_frame_count; ++frame) {
-        if (ledger->owners[frame].kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE) {
+        if (ledger->owners[frame].kind == FRAME_OWNER_PROCESS_PAGE_TABLE) {
             struct micros_elf_spawn_page_table *table;
             uint64_t address;
 
@@ -48,7 +48,7 @@ static bool elf_spawn_capture_page_tables(struct micros_elf_spawn_kernel_resourc
             table = &snapshot->tables[snapshot->table_count++];
             table->physical_address = address;
             micros_elf_spawn_resource_copy(
-                table->entries, micros_phys_to_virt_const(address), MICROS_FRAME_SIZE
+                table->entries, micros_phys_to_virt_const(address), FRAME_SIZE
             );
         }
     }
@@ -57,11 +57,11 @@ static bool elf_spawn_capture_page_tables(struct micros_elf_spawn_kernel_resourc
 
 bool elf_spawn_test_capture_kernel(struct micros_elf_spawn_kernel_resources *snapshot)
 {
-    const struct micros_kernel_objects *objects = micros_kernel_object_runtime_registry();
+    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints = micros_ipc_runtime_registry();
     const struct micros_grant_registry *grants = micros_grant_runtime_registry();
     const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct pm_control_state *pm = pm_control_runtime_state();
 

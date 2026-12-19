@@ -40,10 +40,10 @@ require_read_authority(
     struct micros_user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
-    const struct micros_kernel_address_space_report **kernel_report
+    const struct kernel_address_space_report **kernel_report
 )
 {
-    enum micros_frame_owner_kind leaf_owner_kind;
+    enum frame_owner_kind leaf_owner_kind;
     enum micros_user_address_space_error error =
         micros_user_address_space_runtime_require_read(view);
 
@@ -78,8 +78,8 @@ static enum micros_user_address_space_error resolve_process_with_root(
 }
 
 static bool owner_is_ownerless_kind(
-    struct micros_frame_owner owner,
-    enum micros_frame_owner_kind kind
+    struct frame_owner owner,
+    enum frame_owner_kind kind
 )
 {
     return (
@@ -149,7 +149,7 @@ preflight_vm_scratch_operation(
     struct vm_scratch_operation_context *context
 )
 {
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     enum micros_user_address_space_error error;
 
     error = require_read_authority(
@@ -163,7 +163,7 @@ preflight_vm_scratch_operation(
     }
     if (
         context->ledger->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
     }
@@ -195,17 +195,17 @@ static enum micros_user_address_space_error
 validate_vm_scratch_frame(
     const struct micros_frame_ownership *ledger,
     uint64_t physical_address,
-    enum micros_frame_owner_kind expected_kind
+    enum frame_owner_kind expected_kind
 )
 {
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
 
     if (
-        micros_frame_ownership_lookup(
+        frame_ownership_lookup(
             ledger,
             physical_address,
             &owner
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
         || !owner_is_ownerless_kind(owner, expected_kind)
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
@@ -221,7 +221,7 @@ prepare_vm_scratch_mapping_leaf(
     struct micros_user_address_space_vm_scratch_plan *candidate
 )
 {
-    struct micros_sv39_decoded_pte leaf_entry;
+    struct sv39_decoded_pte leaf_entry;
     enum micros_user_address_space_error error;
     uint64_t *leaf_pte;
 
@@ -236,22 +236,22 @@ prepare_vm_scratch_mapping_leaf(
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         return error;
     }
-    if (leaf_entry.kind != MICROS_SV39_PTE_ABSENT) {
+    if (leaf_entry.kind != SV39_PTE_ABSENT) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_CONFLICT;
     }
     if (
-        micros_sv39_vpn_index(
+        sv39_vpn_index(
             VM_SCRATCH_VIRTUAL_ADDRESS,
             0,
             &candidate->leaf_index
-        ) != MICROS_SV39_OK
-        || micros_sv39_make_leaf_pte(
+        ) != SV39_OK
+        || sv39_make_leaf_pte(
             physical_address,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
-                | MICROS_SV39_PERMISSION_USER,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+                | SV39_PERMISSION_USER,
             &candidate->leaf_pte
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
     }
@@ -266,7 +266,7 @@ prepare_vm_scratch_removal_leaf(
     struct micros_user_address_space_vm_scratch_plan *candidate
 )
 {
-    struct micros_sv39_decoded_pte leaf_entry;
+    struct sv39_decoded_pte leaf_entry;
     enum micros_user_address_space_error error;
     uint64_t *leaf_pte;
 
@@ -282,19 +282,19 @@ prepare_vm_scratch_removal_leaf(
         return error;
     }
     if (
-        micros_sv39_vpn_index(
+        sv39_vpn_index(
             VM_SCRATCH_VIRTUAL_ADDRESS,
             0,
             &candidate->leaf_index
-        ) != MICROS_SV39_OK
-        || micros_sv39_make_leaf_pte(
+        ) != SV39_OK
+        || sv39_make_leaf_pte(
             physical_address,
-            MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
-                | MICROS_SV39_PERMISSION_USER,
+            SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
+                | SV39_PERMISSION_USER,
             &candidate->leaf_pte
-        ) != MICROS_SV39_OK
-        || leaf_entry.kind != MICROS_SV39_PTE_LEAF
+        ) != SV39_OK
+        || leaf_entry.kind != SV39_PTE_LEAF
         || *leaf_pte != candidate->leaf_pte
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
@@ -319,7 +319,7 @@ micros_user_address_space_prepare_vm_scratch_mapping(
     if (
         plan == NULL
         || physical_address == 0
-        || physical_address % MICROS_SV39_PAGE_SIZE != 0
+        || physical_address % SV39_PAGE_SIZE != 0
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
@@ -341,8 +341,8 @@ micros_user_address_space_prepare_vm_scratch_mapping(
         goto done;
     }
     if (
-        micros_frame_ownership_runtime_validate_metadata(context.objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_validate_metadata(context.objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
         goto done;
@@ -354,7 +354,7 @@ micros_user_address_space_prepare_vm_scratch_mapping(
     error = validate_vm_scratch_frame(
         context.ledger,
         physical_address,
-        MICROS_FRAME_OWNER_FREE
+        FRAME_OWNER_FREE
     );
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
@@ -396,7 +396,7 @@ void micros_user_address_space_commit_vm_scratch_mapping(
         || plan->root_physical_address == 0
         || plan->leaf_table_physical_address == 0
         || plan->physical_address == 0
-        || plan->leaf_index >= MICROS_SV39_TABLE_ENTRY_COUNT
+        || plan->leaf_index >= SV39_TABLE_ENTRY_COUNT
         || plan->leaf_pte == 0
         || active_root() != plan->root_physical_address
     ) {
@@ -407,7 +407,7 @@ void micros_user_address_space_commit_vm_scratch_mapping(
         panic_invariant("vm-scratch-map-commit-conflict");
     }
     leaf->entries[plan->leaf_index] = plan->leaf_pte;
-    micros_riscv_publish_page_table_address_mm_locked(
+    riscv_publish_page_table_address_mm_locked(
         VM_SCRATCH_VIRTUAL_ADDRESS
     );
     clear_bytes(plan, sizeof(*plan));
@@ -430,7 +430,7 @@ micros_user_address_space_prepare_vm_scratch_removal(
     if (
         plan == NULL
         || physical_address == 0
-        || physical_address % MICROS_SV39_PAGE_SIZE != 0
+        || physical_address % SV39_PAGE_SIZE != 0
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
@@ -458,7 +458,7 @@ micros_user_address_space_prepare_vm_scratch_removal(
     error = validate_vm_scratch_frame(
         context.ledger,
         physical_address,
-        MICROS_FRAME_OWNER_VM_TRANSFERABLE
+        FRAME_OWNER_VM_TRANSFERABLE
     );
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
@@ -500,7 +500,7 @@ void micros_user_address_space_commit_vm_scratch_removal(
         || plan->root_physical_address == 0
         || plan->leaf_table_physical_address == 0
         || plan->physical_address == 0
-        || plan->leaf_index >= MICROS_SV39_TABLE_ENTRY_COUNT
+        || plan->leaf_index >= SV39_TABLE_ENTRY_COUNT
         || plan->leaf_pte == 0
         || active_root() != plan->root_physical_address
     ) {
@@ -511,7 +511,7 @@ void micros_user_address_space_commit_vm_scratch_removal(
         panic_invariant("vm-scratch-remove-commit-pte");
     }
     leaf->entries[plan->leaf_index] = 0;
-    micros_riscv_publish_page_table_address_mm_locked(
+    riscv_publish_page_table_address_mm_locked(
         VM_SCRATCH_VIRTUAL_ADDRESS
     );
     clear_bytes(plan, sizeof(*plan));

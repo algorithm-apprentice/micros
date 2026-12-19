@@ -154,15 +154,15 @@ intptr_t sbi_system_reset(uint32_t reset_type, uint32_t reset_reason)
     if (
         reset_type == SBI_RESET_TYPE_SHUTDOWN
         && reset_reason == SBI_RESET_REASON_SYSTEM_FAILURE
-        && !micros_panic_claim_reset()
+        && !panic_claim_reset()
     ) {
-        micros_panic_halt();
+        panic_halt();
     }
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
     micros_terminal_test_reset(reset_type, reset_reason);
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    micros_panic_trace_test_reset(reset_type, reset_reason);
+    panic_trace_test_reset(reset_type, reset_reason);
 #endif
     register uintptr_t argument0 __asm__("a0") = reset_type;
     register uintptr_t argument1 __asm__("a1") = reset_reason;

@@ -133,7 +133,7 @@ static enum micros_grant_error resolve_active_caller(
     const struct micros_privilege_profile *prof = NULL;
     enum micros_endpoint_error ep_err;
 
-    if (micros_process_resolve(objects, proc_handle, &proc) != MICROS_KERNEL_OBJECT_OK
+    if (micros_process_resolve(objects, proc_handle, &proc) != KERNEL_OBJECT_OK
         || proc == NULL) {
         return MICROS_GRANT_ERROR_DEAD_ENDPOINT;
     }
@@ -326,11 +326,11 @@ enum micros_grant_error micros_grant_ext_prepare_create(
 
     /* Enforce least-privilege authority before inspecting peer endpoints. */
     if (desc->grantee == MICROS_ENDPOINT_ANY
-        && (caller_profile->kernel_operations & MICROS_KERNEL_OPERATION_GRANT_WILDCARD) == 0) {
+        && (caller_profile->kernel_operations & KERNEL_OPERATION_GRANT_WILDCARD) == 0) {
         return MICROS_GRANT_ERROR_UNAUTHORIZED;
     }
     if (desc->kind == MICROS_GRANT_EXT_KIND_MAGIC
-        && (caller_profile->kernel_operations & MICROS_KERNEL_OPERATION_GRANT_MAGIC) == 0) {
+        && (caller_profile->kernel_operations & KERNEL_OPERATION_GRANT_MAGIC) == 0) {
         return MICROS_GRANT_ERROR_UNAUTHORIZED;
     }
 

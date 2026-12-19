@@ -103,30 +103,30 @@ bool endpoint_test_setup_lifecycle_fixture(struct endpoint_test_fixture *fixture
             profiles,
             2
         ) != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_initialize(&fixture->objects, 2, 1)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&fixture->objects, 0, &fixture->hart)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        || kernel_objects_initialize(&fixture->objects, 2, 1)
+            != KERNEL_OBJECT_OK
+        || hart_register(&fixture->objects, 0, &fixture->hart)
+            != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             &fixture->objects,
             fixture->hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
     for (index = 0; index < 2; ++index) {
         if (
             micros_process_create(&fixture->objects, &fixture->processes[index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_thread_create(
                 &fixture->objects,
                 fixture->processes[index],
                 &fixture->threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }

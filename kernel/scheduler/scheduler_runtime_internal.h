@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SCHEDULER_RUNTIME_INTERNAL_H
-#define MICROS_KERNEL_SCHEDULER_RUNTIME_INTERNAL_H
+#ifndef KERNEL_SCHEDULER_RUNTIME_INTERNAL_H
+#define KERNEL_SCHEDULER_RUNTIME_INTERNAL_H
 
 #include "micros/scheduler.h"
 #include "kernel/ipc/ipc_buffer_internal.h"
@@ -10,8 +10,8 @@ struct scheduler_runtime_context {
     bool scheduler_timer_enabled;
     bool scheduler_start_timer_prepared;
     uint64_t scheduler_preemption_interval;
-    struct micros_user_context selected_context[MICROS_HART_CAPACITY];
-    uint64_t selected_root[MICROS_HART_CAPACITY];
+    struct micros_user_context selected_context[HART_CAPACITY];
+    uint64_t selected_root[HART_CAPACITY];
     uint64_t scheduler_kernel_root;
 };
 
@@ -54,7 +54,7 @@ _Noreturn void micros_scheduler_idle_accounting_panic(
 );
 
 enum micros_scheduler_error scheduler_runtime_map_object_error(
-    enum micros_kernel_object_error error
+    enum kernel_object_error error
 );
 
 struct micros_kernel_objects *scheduler_runtime_authoritative_objects(void);

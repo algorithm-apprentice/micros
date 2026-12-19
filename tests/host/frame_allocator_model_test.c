@@ -20,7 +20,7 @@
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_frame_allocator_error actual_error = (expression); \
+        enum frame_allocator_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
                 stderr, \
@@ -80,8 +80,8 @@ static bool run_model_allocation(
 {
     uint64_t actual_address = 0;
     size_t expected_index = MODEL_FRAME_COUNT;
-    enum micros_frame_allocator_error expected_error;
-    enum micros_frame_allocator_error actual_error;
+    enum frame_allocator_error expected_error;
+    enum frame_allocator_error actual_error;
     size_t index;
 
     ++model->allocation_steps;
@@ -92,9 +92,9 @@ static bool run_model_allocation(
         }
     }
     expected_error = expected_index == MODEL_FRAME_COUNT
-        ? MICROS_FRAME_ALLOCATOR_ERROR_EXHAUSTED
-        : MICROS_FRAME_ALLOCATOR_OK;
-    actual_error = micros_frame_allocator_allocate(
+        ? FRAME_ALLOCATOR_ERROR_EXHAUSTED
+        : FRAME_ALLOCATOR_OK;
+    actual_error = frame_allocator_allocate(
         &context->allocator,
         &actual_address
     );
@@ -107,12 +107,12 @@ static bool run_model_allocation(
         );
         return false;
     }
-    if (expected_error != MICROS_FRAME_ALLOCATOR_OK) {
+    if (expected_error != FRAME_ALLOCATOR_OK) {
         return true;
     }
     if (
         actual_address
-        != memory_range->base + (expected_index * MICROS_FRAME_SIZE)
+        != memory_range->base + (expected_index * FRAME_SIZE)
     ) {
         fprintf(
             stderr,
@@ -139,22 +139,22 @@ static bool run_model_release(
     size_t release_index =
         (next_random(random_state) >> 16) % MODEL_FRAME_COUNT;
     uint64_t address = memory_range->base
-        + (release_index * MICROS_FRAME_SIZE);
-    enum micros_frame_allocator_error expected_error;
+        + (release_index * FRAME_SIZE);
+    enum frame_allocator_error expected_error;
 
     ++model->release_steps;
     if (!model->managed[release_index]) {
-        expected_error = MICROS_FRAME_ALLOCATOR_ERROR_UNMANAGED;
+        expected_error = FRAME_ALLOCATOR_ERROR_UNMANAGED;
     } else if (!model->allocated[release_index]) {
-        expected_error = MICROS_FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED;
+        expected_error = FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED;
     } else {
-        expected_error = MICROS_FRAME_ALLOCATOR_OK;
+        expected_error = FRAME_ALLOCATOR_OK;
         model->allocated[release_index] = false;
         ++model->expected_free;
         ++model->successful_releases;
     }
     if (
-        micros_frame_allocator_release(&context->allocator, address)
+        frame_allocator_release(&context->allocator, address)
         != expected_error
     ) {
         fprintf(
@@ -218,7 +218,7 @@ bool frame_allocator_test_matches_seeded_reference_model(
     const uint32_t seed = UINT32_C(0x17a110c);
     const struct micros_physical_range memory_range = {
         UINT64_C(0x100000),
-        MODEL_FRAME_COUNT * MICROS_FRAME_SIZE,
+        MODEL_FRAME_COUNT * FRAME_SIZE,
     };
     const struct micros_physical_range reserved_ranges[] = {
         {UINT64_C(0x104000), UINT64_C(0x2000)},
@@ -230,8 +230,8 @@ bool frame_allocator_test_matches_seeded_reference_model(
 
     initialize_reference_model(&model);
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_initialize(
             &context->allocator,
             &memory_range,
             1,
