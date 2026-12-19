@@ -271,7 +271,8 @@ The three production-private headers contain:
   required;
 - existing TTY, scratch, freeze, and teardown plan structures;
 - declarations used by at least two accepted owner modules; and
-- no function bodies or mutable definitions.
+- no mutable definitions (only trivial `static inline` direct-mapped table
+  accessors where needed).
 
 File-local helpers remain `static`. A declaration used by only one source
 does not move to a private header.
@@ -286,50 +287,35 @@ permitted edge, and it may not introduce an edge in the opposite direction:
 address_space -> address_space_validation
 
 user_address_space_validation -> user_address_space_runtime
-user_address_space_validation -> user_address_space_table
 user_address_space_validation -> user_address_space_core
 user_address_space_validation -> read-only TTY/VM authority snapshots
 
 user_address_space_mapping -> user_address_space_runtime
-user_address_space_mapping -> user_address_space_table
 user_address_space_mapping -> user_address_space_validation
 
 user_address_space -> user_address_space_runtime
-user_address_space -> user_address_space_table
 user_address_space -> user_address_space_validation
+user_address_space -> user_execution_validation
 
 user_address_space_mutation -> user_address_space_runtime
-user_address_space_mutation -> user_address_space_table
 user_address_space_mutation -> user_address_space_validation
 user_address_space_mutation -> user_address_space_mapping
 
 user_address_space_tty -> user_address_space_runtime
-user_address_space_tty -> user_address_space_table
 user_address_space_tty -> user_address_space_validation
 user_address_space_tty -> user_address_space_mapping
 
 user_address_space_vm_scratch -> user_address_space_runtime
-user_address_space_vm_scratch -> user_address_space_table
 user_address_space_vm_scratch -> user_address_space_validation
 user_address_space_vm_scratch -> user_address_space_mapping
 
 user_address_space_vm_freeze -> user_address_space_runtime
-user_address_space_vm_freeze -> user_address_space_table
 user_address_space_vm_freeze -> user_address_space_validation
-user_address_space_vm_freeze -> user_address_space_vm_plan
+user_address_space_vm_freeze -> user_address_space_core
 
 user_address_space_vm_teardown -> user_address_space_runtime
-user_address_space_vm_teardown -> user_address_space_table
 user_address_space_vm_teardown -> user_address_space_validation
 user_address_space_vm_teardown -> user_address_space_mapping
-
-user_address_space_activation -> user_address_space_runtime
-user_address_space_activation -> user_address_space_table
-user_address_space_activation -> user_address_space_validation
-
-user_address_space_handoff -> user_address_space_runtime
-user_address_space_handoff -> user_address_space_validation
-user_address_space_handoff -> user_execution_validation
 
 user_execution_validation
     -> public user-address-space validation/lookup/translation
@@ -343,12 +329,12 @@ list is constrained further as follows:
 
 - validation may read TTY and VM authority snapshots but cannot call their
   operation handlers;
-- mapping depends on complete validation and table primitives;
-- root lifecycle and mutation depend downward on runtime, table, validation,
-  and mapping helpers as needed;
-- exact TTY, scratch, freeze, teardown, and activation modules cannot call
+- mapping depends on complete validation and runtime/table primitives;
+- root lifecycle, activation, and mutation depend downward on runtime,
+  validation, and mapping helpers as needed;
+- exact TTY/device, scratch, freeze, and teardown modules cannot call
   wired-handoff orchestration;
-- wired handoff may call public execution validation;
+- wired handoff in `user_address_space.c` may call public execution validation;
 - execution validation may call public address-space validation, lookup, or
   translation;
 - execution validation cannot call wired handoff; and
@@ -358,7 +344,7 @@ list is constrained further as follows:
 This is acyclic because the cross-family path is:
 
 ```text
-user_address_space_handoff
+user_address_space (wired handoff)
     -> user_execution_validation
     -> user_address_space_validation/mapping
 ```
@@ -533,23 +519,19 @@ set(MICROS_KERNEL_ADDRESS_SPACE_SOURCES
 )
 
 set(MICROS_USER_ADDRESS_SPACE_CORE_SOURCES
-    kernel/user_address_space_core.c
-    kernel/user_address_space_vm_plan.c
+    kernel/memory/user_address_space_core.c
 )
 
 set(MICROS_USER_ADDRESS_SPACE_SOURCES
-    kernel/user_address_space.c
-    kernel/user_address_space_runtime.c
-    kernel/user_address_space_table.c
-    kernel/user_address_space_validation.c
-    kernel/user_address_space_mapping.c
-    kernel/user_address_space_mutation.c
-    kernel/user_address_space_handoff.c
-    kernel/user_address_space_tty.c
-    kernel/user_address_space_vm_scratch.c
-    kernel/user_address_space_vm_freeze.c
-    kernel/user_address_space_vm_teardown.c
-    kernel/user_address_space_activation.c
+    kernel/memory/user_address_space.c
+    kernel/memory/user_address_space_runtime.c
+    kernel/memory/user_address_space_validation.c
+    kernel/memory/user_address_space_mapping.c
+    kernel/memory/user_address_space_mutation.c
+    kernel/memory/user_address_space_tty.c
+    kernel/memory/user_address_space_vm_scratch.c
+    kernel/memory/user_address_space_vm_freeze.c
+    kernel/memory/user_address_space_vm_teardown.c
 )
 
 set(MICROS_USER_EXECUTION_SOURCES

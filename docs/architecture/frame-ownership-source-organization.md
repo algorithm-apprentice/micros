@@ -233,15 +233,6 @@ frame_ownership_bootstrap -> frame_ownership_validation
 
 frame_ownership_handoff -> frame_ownership
 frame_ownership_handoff -> frame_ownership_validation
-
-frame_ownership_vm_claim -> frame_ownership
-frame_ownership_vm_claim -> frame_ownership_validation
-
-frame_ownership_vm_freeze -> frame_ownership
-frame_ownership_vm_freeze -> frame_ownership_validation
-
-frame_ownership_vm_release -> frame_ownership
-frame_ownership_vm_release -> frame_ownership_validation
 ```
 
 No mutation owner calls another mutation owner. Validation never calls an
