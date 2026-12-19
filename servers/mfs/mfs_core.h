@@ -19,65 +19,65 @@ struct micros_mfs_lock {
     bool unbounded;
 };
 
-union micros_mfs_block {
-    uint8_t bytes[MICROS_MFS_BLOCK_SIZE];
-    struct micros_mfs_disk_inode inodes[MICROS_MFS_BLOCK_SIZE / sizeof(struct micros_mfs_disk_inode)];
-    struct micros_mfs_dirent dirents[MICROS_MFS_DIRENTS_PER_BLOCK];
-    uint32_t indirect[MICROS_MFS_INDIRECT_ENTRIES];
+union mfs_block {
+    uint8_t bytes[MFS_BLOCK_SIZE];
+    struct mfs_disk_inode inodes[MFS_BLOCK_SIZE / sizeof(struct mfs_disk_inode)];
+    struct mfs_dirent dirents[MFS_DIRENTS_PER_BLOCK];
+    uint32_t indirect[MFS_INDIRECT_ENTRIES];
 };
 
-struct micros_mfs_edit {
+struct mfs_edit {
     uint32_t target;
-    union micros_mfs_block image;
+    union mfs_block image;
 };
 
-struct micros_mfs_cache_slot {
+struct mfs_cache_slot {
     bool valid;
     uint32_t block;
     uint64_t stamp;
-    union micros_mfs_block data;
+    union mfs_block data;
 };
 
 /* Recovery volume walk stored in state BSS to keep the 4 KiB service stack bounded. */
-struct micros_mfs_volume_walk {
-    uint32_t links[MICROS_MFS_INODE_CAPACITY];
-    uint16_t parent[MICROS_MFS_INODE_CAPACITY];
-    uint16_t queue[MICROS_MFS_INODE_CAPACITY];
+struct mfs_volume_walk {
+    uint32_t links[MFS_INODE_CAPACITY];
+    uint16_t parent[MFS_INODE_CAPACITY];
+    uint16_t queue[MFS_INODE_CAPACITY];
     size_t count;
 };
 
-struct micros_mfs_state {
+struct mfs_state {
     bool initialized;
     bool mounted;
     bool failed;
     micros_endpoint_t client;
     uint32_t device_blocks;
-    struct micros_mfs_superblock sb;
-    union micros_mfs_block metadata[MICROS_MFS_FIRST_DATA_BLOCK - 1];
-    struct micros_mfs_edit edits[MICROS_MFS_JOURNAL_SLOTS];
+    struct mfs_superblock sb;
+    union mfs_block metadata[MFS_FIRST_DATA_BLOCK - 1];
+    struct mfs_edit edits[MFS_JOURNAL_SLOTS];
     size_t edit_count;
     uint32_t pending_atime;
     uint32_t swap_pinned_ino;
-    uint32_t open_refs[MICROS_MFS_INODE_CAPACITY];
+    uint32_t open_refs[MFS_INODE_CAPACITY];
     uint32_t inode_alloc_hint;
     uint32_t block_alloc_hint;
     uint64_t cache_clock;
     uint64_t cache_hits;
     uint64_t cache_misses;
-    struct micros_mfs_cache_slot data_cache[MICROS_MFS_DATA_CACHE_SLOTS];
+    struct mfs_cache_slot data_cache[MFS_DATA_CACHE_SLOTS];
     size_t lock_count;
-    struct micros_mfs_lock locks[MICROS_MFS_LOCK_CAPACITY];
-    struct micros_mfs_lock lock_plan[MICROS_MFS_LOCK_CAPACITY];
-    union micros_mfs_block scratch;
-    union micros_mfs_block indirect_scratch;
-    union micros_mfs_block dindirect_scratch;
-    struct micros_mfs_volume_walk recover_walk;
-    uint8_t recover_zmap[MICROS_MFS_BLOCK_SIZE];
-    char recover_names[MICROS_MFS_DIRECTORY_SLOTS_MAX][MICROS_MFS_NAME_MAX];
-    uint8_t bounce[MICROS_MFS_TRANSFER_MAX];
+    struct micros_mfs_lock locks[MFS_LOCK_CAPACITY];
+    struct micros_mfs_lock lock_plan[MFS_LOCK_CAPACITY];
+    union mfs_block scratch;
+    union mfs_block indirect_scratch;
+    union mfs_block dindirect_scratch;
+    struct mfs_volume_walk recover_walk;
+    uint8_t recover_zmap[MFS_BLOCK_SIZE];
+    char recover_names[MFS_DIRECTORY_SLOTS_MAX][MICROS_MFS_NAME_MAX];
+    uint8_t bounce[MFS_TRANSFER_MAX];
 };
 
-struct micros_mfs_backend {
+struct mfs_backend {
     void *context;
     bool (*copy_from_caller)(
         void *context,
@@ -96,28 +96,28 @@ struct micros_mfs_backend {
     bool (*read_block)(
         void *context,
         uint32_t block_index,
-        uint8_t out[MICROS_MFS_BLOCK_SIZE]
+        uint8_t out[MFS_BLOCK_SIZE]
     );
     bool (*write_block)(
         void *context,
         uint32_t block_index,
-        const uint8_t in[MICROS_MFS_BLOCK_SIZE],
+        const uint8_t in[MFS_BLOCK_SIZE],
         bool fua
     );
     bool (*flush)(void *context);
 };
 
-bool micros_mfs_state_initialize(
-    struct micros_mfs_state *state,
+bool mfs_state_initialize(
+    struct mfs_state *state,
     uint32_t device_blocks,
     micros_endpoint_t client
 );
 
-void micros_mfs_invalidate_cache(struct micros_mfs_state *state);
+void mfs_invalidate_cache(struct mfs_state *state);
 
-void micros_mfs_handle_request(
-    struct micros_mfs_state *state,
-    const struct micros_mfs_backend *backend,
+void mfs_handle_request(
+    struct mfs_state *state,
+    const struct mfs_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *response
 );

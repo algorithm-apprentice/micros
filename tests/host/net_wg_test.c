@@ -130,7 +130,7 @@ static bool test_crypto_vectors(void)
 /* ==================== Two-Node In-Memory WireGuard Harness ==================== */
 
 struct frame_q {
-    uint8_t frames[64][MICROS_NET_ETH_FRAME_MAX];
+    uint8_t frames[64][NET_ETH_FRAME_MAX];
     size_t lens[64];
     size_t head;
     size_t count;
@@ -143,7 +143,7 @@ struct wg_bus {
     struct frame_q b_to_a;
     uint64_t now_ms;
     bool capture_last_a_to_b;
-    uint8_t captured[MICROS_NET_ETH_FRAME_MAX];
+    uint8_t captured[NET_ETH_FRAME_MAX];
     size_t captured_len;
 };
 
@@ -154,7 +154,7 @@ static uint64_t bus_now_ms(void *ctx)
 
 static void q_push(struct frame_q *q, const uint8_t *f, size_t len)
 {
-    if (q->count >= 64U || len > MICROS_NET_ETH_FRAME_MAX) {
+    if (q->count >= 64U || len > NET_ETH_FRAME_MAX) {
         return;
     }
     size_t idx = (q->head + q->count) % 64U;
@@ -186,8 +186,8 @@ static bool bus_tx_b(void *ctx, const uint8_t *f, size_t len)
 
 static size_t bus_pump(struct wg_bus *bus)
 {
-    struct micros_net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
-    struct micros_net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
+    struct net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
+    struct net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
     size_t delivered = 0U;
 
     for (size_t round = 0U; round < 32U; ++round) {
@@ -195,25 +195,25 @@ static size_t bus_pump(struct wg_bus *bus)
 
         while (bus->a_to_b.count > 0U) {
             size_t idx = bus->a_to_b.head;
-            uint8_t tmp[MICROS_NET_ETH_FRAME_MAX];
+            uint8_t tmp[NET_ETH_FRAME_MAX];
             size_t tlen = bus->a_to_b.lens[idx];
 
             memcpy(tmp, bus->a_to_b.frames[idx], tlen);
             bus->a_to_b.head = (idx + 1U) % 64U;
             --bus->a_to_b.count;
-            micros_net_rx_frame(&bus->b, &io_b, tmp, tlen);
+            net_rx_frame(&bus->b, &io_b, tmp, tlen);
             ++delivered;
             did = true;
         }
         while (bus->b_to_a.count > 0U) {
             size_t idx = bus->b_to_a.head;
-            uint8_t tmp[MICROS_NET_ETH_FRAME_MAX];
+            uint8_t tmp[NET_ETH_FRAME_MAX];
             size_t tlen = bus->b_to_a.lens[idx];
 
             memcpy(tmp, bus->b_to_a.frames[idx], tlen);
             bus->b_to_a.head = (idx + 1U) % 64U;
             --bus->b_to_a.count;
-            micros_net_rx_frame(&bus->a, &io_a, tmp, tlen);
+            net_rx_frame(&bus->a, &io_a, tmp, tlen);
             ++delivered;
             did = true;
         }
@@ -226,8 +226,8 @@ static size_t bus_pump(struct wg_bus *bus)
 
 static bool cfg_apply(
     struct micros_net_state *st,
-    const struct micros_net_io *io,
-    const struct micros_net_config_req *req
+    const struct net_io *io,
+    const struct net_config_req *req
 )
 {
     return micros_net_config(st, io, req, NULL) == MICROS_VFS_RESULT_OK;
@@ -242,28 +242,28 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
 
     memset(bus, 0, sizeof(*bus));
     bus->now_ms = 10000U;
-    micros_net_init(&bus->a, mac_a);
-    micros_net_init(&bus->b, mac_b);
-    micros_net_set_ipv4(
+    net_init(&bus->a, mac_a);
+    net_init(&bus->b, mac_b);
+    net_set_ipv4(
         &bus->a,
         net_ipv4_make(10, 0, 2, 15), net_ipv4_make(255, 255, 255, 0),
         net_ipv4_make(10, 0, 2, 2), net_ipv4_make(10, 0, 2, 3)
     );
-    micros_net_set_ipv4(
+    net_set_ipv4(
         &bus->b,
         net_ipv4_make(10, 0, 2, 2), net_ipv4_make(255, 255, 255, 0),
         net_ipv4_make(10, 0, 2, 1), net_ipv4_make(10, 0, 2, 3)
     );
 
-    struct micros_net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
-    struct micros_net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
+    struct net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
+    struct net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
 
     /* Static ARP between A and B so Ethernet frames flow immediately */
-    struct micros_net_config_req r;
+    struct net_config_req r;
 
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_ARP_SET;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_ARP_SET;
     r.ipv4_a = net_ipv4_make(10, 0, 2, 2);
     memcpy(r.ip_a, mac_b, 6U);
     CHECK(cfg_apply(&bus->a, &io_a, &r));
@@ -281,26 +281,26 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
 
     /* Configure wg0 on A */
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_SET_IFACE;
-    r.flags = MICROS_NET_WG_IFACE_SET_PRIVKEY | MICROS_NET_WG_IFACE_SET_PORT;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_SET_IFACE;
+    r.flags = NET_WG_IFACE_SET_PRIVKEY | NET_WG_IFACE_SET_PORT;
     memcpy(r.key_a, sk_a, 32U);
     r.u16_a = 51820U;
     CHECK(cfg_apply(&bus->a, &io_a, &r));
 
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_SET_IFACE;
-    r.flags = MICROS_NET_WG_IFACE_SET_IPV6;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_SET_IFACE;
+    r.flags = NET_WG_IFACE_SET_IPV6;
     memcpy(r.ip_a, v6_a, 16U);
     r.u8_a = 64U;
     CHECK(cfg_apply(&bus->a, &io_a, &r));
 
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_IFACE_SET;
-    r.u8_a = MICROS_NET_IFACE_WG0;
-    r.flags = MICROS_NET_IFACE_SET_IPV4 | MICROS_NET_IFACE_SET_NETMASK | MICROS_NET_IFACE_SET_LINK_UP;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_IFACE_SET;
+    r.u8_a = NET_IFACE_WG0;
+    r.flags = NET_IFACE_SET_IPV4 | NET_IFACE_SET_NETMASK | NET_IFACE_SET_LINK_UP;
     r.ipv4_a = net_ipv4_make(10, 200, 0, 2);
     r.ipv4_b = net_ipv4_make(255, 255, 255, 0);
     r.u8_b = 1U;
@@ -308,26 +308,26 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
 
     /* Configure wg0 on B */
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_SET_IFACE;
-    r.flags = MICROS_NET_WG_IFACE_SET_PRIVKEY | MICROS_NET_WG_IFACE_SET_PORT;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_SET_IFACE;
+    r.flags = NET_WG_IFACE_SET_PRIVKEY | NET_WG_IFACE_SET_PORT;
     memcpy(r.key_a, sk_b, 32U);
     r.u16_a = 51820U;
     CHECK(cfg_apply(&bus->b, &io_b, &r));
 
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_SET_IFACE;
-    r.flags = MICROS_NET_WG_IFACE_SET_IPV6;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_SET_IFACE;
+    r.flags = NET_WG_IFACE_SET_IPV6;
     memcpy(r.ip_a, v6_b, 16U);
     r.u8_a = 64U;
     CHECK(cfg_apply(&bus->b, &io_b, &r));
 
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_IFACE_SET;
-    r.u8_a = MICROS_NET_IFACE_WG0;
-    r.flags = MICROS_NET_IFACE_SET_IPV4 | MICROS_NET_IFACE_SET_NETMASK | MICROS_NET_IFACE_SET_LINK_UP;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_IFACE_SET;
+    r.u8_a = NET_IFACE_WG0;
+    r.flags = NET_IFACE_SET_IPV4 | NET_IFACE_SET_NETMASK | NET_IFACE_SET_LINK_UP;
     r.ipv4_a = net_ipv4_make(10, 200, 0, 1);
     r.ipv4_b = net_ipv4_make(255, 255, 255, 0);
     r.u8_b = 1U;
@@ -335,9 +335,9 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
 
     /* Register peer B on A */
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_SET_PEER;
-    r.flags = MICROS_NET_WG_PEER_SET_ENDPOINT;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_SET_PEER;
+    r.flags = NET_WG_PEER_SET_ENDPOINT;
     memcpy(r.key_a, pk_b, 32U);
     r.u8_a = 4U;
     net_ipv4_to_bytes(net_ipv4_make(10, 0, 2, 2), r.ip_a);
@@ -345,8 +345,8 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
     CHECK(cfg_apply(&bus->a, &io_a, &r));
 
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_ADD_ALLOWED_IP;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_ADD_ALLOWED_IP;
     memcpy(r.key_a, pk_b, 32U);
     r.u8_a = 4U;
     r.u8_b = 24U;
@@ -360,8 +360,8 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
 
     if (psk_a != NULL) {
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_SET_PEER_PSK;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_SET_PEER_PSK;
         memcpy(r.key_a, pk_b, 32U);
         memcpy(r.ip_a, psk_a, 16U);
         memcpy(r.ip_b, psk_a + 16U, 16U);
@@ -370,9 +370,9 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
 
     /* Register peer A on B */
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_SET_PEER;
-    r.flags = MICROS_NET_WG_PEER_SET_ENDPOINT;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_SET_PEER;
+    r.flags = NET_WG_PEER_SET_ENDPOINT;
     memcpy(r.key_a, pk_a, 32U);
     r.u8_a = 4U;
     net_ipv4_to_bytes(net_ipv4_make(10, 0, 2, 15), r.ip_a);
@@ -380,8 +380,8 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
     CHECK(cfg_apply(&bus->b, &io_b, &r));
 
     memset(&r, 0, sizeof(r));
-    r.version = MICROS_NET_PROTOCOL_VERSION;
-    r.cmd = MICROS_NET_CFG_WG_ADD_ALLOWED_IP;
+    r.version = NET_PROTOCOL_VERSION;
+    r.cmd = NET_CFG_WG_ADD_ALLOWED_IP;
     memcpy(r.key_a, pk_a, 32U);
     r.u8_a = 4U;
     r.u8_b = 32U;
@@ -395,8 +395,8 @@ static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const u
 
     if (psk_b != NULL) {
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_SET_PEER_PSK;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_SET_PEER_PSK;
         memcpy(r.key_a, pk_a, 32U);
         memcpy(r.ip_a, psk_b, 16U);
         memcpy(r.ip_b, psk_b + 16U, 16U);
@@ -419,8 +419,8 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     memset(psk2, 0xa5, sizeof(psk2));
     CHECK(setup_two_wg_nodes(bus, psk1, psk2));
 
-    struct micros_net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
-    struct micros_net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
+    struct net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
+    struct net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
     uint8_t icmp_req[12] = {8, 0, 0, 0, 0x12, 0x34, 0x00, 0x01, 'W', 'G', '0', '!'};
     uint16_t ick = net_ipv4_checksum(icmp_req, sizeof(icmp_req));
 
@@ -437,17 +437,17 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     CHECK(setup_two_wg_nodes(bus, psk1, psk1));
     uint32_t raw_h = 0U;
 
-    CHECK(micros_net_socket_create(&bus->a, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMP, true, &raw_h)
+    CHECK(net_socket_create(&bus->a, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMP, true, &raw_h)
           == MICROS_VFS_RESULT_OK);
 
     /* Capture Type 1 Handshake Initiation frame for TAI64N replay test */
     bus->capture_last_a_to_b = true;
     CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
     bus->capture_last_a_to_b = false;
-    uint8_t saved_type1[MICROS_NET_ETH_FRAME_MAX];
+    uint8_t saved_type1[NET_ETH_FRAME_MAX];
     size_t saved_type1_len = bus->captured_len;
 
-    CHECK(saved_type1_len == MICROS_NET_ETH_HEADER_SIZE + 20U + 8U + 148U);
+    CHECK(saved_type1_len == NET_ETH_HEADER_SIZE + 20U + 8U + 148U);
     memcpy(saved_type1, bus->captured, saved_type1_len);
 
     CHECK(bus_pump(bus) >= 4U);
@@ -457,41 +457,41 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     /* Raw ICMP socket on A must have received the decrypted Echo Reply from 10.200.0.1! */
     uint8_t rbuf[128];
     size_t rlen = 0U;
-    struct micros_net_addr rsrc;
+    struct net_addr rsrc;
 
-    CHECK(micros_net_socket_recv(&bus->a, &io_a, raw_h, rbuf, sizeof(rbuf), 0U, &rlen, &rsrc, NULL)
+    CHECK(net_socket_recv(&bus->a, &io_a, raw_h, rbuf, sizeof(rbuf), 0U, &rlen, &rsrc, NULL)
           == MICROS_VFS_RESULT_OK);
     CHECK(rlen == 20U + sizeof(icmp_req));
     CHECK(net_ipv4_from_bytes(&rbuf[12]) == net_ipv4_make(10, 200, 0, 1));
     CHECK(net_ipv4_from_bytes(&rbuf[16]) == net_ipv4_make(10, 200, 0, 2));
     CHECK(rbuf[20] == 0U && memcmp(&rbuf[28], "WG0!", 4U) == 0);
-    (void)micros_net_socket_close(&bus->a, &io_a, raw_h);
+    (void)net_socket_close(&bus->a, &io_a, raw_h);
 
     /* 3. TAI64N handshake replay MUST be rejected on B */
     uint64_t prev_rep = bus->b.wg.stats_replay_drops;
 
-    micros_net_rx_frame(&bus->b, &io_b, saved_type1, saved_type1_len);
+    net_rx_frame(&bus->b, &io_b, saved_type1, saved_type1_len);
     CHECK(bus->b.wg.stats_replay_drops == prev_rep + 1U);
     CHECK(bus->b_to_a.count == 0U);
 
     /* 4. TCPv4 connection + 2048-byte transfer over wg0 (verifying wg0 source IP & MSS <= 1380) */
     uint32_t srv = 0U, cli = 0U, acc = 0U;
-    struct micros_net_addr bind_a, peer_a;
+    struct net_addr bind_a, peer_a;
 
-    CHECK(micros_net_socket_create(&bus->b, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, false, &srv)
+    CHECK(net_socket_create(&bus->b, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, false, &srv)
           == MICROS_VFS_RESULT_OK);
     memset(&bind_a, 0, sizeof(bind_a));
     bind_a.family = MICROS_VFS_AF_INET;
     bind_a.port = 8080U;
     net_ipv4_to_bytes(net_ipv4_make(10, 200, 0, 1), bind_a.ip);
-    CHECK(micros_net_socket_bind(&bus->b, srv, &bind_a) == MICROS_VFS_RESULT_OK);
-    CHECK(micros_net_socket_listen(&bus->b, srv, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_bind(&bus->b, srv, &bind_a) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_listen(&bus->b, srv, 4U) == MICROS_VFS_RESULT_OK);
 
-    CHECK(micros_net_socket_create(&bus->a, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, false, &cli)
+    CHECK(net_socket_create(&bus->a, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, false, &cli)
           == MICROS_VFS_RESULT_OK);
-    CHECK(micros_net_socket_connect(&bus->a, &io_a, cli, &bind_a, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_connect(&bus->a, &io_a, cli, &bind_a, true) == MICROS_VFS_RESULT_IN_PROGRESS);
     (void)bus_pump(bus);
-    CHECK(micros_net_socket_accept(&bus->b, srv, &acc, &peer_a) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(&bus->b, srv, &acc, &peer_a) == MICROS_VFS_RESULT_OK);
     CHECK(net_ipv4_from_bytes(peer_a.ip) == net_ipv4_make(10, 200, 0, 2));
 
     uint8_t big_tx[2048], big_rx[2048];
@@ -500,12 +500,12 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     for (size_t i = 0U; i < sizeof(big_tx); ++i) {
         big_tx[i] = (uint8_t)((i * 37U + 13U) & 0xffU);
     }
-    CHECK(micros_net_socket_send(&bus->a, &io_a, cli, big_tx, sizeof(big_tx), 0U, NULL, &sent)
+    CHECK(net_socket_send(&bus->a, &io_a, cli, big_tx, sizeof(big_tx), 0U, NULL, &sent)
           == MICROS_VFS_RESULT_OK && sent == sizeof(big_tx));
     (void)bus_pump(bus);
     while (got_tot < sizeof(big_rx)) {
         size_t n = 0U;
-        enum micros_vfs_result rr = micros_net_socket_recv(
+        enum micros_vfs_result rr = net_socket_recv(
             &bus->b, &io_b, acc, big_rx + got_tot, sizeof(big_rx) - got_tot, 0U, &n, NULL, NULL
         );
 
@@ -516,49 +516,49 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
         (void)bus_pump(bus);
     }
     CHECK(got_tot == sizeof(big_tx) && memcmp(big_tx, big_rx, sizeof(big_tx)) == 0);
-    (void)micros_net_socket_close(&bus->a, &io_a, cli);
-    (void)micros_net_socket_close(&bus->b, &io_b, acc);
-    (void)micros_net_socket_close(&bus->b, &io_b, srv);
+    (void)net_socket_close(&bus->a, &io_a, cli);
+    (void)net_socket_close(&bus->b, &io_b, acc);
+    (void)net_socket_close(&bus->b, &io_b, srv);
     (void)bus_pump(bus);
 
     /* 5. IPv6 UDP datagram across wg0 (fd10:200::2 -> fd10:200::1) */
     static const uint8_t v6_b[16] = {0xfd, 0x10, 0x02, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01};
     static const uint8_t v6_a[16] = {0xfd, 0x10, 0x02, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02};
     uint32_t u6_srv = 0U, u6_cli = 0U;
-    struct micros_net_addr a6;
+    struct net_addr a6;
 
-    CHECK(micros_net_socket_create(&bus->b, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, false, &u6_srv)
+    CHECK(net_socket_create(&bus->b, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, false, &u6_srv)
           == MICROS_VFS_RESULT_OK);
     memset(&a6, 0, sizeof(a6));
     a6.family = MICROS_VFS_AF_INET6;
     a6.port = 9001U;
     memcpy(a6.ip, v6_b, 16U);
-    CHECK(micros_net_socket_bind(&bus->b, u6_srv, &a6) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_bind(&bus->b, u6_srv, &a6) == MICROS_VFS_RESULT_OK);
 
-    CHECK(micros_net_socket_create(&bus->a, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, false, &u6_cli)
+    CHECK(net_socket_create(&bus->a, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, false, &u6_cli)
           == MICROS_VFS_RESULT_OK);
     const uint8_t v6msg[] = "hello-wg0-ipv6";
 
     bus->capture_last_a_to_b = true;
-    CHECK(micros_net_socket_send(&bus->a, &io_a, u6_cli, v6msg, sizeof(v6msg) - 1U, 0U, &a6, &sent)
+    CHECK(net_socket_send(&bus->a, &io_a, u6_cli, v6msg, sizeof(v6msg) - 1U, 0U, &a6, &sent)
           == MICROS_VFS_RESULT_OK && sent == sizeof(v6msg) - 1U);
     bus->capture_last_a_to_b = false;
-    uint8_t saved_type4[MICROS_NET_ETH_FRAME_MAX];
+    uint8_t saved_type4[NET_ETH_FRAME_MAX];
     size_t saved_type4_len = bus->captured_len;
 
     memcpy(saved_type4, bus->captured, saved_type4_len);
     (void)bus_pump(bus);
 
-    struct micros_net_addr v6src;
+    struct net_addr v6src;
 
-    CHECK(micros_net_socket_recv(&bus->b, &io_b, u6_srv, rbuf, sizeof(rbuf), 0U, &rlen, &v6src, NULL)
+    CHECK(net_socket_recv(&bus->b, &io_b, u6_srv, rbuf, sizeof(rbuf), 0U, &rlen, &v6src, NULL)
           == MICROS_VFS_RESULT_OK);
     CHECK(rlen == sizeof(v6msg) - 1U && memcmp(rbuf, v6msg, rlen) == 0);
     CHECK(memcmp(v6src.ip, v6_a, 16U) == 0);
 
     /* 6. RFC 6479 Transport Anti-Replay Window: duplicate + out-of-order + too-old */
     prev_rep = bus->b.wg.stats_replay_drops;
-    micros_net_rx_frame(&bus->b, &io_b, saved_type4, saved_type4_len);
+    net_rx_frame(&bus->b, &io_b, saved_type4, saved_type4_len);
     CHECK(bus->b.wg.stats_replay_drops == prev_rep + 1U);
 
     /* Craft valid out-of-order counters directly using A's send_key -> B */
@@ -658,18 +658,18 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
     /* 8. Anti-loop: default route 0.0.0.0/0 dev wg0 + peer AllowedIPs 0.0.0.0/0 still sends outer UDP via eth0 */
     {
-        struct micros_net_config_req r;
+        struct net_config_req r;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_ROUTE_ADD;
-        r.u8_a = MICROS_NET_IFACE_WG0;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_ROUTE_ADD;
+        r.u8_a = NET_IFACE_WG0;
         r.id_or_pos = 1U;
         CHECK(cfg_apply(&bus->a, &io_a, &r));
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_ADD_ALLOWED_IP;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_ADD_ALLOWED_IP;
         memcpy(r.key_a, bus->b.wg.public_key, 32U);
         r.u8_a = 4U;
         r.u8_b = 0U;
@@ -684,23 +684,23 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
     /* 9. Firewall filtering on iface wg0 drops inner ICMP while outer UDP 51820 passes */
     {
-        struct micros_net_config_req r;
+        struct net_config_req r;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_FW_SET_STATE;
-        r.flags = MICROS_NET_FW_SET_ENABLED;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_FW_SET_STATE;
+        r.flags = NET_FW_SET_ENABLED;
         r.u8_a = 1U;
         CHECK(cfg_apply(&bus->b, &io_b, &r));
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_FW_RULE_ADD;
-        r.u8_a = MICROS_NET_FW_DIR_IN;
-        r.u8_b = MICROS_NET_FW_ACT_DROP;
-        r.u8_c = MICROS_NET_FW_AF_IPV4;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_FW_RULE_ADD;
+        r.u8_a = NET_FW_DIR_IN;
+        r.u8_b = NET_FW_ACT_DROP;
+        r.u8_c = NET_FW_AF_IPV4;
         r.u8_d = MICROS_VFS_IPPROTO_ICMP;
-        r.u8_e = MICROS_NET_IFACE_WG0;
+        r.u8_e = NET_IFACE_WG0;
         CHECK(cfg_apply(&bus->b, &io_b, &r));
 
         uint64_t fw_before = bus->b.fw[0].rules[0].packets;
@@ -715,7 +715,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     {
         bus->a.wg.peers[0].keepalive_sec = 25U;
         bus->now_ms += 30000U;
-        micros_net_tick(&bus->a, &io_a);
+        net_tick(&bus->a, &io_a);
         CHECK(bus->a_to_b.count == 1U);
         (void)bus_pump(bus);
 
@@ -731,11 +731,11 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
         /* wg flush wipes private key, peers, and session keys while preserving RNG & TAI64N monotonicity */
         uint32_t tai_before = bus->a.wg.tai_bump;
-        struct micros_net_config_req r;
+        struct net_config_req r;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_FLUSH;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_FLUSH;
         CHECK(cfg_apply(&bus->a, &io_a, &r));
         CHECK(!bus->a.wg.has_privkey && !bus->a.wg.link_up);
         CHECK(bus->a.wg.tai_bump == tai_before);
@@ -760,8 +760,8 @@ static bool test_review_regressions(void)
 
     memset(psk, 0x5a, sizeof(psk));
     CHECK(setup_two_wg_nodes(bus, psk, psk));
-    struct micros_net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
-    struct micros_net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
+    struct net_io io_a = { .context = bus, .tx_frame = bus_tx_a, .now_ms = bus_now_ms };
+    struct net_io io_b = { .context = bus, .tx_frame = bus_tx_b, .now_ms = bus_now_ms };
 
     /* Establish fresh session */
     uint8_t icmp_req[8] = {8, 0, 0, 0, 0x01, 0x02, 0x00, 0x01};
@@ -831,17 +831,17 @@ static bool test_review_regressions(void)
     /* F5 regression: lost Type 2 during rekey preserves responder's existing cur session */
     {
         uint32_t b_cur_idx = bus->b.wg.peers[0].cur.local_index;
-        struct micros_net_config_req r;
+        struct net_config_req r;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_SET_PEER;
-        r.flags = MICROS_NET_WG_PEER_INITIATE;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_SET_PEER;
+        r.flags = NET_WG_PEER_INITIATE;
         memcpy(r.key_a, bus->b.wg.public_key, 32U);
         CHECK(cfg_apply(&bus->a, &io_a, &r));
         /* Deliver Type 1 to B, then DROP B's Type 2 response! */
         CHECK(bus->a_to_b.count == 1U);
-        micros_net_rx_frame(&bus->b, &io_b, bus->a_to_b.frames[bus->a_to_b.head], bus->a_to_b.lens[bus->a_to_b.head]);
+        net_rx_frame(&bus->b, &io_b, bus->a_to_b.frames[bus->a_to_b.head], bus->a_to_b.lens[bus->a_to_b.head]);
         bus->a_to_b.count = 0U;
         CHECK(bus->b_to_a.count == 1U);
         bus->b_to_a.count = 0U; /* Drop Type 2! */
@@ -851,20 +851,20 @@ static bool test_review_regressions(void)
 
     /* F6 regression: 0.0.0.0/0 dev wg0 preserves eth0 default gateway across sync; ::/0 excludes fe80:: and ff02:: */
     {
-        struct micros_net_config_req r;
+        struct net_config_req r;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_ROUTE_ADD;
-        r.u8_a = MICROS_NET_IFACE_WG0;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_ROUTE_ADD;
+        r.u8_a = NET_IFACE_WG0;
         r.id_or_pos = 1U;
         CHECK(cfg_apply(&bus->a, &io_a, &r));
         net_route_sync_system(&bus->a);
         CHECK(bus->a.cfg.gateway_v4_be == net_ipv4_make(10, 0, 2, 2));
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_ADD_ALLOWED_IP;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_ADD_ALLOWED_IP;
         memcpy(r.key_a, bus->b.wg.public_key, 32U);
         r.u8_a = 6U;
         r.u8_b = 0U;
@@ -885,17 +885,17 @@ static bool test_review_regressions(void)
 
         memset(sk2, 0x33, sizeof(sk2));
         CHECK(net_wg_x25519_base(pk2, sk2));
-        struct micros_net_config_req r;
+        struct net_config_req r;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_SET_PEER;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_SET_PEER;
         memcpy(r.key_a, pk2, 32U);
         CHECK(cfg_apply(&bus->a, &io_a, &r));
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_ADD_ALLOWED_IP;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_ADD_ALLOWED_IP;
         memcpy(r.key_a, pk2, 32U);
         r.u8_a = 4U;
         r.u8_b = 24U;
@@ -912,10 +912,10 @@ static bool test_review_regressions(void)
               && bus->a.wg.peers[1].allowed[0].prefix_len == 24U);
 
         /* Pass-2 regression: failed NO_SPACE add on full peer MUST NOT steal CIDR from Peer 0 */
-        for (uint8_t extra = 1U; extra < MICROS_NET_WG_ALLOWED_IPS_MAX; ++extra) {
+        for (uint8_t extra = 1U; extra < NET_WG_ALLOWED_IPS_MAX; ++extra) {
             memset(&r, 0, sizeof(r));
-            r.version = MICROS_NET_PROTOCOL_VERSION;
-            r.cmd = MICROS_NET_CFG_WG_ADD_ALLOWED_IP;
+            r.version = NET_PROTOCOL_VERSION;
+            r.cmd = NET_CFG_WG_ADD_ALLOWED_IP;
             memcpy(r.key_a, pk2, 32U);
             r.u8_a = 4U;
             r.u8_b = 32U;
@@ -925,8 +925,8 @@ static bool test_review_regressions(void)
         size_t p0_before = bus->a.wg.peers[0].allowed_count;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_ADD_ALLOWED_IP;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_ADD_ALLOWED_IP;
         memcpy(r.key_a, pk2, 32U);
         r.u8_a = 6U;
         r.u8_b = 0U;
@@ -940,12 +940,12 @@ static bool test_review_regressions(void)
         uint8_t new_sk[32];
 
         memset(new_sk, 0x77, sizeof(new_sk));
-        struct micros_net_config_req r;
+        struct net_config_req r;
 
         memset(&r, 0, sizeof(r));
-        r.version = MICROS_NET_PROTOCOL_VERSION;
-        r.cmd = MICROS_NET_CFG_WG_SET_IFACE;
-        r.flags = MICROS_NET_WG_IFACE_SET_PRIVKEY;
+        r.version = NET_PROTOCOL_VERSION;
+        r.cmd = NET_CFG_WG_SET_IFACE;
+        r.flags = NET_WG_IFACE_SET_PRIVKEY;
         memcpy(r.key_a, new_sk, 32U);
         CHECK(cfg_apply(&bus->b, &io_b, &r));
         CHECK(!bus->b.wg.peers[0].cur.valid && !bus->b.wg.peers[0].next.valid

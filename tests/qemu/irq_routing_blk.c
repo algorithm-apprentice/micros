@@ -14,12 +14,12 @@
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
-static uint8_t blk_dma_raw[sizeof(struct micros_virtio_blk_dma) + MICROS_VIRTIO_DMA_PAGE_SIZE];
-static struct micros_virtio_blk_dma *blk_dma;
-static struct micros_virtio_dma_region blk_dma_region;
-static struct micros_virtio_mmio_ops blk_mmio_ops;
-static struct micros_virtio_blk_device blk_dev;
-static uint8_t sector_buf[MICROS_BLK_SECTOR_SIZE];
+static uint8_t blk_dma_raw[sizeof(struct virtio_blk_dma) + VIRTIO_DMA_PAGE_SIZE];
+static struct virtio_blk_dma *blk_dma;
+static struct virtio_dma_region blk_dma_region;
+static struct virtio_mmio_ops blk_mmio_ops;
+static struct virtio_blk_device blk_dev;
+static uint8_t sector_buf[BLK_SECTOR_SIZE];
 static uint32_t blk_irq_source;
 static micros_irq_hook_t blk_hook;
 static uint64_t latched_irq_events;
@@ -116,28 +116,28 @@ static bool probe_blk_device(void)
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
             continue;
         }
-        magic = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE);
-        version = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_VERSION);
-        dev_id = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_DEVICE_ID);
+        magic = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_MAGIC_VALUE);
+        version = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_VERSION);
+        dev_id = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_DEVICE_ID);
         (void)micros_runtime_device_mmio_unmap(va);
 
         if (
-            magic != MICROS_VIRTIO_MMIO_MAGIC
-            || version != MICROS_VIRTIO_MMIO_VERSION_MODERN
-            || dev_id != MICROS_VIRTIO_DEVICE_ID_BLOCK
+            magic != VIRTIO_MMIO_MAGIC
+            || version != VIRTIO_MMIO_VERSION_MODERN
+            || dev_id != VIRTIO_DEVICE_ID_BLOCK
         ) {
             continue;
         }
-        req.quiesce_offset = MICROS_VIRTIO_MMIO_REG_STATUS;
+        req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
         req.quiesce_value = 0U;
         va = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
             continue;
         }
-        blk_dma = (struct micros_virtio_blk_dma *)micros_virtio_align_page(blk_dma_raw);
+        blk_dma = (struct virtio_blk_dma *)virtio_align_page(blk_dma_raw);
         clear_bytes(&blk_dma_region, sizeof(blk_dma_region));
         blk_dma_region.va_base = (uintptr_t)blk_dma;
-        blk_dma_region.page_count = sizeof(*blk_dma) / MICROS_VIRTIO_DMA_PAGE_SIZE;
+        blk_dma_region.page_count = sizeof(*blk_dma) / VIRTIO_DMA_PAGE_SIZE;
         if (
             micros_runtime_device_dma_pin(
                 blk_dma_region.va_base, blk_dma_region.page_count, blk_dma_region.pas
@@ -146,9 +146,9 @@ static bool probe_blk_device(void)
             (void)micros_runtime_device_mmio_unmap(va);
             return false;
         }
-        blk_mmio_ops = micros_virtio_user_make_ops(&blk_dma_region);
+        blk_mmio_ops = virtio_user_make_ops(&blk_dma_region);
         if (
-            micros_virtio_blk_init_mapped(
+            virtio_blk_init_mapped(
                 &blk_dev, blk_dma, &blk_mmio_ops, (uintptr_t)va, slot, entry->irq_source
             )
         ) {
@@ -174,12 +174,12 @@ static int32_t handle_init(void)
 
     /* Seed LBA 0 and LBA 1 with distinct deterministic patterns via sync write. */
     for (uint64_t lba = 0; lba < 2; ++lba) {
-        for (uint32_t i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
+        for (uint32_t i = 0; i < BLK_SECTOR_SIZE; ++i) {
             blk_dma->bounce[i] = micros_irq_test_sector_byte(lba, i);
         }
         if (
-            !micros_virtio_blk_transfer(
-                &blk_dev, &blk_mmio_ops, MICROS_BLK_TRANSFER_WRITE, lba, 1U
+            !virtio_blk_transfer(
+                &blk_dev, &blk_mmio_ops, BLK_TRANSFER_WRITE, lba, 1U
             )
         ) {
             return -104;
@@ -221,7 +221,7 @@ static int32_t handle_init(void)
 static int32_t handle_submit_read(uint64_t lba)
 {
     latched_irq_events = 0;
-    if (!micros_virtio_blk_submit_read(&blk_dev, &blk_mmio_ops, lba, 1U)) {
+    if (!virtio_blk_submit_read(&blk_dev, &blk_mmio_ops, lba, 1U)) {
         return -201;
     }
     return 0;
@@ -237,14 +237,14 @@ static int32_t handle_drain_reenable(uint64_t lba)
     latched_irq_events &= ~MICROS_IRQ_TEST_BLK_NOTIFY_BIT;
     clear_bytes(sector_buf, sizeof(sector_buf));
     if (
-        micros_virtio_blk_complete_read(&blk_dev, &blk_mmio_ops, &completed_sectors)
-            != MICROS_VIRTIO_BLK_ASYNC_OK
+        virtio_blk_complete_read(&blk_dev, &blk_mmio_ops, &completed_sectors)
+            != VIRTIO_BLK_ASYNC_OK
         || completed_sectors != 1U
     ) {
         return -302;
     }
-    copy_bytes(sector_buf, blk_dma->bounce, MICROS_BLK_SECTOR_SIZE);
-    for (uint32_t i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
+    copy_bytes(sector_buf, blk_dma->bounce, BLK_SECTOR_SIZE);
+    for (uint32_t i = 0; i < BLK_SECTOR_SIZE; ++i) {
         if (sector_buf[i] != micros_irq_test_sector_byte(lba, i)) {
             return -303;
         }

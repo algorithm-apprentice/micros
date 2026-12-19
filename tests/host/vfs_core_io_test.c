@@ -45,8 +45,8 @@ static bool open_seeded_file(
         && action.result == MICROS_VFS_RESULT_OK
         && action.descriptor == 3
         && (
-            action.mode & MICROS_RAMFS_MODE_TYPE_MASK
-        ) == MICROS_RAMFS_MODE_REGULAR
+            action.mode & RAMFS_MODE_TYPE_MASK
+        ) == RAMFS_MODE_REGULAR
         && action.transferred_count == 0
         && action.position == 0
         && context->state.processes[
@@ -410,7 +410,7 @@ static bool invalid_read_result_is_rejected(
     context->fixture.injected_ramfs_operation =
         MICROS_VFS_RAMFS_READ;
     context->fixture.injected_ramfs_result =
-        MICROS_RAMFS_RESULT_EXISTS;
+        RAMFS_RESULT_EXISTS;
     EXPECT_TRUE(
         micros_vfs_handle_request(
             &context->state,
@@ -517,7 +517,7 @@ static bool invalid_write_result_is_rejected(
     context->fixture.injected_ramfs_operation =
         MICROS_VFS_RAMFS_WRITE;
     context->fixture.injected_ramfs_result =
-        MICROS_RAMFS_RESULT_NOT_FOUND;
+        RAMFS_RESULT_NOT_FOUND;
     EXPECT_TRUE(
         micros_vfs_handle_request(
             &context->state,
@@ -572,7 +572,7 @@ static bool invalid_getdents_result_is_rejected(
     context->fixture.injected_ramfs_operation =
         MICROS_VFS_RAMFS_GETDENTS;
     context->fixture.injected_ramfs_result =
-        MICROS_RAMFS_RESULT_NO_SPACE;
+        RAMFS_RESULT_NO_SPACE;
     EXPECT_TRUE(
         micros_vfs_handle_request(
             &context->state,
@@ -647,7 +647,7 @@ bool vfs_core_io_namespace_mutation_write(
     context->fixture.injected_ramfs_operation =
         MICROS_VFS_RAMFS_WRITE;
     context->fixture.injected_ramfs_result =
-        MICROS_RAMFS_RESULT_NO_SPACE;
+        RAMFS_RESULT_NO_SPACE;
     EXPECT_TRUE(
         micros_vfs_handle_request(
             &context->state,
@@ -884,7 +884,7 @@ bool vfs_core_io_backend_reference_cleanup_run(
         MICROS_VFS_BACKEND_REFERENCE_THRESHOLD + 1;
     context->fixture.inject_ramfs_result = true;
     context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_PUTNODE;
-    context->fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_STATE;
+    context->fixture.injected_ramfs_result = RAMFS_RESULT_STATE;
     selected = vfs_core_test_request(context, MICROS_VFS_MESSAGE_CLOSE);
     selected.descriptor = 4;
     EXPECT_TRUE(

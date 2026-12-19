@@ -10,19 +10,19 @@ bool reference_path_metadata(const struct vfs_model *selected, const char *path,
                              uint32_t *mode, uint64_t *size) {
     if (strcmp(path, "/") == 0) {
         *node = reference_node_handle(0);
-        *mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+        *mode = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
         *size = 0;
         return true;
     }
     if (strcmp(path, "/etc/motd") == 0) {
         *node = reference_node_handle(2);
-        *mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644);
+        *mode = RAMFS_MODE_REGULAR | UINT32_C(0644);
         *size = MODEL_MOTD_SIZE;
         return true;
     }
     if (strcmp(path, "/tmp") == 0 && selected->tmp_exists) {
         *node = reference_node_handle(3);
-        *mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+        *mode = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
         *size = 0;
         return true;
     }
@@ -30,7 +30,7 @@ bool reference_path_metadata(const struct vfs_model *selected, const char *path,
          strcmp(path, "note") == 0) &&
         selected->note_exists) {
         *node = reference_node_handle(4);
-        *mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644);
+        *mode = RAMFS_MODE_REGULAR | UINT32_C(0644);
         *size = selected->note_size;
         return true;
     }

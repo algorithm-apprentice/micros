@@ -124,12 +124,12 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
         .operation = MICROS_VFS_RAMFS_SETATTR,
         .node = node_handle,
         .attr_mask = attr_mask,
-        .mode = (attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0 ? new_mode_bits : 0,
-        .uid = (attr_mask & MICROS_RAMFS_SETATTR_UID) != 0 ? new_uid : 0,
-        .gid = (attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 ? new_gid : 0,
-        .atime_ns = (attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0 ? new_atime_ns : 0,
-        .mtime_ns = (attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0 ? new_mtime_ns : 0,
-        .ctime_ns = (attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0 ? new_ctime_ns : 0,
+        .mode = (attr_mask & RAMFS_SETATTR_MODE) != 0 ? new_mode_bits : 0,
+        .uid = (attr_mask & RAMFS_SETATTR_UID) != 0 ? new_uid : 0,
+        .gid = (attr_mask & RAMFS_SETATTR_GID) != 0 ? new_gid : 0,
+        .atime_ns = (attr_mask & RAMFS_SETATTR_ATIME) != 0 ? new_atime_ns : 0,
+        .mtime_ns = (attr_mask & RAMFS_SETATTR_MTIME) != 0 ? new_mtime_ns : 0,
+        .ctime_ns = (attr_mask & RAMFS_SETATTR_CTIME) != 0 ? new_ctime_ns : 0,
     };
     struct micros_vfs_ramfs_response resp;
     size_t vnode_slot;
@@ -143,12 +143,12 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
     if (vfs_backend_call(state, io, &req, &resp) != MICROS_VFS_BACKEND_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (resp.result != MICROS_RAMFS_RESULT_OK) {
+    if (resp.result != RAMFS_RESULT_OK) {
         if (resp.failure != MICROS_VFS_RESULT_OK) {
             *result = resp.failure;
             return MICROS_VFS_CORE_OK;
         }
-        if (resp.result == MICROS_RAMFS_RESULT_NO_SPACE) {
+        if (resp.result == RAMFS_RESULT_NO_SPACE) {
             *result = MICROS_VFS_RESULT_NO_SPACE;
             return MICROS_VFS_CORE_OK;
         }
@@ -157,17 +157,17 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
     if (vfs_find_vnode_by_node(state, node_handle, &vnode_slot)) {
         struct micros_vfs_vnode *vnode = &state->vnodes[vnode_slot];
 
-        if ((attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0) {
+        if ((attr_mask & RAMFS_SETATTR_MODE) != 0) {
             if (vfs_node_is_vfat(state, node_handle) && resp.mode != 0U) {
                 vnode->mode = resp.mode;
             } else {
-                vnode->mode = (vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK) | new_mode_bits;
+                vnode->mode = (vnode->mode & RAMFS_MODE_TYPE_MASK) | new_mode_bits;
             }
         }
-        if ((attr_mask & MICROS_RAMFS_SETATTR_UID) != 0) {
+        if ((attr_mask & RAMFS_SETATTR_UID) != 0) {
             vnode->uid = new_uid;
         }
-        if ((attr_mask & MICROS_RAMFS_SETATTR_GID) != 0) {
+        if ((attr_mask & RAMFS_SETATTR_GID) != 0) {
             vnode->gid = new_gid;
         }
     }
@@ -357,7 +357,7 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
             new_mode &= ~MICROS_VFS_MODE_ISGID;
         }
         error = cred_apply_backend_setattr(
-            state, target_node, MICROS_RAMFS_SETATTR_MODE, new_mode, 0, 0, io, &result
+            state, target_node, RAMFS_SETATTR_MODE, new_mode, 0, 0, io, &result
         );
     }
     if (release_node && vfs_putnode(state, io, target_node, 1) != MICROS_VFS_CORE_OK) {
@@ -494,17 +494,17 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
     }
     if (result == MICROS_VFS_RESULT_OK) {
         if (new_uid != cur_uid) {
-            mask |= MICROS_RAMFS_SETATTR_UID;
+            mask |= RAMFS_SETATTR_UID;
         }
         if (new_gid != cur_gid) {
-            mask |= MICROS_RAMFS_SETATTR_GID;
+            mask |= RAMFS_SETATTR_GID;
         }
         if (
             (cur_mode & (MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID)) != 0
-            && (cur_mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_RAMFS_MODE_REGULAR
+            && (cur_mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_REGULAR
             && (mask != 0 || proc->euid != MICROS_CRED_UID_ROOT)
         ) {
-            mask |= MICROS_RAMFS_SETATTR_MODE;
+            mask |= RAMFS_SETATTR_MODE;
             new_mode_bits = (cur_mode & MICROS_VFS_MODE_PERMISSIONS)
                 & ~(MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID);
         }
@@ -727,13 +727,13 @@ static uint32_t utimens_attr_mask(uint32_t tf)
     uint32_t mask = 0;
 
     if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_ATIME_NOW)) != 0) {
-        mask |= MICROS_RAMFS_SETATTR_ATIME;
+        mask |= RAMFS_SETATTR_ATIME;
     }
     if ((tf & (MICROS_VFS_UTIME_MTIME_SET | MICROS_VFS_UTIME_MTIME_NOW)) != 0) {
-        mask |= MICROS_RAMFS_SETATTR_MTIME;
+        mask |= RAMFS_SETATTR_MTIME;
     }
     if (mask != 0) {
-        mask |= MICROS_RAMFS_SETATTR_CTIME;
+        mask |= RAMFS_SETATTR_CTIME;
     }
     return mask;
 }
@@ -981,7 +981,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
                 vfs_prepare_result(request, probe.result, action);
                 return MICROS_VFS_CORE_OK;
             }
-            if ((probe.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_VFS_MODE_CHAR) {
+            if ((probe.mode & RAMFS_MODE_TYPE_MASK) != MICROS_VFS_MODE_CHAR) {
                 vfs_prepare_result(
                     request,
                     tf != 0 ? MICROS_VFS_RESULT_READ_ONLY : MICROS_VFS_RESULT_OK,

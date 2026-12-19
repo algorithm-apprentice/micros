@@ -284,18 +284,18 @@ static bool same_ramfs(
         || a->phase != b->phase
         || a->node_count != b->node_count
         || a->allocated_block_count != b->allocated_block_count
-        || a->node_search >= MICROS_RAMFS_NODE_CAPACITY
-        || b->node_search >= MICROS_RAMFS_NODE_CAPACITY
-        || a->block_search >= MICROS_RAMFS_BLOCK_CAPACITY
-        || b->block_search >= MICROS_RAMFS_BLOCK_CAPACITY
+        || a->node_search >= RAMFS_NODE_CAPACITY
+        || b->node_search >= RAMFS_NODE_CAPACITY
+        || a->block_search >= RAMFS_BLOCK_CAPACITY
+        || b->block_search >= RAMFS_BLOCK_CAPACITY
         || !SAME(a, b, block_owner)
         || !SAME(a, b, block_logical)
         || !SAME(a, b, data)
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
-        struct micros_ramfs_node current;
+    for (index = 0; index < RAMFS_NODE_CAPACITY; ++index) {
+        struct ramfs_node current;
 
         micros_elf_spawn_resource_copy(&current, &b->nodes[index], sizeof(current));
         if (!current.live) {

@@ -23,8 +23,8 @@ static bool ramfs_mount_and_lookup_calls_encode_exactly(void) {
     ramfs_request.operation = MICROS_VFS_RAMFS_MOUNT;
     EXPECT_TRUE(
         micros_vfs_service_build_ramfs_call(&ramfs_request, &message) == MICROS_VFS_SERVICE_OK &&
-        message.type == MICROS_RAMFS_MESSAGE_MOUNT &&
-        vfs_service_test_read_u32_le(&message.payload[0]) == MICROS_RAMFS_PROTOCOL_VERSION &&
+        message.type == RAMFS_MESSAGE_MOUNT &&
+        vfs_service_test_read_u32_le(&message.payload[0]) == RAMFS_PROTOCOL_VERSION &&
         vfs_service_test_read_u64_le(&message.payload[4]) == 0 &&
         vfs_service_test_read_u64_le(&message.payload[12]) == 0 &&
         vfs_service_test_read_u64_le(&message.payload[20]) == 0 &&
@@ -44,8 +44,8 @@ static bool ramfs_mount_and_lookup_calls_encode_exactly(void) {
     };
     EXPECT_TRUE(
         micros_vfs_service_build_ramfs_call(&ramfs_request, &message) == MICROS_VFS_SERVICE_OK &&
-        message.type == MICROS_RAMFS_MESSAGE_LOOKUP &&
-        vfs_service_test_read_u32_le(&message.payload[0]) == MICROS_RAMFS_PROTOCOL_VERSION &&
+        message.type == RAMFS_MESSAGE_LOOKUP &&
+        vfs_service_test_read_u32_le(&message.payload[0]) == RAMFS_PROTOCOL_VERSION &&
         vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.start &&
         vfs_service_test_read_u64_le(&message.payload[16]) == ramfs_request.root &&
         vfs_service_test_read_u32_le(&message.payload[24]) == 9 &&
@@ -61,14 +61,14 @@ static bool ramfs_create_calls_encode_exactly(void) {
     ramfs_request = (struct micros_vfs_ramfs_request){
         .operation = MICROS_VFS_RAMFS_CREATE,
         .node = UINT64_C(0x100000001),
-        .mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+        .mode = RAMFS_MODE_REGULAR | UINT32_C(0644),
         .grant = 10,
         .grant_offset = 11,
         .length = 5,
     };
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
-                message.type == MICROS_RAMFS_MESSAGE_CREATE &&
+                message.type == RAMFS_MESSAGE_CREATE &&
                 vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
                 vfs_service_test_read_u32_le(&message.payload[16]) == ramfs_request.mode &&
                 vfs_service_test_read_u32_le(&message.payload[20]) == 10 &&
@@ -77,10 +77,10 @@ static bool ramfs_create_calls_encode_exactly(void) {
                 vfs_service_test_read_u32_le(&message.payload[36]) == 0 &&
                 vfs_service_test_read_u64_le(&message.payload[40]) == 0);
     ramfs_request.operation = MICROS_VFS_RAMFS_MKDIR;
-    ramfs_request.mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+    ramfs_request.mode = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
-                message.type == MICROS_RAMFS_MESSAGE_MKDIR);
+                message.type == RAMFS_MESSAGE_MKDIR);
     ramfs_request = (struct micros_vfs_ramfs_request){
         .operation = MICROS_VFS_RAMFS_SYMLINK,
         .node = UINT64_C(0x100000001),
@@ -93,7 +93,7 @@ static bool ramfs_create_calls_encode_exactly(void) {
     };
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
-                message.type == MICROS_RAMFS_MESSAGE_SYMLINK &&
+                message.type == RAMFS_MESSAGE_SYMLINK &&
                 vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
                 vfs_service_test_read_u32_le(&message.payload[16]) == 9 &&
                 vfs_service_test_read_u32_le(&message.payload[20]) == 11 &&
@@ -110,7 +110,7 @@ static bool ramfs_create_calls_encode_exactly(void) {
     };
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
-                message.type == MICROS_RAMFS_MESSAGE_READLINK &&
+                message.type == RAMFS_MESSAGE_READLINK &&
                 vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
                 vfs_service_test_read_u64_le(&message.payload[16]) == 0 &&
                 vfs_service_test_read_u32_le(&message.payload[24]) == 12 &&
@@ -132,7 +132,7 @@ static bool ramfs_data_calls_encode_exactly(void) {
     };
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
-                message.type == MICROS_RAMFS_MESSAGE_READ &&
+                message.type == RAMFS_MESSAGE_READ &&
                 vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
                 vfs_service_test_read_u64_le(&message.payload[16]) == 13 &&
                 vfs_service_test_read_u32_le(&message.payload[24]) == 12 &&
@@ -142,22 +142,22 @@ static bool ramfs_data_calls_encode_exactly(void) {
     ramfs_request.operation = MICROS_VFS_RAMFS_WRITE;
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
-                message.type == MICROS_RAMFS_MESSAGE_WRITE);
+                message.type == RAMFS_MESSAGE_WRITE);
     ramfs_request = (struct micros_vfs_ramfs_request){
         .operation = MICROS_VFS_RAMFS_GETDENTS,
         .node = UINT64_C(0x100000003),
         .cursor = 16,
         .grant = 13,
-        .count = MICROS_RAMFS_DIRECTORY_RECORD_SIZE,
+        .count = RAMFS_DIRECTORY_RECORD_SIZE,
         .grant_offset = 17,
     };
     EXPECT_TRUE(
         micros_vfs_service_build_ramfs_call(&ramfs_request, &message) == MICROS_VFS_SERVICE_OK &&
-        message.type == MICROS_RAMFS_MESSAGE_GETDENTS &&
+        message.type == RAMFS_MESSAGE_GETDENTS &&
         vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
         vfs_service_test_read_u64_le(&message.payload[16]) == 16 &&
         vfs_service_test_read_u32_le(&message.payload[24]) == 13 &&
-        vfs_service_test_read_u32_le(&message.payload[28]) == MICROS_RAMFS_DIRECTORY_RECORD_SIZE &&
+        vfs_service_test_read_u32_le(&message.payload[28]) == RAMFS_DIRECTORY_RECORD_SIZE &&
         vfs_service_test_read_u64_le(&message.payload[32]) == 17 &&
         vfs_service_test_read_u64_le(&message.payload[40]) == 0);
     return true;
@@ -173,7 +173,7 @@ static bool ramfs_putnode_calls_encode_exactly(void) {
     };
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
-                message.type == MICROS_RAMFS_MESSAGE_PUTNODE &&
+                message.type == RAMFS_MESSAGE_PUTNODE &&
                 vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
                 vfs_service_test_read_u32_le(&message.payload[16]) == 18 &&
                 vfs_service_test_read_u32_le(&message.payload[20]) == 0 &&
@@ -205,27 +205,27 @@ static bool ramfs_results_decode_exactly(struct vfs_service_test_context *contex
     };
     memset(&message, 0, sizeof(message));
     message.source = context->ramfs_endpoint;
-    message.type = MICROS_RAMFS_MESSAGE_RESULT;
-    vfs_service_test_write_u32_le(&message.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
-    vfs_service_test_write_u32_le(&message.payload[4], MICROS_RAMFS_MESSAGE_LOOKUP);
-    vfs_service_test_write_u32_le(&message.payload[8], (uint32_t)(int32_t)MICROS_RAMFS_RESULT_OK);
+    message.type = RAMFS_MESSAGE_RESULT;
+    vfs_service_test_write_u32_le(&message.payload[0], RAMFS_PROTOCOL_VERSION);
+    vfs_service_test_write_u32_le(&message.payload[4], RAMFS_MESSAGE_LOOKUP);
+    vfs_service_test_write_u32_le(&message.payload[8], (uint32_t)(int32_t)RAMFS_RESULT_OK);
     vfs_service_test_write_u64_le(&message.payload[16], UINT64_C(0x100000002));
     vfs_service_test_write_u64_le(&message.payload[24], 19);
-    vfs_service_test_write_u32_le(&message.payload[44], MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644));
+    vfs_service_test_write_u32_le(&message.payload[44], RAMFS_MODE_REGULAR | UINT32_C(0644));
     EXPECT_TRUE(micros_vfs_service_decode_ramfs_result(context->ramfs_endpoint, &ramfs_request,
                                                        &message,
                                                        &ramfs_response) == MICROS_VFS_SERVICE_OK &&
-                ramfs_response.result == MICROS_RAMFS_RESULT_OK &&
+                ramfs_response.result == RAMFS_RESULT_OK &&
                 ramfs_response.node == UINT64_C(0x100000002) && ramfs_response.file_size == 19 &&
                 ramfs_response.position == 0 && ramfs_response.count == 0 &&
-                ramfs_response.mode == (MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644)));
+                ramfs_response.mode == (RAMFS_MODE_REGULAR | UINT32_C(0644)));
     message.source = context->tty_endpoint;
     EXPECT_TRUE(micros_vfs_service_decode_ramfs_result(context->ramfs_endpoint, &ramfs_request,
                                                        &message, &ramfs_response) ==
                 MICROS_VFS_SERVICE_ERROR_INVARIANT);
     message.source = context->ramfs_endpoint;
     ramfs_request.operation = MICROS_VFS_RAMFS_PUTNODE;
-    vfs_service_test_write_u32_le(&message.payload[4], MICROS_RAMFS_MESSAGE_PUTNODE);
+    vfs_service_test_write_u32_le(&message.payload[4], RAMFS_MESSAGE_PUTNODE);
     EXPECT_TRUE(micros_vfs_service_decode_ramfs_result(context->ramfs_endpoint, &ramfs_request,
                                                        &message, &ramfs_response) ==
                 MICROS_VFS_SERVICE_ERROR_INVARIANT);

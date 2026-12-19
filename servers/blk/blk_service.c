@@ -22,19 +22,19 @@
 #define MICROS_BLK_CONFIGURED_DS_SERVICE_ID UINT32_C(4)
 #endif
 
-#define MICROS_BLK_SERVICE_DATA_MAGIC UINT64_C(0x424c4b5352560001)
+#define BLK_SERVICE_DATA_MAGIC UINT64_C(0x424c4b5352560001)
 
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct micros_blk_state blk_state;
-static volatile uint64_t blk_service_data = MICROS_BLK_SERVICE_DATA_MAGIC;
+static volatile uint64_t blk_service_data = BLK_SERVICE_DATA_MAGIC;
 static uint8_t blk_ds_key_buffer[MICROS_DS_KEY_BUFFER_SIZE];
-static uint8_t blk_virtio_dma_raw[sizeof(struct micros_virtio_blk_dma) + MICROS_VIRTIO_DMA_PAGE_SIZE];
-static struct micros_virtio_blk_dma *blk_virtio_dma;
-static struct micros_virtio_dma_region blk_dma_region;
-static struct micros_virtio_mmio_ops blk_mmio_ops;
-static struct micros_virtio_blk_device blk_virtio_dev;
+static uint8_t blk_virtio_dma_raw[sizeof(struct virtio_blk_dma) + VIRTIO_DMA_PAGE_SIZE];
+static struct virtio_blk_dma *blk_virtio_dma;
+static struct virtio_dma_region blk_dma_region;
+static struct virtio_mmio_ops blk_mmio_ops;
+static struct virtio_blk_device blk_virtio_dev;
 
 static void blk_svc_clear(void *dst, size_t len)
 {
@@ -86,7 +86,7 @@ static bool blk_svc_validate_config(bool *reincarnated_out)
     uint64_t flags = micros_bootstrap_service_config.reserved[0];
 
     if (
-        blk_service_data != MICROS_BLK_SERVICE_DATA_MAGIC
+        blk_service_data != BLK_SERVICE_DATA_MAGIC
         || micros_bootstrap_service_config.version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
@@ -249,7 +249,7 @@ static void blk_svc_copy(void *dst, const void *src, size_t len)
     }
 }
 
-static bool blk_hw_probe_and_init(struct micros_blk_device_info *info_out)
+static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
 {
     struct micros_device_slot_snapshot snap;
 
@@ -285,28 +285,28 @@ static bool blk_hw_probe_and_init(struct micros_blk_device_info *info_out)
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
             continue;
         }
-        magic = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE);
-        version = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_VERSION);
-        dev_id = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_DEVICE_ID);
+        magic = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_MAGIC_VALUE);
+        version = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_VERSION);
+        dev_id = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_DEVICE_ID);
         (void)micros_runtime_device_mmio_unmap(va);
 
         if (
-            magic != MICROS_VIRTIO_MMIO_MAGIC
-            || version != MICROS_VIRTIO_MMIO_VERSION_MODERN
-            || dev_id != MICROS_VIRTIO_DEVICE_ID_BLOCK
+            magic != VIRTIO_MMIO_MAGIC
+            || version != VIRTIO_MMIO_VERSION_MODERN
+            || dev_id != VIRTIO_DEVICE_ID_BLOCK
         ) {
             continue;
         }
-        req.quiesce_offset = MICROS_VIRTIO_MMIO_REG_STATUS;
+        req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
         req.quiesce_value = 0U;
         va = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
             continue;
         }
-        blk_virtio_dma = (struct micros_virtio_blk_dma *)micros_virtio_align_page(blk_virtio_dma_raw);
+        blk_virtio_dma = (struct virtio_blk_dma *)virtio_align_page(blk_virtio_dma_raw);
         blk_svc_clear(&blk_dma_region, sizeof(blk_dma_region));
         blk_dma_region.va_base = (uintptr_t)blk_virtio_dma;
-        blk_dma_region.page_count = sizeof(*blk_virtio_dma) / MICROS_VIRTIO_DMA_PAGE_SIZE;
+        blk_dma_region.page_count = sizeof(*blk_virtio_dma) / VIRTIO_DMA_PAGE_SIZE;
         if (
             micros_runtime_device_dma_pin(
                 blk_dma_region.va_base,
@@ -317,9 +317,9 @@ static bool blk_hw_probe_and_init(struct micros_blk_device_info *info_out)
             (void)micros_runtime_device_mmio_unmap(va);
             return false;
         }
-        blk_mmio_ops = micros_virtio_user_make_ops(&blk_dma_region);
+        blk_mmio_ops = virtio_user_make_ops(&blk_dma_region);
         if (
-            micros_virtio_blk_init_mapped(
+            virtio_blk_init_mapped(
                 &blk_virtio_dev,
                 blk_virtio_dma,
                 &blk_mmio_ops,
@@ -349,18 +349,18 @@ static bool blk_backend_hw_read(
         dst == NULL
         || blk_virtio_dma == NULL
         || sector_count == 0U
-        || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS
+        || sector_count > BLK_MAX_TRANSFER_SECTORS
     ) {
         return false;
     }
     if (
-        !micros_virtio_blk_transfer(
-            &blk_virtio_dev, &blk_mmio_ops, MICROS_BLK_TRANSFER_READ, lba, sector_count
+        !virtio_blk_transfer(
+            &blk_virtio_dev, &blk_mmio_ops, BLK_TRANSFER_READ, lba, sector_count
         )
     ) {
         return false;
     }
-    blk_svc_copy(dst, blk_virtio_dma->bounce, (size_t)sector_count * MICROS_BLK_SECTOR_SIZE);
+    blk_svc_copy(dst, blk_virtio_dma->bounce, (size_t)sector_count * BLK_SECTOR_SIZE);
     return true;
 }
 
@@ -376,27 +376,27 @@ static bool blk_backend_hw_write(
         src == NULL
         || blk_virtio_dma == NULL
         || sector_count == 0U
-        || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS
+        || sector_count > BLK_MAX_TRANSFER_SECTORS
     ) {
         return false;
     }
-    blk_svc_copy(blk_virtio_dma->bounce, src, (size_t)sector_count * MICROS_BLK_SECTOR_SIZE);
-    return micros_virtio_blk_transfer(
-        &blk_virtio_dev, &blk_mmio_ops, MICROS_BLK_TRANSFER_WRITE, lba, sector_count
+    blk_svc_copy(blk_virtio_dma->bounce, src, (size_t)sector_count * BLK_SECTOR_SIZE);
+    return virtio_blk_transfer(
+        &blk_virtio_dev, &blk_mmio_ops, BLK_TRANSFER_WRITE, lba, sector_count
     );
 }
 
 static bool blk_backend_hw_flush(void *context)
 {
     (void)context;
-    return micros_virtio_blk_flush(&blk_virtio_dev, &blk_mmio_ops);
+    return virtio_blk_flush(&blk_virtio_dev, &blk_mmio_ops);
 }
 
 void micros_service_main(void)
 {
-    struct micros_blk_device_info info;
+    struct blk_device_info info;
     micros_endpoint_t ds_endpoint = MICROS_ENDPOINT_NONE;
-    const struct micros_blk_backend backend = {
+    const struct blk_backend backend = {
         .context = NULL,
         .copy_from_caller = blk_backend_copy_from_caller,
         .copy_to_caller = blk_backend_copy_to_caller,
@@ -416,7 +416,7 @@ void micros_service_main(void)
     blk_svc_clear(&info, sizeof(info));
     if (
         !blk_hw_probe_and_init(&info)
-        || !micros_blk_state_initialize(&blk_state, &info)
+        || !blk_state_initialize(&blk_state, &info)
     ) {
         __builtin_trap();
     }
@@ -461,8 +461,8 @@ void micros_service_main(void)
             continue;
         }
         if (
-            request.type == MICROS_BLK_MESSAGE_INJECT_FAULT
-            && blk_svc_read_u32_le(&request.payload[0]) == MICROS_BLK_PROTOCOL_VERSION
+            request.type == BLK_MESSAGE_INJECT_FAULT
+            && blk_svc_read_u32_le(&request.payload[0]) == BLK_PROTOCOL_VERSION
             && blk_svc_bytes_zero(&request.payload[4], 44)
         ) {
             /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
@@ -474,7 +474,7 @@ void micros_service_main(void)
 #endif
             __builtin_trap();
         }
-        micros_blk_handle_request(&blk_state, &backend, &request, &response);
+        blk_handle_request(&blk_state, &backend, &request, &response);
         reply_token = request.reply_token;
         have_reply = true;
     }

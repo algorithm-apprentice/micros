@@ -1,6 +1,6 @@
 #include "servers/net/net_internal.h"
 
-static uint64_t tcp_now(const struct micros_net_io *io)
+static uint64_t tcp_now(const struct net_io *io)
 {
     return (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
 }
@@ -11,7 +11,7 @@ static uint32_t tcp_next_isn(struct micros_net_state *state, uint64_t now_ms)
     return state->tcp_isn_seq;
 }
 
-static bool tcp_is_v6_wire(const struct micros_net_socket *s)
+static bool tcp_is_v6_wire(const struct net_socket *s)
 {
     if (s->domain == MICROS_VFS_AF_INET) {
         return false;
@@ -24,10 +24,10 @@ static bool tcp_is_v6_wire(const struct micros_net_socket *s)
 
 static size_t tcp_mss_for(
     const struct micros_net_state *state,
-    const struct micros_net_socket *s
+    const struct net_socket *s
 )
 {
-    uint32_t mtu = MICROS_NET_MTU_DEFAULT;
+    uint32_t mtu = NET_MTU_DEFAULT;
 
     if (state != NULL && s != NULL) {
         if (tcp_is_v6_wire(s)) {
@@ -49,7 +49,7 @@ static size_t tcp_mss_for(
         }
     }
     size_t hdr = tcp_is_v6_wire(s) ? 60U : 40U;
-    size_t max_mss = tcp_is_v6_wire(s) ? MICROS_NET_TCP_MSS_V6 : MICROS_NET_TCP_MSS_V4;
+    size_t max_mss = tcp_is_v6_wire(s) ? NET_TCP_MSS_V6 : NET_TCP_MSS_V4;
     size_t mss = mtu > hdr ? (size_t)(mtu - hdr) : 536U;
 
     if (mss > max_mss) {
@@ -61,14 +61,14 @@ static size_t tcp_mss_for(
     return mss;
 }
 
-static uint16_t tcp_rcv_wnd(const struct micros_net_socket *s)
+static uint16_t tcp_rcv_wnd(const struct net_socket *s)
 {
-    return (uint16_t)(MICROS_NET_TCP_BUF_SIZE - s->rx_len);
+    return (uint16_t)(NET_TCP_BUF_SIZE - s->rx_len);
 }
 
 static void tcp_send_raw_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
     uint16_t src_port,
@@ -88,7 +88,7 @@ static void tcp_send_raw_v4(
     size_t seg_len = hdr_len + payload_len;
     uint8_t *tcp = state->l4_tx_buf;
 
-    if (seg_len > MICROS_NET_MTU_DEFAULT - 20U) {
+    if (seg_len > NET_MTU_DEFAULT - 20U) {
         return;
     }
     net_wr16(&tcp[0], src_port);
@@ -115,7 +115,7 @@ static void tcp_send_raw_v4(
 
 static void tcp_send_raw_v6(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
     uint16_t src_port,
@@ -135,7 +135,7 @@ static void tcp_send_raw_v6(
     size_t seg_len = hdr_len + payload_len;
     uint8_t *tcp = state->l4_tx_buf;
 
-    if (seg_len > MICROS_NET_MTU_DEFAULT - 40U) {
+    if (seg_len > NET_MTU_DEFAULT - 40U) {
         return;
     }
     net_wr16(&tcp[0], src_port);
@@ -162,8 +162,8 @@ static void tcp_send_raw_v6(
 
 static void tcp_send_segment(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    const struct micros_net_socket *s,
+    const struct net_io *io,
+    const struct net_socket *s,
     uint32_t seq,
     uint32_t ack,
     uint8_t flags,
@@ -218,10 +218,10 @@ static void tcp_send_segment(
     }
 }
 
-static void tcp_arm_retrans(struct micros_net_socket *s, uint64_t now_ms)
+static void tcp_arm_retrans(struct net_socket *s, uint64_t now_ms)
 {
     if (s->rto_ms == 0U) {
-        s->rto_ms = MICROS_NET_TCP_RTO_INITIAL_MS;
+        s->rto_ms = NET_TCP_RTO_INITIAL_MS;
     }
     if (s->retrans_deadline_ms == 0U) {
         s->retrans_deadline_ms = now_ms + s->rto_ms;
@@ -230,20 +230,20 @@ static void tcp_arm_retrans(struct micros_net_socket *s, uint64_t now_ms)
 
 static void tcp_enter_time_wait(
     struct micros_net_state *state,
-    struct micros_net_socket *s,
+    struct net_socket *s,
     uint64_t now_ms
 )
 {
     s->tcp_state = MICROS_TCP_TIME_WAIT;
     s->retrans_deadline_ms = 0U;
-    s->timewait_deadline_ms = now_ms + MICROS_NET_TCP_TIMEWAIT_MS;
+    s->timewait_deadline_ms = now_ms + NET_TCP_TIMEWAIT_MS;
     state->readiness_dirty = true;
 }
 
 static void tcp_flush_tx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s
+    const struct net_io *io,
+    struct net_socket *s
 )
 {
     uint64_t now_ms = tcp_now(io);
@@ -279,7 +279,7 @@ static void tcp_flush_tx(
             take = mss;
         }
         net_ring_peek_at(
-            s->tx_buf, s->tx_head, MICROS_NET_TCP_BUF_SIZE, in_flight, state->tcp_chunk_buf, take
+            s->tx_buf, s->tx_head, NET_TCP_BUF_SIZE, in_flight, state->tcp_chunk_buf, take
         );
         uint32_t seg_seq = s->snd_nxt;
         uint8_t flags = NET_TCP_ACK | NET_TCP_PSH;
@@ -303,7 +303,7 @@ static void tcp_flush_tx(
 }
 
 static bool tcp_addr_matches_v4(
-    const struct micros_net_socket *s,
+    const struct net_socket *s,
     uint32_t src_be,
     uint16_t src_port,
     uint32_t dst_be,
@@ -355,7 +355,7 @@ static bool tcp_addr_matches_v4(
 }
 
 static bool tcp_addr_matches_v6(
-    const struct micros_net_socket *s,
+    const struct net_socket *s,
     const uint8_t src[16],
     uint16_t src_port,
     const uint8_t dst[16],
@@ -388,7 +388,7 @@ static bool tcp_addr_matches_v6(
 
 static void tcp_handle_listener_syn(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint16_t listen_slot,
     bool is_v6_pkt,
     const uint8_t src_ip[16],
@@ -399,17 +399,17 @@ static void tcp_handle_listener_syn(
     uint16_t wnd
 )
 {
-    struct micros_net_socket *ls = &state->sockets[listen_slot];
+    struct net_socket *ls = &state->sockets[listen_slot];
     uint64_t now_ms = tcp_now(io);
     uint8_t max_q = ls->backlog > 0U ? ls->backlog : 1U;
 
-    if (max_q > MICROS_NET_ACCEPT_BACKLOG_MAX) {
-        max_q = MICROS_NET_ACCEPT_BACKLOG_MAX;
+    if (max_q > NET_ACCEPT_BACKLOG_MAX) {
+        max_q = NET_ACCEPT_BACKLOG_MAX;
     }
     /* Count both queued + half-open children for this listener. */
     uint8_t pending = ls->accept_count;
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
         if (
             state->sockets[i].in_use
             && state->sockets[i].parent_slot == (int16_t)listen_slot
@@ -426,7 +426,7 @@ static void tcp_handle_listener_syn(
     if (child_slot < 0) {
         return;
     }
-    struct micros_net_socket *c = &state->sockets[child_slot];
+    struct net_socket *c = &state->sockets[child_slot];
 
     c->domain = ls->domain;
     c->sock_type = MICROS_VFS_SOCK_STREAM;
@@ -462,7 +462,7 @@ static void tcp_handle_listener_syn(
     c->snd_una = c->iss;
     c->snd_nxt = c->iss + 1U;
     c->snd_wnd = wnd > 0U ? wnd : (uint32_t)tcp_mss_for(state, c);
-    c->rto_ms = MICROS_NET_TCP_RTO_INITIAL_MS;
+    c->rto_ms = NET_TCP_RTO_INITIAL_MS;
 
     tcp_send_segment(
         state,
@@ -480,7 +480,7 @@ static void tcp_handle_listener_syn(
 
 static void tcp_process_segment(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint16_t slot,
     uint32_t seq,
     uint32_t ack,
@@ -490,7 +490,7 @@ static void tcp_process_segment(
     size_t payload_len
 )
 {
-    struct micros_net_socket *s = &state->sockets[slot];
+    struct net_socket *s = &state->sockets[slot];
     uint64_t now_ms = tcp_now(io);
     bool has_syn = (flags & NET_TCP_SYN) != 0U;
     bool has_ack = (flags & NET_TCP_ACK) != 0U;
@@ -522,7 +522,7 @@ static void tcp_process_segment(
             s->so_error = 0;
             s->retrans_deadline_ms = 0U;
             s->retrans_count = 0U;
-            s->rto_ms = MICROS_NET_TCP_RTO_INITIAL_MS;
+            s->rto_ms = NET_TCP_RTO_INITIAL_MS;
             state->readiness_dirty = true;
             tcp_send_segment(state, io, s, s->snd_nxt, s->rcv_nxt, NET_TCP_ACK, 0U, NULL, 0U);
             tcp_flush_tx(state, io, s);
@@ -532,7 +532,7 @@ static void tcp_process_segment(
     }
 
     if (has_rst) {
-        uint32_t rcv_wnd = (uint32_t)(MICROS_NET_TCP_BUF_SIZE - s->rx_len);
+        uint32_t rcv_wnd = (uint32_t)(NET_TCP_BUF_SIZE - s->rx_len);
         bool seq_in_wnd = net_seq_le(s->rcv_nxt, seq)
             && (rcv_wnd == 0U ? seq == s->rcv_nxt : net_seq_lt(seq, s->rcv_nxt + rcv_wnd));
 
@@ -581,18 +581,18 @@ static void tcp_process_segment(
         s->tcp_state = MICROS_TCP_ESTABLISHED;
         s->retrans_deadline_ms = 0U;
         s->retrans_count = 0U;
-        s->rto_ms = MICROS_NET_TCP_RTO_INITIAL_MS;
+        s->rto_ms = NET_TCP_RTO_INITIAL_MS;
 
         if (
             s->parent_slot >= 0
-            && (uint16_t)s->parent_slot < MICROS_NET_SOCKET_CAPACITY
+            && (uint16_t)s->parent_slot < NET_SOCKET_CAPACITY
             && state->sockets[s->parent_slot].in_use
             && state->sockets[s->parent_slot].tcp_state == MICROS_TCP_LISTEN
-            && state->sockets[s->parent_slot].accept_count < MICROS_NET_ACCEPT_BACKLOG_MAX
+            && state->sockets[s->parent_slot].accept_count < NET_ACCEPT_BACKLOG_MAX
         ) {
-            struct micros_net_socket *ls = &state->sockets[s->parent_slot];
+            struct net_socket *ls = &state->sockets[s->parent_slot];
             uint8_t idx = (uint8_t)((ls->accept_head + ls->accept_count)
-                % MICROS_NET_ACCEPT_BACKLOG_MAX);
+                % NET_ACCEPT_BACKLOG_MAX);
 
             ls->accept_queue[idx] = net_make_handle(s->generation, slot);
             ++ls->accept_count;
@@ -609,7 +609,7 @@ static void tcp_process_segment(
     if (s->tcp_state == MICROS_TCP_TIME_WAIT) {
         if (has_fin || payload_len > 0U) {
             tcp_send_segment(state, io, s, s->snd_nxt, s->rcv_nxt, NET_TCP_ACK, 0U, NULL, 0U);
-            s->timewait_deadline_ms = now_ms + MICROS_NET_TCP_TIMEWAIT_MS;
+            s->timewait_deadline_ms = now_ms + NET_TCP_TIMEWAIT_MS;
         }
         return;
     }
@@ -624,12 +624,12 @@ static void tcp_process_segment(
             uint32_t data_acked = delta < s->tx_len ? delta : s->tx_len;
 
             if (data_acked > 0U) {
-                net_ring_drop(&s->tx_head, &s->tx_len, MICROS_NET_TCP_BUF_SIZE, data_acked);
+                net_ring_drop(&s->tx_head, &s->tx_len, NET_TCP_BUF_SIZE, data_acked);
                 state->readiness_dirty = true;
             }
             s->snd_una = ack;
             s->retrans_count = 0U;
-            s->rto_ms = MICROS_NET_TCP_RTO_INITIAL_MS;
+            s->rto_ms = NET_TCP_RTO_INITIAL_MS;
             if (s->snd_una == s->snd_nxt) {
                 s->retrans_deadline_ms = 0U;
             } else {
@@ -640,7 +640,7 @@ static void tcp_process_segment(
                 if (s->tcp_state == MICROS_TCP_FIN_WAIT_1) {
                     s->tcp_state = MICROS_TCP_FIN_WAIT_2;
                     if (s->owner_closed) {
-                        s->timewait_deadline_ms = now_ms + MICROS_NET_TCP_TIMEWAIT_MS;
+                        s->timewait_deadline_ms = now_ms + NET_TCP_TIMEWAIT_MS;
                     }
                 } else if (s->tcp_state == MICROS_TCP_CLOSING) {
                     tcp_enter_time_wait(state, s, now_ms);
@@ -687,13 +687,13 @@ static void tcp_process_segment(
         }
         if (rem > 0U) {
             if (cur_seq == s->rcv_nxt) {
-                size_t space = MICROS_NET_TCP_BUF_SIZE - s->rx_len;
+                size_t space = NET_TCP_BUF_SIZE - s->rx_len;
                 size_t take = rem < space ? rem : space;
 
                 if (take > 0U) {
                     if (!s->shut_rd && !s->owner_closed) {
                         (void)net_ring_write(
-                            s->rx_buf, &s->rx_head, &s->rx_len, MICROS_NET_TCP_BUF_SIZE, data, take
+                            s->rx_buf, &s->rx_head, &s->rx_len, NET_TCP_BUF_SIZE, data, take
                         );
                     }
                     s->rcv_nxt += (uint32_t)take;
@@ -746,7 +746,7 @@ static void tcp_process_segment(
 
 void net_tcp_rx_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
     uint32_t dst_be,
@@ -778,7 +778,7 @@ void net_tcp_rx_v4(
     size_t payload_len = len - doff;
 
     /* 1. Exact 4-tuple active connection match within ns */
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
         if (state->sockets[i].net_ns == ns
             && tcp_addr_matches_v4(&state->sockets[i], src_be, src_port, dst_be, dst_port, false)) {
             tcp_process_segment(state, io, i, seq, ack, flags, wnd, payload, payload_len);
@@ -787,7 +787,7 @@ void net_tcp_rx_v4(
     }
     /* 2. Listening socket match for SYN (not ACK/RST) within ns */
     if ((flags & (NET_TCP_SYN | NET_TCP_ACK | NET_TCP_RST)) == NET_TCP_SYN) {
-        for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+        for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
             if (state->sockets[i].net_ns == ns
                 && tcp_addr_matches_v4(&state->sockets[i], src_be, src_port, dst_be, dst_port, true)) {
                 uint8_t src_bytes[16];
@@ -826,7 +826,7 @@ void net_tcp_rx_v4(
 
 void net_tcp_rx_v6(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
@@ -857,7 +857,7 @@ void net_tcp_rx_v6(
     const uint8_t *payload = tcp + doff;
     size_t payload_len = len - doff;
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
         if (state->sockets[i].net_ns == ns
             && tcp_addr_matches_v6(&state->sockets[i], src, src_port, dst, dst_port, false)) {
             tcp_process_segment(state, io, i, seq, ack, flags, wnd, payload, payload_len);
@@ -865,7 +865,7 @@ void net_tcp_rx_v6(
         }
     }
     if ((flags & (NET_TCP_SYN | NET_TCP_ACK | NET_TCP_RST)) == NET_TCP_SYN) {
-        for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+        for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
             if (state->sockets[i].net_ns == ns
                 && tcp_addr_matches_v6(&state->sockets[i], src, src_port, dst, dst_port, true)) {
                 tcp_handle_listener_syn(
@@ -896,9 +896,9 @@ void net_tcp_rx_v6(
 
 enum micros_vfs_result net_tcp_connect(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
-    const struct micros_net_addr *dest,
+    const struct net_io *io,
+    struct net_socket *s,
+    const struct net_addr *dest,
     bool nonblock
 )
 {
@@ -920,7 +920,7 @@ enum micros_vfs_result net_tcp_connect(
         return MICROS_VFS_RESULT_AF_NO_SUPPORT;
     }
 
-    struct micros_net_addr resolved_peer = *dest;
+    struct net_addr resolved_peer = *dest;
 
     if (s->domain == MICROS_VFS_AF_INET) {
         uint32_t d4 = net_ipv4_from_bytes(resolved_peer.ip);
@@ -930,7 +930,7 @@ enum micros_vfs_result net_tcp_connect(
             net_ipv4_to_bytes(d4, resolved_peer.ip);
         }
         if (!net_ipv4_is_local(state, s->net_ns, d4)
-            && net_route_peek_iface_v4(state, s->net_ns, d4) == MICROS_NET_IFACE_ANY) {
+            && net_route_peek_iface_v4(state, s->net_ns, d4) == NET_IFACE_ANY) {
             return MICROS_VFS_RESULT_NET_UNREACH;
         }
         if (!s->bound) {
@@ -958,11 +958,11 @@ enum micros_vfs_result net_tcp_connect(
             uint32_t d4 = net_extract_v4mapped(resolved_peer.ip);
 
             if (!net_ipv4_is_local(state, s->net_ns, d4)
-                && net_route_peek_iface_v4(state, s->net_ns, d4) == MICROS_NET_IFACE_ANY) {
+                && net_route_peek_iface_v4(state, s->net_ns, d4) == NET_IFACE_ANY) {
                 return MICROS_VFS_RESULT_NET_UNREACH;
             }
         } else if (s->net_ns != 0U && !net_ipv6_is_local(state, s->net_ns, resolved_peer.ip)) {
-            if (net_route6_peek_iface(state, s->net_ns, resolved_peer.ip) == MICROS_NET_IFACE_ANY) {
+            if (net_route6_peek_iface(state, s->net_ns, resolved_peer.ip) == NET_IFACE_ANY) {
                 return MICROS_VFS_RESULT_NET_UNREACH;
             }
         }
@@ -998,7 +998,7 @@ enum micros_vfs_result net_tcp_connect(
     s->peer_reset = false;
     s->rx_eof = false;
     s->fin_queued = false;
-    s->rto_ms = MICROS_NET_TCP_RTO_INITIAL_MS;
+    s->rto_ms = NET_TCP_RTO_INITIAL_MS;
     s->retrans_count = 0U;
     s->retrans_deadline_ms = 0U;
     s->tcp_state = MICROS_TCP_SYN_SENT;
@@ -1022,8 +1022,8 @@ enum micros_vfs_result net_tcp_connect(
 
 enum micros_vfs_result net_tcp_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
+    const struct net_io *io,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
     size_t *sent_out
@@ -1044,13 +1044,13 @@ enum micros_vfs_result net_tcp_send(
         *sent_out = 0U;
         return MICROS_VFS_RESULT_OK;
     }
-    size_t space = MICROS_NET_TCP_BUF_SIZE - s->tx_len;
+    size_t space = NET_TCP_BUF_SIZE - s->tx_len;
 
     if (space == 0U) {
         return MICROS_VFS_RESULT_AGAIN;
     }
     size_t written = net_ring_write(
-        s->tx_buf, &s->tx_head, &s->tx_len, MICROS_NET_TCP_BUF_SIZE, data, len
+        s->tx_buf, &s->tx_head, &s->tx_len, NET_TCP_BUF_SIZE, data, len
     );
 
     tcp_flush_tx(state, io, s);
@@ -1060,8 +1060,8 @@ enum micros_vfs_result net_tcp_send(
 
 void net_tcp_shutdown_wr(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s
+    const struct net_io *io,
+    struct net_socket *s
 )
 {
     s->shut_wr = true;
@@ -1081,15 +1081,15 @@ void net_tcp_shutdown_wr(
 
 void net_tcp_close(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint16_t slot
 )
 {
-    struct micros_net_socket *s = &state->sockets[slot];
+    struct net_socket *s = &state->sockets[slot];
 
     if (s->tcp_state == MICROS_TCP_LISTEN) {
         /* Abort any unaccepted or half-open child sockets owned by this listener. */
-        for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+        for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
             if (state->sockets[i].in_use && state->sockets[i].parent_slot == (int16_t)slot) {
                 tcp_send_segment(
                     state, io, &state->sockets[i],
@@ -1122,7 +1122,7 @@ void net_tcp_close(
         }
     }
     if (s->tcp_state == MICROS_TCP_FIN_WAIT_2 && s->timewait_deadline_ms == 0U) {
-        s->timewait_deadline_ms = tcp_now(io) + MICROS_NET_TCP_TIMEWAIT_MS;
+        s->timewait_deadline_ms = tcp_now(io) + NET_TCP_TIMEWAIT_MS;
     }
     if (s->tcp_state == MICROS_TCP_CLOSED) {
         net_release_socket_slot(state, slot);
@@ -1131,8 +1131,8 @@ void net_tcp_close(
 
 void net_tcp_on_recv_consumed(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s
+    const struct net_io *io,
+    struct net_socket *s
 )
 {
     if (
@@ -1146,13 +1146,13 @@ void net_tcp_on_recv_consumed(
 
 void net_tcp_tick(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 )
 {
     uint64_t now_ms = tcp_now(io);
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        struct net_socket *s = &state->sockets[i];
 
         if (!s->in_use || s->sock_type != MICROS_VFS_SOCK_STREAM) {
             continue;
@@ -1181,7 +1181,7 @@ void net_tcp_tick(
         if (s->retrans_deadline_ms == 0U || now_ms < s->retrans_deadline_ms) {
             continue;
         }
-        if (s->retrans_count >= MICROS_NET_TCP_MAX_RETRIES) {
+        if (s->retrans_count >= NET_TCP_MAX_RETRIES) {
             s->tcp_state = MICROS_TCP_CLOSED;
             s->retrans_deadline_ms = 0U;
             s->peer_reset = true;
@@ -1195,8 +1195,8 @@ void net_tcp_tick(
         }
         ++s->retrans_count;
         s->rto_ms = s->rto_ms * 2U;
-        if (s->rto_ms > MICROS_NET_TCP_RTO_MAX_MS) {
-            s->rto_ms = MICROS_NET_TCP_RTO_MAX_MS;
+        if (s->rto_ms > NET_TCP_RTO_MAX_MS) {
+            s->rto_ms = NET_TCP_RTO_MAX_MS;
         }
         s->retrans_deadline_ms = now_ms + s->rto_ms;
 
@@ -1216,7 +1216,7 @@ void net_tcp_tick(
             if (in_flight == 0U && s->snd_wnd == 0U) {
                 /* RFC 9293 zero-window persist probe: emit 1 byte and advance snd_nxt. */
                 net_ring_peek_at(
-                    s->tx_buf, s->tx_head, MICROS_NET_TCP_BUF_SIZE, 0U, state->tcp_chunk_buf, 1U
+                    s->tx_buf, s->tx_head, NET_TCP_BUF_SIZE, 0U, state->tcp_chunk_buf, 1U
                 );
                 s->snd_nxt = s->snd_una + 1U;
                 tcp_send_segment(
@@ -1231,7 +1231,7 @@ void net_tcp_tick(
                 uint8_t flags = NET_TCP_ACK | NET_TCP_PSH;
 
                 net_ring_peek_at(
-                    s->tx_buf, s->tx_head, MICROS_NET_TCP_BUF_SIZE, 0U, state->tcp_chunk_buf, take
+                    s->tx_buf, s->tx_head, NET_TCP_BUF_SIZE, 0U, state->tcp_chunk_buf, take
                 );
                 if (
                     s->fin_queued

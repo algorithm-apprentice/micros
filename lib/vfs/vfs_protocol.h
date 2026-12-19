@@ -190,13 +190,13 @@ static inline bool micros_vfs_success_fields_are_valid(
         return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
     case MICROS_VFS_MESSAGE_STAT:
     case MICROS_VFS_MESSAGE_FSTAT:
-        if (descriptor != 0 || (mode & ~(MICROS_RAMFS_MODE_TYPE_MASK | MICROS_RAMFS_MODE_PERMISSIONS)) != 0) {
+        if (descriptor != 0 || (mode & ~(RAMFS_MODE_TYPE_MASK | RAMFS_MODE_PERMISSIONS)) != 0) {
             return false;
         }
-        switch (mode & MICROS_RAMFS_MODE_TYPE_MASK) {
-        case MICROS_RAMFS_MODE_REGULAR:
+        switch (mode & RAMFS_MODE_TYPE_MASK) {
+        case RAMFS_MODE_REGULAR:
             return (position >> 32) != 0 && count <= MICROS_MFS_FILE_SIZE_MAX;
-        case MICROS_RAMFS_MODE_DIRECTORY:
+        case RAMFS_MODE_DIRECTORY:
             return (position >> 32) != 0 && count == 0;
         case MICROS_VFS_MODE_CHAR:
             return position != 0 && (position >> 32) == 0 && count == 0;

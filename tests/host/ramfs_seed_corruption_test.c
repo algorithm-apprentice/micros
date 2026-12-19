@@ -10,15 +10,15 @@ static bool seed_header_size_layout_rejections(
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->seed_image,
-            MICROS_RAMFS_SEED_DATA_OFFSET - 1,
-            MICROS_RAMFS_SEED_ERROR_SIZE
+            RAMFS_SEED_DATA_OFFSET - 1,
+            RAMFS_SEED_ERROR_SIZE
         )
     );
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             MICROS_RAMFS_SEED_IMAGE_MAX + 1,
-            MICROS_RAMFS_SEED_ERROR_SIZE
+            RAMFS_SEED_ERROR_SIZE
         )
     );
 
@@ -28,7 +28,7 @@ static bool seed_header_size_layout_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_MAGIC
+            RAMFS_SEED_ERROR_MAGIC
         )
     );
 
@@ -38,7 +38,7 @@ static bool seed_header_size_layout_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_VERSION
+            RAMFS_SEED_ERROR_VERSION
         )
     );
 
@@ -48,7 +48,7 @@ static bool seed_header_size_layout_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_LAYOUT
+            RAMFS_SEED_ERROR_LAYOUT
         )
     );
 
@@ -58,7 +58,7 @@ static bool seed_header_size_layout_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_LAYOUT
+            RAMFS_SEED_ERROR_LAYOUT
         )
     );
 
@@ -68,7 +68,7 @@ static bool seed_header_size_layout_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_LAYOUT
+            RAMFS_SEED_ERROR_LAYOUT
         )
     );
     return true;
@@ -84,20 +84,20 @@ static bool seed_header_entry_metadata_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_CAPACITY
+            RAMFS_SEED_ERROR_CAPACITY
         )
     );
 
     memcpy(fixture->mutated_image, fixture->seed_image, fixture->seed_image_size);
     ramfs_seed_test_write_u16_le(
         &fixture->mutated_image[12],
-        MICROS_RAMFS_SEED_ENTRY_CAPACITY + 1
+        RAMFS_SEED_ENTRY_CAPACITY + 1
     );
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_CAPACITY
+            RAMFS_SEED_ERROR_CAPACITY
         )
     );
 
@@ -107,7 +107,7 @@ static bool seed_header_entry_metadata_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_RESERVED
+            RAMFS_SEED_ERROR_RESERVED
         )
     );
 
@@ -117,7 +117,7 @@ static bool seed_header_entry_metadata_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_RESERVED
+            RAMFS_SEED_ERROR_RESERVED
         )
     );
     return true;
@@ -130,13 +130,13 @@ static bool seed_header_data_extent_rejections(
     ramfs_seed_test_build_maximum_data_seed(fixture->mutated_image);
     ramfs_seed_test_write_u32_le(
         &fixture->mutated_image[16],
-        MICROS_RAMFS_FILE_SIZE_MAX + 1
+        RAMFS_FILE_SIZE_MAX + 1
     );
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             MICROS_RAMFS_SEED_IMAGE_MAX,
-            MICROS_RAMFS_SEED_ERROR_CAPACITY
+            RAMFS_SEED_ERROR_CAPACITY
         )
     );
 
@@ -146,7 +146,7 @@ static bool seed_header_data_extent_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_SIZE
+            RAMFS_SEED_ERROR_SIZE
         )
     );
 
@@ -156,7 +156,7 @@ static bool seed_header_data_extent_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_SIZE
+            RAMFS_SEED_ERROR_SIZE
         )
     );
 
@@ -166,7 +166,7 @@ static bool seed_header_data_extent_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size + 1,
-            MICROS_RAMFS_SEED_ERROR_SIZE
+            RAMFS_SEED_ERROR_SIZE
         )
     );
     return true;
@@ -182,7 +182,7 @@ static bool seed_header_digest_rejection(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_DIGEST
+            RAMFS_SEED_ERROR_DIGEST
         )
     );
     return true;
@@ -200,7 +200,7 @@ static bool seed_record_reserved_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_RESERVED
+            RAMFS_SEED_ERROR_RESERVED
         )
     );
 
@@ -211,7 +211,7 @@ static bool seed_record_reserved_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_RESERVED
+            RAMFS_SEED_ERROR_RESERVED
         )
     );
     return true;
@@ -231,7 +231,7 @@ static bool seed_record_name_length_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
 
@@ -242,22 +242,22 @@ static bool seed_record_name_length_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
 
     memcpy(fixture->mutated_image, fixture->seed_image, fixture->seed_image_size);
     ramfs_seed_test_write_u16_le(
         &fixture->mutated_image[etc + 2],
-        MICROS_RAMFS_NAME_MAX + 1
+        RAMFS_NAME_MAX + 1
     );
-    memset(&fixture->mutated_image[etc + 16], 'a', MICROS_RAMFS_NAME_MAX + 1);
+    memset(&fixture->mutated_image[etc + 16], 'a', RAMFS_NAME_MAX + 1);
     ramfs_seed_test_refresh_digest(fixture->mutated_image, fixture->seed_image_size);
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
     return true;
@@ -275,7 +275,7 @@ static bool seed_record_name_byte_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
 
@@ -286,7 +286,7 @@ static bool seed_record_name_byte_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
 
@@ -297,7 +297,7 @@ static bool seed_record_name_byte_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
     return true;
@@ -318,7 +318,7 @@ static bool seed_record_special_name_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
 
@@ -331,7 +331,7 @@ static bool seed_record_special_name_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
 
@@ -345,7 +345,7 @@ static bool seed_record_special_name_rejections(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_NAME
+            RAMFS_SEED_ERROR_NAME
         )
     );
     return true;
@@ -365,9 +365,9 @@ bool ramfs_seed_test_record_name_and_reserved_corruption_is_rejected(
     struct ramfs_seed_test_fixture *fixture
 )
 {
-    const size_t root = MICROS_RAMFS_SEED_HEADER_SIZE;
-    const size_t etc = root + MICROS_RAMFS_SEED_ENTRY_SIZE;
-    const size_t motd = etc + MICROS_RAMFS_SEED_ENTRY_SIZE;
+    const size_t root = RAMFS_SEED_HEADER_SIZE;
+    const size_t etc = root + RAMFS_SEED_ENTRY_SIZE;
+    const size_t motd = etc + RAMFS_SEED_ENTRY_SIZE;
 
     return seed_record_reserved_rejections(fixture, motd)
         && seed_record_name_length_rejections(fixture, root, etc)
@@ -379,9 +379,9 @@ bool ramfs_seed_test_parent_and_mode_corruption_is_rejected(
     struct ramfs_seed_test_fixture *fixture
 )
 {
-    const size_t root = MICROS_RAMFS_SEED_HEADER_SIZE;
-    const size_t etc = root + MICROS_RAMFS_SEED_ENTRY_SIZE;
-    const size_t motd = etc + MICROS_RAMFS_SEED_ENTRY_SIZE;
+    const size_t root = RAMFS_SEED_HEADER_SIZE;
+    const size_t etc = root + RAMFS_SEED_ENTRY_SIZE;
+    const size_t motd = etc + RAMFS_SEED_ENTRY_SIZE;
     size_t image_size;
 
     memcpy(fixture->mutated_image, fixture->seed_image, fixture->seed_image_size);
@@ -391,7 +391,7 @@ bool ramfs_seed_test_parent_and_mode_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_PARENT
+            RAMFS_SEED_ERROR_PARENT
         )
     );
 
@@ -402,7 +402,7 @@ bool ramfs_seed_test_parent_and_mode_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_PARENT
+            RAMFS_SEED_ERROR_PARENT
         )
     );
 
@@ -411,21 +411,21 @@ bool ramfs_seed_test_parent_and_mode_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             image_size,
-            MICROS_RAMFS_SEED_ERROR_PARENT
+            RAMFS_SEED_ERROR_PARENT
         )
     );
 
     memcpy(fixture->mutated_image, fixture->seed_image, fixture->seed_image_size);
     ramfs_seed_test_write_u32_le(
         &fixture->mutated_image[root + 4],
-        MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755)
+        RAMFS_MODE_REGULAR | UINT32_C(0755)
     );
     ramfs_seed_test_refresh_digest(fixture->mutated_image, fixture->seed_image_size);
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_MODE
+            RAMFS_SEED_ERROR_MODE
         )
     );
 
@@ -436,14 +436,14 @@ bool ramfs_seed_test_parent_and_mode_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_MODE
+            RAMFS_SEED_ERROR_MODE
         )
     );
 
     memcpy(fixture->mutated_image, fixture->seed_image, fixture->seed_image_size);
     ramfs_seed_test_write_u32_le(
         &fixture->mutated_image[motd + 4],
-        MICROS_RAMFS_MODE_REGULAR
+        RAMFS_MODE_REGULAR
             | UINT32_C(0644)
             | UINT32_C(0x00010000)
     );
@@ -452,7 +452,7 @@ bool ramfs_seed_test_parent_and_mode_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_MODE
+            RAMFS_SEED_ERROR_MODE
         )
     );
     return true;
@@ -462,9 +462,9 @@ bool ramfs_seed_test_data_and_capacity_corruption_is_rejected(
     struct ramfs_seed_test_fixture *fixture
 )
 {
-    const size_t root = MICROS_RAMFS_SEED_HEADER_SIZE;
-    const size_t etc = root + MICROS_RAMFS_SEED_ENTRY_SIZE;
-    const size_t motd = etc + MICROS_RAMFS_SEED_ENTRY_SIZE;
+    const size_t root = RAMFS_SEED_HEADER_SIZE;
+    const size_t etc = root + RAMFS_SEED_ENTRY_SIZE;
+    const size_t motd = etc + RAMFS_SEED_ENTRY_SIZE;
     size_t image_size;
 
     memcpy(fixture->mutated_image, fixture->seed_image, fixture->seed_image_size);
@@ -474,7 +474,7 @@ bool ramfs_seed_test_data_and_capacity_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_DATA
+            RAMFS_SEED_ERROR_DATA
         )
     );
 
@@ -485,7 +485,7 @@ bool ramfs_seed_test_data_and_capacity_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_DATA
+            RAMFS_SEED_ERROR_DATA
         )
     );
 
@@ -496,7 +496,7 @@ bool ramfs_seed_test_data_and_capacity_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_DATA
+            RAMFS_SEED_ERROR_DATA
         )
     );
 
@@ -507,7 +507,7 @@ bool ramfs_seed_test_data_and_capacity_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size,
-            MICROS_RAMFS_SEED_ERROR_DATA
+            RAMFS_SEED_ERROR_DATA
         )
     );
 
@@ -520,25 +520,25 @@ bool ramfs_seed_test_data_and_capacity_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             fixture->seed_image_size + 1,
-            MICROS_RAMFS_SEED_ERROR_DATA
+            RAMFS_SEED_ERROR_DATA
         )
     );
 
     image_size = ramfs_seed_test_build_maximum_data_seed(fixture->mutated_image);
     ramfs_seed_test_write_u32_le(
         &fixture->mutated_image[
-            MICROS_RAMFS_SEED_HEADER_SIZE
-            + MICROS_RAMFS_SEED_ENTRY_SIZE
+            RAMFS_SEED_HEADER_SIZE
+            + RAMFS_SEED_ENTRY_SIZE
             + 12
         ],
-        MICROS_RAMFS_FILE_SIZE_MAX + 1
+        RAMFS_FILE_SIZE_MAX + 1
     );
     ramfs_seed_test_refresh_digest(fixture->mutated_image, image_size);
     EXPECT_TRUE(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             image_size,
-            MICROS_RAMFS_SEED_ERROR_DATA
+            RAMFS_SEED_ERROR_DATA
         )
     );
 
@@ -547,7 +547,7 @@ bool ramfs_seed_test_data_and_capacity_corruption_is_rejected(
         ramfs_seed_test_expect_rejection(
             fixture->mutated_image,
             image_size,
-            MICROS_RAMFS_SEED_ERROR_CAPACITY
+            RAMFS_SEED_ERROR_CAPACITY
         )
     );
     return true;

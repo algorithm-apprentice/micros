@@ -5,20 +5,20 @@
  * vfs_blk_grant_page is a dedicated page-aligned transfer buffer so block I/O
  * grants to root MFS never alias or collide with state->backend_page when a
  * secondary MFS_BLK mount serves read/write/getdents calls. */
-static _Alignas(MICROS_BLK_CRYPT_BLOCK_SIZE) uint8_t vfs_blk_grant_page[MICROS_BLK_CRYPT_BLOCK_SIZE];
-static uint8_t vfs_blk_ct_buf[MICROS_BLK_CRYPT_BLOCK_SIZE];
-static uint8_t vfs_blk_tag_buf[MICROS_BLK_CRYPT_BLOCK_SIZE];
-static uint8_t vfs_blk_io_buf[MICROS_BLK_CRYPT_BLOCK_SIZE];
-static uint8_t vfs_blk_sec_buf[MICROS_BLK_CRYPT_BLOCK_SIZE];
+static _Alignas(BLK_CRYPT_BLOCK_SIZE) uint8_t vfs_blk_grant_page[BLK_CRYPT_BLOCK_SIZE];
+static uint8_t vfs_blk_ct_buf[BLK_CRYPT_BLOCK_SIZE];
+static uint8_t vfs_blk_tag_buf[BLK_CRYPT_BLOCK_SIZE];
+static uint8_t vfs_blk_io_buf[BLK_CRYPT_BLOCK_SIZE];
+static uint8_t vfs_blk_sec_buf[BLK_CRYPT_BLOCK_SIZE];
 static uint8_t vfs_blk_user_buf[MICROS_VFS_TRANSFER_MAX];
 static uint64_t vfs_vdisk_reads[MICROS_VFS_VDISK_CAPACITY];
 static uint64_t vfs_vdisk_writes[MICROS_VFS_VDISK_CAPACITY];
 static struct micros_blkctl_wire vfs_blk_wire_scratch;
-static struct micros_blk_crypt_header vfs_blk_hdr_scratch;
+static struct blk_crypt_header vfs_blk_hdr_scratch;
 static struct micros_vfs_ramfs_request vfs_blk_ramfs_req;
 static struct micros_vfs_ramfs_response vfs_blk_ramfs_resp;
-static struct micros_blk_crypt_tag_entry vfs_blk_tag_prev;
-static struct micros_blk_crypt_tag_entry vfs_blk_tag_next;
+static struct blk_crypt_tag_entry vfs_blk_tag_prev;
+static struct blk_crypt_tag_entry vfs_blk_tag_next;
 static char vfs_blk_saved_path[MICROS_VFS_BLK_PATH_MAX];
 static char vfs_blk_saved_name[MICROS_VFS_BLK_NAME_MAX];
 
@@ -188,26 +188,26 @@ static void blk_scan_partitions(
 )
 {
     uint64_t total_bytes = vfs_blk_dev_size_bytes_ex(state, parent_kind, parent_slot);
-    uint64_t total_sectors = total_bytes / MICROS_BLK_SECTOR_SIZE;
+    uint64_t total_sectors = total_bytes / BLK_SECTOR_SIZE;
     struct blk_part_scan_ctx sctx = {
         .state = state,
         .io = io,
         .kind = parent_kind,
         .slot = parent_slot,
     };
-    struct micros_blk_part_table tbl;
+    struct blk_part_table tbl;
 
     blk_clear_child_parts(state, parent_kind, parent_slot);
     if (total_sectors < 2U) {
         return;
     }
-    if (!micros_blk_part_scan(total_sectors, blk_part_scan_read_sec, &sctx, &tbl)) {
+    if (!blk_part_scan(total_sectors, blk_part_scan_read_sec, &sctx, &tbl)) {
         return;
     }
-    if (tbl.scheme == MICROS_BLK_PART_NONE || tbl.count == 0U) {
+    if (tbl.scheme == BLK_PART_NONE || tbl.count == 0U) {
         return;
     }
-    for (uint32_t e = 0U; e < tbl.count && e < MICROS_BLK_PART_MAX; ++e) {
+    for (uint32_t e = 0U; e < tbl.count && e < BLK_PART_MAX; ++e) {
         uint8_t pslot = MICROS_VFS_PART_CAPACITY;
 
         for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
@@ -252,7 +252,7 @@ void vfs_blk_probe_virtio_disks(struct micros_vfs_state *state, const struct mic
             break;
         }
         if (info.version != MICROS_PLATFORM_BLK_INFO_VERSION
-            || info.sector_size != MICROS_BLK_SECTOR_SIZE
+            || info.sector_size != BLK_SECTOR_SIZE
             || info.capacity_sectors == 0U) {
             continue;
         }
@@ -363,7 +363,7 @@ bool vfs_blk_resolve_dev_path_ex(
             }
             return true;
         }
-        if (name[5] == 'p' && name[6] >= '1' && name[6] <= (char)('0' + MICROS_BLK_PART_MAX)
+        if (name[5] == 'p' && name[6] >= '1' && name[6] <= (char)('0' + BLK_PART_MAX)
             && name[7] == '\0') {
             uint8_t pnum = (uint8_t)(name[6] - '0');
 
@@ -408,7 +408,7 @@ bool vfs_blk_resolve_dev_path_ex(
             }
             return true;
         }
-        if (name[3] >= '1' && name[3] <= (char)('0' + MICROS_BLK_PART_MAX) && name[4] == '\0') {
+        if (name[3] >= '1' && name[3] <= (char)('0' + BLK_PART_MAX) && name[4] == '\0') {
             uint8_t pnum = (uint8_t)(name[3] - '0');
 
             for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
@@ -494,13 +494,13 @@ uint64_t vfs_blk_dev_size_bytes_ex(
             ? state->loops[slot].size_bytes : 0U;
     case MICROS_VFS_BLK_DEV_CRYPT:
         return (slot < MICROS_VFS_CRYPT_CAPACITY && state->crypts[slot].in_use != 0U)
-            ? state->crypts[slot].data_blocks * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE : 0U;
+            ? state->crypts[slot].data_blocks * (uint64_t)BLK_CRYPT_BLOCK_SIZE : 0U;
     case MICROS_VFS_BLK_DEV_VDISK:
         return (slot < MICROS_VFS_VDISK_CAPACITY && state->vdisks[slot].in_use != 0U)
-            ? state->vdisks[slot].capacity_sectors * (uint64_t)MICROS_BLK_SECTOR_SIZE : 0U;
+            ? state->vdisks[slot].capacity_sectors * (uint64_t)BLK_SECTOR_SIZE : 0U;
     case MICROS_VFS_BLK_DEV_PART:
         return (slot < MICROS_VFS_PART_CAPACITY && state->parts[slot].in_use != 0U)
-            ? state->parts[slot].sector_count * (uint64_t)MICROS_BLK_SECTOR_SIZE : 0U;
+            ? state->parts[slot].sector_count * (uint64_t)BLK_SECTOR_SIZE : 0U;
     case MICROS_VFS_BLK_DEV_NONE:
     default:
         return 0U;
@@ -734,22 +734,22 @@ static enum micros_vfs_result backing_node_read_block(
     uint64_t backing_node,
     uint64_t backing_size,
     uint64_t block_index,
-    uint8_t out_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
-    uint64_t byte_off = block_index * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE;
+    uint64_t byte_off = block_index * (uint64_t)BLK_CRYPT_BLOCK_SIZE;
 
-    if (byte_off + MICROS_BLK_CRYPT_BLOCK_SIZE > backing_size) {
+    if (byte_off + BLK_CRYPT_BLOCK_SIZE > backing_size) {
         return MICROS_VFS_RESULT_RANGE;
     }
-    vfs_zero_bytes(out_block, MICROS_BLK_CRYPT_BLOCK_SIZE);
+    vfs_zero_bytes(out_block, BLK_CRYPT_BLOCK_SIZE);
     vfs_zero_bytes(&vfs_blk_ramfs_req, sizeof(vfs_blk_ramfs_req));
     vfs_zero_bytes(&vfs_blk_ramfs_resp, sizeof(vfs_blk_ramfs_resp));
     vfs_blk_ramfs_req.operation = MICROS_VFS_RAMFS_READ;
     vfs_blk_ramfs_req.node = backing_node;
     vfs_blk_ramfs_req.file_offset = byte_off;
     vfs_blk_ramfs_req.file_size = backing_size;
-    vfs_blk_ramfs_req.count = MICROS_BLK_CRYPT_BLOCK_SIZE;
+    vfs_blk_ramfs_req.count = BLK_CRYPT_BLOCK_SIZE;
 
     if (vfs_node_is_tmpfs(backing_node)) {
         vfs_blk_ramfs_req.direct_buf = out_block;
@@ -757,7 +757,7 @@ static enum micros_vfs_result backing_node_read_block(
             != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_RESULT_IO;
         }
-        if (vfs_blk_ramfs_resp.result != MICROS_RAMFS_RESULT_OK) {
+        if (vfs_blk_ramfs_resp.result != RAMFS_RESULT_OK) {
             return MICROS_VFS_RESULT_IO;
         }
         return MICROS_VFS_RESULT_OK;
@@ -768,10 +768,10 @@ static enum micros_vfs_result backing_node_read_block(
     }
     micros_grant_t grant = MICROS_GRANT_NONE;
 
-    vfs_zero_bytes(vfs_blk_grant_page, MICROS_BLK_CRYPT_BLOCK_SIZE);
+    vfs_zero_bytes(vfs_blk_grant_page, BLK_CRYPT_BLOCK_SIZE);
     if (io->backend_grant_create(
             io->context, state->ramfs_endpoint, vfs_blk_grant_page,
-            MICROS_BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_WRITE, &grant
+            BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_WRITE, &grant
         ) != MICROS_VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
         return MICROS_VFS_RESULT_NO_SPACE;
     }
@@ -780,8 +780,8 @@ static enum micros_vfs_result backing_node_read_block(
         io->context, &vfs_blk_ramfs_req, &vfs_blk_ramfs_resp
     );
     (void)io->backend_grant_revoke(io->context, grant);
-    if (st == MICROS_VFS_BACKEND_OK && vfs_blk_ramfs_resp.result == MICROS_RAMFS_RESULT_OK) {
-        vfs_copy_bytes(out_block, vfs_blk_grant_page, MICROS_BLK_CRYPT_BLOCK_SIZE);
+    if (st == MICROS_VFS_BACKEND_OK && vfs_blk_ramfs_resp.result == RAMFS_RESULT_OK) {
+        vfs_copy_bytes(out_block, vfs_blk_grant_page, BLK_CRYPT_BLOCK_SIZE);
         return MICROS_VFS_RESULT_OK;
     }
     return MICROS_VFS_RESULT_IO;
@@ -794,15 +794,15 @@ static enum micros_vfs_result backing_node_write_block(
     uint64_t backing_size,
     uint8_t backing_mount_id,
     uint64_t block_index,
-    const uint8_t in_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
-    uint64_t byte_off = block_index * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE;
+    uint64_t byte_off = block_index * (uint64_t)BLK_CRYPT_BLOCK_SIZE;
 
     if (vfs_mount_is_readonly(state, backing_mount_id)) {
         return MICROS_VFS_RESULT_READ_ONLY;
     }
-    if (byte_off + MICROS_BLK_CRYPT_BLOCK_SIZE > backing_size) {
+    if (byte_off + BLK_CRYPT_BLOCK_SIZE > backing_size) {
         return MICROS_VFS_RESULT_RANGE;
     }
     vfs_zero_bytes(&vfs_blk_ramfs_req, sizeof(vfs_blk_ramfs_req));
@@ -811,7 +811,7 @@ static enum micros_vfs_result backing_node_write_block(
     vfs_blk_ramfs_req.node = backing_node;
     vfs_blk_ramfs_req.file_offset = byte_off;
     vfs_blk_ramfs_req.file_size = backing_size;
-    vfs_blk_ramfs_req.count = MICROS_BLK_CRYPT_BLOCK_SIZE;
+    vfs_blk_ramfs_req.count = BLK_CRYPT_BLOCK_SIZE;
 
     if (vfs_node_is_tmpfs(backing_node)) {
         vfs_blk_ramfs_req.direct_buf = (uint8_t *)in_block;
@@ -819,9 +819,9 @@ static enum micros_vfs_result backing_node_write_block(
             != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_RESULT_IO;
         }
-        if (vfs_blk_ramfs_resp.result != MICROS_RAMFS_RESULT_OK
-            || vfs_blk_ramfs_resp.count != MICROS_BLK_CRYPT_BLOCK_SIZE) {
-            return vfs_blk_ramfs_resp.result == MICROS_RAMFS_RESULT_NO_SPACE
+        if (vfs_blk_ramfs_resp.result != RAMFS_RESULT_OK
+            || vfs_blk_ramfs_resp.count != BLK_CRYPT_BLOCK_SIZE) {
+            return vfs_blk_ramfs_resp.result == RAMFS_RESULT_NO_SPACE
                 ? MICROS_VFS_RESULT_NO_SPACE : MICROS_VFS_RESULT_IO;
         }
         return MICROS_VFS_RESULT_OK;
@@ -832,10 +832,10 @@ static enum micros_vfs_result backing_node_write_block(
     }
     micros_grant_t grant = MICROS_GRANT_NONE;
 
-    vfs_copy_bytes(vfs_blk_grant_page, in_block, MICROS_BLK_CRYPT_BLOCK_SIZE);
+    vfs_copy_bytes(vfs_blk_grant_page, in_block, BLK_CRYPT_BLOCK_SIZE);
     if (io->backend_grant_create(
             io->context, state->ramfs_endpoint, vfs_blk_grant_page,
-            MICROS_BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_READ, &grant
+            BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_READ, &grant
         ) != MICROS_VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
         return MICROS_VFS_RESULT_NO_SPACE;
     }
@@ -844,9 +844,9 @@ static enum micros_vfs_result backing_node_write_block(
         io->context, &vfs_blk_ramfs_req, &vfs_blk_ramfs_resp
     );
     (void)io->backend_grant_revoke(io->context, grant);
-    if (st != MICROS_VFS_BACKEND_OK || vfs_blk_ramfs_resp.result != MICROS_RAMFS_RESULT_OK
-        || vfs_blk_ramfs_resp.count != MICROS_BLK_CRYPT_BLOCK_SIZE) {
-        return vfs_blk_ramfs_resp.result == MICROS_RAMFS_RESULT_NO_SPACE
+    if (st != MICROS_VFS_BACKEND_OK || vfs_blk_ramfs_resp.result != RAMFS_RESULT_OK
+        || vfs_blk_ramfs_resp.count != BLK_CRYPT_BLOCK_SIZE) {
+        return vfs_blk_ramfs_resp.result == RAMFS_RESULT_NO_SPACE
             ? MICROS_VFS_RESULT_NO_SPACE : MICROS_VFS_RESULT_IO;
     }
     return MICROS_VFS_RESULT_OK;
@@ -873,7 +873,7 @@ static enum micros_vfs_result backing_node_sync(
         != MICROS_VFS_BACKEND_OK) {
         return MICROS_VFS_RESULT_IO;
     }
-    return vfs_blk_ramfs_resp.result == MICROS_RAMFS_RESULT_OK
+    return vfs_blk_ramfs_resp.result == RAMFS_RESULT_OK
         ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
 }
 
@@ -884,7 +884,7 @@ static enum micros_vfs_result crypt_read_phys_block(
     const struct micros_vfs_io *io,
     const struct micros_vfs_crypt_dev *c,
     uint64_t phys_block,
-    uint8_t out_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (c->backing_is_loop != 0U) {
@@ -904,7 +904,7 @@ static enum micros_vfs_result crypt_read_phys_block(
     }
     return backing_node_read_block(
         state, io, c->backing_node,
-        c->backing_blocks * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE,
+        c->backing_blocks * (uint64_t)BLK_CRYPT_BLOCK_SIZE,
         phys_block, out_block
     );
 }
@@ -914,7 +914,7 @@ static enum micros_vfs_result crypt_write_phys_block(
     const struct micros_vfs_io *io,
     const struct micros_vfs_crypt_dev *c,
     uint64_t phys_block,
-    const uint8_t in_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (c->backing_is_loop != 0U) {
@@ -938,7 +938,7 @@ static enum micros_vfs_result crypt_write_phys_block(
     }
     return backing_node_write_block(
         state, io, c->backing_node,
-        c->backing_blocks * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE,
+        c->backing_blocks * (uint64_t)BLK_CRYPT_BLOCK_SIZE,
         c->backing_mount_id, phys_block, in_block
     );
 }
@@ -949,7 +949,7 @@ enum micros_vfs_result vfs_blk_read_block(
     bool is_crypt,
     uint8_t slot,
     uint64_t block_index,
-    uint8_t out_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (!is_crypt) {
@@ -974,8 +974,8 @@ enum micros_vfs_result vfs_blk_read_block(
     if (block_index >= c->data_blocks) {
         return MICROS_VFS_RESULT_RANGE;
     }
-    uint64_t tag_blk = 1U + (block_index / MICROS_BLK_CRYPT_TAGS_PER_BLOCK);
-    size_t tag_off = (size_t)((block_index % MICROS_BLK_CRYPT_TAGS_PER_BLOCK) * 32U);
+    uint64_t tag_blk = 1U + (block_index / BLK_CRYPT_TAGS_PER_BLOCK);
+    size_t tag_off = (size_t)((block_index % BLK_CRYPT_TAGS_PER_BLOCK) * 32U);
     uint64_t data_blk = 1U + c->tag_blocks + block_index;
     enum micros_vfs_result r = crypt_read_phys_block(state, io, c, tag_blk, vfs_blk_tag_buf);
 
@@ -986,11 +986,11 @@ enum micros_vfs_result vfs_blk_read_block(
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
     }
-    micros_blk_crypt_decode_tag_entry(&vfs_blk_tag_buf[tag_off], &vfs_blk_tag_prev);
-    enum micros_blk_crypt_error ce = micros_blk_crypt_decrypt_block(
+    blk_crypt_decode_tag_entry(&vfs_blk_tag_buf[tag_off], &vfs_blk_tag_prev);
+    enum blk_crypt_error ce = blk_crypt_decrypt_block(
         c->master_key, c->uuid, block_index, &vfs_blk_tag_prev, vfs_blk_ct_buf, out_block
     );
-    if (ce != MICROS_BLK_CRYPT_OK) {
+    if (ce != BLK_CRYPT_OK) {
         ++c->auth_failures;
         return MICROS_VFS_RESULT_IO;
     }
@@ -1004,7 +1004,7 @@ enum micros_vfs_result vfs_blk_write_block(
     bool is_crypt,
     uint8_t slot,
     uint64_t block_index,
-    const uint8_t in_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (!is_crypt) {
@@ -1036,24 +1036,24 @@ enum micros_vfs_result vfs_blk_write_block(
     if (block_index >= c->data_blocks) {
         return MICROS_VFS_RESULT_RANGE;
     }
-    uint64_t tag_blk = 1U + (block_index / MICROS_BLK_CRYPT_TAGS_PER_BLOCK);
-    size_t tag_off = (size_t)((block_index % MICROS_BLK_CRYPT_TAGS_PER_BLOCK) * 32U);
+    uint64_t tag_blk = 1U + (block_index / BLK_CRYPT_TAGS_PER_BLOCK);
+    size_t tag_off = (size_t)((block_index % BLK_CRYPT_TAGS_PER_BLOCK) * 32U);
     uint64_t data_blk = 1U + c->tag_blocks + block_index;
     enum micros_vfs_result r = crypt_read_phys_block(state, io, c, tag_blk, vfs_blk_tag_buf);
 
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
     }
-    micros_blk_crypt_decode_tag_entry(&vfs_blk_tag_buf[tag_off], &vfs_blk_tag_prev);
+    blk_crypt_decode_tag_entry(&vfs_blk_tag_buf[tag_off], &vfs_blk_tag_prev);
     if (vfs_blk_tag_prev.counter == UINT64_MAX) {
         return MICROS_VFS_RESULT_IO;
     }
     uint64_t new_counter = vfs_blk_tag_prev.counter + 1U;
 
-    if (micros_blk_crypt_encrypt_block(
+    if (blk_crypt_encrypt_block(
             c->master_key, c->uuid, block_index, new_counter, in_block, vfs_blk_ct_buf,
             &vfs_blk_tag_next
-        ) != MICROS_BLK_CRYPT_OK) {
+        ) != BLK_CRYPT_OK) {
         return MICROS_VFS_RESULT_IO;
     }
     /* Write ciphertext block first, then commit AEAD tag+counter block. */
@@ -1061,7 +1061,7 @@ enum micros_vfs_result vfs_blk_write_block(
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
     }
-    micros_blk_crypt_encode_tag_entry(&vfs_blk_tag_next, &vfs_blk_tag_buf[tag_off]);
+    blk_crypt_encode_tag_entry(&vfs_blk_tag_next, &vfs_blk_tag_buf[tag_off]);
     r = crypt_write_phys_block(state, io, c, tag_blk, vfs_blk_tag_buf);
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
@@ -1141,12 +1141,12 @@ enum micros_vfs_result vfs_blk_read_sectors(
         while (done < sector_count) {
             uint32_t step = sector_count - done;
 
-            if (step > MICROS_BLK_MAX_TRANSFER_SECTORS) {
-                step = MICROS_BLK_MAX_TRANSFER_SECTORS;
+            if (step > BLK_MAX_TRANSFER_SECTORS) {
+                step = BLK_MAX_TRANSFER_SECTORS;
             }
             if (!io->blk_transfer(
-                    io->context, vd->device_index, MICROS_BLK_TRANSFER_READ,
-                    lba + done, step, out_buf + (size_t)done * MICROS_BLK_SECTOR_SIZE
+                    io->context, vd->device_index, BLK_TRANSFER_READ,
+                    lba + done, step, out_buf + (size_t)done * BLK_SECTOR_SIZE
                 )) {
                 return MICROS_VFS_RESULT_IO;
             }
@@ -1158,7 +1158,7 @@ enum micros_vfs_result vfs_blk_read_sectors(
     case MICROS_VFS_BLK_DEV_LOOP:
     case MICROS_VFS_BLK_DEV_CRYPT: {
         bool is_crypt = kind == MICROS_VFS_BLK_DEV_CRYPT;
-        uint64_t total_secs = vfs_blk_dev_size_bytes(state, is_crypt, slot) / MICROS_BLK_SECTOR_SIZE;
+        uint64_t total_secs = vfs_blk_dev_size_bytes(state, is_crypt, slot) / BLK_SECTOR_SIZE;
 
         if (total_secs == 0U) {
             return MICROS_VFS_RESULT_NO_DEVICE;
@@ -1170,9 +1170,9 @@ enum micros_vfs_result vfs_blk_read_sectors(
 
         while (done < sector_count) {
             uint64_t cur_lba = lba + done;
-            uint64_t blk = cur_lba / MICROS_BLK_SECTORS_PER_BLOCK;
-            uint32_t sub = (uint32_t)(cur_lba % MICROS_BLK_SECTORS_PER_BLOCK);
-            uint32_t take = MICROS_BLK_SECTORS_PER_BLOCK - sub;
+            uint64_t blk = cur_lba / BLK_SECTORS_PER_BLOCK;
+            uint32_t sub = (uint32_t)(cur_lba % BLK_SECTORS_PER_BLOCK);
+            uint32_t take = BLK_SECTORS_PER_BLOCK - sub;
 
             if (take > sector_count - done) {
                 take = sector_count - done;
@@ -1184,9 +1184,9 @@ enum micros_vfs_result vfs_blk_read_sectors(
                 return r;
             }
             vfs_copy_bytes(
-                out_buf + (size_t)done * MICROS_BLK_SECTOR_SIZE,
-                vfs_blk_sec_buf + (size_t)sub * MICROS_BLK_SECTOR_SIZE,
-                (size_t)take * MICROS_BLK_SECTOR_SIZE
+                out_buf + (size_t)done * BLK_SECTOR_SIZE,
+                vfs_blk_sec_buf + (size_t)sub * BLK_SECTOR_SIZE,
+                (size_t)take * BLK_SECTOR_SIZE
             );
             done += take;
         }
@@ -1246,12 +1246,12 @@ enum micros_vfs_result vfs_blk_write_sectors(
         while (done < sector_count) {
             uint32_t step = sector_count - done;
 
-            if (step > MICROS_BLK_MAX_TRANSFER_SECTORS) {
-                step = MICROS_BLK_MAX_TRANSFER_SECTORS;
+            if (step > BLK_MAX_TRANSFER_SECTORS) {
+                step = BLK_MAX_TRANSFER_SECTORS;
             }
             if (!io->blk_transfer(
-                    io->context, vd->device_index, MICROS_BLK_TRANSFER_WRITE,
-                    lba + done, step, (uint8_t *)(in_buf + (size_t)done * MICROS_BLK_SECTOR_SIZE)
+                    io->context, vd->device_index, BLK_TRANSFER_WRITE,
+                    lba + done, step, (uint8_t *)(in_buf + (size_t)done * BLK_SECTOR_SIZE)
                 )) {
                 return MICROS_VFS_RESULT_IO;
             }
@@ -1263,7 +1263,7 @@ enum micros_vfs_result vfs_blk_write_sectors(
     case MICROS_VFS_BLK_DEV_LOOP:
     case MICROS_VFS_BLK_DEV_CRYPT: {
         bool is_crypt = kind == MICROS_VFS_BLK_DEV_CRYPT;
-        uint64_t total_secs = vfs_blk_dev_size_bytes(state, is_crypt, slot) / MICROS_BLK_SECTOR_SIZE;
+        uint64_t total_secs = vfs_blk_dev_size_bytes(state, is_crypt, slot) / BLK_SECTOR_SIZE;
 
         if (total_secs == 0U) {
             return MICROS_VFS_RESULT_NO_DEVICE;
@@ -1275,14 +1275,14 @@ enum micros_vfs_result vfs_blk_write_sectors(
 
         while (done < sector_count) {
             uint64_t cur_lba = lba + done;
-            uint64_t blk = cur_lba / MICROS_BLK_SECTORS_PER_BLOCK;
-            uint32_t sub = (uint32_t)(cur_lba % MICROS_BLK_SECTORS_PER_BLOCK);
-            uint32_t take = MICROS_BLK_SECTORS_PER_BLOCK - sub;
+            uint64_t blk = cur_lba / BLK_SECTORS_PER_BLOCK;
+            uint32_t sub = (uint32_t)(cur_lba % BLK_SECTORS_PER_BLOCK);
+            uint32_t take = BLK_SECTORS_PER_BLOCK - sub;
 
             if (take > sector_count - done) {
                 take = sector_count - done;
             }
-            if (sub != 0U || take != MICROS_BLK_SECTORS_PER_BLOCK) {
+            if (sub != 0U || take != BLK_SECTORS_PER_BLOCK) {
                 enum micros_vfs_result rr = vfs_blk_read_block(
                     state, io, is_crypt, slot, blk, vfs_blk_sec_buf
                 );
@@ -1291,9 +1291,9 @@ enum micros_vfs_result vfs_blk_write_sectors(
                 }
             }
             vfs_copy_bytes(
-                vfs_blk_sec_buf + (size_t)sub * MICROS_BLK_SECTOR_SIZE,
-                in_buf + (size_t)done * MICROS_BLK_SECTOR_SIZE,
-                (size_t)take * MICROS_BLK_SECTOR_SIZE
+                vfs_blk_sec_buf + (size_t)sub * BLK_SECTOR_SIZE,
+                in_buf + (size_t)done * BLK_SECTOR_SIZE,
+                (size_t)take * BLK_SECTOR_SIZE
             );
             enum micros_vfs_result wr = vfs_blk_write_block(
                 state, io, is_crypt, slot, blk, vfs_blk_sec_buf
@@ -1317,7 +1317,7 @@ enum micros_vfs_result vfs_blk_read_block_ex(
     enum micros_vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
-    uint8_t out_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (kind == MICROS_VFS_BLK_DEV_LOOP || kind == MICROS_VFS_BLK_DEV_CRYPT) {
@@ -1327,8 +1327,8 @@ enum micros_vfs_result vfs_blk_read_block_ex(
     }
     return vfs_blk_read_sectors(
         state, io, kind, slot,
-        block_index * MICROS_BLK_SECTORS_PER_BLOCK,
-        MICROS_BLK_SECTORS_PER_BLOCK, out_block
+        block_index * BLK_SECTORS_PER_BLOCK,
+        BLK_SECTORS_PER_BLOCK, out_block
     );
 }
 
@@ -1338,7 +1338,7 @@ enum micros_vfs_result vfs_blk_write_block_ex(
     enum micros_vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
-    const uint8_t in_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (kind == MICROS_VFS_BLK_DEV_LOOP || kind == MICROS_VFS_BLK_DEV_CRYPT) {
@@ -1348,8 +1348,8 @@ enum micros_vfs_result vfs_blk_write_block_ex(
     }
     return vfs_blk_write_sectors(
         state, io, kind, slot,
-        block_index * MICROS_BLK_SECTORS_PER_BLOCK,
-        MICROS_BLK_SECTORS_PER_BLOCK, in_block
+        block_index * BLK_SECTORS_PER_BLOCK,
+        BLK_SECTORS_PER_BLOCK, in_block
     );
 }
 
@@ -1417,7 +1417,7 @@ enum micros_vfs_core_error vfs_blk_handle_rw(
     uint64_t off = use_explicit_offset ? explicit_offset : file->position;
     uint32_t count = request->count;
     bool use_sectors = (kind == MICROS_VFS_BLK_DEV_VDISK || kind == MICROS_VFS_BLK_DEV_PART);
-    uint32_t unit = use_sectors ? MICROS_BLK_SECTOR_SIZE : MICROS_BLK_CRYPT_BLOCK_SIZE;
+    uint32_t unit = use_sectors ? BLK_SECTOR_SIZE : BLK_CRYPT_BLOCK_SIZE;
 
     if (cap == 0U) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
@@ -1604,7 +1604,7 @@ static enum micros_vfs_core_error blk_pin_regular_file(
                              || rmk == MICROS_VFS_MOUNT_KIND_VFAT
                              || rmk == MICROS_VFS_MOUNT_KIND_EXT2);
 
-    if ((resp.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+    if ((resp.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || backed_by_blk_fs) {
         if (vfs_putnode(state, io, resp.node, 1U) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -1629,9 +1629,9 @@ static enum micros_vfs_core_error blk_pin_regular_file(
         *result_out = MICROS_VFS_RESULT_BUSY;
         return MICROS_VFS_CORE_OK;
     }
-    uint64_t aligned_size = resp.file_size & ~((uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE - 1U);
+    uint64_t aligned_size = resp.file_size & ~((uint64_t)BLK_CRYPT_BLOCK_SIZE - 1U);
 
-    if (aligned_size < MICROS_BLK_CRYPT_BLOCK_SIZE) {
+    if (aligned_size < BLK_CRYPT_BLOCK_SIZE) {
         if (vfs_putnode(state, io, resp.node, 1U) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -1720,7 +1720,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
     if (io == NULL || io->client_copy == NULL) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    micros_blk_crypt_zeroize(w, sizeof(*w));
+    blk_crypt_zeroize(w, sizeof(*w));
     enum micros_vfs_client_result cr = io->client_copy(
         io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
         request->source, request->grant, request->grant_offset,
@@ -1738,18 +1738,18 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
                      || w->op == MICROS_BLKCTL_LOOP_FIND);
 
     if (vfs_process_is_chrooted(state, process_slot)) {
-        micros_blk_crypt_zeroize(w, sizeof(*w));
+        blk_crypt_zeroize(w, sizeof(*w));
         vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
         return MICROS_VFS_CORE_OK;
     }
     if (!is_query) {
         if (proc->euid != MICROS_CRED_UID_ROOT) {
-            micros_blk_crypt_zeroize(w, sizeof(*w));
+            blk_crypt_zeroize(w, sizeof(*w));
             vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
             return MICROS_VFS_CORE_OK;
         }
         if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0U) {
-            micros_blk_crypt_zeroize(w, sizeof(*w));
+            blk_crypt_zeroize(w, sizeof(*w));
             vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -1769,7 +1769,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
             break;
         }
-        micros_blk_crypt_zeroize(w, sizeof(*w));
+        blk_crypt_zeroize(w, sizeof(*w));
         w->op = MICROS_BLKCTL_LOOP_FIND;
         w->index = found;
         err = blk_write_wire_reply(request, io, w, action);
@@ -1826,7 +1826,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         struct micros_vfs_loop_dev *lp = &state->loops[slot];
 
         blk_copy_str(vfs_blk_saved_path, sizeof(vfs_blk_saved_path), w->path);
-        micros_blk_crypt_zeroize(w, sizeof(*w));
+        blk_crypt_zeroize(w, sizeof(*w));
         w->op = MICROS_BLKCTL_LOOP_ATTACH;
         w->index = slot;
         w->size_bytes = bsize;
@@ -1896,15 +1896,15 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
             break;
         }
-        micros_blk_crypt_zeroize(w, sizeof(*w));
+        blk_crypt_zeroize(w, sizeof(*w));
         w->op = MICROS_BLKCTL_LOOP_STATUS;
         w->index = slot;
         w->flags = MICROS_BLKCTL_FLAG_ACTIVE
             | (lp->readonly != 0U ? MICROS_BLKCTL_FLAG_RDONLY : 0U)
             | (lp->mounted != 0U ? MICROS_BLKCTL_FLAG_MOUNTED : 0U);
         w->size_bytes = lp->size_bytes;
-        w->data_blocks = lp->size_bytes / MICROS_BLK_CRYPT_BLOCK_SIZE;
-        w->sector_size = MICROS_BLK_CRYPT_BLOCK_SIZE;
+        w->data_blocks = lp->size_bytes / BLK_CRYPT_BLOCK_SIZE;
+        w->sector_size = BLK_CRYPT_BLOCK_SIZE;
         w->reads = lp->reads;
         w->writes = lp->writes;
         blk_copy_str(w->path, sizeof(w->path), lp->backing_path);
@@ -1994,7 +1994,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
                 break;
             }
         }
-        uint64_t backing_blocks = b_size / MICROS_BLK_CRYPT_BLOCK_SIZE;
+        uint64_t backing_blocks = b_size / BLK_CRYPT_BLOCK_SIZE;
         enum micros_vfs_result r = backed_by_loop
             ? vfs_blk_read_block(state, io, false, loop_slot, 0U, vfs_blk_io_buf)
             : backing_node_read_block(state, io, b_node, b_size, 0U, vfs_blk_io_buf);
@@ -2006,20 +2006,20 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             vfs_prepare_result(request, r, action);
             break;
         }
-        uint8_t master_key[MICROS_BLK_CRYPT_KEY_BYTES];
-        enum micros_blk_crypt_error ce = micros_blk_crypt_unlock_passphrase(
+        uint8_t master_key[BLK_CRYPT_KEY_BYTES];
+        enum blk_crypt_error ce = blk_crypt_unlock_passphrase(
             vfs_blk_io_buf, w->passphrase, w->pass_len, &vfs_blk_hdr_scratch, master_key, NULL
         );
 
-        micros_blk_crypt_zeroize(vfs_blk_io_buf, sizeof(vfs_blk_io_buf));
-        if (ce != MICROS_BLK_CRYPT_OK || vfs_blk_hdr_scratch.backing_blocks > backing_blocks) {
-            micros_blk_crypt_zeroize(master_key, sizeof(master_key));
+        blk_crypt_zeroize(vfs_blk_io_buf, sizeof(vfs_blk_io_buf));
+        if (ce != BLK_CRYPT_OK || vfs_blk_hdr_scratch.backing_blocks > backing_blocks) {
+            blk_crypt_zeroize(master_key, sizeof(master_key));
             if (!backed_by_loop && b_vref != 0U) {
                 (void)vfs_release_vnode_reference(state, (size_t)(b_vref - 1U), io);
             }
             vfs_prepare_result(
                 request,
-                ce == MICROS_BLK_CRYPT_ERR_AUTH ? MICROS_VFS_RESULT_ACCESS
+                ce == BLK_CRYPT_ERR_AUTH ? MICROS_VFS_RESULT_ACCESS
                                                 : MICROS_VFS_RESULT_MALFORMED,
                 action
             );
@@ -2027,23 +2027,23 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         }
         blk_copy_str(vfs_blk_saved_name, sizeof(vfs_blk_saved_name), w->name);
         blk_copy_str(vfs_blk_saved_path, sizeof(vfs_blk_saved_path), w->path);
-        micros_blk_crypt_zeroize(w, sizeof(*w));
+        blk_crypt_zeroize(w, sizeof(*w));
         w->op = MICROS_BLKCTL_CRYPT_OPEN;
         w->index = free_slot;
         w->flags = MICROS_BLKCTL_FLAG_ACTIVE | (readonly ? MICROS_BLKCTL_FLAG_RDONLY : 0U);
-        w->size_bytes = vfs_blk_hdr_scratch.data_blocks * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE;
+        w->size_bytes = vfs_blk_hdr_scratch.data_blocks * (uint64_t)BLK_CRYPT_BLOCK_SIZE;
         w->data_blocks = vfs_blk_hdr_scratch.data_blocks;
         w->tag_blocks = vfs_blk_hdr_scratch.tag_blocks;
-        w->cipher_id = MICROS_BLK_CRYPT_CIPHER_CHACHA20_POLY1305;
-        w->sector_size = MICROS_BLK_CRYPT_BLOCK_SIZE;
+        w->cipher_id = BLK_CRYPT_CIPHER_CHACHA20_POLY1305;
+        w->sector_size = BLK_CRYPT_BLOCK_SIZE;
         blk_copy_str(w->name, sizeof(w->name), vfs_blk_saved_name);
         w->name_len = (uint32_t)blk_str_len(w->name, sizeof(w->name));
         blk_copy_str(w->path, sizeof(w->path), vfs_blk_saved_path);
         w->path_len = (uint32_t)blk_str_len(w->path, sizeof(w->path));
         err = blk_write_wire_reply(request, io, w, action);
         if (err != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
-            micros_blk_crypt_zeroize(master_key, sizeof(master_key));
-            micros_blk_crypt_zeroize(&vfs_blk_hdr_scratch, sizeof(vfs_blk_hdr_scratch));
+            blk_crypt_zeroize(master_key, sizeof(master_key));
+            blk_crypt_zeroize(&vfs_blk_hdr_scratch, sizeof(vfs_blk_hdr_scratch));
             if (!backed_by_loop && b_vref != 0U) {
                 (void)vfs_release_vnode_reference(state, (size_t)(b_vref - 1U), io);
             }
@@ -2062,15 +2062,15 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         c->backing_blocks = vfs_blk_hdr_scratch.backing_blocks;
         c->tag_blocks = vfs_blk_hdr_scratch.tag_blocks;
         c->data_blocks = vfs_blk_hdr_scratch.data_blocks;
-        vfs_copy_bytes(c->uuid, vfs_blk_hdr_scratch.uuid, MICROS_BLK_CRYPT_UUID_BYTES);
-        vfs_copy_bytes(c->master_key, master_key, MICROS_BLK_CRYPT_KEY_BYTES);
+        vfs_copy_bytes(c->uuid, vfs_blk_hdr_scratch.uuid, BLK_CRYPT_UUID_BYTES);
+        vfs_copy_bytes(c->master_key, master_key, BLK_CRYPT_KEY_BYTES);
         blk_copy_str(c->name, sizeof(c->name), vfs_blk_saved_name);
         blk_copy_str(c->backing_path, sizeof(c->backing_path), vfs_blk_saved_path);
         if (backed_by_loop) {
             ++state->loops[loop_slot].crypt_refs;
         }
-        micros_blk_crypt_zeroize(master_key, sizeof(master_key));
-        micros_blk_crypt_zeroize(&vfs_blk_hdr_scratch, sizeof(vfs_blk_hdr_scratch));
+        blk_crypt_zeroize(master_key, sizeof(master_key));
+        blk_crypt_zeroize(&vfs_blk_hdr_scratch, sizeof(vfs_blk_hdr_scratch));
         break;
     }
     case MICROS_BLKCTL_CRYPT_CLOSE: {
@@ -2101,12 +2101,12 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         uint8_t lslot = c->backing_loop_slot;
         uint16_t vref = c->backing_vnode;
 
-        micros_blk_crypt_zeroize(c, sizeof(*c));
-        micros_blk_crypt_zeroize(vfs_blk_io_buf, sizeof(vfs_blk_io_buf));
-        micros_blk_crypt_zeroize(vfs_blk_user_buf, sizeof(vfs_blk_user_buf));
-        micros_blk_crypt_zeroize(vfs_blk_grant_page, sizeof(vfs_blk_grant_page));
-        micros_blk_crypt_zeroize(vfs_blk_ct_buf, sizeof(vfs_blk_ct_buf));
-        micros_blk_crypt_zeroize(vfs_blk_tag_buf, sizeof(vfs_blk_tag_buf));
+        blk_crypt_zeroize(c, sizeof(*c));
+        blk_crypt_zeroize(vfs_blk_io_buf, sizeof(vfs_blk_io_buf));
+        blk_crypt_zeroize(vfs_blk_user_buf, sizeof(vfs_blk_user_buf));
+        blk_crypt_zeroize(vfs_blk_grant_page, sizeof(vfs_blk_grant_page));
+        blk_crypt_zeroize(vfs_blk_ct_buf, sizeof(vfs_blk_ct_buf));
+        blk_crypt_zeroize(vfs_blk_tag_buf, sizeof(vfs_blk_tag_buf));
         if (was_loop && lslot < MICROS_VFS_LOOP_CAPACITY && state->loops[lslot].crypt_refs > 0U) {
             --state->loops[lslot].crypt_refs;
         } else if (!was_loop && vref != 0U) {
@@ -2137,17 +2137,17 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         }
         const struct micros_vfs_crypt_dev *c = &state->crypts[found];
 
-        micros_blk_crypt_zeroize(w, sizeof(*w));
+        blk_crypt_zeroize(w, sizeof(*w));
         w->op = MICROS_BLKCTL_CRYPT_STATUS;
         w->index = found;
         w->flags = MICROS_BLKCTL_FLAG_ACTIVE
             | (c->readonly != 0U ? MICROS_BLKCTL_FLAG_RDONLY : 0U)
             | (c->mounted != 0U ? MICROS_BLKCTL_FLAG_MOUNTED : 0U);
-        w->size_bytes = c->data_blocks * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE;
+        w->size_bytes = c->data_blocks * (uint64_t)BLK_CRYPT_BLOCK_SIZE;
         w->data_blocks = c->data_blocks;
         w->tag_blocks = c->tag_blocks;
-        w->cipher_id = MICROS_BLK_CRYPT_CIPHER_CHACHA20_POLY1305;
-        w->sector_size = MICROS_BLK_CRYPT_BLOCK_SIZE;
+        w->cipher_id = BLK_CRYPT_CIPHER_CHACHA20_POLY1305;
+        w->sector_size = BLK_CRYPT_BLOCK_SIZE;
         w->reads = c->reads;
         w->writes = c->writes;
         w->auth_failures = c->auth_failures;
@@ -2193,7 +2193,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
     }
 
 done:
-    micros_blk_crypt_zeroize(w, sizeof(*w));
+    blk_crypt_zeroize(w, sizeof(*w));
     return err;
 }
 
@@ -2249,7 +2249,7 @@ size_t vfs_blk_format_proc_blk(
         pos = blk_append_str(buf, cap, pos, c->name);
         pos = blk_append_str(buf, cap, pos, "\tactive\t");
         pos = blk_append_u64(
-            buf, cap, pos, c->data_blocks * (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE
+            buf, cap, pos, c->data_blocks * (uint64_t)BLK_CRYPT_BLOCK_SIZE
         );
         pos = blk_append_str(buf, cap, pos, "\t");
         pos = blk_append_str(buf, cap, pos, c->backing_path);
@@ -2278,7 +2278,7 @@ size_t vfs_blk_format_proc_blk(
         pos = blk_append_str(buf, cap, pos, "vdisk\t");
         pos = blk_append_str(buf, cap, pos, vname);
         pos = blk_append_str(buf, cap, pos, "\tonline\t");
-        pos = blk_append_u64(buf, cap, pos, vd->capacity_sectors * (uint64_t)MICROS_BLK_SECTOR_SIZE);
+        pos = blk_append_u64(buf, cap, pos, vd->capacity_sectors * (uint64_t)BLK_SECTOR_SIZE);
         pos = blk_append_str(buf, cap, pos, "\tvirtio-blk[slot=");
         pos = blk_append_u64(buf, cap, pos, vd->slot_index);
         pos = blk_append_str(buf, cap, pos, "]");
@@ -2304,9 +2304,9 @@ size_t vfs_blk_format_proc_blk(
         pos = blk_append_str(buf, cap, pos, pname);
         pos = blk_append_str(
             buf, cap, pos,
-            pd->scheme == MICROS_BLK_PART_GPT ? "\tgpt\t" : "\tmbr\t"
+            pd->scheme == BLK_PART_GPT ? "\tgpt\t" : "\tmbr\t"
         );
-        pos = blk_append_u64(buf, cap, pos, pd->sector_count * (uint64_t)MICROS_BLK_SECTOR_SIZE);
+        pos = blk_append_u64(buf, cap, pos, pd->sector_count * (uint64_t)BLK_SECTOR_SIZE);
         pos = blk_append_str(buf, cap, pos, "\tlba=");
         pos = blk_append_u64(buf, cap, pos, pd->start_lba);
         pos = blk_append_str(
@@ -2339,7 +2339,7 @@ bool vfs_blk_quiesce_unmounted(
         uint8_t lslot = c->backing_loop_slot;
         uint16_t vref = c->backing_vnode;
 
-        micros_blk_crypt_zeroize(c, sizeof(*c));
+        blk_crypt_zeroize(c, sizeof(*c));
         if (was_loop && lslot < MICROS_VFS_LOOP_CAPACITY && state->loops[lslot].crypt_refs > 0U) {
             --state->loops[lslot].crypt_refs;
         } else if (!was_loop && vref != 0U) {
@@ -2393,12 +2393,12 @@ enum micros_vfs_core_error vfs_blk_quiesce_all(
         }
     }
     (void)vfs_blk_quiesce_unmounted(state, io);
-    micros_blk_crypt_zeroize(vfs_blk_io_buf, sizeof(vfs_blk_io_buf));
-    micros_blk_crypt_zeroize(vfs_blk_sec_buf, sizeof(vfs_blk_sec_buf));
-    micros_blk_crypt_zeroize(vfs_blk_user_buf, sizeof(vfs_blk_user_buf));
-    micros_blk_crypt_zeroize(vfs_blk_grant_page, sizeof(vfs_blk_grant_page));
-    micros_blk_crypt_zeroize(vfs_blk_ct_buf, sizeof(vfs_blk_ct_buf));
-    micros_blk_crypt_zeroize(vfs_blk_tag_buf, sizeof(vfs_blk_tag_buf));
+    blk_crypt_zeroize(vfs_blk_io_buf, sizeof(vfs_blk_io_buf));
+    blk_crypt_zeroize(vfs_blk_sec_buf, sizeof(vfs_blk_sec_buf));
+    blk_crypt_zeroize(vfs_blk_user_buf, sizeof(vfs_blk_user_buf));
+    blk_crypt_zeroize(vfs_blk_grant_page, sizeof(vfs_blk_grant_page));
+    blk_crypt_zeroize(vfs_blk_ct_buf, sizeof(vfs_blk_ct_buf));
+    blk_crypt_zeroize(vfs_blk_tag_buf, sizeof(vfs_blk_tag_buf));
     return MICROS_VFS_CORE_OK;
 }
 
@@ -2506,8 +2506,8 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
         }
         if (lp->open_refs != expected_loop_open[i]
             || lp->crypt_refs != expected_loop_crypt[i]
-            || lp->size_bytes < MICROS_BLK_CRYPT_BLOCK_SIZE
-            || (lp->size_bytes % MICROS_BLK_CRYPT_BLOCK_SIZE) != 0U
+            || lp->size_bytes < BLK_CRYPT_BLOCK_SIZE
+            || (lp->size_bytes % BLK_CRYPT_BLOCK_SIZE) != 0U
             || !vfs_reference_is_valid(lp->backing_vnode, MICROS_VFS_VNODE_CAPACITY)
             || state->vnodes[lp->backing_vnode - 1U].state != MICROS_VFS_VNODE_ACTIVE
             || state->vnodes[lp->backing_vnode - 1U].node != lp->backing_node
@@ -2542,10 +2542,10 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
         uint64_t pbytes = vfs_blk_dev_size_bytes_ex(
             state, (enum micros_vfs_blk_dev_kind)pd->parent_kind, pd->parent_slot
         );
-        uint64_t psecs = pbytes / MICROS_BLK_SECTOR_SIZE;
+        uint64_t psecs = pbytes / BLK_SECTOR_SIZE;
 
         if (pd->open_refs != expected_part_open[i]
-            || pd->part_number == 0U || pd->part_number > MICROS_BLK_PART_MAX
+            || pd->part_number == 0U || pd->part_number > BLK_PART_MAX
             || pd->sector_count == 0U
             || pd->start_lba >= psecs || pd->sector_count > psecs - pd->start_lba) {
             return false;

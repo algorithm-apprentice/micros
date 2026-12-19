@@ -6,8 +6,8 @@
 struct micros_hart;
 struct micros_trap_frame;
 
-void micros_blk_service_test_run(uint64_t hart_id);
-void micros_blk_service_test_handle_trap(
+void blk_service_test_run(uint64_t hart_id);
+void blk_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 );

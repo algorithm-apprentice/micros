@@ -45,7 +45,7 @@ bool model_mkdir(struct vfs_model *selected) {
         MODEL_EXPECT(selected, vfs_test_fixture_find_path(&selected->fixture, "/tmp") ==
                                        reference_node_handle(3) &&
                                    selected->fixture.nodes[3].mode ==
-                                       (MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755)));
+                                       (RAMFS_MODE_DIRECTORY | UINT32_C(0755)));
     }
     ++selected->coverage.mkdir;
     return compare_transition(selected);
@@ -64,7 +64,7 @@ bool model_open_path(struct vfs_model *selected, micros_endpoint_t endpoint, con
     if (!reference_path_metadata(selected, path, &node, &expected_mode, &expected_size)) {
         MODEL_EXPECT(selected, creation && selected->tmp_exists && strcmp(path, "tmp/note") == 0);
         node = reference_node_handle(4);
-        expected_mode = MICROS_RAMFS_MODE_REGULAR | mode;
+        expected_mode = RAMFS_MODE_REGULAR | mode;
         expected_size = 0;
         created = true;
     }
@@ -229,7 +229,7 @@ bool model_chdir_path(struct vfs_model *selected, const char *path) {
 
     MODEL_EXPECT(selected,
                  reference_path_metadata(selected, path, &node, &mode, &size) &&
-                     (mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_RAMFS_MODE_DIRECTORY &&
+                     (mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_DIRECTORY &&
                      size == 0);
 
     MODEL_EXPECT(selected, request.grant != MICROS_GRANT_NONE &&

@@ -40,7 +40,7 @@ static void copy_bytes(void *dst, const void *src, size_t n)
     }
 }
 
-void micros_blk_crypt_zeroize(void *ptr, size_t len)
+void blk_crypt_zeroize(void *ptr, size_t len)
 {
     volatile uint8_t *p = (volatile uint8_t *)ptr;
 
@@ -52,7 +52,7 @@ void micros_blk_crypt_zeroize(void *ptr, size_t len)
     }
 }
 
-bool micros_blk_crypt_ct_eq(const uint8_t *a, const uint8_t *b, size_t len)
+bool blk_crypt_ct_eq(const uint8_t *a, const uint8_t *b, size_t len)
 {
     uint8_t diff = 0U;
 
@@ -153,8 +153,8 @@ static __attribute__((noinline)) void b2s_compress(
     for (size_t i = 0; i < 8U; ++i) {
         ctx->h[i] ^= v[i] ^ v[i + 8U];
     }
-    micros_blk_crypt_zeroize(v, sizeof(v));
-    micros_blk_crypt_zeroize(m, sizeof(m));
+    blk_crypt_zeroize(v, sizeof(v));
+    blk_crypt_zeroize(m, sizeof(m));
 }
 
 static void b2s_init(
@@ -173,7 +173,7 @@ static void b2s_init(
     if (key_len > 32U) {
         key_len = 32U;
     }
-    micros_blk_crypt_zeroize(ctx, sizeof(*ctx));
+    blk_crypt_zeroize(ctx, sizeof(*ctx));
     ctx->out_len = out_len;
     for (size_t i = 0; i < 8U; ++i) {
         ctx->h[i] = k_b2s_iv[i];
@@ -208,11 +208,11 @@ static void b2s_final(struct blk_blake2s_ctx *ctx, uint8_t *out)
         store_le32(&full[i * 4U], ctx->h[i]);
     }
     copy_bytes(out, full, ctx->out_len);
-    micros_blk_crypt_zeroize(full, sizeof(full));
-    micros_blk_crypt_zeroize(ctx, sizeof(*ctx));
+    blk_crypt_zeroize(full, sizeof(full));
+    blk_crypt_zeroize(ctx, sizeof(*ctx));
 }
 
-void micros_blk_crypt_blake2s(
+void blk_crypt_blake2s(
     uint8_t *out,
     size_t out_len,
     const uint8_t *key,
@@ -245,9 +245,9 @@ static void hmac_blake2s(
     uint8_t inner[32];
     struct blk_blake2s_ctx ctx;
 
-    micros_blk_crypt_zeroize(kblk, sizeof(kblk));
+    blk_crypt_zeroize(kblk, sizeof(kblk));
     if (key_len > 64U) {
-        micros_blk_crypt_blake2s(kblk, 32U, NULL, 0U, key, key_len);
+        blk_crypt_blake2s(kblk, 32U, NULL, 0U, key, key_len);
     } else if (key != NULL && key_len > 0U) {
         copy_bytes(kblk, key, key_len);
     }
@@ -272,18 +272,18 @@ static void hmac_blake2s(
     b2s_update(&ctx, inner, 32U);
     b2s_final(&ctx, out);
 
-    micros_blk_crypt_zeroize(kblk, sizeof(kblk));
-    micros_blk_crypt_zeroize(pad, sizeof(pad));
-    micros_blk_crypt_zeroize(inner, sizeof(inner));
+    blk_crypt_zeroize(kblk, sizeof(kblk));
+    blk_crypt_zeroize(pad, sizeof(pad));
+    blk_crypt_zeroize(inner, sizeof(inner));
 }
 
-void micros_blk_crypt_pbkdf2_blake2s(
+void blk_crypt_pbkdf2_blake2s(
     const uint8_t *pass,
     size_t pass_len,
     const uint8_t *salt,
     size_t salt_len,
     uint32_t iterations,
-    uint8_t out_key[MICROS_BLK_CRYPT_KEY_BYTES]
+    uint8_t out_key[BLK_CRYPT_KEY_BYTES]
 )
 {
     uint8_t u[32];
@@ -302,8 +302,8 @@ void micros_blk_crypt_pbkdf2_blake2s(
         }
     }
     copy_bytes(out_key, t, 32U);
-    micros_blk_crypt_zeroize(u, sizeof(u));
-    micros_blk_crypt_zeroize(t, sizeof(t));
+    blk_crypt_zeroize(u, sizeof(u));
+    blk_crypt_zeroize(t, sizeof(t));
 }
 
 /* ---------- RFC 8439 ChaCha20-Poly1305 AEAD ---------- */
@@ -336,7 +336,7 @@ static __attribute__((noinline)) void chacha20_block(const uint32_t init[16], ui
     for (size_t i = 0; i < 16U; ++i) {
         store_le32(&out[i * 4U], x[i] + init[i]);
     }
-    micros_blk_crypt_zeroize(x, sizeof(x));
+    blk_crypt_zeroize(x, sizeof(x));
 }
 
 static void chacha20_init(
@@ -386,8 +386,8 @@ static void chacha20_xor(
         }
         off += take;
     }
-    micros_blk_crypt_zeroize(st, sizeof(st));
-    micros_blk_crypt_zeroize(ks, sizeof(ks));
+    blk_crypt_zeroize(st, sizeof(st));
+    blk_crypt_zeroize(ks, sizeof(ks));
 }
 
 struct blk_poly1305 {
@@ -400,7 +400,7 @@ struct blk_poly1305 {
 
 static void poly_init(struct blk_poly1305 *st, const uint8_t key[32])
 {
-    micros_blk_crypt_zeroize(st, sizeof(*st));
+    blk_crypt_zeroize(st, sizeof(*st));
     st->r[0] = (load_le32(&key[0])) & 0x03ffffffU;
     st->r[1] = (load_le32(&key[3]) >> 2) & 0x03ffff03U;
     st->r[2] = (load_le32(&key[6]) >> 4) & 0x03ffc0ffU;
@@ -520,7 +520,7 @@ static void poly_finish(struct blk_poly1305 *st, uint8_t tag[16])
     store_le32(&tag[4], h1);
     store_le32(&tag[8], h2);
     store_le32(&tag[12], h3);
-    micros_blk_crypt_zeroize(st, sizeof(*st));
+    blk_crypt_zeroize(st, sizeof(*st));
 }
 
 static void aead_compute_tag(
@@ -558,19 +558,19 @@ static void aead_compute_tag(
     store_le64(&lens[8], (uint64_t)ct_len);
     poly_update(&p, lens, 16U);
     poly_finish(&p, tag);
-    micros_blk_crypt_zeroize(st, sizeof(st));
-    micros_blk_crypt_zeroize(otk, sizeof(otk));
+    blk_crypt_zeroize(st, sizeof(st));
+    blk_crypt_zeroize(otk, sizeof(otk));
 }
 
-void micros_blk_crypt_aead_seal(
-    const uint8_t key[MICROS_BLK_CRYPT_KEY_BYTES],
-    const uint8_t nonce[MICROS_BLK_CRYPT_NONCE_BYTES],
+void blk_crypt_aead_seal(
+    const uint8_t key[BLK_CRYPT_KEY_BYTES],
+    const uint8_t nonce[BLK_CRYPT_NONCE_BYTES],
     const uint8_t *aad,
     size_t aad_len,
     const uint8_t *pt,
     size_t len,
     uint8_t *ct,
-    uint8_t tag[MICROS_BLK_CRYPT_TAG_BYTES]
+    uint8_t tag[BLK_CRYPT_TAG_BYTES]
 )
 {
     if (len > 0U) {
@@ -579,14 +579,14 @@ void micros_blk_crypt_aead_seal(
     aead_compute_tag(key, nonce, aad, aad_len, ct, len, tag);
 }
 
-bool micros_blk_crypt_aead_open(
-    const uint8_t key[MICROS_BLK_CRYPT_KEY_BYTES],
-    const uint8_t nonce[MICROS_BLK_CRYPT_NONCE_BYTES],
+bool blk_crypt_aead_open(
+    const uint8_t key[BLK_CRYPT_KEY_BYTES],
+    const uint8_t nonce[BLK_CRYPT_NONCE_BYTES],
     const uint8_t *aad,
     size_t aad_len,
     const uint8_t *ct,
     size_t len,
-    const uint8_t tag[MICROS_BLK_CRYPT_TAG_BYTES],
+    const uint8_t tag[BLK_CRYPT_TAG_BYTES],
     uint8_t *pt
 )
 {
@@ -594,11 +594,11 @@ bool micros_blk_crypt_aead_open(
     bool ok;
 
     aead_compute_tag(key, nonce, aad, aad_len, ct, len, expected);
-    ok = micros_blk_crypt_ct_eq(expected, tag, 16U);
-    micros_blk_crypt_zeroize(expected, sizeof(expected));
+    ok = blk_crypt_ct_eq(expected, tag, 16U);
+    blk_crypt_zeroize(expected, sizeof(expected));
     if (!ok) {
         if (pt != NULL && len > 0U) {
-            micros_blk_crypt_zeroize(pt, len);
+            blk_crypt_zeroize(pt, len);
         }
         return false;
     }
@@ -610,14 +610,14 @@ bool micros_blk_crypt_aead_open(
 
 /* ---------- MCRYPT1 Volume Format & Per-Block AEAD ---------- */
 
-bool micros_blk_crypt_calc_geometry(
+bool blk_crypt_calc_geometry(
     uint64_t backing_blocks,
     uint64_t *tag_blocks_out,
     uint64_t *data_blocks_out
 )
 {
-    if (backing_blocks < MICROS_BLK_CRYPT_MIN_BACKING_BLOCKS
-        || backing_blocks > UINT64_MAX / (uint64_t)MICROS_BLK_CRYPT_BLOCK_SIZE) {
+    if (backing_blocks < BLK_CRYPT_MIN_BACKING_BLOCKS
+        || backing_blocks > UINT64_MAX / (uint64_t)BLK_CRYPT_BLOCK_SIZE) {
         return false;
     }
     /* Find max data_blocks N such that 1 + ceil(N / 128) + N <= backing_blocks,
@@ -664,8 +664,8 @@ static void derive_hdr_mac_key(
 
     copy_bytes(&msg[0], tag_str, 15U);
     copy_bytes(&msg[15], uuid, 16U);
-    micros_blk_crypt_blake2s(out_key, 32U, master_key, 32U, msg, sizeof(msg));
-    micros_blk_crypt_zeroize(msg, sizeof(msg));
+    blk_crypt_blake2s(out_key, 32U, master_key, 32U, msg, sizeof(msg));
+    blk_crypt_zeroize(msg, sizeof(msg));
 }
 
 static void derive_block_key(
@@ -681,8 +681,8 @@ static void derive_block_key(
     copy_bytes(&msg[0], tag_str, 15U);
     copy_bytes(&msg[15], uuid, 16U);
     store_le64(&msg[31], block_index);
-    micros_blk_crypt_blake2s(out_key, 32U, master_key, 32U, msg, sizeof(msg));
-    micros_blk_crypt_zeroize(msg, sizeof(msg));
+    blk_crypt_blake2s(out_key, 32U, master_key, 32U, msg, sizeof(msg));
+    blk_crypt_zeroize(msg, sizeof(msg));
 }
 
 static void build_keyslot_aad(
@@ -699,19 +699,19 @@ static void build_keyslot_aad(
 }
 
 static void serialize_header_body(
-    const struct micros_blk_crypt_header *hdr,
-    uint8_t block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const struct blk_crypt_header *hdr,
+    uint8_t block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
-    micros_blk_crypt_zeroize(block, MICROS_BLK_CRYPT_BLOCK_SIZE);
-    block[0] = MICROS_BLK_CRYPT_MAGIC_0;
-    block[1] = MICROS_BLK_CRYPT_MAGIC_1;
-    block[2] = MICROS_BLK_CRYPT_MAGIC_2;
-    block[3] = MICROS_BLK_CRYPT_MAGIC_3;
-    block[4] = MICROS_BLK_CRYPT_MAGIC_4;
-    block[5] = MICROS_BLK_CRYPT_MAGIC_5;
-    block[6] = MICROS_BLK_CRYPT_MAGIC_6;
-    block[7] = MICROS_BLK_CRYPT_MAGIC_7;
+    blk_crypt_zeroize(block, BLK_CRYPT_BLOCK_SIZE);
+    block[0] = BLK_CRYPT_MAGIC_0;
+    block[1] = BLK_CRYPT_MAGIC_1;
+    block[2] = BLK_CRYPT_MAGIC_2;
+    block[3] = BLK_CRYPT_MAGIC_3;
+    block[4] = BLK_CRYPT_MAGIC_4;
+    block[5] = BLK_CRYPT_MAGIC_5;
+    block[6] = BLK_CRYPT_MAGIC_6;
+    block[7] = BLK_CRYPT_MAGIC_7;
     store_le32(&block[8], hdr->version);
     store_le32(&block[12], hdr->cipher_id);
     store_le32(&block[16], hdr->kdf_id);
@@ -719,60 +719,60 @@ static void serialize_header_body(
     store_le64(&block[24], hdr->backing_blocks);
     store_le64(&block[32], hdr->tag_blocks);
     store_le64(&block[40], hdr->data_blocks);
-    copy_bytes(&block[48], hdr->uuid, MICROS_BLK_CRYPT_UUID_BYTES);
+    copy_bytes(&block[48], hdr->uuid, BLK_CRYPT_UUID_BYTES);
 
     size_t off = 64U;
-    for (uint32_t i = 0U; i < MICROS_BLK_CRYPT_KEYSLOTS; ++i) {
-        const struct micros_blk_crypt_keyslot *ks = &hdr->slots[i];
+    for (uint32_t i = 0U; i < BLK_CRYPT_KEYSLOTS; ++i) {
+        const struct blk_crypt_keyslot *ks = &hdr->slots[i];
 
         store_le32(&block[off + 0U], ks->state);
         store_le32(&block[off + 4U], ks->iterations);
-        copy_bytes(&block[off + 8U], ks->salt, MICROS_BLK_CRYPT_SALT_BYTES);
-        copy_bytes(&block[off + 40U], ks->nonce, MICROS_BLK_CRYPT_NONCE_BYTES);
-        copy_bytes(&block[off + 56U], ks->wrapped_key, MICROS_BLK_CRYPT_KEY_BYTES);
-        copy_bytes(&block[off + 88U], ks->wrap_tag, MICROS_BLK_CRYPT_TAG_BYTES);
+        copy_bytes(&block[off + 8U], ks->salt, BLK_CRYPT_SALT_BYTES);
+        copy_bytes(&block[off + 40U], ks->nonce, BLK_CRYPT_NONCE_BYTES);
+        copy_bytes(&block[off + 56U], ks->wrapped_key, BLK_CRYPT_KEY_BYTES);
+        copy_bytes(&block[off + 88U], ks->wrap_tag, BLK_CRYPT_TAG_BYTES);
         off += 104U;
     }
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_encode_header(
-    const struct micros_blk_crypt_header *hdr,
-    const uint8_t master_key[MICROS_BLK_CRYPT_KEY_BYTES],
-    uint8_t header_block_out[MICROS_BLK_CRYPT_BLOCK_SIZE]
+enum blk_crypt_error blk_crypt_encode_header(
+    const struct blk_crypt_header *hdr,
+    const uint8_t master_key[BLK_CRYPT_KEY_BYTES],
+    uint8_t header_block_out[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     uint8_t mac_key[32];
 
     if (hdr == NULL || master_key == NULL || header_block_out == NULL) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
     serialize_header_body(hdr, header_block_out);
     derive_hdr_mac_key(master_key, hdr->uuid, mac_key);
-    micros_blk_crypt_blake2s(
-        &header_block_out[MICROS_BLK_CRYPT_BLOCK_SIZE - MICROS_BLK_CRYPT_MAC_BYTES],
-        MICROS_BLK_CRYPT_MAC_BYTES,
+    blk_crypt_blake2s(
+        &header_block_out[BLK_CRYPT_BLOCK_SIZE - BLK_CRYPT_MAC_BYTES],
+        BLK_CRYPT_MAC_BYTES,
         mac_key,
         sizeof(mac_key),
         header_block_out,
-        MICROS_BLK_CRYPT_BLOCK_SIZE - MICROS_BLK_CRYPT_MAC_BYTES
+        BLK_CRYPT_BLOCK_SIZE - BLK_CRYPT_MAC_BYTES
     );
-    micros_blk_crypt_zeroize(mac_key, sizeof(mac_key));
-    return MICROS_BLK_CRYPT_OK;
+    blk_crypt_zeroize(mac_key, sizeof(mac_key));
+    return BLK_CRYPT_OK;
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_format_header(
+enum blk_crypt_error blk_crypt_format_header(
     uint64_t backing_blocks,
     uint32_t iterations,
-    const uint8_t uuid[MICROS_BLK_CRYPT_UUID_BYTES],
-    const uint8_t master_key[MICROS_BLK_CRYPT_KEY_BYTES],
-    const uint8_t salt[MICROS_BLK_CRYPT_SALT_BYTES],
-    const uint8_t nonce[MICROS_BLK_CRYPT_NONCE_BYTES],
+    const uint8_t uuid[BLK_CRYPT_UUID_BYTES],
+    const uint8_t master_key[BLK_CRYPT_KEY_BYTES],
+    const uint8_t salt[BLK_CRYPT_SALT_BYTES],
+    const uint8_t nonce[BLK_CRYPT_NONCE_BYTES],
     const uint8_t *passphrase,
     size_t pass_len,
-    uint8_t header_block_out[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    uint8_t header_block_out[BLK_CRYPT_BLOCK_SIZE]
 )
 {
-    struct micros_blk_crypt_header hdr;
+    struct blk_crypt_header hdr;
     uint64_t tag_blocks = 0U;
     uint64_t data_blocks = 0U;
     uint8_t kek[32];
@@ -781,75 +781,75 @@ enum micros_blk_crypt_error micros_blk_crypt_format_header(
     if (
         uuid == NULL || master_key == NULL || salt == NULL || nonce == NULL
         || passphrase == NULL || pass_len == 0U || header_block_out == NULL
-        || iterations == 0U || iterations > MICROS_BLK_CRYPT_MAX_ITERS
+        || iterations == 0U || iterations > BLK_CRYPT_MAX_ITERS
     ) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
-    if (!micros_blk_crypt_calc_geometry(backing_blocks, &tag_blocks, &data_blocks)) {
-        return MICROS_BLK_CRYPT_ERR_RANGE;
+    if (!blk_crypt_calc_geometry(backing_blocks, &tag_blocks, &data_blocks)) {
+        return BLK_CRYPT_ERR_RANGE;
     }
-    micros_blk_crypt_zeroize(&hdr, sizeof(hdr));
-    hdr.version = MICROS_BLK_CRYPT_VERSION;
-    hdr.cipher_id = MICROS_BLK_CRYPT_CIPHER_CHACHA20_POLY1305;
-    hdr.kdf_id = MICROS_BLK_CRYPT_KDF_PBKDF2_BLAKE2S;
-    hdr.block_size = MICROS_BLK_CRYPT_BLOCK_SIZE;
+    blk_crypt_zeroize(&hdr, sizeof(hdr));
+    hdr.version = BLK_CRYPT_VERSION;
+    hdr.cipher_id = BLK_CRYPT_CIPHER_CHACHA20_POLY1305;
+    hdr.kdf_id = BLK_CRYPT_KDF_PBKDF2_BLAKE2S;
+    hdr.block_size = BLK_CRYPT_BLOCK_SIZE;
     hdr.backing_blocks = backing_blocks;
     hdr.tag_blocks = tag_blocks;
     hdr.data_blocks = data_blocks;
-    copy_bytes(hdr.uuid, uuid, MICROS_BLK_CRYPT_UUID_BYTES);
+    copy_bytes(hdr.uuid, uuid, BLK_CRYPT_UUID_BYTES);
 
     hdr.slots[0].state = 1U;
     hdr.slots[0].iterations = iterations;
-    copy_bytes(hdr.slots[0].salt, salt, MICROS_BLK_CRYPT_SALT_BYTES);
-    copy_bytes(hdr.slots[0].nonce, nonce, MICROS_BLK_CRYPT_NONCE_BYTES);
+    copy_bytes(hdr.slots[0].salt, salt, BLK_CRYPT_SALT_BYTES);
+    copy_bytes(hdr.slots[0].nonce, nonce, BLK_CRYPT_NONCE_BYTES);
 
-    micros_blk_crypt_pbkdf2_blake2s(
-        passphrase, pass_len, salt, MICROS_BLK_CRYPT_SALT_BYTES, iterations, kek
+    blk_crypt_pbkdf2_blake2s(
+        passphrase, pass_len, salt, BLK_CRYPT_SALT_BYTES, iterations, kek
     );
     build_keyslot_aad(0U, uuid, aad);
-    micros_blk_crypt_aead_seal(
+    blk_crypt_aead_seal(
         kek,
         nonce,
         aad,
         sizeof(aad),
         master_key,
-        MICROS_BLK_CRYPT_KEY_BYTES,
+        BLK_CRYPT_KEY_BYTES,
         hdr.slots[0].wrapped_key,
         hdr.slots[0].wrap_tag
     );
-    micros_blk_crypt_zeroize(kek, sizeof(kek));
-    micros_blk_crypt_zeroize(aad, sizeof(aad));
+    blk_crypt_zeroize(kek, sizeof(kek));
+    blk_crypt_zeroize(aad, sizeof(aad));
 
-    enum micros_blk_crypt_error err = micros_blk_crypt_encode_header(&hdr, master_key, header_block_out);
-    micros_blk_crypt_zeroize(&hdr, sizeof(hdr));
+    enum blk_crypt_error err = blk_crypt_encode_header(&hdr, master_key, header_block_out);
+    blk_crypt_zeroize(&hdr, sizeof(hdr));
     return err;
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_parse_header(
-    const uint8_t header_block[MICROS_BLK_CRYPT_BLOCK_SIZE],
-    struct micros_blk_crypt_header *hdr_out
+enum blk_crypt_error blk_crypt_parse_header(
+    const uint8_t header_block[BLK_CRYPT_BLOCK_SIZE],
+    struct blk_crypt_header *hdr_out
 )
 {
-    struct micros_blk_crypt_header hdr;
+    struct blk_crypt_header hdr;
     uint64_t exp_tags = 0U;
     uint64_t exp_data = 0U;
 
     if (header_block == NULL || hdr_out == NULL) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
     if (
-        header_block[0] != MICROS_BLK_CRYPT_MAGIC_0
-        || header_block[1] != MICROS_BLK_CRYPT_MAGIC_1
-        || header_block[2] != MICROS_BLK_CRYPT_MAGIC_2
-        || header_block[3] != MICROS_BLK_CRYPT_MAGIC_3
-        || header_block[4] != MICROS_BLK_CRYPT_MAGIC_4
-        || header_block[5] != MICROS_BLK_CRYPT_MAGIC_5
-        || header_block[6] != MICROS_BLK_CRYPT_MAGIC_6
-        || header_block[7] != MICROS_BLK_CRYPT_MAGIC_7
+        header_block[0] != BLK_CRYPT_MAGIC_0
+        || header_block[1] != BLK_CRYPT_MAGIC_1
+        || header_block[2] != BLK_CRYPT_MAGIC_2
+        || header_block[3] != BLK_CRYPT_MAGIC_3
+        || header_block[4] != BLK_CRYPT_MAGIC_4
+        || header_block[5] != BLK_CRYPT_MAGIC_5
+        || header_block[6] != BLK_CRYPT_MAGIC_6
+        || header_block[7] != BLK_CRYPT_MAGIC_7
     ) {
-        return MICROS_BLK_CRYPT_ERR_FORMAT;
+        return BLK_CRYPT_ERR_FORMAT;
     }
-    micros_blk_crypt_zeroize(&hdr, sizeof(hdr));
+    blk_crypt_zeroize(&hdr, sizeof(hdr));
     hdr.version = load_le32(&header_block[8]);
     hdr.cipher_id = load_le32(&header_block[12]);
     hdr.kdf_id = load_le32(&header_block[16]);
@@ -857,58 +857,58 @@ enum micros_blk_crypt_error micros_blk_crypt_parse_header(
     hdr.backing_blocks = load_le64(&header_block[24]);
     hdr.tag_blocks = load_le64(&header_block[32]);
     hdr.data_blocks = load_le64(&header_block[40]);
-    copy_bytes(hdr.uuid, &header_block[48], MICROS_BLK_CRYPT_UUID_BYTES);
+    copy_bytes(hdr.uuid, &header_block[48], BLK_CRYPT_UUID_BYTES);
 
     if (
-        hdr.version != MICROS_BLK_CRYPT_VERSION
-        || hdr.cipher_id != MICROS_BLK_CRYPT_CIPHER_CHACHA20_POLY1305
-        || hdr.kdf_id != MICROS_BLK_CRYPT_KDF_PBKDF2_BLAKE2S
-        || hdr.block_size != MICROS_BLK_CRYPT_BLOCK_SIZE
-        || !micros_blk_crypt_calc_geometry(hdr.backing_blocks, &exp_tags, &exp_data)
+        hdr.version != BLK_CRYPT_VERSION
+        || hdr.cipher_id != BLK_CRYPT_CIPHER_CHACHA20_POLY1305
+        || hdr.kdf_id != BLK_CRYPT_KDF_PBKDF2_BLAKE2S
+        || hdr.block_size != BLK_CRYPT_BLOCK_SIZE
+        || !blk_crypt_calc_geometry(hdr.backing_blocks, &exp_tags, &exp_data)
         || hdr.tag_blocks != exp_tags
         || hdr.data_blocks != exp_data
     ) {
-        return MICROS_BLK_CRYPT_ERR_FORMAT;
+        return BLK_CRYPT_ERR_FORMAT;
     }
 
     size_t off = 64U;
-    for (uint32_t i = 0U; i < MICROS_BLK_CRYPT_KEYSLOTS; ++i) {
-        struct micros_blk_crypt_keyslot *ks = &hdr.slots[i];
+    for (uint32_t i = 0U; i < BLK_CRYPT_KEYSLOTS; ++i) {
+        struct blk_crypt_keyslot *ks = &hdr.slots[i];
 
         ks->state = load_le32(&header_block[off + 0U]);
         ks->iterations = load_le32(&header_block[off + 4U]);
-        copy_bytes(ks->salt, &header_block[off + 8U], MICROS_BLK_CRYPT_SALT_BYTES);
-        copy_bytes(ks->nonce, &header_block[off + 40U], MICROS_BLK_CRYPT_NONCE_BYTES);
-        copy_bytes(ks->wrapped_key, &header_block[off + 56U], MICROS_BLK_CRYPT_KEY_BYTES);
-        copy_bytes(ks->wrap_tag, &header_block[off + 88U], MICROS_BLK_CRYPT_TAG_BYTES);
+        copy_bytes(ks->salt, &header_block[off + 8U], BLK_CRYPT_SALT_BYTES);
+        copy_bytes(ks->nonce, &header_block[off + 40U], BLK_CRYPT_NONCE_BYTES);
+        copy_bytes(ks->wrapped_key, &header_block[off + 56U], BLK_CRYPT_KEY_BYTES);
+        copy_bytes(ks->wrap_tag, &header_block[off + 88U], BLK_CRYPT_TAG_BYTES);
         if (ks->state > 1U) {
-            return MICROS_BLK_CRYPT_ERR_FORMAT;
+            return BLK_CRYPT_ERR_FORMAT;
         }
-        if (ks->state == 1U && (ks->iterations == 0U || ks->iterations > MICROS_BLK_CRYPT_MAX_ITERS)) {
-            return MICROS_BLK_CRYPT_ERR_FORMAT;
+        if (ks->state == 1U && (ks->iterations == 0U || ks->iterations > BLK_CRYPT_MAX_ITERS)) {
+            return BLK_CRYPT_ERR_FORMAT;
         }
         off += 104U;
     }
     copy_bytes(
         hdr.header_mac,
-        &header_block[MICROS_BLK_CRYPT_BLOCK_SIZE - MICROS_BLK_CRYPT_MAC_BYTES],
-        MICROS_BLK_CRYPT_MAC_BYTES
+        &header_block[BLK_CRYPT_BLOCK_SIZE - BLK_CRYPT_MAC_BYTES],
+        BLK_CRYPT_MAC_BYTES
     );
     *hdr_out = hdr;
-    return MICROS_BLK_CRYPT_OK;
+    return BLK_CRYPT_OK;
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_unlock_passphrase(
-    const uint8_t header_block[MICROS_BLK_CRYPT_BLOCK_SIZE],
+enum blk_crypt_error blk_crypt_unlock_passphrase(
+    const uint8_t header_block[BLK_CRYPT_BLOCK_SIZE],
     const uint8_t *passphrase,
     size_t pass_len,
-    struct micros_blk_crypt_header *hdr_out,
-    uint8_t master_key_out[MICROS_BLK_CRYPT_KEY_BYTES],
+    struct blk_crypt_header *hdr_out,
+    uint8_t master_key_out[BLK_CRYPT_KEY_BYTES],
     uint32_t *slot_out
 )
 {
-    struct micros_blk_crypt_header hdr;
-    enum micros_blk_crypt_error err;
+    struct blk_crypt_header hdr;
+    enum blk_crypt_error err;
     uint8_t kek[32];
     uint8_t aad[35];
     uint8_t candidate[32];
@@ -916,215 +916,215 @@ enum micros_blk_crypt_error micros_blk_crypt_unlock_passphrase(
     uint8_t exp_mac[32];
 
     if (header_block == NULL || passphrase == NULL || pass_len == 0U || master_key_out == NULL) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
-    err = micros_blk_crypt_parse_header(header_block, &hdr);
-    if (err != MICROS_BLK_CRYPT_OK) {
+    err = blk_crypt_parse_header(header_block, &hdr);
+    if (err != BLK_CRYPT_OK) {
         return err;
     }
-    for (uint32_t i = 0U; i < MICROS_BLK_CRYPT_KEYSLOTS; ++i) {
+    for (uint32_t i = 0U; i < BLK_CRYPT_KEYSLOTS; ++i) {
         if (hdr.slots[i].state != 1U) {
             continue;
         }
-        micros_blk_crypt_pbkdf2_blake2s(
+        blk_crypt_pbkdf2_blake2s(
             passphrase,
             pass_len,
             hdr.slots[i].salt,
-            MICROS_BLK_CRYPT_SALT_BYTES,
+            BLK_CRYPT_SALT_BYTES,
             hdr.slots[i].iterations,
             kek
         );
         build_keyslot_aad(i, hdr.uuid, aad);
-        bool unwrapped = micros_blk_crypt_aead_open(
+        bool unwrapped = blk_crypt_aead_open(
             kek,
             hdr.slots[i].nonce,
             aad,
             sizeof(aad),
             hdr.slots[i].wrapped_key,
-            MICROS_BLK_CRYPT_KEY_BYTES,
+            BLK_CRYPT_KEY_BYTES,
             hdr.slots[i].wrap_tag,
             candidate
         );
-        micros_blk_crypt_zeroize(kek, sizeof(kek));
-        micros_blk_crypt_zeroize(aad, sizeof(aad));
+        blk_crypt_zeroize(kek, sizeof(kek));
+        blk_crypt_zeroize(aad, sizeof(aad));
         if (!unwrapped) {
             continue;
         }
         derive_hdr_mac_key(candidate, hdr.uuid, mac_key);
-        micros_blk_crypt_blake2s(
+        blk_crypt_blake2s(
             exp_mac,
-            MICROS_BLK_CRYPT_MAC_BYTES,
+            BLK_CRYPT_MAC_BYTES,
             mac_key,
             sizeof(mac_key),
             header_block,
-            MICROS_BLK_CRYPT_BLOCK_SIZE - MICROS_BLK_CRYPT_MAC_BYTES
+            BLK_CRYPT_BLOCK_SIZE - BLK_CRYPT_MAC_BYTES
         );
-        bool mac_ok = micros_blk_crypt_ct_eq(exp_mac, hdr.header_mac, MICROS_BLK_CRYPT_MAC_BYTES);
-        micros_blk_crypt_zeroize(mac_key, sizeof(mac_key));
-        micros_blk_crypt_zeroize(exp_mac, sizeof(exp_mac));
+        bool mac_ok = blk_crypt_ct_eq(exp_mac, hdr.header_mac, BLK_CRYPT_MAC_BYTES);
+        blk_crypt_zeroize(mac_key, sizeof(mac_key));
+        blk_crypt_zeroize(exp_mac, sizeof(exp_mac));
         if (!mac_ok) {
-            micros_blk_crypt_zeroize(candidate, sizeof(candidate));
-            return MICROS_BLK_CRYPT_ERR_AUTH;
+            blk_crypt_zeroize(candidate, sizeof(candidate));
+            return BLK_CRYPT_ERR_AUTH;
         }
-        copy_bytes(master_key_out, candidate, MICROS_BLK_CRYPT_KEY_BYTES);
-        micros_blk_crypt_zeroize(candidate, sizeof(candidate));
+        copy_bytes(master_key_out, candidate, BLK_CRYPT_KEY_BYTES);
+        blk_crypt_zeroize(candidate, sizeof(candidate));
         if (hdr_out != NULL) {
             *hdr_out = hdr;
         }
         if (slot_out != NULL) {
             *slot_out = i;
         }
-        return MICROS_BLK_CRYPT_OK;
+        return BLK_CRYPT_OK;
     }
-    micros_blk_crypt_zeroize(master_key_out, MICROS_BLK_CRYPT_KEY_BYTES);
-    return MICROS_BLK_CRYPT_ERR_AUTH;
+    blk_crypt_zeroize(master_key_out, BLK_CRYPT_KEY_BYTES);
+    return BLK_CRYPT_ERR_AUTH;
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_add_keyslot(
-    uint8_t header_block[MICROS_BLK_CRYPT_BLOCK_SIZE],
+enum blk_crypt_error blk_crypt_add_keyslot(
+    uint8_t header_block[BLK_CRYPT_BLOCK_SIZE],
     const uint8_t *existing_pass,
     size_t existing_len,
     const uint8_t *new_pass,
     size_t new_len,
     uint32_t new_iterations,
-    const uint8_t new_salt[MICROS_BLK_CRYPT_SALT_BYTES],
-    const uint8_t new_nonce[MICROS_BLK_CRYPT_NONCE_BYTES],
+    const uint8_t new_salt[BLK_CRYPT_SALT_BYTES],
+    const uint8_t new_nonce[BLK_CRYPT_NONCE_BYTES],
     uint32_t *new_slot_out
 )
 {
-    struct micros_blk_crypt_header hdr;
+    struct blk_crypt_header hdr;
     uint8_t master_key[32];
     uint8_t kek[32];
     uint8_t aad[35];
-    enum micros_blk_crypt_error err;
-    uint32_t free_slot = MICROS_BLK_CRYPT_KEYSLOTS;
+    enum blk_crypt_error err;
+    uint32_t free_slot = BLK_CRYPT_KEYSLOTS;
 
     if (
         header_block == NULL || existing_pass == NULL || existing_len == 0U
         || new_pass == NULL || new_len == 0U || new_salt == NULL || new_nonce == NULL
-        || new_iterations == 0U || new_iterations > MICROS_BLK_CRYPT_MAX_ITERS
+        || new_iterations == 0U || new_iterations > BLK_CRYPT_MAX_ITERS
     ) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
-    err = micros_blk_crypt_unlock_passphrase(
+    err = blk_crypt_unlock_passphrase(
         header_block, existing_pass, existing_len, &hdr, master_key, NULL
     );
-    if (err != MICROS_BLK_CRYPT_OK) {
+    if (err != BLK_CRYPT_OK) {
         return err;
     }
-    for (uint32_t i = 0U; i < MICROS_BLK_CRYPT_KEYSLOTS; ++i) {
+    for (uint32_t i = 0U; i < BLK_CRYPT_KEYSLOTS; ++i) {
         if (hdr.slots[i].state == 0U) {
             free_slot = i;
             break;
         }
     }
-    if (free_slot >= MICROS_BLK_CRYPT_KEYSLOTS) {
-        micros_blk_crypt_zeroize(master_key, sizeof(master_key));
-        return MICROS_BLK_CRYPT_ERR_NO_SLOT;
+    if (free_slot >= BLK_CRYPT_KEYSLOTS) {
+        blk_crypt_zeroize(master_key, sizeof(master_key));
+        return BLK_CRYPT_ERR_NO_SLOT;
     }
     hdr.slots[free_slot].state = 1U;
     hdr.slots[free_slot].iterations = new_iterations;
-    copy_bytes(hdr.slots[free_slot].salt, new_salt, MICROS_BLK_CRYPT_SALT_BYTES);
-    copy_bytes(hdr.slots[free_slot].nonce, new_nonce, MICROS_BLK_CRYPT_NONCE_BYTES);
+    copy_bytes(hdr.slots[free_slot].salt, new_salt, BLK_CRYPT_SALT_BYTES);
+    copy_bytes(hdr.slots[free_slot].nonce, new_nonce, BLK_CRYPT_NONCE_BYTES);
 
-    micros_blk_crypt_pbkdf2_blake2s(
-        new_pass, new_len, new_salt, MICROS_BLK_CRYPT_SALT_BYTES, new_iterations, kek
+    blk_crypt_pbkdf2_blake2s(
+        new_pass, new_len, new_salt, BLK_CRYPT_SALT_BYTES, new_iterations, kek
     );
     build_keyslot_aad(free_slot, hdr.uuid, aad);
-    micros_blk_crypt_aead_seal(
+    blk_crypt_aead_seal(
         kek,
         new_nonce,
         aad,
         sizeof(aad),
         master_key,
-        MICROS_BLK_CRYPT_KEY_BYTES,
+        BLK_CRYPT_KEY_BYTES,
         hdr.slots[free_slot].wrapped_key,
         hdr.slots[free_slot].wrap_tag
     );
-    micros_blk_crypt_zeroize(kek, sizeof(kek));
-    micros_blk_crypt_zeroize(aad, sizeof(aad));
+    blk_crypt_zeroize(kek, sizeof(kek));
+    blk_crypt_zeroize(aad, sizeof(aad));
 
-    err = micros_blk_crypt_encode_header(&hdr, master_key, header_block);
-    micros_blk_crypt_zeroize(master_key, sizeof(master_key));
-    micros_blk_crypt_zeroize(&hdr, sizeof(hdr));
-    if (err == MICROS_BLK_CRYPT_OK && new_slot_out != NULL) {
+    err = blk_crypt_encode_header(&hdr, master_key, header_block);
+    blk_crypt_zeroize(master_key, sizeof(master_key));
+    blk_crypt_zeroize(&hdr, sizeof(hdr));
+    if (err == BLK_CRYPT_OK && new_slot_out != NULL) {
         *new_slot_out = free_slot;
     }
     return err;
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_kill_keyslot(
-    uint8_t header_block[MICROS_BLK_CRYPT_BLOCK_SIZE],
+enum blk_crypt_error blk_crypt_kill_keyslot(
+    uint8_t header_block[BLK_CRYPT_BLOCK_SIZE],
     const uint8_t *existing_pass,
     size_t existing_len,
     uint32_t kill_slot
 )
 {
-    struct micros_blk_crypt_header hdr;
+    struct blk_crypt_header hdr;
     uint8_t master_key[32];
-    enum micros_blk_crypt_error err;
+    enum blk_crypt_error err;
     uint32_t active = 0U;
 
     if (
         header_block == NULL || existing_pass == NULL || existing_len == 0U
-        || kill_slot >= MICROS_BLK_CRYPT_KEYSLOTS
+        || kill_slot >= BLK_CRYPT_KEYSLOTS
     ) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
-    err = micros_blk_crypt_unlock_passphrase(
+    err = blk_crypt_unlock_passphrase(
         header_block, existing_pass, existing_len, &hdr, master_key, NULL
     );
-    if (err != MICROS_BLK_CRYPT_OK) {
+    if (err != BLK_CRYPT_OK) {
         return err;
     }
     if (hdr.slots[kill_slot].state != 1U) {
-        micros_blk_crypt_zeroize(master_key, sizeof(master_key));
-        return MICROS_BLK_CRYPT_ERR_NO_SLOT;
+        blk_crypt_zeroize(master_key, sizeof(master_key));
+        return BLK_CRYPT_ERR_NO_SLOT;
     }
-    for (uint32_t i = 0U; i < MICROS_BLK_CRYPT_KEYSLOTS; ++i) {
+    for (uint32_t i = 0U; i < BLK_CRYPT_KEYSLOTS; ++i) {
         if (hdr.slots[i].state == 1U) {
             ++active;
         }
     }
     if (active <= 1U) {
-        micros_blk_crypt_zeroize(master_key, sizeof(master_key));
-        return MICROS_BLK_CRYPT_ERR_LAST_SLOT;
+        blk_crypt_zeroize(master_key, sizeof(master_key));
+        return BLK_CRYPT_ERR_LAST_SLOT;
     }
-    micros_blk_crypt_zeroize(&hdr.slots[kill_slot], sizeof(hdr.slots[kill_slot]));
-    err = micros_blk_crypt_encode_header(&hdr, master_key, header_block);
-    micros_blk_crypt_zeroize(master_key, sizeof(master_key));
-    micros_blk_crypt_zeroize(&hdr, sizeof(hdr));
+    blk_crypt_zeroize(&hdr.slots[kill_slot], sizeof(hdr.slots[kill_slot]));
+    err = blk_crypt_encode_header(&hdr, master_key, header_block);
+    blk_crypt_zeroize(master_key, sizeof(master_key));
+    blk_crypt_zeroize(&hdr, sizeof(hdr));
     return err;
 }
 
-void micros_blk_crypt_encode_tag_entry(
-    const struct micros_blk_crypt_tag_entry *entry,
+void blk_crypt_encode_tag_entry(
+    const struct blk_crypt_tag_entry *entry,
     uint8_t out[32]
 )
 {
-    copy_bytes(&out[0], entry->tag, MICROS_BLK_CRYPT_TAG_BYTES);
+    copy_bytes(&out[0], entry->tag, BLK_CRYPT_TAG_BYTES);
     store_le64(&out[16], entry->counter);
     store_le64(&out[24], entry->reserved);
 }
 
-void micros_blk_crypt_decode_tag_entry(
+void blk_crypt_decode_tag_entry(
     const uint8_t in[32],
-    struct micros_blk_crypt_tag_entry *entry_out
+    struct blk_crypt_tag_entry *entry_out
 )
 {
-    copy_bytes(entry_out->tag, &in[0], MICROS_BLK_CRYPT_TAG_BYTES);
+    copy_bytes(entry_out->tag, &in[0], BLK_CRYPT_TAG_BYTES);
     entry_out->counter = load_le64(&in[16]);
     entry_out->reserved = load_le64(&in[24]);
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_encrypt_block(
-    const uint8_t master_key[MICROS_BLK_CRYPT_KEY_BYTES],
-    const uint8_t uuid[MICROS_BLK_CRYPT_UUID_BYTES],
+enum blk_crypt_error blk_crypt_encrypt_block(
+    const uint8_t master_key[BLK_CRYPT_KEY_BYTES],
+    const uint8_t uuid[BLK_CRYPT_UUID_BYTES],
     uint64_t block_index,
     uint64_t new_counter,
-    const uint8_t pt[MICROS_BLK_CRYPT_BLOCK_SIZE],
-    uint8_t ct[MICROS_BLK_CRYPT_BLOCK_SIZE],
-    struct micros_blk_crypt_tag_entry *tag_out
+    const uint8_t pt[BLK_CRYPT_BLOCK_SIZE],
+    uint8_t ct[BLK_CRYPT_BLOCK_SIZE],
+    struct blk_crypt_tag_entry *tag_out
 )
 {
     uint8_t block_key[32];
@@ -1135,7 +1135,7 @@ enum micros_blk_crypt_error micros_blk_crypt_encrypt_block(
         master_key == NULL || uuid == NULL || pt == NULL || ct == NULL
         || tag_out == NULL || new_counter == 0U
     ) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
     derive_block_key(master_key, uuid, block_index, block_key);
     store_le32(&nonce[0], 0U);
@@ -1144,29 +1144,29 @@ enum micros_blk_crypt_error micros_blk_crypt_encrypt_block(
     store_le64(&aad[16], block_index);
     store_le64(&aad[24], new_counter);
 
-    micros_blk_crypt_aead_seal(
+    blk_crypt_aead_seal(
         block_key,
         nonce,
         aad,
         sizeof(aad),
         pt,
-        MICROS_BLK_CRYPT_BLOCK_SIZE,
+        BLK_CRYPT_BLOCK_SIZE,
         ct,
         tag_out->tag
     );
     tag_out->counter = new_counter;
     tag_out->reserved = 0U;
-    micros_blk_crypt_zeroize(block_key, sizeof(block_key));
-    return MICROS_BLK_CRYPT_OK;
+    blk_crypt_zeroize(block_key, sizeof(block_key));
+    return BLK_CRYPT_OK;
 }
 
-enum micros_blk_crypt_error micros_blk_crypt_decrypt_block(
-    const uint8_t master_key[MICROS_BLK_CRYPT_KEY_BYTES],
-    const uint8_t uuid[MICROS_BLK_CRYPT_UUID_BYTES],
+enum blk_crypt_error blk_crypt_decrypt_block(
+    const uint8_t master_key[BLK_CRYPT_KEY_BYTES],
+    const uint8_t uuid[BLK_CRYPT_UUID_BYTES],
     uint64_t block_index,
-    const struct micros_blk_crypt_tag_entry *tag_in,
-    const uint8_t ct[MICROS_BLK_CRYPT_BLOCK_SIZE],
-    uint8_t pt[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const struct blk_crypt_tag_entry *tag_in,
+    const uint8_t ct[BLK_CRYPT_BLOCK_SIZE],
+    uint8_t pt[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     uint8_t block_key[32];
@@ -1176,23 +1176,23 @@ enum micros_blk_crypt_error micros_blk_crypt_decrypt_block(
     if (
         master_key == NULL || uuid == NULL || tag_in == NULL || ct == NULL || pt == NULL
     ) {
-        return MICROS_BLK_CRYPT_ERR_ARG;
+        return BLK_CRYPT_ERR_ARG;
     }
     if (tag_in->reserved != 0U) {
-        micros_blk_crypt_zeroize(pt, MICROS_BLK_CRYPT_BLOCK_SIZE);
-        return MICROS_BLK_CRYPT_ERR_AUTH;
+        blk_crypt_zeroize(pt, BLK_CRYPT_BLOCK_SIZE);
+        return BLK_CRYPT_ERR_AUTH;
     }
     if (tag_in->counter == 0U) {
         uint8_t nonzero = 0U;
 
-        for (size_t i = 0; i < MICROS_BLK_CRYPT_TAG_BYTES; ++i) {
+        for (size_t i = 0; i < BLK_CRYPT_TAG_BYTES; ++i) {
             nonzero |= tag_in->tag[i];
         }
-        for (size_t i = 0; i < MICROS_BLK_CRYPT_BLOCK_SIZE; ++i) {
+        for (size_t i = 0; i < BLK_CRYPT_BLOCK_SIZE; ++i) {
             nonzero |= ct[i];
         }
-        micros_blk_crypt_zeroize(pt, MICROS_BLK_CRYPT_BLOCK_SIZE);
-        return nonzero == 0U ? MICROS_BLK_CRYPT_OK : MICROS_BLK_CRYPT_ERR_AUTH;
+        blk_crypt_zeroize(pt, BLK_CRYPT_BLOCK_SIZE);
+        return nonzero == 0U ? BLK_CRYPT_OK : BLK_CRYPT_ERR_AUTH;
     }
     derive_block_key(master_key, uuid, block_index, block_key);
     store_le32(&nonce[0], 0U);
@@ -1201,23 +1201,23 @@ enum micros_blk_crypt_error micros_blk_crypt_decrypt_block(
     store_le64(&aad[16], block_index);
     store_le64(&aad[24], tag_in->counter);
 
-    bool ok = micros_blk_crypt_aead_open(
+    bool ok = blk_crypt_aead_open(
         block_key,
         nonce,
         aad,
         sizeof(aad),
         ct,
-        MICROS_BLK_CRYPT_BLOCK_SIZE,
+        BLK_CRYPT_BLOCK_SIZE,
         tag_in->tag,
         pt
     );
-    micros_blk_crypt_zeroize(block_key, sizeof(block_key));
-    return ok ? MICROS_BLK_CRYPT_OK : MICROS_BLK_CRYPT_ERR_AUTH;
+    blk_crypt_zeroize(block_key, sizeof(block_key));
+    return ok ? BLK_CRYPT_OK : BLK_CRYPT_ERR_AUTH;
 }
 
 void micros_mcrypt_zeroize(void *ptr, size_t len)
 {
-    micros_blk_crypt_zeroize(ptr, len);
+    blk_crypt_zeroize(ptr, len);
 }
 
 int micros_mcrypt_format_block(
@@ -1233,14 +1233,14 @@ int micros_mcrypt_format_block(
     uint64_t *data_blocks_out
 )
 {
-    enum micros_blk_crypt_error err = micros_blk_crypt_format_header(
+    enum blk_crypt_error err = blk_crypt_format_header(
         backing_blocks, iterations, uuid, master_key, salt, nonce, pass, pass_len, header_block_out
     );
 
-    if (err == MICROS_BLK_CRYPT_OK && data_blocks_out != NULL) {
+    if (err == BLK_CRYPT_OK && data_blocks_out != NULL) {
         uint64_t tb = 0U;
 
-        (void)micros_blk_crypt_calc_geometry(backing_blocks, &tb, data_blocks_out);
+        (void)blk_crypt_calc_geometry(backing_blocks, &tb, data_blocks_out);
     }
     return (int)err;
 }
@@ -1257,10 +1257,10 @@ int micros_mcrypt_inspect_block(
     uint32_t slot_iters_out[2]
 )
 {
-    struct micros_blk_crypt_header hdr;
-    enum micros_blk_crypt_error err = micros_blk_crypt_parse_header(header_block, &hdr);
+    struct blk_crypt_header hdr;
+    enum blk_crypt_error err = blk_crypt_parse_header(header_block, &hdr);
 
-    if (err != MICROS_BLK_CRYPT_OK) {
+    if (err != BLK_CRYPT_OK) {
         return (int)err;
     }
     if (version_out != NULL) *version_out = hdr.version;
@@ -1268,12 +1268,12 @@ int micros_mcrypt_inspect_block(
     if (backing_blocks_out != NULL) *backing_blocks_out = hdr.backing_blocks;
     if (tag_blocks_out != NULL) *tag_blocks_out = hdr.tag_blocks;
     if (data_blocks_out != NULL) *data_blocks_out = hdr.data_blocks;
-    if (uuid_out != NULL) copy_bytes(uuid_out, hdr.uuid, MICROS_BLK_CRYPT_UUID_BYTES);
-    for (size_t s = 0U; s < MICROS_BLK_CRYPT_KEYSLOTS; ++s) {
+    if (uuid_out != NULL) copy_bytes(uuid_out, hdr.uuid, BLK_CRYPT_UUID_BYTES);
+    for (size_t s = 0U; s < BLK_CRYPT_KEYSLOTS; ++s) {
         if (slot_state_out != NULL) slot_state_out[s] = hdr.slots[s].state;
         if (slot_iters_out != NULL) slot_iters_out[s] = hdr.slots[s].iterations;
     }
-    micros_blk_crypt_zeroize(&hdr, sizeof(hdr));
+    blk_crypt_zeroize(&hdr, sizeof(hdr));
     return 0;
 }
 
@@ -1289,7 +1289,7 @@ int micros_mcrypt_add_keyslot_block(
     uint32_t *new_slot_out
 )
 {
-    return (int)micros_blk_crypt_add_keyslot(
+    return (int)blk_crypt_add_keyslot(
         header_block, existing_pass, existing_len, new_pass, new_len,
         new_iterations, new_salt, new_nonce, new_slot_out
     );
@@ -1302,5 +1302,5 @@ int micros_mcrypt_kill_keyslot_block(
     uint32_t kill_slot
 )
 {
-    return (int)micros_blk_crypt_kill_keyslot(header_block, existing_pass, existing_len, kill_slot);
+    return (int)blk_crypt_kill_keyslot(header_block, existing_pass, existing_len, kill_slot);
 }

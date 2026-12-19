@@ -29,7 +29,7 @@ struct test_bus {
     bool reject;
     bool invariant;
     size_t calls;
-    enum micros_ramfs_copy_direction last_direction;
+    enum ramfs_copy_direction last_direction;
     uint64_t last_offset;
     size_t last_length;
 };
@@ -101,14 +101,14 @@ struct micros_ipc_message ramfs_test_putnode_request(
 bool ramfs_test_call_expect(
     struct ramfs_test_fixture *fixture,
     const struct micros_ipc_message *message,
-    enum micros_ramfs_result expected,
-    struct micros_ramfs_reply_action *action
+    enum ramfs_result expected,
+    struct ramfs_reply_action *action
 );
 
 bool ramfs_test_failure_preserves_state(
     struct ramfs_test_fixture *fixture,
     const struct micros_ipc_message *message,
-    enum micros_ramfs_result expected
+    enum ramfs_result expected
 );
 
 bool ramfs_test_initialize_unmounted(
@@ -125,8 +125,8 @@ bool ramfs_test_lookup_path(
     uint64_t root,
     const uint8_t *path,
     uint32_t length,
-    enum micros_ramfs_result expected,
-    struct micros_ramfs_reply_action *action
+    enum ramfs_result expected,
+    struct ramfs_reply_action *action
 );
 
 bool ramfs_test_create_node(
@@ -135,7 +135,7 @@ bool ramfs_test_create_node(
     uint64_t parent,
     uint32_t mode,
     const char *name,
-    struct micros_ramfs_reply_action *action
+    struct ramfs_reply_action *action
 );
 
 bool ramfs_test_seed_state_is_exact_and_invariants_fail_closed(

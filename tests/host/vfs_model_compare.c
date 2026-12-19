@@ -37,7 +37,7 @@ bool compare_complete_state(struct vfs_model *selected) {
     } else {
         MODEL_EXPECT(selected, selected->pending_write_length == 0);
     }
-    for (node_slot = 0; node_slot < MICROS_RAMFS_NODE_CAPACITY; ++node_slot) {
+    for (node_slot = 0; node_slot < RAMFS_NODE_CAPACITY; ++node_slot) {
         MODEL_EXPECT(selected, selected->fixture.nodes[node_slot].backend_references ==
                                    reference_backend_references(&selected->reference, node_slot));
     }

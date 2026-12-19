@@ -100,7 +100,7 @@ static bool build_open_and_translate_first_records(
         vfs_core_test_read_u32_le(&test_case->records[0]) == 80
         && vfs_core_test_read_u32_le(&test_case->records[4])
             == (
-                MICROS_RAMFS_MODE_DIRECTORY
+                RAMFS_MODE_DIRECTORY
                 | UINT32_C(0755)
             )
         && vfs_core_test_read_u32_le(&test_case->records[8]) == 1
@@ -160,7 +160,7 @@ static bool translate_remaining_records_and_eof(
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_OK
         && action.transferred_count == 160
-        && action.position == MICROS_RAMFS_DIRECTORY_CURSOR_END
+        && action.position == RAMFS_DIRECTORY_CURSOR_END
         && vfs_core_test_read_u32_le(
             &test_case->records[160]
         ) == 80
@@ -193,7 +193,7 @@ static bool translate_remaining_records_and_eof(
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_OK
         && action.transferred_count == 0
-        && action.position == MICROS_RAMFS_DIRECTORY_CURSOR_END
+        && action.position == RAMFS_DIRECTORY_CURSOR_END
         && context->fixture.client_validate_calls == validate_calls
     );
     return true;

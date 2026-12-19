@@ -139,7 +139,7 @@ bool elf_spawn_test_services_idle(
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+    for (index = 0; index < RAMFS_NODE_CAPACITY; ++index) {
         if (snapshot->ramfs.nodes[index].live
             && snapshot->ramfs.nodes[index].reference_count != (index == 0 ? 1U : 0U)) {
             return false;

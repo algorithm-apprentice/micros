@@ -17,11 +17,11 @@ static uint64_t next_random(struct ramfs_model *selected)
 static bool build_absolute_path(
     const struct reference_state *reference,
     uint16_t slot,
-    uint8_t path[MICROS_RAMFS_PATH_MAX],
+    uint8_t path[RAMFS_PATH_MAX],
     size_t *length
 )
 {
-    uint16_t chain[MICROS_RAMFS_NODE_CAPACITY];
+    uint16_t chain[RAMFS_NODE_CAPACITY];
     size_t depth = 0;
     size_t position = 0;
 
@@ -29,7 +29,7 @@ static bool build_absolute_path(
         return false;
     }
     while (slot != 0) {
-        if (depth == MICROS_RAMFS_NODE_CAPACITY) {
+        if (depth == RAMFS_NODE_CAPACITY) {
             return false;
         }
         chain[depth++] = slot;
@@ -42,7 +42,7 @@ static bool build_absolute_path(
 
         if (
             position + node->name_length + 1
-            > MICROS_RAMFS_PATH_MAX
+            > RAMFS_PATH_MAX
         ) {
             return false;
         }
@@ -62,13 +62,13 @@ static uint16_t random_live_slot(
 )
 {
     uint16_t start = (uint16_t)(
-        next_random(selected) % MICROS_RAMFS_NODE_CAPACITY
+        next_random(selected) % RAMFS_NODE_CAPACITY
     );
     uint16_t offset;
 
-    for (offset = 0; offset < MICROS_RAMFS_NODE_CAPACITY; ++offset) {
+    for (offset = 0; offset < RAMFS_NODE_CAPACITY; ++offset) {
         uint16_t slot = (uint16_t)(
-            (start + offset) % MICROS_RAMFS_NODE_CAPACITY
+            (start + offset) % RAMFS_NODE_CAPACITY
         );
 
         if (selected->reference.nodes[slot].live) {
@@ -83,20 +83,20 @@ static uint16_t random_referenced_nonroot_slot(
 )
 {
     uint16_t start = (uint16_t)(
-        1 + next_random(selected) % (MICROS_RAMFS_NODE_CAPACITY - 1)
+        1 + next_random(selected) % (RAMFS_NODE_CAPACITY - 1)
     );
     uint16_t offset;
 
     for (
         offset = 0;
-        offset < MICROS_RAMFS_NODE_CAPACITY - 1;
+        offset < RAMFS_NODE_CAPACITY - 1;
         ++offset
     ) {
         uint16_t slot = (uint16_t)(
             1
             + (
                 start - 1 + offset
-            ) % (MICROS_RAMFS_NODE_CAPACITY - 1)
+            ) % (RAMFS_NODE_CAPACITY - 1)
         );
 
         if (
@@ -107,14 +107,14 @@ static uint16_t random_referenced_nonroot_slot(
             return slot;
         }
     }
-    return MICROS_RAMFS_NODE_NONE;
+    return RAMFS_NODE_NONE;
 }
 
 bool ramfs_model_execute_random_operation(struct ramfs_model *selected)
 {
     uint64_t random = next_random(selected);
     uint64_t root = ramfs_model_reference_handle(&selected->reference, 0);
-    uint8_t path[MICROS_RAMFS_PATH_MAX];
+    uint8_t path[RAMFS_PATH_MAX];
     uint8_t bytes[64];
     size_t length;
     uint16_t slot;
@@ -146,15 +146,15 @@ bool ramfs_model_execute_random_operation(struct ramfs_model *selected)
         char name[8];
         uint32_t type = (
             (random & 1) == 0
-                ? MICROS_RAMFS_MESSAGE_CREATE
-                : MICROS_RAMFS_MESSAGE_MKDIR
+                ? RAMFS_MESSAGE_CREATE
+                : RAMFS_MESSAGE_MKDIR
         );
 
         (void)snprintf(
             name,
             sizeof(name),
             "%c%04u",
-            type == MICROS_RAMFS_MESSAGE_CREATE ? 'f' : 'd',
+            type == RAMFS_MESSAGE_CREATE ? 'f' : 'd',
             (unsigned)(selected->step % 10000)
         );
         return ramfs_model_execute_create(selected, type, root, name);
@@ -169,7 +169,7 @@ bool ramfs_model_execute_random_operation(struct ramfs_model *selected)
                 &selected->reference,
                 selected->capacity_file_slot
             ),
-            (random >> 8) % (MICROS_RAMFS_BLOCK_SIZE * 5),
+            (random >> 8) % (RAMFS_BLOCK_SIZE * 5),
             bytes,
             (uint32_t)(1 + (random % sizeof(bytes)))
         );
@@ -180,7 +180,7 @@ bool ramfs_model_execute_random_operation(struct ramfs_model *selected)
                 &selected->reference,
                 selected->capacity_file_slot
             ),
-            (random >> 8) % (MICROS_RAMFS_BLOCK_SIZE * 5),
+            (random >> 8) % (RAMFS_BLOCK_SIZE * 5),
             (uint32_t)(1 + (random % sizeof(bytes)))
         );
     case 5:
@@ -188,13 +188,13 @@ bool ramfs_model_execute_random_operation(struct ramfs_model *selected)
             selected,
             root,
             (uint32_t)(
-                MICROS_RAMFS_DIRECTORY_RECORD_SIZE
+                RAMFS_DIRECTORY_RECORD_SIZE
                 * (1 + random % 4)
             )
         );
     case 6:
         slot = random_referenced_nonroot_slot(selected);
-        if (slot == MICROS_RAMFS_NODE_NONE) {
+        if (slot == RAMFS_NODE_NONE) {
             return ramfs_model_execute_putnode(selected, root, 1);
         }
         return ramfs_model_execute_putnode(
@@ -260,7 +260,7 @@ static bool scripted_setup(
             selected,
             ramfs_model_execute_create(
                 selected,
-                MICROS_RAMFS_MESSAGE_MKDIR,
+                RAMFS_MESSAGE_MKDIR,
                 root,
                 "model"
             )
@@ -282,7 +282,7 @@ static bool scripted_setup(
             selected,
             ramfs_model_execute_create(
                 selected,
-                MICROS_RAMFS_MESSAGE_CREATE,
+                RAMFS_MESSAGE_CREATE,
                 ramfs_model_reference_handle(
                     &selected->reference,
                     selected->model_directory_slot
@@ -354,14 +354,14 @@ static bool scripted_proofs(
         return ramfs_model_execute_mount(selected);
     case 15: {
         uint8_t path[
-            sizeof("/missing/") + MICROS_RAMFS_NAME_MAX + 1
+            sizeof("/missing/") + RAMFS_NAME_MAX + 1
         ];
 
         memcpy(path, "/missing/", sizeof("/missing/") - 1);
         memset(
             &path[sizeof("/missing/") - 1],
             'a',
-            MICROS_RAMFS_NAME_MAX + 1
+            RAMFS_NAME_MAX + 1
         );
         path[sizeof(path) - 1] = 0;
         return ramfs_model_execute_lookup(

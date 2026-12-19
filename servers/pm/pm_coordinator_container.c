@@ -126,7 +126,7 @@ static enum micros_pm_coordinator_error sync_proc_to_vfs(
     if (synced_mnt < MICROS_MNT_NS_CAPACITY) {
         cp->mnt_ns = synced_mnt;
     }
-    if (synced_net < MICROS_NET_NS_CAPACITY) {
+    if (synced_net < NET_NS_CAPACITY) {
         cp->net_ns = synced_net;
     }
     return MICROS_PM_COORDINATOR_OK;
@@ -307,7 +307,7 @@ enum micros_pm_coordinator_error pm_container_sync_proc_before_activate(
         *mnt_ns_out = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
     }
     if (net_ns_out != NULL
-        && ((vfs_res.output[0] >> 8) & UINT64_C(0xff)) < MICROS_NET_NS_CAPACITY) {
+        && ((vfs_res.output[0] >> 8) & UINT64_C(0xff)) < NET_NS_CAPACITY) {
         *net_ns_out = (uint8_t)((vfs_res.output[0] >> 8) & UINT64_C(0xff));
     }
     if (sync_vm_cgroup && cgroup_id != 0U) {
@@ -765,7 +765,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 uint8_t m = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
                 uint8_t n = (uint8_t)((vfs_res.output[0] >> 8) & UINT64_C(0xff));
 
-                if (m >= MICROS_MNT_NS_CAPACITY || n >= MICROS_NET_NS_CAPACITY) {
+                if (m >= MICROS_MNT_NS_CAPACITY || n >= NET_NS_CAPACITY) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
                 new_mnt = m;
@@ -776,7 +776,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 }
                 new_mnt = (uint8_t)vfs_res.output[0];
             } else {
-                if (vfs_res.output[0] >= MICROS_NET_NS_CAPACITY) {
+                if (vfs_res.output[0] >= NET_NS_CAPACITY) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
                 new_net = (uint8_t)vfs_res.output[0];
@@ -925,7 +925,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
             }
             cp->mnt_ns = (uint8_t)arg1;
         } else if (arg0 == MICROS_CLONE_NEWNET) {
-            if (arg1 >= MICROS_NET_NS_CAPACITY) {
+            if (arg1 >= NET_NS_CAPACITY) {
                 build_container_reply(MICROS_PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }

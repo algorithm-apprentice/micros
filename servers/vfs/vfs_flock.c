@@ -9,7 +9,7 @@ static const uint64_t FLOCK_EOF = (uint64_t)INT64_MAX;
 
 static bool flock_mode_is_regular(uint32_t mode)
 {
-    return (mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_RAMFS_MODE_REGULAR;
+    return (mode & RAMFS_MODE_TYPE_MASK) == RAMFS_MODE_REGULAR;
 }
 
 static bool flock_type_is_lock(uint32_t lock_type)

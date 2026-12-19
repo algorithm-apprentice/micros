@@ -190,7 +190,7 @@ bool vfs_core_namespace_mutation_begin(
         && action.descriptor == 3
         && action.mode
             == (
-                MICROS_RAMFS_MODE_REGULAR
+                RAMFS_MODE_REGULAR
                 | UINT32_C(0640)
             )
         && (
@@ -375,7 +375,7 @@ bool vfs_core_namespace_mutation_finish(
          * working_directory_vnode must remain tmp_vnode (not prematurely published to 1). */
         context->fixture.inject_ramfs_result = true;
         context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_PUTNODE;
-        context->fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_STATE;
+        context->fixture.injected_ramfs_result = RAMFS_RESULT_STATE;
         selected = vfs_core_test_path_request(
             context, MICROS_VFS_MESSAGE_CHDIR, "/", 0, 0
         );

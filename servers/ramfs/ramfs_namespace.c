@@ -10,8 +10,8 @@ static bool find_child(
 {
     uint16_t index = state->nodes[parent_slot].first_child;
 
-    while (index != MICROS_RAMFS_NODE_NONE) {
-        const struct micros_ramfs_node *node = &state->nodes[index];
+    while (index != RAMFS_NODE_NONE) {
+        const struct ramfs_node *node = &state->nodes[index];
 
         if (ramfs_name_equals_bytes(node, name, name_length)) {
             *child_slot = index;
@@ -30,7 +30,7 @@ static bool is_ancestor(
 {
     size_t depth;
 
-    for (depth = 0; depth < MICROS_RAMFS_NODE_CAPACITY; ++depth) {
+    for (depth = 0; depth < RAMFS_NODE_CAPACITY; ++depth) {
         uint16_t parent;
         uint32_t generation;
 
@@ -54,12 +54,12 @@ static bool is_ancestor(
     return false;
 }
 
-static enum micros_ramfs_core_error publish_lookup_reference(
+static enum ramfs_core_error publish_lookup_reference(
     struct micros_ramfs_state *state,
     uint16_t current_slot,
     size_t staged_length,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
     ramfs_zero_bytes(state->scratch, staged_length);
@@ -72,18 +72,18 @@ static enum micros_ramfs_core_error publish_lookup_reference(
     fields->mode = state->nodes[current_slot].mode;
     fields->position = (uint64_t)state->nodes[current_slot].uid
         | ((uint64_t)state->nodes[current_slot].gid << 32);
-    *result = MICROS_RAMFS_RESULT_OK;
-    return MICROS_RAMFS_CORE_OK;
+    *result = RAMFS_RESULT_OK;
+    return RAMFS_CORE_OK;
 }
 
-static enum micros_ramfs_core_error walk_staged_lookup(
+static enum ramfs_core_error walk_staged_lookup(
     struct micros_ramfs_state *state,
     uint16_t start_slot,
     uint16_t root_slot,
     size_t path_size,
     size_t staged_length,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
     uint16_t current_slot;
@@ -93,7 +93,7 @@ static enum micros_ramfs_core_error walk_staged_lookup(
 
     absolute = path_size != 0 && state->scratch[0] == '/';
     if (!absolute && state->nodes[start_slot].link_count == 0) {
-        *result = MICROS_RAMFS_RESULT_NOT_FOUND;
+        *result = RAMFS_RESULT_NOT_FOUND;
         goto lookup_done;
     }
     current_slot = absolute ? root_slot : start_slot;
@@ -109,7 +109,7 @@ static enum micros_ramfs_core_error walk_staged_lookup(
     }
     if (!absolute && path_size == 0) {
         if (!ramfs_node_is_directory(&state->nodes[current_slot])) {
-            *result = MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+            *result = RAMFS_RESULT_NOT_DIRECTORY;
             goto lookup_done;
         }
     }
@@ -139,11 +139,11 @@ static enum micros_ramfs_core_error walk_staged_lookup(
         component_length = position - component_start;
         if (!ramfs_node_is_directory(&state->nodes[current_slot])) {
             *result = ramfs_node_is_symlink(&state->nodes[current_slot])
-                ? MICROS_RAMFS_RESULT_SYMLINK : MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+                ? RAMFS_RESULT_SYMLINK : RAMFS_RESULT_NOT_DIRECTORY;
             goto lookup_done;
         }
-        if (component_length > MICROS_RAMFS_NAME_MAX) {
-            *result = MICROS_RAMFS_RESULT_RANGE;
+        if (component_length > RAMFS_NAME_MAX) {
+            *result = RAMFS_RESULT_RANGE;
             goto lookup_done;
         }
         if (
@@ -156,7 +156,7 @@ static enum micros_ramfs_core_error walk_staged_lookup(
             && state->scratch[component_start + 1] == '.'
         ) {
             if (state->nodes[current_slot].link_count == 0) {
-                *result = MICROS_RAMFS_RESULT_NOT_FOUND;
+                *result = RAMFS_RESULT_NOT_FOUND;
                 goto lookup_done;
             }
             if (current_slot != root_slot) {
@@ -172,7 +172,7 @@ static enum micros_ramfs_core_error walk_staged_lookup(
                 &child_slot
             )
         ) {
-            *result = MICROS_RAMFS_RESULT_NOT_FOUND;
+            *result = RAMFS_RESULT_NOT_FOUND;
             goto lookup_done;
         } else {
             current_slot = child_slot;
@@ -188,11 +188,11 @@ static enum micros_ramfs_core_error walk_staged_lookup(
         && !ramfs_node_is_directory(&state->nodes[current_slot])
     ) {
         *result = ramfs_node_is_symlink(&state->nodes[current_slot])
-            ? MICROS_RAMFS_RESULT_SYMLINK : MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+            ? RAMFS_RESULT_SYMLINK : RAMFS_RESULT_NOT_DIRECTORY;
         goto lookup_done;
     }
     if (state->nodes[current_slot].reference_count == UINT32_MAX) {
-        *result = MICROS_RAMFS_RESULT_NO_SPACE;
+        *result = RAMFS_RESULT_NO_SPACE;
         goto lookup_done;
     }
     return publish_lookup_reference(
@@ -205,24 +205,24 @@ static enum micros_ramfs_core_error walk_staged_lookup(
 
 lookup_done:
     ramfs_zero_bytes(state->scratch, staged_length);
-    return MICROS_RAMFS_CORE_OK;
+    return RAMFS_CORE_OK;
 }
 
-enum micros_ramfs_core_error ramfs_handle_lookup(
+enum ramfs_core_error ramfs_handle_lookup(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    const struct micros_ramfs_node *start;
-    const struct micros_ramfs_node *root;
+    const struct ramfs_node *start;
+    const struct ramfs_node *root;
     uint16_t start_slot;
     uint16_t root_slot;
     size_t path_size;
     size_t position;
-    enum micros_ramfs_copy_result copy_result;
+    enum ramfs_copy_result copy_result;
 
     *result = ramfs_resolve_referenced_node(
         state,
@@ -230,8 +230,8 @@ enum micros_ramfs_core_error ramfs_handle_lookup(
         &start_slot,
         &start
     );
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     *result = ramfs_resolve_referenced_node(
         state,
@@ -239,12 +239,12 @@ enum micros_ramfs_core_error ramfs_handle_lookup(
         &root_slot,
         &root
     );
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     if (!ramfs_node_is_directory(root)) {
-        *result = MICROS_RAMFS_RESULT_NOT_DIRECTORY;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_CORE_OK;
     }
     if (
         start->link_count != 0
@@ -252,48 +252,48 @@ enum micros_ramfs_core_error ramfs_handle_lookup(
         && start_slot != root_slot
         && !is_ancestor(state, root_slot, start_slot)
     ) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
     if (
         request->length == 0
-        || request->length > MICROS_RAMFS_PATH_MAX
+        || request->length > RAMFS_PATH_MAX
         || UINT64_MAX - request->grant_offset < request->length
     ) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
 
     copy_result = ramfs_copy_grant(
         state,
         io,
-        MICROS_RAMFS_COPY_FROM_VFS,
+        RAMFS_COPY_FROM_VFS,
         request->grant,
         request->grant_offset,
         state->scratch,
         request->length
     );
-    if (copy_result == MICROS_RAMFS_COPY_INVARIANT) {
+    if (copy_result == RAMFS_COPY_INVARIANT) {
         ramfs_zero_bytes(state->scratch, request->length);
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
-    if (copy_result == MICROS_RAMFS_COPY_REJECTED) {
+    if (copy_result == RAMFS_COPY_REJECTED) {
         ramfs_zero_bytes(state->scratch, request->length);
-        *result = MICROS_RAMFS_RESULT_GRANT;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_GRANT;
+        return RAMFS_CORE_OK;
     }
 
     path_size = request->length - 1;
     if (state->scratch[path_size] != 0) {
         ramfs_zero_bytes(state->scratch, request->length);
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_MALFORMED;
+        return RAMFS_CORE_OK;
     }
     for (position = 0; position < path_size; ++position) {
         if (state->scratch[position] == 0) {
             ramfs_zero_bytes(state->scratch, request->length);
-            *result = MICROS_RAMFS_RESULT_MALFORMED;
-            return MICROS_RAMFS_CORE_OK;
+            *result = RAMFS_RESULT_MALFORMED;
+            return RAMFS_CORE_OK;
         }
     }
     return walk_staged_lookup(
@@ -312,7 +312,7 @@ static bool directory_has_children(
     uint16_t directory_slot
 )
 {
-    return state->nodes[directory_slot].first_child != MICROS_RAMFS_NODE_NONE;
+    return state->nodes[directory_slot].first_child != RAMFS_NODE_NONE;
 }
 
 static bool component_is_dot_or_dotdot(
@@ -334,7 +334,7 @@ static bool component_syntax_is_valid(
     size_t name_length;
     size_t index;
 
-    if (length_with_nul < 2 || length_with_nul > MICROS_RAMFS_NAME_MAX + 1) {
+    if (length_with_nul < 2 || length_with_nul > RAMFS_NAME_MAX + 1) {
         return false;
     }
     name_length = length_with_nul - 1;
@@ -363,7 +363,7 @@ static void detach_or_reclaim_node(
     uint16_t slot
 )
 {
-    struct micros_ramfs_node *node = &state->nodes[slot];
+    struct ramfs_node *node = &state->nodes[slot];
 
     if (node->parent != 0) {
         ramfs_unlink_child(state, (uint16_t)node->parent, slot);
@@ -386,10 +386,10 @@ static void publish_created_node(
     size_t name_length
 )
 {
-    struct micros_ramfs_node *parent;
+    struct ramfs_node *parent;
     uint32_t next_generation = state->nodes[free_slot].generation + 1;
-    bool mkdir_request = request->type == MICROS_RAMFS_MESSAGE_MKDIR;
-    bool create_request = request->type == MICROS_RAMFS_MESSAGE_CREATE;
+    bool mkdir_request = request->type == RAMFS_MESSAGE_MKDIR;
+    bool create_request = request->type == RAMFS_MESSAGE_CREATE;
 
     parent = &state->nodes[parent_slot];
     ramfs_initialize_empty_node(&state->nodes[free_slot]);
@@ -412,7 +412,7 @@ static void publish_created_node(
     }
     ++state->node_count;
     state->node_search = (uint16_t)(
-        (free_slot + 1U) % MICROS_RAMFS_NODE_CAPACITY
+        (free_slot + 1U) % RAMFS_NODE_CAPACITY
     );
     ramfs_zero_bytes(state->scratch, request->length);
     if (create_request) {
@@ -426,21 +426,21 @@ static void publish_created_node(
     }
 }
 
-static enum micros_ramfs_core_error create_from_staged_name(
+static enum ramfs_core_error create_from_staged_name(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result,
+    enum ramfs_result *result,
     uint16_t parent_slot
 )
 {
     uint16_t existing_slot;
     uint16_t free_slot;
     size_t name_length;
-    bool mkdir_request = request->type == MICROS_RAMFS_MESSAGE_MKDIR;
+    bool mkdir_request = request->type == RAMFS_MESSAGE_MKDIR;
 
     if (!component_syntax_is_valid(state->scratch, request->length)) {
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
+        *result = RAMFS_RESULT_MALFORMED;
         goto create_done;
     }
     name_length = request->length - 1;
@@ -454,14 +454,14 @@ static enum micros_ramfs_core_error create_from_staged_name(
             &existing_slot
         )
     ) {
-        *result = MICROS_RAMFS_RESULT_EXISTS;
+        *result = RAMFS_RESULT_EXISTS;
         goto create_done;
     }
     if (
         (mkdir_request && state->nodes[parent_slot].link_count == UINT32_MAX)
         || !ramfs_find_free_node(state, &free_slot)
     ) {
-        *result = MICROS_RAMFS_RESULT_NO_SPACE;
+        *result = RAMFS_RESULT_NO_SPACE;
         goto create_done;
     }
 
@@ -473,32 +473,32 @@ static enum micros_ramfs_core_error create_from_staged_name(
         free_slot,
         name_length
     );
-    *result = MICROS_RAMFS_RESULT_OK;
-    return MICROS_RAMFS_CORE_OK;
+    *result = RAMFS_RESULT_OK;
+    return RAMFS_CORE_OK;
 
 create_done:
     ramfs_zero_bytes(state->scratch, request->length);
-    return MICROS_RAMFS_CORE_OK;
+    return RAMFS_CORE_OK;
 }
 
-enum micros_ramfs_core_error ramfs_handle_create_or_mkdir(
+enum ramfs_core_error ramfs_handle_create_or_mkdir(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    const struct micros_ramfs_node *resolved_parent;
+    const struct ramfs_node *resolved_parent;
     uint16_t parent_slot;
-    bool mkdir_request = request->type == MICROS_RAMFS_MESSAGE_MKDIR;
+    bool mkdir_request = request->type == RAMFS_MESSAGE_MKDIR;
     uint32_t expected_type = mkdir_request
-        ? MICROS_RAMFS_MODE_DIRECTORY
-        : (request->type == MICROS_RAMFS_MESSAGE_MKFIFO
-            ? MICROS_RAMFS_MODE_FIFO
-            : (request->type == MICROS_RAMFS_MESSAGE_MKSOCK
-                ? MICROS_RAMFS_MODE_SOCKET : MICROS_RAMFS_MODE_REGULAR));
-    enum micros_ramfs_copy_result copy_result;
+        ? RAMFS_MODE_DIRECTORY
+        : (request->type == RAMFS_MESSAGE_MKFIFO
+            ? RAMFS_MODE_FIFO
+            : (request->type == RAMFS_MESSAGE_MKSOCK
+                ? RAMFS_MODE_SOCKET : RAMFS_MODE_REGULAR));
+    enum ramfs_copy_result copy_result;
 
     *result = ramfs_resolve_referenced_node(
         state,
@@ -506,50 +506,50 @@ enum micros_ramfs_core_error ramfs_handle_create_or_mkdir(
         &parent_slot,
         &resolved_parent
     );
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     if (!ramfs_node_is_directory(resolved_parent)) {
-        *result = MICROS_RAMFS_RESULT_NOT_DIRECTORY;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_CORE_OK;
     }
     if (resolved_parent->link_count == 0) {
-        *result = MICROS_RAMFS_RESULT_NOT_FOUND;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_FOUND;
+        return RAMFS_CORE_OK;
     }
     if (
         !ramfs_mode_is_canonical(request->mode)
-        || (request->mode & MICROS_RAMFS_MODE_TYPE_MASK) != expected_type
+        || (request->mode & RAMFS_MODE_TYPE_MASK) != expected_type
     ) {
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_MALFORMED;
+        return RAMFS_CORE_OK;
     }
     if (
         request->length < 2
-        || request->length > MICROS_RAMFS_NAME_MAX + 1
+        || request->length > RAMFS_NAME_MAX + 1
         || UINT64_MAX - request->grant_offset < request->length
     ) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
 
     copy_result = ramfs_copy_grant(
         state,
         io,
-        MICROS_RAMFS_COPY_FROM_VFS,
+        RAMFS_COPY_FROM_VFS,
         request->grant,
         request->grant_offset,
         state->scratch,
         request->length
     );
-    if (copy_result == MICROS_RAMFS_COPY_INVARIANT) {
+    if (copy_result == RAMFS_COPY_INVARIANT) {
         ramfs_zero_bytes(state->scratch, request->length);
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
-    if (copy_result == MICROS_RAMFS_COPY_REJECTED) {
+    if (copy_result == RAMFS_COPY_REJECTED) {
         ramfs_zero_bytes(state->scratch, request->length);
-        *result = MICROS_RAMFS_RESULT_GRANT;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_GRANT;
+        return RAMFS_CORE_OK;
     }
     return create_from_staged_name(
         state,
@@ -560,91 +560,91 @@ enum micros_ramfs_core_error ramfs_handle_create_or_mkdir(
     );
 }
 
-enum micros_ramfs_core_error ramfs_handle_unlink_or_rmdir(
+enum ramfs_core_error ramfs_handle_unlink_or_rmdir(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    const struct micros_ramfs_node *resolved_parent;
+    const struct ramfs_node *resolved_parent;
     uint16_t parent_slot;
     uint16_t target_slot;
-    bool rmdir_request = request->type == MICROS_RAMFS_MESSAGE_RMDIR;
-    enum micros_ramfs_copy_result copy_result;
+    bool rmdir_request = request->type == RAMFS_MESSAGE_RMDIR;
+    enum ramfs_copy_result copy_result;
 
     *result = ramfs_resolve_referenced_node(
         state, request->node, &parent_slot, &resolved_parent
     );
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     if (!ramfs_node_is_directory(resolved_parent)) {
-        *result = MICROS_RAMFS_RESULT_NOT_DIRECTORY;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_CORE_OK;
     }
     if (resolved_parent->link_count == 0) {
-        *result = MICROS_RAMFS_RESULT_NOT_FOUND;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_FOUND;
+        return RAMFS_CORE_OK;
     }
     if (
         request->length < 2
-        || request->length > MICROS_RAMFS_NAME_MAX + 1
+        || request->length > RAMFS_NAME_MAX + 1
         || UINT64_MAX - request->grant_offset < request->length
     ) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
     copy_result = ramfs_copy_grant(
-        state, io, MICROS_RAMFS_COPY_FROM_VFS,
+        state, io, RAMFS_COPY_FROM_VFS,
         request->grant, request->grant_offset, state->scratch, request->length
     );
-    if (copy_result == MICROS_RAMFS_COPY_INVARIANT) {
+    if (copy_result == RAMFS_COPY_INVARIANT) {
         ramfs_zero_bytes(state->scratch, request->length);
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
-    if (copy_result == MICROS_RAMFS_COPY_REJECTED) {
+    if (copy_result == RAMFS_COPY_REJECTED) {
         ramfs_zero_bytes(state->scratch, request->length);
-        *result = MICROS_RAMFS_RESULT_GRANT;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_GRANT;
+        return RAMFS_CORE_OK;
     }
     if (!component_bytes_are_valid(state->scratch, request->length)) {
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
+        *result = RAMFS_RESULT_MALFORMED;
         goto done;
     }
     if (!find_child(state, parent_slot, state->scratch, request->length - 1, &target_slot)) {
-        *result = MICROS_RAMFS_RESULT_NOT_FOUND;
+        *result = RAMFS_RESULT_NOT_FOUND;
         goto done;
     }
     if (ramfs_node_is_directory(&state->nodes[target_slot]) != rmdir_request) {
         *result = rmdir_request
-            ? MICROS_RAMFS_RESULT_NOT_DIRECTORY : MICROS_RAMFS_RESULT_IS_DIRECTORY;
+            ? RAMFS_RESULT_NOT_DIRECTORY : RAMFS_RESULT_IS_DIRECTORY;
         goto done;
     }
     if (rmdir_request && directory_has_children(state, target_slot)) {
-        *result = MICROS_RAMFS_RESULT_NOT_EMPTY;
+        *result = RAMFS_RESULT_NOT_EMPTY;
         goto done;
     }
     if (rmdir_request) {
         --state->nodes[parent_slot].link_count;
     }
     detach_or_reclaim_node(state, target_slot);
-    *result = MICROS_RAMFS_RESULT_OK;
+    *result = RAMFS_RESULT_OK;
 
 done:
     ramfs_zero_bytes(state->scratch, request->length);
-    return MICROS_RAMFS_CORE_OK;
+    return RAMFS_CORE_OK;
 }
 
-enum micros_ramfs_core_error ramfs_handle_rename(
+enum ramfs_core_error ramfs_handle_rename(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    const struct micros_ramfs_node *old_parent;
-    const struct micros_ramfs_node *new_parent;
+    const struct ramfs_node *old_parent;
+    const struct ramfs_node *new_parent;
     uint16_t old_parent_slot;
     uint16_t new_parent_slot;
     uint16_t src_slot;
@@ -654,58 +654,58 @@ enum micros_ramfs_core_error ramfs_handle_rename(
     size_t old_len = request->length;
     size_t new_len = request->count;
     size_t total;
-    enum micros_ramfs_copy_result copy_result;
+    enum ramfs_copy_result copy_result;
 
     *result = ramfs_resolve_referenced_node(state, request->start, &old_parent_slot, &old_parent);
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     *result = ramfs_resolve_referenced_node(state, request->root, &new_parent_slot, &new_parent);
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     if (!ramfs_node_is_directory(old_parent) || !ramfs_node_is_directory(new_parent)) {
-        *result = MICROS_RAMFS_RESULT_NOT_DIRECTORY;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_CORE_OK;
     }
     if (old_parent->link_count == 0 || new_parent->link_count == 0) {
-        *result = MICROS_RAMFS_RESULT_NOT_FOUND;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_FOUND;
+        return RAMFS_CORE_OK;
     }
     if (
-        old_len < 2 || old_len > MICROS_RAMFS_NAME_MAX + 1
-        || new_len < 2 || new_len > MICROS_RAMFS_NAME_MAX + 1
+        old_len < 2 || old_len > RAMFS_NAME_MAX + 1
+        || new_len < 2 || new_len > RAMFS_NAME_MAX + 1
     ) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
     total = old_len + new_len;
     if (UINT64_MAX - request->grant_offset < total) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
     copy_result = ramfs_copy_grant(
-        state, io, MICROS_RAMFS_COPY_FROM_VFS,
+        state, io, RAMFS_COPY_FROM_VFS,
         request->grant, request->grant_offset, state->scratch, total
     );
-    if (copy_result == MICROS_RAMFS_COPY_INVARIANT) {
+    if (copy_result == RAMFS_COPY_INVARIANT) {
         ramfs_zero_bytes(state->scratch, total);
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
-    if (copy_result == MICROS_RAMFS_COPY_REJECTED) {
+    if (copy_result == RAMFS_COPY_REJECTED) {
         ramfs_zero_bytes(state->scratch, total);
-        *result = MICROS_RAMFS_RESULT_GRANT;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_GRANT;
+        return RAMFS_CORE_OK;
     }
     if (
         !component_bytes_are_valid(&state->scratch[0], old_len)
         || !component_bytes_are_valid(&state->scratch[old_len], new_len)
     ) {
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
+        *result = RAMFS_RESULT_MALFORMED;
         goto done;
     }
     if (!find_child(state, old_parent_slot, &state->scratch[0], old_len - 1, &src_slot)) {
-        *result = MICROS_RAMFS_RESULT_NOT_FOUND;
+        *result = RAMFS_RESULT_NOT_FOUND;
         goto done;
     }
     src_is_dir = ramfs_node_is_directory(&state->nodes[src_slot]);
@@ -714,26 +714,26 @@ enum micros_ramfs_core_error ramfs_handle_rename(
     );
     if (dst_found) {
         if (dst_slot == src_slot) {
-            *result = MICROS_RAMFS_RESULT_OK;
+            *result = RAMFS_RESULT_OK;
             goto done;
         }
         if (ramfs_node_is_directory(&state->nodes[dst_slot]) != src_is_dir) {
             *result = src_is_dir
-                ? MICROS_RAMFS_RESULT_NOT_DIRECTORY : MICROS_RAMFS_RESULT_IS_DIRECTORY;
+                ? RAMFS_RESULT_NOT_DIRECTORY : RAMFS_RESULT_IS_DIRECTORY;
             goto done;
         }
         if (src_is_dir && directory_has_children(state, dst_slot)) {
-            *result = MICROS_RAMFS_RESULT_NOT_EMPTY;
+            *result = RAMFS_RESULT_NOT_EMPTY;
             goto done;
         }
     }
     if (src_is_dir && old_parent_slot != new_parent_slot) {
         if (is_ancestor(state, src_slot, new_parent_slot)) {
-            *result = MICROS_RAMFS_RESULT_RANGE;
+            *result = RAMFS_RESULT_RANGE;
             goto done;
         }
         if (!dst_found && state->nodes[new_parent_slot].link_count == UINT32_MAX) {
-            *result = MICROS_RAMFS_RESULT_NO_SPACE;
+            *result = RAMFS_RESULT_NO_SPACE;
             goto done;
         }
     }
@@ -761,130 +761,130 @@ enum micros_ramfs_core_error ramfs_handle_rename(
         &state->scratch[old_len],
         new_len - 1
     );
-    *result = MICROS_RAMFS_RESULT_OK;
+    *result = RAMFS_RESULT_OK;
 
 done:
     ramfs_zero_bytes(state->scratch, total);
-    return MICROS_RAMFS_CORE_OK;
+    return RAMFS_CORE_OK;
 }
 
-enum micros_ramfs_core_error ramfs_handle_setattr(
+enum ramfs_core_error ramfs_handle_setattr(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    const struct micros_ramfs_node *resolved;
-    struct micros_ramfs_node *node;
+    const struct ramfs_node *resolved;
+    struct ramfs_node *node;
     uint16_t slot;
 
     if (
-        (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) != 0
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0
-            && (request->mode & ~MICROS_RAMFS_MODE_PERMISSIONS) != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) == 0 && request->mode != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) == 0 && request->uid != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) == 0 && request->gid != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) == 0 && request->atime_ns != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) == 0 && request->mtime_ns != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) == 0 && request->ctime_ns != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0
+        (request->attr_mask & ~RAMFS_SETATTR_ALL_MASK) != 0
+        || ((request->attr_mask & RAMFS_SETATTR_MODE) != 0
+            && (request->mode & ~RAMFS_MODE_PERMISSIONS) != 0)
+        || ((request->attr_mask & RAMFS_SETATTR_MODE) == 0 && request->mode != 0)
+        || ((request->attr_mask & RAMFS_SETATTR_UID) == 0 && request->uid != 0)
+        || ((request->attr_mask & RAMFS_SETATTR_GID) == 0 && request->gid != 0)
+        || ((request->attr_mask & RAMFS_SETATTR_ATIME) == 0 && request->atime_ns != 0)
+        || ((request->attr_mask & RAMFS_SETATTR_MTIME) == 0 && request->mtime_ns != 0)
+        || ((request->attr_mask & RAMFS_SETATTR_CTIME) == 0 && request->ctime_ns != 0)
+        || ((request->attr_mask & RAMFS_SETATTR_CTIME) != 0
             && (request->attr_mask
-                & (MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID | MICROS_RAMFS_SETATTR_GID)) != 0)
+                & (RAMFS_SETATTR_MODE | RAMFS_SETATTR_UID | RAMFS_SETATTR_GID)) != 0)
     ) {
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_MALFORMED;
+        return RAMFS_CORE_OK;
     }
     *result = ramfs_resolve_referenced_node(state, request->node, &slot, &resolved);
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     node = &state->nodes[slot];
-    if ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0) {
-        node->mode = (node->mode & MICROS_RAMFS_MODE_TYPE_MASK) | request->mode;
+    if ((request->attr_mask & RAMFS_SETATTR_MODE) != 0) {
+        node->mode = (node->mode & RAMFS_MODE_TYPE_MASK) | request->mode;
     }
-    if ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) != 0) {
+    if ((request->attr_mask & RAMFS_SETATTR_UID) != 0) {
         node->uid = request->uid;
     }
-    if ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0) {
+    if ((request->attr_mask & RAMFS_SETATTR_GID) != 0) {
         node->gid = request->gid;
     }
-    if ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0) {
+    if ((request->attr_mask & RAMFS_SETATTR_ATIME) != 0) {
         node->atime_ns = request->atime_ns;
     }
-    if ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0) {
+    if ((request->attr_mask & RAMFS_SETATTR_MTIME) != 0) {
         node->mtime_ns = request->mtime_ns;
     }
-    if ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+    if ((request->attr_mask & RAMFS_SETATTR_CTIME) != 0) {
         node->ctime_ns = request->ctime_ns;
     }
     fields->node = ramfs_node_handle(slot, node);
     fields->file_size = node->size;
     fields->mode = node->mode;
     fields->position = (uint64_t)node->uid | ((uint64_t)node->gid << 32);
-    *result = MICROS_RAMFS_RESULT_OK;
-    return MICROS_RAMFS_CORE_OK;
+    *result = RAMFS_RESULT_OK;
+    return RAMFS_CORE_OK;
 }
 
-enum micros_ramfs_core_error ramfs_handle_symlink(
+enum ramfs_core_error ramfs_handle_symlink(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    const struct micros_ramfs_node *resolved_parent;
+    const struct ramfs_node *resolved_parent;
     uint16_t parent_slot;
     uint16_t free_slot;
     uint16_t free_block;
     uint16_t existing_slot;
     size_t name_length;
     size_t total;
-    enum micros_ramfs_copy_result copy_result;
+    enum ramfs_copy_result copy_result;
 
     *result = ramfs_resolve_referenced_node(state, request->node, &parent_slot, &resolved_parent);
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     if (!ramfs_node_is_directory(resolved_parent)) {
-        *result = MICROS_RAMFS_RESULT_NOT_DIRECTORY;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_CORE_OK;
     }
     if (resolved_parent->link_count == 0) {
-        *result = MICROS_RAMFS_RESULT_NOT_FOUND;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_NOT_FOUND;
+        return RAMFS_CORE_OK;
     }
-    if (request->length < 2 || request->length > MICROS_RAMFS_NAME_MAX + 1
-        || request->count == 0 || request->count > MICROS_RAMFS_SYMLINK_MAX) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+    if (request->length < 2 || request->length > RAMFS_NAME_MAX + 1
+        || request->count == 0 || request->count > RAMFS_SYMLINK_MAX) {
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
     total = (size_t)request->length + (size_t)request->count;
     if (UINT64_MAX - request->grant_offset < total) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
     copy_result = ramfs_copy_grant(
-        state, io, MICROS_RAMFS_COPY_FROM_VFS,
+        state, io, RAMFS_COPY_FROM_VFS,
         request->grant, request->grant_offset, state->scratch, total
     );
-    if (copy_result == MICROS_RAMFS_COPY_INVARIANT) {
+    if (copy_result == RAMFS_COPY_INVARIANT) {
         ramfs_zero_bytes(state->scratch, total);
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
-    if (copy_result == MICROS_RAMFS_COPY_REJECTED) {
+    if (copy_result == RAMFS_COPY_REJECTED) {
         ramfs_zero_bytes(state->scratch, total);
-        *result = MICROS_RAMFS_RESULT_GRANT;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_GRANT;
+        return RAMFS_CORE_OK;
     }
     if (!component_syntax_is_valid(state->scratch, request->length)) {
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
+        *result = RAMFS_RESULT_MALFORMED;
         goto symlink_done;
     }
     for (size_t i = 0; i < request->count; ++i) {
         if (state->scratch[request->length + i] == 0) {
-            *result = MICROS_RAMFS_RESULT_MALFORMED;
+            *result = RAMFS_RESULT_MALFORMED;
             goto symlink_done;
         }
     }
@@ -893,22 +893,22 @@ enum micros_ramfs_core_error ramfs_handle_symlink(
         component_is_dot_or_dotdot(state->scratch, name_length)
         || find_child(state, parent_slot, state->scratch, name_length, &existing_slot)
     ) {
-        *result = MICROS_RAMFS_RESULT_EXISTS;
+        *result = RAMFS_RESULT_EXISTS;
         goto symlink_done;
     }
     if (!ramfs_find_free_node(state, &free_slot) || !ramfs_find_free_block(state, &free_block)) {
-        *result = MICROS_RAMFS_RESULT_NO_SPACE;
+        *result = RAMFS_RESULT_NO_SPACE;
         goto symlink_done;
     }
     {
-        struct micros_ramfs_node *parent = &state->nodes[parent_slot];
-        struct micros_ramfs_node *node = &state->nodes[free_slot];
+        struct ramfs_node *parent = &state->nodes[parent_slot];
+        struct ramfs_node *node = &state->nodes[free_slot];
         uint32_t next_generation = node->generation + 1;
 
         ramfs_initialize_empty_node(node);
         node->live = true;
         node->generation = next_generation;
-        node->mode = MICROS_RAMFS_MODE_SYMLINK | UINT32_C(0777);
+        node->mode = RAMFS_MODE_SYMLINK | UINT32_C(0777);
         node->uid = request->uid;
         node->gid = request->gid;
         node->size = request->count;
@@ -929,58 +929,58 @@ enum micros_ramfs_core_error ramfs_handle_symlink(
         ++state->allocated_block_count;
         ++state->node_count;
         state->node_search = (uint16_t)(
-            (free_slot + 1U) % MICROS_RAMFS_NODE_CAPACITY
+            (free_slot + 1U) % RAMFS_NODE_CAPACITY
         );
         state->block_search = (uint16_t)(
-            (free_block + 1U) % MICROS_RAMFS_BLOCK_CAPACITY
+            (free_block + 1U) % RAMFS_BLOCK_CAPACITY
         );
     }
-    *result = MICROS_RAMFS_RESULT_OK;
+    *result = RAMFS_RESULT_OK;
 
 symlink_done:
     ramfs_zero_bytes(state->scratch, total);
-    return MICROS_RAMFS_CORE_OK;
+    return RAMFS_CORE_OK;
 }
 
-enum micros_ramfs_core_error ramfs_handle_readlink(
+enum ramfs_core_error ramfs_handle_readlink(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    const struct micros_ramfs_node *node;
+    const struct ramfs_node *node;
     uint16_t slot;
     uint32_t copied;
-    enum micros_ramfs_copy_result copy_result;
+    enum ramfs_copy_result copy_result;
 
-    if (request->file_offset != 0 || request->count == 0 || request->count > MICROS_RAMFS_TRANSFER_MAX
+    if (request->file_offset != 0 || request->count == 0 || request->count > RAMFS_TRANSFER_MAX
         || UINT64_MAX - request->grant_offset < request->count) {
-        *result = MICROS_RAMFS_RESULT_RANGE;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_RANGE;
+        return RAMFS_CORE_OK;
     }
     *result = ramfs_resolve_referenced_node(state, request->node, &slot, &node);
-    if (*result != MICROS_RAMFS_RESULT_OK) {
-        return MICROS_RAMFS_CORE_OK;
+    if (*result != RAMFS_RESULT_OK) {
+        return RAMFS_CORE_OK;
     }
     if (!ramfs_node_is_symlink(node)) {
-        *result = MICROS_RAMFS_RESULT_MALFORMED;
-        return MICROS_RAMFS_CORE_OK;
+        *result = RAMFS_RESULT_MALFORMED;
+        return RAMFS_CORE_OK;
     }
     copied = node->size < request->count ? (uint32_t)node->size : request->count;
     copy_result = ramfs_copy_grant(
-        state, io, MICROS_RAMFS_COPY_TO_VFS,
+        state, io, RAMFS_COPY_TO_VFS,
         request->grant, request->grant_offset, state->data[node->blocks[0]], copied
     );
-    if (copy_result == MICROS_RAMFS_COPY_INVARIANT) {
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+    if (copy_result == RAMFS_COPY_INVARIANT) {
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
-    if (copy_result == MICROS_RAMFS_COPY_REJECTED) {
-        *result = MICROS_RAMFS_RESULT_GRANT;
-        return MICROS_RAMFS_CORE_OK;
+    if (copy_result == RAMFS_COPY_REJECTED) {
+        *result = RAMFS_RESULT_GRANT;
+        return RAMFS_CORE_OK;
     }
     fields->count = copied;
-    *result = MICROS_RAMFS_RESULT_OK;
-    return MICROS_RAMFS_CORE_OK;
+    *result = RAMFS_RESULT_OK;
+    return RAMFS_CORE_OK;
 }

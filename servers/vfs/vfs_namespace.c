@@ -23,7 +23,7 @@ enum micros_vfs_core_error vfs_namespace_mount(
             &request,
             &response
         ) != MICROS_VFS_BACKEND_OK
-        || response.result != MICROS_RAMFS_RESULT_OK
+        || response.result != RAMFS_RESULT_OK
         || !vfs_filesystem_node_is_valid(state, response.node)
         || (state->mfs_root ? (uint32_t)response.node != 0 : response.node != MICROS_VFS_RAMFS_ROOT_NODE)
         || !vfs_mode_is_directory(response.mode)
@@ -60,7 +60,7 @@ bool vfs_namespace_response_node_is_valid(
         vfs_filesystem_node_is_valid(state, response->node)
         && (vfs_mode_is_canonical(response->mode)
             || (vfs_mode_is_symlink(response->mode)
-                && (response->mode & ~(MICROS_RAMFS_MODE_TYPE_MASK | MICROS_RAMFS_MODE_PERMISSIONS)) == 0
+                && (response->mode & ~(RAMFS_MODE_TYPE_MASK | RAMFS_MODE_PERMISSIONS)) == 0
                 && response->file_size != 0 && response->file_size <= MICROS_VFS_SYMLINK_MAX))
         && response->file_size <= size_limit
         && (
@@ -85,31 +85,31 @@ static bool map_create_result(
         return true;
     }
     switch (response->result) {
-    case MICROS_RAMFS_RESULT_EXISTS:
+    case RAMFS_RESULT_EXISTS:
         *result = MICROS_VFS_RESULT_EXISTS;
         return true;
-    case MICROS_RAMFS_RESULT_NO_SPACE:
+    case RAMFS_RESULT_NO_SPACE:
         *result = MICROS_VFS_RESULT_NO_SPACE;
         return true;
-    case MICROS_RAMFS_RESULT_NOT_FOUND:
+    case RAMFS_RESULT_NOT_FOUND:
         *result = MICROS_VFS_RESULT_NOT_FOUND;
         return true;
-    case MICROS_RAMFS_RESULT_RANGE:
+    case RAMFS_RESULT_RANGE:
         *result = MICROS_VFS_RESULT_RANGE;
         return true;
-    case MICROS_RAMFS_RESULT_SYMLINK:
-    case MICROS_RAMFS_RESULT_BAD_TYPE:
-    case MICROS_RAMFS_RESULT_BAD_VERSION:
-    case MICROS_RAMFS_RESULT_MALFORMED:
-    case MICROS_RAMFS_RESULT_CALLER:
-    case MICROS_RAMFS_RESULT_STATE:
-    case MICROS_RAMFS_RESULT_NODE:
-    case MICROS_RAMFS_RESULT_NOT_DIRECTORY:
-    case MICROS_RAMFS_RESULT_IS_DIRECTORY:
-    case MICROS_RAMFS_RESULT_GRANT:
-    case MICROS_RAMFS_RESULT_NOT_EMPTY:
-    case MICROS_RAMFS_RESULT_REFERENCE:
-    case MICROS_RAMFS_RESULT_OK:
+    case RAMFS_RESULT_SYMLINK:
+    case RAMFS_RESULT_BAD_TYPE:
+    case RAMFS_RESULT_BAD_VERSION:
+    case RAMFS_RESULT_MALFORMED:
+    case RAMFS_RESULT_CALLER:
+    case RAMFS_RESULT_STATE:
+    case RAMFS_RESULT_NODE:
+    case RAMFS_RESULT_NOT_DIRECTORY:
+    case RAMFS_RESULT_IS_DIRECTORY:
+    case RAMFS_RESULT_GRANT:
+    case RAMFS_RESULT_NOT_EMPTY:
+    case RAMFS_RESULT_REFERENCE:
+    case RAMFS_RESULT_OK:
         return false;
     }
     return false;
@@ -137,8 +137,8 @@ enum micros_vfs_core_error vfs_namespace_integrate_vnode(
         vnode = &state->vnodes[*vnode_slot];
         if (vfs_node_is_9p(state, vnode->node) || vfs_node_is_vfat(state, vnode->node)) {
             if (
-                (vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK)
-                    != (response->mode & MICROS_RAMFS_MODE_TYPE_MASK)
+                (vnode->mode & RAMFS_MODE_TYPE_MASK)
+                    != (response->mode & RAMFS_MODE_TYPE_MASK)
                 || vnode->local_reference_count == UINT32_MAX
                 || vnode->backend_reference_count == UINT32_MAX
             ) {
@@ -338,7 +338,7 @@ enum micros_vfs_core_error vfs_ns_call_create(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     state->backend_page_owner = MICROS_VFS_PAGE_FREE;
-    if (response->result == MICROS_RAMFS_RESULT_OK) {
+    if (response->result == RAMFS_RESULT_OK) {
         *result = MICROS_VFS_RESULT_OK;
         return MICROS_VFS_CORE_OK;
     }
@@ -483,7 +483,7 @@ static enum micros_vfs_core_error create_regular_file(
             parent_response.node,
             name,
             name_length,
-            MICROS_RAMFS_MODE_REGULAR | created_mode,
+            RAMFS_MODE_REGULAR | created_mode,
             created_uid,
             created_gid,
             io,
@@ -508,7 +508,7 @@ static enum micros_vfs_core_error create_regular_file(
         if (vfs_node_is_9p(state, response->node) || vfs_node_is_vfat(state, response->node)) {
             if (
                 !vfs_namespace_response_node_is_valid(state, response)
-                || (response->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+                || (response->mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
                 || response->file_size != 0
                 || response->count != 0
             ) {
@@ -516,7 +516,7 @@ static enum micros_vfs_core_error create_regular_file(
             }
         } else if (
             !vfs_namespace_response_node_is_valid(state, response)
-            || response->mode != (MICROS_RAMFS_MODE_REGULAR | created_mode)
+            || response->mode != (RAMFS_MODE_REGULAR | created_mode)
             || response->file_size != 0
             || response->position
                 != ((uint64_t)created_uid | ((uint64_t)created_gid << 32))
@@ -567,7 +567,7 @@ static bool open_request_is_malformed(
             | MICROS_VFS_OPEN_DIRECTORY
         )
         || (
-            request->mode & ~MICROS_RAMFS_MODE_PERMISSIONS
+            request->mode & ~RAMFS_MODE_PERMISSIONS
         ) != 0
         || (
             (
@@ -746,7 +746,7 @@ static enum micros_vfs_core_error validate_open_target(
     ) {
         *result = MICROS_VFS_RESULT_ACCESS;
     } else if (
-        (response->mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_VFS_MODE_CHAR
+        (response->mode & RAMFS_MODE_TYPE_MASK) == MICROS_VFS_MODE_CHAR
         && vfs_mount_is_nodev(state, target_mid)
     ) {
         *result = MICROS_VFS_RESULT_ACCESS;
@@ -1076,7 +1076,7 @@ static bool mkdir_request_is_malformed(
         || request->path_length < 2
         || request->path_length > MICROS_VFS_PATH_MAX
         || (
-            request->mode & ~MICROS_RAMFS_MODE_PERMISSIONS
+            request->mode & ~RAMFS_MODE_PERMISSIONS
         ) != 0
     );
 }
@@ -1322,7 +1322,7 @@ static enum micros_vfs_core_error create_mkdir_target(
         parent_response->node,
         name,
         name_length,
-        MICROS_RAMFS_MODE_DIRECTORY | created_mode,
+        RAMFS_MODE_DIRECTORY | created_mode,
         created_uid,
         created_gid,
         io,
@@ -1552,8 +1552,8 @@ static enum micros_vfs_core_error change_process_dir_vnode(
 
         if (vfs_node_is_9p(state, current->node)) {
             if (
-                (current->mode & MICROS_RAMFS_MODE_TYPE_MASK)
-                    != (response.mode & MICROS_RAMFS_MODE_TYPE_MASK)
+                (current->mode & RAMFS_MODE_TYPE_MASK)
+                    != (response.mode & RAMFS_MODE_TYPE_MASK)
                 || current->backend_reference_count == UINT32_MAX
             ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -1665,7 +1665,7 @@ enum micros_vfs_core_error vfs_namespace_query_stat_meta(
     if (vfs_backend_call(state, io, &ramfs_req, meta_out) != MICROS_VFS_BACKEND_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (meta_out->result == MICROS_RAMFS_RESULT_OK) {
+    if (meta_out->result == RAMFS_RESULT_OK) {
         *result = MICROS_VFS_RESULT_OK;
         return MICROS_VFS_CORE_OK;
     }
@@ -1673,7 +1673,7 @@ enum micros_vfs_core_error vfs_namespace_query_stat_meta(
         *result = meta_out->failure;
         return MICROS_VFS_CORE_OK;
     }
-    if (meta_out->result == MICROS_RAMFS_RESULT_NO_SPACE) {
+    if (meta_out->result == RAMFS_RESULT_NO_SPACE) {
         *result = MICROS_VFS_RESULT_NO_SPACE;
         return MICROS_VFS_CORE_OK;
     }

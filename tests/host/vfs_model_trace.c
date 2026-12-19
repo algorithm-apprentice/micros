@@ -93,7 +93,7 @@ static bool execute_directory_phase(struct vfs_model *selected, size_t phase, ui
         return model_getdents(selected, true, 3, 0);
     case 20:
         record_operation(selected, MODEL_OPERATION_GETDENTS, (uint32_t)random);
-        if (!model_getdents(selected, false, MICROS_RAMFS_DIRECTORY_CURSOR_END, 160)) {
+        if (!model_getdents(selected, false, RAMFS_DIRECTORY_CURSOR_END, 160)) {
             return false;
         }
         return model_close(selected, VFS_MODEL_FIRST_ENDPOINT, 3);

@@ -465,7 +465,7 @@ bool pm_container_table_is_valid(const struct micros_pm_table *table)
             || cp->pending_pid_ns >= MICROS_PID_NS_CAPACITY
             || (cp->pending_pid_ns != 0U && table->pid_ns[cp->pending_pid_ns].in_use == 0U)
             || cp->mnt_ns >= MICROS_MNT_NS_CAPACITY
-            || cp->net_ns >= MICROS_NET_NS_CAPACITY
+            || cp->net_ns >= NET_NS_CAPACITY
             || cp->cgroup_id >= MICROS_CGROUP_CAPACITY
             || table->cgroups[cp->cgroup_id].in_use == 0U
             || cp->ns_pid == 0U

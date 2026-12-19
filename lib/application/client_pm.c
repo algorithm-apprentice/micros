@@ -3016,7 +3016,7 @@ enum micros_application_client_error micros_application_container_setns(
     } else if (nstype == MICROS_CLONE_NEWPID) {
         ns_cap = MICROS_PID_NS_CAPACITY;
     } else if (nstype == MICROS_CLONE_NEWNET) {
-        ns_cap = MICROS_NET_NS_CAPACITY;
+        ns_cap = NET_NS_CAPACITY;
     } else {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }

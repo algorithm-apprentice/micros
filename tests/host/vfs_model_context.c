@@ -89,7 +89,7 @@ bool vfs_model_initialize(struct vfs_model *selected) {
         .state = MICROS_VFS_VNODE_ACTIVE,
         .mount_root = true,
         .node = reference_node_handle(0),
-        .mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755),
+        .mode = RAMFS_MODE_DIRECTORY | UINT32_C(0755),
         .local_reference_count = 1,
         .backend_reference_count = 1,
     };

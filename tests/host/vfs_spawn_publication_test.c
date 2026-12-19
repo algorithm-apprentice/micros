@@ -87,7 +87,7 @@ static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     vfs_spawn_test_set_descriptor_actions(context, actions, sizeof(actions) / sizeof(actions[0]));
@@ -328,7 +328,7 @@ bool vfs_spawn_publication_trusted_init_release_run(struct vfs_spawn_test_contex
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x118));

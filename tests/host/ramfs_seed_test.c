@@ -23,7 +23,7 @@ int main(int argc, char **argv)
     printf(
         "RAMFS_SEED_TEST_PASS size=%zu digest=0x%016llx\n",
         fixture->seed_image_size,
-        (unsigned long long)micros_ramfs_seed_digest(
+        (unsigned long long)ramfs_seed_digest(
             fixture->seed_image,
             fixture->seed_image_size
         )

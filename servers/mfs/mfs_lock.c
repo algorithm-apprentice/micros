@@ -13,14 +13,14 @@ static bool overlaps(const struct micros_mfs_lock *a, const struct micros_mfs_lo
 }
 
 static const struct micros_mfs_lock *find_conflict(
-    const struct micros_mfs_state *state, const struct micros_mfs_lock *wanted
+    const struct mfs_state *state, const struct micros_mfs_lock *wanted
 )
 {
     for (size_t i = 0; i < state->lock_count; ++i) {
         const struct micros_mfs_lock *held = &state->locks[i];
 
         if (held->ino == wanted->ino && held->owner_id != wanted->owner_id
-            && (held->type == MICROS_MFS_LOCK_WRLCK || wanted->type == MICROS_MFS_LOCK_WRLCK)
+            && (held->type == MFS_LOCK_WRLCK || wanted->type == MFS_LOCK_WRLCK)
             && overlaps(held, wanted)) {
             return held;
         }
@@ -40,7 +40,7 @@ static bool precedes(const struct micros_mfs_lock *a, const struct micros_mfs_lo
 }
 
 static bool append_lock(
-    struct micros_mfs_state *state, size_t *count, const struct micros_mfs_lock *lock
+    struct mfs_state *state, size_t *count, const struct micros_mfs_lock *lock
 )
 {
     if (*count != 0) {
@@ -53,7 +53,7 @@ static bool append_lock(
             return true;
         }
     }
-    if (*count == MICROS_MFS_LOCK_CAPACITY) {
+    if (*count == MFS_LOCK_CAPACITY) {
         return false;
     }
     micros_runtime_memcpy(&state->lock_plan[(*count)++], lock, sizeof(*lock));
@@ -61,7 +61,7 @@ static bool append_lock(
 }
 
 static bool append_with_replacement(
-    struct micros_mfs_state *state, size_t *count, const struct micros_mfs_lock *next,
+    struct mfs_state *state, size_t *count, const struct micros_mfs_lock *next,
     const struct micros_mfs_lock *wanted, bool *pending
 )
 {
@@ -74,9 +74,9 @@ static bool append_with_replacement(
     return append_lock(state, count, next);
 }
 
-static bool replace_lock(struct micros_mfs_state *state, const struct micros_mfs_lock *wanted)
+static bool replace_lock(struct mfs_state *state, const struct micros_mfs_lock *wanted)
 {
-    bool pending = wanted->type != MICROS_MFS_LOCK_UNLCK;
+    bool pending = wanted->type != MFS_LOCK_UNLCK;
     size_t count = 0;
 
     for (size_t i = 0; i < state->lock_count; ++i) {
@@ -114,7 +114,7 @@ static bool replace_lock(struct micros_mfs_state *state, const struct micros_mfs
     return true;
 }
 
-enum micros_mfs_result mfs_lock(struct mfs_request *request)
+enum mfs_result mfs_lock(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;
     const uint32_t op = mfs_read_u32_le(payload + 4);
@@ -125,44 +125,44 @@ enum micros_mfs_result mfs_lock(struct mfs_request *request)
         .owner_id = mfs_read_u32_le(payload + 16), .type = (uint8_t)type,
         .start = mfs_read_u64_le(payload + 24), .unbounded = length == 0,
     };
-    enum micros_mfs_result result;
+    enum mfs_result result;
 
-    if ((op != MICROS_MFS_LOCK_OP_SETLK && op != MICROS_MFS_LOCK_OP_GETLK)
-        || type > MICROS_MFS_LOCK_WRLCK || wanted.owner_id == 0
-        || (op == MICROS_MFS_LOCK_OP_GETLK && type == MICROS_MFS_LOCK_UNLCK)
+    if ((op != MFS_LOCK_OP_SETLK && op != MFS_LOCK_OP_GETLK)
+        || type > MFS_LOCK_WRLCK || wanted.owner_id == 0
+        || (op == MFS_LOCK_OP_GETLK && type == MFS_LOCK_UNLCK)
         || !mfs_bytes_are_zero(payload + 40, 8)) {
-        return MICROS_MFS_RESULT_MALFORMED;
+        return MFS_RESULT_MALFORMED;
     }
     if (length > UINT64_MAX - wanted.start) {
-        return MICROS_MFS_RESULT_RANGE;
+        return MFS_RESULT_RANGE;
     }
     wanted.end = wanted.unbounded ? UINT64_MAX : wanted.start + length;
     result = mfs_get_node(request, 8, &wanted.ino);
-    if (result != MICROS_MFS_RESULT_OK) {
+    if (result != MFS_RESULT_OK) {
         return result;
     }
     if (mfs_dirent_type(mfs_inode(request, wanted.ino)->mode) != MICROS_MFS_DTYPE_REG) {
-        return MICROS_MFS_RESULT_INVALID_OP;
+        return MFS_RESULT_INVALID_OP;
     }
-    if (type != MICROS_MFS_LOCK_UNLCK) {
+    if (type != MFS_LOCK_UNLCK) {
         conflict = find_conflict(request->state, &wanted);
     }
-    if (op == MICROS_MFS_LOCK_OP_GETLK) {
+    if (op == MFS_LOCK_OP_GETLK) {
         if (conflict != NULL) {
             request->reply.aux[0] = conflict->type;
             request->reply.aux[1] = conflict->owner_id;
             request->reply.value[0] = conflict->start;
             request->reply.value[1] = conflict->unbounded ? 0 : conflict->end - conflict->start;
         }
-        return MICROS_MFS_RESULT_OK;
+        return MFS_RESULT_OK;
     }
     if (conflict != NULL) {
-        return MICROS_MFS_RESULT_LOCKED;
+        return MFS_RESULT_LOCKED;
     }
-    return replace_lock(request->state, &wanted) ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_NO_SPACE;
+    return replace_lock(request->state, &wanted) ? MFS_RESULT_OK : MFS_RESULT_NO_SPACE;
 }
 
-void mfs_purge_locks(struct micros_mfs_state *state, uint32_t ino)
+void mfs_purge_locks(struct mfs_state *state, uint32_t ino)
 {
     size_t kept = 0;
 

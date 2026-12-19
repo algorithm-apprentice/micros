@@ -189,7 +189,7 @@ bool vfs_ramfs_handle_is_canonical(uint64_t node)
 
     return (
         node != 0
-        && slot < MICROS_RAMFS_NODE_CAPACITY
+        && slot < RAMFS_NODE_CAPACITY
         && reserved == 0
         && generation != 0
     );
@@ -201,14 +201,14 @@ bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t
         return vfs_tmpfs_node_is_valid(state, node);
     }
     if (state->mfs_root) {
-        return (uint32_t)node < MICROS_MFS_INODE_CAPACITY - 1 && (node >> 32) != 0;
+        return (uint32_t)node < MFS_INODE_CAPACITY - 1 && (node >> 32) != 0;
     }
     return vfs_ramfs_handle_is_canonical(node);
 }
 
 uint64_t vfs_file_size_limit(const struct micros_vfs_state *state)
 {
-    return state->mfs_root ? MICROS_MFS_FILE_SIZE_MAX : MICROS_RAMFS_FILE_SIZE_MAX;
+    return state->mfs_root ? MICROS_MFS_FILE_SIZE_MAX : RAMFS_FILE_SIZE_MAX;
 }
 
 uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t node)
@@ -233,7 +233,7 @@ uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t
 
 uint64_t vfs_directory_end(const struct micros_vfs_state *state)
 {
-    return state->mfs_root ? MICROS_MFS_DIRECTORY_SLOTS_MAX : MICROS_RAMFS_DIRECTORY_CURSOR_END;
+    return state->mfs_root ? MFS_DIRECTORY_SLOTS_MAX : RAMFS_DIRECTORY_CURSOR_END;
 }
 
 uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t node)
@@ -243,7 +243,7 @@ uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t n
 
         if (mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY) {
             if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_MFS_BLK) {
-                return MICROS_MFS_DIRECTORY_SLOTS_MAX;
+                return MFS_DIRECTORY_SLOTS_MAX;
             }
             if (state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_9P
                 || state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_VFAT
@@ -258,20 +258,20 @@ uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t n
 
 bool vfs_mode_is_canonical(uint32_t mode)
 {
-    uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
+    uint32_t type = mode & RAMFS_MODE_TYPE_MASK;
 
     return (
         (
-            type == MICROS_RAMFS_MODE_DIRECTORY
-            || type == MICROS_RAMFS_MODE_REGULAR
-            || type == MICROS_RAMFS_MODE_FIFO
-            || type == MICROS_RAMFS_MODE_SOCKET
+            type == RAMFS_MODE_DIRECTORY
+            || type == RAMFS_MODE_REGULAR
+            || type == RAMFS_MODE_FIFO
+            || type == RAMFS_MODE_SOCKET
         )
         && (
             mode
             & ~(
-                MICROS_RAMFS_MODE_TYPE_MASK
-                | MICROS_RAMFS_MODE_PERMISSIONS
+                RAMFS_MODE_TYPE_MASK
+                | RAMFS_MODE_PERMISSIONS
             )
         ) == 0
     );
@@ -280,28 +280,28 @@ bool vfs_mode_is_canonical(uint32_t mode)
 bool vfs_mode_is_directory(uint32_t mode)
 {
     return (
-        mode & MICROS_RAMFS_MODE_TYPE_MASK
-    ) == MICROS_RAMFS_MODE_DIRECTORY;
+        mode & RAMFS_MODE_TYPE_MASK
+    ) == RAMFS_MODE_DIRECTORY;
 }
 
 bool vfs_mode_is_fifo(uint32_t mode)
 {
     return (
-        mode & MICROS_RAMFS_MODE_TYPE_MASK
-    ) == MICROS_RAMFS_MODE_FIFO;
+        mode & RAMFS_MODE_TYPE_MASK
+    ) == RAMFS_MODE_FIFO;
 }
 
 bool vfs_mode_is_symlink(uint32_t mode)
 {
     return (
-        mode & MICROS_RAMFS_MODE_TYPE_MASK
+        mode & RAMFS_MODE_TYPE_MASK
     ) == MICROS_VFS_MODE_SYMLINK;
 }
 
 bool vfs_mode_is_socket(uint32_t mode)
 {
     return (
-        mode & MICROS_RAMFS_MODE_TYPE_MASK
+        mode & RAMFS_MODE_TYPE_MASK
     ) == MICROS_VFS_MODE_SOCK;
 }
 
@@ -1504,8 +1504,8 @@ static enum micros_vfs_core_error validate_spawn_image_ownership(
         vnode->state != MICROS_VFS_VNODE_ACTIVE
         || vfs_mode_is_directory(vnode->mode)
         || (
-            vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK
-        ) != MICROS_RAMFS_MODE_REGULAR
+            vnode->mode & RAMFS_MODE_TYPE_MASK
+        ) != RAMFS_MODE_REGULAR
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

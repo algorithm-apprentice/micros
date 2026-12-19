@@ -11,8 +11,8 @@
 #include "servers/ramfs/ramfs_core.h"
 #include "servers/ramfs/ramfs_embedded_seed.h"
 
-#define MICROS_RAMFS_CONFIGURED_VFS_SERVICE_ID UINT32_C(6)
-#define MICROS_RAMFS_SERVICE_DATA_MAGIC \
+#define RAMFS_CONFIGURED_VFS_SERVICE_ID UINT32_C(6)
+#define RAMFS_SERVICE_DATA_MAGIC \
     UINT64_C(0x52414d4653535256)
 
 volatile struct micros_bootstrap_service_config
@@ -20,7 +20,7 @@ volatile struct micros_bootstrap_service_config
 
 static struct micros_ramfs_state ramfs_state;
 static volatile uint64_t ramfs_service_data =
-    MICROS_RAMFS_SERVICE_DATA_MAGIC;
+    RAMFS_SERVICE_DATA_MAGIC;
 
 static void clear_bytes(void *storage, size_t size)
 {
@@ -97,16 +97,16 @@ static bool validate_configuration(
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_RAMFS_SERVICE_ID
+            != RAMFS_SERVICE_ID
         || (
             micros_bootstrap_service_config.service_count
-                < MICROS_RAMFS_SERVICE_ID + 1
+                < RAMFS_SERVICE_ID + 1
             || micros_bootstrap_service_config.service_count
                 > MICROS_BOOTSTRAP_SERVICE_CAPACITY
         )
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config
-                .services[MICROS_RAMFS_SERVICE_ID - 1].endpoint
+                .services[RAMFS_SERVICE_ID - 1].endpoint
         || micros_bootstrap_service_config.launcher_endpoint
             != micros_bootstrap_service_config.services[0].endpoint
         || micros_bootstrap_service_config.manifest_view_address != 0
@@ -160,7 +160,7 @@ static bool validate_configuration(
         }
     }
     *vfs_endpoint = micros_bootstrap_service_config.services[
-        MICROS_RAMFS_CONFIGURED_VFS_SERVICE_ID - 1
+        RAMFS_CONFIGURED_VFS_SERVICE_ID - 1
     ].endpoint;
     return endpoint_is_canonical(*vfs_endpoint);
 }
@@ -216,13 +216,13 @@ static bool send_ready(void)
     );
 }
 
-static enum micros_ramfs_copy_result classify_copy_result(
+static enum ramfs_copy_result classify_copy_result(
     micros_runtime_result_t result
 )
 {
     switch (result) {
     case MICROS_SYSCALL_ABI_OK:
-        return MICROS_RAMFS_COPY_OK;
+        return RAMFS_COPY_OK;
     case MICROS_SYSCALL_ABI_ARGUMENT:
     case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
     case MICROS_SYSCALL_ABI_UNAUTHORIZED:
@@ -230,20 +230,20 @@ static enum micros_ramfs_copy_result classify_copy_result(
     case MICROS_SYSCALL_ABI_MEMORY_FAULT:
     case MICROS_SYSCALL_ABI_STALE_GRANT:
     case MICROS_SYSCALL_ABI_RANGE:
-        return MICROS_RAMFS_COPY_REJECTED;
+        return RAMFS_COPY_REJECTED;
     case MICROS_SYSCALL_ABI_DEADLOCK:
     case MICROS_SYSCALL_ABI_REPLY_TOKEN:
     case MICROS_SYSCALL_ABI_REPLY_TOKEN_EXHAUSTED:
     case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
     case MICROS_SYSCALL_ABI_CAPACITY:
     default:
-        return MICROS_RAMFS_COPY_INVARIANT;
+        return RAMFS_COPY_INVARIANT;
     }
 }
 
-static enum micros_ramfs_copy_result service_copy(
+static enum ramfs_copy_result service_copy(
     void *context,
-    enum micros_ramfs_copy_direction direction,
+    enum ramfs_copy_direction direction,
     micros_endpoint_t vfs_endpoint,
     micros_grant_t grant,
     uint64_t grant_offset,
@@ -261,9 +261,9 @@ static enum micros_ramfs_copy_result service_copy(
             && local == NULL
         )
     ) {
-        return MICROS_RAMFS_COPY_INVARIANT;
+        return RAMFS_COPY_INVARIANT;
     }
-    if (direction == MICROS_RAMFS_COPY_FROM_VFS) {
+    if (direction == RAMFS_COPY_FROM_VFS) {
         result = micros_runtime_grant_copy_from(
             vfs_endpoint,
             grant,
@@ -271,7 +271,7 @@ static enum micros_ramfs_copy_result service_copy(
             (uintptr_t)local,
             length
         );
-    } else if (direction == MICROS_RAMFS_COPY_TO_VFS) {
+    } else if (direction == RAMFS_COPY_TO_VFS) {
         result = micros_runtime_grant_copy_to(
             vfs_endpoint,
             grant,
@@ -280,7 +280,7 @@ static enum micros_ramfs_copy_result service_copy(
             length
         );
     } else {
-        return MICROS_RAMFS_COPY_INVARIANT;
+        return RAMFS_COPY_INVARIANT;
     }
     return classify_copy_result(result);
 }
@@ -295,14 +295,14 @@ void micros_service_main(void)
     struct micros_ipc_message message;
 
     if (
-        ramfs_service_data != MICROS_RAMFS_SERVICE_DATA_MAGIC
+        ramfs_service_data != RAMFS_SERVICE_DATA_MAGIC
         || !validate_configuration(&vfs_endpoint)
-        || micros_ramfs_state_initialize(
+        || ramfs_state_initialize(
             &ramfs_state,
             vfs_endpoint,
             micros_ramfs_embedded_seed,
             micros_ramfs_embedded_seed_size
-        ) != MICROS_RAMFS_CORE_OK
+        ) != RAMFS_CORE_OK
         || !send_ready()
     ) {
         __builtin_trap();
@@ -318,16 +318,16 @@ void micros_service_main(void)
         __builtin_trap();
     }
     for (;;) {
-        struct micros_ramfs_reply_action action;
+        struct ramfs_reply_action action;
         struct micros_ipc_message next;
 
         if (
-            micros_ramfs_handle_call(
+            ramfs_handle_call(
                 &ramfs_state,
                 &message,
                 &io,
                 &action
-            ) != MICROS_RAMFS_CORE_OK
+            ) != RAMFS_CORE_OK
             || !action.active
         ) {
             __builtin_trap();

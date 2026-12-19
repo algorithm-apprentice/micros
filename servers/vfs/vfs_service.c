@@ -1157,23 +1157,23 @@ static bool vfs_recover_mfs(
     /* Automatically remount MFS (replaying durable MFS v2 journal while preserving
      * any unlinked-while-open inodes until REOPEN restores their open_refs[]). */
     runtime_clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_MFS_MESSAGE_MOUNT;
-    cp_write_u32_le(&msg.payload[0], MICROS_MFS_PROTOCOL_VERSION);
-    cp_write_u32_le(&msg.payload[4], MICROS_MFS_MOUNT_REQ_LIVE_RECOVERY);
+    msg.type = MFS_MESSAGE_MOUNT;
+    cp_write_u32_le(&msg.payload[0], MFS_PROTOCOL_VERSION);
+    cp_write_u32_le(&msg.payload[4], MFS_MOUNT_REQ_LIVE_RECOVERY);
     call_res = micros_runtime_call(new_mfs, &msg);
     if (
         call_res != MICROS_SYSCALL_ABI_OK
         || msg.source != new_mfs
-        || msg.type != MICROS_MFS_MESSAGE_RESULT
+        || msg.type != MFS_MESSAGE_RESULT
         || msg.reply_token != 0U
-        || cp_read_u32_le(&msg.payload[0]) != MICROS_MFS_PROTOCOL_VERSION
-        || cp_read_u32_le(&msg.payload[4]) != MICROS_MFS_MESSAGE_MOUNT
+        || cp_read_u32_le(&msg.payload[0]) != MFS_PROTOCOL_VERSION
+        || cp_read_u32_le(&msg.payload[4]) != MFS_MESSAGE_MOUNT
     ) {
         runtime->recovering_mfs = false;
         return false;
     }
     mfs_res = (int32_t)cp_read_u32_le(&msg.payload[8]);
-    if (mfs_res != MICROS_MFS_RESULT_OK && mfs_res != MICROS_MFS_RESULT_BUSY) {
+    if (mfs_res != MFS_RESULT_OK && mfs_res != MFS_RESULT_BUSY) {
         runtime->recovering_mfs = false;
         return false;
     }
@@ -1197,7 +1197,7 @@ static bool vfs_recover_mfs(
         }
         ino = (uint32_t)v->node + 1U;
         gen = (uint32_t)(v->node >> 32);
-        if (ino == 0U || ino >= MICROS_MFS_INODE_CAPACITY || gen == 0U) {
+        if (ino == 0U || ino >= MFS_INODE_CAPACITY || gen == 0U) {
             continue;
         }
         refs = v->backend_reference_count;
@@ -1208,8 +1208,8 @@ static bool vfs_recover_mfs(
             swap_reopened = true;
         }
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_MFS_MESSAGE_REOPEN;
-        cp_write_u32_le(&msg.payload[0], MICROS_MFS_PROTOCOL_VERSION);
+        msg.type = MFS_MESSAGE_REOPEN;
+        cp_write_u32_le(&msg.payload[0], MFS_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[8], ino);
         cp_write_u32_le(&msg.payload[12], gen);
         cp_write_u32_le(&msg.payload[16], refs);
@@ -1217,11 +1217,11 @@ static bool vfs_recover_mfs(
         if (
             call_res != MICROS_SYSCALL_ABI_OK
             || msg.source != new_mfs
-            || msg.type != MICROS_MFS_MESSAGE_RESULT
+            || msg.type != MFS_MESSAGE_RESULT
             || msg.reply_token != 0U
-            || cp_read_u32_le(&msg.payload[0]) != MICROS_MFS_PROTOCOL_VERSION
-            || cp_read_u32_le(&msg.payload[4]) != MICROS_MFS_MESSAGE_REOPEN
-            || (int32_t)cp_read_u32_le(&msg.payload[8]) != MICROS_MFS_RESULT_OK
+            || cp_read_u32_le(&msg.payload[0]) != MFS_PROTOCOL_VERSION
+            || cp_read_u32_le(&msg.payload[4]) != MFS_MESSAGE_REOPEN
+            || (int32_t)cp_read_u32_le(&msg.payload[8]) != MFS_RESULT_OK
         ) {
             runtime->recovering_mfs = false;
             return false;
@@ -1237,11 +1237,11 @@ static bool vfs_recover_mfs(
         uint32_t ino = (uint32_t)vfs_state.swap_node + 1U;
         uint32_t gen = (uint32_t)(vfs_state.swap_node >> 32);
 
-        if (ino > 0U && ino < MICROS_MFS_INODE_CAPACITY && gen != 0U) {
+        if (ino > 0U && ino < MFS_INODE_CAPACITY && gen != 0U) {
             if (!swap_reopened) {
                 runtime_clear_bytes(&msg, sizeof(msg));
-                msg.type = MICROS_MFS_MESSAGE_REOPEN;
-                cp_write_u32_le(&msg.payload[0], MICROS_MFS_PROTOCOL_VERSION);
+                msg.type = MFS_MESSAGE_REOPEN;
+                cp_write_u32_le(&msg.payload[0], MFS_PROTOCOL_VERSION);
                 cp_write_u32_le(&msg.payload[8], ino);
                 cp_write_u32_le(&msg.payload[12], gen);
                 cp_write_u32_le(&msg.payload[16], 1U);
@@ -1249,30 +1249,30 @@ static bool vfs_recover_mfs(
                 if (
                     call_res != MICROS_SYSCALL_ABI_OK
                     || msg.source != new_mfs
-                    || msg.type != MICROS_MFS_MESSAGE_RESULT
+                    || msg.type != MFS_MESSAGE_RESULT
                     || msg.reply_token != 0U
-                    || cp_read_u32_le(&msg.payload[0]) != MICROS_MFS_PROTOCOL_VERSION
-                    || cp_read_u32_le(&msg.payload[4]) != MICROS_MFS_MESSAGE_REOPEN
-                    || (int32_t)cp_read_u32_le(&msg.payload[8]) != MICROS_MFS_RESULT_OK
+                    || cp_read_u32_le(&msg.payload[0]) != MFS_PROTOCOL_VERSION
+                    || cp_read_u32_le(&msg.payload[4]) != MFS_MESSAGE_REOPEN
+                    || (int32_t)cp_read_u32_le(&msg.payload[8]) != MFS_RESULT_OK
                 ) {
                     runtime->recovering_mfs = false;
                     return false;
                 }
             }
             runtime_clear_bytes(&msg, sizeof(msg));
-            msg.type = MICROS_MFS_MESSAGE_REPIN_SWAP;
-            cp_write_u32_le(&msg.payload[0], MICROS_MFS_PROTOCOL_VERSION);
+            msg.type = MFS_MESSAGE_REPIN_SWAP;
+            cp_write_u32_le(&msg.payload[0], MFS_PROTOCOL_VERSION);
             cp_write_u32_le(&msg.payload[8], ino);
             cp_write_u32_le(&msg.payload[12], gen);
             call_res = micros_runtime_call(new_mfs, &msg);
             if (
                 call_res != MICROS_SYSCALL_ABI_OK
                 || msg.source != new_mfs
-                || msg.type != MICROS_MFS_MESSAGE_RESULT
+                || msg.type != MFS_MESSAGE_RESULT
                 || msg.reply_token != 0U
-                || cp_read_u32_le(&msg.payload[0]) != MICROS_MFS_PROTOCOL_VERSION
-                || cp_read_u32_le(&msg.payload[4]) != MICROS_MFS_MESSAGE_REPIN_SWAP
-                || (int32_t)cp_read_u32_le(&msg.payload[8]) != MICROS_MFS_RESULT_OK
+                || cp_read_u32_le(&msg.payload[0]) != MFS_PROTOCOL_VERSION
+                || cp_read_u32_le(&msg.payload[4]) != MFS_MESSAGE_REPIN_SWAP
+                || (int32_t)cp_read_u32_le(&msg.payload[8]) != MFS_RESULT_OK
             ) {
                 runtime->recovering_mfs = false;
                 return false;
@@ -1534,7 +1534,7 @@ static bool query_net_subinfo_ns(
 
     if (runtime == NULL || out == NULL || out_len == 0U
         || (runtime->endpoints.net == 0U && vfs_state.net_endpoint == 0U)
-        || caller_ns >= MICROS_NET_NS_MAX) {
+        || caller_ns >= NET_NS_MAX) {
         return false;
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -1565,8 +1565,8 @@ static bool query_net_subinfo_ns(
             return false;
         }
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_NET_MESSAGE_INFO;
-        cp_write_u32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+        msg.type = NET_MESSAGE_INFO;
+        cp_write_u32_le(&msg.payload[0], NET_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[4], grant);
         cp_write_u32_le(&msg.payload[8], (uint32_t)out_len);
         cp_write_u32_le(&msg.payload[12], subkind);
@@ -1580,9 +1580,9 @@ static bool query_net_subinfo_ns(
         }
         ok = call_res == MICROS_SYSCALL_ABI_OK
             && msg.source == net_ep
-            && msg.type == MICROS_NET_MESSAGE_RESULT
+            && msg.type == NET_MESSAGE_RESULT
             && msg.reply_token == 0U
-            && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION
+            && cp_read_u32_le(&msg.payload[0]) == NET_PROTOCOL_VERSION
             && (int32_t)cp_read_u32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK;
         return ok;
     }
@@ -1601,149 +1601,149 @@ static bool query_net_subinfo(
 
 static bool query_net_info(
     void *context,
-    struct micros_net_info_snapshot *out
+    struct net_info_snapshot *out
 )
 {
-    return query_net_subinfo(context, MICROS_NET_INFO_SUBKIND_MAIN, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->socket_count <= MICROS_NET_SOCKET_CAPACITY
-        && out->arp_count <= MICROS_NET_ARP_SNAP_CAPACITY;
+    return query_net_subinfo(context, NET_INFO_SUBKIND_MAIN, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->socket_count <= NET_SOCKET_CAPACITY
+        && out->arp_count <= NET_ARP_SNAP_CAPACITY;
 }
 
 static bool query_net_routes(
     void *context,
-    struct micros_net_route_snapshot *out
+    struct net_route_snapshot *out
 )
 {
-    return query_net_subinfo(context, MICROS_NET_INFO_SUBKIND_ROUTES, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->count <= MICROS_NET_ROUTE_CAPACITY;
+    return query_net_subinfo(context, NET_INFO_SUBKIND_ROUTES, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->count <= NET_ROUTE_CAPACITY;
 }
 
 static bool query_net_fw(
     void *context,
-    struct micros_net_fw_snapshot *out
+    struct net_fw_snapshot *out
 )
 {
-    return query_net_subinfo(context, MICROS_NET_INFO_SUBKIND_FW, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->rule_count <= MICROS_NET_FW_RULE_CAPACITY;
+    return query_net_subinfo(context, NET_INFO_SUBKIND_FW, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->rule_count <= NET_FW_RULE_CAPACITY;
 }
 
 static bool query_net_conntrack(
     void *context,
-    struct micros_net_conntrack_snapshot *out
+    struct net_conntrack_snapshot *out
 )
 {
-    return query_net_subinfo(context, MICROS_NET_INFO_SUBKIND_CONNTRACK, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->count <= MICROS_NET_CONNTRACK_CAPACITY;
+    return query_net_subinfo(context, NET_INFO_SUBKIND_CONNTRACK, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->count <= NET_CONNTRACK_CAPACITY;
 }
 
 static bool query_net_wg(
     void *context,
-    struct micros_net_wg_snapshot *out
+    struct net_wg_snapshot *out
 )
 {
-    return query_net_subinfo(context, MICROS_NET_INFO_SUBKIND_WG, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->peer_count <= MICROS_NET_WG_PEER_CAPACITY;
+    return query_net_subinfo(context, NET_INFO_SUBKIND_WG, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->peer_count <= NET_WG_PEER_CAPACITY;
 }
 
 static bool query_net_info_ns(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_info_snapshot *out
+    struct net_info_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_MAIN, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->socket_count <= MICROS_NET_SOCKET_CAPACITY
-        && out->arp_count <= MICROS_NET_ARP_SNAP_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_MAIN, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->socket_count <= NET_SOCKET_CAPACITY
+        && out->arp_count <= NET_ARP_SNAP_CAPACITY;
 }
 
 static bool query_net_routes_ns(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_route_snapshot *out
+    struct net_route_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_ROUTES, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->count <= MICROS_NET_ROUTE_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_ROUTES, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->count <= NET_ROUTE_CAPACITY;
 }
 
 static bool query_net_routes6_ns(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_route6_snapshot *out
+    struct net_route6_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_ROUTES6, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->count <= MICROS_NET_ROUTE6_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_ROUTES6, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->count <= NET_ROUTE6_CAPACITY;
 }
 
 static bool query_net_fw_ns(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_fw_snapshot *out
+    struct net_fw_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_FW, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->rule_count <= MICROS_NET_FW_RULE_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_FW, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->rule_count <= NET_FW_RULE_CAPACITY;
 }
 
 static bool query_net_conntrack_ns(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_conntrack_snapshot *out
+    struct net_conntrack_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_CONNTRACK, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->count <= MICROS_NET_CONNTRACK_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_CONNTRACK, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->count <= NET_CONNTRACK_CAPACITY;
 }
 
 static bool query_net_bridge(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_bridge_snapshot *out
+    struct net_bridge_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_BRIDGE, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->bridge_count <= MICROS_NET_BRIDGE_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_BRIDGE, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->bridge_count <= NET_BRIDGE_CAPACITY;
 }
 
 static bool query_net_netns(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_netns_snapshot *out
+    struct net_netns_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_NETNS, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->ns_count <= MICROS_NET_NS_MAX
-        && out->veth_count <= MICROS_NET_VETH_EP_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_NETNS, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->ns_count <= NET_NS_MAX
+        && out->veth_count <= NET_VETH_EP_CAPACITY;
 }
 
 static bool query_net_nat(
     void *context,
     uint8_t caller_ns,
-    struct micros_net_nat_snapshot *out
+    struct net_nat_snapshot *out
 )
 {
-    return query_net_subinfo_ns(context, MICROS_NET_INFO_SUBKIND_NAT, caller_ns, out, sizeof(*out))
-        && out->version == MICROS_NET_PROTOCOL_VERSION
-        && out->dnat_rule_count <= MICROS_NET_DNAT_RULE_CAPACITY
-        && out->entry_count <= MICROS_NET_NAT_ENTRY_CAPACITY;
+    return query_net_subinfo_ns(context, NET_INFO_SUBKIND_NAT, caller_ns, out, sizeof(*out))
+        && out->version == NET_PROTOCOL_VERSION
+        && out->dnat_rule_count <= NET_DNAT_RULE_CAPACITY
+        && out->entry_count <= NET_NAT_ENTRY_CAPACITY;
 }
 
 static enum micros_vfs_result net_config(
     void *context,
-    const struct micros_net_config_req *req,
+    const struct net_config_req *req,
     uint32_t *val_out
 )
 {
@@ -1761,7 +1761,7 @@ static enum micros_vfs_result net_config(
     ) {
         return MICROS_VFS_RESULT_NOT_SUPPORTED;
     }
-    is_fault = (req->cmd == MICROS_NET_CFG_INJECT_FAULT);
+    is_fault = (req->cmd == NET_CFG_INJECT_FAULT);
     for (int attempt = 0; attempt < 2; ++attempt) {
         micros_endpoint_t net_ep = resolve_net_endpoint(
             runtime, is_fault || attempt > 0, stale_ep
@@ -1791,8 +1791,8 @@ static enum micros_vfs_result net_config(
             return MICROS_VFS_RESULT_GRANT;
         }
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_NET_MESSAGE_CONFIG;
-        cp_write_u32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+        msg.type = NET_MESSAGE_CONFIG;
+        cp_write_u32_le(&msg.payload[0], NET_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[4], grant);
         cp_write_u32_le(&msg.payload[8], (uint32_t)sizeof(*req));
 
@@ -1814,9 +1814,9 @@ static enum micros_vfs_result net_config(
         }
         ok = call_res == MICROS_SYSCALL_ABI_OK
             && msg.source == net_ep
-            && msg.type == MICROS_NET_MESSAGE_RESULT
+            && msg.type == NET_MESSAGE_RESULT
             && msg.reply_token == 0U
-            && cp_read_u32_le(&msg.payload[0]) == MICROS_NET_PROTOCOL_VERSION;
+            && cp_read_u32_le(&msg.payload[0]) == NET_PROTOCOL_VERSION;
         if (!ok) {
             return MICROS_VFS_RESULT_IO;
         }
@@ -2472,11 +2472,11 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
         return MICROS_VFS_RESULT_NOT_SUPPORTED;
     }
     if (target == MICROS_VFS_SVC_CTL_CRASH_NET) {
-        struct micros_net_config_req req;
+        struct net_config_req req;
 
         runtime_clear_bytes(&req, sizeof(req));
-        req.version = MICROS_NET_PROTOCOL_VERSION;
-        req.cmd = MICROS_NET_CFG_INJECT_FAULT;
+        req.version = NET_PROTOCOL_VERSION;
+        req.cmd = NET_CFG_INJECT_FAULT;
         return net_config(runtime, &req, NULL);
     }
     if (target == MICROS_VFS_SVC_CTL_CRASH_SCHED) {
@@ -2508,8 +2508,8 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
         micros_runtime_result_t call_res;
 
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_MFS_MESSAGE_INJECT_FAULT;
-        cp_write_u32_le(&msg.payload[0], MICROS_MFS_PROTOCOL_VERSION);
+        msg.type = MFS_MESSAGE_INJECT_FAULT;
+        cp_write_u32_le(&msg.payload[0], MFS_PROTOCOL_VERSION);
         call_res = micros_runtime_call(old_mfs, &msg);
         if (!endpoint_err_is_stale(call_res)) {
             return MICROS_VFS_RESULT_IO;
@@ -2524,8 +2524,8 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
             micros_runtime_result_t call_res;
 
             runtime_clear_bytes(&msg, sizeof(msg));
-            msg.type = MICROS_MFS_MESSAGE_INJECT_BLK_FAULT;
-            cp_write_u32_le(&msg.payload[0], MICROS_MFS_PROTOCOL_VERSION);
+            msg.type = MFS_MESSAGE_INJECT_BLK_FAULT;
+            cp_write_u32_le(&msg.payload[0], MFS_PROTOCOL_VERSION);
             call_res = micros_runtime_call(mfs_ep, &msg);
             if (attempt == 0 && endpoint_err_is_stale(call_res)) {
                 if (vfs_recover_mfs(runtime, mfs_ep)) {
@@ -2536,11 +2536,11 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
             if (
                 call_res == MICROS_SYSCALL_ABI_OK
                 && msg.source == mfs_ep
-                && msg.type == MICROS_MFS_MESSAGE_RESULT
+                && msg.type == MFS_MESSAGE_RESULT
                 && msg.reply_token == 0U
-                && cp_read_u32_le(&msg.payload[0]) == MICROS_MFS_PROTOCOL_VERSION
-                && cp_read_u32_le(&msg.payload[4]) == MICROS_MFS_MESSAGE_INJECT_BLK_FAULT
-                && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_MFS_RESULT_OK
+                && cp_read_u32_le(&msg.payload[0]) == MFS_PROTOCOL_VERSION
+                && cp_read_u32_le(&msg.payload[4]) == MFS_MESSAGE_INJECT_BLK_FAULT
+                && (int32_t)cp_read_u32_le(&msg.payload[8]) == MFS_RESULT_OK
             ) {
                 return MICROS_VFS_RESULT_OK;
             }

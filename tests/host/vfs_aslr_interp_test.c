@@ -758,7 +758,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         CHECK(build_pie_elf(big_buf, 512U, 3U, 0x1d8U, "/lib/ld.so", false) > 0U);
         h.vfs.state.mfs_root = true;
         CHECK(vfs_test_fixture_add_root_file_with_mode(
-            &h.vfs.fixture, "big_pie", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+            &h.vfs.fixture, "big_pie", RAMFS_MODE_REGULAR | UINT32_C(0755),
             big_buf, big_sz
         ));
         CHECK(micros_spawn_request_build(
@@ -791,7 +791,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         memset(big_buf, 0, 512U);
         CHECK(build_pie_elf(big_buf, 512U, 2U, 0x40000000U, NULL, false) > 0U);
         CHECK(vfs_test_fixture_add_root_file_with_mode(
-            &h.vfs.fixture, "big_static", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+            &h.vfs.fixture, "big_static", RAMFS_MODE_REGULAR | UINT32_C(0755),
             big_buf, big_sz
         ));
         CHECK(micros_spawn_request_build(

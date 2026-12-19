@@ -211,7 +211,7 @@ static enum micros_vfs_core_error call_spawn_lookup(
         || !called) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (response->result == MICROS_RAMFS_RESULT_OK) {
+    if (response->result == RAMFS_RESULT_OK) {
         if (
             !vfs_namespace_response_node_is_valid(state, response)
             || response->count != 0
@@ -230,11 +230,11 @@ static enum micros_vfs_core_error call_spawn_lookup(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (response->result == MICROS_RAMFS_RESULT_NOT_FOUND) {
+    if (response->result == RAMFS_RESULT_NOT_FOUND) {
         *result = MICROS_VFS_CONTROL_RESULT_NOT_FOUND;
         return MICROS_VFS_CORE_OK;
     }
-    if (response->result == MICROS_RAMFS_RESULT_NO_SPACE) {
+    if (response->result == RAMFS_RESULT_NO_SPACE) {
         *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
         return MICROS_VFS_CORE_OK;
     }
@@ -244,8 +244,8 @@ static enum micros_vfs_core_error call_spawn_lookup(
     }
     if (
         response->failure == MICROS_VFS_RESULT_ACCESS
-        || response->result == MICROS_RAMFS_RESULT_NOT_DIRECTORY
-        || (state->mfs_root && response->result == MICROS_RAMFS_RESULT_RANGE)
+        || response->result == RAMFS_RESULT_NOT_DIRECTORY
+        || (state->mfs_root && response->result == RAMFS_RESULT_RANGE)
     ) {
         *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
@@ -310,7 +310,7 @@ static enum micros_vfs_core_error read_spawn_executable(
             || !called) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (response.result != MICROS_RAMFS_RESULT_OK) {
+        if (response.result != RAMFS_RESULT_OK) {
             if (
                 response.node != 0
                 || response.file_size != 0
@@ -318,7 +318,7 @@ static enum micros_vfs_core_error read_spawn_executable(
                 || response.count != 0
                 || response.mode != 0
                 || response.result
-                    == MICROS_RAMFS_RESULT_GRANT
+                    == RAMFS_RESULT_GRANT
             ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
@@ -510,8 +510,8 @@ static void classify_spawn_executable(
 
     if (
         (
-            lookup->mode & MICROS_RAMFS_MODE_TYPE_MASK
-        ) != MICROS_RAMFS_MODE_REGULAR
+            lookup->mode & RAMFS_MODE_TYPE_MASK
+        ) != RAMFS_MODE_REGULAR
         || (!opened_exec && (lookup->mode & UINT32_C(0111)) == 0)
     ) {
         *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
@@ -598,16 +598,16 @@ static enum micros_vfs_core_error lookup_interp_path(
         || !called) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (response->result == MICROS_RAMFS_RESULT_OK) {
+    if (response->result == RAMFS_RESULT_OK) {
         if (!vfs_namespace_response_node_is_valid(state, response) || response->count != 0) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         *result = MICROS_VFS_CONTROL_RESULT_OK;
         return MICROS_VFS_CORE_OK;
     }
-    if (response->result == MICROS_RAMFS_RESULT_NOT_FOUND) {
+    if (response->result == RAMFS_RESULT_NOT_FOUND) {
         *result = MICROS_VFS_CONTROL_RESULT_NOT_FOUND;
-    } else if (response->result == MICROS_RAMFS_RESULT_NO_SPACE) {
+    } else if (response->result == RAMFS_RESULT_NO_SPACE) {
         *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
     } else if (response->failure == MICROS_VFS_RESULT_IO) {
         *result = MICROS_VFS_CONTROL_RESULT_IO;
@@ -738,7 +738,7 @@ static enum micros_vfs_core_error maybe_resolve_elf_interp(
     }
 
     if (
-        (interp_lookup.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+        (interp_lookup.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || vfs_mount_is_noexec(state, interp_mount_id)
         || (interp_lookup.mode & UINT32_C(0111)) == 0U
         || (caller_proc != NULL
@@ -1059,7 +1059,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         fd_can_interp = (caller_proc->descriptor_flags[exec_fd] & MICROS_VFS_FD_CLOEXEC) == 0U
             && (open_file->access & MICROS_VFS_ACCESS_READ) != 0U;
         exec_mount_id = (uint8_t)open_file->mount_id;
-        if ((vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+        if ((vnode->mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
             || vfs_mount_is_noexec(state, exec_mount_id)
             || (!opened_exec
                 && ((vnode->mode & UINT32_C(0111)) == 0
@@ -1075,7 +1075,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
             return MICROS_VFS_CORE_OK;
         }
-        lookup.result = MICROS_RAMFS_RESULT_OK;
+        lookup.result = RAMFS_RESULT_OK;
         lookup.node = vnode->node;
         lookup.file_size = vnode->size;
         lookup.mode = vnode->mode;
@@ -1114,7 +1114,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         }
         if (
             caller_proc != NULL
-            && ((lookup.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+            && ((lookup.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
                 || vfs_mount_is_noexec(state, exec_mount_id)
                 || !vfs_cred_check_permission(
                     caller_proc, lookup.mode,

@@ -2,9 +2,9 @@
 
 #include "lib/runtime/memory.h"
 
-_Static_assert(MICROS_MFS_INODE_CAPACITY <= UINT16_MAX, "volume walk inode index");
+_Static_assert(MFS_INODE_CAPACITY <= UINT16_MAX, "volume walk inode index");
 
-static bool mark_block(struct micros_mfs_state *state, uint32_t block)
+static bool mark_block(struct mfs_state *state, uint32_t block)
 {
     if (!mfs_data_block_valid(state, block) || mfs_bitmap_get(state->recover_zmap, block)) {
         return false;
@@ -13,10 +13,10 @@ static bool mark_block(struct micros_mfs_state *state, uint32_t block)
     return true;
 }
 
-static bool inode_shape_valid(const struct micros_mfs_disk_inode *inode, uint16_t type)
+static bool inode_shape_valid(const struct mfs_disk_inode *inode, uint16_t type)
 {
     if (inode->generation == 0 || type == MICROS_MFS_DTYPE_UNKNOWN || inode->flags != 0
-        || (inode->mode & ~(MICROS_MFS_MODE_TYPE_MASK | MICROS_MFS_MODE_PERMISSIONS)) != 0
+        || (inode->mode & ~(MICROS_MFS_MODE_TYPE_MASK | MFS_MODE_PERMISSIONS)) != 0
         || inode->size > MICROS_MFS_FILE_SIZE_MAX || !mfs_bytes_are_zero(inode->reserved, sizeof(inode->reserved))) {
         return false;
     }
@@ -24,8 +24,8 @@ static bool inode_shape_valid(const struct micros_mfs_disk_inode *inode, uint16_
         return false;
     }
     if (type == MICROS_MFS_DTYPE_DIR) {
-        return inode->size != 0 && inode->size % MICROS_MFS_BLOCK_SIZE == 0
-            && inode->size / MICROS_MFS_BLOCK_SIZE <= MICROS_MFS_DIRECTORY_BLOCKS_MAX;
+        return inode->size != 0 && inode->size % MFS_BLOCK_SIZE == 0
+            && inode->size / MFS_BLOCK_SIZE <= MFS_DIRECTORY_BLOCKS_MAX;
     }
     if (type == MICROS_MFS_DTYPE_SYMLINK) {
         return inode->size != 0 && inode->size <= MICROS_MFS_SYMLINK_MAX;
@@ -37,7 +37,7 @@ static bool inode_shape_valid(const struct micros_mfs_disk_inode *inode, uint16_
 }
 
 static bool check_pointers(
-    struct micros_mfs_state *state, const uint32_t *pointers, size_t capacity,
+    struct mfs_state *state, const uint32_t *pointers, size_t capacity,
     size_t extent, bool sparse
 )
 {
@@ -52,8 +52,8 @@ static bool check_pointers(
 }
 
 static bool record_entry(
-    struct mfs_request *request, struct micros_mfs_volume_walk *walk, uint32_t dir, uint32_t position,
-    const struct micros_mfs_dirent *entry
+    struct mfs_request *request, struct mfs_volume_walk *walk, uint32_t dir, uint32_t position,
+    const struct mfs_dirent *entry
 )
 {
     uint32_t ino = entry->inode;
@@ -140,104 +140,104 @@ static bool directory_names_unique(char names[][MICROS_MFS_NAME_MAX], size_t cou
     return true;
 }
 
-static enum micros_mfs_result check_inode(
-    struct mfs_request *request, struct micros_mfs_volume_walk *walk, uint32_t ino,
+static enum mfs_result check_inode(
+    struct mfs_request *request, struct mfs_volume_walk *walk, uint32_t ino,
     bool walk_entries
 )
 {
-    struct micros_mfs_state *state = request->state;
-    const struct micros_mfs_disk_inode *inode = mfs_inode(request, ino);
-    const union micros_mfs_block *indirect = NULL;
+    struct mfs_state *state = request->state;
+    const struct mfs_disk_inode *inode = mfs_inode(request, ino);
+    const union mfs_block *indirect = NULL;
     uint16_t type = mfs_dirent_type(inode->mode);
     size_t extent;
     size_t name_count = 0;
     bool sparse = type == MICROS_MFS_DTYPE_REG;
 
     if (!inode_shape_valid(inode, type)) {
-        return MICROS_MFS_RESULT_CORRUPT;
+        return MFS_RESULT_CORRUPT;
     }
-    extent = (size_t)((inode->size + MICROS_MFS_BLOCK_SIZE - 1) / MICROS_MFS_BLOCK_SIZE);
-    if (!check_pointers(state, inode->direct, MICROS_MFS_DIRECT_BLOCKS, extent, sparse)) {
-        return MICROS_MFS_RESULT_CORRUPT;
+    extent = (size_t)((inode->size + MFS_BLOCK_SIZE - 1) / MFS_BLOCK_SIZE);
+    if (!check_pointers(state, inode->direct, MFS_DIRECT_BLOCKS, extent, sparse)) {
+        return MFS_RESULT_CORRUPT;
     }
     if (inode->indirect != 0) {
-        size_t single_ext = extent > MICROS_MFS_DIRECT_BLOCKS ? extent - MICROS_MFS_DIRECT_BLOCKS : 0;
+        size_t single_ext = extent > MFS_DIRECT_BLOCKS ? extent - MFS_DIRECT_BLOCKS : 0;
 
-        if (single_ext > MICROS_MFS_INDIRECT_ENTRIES) {
-            single_ext = MICROS_MFS_INDIRECT_ENTRIES;
+        if (single_ext > MFS_INDIRECT_ENTRIES) {
+            single_ext = MFS_INDIRECT_ENTRIES;
         }
         if (single_ext == 0 || !mark_block(state, inode->indirect)) {
-            return MICROS_MFS_RESULT_CORRUPT;
+            return MFS_RESULT_CORRUPT;
         }
         indirect = mfs_read_block(request, inode->indirect, &state->indirect_scratch);
         if (indirect == NULL) {
-            return MICROS_MFS_RESULT_IO;
+            return MFS_RESULT_IO;
         }
-        if (!check_pointers(state, indirect->indirect, MICROS_MFS_INDIRECT_ENTRIES,
+        if (!check_pointers(state, indirect->indirect, MFS_INDIRECT_ENTRIES,
                             single_ext, sparse)) {
-            return MICROS_MFS_RESULT_CORRUPT;
+            return MFS_RESULT_CORRUPT;
         }
-    } else if (extent > MICROS_MFS_DIRECT_BLOCKS && !sparse) {
-        return MICROS_MFS_RESULT_CORRUPT;
+    } else if (extent > MFS_DIRECT_BLOCKS && !sparse) {
+        return MFS_RESULT_CORRUPT;
     }
     if (inode->dindirect != 0) {
-        size_t dind_ext = extent > MICROS_MFS_SINGLE_INDIRECT_END
-            ? extent - MICROS_MFS_SINGLE_INDIRECT_END : 0;
-        const union micros_mfs_block *dind;
+        size_t dind_ext = extent > MFS_SINGLE_INDIRECT_END
+            ? extent - MFS_SINGLE_INDIRECT_END : 0;
+        const union mfs_block *dind;
 
         if (dind_ext == 0 || !mark_block(state, inode->dindirect)) {
-            return MICROS_MFS_RESULT_CORRUPT;
+            return MFS_RESULT_CORRUPT;
         }
         dind = mfs_read_block(request, inode->dindirect, &state->dindirect_scratch);
         if (dind == NULL) {
-            return MICROS_MFS_RESULT_IO;
+            return MFS_RESULT_IO;
         }
-        for (size_t l1 = 0; l1 < MICROS_MFS_INDIRECT_ENTRIES; ++l1) {
+        for (size_t l1 = 0; l1 < MFS_INDIRECT_ENTRIES; ++l1) {
             uint32_t l2_blk = dind->indirect[l1];
-            size_t base = l1 * MICROS_MFS_INDIRECT_ENTRIES;
+            size_t base = l1 * MFS_INDIRECT_ENTRIES;
             size_t l2_ext = base < dind_ext ? dind_ext - base : 0;
 
-            if (l2_ext > MICROS_MFS_INDIRECT_ENTRIES) {
-                l2_ext = MICROS_MFS_INDIRECT_ENTRIES;
+            if (l2_ext > MFS_INDIRECT_ENTRIES) {
+                l2_ext = MFS_INDIRECT_ENTRIES;
             }
             if (l2_blk != 0) {
-                const union micros_mfs_block *l2;
+                const union mfs_block *l2;
 
                 if (l2_ext == 0 || !mark_block(state, l2_blk)) {
-                    return MICROS_MFS_RESULT_CORRUPT;
+                    return MFS_RESULT_CORRUPT;
                 }
                 l2 = mfs_read_block(request, l2_blk, &state->indirect_scratch);
                 if (l2 == NULL) {
-                    return MICROS_MFS_RESULT_IO;
+                    return MFS_RESULT_IO;
                 }
-                if (!check_pointers(state, l2->indirect, MICROS_MFS_INDIRECT_ENTRIES,
+                if (!check_pointers(state, l2->indirect, MFS_INDIRECT_ENTRIES,
                                     l2_ext, sparse)) {
-                    return MICROS_MFS_RESULT_CORRUPT;
+                    return MFS_RESULT_CORRUPT;
                 }
             } else if (l2_ext != 0 && !sparse) {
-                return MICROS_MFS_RESULT_CORRUPT;
+                return MFS_RESULT_CORRUPT;
             }
         }
-    } else if (extent > MICROS_MFS_SINGLE_INDIRECT_END && !sparse) {
-        return MICROS_MFS_RESULT_CORRUPT;
+    } else if (extent > MFS_SINGLE_INDIRECT_END && !sparse) {
+        return MFS_RESULT_CORRUPT;
     }
     if (type != MICROS_MFS_DTYPE_DIR || !walk_entries) {
-        return MICROS_MFS_RESULT_OK;
+        return MFS_RESULT_OK;
     }
     for (size_t i = 0; i < extent; ++i) {
-        uint32_t physical = i < MICROS_MFS_DIRECT_BLOCKS
-            ? inode->direct[i] : indirect->indirect[i - MICROS_MFS_DIRECT_BLOCKS];
-        const union micros_mfs_block *block = mfs_read_block(request, physical, &state->scratch);
+        uint32_t physical = i < MFS_DIRECT_BLOCKS
+            ? inode->direct[i] : indirect->indirect[i - MFS_DIRECT_BLOCKS];
+        const union mfs_block *block = mfs_read_block(request, physical, &state->scratch);
 
         if (block == NULL) {
-            return MICROS_MFS_RESULT_IO;
+            return MFS_RESULT_IO;
         }
-        for (size_t slot = 0; slot < MICROS_MFS_DIRENTS_PER_BLOCK; ++slot) {
-            uint32_t position = (uint32_t)(i * MICROS_MFS_DIRENTS_PER_BLOCK + slot);
-            const struct micros_mfs_dirent *entry = &block->dirents[slot];
+        for (size_t slot = 0; slot < MFS_DIRENTS_PER_BLOCK; ++slot) {
+            uint32_t position = (uint32_t)(i * MFS_DIRENTS_PER_BLOCK + slot);
+            const struct mfs_dirent *entry = &block->dirents[slot];
 
             if (!record_entry(request, walk, ino, position, entry)) {
-                return MICROS_MFS_RESULT_CORRUPT;
+                return MFS_RESULT_CORRUPT;
             }
             if (entry->inode != 0 && position >= 2) {
                 micros_runtime_memcpy(state->recover_names[name_count++], entry->name, sizeof(entry->name));
@@ -245,7 +245,7 @@ static enum micros_mfs_result check_inode(
         }
     }
     return directory_names_unique(state->recover_names, name_count)
-        ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_CORRUPT;
+        ? MFS_RESULT_OK : MFS_RESULT_CORRUPT;
 }
 
 static bool maps_equal(const uint8_t *a, const uint8_t *b, size_t count)
@@ -258,28 +258,28 @@ static bool maps_equal(const uint8_t *a, const uint8_t *b, size_t count)
     return true;
 }
 
-static bool free_inode_is_canonical(const struct micros_mfs_disk_inode *inode)
+static bool free_inode_is_canonical(const struct mfs_disk_inode *inode)
 {
     return inode->mode == 0
-        && mfs_bytes_are_zero(&inode->uid, sizeof(*inode) - offsetof(struct micros_mfs_disk_inode, uid));
+        && mfs_bytes_are_zero(&inode->uid, sizeof(*inode) - offsetof(struct mfs_disk_inode, uid));
 }
 
-static enum micros_mfs_result reconcile(
-    struct mfs_request *request, const struct micros_mfs_volume_walk *walk,
+static enum mfs_result reconcile(
+    struct mfs_request *request, const struct mfs_volume_walk *walk,
     bool repair, bool preserve_orphans
 )
 {
-    struct micros_mfs_state *state = request->state;
-    const uint8_t *old_imap = state->metadata[MICROS_MFS_IMAP_BLOCK - 1].bytes;
-    const uint8_t *old_zmap = state->metadata[MICROS_MFS_ZMAP_BLOCK - 1].bytes;
-    uint8_t new_imap[MICROS_MFS_INODE_CAPACITY / 8];
-    union micros_mfs_block *edit;
+    struct mfs_state *state = request->state;
+    const uint8_t *old_imap = state->metadata[MFS_IMAP_BLOCK - 1].bytes;
+    const uint8_t *old_zmap = state->metadata[MFS_ZMAP_BLOCK - 1].bytes;
+    uint8_t new_imap[MFS_INODE_CAPACITY / 8];
+    union mfs_block *edit;
 
     micros_runtime_memset(new_imap, 0, sizeof(new_imap));
     new_imap[0] = 1U;
 
-    for (uint32_t ino = 0; ino < MICROS_MFS_INODE_CAPACITY; ++ino) {
-        const struct micros_mfs_disk_inode *inode = mfs_inode(request, ino);
+    for (uint32_t ino = 0; ino < MFS_INODE_CAPACITY; ++ino) {
+        const struct mfs_disk_inode *inode = mfs_inode(request, ino);
         uint32_t links = walk->links[ino];
         bool allocated = mfs_bitmap_get(old_imap, ino);
 
@@ -287,45 +287,45 @@ static enum micros_mfs_result reconcile(
             mfs_bitmap_set(new_imap, ino);
             if (links != inode->nlink) {
                 if (!repair) {
-                    return MICROS_MFS_RESULT_CORRUPT;
+                    return MFS_RESULT_CORRUPT;
                 }
-                if (state->edit_count >= MICROS_MFS_JOURNAL_SLOTS - 2) {
-                    enum micros_mfs_result flush_rc = mfs_commit(request);
+                if (state->edit_count >= MFS_JOURNAL_SLOTS - 2) {
+                    enum mfs_result flush_rc = mfs_commit(request);
 
-                    if (flush_rc != MICROS_MFS_RESULT_OK) {
+                    if (flush_rc != MFS_RESULT_OK) {
                         return flush_rc;
                     }
                 }
-                struct micros_mfs_disk_inode *changed = mfs_edit_inode(request, ino);
+                struct mfs_disk_inode *changed = mfs_edit_inode(request, ino);
 
                 if (changed == NULL) {
-                    return MICROS_MFS_RESULT_IO;
+                    return MFS_RESULT_IO;
                 }
                 changed->nlink = links;
             }
         } else if (
             preserve_orphans
             && allocated
-            && ino > MICROS_MFS_ROOT_INODE
+            && ino > MFS_ROOT_INODE
             && inode->mode != 0U
             && inode->nlink == 0U
         ) {
             mfs_bitmap_set(new_imap, ino);
         } else if (!free_inode_is_canonical(inode) || (allocated && ino != 0)) {
             if (!repair) {
-                return MICROS_MFS_RESULT_CORRUPT;
+                return MFS_RESULT_CORRUPT;
             }
-            if (state->edit_count >= MICROS_MFS_JOURNAL_SLOTS - 2) {
-                enum micros_mfs_result flush_rc = mfs_commit(request);
+            if (state->edit_count >= MFS_JOURNAL_SLOTS - 2) {
+                enum mfs_result flush_rc = mfs_commit(request);
 
-                if (flush_rc != MICROS_MFS_RESULT_OK) {
+                if (flush_rc != MFS_RESULT_OK) {
                     return flush_rc;
                 }
             }
-            struct micros_mfs_disk_inode *orphan = mfs_edit_inode(request, ino);
+            struct mfs_disk_inode *orphan = mfs_edit_inode(request, ino);
 
             if (orphan == NULL) {
-                return MICROS_MFS_RESULT_IO;
+                return MFS_RESULT_IO;
             }
             uint32_t gen = orphan->generation;
 
@@ -335,66 +335,66 @@ static enum micros_mfs_result reconcile(
         }
     }
     if (!maps_equal(old_imap, new_imap, sizeof(new_imap))
-        || !mfs_bytes_are_zero(old_imap + sizeof(new_imap), MICROS_MFS_BLOCK_SIZE - sizeof(new_imap))) {
+        || !mfs_bytes_are_zero(old_imap + sizeof(new_imap), MFS_BLOCK_SIZE - sizeof(new_imap))) {
         if (!repair) {
-            return MICROS_MFS_RESULT_CORRUPT;
+            return MFS_RESULT_CORRUPT;
         }
-        edit = mfs_zero_block(request, MICROS_MFS_IMAP_BLOCK);
+        edit = mfs_zero_block(request, MFS_IMAP_BLOCK);
         if (edit == NULL) {
-            return MICROS_MFS_RESULT_IO;
+            return MFS_RESULT_IO;
         }
         micros_runtime_memcpy(edit->bytes, new_imap, sizeof(new_imap));
     }
-    if (!maps_equal(old_zmap, state->recover_zmap, MICROS_MFS_BLOCK_SIZE)) {
+    if (!maps_equal(old_zmap, state->recover_zmap, MFS_BLOCK_SIZE)) {
         if (!repair) {
-            return MICROS_MFS_RESULT_CORRUPT;
+            return MFS_RESULT_CORRUPT;
         }
-        for (uint32_t block = MICROS_MFS_FIRST_DATA_BLOCK; block < mfs_data_end(state); ++block) {
+        for (uint32_t block = MFS_FIRST_DATA_BLOCK; block < mfs_data_end(state); ++block) {
             request->reply.value[1] += mfs_bitmap_get(old_zmap, block)
                 && !mfs_bitmap_get(state->recover_zmap, block);
         }
-        edit = mfs_edit_block(request, MICROS_MFS_ZMAP_BLOCK);
+        edit = mfs_edit_block(request, MFS_ZMAP_BLOCK);
         if (edit == NULL) {
-            return MICROS_MFS_RESULT_IO;
+            return MFS_RESULT_IO;
         }
-        micros_runtime_memcpy(edit->bytes, state->recover_zmap, MICROS_MFS_BLOCK_SIZE);
+        micros_runtime_memcpy(edit->bytes, state->recover_zmap, MFS_BLOCK_SIZE);
     }
     return mfs_commit(request);
 }
 
-enum micros_mfs_result mfs_check_volume(
+enum mfs_result mfs_check_volume(
     struct mfs_request *request, bool repair, bool preserve_orphans
 )
 {
-    struct micros_mfs_state *state = request->state;
-    struct micros_mfs_volume_walk *walk = &state->recover_walk;
-    const uint8_t *old_imap = state->metadata[MICROS_MFS_IMAP_BLOCK - 1].bytes;
-    enum micros_mfs_result result;
+    struct mfs_state *state = request->state;
+    struct mfs_volume_walk *walk = &state->recover_walk;
+    const uint8_t *old_imap = state->metadata[MFS_IMAP_BLOCK - 1].bytes;
+    enum mfs_result result;
 
     micros_runtime_memset(walk, 0, sizeof(*walk));
-    walk->queue[0] = MICROS_MFS_ROOT_INODE;
+    walk->queue[0] = MFS_ROOT_INODE;
     walk->count = 1;
     micros_runtime_memset(state->recover_zmap, 0, sizeof(state->recover_zmap));
-    for (uint32_t block = 0; block < MICROS_MFS_FIRST_DATA_BLOCK; ++block) {
+    for (uint32_t block = 0; block < MFS_FIRST_DATA_BLOCK; ++block) {
         mfs_bitmap_set(state->recover_zmap, block);
     }
     for (uint32_t block = mfs_data_end(state); block < state->sb.total_blocks; ++block) {
         mfs_bitmap_set(state->recover_zmap, block);
     }
-    if (mfs_dirent_type(mfs_inode(request, MICROS_MFS_ROOT_INODE)->mode) != MICROS_MFS_DTYPE_DIR) {
-        return MICROS_MFS_RESULT_CORRUPT;
+    if (mfs_dirent_type(mfs_inode(request, MFS_ROOT_INODE)->mode) != MICROS_MFS_DTYPE_DIR) {
+        return MFS_RESULT_CORRUPT;
     }
-    walk->parent[MICROS_MFS_ROOT_INODE] = MICROS_MFS_ROOT_INODE;
+    walk->parent[MFS_ROOT_INODE] = MFS_ROOT_INODE;
     for (size_t i = 0; i < walk->count; ++i) {
         result = check_inode(request, walk, walk->queue[i], true);
-        if (result != MICROS_MFS_RESULT_OK) {
+        if (result != MFS_RESULT_OK) {
             return result;
         }
     }
-    for (uint32_t ino = MICROS_MFS_ROOT_INODE + 1; ino < MICROS_MFS_INODE_CAPACITY; ++ino) {
+    for (uint32_t ino = MFS_ROOT_INODE + 1; ino < MFS_INODE_CAPACITY; ++ino) {
         if (walk->links[ino] != 0 && walk->parent[ino] == 0) {
             result = check_inode(request, walk, ino, true);
-            if (result != MICROS_MFS_RESULT_OK) {
+            if (result != MFS_RESULT_OK) {
                 return result;
             }
         }
@@ -402,13 +402,13 @@ enum micros_mfs_result mfs_check_volume(
     if (preserve_orphans) {
         /* Preserve unlinked-while-open inodes (nlink == 0) and their data blocks across
          * live RS reincarnation so VFS REOPEN can restore open_refs[] before close reclaims them. */
-        for (uint32_t ino = MICROS_MFS_ROOT_INODE + 1; ino < MICROS_MFS_INODE_CAPACITY; ++ino) {
+        for (uint32_t ino = MFS_ROOT_INODE + 1; ino < MFS_INODE_CAPACITY; ++ino) {
             if (walk->links[ino] == 0 && mfs_bitmap_get(old_imap, ino)) {
-                const struct micros_mfs_disk_inode *inode = mfs_inode(request, ino);
+                const struct mfs_disk_inode *inode = mfs_inode(request, ino);
 
                 if (inode != NULL && inode->mode != 0U && inode->nlink == 0U) {
                     result = check_inode(request, walk, ino, false);
-                    if (result != MICROS_MFS_RESULT_OK) {
+                    if (result != MFS_RESULT_OK) {
                         return result;
                     }
                 }
@@ -416,7 +416,7 @@ enum micros_mfs_result mfs_check_volume(
         }
     }
     result = mfs_finish_replay(request);
-    if (result != MICROS_MFS_RESULT_OK) {
+    if (result != MFS_RESULT_OK) {
         return result;
     }
     return reconcile(request, walk, repair, preserve_orphans);

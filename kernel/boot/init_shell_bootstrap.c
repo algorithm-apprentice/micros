@@ -337,7 +337,7 @@ static const struct micros_bootstrap_expected_service
         },
 #elif defined(MICROS_BUILD_NET_TEST)
         {
-            .service_id = MICROS_NET_SERVICE_ID,
+            .service_id = NET_SERVICE_ID,
             .image_id = 107,
             .process_slot = 6,
             .profile_id = MICROS_PRIVILEGE_PROFILE_NET,
@@ -365,7 +365,7 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
     {MICROS_INIT_SHELL_FULL_OS_SCHED_SERVICE_ID, 4, true, 0, UINT64_C(1000000)},
     {MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
 #elif defined(MICROS_BUILD_NET_TEST)
-    {MICROS_NET_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
+    {NET_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
 #endif
 };
 

@@ -328,7 +328,7 @@ void boot_test_services(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_RAMFS_SERVICE_TEST
-    micros_ramfs_service_test_launch();
+    ramfs_service_test_launch();
     MICROS_PANIC(boot->hart_id, "ramfs-service-test-returned");
 #endif
 
@@ -349,7 +349,7 @@ void boot_test_services(const struct boot_context *boot)
     MICROS_PANIC(boot->hart_id, "rs-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_BLK_SERVICE_TEST
-    micros_blk_service_test_run(boot->hart_id);
+    blk_service_test_run(boot->hart_id);
     MICROS_PANIC(boot->hart_id, "blk-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_IRQ_ROUTING_TEST
@@ -366,7 +366,7 @@ void boot_test_services(const struct boot_context *boot)
     micros_grant_ext_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
-    micros_mfs_service_test_launch();
+    mfs_service_test_launch();
 #endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
     micros_elf_spawn_test_launch();

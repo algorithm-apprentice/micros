@@ -125,7 +125,7 @@ static bool prepare_pm_control_image(struct vfs_service_test_context *context,
         executable[index] = (uint8_t)(index * 29 + 7);
     }
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          executable, sizeof(executable)));
     request_size = vfs_service_test_build_control_spawn_request(spawn_request, "/child");
     grant = vfs_test_fixture_add_application_grant(&context->fixture, context->pm_endpoint,

@@ -119,7 +119,7 @@ bool vfs_core_state_corruption_run(
     context->state.vnodes[1] = (struct micros_vfs_vnode){
         .state = MICROS_VFS_VNODE_ACTIVE,
         .node = UINT64_C(0x0000000300000002),
-        .mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+        .mode = RAMFS_MODE_REGULAR | UINT32_C(0644),
         .local_reference_count = 1,
         .backend_reference_count = 1,
     };

@@ -30,7 +30,7 @@ static bool write_pattern(void)
     /* An explicit spawn duplication clears the child flag, even at fd 1. */
     if (!fd_flags_are(1, 0)
         || micros_application_fstat(1, &result) != MICROS_APPLICATION_CLIENT_OK
-        || result.result != MICROS_VFS_RESULT_OK || (result.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_VFS_MODE_FIFO) {
+        || result.result != MICROS_VFS_RESULT_OK || (result.mode & RAMFS_MODE_TYPE_MASK) != MICROS_VFS_MODE_FIFO) {
         return false;
     }
     for (size_t chunk = 0; chunk < 2; ++chunk) {

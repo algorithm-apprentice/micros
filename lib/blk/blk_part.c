@@ -47,7 +47,7 @@ static bool bp_bytes_all_zero(const uint8_t *p, size_t n)
     return true;
 }
 
-uint32_t micros_blk_crc32_update(uint32_t crc, const uint8_t *data, size_t len)
+uint32_t blk_crc32_update(uint32_t crc, const uint8_t *data, size_t len)
 {
     uint32_t c = crc ^ UINT32_C(0xffffffff);
 
@@ -64,9 +64,9 @@ uint32_t micros_blk_crc32_update(uint32_t crc, const uint8_t *data, size_t len)
     return c ^ UINT32_C(0xffffffff);
 }
 
-uint32_t micros_blk_crc32(const uint8_t *data, size_t len)
+uint32_t blk_crc32(const uint8_t *data, size_t len)
 {
-    return micros_blk_crc32_update(0U, data, len);
+    return blk_crc32_update(0U, data, len);
 }
 
 static bool bp_is_pow2_u8(uint8_t v)
@@ -76,7 +76,7 @@ static bool bp_is_pow2_u8(uint8_t v)
 
 /* Distinguish a superfloppy FAT12/16/32 boot sector (which also ends with 0x55AA)
  * from a real MBR partition table. */
-static bool bp_looks_like_fat_bpb(const uint8_t sec0[MICROS_BLK_PART_SECTOR_SIZE])
+static bool bp_looks_like_fat_bpb(const uint8_t sec0[BLK_PART_SECTOR_SIZE])
 {
     static const uint8_t fat32_sig[8] = {'F', 'A', 'T', '3', '2', ' ', ' ', ' '};
     static const uint8_t fat16_sig[8] = {'F', 'A', 'T', '1', '6', ' ', ' ', ' '};
@@ -88,7 +88,7 @@ static bool bp_looks_like_fat_bpb(const uint8_t sec0[MICROS_BLK_PART_SECTOR_SIZE
     uint8_t num_fats = sec0[16U];
 
     if ((sec0[0] != 0xebU && sec0[0] != 0xe9U)
-        || byts_per_sec != MICROS_BLK_PART_SECTOR_SIZE
+        || byts_per_sec != BLK_PART_SECTOR_SIZE
         || !bp_is_pow2_u8(sec_per_clus)
         || rsvd_sec == 0U
         || num_fats == 0U || num_fats > 2U) {
@@ -113,13 +113,13 @@ static bool bp_ranges_overlap(uint64_t s1, uint64_t c1, uint64_t s2, uint64_t c2
 
 static bool bp_parse_gpt(
     uint64_t total_sectors,
-    micros_blk_part_read_sector_fn read_sector,
+    blk_part_read_sector_fn read_sector,
     void *ctx,
-    struct micros_blk_part_table *out
+    struct blk_part_table *out
 )
 {
     static const uint8_t gpt_sig[8] = {'E', 'F', 'I', ' ', 'P', 'A', 'R', 'T'};
-    uint8_t sec[MICROS_BLK_PART_SECTOR_SIZE];
+    uint8_t sec[BLK_PART_SECTOR_SIZE];
 
     if (total_sectors < 6U || !read_sector(ctx, 1U, sec)) {
         return false;
@@ -140,15 +140,15 @@ static bool bp_parse_gpt(
 
     if (
         rev != UINT32_C(0x00010000)
-        || hdr_size < 92U || hdr_size > MICROS_BLK_PART_SECTOR_SIZE
+        || hdr_size < 92U || hdr_size > BLK_PART_SECTOR_SIZE
         || my_lba != 1U
         || first_usable < 2U
         || last_usable >= total_sectors
         || first_usable > last_usable
         || entries_lba < 2U
         || num_entries == 0U || num_entries > 128U
-        || entry_size < 128U || entry_size > MICROS_BLK_PART_SECTOR_SIZE
-        || (MICROS_BLK_PART_SECTOR_SIZE % entry_size) != 0U
+        || entry_size < 128U || entry_size > BLK_PART_SECTOR_SIZE
+        || (BLK_PART_SECTOR_SIZE % entry_size) != 0U
     ) {
         return false;
     }
@@ -157,19 +157,19 @@ static bool bp_parse_gpt(
     sec[17U] = 0U;
     sec[18U] = 0U;
     sec[19U] = 0U;
-    if (micros_blk_crc32(sec, hdr_size) != hdr_crc) {
+    if (blk_crc32(sec, hdr_size) != hdr_crc) {
         return false;
     }
 
     uint64_t total_entry_bytes = (uint64_t)num_entries * (uint64_t)entry_size;
-    uint64_t entry_sectors = (total_entry_bytes + MICROS_BLK_PART_SECTOR_SIZE - 1U)
-        / MICROS_BLK_PART_SECTOR_SIZE;
+    uint64_t entry_sectors = (total_entry_bytes + BLK_PART_SECTOR_SIZE - 1U)
+        / BLK_PART_SECTOR_SIZE;
     if (entry_sectors == 0U || entries_lba > total_sectors || entry_sectors > total_sectors - entries_lba) {
         return false;
     }
 
     uint32_t computed_crc = 0U;
-    uint32_t entries_per_sec = MICROS_BLK_PART_SECTOR_SIZE / entry_size;
+    uint32_t entries_per_sec = BLK_PART_SECTOR_SIZE / entry_size;
     uint32_t parsed_idx = 0U;
     uint64_t rem_bytes = total_entry_bytes;
 
@@ -177,10 +177,10 @@ static bool bp_parse_gpt(
         if (!read_sector(ctx, entries_lba + s, sec)) {
             return false;
         }
-        size_t chunk_bytes = rem_bytes > MICROS_BLK_PART_SECTOR_SIZE
-            ? MICROS_BLK_PART_SECTOR_SIZE
+        size_t chunk_bytes = rem_bytes > BLK_PART_SECTOR_SIZE
+            ? BLK_PART_SECTOR_SIZE
             : (size_t)rem_bytes;
-        computed_crc = micros_blk_crc32_update(computed_crc, sec, chunk_bytes);
+        computed_crc = blk_crc32_update(computed_crc, sec, chunk_bytes);
         rem_bytes -= chunk_bytes;
 
         for (uint32_t e = 0U; e < entries_per_sec && parsed_idx < num_entries; ++e, ++parsed_idx) {
@@ -204,8 +204,8 @@ static bool bp_parse_gpt(
                     return false;
                 }
             }
-            if (parsed_idx < MICROS_BLK_PART_MAX && out->count < MICROS_BLK_PART_MAX) {
-                struct micros_blk_part_entry *dst = &out->entries[out->count++];
+            if (parsed_idx < BLK_PART_MAX && out->count < BLK_PART_MAX) {
+                struct blk_part_entry *dst = &out->entries[out->count++];
                 dst->part_number = (uint8_t)(parsed_idx + 1U);
                 dst->mbr_type = 0xeeU;
                 dst->active = 0U;
@@ -218,18 +218,18 @@ static bool bp_parse_gpt(
     if (computed_crc != entries_crc) {
         return false;
     }
-    out->scheme = MICROS_BLK_PART_GPT;
+    out->scheme = BLK_PART_GPT;
     return true;
 }
 
-bool micros_blk_part_scan(
+bool blk_part_scan(
     uint64_t total_sectors,
-    micros_blk_part_read_sector_fn read_sector,
+    blk_part_read_sector_fn read_sector,
     void *ctx,
-    struct micros_blk_part_table *out
+    struct blk_part_table *out
 )
 {
-    uint8_t sec0[MICROS_BLK_PART_SECTOR_SIZE];
+    uint8_t sec0[BLK_PART_SECTOR_SIZE];
     bool has_gpt_protective = false;
 
     if (out == NULL) {
@@ -284,7 +284,7 @@ bool micros_blk_part_scan(
                 return false;
             }
         }
-        struct micros_blk_part_entry *dst = &out->entries[out->count++];
+        struct blk_part_entry *dst = &out->entries[out->count++];
         dst->part_number = (uint8_t)(i + 1U);
         dst->mbr_type = ptype;
         dst->active = boot_ind == 0x80U ? 1U : 0U;
@@ -302,7 +302,7 @@ bool micros_blk_part_scan(
         return true;
     }
     if (out->count > 0U) {
-        out->scheme = MICROS_BLK_PART_MBR;
+        out->scheme = BLK_PART_MBR;
     }
     return true;
 }

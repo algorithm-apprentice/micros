@@ -56,14 +56,14 @@ static bool test_rfc_crypto_vectors(void)
     uint8_t out[32];
 
     /* RFC 7693 Appendix A: BLAKE2s-256("abc") */
-    micros_blk_crypt_blake2s(out, 32U, NULL, 0U, (const uint8_t *)"abc", 3U);
+    blk_crypt_blake2s(out, 32U, NULL, 0U, (const uint8_t *)"abc", 3U);
     CHECK(hex_eq(
         out, 32U,
         "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982"
     ));
 
     /* BLAKE2s-256("") */
-    micros_blk_crypt_blake2s(out, 32U, NULL, 0U, (const uint8_t *)"", 0U);
+    blk_crypt_blake2s(out, 32U, NULL, 0U, (const uint8_t *)"", 0U);
     CHECK(hex_eq(
         out, 32U,
         "69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9"
@@ -104,23 +104,23 @@ static bool test_rfc_crypto_vectors(void)
     uint8_t tag[16];
 
     CHECK(pt_len == 114U);
-    micros_blk_crypt_aead_seal(key, nonce, aad, sizeof(aad), (const uint8_t *)pt_str, pt_len, ct, tag);
+    blk_crypt_aead_seal(key, nonce, aad, sizeof(aad), (const uint8_t *)pt_str, pt_len, ct, tag);
     CHECK(memcmp(ct, exp_ct, sizeof(exp_ct)) == 0);
     CHECK(memcmp(tag, exp_tag, sizeof(exp_tag)) == 0);
-    CHECK(micros_blk_crypt_aead_open(key, nonce, aad, sizeof(aad), ct, pt_len, tag, dec));
+    CHECK(blk_crypt_aead_open(key, nonce, aad, sizeof(aad), ct, pt_len, tag, dec));
     CHECK(memcmp(dec, pt_str, pt_len) == 0);
 
     /* 1-bit flip in ciphertext, tag, and AAD must all fail closed. */
     ct[57] ^= 0x01U;
-    CHECK(!micros_blk_crypt_aead_open(key, nonce, aad, sizeof(aad), ct, pt_len, tag, dec));
+    CHECK(!blk_crypt_aead_open(key, nonce, aad, sizeof(aad), ct, pt_len, tag, dec));
     ct[57] ^= 0x01U;
     tag[8] ^= 0x80U;
-    CHECK(!micros_blk_crypt_aead_open(key, nonce, aad, sizeof(aad), ct, pt_len, tag, dec));
+    CHECK(!blk_crypt_aead_open(key, nonce, aad, sizeof(aad), ct, pt_len, tag, dec));
     tag[8] ^= 0x80U;
     uint8_t bad_aad[12];
     memcpy(bad_aad, aad, sizeof(aad));
     bad_aad[0] ^= 0x01U;
-    CHECK(!micros_blk_crypt_aead_open(key, nonce, bad_aad, sizeof(bad_aad), ct, pt_len, tag, dec));
+    CHECK(!blk_crypt_aead_open(key, nonce, bad_aad, sizeof(bad_aad), ct, pt_len, tag, dec));
     return true;
 }
 
@@ -128,13 +128,13 @@ static bool test_rfc_crypto_vectors(void)
 
 static bool test_mcrypt1_format_and_security(void)
 {
-    uint8_t hdr_blk[MICROS_BLK_CRYPT_BLOCK_SIZE];
-    uint8_t uuid[MICROS_BLK_CRYPT_UUID_BYTES];
-    uint8_t mk[MICROS_BLK_CRYPT_KEY_BYTES];
-    uint8_t salt0[MICROS_BLK_CRYPT_SALT_BYTES];
-    uint8_t salt1[MICROS_BLK_CRYPT_SALT_BYTES];
-    uint8_t nonce0[MICROS_BLK_CRYPT_NONCE_BYTES];
-    uint8_t nonce1[MICROS_BLK_CRYPT_NONCE_BYTES];
+    uint8_t hdr_blk[BLK_CRYPT_BLOCK_SIZE];
+    uint8_t uuid[BLK_CRYPT_UUID_BYTES];
+    uint8_t mk[BLK_CRYPT_KEY_BYTES];
+    uint8_t salt0[BLK_CRYPT_SALT_BYTES];
+    uint8_t salt1[BLK_CRYPT_SALT_BYTES];
+    uint8_t nonce0[BLK_CRYPT_NONCE_BYTES];
+    uint8_t nonce1[BLK_CRYPT_NONCE_BYTES];
 
     for (size_t i = 0U; i < sizeof(uuid); ++i) uuid[i] = (uint8_t)(0x10U + i);
     for (size_t i = 0U; i < sizeof(mk); ++i) mk[i] = (uint8_t)(0xa0U + i);
@@ -142,15 +142,15 @@ static bool test_mcrypt1_format_and_security(void)
     for (size_t i = 0U; i < sizeof(salt1); ++i) salt1[i] = (uint8_t)(0x70U + i);
     for (size_t i = 0U; i < sizeof(nonce0); ++i) { nonce0[i] = (uint8_t)(0x11U + i); nonce1[i] = (uint8_t)(0x55U + i); }
 
-    CHECK(micros_blk_crypt_format_header(
+    CHECK(blk_crypt_format_header(
         130U, 16U, uuid, mk, salt0, nonce0, (const uint8_t *)"pass-alpha", 10U, hdr_blk
-    ) == MICROS_BLK_CRYPT_OK);
+    ) == BLK_CRYPT_OK);
 
-    struct micros_blk_crypt_header hdr;
-    uint8_t unwr[MICROS_BLK_CRYPT_KEY_BYTES];
+    struct blk_crypt_header hdr;
+    uint8_t unwr[BLK_CRYPT_KEY_BYTES];
     uint32_t slot = 99U;
 
-    CHECK(micros_blk_crypt_parse_header(hdr_blk, &hdr) == MICROS_BLK_CRYPT_OK);
+    CHECK(blk_crypt_parse_header(hdr_blk, &hdr) == BLK_CRYPT_OK);
     CHECK(hdr.backing_blocks == 130U);
     CHECK(hdr.tag_blocks == 1U);
     CHECK(hdr.data_blocks == 128U);
@@ -158,79 +158,79 @@ static bool test_mcrypt1_format_and_security(void)
     CHECK(hdr.slots[1].state == 0U);
 
     /* Correct passphrase unlocks master key; wrong passphrase fails with ERR_AUTH. */
-    CHECK(micros_blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
-          == MICROS_BLK_CRYPT_OK);
+    CHECK(blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
+          == BLK_CRYPT_OK);
     CHECK(slot == 0U && memcmp(unwr, mk, sizeof(mk)) == 0);
-    CHECK(micros_blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"wrong-pass", 10U, &hdr, unwr, &slot)
-          == MICROS_BLK_CRYPT_ERR_AUTH);
+    CHECK(blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"wrong-pass", 10U, &hdr, unwr, &slot)
+          == BLK_CRYPT_ERR_AUTH);
 
     /* 1-bit flip in geometry fails format validation; 1-bit flip in UUID invalidates header MAC! */
     hdr_blk[40] ^= 0x04U;
-    CHECK(micros_blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
-          == MICROS_BLK_CRYPT_ERR_FORMAT);
+    CHECK(blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
+          == BLK_CRYPT_ERR_FORMAT);
     hdr_blk[40] ^= 0x04U;
     hdr_blk[52] ^= 0x04U;
-    CHECK(micros_blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
-          == MICROS_BLK_CRYPT_ERR_AUTH);
+    CHECK(blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
+          == BLK_CRYPT_ERR_AUTH);
     hdr_blk[52] ^= 0x04U;
 
     /* Add keyslot 1, verify both slots unlock identical master key, kill slot 0, refuse killing last slot! */
     uint32_t added = 99U;
-    CHECK(micros_blk_crypt_add_keyslot(
+    CHECK(blk_crypt_add_keyslot(
         hdr_blk, (const uint8_t *)"pass-alpha", 10U, (const uint8_t *)"pass-beta!", 10U, 20U, salt1, nonce1, &added
-    ) == MICROS_BLK_CRYPT_OK && added == 1U);
-    CHECK(micros_blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-beta!", 10U, &hdr, unwr, &slot)
-          == MICROS_BLK_CRYPT_OK && slot == 1U && memcmp(unwr, mk, sizeof(mk)) == 0);
+    ) == BLK_CRYPT_OK && added == 1U);
+    CHECK(blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-beta!", 10U, &hdr, unwr, &slot)
+          == BLK_CRYPT_OK && slot == 1U && memcmp(unwr, mk, sizeof(mk)) == 0);
     /* Adding a 3rd key when both slots are full returns ERR_NO_SLOT. */
-    CHECK(micros_blk_crypt_add_keyslot(
+    CHECK(blk_crypt_add_keyslot(
         hdr_blk, (const uint8_t *)"pass-alpha", 10U, (const uint8_t *)"pass-gamma", 10U, 16U, salt1, nonce1, &added
-    ) == MICROS_BLK_CRYPT_ERR_NO_SLOT);
+    ) == BLK_CRYPT_ERR_NO_SLOT);
     /* Kill slot 0 using slot 1's passphrase. */
-    CHECK(micros_blk_crypt_kill_keyslot(hdr_blk, (const uint8_t *)"pass-beta!", 10U, 0U) == MICROS_BLK_CRYPT_OK);
-    CHECK(micros_blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
-          == MICROS_BLK_CRYPT_ERR_AUTH);
-    CHECK(micros_blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-beta!", 10U, &hdr, unwr, &slot)
-          == MICROS_BLK_CRYPT_OK && slot == 1U && memcmp(unwr, mk, sizeof(mk)) == 0);
+    CHECK(blk_crypt_kill_keyslot(hdr_blk, (const uint8_t *)"pass-beta!", 10U, 0U) == BLK_CRYPT_OK);
+    CHECK(blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-alpha", 10U, &hdr, unwr, &slot)
+          == BLK_CRYPT_ERR_AUTH);
+    CHECK(blk_crypt_unlock_passphrase(hdr_blk, (const uint8_t *)"pass-beta!", 10U, &hdr, unwr, &slot)
+          == BLK_CRYPT_OK && slot == 1U && memcmp(unwr, mk, sizeof(mk)) == 0);
     /* Killing the last remaining active slot is refused with ERR_LAST_SLOT. */
-    CHECK(micros_blk_crypt_kill_keyslot(hdr_blk, (const uint8_t *)"pass-beta!", 10U, 1U) == MICROS_BLK_CRYPT_ERR_LAST_SLOT);
+    CHECK(blk_crypt_kill_keyslot(hdr_blk, (const uint8_t *)"pass-beta!", 10U, 1U) == BLK_CRYPT_ERR_LAST_SLOT);
 
     /* Per-block AEAD: uninitialized zero block, non-zero uninitialized tamper, swap attack, UUID replay. */
-    uint8_t pt[MICROS_BLK_CRYPT_BLOCK_SIZE];
-    uint8_t ct[MICROS_BLK_CRYPT_BLOCK_SIZE];
-    uint8_t dec[MICROS_BLK_CRYPT_BLOCK_SIZE];
-    struct micros_blk_crypt_tag_entry zero_tag = {0};
+    uint8_t pt[BLK_CRYPT_BLOCK_SIZE];
+    uint8_t ct[BLK_CRYPT_BLOCK_SIZE];
+    uint8_t dec[BLK_CRYPT_BLOCK_SIZE];
+    struct blk_crypt_tag_entry zero_tag = {0};
 
     memset(ct, 0, sizeof(ct));
-    CHECK(micros_blk_crypt_decrypt_block(mk, uuid, 0U, &zero_tag, ct, dec) == MICROS_BLK_CRYPT_OK);
+    CHECK(blk_crypt_decrypt_block(mk, uuid, 0U, &zero_tag, ct, dec) == BLK_CRYPT_OK);
     for (size_t i = 0U; i < sizeof(dec); ++i) CHECK(dec[i] == 0U);
 
     /* Non-zero ciphertext with counter == 0 fails closed! */
     ct[1234] = 0x01U;
-    CHECK(micros_blk_crypt_decrypt_block(mk, uuid, 0U, &zero_tag, ct, dec) == MICROS_BLK_CRYPT_ERR_AUTH);
+    CHECK(blk_crypt_decrypt_block(mk, uuid, 0U, &zero_tag, ct, dec) == BLK_CRYPT_ERR_AUTH);
     ct[1234] = 0x00U;
 
     /* Encrypt block 5, decrypt block 5, then attempt block-swap (block 6) and cross-volume replay. */
     for (size_t i = 0U; i < sizeof(pt); ++i) pt[i] = (uint8_t)((i * 73U + 19U) & 0xffU);
-    struct micros_blk_crypt_tag_entry tag5 = {0};
+    struct blk_crypt_tag_entry tag5 = {0};
 
-    CHECK(micros_blk_crypt_encrypt_block(mk, uuid, 5U, 1U, pt, ct, &tag5) == MICROS_BLK_CRYPT_OK);
+    CHECK(blk_crypt_encrypt_block(mk, uuid, 5U, 1U, pt, ct, &tag5) == BLK_CRYPT_OK);
     CHECK(memcmp(pt, ct, sizeof(pt)) != 0);
-    CHECK(micros_blk_crypt_decrypt_block(mk, uuid, 5U, &tag5, ct, dec) == MICROS_BLK_CRYPT_OK);
+    CHECK(blk_crypt_decrypt_block(mk, uuid, 5U, &tag5, ct, dec) == BLK_CRYPT_OK);
     CHECK(memcmp(pt, dec, sizeof(pt)) == 0);
 
     /* Block-swap attack (block 5 ciphertext+tag placed at block 6) MUST fail! */
-    CHECK(micros_blk_crypt_decrypt_block(mk, uuid, 6U, &tag5, ct, dec) == MICROS_BLK_CRYPT_ERR_AUTH);
+    CHECK(blk_crypt_decrypt_block(mk, uuid, 6U, &tag5, ct, dec) == BLK_CRYPT_ERR_AUTH);
 
     /* Cross-volume replay attack (different UUID) MUST fail! */
-    uint8_t uuid2[MICROS_BLK_CRYPT_UUID_BYTES];
+    uint8_t uuid2[BLK_CRYPT_UUID_BYTES];
     memcpy(uuid2, uuid, sizeof(uuid));
     uuid2[15] ^= 0x01U;
-    CHECK(micros_blk_crypt_decrypt_block(mk, uuid2, 5U, &tag5, ct, dec) == MICROS_BLK_CRYPT_ERR_AUTH);
+    CHECK(blk_crypt_decrypt_block(mk, uuid2, 5U, &tag5, ct, dec) == BLK_CRYPT_ERR_AUTH);
 
     /* Counter replay/substitution MUST fail! */
-    struct micros_blk_crypt_tag_entry bad_cnt = tag5;
+    struct blk_crypt_tag_entry bad_cnt = tag5;
     bad_cnt.counter = 2U;
-    CHECK(micros_blk_crypt_decrypt_block(mk, uuid, 5U, &bad_cnt, ct, dec) == MICROS_BLK_CRYPT_ERR_AUTH);
+    CHECK(blk_crypt_decrypt_block(mk, uuid, 5U, &bad_cnt, ct, dec) == BLK_CRYPT_ERR_AUTH);
     return true;
 }
 
@@ -252,11 +252,11 @@ static bool test_randomized_encrypted_disk_model(void)
     const uint32_t seed = UINT32_C(0x1337c0de);
     uint32_t prng = seed;
     enum { NBLKS = 32, OPS = 1000 };
-    uint8_t (*ref)[MICROS_BLK_CRYPT_BLOCK_SIZE] = calloc(NBLKS, MICROS_BLK_CRYPT_BLOCK_SIZE);
-    uint8_t (*ct)[MICROS_BLK_CRYPT_BLOCK_SIZE] = calloc(NBLKS, MICROS_BLK_CRYPT_BLOCK_SIZE);
-    struct micros_blk_crypt_tag_entry *tags = calloc(NBLKS, sizeof(*tags));
-    uint8_t *tmp = malloc(MICROS_BLK_CRYPT_BLOCK_SIZE);
-    uint8_t *dec = malloc(MICROS_BLK_CRYPT_BLOCK_SIZE);
+    uint8_t (*ref)[BLK_CRYPT_BLOCK_SIZE] = calloc(NBLKS, BLK_CRYPT_BLOCK_SIZE);
+    uint8_t (*ct)[BLK_CRYPT_BLOCK_SIZE] = calloc(NBLKS, BLK_CRYPT_BLOCK_SIZE);
+    struct blk_crypt_tag_entry *tags = calloc(NBLKS, sizeof(*tags));
+    uint8_t *tmp = malloc(BLK_CRYPT_BLOCK_SIZE);
+    uint8_t *dec = malloc(BLK_CRYPT_BLOCK_SIZE);
     uint8_t mk[32];
     uint8_t uuid[16];
 
@@ -270,30 +270,30 @@ static bool test_randomized_encrypted_disk_model(void)
 
         if (kind < 4U) {
             /* Write new pseudorandom block and verify monotonic counter increment. */
-            for (size_t k = 0U; k < MICROS_BLK_CRYPT_BLOCK_SIZE; ++k) {
+            for (size_t k = 0U; k < BLK_CRYPT_BLOCK_SIZE; ++k) {
                 tmp[k] = (uint8_t)(xorshift32(&prng) & 0xffU);
             }
             uint64_t next_cnt = tags[b].counter + 1U;
-            enum micros_blk_crypt_error ce = micros_blk_crypt_encrypt_block(
+            enum blk_crypt_error ce = blk_crypt_encrypt_block(
                 mk, uuid, b, next_cnt, tmp, ct[b], &tags[b]
             );
-            if (ce != MICROS_BLK_CRYPT_OK) {
+            if (ce != BLK_CRYPT_OK) {
                 fprintf(stderr, "model FAIL seed=0x%08x op=%u write b=%u\n", seed, op, b);
                 goto fail;
             }
-            memcpy(ref[b], tmp, MICROS_BLK_CRYPT_BLOCK_SIZE);
+            memcpy(ref[b], tmp, BLK_CRYPT_BLOCK_SIZE);
         } else if (kind < 8U) {
             /* Read & authenticate block against reference disk. */
-            enum micros_blk_crypt_error ce = micros_blk_crypt_decrypt_block(
+            enum blk_crypt_error ce = blk_crypt_decrypt_block(
                 mk, uuid, b, &tags[b], ct[b], dec
             );
-            if (ce != MICROS_BLK_CRYPT_OK || memcmp(dec, ref[b], MICROS_BLK_CRYPT_BLOCK_SIZE) != 0) {
+            if (ce != BLK_CRYPT_OK || memcmp(dec, ref[b], BLK_CRYPT_BLOCK_SIZE) != 0) {
                 fprintf(stderr, "model FAIL seed=0x%08x op=%u read b=%u\n", seed, op, b);
                 goto fail;
             }
         } else {
             /* Inject 1-bit tamper in ciphertext or tag, verify fail-closed ERR_AUTH, then restore. */
-            size_t pos = xorshift32(&prng) % MICROS_BLK_CRYPT_BLOCK_SIZE;
+            size_t pos = xorshift32(&prng) % BLK_CRYPT_BLOCK_SIZE;
             uint8_t mask = (uint8_t)(1U << (xorshift32(&prng) & 7U));
             bool hit_tag = (xorshift32(&prng) & 1U) != 0U;
 
@@ -302,10 +302,10 @@ static bool test_randomized_encrypted_disk_model(void)
             } else {
                 ct[b][pos] ^= mask;
             }
-            enum micros_blk_crypt_error ce = micros_blk_crypt_decrypt_block(
+            enum blk_crypt_error ce = blk_crypt_decrypt_block(
                 mk, uuid, b, &tags[b], ct[b], dec
             );
-            if (ce != MICROS_BLK_CRYPT_ERR_AUTH) {
+            if (ce != BLK_CRYPT_ERR_AUTH) {
                 fprintf(stderr, "model FAIL seed=0x%08x op=%u tamper b=%u\n", seed, op, b);
                 goto fail;
             }
@@ -478,43 +478,43 @@ static bool format_mfs_v2_on_fd(
 )
 {
     static union {
-        uint8_t bytes[MICROS_MFS_BLOCK_SIZE];
-        struct micros_mfs_superblock sb;
-        struct micros_mfs_disk_inode inodes[32];
-        struct micros_mfs_dirent dirents[64];
+        uint8_t bytes[MFS_BLOCK_SIZE];
+        struct mfs_superblock sb;
+        struct mfs_disk_inode inodes[32];
+        struct mfs_dirent dirents[64];
     } blk;
 
     /* 1. Zero imap, zmap, inode table, root dir block, and journal blocks. */
     memset(&blk, 0, sizeof(blk));
-    for (uint32_t b = 1U; b <= MICROS_MFS_FIRST_DATA_BLOCK; ++b) {
+    for (uint32_t b = 1U; b <= MFS_FIRST_DATA_BLOCK; ++b) {
         CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)b * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
     }
     /* 2. imap: bits 0 (reserved) and 1 (root inode) allocated. */
     memset(&blk, 0, sizeof(blk));
     blk.bytes[0] = 0x03U;
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MICROS_MFS_IMAP_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_IMAP_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
 
     /* 3. zmap: metadata 0..34 + root dir block 35 + journal blocks marked allocated. */
     memset(&blk, 0, sizeof(blk));
-    for (uint32_t b = 0U; b <= MICROS_MFS_FIRST_DATA_BLOCK; ++b) {
+    for (uint32_t b = 0U; b <= MFS_FIRST_DATA_BLOCK; ++b) {
         blk.bytes[b / 8U] |= (uint8_t)(1U << (b % 8U));
     }
-    uint32_t data_end = total_blocks - MICROS_MFS_JOURNAL_BLOCKS;
+    uint32_t data_end = total_blocks - MFS_JOURNAL_BLOCKS;
     for (uint32_t b = data_end; b < total_blocks; ++b) {
         blk.bytes[b / 8U] |= (uint8_t)(1U << (b % 8U));
     }
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MICROS_MFS_ZMAP_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_ZMAP_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
 
     /* 4. Root inode (inode 1 -> slot 1 of block 3; slot 0 is reserved canonical-free). */
     memset(&blk, 0, sizeof(blk));
-    blk.inodes[1].mode = MICROS_MFS_MODE_DIRECTORY | UINT32_C(0755);
+    blk.inodes[1].mode = MFS_MODE_DIRECTORY | UINT32_C(0755);
     blk.inodes[1].generation = 1U;
     blk.inodes[1].uid = 100U;
     blk.inodes[1].gid = 200U;
     blk.inodes[1].nlink = 2U;
-    blk.inodes[1].size = MICROS_MFS_BLOCK_SIZE;
-    blk.inodes[1].direct[0] = MICROS_MFS_FIRST_DATA_BLOCK;
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MICROS_MFS_INODE_TABLE_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    blk.inodes[1].size = MFS_BLOCK_SIZE;
+    blk.inodes[1].direct[0] = MFS_FIRST_DATA_BLOCK;
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_INODE_TABLE_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
 
     /* 5. Root directory block (block 35): "." and "..". */
     memset(&blk, 0, sizeof(blk));
@@ -527,23 +527,23 @@ static bool format_mfs_v2_on_fd(
     blk.dirents[1].file_type = MICROS_MFS_DTYPE_DIR;
     blk.dirents[1].name[0] = '.';
     blk.dirents[1].name[1] = '.';
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MICROS_MFS_FIRST_DATA_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_FIRST_DATA_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
 
     /* 6. Superblock at block 0 with valid FNV-1a checksum and commit_seq = 1. */
     memset(&blk, 0, sizeof(blk));
-    blk.sb.magic = MICROS_MFS_MAGIC;
-    blk.sb.version = MICROS_MFS_ONDISK_VERSION;
-    blk.sb.block_size = MICROS_MFS_BLOCK_SIZE;
+    blk.sb.magic = MFS_MAGIC;
+    blk.sb.version = MFS_ONDISK_VERSION;
+    blk.sb.block_size = MFS_BLOCK_SIZE;
     blk.sb.total_blocks = total_blocks;
-    blk.sb.inode_count = MICROS_MFS_INODE_CAPACITY;
-    blk.sb.imap_block = MICROS_MFS_IMAP_BLOCK;
-    blk.sb.zmap_block = MICROS_MFS_ZMAP_BLOCK;
-    blk.sb.inode_table_block = MICROS_MFS_INODE_TABLE_BLOCK;
-    blk.sb.first_data_block = MICROS_MFS_FIRST_DATA_BLOCK;
+    blk.sb.inode_count = MFS_INODE_CAPACITY;
+    blk.sb.imap_block = MFS_IMAP_BLOCK;
+    blk.sb.zmap_block = MFS_ZMAP_BLOCK;
+    blk.sb.inode_table_block = MFS_INODE_TABLE_BLOCK;
+    blk.sb.first_data_block = MFS_FIRST_DATA_BLOCK;
     blk.sb.mount_state = MICROS_MFS_STATE_CLEAN;
     blk.sb.mount_generation = 1U;
     blk.sb.commit_seq = 1U;
-    blk.sb.checksum = fnv1a64(&blk.sb, offsetof(struct micros_mfs_superblock, checksum));
+    blk.sb.checksum = fnv1a64(&blk.sb, offsetof(struct mfs_superblock, checksum));
     CHECK(vfs_fd_write_at(ctx, ep, fd, 0U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
     return true;
 }
@@ -691,14 +691,14 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
 
     /* Format /vault.img with MCRYPT1 header, open as /dev/mapper/vault, write+read, test 1-bit tamper EIO! */
-    uint8_t hdr_blk[MICROS_BLK_CRYPT_BLOCK_SIZE];
+    uint8_t hdr_blk[BLK_CRYPT_BLOCK_SIZE];
     uint8_t uuid[16], mk[32], salt[32], nonce[12];
     for (size_t i = 0U; i < 16U; ++i) uuid[i] = (uint8_t)(0x40U + i);
     for (size_t i = 0U; i < 32U; ++i) { mk[i] = (uint8_t)(0xc0U + i); salt[i] = (uint8_t)(0x20U + i); }
     for (size_t i = 0U; i < 12U; ++i) nonce[i] = (uint8_t)(0x60U + i);
-    CHECK(micros_blk_crypt_format_header(
+    CHECK(blk_crypt_format_header(
         64U, 16U, uuid, mk, salt, nonce, (const uint8_t *)"vault-secret", 12U, hdr_blk
-    ) == MICROS_BLK_CRYPT_OK);
+    ) == BLK_CRYPT_OK);
 
     req = vfs_core_test_path_request(
         &ctx, MICROS_VFS_MESSAGE_OPEN, "/vault.img",
@@ -854,22 +854,22 @@ static bool test_review_regressions(void)
 {
     /* 1. Finding #2: calc_geometry overflow inputs must reject immediately without looping! */
     uint64_t tb = 0U, db = 0U;
-    CHECK(!micros_blk_crypt_calc_geometry((UINT64_C(1) << 57) + 10U, &tb, &db));
-    CHECK(!micros_blk_crypt_calc_geometry(UINT64_MAX, &tb, &db));
-    CHECK(!micros_blk_crypt_calc_geometry(UINT64_MAX / 4096U + 1U, &tb, &db));
-    CHECK(!micros_blk_crypt_calc_geometry(3U, &tb, &db));
-    CHECK(micros_blk_crypt_calc_geometry(UINT64_MAX / 4096U, &tb, &db) && db > 0U && tb > 0U);
+    CHECK(!blk_crypt_calc_geometry((UINT64_C(1) << 57) + 10U, &tb, &db));
+    CHECK(!blk_crypt_calc_geometry(UINT64_MAX, &tb, &db));
+    CHECK(!blk_crypt_calc_geometry(UINT64_MAX / 4096U + 1U, &tb, &db));
+    CHECK(!blk_crypt_calc_geometry(3U, &tb, &db));
+    CHECK(blk_crypt_calc_geometry(UINT64_MAX / 4096U, &tb, &db) && db > 0U && tb > 0U);
 
     /* Craft a header with backing_blocks = (1<<57)+10 and ensure parse_header rejects instantly. */
-    uint8_t bad_hdr[MICROS_BLK_CRYPT_BLOCK_SIZE];
+    uint8_t bad_hdr[BLK_CRYPT_BLOCK_SIZE];
     uint8_t uuid[16] = {1}, mk[32] = {2}, salt[32] = {3}, nonce[12] = {4};
-    CHECK(micros_blk_crypt_format_header(
+    CHECK(blk_crypt_format_header(
         64U, 8U, uuid, mk, salt, nonce, (const uint8_t *)"pw", 2U, bad_hdr
-    ) == MICROS_BLK_CRYPT_OK);
+    ) == BLK_CRYPT_OK);
     uint64_t crafted = (UINT64_C(1) << 57) + 10U;
     for (int i = 0; i < 8; ++i) bad_hdr[24 + i] = (uint8_t)(crafted >> (i * 8));
-    struct micros_blk_crypt_header parsed;
-    CHECK(micros_blk_crypt_parse_header(bad_hdr, &parsed) == MICROS_BLK_CRYPT_ERR_FORMAT);
+    struct blk_crypt_header parsed;
+    CHECK(blk_crypt_parse_header(bad_hdr, &parsed) == BLK_CRYPT_ERR_FORMAT);
 
     static struct vfs_core_test_context ctx;
     CHECK(vfs_core_test_initialize_full(&ctx));
@@ -896,9 +896,9 @@ static bool test_review_regressions(void)
         req.seek_offset = 64 * 4096;
         CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
         if (k == 1) {
-            CHECK(micros_blk_crypt_format_header(
+            CHECK(blk_crypt_format_header(
                 64U, 8U, uuid, mk, salt, nonce, (const uint8_t *)"pw", 2U, bad_hdr
-            ) == MICROS_BLK_CRYPT_OK);
+            ) == BLK_CRYPT_OK);
             CHECK(vfs_fd_write_at(&ctx, ep, fd, 0U, bad_hdr, 4096U, MICROS_VFS_RESULT_OK));
         }
         req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
@@ -977,7 +977,7 @@ static bool test_review_regressions(void)
     /* Finding #1 & #3: STATVFS reports 1023 total files; unlink-while-open reclaims on close()! */
     struct micros_vfs_statvfs sv0 = {0}, sv1 = {0}, sv2 = {0};
     CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv0));
-    CHECK(sv0.files == MICROS_MFS_INODE_CAPACITY - 1U);
+    CHECK(sv0.files == MFS_INODE_CAPACITY - 1U);
 
     req = vfs_core_test_path_request(
         &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/ghost",
@@ -1120,7 +1120,7 @@ static bool test_review_regressions(void)
     req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_OPEN, "/dev/loop0", MICROS_VFS_OPEN_READ, 0U);
     CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
     lfd = g_act.descriptor;
-    union { uint8_t bytes[4096]; struct micros_mfs_superblock sb; } sb_chk;
+    union { uint8_t bytes[4096]; struct mfs_superblock sb; } sb_chk;
     CHECK(vfs_fd_read_at(&ctx, ep, lfd, 0U, sb_chk.bytes, 4096U, MICROS_VFS_RESULT_OK));
     CHECK(sb_chk.sb.mount_state == MICROS_MFS_STATE_CLEAN);
     req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);

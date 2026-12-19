@@ -43,7 +43,7 @@ struct vfs_test_node {
     uint64_t atime_ns;
     uint64_t mtime_ns;
     uint64_t ctime_ns;
-    uint8_t name[MICROS_RAMFS_NAME_MAX];
+    uint8_t name[RAMFS_NAME_MAX];
     uint8_t data[VFS_TEST_NODE_DATA_CAPACITY];
 };
 
@@ -73,7 +73,7 @@ struct vfs_test_fixture {
     struct vfs_test_backend_grant
         backend_grants[MICROS_GRANT_CAPACITY];
     size_t backend_grant_count;
-    struct vfs_test_node nodes[MICROS_RAMFS_NODE_CAPACITY];
+    struct vfs_test_node nodes[RAMFS_NODE_CAPACITY];
     bool mounted;
     struct vfs_test_tty_request pending_read;
     struct vfs_test_tty_request pending_write;
@@ -115,7 +115,7 @@ struct vfs_test_fixture {
     bool corrupt_read_count;
     bool inject_ramfs_result;
     enum micros_vfs_ramfs_operation injected_ramfs_operation;
-    enum micros_ramfs_result injected_ramfs_result;
+    enum ramfs_result injected_ramfs_result;
     bool inject_tty_result;
     uint64_t read_completion_timestamp;
     enum micros_vfs_tty_operation injected_tty_operation;

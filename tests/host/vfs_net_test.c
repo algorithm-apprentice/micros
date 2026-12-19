@@ -73,7 +73,7 @@ static uint64_t harness_net_now_ms(void *ctx)
     return h->clock_ms;
 }
 
-static void wire_to_net(const struct micros_vfs_socket_addr_wire *w, struct micros_net_addr *a)
+static void wire_to_net(const struct micros_vfs_socket_addr_wire *w, struct net_addr *a)
 {
     memset(a, 0, sizeof(*a));
     a->family = w->family;
@@ -87,7 +87,7 @@ static void wire_to_net(const struct micros_vfs_socket_addr_wire *w, struct micr
     }
 }
 
-static void net_to_wire(const struct micros_net_addr *a, struct micros_vfs_socket_addr_wire *w)
+static void net_to_wire(const struct net_addr *a, struct micros_vfs_socket_addr_wire *w)
 {
     memset(w, 0, sizeof(*w));
     w->family = a->family;
@@ -107,7 +107,7 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
 {
     (void)context;
     struct vfs_net_harness *h = g_active_harness;
-    struct micros_net_io nio = {
+    struct net_io nio = {
         .context = h,
         .tx_frame = harness_net_tx,
         .now_ms = harness_net_now_ms,
@@ -119,40 +119,40 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         h->fail_next_net_call = false;
         return false;
     }
-    if (h->fail_next_socket_call && msg->type == MICROS_NET_MESSAGE_SOCKET) {
+    if (h->fail_next_socket_call && msg->type == NET_MESSAGE_SOCKET) {
         h->fail_next_socket_call = false;
         return false;
     }
-    if (msg->type == MICROS_NET_MESSAGE_CLOSE) {
+    if (msg->type == NET_MESSAGE_CLOSE) {
         ++h->net_close_calls;
         uint32_t handle = rd32_le(&msg->payload[4]);
-        enum micros_vfs_result r = micros_net_socket_close(&h->net, &nio, handle);
+        enum micros_vfs_result r = net_socket_close(&h->net, &nio, handle);
 
         memset(msg, 0, sizeof(*msg));
-        msg->type = MICROS_NET_MESSAGE_RESULT;
-        wr32_le(&msg->payload[0], MICROS_NET_PROTOCOL_VERSION);
+        msg->type = NET_MESSAGE_RESULT;
+        wr32_le(&msg->payload[0], NET_PROTOCOL_VERSION);
         wr32_le(&msg->payload[4], (uint32_t)(int32_t)r);
         return true;
     }
-    if (msg->type == MICROS_NET_MESSAGE_POLL_MASKS) {
-        struct micros_net_poll_snapshot snap;
+    if (msg->type == NET_MESSAGE_POLL_MASKS) {
+        struct net_poll_snapshot snap;
 
-        micros_net_fill_poll_snapshot(&h->net, &snap);
+        net_fill_poll_snapshot(&h->net, &snap);
         if (h->force_poll_in) {
             h->force_poll_in = false;
             for (uint32_t k = 0U; k < snap.count; ++k) {
-                snap.events[k] |= MICROS_NET_POLL_IN;
+                snap.events[k] |= NET_POLL_IN;
             }
         }
         memcpy(h->vfs.state.client_page, &snap, sizeof(snap));
         memset(msg, 0, sizeof(*msg));
-        msg->type = MICROS_NET_MESSAGE_RESULT;
-        wr32_le(&msg->payload[0], MICROS_NET_PROTOCOL_VERSION);
+        msg->type = NET_MESSAGE_RESULT;
+        wr32_le(&msg->payload[0], NET_PROTOCOL_VERSION);
         wr32_le(&msg->payload[4], (uint32_t)(int32_t)MICROS_VFS_RESULT_OK);
         wr32_le(&msg->payload[8], snap.count);
         return true;
     }
-    if (msg->type != MICROS_NET_MESSAGE_SOCKET) {
+    if (msg->type != NET_MESSAGE_SOCKET) {
         return false;
     }
 
@@ -167,83 +167,83 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
     uint32_t v1 = 0U;
 
     switch (cmd) {
-    case MICROS_NET_SOCK_CREATE: {
+    case NET_SOCK_CREATE: {
         uint32_t nh = 0U;
 
-        res = micros_net_socket_create_ns(
+        res = net_socket_create_ns(
             &h->net, (uint8_t)arg1, (uint16_t)handle, (uint16_t)(arg0 & 0xffU),
             (uint8_t)((arg0 >> 16) & 0xffU), (arg0 & 0x8000U) != 0U, &nh
         );
         v0 = nh;
-        v1 = res == MICROS_VFS_RESULT_OK ? ((uint32_t)micros_net_socket_poll_mask(&h->net, nh) << 16) : 0U;
+        v1 = res == MICROS_VFS_RESULT_OK ? ((uint32_t)net_socket_poll_mask(&h->net, nh) << 16) : 0U;
         break;
     }
-    case MICROS_NET_SOCK_BIND: {
-        struct micros_net_addr addr;
+    case NET_SOCK_BIND: {
+        struct net_addr addr;
 
         memcpy(wire, h->vfs.state.client_page, sizeof(*wire));
         wire_to_net(&wire->addr, &addr);
-        res = micros_net_socket_bind(&h->net, handle, &addr);
-        v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16;
+        res = net_socket_bind(&h->net, handle, &addr);
+        v1 = (uint32_t)net_socket_poll_mask(&h->net, handle) << 16;
         break;
     }
-    case MICROS_NET_SOCK_LISTEN:
-        res = micros_net_socket_listen(&h->net, handle, arg0);
-        v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16;
+    case NET_SOCK_LISTEN:
+        res = net_socket_listen(&h->net, handle, arg0);
+        v1 = (uint32_t)net_socket_poll_mask(&h->net, handle) << 16;
         break;
-    case MICROS_NET_SOCK_ACCEPT: {
+    case NET_SOCK_ACCEPT: {
         uint32_t nh = 0U;
-        struct micros_net_addr peer;
+        struct net_addr peer;
 
         memset(&peer, 0, sizeof(peer));
-        res = micros_net_socket_accept(&h->net, handle, &nh, &peer);
+        res = net_socket_accept(&h->net, handle, &nh, &peer);
         if (res == MICROS_VFS_RESULT_OK && grant != MICROS_GRANT_NONE) {
             memset(wire, 0, sizeof(*wire));
             net_to_wire(&peer, &wire->addr);
             memcpy(h->vfs.state.client_page, wire, sizeof(*wire));
         }
         v0 = nh;
-        uint16_t lpm = micros_net_socket_poll_mask(&h->net, handle);
+        uint16_t lpm = net_socket_poll_mask(&h->net, handle);
 
         v1 = res == MICROS_VFS_RESULT_OK
-            ? (((uint32_t)micros_net_socket_poll_mask(&h->net, nh) << 16) | lpm)
+            ? (((uint32_t)net_socket_poll_mask(&h->net, nh) << 16) | lpm)
             : ((uint32_t)lpm << 16);
         break;
     }
-    case MICROS_NET_SOCK_CONNECT: {
-        struct micros_net_addr addr;
+    case NET_SOCK_CONNECT: {
+        struct net_addr addr;
 
         memcpy(wire, h->vfs.state.client_page, sizeof(*wire));
         wire_to_net(&wire->addr, &addr);
-        res = micros_net_socket_connect(&h->net, &nio, handle, &addr, arg0 != 0U);
-        v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16;
+        res = net_socket_connect(&h->net, &nio, handle, &addr, arg0 != 0U);
+        v1 = (uint32_t)net_socket_poll_mask(&h->net, handle) << 16;
         break;
     }
-    case MICROS_NET_SOCK_SEND: {
+    case NET_SOCK_SEND: {
         size_t sent = 0U;
-        struct micros_net_addr dst;
-        const struct micros_net_addr *dst_ptr = NULL;
+        struct net_addr dst;
+        const struct net_addr *dst_ptr = NULL;
 
         memcpy(h->xfer, h->vfs.state.client_page, grant_len);
         if (wire->addr.family != MICROS_VFS_AF_UNSPEC) {
             wire_to_net(&wire->addr, &dst);
             dst_ptr = &dst;
         }
-        res = micros_net_socket_send(
+        res = net_socket_send(
             &h->net, &nio, handle, h->xfer + sizeof(*wire), arg1, arg0, dst_ptr, &sent
         );
         v0 = (uint32_t)sent;
-        v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16;
+        v1 = (uint32_t)net_socket_poll_mask(&h->net, handle) << 16;
         break;
     }
-    case MICROS_NET_SOCK_RECV: {
+    case NET_SOCK_RECV: {
         size_t got = 0U;
-        struct micros_net_addr src;
+        struct net_addr src;
         uint32_t oflags = 0U;
 
         memset(wire, 0, sizeof(*wire));
         memset(&src, 0, sizeof(src));
-        res = micros_net_socket_recv(
+        res = net_socket_recv(
             &h->net, &nio, handle, h->xfer + sizeof(*wire), arg1, arg0, &got, &src, &oflags
         );
         if (res == MICROS_VFS_RESULT_OK) {
@@ -255,21 +255,21 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
             memcpy(h->vfs.state.client_page, h->xfer, sizeof(*wire) + cb);
         }
         v0 = (uint32_t)got;
-        v1 = (oflags & 0xffffU) | ((uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16);
+        v1 = (oflags & 0xffffU) | ((uint32_t)net_socket_poll_mask(&h->net, handle) << 16);
         break;
     }
-    case MICROS_NET_SOCK_SHUTDOWN:
-        res = micros_net_socket_shutdown(&h->net, &nio, handle, arg0);
-        v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16;
+    case NET_SOCK_SHUTDOWN:
+        res = net_socket_shutdown(&h->net, &nio, handle, arg0);
+        v1 = (uint32_t)net_socket_poll_mask(&h->net, handle) << 16;
         break;
-    case MICROS_NET_SOCK_GETSOCKNAME:
-    case MICROS_NET_SOCK_GETPEERNAME: {
-        struct micros_net_addr addr;
+    case NET_SOCK_GETSOCKNAME:
+    case NET_SOCK_GETPEERNAME: {
+        struct net_addr addr;
 
         memset(&addr, 0, sizeof(addr));
-        res = cmd == MICROS_NET_SOCK_GETSOCKNAME
-            ? micros_net_socket_getsockname(&h->net, handle, &addr)
-            : micros_net_socket_getpeername(&h->net, handle, &addr);
+        res = cmd == NET_SOCK_GETSOCKNAME
+            ? net_socket_getsockname(&h->net, handle, &addr)
+            : net_socket_getpeername(&h->net, handle, &addr);
         if (res == MICROS_VFS_RESULT_OK) {
             memset(wire, 0, sizeof(*wire));
             net_to_wire(&addr, &wire->addr);
@@ -277,11 +277,11 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         }
         break;
     }
-    case MICROS_NET_SOCK_GETSOCKOPT: {
+    case NET_SOCK_GETSOCKOPT: {
         uint32_t olen = 0U;
 
         memset(wire, 0, sizeof(*wire));
-        res = micros_net_socket_getsockopt(&h->net, handle, arg0, arg1, wire->opt_val, &olen);
+        res = net_socket_getsockopt(&h->net, handle, arg0, arg1, wire->opt_val, &olen);
         if (res == MICROS_VFS_RESULT_OK) {
             wire->data_len = olen;
             memcpy(h->vfs.state.client_page, wire, sizeof(*wire));
@@ -289,9 +289,9 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         v0 = olen;
         break;
     }
-    case MICROS_NET_SOCK_SETSOCKOPT:
+    case NET_SOCK_SETSOCKOPT:
         memcpy(wire, h->vfs.state.client_page, sizeof(*wire));
-        res = micros_net_socket_setsockopt(&h->net, handle, arg0, arg1, wire->opt_val, wire->data_len);
+        res = net_socket_setsockopt(&h->net, handle, arg0, arg1, wire->opt_val, wire->data_len);
         break;
     default:
         res = MICROS_VFS_RESULT_BAD_TYPE;
@@ -299,109 +299,109 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
     }
 
     memset(msg, 0, sizeof(*msg));
-    msg->type = MICROS_NET_MESSAGE_RESULT;
-    wr32_le(&msg->payload[0], MICROS_NET_PROTOCOL_VERSION);
+    msg->type = NET_MESSAGE_RESULT;
+    wr32_le(&msg->payload[0], NET_PROTOCOL_VERSION);
     wr32_le(&msg->payload[4], (uint32_t)(int32_t)res);
     wr32_le(&msg->payload[8], v0);
     wr32_le(&msg->payload[12], v1);
     return true;
 }
 
-static bool harness_query_net_info(void *ctx, struct micros_net_info_snapshot *out)
+static bool harness_query_net_info(void *ctx, struct net_info_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_info_snapshot(&g_active_harness->net, out);
+    net_fill_info_snapshot(&g_active_harness->net, out);
     return true;
 }
 
-static bool harness_query_net_routes(void *ctx, struct micros_net_route_snapshot *out)
+static bool harness_query_net_routes(void *ctx, struct net_route_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_route_snapshot(&g_active_harness->net, out);
+    net_fill_route_snapshot(&g_active_harness->net, out);
     return true;
 }
 
-static bool harness_query_net_routes_fail(void *ctx, struct micros_net_route_snapshot *out)
+static bool harness_query_net_routes_fail(void *ctx, struct net_route_snapshot *out)
 {
     (void)ctx;
     (void)out;
     return false;
 }
 
-static bool harness_query_net_fw(void *ctx, struct micros_net_fw_snapshot *out)
+static bool harness_query_net_fw(void *ctx, struct net_fw_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_fw_snapshot(&g_active_harness->net, g_active_harness->clock_ms, out);
+    net_fill_fw_snapshot(&g_active_harness->net, g_active_harness->clock_ms, out);
     return true;
 }
 
-static bool harness_query_net_conntrack(void *ctx, struct micros_net_conntrack_snapshot *out)
+static bool harness_query_net_conntrack(void *ctx, struct net_conntrack_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_conntrack_snapshot(&g_active_harness->net, g_active_harness->clock_ms, out);
+    net_fill_conntrack_snapshot(&g_active_harness->net, g_active_harness->clock_ms, out);
     return true;
 }
 
-static bool harness_query_net_wg(void *ctx, struct micros_net_wg_snapshot *out)
+static bool harness_query_net_wg(void *ctx, struct net_wg_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_wg_snapshot(&g_active_harness->net, out);
+    net_fill_wg_snapshot(&g_active_harness->net, out);
     return true;
 }
 
-static bool harness_query_net_info_ns(void *ctx, uint8_t ns, struct micros_net_info_snapshot *out)
+static bool harness_query_net_info_ns(void *ctx, uint8_t ns, struct net_info_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_info_snapshot_ns(&g_active_harness->net, ns, out);
+    net_fill_info_snapshot_ns(&g_active_harness->net, ns, out);
     return true;
 }
 
-static bool harness_query_net_routes_ns(void *ctx, uint8_t ns, struct micros_net_route_snapshot *out)
+static bool harness_query_net_routes_ns(void *ctx, uint8_t ns, struct net_route_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_route_snapshot_ns(&g_active_harness->net, ns, out);
+    net_fill_route_snapshot_ns(&g_active_harness->net, ns, out);
     return true;
 }
 
-static bool harness_query_net_netns(void *ctx, uint8_t ns, struct micros_net_netns_snapshot *out)
+static bool harness_query_net_netns(void *ctx, uint8_t ns, struct net_netns_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_netns_snapshot(&g_active_harness->net, ns, out);
+    net_fill_netns_snapshot(&g_active_harness->net, ns, out);
     return true;
 }
 
-static bool harness_query_net_nat(void *ctx, uint8_t ns, struct micros_net_nat_snapshot *out)
+static bool harness_query_net_nat(void *ctx, uint8_t ns, struct net_nat_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_nat_snapshot(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    net_fill_nat_snapshot(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
     return true;
 }
 
-static bool harness_query_net_routes6_ns(void *ctx, uint8_t ns, struct micros_net_route6_snapshot *out)
+static bool harness_query_net_routes6_ns(void *ctx, uint8_t ns, struct net_route6_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_route6_snapshot_ns(&g_active_harness->net, ns, out);
+    net_fill_route6_snapshot_ns(&g_active_harness->net, ns, out);
     return true;
 }
 
-static bool harness_query_net_fw_ns(void *ctx, uint8_t ns, struct micros_net_fw_snapshot *out)
+static bool harness_query_net_fw_ns(void *ctx, uint8_t ns, struct net_fw_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_fw_snapshot_ns(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    net_fill_fw_snapshot_ns(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
     return true;
 }
 
-static bool harness_query_net_conntrack_ns(void *ctx, uint8_t ns, struct micros_net_conntrack_snapshot *out)
+static bool harness_query_net_conntrack_ns(void *ctx, uint8_t ns, struct net_conntrack_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_conntrack_snapshot_ns(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    net_fill_conntrack_snapshot_ns(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
     return true;
 }
 
-static bool harness_query_net_bridge(void *ctx, uint8_t ns, struct micros_net_bridge_snapshot *out)
+static bool harness_query_net_bridge(void *ctx, uint8_t ns, struct net_bridge_snapshot *out)
 {
     (void)ctx;
-    micros_net_fill_bridge_snapshot(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
+    net_fill_bridge_snapshot(&g_active_harness->net, ns, g_active_harness->clock_ms, out);
     return true;
 }
 
@@ -435,19 +435,19 @@ static enum micros_vfs_result harness_perf_control(
 
 static enum micros_vfs_result harness_net_config(
     void *ctx,
-    const struct micros_net_config_req *req,
+    const struct net_config_req *req,
     uint32_t *val_out
 )
 {
     (void)ctx;
     struct vfs_net_harness *h = g_active_harness;
-    struct micros_net_io nio = {
+    struct net_io nio = {
         .context = h,
         .tx_frame = harness_net_tx,
         .now_ms = harness_net_now_ms,
     };
 
-    if (req->cmd == MICROS_NET_CFG_INJECT_FAULT) {
+    if (req->cmd == NET_CFG_INJECT_FAULT) {
         ++h->net_fault_injected;
         return MICROS_VFS_RESULT_OK;
     }
@@ -482,7 +482,7 @@ static bool init_harness(struct vfs_net_harness *h)
     h->io.query_net_nat = harness_query_net_nat;
     h->io.query_net_bridge = harness_query_net_bridge;
     h->io.net_config = harness_net_config;
-    micros_net_init(&h->net, mac);
+    net_init(&h->net, mac);
     h->clock_ms = 1000U;
     g_active_harness = h;
     return true;
@@ -997,7 +997,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
     uint16_t ck = net_ipv4_checksum(echo, sizeof(echo));
     echo[2] = (uint8_t)(ck >> 8);
     echo[3] = (uint8_t)ck;
-    struct micros_net_io nio = { .context = &h, .tx_frame = harness_net_tx, .now_ms = harness_net_now_ms };
+    struct net_io nio = { .context = &h, .tx_frame = harness_net_tx, .now_ms = harness_net_now_ms };
     CHECK(net_ipv4_tx(&h.net, &nio, 0U, 0U, net_ipv4_make(127, 0, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, echo, sizeof(echo)));
     CHECK(read_proc_file(&h, root_ep, "/proc/net/conntrack", text, sizeof(text)));
     CHECK(strstr(text, "ipv4 icmp ESTABLISHED lo 127.0.0.1:66 127.0.0.1:0") != NULL);
@@ -1070,8 +1070,8 @@ static bool test_proc_net_ctl_and_telemetry(void)
 
     /* Review regression: failed query_net_routes falls back without duplicating /proc/net/route header */
     {
-        bool (*orig_qr)(void *, struct micros_net_route_snapshot *) = h.io.query_net_routes;
-        bool (*orig_qr_ns)(void *, uint8_t, struct micros_net_route_snapshot *) = h.io.query_net_routes_ns;
+        bool (*orig_qr)(void *, struct net_route_snapshot *) = h.io.query_net_routes;
+        bool (*orig_qr_ns)(void *, uint8_t, struct net_route_snapshot *) = h.io.query_net_routes_ns;
         h.io.query_net_routes_ns = NULL;
         h.io.query_net_routes = harness_query_net_routes_fail;
         CHECK(read_proc_file(&h, root_ep, "/proc/net/route", text, sizeof(text)));
@@ -1464,7 +1464,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     CHECK(vfs_dispatch(&h, &req, &act) && !act.active);
 
     /* 2. Simulate NET reincarnation to gen 2: fresh NET state + rotated notification arrives at VFS! */
-    micros_net_init(&h.net, mac);
+    net_init(&h.net, mac);
     h.ds_net_endpoint = net_gen2;
     h.vfs.fixture.net_endpoint = net_gen2;
     {
@@ -1698,10 +1698,10 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
                 break;
             }
         }
-        struct micros_net_config_req nreq;
+        struct net_config_req nreq;
         memset(&nreq, 0, sizeof(nreq));
-        nreq.version = MICROS_NET_PROTOCOL_VERSION;
-        nreq.cmd = MICROS_NET_CFG_NETNS_CREATE;
+        nreq.version = NET_PROTOCOL_VERSION;
+        nreq.cmd = NET_CFG_NETNS_CREATE;
         nreq.u8_a = 1U;
         CHECK(harness_net_config(&h, &nreq, NULL) == MICROS_VFS_RESULT_OK);
 
@@ -1741,7 +1741,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
         CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "veth set veth1 nomaster\n", MICROS_VFS_RESULT_OK));
         CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "bridge del br0\n", MICROS_VFS_RESULT_OK));
         CHECK(write_proc_ctl(&h, root_ep, "/proc/net/ctl", "nat forward6 off\n", MICROS_VFS_RESULT_OK));
-        nreq.cmd = MICROS_NET_CFG_NETNS_DESTROY;
+        nreq.cmd = NET_CFG_NETNS_DESTROY;
         CHECK(harness_net_config(&h, &nreq, NULL) == MICROS_VFS_RESULT_OK);
     }
 

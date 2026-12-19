@@ -9,7 +9,7 @@
 
 static void dhcp_send_message(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t msg_type,
     uint32_t req_ip_be,
     uint32_t server_ip_be
@@ -88,9 +88,9 @@ static void dhcp_send_message(
     (void)net_arp_send_or_queue(state, io, UINT32_C(0xffffffff), ip, total_len);
 }
 
-void micros_net_dhcp_start(
+void net_dhcp_start(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 )
 {
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
@@ -108,7 +108,7 @@ void micros_net_dhcp_start(
 
 void net_dhcp_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t *payload,
     size_t len
 )
@@ -188,7 +188,7 @@ void net_dhcp_rx(
         state->dhcp.dns_be = dns_be != 0U ? dns_be : state->dhcp.dns_be;
         state->dhcp.lease_sec = lease;
         state->dhcp.next_retry_ms = 0U;
-        micros_net_set_ipv4(
+        net_set_ipv4(
             state,
             yiaddr,
             state->dhcp.mask_be,
@@ -203,7 +203,7 @@ void net_dhcp_rx(
 
 void net_dhcp_tick(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 )
 {
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;

@@ -645,7 +645,7 @@ static bool rt_blk_transfer(
     bool *stale_out
 )
 {
-    uint64_t lba = (uint64_t)block * MICROS_BLK_SECTORS_PER_BLOCK;
+    uint64_t lba = (uint64_t)block * BLK_SECTORS_PER_BLOCK;
     struct micros_ipc_message message;
     micros_runtime_result_t call_rc;
 
@@ -654,13 +654,13 @@ static bool rt_blk_transfer(
     }
     vm_core_zero_bytes(&message, sizeof(message));
     message.type = type;
-    rt_write_u32_le(message.payload, MICROS_BLK_PROTOCOL_VERSION);
+    rt_write_u32_le(message.payload, BLK_PROTOCOL_VERSION);
     rt_write_u32_le(
         message.payload + 4,
-        type == MICROS_BLK_MESSAGE_WRITE ? MICROS_BLK_WRITE_FLAG_FUA : 0U
+        type == BLK_MESSAGE_WRITE ? BLK_WRITE_FLAG_FUA : 0U
     );
     rt_write_u64_le(message.payload + 8, lba);
-    rt_write_u32_le(message.payload + 16, MICROS_BLK_SECTORS_PER_BLOCK);
+    rt_write_u32_le(message.payload + 16, BLK_SECTORS_PER_BLOCK);
     rt_write_u32_le(message.payload + 20, grant);
     call_rc = micros_runtime_call(blk, &message);
     if (
@@ -674,12 +674,12 @@ static bool rt_blk_transfer(
     }
     return call_rc == MICROS_SYSCALL_ABI_OK
         && message.source == blk
-        && message.type == MICROS_BLK_MESSAGE_RESULT
+        && message.type == BLK_MESSAGE_RESULT
         && message.reply_token == 0
-        && rt_read_u32_le(message.payload) == MICROS_BLK_PROTOCOL_VERSION
+        && rt_read_u32_le(message.payload) == BLK_PROTOCOL_VERSION
         && rt_read_u32_le(message.payload + 4) == type
-        && (int32_t)rt_read_u32_le(message.payload + 8) == MICROS_BLK_RESULT_OK
-        && rt_read_u32_le(message.payload + 12) == MICROS_BLK_SECTORS_PER_BLOCK
+        && (int32_t)rt_read_u32_le(message.payload + 8) == BLK_RESULT_OK
+        && rt_read_u32_le(message.payload + 12) == BLK_SECTORS_PER_BLOCK
         && rt_read_u64_le(message.payload + 16) == lba
         && rt_read_u64_le(message.payload + 24) == MICROS_VM_DYNAMIC_PAGE_SIZE;
 }
@@ -773,7 +773,7 @@ static bool rt_swap_write_block(void *context, uint32_t disk_block)
         vm_core_zero_bytes(vm_swap_write_page, sizeof(vm_swap_write_page));
         return false;
     }
-    ok = rt_blk_transfer(service->bindings.blk, disk_block, grant, MICROS_BLK_MESSAGE_WRITE, NULL);
+    ok = rt_blk_transfer(service->bindings.blk, disk_block, grant, BLK_MESSAGE_WRITE, NULL);
     {
         micros_runtime_result_t rev = micros_runtime_grant_revoke(grant);
 
@@ -817,7 +817,7 @@ static bool rt_swap_read_block(void *context, uint32_t disk_block, bool *stale_o
         return false;
     }
     ok = rt_blk_transfer(
-        service->bindings.blk, disk_block, grant, MICROS_BLK_MESSAGE_READ, stale_out
+        service->bindings.blk, disk_block, grant, BLK_MESSAGE_READ, stale_out
     );
     {
         micros_runtime_result_t rev = micros_runtime_grant_revoke(grant);

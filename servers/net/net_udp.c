@@ -1,7 +1,7 @@
 #include "servers/net/net_internal.h"
 
 static bool udp_socket_matches_v4(
-    const struct micros_net_socket *s,
+    const struct net_socket *s,
     uint8_t ns,
     uint32_t src_be,
     uint16_t src_port,
@@ -51,7 +51,7 @@ static bool udp_socket_matches_v4(
 }
 
 static bool udp_socket_matches_v6(
-    const struct micros_net_socket *s,
+    const struct net_socket *s,
     uint8_t ns,
     const uint8_t src[16],
     uint16_t src_port,
@@ -86,7 +86,7 @@ static bool udp_socket_matches_v6(
 
 void net_udp_rx_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
     uint32_t dst_be,
@@ -139,8 +139,8 @@ void net_udp_rx_v4(
 
     int16_t best_slot = -1;
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        const struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        const struct net_socket *s = &state->sockets[i];
 
         if (!udp_socket_matches_v4(s, ns, src_be, src_port, dst_be, dst_port)) {
             continue;
@@ -155,12 +155,12 @@ void net_udp_rx_v4(
     if (best_slot < 0) {
         return;
     }
-    struct micros_net_socket *target = &state->sockets[best_slot];
+    struct net_socket *target = &state->sockets[best_slot];
 
     if (target->shut_rd) {
         return;
     }
-    struct micros_net_addr src_addr;
+    struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
     if (target->domain == MICROS_VFS_AF_INET6) {
@@ -179,7 +179,7 @@ void net_udp_rx_v4(
 
 void net_udp_rx_v6(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
@@ -224,8 +224,8 @@ void net_udp_rx_v6(
     }
     int16_t best_slot = -1;
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        const struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        const struct net_socket *s = &state->sockets[i];
 
         if (!udp_socket_matches_v6(s, ns, src, src_port, dst, dst_port)) {
             continue;
@@ -240,12 +240,12 @@ void net_udp_rx_v6(
     if (best_slot < 0) {
         return;
     }
-    struct micros_net_socket *target = &state->sockets[best_slot];
+    struct net_socket *target = &state->sockets[best_slot];
 
     if (target->shut_rd) {
         return;
     }
-    struct micros_net_addr src_addr;
+    struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
     src_addr.family = MICROS_VFS_AF_INET6;
@@ -258,15 +258,15 @@ void net_udp_rx_v6(
 
 enum micros_vfs_result net_udp_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
+    const struct net_io *io,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
-    const struct micros_net_addr *dest_or_null,
+    const struct net_addr *dest_or_null,
     size_t *sent_out
 )
 {
-    const struct micros_net_addr *dst = dest_or_null != NULL ? dest_or_null : (s->connected ? &s->peer : NULL);
+    const struct net_addr *dst = dest_or_null != NULL ? dest_or_null : (s->connected ? &s->peer : NULL);
 
     if (dst == NULL || dst->family == MICROS_VFS_AF_UNSPEC) {
         return MICROS_VFS_RESULT_DEST_ADDR_REQ;
@@ -313,7 +313,7 @@ enum micros_vfs_result net_udp_send(
     }
 
     if (use_v4) {
-        uint32_t eff_mtu = MICROS_NET_MTU_DEFAULT;
+        uint32_t eff_mtu = NET_MTU_DEFAULT;
 
         if (!net_ipv4_is_local(state, s->net_ns, dst_v4_be)) {
             uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, dst_v4_be);
@@ -353,7 +353,7 @@ enum micros_vfs_result net_udp_send(
         return MICROS_VFS_RESULT_OK;
     }
 
-    uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
+    uint32_t eff_mtu_v6 = NET_MTU_DEFAULT;
 
     if (!net_ipv6_is_local(state, s->net_ns, dst->ip)) {
         uint8_t pif = net_route6_peek_iface(state, s->net_ns, dst->ip);
@@ -405,14 +405,14 @@ void net_raw_rx_v4(
     size_t ip_len
 )
 {
-    struct micros_net_addr src_addr;
+    struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
     src_addr.family = MICROS_VFS_AF_INET;
     net_ipv4_to_bytes(src_be, src_addr.ip);
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        struct net_socket *s = &state->sockets[i];
 
         if (
             !s->in_use
@@ -458,14 +458,14 @@ void net_raw_rx_v6(
     size_t payload_len
 )
 {
-    struct micros_net_addr src_addr;
+    struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
     src_addr.family = MICROS_VFS_AF_INET6;
     net_copy(src_addr.ip, src, 16U);
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        struct net_socket *s = &state->sockets[i];
 
         if (
             !s->in_use
@@ -494,15 +494,15 @@ void net_raw_rx_v6(
 
 enum micros_vfs_result net_raw_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
+    const struct net_io *io,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
-    const struct micros_net_addr *dest_or_null,
+    const struct net_addr *dest_or_null,
     size_t *sent_out
 )
 {
-    const struct micros_net_addr *dst = dest_or_null != NULL ? dest_or_null : (s->connected ? &s->peer : NULL);
+    const struct net_addr *dst = dest_or_null != NULL ? dest_or_null : (s->connected ? &s->peer : NULL);
 
     if (s->domain == MICROS_VFS_AF_INET) {
         if (s->hdrincl || s->protocol == MICROS_VFS_IPPROTO_RAW) {
@@ -516,7 +516,7 @@ enum micros_vfs_result net_raw_send(
             return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
         }
         uint32_t dst_be = net_ipv4_from_bytes(dst->ip);
-        uint32_t eff_mtu = MICROS_NET_MTU_DEFAULT;
+        uint32_t eff_mtu = NET_MTU_DEFAULT;
 
         if (!net_ipv4_is_local(state, s->net_ns, dst_be)) {
             uint8_t pif = net_route_peek_iface_v4(state, s->net_ns, dst_be);
@@ -539,7 +539,7 @@ enum micros_vfs_result net_raw_send(
         if (dst == NULL || dst->family != MICROS_VFS_AF_INET6) {
             return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
         }
-        uint32_t eff_mtu_v6 = MICROS_NET_MTU_DEFAULT;
+        uint32_t eff_mtu_v6 = NET_MTU_DEFAULT;
 
         if (!net_ipv6_is_local(state, s->net_ns, dst->ip)) {
             uint8_t pif = net_route6_peek_iface(state, s->net_ns, dst->ip);

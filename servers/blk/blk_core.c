@@ -66,7 +66,7 @@ static void blk_write_u64_le(uint8_t *b, uint64_t v)
 }
 
 _Static_assert(
-    MICROS_BLK_CACHE_HASH_CAPACITY == 128,
+    BLK_CACHE_HASH_CAPACITY == 128,
     "blk_hash_block Fibonacci shift (>> 57) must match MICROS_BLK_CACHE_HASH_CAPACITY"
 );
 
@@ -74,7 +74,7 @@ static uint32_t blk_hash_block(uint64_t block_index)
 {
     uint64_t x = block_index * UINT64_C(11400714819323198485);
 
-    return (uint32_t)(x >> 57) & (MICROS_BLK_CACHE_HASH_CAPACITY - 1);
+    return (uint32_t)(x >> 57) & (BLK_CACHE_HASH_CAPACITY - 1);
 }
 
 static uint32_t blk_valid_sectors(
@@ -82,16 +82,16 @@ static uint32_t blk_valid_sectors(
     uint64_t block_index
 )
 {
-    uint64_t base_lba = block_index * MICROS_BLK_SECTORS_PER_BLOCK;
+    uint64_t base_lba = block_index * BLK_SECTORS_PER_BLOCK;
     uint64_t remaining;
 
     if (base_lba >= state->device_info.capacity_sectors) {
         return 0;
     }
     remaining = state->device_info.capacity_sectors - base_lba;
-    return remaining < MICROS_BLK_SECTORS_PER_BLOCK
+    return remaining < BLK_SECTORS_PER_BLOCK
         ? (uint32_t)remaining
-        : (uint32_t)MICROS_BLK_SECTORS_PER_BLOCK;
+        : (uint32_t)BLK_SECTORS_PER_BLOCK;
 }
 
 static int16_t blk_hash_find(
@@ -99,11 +99,11 @@ static int16_t blk_hash_find(
     uint64_t block_index
 )
 {
-    uint32_t mask = MICROS_BLK_CACHE_HASH_CAPACITY - 1;
+    uint32_t mask = BLK_CACHE_HASH_CAPACITY - 1;
     uint32_t pos = blk_hash_block(block_index);
     size_t probe;
 
-    for (probe = 0; probe < MICROS_BLK_CACHE_HASH_CAPACITY; ++probe) {
+    for (probe = 0; probe < BLK_CACHE_HASH_CAPACITY; ++probe) {
         int16_t slot = state->hash_table[(pos + probe) & mask];
 
         if (slot == BLK_INDEX_NONE) {
@@ -111,7 +111,7 @@ static int16_t blk_hash_find(
         }
         if (
             slot >= 0
-            && slot < MICROS_BLK_CACHE_BLOCK_CAPACITY
+            && slot < BLK_CACHE_BLOCK_CAPACITY
             && state->cache[slot].valid
             && state->cache[slot].block_index == block_index
         ) {
@@ -127,11 +127,11 @@ static void blk_hash_insert(
     int16_t slot
 )
 {
-    uint32_t mask = MICROS_BLK_CACHE_HASH_CAPACITY - 1;
+    uint32_t mask = BLK_CACHE_HASH_CAPACITY - 1;
     uint32_t pos = blk_hash_block(block_index);
     size_t probe;
 
-    for (probe = 0; probe < MICROS_BLK_CACHE_HASH_CAPACITY; ++probe) {
+    for (probe = 0; probe < BLK_CACHE_HASH_CAPACITY; ++probe) {
         uint32_t idx = (pos + probe) & mask;
 
         if (state->hash_table[idx] == BLK_INDEX_NONE) {
@@ -147,11 +147,11 @@ static void blk_hash_remove(
     uint64_t block_index
 )
 {
-    uint32_t mask = MICROS_BLK_CACHE_HASH_CAPACITY - 1;
+    uint32_t mask = BLK_CACHE_HASH_CAPACITY - 1;
     uint32_t pos = blk_hash_block(block_index);
     size_t probe;
 
-    for (probe = 0; probe < MICROS_BLK_CACHE_HASH_CAPACITY; ++probe) {
+    for (probe = 0; probe < BLK_CACHE_HASH_CAPACITY; ++probe) {
         uint32_t hole = (pos + probe) & mask;
         int16_t slot = state->hash_table[hole];
 
@@ -160,7 +160,7 @@ static void blk_hash_remove(
         }
         if (
             slot >= 0
-            && slot < MICROS_BLK_CACHE_BLOCK_CAPACITY
+            && slot < BLK_CACHE_BLOCK_CAPACITY
             && state->cache[slot].valid
             && state->cache[slot].block_index == block_index
         ) {
@@ -192,7 +192,7 @@ static void blk_hash_remove(
 
 static void blk_lru_detach(struct micros_blk_state *state, int16_t slot)
 {
-    struct micros_blk_cache_slot *entry = &state->cache[slot];
+    struct blk_cache_slot *entry = &state->cache[slot];
 
     if (entry->lru_prev != BLK_INDEX_NONE) {
         state->cache[entry->lru_prev].lru_next = entry->lru_next;
@@ -210,7 +210,7 @@ static void blk_lru_detach(struct micros_blk_state *state, int16_t slot)
 
 static void blk_lru_push_front(struct micros_blk_state *state, int16_t slot)
 {
-    struct micros_blk_cache_slot *entry = &state->cache[slot];
+    struct blk_cache_slot *entry = &state->cache[slot];
 
     entry->lru_prev = BLK_INDEX_NONE;
     entry->lru_next = state->lru_head;
@@ -233,11 +233,11 @@ static void blk_lru_touch(struct micros_blk_state *state, int16_t slot)
 
 static bool blk_flush_slot(
     struct micros_blk_state *state,
-    const struct micros_blk_backend *backend,
+    const struct blk_backend *backend,
     int16_t slot
 )
 {
-    struct micros_blk_cache_slot *entry = &state->cache[slot];
+    struct blk_cache_slot *entry = &state->cache[slot];
     uint32_t sectors;
 
     if (!entry->valid || !entry->dirty) {
@@ -248,7 +248,7 @@ static bool blk_flush_slot(
         sectors == 0
         || !backend->hw_write(
             backend->context,
-            entry->block_index * MICROS_BLK_SECTORS_PER_BLOCK,
+            entry->block_index * BLK_SECTORS_PER_BLOCK,
             sectors,
             entry->data
         )
@@ -264,7 +264,7 @@ static bool blk_flush_slot(
 
 static bool blk_fetch_block(
     struct micros_blk_state *state,
-    const struct micros_blk_backend *backend,
+    const struct blk_backend *backend,
     uint64_t block_index,
     bool skip_disk_read,
     int16_t *slot_out
@@ -285,14 +285,14 @@ static bool blk_fetch_block(
         return false;
     }
 
-    if (state->used_count < MICROS_BLK_CACHE_BLOCK_CAPACITY) {
+    if (state->used_count < BLK_CACHE_BLOCK_CAPACITY) {
         slot = (int16_t)state->used_count;
         if (!skip_disk_read) {
-            blk_clear_bytes(state->cache[slot].data, MICROS_BLK_BLOCK_SIZE);
+            blk_clear_bytes(state->cache[slot].data, BLK_BLOCK_SIZE);
             if (
                 !backend->hw_read(
                     backend->context,
-                    block_index * MICROS_BLK_SECTORS_PER_BLOCK,
+                    block_index * BLK_SECTORS_PER_BLOCK,
                     valid_sectors,
                     state->cache[slot].data
                 )
@@ -300,7 +300,7 @@ static bool blk_fetch_block(
                 return false;
             }
         } else {
-            blk_clear_bytes(state->cache[slot].data, MICROS_BLK_BLOCK_SIZE);
+            blk_clear_bytes(state->cache[slot].data, BLK_BLOCK_SIZE);
         }
         state->cache[slot].valid = true;
         state->cache[slot].dirty = false;
@@ -338,11 +338,11 @@ static bool blk_fetch_block(
     state->cache[slot].block_index = 0;
 
     if (!skip_disk_read) {
-        blk_clear_bytes(state->cache[slot].data, MICROS_BLK_BLOCK_SIZE);
+        blk_clear_bytes(state->cache[slot].data, BLK_BLOCK_SIZE);
         if (
             !backend->hw_read(
                 backend->context,
-                block_index * MICROS_BLK_SECTORS_PER_BLOCK,
+                block_index * BLK_SECTORS_PER_BLOCK,
                 valid_sectors,
                 state->cache[slot].data
             )
@@ -379,7 +379,7 @@ static bool blk_fetch_block(
             return false;
         }
     } else {
-        blk_clear_bytes(state->cache[slot].data, MICROS_BLK_BLOCK_SIZE);
+        blk_clear_bytes(state->cache[slot].data, BLK_BLOCK_SIZE);
     }
 
     state->cache[slot].valid = true;
@@ -394,7 +394,7 @@ static bool blk_fetch_block(
 
 static bool blk_flush_all(
     struct micros_blk_state *state,
-    const struct micros_blk_backend *backend,
+    const struct blk_backend *backend,
     uint32_t *flushed_out
 )
 {
@@ -425,7 +425,7 @@ static bool blk_flush_all(
 static void blk_format_reply(
     struct micros_ipc_message *response,
     uint32_t request_type,
-    enum micros_blk_result result,
+    enum blk_result result,
     uint32_t aux0,
     uint64_t val0,
     uint64_t val1,
@@ -434,8 +434,8 @@ static void blk_format_reply(
 )
 {
     blk_clear_bytes(response, sizeof(*response));
-    response->type = MICROS_BLK_MESSAGE_RESULT;
-    blk_write_u32_le(&response->payload[0], MICROS_BLK_PROTOCOL_VERSION);
+    response->type = BLK_MESSAGE_RESULT;
+    blk_write_u32_le(&response->payload[0], BLK_PROTOCOL_VERSION);
     blk_write_u32_le(&response->payload[4], request_type);
     blk_write_u32_le(&response->payload[8], (uint32_t)(int32_t)result);
     blk_write_u32_le(&response->payload[12], aux0);
@@ -445,9 +445,9 @@ static void blk_format_reply(
     blk_write_u64_le(&response->payload[40], val3);
 }
 
-bool micros_blk_state_initialize(
+bool blk_state_initialize(
     struct micros_blk_state *state,
-    const struct micros_blk_device_info *info
+    const struct blk_device_info *info
 )
 {
     size_t i;
@@ -455,10 +455,10 @@ bool micros_blk_state_initialize(
     if (
         state == NULL
         || info == NULL
-        || info->version != MICROS_BLK_DEVICE_INFO_VERSION
+        || info->version != BLK_DEVICE_INFO_VERSION
         || info->capacity_sectors == 0
-        || info->sector_size != MICROS_BLK_SECTOR_SIZE
-        || info->max_transfer_sectors != MICROS_BLK_MAX_TRANSFER_SECTORS
+        || info->sector_size != BLK_SECTOR_SIZE
+        || info->max_transfer_sectors != BLK_MAX_TRANSFER_SECTORS
     ) {
         return false;
     }
@@ -467,11 +467,11 @@ bool micros_blk_state_initialize(
     state->device_info = *info;
     state->lru_head = BLK_INDEX_NONE;
     state->lru_tail = BLK_INDEX_NONE;
-    for (i = 0; i < MICROS_BLK_CACHE_BLOCK_CAPACITY; ++i) {
+    for (i = 0; i < BLK_CACHE_BLOCK_CAPACITY; ++i) {
         state->cache[i].lru_prev = BLK_INDEX_NONE;
         state->cache[i].lru_next = BLK_INDEX_NONE;
     }
-    for (i = 0; i < MICROS_BLK_CACHE_HASH_CAPACITY; ++i) {
+    for (i = 0; i < BLK_CACHE_HASH_CAPACITY; ++i) {
         state->hash_table[i] = BLK_INDEX_NONE;
     }
     return true;
@@ -479,7 +479,7 @@ bool micros_blk_state_initialize(
 
 static void blk_handle_read(
     struct micros_blk_state *state,
-    const struct micros_blk_backend *backend,
+    const struct blk_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *response
 )
@@ -499,54 +499,54 @@ static void blk_handle_read(
     if (
         flags != 0
         || sector_count == 0
-        || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS
+        || sector_count > BLK_MAX_TRANSFER_SECTORS
         || grant == MICROS_GRANT_NONE
         || !blk_bytes_are_zero(&request->payload[24], 24)
     ) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_READ, MICROS_BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_READ, BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
         return;
     }
     if (
         lba > state->device_info.capacity_sectors
         || (uint64_t)sector_count > state->device_info.capacity_sectors - lba
     ) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_READ, MICROS_BLK_RESULT_RANGE, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_READ, BLK_RESULT_RANGE, 0, 0, 0, 0, 0);
         return;
     }
 
-    blk0 = lba / MICROS_BLK_SECTORS_PER_BLOCK;
-    off0 = (uint32_t)(lba % MICROS_BLK_SECTORS_PER_BLOCK);
-    cnt0 = MICROS_BLK_SECTORS_PER_BLOCK - off0;
+    blk0 = lba / BLK_SECTORS_PER_BLOCK;
+    off0 = (uint32_t)(lba % BLK_SECTORS_PER_BLOCK);
+    cnt0 = BLK_SECTORS_PER_BLOCK - off0;
     if (cnt0 > sector_count) {
         cnt0 = sector_count;
     }
     cnt1 = sector_count - cnt0;
 
     if (!blk_fetch_block(state, backend, blk0, false, &slot0)) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_READ, MICROS_BLK_RESULT_IO, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_READ, BLK_RESULT_IO, 0, 0, 0, 0, 0);
         return;
     }
     if (cnt1 > 0) {
         if (!blk_fetch_block(state, backend, blk0 + 1u, false, &slot1)) {
-            blk_format_reply(response, MICROS_BLK_MESSAGE_READ, MICROS_BLK_RESULT_IO, 0, 0, 0, 0, 0);
+            blk_format_reply(response, BLK_MESSAGE_READ, BLK_RESULT_IO, 0, 0, 0, 0, 0);
             return;
         }
     }
 
     blk_copy_bytes(
         state->bounce,
-        &state->cache[slot0].data[(size_t)off0 * MICROS_BLK_SECTOR_SIZE],
-        (size_t)cnt0 * MICROS_BLK_SECTOR_SIZE
+        &state->cache[slot0].data[(size_t)off0 * BLK_SECTOR_SIZE],
+        (size_t)cnt0 * BLK_SECTOR_SIZE
     );
     if (cnt1 > 0) {
         blk_copy_bytes(
-            &state->bounce[(size_t)cnt0 * MICROS_BLK_SECTOR_SIZE],
+            &state->bounce[(size_t)cnt0 * BLK_SECTOR_SIZE],
             state->cache[slot1].data,
-            (size_t)cnt1 * MICROS_BLK_SECTOR_SIZE
+            (size_t)cnt1 * BLK_SECTOR_SIZE
         );
     }
 
-    total_bytes = (size_t)sector_count * MICROS_BLK_SECTOR_SIZE;
+    total_bytes = (size_t)sector_count * BLK_SECTOR_SIZE;
     if (
         !backend->copy_to_caller(
             backend->context,
@@ -556,15 +556,15 @@ static void blk_handle_read(
             total_bytes
         )
     ) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_READ, MICROS_BLK_RESULT_GRANT, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_READ, BLK_RESULT_GRANT, 0, 0, 0, 0, 0);
         return;
     }
 
     ++state->read_ops;
     blk_format_reply(
         response,
-        MICROS_BLK_MESSAGE_READ,
-        MICROS_BLK_RESULT_OK,
+        BLK_MESSAGE_READ,
+        BLK_RESULT_OK,
         sector_count,
         lba,
         (uint64_t)total_bytes,
@@ -575,7 +575,7 @@ static void blk_handle_read(
 
 static void blk_handle_write(
     struct micros_blk_state *state,
-    const struct micros_blk_backend *backend,
+    const struct blk_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *response
 )
@@ -595,28 +595,28 @@ static void blk_handle_write(
     size_t total_bytes;
 
     if (
-        (flags & ~MICROS_BLK_WRITE_FLAG_FUA) != 0
+        (flags & ~BLK_WRITE_FLAG_FUA) != 0
         || sector_count == 0
-        || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS
+        || sector_count > BLK_MAX_TRANSFER_SECTORS
         || grant == MICROS_GRANT_NONE
         || !blk_bytes_are_zero(&request->payload[24], 24)
     ) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_WRITE, MICROS_BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
         return;
     }
-    if ((state->device_info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_WRITE, MICROS_BLK_RESULT_READ_ONLY, 0, 0, 0, 0, 0);
+    if ((state->device_info.flags & BLK_INFO_FLAG_READ_ONLY) != 0) {
+        blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_READ_ONLY, 0, 0, 0, 0, 0);
         return;
     }
     if (
         lba > state->device_info.capacity_sectors
         || (uint64_t)sector_count > state->device_info.capacity_sectors - lba
     ) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_WRITE, MICROS_BLK_RESULT_RANGE, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_RANGE, 0, 0, 0, 0, 0);
         return;
     }
 
-    total_bytes = (size_t)sector_count * MICROS_BLK_SECTOR_SIZE;
+    total_bytes = (size_t)sector_count * BLK_SECTOR_SIZE;
     if (
         !backend->copy_from_caller(
             backend->context,
@@ -626,13 +626,13 @@ static void blk_handle_write(
             total_bytes
         )
     ) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_WRITE, MICROS_BLK_RESULT_GRANT, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_GRANT, 0, 0, 0, 0, 0);
         return;
     }
 
-    blk0 = lba / MICROS_BLK_SECTORS_PER_BLOCK;
-    off0 = (uint32_t)(lba % MICROS_BLK_SECTORS_PER_BLOCK);
-    cnt0 = MICROS_BLK_SECTORS_PER_BLOCK - off0;
+    blk0 = lba / BLK_SECTORS_PER_BLOCK;
+    off0 = (uint32_t)(lba % BLK_SECTORS_PER_BLOCK);
+    cnt0 = BLK_SECTORS_PER_BLOCK - off0;
     if (cnt0 > sector_count) {
         cnt0 = sector_count;
     }
@@ -640,22 +640,22 @@ static void blk_handle_write(
 
     skip_read0 = (off0 == 0 && cnt0 == blk_valid_sectors(state, blk0));
     if (!blk_fetch_block(state, backend, blk0, skip_read0, &slot0)) {
-        blk_format_reply(response, MICROS_BLK_MESSAGE_WRITE, MICROS_BLK_RESULT_IO, 0, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_IO, 0, 0, 0, 0, 0);
         return;
     }
     if (cnt1 > 0) {
         skip_read1 = (cnt1 == blk_valid_sectors(state, blk0 + 1u));
         if (!blk_fetch_block(state, backend, blk0 + 1u, skip_read1, &slot1)) {
-            blk_format_reply(response, MICROS_BLK_MESSAGE_WRITE, MICROS_BLK_RESULT_IO, 0, 0, 0, 0, 0);
+            blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_IO, 0, 0, 0, 0, 0);
             return;
         }
     }
 
     /* Both slots resident: commit write slices atomically */
     blk_copy_bytes(
-        &state->cache[slot0].data[(size_t)off0 * MICROS_BLK_SECTOR_SIZE],
+        &state->cache[slot0].data[(size_t)off0 * BLK_SECTOR_SIZE],
         state->bounce,
-        (size_t)cnt0 * MICROS_BLK_SECTOR_SIZE
+        (size_t)cnt0 * BLK_SECTOR_SIZE
     );
     if (!state->cache[slot0].dirty) {
         state->cache[slot0].dirty = true;
@@ -664,8 +664,8 @@ static void blk_handle_write(
     if (cnt1 > 0) {
         blk_copy_bytes(
             state->cache[slot1].data,
-            &state->bounce[(size_t)cnt0 * MICROS_BLK_SECTOR_SIZE],
-            (size_t)cnt1 * MICROS_BLK_SECTOR_SIZE
+            &state->bounce[(size_t)cnt0 * BLK_SECTOR_SIZE],
+            (size_t)cnt1 * BLK_SECTOR_SIZE
         );
         if (!state->cache[slot1].dirty) {
             state->cache[slot1].dirty = true;
@@ -674,17 +674,17 @@ static void blk_handle_write(
     }
     ++state->write_ops;
 
-    if ((flags & MICROS_BLK_WRITE_FLAG_FUA) != 0) {
+    if ((flags & BLK_WRITE_FLAG_FUA) != 0) {
         if (!blk_flush_all(state, backend, NULL)) {
-            blk_format_reply(response, MICROS_BLK_MESSAGE_WRITE, MICROS_BLK_RESULT_IO, 0, 0, 0, 0, 0);
+            blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_IO, 0, 0, 0, 0, 0);
             return;
         }
     }
 
     blk_format_reply(
         response,
-        MICROS_BLK_MESSAGE_WRITE,
-        MICROS_BLK_RESULT_OK,
+        BLK_MESSAGE_WRITE,
+        BLK_RESULT_OK,
         sector_count,
         lba,
         (uint64_t)total_bytes,
@@ -693,9 +693,9 @@ static void blk_handle_write(
     );
 }
 
-void micros_blk_handle_request(
+void blk_handle_request(
     struct micros_blk_state *state,
-    const struct micros_blk_backend *backend,
+    const struct blk_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *response
 )
@@ -706,61 +706,61 @@ void micros_blk_handle_request(
         return;
     }
     if (!state->initialized) {
-        blk_format_reply(response, request->type, MICROS_BLK_RESULT_NOT_READY, 0, 0, 0, 0, 0);
+        blk_format_reply(response, request->type, BLK_RESULT_NOT_READY, 0, 0, 0, 0, 0);
         return;
     }
     version = blk_read_u32_le(&request->payload[0]);
-    if (version != MICROS_BLK_PROTOCOL_VERSION) {
-        blk_format_reply(response, request->type, MICROS_BLK_RESULT_BAD_VERSION, 0, 0, 0, 0, 0);
+    if (version != BLK_PROTOCOL_VERSION) {
+        blk_format_reply(response, request->type, BLK_RESULT_BAD_VERSION, 0, 0, 0, 0, 0);
         return;
     }
 
     switch (request->type) {
-    case MICROS_BLK_MESSAGE_INFO:
+    case BLK_MESSAGE_INFO:
         if (!blk_bytes_are_zero(&request->payload[4], 44)) {
-            blk_format_reply(response, MICROS_BLK_MESSAGE_INFO, MICROS_BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
+            blk_format_reply(response, BLK_MESSAGE_INFO, BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
             return;
         }
         blk_format_reply(
             response,
-            MICROS_BLK_MESSAGE_INFO,
-            MICROS_BLK_RESULT_OK,
+            BLK_MESSAGE_INFO,
+            BLK_RESULT_OK,
             state->device_info.flags,
             state->device_info.capacity_sectors,
             state->device_info.sector_size,
-            MICROS_BLK_BLOCK_SIZE,
-            MICROS_BLK_CACHE_BLOCK_CAPACITY
+            BLK_BLOCK_SIZE,
+            BLK_CACHE_BLOCK_CAPACITY
         );
         return;
-    case MICROS_BLK_MESSAGE_READ:
+    case BLK_MESSAGE_READ:
         blk_handle_read(state, backend, request, response);
         return;
-    case MICROS_BLK_MESSAGE_WRITE:
+    case BLK_MESSAGE_WRITE:
         blk_handle_write(state, backend, request, response);
         return;
-    case MICROS_BLK_MESSAGE_FLUSH: {
+    case BLK_MESSAGE_FLUSH: {
         uint32_t flushed = 0;
 
         if (!blk_bytes_are_zero(&request->payload[4], 44)) {
-            blk_format_reply(response, MICROS_BLK_MESSAGE_FLUSH, MICROS_BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
+            blk_format_reply(response, BLK_MESSAGE_FLUSH, BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
             return;
         }
         if (!blk_flush_all(state, backend, &flushed)) {
-            blk_format_reply(response, MICROS_BLK_MESSAGE_FLUSH, MICROS_BLK_RESULT_IO, 0, 0, 0, 0, 0);
+            blk_format_reply(response, BLK_MESSAGE_FLUSH, BLK_RESULT_IO, 0, 0, 0, 0, 0);
             return;
         }
-        blk_format_reply(response, MICROS_BLK_MESSAGE_FLUSH, MICROS_BLK_RESULT_OK, flushed, 0, 0, 0, 0);
+        blk_format_reply(response, BLK_MESSAGE_FLUSH, BLK_RESULT_OK, flushed, 0, 0, 0, 0);
         return;
     }
-    case MICROS_BLK_MESSAGE_STATS:
+    case BLK_MESSAGE_STATS:
         if (!blk_bytes_are_zero(&request->payload[4], 44)) {
-            blk_format_reply(response, MICROS_BLK_MESSAGE_STATS, MICROS_BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
+            blk_format_reply(response, BLK_MESSAGE_STATS, BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
             return;
         }
         blk_format_reply(
             response,
-            MICROS_BLK_MESSAGE_STATS,
-            MICROS_BLK_RESULT_OK,
+            BLK_MESSAGE_STATS,
+            BLK_RESULT_OK,
             (uint32_t)state->dirty_count,
             state->read_ops,
             state->write_ops,
@@ -769,7 +769,7 @@ void micros_blk_handle_request(
         );
         return;
     default:
-        blk_format_reply(response, request->type, MICROS_BLK_RESULT_BAD_TYPE, 0, 0, 0, 0, 0);
+        blk_format_reply(response, request->type, BLK_RESULT_BAD_TYPE, 0, 0, 0, 0, 0);
         return;
     }
 }

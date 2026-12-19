@@ -341,8 +341,8 @@ enum micros_application_client_error micros_application_open(
     result->result = MICROS_VFS_RESULT_OK;
     result->descriptor = 3;
     result->mode = fake.scenario == FAKE_LS
-        ? MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555)
-        : MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+        ? RAMFS_MODE_DIRECTORY | UINT32_C(0555)
+        : RAMFS_MODE_REGULAR | UINT32_C(0444);
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -480,7 +480,7 @@ enum micros_application_client_error micros_application_getdents(
             (void)snprintf(name, sizeof(name), "%04u", (unsigned)(fake.directory_size - start - index - 1));
             fill_directory_record(
                 (struct micros_vfs_directory_record *)(client->page + index * MICROS_VFS_DIRECTORY_RECORD_SIZE),
-                name, MICROS_RAMFS_MODE_REGULAR
+                name, RAMFS_MODE_REGULAR
             );
         }
         result->count = index * MICROS_VFS_DIRECTORY_RECORD_SIZE;
@@ -496,7 +496,7 @@ enum micros_application_client_error micros_application_getdents(
                     index * MICROS_VFS_DIRECTORY_RECORD_SIZE
                 ],
             names[index],
-            index == 1 ? MICROS_VFS_MODE_SYMLINK : MICROS_RAMFS_MODE_REGULAR | UINT32_C(0555)
+            index == 1 ? MICROS_VFS_MODE_SYMLINK : RAMFS_MODE_REGULAR | UINT32_C(0555)
         );
     }
     result->count = sizeof(names) / sizeof(names[0])
@@ -556,7 +556,7 @@ static bool test_init_policy(void)
     /* ADR-0237: valid root-owned 0755 /etc/rc runs once before /bin/sh, not on second session. */
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 0U;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -574,7 +574,7 @@ static bool test_init_policy(void)
     /* ADR-0237: non-root, group/world-writable, symlink, or dir /etc/rc is refused without execution. */
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0777);
+    fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0777);
     fake.rc_uid = 0U;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -583,7 +583,7 @@ static bool test_init_policy(void)
     );
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0775);
+    fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0775);
     fake.rc_uid = 0U;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -601,7 +601,7 @@ static bool test_init_policy(void)
     );
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 1000U;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -610,7 +610,7 @@ static bool test_init_policy(void)
     );
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+    fake.rc_mode = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
     fake.rc_uid = 0U;
     EXPECT_TRUE(
         micros_init_run_session(&client)
@@ -620,7 +620,7 @@ static bool test_init_policy(void)
     /* ADR-0237: /etc/rc exiting non-zero still falls through to spawn interactive /bin/sh. */
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 0U;
     fake.wait_exit_code = 1;
     EXPECT_TRUE(
@@ -633,7 +633,7 @@ static bool test_init_policy(void)
     /* ADR-0237: BUSY or SIGTERM during /etc/rc enters clean shutdown orphan-reap path. */
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 0U;
     fake.spawn_result = MICROS_PM_RESULT_BUSY;
     fake.orphan_reaps_remaining = 1;
@@ -646,7 +646,7 @@ static bool test_init_policy(void)
     );
     fake_reset(FAKE_INIT);
     fake.rc_present = true;
-    fake.rc_mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755);
+    fake.rc_mode = RAMFS_MODE_REGULAR | UINT32_C(0755);
     fake.rc_uid = 0U;
     fake.wait_kind = MICROS_PM_EXIT_SIGNALED;
     fake.wait_exit_code = MICROS_SIGTERM;
@@ -791,7 +791,7 @@ static bool test_cat(void)
 
 static bool test_ls(void)
 {
-    static const size_t directory_sizes[] = {65, MICROS_MFS_INODE_CAPACITY - 2, MICROS_MFS_DIRECTORY_SLOTS_MAX - 2};
+    static const size_t directory_sizes[] = {65, MFS_INODE_CAPACITY - 2, MFS_DIRECTORY_SLOTS_MAX - 2};
     char *argv[] = {"ls", "/bin", NULL};
     char *envp[] = {"PATH=/bin", NULL};
 

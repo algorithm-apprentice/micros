@@ -1148,7 +1148,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         wr32(&msg.payload[12], 1U);
         CHECK(micros_pm_decode_request(&msg, &dec) == MICROS_PM_PROTOCOL_OK);
 
-        wr32(&msg.payload[12], MICROS_NET_NS_CAPACITY);
+        wr32(&msg.payload[12], NET_NS_CAPACITY);
         CHECK(micros_pm_decode_request(&msg, &dec) == MICROS_PM_PROTOCOL_MALFORMED);
 
         /* 2. Live PM->VFS IPC exchange (non-NULL backend.call -> real pm_coordinator_protocol.c build & decode!)

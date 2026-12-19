@@ -10,20 +10,20 @@
 #include "micros/grant.h"
 #include "micros/ipc.h"
 
-struct micros_blk_cache_slot {
+struct blk_cache_slot {
     bool valid;
     bool dirty;
     int16_t lru_prev;
     int16_t lru_next;
     uint64_t block_index;
-    uint8_t data[MICROS_BLK_BLOCK_SIZE];
+    uint8_t data[BLK_BLOCK_SIZE];
 };
 
 struct micros_blk_state {
     bool initialized;
-    struct micros_blk_device_info device_info;
-    struct micros_blk_cache_slot cache[MICROS_BLK_CACHE_BLOCK_CAPACITY];
-    int16_t hash_table[MICROS_BLK_CACHE_HASH_CAPACITY];
+    struct blk_device_info device_info;
+    struct blk_cache_slot cache[BLK_CACHE_BLOCK_CAPACITY];
+    int16_t hash_table[BLK_CACHE_HASH_CAPACITY];
     int16_t lru_head;
     int16_t lru_tail;
     uint16_t used_count;
@@ -33,10 +33,10 @@ struct micros_blk_state {
     uint64_t flush_ops;
     uint64_t cache_hits;
     uint64_t cache_misses;
-    uint8_t bounce[MICROS_BLK_MAX_TRANSFER_BYTES];
+    uint8_t bounce[BLK_MAX_TRANSFER_BYTES];
 };
 
-struct micros_blk_backend {
+struct blk_backend {
     void *context;
     bool (*copy_from_caller)(
         void *context,
@@ -67,14 +67,14 @@ struct micros_blk_backend {
     bool (*hw_flush)(void *context);
 };
 
-bool micros_blk_state_initialize(
+bool blk_state_initialize(
     struct micros_blk_state *state,
-    const struct micros_blk_device_info *info
+    const struct blk_device_info *info
 );
 
-void micros_blk_handle_request(
+void blk_handle_request(
     struct micros_blk_state *state,
-    const struct micros_blk_backend *backend,
+    const struct blk_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *response
 );

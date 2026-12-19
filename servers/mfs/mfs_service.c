@@ -10,8 +10,8 @@
 #ifndef MICROS_MFS_CONFIGURED_SERVICE_ID
 #define MICROS_MFS_CONFIGURED_SERVICE_ID 6
 #endif
-#ifndef MICROS_MFS_CONFIGURED_BLK_SERVICE_ID
-#define MICROS_MFS_CONFIGURED_BLK_SERVICE_ID 5
+#ifndef MFS_CONFIGURED_BLK_SERVICE_ID
+#define MFS_CONFIGURED_BLK_SERVICE_ID 5
 #endif
 #ifndef MICROS_MFS_CONFIGURED_CLIENT_SERVICE_ID
 #define MICROS_MFS_CONFIGURED_CLIENT_SERVICE_ID 7
@@ -28,8 +28,8 @@
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
-static struct micros_mfs_state service_state;
-static volatile uint64_t service_data = MICROS_MFS_MAGIC;
+static struct mfs_state service_state;
+static volatile uint64_t service_data = MFS_MAGIC;
 static const uint8_t discovery_key[] = "service.mfs";
 
 struct mfs_block_transport {
@@ -42,8 +42,8 @@ struct mfs_block_transport {
     bool has_write_grant;
     uint8_t ds_key_buf[MICROS_DS_KEY_BUFFER_SIZE];
     /* Disjoint spans keep BLK's read and write authority separate. */
-    uint8_t read_page[MICROS_MFS_BLOCK_SIZE];
-    uint8_t write_page[MICROS_MFS_BLOCK_SIZE];
+    uint8_t read_page[MFS_BLOCK_SIZE];
+    uint8_t write_page[MFS_BLOCK_SIZE];
 };
 
 static struct mfs_block_transport block_transport;
@@ -343,7 +343,7 @@ static bool blk_call_ex(
     if (stale_out != NULL) {
         *stale_out = false;
     }
-    mfs_write_u32_le(message->payload, MICROS_BLK_PROTOCOL_VERSION);
+    mfs_write_u32_le(message->payload, BLK_PROTOCOL_VERSION);
     status = micros_runtime_call(blk, message);
     if (mfs_endpoint_err_is_stale(status)) {
         if (stale_out != NULL) {
@@ -352,10 +352,10 @@ static bool blk_call_ex(
         return false;
     }
     return status == MICROS_SYSCALL_ABI_OK
-        && message->source == blk && message->type == MICROS_BLK_MESSAGE_RESULT && message->reply_token == 0
-        && mfs_read_u32_le(message->payload) == MICROS_BLK_PROTOCOL_VERSION
+        && message->source == blk && message->type == BLK_MESSAGE_RESULT && message->reply_token == 0
+        && mfs_read_u32_le(message->payload) == BLK_PROTOCOL_VERSION
         && mfs_read_u32_le(message->payload + 4) == type
-        && (int32_t)mfs_read_u32_le(message->payload + 8) == MICROS_BLK_RESULT_OK;
+        && (int32_t)mfs_read_u32_le(message->payload + 8) == BLK_RESULT_OK;
 }
 
 static bool blk_transfer_once(
@@ -367,7 +367,7 @@ static bool blk_transfer_once(
     bool *stale_out
 )
 {
-    uint64_t lba = (uint64_t)block * MICROS_BLK_SECTORS_PER_BLOCK;
+    uint64_t lba = (uint64_t)block * BLK_SECTORS_PER_BLOCK;
     struct micros_ipc_message message;
 
     micros_runtime_memset(&message, 0, sizeof(message));
@@ -379,14 +379,14 @@ static bool blk_transfer_once(
     if (grant == MICROS_GRANT_NONE) {
         return false;
     }
-    mfs_write_u32_le(message.payload + 4, fua ? MICROS_BLK_WRITE_FLAG_FUA : 0);
+    mfs_write_u32_le(message.payload + 4, fua ? BLK_WRITE_FLAG_FUA : 0);
     mfs_write_u64_le(message.payload + 8, lba);
-    mfs_write_u32_le(message.payload + 16, MICROS_BLK_SECTORS_PER_BLOCK);
+    mfs_write_u32_le(message.payload + 16, BLK_SECTORS_PER_BLOCK);
     mfs_write_u32_le(message.payload + 20, grant);
     return blk_call_ex(blk, &message, stale_out)
-        && mfs_read_u32_le(message.payload + 12) == MICROS_BLK_SECTORS_PER_BLOCK
+        && mfs_read_u32_le(message.payload + 12) == BLK_SECTORS_PER_BLOCK
         && mfs_read_u64_le(message.payload + 16) == lba
-        && mfs_read_u64_le(message.payload + 24) == MICROS_MFS_BLOCK_SIZE
+        && mfs_read_u64_le(message.payload + 24) == MFS_BLOCK_SIZE
         && mfs_bytes_are_zero(message.payload + 32, 16);
 }
 
@@ -398,7 +398,7 @@ static uint32_t blk_capacity(struct mfs_block_transport *transport)
         uint64_t blocks;
 
         micros_runtime_memset(&message, 0, sizeof(message));
-        message.type = MICROS_BLK_MESSAGE_INFO;
+        message.type = BLK_MESSAGE_INFO;
 
         /* This filesystem needs a real durability barrier for its commit record. */
         if (!blk_call_ex(transport->endpoint, &message, &stale)) {
@@ -407,13 +407,13 @@ static uint32_t blk_capacity(struct mfs_block_transport *transport)
             }
             return 0;
         }
-        if (mfs_read_u32_le(message.payload + 12) != MICROS_BLK_INFO_FLAG_FLUSH
-            || mfs_read_u64_le(message.payload + 24) != MICROS_BLK_SECTOR_SIZE
-            || mfs_read_u64_le(message.payload + 32) != MICROS_MFS_BLOCK_SIZE) {
+        if (mfs_read_u32_le(message.payload + 12) != BLK_INFO_FLAG_FLUSH
+            || mfs_read_u64_le(message.payload + 24) != BLK_SECTOR_SIZE
+            || mfs_read_u64_le(message.payload + 32) != MFS_BLOCK_SIZE) {
             return 0;
         }
-        blocks = mfs_read_u64_le(message.payload + 16) / MICROS_BLK_SECTORS_PER_BLOCK;
-        return blocks > MICROS_MFS_MAX_TOTAL_BLOCKS ? MICROS_MFS_MAX_TOTAL_BLOCKS : (uint32_t)blocks;
+        blocks = mfs_read_u64_le(message.payload + 16) / BLK_SECTORS_PER_BLOCK;
+        return blocks > MFS_MAX_TOTAL_BLOCKS ? MFS_MAX_TOTAL_BLOCKS : (uint32_t)blocks;
     }
     return 0;
 }
@@ -427,7 +427,7 @@ static bool service_read_block(void *context, uint32_t block, uint8_t *output)
 
         if (blk_transfer_once(
                 transport->endpoint, block, transport->read_grant,
-                MICROS_BLK_MESSAGE_READ, false, &stale
+                BLK_MESSAGE_READ, false, &stale
             )) {
             micros_runtime_memcpy(output, transport->read_page, sizeof(transport->read_page));
             return true;
@@ -450,7 +450,7 @@ static bool service_write_block(void *context, uint32_t block, const uint8_t *in
 
         if (blk_transfer_once(
                 transport->endpoint, block, transport->write_grant,
-                MICROS_BLK_MESSAGE_WRITE, fua, &stale
+                BLK_MESSAGE_WRITE, fua, &stale
             )) {
             return true;
         }
@@ -471,7 +471,7 @@ static bool service_flush(void *context)
         bool stale = false;
 
         micros_runtime_memset(&message, 0, sizeof(message));
-        message.type = MICROS_BLK_MESSAGE_FLUSH;
+        message.type = BLK_MESSAGE_FLUSH;
 
         if (blk_call_ex(transport->endpoint, &message, &stale)
             && mfs_bytes_are_zero(message.payload + 16, 32)) {
@@ -527,19 +527,19 @@ enum block_grants_needed {
 static enum block_grants_needed request_block_grants(const struct micros_ipc_message *request)
 {
     switch (request->type) {
-    case MICROS_MFS_MESSAGE_LOOKUP:
-    case MICROS_MFS_MESSAGE_GETDENTS:
-    case MICROS_MFS_MESSAGE_READ:
-    case MICROS_MFS_MESSAGE_READLINK:
-    case MICROS_MFS_MESSAGE_STAT:
-    case MICROS_MFS_MESSAGE_SWAP_MAP:
+    case MFS_MESSAGE_LOOKUP:
+    case MFS_MESSAGE_GETDENTS:
+    case MFS_MESSAGE_READ:
+    case MFS_MESSAGE_READLINK:
+    case MFS_MESSAGE_STAT:
+    case MFS_MESSAGE_SWAP_MAP:
         return BLOCK_GRANTS_READ;
-    case MICROS_MFS_MESSAGE_LOCK:
-    case MICROS_MFS_MESSAGE_SWAP_UNPIN:
-    case MICROS_MFS_MESSAGE_REOPEN:
-    case MICROS_MFS_MESSAGE_REPIN_SWAP:
+    case MFS_MESSAGE_LOCK:
+    case MFS_MESSAGE_SWAP_UNPIN:
+    case MFS_MESSAGE_REOPEN:
+    case MFS_MESSAGE_REPIN_SWAP:
         return BLOCK_GRANTS_NONE;
-    case MICROS_MFS_MESSAGE_PUTNODE: {
+    case MFS_MESSAGE_PUTNODE: {
         struct mfs_request call;
         uint32_t inode;
 
@@ -548,7 +548,7 @@ static enum block_grants_needed request_block_grants(const struct micros_ipc_mes
         call.message = request;
 
         /* Only the last reference to an unlinked inode can require block I/O. */
-        if (mfs_get_node(&call, 8, &inode) != MICROS_MFS_RESULT_OK
+        if (mfs_get_node(&call, 8, &inode) != MFS_RESULT_OK
             || service_state.open_refs[inode] != 1 || mfs_inode(&call, inode)->nlink != 0) {
             return BLOCK_GRANTS_NONE;
         }
@@ -560,7 +560,7 @@ static enum block_grants_needed request_block_grants(const struct micros_ipc_mes
 }
 
 static void serve_request(
-    const struct micros_mfs_backend *backend,
+    const struct mfs_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *reply
 )
@@ -571,10 +571,10 @@ static void serve_request(
 
     if (
         request->source == service_state.client
-        && mfs_read_u32_le(request->payload) == MICROS_MFS_PROTOCOL_VERSION
+        && mfs_read_u32_le(request->payload) == MFS_PROTOCOL_VERSION
         && mfs_bytes_are_zero(request->payload + 4, 44)
     ) {
-        if (request->type == MICROS_MFS_MESSAGE_INJECT_FAULT) {
+        if (request->type == MFS_MESSAGE_INJECT_FAULT) {
             /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
 #if defined(__riscv)
             uintptr_t fault_va = 0U;
@@ -584,25 +584,25 @@ static void serve_request(
 #endif
             __builtin_trap();
         }
-        if (request->type == MICROS_MFS_MESSAGE_INJECT_BLK_FAULT) {
+        if (request->type == MFS_MESSAGE_INJECT_BLK_FAULT) {
             struct micros_ipc_message blk_msg;
             micros_endpoint_t old_blk = transport->endpoint;
             micros_endpoint_t new_blk = MICROS_ENDPOINT_NONE;
-            enum micros_mfs_result res = MICROS_MFS_RESULT_IO;
+            enum mfs_result res = MFS_RESULT_IO;
 
             micros_runtime_memset(&blk_msg, 0, sizeof(blk_msg));
-            blk_msg.type = MICROS_BLK_MESSAGE_INJECT_FAULT;
-            mfs_write_u32_le(blk_msg.payload, MICROS_BLK_PROTOCOL_VERSION);
+            blk_msg.type = BLK_MESSAGE_INJECT_FAULT;
+            mfs_write_u32_le(blk_msg.payload, BLK_PROTOCOL_VERSION);
             if (mfs_endpoint_err_is_stale(micros_runtime_call(old_blk, &blk_msg))) {
                 new_blk = mfs_resolve_blk_endpoint(transport, old_blk);
                 if (new_blk != MICROS_ENDPOINT_NONE) {
                     transport->endpoint = new_blk;
-                    res = MICROS_MFS_RESULT_OK;
+                    res = MFS_RESULT_OK;
                 }
             }
             micros_runtime_memset(reply, 0, sizeof(*reply));
-            reply->type = MICROS_MFS_MESSAGE_RESULT;
-            mfs_write_u32_le(reply->payload, MICROS_MFS_PROTOCOL_VERSION);
+            reply->type = MFS_MESSAGE_RESULT;
+            mfs_write_u32_le(reply->payload, MFS_PROTOCOL_VERSION);
             mfs_write_u32_le(reply->payload + 4, request->type);
             mfs_write_u32_le(reply->payload + 8, (uint32_t)(int32_t)res);
             return;
@@ -611,39 +611,39 @@ static void serve_request(
 
     /* The core rejects these requests before dispatch, without block I/O. */
     if (request->source != service_state.client || service_state.failed
-        || mfs_read_u32_le(request->payload) != MICROS_MFS_PROTOCOL_VERSION
-        || ((request->type < MICROS_MFS_MESSAGE_MKFS || request->type >= MICROS_MFS_MESSAGE_RESULT)
-            && request->type != MICROS_MFS_MESSAGE_MKFIFO
-            && request->type != MICROS_MFS_MESSAGE_MKSOCK
-            && request->type != MICROS_MFS_MESSAGE_STATVFS
-            && request->type != MICROS_MFS_MESSAGE_SWAP_MAP
-            && request->type != MICROS_MFS_MESSAGE_SWAP_UNPIN
-            && request->type != MICROS_MFS_MESSAGE_REOPEN
-            && request->type != MICROS_MFS_MESSAGE_REPIN_SWAP)
-        || (!service_state.mounted && request->type != MICROS_MFS_MESSAGE_MKFS
-            && request->type != MICROS_MFS_MESSAGE_MOUNT)) {
-        micros_mfs_handle_request(&service_state, backend, request, reply);
+        || mfs_read_u32_le(request->payload) != MFS_PROTOCOL_VERSION
+        || ((request->type < MFS_MESSAGE_MKFS || request->type >= MFS_MESSAGE_RESULT)
+            && request->type != MFS_MESSAGE_MKFIFO
+            && request->type != MFS_MESSAGE_MKSOCK
+            && request->type != MFS_MESSAGE_STATVFS
+            && request->type != MFS_MESSAGE_SWAP_MAP
+            && request->type != MFS_MESSAGE_SWAP_UNPIN
+            && request->type != MFS_MESSAGE_REOPEN
+            && request->type != MFS_MESSAGE_REPIN_SWAP)
+        || (!service_state.mounted && request->type != MFS_MESSAGE_MKFS
+            && request->type != MFS_MESSAGE_MOUNT)) {
+        mfs_handle_request(&service_state, backend, request, reply);
         return;
     }
     needed = request_block_grants(request);
     if (needed == BLOCK_GRANTS_NONE) {
-        micros_mfs_handle_request(&service_state, backend, request, reply);
+        mfs_handle_request(&service_state, backend, request, reply);
         return;
     }
     /* Reserve the exact directions before dispatch, including any journal writes. */
     status = reserve_block_grants(transport, needed == BLOCK_GRANTS_READ_WRITE);
     if (status == MICROS_SYSCALL_ABI_CAPACITY) {
         micros_runtime_memset(reply, 0, sizeof(*reply));
-        reply->type = MICROS_MFS_MESSAGE_RESULT;
-        mfs_write_u32_le(reply->payload, MICROS_MFS_PROTOCOL_VERSION);
+        reply->type = MFS_MESSAGE_RESULT;
+        mfs_write_u32_le(reply->payload, MFS_PROTOCOL_VERSION);
         mfs_write_u32_le(reply->payload + 4, request->type);
-        mfs_write_u32_le(reply->payload + 8, (uint32_t)MICROS_MFS_RESULT_NO_SPACE);
+        mfs_write_u32_le(reply->payload + 8, (uint32_t)MFS_RESULT_NO_SPACE);
         return;
     }
     if (status != MICROS_SYSCALL_ABI_OK) {
         __builtin_trap();
     }
-    micros_mfs_handle_request(&service_state, backend, request, reply);
+    mfs_handle_request(&service_state, backend, request, reply);
     transport->has_write_grant = false;
     transport->has_read_grant = false;
     release_block_grant(&transport->write_grant);
@@ -656,7 +656,7 @@ void micros_service_main(void)
     micros_endpoint_t client;
     uint64_t cfg_flags = micros_bootstrap_service_config.reserved[0];
     bool reincarnated = (cfg_flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
-    struct micros_mfs_backend backend;
+    struct mfs_backend backend;
     struct micros_ipc_message request;
     struct micros_ipc_message reply;
 
@@ -668,7 +668,7 @@ void micros_service_main(void)
     backend.flush = service_flush;
     micros_runtime_memset(&request, 0, sizeof(request));
 
-    if (service_data != MICROS_MFS_MAGIC
+    if (service_data != MFS_MAGIC
         || micros_bootstrap_service_config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
@@ -681,7 +681,7 @@ void micros_service_main(void)
         || find_service(1) != micros_bootstrap_service_config.launcher_endpoint) {
         __builtin_trap();
     }
-    blk = find_service(MICROS_MFS_CONFIGURED_BLK_SERVICE_ID);
+    blk = find_service(MFS_CONFIGURED_BLK_SERVICE_ID);
     client = find_service(MICROS_MFS_CONFIGURED_CLIENT_SERVICE_ID);
     block_transport.endpoint = blk;
     block_transport.ds_endpoint = MICROS_MFS_CONFIGURED_RECOVERY_DS_SERVICE_ID != 0
@@ -697,7 +697,7 @@ void micros_service_main(void)
     if (blk == MICROS_ENDPOINT_NONE || client == MICROS_ENDPOINT_NONE
         || blk == client || blk == micros_bootstrap_service_config.self_endpoint
         || client == micros_bootstrap_service_config.self_endpoint
-        || !micros_mfs_state_initialize(&service_state, blk_capacity(&block_transport), client)) {
+        || !mfs_state_initialize(&service_state, blk_capacity(&block_transport), client)) {
         __builtin_trap();
     }
     if (MICROS_MFS_CONFIGURED_DS_SERVICE_ID != 0) {
