@@ -25,7 +25,7 @@ void ipc_model_record_trace(
     struct ipc_model_test_context *fixture,
     size_t step,
     const struct model_action *action,
-    enum micros_ipc_error result
+    enum ipc_error result
 )
 {
     size_t index = fixture->model_trace_count % MODEL_TRACE_COUNT;
@@ -138,7 +138,7 @@ void ipc_model_dump_state(struct ipc_model_test_context *fixture, const struct m
     }
     for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct model_thread *expected = &model->threads[index];
-        const struct micros_thread *actual = &fixture->objects.threads[index];
+        const struct thread *actual = &fixture->objects.threads[index];
 
         if (
             expected->slot_state != KERNEL_OBJECT_SLOT_LIVE

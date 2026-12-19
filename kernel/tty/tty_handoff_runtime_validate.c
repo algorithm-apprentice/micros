@@ -9,16 +9,16 @@
 #include "micros/sv39.h"
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 static bool thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
@@ -26,7 +26,7 @@ static bool thread_handles_equal(
 
 bool tty_handoff_endpoint_matches_process(
     endpoint_t endpoint,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -47,7 +47,7 @@ bool tty_handoff_identity_is_valid(
         state != NULL
         && state->service_id == TTY_SERVICE_ID
         && state->image_id != 0U
-        && state->profile_id == MICROS_PRIVILEGE_PROFILE_TTY
+        && state->profile_id == PRIVILEGE_PROFILE_TTY
         && state->process.slot == TTY_PROCESS_SLOT
         && tty_handoff_endpoint_matches_process(state->endpoint, state->process)
         && state->thread.slot < THREAD_CAPACITY
@@ -86,7 +86,7 @@ const struct bootstrap_binding *tty_handoff_matching_binding(
         || entry->image_id != state->image_id
         || entry->process_slot != state->process.slot
         || entry->profile_id != state->profile_id
-        || entry->role_flags != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+        || entry->role_flags != BOOTSTRAP_ROLE_CONSOLE_OWNER
         || entry->irq_source != platform_uart_irq_source()
         || entry->device_base != platform_uart_physical_base()
         || entry->device_length != platform_uart_mapped_length()
@@ -98,15 +98,15 @@ const struct bootstrap_binding *tty_handoff_matching_binding(
 
 static bool tty_handoff_live_binding_matches(
     const struct tty_handoff_context *context,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct bootstrap_binding *binding,
     const struct bootstrap_runtime_entry *transition
 )
 {
     const struct tty_handoff_runtime_state *state = &context->tty_handoff_state;
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct process *process;
+    const struct thread *thread;
     const struct endpoint_record *endpoint;
     bool prepared;
     bool active;
@@ -212,8 +212,8 @@ static bool tty_handoff_live_binding_matches(
 }
 
 bool tty_handoff_runtime_role_ready(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     const struct tty_handoff_context *context = tty_handoff_context();
@@ -233,8 +233,8 @@ bool tty_handoff_runtime_role_ready(
 
 enum tty_device_authority_status
 tty_handoff_runtime_device_authority(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     struct tty_device_authority *authority
 )
 {
@@ -276,8 +276,8 @@ tty_handoff_runtime_device_authority(
 enum tty_handoff_error
 tty_handoff_runtime_validate_bootstrap_binding(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     const struct tty_handoff_context *context = tty_handoff_context();
@@ -289,7 +289,7 @@ tty_handoff_runtime_validate_bootstrap_binding(
         || registry == NULL
         || objects == NULL
         || bootstrap->entry_count == 0U
-        || bootstrap->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || bootstrap->entry_count > BOOTSTRAP_SERVICE_CAPACITY
         || bootstrap->transitions.entry_count != bootstrap->entry_count
         || bootstrap != context->tty_bootstrap_state
     ) {
@@ -316,8 +316,8 @@ tty_handoff_runtime_validate_bootstrap_binding(
 
 enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS

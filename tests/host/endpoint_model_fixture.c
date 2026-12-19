@@ -79,14 +79,14 @@ bool endpoint_model_model_fail(
 
 bool endpoint_model_setup_fixture(struct endpoint_model_fixture *fixture)
 {
-    static const struct micros_privilege_profile profiles[2] = {
+    static const struct privilege_profile profiles[2] = {
         {
             .id = 1,
             .name = "CLIENT",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_NOTIFY,
             .call_targets = UINT32_C(1) << 2,
             .notify_targets = UINT32_C(1) << 1,
         },
@@ -94,11 +94,11 @@ bool endpoint_model_setup_fixture(struct endpoint_model_fixture *fixture)
             .id = 2,
             .name = "SERVER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE
+                | PRIVILEGE_OPERATION_NOTIFY,
             .send_targets = UINT32_C(1) << 1,
             .notify_targets = UINT32_C(1) << 2,
         },

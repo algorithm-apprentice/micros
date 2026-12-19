@@ -5,9 +5,9 @@
 
 struct control_fixture_preparation {
     struct bootstrap_manifest_plan plan;
-    struct micros_privilege_profile profiles[3];
-    struct micros_process_handle processes[3];
-    struct micros_thread_handle threads[3];
+    struct privilege_profile profiles[3];
+    struct process_handle processes[3];
+    struct thread_handle threads[3];
     endpoint_t endpoints[3];
     size_t service_count;
 };
@@ -23,31 +23,31 @@ static void set_name(
     memcpy(output, name, length);
 }
 
-static struct micros_privilege_profile profile(
+static struct privilege_profile profile(
     uint8_t id,
     const char *name
 )
 {
-    struct micros_privilege_profile result;
+    struct privilege_profile result;
 
     memset(&result, 0, sizeof(result));
     result.id = id;
     set_name(result.name, name);
     if (id == 1) {
         result.operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_REPLY;
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_REPLY;
         result.kernel_operations =
             KERNEL_OPERATION_BOOTSTRAP_CONTROL;
     } else {
         result.operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL;
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL;
         result.call_targets = UINT32_C(1) << 1;
-        if (id == MICROS_PRIVILEGE_PROFILE_PM) {
+        if (id == PRIVILEGE_PROFILE_PM) {
             result.operations |=
-                MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
+                PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE;
             result.kernel_operations =
                 KERNEL_OPERATION_PM_CONTROL;
         }
@@ -56,7 +56,7 @@ static struct micros_privilege_profile profile(
 }
 
 static void initialize_manifest(
-    struct micros_bootstrap_manifest *manifest,
+    struct bootstrap_manifest *manifest,
     bool include_pm
 )
 {
@@ -65,18 +65,18 @@ static void initialize_manifest(
     struct bootstrap_manifest_entry *vm;
 
     memset(manifest, 0, sizeof(*manifest));
-    manifest->header.magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC;
-    manifest->header.version = MICROS_BOOTSTRAP_MANIFEST_VERSION;
+    manifest->header.magic = BOOTSTRAP_MANIFEST_MAGIC;
+    manifest->header.version = BOOTSTRAP_MANIFEST_VERSION;
     manifest->header.header_size =
-        MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE;
+        BOOTSTRAP_MANIFEST_HEADER_SIZE;
     manifest->header.entry_size =
-        MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE;
+        BOOTSTRAP_MANIFEST_ENTRY_SIZE;
     manifest->header.entry_capacity =
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+        BOOTSTRAP_SERVICE_CAPACITY;
     manifest->header.entry_count = include_pm ? 3 : 2;
     manifest->header.total_user_page_limit =
         include_pm ? 10 : 7;
-    manifest->header.manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE;
+    manifest->header.manifest_size = BOOTSTRAP_MANIFEST_SIZE;
 
     vm = &manifest->entries[0];
     vm->service_id = 2;
@@ -89,7 +89,7 @@ static void initialize_manifest(
     vm->prerequisites = UINT64_C(1);
     vm->ready_timeout_counter_ticks = 100;
     vm->user_page_limit = 3;
-    vm->role_flags = MICROS_BOOTSTRAP_ROLE_VM;
+    vm->role_flags = BOOTSTRAP_ROLE_VM;
 
     launcher = &manifest->entries[1];
     launcher->service_id = 1;
@@ -100,7 +100,7 @@ static void initialize_manifest(
     set_name(launcher->service_name, "bootstrap-launcher");
     set_name(launcher->profile_name, "BOOTSTRAP_LAUNCHER");
     launcher->user_page_limit = 4;
-    launcher->role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER;
+    launcher->role_flags = BOOTSTRAP_ROLE_CONTROLLER;
 
     if (!include_pm) {
         return;
@@ -110,13 +110,13 @@ static void initialize_manifest(
     pm->image_id = 103;
     pm->process_slot = 2;
     pm->stack_page_count = 1;
-    pm->profile_id = MICROS_PRIVILEGE_PROFILE_PM;
+    pm->profile_id = PRIVILEGE_PROFILE_PM;
     set_name(pm->service_name, "pm");
     set_name(pm->profile_name, "PM");
     pm->prerequisites = UINT64_C(1) << 1;
     pm->ready_timeout_counter_ticks = 100;
     pm->user_page_limit = 3;
-    pm->role_flags = MICROS_BOOTSTRAP_ROLE_PM;
+    pm->role_flags = BOOTSTRAP_ROLE_PM;
 }
 
 static struct micros_user_context context_pattern(uint64_t base)
@@ -139,9 +139,9 @@ static struct micros_user_context context_pattern(uint64_t base)
 }
 
 static bool create_control_objects(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle *hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle *hart,
     struct control_fixture_preparation *preparation
 )
 {
@@ -210,7 +210,7 @@ static bool create_control_objects(
 }
 
 static void initialize_control_bindings(
-    struct bootstrap_binding bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
+    struct bootstrap_binding bindings[BOOTSTRAP_SERVICE_CAPACITY],
     const struct control_fixture_preparation *preparation,
     bool include_pm
 )
@@ -257,11 +257,11 @@ static void initialize_control_bindings(
 
 static bool publish_control_fixture(
     struct bootstrap_control_state *state,
-    struct micros_bootstrap_manifest *manifest,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    const struct bootstrap_binding bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
+    struct bootstrap_manifest *manifest,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
+    const struct bootstrap_binding bindings[BOOTSTRAP_SERVICE_CAPACITY],
     const struct control_fixture_preparation *preparation
 )
 {
@@ -311,12 +311,12 @@ static bool publish_control_fixture(
 
 bool bootstrap_control_test_setup_control_fixture(
     struct bootstrap_control_state *state,
-    struct micros_bootstrap_manifest *manifest,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle *hart,
+    struct bootstrap_manifest *manifest,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle *hart,
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
+        bindings[BOOTSTRAP_SERVICE_CAPACITY],
     bool include_pm
 )
 {
@@ -339,7 +339,7 @@ bool bootstrap_control_test_setup_control_fixture(
     initialize_manifest(manifest, include_pm);
     preparation.profiles[0] = profile(1, "BOOTSTRAP_LAUNCHER");
     preparation.profiles[1] = profile(2, "VM");
-    preparation.profiles[2] = profile(MICROS_PRIVILEGE_PROFILE_PM, "PM");
+    preparation.profiles[2] = profile(PRIVILEGE_PROFILE_PM, "PM");
     if (!create_control_objects(registry, objects, hart, &preparation)) {
         return false;
     }
@@ -357,9 +357,9 @@ bool bootstrap_control_test_setup_control_fixture(
 
 bool bootstrap_control_test_release_and_accept_ready(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     const struct bootstrap_binding *binding,
     uint64_t release_counter,
     uint64_t ready_counter
@@ -396,12 +396,12 @@ bool bootstrap_control_test_release_and_accept_ready(
 
 bool bootstrap_control_test_setup_ready_pm_fixture(
     struct bootstrap_control_state *state,
-    struct micros_bootstrap_manifest *manifest,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle *hart,
+    struct bootstrap_manifest *manifest,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle *hart,
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
+        bindings[BOOTSTRAP_SERVICE_CAPACITY]
 )
 {
     return (
@@ -442,8 +442,8 @@ bool bootstrap_control_test_setup_ready_pm_fixture(
 
 bool bootstrap_control_test_commit_complete_for_test(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct bootstrap_binding *controller,
     struct bootstrap_complete_plan *plan
 )
@@ -475,9 +475,9 @@ bool bootstrap_control_test_commit_complete_for_test(
 
 bool bootstrap_control_test_commit_current_complete_for_test(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     const struct bootstrap_binding *controller,
     struct bootstrap_complete_plan *plan
 )

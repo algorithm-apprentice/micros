@@ -43,7 +43,7 @@ enum ipc_abi_result {
 };
 
 bool ipc_abi_map_error(
-    enum micros_ipc_error error,
+    enum ipc_error error,
     uint64_t *result
 );
 

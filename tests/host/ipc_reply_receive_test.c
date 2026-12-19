@@ -8,9 +8,9 @@ struct reply_receive_blocks_and_later_receives_case {
     struct ipc_message next_snapshot;
     struct ipc_message expected;
     struct endpoint_record *server_endpoint;
-    struct micros_thread *caller;
-    struct micros_thread *server;
-    struct micros_thread *sender;
+    struct thread *caller;
+    struct thread *server;
+    struct thread *sender;
     uintptr_t receive_buffer;
     uint64_t reply_token;
 };
@@ -184,10 +184,10 @@ struct reply_receive_selects_specific_sender_atomically_case {
     struct ipc_message expected_reply;
     struct ipc_message expected_request;
     struct endpoint_record *server_endpoint;
-    struct micros_thread *first_caller;
-    struct micros_thread *second_caller;
-    struct micros_thread *server;
-    struct micros_thread *unmatched_sender;
+    struct thread *first_caller;
+    struct thread *second_caller;
+    struct thread *server;
+    struct thread *unmatched_sender;
     uintptr_t receive_buffer;
     uint64_t first_token;
     uint64_t second_token;
@@ -402,7 +402,7 @@ bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_contex
         UINT64_C(0x4444444444444444),
         UINT8_C(0x60)
     );
-    struct micros_thread *server;
+    struct thread *server;
     uint64_t reply_token;
 
     EXPECT_TRUE(
@@ -468,7 +468,7 @@ bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_contex
     );
     EXPECT_IPC_ERROR(
         IPC_OK,
-        micros_ipc_reply(
+        ipc_reply(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_REPLY_ONLY_SERVER],
@@ -490,8 +490,8 @@ struct reply_receive_rejections_are_atomic_case {
     struct ipc_message request;
     struct ipc_message reply;
     struct ipc_message kernel_reply;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
     uint64_t reply_token;
 };
 
@@ -651,8 +651,8 @@ bool test_reply_receive_scheduler_failures_are_atomic(struct ipc_reply_test_cont
         UINT64_C(0x6666666666666666),
         UINT8_C(0xb0)
     );
-    struct micros_thread *caller;
-    struct micros_thread *sender;
+    struct thread *caller;
+    struct thread *sender;
     uint64_t reply_token;
 
     EXPECT_TRUE(

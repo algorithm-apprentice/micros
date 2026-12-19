@@ -1,18 +1,18 @@
 #include "ipc_model_test_internal.h"
 
-struct micros_thread_handle ipc_model_null_thread_handle(void)
+struct thread_handle ipc_model_null_thread_handle(void)
 {
-    return (struct micros_thread_handle){0, 0};
+    return (struct thread_handle){0, 0};
 }
 
-bool ipc_model_thread_handle_is_zero(struct micros_thread_handle handle)
+bool ipc_model_thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0 && handle.generation == 0;
 }
 
 bool ipc_model_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -22,8 +22,8 @@ bool ipc_model_thread_handles_equal(
 }
 
 bool ipc_model_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -32,12 +32,12 @@ bool ipc_model_process_handles_equal(
     );
 }
 
-struct micros_thread_handle ipc_model_thread_handle(
+struct thread_handle ipc_model_thread_handle(
     const struct model_state *model,
     size_t slot
 )
 {
-    return (struct micros_thread_handle){
+    return (struct thread_handle){
         .slot = (uint16_t)slot,
         .generation = model->threads[slot].generation,
     };

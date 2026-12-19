@@ -32,31 +32,31 @@
 
 static struct pm_control_execution_test_context test_context;
 
-static const struct micros_privilege_profile profiles[] = {
+static const struct privilege_profile profiles[] = {
     {
-        .id = MICROS_PRIVILEGE_PROFILE_PM,
+        .id = PRIVILEGE_PROFILE_PM,
         .name = "PM",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_VFS,
+        .id = PRIVILEGE_PROFILE_VFS,
         .name = "VFS",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+        .id = PRIVILEGE_PROFILE_APPLICATION,
         .name = "APPLICATION",
-        .operations = MICROS_PRIVILEGE_OPERATION_CALL,
+        .operations = PRIVILEGE_OPERATION_CALL,
         .call_targets =
             (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM
+                UINT32_C(1) << PRIVILEGE_PROFILE_PM
             ) | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
+                UINT32_C(1) << PRIVILEGE_PROFILE_VFS
             ),
     },
 };
@@ -68,7 +68,7 @@ pm_control_execution_test_context_get(void)
 }
 
 uint32_t pm_control_execution_test_process_endpoint(
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -78,7 +78,7 @@ uint32_t pm_control_execution_test_process_endpoint(
 
 static bool append_page(
     struct vm_handoff_state *vm,
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     uint64_t virtual_address,
     uint64_t physical_address,
     uint32_t permissions
@@ -249,13 +249,13 @@ static bool freeze_child(
 
 static bool initialize_object_and_memory_fixture(
     struct pm_control_execution_test_context *context,
-    struct micros_process_handle *vm_process,
-    struct micros_process_handle *pm_process,
-    struct micros_thread_handle *pm_thread
+    struct process_handle *vm_process,
+    struct process_handle *pm_process,
+    struct thread_handle *pm_thread
 )
 {
-    struct micros_process_handle process;
-    const struct micros_physical_range ranges[] = {
+    struct process_handle process;
+    const struct physical_range ranges[] = {
         {
             .base = UINT64_C(0x00400000),
             .size = 8 * SV39_PAGE_SIZE,
@@ -325,8 +325,8 @@ static bool initialize_object_and_memory_fixture(
 
 static bool initialize_pm_fixture(
     struct pm_control_execution_test_context *context,
-    struct micros_process_handle pm_process,
-    struct micros_thread_handle pm_thread
+    struct process_handle pm_process,
+    struct thread_handle pm_thread
 )
 {
     struct pm_control_reserve_plan reserve;
@@ -344,7 +344,7 @@ static bool initialize_pm_fixture(
             &context->endpoints,
             &context->objects,
             pm_process,
-            MICROS_PRIVILEGE_PROFILE_PM
+            PRIVILEGE_PROFILE_PM
         ) == ENDPOINT_OK
         && endpoint_activate(
             &context->endpoints,
@@ -355,7 +355,7 @@ static bool initialize_pm_fixture(
             &context->control,
             3,
             endpoint,
-            MICROS_PRIVILEGE_PROFILE_PM,
+            PRIVILEGE_PROFILE_PM,
             pm_process,
             pm_thread
         ) == PM_CONTROL_OK
@@ -380,7 +380,7 @@ static bool initialize_pm_fixture(
 
 static bool initialize_vm_fixture(
     struct pm_control_execution_test_context *context,
-    struct micros_process_handle vm_process
+    struct process_handle vm_process
 )
 {
     struct vm_boot_summary summary = {
@@ -400,15 +400,15 @@ static bool initialize_vm_fixture(
             2,
             pm_control_execution_test_process_endpoint(vm_process),
             1,
-            MICROS_PRIVILEGE_PROFILE_VM,
+            PRIVILEGE_PROFILE_VM,
             vm_process,
-            (struct micros_thread_handle){
+            (struct thread_handle){
                 .slot = 4,
                 .generation = 9,
             },
             UINT64_C(0x00200000),
             UINT64_C(0x00300000),
-            MICROS_VM_BOOT_INFO_SIZE,
+            VM_BOOT_INFO_SIZE,
             &summary
         ) == VM_HANDOFF_OK
     );
@@ -420,9 +420,9 @@ bool pm_control_execution_test_initialize_fixture(
     struct pm_control_execution_test_context *context
 )
 {
-    struct micros_process_handle vm_process;
-    struct micros_process_handle pm_process;
-    struct micros_thread_handle pm_thread;
+    struct process_handle vm_process;
+    struct process_handle pm_process;
+    struct thread_handle pm_thread;
 
     memset(context, 0, sizeof(*context));
     return (
@@ -462,7 +462,7 @@ pm_control_execution_test_binding(
 
 bool pm_control_execution_test_activate_child(
     struct pm_control_execution_test_context *context,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 )
 {
     struct pm_control_prepare_plan prepare;
@@ -541,12 +541,12 @@ bool pm_control_execution_test_activate_child(
 
 bool pm_control_execution_test_block_child_in_exit_call(
     struct pm_control_execution_test_context *context,
-    struct micros_thread_handle thread_handle
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread =
+    struct thread *thread =
         &context->objects.threads[thread_handle.slot];
-    struct micros_hart *hart =
+    struct hart *hart =
         &context->objects.harts[context->hart.slot];
 
     if (
@@ -561,9 +561,9 @@ bool pm_control_execution_test_block_child_in_exit_call(
         return false;
     }
     hart->ready_head[MICROS_APPLICATION_SCHEDULER_PRIORITY] =
-        (struct micros_thread_handle){0, 0};
+        (struct thread_handle){0, 0};
     hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] =
-        (struct micros_thread_handle){0, 0};
+        (struct thread_handle){0, 0};
     thread->ready_linked = false;
     if (hart->ready_count > 0) {
         --hart->ready_count;
@@ -573,7 +573,7 @@ bool pm_control_execution_test_block_child_in_exit_call(
     thread->ipc_reply_token = ipc_fixture_next_token(context->endpoints.last_reply_token, thread_handle.slot);
     thread->ipc_reply_callee = context->pm_endpoint;
     thread->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
-    thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    thread->ipc_request_receiver = (struct thread_handle){0, 0};
     context->endpoints.last_reply_token = thread->ipc_reply_token;
     return (
         kernel_objects_validate(&context->objects)

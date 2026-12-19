@@ -12,8 +12,8 @@
 /* ---- Load freeze syscall adapter ---- */
 
 static enum vm_fixed_object_error prepare_freeze_fixed_objects(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct vm_load_freeze_request *request,
@@ -59,16 +59,16 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
 }
 
 static enum reservation_check_result prepare_freeze_resources(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     struct vm_freeze_command_plans *plans
 )
 {
-    struct micros_process_handle reserved_process;
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    struct process_handle reserved_process;
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
     enum reservation_check_result reservation;
 
     vm_handoff_syscall_clear_bytes(data_frames, sizeof(data_frames));
@@ -109,8 +109,8 @@ static enum reservation_check_result prepare_freeze_resources(
 }
 
 enum syscall_return vm_handoff_syscall_handle_load_freeze(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
@@ -181,8 +181,8 @@ enum syscall_return vm_handoff_syscall_handle_load_freeze(
 /* ---- Exec swap syscall adapter ---- */
 
 enum syscall_return vm_handoff_syscall_handle_exec_swap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     struct pm_control_state *pm,
     const struct vm_exec_swap_request *request
@@ -325,8 +325,8 @@ enum syscall_return vm_handoff_syscall_handle_exec_swap(
 /* ---- Fork static-image clone syscall adapter ---- */
 
 static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct vm_fork_clone_request *request,
@@ -372,17 +372,17 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
 }
 
 static bool resolve_fork_parent(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct pm_control_state *pm,
     endpoint_t parent_endpoint,
-    struct micros_process_handle *parent_out
+    struct process_handle *parent_out
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
-    struct micros_thread_handle parent_thread_handle = {0, 0};
-    const struct micros_thread *thread;
+    const struct process *process;
+    struct thread_handle parent_thread_handle = {0, 0};
+    const struct thread *thread;
     uint32_t flags;
 
     if (
@@ -393,7 +393,7 @@ static bool resolve_fork_parent(
             != ENDPOINT_OK
         || process_resolve(objects, endpoint->owner, &process)
             != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || !process_find_ipc_reply_thread(
                objects, endpoint->owner, pm->endpoint, &parent_thread_handle
            )
@@ -419,15 +419,15 @@ static bool resolve_fork_parent(
 }
 
 static enum reservation_check_result prepare_fork_clone_resources(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     struct vm_fork_clone_command_plans *plans
 )
 {
-    struct micros_process_handle reserved_process;
+    struct process_handle reserved_process;
     enum reservation_check_result reservation;
 
     reservation = vm_handoff_syscall_check_reservation(
@@ -468,17 +468,17 @@ static enum reservation_check_result prepare_fork_clone_resources(
 }
 
 enum syscall_return vm_handoff_syscall_handle_fork_clone(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     const struct pm_control_state *pm,
     const struct vm_fork_clone_request *request
 )
 {
     struct vm_fork_clone_command_plans *plans = &vm_handoff_syscall_plans()->fork_clone;
-    struct micros_process_handle parent;
+    struct process_handle parent;
     enum vm_fixed_object_error object_error;
     enum vm_handoff_error vm_error;
     enum reservation_check_result reservation;
@@ -539,8 +539,8 @@ enum syscall_return vm_handoff_syscall_handle_fork_clone(
 
     for (size_t index = 0U; index < plans->clone.freeze.action.entry_count; ++index) {
         vm_handoff_syscall_copy_bytes(
-            micros_phys_to_virt(plans->clone.freeze.action.entries[index].physical_address),
-            micros_phys_to_virt_const(plans->clone.parent_source_frames[index]),
+            phys_to_virt(plans->clone.freeze.action.entries[index].physical_address),
+            phys_to_virt_const(plans->clone.parent_source_frames[index]),
             SV39_PAGE_SIZE
         );
     }

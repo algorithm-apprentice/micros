@@ -43,12 +43,12 @@ struct close_scenario_trace_entry {
 };
 
 struct ipc_close_test_context {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_process_handle processes[PROCESS_CAPACITY];
-    struct micros_thread_handle primary_threads[PROCESS_CAPACITY];
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct process_handle processes[PROCESS_CAPACITY];
+    struct thread_handle primary_threads[PROCESS_CAPACITY];
     endpoint_t endpoints[PROCESS_CAPACITY];
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
     struct close_scenario_trace_entry close_scenario_trace[CLOSE_SCENARIO_TRACE_COUNT];
     size_t close_scenario_trace_count;
 };
@@ -69,7 +69,7 @@ struct ipc_close_test_context {
 
 #define EXPECT_IPC_ERROR(expected, expression) \
     do { \
-        enum micros_ipc_error actual = (expression); \
+        enum ipc_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -102,7 +102,7 @@ struct ipc_close_test_context {
 struct ipc_close_test_context *ipc_close_test_context_get(void);
 bool ipc_close_model_test_run(void);
 bool ipc_close_test_run(void);
-bool ipc_close_test_thread_handle_is_zero(struct micros_thread_handle handle);
+bool ipc_close_test_thread_handle_is_zero(struct thread_handle handle);
 struct ipc_message ipc_close_test_message_pattern(
     uint32_t type,
     uint8_t payload_seed
@@ -111,37 +111,37 @@ bool ipc_close_test_prepare_thread(
     struct ipc_close_test_context *fixture,
     size_t process_index,
     uint8_t priority,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 );
 bool ipc_close_test_setup_fixture(
     struct ipc_close_test_context *fixture,
     size_t process_count,
     size_t max_threads_per_process
 );
-bool ipc_close_test_hold_thread_for_close(struct ipc_close_test_context *fixture, struct micros_thread_handle thread);
+bool ipc_close_test_hold_thread_for_close(struct ipc_close_test_context *fixture, struct thread_handle thread);
 bool ipc_close_test_thread_has_dead_endpoint_result(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle handle
+    struct thread_handle handle
 );
 bool ipc_close_test_closing_thread_is_detached(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle handle
+    struct thread_handle handle
 );
 bool ipc_close_test_clear_staged_delivery(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle handle
+    struct thread_handle handle
 );
 bool ipc_close_test_endpoint_queue_is_empty(
     const struct endpoint_record *endpoint
 );
 bool ipc_close_test_expect_close_failure_unchanged(
     struct ipc_close_test_context *fixture,
-    enum micros_ipc_error expected,
+    enum ipc_error expected,
     endpoint_t endpoint
 );
 bool ipc_close_test_make_single_sender_current_blocked(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle sender,
+    struct thread_handle sender,
     endpoint_t destination
 );
 bool test_close_cancels_complete_transaction(struct ipc_close_test_context *fixture);

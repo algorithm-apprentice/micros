@@ -26,7 +26,7 @@ bool vm_handoff_test_test_load_transaction_lifecycle(void)
     struct vm_load_freeze_state_plan freeze;
     struct vm_load_abort_action abort;
     struct vm_exit_release_action release;
-    struct micros_process_handle process = vm_handoff_test_dynamic_process();
+    struct process_handle process = vm_handoff_test_dynamic_process();
     uint64_t load_token;
     uint64_t mapping_generation;
 
@@ -123,7 +123,7 @@ bool vm_handoff_test_test_load_abort_before_and_after_freeze(void)
     struct vm_load_abort_action abort_action;
     struct vm_load_freeze_plan request;
     struct vm_load_freeze_state_plan freeze;
-    struct micros_process_handle process = vm_handoff_test_dynamic_process();
+    struct process_handle process = vm_handoff_test_dynamic_process();
 
     EXPECT_TRUE(vm_handoff_test_begin_and_fill_load(&state, UINT64_C(0x70)));
     EXPECT_TRUE(
@@ -175,7 +175,7 @@ bool vm_handoff_test_test_load_failures_preserve_state(void)
     struct vm_load_freeze_state_plan freeze_sentinel;
     struct vm_scratch_map_request map_request;
     struct vm_scratch_plan scratch;
-    struct micros_process_handle process = vm_handoff_test_dynamic_process();
+    struct process_handle process = vm_handoff_test_dynamic_process();
 
     snapshot = state;
     EXPECT_TRUE(
@@ -190,7 +190,7 @@ bool vm_handoff_test_test_load_failures_preserve_state(void)
     snapshot = state;
     map_request = (struct vm_scratch_map_request){
         .load_token = state.load.load_token,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE,
+        .virtual_address = USER_VIRTUAL_BASE,
         .physical_address = UINT64_C(0x00900000),
         .permissions =
             SV39_PERMISSION_USER | SV39_PERMISSION_READ,
@@ -249,7 +249,7 @@ bool vm_handoff_test_test_rejects_oversized_later_mapping_record(void)
     struct vm_handoff_state state = vm_handoff_test_handed_off_state();
     struct vm_load_freeze_plan request;
     struct vm_load_freeze_state_plan freeze;
-    struct micros_process_handle process = vm_handoff_test_dynamic_process();
+    struct process_handle process = vm_handoff_test_dynamic_process();
     struct vm_kernel_mapping_record *record;
     size_t index;
 
@@ -289,7 +289,7 @@ bool vm_handoff_test_test_rejects_oversized_later_mapping_record(void)
         record->table_frames[index] += UINT64_C(0x00100000);
     }
     record->root_physical_address = record->table_frames[0];
-    record->entry_count = MICROS_APPLICATION_RESIDENT_PAGE_MAX + 1;
+    record->entry_count = APPLICATION_RESIDENT_PAGE_MAX + 1;
     state.last_load_token = record->load_token;
     state.last_mapping_generation = record->mapping_generation;
 
@@ -308,8 +308,8 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
     struct vm_load_begin_plan begin;
     struct vm_exec_swap_action swap;
     struct vm_exit_release_action release;
-    struct micros_process_handle caller = vm_handoff_test_dynamic_process();
-    struct micros_process_handle staging = {.slot = 8, .generation = 3};
+    struct process_handle caller = vm_handoff_test_dynamic_process();
+    struct process_handle staging = {.slot = 8, .generation = 3};
     uint64_t old_load_token;
     uint64_t old_generation;
     uint64_t staging_load_token;
@@ -421,7 +421,7 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
 
     /* 4b. Fork static clone preflight and commit from active caller into a loading child. */
     {
-        struct micros_process_handle child = { .slot = 14, .generation = 4 };
+        struct process_handle child = { .slot = 14, .generation = 4 };
         struct vm_fork_clone_plan clone_req = {0};
         struct vm_fork_clone_state_plan clone_plan = {0};
         struct vm_load_abort_action abort_action = {0};

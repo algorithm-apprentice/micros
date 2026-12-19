@@ -10,7 +10,7 @@
 
 /* ---- Portable ownership & leaf classification ---- */
 
-static bool process_is_valid(struct micros_process_handle process)
+static bool process_is_valid(struct process_handle process)
 {
     return (process.slot < PROCESS_CAPACITY && process.generation != 0U
             && process.generation <= PROCESS_GENERATION_MAX);
@@ -23,7 +23,7 @@ static bool page_address_is_valid(uint64_t address)
 
 static bool user_page_is_valid(uint64_t virtual_address)
 {
-    return (virtual_address >= MICROS_USER_VIRTUAL_BASE
+    return (virtual_address >= USER_VIRTUAL_BASE
             && virtual_address < USER_VIRTUAL_END
             && (virtual_address & (SV39_PAGE_SIZE - 1U)) == 0U
             && sv39_virtual_address_is_canonical(virtual_address));
@@ -75,7 +75,7 @@ user_address_space_leaf_owner_kind(
 enum user_address_space_error user_address_space_validate_frame_owner(
     enum frame_ownership_phase phase,
     enum user_address_space_frame_role role,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct frame_owner owner
 )
 {
@@ -109,7 +109,7 @@ enum user_address_space_error user_address_space_validate_frame_owner(
 
 enum user_address_space_error user_address_space_classify_managed_leaf(
     enum frame_ownership_phase phase,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf,
@@ -376,7 +376,7 @@ static enum user_address_space_error prepare_mapping_leaf(
 }
 
 enum user_address_space_error user_address_space_prepare_vm_table_plan(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct user_address_space_vm_mapping *mappings,
     size_t mapping_count,
@@ -388,7 +388,7 @@ enum user_address_space_error user_address_space_prepare_vm_table_plan(
 
     if (table_frames == NULL || mappings == NULL || plan == NULL || !process_is_valid(process)
         || mapping_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1U
-        || mapping_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+        || mapping_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     (void)micros_runtime_memset(&builder, 0, sizeof(builder));

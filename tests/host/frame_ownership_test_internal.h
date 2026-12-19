@@ -16,11 +16,11 @@ enum {
 #define TEST_BASE UINT64_C(0x00100000)
 
 struct frame_ownership_test_context {
-    struct micros_frame_allocator allocator;
-    struct micros_frame_allocator alternate_allocator;
-    struct micros_frame_ownership ownership;
-    struct micros_frame_ownership ownership_snapshot;
-    struct micros_frame_allocator allocator_snapshot;
+    struct frame_allocator allocator;
+    struct frame_allocator alternate_allocator;
+    struct frame_ownership ownership;
+    struct frame_ownership ownership_snapshot;
+    struct frame_allocator allocator_snapshot;
     uint64_t release_bitmap[FRAME_ALLOCATOR_BITMAP_WORDS];
     struct frame_selection selection;
     struct frame_owner model_previous_owners[TEST_FRAME_COUNT];

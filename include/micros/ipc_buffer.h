@@ -19,20 +19,20 @@ enum ipc_buffer_error {
 };
 
 enum ipc_buffer_error ipc_buffer_validate(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint32_t access
 );
 
 enum ipc_buffer_error ipc_buffer_snapshot(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint32_t access,
     struct ipc_message *message
 );
 
 enum ipc_buffer_error ipc_buffer_write(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     const struct ipc_message *message
 );

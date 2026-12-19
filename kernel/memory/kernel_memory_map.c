@@ -1,7 +1,7 @@
 #include "micros/kernel_memory_map.h"
 
-uint64_t micros_kernel_phys_base;
-uint64_t micros_early_boot_root_pa;
+uint64_t kernel_phys_base;
+uint64_t early_boot_root_pa;
 
 bool kernel_is_higher_half_va(uint64_t va)
 {
@@ -41,7 +41,7 @@ bool kernel_physmap_va_to_pa(uint64_t va, uint64_t *pa_out)
 
 bool kernel_image_va_to_pa(
     uint64_t va,
-    uint64_t kernel_phys_base,
+    uint64_t boot_phys_base,
     uint64_t kernel_size,
     uint64_t *pa_out
 )
@@ -52,9 +52,9 @@ bool kernel_image_va_to_pa(
         pa_out == NULL
         || kernel_size == 0U
         || kernel_size > KERNEL_IMAGE_MAX_SIZE
-        || (kernel_phys_base & (SV39_PAGE_SIZE - 1U)) != 0U
+        || (boot_phys_base & (SV39_PAGE_SIZE - 1U)) != 0U
         || kernel_size > KERNEL_PHYSMAP_SIZE
-        || kernel_phys_base > KERNEL_PHYSMAP_SIZE - kernel_size
+        || boot_phys_base > KERNEL_PHYSMAP_SIZE - kernel_size
         || va < KERNEL_VIRTUAL_BASE
     ) {
         return false;
@@ -63,7 +63,7 @@ bool kernel_image_va_to_pa(
     if (offset >= kernel_size) {
         return false;
     }
-    *pa_out = kernel_phys_base + offset;
+    *pa_out = boot_phys_base + offset;
     return true;
 }
 
@@ -85,7 +85,7 @@ unsigned kernel_sv39_leaf_level(uint64_t va, uint64_t pa, uint64_t remaining)
 }
 
 bool kernel_early_identity_slots(
-    uint64_t kernel_phys_base,
+    uint64_t boot_phys_base,
     uint64_t kernel_size,
     uint16_t *slot_start_out,
     uint16_t *slot_end_out
@@ -100,13 +100,13 @@ bool kernel_early_identity_slots(
         || slot_end_out == NULL
         || kernel_size == 0U
         || kernel_size > KERNEL_IMAGE_MAX_SIZE
-        || (kernel_phys_base & (KERNEL_BOOT_ALIGN - 1U)) != 0U
-        || !kernel_physmap_pa_is_valid(kernel_phys_base, kernel_size)
+        || (boot_phys_base & (KERNEL_BOOT_ALIGN - 1U)) != 0U
+        || !kernel_physmap_pa_is_valid(boot_phys_base, kernel_size)
     ) {
         return false;
     }
-    end_minus_one = kernel_phys_base + kernel_size - 1U;
-    slot_start = kernel_phys_base >> 30;
+    end_minus_one = boot_phys_base + kernel_size - 1U;
+    slot_start = boot_phys_base >> 30;
     slot_end = end_minus_one >> 30;
     if (
         slot_start >= SV39_USER_ROOT_SLOT_COUNT

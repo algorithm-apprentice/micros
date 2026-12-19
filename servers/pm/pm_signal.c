@@ -4,7 +4,7 @@
 
 static bool signal_user_pc_is_valid(uint64_t pc)
 {
-    return pc >= MICROS_USER_VIRTUAL_BASE
+    return pc >= USER_VIRTUAL_BASE
         && pc < USER_VIRTUAL_END
         && (pc % 2U) == 0;
 }

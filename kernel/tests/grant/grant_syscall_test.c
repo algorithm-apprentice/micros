@@ -6,7 +6,7 @@ uintptr_t grant_syscall_test_saved_tp;
 
 static bool grant_syscall_test_prepare_actors(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t payload_size,
     size_t *actor
 )
@@ -54,26 +54,26 @@ _Noreturn void grant_syscall_runtime_run_self_test(void)
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
 
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "GRANT_SYSCALL_GRANTOR",
-            .operations = MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            .operations = PRIVILEGE_OPERATION_NOTIFY,
             .notify_targets = UINT32_C(1) << 2,
         },
         {
             .id = 2,
             .name = "GRANT_SYSCALL_GRANTEE",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
         },
         {
             .id = 3,
             .name = "GRANT_SYSCALL_WRONG",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
         },
     };
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
     size_t payload_size;
     size_t actor;
     uintptr_t saved_status = riscv_irq_save();
@@ -168,7 +168,7 @@ failure:
 
 static bool grant_syscall_test_close_all_endpoints(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t *actor,
     uint64_t *failure_stage
 )
@@ -188,7 +188,7 @@ static bool grant_syscall_test_close_all_endpoints(
 
 static bool grant_syscall_test_release_all_resources(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t *actor,
     uint64_t *failure_stage
 )
@@ -217,11 +217,11 @@ _Noreturn void grant_syscall_test_finish(void)
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
 
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
     const struct kernel_address_space_report *kernel_space =
         kernel_address_space_report();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t actor;
     uint64_t failure_stage = 1;

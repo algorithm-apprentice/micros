@@ -7,7 +7,7 @@
 struct endpoint_source_only_case {
     endpoint_t endpoints[2];
     const struct endpoint_record *record;
-    struct micros_thread *receiver;
+    struct thread *receiver;
     size_t index;
 };
 
@@ -53,7 +53,7 @@ static bool endpoint_test_source_only_prepare_acknowledgment(
         BOOTSTRAP_MESSAGE_READY_ACK;
     endpoint_test_write_u32_le(
         &work->receiver->ipc_inbound_message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     endpoint_test_write_u32_le(
         &work->receiver->ipc_inbound_message.payload[4],
@@ -61,7 +61,7 @@ static bool endpoint_test_source_only_prepare_acknowledgment(
     );
     endpoint_test_write_u32_le(
         &work->receiver->ipc_inbound_message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     endpoint_test_write_u32_le(
         &work->receiver->ipc_inbound_message.payload[16],
@@ -144,13 +144,13 @@ static bool endpoint_test_source_only_reject_new_authority(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_SEND,
             work->endpoints[0]
         )
     );
     EXPECT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0]
@@ -173,7 +173,7 @@ static bool endpoint_test_source_only_drain_and_close(
     );
     EXPECT_ERROR(
         ENDPOINT_OK,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0]

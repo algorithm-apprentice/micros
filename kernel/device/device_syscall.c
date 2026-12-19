@@ -24,7 +24,7 @@ struct device_user_span {
 };
 
 static enum syscall_abi_result resolve_user_spans(
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     uint64_t user_address,
     size_t length,
     uint32_t required_perm,
@@ -39,7 +39,7 @@ static enum syscall_abi_result resolve_user_spans(
     if (
         length == 0U
         || length > SV39_PAGE_SIZE
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || length > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - length
     ) {
@@ -85,7 +85,7 @@ static void copy_from_spans(
 
     for (size_t i = 0U; i < span_count; ++i) {
         const uint8_t *src =
-            (const uint8_t *)micros_phys_to_virt_const(spans[i].physical_address);
+            (const uint8_t *)phys_to_virt_const(spans[i].physical_address);
 
         for (size_t j = 0U; j < spans[i].length; ++j) {
             dst[offset + j] = src[j];
@@ -104,7 +104,7 @@ static void copy_to_spans(
     size_t offset = 0U;
 
     for (size_t i = 0U; i < span_count; ++i) {
-        uint8_t *dst = (uint8_t *)micros_phys_to_virt(spans[i].physical_address);
+        uint8_t *dst = (uint8_t *)phys_to_virt(spans[i].physical_address);
 
         for (size_t j = 0U; j < spans[i].length; ++j) {
             dst[j] = src[offset + j];
@@ -114,7 +114,7 @@ static void copy_to_spans(
 }
 
 static enum syscall_return return_result(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     enum syscall_abi_result result
 )
 {
@@ -124,12 +124,12 @@ static enum syscall_return return_result(
 
 static enum syscall_abi_result device_control_dispatch_locked(
     struct device_core_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    const struct micros_frame_ownership *ownership,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct frame_ownership *ownership,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments,
-    const struct micros_privilege_profile *profile,
+    const struct privilege_profile *profile,
     endpoint_t caller_ep
 )
 {
@@ -331,7 +331,7 @@ static enum syscall_abi_result device_control_dispatch_locked(
             || page_count == 0U
             || page_count > DEVICE_DMA_PIN_BATCH_MAX
             || (user_va & (SV39_PAGE_SIZE - 1U)) != 0U
-            || user_va < MICROS_USER_VIRTUAL_BASE
+            || user_va < USER_VIRTUAL_BASE
             || user_va >= USER_VIRTUAL_END
             || page_count * SV39_PAGE_SIZE > USER_VIRTUAL_END - user_va
         ) {
@@ -435,21 +435,21 @@ static enum syscall_abi_result device_control_dispatch_locked(
 }
 
 enum syscall_return device_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     struct device_core_state *state = device_runtime_state();
-    const struct micros_process *proc;
-    const struct micros_privilege_profile *profile = NULL;
+    const struct process *proc;
+    const struct privilege_profile *profile = NULL;
     endpoint_t caller_ep;
     enum syscall_abi_result res;
 

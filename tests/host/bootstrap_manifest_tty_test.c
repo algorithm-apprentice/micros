@@ -4,10 +4,10 @@
 #include "micros/vm_bootstrap.h"
 
 struct tty_contract_fixture {
-    struct micros_bootstrap_manifest manifest;
-    struct micros_bootstrap_expected_service expected[6];
+    struct bootstrap_manifest manifest;
+    struct bootstrap_expected_service expected[6];
     struct bootstrap_image_info images[6];
-    struct micros_privilege_profile profiles[7];
+    struct privilege_profile profiles[7];
     struct bootstrap_manifest_plan plan;
     struct bootstrap_manifest_plan sentinel;
 };
@@ -17,17 +17,17 @@ static void initialize_tty_entries(struct tty_contract_fixture *fixture)
     size_t index;
 
     memset(&fixture->manifest, 0, sizeof(fixture->manifest));
-    fixture->manifest.header.magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC;
-    fixture->manifest.header.version = MICROS_BOOTSTRAP_MANIFEST_VERSION;
+    fixture->manifest.header.magic = BOOTSTRAP_MANIFEST_MAGIC;
+    fixture->manifest.header.version = BOOTSTRAP_MANIFEST_VERSION;
     fixture->manifest.header.header_size =
-        MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE;
+        BOOTSTRAP_MANIFEST_HEADER_SIZE;
     fixture->manifest.header.entry_size =
-        MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE;
+        BOOTSTRAP_MANIFEST_ENTRY_SIZE;
     fixture->manifest.header.entry_capacity =
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+        BOOTSTRAP_SERVICE_CAPACITY;
     fixture->manifest.header.entry_count = 4;
     fixture->manifest.header.total_user_page_limit = 13;
-    fixture->manifest.header.manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE;
+    fixture->manifest.header.manifest_size = BOOTSTRAP_MANIFEST_SIZE;
 
     for (index = 0; index < 4; ++index) {
         struct bootstrap_manifest_entry *entry =
@@ -46,7 +46,7 @@ static void initialize_tty_entries(struct tty_contract_fixture *fixture)
         }
 
         fixture->expected[index] =
-            (struct micros_bootstrap_expected_service){
+            (struct bootstrap_expected_service){
                 .service_id = entry->service_id,
                 .image_id = entry->image_id,
                 .process_slot = entry->process_slot,
@@ -55,7 +55,7 @@ static void initialize_tty_entries(struct tty_contract_fixture *fixture)
             };
         fixture->images[index] =
             (struct bootstrap_image_info){
-                .version = MICROS_BOOTSTRAP_IMAGE_VERSION,
+                .version = BOOTSTRAP_IMAGE_VERSION,
                 .image_id = entry->image_id,
                 .entry = USER_IMAGE_BASE,
                 .config_address =
@@ -77,60 +77,60 @@ static void initialize_tty_roles(struct tty_contract_fixture *fixture)
     bootstrap_manifest_test_set_name(
         fixture->manifest.entries[0].profile_name, "BOOTSTRAP_LAUNCHER"
     );
-    fixture->manifest.entries[0].role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER;
+    fixture->manifest.entries[0].role_flags = BOOTSTRAP_ROLE_CONTROLLER;
     bootstrap_manifest_test_set_name(
         fixture->expected[0].service_name, "bootstrap-launcher"
     );
     bootstrap_manifest_test_set_name(
         fixture->expected[0].profile_name, "BOOTSTRAP_LAUNCHER"
     );
-    fixture->expected[0].role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER;
+    fixture->expected[0].role_flags = BOOTSTRAP_ROLE_CONTROLLER;
 
     bootstrap_manifest_test_set_name(fixture->manifest.entries[1].service_name, "vm");
     bootstrap_manifest_test_set_name(fixture->manifest.entries[1].profile_name, "VM");
-    fixture->manifest.entries[1].role_flags = MICROS_BOOTSTRAP_ROLE_VM;
+    fixture->manifest.entries[1].role_flags = BOOTSTRAP_ROLE_VM;
     bootstrap_manifest_test_set_name(fixture->expected[1].service_name, "vm");
     bootstrap_manifest_test_set_name(fixture->expected[1].profile_name, "VM");
-    fixture->expected[1].role_flags = MICROS_BOOTSTRAP_ROLE_VM;
+    fixture->expected[1].role_flags = BOOTSTRAP_ROLE_VM;
     fixture->expected[1].call_targets =
-        UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
+        UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
     fixture->images[1].vm_boot_info_address =
         USER_IMAGE_BASE + 0x2000;
-    fixture->images[1].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
+    fixture->images[1].vm_boot_info_size = VM_BOOT_INFO_SIZE;
     fixture->images[1].vm_boot_info_initially_zero = true;
 
     bootstrap_manifest_test_set_name(fixture->manifest.entries[2].service_name, "pm");
     bootstrap_manifest_test_set_name(fixture->manifest.entries[2].profile_name, "PM");
-    fixture->manifest.entries[2].role_flags = MICROS_BOOTSTRAP_ROLE_PM;
+    fixture->manifest.entries[2].role_flags = BOOTSTRAP_ROLE_PM;
     bootstrap_manifest_test_set_name(fixture->expected[2].service_name, "pm");
     bootstrap_manifest_test_set_name(fixture->expected[2].profile_name, "PM");
-    fixture->expected[2].role_flags = MICROS_BOOTSTRAP_ROLE_PM;
+    fixture->expected[2].role_flags = BOOTSTRAP_ROLE_PM;
     fixture->expected[2].call_targets =
-        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM)
-        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS);
+        (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_VM)
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_VFS);
 
     bootstrap_manifest_test_set_name(fixture->manifest.entries[3].service_name, "tty");
     bootstrap_manifest_test_set_name(fixture->manifest.entries[3].profile_name, "TTY");
     fixture->manifest.entries[3].role_flags =
-        MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER;
+        BOOTSTRAP_ROLE_CONSOLE_OWNER;
     fixture->manifest.entries[3].device_base =
-        MICROS_TTY_UART_PHYSICAL_BASE;
+        TTY_UART_PHYSICAL_BASE;
     fixture->manifest.entries[3].device_length =
-        MICROS_TTY_UART_MAPPED_LENGTH;
+        TTY_UART_MAPPED_LENGTH;
     fixture->manifest.entries[3].irq_source =
-        MICROS_TTY_UART_IRQ_SOURCE;
+        TTY_UART_IRQ_SOURCE;
     bootstrap_manifest_test_set_name(fixture->expected[3].service_name, "tty");
     bootstrap_manifest_test_set_name(fixture->expected[3].profile_name, "TTY");
     fixture->expected[3].role_flags =
-        MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER;
+        BOOTSTRAP_ROLE_CONSOLE_OWNER;
     fixture->expected[3].call_targets =
-        UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
+        UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
     fixture->expected[3].device_base =
-        MICROS_TTY_UART_PHYSICAL_BASE;
+        TTY_UART_PHYSICAL_BASE;
     fixture->expected[3].device_length =
-        MICROS_TTY_UART_MAPPED_LENGTH;
-    fixture->expected[3].irq_source = MICROS_TTY_UART_IRQ_SOURCE;
+        TTY_UART_MAPPED_LENGTH;
+    fixture->expected[3].irq_source = TTY_UART_IRQ_SOURCE;
 }
 
 static bool accept_standard_profiles(struct tty_contract_fixture *fixture)
@@ -146,50 +146,50 @@ static bool accept_standard_profiles(struct tty_contract_fixture *fixture)
     EXPECT_TRUE(
         fixture->profiles[3].operations
             == (
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_NOTIFY
             )
         && fixture->profiles[3].call_targets
             == (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
             )
         && fixture->profiles[3].notify_targets
             == (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
+                UINT32_C(1) << PRIVILEGE_PROFILE_VFS
             )
         && fixture->profiles[3].kernel_operations
             == KERNEL_OPERATION_TTY_CONTROL
         && fixture->profiles[4].operations
             == (
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE
             )
         && fixture->profiles[4].call_targets
             == (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
             )
         && fixture->profiles[5].operations
             == (
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE
             )
         && fixture->profiles[5].call_targets
             == (
                 (
                     UINT32_C(1)
-                    << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                    << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
                 ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY
+                    UINT32_C(1) << PRIVILEGE_PROFILE_TTY
                 ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS
+                    UINT32_C(1) << PRIVILEGE_PROFILE_RAMFS
                 )
             )
         && bootstrap_manifest_validate(
@@ -214,7 +214,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     memset(&fixture->sentinel, 0xa5, sizeof(fixture->sentinel));
     fixture->plan = fixture->sentinel;
     fixture->profiles[4].operations &=
-        ~MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
+        ~PRIVILEGE_OPERATION_REPLY_RECEIVE;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
             &fixture->manifest,
@@ -232,7 +232,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     fixture->profiles[4] = bootstrap_manifest_test_profile(5, "RAMFS");
     fixture->plan = fixture->sentinel;
     fixture->profiles[5].call_targets &=
-        ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS);
+        ~(UINT32_C(1) << PRIVILEGE_PROFILE_RAMFS);
     EXPECT_TRUE(
         bootstrap_manifest_validate(
             &fixture->manifest,
@@ -249,8 +249,8 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     );
     fixture->profiles[5] = bootstrap_manifest_test_profile(6, "VFS");
     /* Optional VFS -> NOTIFY -> PM is accepted when PM is present, rejected otherwise. */
-    fixture->profiles[5].operations |= MICROS_PRIVILEGE_OPERATION_NOTIFY;
-    fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+    fixture->profiles[5].operations |= PRIVILEGE_OPERATION_NOTIFY;
+    fixture->profiles[5].notify_targets = UINT32_C(1) << PRIVILEGE_PROFILE_PM;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
             &fixture->manifest,
@@ -266,7 +266,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     );
     /* VFS NOTIFY to non-PM target (TTY) rejected. */
     fixture->plan = fixture->sentinel;
-    fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY;
+    fixture->profiles[5].notify_targets = UINT32_C(1) << PRIVILEGE_PROFILE_TTY;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
             &fixture->manifest,
@@ -300,8 +300,8 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     );
     /* VFS notify_targets without NOTIFY op rejected. */
     fixture->plan = fixture->sentinel;
-    fixture->profiles[5].operations &= ~MICROS_PRIVILEGE_OPERATION_NOTIFY;
-    fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+    fixture->profiles[5].operations &= ~PRIVILEGE_OPERATION_NOTIFY;
+    fixture->profiles[5].notify_targets = UINT32_C(1) << PRIVILEGE_PROFILE_PM;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
             &fixture->manifest,
@@ -384,7 +384,7 @@ static bool reject_console_targets_and_prerequisites(
     fixture->profiles[3] = bootstrap_manifest_test_profile(4, "TTY");
 
     fixture->profiles[5].call_targets &=
-        ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY);
+        ~(UINT32_C(1) << PRIVILEGE_PROFILE_TTY);
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
@@ -434,22 +434,22 @@ static bool accept_six_service_configuration(struct tty_contract_fixture *fixtur
             .image_id = 105,
             .process_slot = 4,
             .stack_page_count = 1,
-            .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,
+            .profile_id = PRIVILEGE_PROFILE_RAMFS,
             .prerequisites = UINT64_C(1) << 3,
             .ready_timeout_counter_ticks = 100,
             .user_page_limit = 3,
         };
     bootstrap_manifest_test_set_name(fixture->manifest.entries[4].service_name, "ramfs");
     bootstrap_manifest_test_set_name(fixture->manifest.entries[4].profile_name, "RAMFS");
-    fixture->expected[4] = (struct micros_bootstrap_expected_service){
+    fixture->expected[4] = (struct bootstrap_expected_service){
         .service_id = 5,
         .image_id = 105,
         .process_slot = 4,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,
+        .profile_id = PRIVILEGE_PROFILE_RAMFS,
         .prerequisites = UINT64_C(1) << 3,
         .call_targets =
             UINT32_C(1)
-            << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
     };
     bootstrap_manifest_test_set_name(fixture->expected[4].service_name, "ramfs");
     bootstrap_manifest_test_set_name(fixture->expected[4].profile_name, "RAMFS");
@@ -462,27 +462,27 @@ static bool accept_six_service_configuration(struct tty_contract_fixture *fixtur
             .image_id = 106,
             .process_slot = 5,
             .stack_page_count = 1,
-            .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
+            .profile_id = PRIVILEGE_PROFILE_VFS,
             .prerequisites = UINT64_C(1) << 4,
             .ready_timeout_counter_ticks = 100,
             .user_page_limit = 3,
         };
     bootstrap_manifest_test_set_name(fixture->manifest.entries[5].service_name, "vfs");
     bootstrap_manifest_test_set_name(fixture->manifest.entries[5].profile_name, "VFS");
-    fixture->expected[5] = (struct micros_bootstrap_expected_service){
+    fixture->expected[5] = (struct bootstrap_expected_service){
         .service_id = 6,
         .image_id = 106,
         .process_slot = 5,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
+        .profile_id = PRIVILEGE_PROFILE_VFS,
         .prerequisites = UINT64_C(1) << 4,
         .call_targets =
             (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
             ) | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY
+                UINT32_C(1) << PRIVILEGE_PROFILE_TTY
             ) | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS
+                UINT32_C(1) << PRIVILEGE_PROFILE_RAMFS
             ),
     };
     bootstrap_manifest_test_set_name(fixture->expected[5].service_name, "vfs");

@@ -108,7 +108,7 @@ bool vm_core_endpoint_is_canonical(uint32_t endpoint)
     );
 }
 
-bool vm_core_process_is_canonical(struct micros_process_handle process)
+bool vm_core_process_is_canonical(struct process_handle process)
 {
     return (
         process.slot < PROCESS_CAPACITY
@@ -350,7 +350,7 @@ enum vm_core_error vm_state_initialize(
         return VM_CORE_ERROR_ARGUMENT;
     }
     if (
-        micros_vm_boot_validate(boot_info, &summary)
+        vm_boot_validate(boot_info, &summary)
             != VM_BOOT_OK
     ) {
         return VM_CORE_ERROR_BOOT;

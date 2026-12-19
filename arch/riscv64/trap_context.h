@@ -61,7 +61,7 @@
 #include "micros/kernel_objects.h"
 #include "micros/user_context.h"
 
-struct micros_trap_frame {
+struct trap_frame {
     uint64_t ra;
     uint64_t sp;
     uint64_t gp;
@@ -102,7 +102,7 @@ struct micros_trap_frame {
 
 #define TRAP_ASSERT_OFFSET(field, offset) \
     _Static_assert( \
-        offsetof(struct micros_trap_frame, field) == (offset), \
+        offsetof(struct trap_frame, field) == (offset), \
         "trap " #field " offset mismatch" \
     )
 
@@ -150,7 +150,7 @@ TRAP_ASSERT_OFFSET(
 );
 
 _Static_assert(
-    sizeof(struct micros_trap_frame) == TRAP_CONTEXT_SIZE,
+    sizeof(struct trap_frame) == TRAP_CONTEXT_SIZE,
     "trap context size mismatch"
 );
 _Static_assert(
@@ -205,7 +205,7 @@ _Static_assert(
     "hart trap anchor size mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_hart, trap) == 0,
+    offsetof(struct hart, trap) == 0,
     "hart trap anchor must be the first hart field"
 );
 

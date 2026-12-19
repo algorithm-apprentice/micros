@@ -311,7 +311,7 @@ static micros_runtime_result_t mock_pm_system_snapshot(
     out->size = KERNEL_SYSTEM_SNAPSHOT_SIZE;
     out->record_count = 1;
     out->records[0].endpoint = UINT32_C(0x00001001);
-    out->records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_VM;
+    out->records[0].privilege_profile = PRIVILEGE_PROFILE_VM;
     out->records[0].priority = 2;
     out->records[0].thread_count = 1;
     out->records[0].name_length = 2;

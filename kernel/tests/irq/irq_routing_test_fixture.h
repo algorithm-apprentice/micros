@@ -9,7 +9,7 @@
 
 extern const struct bootstrap_image
     irq_routing_test_images[IRQ_TEST_SERVICE_COUNT];
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     irq_routing_test_manifest;
 extern const uint64_t irq_routing_test_report_address;
 

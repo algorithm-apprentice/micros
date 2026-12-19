@@ -18,7 +18,7 @@ static bool owner_is_allocatable(struct frame_owner owner)
     );
 }
 enum frame_ownership_error frame_ownership_allocate(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     struct frame_owner owner,
     uint64_t *physical_address
 )
@@ -112,7 +112,7 @@ enum frame_ownership_error frame_ownership_allocate(
 }
 
 enum frame_ownership_error frame_ownership_release(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     struct frame_owner expected_owner,
     uint64_t physical_address
 )
@@ -190,8 +190,8 @@ struct process_release_summary {
 
 static enum frame_ownership_error
 collect_process_release_summary(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const struct frame_selection *selection,
     struct process_release_summary *summary,
     uint32_t *slot_count
@@ -248,7 +248,7 @@ collect_process_release_summary(
 }
 
 static bool process_release_counts_are_valid(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const struct process_release_summary *summary,
     uint32_t slot_count
 )
@@ -280,7 +280,7 @@ static bool process_release_counts_are_valid(
 }
 
 static void commit_process_release(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_selection *selection,
     const struct process_release_summary *summary
 )
@@ -319,8 +319,8 @@ static void commit_process_release(
 
 enum frame_ownership_error
 frame_ownership_release_process_set(
-    struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    struct frame_ownership *ownership,
+    struct process_handle process,
     const struct frame_selection *selection
 )
 {

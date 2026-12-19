@@ -144,8 +144,8 @@ bool user_address_space_test_mapping_rejections(
         UINT32_C(0x80000000),
     };
     static const uint64_t invalid_addresses[] = {
-        MICROS_USER_VIRTUAL_BASE - SV39_PAGE_SIZE,
-        MICROS_USER_VIRTUAL_BASE + 1,
+        USER_VIRTUAL_BASE - SV39_PAGE_SIZE,
+        USER_VIRTUAL_BASE + 1,
         USER_VIRTUAL_END,
     };
     size_t index;
@@ -304,11 +304,11 @@ static void prepare_ipc_message(
 
         ((unsigned char *)message)[index] = value;
         if (index < 32) {
-            ((unsigned char *)micros_phys_to_virt(
+            ((unsigned char *)phys_to_virt(
                  first_frame))[SV39_PAGE_SIZE - 32 + index]
                 = value;
         } else {
-            ((unsigned char *)micros_phys_to_virt(second_frame))[index - 32]
+            ((unsigned char *)phys_to_virt(second_frame))[index - 32]
                 = value;
         }
     }
@@ -366,13 +366,13 @@ static bool ipc_cross_page_transfer_works(
             expected
         ) == IPC_BUFFER_OK
         && user_address_space_test_bytes_equal(
-            micros_phys_to_virt_const(context->process_two_frame
+            phys_to_virt_const(context->process_two_frame
                                       + SV39_PAGE_SIZE - 32),
             expected,
             32
         )
         && user_address_space_test_bytes_equal(
-            micros_phys_to_virt_const(second_frame),
+            phys_to_virt_const(second_frame),
             (const unsigned char *)expected + 32,
             32
         )

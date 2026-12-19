@@ -7,8 +7,8 @@ struct reply_requires_request_return_case {
     struct ipc_message staged_request;
     struct ipc_message delivered_request;
     struct ipc_message expected_reply;
-    struct micros_thread *caller;
-    struct micros_thread *replier;
+    struct thread *caller;
+    struct thread *replier;
     struct endpoint_record *server_endpoint;
     uint64_t reply_token;
 };
@@ -62,7 +62,7 @@ static bool deliver_sibling_reply_after_request_return(
     );
     EXPECT_IPC_ERROR(
         IPC_OK,
-        micros_ipc_reply(
+        ipc_reply(
             &fixture->registry,
             &fixture->objects,
             fixture->server_extra_thread,
@@ -216,8 +216,8 @@ bool test_staged_call_tokens_are_unique(struct ipc_reply_test_context *fixture)
         UINT64_C(0x3333333333333333),
         UINT8_C(0x30)
     );
-    struct micros_thread *receiver;
-    struct micros_thread *duplicate;
+    struct thread *receiver;
+    struct thread *duplicate;
     uint64_t reply_token;
 
     EXPECT_TRUE(
@@ -264,11 +264,11 @@ struct reply_routes_exact_tokens_without_send_target_case {
     struct ipc_message first_reply_snapshot;
     struct ipc_message second_reply_snapshot;
     struct ipc_message expected;
-    struct micros_thread *first_caller;
-    struct micros_thread *second_caller;
-    struct micros_thread *other_server;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct thread *first_caller;
+    struct thread *second_caller;
+    struct thread *other_server;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
     uint64_t first_token;
     uint64_t second_token;
     uint64_t saved_token;
@@ -455,7 +455,7 @@ static bool validate_reply_shape_and_complete_first_caller(
     );
     EXPECT_IPC_ERROR(
         IPC_OK,
-        micros_ipc_reply(
+        ipc_reply(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
@@ -533,7 +533,7 @@ bool test_reply_preserves_independent_caller_flags(struct ipc_reply_test_context
         UINT8_C(0x60)
     );
     struct ipc_message expected;
-    struct micros_thread *caller;
+    struct thread *caller;
     uint64_t reply_token;
 
     EXPECT_TRUE(
@@ -567,7 +567,7 @@ bool test_reply_preserves_independent_caller_flags(struct ipc_reply_test_context
     );
     EXPECT_IPC_ERROR(
         IPC_OK,
-        micros_ipc_reply(
+        ipc_reply(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],

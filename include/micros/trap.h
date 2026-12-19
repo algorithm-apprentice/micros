@@ -6,13 +6,13 @@
 
 #include "arch/riscv64/trap_context.h"
 
-struct micros_hart;
+struct hart;
 
 bool trap_install(void);
-void micros_trap_dispatch(struct micros_trap_frame *frame);
-_Noreturn void micros_trap_nested_panic(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *outer_frame
+void trap_dispatch(struct trap_frame *frame);
+_Noreturn void trap_nested_panic(
+    struct hart *hart,
+    const struct trap_frame *outer_frame
 );
 
 #ifdef MICROS_BUILD_TRAP_TEST

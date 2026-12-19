@@ -31,17 +31,17 @@
 
 static struct futex_table futex_table;
 static bool futex_table_initialized;
-static struct micros_thread_handle sibling_term_winner[PROCESS_CAPACITY];
+static struct thread_handle sibling_term_winner[PROCESS_CAPACITY];
 static uint32_t futex_interrupt_pending_gen[THREAD_CAPACITY];
 
-static void clear_futex_interrupt_pending(struct micros_thread_handle thread)
+static void clear_futex_interrupt_pending(struct thread_handle thread)
 {
     if (thread.slot < THREAD_CAPACITY) {
         __atomic_store_n(&futex_interrupt_pending_gen[thread.slot], 0U, __ATOMIC_RELEASE);
     }
 }
 
-static bool consume_futex_interrupt_pending(struct micros_thread_handle thread)
+static bool consume_futex_interrupt_pending(struct thread_handle thread)
 {
     if (thread.slot < THREAD_CAPACITY && thread.generation != 0U) {
         uint32_t expected = thread.generation;
@@ -60,7 +60,7 @@ static bool consume_futex_interrupt_pending(struct micros_thread_handle thread)
     return false;
 }
 
-static void mark_futex_interrupt_pending(struct micros_thread_handle thread)
+static void mark_futex_interrupt_pending(struct thread_handle thread)
 {
     if (thread.slot < THREAD_CAPACITY && thread.generation != 0U) {
         __atomic_store_n(
@@ -91,7 +91,7 @@ void thread_control_runtime_reset(void)
     __atomic_store_n(&futex_table_initialized, true, __ATOMIC_RELEASE);
     smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
     for (size_t i = 0; i < PROCESS_CAPACITY; ++i) {
-        sibling_term_winner[i] = (struct micros_thread_handle){0, 0};
+        sibling_term_winner[i] = (struct thread_handle){0, 0};
     }
     for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
         futex_interrupt_pending_gen[i] = 0U;
@@ -99,24 +99,24 @@ void thread_control_runtime_reset(void)
 }
 
 static bool thread_handles_equal(
-    struct micros_thread_handle a,
-    struct micros_thread_handle b
+    struct thread_handle a,
+    struct thread_handle b
 )
 {
     return a.slot == b.slot && a.generation == b.generation;
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle a,
-    struct micros_process_handle b
+    struct process_handle a,
+    struct process_handle b
 )
 {
     return a.slot == b.slot && a.generation == b.generation;
 }
 
 static enum syscall_abi_result translate_user_span(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t user_va,
     size_t length,
     uint32_t required_perm,
@@ -132,7 +132,7 @@ static enum syscall_abi_result translate_user_span(
 
     if (
         length == 0U
-        || user_va < MICROS_USER_VIRTUAL_BASE
+        || user_va < USER_VIRTUAL_BASE
         || length > USER_VIRTUAL_END
         || user_va > USER_VIRTUAL_END - length
     ) {
@@ -170,8 +170,8 @@ static enum syscall_abi_result translate_user_span(
 }
 
 static enum syscall_abi_result copy_to_user_small(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t user_va,
     const void *src,
     size_t length
@@ -208,10 +208,10 @@ static enum syscall_abi_result copy_to_user_small(
             return res;
         }
     }
-    (void)micros_runtime_memcpy(micros_phys_to_virt((uint64_t)pa1), src, first_len);
+    (void)micros_runtime_memcpy(phys_to_virt((uint64_t)pa1), src, first_len);
     if (first_len < length) {
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt((uint64_t)pa2), (const uint8_t *)src + first_len, length - first_len
+            phys_to_virt((uint64_t)pa2), (const uint8_t *)src + first_len, length - first_len
         );
     }
     smp_domain_lock_release(LOCK_DOMAIN_MM);
@@ -219,13 +219,13 @@ static enum syscall_abi_result copy_to_user_small(
 }
 
 static void wake_futex_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     enum syscall_abi_result wake_result,
-    const struct micros_hart *current_hart
+    const struct hart *current_hart
 )
 {
-    const struct micros_thread *resolved;
+    const struct thread *resolved;
     size_t rq_slot;
     enum kernel_object_error err;
 
@@ -270,12 +270,12 @@ static void wake_futex_thread(
 }
 
 void thread_control_check_futex_timeouts(
-    struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart,
+    struct kernel_objects *objects,
+    const struct hart *current_hart,
     uint64_t now_ticks
 )
 {
-    struct micros_thread_handle expired[PROCESS_MAX_THREADS];
+    struct thread_handle expired[PROCESS_MAX_THREADS];
     size_t count;
 
     if (!__atomic_load_n(&futex_table_initialized, __ATOMIC_ACQUIRE) || objects == NULL) {
@@ -311,9 +311,9 @@ bool thread_control_futex_has_active_waiters(void)
 }
 
 bool thread_control_cancel_futex_for_signal(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    const struct micros_hart *current_hart
+    struct kernel_objects *objects,
+    struct thread_handle thread,
+    const struct hart *current_hart
 )
 {
     bool canceled;
@@ -338,22 +338,22 @@ bool thread_control_cancel_futex_for_signal(
 }
 
 static void unlink_thread_from_ipc_queue(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle
 )
 {
-    struct micros_thread *thread = &objects->threads[handle.slot];
-    struct micros_thread_handle *head = NULL;
-    struct micros_thread_handle *tail = NULL;
-    struct micros_thread_handle prev = {0, 0};
-    struct micros_thread_handle cursor;
+    struct thread *thread = &objects->threads[handle.slot];
+    struct thread_handle *head = NULL;
+    struct thread_handle *tail = NULL;
+    struct thread_handle prev = {0, 0};
+    struct thread_handle cursor;
 
     if (registry == NULL || thread->ipc_queue_kind == IPC_QUEUE_NONE) {
         return;
     }
     if (thread->ipc_queue_kind == IPC_QUEUE_SENDER) {
-        struct micros_process_handle dest_process;
+        struct process_handle dest_process;
 
         if (
             endpoint_unpack(thread->ipc_send_destination, &dest_process)
@@ -378,7 +378,7 @@ static void unlink_thread_from_ipc_queue(
             break;
         }
         if (thread_handles_equal(cursor, handle)) {
-            struct micros_thread_handle next = thread->ipc_next;
+            struct thread_handle next = thread->ipc_next;
 
             if (prev.generation == 0U) {
                 *head = next;
@@ -389,7 +389,7 @@ static void unlink_thread_from_ipc_queue(
                 *tail = prev;
             }
             if (tail != NULL && head->generation == 0U) {
-                *tail = (struct micros_thread_handle){0, 0};
+                *tail = (struct thread_handle){0, 0};
             }
             break;
         }
@@ -398,10 +398,10 @@ static void unlink_thread_from_ipc_queue(
     }
 }
 
-static void clear_thread_ipc_fields(struct micros_thread *thread)
+static void clear_thread_ipc_fields(struct thread *thread)
 {
     thread->ipc_queue_kind = IPC_QUEUE_NONE;
-    thread->ipc_next = (struct micros_thread_handle){0, 0};
+    thread->ipc_next = (struct thread_handle){0, 0};
     (void)micros_runtime_memset(
         &thread->ipc_outbound_message, 0, sizeof(thread->ipc_outbound_message)
     );
@@ -417,18 +417,18 @@ static void clear_thread_ipc_fields(struct micros_thread *thread)
     thread->ipc_reply_callee = 0U;
     thread->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     thread->ipc_call_type = 0U;
-    thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    thread->ipc_request_receiver = (struct thread_handle){0, 0};
 }
 
 static bool destroy_quiesced_sibling(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
-    struct micros_process_handle process,
-    struct micros_thread_handle sibling
+    struct process_handle process,
+    struct thread_handle sibling
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
 
     if (
         sibling.slot >= THREAD_CAPACITY
@@ -451,7 +451,7 @@ static bool destroy_quiesced_sibling(
     if (vm != NULL && process.slot < PROCESS_CAPACITY) {
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         if (thread_handles_equal(vm->faults[process.slot].fault_thread, sibling)) {
-            vm->faults[process.slot].fault_thread = (struct micros_thread_handle){0, 0};
+            vm->faults[process.slot].fault_thread = (struct thread_handle){0, 0};
         }
         smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
@@ -522,17 +522,17 @@ static bool destroy_quiesced_sibling(
 }
 
 bool thread_control_terminate_other_threads(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
-    struct micros_process_handle process,
-    struct micros_thread_handle survivor,
-    const struct micros_hart *current_hart
+    struct process_handle process,
+    struct thread_handle survivor,
+    const struct hart *current_hart
 )
 {
-    const struct micros_process *proc;
+    const struct process *proc;
     struct smp_quiesce_set qset;
-    struct micros_thread_handle siblings[PROCESS_MAX_THREADS];
+    struct thread_handle siblings[PROCESS_MAX_THREADS];
     size_t count = 0U;
     enum smp_quiesce_result qres;
 
@@ -574,24 +574,24 @@ bool thread_control_terminate_other_threads(
     /* Release process quiesce lock and any remaining entries safely (generation-checked). */
     smp_unquiesce_set(objects, &qset, current_hart);
     if (process.slot < PROCESS_CAPACITY) {
-        sibling_term_winner[process.slot] = (struct micros_thread_handle){0, 0};
+        sibling_term_winner[process.slot] = (struct thread_handle){0, 0};
     }
     return objects->processes[process.slot].live_thread_count == 1U
         && thread_handles_equal(objects->processes[process.slot].sole_thread, survivor);
 }
 
 static bool caller_is_active_application(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct syscall_context *context,
-    const struct micros_process **process_out,
-    const struct micros_thread **thread_out
+    const struct process **process_out,
+    const struct thread **thread_out
 )
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct pm_control_state *pm = pm_control_runtime_state();
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct process *process;
+    const struct thread *thread;
 
     if (
         bootstrap == NULL
@@ -602,7 +602,7 @@ static bool caller_is_active_application(
             != KERNEL_OBJECT_OK
         || thread_resolve(objects, context->current, &thread)
             != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || context->process.slot >= PROCESS_CAPACITY
         || vm->mappings[context->process.slot].phase != VM_KERNEL_MAPPING_ACTIVE
         || !process_handles_equal(
@@ -628,15 +628,15 @@ static bool caller_is_active_application(
 }
 
 static enum syscall_abi_result handle_thread_create(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
-    const struct micros_process *process;
-    const struct micros_thread *caller_thread;
-    struct micros_thread_handle new_thread = {0, 0};
-    struct micros_hart_handle target_hart;
+    const struct process *process;
+    const struct thread *caller_thread;
+    struct thread_handle new_thread = {0, 0};
+    struct hart_handle target_hart;
     struct micros_user_context child_ctx;
     uintptr_t exec_pa = 0;
     uintptr_t kbot = 0;
@@ -655,7 +655,7 @@ static enum syscall_abi_result handle_thread_create(
         return SYSCALL_ABI_WOULD_BLOCK;
     }
     if (
-        req->stack_top < MICROS_USER_VIRTUAL_BASE + 16U
+        req->stack_top < USER_VIRTUAL_BASE + 16U
         || req->stack_top > USER_VIRTUAL_END
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
@@ -796,14 +796,14 @@ static enum syscall_abi_result handle_thread_create(
 }
 
 static void futex_wake_by_key(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct futex_key key,
     uint32_t max_wake,
-    const struct micros_hart *current_hart,
+    const struct hart *current_hart,
     uint32_t *woken_total_out
 )
 {
-    struct micros_thread_handle woken[PROCESS_MAX_THREADS];
+    struct thread_handle woken[PROCESS_MAX_THREADS];
     uint32_t remaining = max_wake;
     uint32_t total = 0U;
 
@@ -834,14 +834,14 @@ static void futex_wake_by_key(
 }
 
 static enum syscall_return handle_thread_exit(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
-    const struct micros_process *process;
-    const struct micros_thread *caller_thread;
+    const struct process *process;
+    const struct thread *caller_thread;
     struct scheduler_current_ipc_guard guard = {0};
     uintptr_t clear_pa = 0;
     bool has_clear = false;
@@ -908,7 +908,7 @@ static enum syscall_return handle_thread_exit(
             ) == SYSCALL_ABI_OK
         ) {
             __atomic_store_n(
-                (uint32_t *)micros_phys_to_virt((uint64_t)clear_pa), 0U, __ATOMIC_RELEASE
+                (uint32_t *)phys_to_virt((uint64_t)clear_pa), 0U, __ATOMIC_RELEASE
             );
         }
         smp_domain_lock_release(LOCK_DOMAIN_MM);
@@ -962,14 +962,14 @@ static enum syscall_return handle_thread_exit(
 }
 
 static enum syscall_return handle_futex_wait(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
-    const struct micros_process *process;
-    const struct micros_thread *caller_thread;
+    const struct process *process;
+    const struct thread *caller_thread;
     struct scheduler_current_ipc_guard guard = {0};
     struct futex_key key;
     uintptr_t uaddr_pa = 0;
@@ -1012,7 +1012,7 @@ static enum syscall_return handle_futex_wait(
         : futex_key_private(context->process, req->futex_uaddr);
     smp_domain_lock_acquire(LOCK_DOMAIN_FUTEX);
     current_val = __atomic_load_n(
-        (const uint32_t *)micros_phys_to_virt_const((uint64_t)uaddr_pa), __ATOMIC_ACQUIRE
+        (const uint32_t *)phys_to_virt_const((uint64_t)uaddr_pa), __ATOMIC_ACQUIRE
     );
     if (current_val != req->futex_expected) {
         smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
@@ -1068,13 +1068,13 @@ static enum syscall_return handle_futex_wait(
 }
 
 static enum syscall_abi_result handle_futex_wake(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
-    const struct micros_process *process;
-    const struct micros_thread *caller_thread;
+    const struct process *process;
+    const struct thread *caller_thread;
     struct futex_key key;
     uintptr_t uaddr_pa = 0;
     uint32_t woken = 0U;
@@ -1127,17 +1127,17 @@ static enum syscall_abi_result handle_futex_wake(
 }
 
 static enum syscall_abi_result handle_terminate_siblings(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct syscall_context *context
 )
 {
-    const struct micros_process *process;
-    const struct micros_thread *caller_thread;
-    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
+    const struct process *process;
+    const struct thread *caller_thread;
+    struct endpoint_registry *registry = ipc_runtime_authoritative_registry();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     const struct pm_control_state *pm = pm_control_runtime_state();
     struct smp_quiesce_set qset;
-    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+    struct thread_handle threads[PROCESS_MAX_THREADS];
     size_t count = 0U;
     enum smp_quiesce_result qres;
     bool busy = false;
@@ -1168,7 +1168,7 @@ static enum syscall_abi_result handle_terminate_siblings(
         context->objects, context->process, hart, context->current, &qset
     );
     if (qres == SMP_QUIESCE_TIMEOUT) {
-        sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+        sibling_term_winner[context->process.slot] = (struct thread_handle){0, 0};
         smp_rq_lock(context->hart.slot);
         hart->reschedule_pending = true;
         smp_rq_unlock(context->hart.slot);
@@ -1192,7 +1192,7 @@ static enum syscall_abi_result handle_terminate_siblings(
     ) {
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         for (size_t i = 0; i < count; ++i) {
-            const struct micros_thread *t;
+            const struct thread *t;
 
             if (thread_handles_equal(threads[i], context->current)) {
                 continue;
@@ -1222,7 +1222,7 @@ static enum syscall_abi_result handle_terminate_siblings(
         if (qres == SMP_QUIESCE_ACTIVE) {
             smp_unquiesce_set(context->objects, &qset, hart);
         }
-        sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+        sibling_term_winner[context->process.slot] = (struct thread_handle){0, 0};
         smp_rq_lock(context->hart.slot);
         hart->reschedule_pending = true;
         smp_rq_unlock(context->hart.slot);
@@ -1237,7 +1237,7 @@ static enum syscall_abi_result handle_terminate_siblings(
         if (qres == SMP_QUIESCE_ACTIVE) {
             smp_unquiesce_set(context->objects, &qset, hart);
         }
-        sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+        sibling_term_winner[context->process.slot] = (struct thread_handle){0, 0};
         smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_STATE;
     }
@@ -1249,8 +1249,8 @@ static enum syscall_abi_result handle_terminate_siblings(
 }
 
 enum syscall_return thread_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
@@ -1271,8 +1271,8 @@ enum syscall_return thread_control_handle_captured_user_ecall(
     case THREAD_CONTROL_EXIT:
         return handle_thread_exit(hart, frame, context, &req);
     case THREAD_CONTROL_YIELD: {
-        const struct micros_process *process;
-        const struct micros_thread *caller_thread;
+        const struct process *process;
+        const struct thread *caller_thread;
 
         if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_UNAUTHORIZED;
@@ -1295,8 +1295,8 @@ enum syscall_return thread_control_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)result;
         return SYSCALL_RETURN_NORMAL;
     case THREAD_CONTROL_SELF: {
-        const struct micros_process *process;
-        const struct micros_thread *caller_thread;
+        const struct process *process;
+        const struct thread *caller_thread;
         struct thread_self_info info;
 
         if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
@@ -1319,10 +1319,10 @@ enum syscall_return thread_control_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)result;
         return SYSCALL_RETURN_NORMAL;
     case THREAD_CONTROL_INTERRUPT: {
-        const struct micros_process *process;
-        const struct micros_thread *caller_thread;
-        const struct micros_thread *target_thread;
-        struct micros_thread_handle target = {
+        const struct process *process;
+        const struct thread *caller_thread;
+        const struct thread *target_thread;
+        struct thread_handle target = {
             .slot = thread_token_slot(req.target_thread_token),
             .generation = thread_token_generation(req.target_thread_token),
         };
@@ -1346,10 +1346,10 @@ enum syscall_return thread_control_handle_captured_user_ecall(
         return SYSCALL_RETURN_NORMAL;
     }
     case THREAD_CONTROL_CPUTIME: {
-        const struct micros_process *process;
-        const struct micros_thread *caller_thread;
-        const struct micros_thread *target_thread;
-        struct micros_thread_handle target;
+        const struct process *process;
+        const struct thread *caller_thread;
+        const struct thread *target_thread;
+        struct thread_handle target;
         uint64_t ticks;
         uint64_t cpu_ns;
 
@@ -1361,7 +1361,7 @@ enum syscall_return thread_control_handle_captured_user_ecall(
             target = context->current;
             target_thread = caller_thread;
         } else {
-            target = (struct micros_thread_handle){
+            target = (struct thread_handle){
                 .slot = thread_token_slot(req.target_thread_token),
                 .generation = thread_token_generation(req.target_thread_token),
             };
@@ -1379,7 +1379,7 @@ enum syscall_return thread_control_handle_captured_user_ecall(
             && target_thread->scheduler_hart.slot < HART_CAPACITY
         ) {
             size_t th_slot = target_thread->scheduler_hart.slot;
-            const struct micros_hart *h = &context->objects->harts[th_slot];
+            const struct hart *h = &context->objects->harts[th_slot];
             uint64_t now_counter;
 
             smp_rq_lock(th_slot);
@@ -1407,14 +1407,14 @@ enum syscall_return thread_control_handle_captured_user_ecall(
         return SYSCALL_RETURN_NORMAL;
     }
     case THREAD_CONTROL_GETCPU: {
-        struct micros_hart_handle hh = kernel_object_runtime_hart_handle(hart);
+        struct hart_handle hh = kernel_object_runtime_hart_handle(hart);
 
         frame->a0 = (uint64_t)(hh.generation != 0U ? hh.slot : 0U);
         return SYSCALL_RETURN_NORMAL;
     }
     case THREAD_CONTROL_GET_AFFINITY: {
-        const struct micros_process *process;
-        const struct micros_thread *caller_thread;
+        const struct process *process;
+        const struct thread *caller_thread;
         uint64_t eff_mask;
 
         if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
@@ -1428,8 +1428,8 @@ enum syscall_return thread_control_handle_captured_user_ecall(
         return SYSCALL_RETURN_NORMAL;
     }
     case THREAD_CONTROL_SET_AFFINITY: {
-        const struct micros_process *process;
-        const struct micros_thread *caller_thread;
+        const struct process *process;
+        const struct thread *caller_thread;
         uint64_t eff_mask = 0U;
 
         smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
@@ -1463,15 +1463,15 @@ enum syscall_return thread_control_handle_captured_user_ecall(
 }
 
 bool thread_control_try_bkl_free_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
-    const struct micros_kernel_objects *objects;
-    struct micros_hart_handle hh;
-    struct micros_thread_handle cur;
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct kernel_objects *objects;
+    struct hart_handle hh;
+    struct thread_handle cur;
+    const struct thread *thread;
+    const struct process *process;
     size_t hart_slot;
 
     if (
@@ -1560,7 +1560,7 @@ bool thread_control_try_bkl_free_ecall(
         if (
             process->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || process->generation != thread->owner.generation
-            || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         ) {
             smp_rq_unlock(hart_slot);
             return false;
@@ -1613,7 +1613,7 @@ bool thread_control_try_bkl_free_ecall(
         if (
             process->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || process->generation != thread->owner.generation
-            || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         ) {
             return false;
         }

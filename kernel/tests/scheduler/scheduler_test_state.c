@@ -4,16 +4,16 @@
 #include "micros/user_address_space.h"
 
 const uint64_t TEST_CODE_VIRTUAL_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE;
+    USER_VIRTUAL_BASE;
 
 const uint64_t TEST_COUNTER_VIRTUAL_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00002000);
+    USER_VIRTUAL_BASE + UINT64_C(0x00002000);
 
 const uint64_t TEST_IPC_BUFFER_VIRTUAL_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00002100);
+    USER_VIRTUAL_BASE + UINT64_C(0x00002100);
 
 const uint64_t TEST_STACK_VIRTUAL_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00004000);
+    USER_VIRTUAL_BASE + UINT64_C(0x00004000);
 
 const uint64_t TEST_TIMER_INTERVAL =
     UINT64_C(0x0000000000010000);
@@ -39,8 +39,8 @@ struct scheduler_test_context *scheduler_test_state(void)
 }
 
 bool scheduler_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -126,7 +126,7 @@ uint64_t scheduler_test_user_address_of(const unsigned char *symbol)
 }
 
 size_t scheduler_test_current_thread_index(
-    struct scheduler_test_context *fixture,const struct micros_hart *hart)
+    struct scheduler_test_context *fixture,const struct hart *hart)
 {
     size_t index;
 

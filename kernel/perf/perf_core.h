@@ -23,7 +23,7 @@ struct perf_state {
     uint64_t total_samples;
     uint64_t dropped_samples;
     uint32_t hart_tick_div[HART_CAPACITY];
-    struct micros_thread_handle last_thread[HART_CAPACITY];
+    struct thread_handle last_thread[HART_CAPACITY];
     uint64_t syscall_counts[PERF_SYSCALL_SLOTS];
     struct perf_hart_info harts[HART_CAPACITY];
     struct perf_sample ring[PERF_SAMPLE_RING_CAPACITY];
@@ -58,7 +58,7 @@ void perf_record_context_switch(
 void perf_record_thread_enter(
     struct perf_state *state,
     size_t hart_slot,
-    struct micros_thread_handle next_thread
+    struct thread_handle next_thread
 );
 
 void perf_record_idle_enter(
@@ -95,7 +95,7 @@ bool perf_control(
 
 bool perf_snapshot(
     const struct perf_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t now_counter,
     struct perf_snapshot *out
 );

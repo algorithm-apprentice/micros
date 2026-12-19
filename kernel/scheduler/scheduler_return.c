@@ -25,8 +25,8 @@
 #include "lib/runtime/memory.h"
 
 static _Noreturn void panic_invalid_context(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool outgoing
 )
 {
@@ -53,18 +53,18 @@ static _Noreturn void panic_invalid_context(
     );
 }
 
-static enum micros_scheduler_error capture_outgoing_custody(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+static enum scheduler_error capture_outgoing_custody(
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool store_outgoing,
     struct scheduler_outgoing_context *outgoing
 )
 {
-    struct micros_thread_handle current = {0, 0};
+    struct thread_handle current = {0, 0};
 
-    outgoing->thread = (struct micros_thread_handle){0, 0};
+    outgoing->thread = (struct thread_handle){0, 0};
     if (store_outgoing) {
         if (
             hart_current_thread(
@@ -105,13 +105,13 @@ static enum micros_scheduler_error capture_outgoing_custody(
     return SCHEDULER_OK;
 }
 
-static enum micros_scheduler_error prepare_timer_accounting(
+static enum scheduler_error prepare_timer_accounting(
     struct scheduler_runtime_context *runtime,
-    struct micros_hart *hart,
+    struct hart *hart,
     struct scheduler_accounting_commit *accounting
 )
 {
-    enum micros_scheduler_error scheduler_error;
+    enum scheduler_error scheduler_error;
 
     if (
         runtime->scheduler_timer_enabled
@@ -128,8 +128,8 @@ static enum micros_scheduler_error prepare_timer_accounting(
 
 static _Noreturn void finish_idle_return_unlocked(
     struct scheduler_runtime_context *runtime,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     scheduler_runtime_activate_prevalidated_root(
@@ -143,9 +143,9 @@ static _Noreturn void finish_idle_return_unlocked(
 
 static _Noreturn void detach_quiesced_and_idle(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct scheduler_accounting_commit *accounting
 )
 {
@@ -156,7 +156,7 @@ static _Noreturn void detach_quiesced_and_idle(
         hart->current_thread.generation != 0U
         && hart->current_thread.slot < THREAD_CAPACITY
     ) {
-        struct micros_thread *cur = &objects->threads[hart->current_thread.slot];
+        struct thread *cur = &objects->threads[hart->current_thread.slot];
 
         if ((cur->runtime_flags & THREAD_RTS_PREEMPTED) != 0U) {
             cur->runtime_flags &= ~THREAD_RTS_PREEMPTED;
@@ -166,14 +166,14 @@ static _Noreturn void detach_quiesced_and_idle(
                 );
             }
         }
-        hart->current_thread = (struct micros_thread_handle){0, 0};
+        hart->current_thread = (struct thread_handle){0, 0};
         hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
     }
     hart->reschedule_pending = false;
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
-    hart->accounted_thread = (struct micros_thread_handle){0, 0};
+    hart->accounted_thread = (struct thread_handle){0, 0};
     __atomic_store_n(
         &hart->accounting_owner,
         SCHEDULER_ACCOUNTING_IDLE,
@@ -186,12 +186,12 @@ static _Noreturn void detach_quiesced_and_idle(
 
 bool scheduler_runtime_deliver_syscall_exit_stop(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle selected,
-    struct micros_hart *hart
+    struct kernel_objects *objects,
+    struct thread_handle selected,
+    struct hart *hart
 )
 {
-    struct micros_thread *sel = &objects->threads[selected.slot];
+    struct thread *sel = &objects->threads[selected.slot];
     size_t hart_slot = scheduler_runtime_hart_slot(hart);
 
     if ((sel->syscall_trace_flags & THREAD_TRACE_SYSCALL_EXIT_PENDING) == 0U) {
@@ -213,13 +213,13 @@ bool scheduler_runtime_deliver_syscall_exit_stop(
 
 bool scheduler_runtime_deliver_staged_signal(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle selected,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct kernel_objects *objects,
+    struct thread_handle selected,
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
-    struct micros_thread *thread = &objects->threads[selected.slot];
+    struct thread *thread = &objects->threads[selected.slot];
     struct micros_user_context *selected_ctx =
         &runtime->selected_context[scheduler_runtime_hart_slot(hart)];
     struct signal_frame sigframe;
@@ -243,7 +243,7 @@ bool scheduler_runtime_deliver_staged_signal(
     } else {
         frame_sp = (selected_ctx->sp - sizeof(sigframe)) & ~UINT64_C(15);
         if (
-            frame_sp < MICROS_USER_VIRTUAL_BASE
+            frame_sp < USER_VIRTUAL_BASE
             || UINT64_MAX - frame_sp < sizeof(sigframe) - 1U
             || frame_sp + sizeof(sigframe) > USER_VIRTUAL_END
         ) {
@@ -295,7 +295,7 @@ bool scheduler_runtime_deliver_staged_signal(
             source = (const uint8_t *)&sigframe;
             for (size_t i = 0; i < chunk_count; ++i) {
                 (void)micros_runtime_memcpy(
-                    micros_phys_to_virt(chunks[i].physical_address), source, chunks[i].size
+                    phys_to_virt(chunks[i].physical_address), source, chunks[i].size
                 );
                 source += chunks[i].size;
             }
@@ -342,16 +342,16 @@ bool scheduler_runtime_deliver_staged_signal(
     return true;
 }
 
-static enum micros_scheduler_error select_user_return(
+static enum scheduler_error select_user_return(
     struct scheduler_runtime_context *runtime,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool store_outgoing
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         scheduler_runtime_authoritative_objects();
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_hart_handle(hart);
     size_t hart_slot = scheduler_runtime_hart_slot(hart);
     struct scheduler_return_plan plan;
@@ -359,7 +359,7 @@ static enum micros_scheduler_error select_user_return(
     struct scheduler_completion_commit completion;
     struct scheduler_outgoing_context outgoing;
     enum kernel_object_error error;
-    enum micros_scheduler_error scheduler_error;
+    enum scheduler_error scheduler_error;
 
     if (
         !runtime->scheduler_initialized
@@ -387,7 +387,7 @@ static enum micros_scheduler_error select_user_return(
         && outgoing.thread.generation != 0U
         && smp_thread_is_quiesced(outgoing.thread)
     ) {
-        OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+        OBJ02_RETURN_END(((struct thread_handle){0, 0}));
         scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
         if (scheduler_error != SCHEDULER_OK) {
             return scheduler_error;
@@ -406,7 +406,7 @@ static enum micros_scheduler_error select_user_return(
             hart_slot
         )
     ) {
-        struct micros_hart_handle target_hart = smp_select_target_hart_for_mask(
+        struct hart_handle target_hart = smp_select_target_hart_for_mask(
             objects,
             hart,
             objects->threads[outgoing.thread.slot].cpu_affinity_mask
@@ -419,7 +419,7 @@ static enum micros_scheduler_error select_user_return(
                 hart->current_thread.slot == outgoing.thread.slot
                 && hart->current_thread.generation == outgoing.thread.generation
             ) {
-                struct micros_thread *ot = &objects->threads[outgoing.thread.slot];
+                struct thread *ot = &objects->threads[outgoing.thread.slot];
 
                 if ((ot->runtime_flags & THREAD_RTS_PREEMPTED) != 0U) {
                     ot->runtime_flags &= ~THREAD_RTS_PREEMPTED;
@@ -429,7 +429,7 @@ static enum micros_scheduler_error select_user_return(
                         );
                     }
                 }
-                hart->current_thread = (struct micros_thread_handle){0, 0};
+                hart->current_thread = (struct thread_handle){0, 0};
                 hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
                 hart->trap.primary_stack_top = hart->idle_primary_stack_top;
             }
@@ -490,7 +490,7 @@ static enum micros_scheduler_error select_user_return(
             scheduler_apply_return_plan(objects, &plan);
             hart->kernel_counter_ticks = accounting.kernel_total;
             hart->accounting_started_at = accounting.counter;
-            hart->accounted_thread = (struct micros_thread_handle){0, 0};
+            hart->accounted_thread = (struct thread_handle){0, 0};
             __atomic_store_n(
                 &hart->accounting_owner,
                 SCHEDULER_ACCOUNTING_IDLE,
@@ -511,7 +511,7 @@ static enum micros_scheduler_error select_user_return(
             && smp_thread_is_quiesced(plan.selected)
         ) {
             smp_rq_unlock(hart_slot);
-            OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+            OBJ02_RETURN_END(((struct thread_handle){0, 0}));
             scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
             if (scheduler_error != SCHEDULER_OK) {
                 return scheduler_error;
@@ -533,7 +533,7 @@ static enum micros_scheduler_error select_user_return(
                 hart->current_thread.slot == plan.selected.slot
                 && hart->current_thread.generation == plan.selected.generation
             ) {
-                struct micros_thread *st = &objects->threads[plan.selected.slot];
+                struct thread *st = &objects->threads[plan.selected.slot];
 
                 if ((st->runtime_flags & THREAD_RTS_PREEMPTED) != 0U) {
                     st->runtime_flags &= ~THREAD_RTS_PREEMPTED;
@@ -543,7 +543,7 @@ static enum micros_scheduler_error select_user_return(
                         );
                     }
                 }
-                hart->current_thread = (struct micros_thread_handle){0, 0};
+                hart->current_thread = (struct thread_handle){0, 0};
                 hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
                 hart->trap.primary_stack_top = hart->idle_primary_stack_top;
             }
@@ -556,7 +556,7 @@ static enum micros_scheduler_error select_user_return(
                 outgoing.thread.generation = 0;
             }
             {
-                struct micros_hart_handle target_hart = smp_select_target_hart_for_mask(
+                struct hart_handle target_hart = smp_select_target_hart_for_mask(
                     objects, hart, aff_mask
                 );
 
@@ -636,7 +636,7 @@ static enum micros_scheduler_error select_user_return(
                 &objects->threads[plan.selected.slot].user_context,
                 &runtime->selected_context[hart_slot]
             );
-            OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+            OBJ02_RETURN_END(((struct thread_handle){0, 0}));
             scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
             if (scheduler_error != SCHEDULER_OK) {
                 return scheduler_error;
@@ -667,9 +667,9 @@ static enum micros_scheduler_error select_user_return(
     return SCHEDULER_OK;
 }
 
-enum micros_scheduler_error scheduler_select_user_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+enum scheduler_error scheduler_select_user_return(
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct scheduler_runtime_context *runtime =
@@ -678,10 +678,10 @@ enum micros_scheduler_error scheduler_select_user_return(
     return select_user_return(runtime, hart, frame, true);
 }
 
-enum micros_scheduler_error
+enum scheduler_error
 scheduler_select_captured_user_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct scheduler_runtime_context *runtime =

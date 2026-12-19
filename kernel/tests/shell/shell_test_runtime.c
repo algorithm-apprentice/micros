@@ -15,7 +15,7 @@
 #include "micros/user_address_space.h"
 
 bool init_shell_test_read_process(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     void *destination,
     size_t size,
@@ -27,7 +27,7 @@ bool init_shell_test_read_process(
 
     if (
         destination == NULL
-        || address < MICROS_USER_VIRTUAL_BASE
+        || address < USER_VIRTUAL_BASE
         || address >= USER_VIRTUAL_END
         || size > USER_VIRTUAL_END - address
     ) {
@@ -56,7 +56,7 @@ bool init_shell_test_read_process(
             ? size - offset : contiguous;
         elf_spawn_resource_copy(
             output + offset,
-            micros_phys_to_virt_const(physical),
+            phys_to_virt_const(physical),
             chunk
         );
         offset += chunk;
@@ -65,15 +65,15 @@ bool init_shell_test_read_process(
 }
 
 bool init_shell_test_current_process(
-    struct micros_process_handle *process,
+    struct process_handle *process,
     endpoint_t *endpoint
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_thread *thread;
-    const struct micros_process *resolved;
-    struct micros_thread_handle current;
+    const struct thread *thread;
+    const struct process *resolved;
+    struct thread_handle current;
 
     if (
         process == NULL
@@ -95,7 +95,7 @@ bool init_shell_test_current_process(
             &resolved
         ) != KERNEL_OBJECT_OK
         || resolved->privilege_profile
-            != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            != PRIVILEGE_PROFILE_APPLICATION
     ) {
         return false;
     }
@@ -105,15 +105,15 @@ bool init_shell_test_current_process(
 }
 
 static bool init_shell_live_roots_valid(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     size_t index;
 
     for (index = 0; index < PROCESS_CAPACITY; ++index) {
-        const struct micros_process *process =
+        const struct process *process =
             &objects->processes[index];
-        struct micros_process_handle handle = {
+        struct process_handle handle = {
             (uint16_t)index,
             process->generation,
         };
@@ -127,7 +127,7 @@ static bool init_shell_live_roots_valid(
         }
     }
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread =
+        const struct thread *thread =
             &objects->threads[index];
         struct ipc_message ignored;
 
@@ -150,9 +150,9 @@ static bool init_shell_live_roots_valid(
     /* Regression check: validating live process slot 0 succeeds while a live
      * VM_SHARED frame's refcount (owner.generation) collides with slot 0's generation. */
     {
-        const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
-        const struct micros_process *slot0 = &objects->processes[0];
-        struct micros_process_handle handle0 = {0, slot0->generation};
+        const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
+        const struct process *slot0 = &objects->processes[0];
+        struct process_handle handle0 = {0, slot0->generation};
         uint64_t free_physical = 0;
         uint64_t shared_index = 0;
         bool promoted = false;
@@ -171,7 +171,7 @@ static bool init_shell_live_roots_valid(
             range_index < ledger->allocator->managed_range_count && free_physical == 0;
             ++range_index
         ) {
-            const struct micros_managed_frame_range *range =
+            const struct managed_frame_range *range =
                 &ledger->allocator->managed_ranges[range_index];
             uint64_t offset;
 
@@ -265,9 +265,9 @@ bool init_shell_test_runtime_valid(void)
 {
     const struct bootstrap_control_state *bootstrap =
         bootstrap_runtime_state();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *endpoints =
+    const struct endpoint_registry *endpoints =
         ipc_runtime_registry();
     const struct tty_handoff_runtime_state *tty =
         tty_handoff_runtime_state();
@@ -280,7 +280,7 @@ bool init_shell_test_runtime_valid(void)
         || tty == NULL
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || bootstrap->entry_count
-            != MICROS_INIT_SHELL_SERVICE_COUNT
+            != INIT_SHELL_SERVICE_COUNT
         || bootstrap_runtime_validate()
             != BOOTSTRAP_OK
         || kernel_object_runtime_validate()

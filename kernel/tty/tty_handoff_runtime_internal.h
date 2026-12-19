@@ -12,7 +12,7 @@ struct tty_handoff_context *tty_handoff_context(void);
 
 bool tty_handoff_endpoint_matches_process(
     endpoint_t endpoint,
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool tty_handoff_identity_is_valid(

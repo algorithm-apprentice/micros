@@ -40,7 +40,7 @@ static void begin_console_if_needed(
     if (
         (
             entry->role_flags
-            & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+            & BOOTSTRAP_ROLE_CONSOLE_OWNER
         ) != 0
     ) {
         struct ipc_message mapped = {0};
@@ -142,7 +142,7 @@ void micros_service_main(void)
     size_t order_index;
 
     launcher.manifest =
-        (const struct micros_bootstrap_manifest *)(uintptr_t)
+        (const struct bootstrap_manifest *)(uintptr_t)
             BOOTSTRAP_MANIFEST_VIEW;
     if (
         bootstrap_launcher_rodata

@@ -65,8 +65,8 @@ ipc_filter_bound_runtime_registry(void);
 
 bool ipc_filter_registry_validate(
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 /* Fast O(1)-when-empty acceptance predicate across all four IPC delivery paths. */
@@ -87,36 +87,36 @@ bool ipc_filter_endpoint_predicate(
     uint32_t message_type
 );
 
-enum micros_ipc_error ipc_filter_add(
+enum ipc_error ipc_filter_add(
     struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     uint32_t filter_type,
     const struct ipc_filter_element *elements,
     size_t element_count
 );
 
-enum micros_ipc_error ipc_filter_clear(
+enum ipc_error ipc_filter_clear(
     struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     size_t *cleared_out
 );
 
-enum micros_ipc_error ipc_filter_status(
+enum ipc_error ipc_filter_status(
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     struct ipc_filter_status *status_out
 );
 
-enum micros_ipc_error ipc_filter_set_alarm(
+enum ipc_error ipc_filter_set_alarm(
     struct ipc_filter_registry *filter_reg,
-    struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     uint64_t timeout_ns,
     uint64_t now_counter
@@ -124,12 +124,12 @@ enum micros_ipc_error ipc_filter_set_alarm(
 
 size_t ipc_filter_check_alarms(
     struct ipc_filter_registry *filter_reg,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     uint64_t now_counter
 );
 
-enum micros_ipc_error ipc_filter_find_pending_alarm(
+enum ipc_error ipc_filter_find_pending_alarm(
     const struct ipc_filter_registry *filter_reg,
     uint16_t destination_slot,
     endpoint_t destination_endpoint,

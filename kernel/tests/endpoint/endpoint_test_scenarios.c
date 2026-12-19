@@ -60,56 +60,56 @@ bool endpoint_qemu_publish_and_check_authority(struct endpoint_qemu_work *work)
             work->registry,
             work->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_CALL,
             work->endpoints[1]
         ) != ENDPOINT_OK
         || endpoint_authorize_target(
             work->registry,
             work->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_SEND,
             work->endpoints[1]
         ) != ENDPOINT_ERROR_UNAUTHORIZED
         || endpoint_authorize_target(
             work->registry,
             work->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[0]
         ) != ENDPOINT_OK
         || endpoint_authorize_target(
             work->registry,
             work->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[1]
         ) != ENDPOINT_ERROR_UNAUTHORIZED
         || endpoint_authorize_target(
             work->registry,
             work->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_SEND,
             work->endpoints[0]
         ) != ENDPOINT_OK
         || endpoint_authorize_target(
             work->registry,
             work->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_CALL,
             work->endpoints[0]
         ) != ENDPOINT_ERROR_UNAUTHORIZED
         || endpoint_authorize_target(
             work->registry,
             work->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[0]
         ) != ENDPOINT_ERROR_UNAUTHORIZED
         || endpoint_authorize_target(
             work->registry,
             work->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[1]
         ) != ENDPOINT_OK
         || process_release(work->objects, work->processes[0])
@@ -123,35 +123,35 @@ bool endpoint_qemu_publish_and_check_authority(struct endpoint_qemu_work *work)
 bool endpoint_qemu_prepare_grant_cancellation(struct endpoint_qemu_work *work)
 {
     if (
-        micros_grant_create(
+        grant_create(
             work->grant_registry,
             work->registry,
             work->objects,
             work->processes[0],
             work->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000),
+            USER_VIRTUAL_BASE + UINT64_C(0x1000),
             128,
             GRANT_PERMISSION_READ,
             &work->read_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             work->grant_registry,
             work->registry,
             work->objects,
             work->processes[1],
             work->endpoints[0],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000),
+            USER_VIRTUAL_BASE + UINT64_C(0x2000),
             128,
             GRANT_PERMISSION_WRITE,
             &work->write_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             work->grant_registry,
             work->registry,
             work->objects,
             work->processes[0],
             work->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x3000),
+            USER_VIRTUAL_BASE + UINT64_C(0x3000),
             64,
             GRANT_PERMISSION_READ
                 | GRANT_PERMISSION_WRITE,
@@ -178,7 +178,7 @@ bool endpoint_qemu_prepare_grant_cancellation(struct endpoint_qemu_work *work)
             work->revoked_grant,
             &work->grant_record
         ) != GRANT_ERROR_UNAUTHORIZED
-        || micros_grant_revoke(
+        || grant_revoke(
             work->grant_registry,
             work->registry,
             work->objects,
@@ -287,12 +287,12 @@ bool endpoint_qemu_reject_stale_and_cleanup(struct endpoint_qemu_work *work)
             work->read_grant,
             &work->grant_record
         ) != GRANT_ERROR_STALE_GRANT
-        || micros_endpoint_close(
+        || endpoint_close(
             work->registry,
             work->objects,
             work->replacement_endpoint
         ) != ENDPOINT_OK
-        || micros_endpoint_close(
+        || endpoint_close(
             work->registry,
             work->objects,
             work->endpoints[1]

@@ -10,34 +10,34 @@
 #include "micros/pm.h"
 
 bool vm_dynamic_handle_user_page_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint64_t cause_code
 );
 
 bool vm_dynamic_handle_user_exception(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint64_t cause_code
 );
 
 bool vm_dynamic_enqueue_vm_fault(
-    struct micros_process_handle owner,
-    struct micros_thread_handle thread_handle,
+    struct process_handle owner,
+    struct thread_handle thread_handle,
     uint64_t fault_address,
     uint64_t fault_pc,
     uint32_t cause_code
 );
 
 bool vm_dynamic_enqueue_pm_fault(
-    struct micros_process_handle owner,
-    struct micros_thread_handle thread_handle,
+    struct process_handle owner,
+    struct thread_handle thread_handle,
     uint32_t cause_code
 );
 
 enum syscall_return vm_dynamic_syscall_handle(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_arguments *args,
     const struct syscall_context *context
 );

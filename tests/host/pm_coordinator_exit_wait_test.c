@@ -1397,8 +1397,8 @@ static bool coordinator_job_control_edge_cases(void)
     write_u32_sig(&msg.payload[4], MICROS_SIGWINCH);
     write_u32_sig(&msg.payload[8], MICROS_SA_NODEFER);
     write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_USER_VIRTUAL_BASE + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_USER_VIRTUAL_BASE + 0x200);
+    write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
+    write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -2213,8 +2213,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
     write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_USER_VIRTUAL_BASE + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_USER_VIRTUAL_BASE + 0x200);
+    write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
+    write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -2245,8 +2245,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
     write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-    write_u64_sig(&msg.payload[16], MICROS_USER_VIRTUAL_BASE + 0x100);
-    write_u64_sig(&msg.payload[24], MICROS_USER_VIRTUAL_BASE + 0x200);
+    write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
+    write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -2475,8 +2475,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
         write_u32_sig(&msg.payload[4], MICROS_SIGALRM);
         write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
-        write_u64_sig(&msg.payload[16], MICROS_USER_VIRTUAL_BASE + 0x100);
-        write_u64_sig(&msg.payload[24], MICROS_USER_VIRTUAL_BASE + 0x200);
+        write_u64_sig(&msg.payload[16], USER_VIRTUAL_BASE + 0x100);
+        write_u64_sig(&msg.payload[24], USER_VIRTUAL_BASE + 0x200);
         COORDINATOR_EXPECT(
             pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
                 == PM_COORDINATOR_OK
@@ -2733,7 +2733,7 @@ static micros_runtime_result_t som26_trace_mem(
     struct som26_mock_ctx *m = c;
     (void)ep;
     m->last_trace_mem_mode = mode;
-    if (va < MICROS_USER_VIRTUAL_BASE) {
+    if (va < USER_VIRTUAL_BASE) {
         return SYSCALL_ABI_MEMORY_FAULT;
     }
     if (mode != PM_TRACE_MEM_READ) {

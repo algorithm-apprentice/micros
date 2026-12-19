@@ -11,11 +11,11 @@ enum {
     COPY_PROCESS_COUNT = 3,
 };
 
-static struct micros_endpoint_registry endpoint_registry;
-static struct micros_grant_registry grant_registry;
-static struct micros_kernel_objects objects;
-static struct micros_process_handle processes[COPY_PROCESS_COUNT];
-static struct micros_thread_handle threads[COPY_PROCESS_COUNT];
+static struct endpoint_registry endpoint_registry;
+static struct grant_registry grant_registry;
+static struct kernel_objects objects;
+static struct process_handle processes[COPY_PROCESS_COUNT];
+static struct thread_handle threads[COPY_PROCESS_COUNT];
 static endpoint_t endpoints[COPY_PROCESS_COUNT];
 
 bool grant_copy_test_run(void);
@@ -36,7 +36,7 @@ bool grant_copy_test_run(void);
 
 #define EXPECT_GRANT_ERROR(expected, expression) \
     do { \
-        enum micros_grant_error actual = (expression); \
+        enum grant_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -51,8 +51,8 @@ bool grant_copy_test_run(void);
     } while (false)
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -77,10 +77,10 @@ static bool authority_equal(
 
 static bool setup_fixture(void)
 {
-    static const struct micros_privilege_profile profile = {
+    static const struct privilege_profile profile = {
         .id = 1,
         .name = "COPY_TEST",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE,
     };
     size_t index;
 
@@ -146,7 +146,7 @@ static bool create_grant(
 )
 {
     return (
-        micros_grant_create(
+        grant_create(
             &grant_registry,
             &endpoint_registry,
             &objects,
@@ -161,8 +161,8 @@ static bool create_grant(
 }
 
 static bool expect_authority_failure_unchanged(
-    enum micros_grant_error expected,
-    struct micros_process_handle grantee,
+    enum grant_error expected,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -208,7 +208,7 @@ static bool grant_copy_test_directional_grants(struct grant_copy_authority_case 
         && create_grant(
             0,
             1,
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000),
+            USER_VIRTUAL_BASE + UINT64_C(0x1000),
             GRANT_COPY_MAX * 2,
             GRANT_PERMISSION_READ,
             &work->read_grant
@@ -216,7 +216,7 @@ static bool grant_copy_test_directional_grants(struct grant_copy_authority_case 
         && create_grant(
             0,
             1,
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x4000),
+            USER_VIRTUAL_BASE + UINT64_C(0x4000),
             GRANT_COPY_MAX,
             GRANT_PERMISSION_WRITE,
             &work->write_grant
@@ -224,7 +224,7 @@ static bool grant_copy_test_directional_grants(struct grant_copy_authority_case 
         && create_grant(
             0,
             1,
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x6000),
+            USER_VIRTUAL_BASE + UINT64_C(0x6000),
             GRANT_COPY_MAX,
             GRANT_PERMISSION_READ
                 | GRANT_PERMISSION_WRITE,
@@ -256,7 +256,7 @@ static bool grant_copy_test_authority_and_end_zero(struct grant_copy_authority_c
         process_handles_equal(work->authority.grantor, processes[0])
         && process_handles_equal(work->authority.grantee, processes[1])
         && work->authority.remote_address
-            == MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1080)
+            == USER_VIRTUAL_BASE + UINT64_C(0x1080)
         && work->authority.length == GRANT_COPY_MAX
         && work->authority.required_permission
             == GRANT_PERMISSION_READ
@@ -278,7 +278,7 @@ static bool grant_copy_test_authority_and_end_zero(struct grant_copy_authority_c
     );
     EXPECT_TRUE(
         work->authority.remote_address
-            == MICROS_USER_VIRTUAL_BASE + UINT64_C(0x7000)
+            == USER_VIRTUAL_BASE + UINT64_C(0x7000)
         && work->authority.length == 0
     );
     return true;
@@ -365,7 +365,7 @@ static bool grant_copy_test_participant_bounds_shape(struct grant_copy_authority
 static bool grant_copy_test_revoked_precedence(struct grant_copy_authority_case *work)
 {
     EXPECT_TRUE(
-        micros_grant_revoke(
+        grant_revoke(
             &grant_registry,
             &endpoint_registry,
             &objects,

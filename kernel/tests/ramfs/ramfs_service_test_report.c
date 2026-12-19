@@ -29,8 +29,8 @@
 #define RAMFS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
 
 static _Noreturn void ramfs_test_failure(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -43,7 +43,7 @@ static _Noreturn void ramfs_test_failure(
 
 static bool ramfs_test_uart_is_physically_drained(void)
 {
-    volatile uint8_t *uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
+    volatile uint8_t *uart = (volatile uint8_t *)mmio_phys_to_virt(
         platform_uart_physical_base()
     );
     uint64_t attempt;
@@ -75,10 +75,10 @@ static bool ramfs_test_uart_is_physically_drained(void)
 
 static enum ramfs_service_test_trap_result
 observe_pre_ready_report(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_grant_registry *grants
+    const struct grant_registry *grants
 )
 {
     size_t index;
@@ -121,14 +121,14 @@ observe_pre_ready_report(
 }
 
 static void validate_reported_runtime(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *vm,
     const struct tty_handoff_runtime_state *tty,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_grant_registry *grants,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct grant_registry *grants,
+    const struct kernel_objects *objects
 )
 {
     if (
@@ -173,8 +173,8 @@ static void validate_reported_runtime(
 
 enum ramfs_service_test_trap_result
 ramfs_service_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *bootstrap =
@@ -183,14 +183,14 @@ ramfs_service_test_handle_trap(
         vm_handoff_runtime_state();
     const struct tty_handoff_runtime_state *tty =
         tty_handoff_runtime_state();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
-    const struct micros_grant_registry *grants =
+    const struct grant_registry *grants =
         grant_runtime_registry();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct bootstrap_binding *vfs;
-    struct micros_thread_handle current;
+    struct thread_handle current;
     size_t index;
 
     if (

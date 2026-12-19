@@ -9,10 +9,10 @@
 
 #include "micros/scheduler_core.h"
 
-static struct micros_endpoint_registry registry;
-static struct micros_kernel_objects objects;
-static struct micros_process_handle process;
-static struct micros_thread_handle thread;
+static struct endpoint_registry registry;
+static struct kernel_objects objects;
+static struct process_handle process;
+static struct thread_handle thread;
 
 bool ipc_state_test_run(void);
 
@@ -32,7 +32,7 @@ bool ipc_state_test_run(void);
 
 #define EXPECT_ENDPOINT_ERROR(expected, expression) \
     do { \
-        enum micros_endpoint_error actual = (expression); \
+        enum endpoint_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -77,12 +77,12 @@ static bool bytes_are_zero(const void *storage, size_t size)
 
 static bool setup_fixture(void)
 {
-    static const struct micros_privilege_profile profile = {
+    static const struct privilege_profile profile = {
         .id = 1,
         .name = "IPC_STATE",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_SEND,
         .send_targets = UINT32_C(1) << 1,
     };
 
@@ -130,7 +130,7 @@ static bool test_message_layout(void)
 
 static bool test_dormant_state_is_zero(void)
 {
-    const struct micros_thread *resolved;
+    const struct thread *resolved;
     endpoint_t endpoint;
     const struct endpoint_record *record;
 
@@ -206,8 +206,8 @@ static bool test_dormant_state_is_zero(void)
 static bool test_dormant_validator_rejects_corruption(void)
 {
     endpoint_t endpoint;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_fixture());
     EXPECT_ENDPOINT_ERROR(
@@ -305,7 +305,7 @@ static bool test_dormant_validator_rejects_corruption(void)
 
 static bool test_scheduler_api_cannot_forge_ipc_state(void)
 {
-    struct micros_kernel_objects snapshot;
+    struct kernel_objects snapshot;
 
     EXPECT_TRUE(setup_fixture());
     snapshot = objects;

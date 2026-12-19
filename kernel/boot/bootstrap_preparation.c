@@ -108,7 +108,7 @@ static enum bootstrap_error validate_policies(
 enum bootstrap_error bootstrap_preparation_validate_configuration(
     struct bootstrap_runtime_context *runtime,
     const struct bootstrap_runtime_config *config,
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 )
 {
     enum bootstrap_error error =
@@ -116,7 +116,7 @@ enum bootstrap_error bootstrap_preparation_validate_configuration(
             config->images,
             config->image_count,
             runtime->image_infos,
-            MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            BOOTSTRAP_SERVICE_CAPACITY
         );
 
     if (error != BOOTSTRAP_OK) {
@@ -157,7 +157,7 @@ enum bootstrap_error bootstrap_preparation_validate_configuration(
 enum bootstrap_error bootstrap_preparation_initialize_mechanisms(
     struct bootstrap_runtime_context *runtime,
     const struct bootstrap_runtime_config *config,
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 )
 {
     if (
@@ -177,9 +177,9 @@ enum bootstrap_error bootstrap_preparation_initialize_mechanisms(
         return BOOTSTRAP_ERROR_INVARIANT;
     }
     {
-        const struct micros_kernel_objects *objects =
+        const struct kernel_objects *objects =
             kernel_object_runtime_registry();
-        const struct micros_frame_ownership *ownership =
+        const struct frame_ownership *ownership =
             frame_ownership_runtime_ledger();
 
         if (objects == NULL || ownership == NULL) {
@@ -262,9 +262,9 @@ static bool prepare_threads(
 
 static bool prepare_record_resources(
     struct preparation_record *record,
-    const struct micros_bootstrap_manifest *manifest,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry
+    const struct bootstrap_manifest *manifest,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry
 )
 {
     if (
@@ -307,8 +307,8 @@ static bool prepare_record_resources(
 static enum bootstrap_error prepare_service_record(
     struct bootstrap_runtime_context *runtime,
     const struct bootstrap_runtime_config *config,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     uint16_t manifest_index
 )
 {
@@ -318,7 +318,7 @@ static enum bootstrap_error prepare_service_record(
         &runtime->preparation_records[manifest_index];
     struct bootstrap_binding *binding =
         &runtime->prepared_bindings[manifest_index];
-    const struct micros_process *process;
+    const struct process *process;
 
     record->entry = entry;
     record->image = find_image(config, entry->image_id);
@@ -372,7 +372,7 @@ static enum bootstrap_error prepare_service_record(
 static enum bootstrap_error validate_prepared_services(
     struct bootstrap_runtime_context *runtime,
     const struct bootstrap_runtime_config *config,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     size_t index;
@@ -414,9 +414,9 @@ enum bootstrap_error bootstrap_preparation_prepare_services(
     const struct bootstrap_runtime_config *config
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     enum bootstrap_error error;
     size_t order_index;
@@ -519,7 +519,7 @@ static enum bootstrap_error prepare_vm_snapshot(
         vm_image == NULL
         || vm_binding->service_id != runtime->validation_plan.vm_service_id
         || vm_image->vm_boot_info_address == 0
-        || vm_image->vm_boot_info_size != MICROS_VM_BOOT_INFO_SIZE
+        || vm_image->vm_boot_info_size != VM_BOOT_INFO_SIZE
     ) {
         return BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -737,7 +737,7 @@ enum bootstrap_error bootstrap_preparation_reset(
 }
 
 static bool release_prepared_page(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address
 )
 {
@@ -750,8 +750,8 @@ static bool release_prepared_page(
 
 static bool rollback_record(
     struct preparation_record *record,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects
 )
 {
     if (record->context_prepared) {
@@ -767,7 +767,7 @@ static bool rollback_record(
         record->thread_created = false;
     }
     if (record->endpoint_reserved) {
-        if (micros_endpoint_close(registry, objects, record->endpoint) != ENDPOINT_OK) {
+        if (endpoint_close(registry, objects, record->endpoint) != ENDPOINT_OK) {
             return false;
         }
         record->endpoint_reserved = false;
@@ -819,9 +819,9 @@ void bootstrap_preparation_rollback_preparation(
     size_t count
 )
 {
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
 
     while (count > 0U) {
@@ -856,8 +856,8 @@ void bootstrap_preparation_rollback_preparation(
         bootstrap_runtime_panic_runtime("bootstrap-tty-handoff-rollback");
     }
     if (runtime->preparation_baseline.valid) {
-        const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
-        const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+        const struct frame_allocator *allocator = bootstrap_frame_allocator();
+        const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
 
         if (
             allocator == NULL

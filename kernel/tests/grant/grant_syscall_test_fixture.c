@@ -1,17 +1,17 @@
 #include "kernel/tests/grant/grant_syscall_test_internal.h"
 
 const uint64_t TEST_CODE_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE;
+    USER_VIRTUAL_BASE;
 const uint64_t TEST_STACK_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE;
+    USER_VIRTUAL_BASE + SV39_PAGE_SIZE;
 const uint64_t TEST_DATA_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000);
+    USER_VIRTUAL_BASE + UINT64_C(0x2000);
 const uint64_t TEST_DATA_SECOND_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x3000);
+    USER_VIRTUAL_BASE + UINT64_C(0x3000);
 const uint64_t TEST_READ_ONLY_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x4000);
+    USER_VIRTUAL_BASE + UINT64_C(0x4000);
 const uint64_t TEST_UNMAPPED_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x6000);
+    USER_VIRTUAL_BASE + UINT64_C(0x6000);
 const uint64_t TEST_CONTROL_MAGIC =
     UINT64_C(0x4752414e54535953);
 
@@ -131,7 +131,7 @@ void grant_syscall_test_write_pattern(
     size_t index;
 
     for (index = 0; index < length; ++index) {
-        *(unsigned char *)micros_phys_to_virt(grant_syscall_test_physical_for(
+        *(unsigned char *)phys_to_virt(grant_syscall_test_physical_for(
             fixture,
             process_index,
             virtual_address + index
@@ -158,7 +158,7 @@ bool grant_syscall_test_pattern_matches(
 
         if (
             physical == 0
-            || *(const unsigned char *)micros_phys_to_virt_const(physical)
+            || *(const unsigned char *)phys_to_virt_const(physical)
                 != (unsigned char)(seed + index)
         ) {
             return false;
@@ -186,7 +186,7 @@ bool grant_syscall_test_range_is_value(
 
         if (
             physical == 0
-            || *(const unsigned char *)micros_phys_to_virt_const(physical) != value
+            || *(const unsigned char *)phys_to_virt_const(physical) != value
         ) {
             return false;
         }
@@ -212,7 +212,7 @@ void grant_syscall_test_fill_context_pattern(
 
 size_t grant_syscall_test_current_actor(
     struct grant_syscall_test_fixture *fixture,
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     size_t index;
@@ -237,7 +237,7 @@ bool grant_syscall_test_test_mismatch(
     uint64_t stage,
     size_t actor,
     enum grant_syscall_command command,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     uart_write("MICROS_TEST_FAILURE grant-syscall-stage=");
@@ -259,7 +259,7 @@ bool grant_syscall_test_test_mismatch(
     return false;
 }
 
-static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *objects)
+static void grant_syscall_test_normalize_objects(struct kernel_objects *objects)
 {
     size_t index;
 
@@ -285,7 +285,7 @@ static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *o
             SCHEDULER_ACCOUNTING_NONE;
         objects->harts[index].accounting_started_at = 0;
         objects->harts[index].accounted_thread =
-            (struct micros_thread_handle){0};
+            (struct thread_handle){0};
         objects->harts[index].kernel_counter_ticks = 0;
         objects->harts[index].idle_counter_ticks = 0;
     }
@@ -293,7 +293,7 @@ static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *o
 
 static bool grant_syscall_test_capture_page_tables(
     struct grant_syscall_test_fixture *fixture,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     bool roots[GRANT_SYSCALL_PROCESS_COUNT],
     unsigned char tables[GRANT_SYSCALL_PROCESS_COUNT][3]
         [SV39_PAGE_SIZE]
@@ -328,7 +328,7 @@ static bool grant_syscall_test_capture_page_tables(
         process_index < GRANT_SYSCALL_PROCESS_COUNT;
         ++process_index
     ) {
-        const struct micros_process *record =
+        const struct process *record =
             &objects->processes[fixture->processes[process_index].slot];
         struct page_table *root;
         struct page_table *middle;
@@ -346,7 +346,7 @@ static bool grant_syscall_test_capture_page_tables(
         if (record->address_space_root == 0) {
             continue;
         }
-        root = (struct page_table *)micros_phys_to_virt(
+        root = (struct page_table *)phys_to_virt(
             record->address_space_root
         );
         if (
@@ -358,7 +358,7 @@ static bool grant_syscall_test_capture_page_tables(
         ) {
             return false;
         }
-        middle = (struct page_table *)micros_phys_to_virt(
+        middle = (struct page_table *)phys_to_virt(
             root_entry.physical_address
         );
         if (
@@ -370,7 +370,7 @@ static bool grant_syscall_test_capture_page_tables(
         ) {
             return false;
         }
-        leaf = (struct page_table *)micros_phys_to_virt(
+        leaf = (struct page_table *)phys_to_virt(
             middle_entry.physical_address
         );
         roots[process_index] = true;
@@ -425,7 +425,7 @@ static void grant_syscall_test_snapshot_user_bytes(
             }
             grant_syscall_test_copy_bytes(
                 fixture->user_bytes_snapshot[process_index][page_index],
-                micros_phys_to_virt_const(
+                phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
                 SV39_PAGE_SIZE
@@ -468,7 +468,7 @@ static bool grant_syscall_test_user_bytes_match(
             }
             grant_syscall_test_copy_bytes(
                 fixture->user_bytes_observed[process_index][page_index],
-                micros_phys_to_virt_const(
+                phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
                 SV39_PAGE_SIZE
@@ -486,9 +486,9 @@ bool grant_syscall_test_snapshot_failure_state(
     struct grant_syscall_test_fixture *fixture
 )
 {
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t bitmap_words;
 
@@ -514,7 +514,7 @@ bool grant_syscall_test_snapshot_failure_state(
     grant_syscall_test_copy_bytes(
         &fixture->ownership_snapshot,
         ledger,
-        offsetof(struct micros_frame_ownership, owners)
+        offsetof(struct frame_ownership, owners)
     );
     grant_syscall_test_copy_bytes(
         fixture->ownership_snapshot.owners,
@@ -531,7 +531,7 @@ bool grant_syscall_test_snapshot_failure_state(
     grant_syscall_test_copy_bytes(
         &fixture->allocator_snapshot,
         ledger->allocator,
-        offsetof(struct micros_frame_allocator, allocated_bitmap)
+        offsetof(struct frame_allocator, allocated_bitmap)
     );
     grant_syscall_test_copy_bytes(
         fixture->allocator_snapshot.allocated_bitmap,
@@ -568,9 +568,9 @@ bool grant_syscall_test_failure_state_matches(
     struct grant_syscall_test_fixture *fixture
 )
 {
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t bitmap_words;
 
@@ -593,7 +593,7 @@ bool grant_syscall_test_failure_state_matches(
         !grant_syscall_test_bytes_equal(
             &fixture->ownership_snapshot,
             ledger,
-            offsetof(struct micros_frame_ownership, owners)
+            offsetof(struct frame_ownership, owners)
         )
         || !grant_syscall_test_bytes_equal(
             fixture->ownership_snapshot.owners,
@@ -610,7 +610,7 @@ bool grant_syscall_test_failure_state_matches(
             &fixture->allocator_snapshot,
             ledger->allocator,
             offsetof(
-                struct micros_frame_allocator,
+                struct frame_allocator,
                 allocated_bitmap
             )
         )
@@ -669,15 +669,15 @@ bool grant_syscall_test_failure_state_matches(
 
 bool grant_syscall_test_scheduler_state_valid(
     struct grant_syscall_test_fixture *fixture,
-    const struct micros_hart *hart,
+    const struct hart *hart,
     size_t actor,
     bool after_return
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
 
     if (
         objects == NULL

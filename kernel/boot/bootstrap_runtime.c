@@ -96,9 +96,9 @@ bool bootstrap_runtime_bytes_equal(
 
 _Noreturn void bootstrap_runtime_panic_runtime(const char *reason)
 {
-    struct micros_hart *hart = kernel_object_runtime_boot_hart();
+    struct hart *hart = kernel_object_runtime_boot_hart();
 
-    MICROS_PANIC(hart == NULL ? 0U : hart->hardware_id, reason);
+    KERNEL_PANIC(hart == NULL ? 0U : hart->hardware_id, reason);
 }
 
 const struct bootstrap_control_state *
@@ -118,7 +118,7 @@ bootstrap_runtime_authoritative_state(void)
 }
 
 bool bootstrap_runtime_is_active_controller(
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -136,9 +136,9 @@ enum bootstrap_error bootstrap_runtime_validate(void)
 #endif
     VM01_WORK_HIT("vm01-bootstrap-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     const struct tty_handoff_runtime_state *tty =
         tty_handoff_runtime_state();
@@ -203,9 +203,9 @@ bootstrap_runtime_validate_vm_prepared(void)
 {
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     const struct bootstrap_runtime_context *runtime =
         bootstrap_runtime_context();
@@ -231,13 +231,13 @@ bootstrap_runtime_validate_vm_prepared(void)
     return BOOTSTRAP_OK;
 }
 
-static struct micros_bootstrap_manifest platform_bound_manifest;
-static struct micros_bootstrap_expected_service
-    platform_bound_expected[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-static struct micros_privilege_profile
-    platform_bound_profiles[MICROS_PRIVILEGE_PROFILE_CAPACITY];
+static struct bootstrap_manifest platform_bound_manifest;
+static struct bootstrap_expected_service
+    platform_bound_expected[BOOTSTRAP_SERVICE_CAPACITY];
+static struct privilege_profile
+    platform_bound_profiles[PRIVILEGE_PROFILE_CAPACITY];
 static struct bootstrap_scheduler_policy
-    platform_bound_policies[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+    platform_bound_policies[BOOTSTRAP_SERVICE_CAPACITY];
 static struct bootstrap_runtime_config platform_bound_config;
 
 static uint64_t scale_10mhz_ticks(uint64_t ticks_at_10mhz)
@@ -272,10 +272,10 @@ static const struct bootstrap_runtime_config *bind_launch_config(
         || config->expected_services == NULL
         || config->profiles == NULL
         || config->policies == NULL
-        || !micros_platform_info()->from_fdt
-        || config->expected_service_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
-        || config->profile_count > MICROS_PRIVILEGE_PROFILE_CAPACITY
-        || config->policy_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || !platform_info()->from_fdt
+        || config->expected_service_count > BOOTSTRAP_SERVICE_CAPACITY
+        || config->profile_count > PRIVILEGE_PROFILE_CAPACITY
+        || config->policy_count > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return config;
     }
@@ -305,11 +305,11 @@ static const struct bootstrap_runtime_config *bind_launch_config(
         config->policy_count * sizeof(platform_bound_policies[0])
     );
 
-    for (size_t i = 0; i < platform_bound_manifest.header.entry_count && i < MICROS_BOOTSTRAP_SERVICE_CAPACITY; ++i) {
+    for (size_t i = 0; i < platform_bound_manifest.header.entry_count && i < BOOTSTRAP_SERVICE_CAPACITY; ++i) {
         struct bootstrap_manifest_entry *e = &platform_bound_manifest.entries[i];
 
         if (
-            (e->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
+            (e->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
             && e->device_base == BOOTSTRAP_UART_BASE
             && e->device_length == BOOTSTRAP_UART_LENGTH
             && e->irq_source == BOOTSTRAP_UART_IRQ
@@ -325,7 +325,7 @@ static const struct bootstrap_runtime_config *bind_launch_config(
     }
     for (size_t i = 0; i < config->expected_service_count; ++i) {
         if (
-            (platform_bound_expected[i].role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
+            (platform_bound_expected[i].role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
             && platform_bound_expected[i].device_base == BOOTSTRAP_UART_BASE
             && platform_bound_expected[i].device_length == BOOTSTRAP_UART_LENGTH
             && platform_bound_expected[i].irq_source == BOOTSTRAP_UART_IRQ
@@ -338,8 +338,8 @@ static const struct bootstrap_runtime_config *bind_launch_config(
     if (virtio_mask != 0U) {
         for (size_t i = 0; i < config->profile_count; ++i) {
             if (
-                (platform_bound_profiles[i].id == MICROS_PRIVILEGE_PROFILE_BLK
-                    || platform_bound_profiles[i].id == MICROS_PRIVILEGE_PROFILE_NET)
+                (platform_bound_profiles[i].id == PRIVILEGE_PROFILE_BLK
+                    || platform_bound_profiles[i].id == PRIVILEGE_PROFILE_NET)
                 && platform_bound_profiles[i].irq_mask == IRQ_VIRTIO_MASK
             ) {
                 platform_bound_profiles[i].irq_mask = virtio_mask;
@@ -370,7 +370,7 @@ enum bootstrap_error bootstrap_runtime_prepare(
 )
 {
     struct bootstrap_runtime_context *runtime;
-    const struct micros_frame_allocator *allocator;
+    const struct frame_allocator *allocator;
     enum bootstrap_error error;
     uintptr_t saved_status;
 
@@ -445,15 +445,15 @@ done:
 enum bootstrap_error
 bootstrap_runtime_publish_controller(void)
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
     const struct bootstrap_binding *controller;
     const struct bootstrap_manifest_entry *entry;
     struct micros_user_context context;
-    struct micros_bootstrap_runtime transition_preflight;
+    struct bootstrap_runtime transition_preflight;
     enum kernel_object_error scheduler_error;
     uintptr_t saved_status;
 

@@ -12,7 +12,7 @@ enum {
 
 struct boot02_capture {
     struct micros_test_work_snapshot work;
-    struct micros_thread_handle thread;
+    struct thread_handle thread;
     uint64_t command;
     uint64_t service_id;
     uint64_t result;
@@ -144,8 +144,8 @@ static void finish_capture(enum syscall_return kind, uint64_t result)
 }
 
 enum syscall_return micros_boot02_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )

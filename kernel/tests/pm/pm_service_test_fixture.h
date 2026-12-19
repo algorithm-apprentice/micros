@@ -4,7 +4,7 @@
 #include "kernel/boot/bootstrap_image.h"
 #include "tests/qemu/pm_service_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     pm_service_test_manifest;
 extern const struct bootstrap_image
     pm_service_test_images[PM_TEST_SERVICE_COUNT];

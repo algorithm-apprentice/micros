@@ -115,7 +115,7 @@ void perf_record_context_switch(
 void perf_record_thread_enter(
     struct perf_state *state,
     size_t hart_slot,
-    struct micros_thread_handle next_thread
+    struct thread_handle next_thread
 )
 {
     if (
@@ -126,7 +126,7 @@ void perf_record_thread_enter(
     ) {
         return;
     }
-    struct micros_thread_handle prev = state->last_thread[hart_slot];
+    struct thread_handle prev = state->last_thread[hart_slot];
 
     if (prev.generation != next_thread.generation || prev.slot != next_thread.slot) {
         ++state->harts[hart_slot].context_switches;
@@ -315,7 +315,7 @@ bool perf_control(
 
 bool perf_snapshot(
     const struct perf_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t now_counter,
     struct perf_snapshot *out
 )
@@ -369,7 +369,7 @@ bool perf_snapshot(
             }
         }
         for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
-            const struct micros_thread *t = &objects->threads[i];
+            const struct thread *t = &objects->threads[i];
 
             if (t->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
                 continue;

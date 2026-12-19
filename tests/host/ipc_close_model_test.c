@@ -77,8 +77,8 @@ struct close_model_scenario {
     size_t case_index;
     enum close_scenario_operation operation;
     struct ipc_message message;
-    struct micros_thread actor_snapshot;
-    struct micros_thread peer_snapshot;
+    struct thread actor_snapshot;
+    struct thread peer_snapshot;
     uint64_t event_mask;
     bool actor_should_fail;
     bool staged_close_blocked;

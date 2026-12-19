@@ -1,17 +1,17 @@
 #include "arch/riscv64/panic_context.h"
 
 .section .text, "ax", @progbits
-.globl micros_panic_entry
-.type micros_panic_entry, @function
-micros_panic_entry:
+.globl panic_entry
+.type panic_entry, @function
+panic_entry:
     csrrci t0, sstatus, 2
     li a4, 0
     j .Lpanic_common
-.size micros_panic_entry, . - micros_panic_entry
+.size panic_entry, . - panic_entry
 
-.globl micros_trap_panic_entry
-.type micros_trap_panic_entry, @function
-micros_trap_panic_entry:
+.globl trap_panic_entry
+.type trap_panic_entry, @function
+trap_panic_entry:
     csrrci t0, sstatus, 2
 .Lpanic_common:
     addi sp, sp, -PANIC_CONTEXT_SIZE
@@ -29,8 +29,8 @@ micros_trap_panic_entry:
     sd t0, PANIC_CONTEXT_SP_OFFSET(sp)
 
     mv a5, sp
-    call micros_panic_report
+    call panic_report
 1:
     wfi
     j 1b
-.size micros_trap_panic_entry, . - micros_trap_panic_entry
+.size trap_panic_entry, . - trap_panic_entry

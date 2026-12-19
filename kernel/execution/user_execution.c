@@ -45,15 +45,15 @@ static void clear_bytes(void *storage, size_t size)
 
 static _Noreturn void panic_invariant(const char *reason)
 {
-    struct micros_hart *hart =
+    struct hart *hart =
         kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
-    MICROS_PANIC(hart_id, reason);
+    KERNEL_PANIC(hart_id, reason);
 }
 
 static bool derive_stack_bounds(
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     uintptr_t *stack_bottom,
     uintptr_t *stack_top
 )
@@ -101,7 +101,7 @@ static void clear_stack(uintptr_t stack_bottom)
 }
 
 bool user_execution_prepare_thread_stack(
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     uintptr_t *stack_bottom_out,
     uintptr_t *stack_top_out
 )
@@ -123,12 +123,12 @@ bool user_execution_prepare_thread_stack(
 
 static enum user_execution_error
 validate_post_handoff_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
+    struct thread_handle thread_handle
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
     uint32_t next_generation;
     enum kernel_object_error object_error;
     enum user_execution_error error;
@@ -176,14 +176,14 @@ validate_post_handoff_thread(
 
 static enum user_execution_error
 prepare_post_handoff_binding(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    const struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     const struct micros_user_context *context,
     struct user_execution_binding *candidate
 )
 {
-    const struct micros_hart *hart;
-    struct micros_hart_handle hart_handle;
+    const struct hart *hart;
+    struct hart_handle hart_handle;
 
     clear_bytes(candidate, sizeof(*candidate));
     candidate->thread = thread_handle;
@@ -203,7 +203,7 @@ prepare_post_handoff_binding(
         return USER_EXECUTION_ERROR_STACK;
     }
     for (size_t h = 0; h < HART_CAPACITY; ++h) {
-        const struct micros_hart *check_hart = &objects->harts[h];
+        const struct hart *check_hart = &objects->harts[h];
 
         if (check_hart->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
@@ -228,16 +228,16 @@ prepare_post_handoff_binding(
 
 static enum user_execution_error
 preflight_post_handoff_common(
-    struct micros_process_handle process_handle,
-    struct micros_thread_handle thread_handle,
+    struct process_handle process_handle,
+    struct thread_handle thread_handle,
     const struct micros_user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
     bool is_fork,
     struct user_execution_binding *binding
 )
 {
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects =
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct user_execution_binding candidate;
     struct micros_user_context prepared;
@@ -311,8 +311,8 @@ done:
 
 enum user_execution_error
 user_execution_preflight_post_handoff(
-    struct micros_process_handle process_handle,
-    struct micros_thread_handle thread_handle,
+    struct process_handle process_handle,
+    struct thread_handle thread_handle,
     const struct micros_user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
     struct user_execution_binding *binding
@@ -325,8 +325,8 @@ user_execution_preflight_post_handoff(
 
 enum user_execution_error
 user_execution_preflight_post_handoff_fork(
-    struct micros_process_handle process_handle,
-    struct micros_thread_handle thread_handle,
+    struct process_handle process_handle,
+    struct thread_handle thread_handle,
     const struct micros_user_context *parent_context,
     const struct vm_kernel_mapping_record *mapping,
     struct user_execution_binding *binding
@@ -342,19 +342,19 @@ void user_execution_commit_post_handoff_prevalidated(
 )
 {
     if (smp_thread_stack_is_busy(binding->thread.slot)) {
-        MICROS_PANIC(binding->thread.slot, "user-exec-stack-busy");
+        KERNEL_PANIC(binding->thread.slot, "user-exec-stack-busy");
     }
     clear_stack(binding->kernel_stack_bottom);
 }
 
 static enum user_execution_error require_bootstrap_thread(
-    struct micros_thread_handle thread_handle,
-    struct micros_kernel_objects **objects,
-    const struct micros_thread **thread
+    struct thread_handle thread_handle,
+    struct kernel_objects **objects,
+    const struct thread **thread
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_process *process;
+    const struct frame_ownership *ledger;
+    const struct process *process;
     enum user_execution_error error;
 
     error = user_execution_resolve_thread_and_process(
@@ -388,8 +388,8 @@ static enum user_execution_error require_bootstrap_thread(
 }
 
 static enum user_execution_error prepare_kernel_stack(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    const struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uintptr_t *stack_bottom,
     uintptr_t *stack_top
 )
@@ -410,8 +410,8 @@ static enum user_execution_error prepare_kernel_stack(
 }
 
 static enum user_execution_error commit_execution_context(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uintptr_t stack_bottom,
     uintptr_t stack_top,
     const struct micros_user_context *prepared
@@ -448,12 +448,12 @@ static enum user_execution_error commit_execution_context(
 }
 
 enum user_execution_error user_execution_prepare(
-    struct micros_thread_handle thread_handle,
+    struct thread_handle thread_handle,
     const struct micros_user_context *initial_context
 )
 {
-    struct micros_kernel_objects *objects;
-    const struct micros_thread *thread;
+    struct kernel_objects *objects;
+    const struct thread *thread;
     struct micros_user_context prepared;
     uintptr_t stack_bottom;
     uintptr_t stack_top;
@@ -503,11 +503,11 @@ done:
 }
 
 enum user_execution_error user_execution_inspect(
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     struct micros_user_context *context
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     uintptr_t stack_bottom;
     uintptr_t stack_top;
@@ -533,10 +533,10 @@ enum user_execution_error user_execution_inspect(
 }
 
 enum user_execution_error user_execution_detach(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     enum kernel_object_error error;
     uintptr_t saved_status;
@@ -566,14 +566,14 @@ enum user_execution_error user_execution_detach(
     || defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
 bool user_execution_test_stack_bounds(
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     uintptr_t *stack_bottom,
     uintptr_t *stack_top
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    const struct micros_thread *resolved;
+    const struct thread *resolved;
 
     return (
         objects != NULL

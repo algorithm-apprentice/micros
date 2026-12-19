@@ -9,8 +9,8 @@
 #include "kernel/smp/smp_runtime.h"
 
 static void preflight_idle_selection(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart *hart
+    const struct kernel_objects *objects,
+    struct hart *hart
 )
 {
     if (
@@ -25,7 +25,7 @@ static void preflight_idle_selection(
 
 static void prepare_idle_timer_accounting(
     struct scheduler_runtime_context *runtime,
-    struct micros_hart *hart,
+    struct hart *hart,
     struct scheduler_accounting_commit *accounting
 )
 {
@@ -42,14 +42,14 @@ static void prepare_idle_timer_accounting(
 }
 
 static void commit_idle_accounting_locked(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct scheduler_accounting_commit *accounting
 )
 {
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
     hart->accounted_thread =
-        (struct micros_thread_handle){0, 0};
+        (struct thread_handle){0, 0};
     __atomic_store_n(
         &hart->accounting_owner,
         SCHEDULER_ACCOUNTING_IDLE,
@@ -57,12 +57,12 @@ static void commit_idle_accounting_locked(
     );
 }
 
-void scheduler_idle_select(struct micros_hart *hart)
+void scheduler_idle_select(struct hart *hart)
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart_handle hart_handle;
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart_handle hart_handle;
     struct scheduler_return_plan plan;
     struct scheduler_accounting_commit accounting;
     struct scheduler_completion_commit completion;
@@ -113,13 +113,13 @@ void scheduler_idle_select(struct micros_hart *hart)
             && smp_thread_is_quiesced(plan.selected)
         ) {
             prepare_idle_timer_accounting(runtime, hart, &accounting);
-            hart->current_thread = (struct micros_thread_handle){0, 0};
+            hart->current_thread = (struct thread_handle){0, 0};
             hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
             hart->trap.primary_stack_top = hart->idle_primary_stack_top;
             hart->reschedule_pending = false;
             commit_idle_accounting_locked(hart, &accounting);
             smp_rq_unlock(hart_slot);
-            OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+            OBJ02_RETURN_END(((struct thread_handle){0, 0}));
             smp_dispatch_pending_work(objects, hart);
             return;
         }
@@ -136,7 +136,7 @@ void scheduler_idle_select(struct micros_hart *hart)
 
             smp_rq_unlock(hart_slot);
             {
-                struct micros_hart_handle target_hart = smp_select_target_hart_for_mask(
+                struct hart_handle target_hart = smp_select_target_hart_for_mask(
                     objects, hart, aff_mask
                 );
 
@@ -187,14 +187,14 @@ void scheduler_idle_select(struct micros_hart *hart)
                 &runtime->selected_context[hart_slot]
             );
             smp_rq_lock(hart_slot);
-            hart->current_thread = (struct micros_thread_handle){0, 0};
+            hart->current_thread = (struct thread_handle){0, 0};
             hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
             hart->trap.primary_stack_top = hart->idle_primary_stack_top;
             hart->reschedule_pending = false;
             prepare_idle_timer_accounting(runtime, hart, &accounting);
             commit_idle_accounting_locked(hart, &accounting);
             smp_rq_unlock(hart_slot);
-            OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+            OBJ02_RETURN_END(((struct thread_handle){0, 0}));
             smp_dispatch_pending_work(objects, hart);
             return;
         }
@@ -218,10 +218,10 @@ void scheduler_idle_select(struct micros_hart *hart)
 }
 
 _Noreturn void scheduler_idle_accounting_panic(
-    struct micros_hart *hart
+    struct hart *hart
 )
 {
-    MICROS_PANIC(
+    KERNEL_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         "scheduler-idle-accounting"
     );

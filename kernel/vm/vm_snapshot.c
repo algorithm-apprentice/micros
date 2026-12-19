@@ -11,7 +11,7 @@
 #include "micros/frame_ownership_runtime.h"
 
 static bool binding_matches_manifest(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *binding
 )
 {
@@ -26,7 +26,7 @@ static bool binding_matches_manifest(
 }
 
 static enum bootstrap_error find_vm_binding(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     size_t binding_count,
     size_t *vm_index
@@ -51,7 +51,7 @@ static enum bootstrap_error find_vm_binding(
         }
         services |= UINT64_C(1) << binding->service_id;
         processes |= UINT64_C(1) << binding->process.slot;
-        if ((manifest->entries[binding->manifest_index].role_flags & MICROS_BOOTSTRAP_ROLE_VM) != 0U) {
+        if ((manifest->entries[binding->manifest_index].role_flags & BOOTSTRAP_ROLE_VM) != 0U) {
             if (selected != SIZE_MAX) {
                 return BOOTSTRAP_ERROR_ROLE;
             }
@@ -81,14 +81,14 @@ static bool count_mapping(
 }
 
 static enum bootstrap_error capture_plan(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     size_t binding_count,
     struct vm_snapshot_plan *plan
 )
 {
-    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_allocator *allocator = bootstrap_frame_allocator();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     enum bootstrap_error error;
     size_t mapping_count = 0U;
 
@@ -155,12 +155,12 @@ static bool destination_is_valid(const struct vm_snapshot_destination *destinati
     size_t offset = 0U;
 
     if (destination == NULL || destination->address % VM_BOOT_INFO_ALIGNMENT != 0U
-        || destination->address < MICROS_USER_VIRTUAL_BASE
-        || destination->address > USER_VIRTUAL_END - MICROS_VM_BOOT_INFO_SIZE) {
+        || destination->address < USER_VIRTUAL_BASE
+        || destination->address > USER_VIRTUAL_END - VM_BOOT_INFO_SIZE) {
         return false;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
-    while (offset < MICROS_VM_BOOT_INFO_SIZE) {
+    while (offset < VM_BOOT_INFO_SIZE) {
         uint64_t physical = 0U;
         uint32_t permissions = 0U;
         size_t contiguous = 0U;
@@ -173,8 +173,8 @@ static bool destination_is_valid(const struct vm_snapshot_destination *destinati
             smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
-        offset += contiguous < MICROS_VM_BOOT_INFO_SIZE - offset
-            ? contiguous : MICROS_VM_BOOT_INFO_SIZE - offset;
+        offset += contiguous < VM_BOOT_INFO_SIZE - offset
+            ? contiguous : VM_BOOT_INFO_SIZE - offset;
     }
     smp_domain_lock_release(LOCK_DOMAIN_MM);
     return true;
@@ -184,7 +184,7 @@ static bool write_chunk(void *context, uint64_t offset, const uint8_t *bytes, si
 {
     const struct vm_snapshot_destination *destination = context;
 
-    return offset <= MICROS_VM_BOOT_INFO_SIZE && size <= MICROS_VM_BOOT_INFO_SIZE - offset
+    return offset <= VM_BOOT_INFO_SIZE && size <= VM_BOOT_INFO_SIZE - offset
         && bootstrap_preparation_write_user_range(
             destination->process, destination->address + offset, bytes, size
         );
@@ -194,7 +194,7 @@ static bool compare_chunk(void *context, uint64_t offset, const uint8_t *bytes, 
 {
     const struct vm_snapshot_destination *destination = context;
 
-    return offset <= MICROS_VM_BOOT_INFO_SIZE && size <= MICROS_VM_BOOT_INFO_SIZE - offset
+    return offset <= VM_BOOT_INFO_SIZE && size <= VM_BOOT_INFO_SIZE - offset
         && bootstrap_preparation_user_range_matches(
             destination->process, destination->address + offset, bytes, size
         );
@@ -226,7 +226,7 @@ static void publish_result(
 }
 
 enum bootstrap_error vm_snapshot_prepare(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     size_t binding_count,
     const struct bootstrap_image *image,
@@ -235,7 +235,7 @@ enum bootstrap_error vm_snapshot_prepare(
 {
     struct vm_snapshot_plan plan;
     struct vm_snapshot_destination destination;
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     enum bootstrap_error error;
 
     if (image == NULL || result == NULL || riscv_irq_is_enabled()) {
@@ -249,7 +249,7 @@ enum bootstrap_error vm_snapshot_prepare(
         return error;
     }
     if (image->image_id != manifest->entries[bindings[plan.vm_index].manifest_index].image_id
-        || image->vm_boot_info_size != MICROS_VM_BOOT_INFO_SIZE
+        || image->vm_boot_info_size != VM_BOOT_INFO_SIZE
         || image->vm_boot_info_address == 0U
         || image->vm_boot_info_address % VM_BOOT_INFO_ALIGNMENT != 0U) {
         return BOOTSTRAP_ERROR_INVARIANT;
@@ -272,7 +272,7 @@ enum bootstrap_error vm_snapshot_prepare(
 }
 
 enum bootstrap_error vm_snapshot_validate_current(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     size_t binding_count,
     uint64_t boot_info_address,

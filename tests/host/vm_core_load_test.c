@@ -59,7 +59,7 @@ static bool prepare_and_bind_load(
     EXPECT_TRUE(
         vm_load_bind(
             &context->state,
-            (struct micros_process_handle){2, 7},
+            (struct process_handle){2, 7},
             UINT64_C(0x2202)
         ) == VM_CORE_OK
         && context->state.phase == VM_LOADER_LOADING
@@ -277,7 +277,7 @@ static bool commit_and_preserve_active_load(
                 == vm_core_test_frame_address(10)
             && vm_load_bind(
                 &context->state,
-                (struct micros_process_handle){3, 9},
+                (struct process_handle){3, 9},
                 UINT64_C(0x5543)
             ) == VM_CORE_OK
             && vm_load_aborted(
@@ -384,7 +384,7 @@ static bool test_exec_load_rollback_and_commit(
             context->executable, VM_ELF_HEADER_BYTES, executable_size,
             context->request, request_size, &values
         ) == VM_CORE_OK
-        && vm_load_bind(&context->state, (struct micros_process_handle){3, 11}, UINT64_C(0x6603))
+        && vm_load_bind(&context->state, (struct process_handle){3, 11}, UINT64_C(0x6603))
             == VM_CORE_OK
         && vm_state_validate(&context->state) == VM_CORE_OK
     );
@@ -421,7 +421,7 @@ static bool test_exec_load_rollback_and_commit(
             context->executable, VM_ELF_HEADER_BYTES, executable_size,
             context->request, request_size, &values
         ) == VM_CORE_OK
-        && vm_load_bind(&context->state, (struct micros_process_handle){3, 12}, UINT64_C(0x6703))
+        && vm_load_bind(&context->state, (struct process_handle){3, 12}, UINT64_C(0x6703))
             == VM_CORE_OK
     );
     for (index = 0; index < context->state.transaction.page_count; ++index) {
@@ -507,7 +507,7 @@ static bool test_fork_load_abort_and_commit(
             vm_fork_load_prepare(&context->state, UINT64_C(0x7001), 8, parent_token)
                 == VM_CORE_OK
             && vm_state_validate(&context->state) == VM_CORE_OK
-            && vm_load_bind(&context->state, (struct micros_process_handle){3, 14}, child_token_a)
+            && vm_load_bind(&context->state, (struct process_handle){3, 14}, child_token_a)
                 == VM_CORE_OK
             && vm_state_validate(&context->state) == VM_CORE_OK
             /* Non-fork scratch/freeze helpers must reject fork transactions. */
@@ -546,7 +546,7 @@ static bool test_fork_load_abort_and_commit(
     EXPECT_TRUE(
         vm_fork_load_prepare(&context->state, UINT64_C(0x7002), 8, parent_token)
             == VM_CORE_OK
-        && vm_load_bind(&context->state, (struct micros_process_handle){3, 15}, child_token_b)
+        && vm_load_bind(&context->state, (struct process_handle){3, 15}, child_token_b)
             == VM_CORE_OK
         && vm_fork_load_frozen(&context->state, UINT64_C(0x9002)) == VM_CORE_OK
         && vm_load_committed(&context->state, child_token_b, UINT64_C(0x9002), 8)

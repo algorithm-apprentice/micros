@@ -12,13 +12,13 @@ uint32_t kernel_object_test_model_random(uint32_t *state)
 }
 
 bool kernel_object_test_model_process_create(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 )
 {
-    struct micros_process_handle output = {
+    struct process_handle output = {
         UINT16_MAX,
         UINT32_MAX,
     };
@@ -61,13 +61,13 @@ bool kernel_object_test_model_process_create(
 }
 
 bool kernel_object_test_model_process_release(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 )
 {
-    struct micros_process_handle handle;
+    struct process_handle handle;
 
     iteration->slot = (iteration->value >> 8) % PROCESS_CAPACITY;
     handle = kernel_object_test_model_process_handle(model, iteration->slot);
@@ -101,7 +101,7 @@ bool kernel_object_test_model_process_release(
 }
 
 bool kernel_object_test_model_thread_create(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
@@ -109,9 +109,9 @@ bool kernel_object_test_model_thread_create(
 {
     size_t owner_slot =
         (iteration->value >> 8) % PROCESS_CAPACITY;
-    struct micros_process_handle owner =
+    struct process_handle owner =
         kernel_object_test_model_process_handle(model, owner_slot);
-    struct micros_thread_handle output = {
+    struct thread_handle output = {
         UINT16_MAX,
         UINT32_MAX,
     };
@@ -162,13 +162,13 @@ bool kernel_object_test_model_thread_create(
 }
 
 bool kernel_object_test_model_thread_release(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 )
 {
-    struct micros_thread_handle handle;
+    struct thread_handle handle;
 
     iteration->slot = (iteration->value >> 8) % THREAD_CAPACITY;
     handle = kernel_object_test_model_thread_handle(model, iteration->slot);
@@ -212,13 +212,13 @@ bool kernel_object_test_model_thread_release(
 }
 
 bool kernel_object_test_model_address_space_attach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 )
 {
-    struct micros_process_handle handle;
+    struct process_handle handle;
     uintptr_t root;
 
     iteration->slot = (iteration->value >> 8) % PROCESS_CAPACITY;
@@ -255,13 +255,13 @@ bool kernel_object_test_model_address_space_attach(
 }
 
 bool kernel_object_test_model_address_space_detach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 )
 {
-    struct micros_process_handle handle;
+    struct process_handle handle;
     uintptr_t expected_root;
 
     iteration->slot = (iteration->value >> 8) % PROCESS_CAPACITY;
@@ -305,13 +305,13 @@ bool kernel_object_test_model_address_space_detach(
 }
 
 bool kernel_object_test_model_context_attach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 )
 {
-    struct micros_thread_handle handle;
+    struct thread_handle handle;
     struct micros_user_context context =
         kernel_object_test_context_pattern(UINT64_C(0x30000000) + step);
     uintptr_t stack_bottom;
@@ -358,13 +358,13 @@ bool kernel_object_test_model_context_attach(
 }
 
 bool kernel_object_test_model_context_detach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 )
 {
-    struct micros_thread_handle handle;
+    struct thread_handle handle;
 
     iteration->slot = (iteration->value >> 8) % THREAD_CAPACITY;
     handle = kernel_object_test_model_thread_handle(model, iteration->slot);

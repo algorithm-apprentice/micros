@@ -9,8 +9,8 @@
 #include "micros/tty.h"
 #include "micros/vm_bootstrap.h"
 
-static const struct micros_bootstrap_expected_service *find_expected(
-    const struct micros_bootstrap_expected_service *expected,
+static const struct bootstrap_expected_service *find_expected(
+    const struct bootstrap_expected_service *expected,
     size_t count,
     uint32_t service_id
 )
@@ -42,22 +42,22 @@ static const struct bootstrap_image_info *find_image(
 }
 
 static enum bootstrap_error validate_header(
-    const struct micros_bootstrap_manifest *manifest
+    const struct bootstrap_manifest *manifest
 )
 {
     const struct bootstrap_manifest_header *header =
         &manifest->header;
 
     if (
-        header->magic != MICROS_BOOTSTRAP_MANIFEST_MAGIC
-        || header->version != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        header->magic != BOOTSTRAP_MANIFEST_MAGIC
+        || header->version != BOOTSTRAP_MANIFEST_VERSION
         || header->header_size
-            != MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE
+            != BOOTSTRAP_MANIFEST_HEADER_SIZE
         || header->entry_size
-            != MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE
+            != BOOTSTRAP_MANIFEST_ENTRY_SIZE
         || header->entry_capacity
-            != MICROS_BOOTSTRAP_SERVICE_CAPACITY
-        || header->manifest_size != MICROS_BOOTSTRAP_MANIFEST_SIZE
+            != BOOTSTRAP_SERVICE_CAPACITY
+        || header->manifest_size != BOOTSTRAP_MANIFEST_SIZE
         || header->flags != 0
         || header->reserved0 != 0
         || header->reserved1 != 0
@@ -70,7 +70,7 @@ static enum bootstrap_error validate_header(
     }
     if (
         header->entry_count == 0
-        || header->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || header->entry_count > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return BOOTSTRAP_ERROR_CAPACITY;
     }
@@ -102,23 +102,23 @@ static enum bootstrap_error validate_entry_shape(
         )
         || !bootstrap_manifest_fixed_name_is_canonical(entry->service_name)
         || !bootstrap_manifest_fixed_name_is_canonical(entry->profile_name)
-        || (entry->role_flags & ~MICROS_BOOTSTRAP_ROLE_DEFINED_MASK) != 0
+        || (entry->role_flags & ~BOOTSTRAP_ROLE_DEFINED_MASK) != 0
     ) {
         return BOOTSTRAP_ERROR_SHAPE;
     }
     role_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER
+        entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER
     ) != 0;
-    role_count += (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) != 0;
+    role_count += (entry->role_flags & BOOTSTRAP_ROLE_VM) != 0;
     role_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+        entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER
     ) != 0;
-    role_count += (entry->role_flags & MICROS_BOOTSTRAP_ROLE_PM) != 0;
+    role_count += (entry->role_flags & BOOTSTRAP_ROLE_PM) != 0;
     if (role_count > 1) {
         return BOOTSTRAP_ERROR_ROLE;
     }
     if (
-        (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0
+        (entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0
     ) {
         if (
             entry->stack_page_count != 1
@@ -136,7 +136,7 @@ static enum bootstrap_error validate_entry_shape(
         return BOOTSTRAP_ERROR_ROLE;
     }
     if (
-        (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER) != 0
+        (entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER) != 0
     ) {
         if (
             entry->prerequisites != 0
@@ -172,7 +172,7 @@ static enum bootstrap_error validate_image_bound(
 
     if (
         image == NULL
-        || image->version != MICROS_BOOTSTRAP_IMAGE_VERSION
+        || image->version != BOOTSTRAP_IMAGE_VERSION
         || image->image_id != entry->image_id
         || image->entry != USER_IMAGE_BASE
         || image->config_size
@@ -186,14 +186,14 @@ static enum bootstrap_error validate_image_bound(
         return BOOTSTRAP_ERROR_IMAGE;
     }
     if (
-        (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) != 0
+        (entry->role_flags & BOOTSTRAP_ROLE_VM) != 0
     ) {
         if (
             image->vm_boot_info_address
                 % VM_BOOT_INFO_ALIGNMENT
                 != 0
             || image->vm_boot_info_size
-                != MICROS_VM_BOOT_INFO_SIZE
+                != VM_BOOT_INFO_SIZE
             || !image->vm_boot_info_initially_zero
         ) {
             return BOOTSTRAP_ERROR_IMAGE;
@@ -216,12 +216,12 @@ static enum bootstrap_error validate_image_bound(
     }
     stack_bottom = USER_STACK_TOP - stack_bytes;
     if (
-        (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER)
+        (entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER)
         != 0
     ) {
         maximum_image_end = BOOTSTRAP_MANIFEST_VIEW;
     } else if (
-        (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER)
+        (entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER)
         != 0
     ) {
         maximum_image_end = MICROS_TTY_UART_VIRTUAL_BASE;
@@ -237,7 +237,7 @@ static enum bootstrap_error validate_image_bound(
         return BOOTSTRAP_ERROR_IMAGE;
     }
     required_pages = image->page_count + entry->stack_page_count;
-    if (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER) {
+    if (entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER) {
         ++required_pages;
     }
     if (
@@ -272,10 +272,10 @@ static enum bootstrap_error validation_failure(
 }
 
 static enum bootstrap_error validate_arguments(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_expected_service *expected_services,
+    const struct bootstrap_manifest *manifest,
+    const struct bootstrap_expected_service *expected_services,
     const struct bootstrap_image_info *images,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     struct bootstrap_manifest_plan *plan,
     struct bootstrap_diagnostic *diagnostic
 )
@@ -288,11 +288,11 @@ static enum bootstrap_error validate_arguments(
         || plan == NULL
         || !bootstrap_manifest_pointer_is_aligned(
             manifest,
-            _Alignof(struct micros_bootstrap_manifest)
+            _Alignof(struct bootstrap_manifest)
         )
         || !bootstrap_manifest_pointer_is_aligned(
             expected_services,
-            _Alignof(struct micros_bootstrap_expected_service)
+            _Alignof(struct bootstrap_expected_service)
         )
         || !bootstrap_manifest_pointer_is_aligned(
             images,
@@ -300,7 +300,7 @@ static enum bootstrap_error validate_arguments(
         )
         || !bootstrap_manifest_pointer_is_aligned(
             profiles,
-            _Alignof(struct micros_privilege_profile)
+            _Alignof(struct privilege_profile)
         )
         || !bootstrap_manifest_pointer_is_aligned(
             plan,
@@ -320,9 +320,9 @@ static enum bootstrap_error validate_arguments(
 }
 
 static enum bootstrap_error validate_manifest_tables(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     size_t expected_service_count,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     struct bootstrap_diagnostic *diagnostic
 )
@@ -361,7 +361,7 @@ static enum bootstrap_error validate_manifest_tables(
         !bootstrap_manifest_bytes_are_zero(
             &manifest->entries[manifest->header.entry_count],
             (
-                MICROS_BOOTSTRAP_SERVICE_CAPACITY
+                BOOTSTRAP_SERVICE_CAPACITY
                 - manifest->header.entry_count
             ) * sizeof(manifest->entries[0])
         )
@@ -378,17 +378,17 @@ static enum bootstrap_error validate_manifest_tables(
 }
 
 static enum bootstrap_error validate_entry_identity(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     size_t index,
-    const struct micros_bootstrap_expected_service *expected_services,
+    const struct bootstrap_expected_service *expected_services,
     size_t expected_service_count,
-    const struct micros_bootstrap_expected_service **expected_entry,
+    const struct bootstrap_expected_service **expected_entry,
     struct bootstrap_diagnostic *diagnostic
 )
 {
     const struct bootstrap_manifest_entry *entry =
         &manifest->entries[index];
-    const struct micros_bootstrap_expected_service *expected;
+    const struct bootstrap_expected_service *expected;
     size_t other;
 
     for (other = 0; other < index; ++other) {
@@ -456,13 +456,13 @@ static enum bootstrap_error validate_entry_identity(
 
 static enum bootstrap_error validate_entry_profile(
     const struct bootstrap_manifest_entry *entry,
-    const struct micros_bootstrap_expected_service *expected,
-    const struct micros_privilege_profile *profiles,
+    const struct bootstrap_expected_service *expected,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     struct bootstrap_diagnostic *diagnostic
 )
 {
-    const struct micros_privilege_profile *profile =
+    const struct privilege_profile *profile =
         bootstrap_manifest_find_profile(
             profiles,
             profile_count,
@@ -513,7 +513,7 @@ static enum bootstrap_error validate_entry_image(
     entry_mapping_count =
         (uint64_t)image->page_count + entry->stack_page_count;
     if (
-        (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER) != 0
+        (entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER) != 0
     ) {
         ++entry_mapping_count;
     }
@@ -551,21 +551,21 @@ static enum bootstrap_error account_entry(
     candidate->total_pages += entry->user_page_limit;
     candidate->active_ids |= UINT64_C(1) << (entry->service_id - 1);
     candidate->controller_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER
+        entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER
     ) != 0;
     candidate->vm_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM
+        entry->role_flags & BOOTSTRAP_ROLE_VM
     ) != 0;
     candidate->console_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+        entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER
     ) != 0;
     candidate->pm_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_PM
+        entry->role_flags & BOOTSTRAP_ROLE_PM
     ) != 0;
     if (
         entry->service_id == 3
         && entry->process_slot == 2
-        && entry->profile_id == MICROS_PRIVILEGE_PROFILE_PM
+        && entry->profile_id == PRIVILEGE_PROFILE_PM
         && bootstrap_manifest_fixed_name_matches_literal(
             entry->service_name,
             "pm"
@@ -580,7 +580,7 @@ static enum bootstrap_error account_entry(
     if (
         entry->service_id == TTY_SERVICE_ID
         && entry->process_slot == TTY_PROCESS_SLOT
-        && entry->profile_id == MICROS_PRIVILEGE_PROFILE_TTY
+        && entry->profile_id == PRIVILEGE_PROFILE_TTY
         && bootstrap_manifest_fixed_name_matches_literal(
             entry->service_name,
             "tty"
@@ -592,18 +592,18 @@ static enum bootstrap_error account_entry(
     ) {
         candidate->console_identity_entry = entry;
     }
-    if (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER) {
+    if (entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER) {
         candidate->plan.controller_service_id = entry->service_id;
         candidate->controller_profile_id = entry->profile_id;
     }
-    if (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) {
+    if (entry->role_flags & BOOTSTRAP_ROLE_VM) {
         candidate->plan.vm_service_id = entry->service_id;
     }
-    if (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) {
+    if (entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER) {
         candidate->plan.console_service_id = entry->service_id;
         candidate->console_entry = entry;
     }
-    if (entry->role_flags & MICROS_BOOTSTRAP_ROLE_PM) {
+    if (entry->role_flags & BOOTSTRAP_ROLE_PM) {
         candidate->plan.pm_service_id = entry->service_id;
         candidate->pm_entry = entry;
     }
@@ -611,12 +611,12 @@ static enum bootstrap_error account_entry(
 }
 
 static enum bootstrap_error validate_entries(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_expected_service *expected_services,
+    const struct bootstrap_manifest *manifest,
+    const struct bootstrap_expected_service *expected_services,
     size_t expected_service_count,
     const struct bootstrap_image_info *images,
     size_t image_count,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     struct bootstrap_manifest_candidate *candidate,
     struct bootstrap_diagnostic *diagnostic
@@ -627,7 +627,7 @@ static enum bootstrap_error validate_entries(
     for (index = 0; index < manifest->header.entry_count; ++index) {
         const struct bootstrap_manifest_entry *entry =
             &manifest->entries[index];
-        const struct micros_bootstrap_expected_service *expected;
+        const struct bootstrap_expected_service *expected;
         enum bootstrap_error error;
 
         error = validate_entry_shape(entry);
@@ -680,7 +680,7 @@ static enum bootstrap_error validate_entries(
 }
 
 static enum bootstrap_error validate_aggregate_bounds(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     uint64_t available_user_pages,
     const struct bootstrap_manifest_candidate *candidate,
     struct bootstrap_diagnostic *diagnostic
@@ -734,7 +734,7 @@ static enum bootstrap_error validate_console_role(
                 candidate->pm_entry == NULL
                 || console_entry->service_id != TTY_SERVICE_ID
                 || console_entry->process_slot != TTY_PROCESS_SLOT
-                || console_entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
+                || console_entry->profile_id != PRIVILEGE_PROFILE_TTY
                 || !bootstrap_manifest_fixed_name_matches_literal(
                     console_entry->service_name,
                     "tty"
@@ -791,7 +791,7 @@ static enum bootstrap_error validate_pm_role(
                 candidate->vm_count != 1
                 || pm_entry->service_id != 3
                 || pm_entry->process_slot != 2
-                || pm_entry->profile_id != MICROS_PRIVILEGE_PROFILE_PM
+                || pm_entry->profile_id != PRIVILEGE_PROFILE_PM
                 || !bootstrap_manifest_fixed_name_matches_literal(
                     pm_entry->service_name,
                     "pm"
@@ -820,8 +820,8 @@ static enum bootstrap_error validate_pm_role(
 }
 
 static enum bootstrap_error validate_aggregate_roles(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_privilege_profile *profiles,
+    const struct bootstrap_manifest *manifest,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     uint64_t available_user_pages,
     const struct bootstrap_manifest_candidate *candidate,
@@ -865,7 +865,7 @@ static enum bootstrap_error validate_aggregate_roles(
 }
 
 static enum bootstrap_error validate_topology(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     struct bootstrap_manifest_candidate *candidate,
     struct bootstrap_diagnostic *diagnostic
 )
@@ -953,12 +953,12 @@ static enum bootstrap_error validate_topology(
 }
 
 enum bootstrap_error bootstrap_manifest_validate_detailed(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_expected_service *expected_services,
+    const struct bootstrap_manifest *manifest,
+    const struct bootstrap_expected_service *expected_services,
     size_t expected_service_count,
     const struct bootstrap_image_info *images,
     size_t image_count,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     uint64_t available_user_pages,
     struct bootstrap_manifest_plan *plan,
@@ -1030,12 +1030,12 @@ enum bootstrap_error bootstrap_manifest_validate_detailed(
 }
 
 enum bootstrap_error bootstrap_manifest_validate(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_expected_service *expected_services,
+    const struct bootstrap_manifest *manifest,
+    const struct bootstrap_expected_service *expected_services,
     size_t expected_service_count,
     const struct bootstrap_image_info *images,
     size_t image_count,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     uint64_t available_user_pages,
     struct bootstrap_manifest_plan *plan

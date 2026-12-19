@@ -45,8 +45,8 @@ bool ipc_test_bytes_equal(const void *left, const void *right, size_t size)
 }
 
 bool ipc_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -55,7 +55,7 @@ bool ipc_test_thread_handles_equal(
     );
 }
 
-bool ipc_test_thread_handle_is_zero(struct micros_thread_handle handle)
+bool ipc_test_thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0 && handle.generation == 0;
 }
@@ -108,9 +108,9 @@ static bool stack_pattern_matches(struct ipc_test_context *fixture, size_t stack
 
 bool ipc_test_snapshot_execution_state(
     struct ipc_test_context *fixture,
-    const struct micros_kernel_objects *objects,
-    const struct micros_process_handle processes[IPC_TEST_PROCESS_COUNT],
-    const struct micros_thread_handle threads[IPC_TEST_PROCESS_COUNT]
+    const struct kernel_objects *objects,
+    const struct process_handle processes[IPC_TEST_PROCESS_COUNT],
+    const struct thread_handle threads[IPC_TEST_PROCESS_COUNT]
 )
 {
     size_t index;
@@ -153,9 +153,9 @@ bool ipc_test_snapshot_execution_state(
 
 bool ipc_test_execution_state_matches(
     struct ipc_test_context *fixture,
-    const struct micros_kernel_objects *objects,
-    const struct micros_process_handle processes[IPC_TEST_PROCESS_COUNT],
-    const struct micros_thread_handle threads[IPC_TEST_PROCESS_COUNT]
+    const struct kernel_objects *objects,
+    const struct process_handle processes[IPC_TEST_PROCESS_COUNT],
+    const struct thread_handle threads[IPC_TEST_PROCESS_COUNT]
 )
 {
     size_t index;
@@ -267,11 +267,11 @@ bool ipc_test_notification_matches(
 
 bool ipc_test_prepare_thread(
     struct ipc_test_context *fixture,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    struct micros_process_handle process,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
+    struct process_handle process,
     size_t stack_index,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 )
 {
     struct micros_user_context context =
@@ -307,11 +307,11 @@ bool ipc_test_prepare_thread(
 }
 
 bool ipc_test_hold_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    struct kernel_objects *objects,
+    struct thread_handle thread
 )
 {
-    const struct micros_thread *resolved =
+    const struct thread *resolved =
         &objects->threads[thread.slot];
 
     return (
@@ -324,13 +324,13 @@ bool ipc_test_hold_thread(
 }
 
 bool ipc_test_consume_staged(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    enum micros_ipc_error expected_result,
+    struct kernel_objects *objects,
+    struct thread_handle thread,
+    enum ipc_error expected_result,
     const struct ipc_message *expected_message
 )
 {
-    struct micros_thread *resolved = &objects->threads[thread.slot];
+    struct thread *resolved = &objects->threads[thread.slot];
 
     if (
         !resolved->ipc_delivery_pending
@@ -355,13 +355,13 @@ bool ipc_test_consume_staged(
         return false;
     }
     if (resolved->ipc_inbound_message.reply_token != 0) {
-        struct micros_thread_handle caller;
+        struct thread_handle caller;
 
         if (!endpoint_select_staged_request(test_context.registry, objects, thread, &caller)) {
             return false;
         }
         objects->threads[caller.slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
-        objects->threads[caller.slot].ipc_request_receiver = (struct micros_thread_handle){0, 0};
+        objects->threads[caller.slot].ipc_request_receiver = (struct thread_handle){0, 0};
     }
     resolved->ipc_receive_buffer = 0;
     resolved->ipc_delivery_pending = false;
@@ -373,7 +373,7 @@ bool ipc_test_consume_staged(
     return true;
 }
 
-void ipc_test_snapshot_state(struct ipc_test_context *fixture, const struct micros_kernel_objects *objects)
+void ipc_test_snapshot_state(struct ipc_test_context *fixture, const struct kernel_objects *objects)
 {
     ipc_test_copy_bytes(&fixture->registry_snapshot, fixture->registry, sizeof(*fixture->registry));
     ipc_test_copy_bytes(&fixture->objects_snapshot, objects, sizeof(*objects));
@@ -381,7 +381,7 @@ void ipc_test_snapshot_state(struct ipc_test_context *fixture, const struct micr
 
 bool ipc_test_state_matches_snapshot(
     struct ipc_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     return (
@@ -391,14 +391,14 @@ bool ipc_test_state_matches_snapshot(
 }
 
 bool ipc_test_ready_queue_matches(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    const struct micros_thread_handle *threads,
+    const struct kernel_objects *objects,
+    struct hart_handle hart,
+    const struct thread_handle *threads,
     size_t thread_count
 )
 {
-    const struct micros_hart *resolved = &objects->harts[hart.slot];
-    struct micros_thread_handle current =
+    const struct hart *resolved = &objects->harts[hart.slot];
+    struct thread_handle current =
         resolved->ready_head[SCHEDULER_PRIORITY_DEFAULT_USER];
     size_t index;
 
@@ -459,8 +459,8 @@ bool ipc_test_endpoint_records_are_clear(struct ipc_test_context *fixture)
 }
 
 bool ipc_test_cleanup_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    struct kernel_objects *objects,
+    struct thread_handle thread
 )
 {
     return (

@@ -1,8 +1,8 @@
 #include "tests/host/scheduler_model_internal.h"
 
 bool scheduler_model_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -11,7 +11,7 @@ bool scheduler_model_handles_equal(
     );
 }
 
-bool scheduler_model_handle_is_null(struct micros_thread_handle handle)
+bool scheduler_model_handle_is_null(struct thread_handle handle)
 {
     return handle.generation == 0;
 }

@@ -5,16 +5,16 @@
 bool endpoint_test_validator_rejects_corruption(void)
 {
     struct endpoint_test_fixture *fixture = endpoint_test_context();
-    struct micros_privilege_profile profiles[2];
-    struct micros_endpoint_registry snapshot;
+    struct privilege_profile profiles[2];
+    struct endpoint_registry snapshot;
 
     memset(&fixture->registry, 0, sizeof(fixture->registry));
     profiles[0] = endpoint_test_profile(
-        1, "CLIENT", MICROS_PRIVILEGE_OPERATION_CALL,
+        1, "CLIENT", PRIVILEGE_OPERATION_CALL,
         UINT32_C(1) << 2, 0, 0, 0
     );
     profiles[1] = endpoint_test_profile(
-        2, "SERVER", MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        2, "SERVER", PRIVILEGE_OPERATION_RECEIVE,
         0, 0, 0, 0
     );
     EXPECT_ERROR(
@@ -53,8 +53,8 @@ bool endpoint_test_relationship_validator_rejects_corruption(void)
 {
     struct endpoint_test_fixture *fixture = endpoint_test_context();
     endpoint_t endpoint;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(endpoint_test_setup_lifecycle_fixture(fixture));
     EXPECT_ERROR(
@@ -123,11 +123,11 @@ bool endpoint_test_relationship_validator_rejects_corruption(void)
 bool endpoint_test_selected_queries_retain_local_authority(void)
 {
     struct endpoint_test_fixture *fixture = endpoint_test_context();
-    const struct micros_privilege_profile *profile = NULL;
+    const struct privilege_profile *profile = NULL;
     const struct endpoint_record *record = NULL;
-    struct micros_process *process;
+    struct process *process;
     struct endpoint_record *selected;
-    struct micros_endpoint_registry registry;
+    struct endpoint_registry registry;
     endpoint_t endpoint;
 
     EXPECT_TRUE(endpoint_test_setup_lifecycle_fixture(fixture));
@@ -155,7 +155,7 @@ bool endpoint_test_selected_queries_retain_local_authority(void)
     EXPECT_TRUE(record == selected);
     EXPECT_ERROR(ENDPOINT_OK, endpoint_authorize_operation(
         &fixture->registry, &fixture->objects, endpoint,
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
+        PRIVILEGE_OPERATION_RECEIVE
     ));
     EXPECT_ERROR(ENDPOINT_ERROR_INVARIANT, endpoint_registry_validate_objects(
         &fixture->registry, &fixture->objects

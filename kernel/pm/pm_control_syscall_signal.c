@@ -19,7 +19,7 @@
 #include "micros/user_execution.h"
 
 static enum syscall_abi_result read_target_signal_frame(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t frame_sp,
     struct signal_frame *frame_out
 )
@@ -31,7 +31,7 @@ static enum syscall_abi_result read_target_signal_frame(
     if (
         frame_sp == 0
         || (frame_sp % 16U) != 0
-        || frame_sp < MICROS_USER_VIRTUAL_BASE
+        || frame_sp < USER_VIRTUAL_BASE
         || UINT64_MAX - frame_sp < sizeof(*frame_out) - 1U
         || frame_sp + sizeof(*frame_out) > USER_VIRTUAL_END
     ) {
@@ -69,7 +69,7 @@ static enum syscall_abi_result read_target_signal_frame(
             return SYSCALL_ABI_MEMORY_FAULT;
         }
         chunk = contiguous < remaining ? contiguous : remaining;
-        (void)micros_runtime_memcpy(destination, micros_phys_to_virt_const(physical_address), chunk);
+        (void)micros_runtime_memcpy(destination, phys_to_virt_const(physical_address), chunk);
         destination += chunk;
         current += chunk;
         remaining -= chunk;
@@ -341,7 +341,7 @@ static enum syscall_return handle_kill_begin(
     /* Collapse multi-threaded target into a single survivor unless VM fault/RPC or PM tx is busy. */
     {
         const struct endpoint_record *ep_rec;
-        const struct micros_process *proc;
+        const struct process *proc;
 
         if (
             runtime->state->active_transaction == 0
@@ -355,12 +355,12 @@ static enum syscall_return handle_kill_begin(
                ) == ENDPOINT_OK
             && process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == KERNEL_OBJECT_OK
-            && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            && proc->privilege_profile == PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
-            struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+            struct thread_handle threads[PROCESS_MAX_THREADS];
             size_t count = 0U;
-            struct micros_thread_handle survivor = {0, 0};
+            struct thread_handle survivor = {0, 0};
             bool vm_busy = false;
 
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -399,7 +399,7 @@ static enum syscall_return handle_kill_begin(
                    )
             ) {
                 for (size_t i = 0; i < count; ++i) {
-                    const struct micros_thread *t = &runtime->objects->threads[threads[i].slot];
+                    const struct thread *t = &runtime->objects->threads[threads[i].slot];
 
                     if (
                         t->ipc_reply_token != 0U

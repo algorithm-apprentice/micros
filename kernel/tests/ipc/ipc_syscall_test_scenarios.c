@@ -2,7 +2,7 @@
 
 static bool transition_client_send_one(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct micros_user_context *context,
     size_t thread_index
 )
@@ -178,7 +178,7 @@ static bool transition_server_wait_call_two(
 
 static bool transition_client_call_two(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct micros_user_context *context,
     size_t thread_index
 )
@@ -233,7 +233,7 @@ static bool transition_client_call_two(
             );
 
         if (admit_error != KERNEL_OBJECT_OK) {
-            const struct micros_thread *peer =
+            const struct thread *peer =
                 &objects->threads[
                     fixture->threads[IPC_SYSCALL_PEER].slot
                 ];
@@ -262,7 +262,7 @@ static bool transition_client_call_two(
             uart_write_hex64(peer->ready_next.slot);
             uart_write(" validate=");
             uart_write_hex64(
-                (uint64_t)micros_scheduler_core_validate(
+                (uint64_t)scheduler_core_validate(
                     objects
                 )
             );
@@ -276,7 +276,7 @@ static bool transition_client_call_two(
 
 static bool transition_server_reply_receive_two(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct micros_user_context *context,
     size_t thread_index
 )
@@ -431,7 +431,7 @@ static bool transition_server_call_client(
 
 static bool transition_server_receive_notify(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct micros_user_context *context,
     size_t thread_index
 )
@@ -470,7 +470,7 @@ static bool transition_server_receive_notify(
 
 static bool transition_server_wake_peer(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct micros_user_context *context,
     size_t thread_index
 )
@@ -567,9 +567,9 @@ static bool transition_client_error_argument(
 
 static bool transition_client_error_fault(
     struct ipc_syscall_test_context *fixture,
-    struct micros_hart *hart,
-    struct micros_kernel_objects *objects,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct kernel_objects *objects,
+    struct trap_frame *frame,
     size_t thread_index,
     enum ipc_syscall_command command
 )
@@ -586,7 +586,7 @@ static bool transition_client_error_fault(
         );
     }
     if (
-        micros_ipc_stage_no_message_completion(
+        ipc_stage_thread_no_message_completion(
             fixture->registry,
             objects,
             fixture->threads[IPC_SYSCALL_CLIENT],
@@ -630,13 +630,13 @@ static bool transition_client_error_fault(
 
 bool ipc_syscall_test_transition_after_return(
     struct ipc_syscall_test_context *fixture,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     size_t thread_index,
     enum ipc_syscall_command command
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     struct micros_user_context *context =
         (struct micros_user_context *)frame;

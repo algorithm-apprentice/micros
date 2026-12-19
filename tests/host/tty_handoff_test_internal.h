@@ -16,11 +16,11 @@
 bool tty_handoff_test_run(void);
 
 struct tty_handoff_test_fixture {
-    struct micros_process runtime_process;
-    struct micros_thread runtime_thread;
+    struct process runtime_process;
+    struct thread runtime_thread;
     struct endpoint_record runtime_endpoint;
-    struct micros_process_handle runtime_process_handle;
-    struct micros_thread_handle runtime_thread_handle;
+    struct process_handle runtime_process_handle;
+    struct thread_handle runtime_thread_handle;
 };
 
 struct tty_handoff_test_fixture *tty_handoff_test_fixture(void);

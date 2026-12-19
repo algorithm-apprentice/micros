@@ -5,7 +5,7 @@
 #include "micros/tty.h"
 #include "tests/qemu/tty_handoff_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     tty_service_test_manifest;
 extern const struct bootstrap_image
     tty_service_test_images[

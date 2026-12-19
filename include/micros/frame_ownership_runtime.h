@@ -9,7 +9,7 @@
 enum frame_ownership_error
 frame_ownership_runtime_initialize(void);
 
-const struct micros_frame_ownership *
+const struct frame_ownership *
 frame_ownership_runtime_ledger(void);
 
 enum frame_ownership_error
@@ -38,18 +38,18 @@ frame_ownership_runtime_prepare_wired_process_user_set(
 
 enum frame_ownership_error
 frame_ownership_runtime_release_process_set(
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct frame_selection *selection
 );
 
 enum frame_ownership_error
 frame_ownership_runtime_complete_handoff(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 enum frame_ownership_error
 frame_ownership_runtime_validate(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 enum frame_ownership_error
@@ -77,7 +77,7 @@ frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_freeze_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -92,7 +92,7 @@ frame_ownership_runtime_vm_freeze_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_fork_clone_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -107,7 +107,7 @@ frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_release_process_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -122,8 +122,8 @@ frame_ownership_runtime_vm_release_process_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_rebind_process_preflight(
-    struct micros_process_handle from_process,
-    struct micros_process_handle to_process,
+    struct process_handle from_process,
+    struct process_handle to_process,
     uint32_t expected_to_frame_count,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
@@ -139,33 +139,33 @@ frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
 
 enum kernel_object_error
 frame_ownership_runtime_release_process(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process
+    struct kernel_objects *objects,
+    struct process_handle process
 );
 
 enum frame_ownership_error
 frame_ownership_runtime_validate_metadata(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 enum frame_ownership_error frame_ownership_runtime_file_page_preflight(
-    struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
+    struct process_handle process, uint64_t physical, bool install, uint64_t *index
 );
 
 void frame_ownership_runtime_file_page_commit(
-    struct micros_process_handle process, uint64_t index, bool install
+    struct process_handle process, uint64_t index, bool install
 );
 
 enum frame_ownership_error frame_ownership_runtime_dynamic_table_preflight(
-    struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
+    struct process_handle process, uint64_t physical, bool install, uint64_t *index
 );
 
 void frame_ownership_runtime_dynamic_table_commit(
-    struct micros_process_handle process, uint64_t index, bool install
+    struct process_handle process, uint64_t index, bool install
 );
 
 enum frame_ownership_error frame_ownership_runtime_dynamic_page_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t physical,
     enum frame_owner_kind from_kind,
     enum frame_owner_kind to_kind,
@@ -173,14 +173,14 @@ enum frame_ownership_error frame_ownership_runtime_dynamic_page_preflight(
 );
 
 void frame_ownership_runtime_dynamic_page_commit(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t index,
     enum frame_owner_kind from_kind,
     enum frame_owner_kind to_kind
 );
 
 enum frame_ownership_error frame_ownership_runtime_shared_share_preflight(
-    struct micros_process_handle parent,
+    struct process_handle parent,
     uint64_t physical,
     bool mapped,
     uint64_t *index,
@@ -203,7 +203,7 @@ void frame_ownership_runtime_shared_release_commit(
 );
 
 enum frame_ownership_error frame_ownership_runtime_shared_split_preflight(
-    struct micros_process_handle target,
+    struct process_handle target,
     uint64_t old_physical,
     uint64_t new_physical,
     uint64_t *old_index,
@@ -211,7 +211,7 @@ enum frame_ownership_error frame_ownership_runtime_shared_split_preflight(
 );
 
 void frame_ownership_runtime_shared_split_commit(
-    struct micros_process_handle target,
+    struct process_handle target,
     uint64_t old_index,
     uint64_t new_index
 );
@@ -236,7 +236,7 @@ void frame_ownership_runtime_shared_rw_attach_commit(
 
 enum frame_ownership_error
 frame_ownership_runtime_rotate_process_generation(
-    struct micros_process_handle old_process,
+    struct process_handle old_process,
     uint32_t new_generation
 );
 

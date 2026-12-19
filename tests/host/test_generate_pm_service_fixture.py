@@ -32,11 +32,11 @@ class PmServiceFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "d9dca0454f61251a96bae32c2900e2039f0362563919b66231ebe49eb8e71cc9",
+            "bf5af3cdb5863f7de740bda23a19eafc8ddf1c9722fe06b39cae60944286afec",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
         self.assertIn("pm_service_test_images", output)
-        self.assertIn("MICROS_BOOTSTRAP_ROLE_PM", output)
+        self.assertIn("BOOTSTRAP_ROLE_PM", output)
         self.assertIn('                .service_name = "pm",', output)
         self.assertIn(
             "0x0000000040000034",

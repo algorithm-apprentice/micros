@@ -76,8 +76,8 @@ map_ownership_error(enum frame_ownership_error error)
 static enum user_address_space_error
 require_bootstrap(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -95,8 +95,8 @@ require_bootstrap(
 
 static enum user_address_space_error resolve_process(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -122,7 +122,7 @@ static bool user_permissions_are_valid(uint32_t permissions)
 }
 
 static bool frame_index_for_physical_address(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -151,7 +151,7 @@ static void release_owned_frame_or_panic(
 
 static enum user_address_space_error make_process_owner(
     enum frame_owner_kind kind,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct frame_owner *owner
 )
 {
@@ -184,8 +184,8 @@ static bool table_has_other_entries(
 }
 
 struct user_page_allocation {
-    struct micros_process_handle process;
-    const struct micros_process *resolved;
+    struct process_handle process;
+    const struct process *resolved;
     struct user_address_space_page_table *root;
     struct user_address_space_page_table *middle;
     struct user_address_space_page_table *leaf;
@@ -198,7 +198,7 @@ struct user_page_allocation {
     uint64_t root_pte;
     uint64_t middle_pte;
     uint64_t user_pte;
-    struct micros_frame_allocator *allocator;
+    struct frame_allocator *allocator;
     uint64_t original_cursor;
     uint32_t permissions;
     uint16_t root_index;
@@ -388,16 +388,16 @@ static void commit_page_allocation(
 
 enum user_address_space_error
 user_address_space_allocate_page(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint32_t permissions,
     uint64_t *physical_address
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_page_allocation allocation;
     enum user_address_space_error error;
@@ -455,10 +455,10 @@ done:
 }
 
 struct user_page_release {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_process *resolved;
+    const struct frame_ownership *ledger;
+    const struct process *resolved;
     struct user_address_space_scratch_lease *scratch;
-    struct micros_process_handle process;
+    struct process_handle process;
     struct sv39_decoded_pte leaf_entry;
     struct user_address_space_page_table *root;
     struct user_address_space_page_table *middle;
@@ -620,15 +620,15 @@ static void commit_page_release(
 
 enum user_address_space_error
 user_address_space_release_page(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t *physical_address
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
     struct user_page_release release;

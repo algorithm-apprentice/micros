@@ -92,9 +92,9 @@ _Static_assert(FRAME_ALLOCATOR_BITMAP_WORDS <= UINT16_MAX,
 _Static_assert(FRAME_ALLOCATOR_MAX_MANAGED_FRAMES < UINT32_MAX,
                "owner links must encode every managed frame plus one");
 
-struct micros_frame_ownership {
+struct frame_ownership {
     uint64_t initialization_magic;
-    struct micros_frame_allocator *allocator;
+    struct frame_allocator *allocator;
     uintptr_t allocator_identity;
     enum frame_ownership_phase phase;
     size_t managed_range_count;
@@ -119,42 +119,42 @@ struct frame_vm_claim_plan {
 struct frame_vm_transferable_release_plan {
     uint32_t frame_count;
     uint32_t reserved;
-    uint64_t frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t frame_indices[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 struct frame_vm_freeze_plan {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint32_t data_frame_count;
     uint32_t reserved;
     uint64_t
-        data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+        data_frame_indices[APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t
         table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 struct frame_vm_process_release_plan {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint32_t data_frame_count;
     uint32_t reserved;
     uint64_t
-        data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+        data_frame_indices[APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t
         table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 struct frame_vm_process_rebind_plan {
-    struct micros_process_handle from_process;
-    struct micros_process_handle to_process;
+    struct process_handle from_process;
+    struct process_handle to_process;
     uint32_t data_frame_count;
     uint32_t reserved;
     uint64_t
-        data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+        data_frame_indices[APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t
         table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 _Static_assert(
-    sizeof(((struct micros_frame_ownership *)0)->handoff_targets[0]) == 1,
+    sizeof(((struct frame_ownership *)0)->handoff_targets[0]) == 1,
     "handoff targets must remain one byte per frame"
 );
 
@@ -183,30 +183,30 @@ enum frame_ownership_error frame_owner_make_kernel(
 
 enum frame_ownership_error frame_owner_make_process(
     enum frame_owner_kind kind,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct frame_owner *owner
 );
 
 enum frame_ownership_error frame_ownership_initialize(
-    struct micros_frame_ownership *ownership,
-    struct micros_frame_allocator *allocator
+    struct frame_ownership *ownership,
+    struct frame_allocator *allocator
 );
 
 enum frame_ownership_error frame_ownership_allocate(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     struct frame_owner owner,
     uint64_t *physical_address
 );
 
 enum frame_ownership_error frame_ownership_release(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     struct frame_owner expected_owner,
     uint64_t physical_address
 );
 
 enum frame_ownership_error
 frame_ownership_prepare_handoff(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_owner expected_owner,
     enum frame_handoff_target target
@@ -214,82 +214,82 @@ frame_ownership_prepare_handoff(
 
 enum frame_ownership_error
 frame_ownership_prepare_wired_process_user_set(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_selection *selection
 );
 
 enum frame_ownership_error frame_ownership_lookup(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_owner *owner
 );
 
 /* Requires admitted metadata in the same protected, non-mutating epoch. */
 enum frame_ownership_error frame_ownership_lookup_prevalidated(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_reference *reference
 );
 
 enum frame_ownership_error
 frame_ownership_count_process(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     uint64_t *count
 );
 
 enum frame_ownership_error
 frame_ownership_rotate_process_generation(
-    struct micros_frame_ownership *ownership,
-    struct micros_process_handle old_process,
+    struct frame_ownership *ownership,
+    struct process_handle old_process,
     uint32_t new_generation
 );
 
 enum frame_ownership_error
 frame_ownership_release_process_set(
-    struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    struct frame_ownership *ownership,
+    struct process_handle process,
     const struct frame_selection *selection
 );
 
 enum frame_ownership_error
 frame_ownership_complete_handoff(
-    struct micros_frame_ownership *ownership
+    struct frame_ownership *ownership
 );
 
 enum frame_ownership_error frame_ownership_validate(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 );
 
 enum frame_ownership_error
 frame_ownership_vm_claim_preflight(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_vm_claim_plan *plan
 );
 
 void frame_ownership_vm_claim_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_claim_plan *plan
 );
 
 enum frame_ownership_error
 frame_ownership_vm_release_transferable_preflight(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const uint64_t *physical_addresses,
     size_t physical_address_count,
     struct frame_vm_transferable_release_plan *plan
 );
 
 void frame_ownership_vm_release_transferable_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_transferable_release_plan *plan
 );
 
 enum frame_ownership_error
 frame_ownership_vm_freeze_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -298,14 +298,14 @@ frame_ownership_vm_freeze_preflight(
 );
 
 void frame_ownership_vm_freeze_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_freeze_plan *plan
 );
 
 enum frame_ownership_error
 frame_ownership_vm_fork_clone_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -314,14 +314,14 @@ frame_ownership_vm_fork_clone_preflight(
 );
 
 void frame_ownership_vm_fork_clone_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_freeze_plan *plan
 );
 
 enum frame_ownership_error
 frame_ownership_vm_release_process_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -330,15 +330,15 @@ frame_ownership_vm_release_process_preflight(
 );
 
 void frame_ownership_vm_release_process_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_process_release_plan *plan
 );
 
 enum frame_ownership_error
 frame_ownership_vm_rebind_process_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle from_process,
-    struct micros_process_handle to_process,
+    const struct frame_ownership *ownership,
+    struct process_handle from_process,
+    struct process_handle to_process,
     uint32_t expected_to_frame_count,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
@@ -348,18 +348,18 @@ frame_ownership_vm_rebind_process_preflight(
 );
 
 void frame_ownership_vm_rebind_process_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_process_rebind_plan *plan
 );
 
 enum frame_ownership_error
 frame_ownership_validate_metadata(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 );
 
 enum frame_ownership_error
 frame_ownership_validate_active(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 );
 
 bool frame_selection_add(

@@ -84,32 +84,32 @@ struct managed_inventory_context {
     bool saw_uart;
 };
 
-#define TEST_CODE_ADDRESS MICROS_USER_VIRTUAL_BASE
+#define TEST_CODE_ADDRESS USER_VIRTUAL_BASE
 #define TEST_STACK_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE)
+    (USER_VIRTUAL_BASE + SV39_PAGE_SIZE)
 #define TEST_DATA_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x2000))
 #define TEST_DATA_SECOND_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x3000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x3000))
 #define TEST_READ_ONLY_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x4000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x4000))
 #define TEST_TTY_SPARE_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x5000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x5000))
 #define TEST_UNMAPPED_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x6000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x6000))
 #define TEST_SNAPSHOT_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x80000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x80000))
 #define TEST_TTY_STACK_ADDRESS \
     (MICROS_TTY_UART_VIRTUAL_BASE + SV39_PAGE_SIZE)
 #define TEST_SYSCALL_CONTROL_MAGIC UINT64_C(0x48414e444f464653)
 
 struct address_space_handoff_test_context {
-    struct micros_frame_ownership ownership_snapshot;
-    struct micros_frame_allocator allocator_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_kernel_objects objects_observed;
-    struct micros_endpoint_registry endpoint_snapshot;
-    struct micros_grant_registry grant_snapshot;
+    struct frame_ownership ownership_snapshot;
+    struct frame_allocator allocator_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct kernel_objects objects_observed;
+    struct endpoint_registry endpoint_snapshot;
+    struct grant_registry grant_snapshot;
     unsigned char
         kernel_stack_snapshot[THREAD_KERNEL_STACK_SIZE];
     unsigned char page_table_snapshot[
@@ -129,10 +129,10 @@ struct address_space_handoff_test_context {
     ][HANDOFF_PAGE_COUNT];
     uint64_t tty_spare_physical;
     uint64_t tty_stack_physical;
-    struct micros_process_handle
+    struct process_handle
         reserved_processes[HANDOFF_RESERVED_PROCESS_COUNT];
-    struct micros_process_handle processes[HANDOFF_PROCESS_COUNT];
-    struct micros_thread_handle threads[HANDOFF_PROCESS_COUNT];
+    struct process_handle processes[HANDOFF_PROCESS_COUNT];
+    struct thread_handle threads[HANDOFF_PROCESS_COUNT];
     endpoint_t endpoints[HANDOFF_PROCESS_COUNT];
     const struct micros_vm_boot_info *handoff_snapshot_info;
     _Alignas(VM_BOOT_INFO_ALIGNMENT)
@@ -146,27 +146,27 @@ struct address_space_handoff_test_context {
     size_t syscall_control_next;
     volatile enum handoff_test_state test_state;
     uint64_t failure_stage;
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
-    struct micros_endpoint_registry *endpoint_registry;
-    struct micros_grant_registry *grant_registry;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
+    struct endpoint_registry *endpoint_registry;
+    struct grant_registry *grant_registry;
     struct bootstrap_control_state tty_bootstrap;
     struct bootstrap_binding tty_binding;
     struct bootstrap_manifest_entry tty_entry;
-    struct micros_process_handle empty_process;
+    struct process_handle empty_process;
     struct micros_user_context contexts[HANDOFF_PROCESS_COUNT];
     struct micros_user_context observed_context;
     struct syscall_arguments grant_arguments;
     struct syscall_context grant_context;
-    struct micros_trap_frame grant_frame;
-    struct micros_hart grant_hart;
-    struct micros_thread thread_snapshot;
+    struct trap_frame grant_frame;
+    struct hart grant_hart;
+    struct thread thread_snapshot;
     struct ipc_message message;
     struct ipc_message observed_message;
     struct frame_owner process_user_owner;
     struct frame_owner retained_owner;
     struct frame_owner saved_owner;
-    struct micros_grant_record grant_record;
+    struct grant_record grant_record;
     struct user_address_space_tty_uart_plan tty_map_plan;
     struct user_address_space_tty_uart_plan tty_map_sentinel;
     struct tty_handoff mapped_handoff;
@@ -254,14 +254,14 @@ bool handoff_test_virtual_matches(
 );
 bool handoff_test_frame_index_for_physical(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 );
 uint64_t *handoff_test_leaf_pte_for(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t virtual_address
 );
 void handoff_test_prepare_context(
@@ -277,11 +277,11 @@ uint64_t handoff_test_expected_satp(uint64_t root);
 uint64_t handoff_test_abi_result(int64_t result);
 size_t handoff_test_current_actor(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 bool handoff_test_scheduler_state_valid(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_hart *hart,
+    const struct hart *hart,
     size_t actor,
     bool after_return
 );
@@ -290,36 +290,36 @@ bool handoff_test_syscall_mismatch(
     uint64_t stage,
     size_t actor,
     enum handoff_syscall_command command,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 );
 
 bool handoff_test_snapshot_state(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 );
 bool handoff_test_state_matches(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 );
 bool handoff_test_snapshot_syscall_state(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 );
 bool handoff_test_syscall_state_matches(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 );
 bool handoff_test_stage_wired_pages(
     struct address_space_handoff_test_context *fixture

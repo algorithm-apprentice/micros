@@ -82,8 +82,8 @@
 #include "micros/user_execution.h"
 
 void trap_test_hooks_pre_capture(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
 #ifdef MICROS_BUILD_USER_EXECUTION_TEST
@@ -100,8 +100,8 @@ void trap_test_hooks_pre_capture(
 }
 
 bool trap_test_hooks_scratch_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     bool user_external,
     uint64_t cause_code
@@ -152,8 +152,8 @@ bool trap_test_hooks_scratch_fault(
 }
 
 bool trap_test_hooks_ramfs_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     bool user_external,
     uint64_t cause_code
@@ -195,8 +195,8 @@ bool trap_test_hooks_ramfs_fault(
 }
 
 void trap_test_hooks_vfs_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     bool user_external,
     uint64_t cause_code
@@ -219,8 +219,8 @@ void trap_test_hooks_vfs_fault(
 }
 
 bool trap_test_hooks_user_faults(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     uint64_t cause_code
 )
@@ -402,8 +402,8 @@ bool trap_test_hooks_user_faults(
 }
 
 bool trap_test_hooks_control_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     uint64_t cause_code
 )
@@ -464,8 +464,8 @@ bool trap_test_hooks_control_ecall(
 }
 
 bool trap_test_hooks_address_space_handoff(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     uint64_t cause_code
 )
@@ -569,8 +569,8 @@ bool trap_test_hooks_address_space_handoff(
 }
 
 void trap_test_hooks_before_user_timer(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
 #ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
@@ -607,8 +607,8 @@ void trap_test_hooks_before_user_timer(
 }
 
 void trap_test_hooks_after_user_timer(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
@@ -644,8 +644,8 @@ void trap_test_hooks_after_user_timer(
 }
 
 void trap_test_hooks_before_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
@@ -695,8 +695,8 @@ void trap_test_hooks_before_ecall(
 }
 
 void trap_test_hooks_after_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 )
 {
@@ -751,8 +751,8 @@ void trap_test_hooks_after_dispatch(
 }
 
 void trap_test_hooks_after_syscall_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 )
 {
@@ -805,8 +805,8 @@ void trap_test_hooks_after_syscall_return(
 }
 
 void trap_test_hooks_after_user_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer
 )
 {
@@ -848,8 +848,8 @@ void trap_test_hooks_after_user_return(
 #if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
 void trap_test_hooks_invalid_user_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer
 )
 {
@@ -869,8 +869,8 @@ void trap_test_hooks_invalid_user_trap(
 }
 #elif defined(MICROS_BUILD_SCHEDULER_TEST)
 bool trap_test_hooks_scheduler_user_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer
 )
 {
@@ -918,8 +918,8 @@ bool trap_test_hooks_scheduler_user_trap(
 }
 #elif defined(MICROS_BUILD_USER_EXECUTION_TEST)
 void trap_test_hooks_user_execution_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     enum user_execution_test_trap_result result;
@@ -959,8 +959,8 @@ void trap_test_hooks_user_execution_trap(
 #endif
 
 bool trap_test_hooks_supervisor_faults(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
@@ -989,13 +989,13 @@ bool trap_test_hooks_supervisor_faults(
 
 #ifdef MICROS_BUILD_MMU_TEST
     {
-        enum micros_mmu_test_trap_result result =
+        enum mmu_test_trap_result result =
             kernel_address_space_handle_test_trap(frame);
 
-        if (result == MICROS_MMU_TEST_TRAP_HANDLED) {
+        if (result == MMU_TEST_TRAP_HANDLED) {
             return true;
         }
-        if (result == MICROS_MMU_TEST_TRAP_MISMATCH) {
+        if (result == MMU_TEST_TRAP_MISMATCH) {
             TRAP_PANIC(
                 hart->hardware_id,
                 "mmu-test-mismatch",

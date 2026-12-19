@@ -14,7 +14,7 @@ _Noreturn void user_execution_test_enter_production(
     uint64_t thread_generation
 )
 {
-    struct micros_thread_handle thread = {
+    struct thread_handle thread = {
         (uint16_t)thread_slot,
         (uint32_t)thread_generation,
     };

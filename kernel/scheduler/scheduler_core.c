@@ -56,47 +56,47 @@ void scheduler_core_copy_bytes(
 }
 
 bool scheduler_core_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool scheduler_core_hart_handles_equal(
-    struct micros_hart_handle left,
-    struct micros_hart_handle right
+    struct hart_handle left,
+    struct hart_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool scheduler_core_thread_handle_is_null(
-    struct micros_thread_handle handle
+    struct thread_handle handle
 )
 {
     return handle.generation == 0U;
 }
 
-bool scheduler_core_hart_handle_is_null(struct micros_hart_handle handle)
+bool scheduler_core_hart_handle_is_null(struct hart_handle handle)
 {
     return handle.generation == 0U;
 }
 
-struct micros_thread_handle scheduler_core_null_thread_handle(void)
+struct thread_handle scheduler_core_null_thread_handle(void)
 {
-    struct micros_thread_handle handle = {0U, 0U};
+    struct thread_handle handle = {0U, 0U};
 
     return handle;
 }
 
 enum kernel_object_error scheduler_core_resolve_thread_mutable(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    struct micros_thread **thread
+    struct kernel_objects *objects,
+    struct thread_handle handle,
+    struct thread **thread
 )
 {
-    const struct micros_thread *resolved;
+    const struct thread *resolved;
     enum kernel_object_error error;
 
     if (objects == NULL || thread == NULL) {
@@ -111,12 +111,12 @@ enum kernel_object_error scheduler_core_resolve_thread_mutable(
 }
 
 enum kernel_object_error scheduler_core_resolve_hart_mutable(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
-    struct micros_hart **hart
+    struct kernel_objects *objects,
+    struct hart_handle handle,
+    struct hart **hart
 )
 {
-    const struct micros_hart *resolved;
+    const struct hart *resolved;
     enum kernel_object_error error;
 
     if (objects == NULL || hart == NULL) {
@@ -131,12 +131,12 @@ enum kernel_object_error scheduler_core_resolve_hart_mutable(
 }
 
 bool scheduler_core_thread_is_current(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 )
 {
-    const struct micros_thread *selected;
-    const struct micros_hart *hart;
+    const struct thread *selected;
+    const struct hart *hart;
 
     return (
         thread_resolve(objects, thread, &selected) == KERNEL_OBJECT_OK
@@ -147,12 +147,12 @@ bool scheduler_core_thread_is_current(
 }
 
 bool scheduler_core_hart_has_assigned_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle
+    const struct kernel_objects *objects,
+    struct hart_handle hart_handle
 )
 {
     for (size_t index = 0U; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread = &objects->threads[index];
+        const struct thread *thread = &objects->threads[index];
 
         if (
             thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -190,20 +190,20 @@ bool scheduler_core_bitmap_test(const uint64_t *bitmap, size_t slot)
 /* ---- Cross-subsystem O(1) resolution shims ---- */
 
 enum kernel_object_error scheduler_core_preflight_registry(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     return kernel_object_require_initialized(objects);
 }
 
 enum kernel_object_error scheduler_core_preflight_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread **result
+    const struct kernel_objects *objects,
+    struct thread_handle handle,
+    const struct thread **result
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
     enum kernel_object_error error;
 
     if (result == NULL) {
@@ -233,12 +233,12 @@ enum kernel_object_error scheduler_core_preflight_thread(
 }
 
 enum kernel_object_error scheduler_core_preflight_hart(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
-    const struct micros_hart **result
+    const struct kernel_objects *objects,
+    struct hart_handle handle,
+    const struct hart **result
 )
 {
-    const struct micros_hart *hart;
+    const struct hart *hart;
     enum kernel_object_error error;
 
     if (result == NULL) {
@@ -257,8 +257,8 @@ enum kernel_object_error scheduler_core_preflight_hart(
 }
 
 enum kernel_object_error scheduler_core_preflight_queue_endpoints(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
     uint8_t priority
 )
 {
@@ -278,12 +278,12 @@ enum kernel_object_error scheduler_core_preflight_queue_endpoints(
 /* ---- Per-hart priority ready-queue operations ---- */
 
 static void queue_enqueue_tail_raw(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread = &objects->threads[thread_handle.slot];
+    struct thread *thread = &objects->threads[thread_handle.slot];
     uint8_t priority = thread->scheduler_priority;
 
     thread->ready_linked = true;
@@ -299,14 +299,14 @@ static void queue_enqueue_tail_raw(
 }
 
 enum kernel_object_error scheduler_core_queue_dequeue(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread;
-    struct micros_thread_handle cursor;
-    struct micros_thread_handle previous = scheduler_core_null_thread_handle();
+    struct thread *thread;
+    struct thread_handle cursor;
+    struct thread_handle previous = scheduler_core_null_thread_handle();
     uint8_t priority;
     size_t steps = 0U;
 
@@ -349,9 +349,9 @@ enum kernel_object_error scheduler_core_queue_dequeue(
 }
 
 enum kernel_object_error scheduler_core_queue_pick(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_thread_handle *result
+    const struct kernel_objects *objects,
+    const struct hart *hart,
+    struct thread_handle *result
 )
 {
     (void)objects;
@@ -365,12 +365,12 @@ enum kernel_object_error scheduler_core_queue_pick(
 }
 
 static bool other_hart_is_in_kernel(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *target_hart
+    const struct kernel_objects *objects,
+    const struct hart *target_hart
 )
 {
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *other = &objects->harts[i];
+        const struct hart *other = &objects->harts[i];
 
         if (
             other != target_hart
@@ -385,9 +385,9 @@ static bool other_hart_is_in_kernel(
 }
 
 enum kernel_object_error scheduler_core_preflight_tail_enqueue(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_thread_handle thread_handle,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
+    struct thread_handle thread_handle,
     uint8_t priority
 )
 {
@@ -395,7 +395,7 @@ enum kernel_object_error scheduler_core_preflight_tail_enqueue(
         return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (!scheduler_core_thread_handle_is_null(hart->current_thread)) {
-        const struct micros_thread *current = &objects->threads[hart->current_thread.slot];
+        const struct thread *current = &objects->threads[hart->current_thread.slot];
 
         if (
             !scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)
@@ -413,16 +413,16 @@ enum kernel_object_error scheduler_core_preflight_tail_enqueue(
 }
 
 void scheduler_core_queue_enqueue_tail_prevalidated(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread = &objects->threads[thread_handle.slot];
+    struct thread *thread = &objects->threads[thread_handle.slot];
 
     queue_enqueue_tail_raw(objects, hart, thread_handle);
     if (!scheduler_core_thread_handle_is_null(hart->current_thread)) {
-        struct micros_thread *current = &objects->threads[hart->current_thread.slot];
+        struct thread *current = &objects->threads[hart->current_thread.slot];
 
         if (
             !scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)
@@ -459,14 +459,14 @@ void scheduler_core_queue_enqueue_tail_prevalidated(
 }
 
 void scheduler_core_queue_enqueue_head_prevalidated(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread = &objects->threads[thread_handle.slot];
+    struct thread *thread = &objects->threads[thread_handle.slot];
     uint8_t priority = thread->scheduler_priority;
-    struct micros_thread_handle old_head = hart->ready_head[priority];
+    struct thread_handle old_head = hart->ready_head[priority];
 
     thread->ready_linked = true;
     thread->ready_next = old_head;

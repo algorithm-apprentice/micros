@@ -623,7 +623,7 @@ static bool build_load_data_entries(
 
 enum vm_core_error vm_load_bind(
     struct vm_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t load_token
 )
 {

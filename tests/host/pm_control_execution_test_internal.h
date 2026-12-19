@@ -12,16 +12,16 @@
 #include "micros/sv39.h"
 
 struct pm_control_execution_test_context {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry endpoints;
+    struct kernel_objects objects;
+    struct endpoint_registry endpoints;
     struct pm_control_state control;
     struct vm_handoff_state vm;
-    struct micros_frame_allocator allocator;
-    struct micros_frame_ownership ownership;
-    struct micros_process_handle child;
-    struct micros_process_handle pm_process;
-    struct micros_thread_handle pm_thread;
-    struct micros_hart_handle hart;
+    struct frame_allocator allocator;
+    struct frame_ownership ownership;
+    struct process_handle child;
+    struct process_handle pm_process;
+    struct thread_handle pm_thread;
+    struct hart_handle hart;
     uint32_t pm_endpoint;
     uint64_t reservation_token;
     uint64_t load_token;
@@ -36,7 +36,7 @@ pm_control_execution_test_context_get(void);
 bool pm_control_execution_test_run(void);
 
 uint32_t pm_control_execution_test_process_endpoint(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool pm_control_execution_test_initialize_fixture(
@@ -51,12 +51,12 @@ pm_control_execution_test_binding(
 
 bool pm_control_execution_test_activate_child(
     struct pm_control_execution_test_context *context,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 );
 
 bool pm_control_execution_test_block_child_in_exit_call(
     struct pm_control_execution_test_context *context,
-    struct micros_thread_handle thread_handle
+    struct thread_handle thread_handle
 );
 
 bool test_prepare_abort_activate(

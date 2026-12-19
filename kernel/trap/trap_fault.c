@@ -13,12 +13,12 @@
 #include "micros/panic.h"
 
 void trap_fail_active_bootstrap_service_trap(
-    struct micros_hart *hart
+    struct hart *hart
 )
 {
     const struct bootstrap_control_state *state =
         bootstrap_runtime_state();
-    struct micros_thread_handle current;
+    struct thread_handle current;
     size_t index;
 
     if (
@@ -85,12 +85,12 @@ void trap_record_tty_owner_failure(void)
 }
 
 static bool trap_vm_fault_is_current(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint64_t cause_code,
     const struct vm_handoff_state *handoff,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle *current
+    const struct kernel_objects *objects,
+    struct thread_handle *current
 )
 {
     if (
@@ -116,12 +116,12 @@ static bool trap_vm_fault_is_current(
 }
 
 static void trap_validate_vm_fault_runtime(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_frame_ownership *ownership,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct frame_ownership *ownership,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     if (
@@ -143,11 +143,11 @@ static void trap_validate_vm_fault_runtime(
 }
 
 static void trap_classify_vm_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct vm_handoff_state *handoff,
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     enum bootstrap_service_state *service_state,
     enum vm_self_fault_action *action,
     const char **ownership_name
@@ -196,7 +196,7 @@ static void trap_classify_vm_fault(
 
 static void trap_record_vm_self_fault(
     const struct vm_handoff_state *handoff,
-    const struct micros_trap_frame *frame,
+    const struct trap_frame *frame,
     const char *ownership_name
 )
 {
@@ -222,8 +222,8 @@ static void trap_record_vm_self_fault(
 }
 
 static _Noreturn void trap_fail_vm_self_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct vm_handoff_state *handoff,
     enum vm_self_fault_action action
 )
@@ -259,8 +259,8 @@ static _Noreturn void trap_fail_vm_self_fault(
 }
 
 bool trap_handle_vm_self_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint64_t cause_code
 )
 {
@@ -268,13 +268,13 @@ bool trap_handle_vm_self_fault(
         vm_handoff_runtime_state();
     const struct bootstrap_control_state *bootstrap =
         bootstrap_runtime_state();
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    struct micros_thread_handle current;
+    struct thread_handle current;
     const char *ownership_name;
     enum bootstrap_service_state service_state = 0;
     enum vm_self_fault_action action;

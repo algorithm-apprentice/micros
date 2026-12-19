@@ -40,7 +40,7 @@ class DsServiceFixtureGeneratorTest(unittest.TestCase):
 
         self.assertIn("ds_service_test_images", output)
         self.assertIn(".entry_count = DS_TEST_SERVICE_COUNT", output)
-        self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_DS", output)
+        self.assertIn(".profile_id = PRIVILEGE_PROFILE_DS", output)
         self.assertIn(
             ".profile_id = DS_TEST_SUBSCRIBER_PROFILE_ID",
             output,

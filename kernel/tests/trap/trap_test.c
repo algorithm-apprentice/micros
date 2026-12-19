@@ -42,7 +42,7 @@ struct trap_test_context {
 static struct trap_test_context test_context;
 
 static bool trap_test_has_entry_registers(
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
 #define CHECK_ENTRY(field, number) \
@@ -92,7 +92,7 @@ static bool trap_test_has_entry_registers(
 }
 
 static bool trap_test_has_expected_exception(
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     return (
@@ -109,7 +109,7 @@ static bool trap_test_has_expected_exception(
 }
 
 static bool trap_test_has_sum_restore_exception(
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     return (
@@ -126,7 +126,7 @@ static bool trap_test_has_sum_restore_exception(
     );
 }
 
-static void trap_test_prepare_return(struct micros_trap_frame *frame)
+static void trap_test_prepare_return(struct trap_frame *frame)
 {
 #define SET_RETURN(field, number) \
     frame->field = UINT64_C(0x200) + (number)
@@ -202,7 +202,7 @@ static bool trap_test_has_return_registers(void)
 }
 
 static void trap_test_prepare_sum_restore_return(
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     frame->sstatus |= RISCV_SSTATUS_SUM;
@@ -213,7 +213,7 @@ static void trap_test_prepare_sum_restore_return(
 
 #ifdef MICROS_BUILD_TRAP_PANIC_TEST
 static bool trap_panic_test_has_expected_exception(
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     return (
@@ -228,8 +228,8 @@ static bool trap_panic_test_has_expected_exception(
 #endif
 
 bool trap_handle_supervisor_test(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
 #ifdef MICROS_BUILD_TRAP_TEST
@@ -282,7 +282,7 @@ bool trap_handle_supervisor_test(
 #ifdef MICROS_BUILD_TRAP_TEST
 bool trap_run_self_test(void)
 {
-    struct micros_hart *hart =
+    struct hart *hart =
         kernel_object_runtime_boot_hart();
     bool passed;
 
@@ -328,11 +328,11 @@ bool trap_run_self_test(void)
 #ifdef MICROS_BUILD_TRAP_PANIC_TEST
 _Noreturn void trap_run_panic_test(void)
 {
-    struct micros_hart *hart =
+    struct hart *hart =
         kernel_object_runtime_boot_hart();
 
     trap_panic_test_trigger();
-    MICROS_PANIC(
+    KERNEL_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         "trap-test-returned"
     );

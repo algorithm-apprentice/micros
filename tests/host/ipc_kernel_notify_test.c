@@ -3,7 +3,7 @@
 bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_context *fixture)
 {
     struct endpoint_record *destination;
-    struct micros_thread *receiver;
+    struct thread *receiver;
     uint64_t zero_events[PROCESS_CAPACITY] = {0};
     const uint64_t first_mask = UINT64_C(0x0000000000000015);
     const uint64_t second_mask = UINT64_C(0x800000000000002a);
@@ -80,7 +80,7 @@ bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_contex
 bool test_kernel_notify_wakes_only_any_receiver(struct ipc_notify_test_context *fixture)
 {
     struct endpoint_record *destination;
-    struct micros_thread *receiver;
+    struct thread *receiver;
     const uint64_t event_mask = UINT64_C(0x0000000000000080);
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
@@ -173,10 +173,10 @@ struct kernel_notify_prepare_commit_is_retained_case {
     struct ipc_kernel_notification_plan plan;
     struct ipc_kernel_notification_plan sentinel;
     struct ipc_kernel_notification_plan zero_plan;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
     struct endpoint_record *destination;
-    struct micros_thread *receiver;
+    struct thread *receiver;
     uint64_t event_mask;
 };
 
@@ -447,9 +447,9 @@ bool test_kernel_notify_rejections_are_atomic(struct ipc_notify_test_context *fi
 }
 
 struct kernel_notify_validation_and_close_rules_case {
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_thread *receiver;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct thread *receiver;
     uint64_t event_mask;
 };
 
@@ -623,7 +623,7 @@ bool test_kernel_notify_validation_and_close_rules(struct ipc_notify_test_contex
 
 bool test_staged_kernel_notification_is_detected(struct ipc_notify_test_context *fixture)
 {
-    const struct micros_thread *destination;
+    const struct thread *destination;
 
     EXPECT_TRUE(
         ipc_notify_test_setup_notify_fixture(fixture)

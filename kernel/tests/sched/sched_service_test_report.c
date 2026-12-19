@@ -30,7 +30,7 @@
 
 static bool uart_is_physically_drained(void)
 {
-    volatile uint8_t *uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
+    volatile uint8_t *uart = (volatile uint8_t *)mmio_phys_to_virt(
         platform_uart_physical_base()
     );
     uint64_t attempt;
@@ -51,8 +51,8 @@ static bool uart_is_physically_drained(void)
 }
 
 void sched_service_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *bootstrap =
@@ -61,16 +61,16 @@ void sched_service_test_handle_trap(
         vm_handoff_runtime_state();
     const struct tty_handoff_runtime_state *tty =
         tty_handoff_runtime_state();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
-    const struct micros_grant_registry *grants =
+    const struct grant_registry *grants =
         grant_runtime_registry();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct bootstrap_binding *controller;
     const struct bootstrap_binding *worker;
-    const struct micros_thread *worker_thread;
-    struct micros_thread_handle current;
+    const struct thread *worker_thread;
+    struct thread_handle current;
     size_t index;
 
     if (
@@ -150,7 +150,7 @@ void sched_service_test_handle_trap(
     ) {
         TRAP_PANIC(hart->hardware_id, "sched-test-worker-state", frame);
     }
-    if (micros_scheduler_core_validate(objects) != KERNEL_OBJECT_OK) {
+    if (scheduler_core_validate(objects) != KERNEL_OBJECT_OK) {
         TRAP_PANIC(
             hart->hardware_id,
             "sched-test-scheduler-validate",

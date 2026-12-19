@@ -1,7 +1,7 @@
 #include "kernel_objects_test_internal.h"
 
 static bool kernel_object_test_model_processes_match(
-    const struct micros_kernel_objects *fixture,
+    const struct kernel_objects *fixture,
     const struct lifecycle_model *model
 )
 {
@@ -10,8 +10,8 @@ static bool kernel_object_test_model_processes_match(
     for (index = 0; index < PROCESS_CAPACITY; ++index) {
         const struct lifecycle_model_process *expected =
             &model->processes[index];
-        const struct micros_process *actual = &fixture->processes[index];
-        struct micros_thread_handle sole = {0, 0};
+        const struct process *actual = &fixture->processes[index];
+        struct thread_handle sole = {0, 0};
 
         if (expected->thread_count == 1) {
             for (size_t slot = 0; slot < THREAD_CAPACITY; ++slot) {
@@ -19,7 +19,7 @@ static bool kernel_object_test_model_processes_match(
 
                 if (thread->live && thread->owner.slot == index
                     && thread->owner.generation == expected->generation) {
-                    sole = (struct micros_thread_handle){(uint16_t)slot, thread->generation};
+                    sole = (struct thread_handle){(uint16_t)slot, thread->generation};
                     break;
                 }
             }
@@ -49,7 +49,7 @@ static bool kernel_object_test_model_processes_match(
 }
 
 static bool kernel_object_test_model_threads_match(
-    const struct micros_kernel_objects *fixture,
+    const struct kernel_objects *fixture,
     const struct lifecycle_model *model
 )
 {
@@ -58,7 +58,7 @@ static bool kernel_object_test_model_threads_match(
     for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct lifecycle_model_thread *expected =
             &model->threads[index];
-        const struct micros_thread *actual = &fixture->threads[index];
+        const struct thread *actual = &fixture->threads[index];
 
         if (
             actual->slot_state
@@ -114,13 +114,13 @@ static bool kernel_object_test_model_threads_match(
 }
 
 static bool kernel_object_test_model_harts_match(
-    const struct micros_kernel_objects *fixture
+    const struct kernel_objects *fixture
 )
 {
     size_t index;
 
     for (index = 0; index < HART_CAPACITY; ++index) {
-        const struct micros_hart *actual = &fixture->harts[index];
+        const struct hart *actual = &fixture->harts[index];
 
         if (index < 2) {
             if (
@@ -148,7 +148,7 @@ static bool kernel_object_test_model_harts_match(
 }
 
 bool kernel_object_test_lifecycle_model_matches_registry(
-    const struct micros_kernel_objects *fixture,
+    const struct kernel_objects *fixture,
     const struct lifecycle_model *model,
     size_t step
 )

@@ -22,12 +22,12 @@
 #define TEST_RECV_BUF UINT64_C(0x200000)
 
 struct async_env {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry registry;
+    struct kernel_objects objects;
+    struct endpoint_registry registry;
     struct ipc_async_registry async_reg;
-    struct micros_hart_handle hart;
-    struct micros_process_handle procs[10];
-    struct micros_thread_handle threads[10];
+    struct hart_handle hart;
+    struct process_handle procs[10];
+    struct thread_handle threads[10];
     endpoint_t eps[10];
 };
 
@@ -62,7 +62,7 @@ static bool setup_slot(struct async_env *env, size_t i, uint8_t pid)
 
 static bool env_init(struct async_env *env, size_t proc_count)
 {
-    struct micros_privilege_profile profiles[5];
+    struct privilege_profile profiles[5];
 
     memset(env, 0, sizeof(*env));
     CHECK(kernel_objects_initialize(&env->objects, 1, 1) == KERNEL_OBJECT_OK);
@@ -72,7 +72,7 @@ static bool env_init(struct async_env *env, size_t proc_count)
     /* Profile 1: FULL (SEND|SENDNB|SENDA|CALL|REPLY|REPLY_RECEIVE|RECEIVE|NOTIFY -> profiles 1,2,3) */
     profiles[0].id = 1;
     strcpy(profiles[0].name, "FULL");
-    profiles[0].operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK;
+    profiles[0].operations = PRIVILEGE_OPERATION_DEFINED_MASK;
     profiles[0].call_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2) | (UINT32_C(1) << 3);
     profiles[0].send_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2) | (UINT32_C(1) << 3);
     profiles[0].notify_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2) | (UINT32_C(1) << 3);
@@ -80,21 +80,21 @@ static bool env_init(struct async_env *env, size_t proc_count)
     /* Profile 2: RECEIVER (RECEIVE|REPLY|REPLY_RECEIVE|SENDNB -> profile 1, NO SENDA) */
     profiles[1].id = 2;
     strcpy(profiles[1].name, "RECV_ONLY");
-    profiles[1].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
-        | MICROS_PRIVILEGE_OPERATION_REPLY
-        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-        | MICROS_PRIVILEGE_OPERATION_SENDNB;
+    profiles[1].operations = PRIVILEGE_OPERATION_RECEIVE
+        | PRIVILEGE_OPERATION_REPLY
+        | PRIVILEGE_OPERATION_REPLY_RECEIVE
+        | PRIVILEGE_OPERATION_SENDNB;
     profiles[1].send_targets = UINT32_C(1) << 1;
 
     /* Profile 3: TARGET_B (RECEIVE only, allowed target for FULL) */
     profiles[2].id = 3;
     strcpy(profiles[2].name, "TARGET_B");
-    profiles[2].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE;
+    profiles[2].operations = PRIVILEGE_OPERATION_RECEIVE;
 
     /* Profile 4: FORBIDDEN (RECEIVE only, NOT in FULL.send_targets) */
     profiles[3].id = 4;
     strcpy(profiles[3].name, "FORBIDDEN");
-    profiles[3].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE;
+    profiles[3].operations = PRIVILEGE_OPERATION_RECEIVE;
 
     CHECK(endpoint_registry_initialize(&env->registry, profiles, 4) == ENDPOINT_OK);
     ipc_async_registry_initialize(&env->async_reg);
@@ -108,9 +108,9 @@ static bool env_init(struct async_env *env, size_t proc_count)
     return true;
 }
 
-static bool hold_thread(struct async_env *env, struct micros_thread_handle th)
+static bool hold_thread(struct async_env *env, struct thread_handle th)
 {
-    struct micros_thread *t = &env->objects.threads[th.slot];
+    struct thread *t = &env->objects.threads[th.slot];
 
     if (t->runtime_flags == 0) {
         return thread_scheduler_hold(&env->objects, th) == KERNEL_OBJECT_OK;
@@ -118,10 +118,10 @@ static bool hold_thread(struct async_env *env, struct micros_thread_handle th)
     return t->runtime_flags == THREAD_RTS_INACTIVE;
 }
 
-static void consume_staged(struct async_env *env, struct micros_thread_handle th,
+static void consume_staged(struct async_env *env, struct thread_handle th,
                            struct ipc_message *msg_out)
 {
-    struct micros_thread *t = &env->objects.threads[th.slot];
+    struct thread *t = &env->objects.threads[th.slot];
 
     if (msg_out != NULL) {
         *msg_out = t->ipc_inbound_message;
@@ -159,16 +159,16 @@ static bool test_sendnb_and_senda_unit_contracts(void)
     /* 1. Endpoint authorization & SENDNB: WOULD_BLOCK when receiver not waiting;
      * UNAUTHORIZED to FORBIDDEN; OK when waiting */
     CHECK(endpoint_authorize_target(
-              &env.registry, &env.objects, env.eps[0], MICROS_PRIVILEGE_OPERATION_SENDNB, env.eps[6]
+              &env.registry, &env.objects, env.eps[0], PRIVILEGE_OPERATION_SENDNB, env.eps[6]
           ) == ENDPOINT_OK);
     CHECK(endpoint_authorize_target(
-              &env.registry, &env.objects, env.eps[0], MICROS_PRIVILEGE_OPERATION_SENDA, env.eps[7]
+              &env.registry, &env.objects, env.eps[0], PRIVILEGE_OPERATION_SENDA, env.eps[7]
           ) == ENDPOINT_OK);
     CHECK(endpoint_authorize_target(
-              &env.registry, &env.objects, env.eps[0], MICROS_PRIVILEGE_OPERATION_SENDA, env.eps[8]
+              &env.registry, &env.objects, env.eps[0], PRIVILEGE_OPERATION_SENDA, env.eps[8]
           ) == ENDPOINT_ERROR_UNAUTHORIZED);
     CHECK(endpoint_authorize_target(
-              &env.registry, &env.objects, env.eps[6], MICROS_PRIVILEGE_OPERATION_SENDA, env.eps[0]
+              &env.registry, &env.objects, env.eps[6], PRIVILEGE_OPERATION_SENDA, env.eps[0]
           ) == ENDPOINT_ERROR_UNAUTHORIZED);
     msg = make_msg(0x101, 0x11);
     CHECK(hold_thread(&env, env.threads[0]));
@@ -194,7 +194,7 @@ static bool test_sendnb_and_senda_unit_contracts(void)
     CHECK(got.source == env.eps[0] && got.type == 0x101 && got.reply_token == 0
           && got.payload[0] == 0x11 && got.payload[47] == (0x11 ^ 0xa5U));
 
-    /* 2. SENDA privilege: RECV_ONLY lacks MICROS_PRIVILEGE_OPERATION_SENDA on ALL commands
+    /* 2. SENDA privilege: RECV_ONLY lacks PRIVILEGE_OPERATION_SENDA on ALL commands
      * (SUBMIT, STATUS, CANCEL_DEST, and CANCEL for both stale and live foreign handles). */
     memset(batch, 0, sizeof(batch));
     batch[0].destination = env.eps[0];
@@ -391,7 +391,7 @@ static bool test_sendnb_and_senda_unit_contracts(void)
     CHECK(got.type == 0x600 && got.reply_token != 0);
     env.objects.threads[env.threads[1].slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
     env.objects.threads[env.threads[1].slot].ipc_request_receiver =
-        (struct micros_thread_handle){0, 0};
+        (struct thread_handle){0, 0};
     uint64_t rtok = got.reply_token;
 
     struct ipc_async_entry rr_async = {
@@ -476,12 +476,12 @@ static bool test_global_pool_backpressure(void)
     CHECK(kernel_objects_initialize(&env.objects, 1, 1) == KERNEL_OBJECT_OK);
     CHECK(hart_register(&env.objects, 0, &env.hart) == KERNEL_OBJECT_OK);
     {
-        struct micros_privilege_profile p;
+        struct privilege_profile p;
 
         memset(&p, 0, sizeof(p));
         p.id = 1;
         strcpy(p.name, "FULL");
-        p.operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK;
+        p.operations = PRIVILEGE_OPERATION_DEFINED_MASK;
         p.send_targets = UINT32_C(1) << 1;
         CHECK(endpoint_registry_initialize(&env.registry, &p, 1) == ENDPOINT_OK);
     }
@@ -655,8 +655,8 @@ static bool test_randomized_async_ipc_model(void)
             struct ipc_message m = make_msg(0x1000 + tag, (uint8_t)(tag & 0xffU));
             bool match = ref.receiver_waiting[b]
                 && (ref.receiver_filter[b] == 6 || ref.receiver_filter[b] == a);
-            enum micros_ipc_error exp = match ? IPC_OK : IPC_ERROR_WOULD_BLOCK;
-            enum micros_ipc_error act;
+            enum ipc_error exp = match ? IPC_OK : IPC_ERROR_WOULD_BLOCK;
+            enum ipc_error act;
 
             if (!hold_thread(&env, env.threads[a])) {
                 fail = "hold sender for sendnb";
@@ -773,7 +773,7 @@ static bool test_randomized_async_ipc_model(void)
             } else if (!hold_thread(&env, env.threads[a])) {
                 fail = "hold receiver";
             } else {
-                enum micros_ipc_error r = ipc_receive_with_async(
+                enum ipc_error r = ipc_receive_with_async(
                     &env.registry, &env.async_reg, &env.objects,
                     env.threads[a], src_ep, TEST_RECV_BUF
                 );
@@ -812,8 +812,8 @@ static bool test_randomized_async_ipc_model(void)
             size_t idx = (size_t)(rng_next(&rng) % ref.q_len);
             bool wrong = (rng_next(&rng) & 3U) == 0;
             size_t caller = wrong ? ((ref.q[idx].sender + 1U) % 6U) : ref.q[idx].sender;
-            enum micros_ipc_error exp = wrong ? IPC_ERROR_UNAUTHORIZED : IPC_OK;
-            enum micros_ipc_error act = ipc_async_cancel(
+            enum ipc_error exp = wrong ? IPC_ERROR_UNAUTHORIZED : IPC_OK;
+            enum ipc_error act = ipc_async_cancel(
                 &env.async_reg, &env.registry, &env.objects, env.eps[caller], ref.q[idx].id
             );
 

@@ -846,7 +846,7 @@ static enum frame_ownership_error
 expected_model_release_set_error(
     const struct frame_ownership_test_context *context,
     const struct ownership_reference_model *model,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     size_t index;
@@ -910,10 +910,10 @@ static bool run_model_release_set(
     size_t step
 )
 {
-    struct micros_process_handle process = (
+    struct process_handle process = (
         ((value >> 8) & 1U) == 0
-            ? (struct micros_process_handle){1, 2}
-            : (struct micros_process_handle){2, 3}
+            ? (struct process_handle){1, 2}
+            : (struct process_handle){2, 3}
     );
     enum frame_ownership_error expected_error;
     size_t selection;
@@ -965,7 +965,7 @@ static bool run_model_process_count(
     size_t step
 )
 {
-    const struct micros_process_handle process = {
+    const struct process_handle process = {
         (uint16_t)((value >> 8) & 3U),
         ((value >> 10) & 1U) != 0 ? 2U : 3U,
     };

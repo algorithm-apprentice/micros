@@ -4,7 +4,7 @@
 #include "kernel/trap/syscall.h"
 
 enum syscall_return vm_file_syscall_handle(
-    struct micros_hart *hart, struct micros_trap_frame *frame,
+    struct hart *hart, struct trap_frame *frame,
     const struct syscall_arguments *arguments, const struct syscall_context *context
 );
 

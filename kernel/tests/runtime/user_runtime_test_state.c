@@ -91,12 +91,12 @@ uint64_t user_runtime_test_read_satp(void)
 
 size_t user_runtime_test_current_actor(
     const struct user_runtime_test_context *runtime,
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_thread_handle current;
+    struct thread_handle current;
     size_t actor;
 
     if (

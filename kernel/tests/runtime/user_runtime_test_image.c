@@ -100,12 +100,12 @@ bool user_runtime_test_allocate_image_pages(
                 return false;
             }
             user_runtime_test_fill_bytes(
-                micros_phys_to_virt(page->physical_address),
+                phys_to_virt(page->physical_address),
                 (unsigned char)(UINT8_C(0xc0) + actor),
                 SV39_PAGE_SIZE
             );
             user_runtime_test_clear_bytes(
-                micros_phys_to_virt(page->physical_address),
+                phys_to_virt(page->physical_address),
                 SV39_PAGE_SIZE
             );
             ++runtime->images[actor].page_count;
@@ -149,7 +149,7 @@ bool user_runtime_test_copy_image_segments(
                 return false;
             }
             user_runtime_test_copy_bytes(
-                micros_phys_to_virt(
+                phys_to_virt(
                     page->physical_address + page_offset
                 ),
                 segment->file_bytes + copied,
@@ -180,7 +180,7 @@ bool user_runtime_test_verify_loaded_pages(
                 page->segment_index
             ];
         const unsigned char *bytes =
-            (const unsigned char *)micros_phys_to_virt_const(
+            (const unsigned char *)phys_to_virt_const(
                 page->physical_address
             );
         uint64_t segment_file_end =
@@ -271,7 +271,7 @@ bool user_runtime_test_patch_configuration(
         return false;
     }
     user_runtime_test_copy_bytes(
-        micros_phys_to_virt(physical),
+        phys_to_virt(physical),
         &config,
         sizeof(config)
     );
@@ -303,7 +303,7 @@ bool user_runtime_test_snapshot_writable_pages(
         }
         user_runtime_test_copy_bytes(
             runtime->writable_snapshots[actor][page_index],
-            micros_phys_to_virt_const(page->physical_address),
+            phys_to_virt_const(page->physical_address),
             SV39_PAGE_SIZE
         );
         runtime->writable_snapshot_valid[actor][page_index] = true;
@@ -326,7 +326,7 @@ bool user_runtime_test_writable_pages_match_snapshot(
         if (
             runtime->writable_snapshot_valid[actor][page_index]
             && !user_runtime_test_bytes_equal(
-                micros_phys_to_virt_const(
+                phys_to_virt_const(
                     runtime->images[actor].pages[page_index].physical_address
                 ),
                 runtime->writable_snapshots[actor][page_index],
@@ -362,7 +362,7 @@ bool user_runtime_test_read_configuration(
     }
     user_runtime_test_copy_bytes(
         config,
-        micros_phys_to_virt_const(physical),
+        phys_to_virt_const(physical),
         sizeof(*config)
     );
     return true;

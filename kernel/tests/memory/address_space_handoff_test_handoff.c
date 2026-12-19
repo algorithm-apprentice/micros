@@ -81,7 +81,7 @@ bool handoff_test_verify_pre_handoff_access(
         UINT8_C(0x50)
     );
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,

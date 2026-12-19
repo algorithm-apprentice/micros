@@ -24,7 +24,7 @@ bool vm_bootstrap_test_test_builds_from_authoritative_state(
     struct vm_bootstrap_test_context *context
 )
 {
-    const struct micros_process_handle vm_process = {1, 1};
+    const struct process_handle vm_process = {1, 1};
     struct vm_boot_summary summary;
 
     EXPECT_TRUE(vm_bootstrap_test_initialize_build_fixture(context));
@@ -53,7 +53,7 @@ bool vm_bootstrap_test_test_builds_from_authoritative_state(
             == VM_MAPPING_SELF_WIRED
         && context->info.mappings[2].role
             == VM_MAPPING_SERVICE_WIRED
-        && micros_vm_boot_validate(&context->info, &summary)
+        && vm_boot_validate(&context->info, &summary)
             == VM_BOOT_OK
         && vm_boot_validate_authority(
             &context->info,
@@ -70,8 +70,8 @@ static bool missing_wired_target_clears_candidate(
     const struct vm_boot_summary *sentinel
 )
 {
-    const struct micros_process_handle vm_process = {1, 1};
-    const struct micros_process_handle service_process = {0, 1};
+    const struct process_handle vm_process = {1, 1};
+    const struct process_handle service_process = {0, 1};
     struct frame_owner service_user;
     struct vm_boot_summary summary;
 
@@ -113,7 +113,7 @@ static bool duplicate_mapping_clears_candidate(
     const struct vm_boot_summary *sentinel
 )
 {
-    const struct micros_process_handle vm_process = {1, 1};
+    const struct process_handle vm_process = {1, 1};
     struct vm_boot_summary summary;
 
     EXPECT_TRUE(vm_bootstrap_test_initialize_build_fixture(context));
@@ -142,7 +142,7 @@ static bool temporary_owner_clears_candidate(
     const struct vm_boot_summary *sentinel
 )
 {
-    const struct micros_process_handle vm_process = {1, 1};
+    const struct process_handle vm_process = {1, 1};
     struct frame_owner temporary;
     struct vm_boot_summary summary;
     uint64_t temporary_frame;
@@ -182,7 +182,7 @@ static bool stale_authority_is_rejected(
     struct vm_bootstrap_test_context *context
 )
 {
-    const struct micros_process_handle vm_process = {1, 1};
+    const struct process_handle vm_process = {1, 1};
     struct frame_owner retained;
     struct vm_boot_summary summary;
     uint64_t retained_frame;
@@ -209,7 +209,7 @@ static bool stale_authority_is_rejected(
             retained,
             &retained_frame
         ) == FRAME_OWNERSHIP_OK
-        && micros_vm_boot_validate(&context->info, &summary)
+        && vm_boot_validate(&context->info, &summary)
             == VM_BOOT_OK
         && vm_boot_validate_authority(
             &context->info,

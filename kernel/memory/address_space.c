@@ -36,13 +36,13 @@ static struct kernel_page_table *table_at(
 )
 {
     return (struct kernel_page_table *)
-        micros_phys_to_virt(physical_address);
+        phys_to_virt(physical_address);
 }
 
 static bool allocated_table_range(uint64_t physical_address, uint16_t *range_index)
 {
-    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_allocator *allocator = bootstrap_frame_allocator();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     size_t index;
 
     if (allocator == NULL || ownership == NULL || range_index == NULL
@@ -51,7 +51,7 @@ static bool allocated_table_range(uint64_t physical_address, uint16_t *range_ind
         return false;
     }
     for (index = 0; index < allocator->managed_range_count; ++index) {
-        const struct micros_managed_frame_range *range = &allocator->managed_ranges[index];
+        const struct managed_frame_range *range = &allocator->managed_ranges[index];
         uint64_t frame_index;
 
         if (range->bitmap_offset > allocator->managed_frame_count
@@ -125,9 +125,9 @@ static bool linker_layout_is_valid(void)
         && writable_start < writable_end
         && writable_end == kernel_end
         && kernel_end - kernel_start <= KERNEL_IMAGE_MAX_SIZE
-        && (micros_kernel_phys_base & (KERNEL_BOOT_ALIGN - 1)) == 0
+        && (kernel_phys_base & (KERNEL_BOOT_ALIGN - 1)) == 0
         && kernel_physmap_pa_is_valid(
-            micros_kernel_phys_base,
+            kernel_phys_base,
             kernel_end - kernel_start
         )
     );
@@ -408,7 +408,7 @@ static enum kernel_address_space_error map_kernel_image(void)
     error = map_kernel_range(
         text_start,
         text_end,
-        micros_kernel_phys_base + (text_start - kernel_va_base),
+        kernel_phys_base + (text_start - kernel_va_base),
         SV39_PERMISSION_READ
             | SV39_PERMISSION_EXECUTE
     );
@@ -418,7 +418,7 @@ static enum kernel_address_space_error map_kernel_image(void)
     error = map_kernel_range(
         rodata_start,
         rodata_end,
-        micros_kernel_phys_base + (rodata_start - kernel_va_base),
+        kernel_phys_base + (rodata_start - kernel_va_base),
         SV39_PERMISSION_READ
     );
     if (error != KERNEL_ADDRESS_SPACE_OK) {
@@ -427,20 +427,20 @@ static enum kernel_address_space_error map_kernel_image(void)
     return map_kernel_range(
         writable_start,
         writable_end,
-        micros_kernel_phys_base + (writable_start - kernel_va_base),
+        kernel_phys_base + (writable_start - kernel_va_base),
         SV39_PERMISSION_READ
             | SV39_PERMISSION_WRITE
     );
 }
 
 static enum kernel_address_space_error map_managed_memory(
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 )
 {
     size_t index;
 
     for (index = 0; index < allocator->managed_range_count; ++index) {
-        const struct micros_managed_frame_range *range =
+        const struct managed_frame_range *range =
             &allocator->managed_ranges[index];
         uint64_t size;
         uint64_t end;
@@ -472,7 +472,7 @@ static enum kernel_address_space_error map_managed_memory(
 enum kernel_address_space_error
 kernel_address_space_initialize(void)
 {
-    const struct micros_frame_allocator *allocator =
+    const struct frame_allocator *allocator =
         bootstrap_frame_allocator();
     uint64_t observed_satp;
     uint64_t expected_satp;

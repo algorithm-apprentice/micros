@@ -10,9 +10,9 @@
 #include "micros/timer.h"
 
 static void trap_handle_scheduler_timer_error(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
-    enum micros_scheduler_error error
+    struct hart *hart,
+    struct trap_frame *frame,
+    enum scheduler_error error
 )
 {
     switch (error) {
@@ -46,8 +46,8 @@ static void trap_handle_scheduler_timer_error(
 }
 
 void trap_handle_user_external(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     perf_runtime_record_ext_irq(hart);
@@ -66,8 +66,8 @@ void trap_handle_user_external(
 }
 
 void trap_handle_user_timer(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     perf_runtime_record_timer_tick(hart, frame, PERF_SAMPLE_USER);
@@ -81,8 +81,8 @@ void trap_handle_user_timer(
 }
 
 bool trap_handle_supervisor_interrupt(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum trap_interrupt_route interrupt_route
 )
 {
@@ -105,7 +105,7 @@ bool trap_handle_supervisor_interrupt(
                     );
                 }
                 {
-                    struct micros_hart_handle hh =
+                    struct hart_handle hh =
                         kernel_object_runtime_hart_handle(hart);
 
                     if (hh.generation != 0U && hh.slot < HART_CAPACITY) {

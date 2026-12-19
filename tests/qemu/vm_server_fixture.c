@@ -97,9 +97,9 @@ bool vm_server_validate_configuration(void)
 
     if (
         micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != VM_HANDOFF_TEST_VM_SERVICE_ID
         || micros_bootstrap_service_config.service_count
@@ -107,7 +107,7 @@ bool vm_server_validate_configuration(void)
         || micros_bootstrap_service_config.manifest_view_address != 0
         || micros_bootstrap_service_config.reserved[0] != 0U
         || micros_bootstrap_service_config.reserved[3] != 0U
-        || !micros_console_config_unpack(
+        || !console_config_unpack(
             micros_bootstrap_service_config.reserved[1],
             micros_bootstrap_service_config.reserved[2],
             &console_cfg

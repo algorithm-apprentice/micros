@@ -12,19 +12,19 @@
 #include "kernel/smp/smp_runtime.h"
 #include "micros/kernel_object_runtime.h"
 
-static struct micros_endpoint_registry authoritative_registry;
+static struct endpoint_registry authoritative_registry;
 static struct ipc_async_registry authoritative_async_registry;
 static struct ipc_filter_registry authoritative_filter_registry;
 static bool runtime_ready;
 static bool async_runtime_ready;
 static bool filter_runtime_ready;
 
-enum micros_endpoint_error ipc_runtime_initialize(
-    const struct micros_privilege_profile *profiles,
+enum endpoint_error ipc_runtime_initialize(
+    const struct privilege_profile *profiles,
     size_t profile_count
 )
 {
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
     uintptr_t saved_status = riscv_irq_save();
 
     if (runtime_ready) {
@@ -52,24 +52,24 @@ done:
     return error;
 }
 
-const struct micros_endpoint_registry *ipc_runtime_registry(void)
+const struct endpoint_registry *ipc_runtime_registry(void)
 {
     return runtime_ready ? &authoritative_registry : NULL;
 }
 
-struct micros_endpoint_registry *ipc_runtime_authoritative_registry(void)
+struct endpoint_registry *ipc_runtime_authoritative_registry(void)
 {
     return runtime_ready ? &authoritative_registry : NULL;
 }
 
-enum micros_endpoint_error ipc_runtime_validate(void)
+enum endpoint_error ipc_runtime_validate(void)
 {
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     MICROS_TEST_WORK_HIT("ipc01-target-runtime", MICROS_WORK_OWNER_KERNEL_IPC,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    const struct micros_kernel_objects *objects;
-    enum micros_endpoint_error error;
+    const struct kernel_objects *objects;
+    enum endpoint_error error;
     uintptr_t saved_status = riscv_irq_save();
 
     if (!runtime_ready) {
@@ -181,8 +181,8 @@ bool ipc_filter_runtime_close_endpoint(endpoint_t endpoint)
 
 void ipc_filter_runtime_check_alarms(uint64_t now_counter)
 {
-    struct micros_endpoint_registry *registry;
-    struct micros_kernel_objects *objects;
+    struct endpoint_registry *registry;
+    struct kernel_objects *objects;
     uint64_t rq_mask;
 
     if (!filter_runtime_ready || authoritative_filter_registry.armed_bitmap == 0U) {

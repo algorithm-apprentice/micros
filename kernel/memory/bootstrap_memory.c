@@ -24,17 +24,17 @@ static bool kernel_physical_bounds(uint64_t *phys_start_out, uint64_t *phys_end_
         return false;
     }
     size = va_end - va_start;
-    if (!kernel_physmap_pa_is_valid(micros_kernel_phys_base, size)) {
+    if (!kernel_physmap_pa_is_valid(kernel_phys_base, size)) {
         return false;
     }
-    *phys_start_out = micros_kernel_phys_base;
-    *phys_end_out = micros_kernel_phys_base + size;
+    *phys_start_out = kernel_phys_base;
+    *phys_end_out = kernel_phys_base + size;
     return true;
 }
 
-static struct micros_frame_allocator bootstrap_allocator;
-static struct micros_frame_ownership bootstrap_ownership;
-static struct micros_memory_window_summary bootstrap_memory_summary;
+static struct frame_allocator bootstrap_allocator;
+static struct frame_ownership bootstrap_ownership;
+static struct memory_window_summary g_bootstrap_memory_summary;
 static bool ownership_runtime_ready;
 
 static bool range_end(
@@ -253,7 +253,7 @@ static bool bootstrap_ranges_are_valid(
         index < FRAME_ALLOCATOR_MAX_MANAGED_RANGES;
         ++index
     ) {
-        const struct micros_managed_frame_range *range =
+        const struct managed_frame_range *range =
             &bootstrap_allocator.managed_ranges[index];
         uint64_t range_size;
         uint64_t end;
@@ -305,7 +305,7 @@ static bool bootstrap_ranges_are_valid(
         index < FRAME_ALLOCATOR_MAX_MEMORY_RANGES;
         ++index
     ) {
-        const struct micros_physical_range *range = &bootstrap_allocator.memory_ranges[index];
+        const struct physical_range *range = &bootstrap_allocator.memory_ranges[index];
 
         if (range->base != 0 || range->size != 0) {
             return false;
@@ -316,7 +316,7 @@ static bool bootstrap_ranges_are_valid(
         index < FRAME_ALLOCATOR_MAX_RESERVED_RANGES;
         ++index
     ) {
-        const struct micros_physical_range *range = &bootstrap_allocator.reserved_ranges[index];
+        const struct physical_range *range = &bootstrap_allocator.reserved_ranges[index];
 
         if (range->base != 0 || range->size != 0) {
             return false;
@@ -357,9 +357,9 @@ enum frame_allocator_error bootstrap_memory_initialize(
     const struct fdt_memory_map *memory_map
 )
 {
-    struct micros_physical_range
+    struct physical_range
         memory_ranges[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
-    struct micros_physical_range
+    struct physical_range
         reserved_ranges[FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
     size_t memory_index;
     size_t reserved_count = 0;
@@ -430,10 +430,10 @@ enum frame_allocator_error bootstrap_memory_initialize(
     }
 
     {
-        struct micros_physical_range
+        struct physical_range
             windowed_ranges[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
         size_t windowed_count = 0;
-        struct micros_memory_window_summary summary = {0, 0, 0};
+        struct memory_window_summary summary = {0, 0, 0};
 
         error = frame_allocator_window_ranges(
             memory_ranges,
@@ -459,7 +459,7 @@ enum frame_allocator_error bootstrap_memory_initialize(
         if (error != FRAME_ALLOCATOR_OK) {
             return error;
         }
-        bootstrap_memory_summary = summary;
+        g_bootstrap_memory_summary = summary;
     }
     if (!bootstrap_state_is_valid(memory_map, true)) {
         bootstrap_allocator.initialized = false;
@@ -468,7 +468,7 @@ enum frame_allocator_error bootstrap_memory_initialize(
     return FRAME_ALLOCATOR_OK;
 }
 
-const struct micros_frame_allocator *bootstrap_frame_allocator(void)
+const struct frame_allocator *bootstrap_frame_allocator(void)
 {
     if (!bootstrap_allocator.initialized) {
         return NULL;
@@ -476,12 +476,12 @@ const struct micros_frame_allocator *bootstrap_frame_allocator(void)
     return &bootstrap_allocator;
 }
 
-const struct micros_memory_window_summary *micros_bootstrap_memory_summary(void)
+const struct memory_window_summary *bootstrap_memory_summary(void)
 {
     if (!bootstrap_allocator.initialized) {
         return NULL;
     }
-    return &bootstrap_memory_summary;
+    return &g_bootstrap_memory_summary;
 }
 
 static bool ownership_mutation_is_allowed(void)
@@ -503,10 +503,10 @@ static bool owner_is_process_bound(struct frame_owner owner)
 }
 
 static enum frame_ownership_error validate_process_owners(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_kernel_objects *authoritative_objects =
+    const struct kernel_objects *authoritative_objects =
         kernel_object_runtime_registry();
     uint64_t frame_index;
 
@@ -530,7 +530,7 @@ static enum frame_ownership_error validate_process_owners(
     ) {
         struct frame_owner owner =
             bootstrap_ownership.owners[frame_index];
-        const struct micros_process *process;
+        const struct process *process;
 
         if (!owner_is_process_bound(owner)) {
             continue;
@@ -538,7 +538,7 @@ static enum frame_ownership_error validate_process_owners(
         if (
             process_resolve(
                 objects,
-                (struct micros_process_handle){
+                (struct process_handle){
                     owner.slot,
                     owner.generation,
                 },
@@ -553,14 +553,14 @@ static enum frame_ownership_error validate_process_owners(
 
 enum frame_ownership_error
 frame_ownership_runtime_validate_metadata(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     MICROS_TEST_WORK_HIT("boot02-owner-runtime", MICROS_WORK_OWNER_KERNEL_MEMORY,
                          MICROS_WORK_KIND_INDEX_PROBE, 1);
 #endif
-    const struct micros_kernel_objects *authoritative_objects;
+    const struct kernel_objects *authoritative_objects;
     enum frame_ownership_error error;
 
     if (!ownership_runtime_ready) {
@@ -585,7 +585,7 @@ frame_ownership_runtime_validate_metadata(
 }
 
 static enum frame_ownership_error validate_active_process_owners(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     uint64_t frame_index;
@@ -597,7 +597,7 @@ static enum frame_ownership_error validate_active_process_owners(
     ) {
         struct frame_owner owner =
             bootstrap_ownership.owners[frame_index];
-        const struct micros_process *process;
+        const struct process *process;
 
         if (!owner_is_process_bound(owner)) {
             continue;
@@ -605,7 +605,7 @@ static enum frame_ownership_error validate_active_process_owners(
         if (
             process_resolve(
                 objects,
-                (struct micros_process_handle){owner.slot, owner.generation},
+                (struct process_handle){owner.slot, owner.generation},
                 &process
             ) != KERNEL_OBJECT_OK
         ) {
@@ -638,7 +638,7 @@ frame_ownership_runtime_initialize(void)
     return error;
 }
 
-const struct micros_frame_ownership *
+const struct frame_ownership *
 frame_ownership_runtime_ledger(void)
 {
     if (!ownership_runtime_ready) {
@@ -725,7 +725,7 @@ frame_ownership_runtime_prepare_wired_process_user_set(
 
 enum frame_ownership_error
 frame_ownership_runtime_release_process_set(
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct frame_selection *selection
 )
 {
@@ -744,7 +744,7 @@ frame_ownership_runtime_release_process_set(
 
 enum frame_ownership_error
 frame_ownership_runtime_complete_handoff(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     enum frame_ownership_error error;
@@ -770,7 +770,7 @@ frame_ownership_runtime_complete_handoff(
 
 enum frame_ownership_error
 frame_ownership_runtime_validate(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     enum frame_ownership_error error;
@@ -795,7 +795,7 @@ static void require_vm_ownership_commit(
 )
 {
     if (!ownership_mutation_is_allowed()) {
-        MICROS_PANIC(0, reason);
+        KERNEL_PANIC(0, reason);
     }
 }
 
@@ -865,7 +865,7 @@ frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_freeze_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -903,7 +903,7 @@ frame_ownership_runtime_vm_freeze_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_fork_clone_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -941,7 +941,7 @@ frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_release_process_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -979,8 +979,8 @@ frame_ownership_runtime_vm_release_process_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_rebind_process_preflight(
-    struct micros_process_handle from_process,
-    struct micros_process_handle to_process,
+    struct process_handle from_process,
+    struct process_handle to_process,
     uint32_t expected_to_frame_count,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
@@ -1020,10 +1020,10 @@ frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
 }
 
 enum frame_ownership_error frame_ownership_runtime_file_page_preflight(
-    struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
+    struct process_handle process, uint64_t physical, bool install, uint64_t *index
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner owner;
     uint64_t frame;
     enum frame_ownership_error result;
@@ -1058,10 +1058,10 @@ enum frame_ownership_error frame_ownership_runtime_file_page_preflight(
 }
 
 void frame_ownership_runtime_file_page_commit(
-    struct micros_process_handle process, uint64_t index, bool install
+    struct process_handle process, uint64_t index, bool install
 )
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
 
     require_vm_ownership_commit("vm-file-page-owner");
     if (install) {
@@ -1099,10 +1099,10 @@ static bool dynamic_page_transition_is_allowed(
 }
 
 enum frame_ownership_error frame_ownership_runtime_dynamic_table_preflight(
-    struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
+    struct process_handle process, uint64_t physical, bool install, uint64_t *index
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner owner;
     uint64_t frame;
     enum frame_ownership_error result;
@@ -1138,10 +1138,10 @@ enum frame_ownership_error frame_ownership_runtime_dynamic_table_preflight(
 }
 
 void frame_ownership_runtime_dynamic_table_commit(
-    struct micros_process_handle process, uint64_t index, bool install
+    struct process_handle process, uint64_t index, bool install
 )
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
 
     require_vm_ownership_commit("vm-dynamic-table-owner");
     if (install) {
@@ -1166,14 +1166,14 @@ void frame_ownership_runtime_dynamic_table_commit(
 }
 
 enum frame_ownership_error frame_ownership_runtime_dynamic_page_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t physical,
     enum frame_owner_kind from_kind,
     enum frame_owner_kind to_kind,
     uint64_t *index
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner owner;
     uint64_t frame;
     enum frame_ownership_error result;
@@ -1216,13 +1216,13 @@ enum frame_ownership_error frame_ownership_runtime_dynamic_page_preflight(
 }
 
 void frame_ownership_runtime_dynamic_page_commit(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t index,
     enum frame_owner_kind from_kind,
     enum frame_owner_kind to_kind
 )
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
 
     require_vm_ownership_commit("vm-dynamic-page-owner");
     if (from_kind == FRAME_OWNER_FREE) {
@@ -1252,14 +1252,14 @@ void frame_ownership_runtime_dynamic_page_commit(
 }
 
 enum frame_ownership_error frame_ownership_runtime_shared_share_preflight(
-    struct micros_process_handle parent,
+    struct process_handle parent,
     uint64_t physical,
     bool mapped,
     uint64_t *index,
     bool *promoted_from_private
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner owner;
     uint64_t frame;
     enum frame_owner_kind expected_private =
@@ -1322,7 +1322,7 @@ void frame_ownership_runtime_shared_share_commit(
     bool was_mapped
 )
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
 
     require_vm_ownership_commit("vm-shared-share");
     if (promoted_from_private) {
@@ -1345,7 +1345,7 @@ enum frame_ownership_error frame_ownership_runtime_shared_release_preflight(
     uint64_t *index
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner owner;
     uint64_t frame;
     enum frame_ownership_error result;
@@ -1382,7 +1382,7 @@ void frame_ownership_runtime_shared_release_commit(
     uint64_t index
 )
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
     uint8_t old_kind = ownership->owners[index].kind;
 
     require_vm_ownership_commit("vm-shared-release");
@@ -1399,14 +1399,14 @@ void frame_ownership_runtime_shared_release_commit(
 }
 
 enum frame_ownership_error frame_ownership_runtime_shared_split_preflight(
-    struct micros_process_handle target,
+    struct process_handle target,
     uint64_t old_physical,
     uint64_t new_physical,
     uint64_t *old_index,
     uint64_t *new_index
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner old_owner;
     struct frame_owner new_owner;
     uint64_t o_frame;
@@ -1480,12 +1480,12 @@ enum frame_ownership_error frame_ownership_runtime_shared_split_preflight(
 }
 
 void frame_ownership_runtime_shared_split_commit(
-    struct micros_process_handle target,
+    struct process_handle target,
     uint64_t old_index,
     uint64_t new_index
 )
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
 
     require_vm_ownership_commit("vm-shared-split");
     if (old_index == new_index) {
@@ -1514,7 +1514,7 @@ enum frame_ownership_error frame_ownership_runtime_shared_rw_create_preflight(
     uint64_t *index
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner owner;
     uint64_t frame;
     enum frame_ownership_error result;
@@ -1545,7 +1545,7 @@ enum frame_ownership_error frame_ownership_runtime_shared_rw_create_preflight(
 
 void frame_ownership_runtime_shared_rw_create_commit(uint64_t index)
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
 
     require_vm_ownership_commit("vm-shared-rw-create");
     frame_ownership_allocator_mark_allocated(ownership->allocator, index);
@@ -1564,7 +1564,7 @@ enum frame_ownership_error frame_ownership_runtime_shared_rw_attach_preflight(
     uint64_t *index
 )
 {
-    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    const struct frame_ownership *ownership = &bootstrap_ownership;
     struct frame_owner owner;
     uint64_t frame;
     enum frame_ownership_error result;
@@ -1599,7 +1599,7 @@ enum frame_ownership_error frame_ownership_runtime_shared_rw_attach_preflight(
 
 void frame_ownership_runtime_shared_rw_attach_commit(uint64_t index)
 {
-    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct frame_ownership *ownership = &bootstrap_ownership;
 
     require_vm_ownership_commit("vm-shared-rw-attach");
     ++ownership->owners[index].generation;
@@ -1607,7 +1607,7 @@ void frame_ownership_runtime_shared_rw_attach_commit(uint64_t index)
 
 enum frame_ownership_error
 frame_ownership_runtime_rotate_process_generation(
-    struct micros_process_handle old_process,
+    struct process_handle old_process,
     uint32_t new_generation
 )
 {
@@ -1624,11 +1624,11 @@ frame_ownership_runtime_rotate_process_generation(
 
 enum kernel_object_error
 frame_ownership_runtime_release_process(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process
+    struct kernel_objects *objects,
+    struct process_handle process
 )
 {
-    const struct micros_process *resolved_process;
+    const struct process *resolved_process;
     uint64_t owned_frame_count;
     enum frame_ownership_error ownership_error;
     enum kernel_object_error object_error;
@@ -1681,9 +1681,9 @@ bool bootstrap_memory_run_self_test(
     const struct fdt_memory_map *memory_map
 )
 {
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     struct frame_owner temporary;
     uint64_t frames[4];

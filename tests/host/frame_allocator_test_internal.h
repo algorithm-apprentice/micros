@@ -6,7 +6,7 @@
 #include "micros/frame_allocator.h"
 
 struct frame_allocator_test_context {
-    struct micros_frame_allocator allocator;
+    struct frame_allocator allocator;
 };
 
 bool frame_allocator_test_normalizes_and_subtracts_ranges(

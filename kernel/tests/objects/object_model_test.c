@@ -11,7 +11,7 @@ bool kernel_object_runtime_run_self_test(void);
 bool kernel_object_runtime_run_self_test(void)
 {
     struct kernel_object_model_test_work work;
-    work.unchanged_thread = (struct micros_thread_handle){
+    work.unchanged_thread = (struct thread_handle){
         UINT16_MAX,
         UINT32_MAX,
     };

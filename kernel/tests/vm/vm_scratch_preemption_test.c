@@ -15,13 +15,13 @@ _Noreturn void vm_scratch_preemption_test_launch(void)
     context->timer_observed = false;
     context->scratch_physical_address = 0;
     context->scratch_load_token = 0;
-    context->scratch_process = (struct micros_process_handle){0, 0};
+    context->scratch_process = (struct process_handle){0, 0};
     bootstrap_runtime_launch(&vm_scratch_test_runtime_config);
 }
 
 bool vm_scratch_preemption_test_before_user_timer(
-    const struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    const struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct vm_scratch_preemption_test_context *context =
@@ -55,15 +55,15 @@ bool vm_scratch_preemption_test_before_user_timer(
 }
 
 bool vm_scratch_preemption_test_after_user_timer(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
     const struct bootstrap_control_state *bootstrap =
         bootstrap_runtime_state();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct bootstrap_binding *peer =
         bootstrap == NULL
@@ -97,8 +97,8 @@ bool vm_scratch_preemption_test_after_user_timer(
 }
 
 bool vm_scratch_preemption_test_after_syscall_return(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame,
+    const struct hart *hart,
+    const struct trap_frame *frame,
     enum syscall_return syscall_return
 )
 {
@@ -108,7 +108,7 @@ bool vm_scratch_preemption_test_after_syscall_return(
         bootstrap_runtime_state();
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct bootstrap_binding *vm =
         bootstrap == NULL

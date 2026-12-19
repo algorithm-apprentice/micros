@@ -123,7 +123,7 @@ static bool grant_abi_test_numbering(void)
 
 static bool grant_abi_test_recoverable_mapping(
     struct grant_syscall_abi_case *work,
-    enum micros_grant_error error,
+    enum grant_error error,
     int64_t result
 )
 {
@@ -146,8 +146,8 @@ static bool grant_abi_test_fatal_mapping(struct grant_syscall_abi_case *work)
         work->index <= GRANT_ERROR_INVARIANT;
         ++work->index
     ) {
-        enum micros_grant_error error =
-            (enum micros_grant_error)work->index;
+        enum grant_error error =
+            (enum grant_error)work->index;
         bool fatal = (
             error == GRANT_ERROR_ALREADY_INITIALIZED
             || error == GRANT_ERROR_NOT_INITIALIZED
@@ -167,7 +167,7 @@ static bool grant_abi_test_fatal_mapping(struct grant_syscall_abi_case *work)
     work->output = UINT64_C(0x5a5a5a5a5a5a5a5a);
     EXPECT_TRUE(
         !grant_abi_map_error(
-            (enum micros_grant_error)UINT32_C(0x7fffffff),
+            (enum grant_error)UINT32_C(0x7fffffff),
             &work->output
         )
         && work->output == UINT64_C(0x5a5a5a5a5a5a5a5a)
@@ -405,7 +405,7 @@ static bool grant_abi_test_copy_and_null_shapes(struct grant_syscall_abi_case *w
 bool grant_syscall_core_test_run(void)
 {
     static const struct {
-        enum micros_grant_error error;
+        enum grant_error error;
         int64_t result;
     } mappings[] = {
         {GRANT_OK, SYSCALL_ABI_OK},

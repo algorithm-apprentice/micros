@@ -12,7 +12,7 @@ static uint32_t resolve_tty_source(const struct plic_registers *registers)
 {
     return registers->tty_source != 0U
         ? registers->tty_source
-        : (uint32_t)MICROS_TTY_UART_IRQ_SOURCE;
+        : (uint32_t)TTY_UART_IRQ_SOURCE;
 }
 
 static uint32_t resolve_source_count(const struct plic_registers *registers)

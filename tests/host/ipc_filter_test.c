@@ -27,13 +27,13 @@
 #define TEST_PROC_COUNT 10U
 
 struct filter_env {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry registry;
+    struct kernel_objects objects;
+    struct endpoint_registry registry;
     struct ipc_async_registry async_reg;
     struct ipc_filter_registry filter_reg;
-    struct micros_hart_handle hart;
-    struct micros_process_handle procs[TEST_PROC_COUNT];
-    struct micros_thread_handle threads[TEST_PROC_COUNT];
+    struct hart_handle hart;
+    struct process_handle procs[TEST_PROC_COUNT];
+    struct thread_handle threads[TEST_PROC_COUNT];
     endpoint_t eps[TEST_PROC_COUNT];
 };
 
@@ -89,26 +89,26 @@ static bool setup_slot(struct filter_env *env, size_t i, uint8_t pid)
 
 static bool env_init(struct filter_env *env, size_t proc_count)
 {
-    struct micros_privilege_profile profiles[2];
+    struct privilege_profile profiles[2];
 
     memset(env, 0, sizeof(*env));
     CHECK(kernel_objects_initialize(&env->objects, 1, 1) == KERNEL_OBJECT_OK);
     CHECK(hart_register(&env->objects, 0, &env->hart) == KERNEL_OBJECT_OK);
 
     memset(profiles, 0, sizeof(profiles));
-    /* Profile 1: FULL (includes MICROS_PRIVILEGE_OPERATION_IPC_FILTER) */
+    /* Profile 1: FULL (includes PRIVILEGE_OPERATION_IPC_FILTER) */
     profiles[0].id = 1;
     strcpy(profiles[0].name, "FULL");
-    profiles[0].operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK;
+    profiles[0].operations = PRIVILEGE_OPERATION_DEFINED_MASK;
     profiles[0].call_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2);
     profiles[0].send_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2);
     profiles[0].notify_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2);
 
-    /* Profile 2: NO_FILTER (lacks MICROS_PRIVILEGE_OPERATION_IPC_FILTER) */
+    /* Profile 2: NO_FILTER (lacks PRIVILEGE_OPERATION_IPC_FILTER) */
     profiles[1].id = 2;
     strcpy(profiles[1].name, "NO_FILTER");
-    profiles[1].operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK
-        & ~MICROS_PRIVILEGE_OPERATION_IPC_FILTER;
+    profiles[1].operations = PRIVILEGE_OPERATION_DEFINED_MASK
+        & ~PRIVILEGE_OPERATION_IPC_FILTER;
     profiles[1].call_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2);
     profiles[1].send_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2);
     profiles[1].notify_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2);
@@ -126,9 +126,9 @@ static bool env_init(struct filter_env *env, size_t proc_count)
     return true;
 }
 
-static bool hold_thread(struct filter_env *env, struct micros_thread_handle th)
+static bool hold_thread(struct filter_env *env, struct thread_handle th)
 {
-    struct micros_thread *t = &env->objects.threads[th.slot];
+    struct thread *t = &env->objects.threads[th.slot];
 
     if (t->runtime_flags == 0) {
         return thread_scheduler_hold(&env->objects, th) == KERNEL_OBJECT_OK;
@@ -136,24 +136,24 @@ static bool hold_thread(struct filter_env *env, struct micros_thread_handle th)
     return t->runtime_flags == THREAD_RTS_INACTIVE;
 }
 
-static bool thread_is_runnable(const struct filter_env *env, struct micros_thread_handle th)
+static bool thread_is_runnable(const struct filter_env *env, struct thread_handle th)
 {
     return env->objects.threads[th.slot].runtime_flags == 0;
 }
 
-static bool thread_has_staged(const struct filter_env *env, struct micros_thread_handle th)
+static bool thread_has_staged(const struct filter_env *env, struct thread_handle th)
 {
     return env->objects.threads[th.slot].ipc_delivery_pending;
 }
 
 static void consume_staged(
     struct filter_env *env,
-    struct micros_thread_handle th,
+    struct thread_handle th,
     struct ipc_message *msg_out,
-    enum micros_ipc_error *res_out
+    enum ipc_error *res_out
 )
 {
-    struct micros_thread *t = &env->objects.threads[th.slot];
+    struct thread *t = &env->objects.threads[th.slot];
 
     if (t->ipc_delivery_pending && t->ipc_staged_result == IPC_OK
         && t->ipc_inbound_message.reply_token != 0) {
@@ -161,12 +161,12 @@ static void consume_staged(
 
         if (endpoint_reply_token_slot(t->ipc_inbound_message.reply_token, &caller_slot)
             && caller_slot < THREAD_CAPACITY) {
-            struct micros_thread *caller = &env->objects.threads[caller_slot];
+            struct thread *caller = &env->objects.threads[caller_slot];
 
             if (caller->ipc_reply_token == t->ipc_inbound_message.reply_token
                 && caller->ipc_reply_phase == IPC_REPLY_PHASE_STAGED) {
                 caller->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
-                caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+                caller->ipc_request_receiver = (struct thread_handle){0, 0};
             }
         }
     }
@@ -598,7 +598,7 @@ static bool test_unit(void)
         struct ipc_message rep = make_msg(0x802U, 0x82U);
 
         CHECK(hold_thread(&env, env.threads[2]));
-        CHECK(micros_ipc_reply(&env.registry, &env.objects, env.threads[2], got.reply_token, &rep)
+        CHECK(ipc_reply(&env.registry, &env.objects, env.threads[2], got.reply_token, &rep)
               == IPC_OK);
     }
     CHECK(thread_is_runnable(&env, env.threads[0]));
@@ -717,7 +717,7 @@ static bool test_unit(void)
     CHECK(ipc_send(&env.registry, &env.objects, env.threads[1], env.eps[0], &msg)
           == IPC_OK);
     {
-        struct micros_thread_handle matched_sender = {0, 0};
+        struct thread_handle matched_sender = {0, 0};
 
         CHECK(hold_thread(&env, env.threads[0]));
         CHECK(ipc_receiver_commit_delivery(
@@ -863,11 +863,11 @@ static bool test_random_model(void)
                      "step=%zu ADD(%u) ep=%zu n=%zu", step, ftype, a, n);
             ++trace_pos;
 
-            enum micros_ipc_error got_err = ipc_filter_add(
+            enum ipc_error got_err = ipc_filter_add(
                 &env.filter_reg, &env.registry, &env.objects, env.eps[a], ftype, els, n
             );
             bool has_recv = env.registry.endpoints[a].receiver_head.generation != 0;
-            enum micros_ipc_error exp_err;
+            enum ipc_error exp_err;
 
             if (has_recv) {
                 exp_err = IPC_ERROR_STATE;
@@ -894,7 +894,7 @@ static bool test_random_model(void)
             snprintf(trace[trace_pos % MODEL_TRACE_LEN], sizeof(trace[0]),
                      "step=%zu CLEAR ep=%zu", step, a);
             ++trace_pos;
-            enum micros_ipc_error got_err = ipc_filter_clear(
+            enum ipc_error got_err = ipc_filter_clear(
                 &env.filter_reg, &env.registry, &env.objects, env.eps[a], &cleared
             );
             bool has_recv = env.registry.endpoints[a].receiver_head.generation != 0;
@@ -970,7 +970,7 @@ static bool test_random_model(void)
                 if (!hold_thread(&env, env.threads[a])) {
                     ok = false;
                 } else {
-                    enum micros_ipc_error err = ipc_sendnb_with_filter(
+                    enum ipc_error err = ipc_sendnb_with_filter(
                         &env.registry, &env.filter_reg, &env.objects, env.threads[a], env.eps[b], &m
                     );
                     if (src_ok && filter_ok) {
@@ -1002,7 +1002,7 @@ static bool test_random_model(void)
                 if (!hold_thread(&env, env.threads[a])) {
                     ok = false;
                 } else {
-                    enum micros_ipc_error err = ipc_send_with_filter(
+                    enum ipc_error err = ipc_send_with_filter(
                         &env.registry, &env.filter_reg, &env.objects, env.threads[a], env.eps[b], &m
                     );
                     if (err == IPC_ERROR_DEADLOCK) {
@@ -1069,7 +1069,7 @@ static bool test_random_model(void)
                 if (!hold_thread(&env, env.threads[a])) {
                     ok = false;
                 } else {
-                    enum micros_ipc_error err = ipc_receive_with_async_and_filter(
+                    enum ipc_error err = ipc_receive_with_async_and_filter(
                         &env.registry, &env.async_reg, &env.filter_reg, &env.objects,
                         env.threads[a], src, TEST_RECV_BUF
                     );

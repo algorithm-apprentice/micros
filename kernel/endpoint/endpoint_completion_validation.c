@@ -3,7 +3,7 @@
 #include "micros/bootstrap_control.h"
 
 bool endpoint_delivery_state_is_clear(
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     return (
@@ -17,8 +17,8 @@ bool endpoint_delivery_state_is_clear(
 }
 
 bool endpoint_reply_wait_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_thread *thread
+    const struct endpoint_registry *registry,
+    const struct thread *thread
 )
 {
     const struct endpoint_record *caller =
@@ -75,9 +75,9 @@ bool endpoint_reply_wait_state_is_valid(
 }
 
 bool endpoint_source_only_process_threads_are_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle process
 )
 {
     size_t index;
@@ -86,7 +86,7 @@ bool endpoint_source_only_process_threads_are_valid(
         return false;
     }
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread = &objects->threads[index];
+        const struct thread *thread = &objects->threads[index];
 
         if (
             thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
@@ -116,17 +116,17 @@ bool endpoint_source_only_process_threads_are_valid(
 }
 
 static bool staged_reply_token_binding_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle receiver_handle,
-    const struct micros_thread *receiver,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle receiver_handle,
+    const struct thread *receiver,
     const struct endpoint_record *receiver_endpoint,
     const struct endpoint_record *source,
-    struct micros_thread_handle *selected_caller
+    struct thread_handle *selected_caller
 )
 {
-    const struct micros_thread *caller;
-    struct micros_thread_handle caller_handle;
+    const struct thread *caller;
+    struct thread_handle caller_handle;
     uint64_t reply_token =
         receiver->ipc_inbound_message.reply_token;
     uint16_t slot;
@@ -139,7 +139,7 @@ static bool staged_reply_token_binding_is_valid(
         || !endpoint_reply_token_slot(reply_token, &slot)) {
         return false;
     }
-    caller_handle = (struct micros_thread_handle){slot, objects->threads[slot].generation};
+    caller_handle = (struct thread_handle){slot, objects->threads[slot].generation};
     if (
         scheduler_core_preflight_thread(objects, caller_handle, &caller)
             != KERNEL_OBJECT_OK
@@ -212,10 +212,10 @@ static bool source_only_message_is_valid(
         message->type != BOOTSTRAP_MESSAGE_READY_ACK
         || message->reply_token != 0
         || read_u32_le(&message->payload[0])
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || read_u32_le(&message->payload[4]) == 0
         || read_u32_le(&message->payload[8])
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || read_u32_le(&message->payload[12]) != 0
         || read_u32_le(&message->payload[16])
             == ENDPOINT_NONE
@@ -233,7 +233,7 @@ static bool source_only_message_is_valid(
 }
 
 static bool staged_delivery_fields_are_valid(
-    const struct micros_thread *thread,
+    const struct thread *thread,
     const struct endpoint_record *owner,
     const struct endpoint_record *source
 )
@@ -319,10 +319,10 @@ static bool staged_delivery_fields_are_valid(
 }
 
 bool endpoint_staged_delivery_selected_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread *thread,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle handle,
+    const struct thread *thread,
     const struct endpoint_selection *owner
 )
 {
@@ -347,10 +347,10 @@ bool endpoint_staged_delivery_selected_is_valid(
 }
 
 bool endpoint_staged_delivery_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread *thread
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle handle,
+    const struct thread *thread
 )
 {
     struct endpoint_selection owner = {
@@ -362,13 +362,13 @@ bool endpoint_staged_delivery_state_is_valid(
 }
 
 bool endpoint_select_staged_request(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle receiver_handle,
-    struct micros_thread_handle *caller_handle
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle receiver_handle,
+    struct thread_handle *caller_handle
 )
 {
-    const struct micros_thread *receiver;
+    const struct thread *receiver;
     struct endpoint_selection owner;
     struct endpoint_selection source;
 
@@ -392,14 +392,14 @@ bool endpoint_select_staged_request(
 }
 
 bool endpoint_staged_request_matches(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle receiver_handle,
-    const struct micros_thread *caller,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle receiver_handle,
+    const struct thread *caller,
     const struct endpoint_record *caller_endpoint
 )
 {
-    const struct micros_thread *receiver;
+    const struct thread *receiver;
     struct endpoint_selection owner;
 
     if (
@@ -424,8 +424,8 @@ bool endpoint_staged_request_matches(
 }
 
 bool endpoint_staged_error_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_thread *thread
+    const struct endpoint_registry *registry,
+    const struct thread *thread
 )
 {
     const struct endpoint_record *owner =
@@ -462,8 +462,8 @@ bool endpoint_staged_error_state_is_valid(
 }
 
 bool endpoint_staged_no_message_success_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_thread *thread
+    const struct endpoint_registry *registry,
+    const struct thread *thread
 )
 {
     const struct endpoint_record *owner =

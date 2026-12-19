@@ -16,7 +16,7 @@ extern const unsigned char user_address_space_sum_resume[];
 
 enum user_address_space_test_trap_result
 user_address_space_handle_test_trap(
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     struct user_address_space_test_context *context

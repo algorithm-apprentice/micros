@@ -1,22 +1,22 @@
 #include "kernel_objects_test_internal.h"
 
 struct kernel_object_test_address_space_work {
-    struct micros_process_handle process;
-    struct micros_process_handle stale;
-    struct micros_thread_handle thread;
-    struct micros_kernel_objects snapshot;
+    struct process_handle process;
+    struct process_handle stale;
+    struct thread_handle thread;
+    struct kernel_objects snapshot;
 };
 
 bool kernel_object_test_process_slots_reuse_with_new_generations(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_process_handle first = {UINT16_MAX, UINT32_MAX};
-    struct micros_process_handle second = {UINT16_MAX, UINT32_MAX};
-    struct micros_process_handle replacement = {
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct process_handle first = {UINT16_MAX, UINT32_MAX};
+    struct process_handle second = {UINT16_MAX, UINT32_MAX};
+    struct process_handle replacement = {
         UINT16_MAX,
         UINT32_MAX,
     };
-    const struct micros_process *process = NULL;
+    const struct process *process = NULL;
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
@@ -63,11 +63,11 @@ bool kernel_object_test_process_slots_reuse_with_new_generations(void)
 
 bool kernel_object_test_process_exact_slot_creation_is_isolated(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_process_handle exact = {UINT16_MAX, UINT32_MAX};
-    struct micros_process_handle lowest = {UINT16_MAX, UINT32_MAX};
-    struct micros_process_handle sentinel = exact;
-    struct micros_kernel_objects snapshot;
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct process_handle exact = {UINT16_MAX, UINT32_MAX};
+    struct process_handle lowest = {UINT16_MAX, UINT32_MAX};
+    struct process_handle sentinel = exact;
+    struct kernel_objects snapshot;
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
@@ -85,7 +85,7 @@ bool kernel_object_test_process_exact_slot_creation_is_isolated(void)
     );
     EXPECT_TRUE(lowest.slot == 0 && lowest.generation == 1);
     snapshot = *fixture;
-    sentinel = (struct micros_process_handle){
+    sentinel = (struct process_handle){
         UINT16_MAX,
         UINT32_MAX,
     };
@@ -119,7 +119,7 @@ bool kernel_object_test_process_exact_slot_creation_is_isolated(void)
 }
 
 static bool kernel_object_test_prepare_address_space_rejections(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_address_space_work *work,
     uintptr_t root
 )
@@ -151,7 +151,7 @@ static bool kernel_object_test_prepare_address_space_rejections(
 }
 
 static bool kernel_object_test_attach_address_space_and_reject_mutations(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_address_space_work *work,
     uintptr_t root
 )
@@ -192,7 +192,7 @@ static bool kernel_object_test_attach_address_space_and_reject_mutations(
 }
 
 static bool kernel_object_test_detach_address_space_after_thread_release(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_address_space_work *work,
     uintptr_t root
 )
@@ -224,7 +224,7 @@ static bool kernel_object_test_detach_address_space_after_thread_release(
 }
 
 static bool kernel_object_test_reuse_process_rejects_stale_root_handles(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_address_space_work *work,
     uintptr_t root
 )
@@ -249,11 +249,11 @@ static bool kernel_object_test_reuse_process_rejects_stale_root_handles(
 
 bool kernel_object_test_process_address_space_lifecycle_is_exact(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects *fixture = kernel_object_test_registry();
     const uintptr_t root = UINT64_C(0x0000000081000000);
     struct kernel_object_test_address_space_work work;
-    work.process = (struct micros_process_handle){0};
-    work.thread = (struct micros_thread_handle){0};
+    work.process = (struct process_handle){0};
+    work.thread = (struct thread_handle){0};
 
     if (!kernel_object_test_prepare_address_space_rejections(fixture, &work, root)) {
         return false;

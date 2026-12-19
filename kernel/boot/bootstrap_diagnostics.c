@@ -53,7 +53,7 @@ static const char *diagnostic_reason_name(
 }
 
 static const char *diagnostic_phase_name(
-    enum micros_bootstrap_phase phase
+    enum bootstrap_phase phase
 )
 {
     switch (phase) {

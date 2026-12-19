@@ -90,9 +90,9 @@ static bool validate_configuration(void)
 
     if (
         micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || (
             micros_bootstrap_service_config.service_id
                 != BOOTSTRAP_TEST_FIRST_SERVICE_ID
@@ -160,11 +160,11 @@ static bool validate_ack(
         || message->type != BOOTSTRAP_MESSAGE_READY_ACK
         || message->reply_token != 0
         || read_u32_le(&message->payload[0])
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || read_u32_le(&message->payload[4])
             != micros_bootstrap_service_config.service_id
         || read_u32_le(&message->payload[8])
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || read_u32_le(&message->payload[12]) != 0
         || read_u32_le(&message->payload[16])
             != micros_bootstrap_service_config.self_endpoint
@@ -236,7 +236,7 @@ void micros_service_main(void)
     message.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(
         &message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     write_u32_le(
         &message.payload[4],
@@ -244,7 +244,7 @@ void micros_service_main(void)
     );
     write_u32_le(
         &message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     write_u32_le(&message.payload[12], 0);
     write_u32_le(

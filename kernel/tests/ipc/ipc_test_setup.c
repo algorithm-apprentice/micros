@@ -5,15 +5,15 @@ static bool initialize_trusted_ipc_authority_and_runtime(
     struct ipc_test_run_state *state
 )
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = IPC_TEST_CLIENT_PROFILE,
             .name = "IPC_CLIENT",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_NOTIFY,
             .call_targets = UINT32_C(1) << IPC_TEST_SERVER_PROFILE,
             .send_targets = UINT32_C(1) << IPC_TEST_SERVER_PROFILE,
             .notify_targets = UINT32_C(1) << IPC_TEST_SERVER_PROFILE,
@@ -22,11 +22,11 @@ static bool initialize_trusted_ipc_authority_and_runtime(
             .id = IPC_TEST_SERVER_PROFILE,
             .name = "IPC_SERVER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE
+                | PRIVILEGE_OPERATION_NOTIFY,
             .send_targets = UINT32_C(1) << IPC_TEST_CLIENT_PROFILE,
             .notify_targets = UINT32_C(1) << IPC_TEST_CLIENT_PROFILE,
         },
@@ -34,10 +34,10 @@ static bool initialize_trusted_ipc_authority_and_runtime(
             .id = IPC_TEST_PEER_PROFILE,
             .name = "IPC_PEER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_NOTIFY,
             .call_targets = UINT32_C(1) << IPC_TEST_SERVER_PROFILE,
             .send_targets = UINT32_C(1) << IPC_TEST_SERVER_PROFILE,
             .notify_targets = UINT32_C(1) << IPC_TEST_CLIENT_PROFILE,

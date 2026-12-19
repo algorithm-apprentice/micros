@@ -111,13 +111,13 @@ void user_address_space_test_reset_fault(
 struct user_address_space_test_page_table *
 user_address_space_test_table_at(uint64_t physical_address)
 {
-    return (struct user_address_space_test_page_table *)micros_phys_to_virt(
+    return (struct user_address_space_test_page_table *)phys_to_virt(
         physical_address
     );
 }
 
 static bool physical_address_for_frame_index(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t frame_index,
     uint64_t *physical_address
 )
@@ -165,12 +165,12 @@ static bool owners_equal(
 }
 
 bool user_address_space_test_resolve_process_root(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t *root
 )
 {
-    const struct micros_process *resolved;
+    const struct process *resolved;
 
     if (root == NULL
         || process_resolve(objects, process, &resolved)
@@ -183,8 +183,8 @@ bool user_address_space_test_resolve_process_root(
 }
 
 bool user_address_space_test_resolve_leaf_entry(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t **leaf_entry
 )
@@ -253,7 +253,7 @@ static bool add_tree_snapshot(
 
 static bool snapshot_process_tree(
     struct user_address_space_test_context *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address
 )
 {
@@ -305,7 +305,7 @@ static bool snapshot_process_tree(
 
 bool user_address_space_test_snapshot_runtime(
     struct user_address_space_test_context *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address
 )
 {
@@ -355,7 +355,7 @@ bool user_address_space_test_snapshot_runtime(
             = physical_address;
         user_address_space_test_copy_bytes(
             context->user_frame_snapshots[context->user_snapshot_count],
-            micros_phys_to_virt_const(physical_address),
+            phys_to_virt_const(physical_address),
             SV39_PAGE_SIZE
         );
         ++context->user_snapshot_count;
@@ -431,7 +431,7 @@ bool user_address_space_test_snapshot_matches(
     }
     for (index = 0; index < context->user_snapshot_count; ++index) {
         if (!user_address_space_test_bytes_equal(
-                micros_phys_to_virt_const(
+                phys_to_virt_const(
                     context->user_snapshot_addresses[index]
                 ),
                 context->user_frame_snapshots[index],
@@ -448,7 +448,7 @@ bool user_address_space_test_page_is_zero(
 )
 {
     const uint64_t *words
-        = (const uint64_t *)micros_phys_to_virt_const(physical_address);
+        = (const uint64_t *)phys_to_virt_const(physical_address);
     size_t index;
 
     for (index = 0; index < SV39_PAGE_SIZE / sizeof(uint64_t);
@@ -465,7 +465,7 @@ void user_address_space_test_fill_page(
     uint64_t value
 )
 {
-    uint64_t *words = (uint64_t *)micros_phys_to_virt(physical_address);
+    uint64_t *words = (uint64_t *)phys_to_virt(physical_address);
     size_t index;
 
     for (index = 0; index < SV39_PAGE_SIZE / sizeof(uint64_t);
@@ -475,10 +475,10 @@ void user_address_space_test_fill_page(
 }
 
 bool user_address_space_test_frame_has_exact_owner(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     enum frame_owner_kind kind,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     struct frame_owner observed;

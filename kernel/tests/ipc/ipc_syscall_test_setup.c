@@ -2,7 +2,7 @@
 
 bool ipc_syscall_test_prepare_process(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index,
     const unsigned char *payload,
     size_t payload_size
@@ -61,16 +61,16 @@ bool ipc_syscall_test_prepare_process(
     (void)kernel_stack_bottom;
     (void)kernel_stack_top;
     ipc_syscall_test_copy_bytes(
-        micros_phys_to_virt(fixture->code_physical[index]),
+        phys_to_virt(fixture->code_physical[index]),
         payload,
         payload_size
     );
     ipc_syscall_test_clear_bytes(
-        micros_phys_to_virt(fixture->data_physical[index][0]),
+        phys_to_virt(fixture->data_physical[index][0]),
         SV39_PAGE_SIZE
     );
     ipc_syscall_test_clear_bytes(
-        micros_phys_to_virt(fixture->data_physical[index][1]),
+        phys_to_virt(fixture->data_physical[index][1]),
         SV39_PAGE_SIZE
     );
     ipc_syscall_test_fill_context_pattern(
@@ -122,7 +122,7 @@ bool ipc_syscall_test_prepare_process(
 
 bool ipc_syscall_test_cleanup_process(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index
 )
 {
@@ -175,15 +175,15 @@ static bool initialize_syscall_fixture_runtime(
     struct ipc_syscall_setup_state *state
 )
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "SYSCALL_CLIENT",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_REPLY,
             .call_targets = UINT32_C(1) << 2,
             .send_targets = UINT32_C(1) << 2,
         },
@@ -191,11 +191,11 @@ static bool initialize_syscall_fixture_runtime(
             .id = 2,
             .name = "SYSCALL_SERVER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE,
             .call_targets = UINT32_C(1) << 1,
             .send_targets = UINT32_C(1) << 3,
         },
@@ -203,9 +203,9 @@ static bool initialize_syscall_fixture_runtime(
             .id = 3,
             .name = "SYSCALL_PEER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_NOTIFY,
             .send_targets = UINT32_C(1) << 2,
             .notify_targets = UINT32_C(1) << 2,
         },

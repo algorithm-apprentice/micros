@@ -101,9 +101,9 @@ struct elf_model_kernel_process {
     uint64_t prepared;
     uint64_t exit;
     uint32_t page_count;
-    uint32_t page_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
-    uint64_t page_addresses[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
-    uint32_t page_permissions[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint32_t page_frames[APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t page_addresses[APPLICATION_RESIDENT_PAGE_MAX];
+    uint32_t page_permissions[APPLICATION_RESIDENT_PAGE_MAX];
     uint32_t table_frames[4];
     bool scratch_mapped;
 };

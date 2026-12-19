@@ -75,7 +75,7 @@ void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address)
         (uint64_t)fdt_address, FDT_MAX_BLOB_SIZE
     )
         ? fdt_parse_platform(
-            micros_phys_to_virt_const((uint64_t)fdt_address),
+            phys_to_virt_const((uint64_t)fdt_address),
             FDT_MAX_BLOB_SIZE,
             &boot->memory_map,
             &boot_fdt_platform
@@ -112,7 +112,7 @@ void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address)
             __asm__ volatile("wfi");
         }
     }
-    uart_configure_platform(&micros_platform_info()->uart);
+    uart_configure_platform(&platform_info()->uart);
 }
 
 void boot_initialize_objects(struct boot_context *boot)
@@ -121,17 +121,17 @@ void boot_initialize_objects(struct boot_context *boot)
         kernel_object_runtime_initialize(boot->hart_id)
         != KERNEL_OBJECT_OK
     ) {
-        MICROS_PANIC(boot->hart_id, "objects-init");
+        KERNEL_PANIC(boot->hart_id, "objects-init");
     }
     if (!trap_install()) {
-        MICROS_PANIC(boot->hart_id, "trap-install");
+        KERNEL_PANIC(boot->hart_id, "trap-install");
     }
     device_runtime_reset();
     thread_control_runtime_reset();
     boot->kernel_objects = kernel_object_runtime_registry();
     boot->boot_hart = kernel_object_runtime_boot_hart();
     if (boot->kernel_objects == NULL || boot->boot_hart == NULL) {
-        MICROS_PANIC(boot->hart_id, "objects-state");
+        KERNEL_PANIC(boot->hart_id, "objects-state");
     }
 
     uart_write("MICROS_BOOT " MICROS_VERSION "\n");
@@ -161,7 +161,7 @@ void boot_discover_memory(struct boot_context *boot, uintptr_t fdt_address)
         (uint64_t)fdt_address, FDT_MAX_BLOB_SIZE
     )
         ? fdt_parse_memory_map(
-            micros_phys_to_virt_const((uint64_t)fdt_address),
+            phys_to_virt_const((uint64_t)fdt_address),
             FDT_MAX_BLOB_SIZE,
             &boot->memory_map
         )
@@ -215,15 +215,15 @@ void boot_initialize_memory(struct boot_context *boot)
         bootstrap_memory_initialize(&boot->memory_map)
         != FRAME_ALLOCATOR_OK
     ) {
-        MICROS_PANIC(boot->hart_id, "frame-allocator-init");
+        KERNEL_PANIC(boot->hart_id, "frame-allocator-init");
     }
     boot->frame_allocator = bootstrap_frame_allocator();
     if (boot->frame_allocator == NULL) {
-        MICROS_PANIC(boot->hart_id, "frame-allocator-state");
+        KERNEL_PANIC(boot->hart_id, "frame-allocator-state");
     }
     {
-        const struct micros_memory_window_summary *summary =
-            micros_bootstrap_memory_summary();
+        const struct memory_window_summary *summary =
+            bootstrap_memory_summary();
         if (summary != NULL) {
             platform_info_set_memory_summary(
                 summary->fdt_ram_bytes,
@@ -243,22 +243,22 @@ void boot_initialize_memory(struct boot_context *boot)
         frame_ownership_runtime_initialize()
             != FRAME_OWNERSHIP_OK
     ) {
-        MICROS_PANIC(boot->hart_id, "frame-ownership-init");
+        KERNEL_PANIC(boot->hart_id, "frame-ownership-init");
     }
 
     if (
         kernel_address_space_initialize()
         != KERNEL_ADDRESS_SPACE_OK
     ) {
-        MICROS_PANIC(boot->hart_id, "mmu-init");
+        KERNEL_PANIC(boot->hart_id, "mmu-init");
     }
     if (!plic_initialize()) {
-        MICROS_PANIC(boot->hart_id, "plic-init");
+        KERNEL_PANIC(boot->hart_id, "plic-init");
     }
     irq_runtime_initialize();
     boot->address_space = kernel_address_space_report();
     if (boot->address_space == NULL) {
-        MICROS_PANIC(boot->hart_id, "mmu-state");
+        KERNEL_PANIC(boot->hart_id, "mmu-state");
     }
     uart_write("MICROS_MMU_READY mode=sv39 root=");
     uart_write_hex64(boot->address_space->root_physical_address);
@@ -268,7 +268,7 @@ void boot_initialize_memory(struct boot_context *boot)
     uart_write("MICROS_KERNEL_MAP vbase=");
     uart_write_hex64(KERNEL_VIRTUAL_BASE);
     uart_write(" pbase=");
-    uart_write_hex64(micros_kernel_phys_base);
+    uart_write_hex64(kernel_phys_base);
     uart_write(" physmap=");
     uart_write_hex64(KERNEL_PHYSMAP_BASE);
     uart_write("\n");
@@ -288,7 +288,7 @@ void boot_initialize_memory(struct boot_context *boot)
             FRAME_OWNER_KERNEL_PAGE_TABLE
         ] != boot->address_space->table_count
     ) {
-        MICROS_PANIC(boot->hart_id, "frame-ownership-state");
+        KERNEL_PANIC(boot->hart_id, "frame-ownership-state");
     }
     uart_write("MICROS_FRAME_OWNERSHIP_READY owned=");
     uart_write_hex64(boot->frame_ownership->owned_frame_count);

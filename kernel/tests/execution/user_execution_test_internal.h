@@ -29,9 +29,9 @@
     (UINT64_C(1) << 63)
 
 #define USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS \
-    MICROS_USER_VIRTUAL_BASE
+    USER_VIRTUAL_BASE
 #define USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00004000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x00004000))
 
 enum {
     USER_EXECUTION_TEST_EXCEPTION_USER_ECALL = 8,
@@ -47,21 +47,21 @@ enum user_execution_test_state {
 };
 
 struct user_execution_test_context {
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_frame_ownership ownership_snapshot;
-    struct micros_frame_allocator allocator_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct frame_ownership ownership_snapshot;
+    struct frame_allocator allocator_snapshot;
     unsigned char
         kernel_stack_snapshot[THREAD_KERNEL_STACK_SIZE];
     unsigned char second_kernel_stack_snapshot[
         THREAD_KERNEL_STACK_SIZE
     ];
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
-    struct micros_process_handle test_process;
-    struct micros_process_handle second_process;
-    struct micros_thread_handle test_thread;
-    struct micros_thread_handle second_thread;
-    struct micros_thread_handle replacement_thread;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
+    struct process_handle test_process;
+    struct process_handle second_process;
+    struct thread_handle test_thread;
+    struct thread_handle second_thread;
+    struct thread_handle replacement_thread;
     struct micros_user_context initial_context;
     struct micros_user_context prepared_context;
     uint64_t code_physical_address;

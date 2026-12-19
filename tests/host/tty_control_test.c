@@ -35,9 +35,9 @@ static bool test_contract_and_decode(void)
         .a2 = TTY_SERVICE_ID,
         .a3 = endpoint,
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
-        .a5 = MICROS_TTY_UART_PHYSICAL_BASE,
-        .a6 = (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-            | MICROS_TTY_UART_MAPPED_LENGTH,
+        .a5 = TTY_UART_PHYSICAL_BASE,
+        .a6 = (uint64_t)TTY_UART_IRQ_SOURCE << 32
+            | TTY_UART_MAPPED_LENGTH,
         .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
 
@@ -56,10 +56,10 @@ static bool test_contract_and_decode(void)
         && request.endpoint == endpoint
         && request.virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
         && request.physical_base
-            == MICROS_TTY_UART_PHYSICAL_BASE
+            == TTY_UART_PHYSICAL_BASE
         && request.mapped_length
-            == MICROS_TTY_UART_MAPPED_LENGTH
-        && request.irq_source == MICROS_TTY_UART_IRQ_SOURCE
+            == TTY_UART_MAPPED_LENGTH
+        && request.irq_source == TTY_UART_IRQ_SOURCE
         && tty_control_commit_tuple_matches(
             &request,
             TTY_SERVICE_ID,
@@ -78,7 +78,7 @@ static bool test_contract_and_decode(void)
     arguments = (struct syscall_arguments){
         .a0 = TTY_CONTROL_IRQ_COMPLETE,
         .a1 = TTY_CONTROL_VERSION,
-        .a2 = MICROS_TTY_UART_IRQ_SOURCE,
+        .a2 = TTY_UART_IRQ_SOURCE,
         .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
     EXPECT_TRUE(
@@ -86,7 +86,7 @@ static bool test_contract_and_decode(void)
             == SYSCALL_ABI_OK
         && request.command == TTY_CONTROL_IRQ_COMPLETE
         && request.version == TTY_CONTROL_VERSION
-        && request.irq_source == MICROS_TTY_UART_IRQ_SOURCE
+        && request.irq_source == TTY_UART_IRQ_SOURCE
         && tty_control_complete_tuple_matches(&request)
     );
     request.irq_source -= 1;
@@ -116,9 +116,9 @@ static bool test_commit_width_rejection(void)
         .a2 = TTY_SERVICE_ID,
         .a3 = UINT32_C(0x00007003),
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
-        .a5 = MICROS_TTY_UART_PHYSICAL_BASE,
-        .a6 = (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-            | MICROS_TTY_UART_MAPPED_LENGTH,
+        .a5 = TTY_UART_PHYSICAL_BASE,
+        .a6 = (uint64_t)TTY_UART_IRQ_SOURCE << 32
+            | TTY_UART_MAPPED_LENGTH,
         .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
 
@@ -148,7 +148,7 @@ static bool test_complete_shape_rejection(void)
     struct syscall_arguments arguments = {
         .a0 = TTY_CONTROL_IRQ_COMPLETE,
         .a1 = TTY_CONTROL_VERSION,
-        .a2 = MICROS_TTY_UART_IRQ_SOURCE,
+        .a2 = TTY_UART_IRQ_SOURCE,
         .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
 
@@ -178,18 +178,18 @@ static bool test_complete_shape_rejection(void)
 static bool test_syscall_authority(void)
 {
     struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
-    const struct micros_process_handle process = {3, 7};
-    const struct micros_thread_handle thread_handle = {5, 9};
+    const struct process_handle process = {3, 7};
+    const struct thread_handle thread_handle = {5, 9};
     const endpoint_t endpoint_value =
         (process.generation << ENDPOINT_SLOT_BITS) | process.slot;
     struct bootstrap_control_state bootstrap = {0};
-    struct micros_endpoint_registry registry = {0};
-    struct micros_kernel_objects objects = {0};
+    struct endpoint_registry registry = {0};
+    struct kernel_objects objects = {0};
     struct tty_handoff_runtime_state state = {
         .service_id = TTY_SERVICE_ID,
         .endpoint = endpoint_value,
         .image_id = 104,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .profile_id = PRIVILEGE_PROFILE_TTY,
         .process = process,
         .thread = thread_handle,
         .root_physical_address = UINT64_C(0x80200000),
@@ -204,14 +204,14 @@ static bool test_syscall_authority(void)
     bootstrap.plan.console_service_id = TTY_SERVICE_ID;
     fixture->runtime_process_handle = process;
     fixture->runtime_thread_handle = thread_handle;
-    fixture->runtime_process = (struct micros_process){
+    fixture->runtime_process = (struct process){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = process.generation,
         .address_space_root = UINT64_C(0x80200000),
         .primary_endpoint = endpoint_value,
-        .privilege_profile = MICROS_PRIVILEGE_PROFILE_TTY,
+        .privilege_profile = PRIVILEGE_PROFILE_TTY,
     };
-    fixture->runtime_thread = (struct micros_thread){
+    fixture->runtime_thread = (struct thread){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = thread_handle.generation,
         .owner = process,
@@ -221,8 +221,8 @@ static bool test_syscall_authority(void)
         .owner = process,
         .value = endpoint_value,
     };
-    registry.profiles[MICROS_PRIVILEGE_PROFILE_TTY] = (struct micros_privilege_profile){
-        .id = MICROS_PRIVILEGE_PROFILE_TTY,
+    registry.profiles[PRIVILEGE_PROFILE_TTY] = (struct privilege_profile){
+        .id = PRIVILEGE_PROFILE_TTY,
         .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     };
 
@@ -251,7 +251,7 @@ static bool test_syscall_authority(void)
 
     /* Wrong profile operation bit is an invariant violation. */
     context.current = thread_handle;
-    registry.profiles[MICROS_PRIVILEGE_PROFILE_TTY].kernel_operations =
+    registry.profiles[PRIVILEGE_PROFILE_TTY].kernel_operations =
         KERNEL_OPERATION_PM_CONTROL;
     EXPECT_TRUE(
         tty_control_syscall_authority_resolve(
@@ -264,11 +264,11 @@ static bool test_syscall_authority(void)
 static bool test_no_console_authority(void)
 {
     struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
-    const struct micros_process_handle process = {3, 7};
-    const struct micros_thread_handle thread_handle = {5, 9};
+    const struct process_handle process = {3, 7};
+    const struct thread_handle thread_handle = {5, 9};
     struct bootstrap_control_state bootstrap = {0};
-    struct micros_endpoint_registry registry = {0};
-    struct micros_kernel_objects objects = {0};
+    struct endpoint_registry registry = {0};
+    struct kernel_objects objects = {0};
     struct tty_handoff_runtime_state state = {0};
     struct syscall_context context = {
         .objects = &objects,
@@ -278,11 +278,11 @@ static bool test_no_console_authority(void)
 
     fixture->runtime_process_handle = process;
     fixture->runtime_thread_handle = thread_handle;
-    fixture->runtime_process = (struct micros_process){
+    fixture->runtime_process = (struct process){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = process.generation,
     };
-    fixture->runtime_thread = (struct micros_thread){
+    fixture->runtime_thread = (struct thread){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = thread_handle.generation,
         .owner = process,

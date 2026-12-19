@@ -3,8 +3,8 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 
 static bool sender_queue_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_thread *thread,
+    const struct endpoint_registry *registry,
+    const struct thread *thread,
     endpoint_t destination
 )
 {
@@ -61,8 +61,8 @@ static bool sender_queue_state_is_valid(
 }
 
 static bool receiver_queue_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_thread *thread,
+    const struct endpoint_registry *registry,
+    const struct thread *thread,
     const struct endpoint_record *endpoint
 )
 {
@@ -109,16 +109,16 @@ static bool receiver_queue_state_is_valid(
 }
 
 bool endpoint_queue_member_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_selection *destination,
-    struct micros_thread_handle handle,
-    enum micros_ipc_queue_kind kind,
-    const struct micros_thread **result
+    struct thread_handle handle,
+    enum ipc_queue_kind kind,
+    const struct thread **result
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_thread *next;
+    const struct thread *thread;
+    const struct thread *next;
     struct endpoint_selection source;
     uint16_t token_slot;
 
@@ -172,23 +172,23 @@ bool endpoint_queue_member_is_valid(
 }
 
 bool endpoint_queue_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_record *endpoint,
-    struct micros_thread_handle head,
-    struct micros_thread_handle tail,
-    enum micros_ipc_queue_kind kind,
+    struct thread_handle head,
+    struct thread_handle tail,
+    enum ipc_queue_kind kind,
     bool seen[THREAD_CAPACITY]
 )
 {
-    struct micros_thread_handle current = head;
+    struct thread_handle current = head;
     size_t steps;
 
     if (endpoint_thread_handle_is_zero(head)) {
         return kind == IPC_QUEUE_SENDER || endpoint_thread_handle_is_zero(tail);
     }
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
-        const struct micros_thread *thread;
+        const struct thread *thread;
 
         if (
             current.slot >= THREAD_CAPACITY
@@ -229,8 +229,8 @@ bool endpoint_queue_is_valid(
 }
 
 bool endpoint_pending_notification_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_record *endpoint
 )
 {
@@ -270,14 +270,14 @@ bool endpoint_pending_notification_state_is_valid(
 }
 
 static bool receiver_matches_pending_notification(
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     const struct endpoint_record *endpoint,
-    const struct micros_thread *receiver,
+    const struct thread *receiver,
     endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
 {
-    struct micros_process_handle source;
+    struct process_handle source;
 
     if (
         (
@@ -352,14 +352,14 @@ static bool receiver_matches_pending_notification(
 }
 
 bool endpoint_has_matchable_work(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_record *endpoint,
     endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
 {
-    struct micros_thread_handle receiver_handle =
+    struct thread_handle receiver_handle =
         endpoint->receiver_head;
     size_t receiver_steps;
 
@@ -371,9 +371,9 @@ bool endpoint_has_matchable_work(
         receiver_steps < THREAD_CAPACITY;
         ++receiver_steps
     ) {
-        const struct micros_thread *receiver =
+        const struct thread *receiver =
             &objects->threads[receiver_handle.slot];
-        struct micros_thread_handle sender_handle =
+        struct thread_handle sender_handle =
             endpoint->sender_head;
         size_t sender_steps;
 
@@ -394,7 +394,7 @@ bool endpoint_has_matchable_work(
                 sender_steps < THREAD_CAPACITY;
                 ++sender_steps
             ) {
-                const struct micros_thread *sender =
+                const struct thread *sender =
                     &objects->threads[sender_handle.slot];
 
                 if (

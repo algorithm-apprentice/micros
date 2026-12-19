@@ -2,11 +2,11 @@
 
 bool kernel_object_test_hart_policy_and_stack_validation_are_atomic(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_hart_handle hart = {0};
-    struct micros_hart_handle unchanged = {UINT16_MAX, UINT32_MAX};
-    struct micros_kernel_objects snapshot;
-    const struct micros_hart *resolved = NULL;
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct hart_handle hart = {0};
+    struct hart_handle unchanged = {UINT16_MAX, UINT32_MAX};
+    struct kernel_objects snapshot;
+    const struct hart *resolved = NULL;
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(

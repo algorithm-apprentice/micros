@@ -33,7 +33,7 @@ static bool bootstrap_has_rs_service(const struct bootstrap_control_state *boots
         return false;
     }
     for (size_t i = 0U; i < bootstrap->entry_count; ++i) {
-        if (bootstrap->manifest.entries[i].profile_id == MICROS_PRIVILEGE_PROFILE_RS) {
+        if (bootstrap->manifest.entries[i].profile_id == PRIVILEGE_PROFILE_RS) {
             return true;
         }
     }
@@ -48,21 +48,21 @@ static bool profile_is_recoverable_core(
     if (!bootstrap_has_rs_service(bootstrap)) {
         return false;
     }
-    return profile_id == MICROS_PRIVILEGE_PROFILE_BLK
-        || profile_id == MICROS_PRIVILEGE_PROFILE_TTY
-        || profile_id == MICROS_PRIVILEGE_PROFILE_MFS
-        || profile_id == MICROS_PRIVILEGE_PROFILE_NET
-        || profile_id == MICROS_PRIVILEGE_PROFILE_SCHED;
+    return profile_id == PRIVILEGE_PROFILE_BLK
+        || profile_id == PRIVILEGE_PROFILE_TTY
+        || profile_id == PRIVILEGE_PROFILE_MFS
+        || profile_id == PRIVILEGE_PROFILE_NET
+        || profile_id == PRIVILEGE_PROFILE_SCHED;
 }
 
 static bool any_foreign_thread_has_staged_source(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle owner,
+    const struct kernel_objects *objects,
+    struct process_handle owner,
     endpoint_t endpoint
 )
 {
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *t = &objects->threads[i];
+        const struct thread *t = &objects->threads[i];
 
         if (
             t->slot_state != KERNEL_OBJECT_SLOT_LIVE
@@ -82,11 +82,11 @@ static bool any_foreign_thread_has_staged_source(
 }
 
 static void release_staged_inbound_on_dying_service(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle service_thread_handle
+    struct kernel_objects *objects,
+    struct thread_handle service_thread_handle
 )
 {
-    struct micros_thread *service_thread = &objects->threads[service_thread_handle.slot];
+    struct thread *service_thread = &objects->threads[service_thread_handle.slot];
 
     if (
         !service_thread->ipc_delivery_pending
@@ -96,7 +96,7 @@ static void release_staged_inbound_on_dying_service(
     }
     if (service_thread->ipc_inbound_message.reply_token != 0U) {
         for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-            struct micros_thread *caller = &objects->threads[i];
+            struct thread *caller = &objects->threads[i];
 
             if (
                 caller->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -105,7 +105,7 @@ static void release_staged_inbound_on_dying_service(
                 && caller->ipc_request_receiver.generation == service_thread_handle.generation
             ) {
                 caller->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
-                caller->ipc_request_receiver = (struct micros_thread_handle){0U, 0U};
+                caller->ipc_request_receiver = (struct thread_handle){0U, 0U};
             }
         }
     }
@@ -121,7 +121,7 @@ static void release_staged_inbound_on_dying_service(
 static bool restore_service_writable_memory(
     const struct bootstrap_runtime_context *runtime,
     size_t binding_index,
-    struct micros_process_handle lookup_process,
+    struct process_handle lookup_process,
     endpoint_t new_endpoint
 )
 {
@@ -154,7 +154,7 @@ static bool restore_service_writable_memory(
             ) {
                 return false;
             }
-            bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
+            bootstrap_runtime_clear_bytes(phys_to_virt(pa), SV39_PAGE_SIZE);
             if (offset < seg->file_size) {
                 uint64_t remaining = seg->file_size - offset;
                 size_t copy_size = remaining < SV39_PAGE_SIZE
@@ -162,7 +162,7 @@ static bool restore_service_writable_memory(
                     : SV39_PAGE_SIZE;
 
                 bootstrap_runtime_copy_bytes(
-                    micros_phys_to_virt(pa),
+                    phys_to_virt(pa),
                     seg->file_bytes + offset,
                     copy_size
                 );
@@ -183,13 +183,13 @@ static bool restore_service_writable_memory(
         ) {
             return false;
         }
-        bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
+        bootstrap_runtime_clear_bytes(phys_to_virt(pa), SV39_PAGE_SIZE);
     }
 
     /* 3. Patch fresh micros_bootstrap_service_config with rotated endpoint & reincarnated flag. */
     bootstrap_runtime_clear_bytes(&config, sizeof(config));
-    config.version = MICROS_BOOTSTRAP_MANIFEST_VERSION;
-    config.manifest_version = MICROS_BOOTSTRAP_MANIFEST_VERSION;
+    config.version = BOOTSTRAP_MANIFEST_VERSION;
+    config.manifest_version = BOOTSTRAP_MANIFEST_VERSION;
     config.service_id = binding->service_id;
     config.self_endpoint = new_endpoint;
     config.service_count = runtime->bootstrap_state.entry_count;
@@ -199,14 +199,14 @@ static bool restore_service_writable_memory(
             ? new_endpoint
             : runtime->bootstrap_state.bindings[i].endpoint;
 
-        if (sid == 0U || sid > MICROS_BOOTSTRAP_SERVICE_CAPACITY) {
+        if (sid == 0U || sid > BOOTSTRAP_SERVICE_CAPACITY) {
             return false;
         }
         config.services[sid - 1U].service_id = sid;
         config.services[sid - 1U].endpoint = ep;
         if (
             (runtime->bootstrap_state.manifest.entries[i].role_flags
-                & MICROS_BOOTSTRAP_ROLE_CONTROLLER) != 0U
+                & BOOTSTRAP_ROLE_CONTROLLER) != 0U
         ) {
             launcher_endpoint = ep;
         }
@@ -216,10 +216,10 @@ static bool restore_service_writable_memory(
     config.reserved[0] = BOOTSTRAP_CONFIG_FLAG_REINCARNATED;
     if (
         (runtime->bootstrap_state.manifest.entries[binding->manifest_index].role_flags
-            & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
+            & BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
     ) {
         platform_pack_console_config(
-            &micros_platform_info()->uart,
+            &platform_info()->uart,
             &config.reserved[1],
             &config.reserved[2]
         );
@@ -249,7 +249,7 @@ static bool restore_service_writable_memory(
                 return false;
             }
             bootstrap_runtime_copy_bytes(
-                micros_phys_to_virt(pa + page_off), src + copied, chunk
+                phys_to_virt(pa + page_off), src + copied, chunk
             );
             cursor += chunk;
             copied += chunk;
@@ -260,19 +260,19 @@ static bool restore_service_writable_memory(
 }
 
 bool bootstrap_runtime_teardown_faulted_core_service(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_grant_registry *grants,
-    const struct micros_hart *current_hart,
-    struct micros_process_handle proc_handle,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct grant_registry *grants,
+    const struct hart *current_hart,
+    struct process_handle proc_handle,
+    struct thread_handle thread_handle,
     endpoint_t old_endpoint,
     uint8_t profile_id
 )
 {
     struct grant_cancel_plan grant_plan;
     uint64_t rq_mask;
-    struct micros_thread *thread;
+    struct thread *thread;
     bool closed = false;
 
     if (
@@ -292,10 +292,10 @@ bool bootstrap_runtime_teardown_faulted_core_service(
      * sched_control / tty_handoff state so hardware and scheduling are never stranded. */
     (void)irq_runtime_detach_endpoint(old_endpoint);
     device_runtime_detach_endpoint(old_endpoint);
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
+    if (profile_id == PRIVILEGE_PROFILE_SCHED) {
         sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
+    if (profile_id == PRIVILEGE_PROFILE_TTY) {
         diagnostic_control_reset_reader();
         tty_handoff_runtime_prepare_reincarnate();
     }
@@ -344,10 +344,10 @@ bool bootstrap_runtime_teardown_faulted_core_service(
 }
 
 void bootstrap_runtime_teardown_faulted_core_endpoint(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_grant_registry *grants,
-    const struct micros_hart *current_hart,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct grant_registry *grants,
+    const struct hart *current_hart,
     endpoint_t old_endpoint
 )
 {
@@ -371,7 +371,7 @@ void bootstrap_runtime_teardown_faulted_core_endpoint(
             break;
         }
     }
-    if (binding == NULL || binding->manifest_index >= MICROS_BOOTSTRAP_SERVICE_CAPACITY) {
+    if (binding == NULL || binding->manifest_index >= BOOTSTRAP_SERVICE_CAPACITY) {
         return;
     }
     profile_id = runtime->bootstrap_state.manifest.entries[binding->manifest_index].profile_id;
@@ -411,22 +411,22 @@ void bootstrap_runtime_teardown_faulted_core_endpoint(
 }
 
 enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_grant_registry *grants,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct grant_registry *grants,
     struct vm_handoff_state *vm,
-    struct micros_hart *current_hart,
+    struct hart *current_hart,
     endpoint_t old_endpoint,
     endpoint_t *new_endpoint_out
 )
 {
     struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
     struct bootstrap_binding *binding = NULL;
-    size_t binding_index = MICROS_BOOTSTRAP_SERVICE_CAPACITY;
-    struct micros_process_handle old_proc;
-    struct micros_thread_handle old_thread;
-    struct micros_process_handle new_proc;
-    struct micros_thread_handle new_thread;
+    size_t binding_index = BOOTSTRAP_SERVICE_CAPACITY;
+    struct process_handle old_proc;
+    struct thread_handle old_thread;
+    struct process_handle new_proc;
+    struct thread_handle new_thread;
     endpoint_t new_endpoint = ENDPOINT_NONE;
     struct smp_quiesce_set qset;
     enum smp_quiesce_result qres = SMP_QUIESCE_NOT_NEEDED;
@@ -434,9 +434,9 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
     uint64_t rq_mask;
     uint64_t saved_sstatus;
     uint8_t profile_id;
-    struct micros_process *proc;
-    struct micros_thread *thread;
-    struct micros_hart *target_hart;
+    struct process *proc;
+    struct thread *thread;
+    struct hart *target_hart;
     bool already_closed = false;
 
     if (
@@ -466,7 +466,7 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
             break;
         }
     }
-    if (binding == NULL || binding->manifest_index >= MICROS_BOOTSTRAP_SERVICE_CAPACITY) {
+    if (binding == NULL || binding->manifest_index >= BOOTSTRAP_SERVICE_CAPACITY) {
         return SYSCALL_ABI_STATE;
     }
     profile_id = runtime->bootstrap_state.manifest.entries[binding->manifest_index].profile_id;
@@ -660,10 +660,10 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
     /* Step 3: Idempotently detach PLIC IRQ routes, user MMIO/DMA, scheduler and TTY state. */
     (void)irq_runtime_detach_endpoint(old_endpoint);
     device_runtime_detach_endpoint(old_endpoint);
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
+    if (profile_id == PRIVILEGE_PROFILE_SCHED) {
         sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
+    if (profile_id == PRIVILEGE_PROFILE_TTY) {
         diagnostic_control_reset_reader();
         tty_handoff_runtime_prepare_reincarnate();
     }
@@ -717,7 +717,7 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
     thread->owner = new_proc;
     thread->runtime_flags = 0U;
     thread->ready_linked = false;
-    thread->ready_next = (struct micros_thread_handle){0U, 0U};
+    thread->ready_next = (struct thread_handle){0U, 0U};
     thread->signal_frame_pending = false;
     thread->syscall_trace_flags = 0U;
     thread->sched_managed = false;
@@ -754,7 +754,7 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
     runtime->preparation_records[binding_index].process = new_proc;
     runtime->preparation_records[binding_index].thread = new_thread;
     runtime->preparation_records[binding_index].endpoint = new_endpoint;
-    if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
+    if (profile_id == PRIVILEGE_PROFILE_TTY) {
         tty_handoff_runtime_rotate_identity(new_proc, new_thread, new_endpoint);
     }
 

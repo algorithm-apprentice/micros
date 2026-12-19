@@ -36,7 +36,7 @@ struct futex_key {
 
 struct futex_waiter {
     bool active;
-    struct micros_thread_handle thread;
+    struct thread_handle thread;
     struct futex_key key;
     uint64_t sequence;
     uint64_t deadline_ticks;
@@ -56,7 +56,7 @@ enum syscall_abi_result thread_control_decode(
 void futex_table_init(struct futex_table *table);
 
 struct futex_key futex_key_private(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_va
 );
 
@@ -69,19 +69,19 @@ bool futex_keys_equal(
 
 bool futex_wait_register(
     struct futex_table *table,
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     struct futex_key key,
     uint64_t deadline_ticks
 );
 
 bool futex_cancel_thread(
     struct futex_table *table,
-    struct micros_thread_handle thread
+    struct thread_handle thread
 );
 
 bool futex_thread_is_waiting(
     const struct futex_table *table,
-    struct micros_thread_handle thread
+    struct thread_handle thread
 );
 
 bool futex_has_waiter(
@@ -93,44 +93,44 @@ size_t futex_wake(
     struct futex_table *table,
     struct futex_key key,
     uint32_t max_wake,
-    struct micros_thread_handle *woken_out,
+    struct thread_handle *woken_out,
     size_t woken_capacity
 );
 
 size_t futex_expire_timeouts(
     struct futex_table *table,
     uint64_t now_ticks,
-    struct micros_thread_handle *expired_out,
+    struct thread_handle *expired_out,
     size_t expired_capacity
 );
 
 bool process_collect_live_threads(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
-    struct micros_thread_handle *threads_out,
+    const struct kernel_objects *objects,
+    struct process_handle process,
+    struct thread_handle *threads_out,
     size_t capacity,
     size_t *count_out
 );
 
 bool process_find_first_live_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
-    struct micros_thread_handle *thread_out
+    const struct kernel_objects *objects,
+    struct process_handle process,
+    struct thread_handle *thread_out
 );
 
 bool process_find_ipc_reply_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint32_t callee_endpoint,
-    struct micros_thread_handle *thread_out
+    struct thread_handle *thread_out
 );
 
 bool process_find_ipc_reply_thread_by_type(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint32_t callee_endpoint,
     uint32_t expected_call_type,
-    struct micros_thread_handle *thread_out
+    struct thread_handle *thread_out
 );
 
 #endif

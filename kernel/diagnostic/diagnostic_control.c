@@ -15,14 +15,14 @@
 
 static struct diagnostic_reader diagnostic_reader;
 
-static _Noreturn void panic_control(struct micros_hart *hart, struct micros_trap_frame *frame)
+static _Noreturn void panic_control(struct hart *hart, struct trap_frame *frame)
 {
     TRAP_PANIC(hart == NULL ? 0 : hart->hardware_id, "diagnostic-control-invariant", frame);
 }
 
 static uint64_t control_result(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum diagnostic_control_result result
 )
 {
@@ -42,8 +42,8 @@ static uint64_t control_result(
 }
 
 static uint64_t register_reader(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_control_request *request,
     const struct tty_handoff_runtime_state *state
 )
@@ -80,8 +80,8 @@ static uint64_t register_reader(
 }
 
 static uint64_t read_history(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_control_request *request
 )
 {
@@ -120,8 +120,8 @@ static uint64_t read_history(
 }
 
 uint64_t diagnostic_control_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_control_request *request,
     const struct tty_handoff_runtime_state *state
 )
@@ -138,11 +138,11 @@ uint64_t diagnostic_control_dispatch(
     return (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
 }
 
-void diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_frame *frame)
+void diagnostic_notify_pending(struct hart *hart, struct trap_frame *frame)
 {
     const struct tty_handoff_runtime_state *state;
-    struct micros_endpoint_registry *registry;
-    struct micros_kernel_objects *objects;
+    struct endpoint_registry *registry;
+    struct kernel_objects *objects;
     struct ipc_kernel_notification_plan plan;
     uint64_t rq_mask;
 

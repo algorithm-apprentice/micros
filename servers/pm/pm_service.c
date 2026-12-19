@@ -20,7 +20,7 @@ static bool pm_service_send_ready(void)
     message.type = BOOTSTRAP_MESSAGE_READY;
     pm_service_write_u32_le(
         &message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     pm_service_write_u32_le(
         &message.payload[4],
@@ -28,7 +28,7 @@ static bool pm_service_send_ready(void)
     );
     pm_service_write_u32_le(
         &message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     pm_service_write_u32_le(
         &message.payload[16],
@@ -48,11 +48,11 @@ static bool pm_service_send_ready(void)
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && pm_service_read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && pm_service_read_u32_le(&message.payload[4])
             == micros_bootstrap_service_config.service_id
         && pm_service_read_u32_le(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && pm_service_read_u32_le(&message.payload[12]) == 0
         && pm_service_read_u32_le(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint

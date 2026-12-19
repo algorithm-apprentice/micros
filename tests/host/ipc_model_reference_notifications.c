@@ -1,6 +1,6 @@
 #include "ipc_model_test_internal.h"
 
-enum micros_ipc_error ipc_model_notify(
+enum ipc_error ipc_model_notify(
     struct model_state *model,
     size_t notifier_slot,
     endpoint_t destination_endpoint,
@@ -8,13 +8,13 @@ enum micros_ipc_error ipc_model_notify(
 )
 {
     struct model_endpoint *destination;
-    struct micros_thread_handle previous = ipc_model_null_thread_handle();
+    struct thread_handle previous = ipc_model_null_thread_handle();
     struct ipc_message notification;
     endpoint_t source_endpoint;
     size_t destination_slot;
     size_t receiver_slot;
     size_t source_slot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (event_mask == 0) {
         return IPC_ERROR_ARGUMENT;
@@ -30,7 +30,7 @@ enum micros_ipc_error ipc_model_notify(
     error = ipc_model_authorize_target(
         model,
         source_endpoint,
-        MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        PRIVILEGE_OPERATION_NOTIFY,
         destination_endpoint
     );
     if (error != IPC_OK) {
@@ -117,18 +117,18 @@ enum micros_ipc_error ipc_model_notify(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_kernel_notify(
+enum ipc_error ipc_model_kernel_notify(
     struct model_state *model,
     endpoint_t destination_endpoint,
     uint64_t event_mask
 )
 {
     struct model_endpoint *destination;
-    struct micros_thread_handle previous = ipc_model_null_thread_handle();
+    struct thread_handle previous = ipc_model_null_thread_handle();
     struct ipc_message notification;
     size_t destination_slot;
     size_t receiver_slot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (event_mask == 0) {
         return IPC_ERROR_ARGUMENT;

@@ -119,15 +119,15 @@ static bool rs_svc_validate_configuration(
         admin_endpoint == NULL
         || env == NULL
         || micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != MICROS_RS_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.service_count
             < MICROS_RS_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            > BOOTSTRAP_SERVICE_CAPACITY
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config
                 .services[MICROS_RS_CONFIGURED_SERVICE_ID - 1].endpoint
@@ -173,7 +173,7 @@ static bool rs_svc_validate_configuration(
     }
     for (
         i = micros_bootstrap_service_config.service_count;
-        i < MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+        i < BOOTSTRAP_SERVICE_CAPACITY;
         ++i
     ) {
         if (
@@ -229,12 +229,12 @@ static bool rs_svc_send_ready(void)
 
     rs_svc_clear_bytes(&message, sizeof(message));
     message.type = BOOTSTRAP_MESSAGE_READY;
-    rs_svc_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    rs_svc_write_u32_le(&message.payload[0], BOOTSTRAP_MANIFEST_VERSION);
     rs_svc_write_u32_le(
         &message.payload[4],
         micros_bootstrap_service_config.service_id
     );
-    rs_svc_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    rs_svc_write_u32_le(&message.payload[8], BOOTSTRAP_MANIFEST_VERSION);
     rs_svc_write_u32_le(
         &message.payload[16],
         micros_bootstrap_service_config.self_endpoint
@@ -251,11 +251,11 @@ static bool rs_svc_send_ready(void)
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && rs_svc_read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && rs_svc_read_u32_le(&message.payload[4])
             == micros_bootstrap_service_config.service_id
         && rs_svc_read_u32_le(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && rs_svc_read_u32_le(&message.payload[12]) == 0
         && rs_svc_read_u32_le(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint

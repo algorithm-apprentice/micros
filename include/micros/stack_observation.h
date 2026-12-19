@@ -39,12 +39,12 @@ extern struct micros_stack_observation micros_stack_observations[131];
 extern volatile uint64_t micros_stack_observer_failure;
 
 void micros_stack_observer_attached(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 );
 void micros_stack_observer_detaching(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 );
 void micros_stack_observer_report(void);
 void micros_stack_observer_write_record(
@@ -61,12 +61,12 @@ void micros_stack_observer_capture_bootstrap_users(void);
 #endif
 #ifdef MICROS_STACK_OBSERVER_APPLICATIONS
 void micros_stack_observer_user_attached(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 );
 void micros_stack_observer_user_detaching(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 );
 #endif
 

@@ -10,23 +10,23 @@ struct manifest_validation {
     struct platform_console_config console_cfg;
 };
 
-static bool validate_header(const struct micros_bootstrap_manifest *manifest)
+static bool validate_header(const struct bootstrap_manifest *manifest)
 {
     return !(
-        manifest->header.magic != MICROS_BOOTSTRAP_MANIFEST_MAGIC
-        || manifest->header.version != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        manifest->header.magic != BOOTSTRAP_MANIFEST_MAGIC
+        || manifest->header.version != BOOTSTRAP_MANIFEST_VERSION
         || manifest->header.header_size
-            != MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE
+            != BOOTSTRAP_MANIFEST_HEADER_SIZE
         || manifest->header.entry_size
-            != MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE
+            != BOOTSTRAP_MANIFEST_ENTRY_SIZE
         || manifest->header.entry_capacity
-            != MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            != BOOTSTRAP_SERVICE_CAPACITY
         || manifest->header.entry_count == 0
         || manifest->header.entry_count
-            > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            > BOOTSTRAP_SERVICE_CAPACITY
         || manifest->header.flags != 0
         || manifest->header.manifest_size
-            != MICROS_BOOTSTRAP_MANIFEST_SIZE
+            != BOOTSTRAP_MANIFEST_SIZE
         || manifest->header.reserved0 != 0
         || manifest->header.reserved1 != 0
         || !bootstrap_launcher_bytes_are_zero(
@@ -36,7 +36,7 @@ static bool validate_header(const struct micros_bootstrap_manifest *manifest)
         || !bootstrap_launcher_bytes_are_zero(
             &manifest->entries[manifest->header.entry_count],
             (
-                MICROS_BOOTSTRAP_SERVICE_CAPACITY
+                BOOTSTRAP_SERVICE_CAPACITY
                 - manifest->header.entry_count
             ) * sizeof(manifest->entries[0])
         )
@@ -66,7 +66,7 @@ static bool validate_entry_shape(
         )
         || (
             entry->role_flags
-            & ~MICROS_BOOTSTRAP_ROLE_DEFINED_MASK
+            & ~BOOTSTRAP_ROLE_DEFINED_MASK
         ) != 0
         || (
             entry->prerequisites
@@ -86,21 +86,21 @@ static bool validate_entry_roles(
     uint32_t role_count = 0;
 
     role_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONTROLLER
+        entry->role_flags & BOOTSTRAP_ROLE_CONTROLLER
     ) != 0;
     validation->vm_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM
+        entry->role_flags & BOOTSTRAP_ROLE_VM
     ) != 0;
     validation->console_count += (
         entry->role_flags
-        & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+        & BOOTSTRAP_ROLE_CONSOLE_OWNER
     ) != 0;
     role_count += (
-        entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM
+        entry->role_flags & BOOTSTRAP_ROLE_VM
     ) != 0;
     role_count += (
         entry->role_flags
-        & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+        & BOOTSTRAP_ROLE_CONSOLE_OWNER
     ) != 0;
     if (role_count > 1) {
         return false;
@@ -108,7 +108,7 @@ static bool validate_entry_roles(
     if (
         (
             entry->role_flags
-            & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+            & BOOTSTRAP_ROLE_CONSOLE_OWNER
         ) != 0
     ) {
         if (
@@ -128,7 +128,7 @@ static bool validate_entry_roles(
     if (
         (
             entry->role_flags
-            & MICROS_BOOTSTRAP_ROLE_CONTROLLER
+            & BOOTSTRAP_ROLE_CONTROLLER
         ) != 0
     ) {
         if (
@@ -150,7 +150,7 @@ static bool validate_entry_roles(
 }
 
 static bool validate_entry_identity_and_budget(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     size_t index,
     struct manifest_validation *validation
 )
@@ -188,9 +188,9 @@ static bool validate_entry_identity_and_budget(
 }
 
 static bool order_services(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct manifest_validation *validation,
-    uint32_t order[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
+    uint32_t order[BOOTSTRAP_SERVICE_CAPACITY]
 )
 {
     uint64_t selected_ids = 0;
@@ -230,8 +230,8 @@ static bool order_services(
 }
 
 bool bootstrap_launcher_validate_manifest(
-    const struct micros_bootstrap_manifest *manifest,
-    uint32_t order[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
+    const struct bootstrap_manifest *manifest,
+    uint32_t order[BOOTSTRAP_SERVICE_CAPACITY]
 )
 {
     struct manifest_validation validation;
@@ -246,7 +246,7 @@ bool bootstrap_launcher_validate_manifest(
     }
     if (
         !validate_header(manifest)
-        || !micros_console_config_unpack(
+        || !console_config_unpack(
             micros_bootstrap_service_config.reserved[1],
             micros_bootstrap_service_config.reserved[2],
             &validation.console_cfg
@@ -283,7 +283,7 @@ bool bootstrap_launcher_validate_manifest(
 }
 
 bool bootstrap_launcher_validate_configuration(
-    const struct micros_bootstrap_manifest *manifest
+    const struct bootstrap_manifest *manifest
 )
 {
     size_t index;
@@ -291,9 +291,9 @@ bool bootstrap_launcher_validate_configuration(
 
     if (
         micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
         || micros_bootstrap_service_config.self_endpoint
@@ -306,7 +306,7 @@ bool bootstrap_launcher_validate_configuration(
             != BOOTSTRAP_MANIFEST_VIEW
         || micros_bootstrap_service_config.reserved[0] != 0U
         || micros_bootstrap_service_config.reserved[3] != 0U
-        || !micros_console_config_unpack(
+        || !console_config_unpack(
             micros_bootstrap_service_config.reserved[1],
             micros_bootstrap_service_config.reserved[2],
             &console_cfg
@@ -357,7 +357,7 @@ bool bootstrap_launcher_validate_configuration(
                 micros_bootstrap_service_config.service_count
             ],
         (
-            MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            BOOTSTRAP_SERVICE_CAPACITY
             - micros_bootstrap_service_config.service_count
         ) * sizeof(micros_bootstrap_service_config.services[0])
     );

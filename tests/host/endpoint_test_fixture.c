@@ -9,7 +9,7 @@ struct endpoint_test_fixture *endpoint_test_context(void)
     return &fixture_state;
 }
 
-struct micros_privilege_profile endpoint_test_profile(
+struct privilege_profile endpoint_test_profile(
     uint8_t id,
     const char *name,
     uint32_t operations,
@@ -19,7 +19,7 @@ struct micros_privilege_profile endpoint_test_profile(
     uint64_t kernel_operations
 )
 {
-    struct micros_privilege_profile result;
+    struct privilege_profile result;
     size_t index;
 
     memset(&result, 0, sizeof(result));
@@ -68,7 +68,7 @@ void endpoint_test_write_u32_le(uint8_t *bytes, uint32_t value)
 
 bool endpoint_test_setup_lifecycle_fixture(struct endpoint_test_fixture *fixture)
 {
-    struct micros_privilege_profile profiles[2];
+    struct privilege_profile profiles[2];
     size_t index;
 
     memset(&fixture->registry, 0, sizeof(fixture->registry));
@@ -76,9 +76,9 @@ bool endpoint_test_setup_lifecycle_fixture(struct endpoint_test_fixture *fixture
     profiles[0] = endpoint_test_profile(
         1,
         "CLIENT",
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_NOTIFY,
         UINT32_C(1) << 2,
         0,
         UINT32_C(1) << 1,
@@ -87,11 +87,11 @@ bool endpoint_test_setup_lifecycle_fixture(struct endpoint_test_fixture *fixture
     profiles[1] = endpoint_test_profile(
         2,
         "SERVER",
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_SEND
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_SEND
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | PRIVILEGE_OPERATION_NOTIFY,
         0,
         UINT32_C(1) << 1,
         UINT32_C(1) << 2,

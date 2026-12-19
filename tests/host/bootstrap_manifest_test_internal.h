@@ -24,22 +24,22 @@
     } while (false)
 
 struct validation_fixture {
-    struct micros_bootstrap_manifest manifest;
-    struct micros_bootstrap_expected_service expected[2];
+    struct bootstrap_manifest manifest;
+    struct bootstrap_expected_service expected[2];
     struct bootstrap_image_info images[2];
-    struct micros_privilege_profile profiles[2];
+    struct privilege_profile profiles[2];
 };
 
 void bootstrap_manifest_test_set_name(
     char output[BOOTSTRAP_NAME_SIZE],
     const char *name
 );
-struct micros_privilege_profile bootstrap_manifest_test_profile(
+struct privilege_profile bootstrap_manifest_test_profile(
     uint8_t id,
     const char *name
 );
 void bootstrap_manifest_test_initialize_manifest(
-    struct micros_bootstrap_manifest *manifest
+    struct bootstrap_manifest *manifest
 );
 void bootstrap_manifest_test_initialize_validation_fixture(
     struct validation_fixture *fixture

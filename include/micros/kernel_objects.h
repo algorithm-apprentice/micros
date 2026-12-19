@@ -17,8 +17,8 @@ enum {
     PROCESS_SLOT_BITS = 12,
     PROCESS_GENERATION_BITS = 20,
     TRAP_STACK_ALIGNMENT = 16,
-    MICROS_PRIMARY_TRAP_STACK_MIN_SIZE = 16 * 1024,
-    MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE = 4 * 1024,
+    PRIMARY_TRAP_STACK_MIN_SIZE = 16 * 1024,
+    EMERGENCY_TRAP_STACK_MIN_SIZE = 4 * 1024,
     THREAD_KERNEL_STACK_SIZE = 16 * 1024,
     SCHEDULER_PRIORITY_COUNT = 16,
     SCHEDULER_PRIORITY_HIGHEST = 0,
@@ -59,17 +59,17 @@ enum {
         | THREAD_RTS_FUTEX \
     )
 
-struct micros_process_handle {
+struct process_handle {
     uint16_t slot;
     uint32_t generation;
 };
 
-struct micros_thread_handle {
+struct thread_handle {
     uint16_t slot;
     uint32_t generation;
 };
 
-struct micros_hart_handle {
+struct hart_handle {
     uint16_t slot;
     uint32_t generation;
 };
@@ -87,14 +87,14 @@ enum scheduler_accounting_owner {
     SCHEDULER_ACCOUNTING_IDLE,
 };
 
-enum micros_ipc_reply_phase {
+enum ipc_reply_phase {
     IPC_REPLY_PHASE_NONE = 0,
     IPC_REPLY_PHASE_QUEUED,
     IPC_REPLY_PHASE_STAGED,
     IPC_REPLY_PHASE_RETURNED,
 };
 
-struct micros_process {
+struct process {
     enum kernel_object_slot_state slot_state;
     uint32_t generation;
     size_t live_thread_count;
@@ -102,15 +102,15 @@ struct micros_process {
     uint32_t primary_endpoint;
     uint32_t privilege_profile;
     bool endpoint_lifecycle_consumed;
-    struct micros_thread_handle sole_thread;
+    struct thread_handle sole_thread;
     uint64_t exited_thread_cpu_ticks;
     uint64_t default_cpu_affinity;
 };
 
-struct micros_thread {
+struct thread {
     enum kernel_object_slot_state slot_state;
     uint32_t generation;
-    struct micros_process_handle owner;
+    struct process_handle owner;
     bool context_attached;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
@@ -121,7 +121,7 @@ struct micros_thread {
     bool sched_managed;
     bool sched_event_queued;
     uint8_t scheduler_priority;
-    struct micros_hart_handle scheduler_hart;
+    struct hart_handle scheduler_hart;
     uint64_t cpu_affinity_mask;
     uint64_t quantum_counter_ticks;
     uint64_t remaining_counter_ticks;
@@ -132,21 +132,21 @@ struct micros_thread {
     uint32_t involuntary_switches;
     uint32_t maxrss_kib;
     bool ready_linked;
-    struct micros_thread_handle ready_next;
-    enum micros_ipc_queue_kind ipc_queue_kind;
-    struct micros_thread_handle ipc_next;
+    struct thread_handle ready_next;
+    enum ipc_queue_kind ipc_queue_kind;
+    struct thread_handle ipc_next;
     struct ipc_message ipc_outbound_message;
     uint32_t ipc_send_destination;
     uint32_t ipc_receive_source;
     uintptr_t ipc_receive_buffer;
     bool ipc_delivery_pending;
     struct ipc_message ipc_inbound_message;
-    enum micros_ipc_error ipc_staged_result;
+    enum ipc_error ipc_staged_result;
     uint64_t ipc_reply_token;
     uint32_t ipc_reply_callee;
     uint32_t ipc_reply_phase;
     uint32_t ipc_call_type;
-    struct micros_thread_handle ipc_request_receiver;
+    struct thread_handle ipc_request_receiver;
     bool signal_frame_pending;
     uint8_t syscall_trace_flags;
     struct pm_signal_delivery signal_delivery;
@@ -171,7 +171,7 @@ struct hart_timer_state {
     uint64_t test_stop_after;
 };
 
-struct micros_hart {
+struct hart {
     struct hart_trap_anchor trap;
     enum kernel_object_slot_state slot_state;
     uint32_t generation;
@@ -179,14 +179,14 @@ struct micros_hart {
     bool trap_installed;
     uintptr_t idle_primary_stack_bottom;
     uintptr_t idle_primary_stack_top;
-    struct micros_thread_handle current_thread;
-    struct micros_thread_handle
+    struct thread_handle current_thread;
+    struct thread_handle
         ready_head[SCHEDULER_PRIORITY_COUNT];
-    struct micros_thread_handle
+    struct thread_handle
         ready_tail[SCHEDULER_PRIORITY_COUNT];
     enum scheduler_accounting_owner accounting_owner;
     uint64_t accounting_started_at;
-    struct micros_thread_handle accounted_thread;
+    struct thread_handle accounted_thread;
     uint64_t kernel_counter_ticks;
     uint64_t idle_counter_ticks;
     uint32_t interrupt_depth;
@@ -196,20 +196,20 @@ struct micros_hart {
     struct hart_timer_state timer;
 };
 
-struct micros_kernel_objects {
+struct kernel_objects {
     uint64_t initialization_magic;
     size_t max_threads_per_process;
     size_t max_harts;
     size_t live_process_count;
     size_t live_thread_count;
     size_t registered_hart_count;
-    struct micros_process processes[PROCESS_CAPACITY];
-    struct micros_thread threads[THREAD_CAPACITY];
-    struct micros_hart harts[HART_CAPACITY];
+    struct process processes[PROCESS_CAPACITY];
+    struct thread threads[THREAD_CAPACITY];
+    struct hart harts[HART_CAPACITY];
 };
 
 bool thread_ipc_state_is_clear(
-    const struct micros_thread *thread
+    const struct thread *thread
 );
 
 enum kernel_object_error {
@@ -243,80 +243,80 @@ enum kernel_object_error thread_next_generation(
 );
 
 enum kernel_object_error kernel_objects_initialize(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t max_threads_per_process,
     size_t max_harts
 );
 
 enum kernel_object_error kernel_objects_validate(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 enum kernel_object_error process_create(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle *handle
+    struct kernel_objects *objects,
+    struct process_handle *handle
 );
 
 enum kernel_object_error process_create_at(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint16_t slot,
-    struct micros_process_handle *handle
+    struct process_handle *handle
 );
 
 enum kernel_object_error process_release(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle handle
+    struct kernel_objects *objects,
+    struct process_handle handle
 );
 
 enum kernel_object_error process_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle handle,
-    const struct micros_process **process
+    const struct kernel_objects *objects,
+    struct process_handle handle,
+    const struct process **process
 );
 
 enum kernel_object_error
 process_attach_address_space(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    struct kernel_objects *objects,
+    struct process_handle process,
     uintptr_t root
 );
 
 enum kernel_object_error
 process_detach_address_space(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    struct kernel_objects *objects,
+    struct process_handle process,
     uintptr_t expected_root
 );
 
 enum kernel_object_error
 process_replace_address_space(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    struct kernel_objects *objects,
+    struct process_handle process,
     uintptr_t expected_old_root,
     uintptr_t new_root
 );
 
 enum kernel_object_error thread_create(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle owner,
-    struct micros_thread_handle *handle
+    struct kernel_objects *objects,
+    struct process_handle owner,
+    struct thread_handle *handle
 );
 
 enum kernel_object_error thread_release(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle
+    struct kernel_objects *objects,
+    struct thread_handle handle
 );
 
 enum kernel_object_error thread_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread **thread
+    const struct kernel_objects *objects,
+    struct thread_handle handle,
+    const struct thread **thread
 );
 
 enum kernel_object_error
 thread_attach_execution_context(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
+    struct kernel_objects *objects,
+    struct thread_handle thread,
     uintptr_t kernel_stack_bottom,
     uintptr_t kernel_stack_top,
     const struct micros_user_context *context
@@ -324,15 +324,15 @@ thread_attach_execution_context(
 
 enum kernel_object_error
 thread_capture_execution_context(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
+    struct kernel_objects *objects,
+    struct thread_handle thread,
     const struct micros_user_context *context
 );
 
 enum kernel_object_error
 thread_inspect_execution_context(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
+    const struct kernel_objects *objects,
+    struct thread_handle thread,
     struct micros_user_context *context,
     uintptr_t *kernel_stack_bottom,
     uintptr_t *kernel_stack_top
@@ -340,31 +340,31 @@ thread_inspect_execution_context(
 
 enum kernel_object_error
 thread_detach_execution_context(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    struct kernel_objects *objects,
+    struct thread_handle thread
 );
 
 enum kernel_object_error hart_register(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uintptr_t hardware_id,
-    struct micros_hart_handle *handle
+    struct hart_handle *handle
 );
 
 enum kernel_object_error hart_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
-    const struct micros_hart **hart
+    const struct kernel_objects *objects,
+    struct hart_handle handle,
+    const struct hart **hart
 );
 
 enum kernel_object_error hart_resolve_context(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uintptr_t hart_context,
-    const struct micros_hart **hart
+    const struct hart **hart
 );
 
 enum kernel_object_error hart_install_trap_stacks(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
+    struct kernel_objects *objects,
+    struct hart_handle handle,
     uintptr_t primary_stack_bottom,
     uintptr_t primary_stack_top,
     uintptr_t emergency_stack_bottom,
@@ -372,9 +372,9 @@ enum kernel_object_error hart_install_trap_stacks(
 );
 
 enum kernel_object_error hart_current_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    struct micros_thread_handle *thread
+    const struct kernel_objects *objects,
+    struct hart_handle hart,
+    struct thread_handle *thread
 );
 
 #endif

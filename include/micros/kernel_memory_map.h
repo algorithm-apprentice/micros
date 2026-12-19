@@ -31,8 +31,8 @@ enum {
     SV39_KERNEL_IMAGE_ROOT_SLOT = 510,
 };
 
-extern uint64_t micros_kernel_phys_base;
-extern uint64_t micros_early_boot_root_pa;
+extern uint64_t kernel_phys_base;
+extern uint64_t early_boot_root_pa;
 
 bool kernel_is_higher_half_va(uint64_t va);
 bool kernel_physmap_pa_is_valid(uint64_t pa, uint64_t size);
@@ -40,33 +40,33 @@ bool kernel_physmap_pa_to_va(uint64_t pa, uint64_t *va_out);
 bool kernel_physmap_va_to_pa(uint64_t va, uint64_t *pa_out);
 bool kernel_image_va_to_pa(
     uint64_t va,
-    uint64_t kernel_phys_base,
+    uint64_t boot_phys_base,
     uint64_t kernel_size,
     uint64_t *pa_out
 );
 unsigned kernel_sv39_leaf_level(uint64_t va, uint64_t pa, uint64_t remaining);
 bool kernel_early_identity_slots(
-    uint64_t kernel_phys_base,
+    uint64_t boot_phys_base,
     uint64_t kernel_size,
     uint16_t *slot_start_out,
     uint16_t *slot_end_out
 );
 
 #if defined(__riscv)
-void micros_early_boot_identity_enable(void);
-void micros_early_boot_identity_disable(void);
+void early_boot_identity_enable(void);
+void early_boot_identity_disable(void);
 
-static inline void *micros_phys_to_virt(uint64_t physical_address)
+static inline void *phys_to_virt(uint64_t physical_address)
 {
     return (void *)(uintptr_t)(KERNEL_PHYSMAP_BASE + physical_address);
 }
 
-static inline const void *micros_phys_to_virt_const(uint64_t physical_address)
+static inline const void *phys_to_virt_const(uint64_t physical_address)
 {
     return (const void *)(uintptr_t)(KERNEL_PHYSMAP_BASE + physical_address);
 }
 
-static inline uintptr_t micros_mmio_phys_to_virt(uint64_t physical_address)
+static inline uintptr_t mmio_phys_to_virt(uint64_t physical_address)
 {
     return (uintptr_t)(KERNEL_PHYSMAP_BASE + physical_address);
 }
@@ -76,23 +76,23 @@ static inline uint64_t kernel_virt_to_phys(const void *ptr)
     uint64_t va = (uint64_t)(uintptr_t)ptr;
 
     if (va >= KERNEL_VIRTUAL_BASE) {
-        return (va - KERNEL_VIRTUAL_BASE) + micros_kernel_phys_base;
+        return (va - KERNEL_VIRTUAL_BASE) + kernel_phys_base;
     }
     return va - KERNEL_PHYSMAP_BASE;
 }
 #else
 /* Host ASan/UBSan unit tests store real host pointers in physical_address fields. */
-static inline void *micros_phys_to_virt(uint64_t physical_address)
+static inline void *phys_to_virt(uint64_t physical_address)
 {
     return (void *)(uintptr_t)physical_address;
 }
 
-static inline const void *micros_phys_to_virt_const(uint64_t physical_address)
+static inline const void *phys_to_virt_const(uint64_t physical_address)
 {
     return (const void *)(uintptr_t)physical_address;
 }
 
-static inline uintptr_t micros_mmio_phys_to_virt(uint64_t physical_address)
+static inline uintptr_t mmio_phys_to_virt(uint64_t physical_address)
 {
     return (uintptr_t)physical_address;
 }

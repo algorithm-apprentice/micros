@@ -38,7 +38,7 @@ bool test_token_exhaustion_is_invariant(
     struct pm_control_prepare_plan prepare_sentinel;
     struct pm_control_exit_begin_plan begin;
     struct pm_control_exit_begin_plan begin_sentinel;
-    struct micros_thread_handle thread;
+    struct thread_handle thread;
 
     EXPECT_TRUE(
         pm_control_execution_test_initialize_fixture(context)

@@ -63,7 +63,7 @@ uintptr_t ipc_model_receive_buffer_for_step(size_t step, size_t thread_slot)
 }
 
 struct acceptance_setup_state {
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
     size_t process_slot;
     size_t next_thread_slot;
 };
@@ -96,11 +96,11 @@ static bool initialize_acceptance_profiles_and_hart(
     struct acceptance_setup_state *setup
 )
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = MODEL_FULL_PROFILE,
             .name = "MODEL_FULL",
-            .operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK,
+            .operations = PRIVILEGE_OPERATION_DEFINED_MASK,
             .call_targets = UINT32_C(1) << MODEL_FULL_PROFILE,
             .send_targets = UINT32_C(1) << MODEL_FULL_PROFILE,
             .notify_targets = UINT32_C(1) << MODEL_FULL_PROFILE,
@@ -108,7 +108,7 @@ static bool initialize_acceptance_profiles_and_hart(
         {
             .id = MODEL_DENIED_PROFILE,
             .name = "MODEL_DENIED",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
         },
     };
     if (
@@ -145,7 +145,7 @@ static bool prepare_acceptance_process_and_thread_inventory(
 {
     model->hart_handle = setup->hart;
     for (setup->process_slot = 0; setup->process_slot < MODEL_PROCESS_COUNT; ++setup->process_slot) {
-        struct micros_process_handle process;
+        struct process_handle process;
         endpoint_t endpoint;
         uint8_t profile_id =
             setup->process_slot == MODEL_DENIED_PROCESS
@@ -182,7 +182,7 @@ static bool prepare_acceptance_process_and_thread_inventory(
             local_index < model_initial_thread_counts[setup->process_slot];
             ++local_index
         ) {
-            struct micros_thread_handle thread;
+            struct thread_handle thread;
 
             if (
                 setup->next_thread_slot >= MODEL_THREAD_COUNT
@@ -241,7 +241,7 @@ static bool prepare_acceptance_execution_and_scheduler(
 {
     for (setup->next_thread_slot = 0; setup->next_thread_slot < MODEL_THREAD_COUNT;
          ++setup->next_thread_slot) {
-        struct micros_thread_handle thread =
+        struct thread_handle thread =
             ipc_model_thread_handle(model, setup->next_thread_slot);
         struct micros_user_context context =
             ipc_model_context_pattern(UINT64_C(0x1000) + setup->next_thread_slot * 0x100);

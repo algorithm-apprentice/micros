@@ -1,8 +1,8 @@
 #include "kernel/tests/grant/grant_syscall_test_internal.h"
 
 bool grant_syscall_test_before_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
@@ -56,8 +56,8 @@ bool grant_syscall_test_before_ecall(
 }
 
 bool grant_syscall_test_after_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 )
 {
@@ -96,8 +96,8 @@ bool grant_syscall_test_after_dispatch(
 }
 
 bool grant_syscall_test_after_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
@@ -178,14 +178,14 @@ bool grant_syscall_test_after_return(
 
 static enum grant_syscall_test_control_result grant_syscall_test_switch_control(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct trap_frame *frame,
     size_t actor,
     struct micros_user_context *expected
 )
 {
-    const struct micros_thread *next =
+    const struct thread *next =
         &objects->threads[fixture->threads[fixture->control_next_actor].slot];
 
     grant_syscall_test_copy_bytes(expected, &next->user_context, sizeof(*expected));
@@ -229,8 +229,8 @@ static enum grant_syscall_test_control_result grant_syscall_test_switch_control(
 
 static enum grant_syscall_test_control_result grant_syscall_test_reuse_control(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     size_t actor
 )
 {
@@ -256,13 +256,13 @@ static enum grant_syscall_test_control_result grant_syscall_test_reuse_control(
 
 enum grant_syscall_test_control_result
 grant_syscall_test_handle_control_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
 
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t actor = grant_syscall_test_current_actor(fixture, hart);
     struct micros_user_context expected;

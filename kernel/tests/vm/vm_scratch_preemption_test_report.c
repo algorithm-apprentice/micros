@@ -17,9 +17,9 @@ struct scratch_report_authority {
     const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *handoff;
     const struct pm_control_state *control;
-    const struct micros_frame_ownership *ownership;
-    const struct micros_endpoint_registry *registry;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ownership;
+    const struct endpoint_registry *registry;
+    const struct kernel_objects *objects;
     const struct bootstrap_binding *vm;
     const struct vm_kernel_mapping_record *record;
 };
@@ -51,8 +51,8 @@ static struct scratch_report_authority acquire_report_authority(
 static bool report_authority_is_complete(
     const struct vm_scratch_preemption_test_context *context,
     const struct scratch_report_authority *authority,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     return (
@@ -67,8 +67,8 @@ static bool report_authority_is_complete(
 
 static bool report_fault_context_is_valid(
     const struct scratch_report_authority *authority,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     return (
@@ -139,7 +139,7 @@ static bool report_removed_mapping_is_valid(
         ) == FRAME_OWNERSHIP_OK
         && owner.kind == FRAME_OWNER_VM_TRANSFERABLE
         && owner.slot == 0 && owner.generation == 0 && owner.reserved == 0
-        && *(const volatile uint64_t *)micros_phys_to_virt_const(
+        && *(const volatile uint64_t *)phys_to_virt_const(
             context->scratch_physical_address
         ) == VM_SCRATCH_PREEMPTION_SENTINEL
         && vm_handoff_runtime_validate(
@@ -153,8 +153,8 @@ static bool report_removed_mapping_is_valid(
 
 _Noreturn void vm_scratch_test_report_success(
     const struct vm_scratch_preemption_test_context *context,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct scratch_report_authority authority = acquire_report_authority(context);

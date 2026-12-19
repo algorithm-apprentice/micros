@@ -12,8 +12,8 @@ _Noreturn void vfs_service_test_launch(void);
 
 enum vfs_service_test_trap_result
 vfs_service_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #endif

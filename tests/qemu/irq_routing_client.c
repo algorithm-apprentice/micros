@@ -76,9 +76,9 @@ static bool send_ready(void)
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = BOOTSTRAP_MESSAGE_READY;
-    write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    write_u32_le(&msg.payload[0], BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[4], IRQ_TEST_CLIENT_SERVICE_ID);
-    write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    write_u32_le(&msg.payload[8], BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
         == SYSCALL_ABI_OK
@@ -364,7 +364,7 @@ void micros_service_main(void)
         fail(20, (uint64_t)(int64_t)rc);
     }
     if (!rs_set_policy(rs_ep, peer_ep,
-                       (UINT32_C(1) << irq_source) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))) {
+                       (UINT32_C(1) << irq_source) | (UINT32_C(1) << TTY_UART_IRQ_SOURCE))) {
         fail(21, irq_source);
     }
     rc = rs_peer_cmd(rs_ep, IRQ_MSG_PEER_REGISTER, irq_source, blk_hook, NULL);

@@ -11,10 +11,10 @@ bool grant_test_setup_fixture(
     struct grant_test_fixture *fixture
 )
 {
-    static const struct micros_privilege_profile profile = {
+    static const struct privilege_profile profile = {
         .id = 1,
         .name = "GRANT_TEST",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE,
     };
     size_t index;
 
@@ -125,20 +125,20 @@ bool grant_test_recreate_process(
 
 bool grant_test_expect_create_failure_unchanged(
     struct grant_test_fixture *fixture,
-    enum micros_grant_error expected,
-    struct micros_process_handle grantor,
+    enum grant_error expected,
+    struct process_handle grantor,
     endpoint_t grantee,
     uintptr_t base,
     size_t length,
     uint32_t permissions
 )
 {
-    struct micros_grant_registry snapshot = fixture->grant_registry;
+    struct grant_registry snapshot = fixture->grant_registry;
     grant_t grant = UINT32_C(0xdeadbeef);
 
     EXPECT_GRANT_ERROR(
         expected,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,

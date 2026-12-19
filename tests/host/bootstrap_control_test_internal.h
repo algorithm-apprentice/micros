@@ -18,44 +18,44 @@
 
 bool bootstrap_control_test_setup_control_fixture(
     struct bootstrap_control_state *state,
-    struct micros_bootstrap_manifest *manifest,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle *hart,
+    struct bootstrap_manifest *manifest,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle *hart,
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
+        bindings[BOOTSTRAP_SERVICE_CAPACITY],
     bool include_pm
 );
 bool bootstrap_control_test_release_and_accept_ready(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     const struct bootstrap_binding *binding,
     uint64_t release_counter,
     uint64_t ready_counter
 );
 bool bootstrap_control_test_setup_ready_pm_fixture(
     struct bootstrap_control_state *state,
-    struct micros_bootstrap_manifest *manifest,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle *hart,
+    struct bootstrap_manifest *manifest,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle *hart,
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
+        bindings[BOOTSTRAP_SERVICE_CAPACITY]
 );
 bool bootstrap_control_test_commit_complete_for_test(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct bootstrap_binding *controller,
     struct bootstrap_complete_plan *plan
 );
 bool bootstrap_control_test_commit_current_complete_for_test(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     const struct bootstrap_binding *controller,
     struct bootstrap_complete_plan *plan
 );

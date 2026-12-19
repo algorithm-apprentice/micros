@@ -21,7 +21,7 @@ static void plic_sync_enabled_flag(void)
 
 static volatile uint32_t *plic_register(uintptr_t address)
 {
-    return (volatile uint32_t *)micros_mmio_phys_to_virt((uint64_t)address);
+    return (volatile uint32_t *)mmio_phys_to_virt((uint64_t)address);
 }
 
 bool plic_initialize(void)

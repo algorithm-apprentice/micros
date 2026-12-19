@@ -20,9 +20,9 @@ struct scheduler_runtime_context *scheduler_runtime_state(void)
     return &runtime_state;
 }
 
-size_t scheduler_runtime_hart_slot(const struct micros_hart *hart)
+size_t scheduler_runtime_hart_slot(const struct hart *hart)
 {
-    struct micros_hart_handle handle =
+    struct hart_handle handle =
         kernel_object_runtime_hart_handle(hart);
 
     return handle.generation != 0U && handle.slot < HART_CAPACITY
@@ -30,7 +30,7 @@ size_t scheduler_runtime_hart_slot(const struct micros_hart *hart)
         : 0U;
 }
 
-enum micros_scheduler_error scheduler_runtime_map_object_error(
+enum scheduler_error scheduler_runtime_map_object_error(
     enum kernel_object_error error
 )
 {
@@ -54,7 +54,7 @@ enum micros_scheduler_error scheduler_runtime_map_object_error(
     }
 }
 
-struct micros_kernel_objects *scheduler_runtime_authoritative_objects(void)
+struct kernel_objects *scheduler_runtime_authoritative_objects(void)
 {
     return kernel_object_runtime_authoritative_registry();
 }
@@ -72,15 +72,15 @@ void scheduler_runtime_clear_bytes(void *storage, size_t size)
     (void)micros_runtime_memset(storage, 0, size);
 }
 
-enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
+enum scheduler_error scheduler_runtime_validate_selected_thread(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    const struct hart *hart,
+    struct thread_handle thread_handle
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
     uint64_t root;
     size_t slot = scheduler_runtime_hart_slot(hart);
 
@@ -116,10 +116,10 @@ enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
     return SCHEDULER_OK;
 }
 
-enum micros_scheduler_error scheduler_runtime_load_selected_context(
+enum scheduler_error scheduler_runtime_load_selected_context(
     struct scheduler_runtime_context *runtime,
-    const struct micros_hart *hart,
-    struct micros_thread_handle thread
+    const struct hart *hart,
+    struct thread_handle thread
 )
 {
     size_t slot = scheduler_runtime_hart_slot(hart);
@@ -138,8 +138,8 @@ enum micros_scheduler_error scheduler_runtime_load_selected_context(
         : SCHEDULER_ERROR_CONTEXT;
 }
 
-enum micros_scheduler_error scheduler_runtime_preflight_kernel_interval(
-    const struct micros_hart *hart,
+enum scheduler_error scheduler_runtime_preflight_kernel_interval(
+    const struct hart *hart,
     struct scheduler_accounting_commit *accounting
 )
 {
@@ -165,9 +165,9 @@ enum micros_scheduler_error scheduler_runtime_preflight_kernel_interval(
 }
 
 void scheduler_runtime_activate_prevalidated_root(
-    struct micros_hart *hart,
+    struct hart *hart,
     uint64_t root,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     if (
@@ -183,7 +183,7 @@ void scheduler_runtime_activate_prevalidated_root(
             frame
         );
     }
-    MICROS_PANIC(
+    KERNEL_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         "scheduler-satp-commit"
     );
@@ -191,10 +191,10 @@ void scheduler_runtime_activate_prevalidated_root(
 
 void scheduler_runtime_enter_selected_thread(
     struct scheduler_runtime_context *runtime,
-    struct micros_hart *hart,
-    struct micros_thread_handle selected,
+    struct hart *hart,
+    struct thread_handle selected,
     const struct scheduler_accounting_commit *accounting,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     size_t slot = scheduler_runtime_hart_slot(hart);
@@ -208,12 +208,12 @@ void scheduler_runtime_enter_selected_thread(
         );
     }
     {
-        struct micros_kernel_objects *objects =
+        struct kernel_objects *objects =
             kernel_object_runtime_authoritative_registry();
 
         if (objects != NULL && selected.slot < THREAD_CAPACITY) {
             uint64_t kernel_delta = accounting->kernel_total - hart->kernel_counter_ticks;
-            struct micros_thread *selected_thread = &objects->threads[selected.slot];
+            struct thread *selected_thread = &objects->threads[selected.slot];
 
             selected_thread->sys_counter_ticks =
                 UINT64_MAX - selected_thread->sys_counter_ticks < kernel_delta
@@ -249,9 +249,9 @@ void scheduler_runtime_enter_selected_thread(
 }
 
 _Noreturn void scheduler_runtime_panic_scheduler_invariant(
-    struct micros_hart *hart,
+    struct hart *hart,
     const char *reason,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     TRAP_PANIC(

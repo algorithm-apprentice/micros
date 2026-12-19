@@ -8,8 +8,8 @@ struct scheduler_host_fixture *scheduler_host_fixture(void)
 }
 
 bool scheduler_host_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (

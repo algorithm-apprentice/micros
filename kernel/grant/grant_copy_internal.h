@@ -5,8 +5,8 @@
 
 struct tty_device_authority;
 
-enum micros_grant_error grant_copy_plan_range(
-    struct micros_process_handle process,
+enum grant_error grant_copy_plan_range(
+    struct process_handle process,
     uintptr_t address,
     size_t length,
     uint32_t required_permission,
@@ -15,32 +15,32 @@ enum micros_grant_error grant_copy_plan_range(
 );
 
 bool grant_copy_try_bkl_free(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller_thread,
-    struct micros_process_handle grantee,
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct thread_handle caller_thread,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
     uintptr_t local_address,
     size_t length,
     uint32_t required_permission,
-    enum micros_grant_error *error_out
+    enum grant_error *error_out
 );
 
 bool grant_validate_range_try_bkl_free(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller_thread,
-    struct micros_process_handle grantee,
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct thread_handle caller_thread,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
     size_t length,
     uint32_t required_permission,
-    enum micros_grant_error *error_out
+    enum grant_error *error_out
 );
 
 #endif

@@ -1,17 +1,17 @@
 #include "kernel/tests/ipc/ipc_ecall_test_internal.h"
 
 bool ipc_ecall_core_test_finish_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct ipc_ecall_test_context *fixture = ipc_ecall_test_context_get();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    const struct micros_thread *thread;
+    const struct thread *thread;
     const struct endpoint_record *server;
     const uint64_t control =
-        *(const volatile uint64_t *)micros_phys_to_virt_const(
+        *(const volatile uint64_t *)phys_to_virt_const(
             fixture->data_physical + IPC_ECALL_TEST_CONTROL_OFFSET
         );
     const uint64_t control_mask =
@@ -71,7 +71,7 @@ bool ipc_ecall_core_test_finish_trap(
 
 static bool detach_ecall_client_execution(
     struct ipc_ecall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t *failure_stage
 )
 {
@@ -93,7 +93,7 @@ static bool detach_ecall_client_execution(
 
 static bool release_ecall_client_image_and_process(
     struct ipc_ecall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t *failure_stage
 )
 {
@@ -135,9 +135,9 @@ static bool release_ecall_client_image_and_process(
 _Noreturn void ipc_ecall_core_test_finish(void)
 {
     struct ipc_ecall_test_context *fixture = ipc_ecall_test_context_get();
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     uint64_t failure_stage = 1;
 

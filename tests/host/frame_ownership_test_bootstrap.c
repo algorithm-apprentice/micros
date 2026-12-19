@@ -79,7 +79,7 @@ static bool constructs_valid_process_owners(void)
         FRAME_OWNER_VM_WIRED,
         FRAME_OWNER_VM_HIDDEN,
     };
-    static const struct micros_process_handle valid_processes[] = {
+    static const struct process_handle valid_processes[] = {
         {0, 1},
         {
             PROCESS_CAPACITY - 1,
@@ -174,12 +174,12 @@ static bool rejects_invalid_process_owners(void)
         (enum frame_owner_kind)FRAME_OWNER_KIND_COUNT,
         (enum frame_owner_kind)UINT8_MAX,
     };
-    static const struct micros_process_handle invalid_processes[] = {
+    static const struct process_handle invalid_processes[] = {
         {0, 0},
         {PROCESS_CAPACITY, 1},
         {0, PROCESS_GENERATION_MAX + UINT32_C(1)},
     };
-    const struct micros_process_handle valid_process = {0, 1};
+    const struct process_handle valid_process = {0, 1};
     struct frame_owner owner;
     struct frame_owner owner_before;
     size_t index;
@@ -224,7 +224,7 @@ static bool rejects_invalid_process_owners(void)
 
 static bool rejects_null_owner_outputs(void)
 {
-    const struct micros_process_handle process = {0, 1};
+    const struct process_handle process = {0, 1};
 
     EXPECT_ERROR(
         FRAME_OWNERSHIP_ERROR_ARGUMENT,
@@ -261,7 +261,7 @@ bool frame_ownership_test_constructs_exact_owner_records(
 
 static bool initialize_pristine_ledger(
     struct frame_ownership_test_context *context,
-    const struct micros_physical_range *range
+    const struct physical_range *range
 )
 {
     memset(&context->allocator, 0, sizeof(context->allocator));
@@ -345,7 +345,7 @@ bool frame_ownership_test_initializes_once_on_pristine_storage(
     struct frame_ownership_test_context *context
 )
 {
-    const struct micros_physical_range range = {
+    const struct physical_range range = {
         TEST_BASE,
         TEST_FRAME_COUNT * FRAME_SIZE,
     };
@@ -522,7 +522,7 @@ static bool verify_exact_owner_lookup(
         FRAME_OWNERSHIP_OK,
         frame_ownership_count_process(
             &context->ownership,
-            (struct micros_process_handle){1, 3},
+            (struct process_handle){1, 3},
             &fixture->process_count
         )
     );
@@ -700,7 +700,7 @@ bool frame_ownership_test_rolls_back_defensive_post_allocation_failure(
 
 static bool expect_release_set_failure(
     struct frame_ownership_test_context *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     size_t word_count,
     enum frame_ownership_error expected_error
 )
@@ -724,8 +724,8 @@ static bool expect_release_set_failure(
 }
 
 struct process_release_fixture {
-    struct micros_process_handle process_one;
-    struct micros_process_handle process_two;
+    struct process_handle process_one;
+    struct process_handle process_two;
     struct frame_owner process_table;
     struct frame_owner process_user;
     struct frame_owner foreign_user;
@@ -740,8 +740,8 @@ static bool initialize_process_release_fixture(
     struct process_release_fixture *fixture
 )
 {
-    fixture->process_one = (struct micros_process_handle){1, 2};
-    fixture->process_two = (struct micros_process_handle){2, 3};
+    fixture->process_one = (struct process_handle){1, 2};
+    fixture->process_two = (struct process_handle){2, 3};
     fixture->process_table = frame_ownership_test_raw_process_owner(
         FRAME_OWNER_PROCESS_PAGE_TABLE,
         fixture->process_one.slot,
@@ -865,7 +865,7 @@ static bool invalid_process_release_sets_are_rejected(
     EXPECT_TRUE(
         expect_release_set_failure(
             context,
-            (struct micros_process_handle){
+            (struct process_handle){
                 fixture->process_one.slot,
                 fixture->process_one.generation + 1,
             },
@@ -888,7 +888,7 @@ static bool invalid_process_release_sets_are_rejected(
     EXPECT_TRUE(
         expect_release_set_failure(
             context,
-            (struct micros_process_handle){0, 0},
+            (struct process_handle){0, 0},
             FRAME_ALLOCATOR_BITMAP_WORDS,
             FRAME_OWNERSHIP_ERROR_OWNER
         )

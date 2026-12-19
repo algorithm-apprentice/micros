@@ -19,9 +19,9 @@ static void initialize_validation_witnesses(
 }
 
 static enum kernel_object_error validate_hart_accounting(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_hart_handle hart_handle
+    const struct kernel_objects *objects,
+    const struct hart *hart,
+    struct hart_handle hart_handle
 )
 {
     if (
@@ -80,9 +80,9 @@ static enum kernel_object_error validate_hart_accounting(
 }
 
 static enum kernel_object_error validate_hart_queues(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_hart_handle hart_handle,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
+    struct hart_handle hart_handle,
     bool *seen
 )
 {
@@ -94,9 +94,9 @@ static enum kernel_object_error validate_hart_queues(
         priority < SCHEDULER_PRIORITY_COUNT;
         ++priority
     ) {
-        struct micros_thread_handle cursor =
+        struct thread_handle cursor =
             hart->ready_head[priority];
-        struct micros_thread_handle last =
+        struct thread_handle last =
             scheduler_core_null_thread_handle();
         size_t steps = 0;
 
@@ -107,7 +107,7 @@ static enum kernel_object_error validate_hart_queues(
             return KERNEL_OBJECT_ERROR_INVARIANT;
         }
         while (!scheduler_core_thread_handle_is_null(cursor)) {
-            const struct micros_thread *thread;
+            const struct thread *thread;
 
             if (
                 ++steps > THREAD_CAPACITY
@@ -153,9 +153,9 @@ static enum kernel_object_error validate_hart_queues(
 }
 
 static enum kernel_object_error validate_current_binding(
-    const struct micros_hart *hart,
-    struct micros_hart_handle hart_handle,
-    const struct micros_thread *thread,
+    const struct hart *hart,
+    struct hart_handle hart_handle,
+    const struct thread *thread,
     const bool *seen
 )
 {
@@ -200,7 +200,7 @@ static enum kernel_object_error validate_current_binding(
 }
 
 static enum kernel_object_error validate_harts(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     bool *seen,
     bool *current_seen
 )
@@ -209,13 +209,13 @@ static enum kernel_object_error validate_harts(
     enum kernel_object_error error;
 
     for (hart_index = 0; hart_index < HART_CAPACITY; ++hart_index) {
-        const struct micros_hart *hart = &objects->harts[hart_index];
-        struct micros_hart_handle hart_handle;
+        const struct hart *hart = &objects->harts[hart_index];
+        struct hart_handle hart_handle;
 
         if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
-        hart_handle = (struct micros_hart_handle){
+        hart_handle = (struct hart_handle){
             (uint16_t)hart_index,
             hart->generation,
         };
@@ -228,7 +228,7 @@ static enum kernel_object_error validate_harts(
             return error;
         }
         if (!scheduler_core_thread_handle_is_null(hart->current_thread)) {
-            const struct micros_thread *thread;
+            const struct thread *thread;
 
             if (
                 hart->current_thread.slot
@@ -262,7 +262,7 @@ static enum kernel_object_error validate_harts(
 }
 
 static enum kernel_object_error validate_threads(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const bool *seen,
     const bool *current_seen
 )
@@ -274,9 +274,9 @@ static enum kernel_object_error validate_threads(
         thread_index < THREAD_CAPACITY;
         ++thread_index
     ) {
-        const struct micros_thread *thread =
+        const struct thread *thread =
             &objects->threads[thread_index];
-        const struct micros_hart *assigned_hart;
+        const struct hart *assigned_hart;
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
@@ -335,8 +335,8 @@ static enum kernel_object_error validate_threads(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_scheduler_core_validate(
-    const struct micros_kernel_objects *objects
+enum kernel_object_error scheduler_core_validate(
+    const struct kernel_objects *objects
 )
 {
     bool seen[THREAD_CAPACITY];

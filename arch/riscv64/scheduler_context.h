@@ -13,7 +13,7 @@
 #include "micros/kernel_objects.h"
 
 _Static_assert(
-    offsetof(struct micros_hart, accounting_owner)
+    offsetof(struct hart, accounting_owner)
         == HART_ACCOUNTING_OWNER_OFFSET,
     "hart accounting-owner offset mismatch"
 );

@@ -440,7 +440,7 @@ bool frame_ownership_test_operates_at_maximum_managed_capacity(
     const struct frame_owner temporary = frame_ownership_test_raw_kernel_owner(
         FRAME_OWNER_KERNEL_TEMPORARY
     );
-    const struct micros_process_handle boundary_process = {1, 1};
+    const struct process_handle boundary_process = {1, 1};
     const struct frame_owner boundary_owner = frame_ownership_test_raw_process_owner(
         FRAME_OWNER_PROCESS_PAGE_TABLE,
         boundary_process.slot,

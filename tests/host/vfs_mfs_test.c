@@ -32,7 +32,7 @@ static uint32_t expected_permission = GRANT_PERMISSION_READ;
 static struct micros_mfs_stat *stat_target;
 static struct vfs_state state;
 
-static enum vfs_backend_grant_result grant_create(
+static enum vfs_backend_grant_result stub_grant_create(
     void *context, endpoint_t grantee, uint8_t *data, size_t length,
     uint32_t direction, grant_t *grant
 )
@@ -48,7 +48,7 @@ static enum vfs_backend_grant_result grant_create(
     return VFS_BACKEND_GRANT_OK;
 }
 
-static enum vfs_backend_status grant_revoke(void *context, grant_t grant)
+static enum vfs_backend_status stub_grant_revoke(void *context, grant_t grant)
 {
     (void)context;
     CHECK(grants == 1 && grant == 1);
@@ -144,8 +144,8 @@ static micros_runtime_result_t exchange_lookup(
 }
 
 static const struct vfs_io io = {
-    .backend_grant_create = grant_create,
-    .backend_grant_revoke = grant_revoke,
+    .backend_grant_create = stub_grant_create,
+    .backend_grant_revoke = stub_grant_revoke,
 };
 
 static void test_lookup(void)
@@ -292,7 +292,7 @@ static enum vfs_backend_status test_filesystem_call(
 {
     const struct vfs_io flex_io = {
         .backend_grant_create = flex_grant_create,
-        .backend_grant_revoke = grant_revoke,
+        .backend_grant_revoke = stub_grant_revoke,
     };
     const struct vfs_mfs mount = {
         .io = &flex_io,
@@ -2551,8 +2551,8 @@ static micros_runtime_result_t exchange_failed_volume(
 static void test_mfs_failed_volume_putnode_io_no_invariant(void)
 {
     struct vfs_io io = {
-        .backend_grant_create = grant_create,
-        .backend_grant_revoke = grant_revoke,
+        .backend_grant_create = stub_grant_create,
+        .backend_grant_revoke = stub_grant_revoke,
     };
     struct vfs_mfs mount = {
         .io = &io,

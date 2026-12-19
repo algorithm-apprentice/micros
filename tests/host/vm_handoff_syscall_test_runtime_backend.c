@@ -111,8 +111,8 @@ vm_handoff_runtime_state(void)
 
 enum vm_handoff_error vm_handoff_runtime_validate(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -158,8 +158,8 @@ void pm_control_exec_mark_swapped_prevalidated(
 
 enum vm_handoff_error vm_handoff_runtime_validate_command(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects
 )
 {
     /* Retain this legacy dispatch seam; VM01 authority evidence uses the real owners and guest. */
@@ -195,8 +195,8 @@ enum pm_control_error pm_control_state_validate(
 
 enum pm_control_error pm_control_runtime_validate(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -212,7 +212,7 @@ enum pm_control_error pm_control_runtime_validate(
       : PM_CONTROL_ERROR_INVARIANT;
 }
 
-struct micros_endpoint_registry *
+struct endpoint_registry *
 ipc_runtime_authoritative_registry(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -225,14 +225,14 @@ ipc_runtime_authoritative_registry(void)
 
 enum pm_control_error pm_control_runtime_validate_vm_command(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects
 )
 {
     return pm_control_runtime_validate(state, endpoint_registry, kernel_objects);
 }
 
-const struct micros_frame_ownership *
+const struct frame_ownership *
 frame_ownership_runtime_ledger(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -244,9 +244,9 @@ frame_ownership_runtime_ledger(void)
 }
 
 enum kernel_object_error process_resolve(
-    const struct micros_kernel_objects *kernel_objects,
-    struct micros_process_handle handle,
-    const struct micros_process **process
+    const struct kernel_objects *kernel_objects,
+    struct process_handle handle,
+    const struct process **process
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -273,9 +273,9 @@ enum kernel_object_error process_resolve(
 }
 
 enum kernel_object_error thread_resolve(
-    const struct micros_kernel_objects *kernel_objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread **thread
+    const struct kernel_objects *kernel_objects,
+    struct thread_handle handle,
+    const struct thread **thread
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -302,7 +302,7 @@ enum kernel_object_error thread_resolve(
 }
 
 bool thread_ipc_state_is_clear(
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -337,7 +337,7 @@ bool thread_ipc_state_is_clear(
 }
 
 bool ipc_thread_has_staged_kernel_notification(
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -356,9 +356,9 @@ bool ipc_thread_has_staged_kernel_notification(
     );
 }
 
-enum micros_endpoint_error endpoint_resolve_active(
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects,
+enum endpoint_error endpoint_resolve_active(
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects,
     endpoint_t endpoint,
     const struct endpoint_record **record
 )
@@ -385,9 +385,9 @@ enum micros_endpoint_error endpoint_resolve_active(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error
+enum endpoint_error
 privilege_profile_allows_kernel_operation(
-    const struct micros_endpoint_registry *endpoint_registry,
+    const struct endpoint_registry *endpoint_registry,
     uint8_t profile_id,
     uint8_t operation
 )
@@ -431,12 +431,12 @@ void smp_rq_unlock_mask(uint64_t slot_mask)
     (void)slot_mask;
 }
 
-_Noreturn void micros_trap_panic_entry(
+_Noreturn void trap_panic_entry(
     uintptr_t hart_id,
     const char *reason,
     const char *file,
     uint32_t line,
-    const struct micros_trap_frame *trap_frame
+    const struct trap_frame *trap_frame
 )
 {
     struct vm_handoff_syscall_test_context *fixture =

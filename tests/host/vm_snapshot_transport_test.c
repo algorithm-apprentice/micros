@@ -26,7 +26,7 @@ static bool capture_chunk(void *opaque, uint64_t offset, const uint8_t *bytes, s
     struct capture *capture = opaque;
 
     if (offset != capture->offset || size == 0 || size > FRAME_SIZE
-        || offset > MICROS_VM_BOOT_INFO_SIZE || size > MICROS_VM_BOOT_INFO_SIZE - offset
+        || offset > VM_BOOT_INFO_SIZE || size > VM_BOOT_INFO_SIZE - offset
         || capture->calls++ == capture->fail_at) {
         return false;
     }
@@ -42,7 +42,7 @@ static bool capture_chunk(void *opaque, uint64_t offset, const uint8_t *bytes, s
 }
 
 enum user_address_space_error user_address_space_snapshot_visit_prevalidated(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root,
     size_t count,
     user_mapping_visitor visitor,
@@ -74,8 +74,8 @@ static bool make_dense_reference(
     struct vm_bootstrap_test_context *context, uint64_t frame_count, uint16_t mapping_count
 )
 {
-    const struct micros_physical_range memory = {UINT64_C(0x80000000), frame_count * FRAME_SIZE};
-    const struct micros_process_handle vm = {1, 1};
+    const struct physical_range memory = {UINT64_C(0x80000000), frame_count * FRAME_SIZE};
+    const struct process_handle vm = {1, 1};
     const struct frame_owner retained = {.kind = FRAME_OWNER_KERNEL_RETAINED};
     struct frame_owner tables, user;
     struct vm_boot_summary summary;
@@ -111,7 +111,7 @@ static bool make_dense_reference(
         context->info.mappings[index] = (struct vm_mapping){
             .process_generation = 1, .process_slot = 1,
             .permissions = VM_PERMISSION_READ | VM_PERMISSION_WRITE,
-            .virtual_address = MICROS_USER_VIRTUAL_BASE + index * FRAME_SIZE,
+            .virtual_address = USER_VIRTUAL_BASE + index * FRAME_SIZE,
             .physical_address = physical,
         };
     }
@@ -134,14 +134,14 @@ static bool write_phase(void *opaque, uint64_t offset, const uint8_t *bytes, siz
     struct phase_capture *phase = opaque;
     const size_t digest_offset = offsetof(struct micros_vm_boot_info, header.digest);
 
-    if (phase->write.offset == MICROS_VM_BOOT_INFO_SIZE) {
+    if (phase->write.offset == VM_BOOT_INFO_SIZE) {
         if (phase->patched || offset != digest_offset || size != sizeof(uint64_t)
             || phase->write.output->header.digest != 0 || phase->write.calls++ == phase->write.fail_at) {
             return false;
         }
         memcpy((uint8_t *)phase->write.output + offset, bytes, size);
         phase->patched = true;
-        if (phase->corrupt_at < MICROS_VM_BOOT_INFO_SIZE) {
+        if (phase->corrupt_at < VM_BOOT_INFO_SIZE) {
             ((uint8_t *)phase->write.output)[phase->corrupt_at] ^= 1;
         }
         return true;
@@ -172,7 +172,7 @@ static bool check_transport_phases(struct vm_bootstrap_test_context *context, st
     const size_t write_failures[] = {0, 20, 89, 90};
     const size_t read_failures[] = {0, 20, 89};
     const size_t corruptions[] = {0, offsetof(struct micros_vm_boot_info, header.digest),
-                                 30 * FRAME_SIZE + 3, MICROS_VM_BOOT_INFO_SIZE - 1};
+                                 30 * FRAME_SIZE + 3, VM_BOOT_INFO_SIZE - 1};
 
     for (size_t test = 0; test < 12; ++test) {
         struct phase_capture phase = {
@@ -196,7 +196,7 @@ static bool check_transport_phases(struct vm_bootstrap_test_context *context, st
         if (test < 4) {
             REQUIRE(!phase.patched && phase.read.calls == 0
                     && phase.write.calls == phase.write.fail_at + 1
-                    && phase.write.offset == (test == 3 ? MICROS_VM_BOOT_INFO_SIZE
+                    && phase.write.offset == (test == 3 ? VM_BOOT_INFO_SIZE
                                                        : phase.write.fail_at * FRAME_SIZE));
         } else {
             REQUIRE(phase.patched && phase.write.calls == 91);
@@ -206,7 +206,7 @@ static bool check_transport_phases(struct vm_bootstrap_test_context *context, st
             }
         }
         if (success) {
-            REQUIRE(phase.read.offset == MICROS_VM_BOOT_INFO_SIZE && phase.read.calls == 90
+            REQUIRE(phase.read.offset == VM_BOOT_INFO_SIZE && phase.read.calls == 90
                     && plan->header.digest == context->info.header.digest
                     && memcmp(&context->transported, &context->info, sizeof(context->info)) == 0);
         }
@@ -219,7 +219,7 @@ static bool check_transport_phases(struct vm_bootstrap_test_context *context, st
 
 bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context *context)
 {
-    const struct micros_process_handle vm = {1, 1};
+    const struct process_handle vm = {1, 1};
     struct vm_boot_summary summary;
     struct vm_snapshot_plan plan;
 
@@ -253,7 +253,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
         REQUIRE(digest == context->info.header.digest && capture.offset == sizeof(context->info)
                 && capture.calls == (sizeof(context->info) + FRAME_SIZE - 1) / FRAME_SIZE
                 && memcmp(&context->transported, &context->info, sizeof(context->info)) == 0);
-        REQUIRE(micros_vm_boot_validate(&context->transported, &summary) == VM_BOOT_OK);
+        REQUIRE(vm_boot_validate(&context->transported, &summary) == VM_BOOT_OK);
         capture = (struct capture){.output = &context->transported, .fail_at = SIZE_MAX, .compare = true};
         REQUIRE(vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest));
         for (size_t fail = 0; fail < 3; ++fail) {
@@ -266,7 +266,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
         }
         capture = (struct capture){.output = &context->transported, .fail_at = SIZE_MAX};
         REQUIRE(vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest));
-        ((uint8_t *)&context->transported)[MICROS_VM_BOOT_INFO_SIZE - 1] ^= 1;
+        ((uint8_t *)&context->transported)[VM_BOOT_INFO_SIZE - 1] ^= 1;
         digest = UINT64_MAX;
         capture = (struct capture){.output = &context->transported, .fail_at = SIZE_MAX, .compare = true};
         REQUIRE(!vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest) && digest == UINT64_MAX);

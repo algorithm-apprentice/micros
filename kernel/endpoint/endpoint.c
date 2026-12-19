@@ -98,7 +98,7 @@ bool endpoint_bytes_are_zero(const void *storage, size_t size)
 
 bool endpoint_names_equal(const char *left, const char *right)
 {
-    for (size_t i = 0U; i < MICROS_PRIVILEGE_PROFILE_NAME_SIZE; ++i) {
+    for (size_t i = 0U; i < PRIVILEGE_PROFILE_NAME_SIZE; ++i) {
         if (left[i] != right[i]) {
             return false;
         }
@@ -109,7 +109,7 @@ bool endpoint_names_equal(const char *left, const char *right)
     return false;
 }
 
-bool endpoint_profile_is_zero(const struct micros_privilege_profile *profile)
+bool endpoint_profile_is_zero(const struct privilege_profile *profile)
 {
     return endpoint_bytes_are_zero(profile, sizeof(*profile));
 }
@@ -147,14 +147,14 @@ bool endpoint_record_is_zero(const struct endpoint_record *endpoint)
     );
 }
 
-bool endpoint_thread_handle_is_zero(struct micros_thread_handle handle)
+bool endpoint_thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0U && handle.generation == 0U;
 }
 
 bool endpoint_queue_pair_is_shallow_valid(
-    struct micros_thread_handle head,
-    struct micros_thread_handle tail
+    struct thread_handle head,
+    struct thread_handle tail
 )
 {
     if (endpoint_thread_handle_is_zero(head)) {
@@ -189,16 +189,16 @@ void endpoint_clear_endpoint_record(struct endpoint_record *endpoint)
 }
 
 bool endpoint_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool endpoint_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
@@ -242,9 +242,9 @@ bool endpoint_names_slot(endpoint_t endpoint, uint16_t slot)
     );
 }
 
-enum micros_endpoint_error endpoint_canonicalize_profile(
-    const struct micros_privilege_profile *source,
-    struct micros_privilege_profile *destination
+enum endpoint_error endpoint_canonicalize_profile(
+    const struct privilege_profile *source,
+    struct privilege_profile *destination
 )
 {
     size_t i;
@@ -252,15 +252,15 @@ enum micros_endpoint_error endpoint_canonicalize_profile(
 
     if (
         source->id == 0U
-        || source->id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || source->id >= PRIVILEGE_PROFILE_CAPACITY
         || source->operations == 0U
-        || (source->operations & ~MICROS_PRIVILEGE_OPERATION_DEFINED_MASK) != 0U
+        || (source->operations & ~PRIVILEGE_OPERATION_DEFINED_MASK) != 0U
     ) {
         return ENDPOINT_ERROR_PROFILE;
     }
     endpoint_clear_bytes(destination, sizeof(*destination));
     destination->id = source->id;
-    for (i = 0U; i < MICROS_PRIVILEGE_PROFILE_NAME_SIZE; ++i) {
+    for (i = 0U; i < PRIVILEGE_PROFILE_NAME_SIZE; ++i) {
         unsigned char ch = (unsigned char)source->name[i];
 
         if (ch == '\0') {
@@ -285,26 +285,26 @@ enum micros_endpoint_error endpoint_canonicalize_profile(
     if (
         (destination->irq_mask & UINT32_C(1)) != 0U
         || (destination->irq_mask != 0U
-            && (destination->operations & MICROS_PRIVILEGE_OPERATION_RECEIVE) == 0U)
+            && (destination->operations & PRIVILEGE_OPERATION_RECEIVE) == 0U)
         || (destination->call_targets != 0U
-            && (destination->operations & MICROS_PRIVILEGE_OPERATION_CALL) == 0U)
+            && (destination->operations & PRIVILEGE_OPERATION_CALL) == 0U)
         || (destination->send_targets != 0U
-            && (destination->operations & MICROS_PRIVILEGE_OPERATION_SEND_FAMILY_MASK) == 0U)
+            && (destination->operations & PRIVILEGE_OPERATION_SEND_FAMILY_MASK) == 0U)
         || (destination->notify_targets != 0U
-            && (destination->operations & MICROS_PRIVILEGE_OPERATION_NOTIFY) == 0U)
+            && (destination->operations & PRIVILEGE_OPERATION_NOTIFY) == 0U)
     ) {
         return ENDPOINT_ERROR_PROFILE;
     }
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_registry_initialize(
-    struct micros_endpoint_registry *registry,
-    const struct micros_privilege_profile *profiles,
+enum endpoint_error endpoint_registry_initialize(
+    struct endpoint_registry *registry,
+    const struct privilege_profile *profiles,
     size_t profile_count
 )
 {
-    struct micros_privilege_profile candidates[MICROS_PRIVILEGE_PROFILE_CAPACITY];
+    struct privilege_profile candidates[PRIVILEGE_PROFILE_CAPACITY];
     uint32_t installed = 0U;
 
     if (registry == NULL || profiles == NULL) {
@@ -315,12 +315,12 @@ enum micros_endpoint_error endpoint_registry_initialize(
             ? ENDPOINT_ERROR_ALREADY_INITIALIZED
             : ENDPOINT_ERROR_STORAGE;
     }
-    if (profile_count == 0U || profile_count >= MICROS_PRIVILEGE_PROFILE_CAPACITY) {
+    if (profile_count == 0U || profile_count >= PRIVILEGE_PROFILE_CAPACITY) {
         return ENDPOINT_ERROR_CAPACITY;
     }
     endpoint_clear_bytes(candidates, sizeof(candidates));
     for (size_t i = 0U; i < profile_count; ++i) {
-        struct micros_privilege_profile canonical;
+        struct privilege_profile canonical;
 
         if (
             endpoint_canonicalize_profile(&profiles[i], &canonical) != ENDPOINT_OK
@@ -331,7 +331,7 @@ enum micros_endpoint_error endpoint_registry_initialize(
         for (size_t prev = 0U; prev < i; ++prev) {
             uint8_t prev_id = profiles[prev].id;
 
-            if (prev_id < MICROS_PRIVILEGE_PROFILE_CAPACITY
+            if (prev_id < PRIVILEGE_PROFILE_CAPACITY
                 && endpoint_names_equal(canonical.name, candidates[prev_id].name)) {
                 return ENDPOINT_ERROR_PROFILE;
             }
@@ -339,7 +339,7 @@ enum micros_endpoint_error endpoint_registry_initialize(
         endpoint_copy_bytes(&candidates[canonical.id], &canonical, sizeof(canonical));
         installed |= UINT32_C(1) << canonical.id;
     }
-    for (size_t i = 1U; i < MICROS_PRIVILEGE_PROFILE_CAPACITY; ++i) {
+    for (size_t i = 1U; i < PRIVILEGE_PROFILE_CAPACITY; ++i) {
         uint32_t targets;
 
         if (candidates[i].id == 0U) {
@@ -358,8 +358,8 @@ enum micros_endpoint_error endpoint_registry_initialize(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_require_initialized(
-    const struct micros_endpoint_registry *registry
+enum endpoint_error endpoint_require_initialized(
+    const struct endpoint_registry *registry
 )
 {
     if (registry == NULL) {
@@ -371,23 +371,23 @@ enum micros_endpoint_error endpoint_require_initialized(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_preflight_registry(
-    const struct micros_endpoint_registry *registry
+enum endpoint_error endpoint_preflight_registry(
+    const struct endpoint_registry *registry
 )
 {
-    enum micros_endpoint_error error = endpoint_require_initialized(registry);
+    enum endpoint_error error = endpoint_require_initialized(registry);
 
     if (error != ENDPOINT_OK) {
         return error;
     }
-    if (registry->profile_count == 0U || registry->profile_count >= MICROS_PRIVILEGE_PROFILE_CAPACITY) {
+    if (registry->profile_count == 0U || registry->profile_count >= PRIVILEGE_PROFILE_CAPACITY) {
         return ENDPOINT_ERROR_INVARIANT;
     }
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_pack(
-    struct micros_process_handle process,
+enum endpoint_error endpoint_pack(
+    struct process_handle process,
     endpoint_t *endpoint
 )
 {
@@ -411,12 +411,12 @@ enum micros_endpoint_error endpoint_pack(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_unpack(
+enum endpoint_error endpoint_unpack(
     endpoint_t endpoint,
-    struct micros_process_handle *process
+    struct process_handle *process
 )
 {
-    struct micros_process_handle candidate;
+    struct process_handle candidate;
 
     if (process == NULL) {
         return ENDPOINT_ERROR_ARGUMENT;
@@ -433,13 +433,13 @@ enum micros_endpoint_error endpoint_unpack(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_record_resolve_validated(
-    const struct micros_endpoint_registry *registry,
+enum endpoint_error endpoint_record_resolve_validated(
+    const struct endpoint_registry *registry,
     endpoint_t endpoint,
     const struct endpoint_record **record
 )
 {
-    struct micros_process_handle owner;
+    struct process_handle owner;
     const struct endpoint_record *candidate;
 
     if (endpoint_unpack(endpoint, &owner) != ENDPOINT_OK
@@ -458,14 +458,14 @@ enum micros_endpoint_error endpoint_record_resolve_validated(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_preflight_process(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle handle,
-    const struct micros_process **process
+enum endpoint_error endpoint_preflight_process(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle handle,
+    const struct process **process
 )
 {
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
     enum kernel_object_error obj_error;
 
     if (registry == NULL || objects == NULL || process == NULL) {
@@ -488,16 +488,16 @@ enum micros_endpoint_error endpoint_preflight_process(
         : ENDPOINT_ERROR_INVARIANT;
 }
 
-enum micros_endpoint_error endpoint_select(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_select(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     struct endpoint_selection *selection
 )
 {
-    struct micros_process_handle requested;
+    struct process_handle requested;
     const struct endpoint_record *record;
-    const struct micros_process *process;
+    const struct process *process;
 
     if (registry == NULL || objects == NULL || selection == NULL) {
         return ENDPOINT_ERROR_ARGUMENT;
@@ -529,12 +529,12 @@ enum micros_endpoint_error endpoint_select(
 }
 
 bool endpoint_process_has_current_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process
+    const struct kernel_objects *objects,
+    struct process_handle process
 )
 {
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *hart = &objects->harts[i];
+        const struct hart *hart = &objects->harts[i];
 
         if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE || hart->current_thread.generation == 0U) {
             continue;
@@ -546,13 +546,13 @@ bool endpoint_process_has_current_thread(
     return false;
 }
 
-enum micros_endpoint_error privilege_profile_resolve(
-    const struct micros_endpoint_registry *registry,
+enum endpoint_error privilege_profile_resolve(
+    const struct endpoint_registry *registry,
     uint8_t profile_id,
-    const struct micros_privilege_profile **profile
+    const struct privilege_profile **profile
 )
 {
-    const struct micros_privilege_profile *selected;
+    const struct privilege_profile *selected;
 
     if (registry == NULL || profile == NULL) {
         return ENDPOINT_ERROR_ARGUMENT;
@@ -560,7 +560,7 @@ enum micros_endpoint_error privilege_profile_resolve(
     if (registry->initialization_magic != ENDPOINT_REGISTRY_MAGIC) {
         return ENDPOINT_ERROR_NOT_INITIALIZED;
     }
-    if (profile_id == 0U || profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY) {
+    if (profile_id == 0U || profile_id >= PRIVILEGE_PROFILE_CAPACITY) {
         return ENDPOINT_ERROR_PROFILE;
     }
     selected = &registry->profiles[profile_id];
@@ -571,19 +571,19 @@ enum micros_endpoint_error privilege_profile_resolve(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error privilege_profile_allows_operation(
-    const struct micros_endpoint_registry *registry,
+enum endpoint_error privilege_profile_allows_operation(
+    const struct endpoint_registry *registry,
     uint8_t profile_id,
     uint32_t operation
 )
 {
-    const struct micros_privilege_profile *profile;
-    enum micros_endpoint_error error;
+    const struct privilege_profile *profile;
+    enum endpoint_error error;
 
     if (
         operation == 0U
         || (operation & (operation - 1U)) != 0U
-        || (operation & ~MICROS_PRIVILEGE_OPERATION_DEFINED_MASK) != 0U
+        || (operation & ~PRIVILEGE_OPERATION_DEFINED_MASK) != 0U
     ) {
         return ENDPOINT_ERROR_ARGUMENT;
     }
@@ -596,24 +596,24 @@ enum micros_endpoint_error privilege_profile_allows_operation(
         : ENDPOINT_ERROR_UNAUTHORIZED;
 }
 
-enum micros_endpoint_error privilege_profile_allows_target(
-    const struct micros_endpoint_registry *registry,
+enum endpoint_error privilege_profile_allows_target(
+    const struct endpoint_registry *registry,
     uint8_t source_profile_id,
     uint32_t operation,
     uint8_t destination_profile_id
 )
 {
-    const struct micros_privilege_profile *source;
-    const struct micros_privilege_profile *destination;
+    const struct privilege_profile *source;
+    const struct privilege_profile *destination;
     uint32_t targets;
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
 
     switch (operation) {
-    case MICROS_PRIVILEGE_OPERATION_CALL:
-    case MICROS_PRIVILEGE_OPERATION_SEND:
-    case MICROS_PRIVILEGE_OPERATION_SENDNB:
-    case MICROS_PRIVILEGE_OPERATION_SENDA:
-    case MICROS_PRIVILEGE_OPERATION_NOTIFY:
+    case PRIVILEGE_OPERATION_CALL:
+    case PRIVILEGE_OPERATION_SEND:
+    case PRIVILEGE_OPERATION_SENDNB:
+    case PRIVILEGE_OPERATION_SENDA:
+    case PRIVILEGE_OPERATION_NOTIFY:
         break;
     default:
         return ENDPOINT_ERROR_ARGUMENT;
@@ -630,9 +630,9 @@ enum micros_endpoint_error privilege_profile_allows_target(
         return error;
     }
     (void)destination;
-    targets = operation == MICROS_PRIVILEGE_OPERATION_CALL
+    targets = operation == PRIVILEGE_OPERATION_CALL
         ? source->call_targets
-        : operation == MICROS_PRIVILEGE_OPERATION_NOTIFY
+        : operation == PRIVILEGE_OPERATION_NOTIFY
             ? source->notify_targets
             : source->send_targets;
     return (targets & (UINT32_C(1) << destination_profile_id)) != 0U
@@ -640,14 +640,14 @@ enum micros_endpoint_error privilege_profile_allows_target(
         : ENDPOINT_ERROR_UNAUTHORIZED;
 }
 
-enum micros_endpoint_error privilege_profile_allows_kernel_operation(
-    const struct micros_endpoint_registry *registry,
+enum endpoint_error privilege_profile_allows_kernel_operation(
+    const struct endpoint_registry *registry,
     uint8_t profile_id,
     uint8_t operation
 )
 {
-    const struct micros_privilege_profile *profile;
-    enum micros_endpoint_error error;
+    const struct privilege_profile *profile;
+    enum endpoint_error error;
 
     if (operation >= 64U) {
         return ENDPOINT_ERROR_ARGUMENT;
@@ -661,15 +661,15 @@ enum micros_endpoint_error privilege_profile_allows_kernel_operation(
         : ENDPOINT_ERROR_UNAUTHORIZED;
 }
 
-enum micros_endpoint_error endpoint_resolve_internal(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_resolve_internal(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     const struct endpoint_record **record
 )
 {
     struct endpoint_selection selection;
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
 
     if (record == NULL) {
         return ENDPOINT_ERROR_ARGUMENT;
@@ -682,15 +682,15 @@ enum micros_endpoint_error endpoint_resolve_internal(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_resolve_active(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_resolve_active(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     const struct endpoint_record **record
 )
 {
     struct endpoint_selection selection;
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
 
     if (record == NULL) {
         return ENDPOINT_ERROR_ARGUMENT;
@@ -708,15 +708,15 @@ enum micros_endpoint_error endpoint_resolve_active(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_authorize_operation(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_authorize_operation(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t source,
     uint32_t operation
 )
 {
     struct endpoint_selection selection;
-    enum micros_endpoint_error error = endpoint_select(registry, objects, source, &selection);
+    enum endpoint_error error = endpoint_select(registry, objects, source, &selection);
 
     if (error != ENDPOINT_OK) {
         return error;
@@ -731,9 +731,9 @@ enum micros_endpoint_error endpoint_authorize_operation(
     );
 }
 
-enum micros_endpoint_error endpoint_authorize_target(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_authorize_target(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t source,
     uint32_t operation,
     endpoint_t target
@@ -741,14 +741,14 @@ enum micros_endpoint_error endpoint_authorize_target(
 {
     struct endpoint_selection src_sel;
     struct endpoint_selection dst_sel;
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
 
     switch (operation) {
-    case MICROS_PRIVILEGE_OPERATION_CALL:
-    case MICROS_PRIVILEGE_OPERATION_SEND:
-    case MICROS_PRIVILEGE_OPERATION_SENDNB:
-    case MICROS_PRIVILEGE_OPERATION_SENDA:
-    case MICROS_PRIVILEGE_OPERATION_NOTIFY:
+    case PRIVILEGE_OPERATION_CALL:
+    case PRIVILEGE_OPERATION_SEND:
+    case PRIVILEGE_OPERATION_SENDNB:
+    case PRIVILEGE_OPERATION_SENDA:
+    case PRIVILEGE_OPERATION_NOTIFY:
         break;
     default:
         return ENDPOINT_ERROR_ARGUMENT;
@@ -779,15 +779,15 @@ enum micros_endpoint_error endpoint_authorize_target(
     );
 }
 
-enum micros_endpoint_error endpoint_authorize_kernel_operation(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_authorize_kernel_operation(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t source,
     uint8_t operation
 )
 {
     struct endpoint_selection selection;
-    enum micros_endpoint_error error = endpoint_select(registry, objects, source, &selection);
+    enum endpoint_error error = endpoint_select(registry, objects, source, &selection);
 
     if (error != ENDPOINT_OK) {
         return error;

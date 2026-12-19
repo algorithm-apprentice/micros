@@ -12,16 +12,16 @@ enum {
 };
 
 struct scheduler_invalid_test_context {
-    struct micros_process_handle processes[2];
-    struct micros_thread_handle threads[2];
+    struct process_handle processes[2];
+    struct thread_handle threads[2];
     uint64_t code_physical[2];
     uint64_t counter_physical[2];
     uint64_t stack_physical[2];
     uintptr_t kernel_stack_bottom[2];
     uintptr_t kernel_stack_top[2];
-    struct micros_kernel_objects timer_objects_snapshot;
-    struct micros_kernel_objects scheduler_snapshot_candidate;
-    struct micros_trap_frame timer_frame_snapshot;
+    struct kernel_objects timer_objects_snapshot;
+    struct kernel_objects scheduler_snapshot_candidate;
+    struct trap_frame timer_frame_snapshot;
     uint64_t timer_satp_snapshot;
 };
 
@@ -39,12 +39,12 @@ void scheduler_test_enter(void);
 void scheduler_test_start_production(void);
 
 bool scheduler_invalid_test_preflight_payload(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t payload_size
 );
 bool scheduler_invalid_test_reserve_process(
     struct scheduler_invalid_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index,
     uint32_t code_permissions,
     uint32_t stack_permissions
@@ -60,7 +60,7 @@ bool scheduler_invalid_test_admit_threads(
 #ifdef MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST
 void scheduler_invalid_test_corrupt_next_context(
     struct scheduler_invalid_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 );
 #endif
 

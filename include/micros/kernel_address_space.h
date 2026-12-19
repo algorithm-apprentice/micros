@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-struct micros_trap_frame;
+struct trap_frame;
 
 enum kernel_address_space_error {
     KERNEL_ADDRESS_SPACE_OK = 0,
@@ -33,17 +33,17 @@ const struct kernel_address_space_report *
 kernel_address_space_report(void);
 
 #ifdef MICROS_BUILD_MMU_TEST
-enum micros_mmu_test_trap_result {
-    MICROS_MMU_TEST_TRAP_INACTIVE = 0,
-    MICROS_MMU_TEST_TRAP_HANDLED,
-    MICROS_MMU_TEST_TRAP_MISMATCH,
+enum mmu_test_trap_result {
+    MMU_TEST_TRAP_INACTIVE = 0,
+    MMU_TEST_TRAP_HANDLED,
+    MMU_TEST_TRAP_MISMATCH,
 };
 
 bool kernel_address_space_run_self_test(void);
 
-enum micros_mmu_test_trap_result
+enum mmu_test_trap_result
 kernel_address_space_handle_test_trap(
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 #endif
 

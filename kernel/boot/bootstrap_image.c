@@ -68,7 +68,7 @@ static enum bootstrap_error validate_image_shape(
 )
 {
     if (
-        image->version != MICROS_BOOTSTRAP_IMAGE_VERSION
+        image->version != BOOTSTRAP_IMAGE_VERSION
         || image->image_id == 0
         || image->entry != USER_IMAGE_BASE
         || image->segment_count
@@ -90,7 +90,7 @@ static enum bootstrap_error validate_image_shape(
                     % VM_BOOT_INFO_ALIGNMENT
                     != 0
                 || image->vm_boot_info_size
-                    != MICROS_VM_BOOT_INFO_SIZE
+                    != VM_BOOT_INFO_SIZE
                 || UINT64_MAX - image->vm_boot_info_address
                     < image->vm_boot_info_size
                 || ranges_overlap(
@@ -314,7 +314,7 @@ enum bootstrap_error bootstrap_image_catalog_validate(
 )
 {
     struct bootstrap_image_info candidate[
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        BOOTSTRAP_SERVICE_CAPACITY
     ];
     size_t index;
 
@@ -322,7 +322,7 @@ enum bootstrap_error bootstrap_image_catalog_validate(
         images == NULL
         || infos == NULL
         || image_count == 0
-        || image_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || image_count > BOOTSTRAP_SERVICE_CAPACITY
         || info_capacity < image_count
         || !pointer_is_aligned(
             images,

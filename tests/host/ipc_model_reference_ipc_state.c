@@ -48,7 +48,7 @@ void ipc_model_stage_delivery(
     receiver->ipc_staged_result = IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_drain_thread(
+enum ipc_error ipc_model_drain_thread(
     struct model_state *model,
     size_t thread_slot
 )
@@ -103,12 +103,12 @@ void ipc_model_canonicalize_notification(
 
 void ipc_model_ipc_append(
     struct model_state *model,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail,
+    struct thread_handle *head,
+    struct thread_handle *tail,
     size_t thread_slot
 )
 {
-    struct micros_thread_handle handle =
+    struct thread_handle handle =
         ipc_model_thread_handle(model, thread_slot);
 
     model->threads[thread_slot].ipc_next = ipc_model_null_thread_handle();
@@ -122,15 +122,15 @@ void ipc_model_ipc_append(
 
 void ipc_model_ipc_unlink(
     struct model_state *model,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail,
-    struct micros_thread_handle previous,
+    struct thread_handle *head,
+    struct thread_handle *tail,
+    struct thread_handle previous,
     size_t thread_slot
 )
 {
-    struct micros_thread_handle handle =
+    struct thread_handle handle =
         ipc_model_thread_handle(model, thread_slot);
-    struct micros_thread_handle next =
+    struct thread_handle next =
         model->threads[thread_slot].ipc_next;
 
     if (ipc_model_thread_handle_is_zero(previous)) {

@@ -75,7 +75,7 @@ enum vm_boot_error vm_boot_finalize(
         return error;
     }
     info->header.digest = digest;
-    error = micros_vm_boot_validate(info, summary);
+    error = vm_boot_validate(info, summary);
     if (error != VM_BOOT_OK) {
         info->header.digest = 0;
     }
@@ -92,7 +92,7 @@ static enum vm_boot_error clear_build_failure(
 }
 
 static bool allocator_bit_is_set(
-    const struct micros_frame_allocator *allocator,
+    const struct frame_allocator *allocator,
     uint64_t frame_index
 )
 {
@@ -105,7 +105,7 @@ static bool allocator_bit_is_set(
 static bool owner_matches_process(
     struct frame_owner owner,
     enum frame_owner_kind kind,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -117,8 +117,8 @@ static bool owner_matches_process(
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -129,7 +129,7 @@ static bool process_handles_equal(
 
 void vm_boot_initialize_header(
     struct vm_boot_header *header,
-    const struct micros_frame_allocator *allocator,
+    const struct frame_allocator *allocator,
     uint32_t vm_service_id,
     uint32_t vm_endpoint,
     size_t address_space_count,
@@ -138,7 +138,7 @@ void vm_boot_initialize_header(
 {
     header->version = VM_BOOT_INFO_VERSION;
     header->header_size = VM_BOOT_HEADER_SIZE;
-    header->total_size = MICROS_VM_BOOT_INFO_SIZE;
+    header->total_size = VM_BOOT_INFO_SIZE;
     header->physical_range_size = VM_PHYSICAL_RANGE_SIZE;
     header->managed_range_size = VM_MANAGED_RANGE_SIZE;
     header->memory_range_capacity =
@@ -174,7 +174,7 @@ void vm_boot_initialize_header(
 
 static bool copy_build_ranges(
     struct micros_vm_boot_info *info,
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 )
 {
     size_t index;
@@ -228,9 +228,9 @@ static bool copy_build_ranges(
 }
 
 enum vm_boot_error vm_boot_authoritative_frame_state(
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle vm_process,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
+    struct process_handle vm_process,
     uint64_t frame_index,
     uint8_t *state
 )
@@ -299,9 +299,9 @@ bool vm_boot_count_frame_state(struct vm_boot_header *header, uint8_t state)
 
 static enum vm_boot_error derive_build_frame_states(
     struct micros_vm_boot_info *info,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle vm_process
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
+    struct process_handle vm_process
 )
 {
     uint64_t frame_index;
@@ -334,11 +334,11 @@ static enum vm_boot_error derive_build_frame_states(
 
 static enum vm_boot_error bind_build_inventory(
     struct micros_vm_boot_info *info,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
     uint32_t vm_service_id,
     uint32_t vm_endpoint,
-    struct micros_process_handle vm_process
+    struct process_handle vm_process
 )
 {
     bool found_vm = false;
@@ -351,7 +351,7 @@ static enum vm_boot_error bind_build_inventory(
     ) {
         struct vm_address_space *space =
             &info->address_spaces[space_index];
-        struct micros_process_handle process = {
+        struct process_handle process = {
             .slot = space->process_slot,
             .generation = space->process_generation,
         };
@@ -438,11 +438,11 @@ enum vm_boot_error vm_boot_build(
     struct micros_vm_boot_info *info,
     size_t address_space_count,
     size_t mapping_count,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
     uint32_t vm_service_id,
     uint32_t vm_endpoint,
-    struct micros_process_handle vm_process,
+    struct process_handle vm_process,
     struct vm_boot_summary *summary
 )
 {
@@ -456,9 +456,9 @@ enum vm_boot_error vm_boot_build(
         || summary == NULL
         || (uintptr_t)info % VM_BOOT_INFO_ALIGNMENT != 0
         || (uintptr_t)allocator
-            % _Alignof(struct micros_frame_allocator) != 0
+            % _Alignof(struct frame_allocator) != 0
         || (uintptr_t)ownership
-            % _Alignof(struct micros_frame_ownership) != 0
+            % _Alignof(struct frame_ownership) != 0
         || address_space_count == 0
         || address_space_count > VM_MAX_STATIC_ADDRESS_SPACES
         || mapping_count == 0
@@ -528,7 +528,7 @@ enum vm_boot_error vm_boot_build(
 
 static bool authority_ranges_match(
     const struct micros_vm_boot_info *info,
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 )
 {
     size_t index;
@@ -597,9 +597,9 @@ static bool authority_ranges_match(
 static enum vm_boot_error
 validate_authoritative_inventory(
     const struct micros_vm_boot_info *info,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle vm_process
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
+    struct process_handle vm_process
 )
 {
     bool found_vm = false;
@@ -612,7 +612,7 @@ validate_authoritative_inventory(
     ) {
         const struct vm_address_space *space =
             &info->address_spaces[space_index];
-        struct micros_process_handle process = {
+        struct process_handle process = {
             .slot = space->process_slot,
             .generation = space->process_generation,
         };
@@ -694,9 +694,9 @@ validate_authoritative_inventory(
 
 enum vm_boot_error vm_boot_validate_authority(
     const struct micros_vm_boot_info *info,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle vm_process
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
+    struct process_handle vm_process
 )
 {
     struct vm_boot_summary summary;
@@ -709,9 +709,9 @@ enum vm_boot_error vm_boot_validate_authority(
         || ownership == NULL
         || (uintptr_t)info % VM_BOOT_INFO_ALIGNMENT != 0
         || (uintptr_t)allocator
-            % _Alignof(struct micros_frame_allocator) != 0
+            % _Alignof(struct frame_allocator) != 0
         || (uintptr_t)ownership
-            % _Alignof(struct micros_frame_ownership) != 0
+            % _Alignof(struct frame_ownership) != 0
     ) {
         return VM_BOOT_ERROR_ARGUMENT;
     }
@@ -721,7 +721,7 @@ enum vm_boot_error vm_boot_validate_authority(
             != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         || frame_ownership_validate_active(ownership)
             != FRAME_OWNERSHIP_OK
-        || micros_vm_boot_validate(info, &summary)
+        || vm_boot_validate(info, &summary)
             != VM_BOOT_OK
         || !authority_ranges_match(info, allocator)
     ) {

@@ -7,7 +7,7 @@ struct ipc_reply_test_context *ipc_reply_test_context_get(void)
     return &reply_context;
 }
 
-bool ipc_reply_test_thread_handle_is_zero(struct micros_thread_handle handle)
+bool ipc_reply_test_thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0 && handle.generation == 0;
 }
@@ -66,10 +66,10 @@ struct ipc_message ipc_reply_test_canonical_reply(
 
 static bool prepare_thread(
     struct ipc_reply_test_context *fixture,
-    struct micros_process_handle owner,
+    struct process_handle owner,
     uint64_t context_base,
     uintptr_t stack_bottom,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 )
 {
     struct micros_user_context context =
@@ -171,11 +171,11 @@ static bool prepare_reply_threads(struct ipc_reply_test_context *fixture)
 
 bool ipc_reply_test_setup_reply_fixture(struct ipc_reply_test_context *fixture)
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "CLIENT",
-            .operations = MICROS_PRIVILEGE_OPERATION_CALL,
+            .operations = PRIVILEGE_OPERATION_CALL,
             .call_targets =
                 (UINT32_C(1) << 2)
                 | (UINT32_C(1) << 3)
@@ -186,30 +186,30 @@ bool ipc_reply_test_setup_reply_fixture(struct ipc_reply_test_context *fixture)
             .id = 2,
             .name = "REPLY_SERVER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE,
             .send_targets = UINT32_C(1) << 2,
         },
         {
             .id = 3,
             .name = "NO_REPLY_SERVER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_SEND,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_SEND,
             .send_targets = UINT32_C(1) << 2,
         },
         {
             .id = 4,
             .name = "REPLY_ONLY_SERVER",
-            .operations = MICROS_PRIVILEGE_OPERATION_REPLY,
+            .operations = PRIVILEGE_OPERATION_REPLY,
         },
         {
             .id = 5,
             .name = "REPLY_RECEIVE_ONLY_SERVER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                PRIVILEGE_OPERATION_REPLY_RECEIVE,
         },
     };
     static const uint8_t profile_ids[REPLY_PROCESS_COUNT] = {
@@ -263,11 +263,11 @@ bool ipc_reply_test_prepare_server_extra_thread(struct ipc_reply_test_context *f
 
 bool ipc_reply_test_clear_staged_request(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle receiver_handle,
+    struct thread_handle receiver_handle,
     struct ipc_message *delivered
 )
 {
-    struct micros_thread *receiver =
+    struct thread *receiver =
         &fixture->objects.threads[receiver_handle.slot];
 
     if (
@@ -304,14 +304,14 @@ bool ipc_reply_test_clear_staged_request(
 
 bool ipc_reply_test_stage_delivered_call(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle caller,
+    struct thread_handle caller,
     size_t server_index,
     struct ipc_message *request,
     uintptr_t receive_buffer,
     uint64_t *reply_token
 )
 {
-    struct micros_thread *receiver =
+    struct thread *receiver =
         &fixture->objects.threads[fixture->primary_threads[server_index].slot];
 
     if (
@@ -349,7 +349,7 @@ bool ipc_reply_test_stage_delivered_call(
 
 bool ipc_reply_test_prepare_delivered_call(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle caller,
+    struct thread_handle caller,
     size_t server_index,
     struct ipc_message *request,
     uintptr_t receive_buffer,
@@ -382,8 +382,8 @@ bool ipc_reply_test_prepare_delivered_call(
 
 bool ipc_reply_test_complete_state_is_unchanged(
     struct ipc_reply_test_context *fixture,
-    const struct micros_endpoint_registry *registry_snapshot,
-    const struct micros_kernel_objects *objects_snapshot
+    const struct endpoint_registry *registry_snapshot,
+    const struct kernel_objects *objects_snapshot
 )
 {
     return (
@@ -402,19 +402,19 @@ bool ipc_reply_test_complete_state_is_unchanged(
 
 bool ipc_reply_test_expect_reply_failure_unchanged(
     struct ipc_reply_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle replier,
+    enum ipc_error expected,
+    struct thread_handle replier,
     uint64_t reply_token,
     const struct ipc_message *message
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
     struct ipc_message message_snapshot = *message;
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_reply(
+        ipc_reply(
             &fixture->registry,
             &fixture->objects,
             replier,
@@ -435,16 +435,16 @@ bool ipc_reply_test_expect_reply_failure_unchanged(
 
 bool ipc_reply_test_expect_reply_receive_failure_unchanged(
     struct ipc_reply_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle replier,
+    enum ipc_error expected,
+    struct thread_handle replier,
     uint64_t reply_token,
     const struct ipc_message *reply_message,
     endpoint_t source,
     uintptr_t receive_buffer
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
     struct ipc_message message_snapshot = *reply_message;
 
     EXPECT_IPC_ERROR(
@@ -476,14 +476,14 @@ bool ipc_reply_test_expect_reply_receive_failure_unchanged(
 
 bool ipc_reply_test_expect_send_failure_unchanged(
     struct ipc_reply_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle sender,
+    enum ipc_error expected,
+    struct thread_handle sender,
     endpoint_t destination,
     const struct ipc_message *message
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
     struct ipc_message message_snapshot = *message;
 
     EXPECT_IPC_ERROR(
@@ -509,18 +509,18 @@ bool ipc_reply_test_expect_send_failure_unchanged(
 
 bool ipc_reply_test_make_reply_wait_current(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle caller_handle
+    struct thread_handle caller_handle
 )
 {
     struct scheduler_return_plan plan;
-    struct micros_thread *caller =
+    struct thread *caller =
         &fixture->objects.threads[caller_handle.slot];
     uintptr_t reply_buffer = caller->ipc_receive_buffer;
     uint64_t reply_token = caller->ipc_reply_token;
     endpoint_t reply_callee = caller->ipc_reply_callee;
     uint32_t reply_phase = caller->ipc_reply_phase;
     uint32_t call_type = caller->ipc_call_type;
-    struct micros_thread_handle request_receiver = caller->ipc_request_receiver;
+    struct thread_handle request_receiver = caller->ipc_request_receiver;
 
     caller->runtime_flags = THREAD_RTS_INACTIVE;
     caller->ipc_receive_buffer = 0;
@@ -528,7 +528,7 @@ bool ipc_reply_test_make_reply_wait_current(
     caller->ipc_reply_callee = 0;
     caller->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     caller->ipc_call_type = 0;
-    caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    caller->ipc_request_receiver = (struct thread_handle){0, 0};
     if (
         endpoint_registry_validate_objects(
             &fixture->registry,
@@ -568,14 +568,14 @@ bool ipc_reply_test_make_reply_wait_current(
 
 bool ipc_reply_test_make_single_queued_sender_current(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle sender_handle,
+    struct thread_handle sender_handle,
     size_t destination_index
 )
 {
     struct scheduler_return_plan plan;
     struct endpoint_record *destination =
         &fixture->registry.endpoints[fixture->processes[destination_index].slot];
-    struct micros_thread *sender =
+    struct thread *sender =
         &fixture->objects.threads[sender_handle.slot];
     struct ipc_message outbound =
         sender->ipc_outbound_message;

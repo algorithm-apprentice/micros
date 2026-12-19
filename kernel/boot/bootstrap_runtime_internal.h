@@ -4,7 +4,7 @@
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/vm/vm_snapshot.h"
 
-struct micros_frame_allocator;
+struct frame_allocator;
 
 struct preparation_record {
     bool process_created;
@@ -15,8 +15,8 @@ struct preparation_record {
     bool manifest_view_allocated;
     uint32_t image_pages_allocated;
     uint16_t stack_pages_allocated;
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     endpoint_t endpoint;
     const struct bootstrap_image *image;
     const struct bootstrap_manifest_entry *entry;
@@ -34,12 +34,12 @@ struct bootstrap_runtime_context {
     struct bootstrap_control_state bootstrap_state;
     struct bootstrap_manifest_plan validation_plan;
     struct bootstrap_image_info
-        image_infos[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        image_infos[BOOTSTRAP_SERVICE_CAPACITY];
     struct bootstrap_binding
-        prepared_bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        prepared_bindings[BOOTSTRAP_SERVICE_CAPACITY];
     struct preparation_record
-        preparation_records[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-    uint16_t preparation_order[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        preparation_records[BOOTSTRAP_SERVICE_CAPACITY];
+    uint16_t preparation_order[BOOTSTRAP_SERVICE_CAPACITY];
     struct preparation_baseline preparation_baseline;
     struct bootstrap_diagnostic preparation_diagnostic;
     bool failure_record_emitted;
@@ -79,12 +79,12 @@ void bootstrap_preparation_rollback_preparation(
 enum bootstrap_error bootstrap_preparation_validate_configuration(
     struct bootstrap_runtime_context *runtime,
     const struct bootstrap_runtime_config *config,
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 );
 enum bootstrap_error bootstrap_preparation_initialize_mechanisms(
     struct bootstrap_runtime_context *runtime,
     const struct bootstrap_runtime_config *config,
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 );
 enum bootstrap_error bootstrap_preparation_prepare_services(
     struct bootstrap_runtime_context *runtime,
@@ -113,22 +113,22 @@ bool bootstrap_preparation_verify_stack(
 );
 bool bootstrap_preparation_allocate_manifest_view(
     struct preparation_record *record,
-    const struct micros_bootstrap_manifest *manifest
+    const struct bootstrap_manifest *manifest
 );
 bool bootstrap_preparation_write_user_range(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     const void *source,
     size_t size
 );
 bool bootstrap_preparation_user_range_matches(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     const void *expected,
     size_t size
 );
 bool bootstrap_preparation_patch_configurations(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     const struct preparation_record *records
 );

@@ -7,7 +7,7 @@
 #include "micros/user_execution.h"
 
 bool scheduler_invalid_test_preflight_payload(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t payload_size
 )
 {
@@ -23,7 +23,7 @@ bool scheduler_invalid_test_preflight_payload(
 
 bool scheduler_invalid_test_reserve_process(
     struct scheduler_invalid_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index,
     uint32_t code_permissions,
     uint32_t stack_permissions
@@ -77,7 +77,7 @@ bool scheduler_invalid_test_prepare_image(
     struct micros_user_context context;
 
     scheduler_invalid_test_copy_bytes(
-        micros_phys_to_virt(fixture->code_physical[index]),
+        phys_to_virt(fixture->code_physical[index]),
         scheduler_payload_start,
         payload_size
     );
@@ -129,7 +129,7 @@ bool scheduler_invalid_test_admit_threads(
 #ifdef MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST
 void scheduler_invalid_test_corrupt_next_context(
     struct scheduler_invalid_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     objects->threads[fixture->threads[1].slot].user_context.sp = 1;

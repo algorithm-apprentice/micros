@@ -12,12 +12,12 @@ enum {
     QUEUE_PROCESS_COUNT = 4,
 };
 
-static struct micros_endpoint_registry registry;
-static struct micros_kernel_objects objects;
-static struct micros_process_handle processes[QUEUE_PROCESS_COUNT];
-static struct micros_thread_handle threads[QUEUE_PROCESS_COUNT];
+static struct endpoint_registry registry;
+static struct kernel_objects objects;
+static struct process_handle processes[QUEUE_PROCESS_COUNT];
+static struct thread_handle threads[QUEUE_PROCESS_COUNT];
 static endpoint_t endpoints[QUEUE_PROCESS_COUNT];
-static struct micros_hart_handle hart;
+static struct hart_handle hart;
 
 bool ipc_queue_test_run(void);
 
@@ -37,7 +37,7 @@ bool ipc_queue_test_run(void);
 
 #define EXPECT_ENDPOINT_ERROR(expected, expression) \
     do { \
-        enum micros_endpoint_error actual = (expression); \
+        enum endpoint_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -72,12 +72,12 @@ static struct micros_user_context context_pattern(uint64_t base)
 
 static bool setup_queue_fixture(void)
 {
-    static const struct micros_privilege_profile profile = {
+    static const struct privilege_profile profile = {
         .id = 1,
         .name = "QUEUE",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_SEND,
         .send_targets = UINT32_C(1) << 1,
     };
     size_t index;
@@ -162,11 +162,11 @@ static bool setup_queue_fixture(void)
 
 static void construct_valid_queues(void)
 {
-    struct micros_thread *first_sender =
+    struct thread *first_sender =
         &objects.threads[threads[0].slot];
-    struct micros_thread *second_sender =
+    struct thread *second_sender =
         &objects.threads[threads[1].slot];
-    struct micros_thread *receiver =
+    struct thread *receiver =
         &objects.threads[threads[3].slot];
     struct endpoint_record *sender_queue =
         &registry.endpoints[processes[2].slot];
@@ -219,8 +219,8 @@ static void construct_valid_queues(void)
 
 static bool test_valid_queue_topology(void)
 {
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_queue_fixture());
     construct_valid_queues();
@@ -248,7 +248,7 @@ static bool test_valid_queue_topology(void)
     objects_snapshot = objects;
     EXPECT_ENDPOINT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &registry,
             &objects,
             endpoints[1]
@@ -264,7 +264,7 @@ static bool test_valid_queue_topology(void)
     );
     EXPECT_ENDPOINT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &registry,
             &objects,
             endpoints[2]
@@ -283,8 +283,8 @@ static bool test_valid_queue_topology(void)
 
 static bool test_queue_validator_rejects_corruption(void)
 {
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_queue_fixture());
     construct_valid_queues();
@@ -307,7 +307,7 @@ static bool test_queue_validator_rejects_corruption(void)
 
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[0].slot].ipc_next =
-            ((struct micros_thread_handle){0, 0})
+            ((struct thread_handle){0, 0})
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[1].slot].ipc_next = threads[0]
@@ -403,9 +403,9 @@ static bool test_queue_validator_rejects_corruption(void)
 
 static bool test_close_rejects_foreign_waiter(void)
 {
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_thread *receiver;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct thread *receiver;
     struct endpoint_record *receiver_queue;
 
     EXPECT_TRUE(setup_queue_fixture());
@@ -428,7 +428,7 @@ static bool test_close_rejects_foreign_waiter(void)
     objects_snapshot = objects;
     EXPECT_ENDPOINT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &registry,
             &objects,
             endpoints[2]
@@ -447,9 +447,9 @@ static bool test_close_rejects_foreign_waiter(void)
 
 static bool test_staged_delivery_state(void)
 {
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_thread *delivered;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct thread *delivered;
 
     EXPECT_TRUE(setup_queue_fixture());
     EXPECT_TRUE(

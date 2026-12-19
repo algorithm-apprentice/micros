@@ -25,16 +25,16 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 
-static const struct micros_privilege_profile profiles[] = {
+static const struct privilege_profile profiles[] = {
     {
         .id = 1,
         .name = "HANDOFF_TEST",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .id = PRIVILEGE_PROFILE_TTY,
         .name = "TTY",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE,
         .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
 };
@@ -143,7 +143,7 @@ static bool create_live_processes(
                 return false;
             }
             handoff_test_fill_bytes(fixture,
-                micros_phys_to_virt(
+                phys_to_virt(
                     fixture->user_physical[process_index][page_index]
                 ),
                 (unsigned char)(UINT8_C(0xb0) + process_index),
@@ -204,12 +204,12 @@ static bool prepare_tty_bootstrap_fixture(
         return false;
     }
     handoff_test_fill_bytes(fixture,
-        micros_phys_to_virt(fixture->tty_spare_physical),
+        phys_to_virt(fixture->tty_spare_physical),
         UINT8_C(0xc3),
         SV39_PAGE_SIZE
     );
     handoff_test_fill_bytes(fixture,
-        micros_phys_to_virt(fixture->tty_stack_physical),
+        phys_to_virt(fixture->tty_stack_physical),
         UINT8_C(0x3c),
         SV39_PAGE_SIZE
     );
@@ -229,11 +229,11 @@ static bool prepare_tty_bootstrap_fixture(
     fixture->tty_entry.service_id = TTY_SERVICE_ID;
     fixture->tty_entry.image_id = 104;
     fixture->tty_entry.process_slot = TTY_PROCESS_SLOT;
-    fixture->tty_entry.profile_id = MICROS_PRIVILEGE_PROFILE_TTY;
-    fixture->tty_entry.role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER;
-    fixture->tty_entry.irq_source = MICROS_TTY_UART_IRQ_SOURCE;
-    fixture->tty_entry.device_base = MICROS_TTY_UART_PHYSICAL_BASE;
-    fixture->tty_entry.device_length = MICROS_TTY_UART_MAPPED_LENGTH;
+    fixture->tty_entry.profile_id = PRIVILEGE_PROFILE_TTY;
+    fixture->tty_entry.role_flags = BOOTSTRAP_ROLE_CONSOLE_OWNER;
+    fixture->tty_entry.irq_source = TTY_UART_IRQ_SOURCE;
+    fixture->tty_entry.device_base = TTY_UART_PHYSICAL_BASE;
+    fixture->tty_entry.device_length = TTY_UART_MAPPED_LENGTH;
     fixture->tty_bootstrap.entry_count = 1;
     fixture->tty_bootstrap.binding_slots[TTY_SERVICE_ID] = 1;
     fixture->tty_bootstrap.plan.console_service_id = TTY_SERVICE_ID;
@@ -320,7 +320,7 @@ bool handoff_test_setup_execution_and_grants(
     ) {
         handoff_test_prepare_context(fixture, &fixture->contexts[process_index], process_index);
         handoff_test_copy_bytes(fixture,
-            micros_phys_to_virt(fixture->user_physical[process_index][0]),
+            phys_to_virt(fixture->user_physical[process_index][0]),
             address_space_handoff_payload_start,
             fixture->payload_size
         );
@@ -336,7 +336,7 @@ bool handoff_test_setup_execution_and_grants(
     __asm__ volatile("fence.i" : : : "memory");
 
     if (
-        micros_grant_create(
+        grant_create(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -347,7 +347,7 @@ bool handoff_test_setup_execution_and_grants(
             GRANT_PERMISSION_READ,
             &fixture->read_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,

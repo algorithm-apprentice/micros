@@ -62,8 +62,8 @@ static bool dynamic_table_key_is_valid(uint64_t table_key)
 
 static bool target_thread_allows_vm_mutation(
     const struct vm_handoff_state *vm,
-    const struct micros_thread *thread,
-    struct micros_thread_handle thread_handle,
+    const struct thread *thread,
+    struct thread_handle thread_handle,
     uint16_t slot,
     endpoint_t endpoint,
     bool allow_exec_teardown
@@ -116,17 +116,17 @@ static bool target_thread_allows_vm_mutation(
 
 static bool resolve_active_target(
     const struct vm_handoff_state *vm,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint_value,
     bool allow_exec_teardown,
-    struct micros_process_handle *process_out,
+    struct process_handle *process_out,
     struct vm_kernel_mapping_record **mapping_out
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
-    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+    const struct process *process;
+    struct thread_handle threads[PROCESS_MAX_THREADS];
     size_t thread_count = 0U;
     bool allowed = false;
     struct vm_kernel_mapping_record *mapping;
@@ -134,7 +134,7 @@ static bool resolve_active_target(
     if (
         endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
         || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || !process_collect_live_threads(
                objects, endpoint->owner, threads, PROCESS_MAX_THREADS, &thread_count
            )
@@ -143,7 +143,7 @@ static bool resolve_active_target(
         return false;
     }
     for (size_t i = 0; i < thread_count; ++i) {
-        const struct micros_thread *thread;
+        const struct thread *thread;
 
         if (
             thread_resolve(objects, threads[i], &thread) == KERNEL_OBJECT_OK
@@ -176,13 +176,13 @@ static bool resolve_active_target(
 
 /* Caller MUST hold LOCK_DOMAIN_GRANT (rank 3) and LOCK_DOMAIN_IPC (rank 4). */
 static bool target_page_is_reclaim_pinned_locked(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle target_process,
+    const struct kernel_objects *objects,
+    struct process_handle target_process,
     endpoint_t target_endpoint,
     uint64_t va
 )
 {
-    const struct micros_grant_registry *grants = grant_runtime_registry();
+    const struct grant_registry *grants = grant_runtime_registry();
     const struct grant_ext_registry *ext_grants = grant_ext_runtime_registry();
     uint64_t page_end = va + SV39_PAGE_SIZE;
 
@@ -204,7 +204,7 @@ static bool target_page_is_reclaim_pinned_locked(
 
         while (cursor != GRANT_NONE && steps < GRANT_CAPACITY) {
             size_t slot = (size_t)(cursor & slot_mask);
-            const struct micros_grant_record *g = &grants->grants[slot];
+            const struct grant_record *g = &grants->grants[slot];
 
             if (g->state != GRANT_SLOT_ACTIVE) {
                 break;
@@ -255,14 +255,14 @@ static bool target_page_is_reclaim_pinned_locked(
         }
     }
     if (objects != NULL) {
-        struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+        struct thread_handle threads[PROCESS_MAX_THREADS];
         size_t thread_count = 0U;
 
         if (process_collect_live_threads(
                 objects, target_process, threads, PROCESS_MAX_THREADS, &thread_count
             )) {
             for (size_t i = 0U; i < thread_count; ++i) {
-                const struct micros_thread *t = &objects->threads[threads[i].slot];
+                const struct thread *t = &objects->threads[threads[i].slot];
 
                 if (t->ipc_receive_buffer != 0U) {
                     uint64_t r_base = (uint64_t)t->ipc_receive_buffer;
@@ -301,8 +301,8 @@ static bool target_page_is_reclaim_pinned_locked(
 }
 
 static bool target_page_is_reclaim_pinned(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle target_process,
+    const struct kernel_objects *objects,
+    struct process_handle target_process,
     endpoint_t target_endpoint,
     uint64_t va
 )
@@ -321,22 +321,22 @@ static bool target_page_is_reclaim_pinned(
 
 static bool resolve_reclaim_target(
     const struct vm_handoff_state *vm,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint_value,
-    struct micros_process_handle *process_out,
+    struct process_handle *process_out,
     struct vm_kernel_mapping_record **mapping_out
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
+    const struct process *process;
     const struct pm_control_state *pm_control = pm_control_runtime_state();
     struct vm_kernel_mapping_record *mapping;
 
     if (
         endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
         || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || process->live_thread_count == 0U
     ) {
         return false;
@@ -370,7 +370,7 @@ static bool resolve_exit_target(
     uint64_t exit_token,
     uint64_t load_token,
     uint64_t mapping_generation,
-    struct micros_process_handle *process_out,
+    struct process_handle *process_out,
     struct vm_kernel_mapping_record **mapping_out
 )
 {
@@ -412,12 +412,12 @@ static bool resolve_exit_target(
 
 static bool verify_dynamic_l1_table(
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint16_t root_index,
     uint64_t **l1_entries_out
 )
 {
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     const uint64_t *root_entries;
     struct sv39_decoded_pte decoded;
     struct frame_owner owner;
@@ -426,7 +426,7 @@ static bool verify_dynamic_l1_table(
         return false;
     }
     if (root_index == VM_STATIC_ROOT_INDEX) {
-        *l1_entries_out = (uint64_t *)micros_phys_to_virt(
+        *l1_entries_out = (uint64_t *)phys_to_virt(
             mapping->table_frames[USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
         );
         return true;
@@ -434,7 +434,7 @@ static bool verify_dynamic_l1_table(
     if (ownership == NULL) {
         return false;
     }
-    root_entries = (const uint64_t *)micros_phys_to_virt_const(mapping->root_physical_address);
+    root_entries = (const uint64_t *)phys_to_virt_const(mapping->root_physical_address);
     if (
         sv39_decode_pte(root_entries[root_index], &decoded) != SV39_OK
         || decoded.kind != SV39_PTE_TABLE
@@ -446,19 +446,19 @@ static bool verify_dynamic_l1_table(
     ) {
         return false;
     }
-    *l1_entries_out = (uint64_t *)micros_phys_to_virt(decoded.physical_address);
+    *l1_entries_out = (uint64_t *)phys_to_virt(decoded.physical_address);
     return true;
 }
 
 static bool verify_dynamic_l0_table(
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint16_t root_index,
     uint16_t middle_index,
     uint64_t **l0_entries_out
 )
 {
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     uint64_t *middle_entries = NULL;
     struct sv39_decoded_pte decoded;
     struct frame_owner owner;
@@ -477,20 +477,20 @@ static bool verify_dynamic_l0_table(
     ) {
         return false;
     }
-    *l0_entries_out = (uint64_t *)micros_phys_to_virt(decoded.physical_address);
+    *l0_entries_out = (uint64_t *)phys_to_virt(decoded.physical_address);
     return true;
 }
 
 static bool verify_dynamic_leaf_absent(
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint16_t root_index,
     uint16_t middle_index,
     uint16_t leaf_index
 )
 {
     const uint64_t *root_entries =
-        (const uint64_t *)micros_phys_to_virt_const(mapping->root_physical_address);
+        (const uint64_t *)phys_to_virt_const(mapping->root_physical_address);
     uint64_t *l1_entries = NULL;
     uint64_t *l0_entries = NULL;
 
@@ -512,7 +512,7 @@ static bool verify_dynamic_leaf_absent(
 
 static enum syscall_abi_result do_install_table(
     struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint32_t table_key,
     uint64_t table_pa
 )
@@ -526,7 +526,7 @@ static enum syscall_abi_result do_install_table(
         return SYSCALL_ABI_STATE;
     }
     if (vm_table_key_is_l1(table_key)) {
-        parent_entries = (uint64_t *)micros_phys_to_virt(mapping->root_physical_address);
+        parent_entries = (uint64_t *)phys_to_virt(mapping->root_physical_address);
         parent_slot = vm_table_key_l1_root(table_key);
     } else {
         uint16_t root_index = vm_table_key_l0_root(table_key);
@@ -544,7 +544,7 @@ static enum syscall_abi_result do_install_table(
     ) {
         return SYSCALL_ABI_STATE;
     }
-    vm_handoff_syscall_clear_bytes(micros_phys_to_virt(table_pa), SV39_PAGE_SIZE);
+    vm_handoff_syscall_clear_bytes(phys_to_virt(table_pa), SV39_PAGE_SIZE);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     frame_ownership_runtime_dynamic_table_commit(process, frame_index, true);
     parent_entries[parent_slot] = table_pte;
@@ -556,7 +556,7 @@ static enum syscall_abi_result do_install_table(
 
 static enum syscall_abi_result do_remove_table(
     struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint32_t table_key,
     uint64_t expected_table_pa
 )
@@ -571,7 +571,7 @@ static enum syscall_abi_result do_remove_table(
         return SYSCALL_ABI_STATE;
     }
     if (vm_table_key_is_l1(table_key)) {
-        parent_entries = (uint64_t *)micros_phys_to_virt(mapping->root_physical_address);
+        parent_entries = (uint64_t *)phys_to_virt(mapping->root_physical_address);
         parent_slot = vm_table_key_l1_root(table_key);
     } else {
         uint16_t root_index = vm_table_key_l0_root(table_key);
@@ -588,7 +588,7 @@ static enum syscall_abi_result do_remove_table(
     ) {
         return SYSCALL_ABI_STATE;
     }
-    child_entries = (const uint64_t *)micros_phys_to_virt_const(expected_table_pa);
+    child_entries = (const uint64_t *)phys_to_virt_const(expected_table_pa);
     for (size_t i = 0; i < SV39_TABLE_ENTRY_COUNT; ++i) {
         if (child_entries[i] != 0) {
             return SYSCALL_ABI_STATE;
@@ -612,7 +612,7 @@ static enum syscall_abi_result do_remove_table(
 static enum syscall_abi_result do_map_page(
     const struct vm_handoff_state *vm,
     struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t va,
     uint64_t pa,
     uint32_t prot,
@@ -627,7 +627,7 @@ static enum syscall_abi_result do_map_page(
     uint32_t sv39_perms = 0;
     uint64_t leaf_pte = 0;
     uint64_t frame_index = 0;
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner owner;
     struct vm_fixed_object_plan source_plan;
     bool is_load = flags == VM_DYNAMIC_MAP_LOAD_PRIVATE
@@ -689,7 +689,7 @@ static enum syscall_abi_result do_map_page(
             }
         }
         vm_handoff_syscall_read_fixed_object_prevalidated(
-            &source_plan, micros_phys_to_virt(pa)
+            &source_plan, phys_to_virt(pa)
         );
         riscv_publish_instructions();
         return SYSCALL_ABI_OK;
@@ -727,10 +727,10 @@ static enum syscall_abi_result do_map_page(
                 return SYSCALL_ABI_STATE;
             }
             if (flags == VM_DYNAMIC_MAP_SHARED_NEW) {
-                vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
+                vm_handoff_syscall_clear_bytes(phys_to_virt(pa), SV39_PAGE_SIZE);
             } else {
                 vm_handoff_syscall_read_fixed_object_prevalidated(
-                    &source_plan, micros_phys_to_virt(pa)
+                    &source_plan, phys_to_virt(pa)
                 );
             }
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -774,7 +774,7 @@ static enum syscall_abi_result do_map_page(
             return SYSCALL_ABI_STATE;
         }
         vm_handoff_syscall_read_fixed_object_prevalidated(
-            &source_plan, micros_phys_to_virt(pa)
+            &source_plan, phys_to_virt(pa)
         );
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         frame_ownership_runtime_dynamic_page_commit(
@@ -841,7 +841,7 @@ static enum syscall_abi_result do_map_page(
         return SYSCALL_ABI_STATE;
     }
     if (!restore) {
-        vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
+        vm_handoff_syscall_clear_bytes(phys_to_virt(pa), SV39_PAGE_SIZE);
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     frame_ownership_runtime_dynamic_page_commit(
@@ -861,9 +861,9 @@ static enum syscall_abi_result do_map_page(
 }
 
 static enum syscall_abi_result do_protect_page(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t target_endpoint,
     bool reclaim_age,
     uint64_t va,
@@ -876,7 +876,7 @@ static enum syscall_abi_result do_protect_page(
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t *l0_entries = NULL;
     struct sv39_decoded_pte current;
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner owner;
 
     if (
@@ -1011,7 +1011,7 @@ static enum syscall_abi_result do_protect_page(
 
 static enum syscall_abi_result do_unmap_page(
     struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t va,
     uint64_t expected_pa,
     uint32_t flags
@@ -1021,7 +1021,7 @@ static enum syscall_abi_result do_unmap_page(
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t frame_index = 0;
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner owner;
 
     if (
@@ -1139,9 +1139,9 @@ static enum syscall_abi_result do_unmap_page(
 
 static enum syscall_abi_result do_evict_page(
     const struct vm_handoff_state *vm,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t target_endpoint,
     uint64_t va,
     uint64_t expected_pa,
@@ -1153,7 +1153,7 @@ static enum syscall_abi_result do_evict_page(
     uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
     uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
     uint64_t frame_index = 0;
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner owner;
     struct vm_fixed_object_plan dst_plan;
 
@@ -1204,9 +1204,9 @@ static enum syscall_abi_result do_evict_page(
         }
         /* Frame is already unmapped & TLB-quiescent: copy out to VM, zero frame, release. */
         vm_handoff_syscall_write_fixed_object_prevalidated(
-            &dst_plan, micros_phys_to_virt_const(expected_pa)
+            &dst_plan, phys_to_virt_const(expected_pa)
         );
-        vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), SV39_PAGE_SIZE);
+        vm_handoff_syscall_clear_bytes(phys_to_virt(expected_pa), SV39_PAGE_SIZE);
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         frame_ownership_runtime_dynamic_page_commit(
             process, frame_index, FRAME_OWNER_VM_HIDDEN, FRAME_OWNER_FREE
@@ -1251,9 +1251,9 @@ static enum syscall_abi_result do_evict_page(
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     riscv_publish_page_table_mm_locked();
     vm_handoff_syscall_write_fixed_object_prevalidated(
-        &dst_plan, micros_phys_to_virt_const(expected_pa)
+        &dst_plan, phys_to_virt_const(expected_pa)
     );
-    vm_handoff_syscall_clear_bytes(micros_phys_to_virt(expected_pa), SV39_PAGE_SIZE);
+    vm_handoff_syscall_clear_bytes(phys_to_virt(expected_pa), SV39_PAGE_SIZE);
     frame_ownership_runtime_dynamic_page_commit(
         process, frame_index, FRAME_OWNER_VM_WIRED, FRAME_OWNER_FREE
     );
@@ -1264,19 +1264,19 @@ static enum syscall_abi_result do_evict_page(
 
 static bool resolve_fork_prepared_child(
     struct vm_handoff_state *vm,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t parent_endpoint,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
-    struct micros_process_handle *parent_process_out,
+    struct process_handle *parent_process_out,
     struct vm_kernel_mapping_record **parent_mapping_out,
-    struct micros_process_handle *child_process_out,
+    struct process_handle *child_process_out,
     struct vm_kernel_mapping_record **child_mapping_out
 )
 {
     const struct pm_control_state *pm_control = pm_control_runtime_state();
-    struct micros_process_handle child_proc;
+    struct process_handle child_proc;
     struct vm_kernel_mapping_record *child_map;
 
     if (
@@ -1308,9 +1308,9 @@ static bool resolve_fork_prepared_child(
     }
     if (parent_endpoint != ENDPOINT_NONE) {
         const struct endpoint_record *endpoint;
-        const struct micros_process *parent_proc;
-        struct micros_thread_handle parent_thread_handle = {0, 0};
-        const struct micros_thread *parent_thread;
+        const struct process *parent_proc;
+        struct thread_handle parent_thread_handle = {0, 0};
+        const struct thread *parent_thread;
         struct vm_kernel_mapping_record *parent_map;
         uint32_t flags;
 
@@ -1321,7 +1321,7 @@ static bool resolve_fork_prepared_child(
             || endpoint->owner.slot == child_proc.slot
             || process_resolve(objects, endpoint->owner, &parent_proc)
                 != KERNEL_OBJECT_OK
-            || parent_proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            || parent_proc->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
             || !process_find_ipc_reply_thread(
                    objects, endpoint->owner, pm_control->endpoint, &parent_thread_handle
                )
@@ -1360,9 +1360,9 @@ static bool resolve_fork_prepared_child(
 
 static enum syscall_abi_result do_fork_share_page(
     struct vm_kernel_mapping_record *parent_mapping,
-    struct micros_process_handle parent_process,
+    struct process_handle parent_process,
     struct vm_kernel_mapping_record *child_mapping,
-    struct micros_process_handle child_process,
+    struct process_handle child_process,
     uint64_t va,
     uint64_t pa,
     uint32_t flags
@@ -1375,7 +1375,7 @@ static enum syscall_abi_result do_fork_share_page(
     bool promoted = false;
     bool mapped;
 
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner owner;
 
     if (
@@ -1502,7 +1502,7 @@ static enum syscall_abi_result do_fork_share_page(
 
 static enum syscall_abi_result do_cow_split(
     struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t va,
     uint64_t old_pa,
     uint64_t new_pa,
@@ -1557,7 +1557,7 @@ static enum syscall_abi_result do_cow_split(
     }
     if (new_pa != old_pa) {
         vm_handoff_syscall_copy_bytes(
-            micros_phys_to_virt(new_pa), micros_phys_to_virt_const(old_pa), SV39_PAGE_SIZE
+            phys_to_virt(new_pa), phys_to_virt_const(old_pa), SV39_PAGE_SIZE
         );
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -1583,7 +1583,7 @@ static bool bootstrap_has_rs_service(const struct bootstrap_control_state *boots
         return false;
     }
     for (size_t i = 0U; i < bootstrap->entry_count; ++i) {
-        if (bootstrap->manifest.entries[i].profile_id == MICROS_PRIVILEGE_PROFILE_RS) {
+        if (bootstrap->manifest.entries[i].profile_id == PRIVILEGE_PROFILE_RS) {
             return true;
         }
     }
@@ -1598,19 +1598,19 @@ static bool profile_is_recoverable_core_service(
     if (!bootstrap_has_rs_service(bootstrap)) {
         return false;
     }
-    return profile == MICROS_PRIVILEGE_PROFILE_BLK
-        || profile == MICROS_PRIVILEGE_PROFILE_TTY
-        || profile == MICROS_PRIVILEGE_PROFILE_MFS
-        || profile == MICROS_PRIVILEGE_PROFILE_NET
-        || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
+    return profile == PRIVILEGE_PROFILE_BLK
+        || profile == PRIVILEGE_PROFILE_TTY
+        || profile == PRIVILEGE_PROFILE_MFS
+        || profile == PRIVILEGE_PROFILE_NET
+        || profile == PRIVILEGE_PROFILE_SCHED;
 }
 
 static void detach_thread_from_hart_locked(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
 
     if (objects == NULL || thread_handle.slot >= THREAD_CAPACITY) {
         return;
@@ -1620,13 +1620,13 @@ static void detach_thread_from_hart_locked(
         thread->scheduler_assigned
         && thread->scheduler_hart.slot < HART_CAPACITY
     ) {
-        struct micros_hart *owner_hart = &objects->harts[thread->scheduler_hart.slot];
+        struct hart *owner_hart = &objects->harts[thread->scheduler_hart.slot];
 
         if (
             owner_hart->current_thread.slot == thread_handle.slot
             && owner_hart->current_thread.generation == thread_handle.generation
         ) {
-            owner_hart->current_thread = (struct micros_thread_handle){0U, 0U};
+            owner_hart->current_thread = (struct thread_handle){0U, 0U};
             owner_hart->trap.primary_stack_bottom = owner_hart->idle_primary_stack_bottom;
             owner_hart->trap.primary_stack_top = owner_hart->idle_primary_stack_top;
         }
@@ -1634,18 +1634,18 @@ static void detach_thread_from_hart_locked(
 }
 
 bool vm_dynamic_handle_user_page_fault(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint64_t cause_code
 )
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
-    struct micros_thread_handle current_thread;
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    struct kernel_objects *objects = kernel_object_runtime_authoritative_registry();
+    struct endpoint_registry *registry = ipc_runtime_authoritative_registry();
+    struct thread_handle current_thread;
+    const struct thread *thread;
+    const struct process *process;
     struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot;
     uint16_t tail;
@@ -1666,12 +1666,12 @@ bool vm_dynamic_handle_user_page_fault(
         return false;
     }
     if (profile_is_recoverable_core_service(bootstrap, process->privilege_profile)) {
-        struct micros_hart_handle hart_handle =
+        struct hart_handle hart_handle =
             kernel_object_runtime_hart_handle(hart);
-        struct micros_process_handle fault_owner = thread->owner;
+        struct process_handle fault_owner = thread->owner;
         endpoint_t fault_endpoint = process->primary_endpoint;
         uint8_t fault_profile = (uint8_t)process->privilege_profile;
-        struct micros_grant_registry *grants = grant_runtime_authoritative_registry();
+        struct grant_registry *grants = grant_runtime_authoritative_registry();
 
         if (
             (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
@@ -1693,7 +1693,7 @@ bool vm_dynamic_handle_user_page_fault(
          * other thread was runnable yet (preventing publish_idle_return() from skipping
          * teardown and immediately waking VFS/RS callers with DEAD_ENDPOINT). */
         smp_rq_lock(hart_handle.slot);
-        hart->current_thread = (struct micros_thread_handle){0U, 0U};
+        hart->current_thread = (struct thread_handle){0U, 0U};
         hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
         smp_rq_unlock(hart_handle.slot);
@@ -1721,7 +1721,7 @@ bool vm_dynamic_handle_user_page_fault(
     ) {
         return false;
     }
-    if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+    if (process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION) {
         return false;
     }
 
@@ -1833,8 +1833,8 @@ bool vm_dynamic_handle_user_page_fault(
 }
 
 bool vm_dynamic_enqueue_vm_fault(
-    struct micros_process_handle owner,
-    struct micros_thread_handle thread_handle,
+    struct process_handle owner,
+    struct thread_handle thread_handle,
     uint64_t fault_address,
     uint64_t fault_pc,
     uint32_t cause_code
@@ -1842,10 +1842,10 @@ bool vm_dynamic_enqueue_vm_fault(
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    struct kernel_objects *objects = kernel_object_runtime_authoritative_registry();
+    struct endpoint_registry *registry = ipc_runtime_authoritative_registry();
+    const struct process *process;
+    const struct thread *thread;
     struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot = owner.slot;
     uint16_t tail;
@@ -1863,7 +1863,7 @@ bool vm_dynamic_enqueue_vm_fault(
         || vm->mappings[slot].phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
         || process_resolve(objects, owner, &process) != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, owner)
         || (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
@@ -1955,18 +1955,18 @@ bool vm_dynamic_enqueue_vm_fault(
 }
 
 bool vm_dynamic_enqueue_pm_fault(
-    struct micros_process_handle owner,
-    struct micros_thread_handle thread_handle,
+    struct process_handle owner,
+    struct thread_handle thread_handle,
     uint32_t cause_code
 )
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     const struct pm_control_state *pm_control = pm_control_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    struct kernel_objects *objects = kernel_object_runtime_authoritative_registry();
+    struct endpoint_registry *registry = ipc_runtime_authoritative_registry();
+    const struct process *process;
+    const struct thread *thread;
     struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot = owner.slot;
     uint16_t tail;
@@ -1988,7 +1988,7 @@ bool vm_dynamic_enqueue_pm_fault(
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
-    if (process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+    if (process->privilege_profile == PRIVILEGE_PROFILE_APPLICATION) {
         if (
             vm->mappings[slot].phase != VM_KERNEL_MAPPING_ACTIVE
             || !vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
@@ -2080,17 +2080,17 @@ bool vm_dynamic_enqueue_pm_fault(
 }
 
 bool vm_dynamic_handle_user_exception(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint64_t cause_code
 )
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
-    struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
-    struct micros_thread_handle current_thread;
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    struct kernel_objects *objects = kernel_object_runtime_authoritative_registry();
+    struct endpoint_registry *registry = ipc_runtime_authoritative_registry();
+    struct thread_handle current_thread;
+    const struct thread *thread;
+    const struct process *process;
 
     if (
         cause_code != EXCEPTION_INSTRUCTION_MISALIGNED
@@ -2122,14 +2122,14 @@ bool vm_dynamic_handle_user_exception(
         && bootstrap->phase == BOOTSTRAP_PHASE_SEALED
         && profile_is_recoverable_core_service(bootstrap, process->privilege_profile)
     ) {
-        struct micros_hart_handle hart_handle = kernel_object_runtime_hart_handle(hart);
-        struct micros_process_handle fault_owner = thread->owner;
+        struct hart_handle hart_handle = kernel_object_runtime_hart_handle(hart);
+        struct process_handle fault_owner = thread->owner;
         endpoint_t fault_endpoint = process->primary_endpoint;
         uint8_t fault_profile = (uint8_t)process->privilege_profile;
-        struct micros_grant_registry *grants = grant_runtime_authoritative_registry();
+        struct grant_registry *grants = grant_runtime_authoritative_registry();
 
         smp_rq_lock(hart_handle.slot);
-        hart->current_thread = (struct micros_thread_handle){0U, 0U};
+        hart->current_thread = (struct thread_handle){0U, 0U};
         hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
         smp_rq_unlock(hart_handle.slot);
@@ -2208,8 +2208,8 @@ static enum syscall_abi_result handle_fault_dequeue(
 
 static enum syscall_abi_result handle_fault_kill_locked(
     struct vm_handoff_state *vm,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint_value,
     uint64_t fault_token,
     uint32_t cause
@@ -2217,8 +2217,8 @@ static enum syscall_abi_result handle_fault_kill_locked(
 
 static enum syscall_abi_result handle_fault_kill(
     struct vm_handoff_state *vm,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint_value,
     uint64_t fault_token,
     uint32_t cause
@@ -2226,18 +2226,18 @@ static enum syscall_abi_result handle_fault_kill(
 
 static enum syscall_abi_result handle_fault_resume(
     struct vm_handoff_state *vm,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint_value,
     uint64_t fault_token
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
-    struct micros_thread_handle fault_thread;
-    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+    const struct process *process;
+    struct thread_handle fault_thread;
+    struct thread_handle threads[PROCESS_MAX_THREADS];
     size_t thread_count = 0U;
-    const struct micros_hart *current_hart = kernel_object_runtime_current_hart();
+    const struct hart *current_hart = kernel_object_runtime_current_hart();
     uint16_t slot;
 
     if (fault_token == 0) {
@@ -2247,7 +2247,7 @@ static enum syscall_abi_result handle_fault_resume(
     if (
         endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
         || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         return SYSCALL_ABI_STATE;
@@ -2266,7 +2266,7 @@ static enum syscall_abi_result handle_fault_resume(
         fault_thread = process->sole_thread;
     }
     if (fault_thread.generation != 0U) {
-        const struct micros_thread *thread;
+        const struct thread *thread;
 
         if (
             thread_resolve(objects, fault_thread, &thread) != KERNEL_OBJECT_OK
@@ -2293,7 +2293,7 @@ static enum syscall_abi_result handle_fault_resume(
     ) {
         for (size_t i = 0; i < thread_count; ++i) {
             for (;;) {
-                const struct micros_thread *t;
+                const struct thread *t;
                 size_t rq_slot;
                 enum kernel_object_error unset_err;
 
@@ -2343,8 +2343,8 @@ static enum syscall_abi_result handle_fault_resume(
 
 static enum syscall_abi_result handle_fault_kill_locked(
     struct vm_handoff_state *vm,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint_value,
     uint64_t fault_token,
     uint32_t cause
@@ -2352,9 +2352,9 @@ static enum syscall_abi_result handle_fault_kill_locked(
 {
     const struct pm_control_state *pm_control = pm_control_runtime_state();
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
-    struct micros_thread_handle fault_thread;
-    const struct micros_thread *thread;
+    const struct process *process;
+    struct thread_handle fault_thread;
+    const struct thread *thread;
     struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot;
     uint16_t tail;
@@ -2365,7 +2365,7 @@ static enum syscall_abi_result handle_fault_kill_locked(
     if (
         endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
         || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
     ) {
         return SYSCALL_ABI_STATE;
     }
@@ -2434,8 +2434,8 @@ static enum syscall_abi_result handle_fault_kill_locked(
 
 static enum syscall_abi_result handle_fault_kill(
     struct vm_handoff_state *vm,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint_value,
     uint64_t fault_token,
     uint32_t cause
@@ -2452,14 +2452,14 @@ static enum syscall_abi_result handle_fault_kill(
 }
 
 static void vm_dynamic_refresh_maxrss(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct vm_kernel_mapping_record *mapping,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
-    struct micros_thread_handle first_thread = {0, 0};
-    struct micros_thread *thread;
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct thread_handle first_thread = {0, 0};
+    struct thread *thread;
     uint64_t pages;
     uint32_t kib;
 
@@ -2479,16 +2479,16 @@ static void vm_dynamic_refresh_maxrss(
 }
 
 enum syscall_return vm_dynamic_syscall_handle(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_arguments *args,
     const struct syscall_context *context
 )
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
-    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
+    struct endpoint_registry *registry = ipc_runtime_authoritative_registry();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    struct micros_process_handle target_process;
+    struct process_handle target_process;
     struct vm_kernel_mapping_record *mapping = NULL;
     enum syscall_abi_result result = SYSCALL_ABI_ARGUMENT;
 
@@ -2674,7 +2674,7 @@ enum syscall_return vm_dynamic_syscall_handle(
         }
         break;
     case VM_DYNAMIC_FORK_SHARE_PAGE: {
-        struct micros_process_handle parent_process;
+        struct process_handle parent_process;
         struct vm_kernel_mapping_record *parent_mapping = NULL;
 
         if (args->a1 > UINT32_MAX || args->a1 == ENDPOINT_NONE
@@ -2715,7 +2715,7 @@ enum syscall_return vm_dynamic_syscall_handle(
         }
         break;
     case VM_DYNAMIC_RELEASE_SHARED_FRAME: {
-        const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+        const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
         struct frame_owner owner;
         uint64_t frame_index = 0;
 
@@ -2760,7 +2760,7 @@ enum syscall_return vm_dynamic_syscall_handle(
                 result = SYSCALL_ABI_MEMORY_FAULT;
             } else {
                 static uint64_t vm_aslr_entropy_seq;
-                const struct micros_hart *cur_hart = kernel_object_runtime_current_hart();
+                const struct hart *cur_hart = kernel_object_runtime_current_hart();
                 uint64_t hart_mix = cur_hart != NULL ? ((uint64_t)cur_hart->hardware_id << 56) : 0U;
                 uint64_t seq = __atomic_add_fetch(&vm_aslr_entropy_seq, 1U, __ATOMIC_RELAXED);
 

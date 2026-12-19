@@ -15,7 +15,7 @@ _Noreturn void scheduler_invalid_runtime_run_self_test(void)
     const uint32_t stack_permissions =
         SV39_PERMISSION_READ
         | SV39_PERMISSION_WRITE;
-    struct micros_kernel_objects *objects;
+    struct kernel_objects *objects;
     size_t payload_size;
     size_t index;
     uintptr_t saved_status;
@@ -64,7 +64,7 @@ failure:
 
 void scheduler_test_start_production(void)
 {
-    enum micros_scheduler_error error = scheduler_start();
+    enum scheduler_error error = scheduler_start();
 
     uart_write("MICROS_TEST_FAILURE scheduler-start-returned error=");
     uart_write_hex64((uint64_t)error);

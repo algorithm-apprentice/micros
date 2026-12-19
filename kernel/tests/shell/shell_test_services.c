@@ -67,10 +67,10 @@ static bool init_shell_read_vm_boot_info(
 
 #ifdef MICROS_BUILD_MFS_ROOT
 #ifndef MICROS_BUILD_FULL_OS
-static bool test_private_file_leaf(struct micros_process_handle process, uint64_t *physical)
+static bool test_private_file_leaf(struct process_handle process, uint64_t *physical)
 {
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner owner;
     uint32_t permissions;
 
@@ -116,12 +116,12 @@ static bool test_file_child_parent(
     return true;
 }
 
-bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_trap_frame *frame)
+bool init_shell_test_file_child_report(struct hart *hart, struct trap_frame *frame)
 {
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *registry = ipc_runtime_registry();
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
+    const struct endpoint_registry *registry = ipc_runtime_registry();
     const struct endpoint_record *parent;
-    struct micros_process_handle child;
+    struct process_handle child;
     endpoint_t child_endpoint;
     endpoint_t parent_endpoint;
     uint64_t child_page;

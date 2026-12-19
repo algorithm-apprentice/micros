@@ -117,8 +117,8 @@ user_address_space_allocate_owned_frame(
 
 enum user_address_space_error user_address_space_runtime_require_bootstrap(
     struct user_address_space_runtime_view *view) {
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
     const struct kernel_address_space_report *kernel_report =
         kernel_address_space_report();
 
@@ -142,8 +142,8 @@ enum user_address_space_error user_address_space_runtime_require_bootstrap(
 
 enum user_address_space_error user_address_space_runtime_require_read(
     struct user_address_space_runtime_view *view) {
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
     const struct kernel_address_space_report *kernel_report =
         kernel_address_space_report();
     if (view == NULL) {
@@ -166,9 +166,9 @@ enum user_address_space_error user_address_space_runtime_require_read(
 }
 
 enum user_address_space_error user_address_space_runtime_resolve_process(
-    struct user_address_space_runtime_view *view, struct micros_process_handle process,
-    bool require_root, const struct micros_process **resolved) {
-    const struct micros_process *observed;
+    struct user_address_space_runtime_view *view, struct process_handle process,
+    bool require_root, const struct process **resolved) {
+    const struct process *observed;
     enum user_address_space_error error;
 
     if (view == NULL || view->objects == NULL || resolved == NULL) {
@@ -277,7 +277,7 @@ user_address_space_acquire_selected_scratch(
 
 void user_address_space_release_scratch(
     struct user_address_space_scratch_lease *lease) {
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
 
     if (lease == NULL || !lease->active || ledger == NULL || riscv_irq_is_enabled()
         || (scratch_mode != USER_ADDRESS_SPACE_SCRATCH_FULL
@@ -320,8 +320,8 @@ void user_address_space_release_scratch(
     smp_domain_lock_release(LOCK_DOMAIN_MM);
 }
 
-bool user_address_space_process_handles_equal(struct micros_process_handle left,
-                                                     struct micros_process_handle right) {
+bool user_address_space_process_handles_equal(struct process_handle left,
+                                                     struct process_handle right) {
     return (left.slot == right.slot && left.generation == right.generation);
 }
 
@@ -347,10 +347,10 @@ uint64_t user_address_space_active_root(void) {
 }
 
 _Noreturn void user_address_space_panic_invariant(const char *reason) {
-    struct micros_hart *hart = kernel_object_runtime_current_hart();
+    struct hart *hart = kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
-    MICROS_PANIC(hart_id, reason);
+    KERNEL_PANIC(hart_id, reason);
 }
 
 /* ---- Page table & managed-range primitives ---- */
@@ -398,7 +398,7 @@ bool user_address_space_bytes_equal(
 
 void user_address_space_clear_page(uint64_t physical_address)
 {
-    uint64_t *words = (uint64_t *)micros_phys_to_virt(physical_address);
+    uint64_t *words = (uint64_t *)phys_to_virt(physical_address);
 
     for (size_t index = 0U; index < SV39_PAGE_SIZE / sizeof(uint64_t); ++index) {
         words[index] = 0U;
@@ -407,7 +407,7 @@ void user_address_space_clear_page(uint64_t physical_address)
 
 bool user_address_space_user_page_is_valid(uint64_t virtual_address)
 {
-    return (virtual_address >= MICROS_USER_VIRTUAL_BASE
+    return (virtual_address >= USER_VIRTUAL_BASE
             && virtual_address < USER_VIRTUAL_END
             && (virtual_address & (SV39_PAGE_SIZE - 1U)) == 0U
             && sv39_virtual_address_is_canonical(virtual_address));
@@ -415,7 +415,7 @@ bool user_address_space_user_page_is_valid(uint64_t virtual_address)
 
 bool user_address_space_user_byte_address_is_valid(uint64_t virtual_address)
 {
-    return (virtual_address >= MICROS_USER_VIRTUAL_BASE
+    return (virtual_address >= USER_VIRTUAL_BASE
             && virtual_address < USER_VIRTUAL_END
             && sv39_virtual_address_is_canonical(virtual_address));
 }
@@ -433,7 +433,7 @@ bool user_address_space_permissions_are_valid(uint32_t permissions)
 }
 
 bool user_address_space_frame_index(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -480,7 +480,7 @@ bool user_address_space_frame_index(
 }
 
 bool user_address_space_physical_address(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t frame_index,
     uint64_t *physical_address
 )

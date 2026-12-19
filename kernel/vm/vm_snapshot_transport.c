@@ -25,9 +25,9 @@ static bool append_bytes(
 {
     const uint8_t *bytes = storage;
 
-    if (stream->offset > MICROS_VM_BOOT_INFO_SIZE
-        || stream->used > MICROS_VM_BOOT_INFO_SIZE - stream->offset
-        || size > MICROS_VM_BOOT_INFO_SIZE - stream->offset - stream->used) {
+    if (stream->offset > VM_BOOT_INFO_SIZE
+        || stream->used > VM_BOOT_INFO_SIZE - stream->offset
+        || size > VM_BOOT_INFO_SIZE - stream->offset - stream->used) {
         return false;
     }
     while (size != 0) {
@@ -50,9 +50,9 @@ static bool append_bytes(
 
 static bool append_zeros(struct vm_snapshot_stream *stream, size_t size)
 {
-    if (stream->offset > MICROS_VM_BOOT_INFO_SIZE
-        || stream->used > MICROS_VM_BOOT_INFO_SIZE - stream->offset
-        || size > MICROS_VM_BOOT_INFO_SIZE - stream->offset - stream->used) {
+    if (stream->offset > VM_BOOT_INFO_SIZE
+        || stream->used > VM_BOOT_INFO_SIZE - stream->offset
+        || size > VM_BOOT_INFO_SIZE - stream->offset - stream->used) {
         return false;
     }
     while (size != 0) {
@@ -87,7 +87,7 @@ static bool append_header(struct vm_snapshot_stream *stream)
 
 static bool append_ranges(struct vm_snapshot_stream *stream)
 {
-    const struct micros_frame_allocator *allocator = stream->plan->allocator;
+    const struct frame_allocator *allocator = stream->plan->allocator;
 
     for (size_t index = 0; index < allocator->memory_range_count; ++index) {
         const struct vm_physical_range range = {
@@ -186,7 +186,7 @@ bool vm_snapshot_stream_mapping(
     if (stream->mapping_count >= stream->plan->header.mapping_count
         || stream->mapping_count < space->mapping_index
         || stream->mapping_count - space->mapping_index >= space->mapping_count
-        || virtual_address < MICROS_USER_VIRTUAL_BASE || virtual_address >= USER_VIRTUAL_END
+        || virtual_address < USER_VIRTUAL_BASE || virtual_address >= USER_VIRTUAL_END
         || virtual_address % FRAME_SIZE != 0 || physical_address == 0
         || physical_address % FRAME_SIZE != 0
         || permissions == 0
@@ -217,7 +217,7 @@ static bool append_frames(struct vm_snapshot_stream *stream)
 {
     const struct vm_snapshot_plan *plan = stream->plan;
     const struct vm_address_space *vm = &plan->spaces[plan->vm_index];
-    const struct micros_process_handle process = {vm->process_slot, vm->process_generation};
+    const struct process_handle process = {vm->process_slot, vm->process_generation};
     uint64_t index = 0;
 
     while (index < plan->header.managed_frame_count) {
@@ -250,7 +250,7 @@ bool vm_snapshot_stream_finish(struct vm_snapshot_stream *stream, uint64_t *dige
             + stream->mapping_count * sizeof(struct vm_mapping)
         || !append_zeros(stream, (VM_MAX_STATIC_MAPPINGS - stream->mapping_count)
                          * sizeof(struct vm_mapping))
-        || !append_frames(stream) || !flush_page(stream) || stream->offset != MICROS_VM_BOOT_INFO_SIZE) {
+        || !append_frames(stream) || !flush_page(stream) || stream->offset != VM_BOOT_INFO_SIZE) {
         return false;
     }
     *digest = stream->digest;
@@ -275,7 +275,7 @@ bool vm_snapshot_emit_plan(
         stream.space_index = (uint16_t)index;
         if (
             user_address_space_snapshot_visit_prevalidated(
-                (struct micros_process_handle){space->process_slot, space->process_generation},
+                (struct process_handle){space->process_slot, space->process_generation},
                 space->root_physical_address, space->mapping_count,
                 vm_snapshot_stream_mapping, &stream
             ) != USER_ADDRESS_SPACE_OK

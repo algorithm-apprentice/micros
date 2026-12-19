@@ -2,8 +2,8 @@
 
 bool test_source_only_notification_dependency_blocks_strict_close(struct ipc_close_test_context *fixture)
 {
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
     struct endpoint_record *destination;
     uint64_t source_bit;
 
@@ -58,7 +58,7 @@ bool test_source_only_notification_dependency_blocks_strict_close(struct ipc_clo
     registry_snapshot = fixture->registry;
     objects_snapshot = fixture->objects;
     EXPECT_TRUE(
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[0]
@@ -214,7 +214,7 @@ static bool reject_close_with_successful_no_message_until_drained(
     );
     EXPECT_IPC_ERROR(
         IPC_OK,
-        micros_ipc_stage_no_message_completion(
+        ipc_stage_thread_no_message_completion(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_CLOSING],
@@ -270,10 +270,10 @@ bool test_successful_staged_deliveries_block_close_atomically(struct ipc_close_t
 
 struct close_failures_are_atomic_case {
     struct ipc_message message;
-    struct micros_process_handle stale_process;
+    struct process_handle stale_process;
     endpoint_t stale_endpoint;
     struct endpoint_record *closing;
-    struct micros_thread *thread;
+    struct thread *thread;
     uint64_t source_bit;
 };
 
@@ -514,10 +514,10 @@ bool test_close_failures_are_atomic(struct ipc_close_test_context *fixture)
 
 bool test_close_accepts_full_capacity_queue(struct ipc_close_test_context *fixture)
 {
-    struct micros_thread_handle senders[THREAD_CAPACITY];
+    struct thread_handle senders[THREAD_CAPACITY];
     struct ipc_message message =
         ipc_close_test_message_pattern(UINT32_C(0x2002), UINT8_C(0x71));
-    struct micros_thread_handle closing;
+    struct thread_handle closing;
 
     EXPECT_TRUE(ipc_close_test_setup_fixture(fixture, 2, THREAD_CAPACITY));
     closing = fixture->primary_threads[CLOSE_PROCESS_CLOSING];

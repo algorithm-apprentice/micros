@@ -5,8 +5,8 @@ struct tty_handoff_runtime_case {
     struct bootstrap_binding *binding;
     struct bootstrap_manifest_entry *entry;
     struct bootstrap_runtime_entry *transition;
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
     struct syscall_context context;
     struct tty_handoff mapped;
     struct tty_handoff begin;
@@ -24,8 +24,8 @@ struct tty_handoff_runtime_case {
 static void tty_handoff_test_seed_runtime_records(
     struct tty_handoff_test_fixture *fixture,
     struct tty_handoff_runtime_case *work,
-    const struct micros_process_handle process,
-    const struct micros_thread_handle thread,
+    const struct process_handle process,
+    const struct thread_handle thread,
     const endpoint_t endpoint,
     const uint64_t root
 )
@@ -45,11 +45,11 @@ static void tty_handoff_test_seed_runtime_records(
         .service_id = TTY_SERVICE_ID,
         .image_id = 104,
         .process_slot = TTY_PROCESS_SLOT,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
-        .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
-        .device_base = MICROS_TTY_UART_PHYSICAL_BASE,
-        .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
-        .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
+        .profile_id = PRIVILEGE_PROFILE_TTY,
+        .role_flags = BOOTSTRAP_ROLE_CONSOLE_OWNER,
+        .device_base = TTY_UART_PHYSICAL_BASE,
+        .device_length = TTY_UART_MAPPED_LENGTH,
+        .irq_source = TTY_UART_IRQ_SOURCE,
     };
     work->bootstrap.entry_count = 1;
     work->bootstrap.phase = BOOTSTRAP_PHASE_RUNNING;
@@ -64,13 +64,13 @@ static void tty_handoff_test_seed_runtime_records(
     };
     fixture->runtime_process_handle = process;
     fixture->runtime_thread_handle = thread;
-    fixture->runtime_process = (struct micros_process){
+    fixture->runtime_process = (struct process){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = process.generation,
         .address_space_root = root,
         .primary_endpoint = endpoint,
     };
-    fixture->runtime_thread = (struct micros_thread){
+    fixture->runtime_thread = (struct thread){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = thread.generation,
         .owner = process,
@@ -139,7 +139,7 @@ static bool tty_handoff_test_check_initial_runtime_authority(
         ) == TTY_DEVICE_AUTHORITY_NONE
     );
     fixture->runtime_process.privilege_profile =
-        MICROS_PRIVILEGE_PROFILE_TTY;
+        PRIVILEGE_PROFILE_TTY;
     EXPECT_TRUE(
         tty_handoff_runtime_validate(
             &work->bootstrap,
@@ -154,7 +154,7 @@ static bool tty_handoff_test_check_initial_runtime_authority(
 static bool tty_handoff_test_begin_and_map_runtime(
     struct tty_handoff_test_fixture *fixture,
     struct tty_handoff_runtime_case *work,
-    const struct micros_process_handle process,
+    const struct process_handle process,
     const uint64_t root
 )
 {
@@ -249,7 +249,7 @@ static bool tty_handoff_test_release_and_commit_runtime(
     work->transition->scheduler_assigned = true;
     work->transition->ready_deadline = 150;
     fixture->runtime_process.privilege_profile =
-        MICROS_PRIVILEGE_PROFILE_TTY;
+        PRIVILEGE_PROFILE_TTY;
     fixture->runtime_endpoint.state = ENDPOINT_STATE_ACTIVE;
     fixture->runtime_thread.runtime_flags = 0;
     fixture->runtime_thread.scheduler_assigned = true;
@@ -289,12 +289,12 @@ static bool tty_handoff_test_claim_and_ready_runtime(
         ) == TTY_HANDOFF_ERROR_ARGUMENT
         && work->runtime->handoff.route_phase == TTY_ROUTE_IDLE
         && tty_handoff_runtime_prepare_claim(
-            MICROS_TTY_UART_IRQ_SOURCE,
+            TTY_UART_IRQ_SOURCE,
             &work->claimed
         ) == TTY_HANDOFF_OK
         && work->runtime->handoff.route_phase == TTY_ROUTE_IDLE
         && work->claimed.route_phase == TTY_ROUTE_IN_SERVICE
-        && work->claimed.claimed_source == MICROS_TTY_UART_IRQ_SOURCE
+        && work->claimed.claimed_source == TTY_UART_IRQ_SOURCE
     );
     tty_handoff_runtime_commit_claim_prevalidated(&work->claimed);
     EXPECT_TRUE(
@@ -310,7 +310,7 @@ static bool tty_handoff_test_claim_and_ready_runtime(
     EXPECT_TRUE(
         work->runtime->handoff.route_phase == TTY_ROUTE_IN_SERVICE
         && tty_handoff_runtime_prepare_claim(
-            MICROS_TTY_UART_IRQ_SOURCE,
+            TTY_UART_IRQ_SOURCE,
             &work->claimed
         ) == TTY_HANDOFF_ERROR_STATE
         && tty_handoff_runtime_prepare_complete(
@@ -327,7 +327,7 @@ static bool tty_handoff_test_claim_and_ready_runtime(
             == TTY_HANDOFF_OK
         && work->ready.console_phase == TTY_CONSOLE_OWNED
         && work->ready.route_phase == TTY_ROUTE_IN_SERVICE
-        && work->ready.claimed_source == MICROS_TTY_UART_IRQ_SOURCE
+        && work->ready.claimed_source == TTY_UART_IRQ_SOURCE
         && !work->ready.deadline_armed
         && work->ready.deadline == 0
         && work->runtime->handoff.route_phase
@@ -366,7 +366,7 @@ static bool tty_handoff_test_complete_and_panic_runtime(
             &work->objects
         ) == TTY_HANDOFF_OK
         && tty_handoff_runtime_prepare_complete(
-            MICROS_TTY_UART_IRQ_SOURCE,
+            TTY_UART_IRQ_SOURCE,
             &work->completed
         ) == TTY_HANDOFF_OK
         && work->runtime->handoff.route_phase
@@ -418,8 +418,8 @@ bool tty_handoff_test_runtime_lifecycle_validation(void)
 {
     struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
 
-    const struct micros_process_handle process = {3, 7};
-    const struct micros_thread_handle thread = {5, 9};
+    const struct process_handle process = {3, 7};
+    const struct thread_handle thread = {5, 9};
     const endpoint_t endpoint =
         (process.generation << ENDPOINT_SLOT_BITS)
         | process.slot;
@@ -430,8 +430,8 @@ bool tty_handoff_test_runtime_lifecycle_validation(void)
     work.binding = &work.bootstrap.bindings[0];
     work.entry = &work.bootstrap.manifest.entries[0];
     work.transition = &work.bootstrap.transitions.entries[0];
-    work.registry = (struct micros_endpoint_registry){0};
-    work.objects = (struct micros_kernel_objects){0};
+    work.registry = (struct endpoint_registry){0};
+    work.objects = (struct kernel_objects){0};
     work.context = (struct syscall_context){
         .objects = &work.objects,
         .current = thread,

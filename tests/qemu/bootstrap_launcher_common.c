@@ -96,7 +96,7 @@ int bootstrap_launcher_find_config_endpoint(endpoint_t endpoint)
 }
 
 int bootstrap_launcher_find_manifest_service(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     uint32_t service_id
 )
 {

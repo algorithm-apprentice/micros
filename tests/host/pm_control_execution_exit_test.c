@@ -28,8 +28,8 @@
 
 struct pm_control_exit_scenario {
     struct pm_control_execution_test_context *context;
-    struct micros_thread_handle thread;
-    struct micros_process_handle child;
+    struct thread_handle thread;
+    struct process_handle child;
     uint64_t exit_token;
 };
 
@@ -233,7 +233,7 @@ static bool detach_child_execution(
 static bool validate_stopped_file_page(struct pm_control_exit_scenario *scenario)
 {
     struct pm_control_execution_test_context *context = scenario->context;
-    struct micros_frame_ownership *ownership = &context->ownership;
+    struct frame_ownership *ownership = &context->ownership;
     struct vm_kernel_mapping_record *record = &context->vm.mappings[scenario->child.slot];
     const uint64_t physical = UINT64_C(0x00404000);
     struct frame_vm_claim_plan claim;
@@ -278,7 +278,7 @@ static bool validate_stopped_file_page(struct pm_control_exit_scenario *scenario
 static bool validate_stopped_dynamic_and_hidden_pages(struct pm_control_exit_scenario *scenario)
 {
     struct pm_control_execution_test_context *context = scenario->context;
-    struct micros_frame_ownership *ownership = &context->ownership;
+    struct frame_ownership *ownership = &context->ownership;
     struct vm_kernel_mapping_record *record = &context->vm.mappings[scenario->child.slot];
     const uint64_t phys_table = UINT64_C(0x00405000);
     const uint64_t phys_data = UINT64_C(0x00406000);
@@ -375,7 +375,7 @@ static bool release_child_vm(
         scenario->context;
     struct vm_exit_release_action vm_release;
     struct frame_vm_process_release_plan ownership_release;
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
     size_t index;
 
     EXPECT_TRUE(
@@ -448,7 +448,7 @@ static bool release_count_corruption_preserves_state(
     struct pm_control_release_exited_plan sentinel;
     struct pm_control_state state_snapshot = context->control;
     struct vm_handoff_state vm_snapshot = context->vm;
-    struct micros_kernel_objects objects_snapshot;
+    struct kernel_objects objects_snapshot;
     const size_t process_count = context->objects.live_process_count;
 
     EXPECT_TRUE(context->objects.max_threads_per_process == 1 && context->objects.live_thread_count == 1);
@@ -482,7 +482,7 @@ static bool release_child_process(
     struct pm_control_execution_test_context *context =
         scenario->context;
     struct pm_control_release_exited_plan release;
-    const struct micros_process *stale_process = NULL;
+    const struct process *stale_process = NULL;
 
     EXPECT_TRUE(
         pm_control_release_exited_preflight(
@@ -541,7 +541,7 @@ static bool test_fault_killed_exit_path(
     struct pm_control_execution_test_context *context
 )
 {
-    struct micros_thread_handle thread;
+    struct thread_handle thread;
     struct pm_fault_exit_info info = {0};
     struct pm_control_exit_begin_plan begin;
     struct syscall_arguments args = {
@@ -630,9 +630,9 @@ static bool test_transactional_exec_lifecycle(
     bool stop_on_entry
 )
 {
-    struct micros_thread_handle thread;
-    struct micros_process_handle caller;
-    struct micros_process_handle staging;
+    struct thread_handle thread;
+    struct process_handle caller;
+    struct process_handle staging;
     struct pm_control_reserve_plan reserve;
     struct pm_control_abort_plan abort_plan;
     struct pm_control_prepare_plan prepare_plan;
@@ -650,7 +650,7 @@ static bool test_transactional_exec_lifecycle(
     struct frame_vm_process_release_plan old_release;
     struct frame_vm_process_rebind_plan new_rebind;
     struct vm_kernel_mapping_entry staged_entries[4];
-    uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t old_data_frames[APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t new_data_frames[4];
     uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint32_t caller_endpoint;
@@ -930,11 +930,11 @@ static bool test_fork_prepare_activate_and_abort(
     struct pm_control_execution_test_context *context
 )
 {
-    struct micros_thread_handle parent_thread;
-    struct micros_process_handle parent;
+    struct thread_handle parent_thread;
+    struct process_handle parent;
     uint32_t parent_endpoint;
     struct pm_control_reserve_plan reserve;
-    struct micros_process_handle child;
+    struct process_handle child;
     struct vm_load_begin_plan vm_begin;
     struct vm_fork_clone_plan clone_req = {0};
     struct vm_fork_clone_state_plan clone_plan = {0};
@@ -1037,7 +1037,7 @@ static bool test_fork_prepare_activate_and_abort(
     );
 
     fork_binding.thread = fork_prepare.thread;
-    fork_binding.hart = (struct micros_hart_handle){
+    fork_binding.hart = (struct hart_handle){
         MICROS_APPLICATION_SCHEDULER_HART,
         context->objects.harts[MICROS_APPLICATION_SCHEDULER_HART].generation,
     };
@@ -1114,8 +1114,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     struct pm_control_execution_test_context *context
 )
 {
-    struct micros_process_handle child;
-    struct micros_thread_handle child_thread;
+    struct process_handle child;
+    struct thread_handle child_thread;
     struct pm_control_signal_stage_plan stage_plan;
     struct pm_control_signal_stop_plan stop_plan;
     struct pm_control_signal_return_plan ret_plan;
@@ -1344,14 +1344,14 @@ static bool test_signal_stage_return_stop_and_kill_begin(
             ) == PM_CONTROL_OK
             && context->objects.threads[child_thread.slot].scheduler_priority
                 == MICROS_APPLICATION_SCHEDULER_PRIORITY
-            && micros_scheduler_core_validate(&context->objects) == KERNEL_OBJECT_OK
+            && scheduler_core_validate(&context->objects) == KERNEL_OBJECT_OK
         );
     }
 
     /* 5. Finding 1: KILL_BEGIN -> EXIT_DETACH on thread blocked in IPC_REPLY to a non-PM service
      * (VFS) succeeds cleanly without tripping validate_stopped_objects! */
     {
-        struct micros_process_handle vfs_proc = {0, context->objects.processes[0].generation};
+        struct process_handle vfs_proc = {0, context->objects.processes[0].generation};
         uint32_t vfs_endpoint = 0;
 
         EXPECT_TRUE(
@@ -1359,7 +1359,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
                 &context->endpoints, &context->objects, vfs_proc, &vfs_endpoint
             ) == ENDPOINT_OK
             && endpoint_install_profile(
-                &context->endpoints, &context->objects, vfs_proc, MICROS_PRIVILEGE_PROFILE_VFS
+                &context->endpoints, &context->objects, vfs_proc, PRIVILEGE_PROFILE_VFS
             ) == ENDPOINT_OK
             && endpoint_activate(
                 &context->endpoints, &context->objects, vfs_endpoint
@@ -1400,8 +1400,8 @@ static bool test_trace_and_rusage_lifecycle(
     struct pm_control_execution_test_context *context
 )
 {
-    struct micros_process_handle child;
-    struct micros_thread_handle child_thread;
+    struct process_handle child;
+    struct thread_handle child_thread;
     struct pm_rusage_snapshot rusage;
     struct pm_control_trace_regs_plan regs_plan;
     struct pm_control_trace_mem_plan mem_plan;
@@ -1803,7 +1803,7 @@ static bool test_trace_and_rusage_lifecycle(
     /* 7. PM_CONTROL_QUERY_LOAD & SYSTEM_SNAPSHOT preflight/fill (SOM-21, SOM-22). */
     {
         struct kernel_system_snapshot sys_snap;
-        struct bootstrap_manifest_entry manifest_entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        struct bootstrap_manifest_entry manifest_entries[BOOTSTRAP_SERVICE_CAPACITY];
         struct bootstrap_binding bindings[1];
         bool found_pm = false;
         bool found_child = false;
@@ -1844,7 +1844,7 @@ static bool test_trace_and_rusage_lifecycle(
             }
             if (sys_snap.records[i].endpoint == child_endpoint) {
                 found_child = sys_snap.records[i].thread_count == 1
-                    && sys_snap.records[i].privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+                    && sys_snap.records[i].privilege_profile == PRIVILEGE_PROFILE_APPLICATION
                     && sys_snap.records[i].rss_kib > 0;
             }
         }

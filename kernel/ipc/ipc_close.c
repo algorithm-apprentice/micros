@@ -15,7 +15,7 @@ struct ipc_close_thread_plan {
 };
 
 struct ipc_endpoint_close_plan {
-    struct micros_process_handle owner;
+    struct process_handle owner;
     endpoint_t endpoint;
     struct ipc_close_thread_plan threads[THREAD_CAPACITY];
     struct scheduler_ipc_transition
@@ -24,7 +24,7 @@ struct ipc_endpoint_close_plan {
 };
 
 static bool thread_mentions_closing_slot(
-    const struct micros_thread *thread,
+    const struct thread *thread,
     uint16_t slot
 )
 {
@@ -37,7 +37,7 @@ static bool thread_mentions_closing_slot(
 }
 
 static bool thread_has_staged_reference(
-    const struct micros_thread *thread,
+    const struct thread *thread,
     endpoint_t endpoint
 )
 {
@@ -49,7 +49,7 @@ static bool thread_has_staged_reference(
 }
 
 static bool thread_has_endpoint_reference(
-    const struct micros_thread *thread,
+    const struct thread *thread,
     endpoint_t endpoint
 )
 {
@@ -62,9 +62,9 @@ static bool thread_has_endpoint_reference(
     );
 }
 
-static enum micros_ipc_error add_close_transition(
+static enum ipc_error add_close_transition(
     struct ipc_endpoint_close_plan *plan,
-    struct micros_thread_handle handle,
+    struct thread_handle handle,
     uint32_t clear_flags
 )
 {
@@ -82,9 +82,9 @@ static enum micros_ipc_error add_close_transition(
     return IPC_OK;
 }
 
-static enum micros_ipc_error preflight_close_threads(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+static enum ipc_error preflight_close_threads(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     struct ipc_endpoint_close_plan *plan
 )
 {
@@ -92,9 +92,9 @@ static enum micros_ipc_error preflight_close_threads(
     size_t owned_count = 0;
 
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread =
+        const struct thread *thread =
             &objects->threads[index];
-        struct micros_thread_handle handle;
+        struct thread_handle handle;
         uint32_t clear_flags;
         bool owned;
         bool queued_sender;
@@ -102,7 +102,7 @@ static enum micros_ipc_error preflight_close_threads(
         bool reply_wait;
         bool staged_reference;
         bool pending_relation_checked;
-        enum micros_ipc_error error;
+        enum ipc_error error;
 
         if (
             thread->slot_state
@@ -209,18 +209,18 @@ static enum micros_ipc_error preflight_close_threads(
         : IPC_ERROR_INVARIANT;
 }
 
-static enum micros_ipc_error preflight_close_queue(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+static enum ipc_error preflight_close_queue(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_record *endpoint,
-    struct micros_thread_handle head,
-    struct micros_thread_handle tail,
-    enum micros_ipc_queue_kind kind,
+    struct thread_handle head,
+    struct thread_handle tail,
+    enum ipc_queue_kind kind,
     bool seen[THREAD_CAPACITY]
 )
 {
     struct endpoint_selection destination;
-    struct micros_thread_handle current = head;
+    struct thread_handle current = head;
     size_t steps;
 
     if (ipc_thread_handle_is_zero(head)) {
@@ -235,7 +235,7 @@ static enum micros_ipc_error preflight_close_queue(
         return IPC_ERROR_INVARIANT;
     }
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
-        const struct micros_thread *thread;
+        const struct thread *thread;
 
         if (
             current.slot >= THREAD_CAPACITY
@@ -259,9 +259,9 @@ static enum micros_ipc_error preflight_close_queue(
     return IPC_ERROR_INVARIANT;
 }
 
-static enum micros_ipc_error preflight_close_queues(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+static enum ipc_error preflight_close_queues(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct ipc_endpoint_close_plan *plan
 )
 {
@@ -272,14 +272,14 @@ static enum micros_ipc_error preflight_close_queues(
         seen[index] = false;
     }
     for (index = 0; index < PROCESS_CAPACITY; ++index) {
-        enum micros_ipc_error error;
+        enum ipc_error error;
 
         error = preflight_close_queue(
             registry,
             objects,
             &registry->endpoints[index],
             registry->endpoints[index].sender_head,
-            (struct micros_thread_handle){0, 0},
+            (struct thread_handle){0, 0},
             IPC_QUEUE_SENDER,
             seen
         );
@@ -310,9 +310,9 @@ static enum micros_ipc_error preflight_close_queues(
     return IPC_OK;
 }
 
-static enum micros_ipc_error preflight_close_notifications(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+static enum ipc_error preflight_close_notifications(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct ipc_endpoint_close_plan *plan
 )
 {
@@ -351,16 +351,16 @@ static enum micros_ipc_error preflight_close_notifications(
     return IPC_OK;
 }
 
-static enum micros_ipc_error preflight_endpoint_close(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+static enum ipc_error preflight_endpoint_close(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint,
     struct ipc_endpoint_close_plan *plan
 )
 {
     const struct endpoint_record *record;
-    enum micros_endpoint_error endpoint_error;
-    enum micros_ipc_error error;
+    enum endpoint_error endpoint_error;
+    enum ipc_error error;
     unsigned char *plan_bytes;
     size_t index;
 
@@ -391,20 +391,20 @@ static enum micros_ipc_error preflight_endpoint_close(
 }
 
 static void commit_close_queue(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct ipc_endpoint_close_plan *plan,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail
+    struct thread_handle *head,
+    struct thread_handle *tail
 )
 {
-    struct micros_thread_handle current = *head;
-    struct micros_thread_handle retained_head = {0, 0};
-    struct micros_thread_handle retained_tail = {0, 0};
+    struct thread_handle current = *head;
+    struct thread_handle retained_head = {0, 0};
+    struct thread_handle retained_tail = {0, 0};
     size_t steps;
 
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
-        struct micros_thread *thread;
-        struct micros_thread_handle next;
+        struct thread *thread;
+        struct thread_handle next;
 
         if (ipc_thread_handle_is_zero(current)) {
             break;
@@ -425,7 +425,7 @@ static void commit_close_queue(
     }
     if (!ipc_thread_handle_is_zero(retained_tail)) {
         objects->threads[retained_tail.slot].ipc_next =
-            (struct micros_thread_handle){0, 0};
+            (struct thread_handle){0, 0};
     }
     *head = retained_head;
     if (tail != NULL) {
@@ -434,11 +434,11 @@ static void commit_close_queue(
 }
 
 static void clear_thread_ipc_state_for_close(
-    struct micros_thread *thread
+    struct thread *thread
 )
 {
     thread->ipc_queue_kind = IPC_QUEUE_NONE;
-    thread->ipc_next = (struct micros_thread_handle){0, 0};
+    thread->ipc_next = (struct thread_handle){0, 0};
     ipc_clear_message(&thread->ipc_outbound_message);
     thread->ipc_send_destination = 0;
     thread->ipc_receive_source = 0;
@@ -450,11 +450,11 @@ static void clear_thread_ipc_state_for_close(
     thread->ipc_reply_callee = 0;
     thread->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     thread->ipc_call_type = 0;
-    thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    thread->ipc_request_receiver = (struct thread_handle){0, 0};
 }
 
 static void stage_dead_endpoint_for_close(
-    struct micros_thread *thread
+    struct thread *thread
 )
 {
     clear_thread_ipc_state_for_close(thread);
@@ -463,8 +463,8 @@ static void stage_dead_endpoint_for_close(
 }
 
 static void commit_endpoint_close(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct ipc_endpoint_close_plan *plan
 )
 {
@@ -489,7 +489,7 @@ static void commit_endpoint_close(
         );
     }
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        struct micros_thread *thread = &objects->threads[index];
+        struct thread *thread = &objects->threads[index];
 
         if (
             plan->threads[index].action
@@ -528,15 +528,15 @@ static void commit_endpoint_close(
     );
 }
 
-enum micros_ipc_error ipc_endpoint_close(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum ipc_error ipc_endpoint_close(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint
 )
 {
     struct ipc_endpoint_close_plan plan;
     enum kernel_object_error scheduler_error;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (registry == NULL || objects == NULL) {
         return IPC_ERROR_ARGUMENT;

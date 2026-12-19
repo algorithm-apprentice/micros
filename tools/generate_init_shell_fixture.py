@@ -144,7 +144,7 @@ def _render_images(descriptors, services):
     output.extend((
         "const struct bootstrap_image",
         "    init_shell_boot_images"
-        "[MICROS_INIT_SHELL_SERVICE_COUNT] = {",
+        "[INIT_SHELL_SERVICE_COUNT] = {",
     ))
     for role, service_id, _, _, _, _ in services:
         output.extend(
@@ -165,7 +165,7 @@ def _render_manifest_entry(service, limit):
         f"            .image_id = {100 + service_id},",
         f"            .process_slot = {service_id - 1},",
         f"            .stack_page_count = {stack},",
-        f"            .profile_id = MICROS_PRIVILEGE_PROFILE_{profile},",
+        f"            .profile_id = PRIVILEGE_PROFILE_{profile},",
         f'            .service_name = "{name}",',
         f'            .profile_name = "{profile}",',
         f"            .user_page_limit = {limit},",
@@ -173,35 +173,35 @@ def _render_manifest_entry(service, limit):
     ]
     if flag is not None:
         output.append(
-            f"            .role_flags = MICROS_BOOTSTRAP_ROLE_{flag},",
+            f"            .role_flags = BOOTSTRAP_ROLE_{flag},",
         )
     if role != "launcher":
         output.append(
             "            .ready_timeout_counter_ticks = "
-            "MICROS_INIT_SHELL_READY_TIMEOUT,",
+            "INIT_SHELL_READY_TIMEOUT,",
         )
     if role == "tty":
         output.extend((
-            "            .irq_source = MICROS_TTY_UART_IRQ_SOURCE,",
-            "            .device_base = MICROS_TTY_UART_PHYSICAL_BASE,",
-            "            .device_length = MICROS_TTY_UART_MAPPED_LENGTH,",
+            "            .irq_source = TTY_UART_IRQ_SOURCE,",
+            "            .device_base = TTY_UART_PHYSICAL_BASE,",
+            "            .device_length = TTY_UART_MAPPED_LENGTH,",
         ))
     return [*output, "        },"]
 
 
 def _render_manifest(limits, services):
     output = [
-        "const struct micros_bootstrap_manifest "
+        "const struct bootstrap_manifest "
         "init_shell_boot_manifest = {",
         "    .header = {",
-        "        .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
-        "        .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
-        "        .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
-        "        .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
-        "        .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
+        "        .magic = BOOTSTRAP_MANIFEST_MAGIC,",
+        "        .version = BOOTSTRAP_MANIFEST_VERSION,",
+        "        .header_size = BOOTSTRAP_MANIFEST_HEADER_SIZE,",
+        "        .entry_size = BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
+        "        .entry_capacity = BOOTSTRAP_SERVICE_CAPACITY,",
         f"        .entry_count = {len(services)},",
         f"        .total_user_page_limit = {sum(limits.values())},",
-        "        .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
+        "        .manifest_size = BOOTSTRAP_MANIFEST_SIZE,",
         "    },",
         "    .entries = {",
     ]

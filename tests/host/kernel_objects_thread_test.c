@@ -1,23 +1,23 @@
 #include "kernel_objects_test_internal.h"
 
 struct kernel_object_test_context_work {
-    struct micros_process_handle process;
-    struct micros_thread_handle first;
-    struct micros_thread_handle second;
-    struct micros_thread_handle stale;
-    struct micros_hart_handle hart;
-    struct micros_hart_handle second_hart;
+    struct process_handle process;
+    struct thread_handle first;
+    struct thread_handle second;
+    struct thread_handle stale;
+    struct hart_handle hart;
+    struct hart_handle second_hart;
     struct micros_user_context initial;
     struct micros_user_context captured;
     struct micros_user_context observed;
     struct micros_user_context unchanged;
     uintptr_t observed_bottom;
     uintptr_t observed_top;
-    struct micros_kernel_objects snapshot;
+    struct kernel_objects snapshot;
 };
 
 static bool kernel_object_test_prepare_context_peers(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_context_work *work,
     uintptr_t idle_bottom,
     uintptr_t idle_top,
@@ -66,7 +66,7 @@ static bool kernel_object_test_prepare_context_peers(
 }
 
 static bool kernel_object_test_first_context_attach_and_inspect(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_context_work *work,
     uintptr_t first_stack_bottom,
     uintptr_t first_stack_top
@@ -130,7 +130,7 @@ static bool kernel_object_test_first_context_attach_and_inspect(
 }
 
 static bool kernel_object_test_context_peer_stack_conflicts(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_context_work *work,
     uintptr_t first_stack_bottom,
     uintptr_t first_stack_top,
@@ -207,7 +207,7 @@ static bool kernel_object_test_context_peer_stack_conflicts(
 }
 
 static bool kernel_object_test_context_current_capture(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_context_work *work,
     uintptr_t first_stack_bottom,
     uintptr_t first_stack_top,
@@ -276,7 +276,7 @@ static bool kernel_object_test_context_current_capture(
 }
 
 static bool kernel_object_test_context_idle_detach_and_stale(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_context_work *work,
     uintptr_t idle_bottom,
     uintptr_t idle_top,
@@ -359,7 +359,7 @@ static bool kernel_object_test_context_idle_detach_and_stale(
 }
 
 static bool kernel_object_test_context_lifecycle_cleanup(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_context_work *work
 )
 {
@@ -384,14 +384,14 @@ static bool kernel_object_test_context_lifecycle_cleanup(
 
 bool kernel_object_test_thread_execution_context_lifecycle_is_exact(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects *fixture = kernel_object_test_registry();
     const uintptr_t idle_bottom = UINT64_C(0x0000000000100000);
     const uintptr_t idle_top =
-        idle_bottom + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE;
+        idle_bottom + PRIMARY_TRAP_STACK_MIN_SIZE;
     const uintptr_t emergency_bottom =
         UINT64_C(0x0000000000200000);
     const uintptr_t emergency_top =
-        emergency_bottom + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE;
+        emergency_bottom + EMERGENCY_TRAP_STACK_MIN_SIZE;
     const uintptr_t first_stack_bottom =
         UINT64_C(0x0000000000300000);
     const uintptr_t first_stack_top =
@@ -402,11 +402,11 @@ bool kernel_object_test_thread_execution_context_lifecycle_is_exact(void)
         second_stack_bottom
         + (2 * THREAD_KERNEL_STACK_SIZE);
     struct kernel_object_test_context_work work;
-    work.process = (struct micros_process_handle){0};
-    work.first = (struct micros_thread_handle){0};
-    work.second = (struct micros_thread_handle){0};
-    work.hart = (struct micros_hart_handle){0};
-    work.second_hart = (struct micros_hart_handle){0};
+    work.process = (struct process_handle){0};
+    work.first = (struct thread_handle){0};
+    work.second = (struct thread_handle){0};
+    work.hart = (struct hart_handle){0};
+    work.second_hart = (struct hart_handle){0};
     work.initial = kernel_object_test_context_pattern(UINT64_C(0x1000));
     work.captured = kernel_object_test_context_pattern(UINT64_C(0x2000));
     work.observed = kernel_object_test_context_pattern(UINT64_C(0xdead0000));
@@ -460,12 +460,12 @@ bool kernel_object_test_thread_execution_context_lifecycle_is_exact(void)
 
 bool kernel_object_test_thread_slots_reuse_with_new_generations(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_process_handle owner = {0};
-    struct micros_thread_handle first = {0};
-    struct micros_thread_handle replacement = {0};
-    struct micros_hart_handle hart = {0};
-    const struct micros_thread *resolved = NULL;
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct process_handle owner = {0};
+    struct thread_handle first = {0};
+    struct thread_handle replacement = {0};
+    struct hart_handle hart = {0};
+    const struct thread *resolved = NULL;
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
@@ -517,15 +517,15 @@ bool kernel_object_test_thread_slots_reuse_with_new_generations(void)
 
 bool kernel_object_test_thread_ownership_and_production_limit(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_process_handle owner = {0};
-    struct micros_process_handle other = {0};
-    struct micros_thread_handle first = {0};
-    struct micros_thread_handle second = {
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct process_handle owner = {0};
+    struct process_handle other = {0};
+    struct thread_handle first = {0};
+    struct thread_handle second = {
         UINT16_MAX,
         UINT32_MAX,
     };
-    struct micros_kernel_objects snapshot;
+    struct kernel_objects snapshot;
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
@@ -590,10 +590,10 @@ bool kernel_object_test_thread_ownership_and_production_limit(void)
 
 bool kernel_object_test_model_policy_supports_multiple_threads(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_process_handle owner = {0};
-    struct micros_thread_handle threads[4];
-    struct micros_thread_handle unchanged = {UINT16_MAX, UINT32_MAX};
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct process_handle owner = {0};
+    struct thread_handle threads[4];
+    struct thread_handle unchanged = {UINT16_MAX, UINT32_MAX};
     size_t index;
 
     kernel_object_test_reset_objects(fixture);
@@ -641,12 +641,12 @@ bool kernel_object_test_model_policy_supports_multiple_threads(void)
 
 bool kernel_object_test_thread_index_corruption_is_atomic(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_process_handle owner;
-    struct micros_process_handle other;
-    struct micros_thread_handle first;
-    struct micros_thread_handle second;
-    struct micros_thread_handle foreign;
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct process_handle owner;
+    struct process_handle other;
+    struct thread_handle first;
+    struct thread_handle second;
+    struct thread_handle foreign;
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(KERNEL_OBJECT_OK, kernel_objects_initialize(fixture, 3, 1));
@@ -654,7 +654,7 @@ bool kernel_object_test_thread_index_corruption_is_atomic(void)
     EXPECT_ERROR(KERNEL_OBJECT_OK, process_create(fixture, &other));
     EXPECT_ERROR(KERNEL_OBJECT_OK, thread_create(fixture, owner, &first));
     EXPECT_ERROR(KERNEL_OBJECT_OK, thread_create(fixture, other, &foreign));
-    const struct micros_thread_handle invalid[] = {
+    const struct thread_handle invalid[] = {
         {0, 0}, {THREAD_CAPACITY, 1}, {first.slot, 0},
         {first.slot, first.generation + 1}, foreign,
     };
@@ -666,7 +666,7 @@ bool kernel_object_test_thread_index_corruption_is_atomic(void)
     EXPECT_ERROR(KERNEL_OBJECT_OK, thread_create(fixture, owner, &second));
     fixture->processes[owner.slot].sole_thread = first;
     EXPECT_ERROR(KERNEL_OBJECT_ERROR_INVARIANT, kernel_objects_validate(fixture));
-    fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){0, 0};
+    fixture->processes[owner.slot].sole_thread = (struct thread_handle){0, 0};
     fixture->threads[second.slot].owner = other;
     EXPECT_ERROR_UNCHANGED(KERNEL_OBJECT_ERROR_INVARIANT, thread_release(fixture, first));
     fixture->threads[second.slot].owner = owner;
@@ -678,12 +678,12 @@ bool kernel_object_test_thread_index_corruption_is_atomic(void)
     EXPECT_TRUE(fixture->processes[owner.slot].sole_thread.slot == second.slot
                 && fixture->processes[owner.slot].sole_thread.generation == second.generation);
     EXPECT_ERROR(KERNEL_OBJECT_OK, thread_release(fixture, second));
-    fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){1, 0};
+    fixture->processes[owner.slot].sole_thread = (struct thread_handle){1, 0};
     EXPECT_ERROR(KERNEL_OBJECT_ERROR_INVARIANT, kernel_objects_validate(fixture));
-    fixture->processes[owner.slot].sole_thread = (struct micros_thread_handle){0, 0};
+    fixture->processes[owner.slot].sole_thread = (struct thread_handle){0, 0};
     fixture->processes[2].sole_thread = foreign;
     EXPECT_ERROR(KERNEL_OBJECT_ERROR_INVARIANT, kernel_objects_validate(fixture));
-    fixture->processes[2].sole_thread = (struct micros_thread_handle){0, 0};
+    fixture->processes[2].sole_thread = (struct thread_handle){0, 0};
     EXPECT_ERROR(KERNEL_OBJECT_OK, kernel_objects_validate(fixture));
     return true;
 }

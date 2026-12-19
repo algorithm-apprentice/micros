@@ -281,7 +281,7 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
         UINT32_C(0x80000000);
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_INVARIANT,
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
@@ -298,7 +298,7 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
         unrelated_flags;
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
     );
 
     EXPECT_ERROR(
@@ -323,7 +323,7 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
         UINT32_C(0x80000000);
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_INVARIANT,
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
@@ -340,7 +340,7 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
         unrelated_flags;
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
     );
     return true;
 }

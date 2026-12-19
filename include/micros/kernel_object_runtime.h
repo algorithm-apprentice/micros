@@ -17,21 +17,21 @@ kernel_object_runtime_install_trap_stacks(
     uintptr_t emergency_stack_top
 );
 
-const struct micros_kernel_objects *
+const struct kernel_objects *
 kernel_object_runtime_registry(void);
 
-struct micros_hart *kernel_object_runtime_boot_hart(void);
+struct hart *kernel_object_runtime_boot_hart(void);
 
-struct micros_hart_handle
+struct hart_handle
 kernel_object_runtime_boot_hart_handle(void);
 
-struct micros_hart *kernel_object_runtime_current_hart(void);
+struct hart *kernel_object_runtime_current_hart(void);
 
-struct micros_hart_handle
+struct hart_handle
 kernel_object_runtime_current_hart_handle(void);
 
-struct micros_hart_handle kernel_object_runtime_hart_handle(
-    const struct micros_hart *hart
+struct hart_handle kernel_object_runtime_hart_handle(
+    const struct hart *hart
 );
 
 enum kernel_object_error
@@ -44,11 +44,11 @@ kernel_object_runtime_register_secondary_hart(
     uintptr_t primary_stack_top,
     uintptr_t emergency_stack_bottom,
     uintptr_t emergency_stack_top,
-    struct micros_hart_handle *handle_out,
-    struct micros_hart **hart_out
+    struct hart_handle *handle_out,
+    struct hart **hart_out
 );
 
-struct micros_hart *
+struct hart *
 kernel_object_runtime_hart_from_context(uintptr_t hart_context);
 
 enum kernel_object_error
@@ -56,19 +56,19 @@ kernel_object_runtime_validate(void);
 
 enum kernel_object_error
 kernel_object_runtime_attach_address_space(
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t root
 );
 
 enum kernel_object_error
 kernel_object_runtime_detach_address_space(
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t expected_root
 );
 
 enum kernel_object_error
 kernel_object_runtime_replace_address_space(
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t expected_old_root,
     uintptr_t new_root
 );
@@ -91,7 +91,7 @@ kernel_object_runtime_replace_address_space(
     || defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST) \
     || defined(MICROS_BUILD_PANIC_TRACE_TEST)
-struct micros_kernel_objects *
+struct kernel_objects *
 kernel_object_runtime_test_registry(void);
 #endif
 

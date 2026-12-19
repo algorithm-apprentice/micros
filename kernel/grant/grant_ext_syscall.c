@@ -31,12 +31,12 @@ struct grant_ext_user_span {
 };
 
 struct grant_ext_sv39_copy_ctx {
-    const struct micros_kernel_objects *objects;
+    const struct kernel_objects *objects;
     bool dropped_mm;
 };
 
 static enum syscall_abi_result resolve_user_spans(
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     uint64_t user_address,
     size_t length,
     uint32_t required_permissions,
@@ -51,7 +51,7 @@ static enum syscall_abi_result resolve_user_spans(
     if (
         length == 0
         || length > GRANT_EXT_VECT_MAX * sizeof(struct grant_vec_entry)
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || length > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - length
     ) {
@@ -97,7 +97,7 @@ static void copy_from_spans(
     for (size_t i = 0U; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
             dst + offset,
-            micros_phys_to_virt_const((uint64_t)spans[i].physical_address),
+            phys_to_virt_const((uint64_t)spans[i].physical_address),
             spans[i].length
         );
         offset += spans[i].length;
@@ -114,7 +114,7 @@ static void copy_to_spans(
 
     for (size_t i = 0U; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt((uint64_t)spans[i].physical_address),
+            phys_to_virt((uint64_t)spans[i].physical_address),
             src + offset,
             spans[i].length
         );
@@ -123,9 +123,9 @@ static void copy_to_spans(
 }
 
 static uint64_t map_grant_result_u64(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
-    enum micros_grant_error err
+    struct hart *hart,
+    struct trap_frame *frame,
+    enum grant_error err
 )
 {
     uint64_t mapped = 0;
@@ -138,7 +138,7 @@ static uint64_t map_grant_result_u64(
     return mapped;
 }
 
-static enum micros_grant_error ext_sv39_copy_cb(
+static enum grant_error ext_sv39_copy_cb(
     void *ctx,
     const struct grant_copy_authority *authority,
     uintptr_t local_address,
@@ -151,9 +151,9 @@ static enum micros_grant_error ext_sv39_copy_cb(
     struct tty_device_authority device_authority;
     const struct tty_device_authority *device_ptr = NULL;
     enum tty_device_authority_status device_status;
-    enum micros_grant_error remote_err;
-    enum micros_grant_error local_err;
-    enum micros_grant_error plan_err;
+    enum grant_error remote_err;
+    enum grant_error local_err;
+    enum grant_error plan_err;
     const struct grant_copy_range_plan *src_plan;
     const struct grant_copy_range_plan *dst_plan;
     uintptr_t saved_status;
@@ -270,19 +270,19 @@ static enum micros_grant_error ext_sv39_copy_cb(
 }
 
 enum syscall_return grant_ext_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
     struct grant_ext_registry *ext_reg =
         grant_ext_runtime_authoritative_registry();
-    const struct micros_grant_registry *direct_reg =
+    const struct grant_registry *direct_reg =
         grant_runtime_registry();
-    const struct micros_endpoint_registry *endpoint_registry =
+    const struct endpoint_registry *endpoint_registry =
         ipc_runtime_registry();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
 
     if (frame == NULL || context == NULL || arguments == NULL) {
@@ -303,7 +303,7 @@ enum syscall_return grant_ext_handle_captured_user_ecall(
         size_t span_count = 0;
         grant_ext_t created = GRANT_EXT_NONE;
         enum syscall_abi_result span_res;
-        enum micros_grant_error grant_err;
+        enum grant_error grant_err;
 
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0
             || arguments->a5 != 0 || arguments->a6 != 0
@@ -356,7 +356,7 @@ enum syscall_return grant_ext_handle_captured_user_ecall(
     }
     case GRANT_EXT_REVOKE: {
         bool faulted = false;
-        enum micros_grant_error grant_err;
+        enum grant_error grant_err;
 
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0
             || arguments->a5 != 0 || arguments->a6 != 0) {
@@ -380,7 +380,7 @@ enum syscall_return grant_ext_handle_captured_user_ecall(
         struct grant_ext_user_span spans[2];
         size_t span_count = 0;
         enum syscall_abi_result span_res;
-        enum micros_grant_error grant_err;
+        enum grant_error grant_err;
 
         (void)micros_runtime_memset(&info, 0, sizeof(info));
 
@@ -420,7 +420,7 @@ enum syscall_return grant_ext_handle_captured_user_ecall(
         size_t count;
         size_t completed = 0;
         enum syscall_abi_result span_res;
-        enum micros_grant_error grant_err;
+        enum grant_error grant_err;
 
         if (arguments->a2 == 0 || arguments->a2 > GRANT_EXT_VECT_MAX
             || arguments->a3 != 0 || arguments->a4 != 0
@@ -470,7 +470,7 @@ enum syscall_return grant_ext_handle_captured_user_ecall(
         break;
     }
     case GRANT_EXT_VALIDATE: {
-        enum micros_grant_error grant_err;
+        enum grant_error grant_err;
 
         if (arguments->a1 > UINT32_MAX || arguments->a5 > UINT32_MAX || arguments->a6 != 0) {
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;

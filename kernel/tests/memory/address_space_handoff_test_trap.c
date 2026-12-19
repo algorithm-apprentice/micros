@@ -31,7 +31,7 @@ _Noreturn void address_space_handoff_test_enter_production(
 )
 {
     scheduler_test_enter_without_timer(
-        (struct micros_thread_handle){
+        (struct thread_handle){
             .slot = (uint16_t)thread_slot,
             .generation = (uint32_t)thread_generation,
         }
@@ -40,14 +40,14 @@ _Noreturn void address_space_handoff_test_enter_production(
 
 enum address_space_handoff_test_trap_result
 address_space_handoff_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct address_space_handoff_test_context *fixture =
         address_space_handoff_test_context();
 
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
     struct micros_user_context expected;
@@ -88,7 +88,7 @@ address_space_handoff_test_handle_trap(
         fixture->syscall_control_action
             == HANDOFF_SYSCALL_CONTROL_SWITCH
     ) {
-        const struct micros_thread *next =
+        const struct thread *next =
             &objects->threads[fixture->threads[fixture->syscall_control_next].slot];
 
         handoff_test_copy_bytes(fixture, &expected, &next->user_context, sizeof(expected));

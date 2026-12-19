@@ -73,7 +73,7 @@ static bool freeze_request_fields_are_valid(
 
 enum vm_handoff_error vm_load_freeze_preflight(
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const struct vm_load_freeze_plan *request,
     struct vm_load_freeze_state_plan *plan
 )
@@ -205,11 +205,11 @@ void vm_load_freeze_commit_prevalidated(
 
 enum vm_handoff_error vm_exec_swap_preflight(
     const struct vm_handoff_state *state,
-    struct micros_process_handle caller,
+    struct process_handle caller,
     uint64_t old_load_token,
     uint64_t old_mapping_generation,
     uint64_t staging_reservation_token,
-    struct micros_process_handle staging,
+    struct process_handle staging,
     uint64_t staging_load_token,
     uint64_t staging_mapping_generation,
     struct vm_exec_swap_action *action
@@ -413,7 +413,7 @@ static bool fork_clone_request_fields_are_valid(
         || request->parent_load_token == 0U
         || request->child_load_token == 0U
         || request->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1U
-        || request->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || request->entry_count > APPLICATION_RESIDENT_PAGE_MAX
     ) {
         return false;
     }
@@ -427,7 +427,7 @@ static bool fork_clone_request_fields_are_valid(
             return false;
         }
     }
-    for (index = request->entry_count; index < MICROS_APPLICATION_RESIDENT_PAGE_MAX; ++index) {
+    for (index = request->entry_count; index < APPLICATION_RESIDENT_PAGE_MAX; ++index) {
         if (request->data_frames[index] != 0U) {
             return false;
         }
@@ -437,8 +437,8 @@ static bool fork_clone_request_fields_are_valid(
 
 enum vm_handoff_error vm_fork_clone_preflight(
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle parent,
+    const struct frame_ownership *ownership,
+    struct process_handle parent,
     const struct vm_fork_clone_plan *request,
     struct vm_fork_clone_state_plan *plan
 )

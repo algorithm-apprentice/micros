@@ -111,7 +111,7 @@ static bool arm_copy_from_commands(
             UINT8_C(0x31)
         );
         handoff_test_fill_bytes(fixture,
-            micros_phys_to_virt(handoff_test_physical_for(fixture,
+            phys_to_virt(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTEE,
                 TEST_DATA_ADDRESS + UINT64_C(0x0ff)
             )),
@@ -141,12 +141,12 @@ static bool arm_copy_from_commands(
             UINT8_C(0x41)
         );
         handoff_test_fill_bytes(fixture,
-            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][2]),
+            phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][2]),
             UINT8_C(0xcc),
             SV39_PAGE_SIZE
         );
         handoff_test_fill_bytes(fixture,
-            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][3]),
+            phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][3]),
             UINT8_C(0xcc),
             SV39_PAGE_SIZE
         );
@@ -186,7 +186,7 @@ static bool arm_copy_to_commands(
             UINT8_C(0x51)
         );
         handoff_test_fill_bytes(fixture,
-            micros_phys_to_virt(handoff_test_physical_for(fixture,
+            phys_to_virt(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTOR,
                 TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
             )),
@@ -216,12 +216,12 @@ static bool arm_copy_to_commands(
             UINT8_C(0x61)
         );
         handoff_test_fill_bytes(fixture,
-            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][2]),
+            phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][2]),
             UINT8_C(0xee),
             SV39_PAGE_SIZE
         );
         handoff_test_fill_bytes(fixture,
-            micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][3]),
+            phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][3]),
             UINT8_C(0xee),
             SV39_PAGE_SIZE
         );
@@ -499,10 +499,10 @@ static bool handoff_test_schedule_syscall(
     size_t current,
     size_t next,
     enum handoff_syscall_command command,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     struct micros_user_context *context;
 
@@ -529,7 +529,7 @@ static bool handoff_test_schedule_syscall(
 
 static bool handoff_test_finish_syscalls(
     struct address_space_handoff_test_context *fixture,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     fixture->syscall_control_action = HANDOFF_SYSCALL_CONTROL_FINISH;
@@ -553,7 +553,7 @@ static bool handoff_test_transition_syscall(
     struct address_space_handoff_test_context *fixture,
     size_t actor,
     enum handoff_syscall_command command,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     static const struct handoff_syscall_transition transitions[] = {
@@ -637,7 +637,7 @@ static bool handoff_test_transition_syscall(
 static bool handoff_test_validate_syscall_effect(
     struct address_space_handoff_test_context *fixture,
     enum handoff_syscall_command command,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     switch (command) {
@@ -655,11 +655,11 @@ static bool handoff_test_validate_syscall_effect(
                 32,
                 UINT8_C(0x31)
             )
-            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+            && *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTEE,
                 TEST_DATA_ADDRESS + UINT64_C(0x0ff)
             )) == UINT8_C(0xcc)
-            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+            && *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTEE,
                 TEST_DATA_ADDRESS + UINT64_C(0x120)
             )) == UINT8_C(0xcc)
@@ -679,11 +679,11 @@ static bool handoff_test_validate_syscall_effect(
                 32,
                 UINT8_C(0x51)
             )
-            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+            && *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTOR,
                 TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
             )) == UINT8_C(0xdd)
-            && *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+            && *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
                 HANDOFF_GRANTOR,
                 TEST_DATA_SECOND_ADDRESS + UINT64_C(0x60)
             )) == UINT8_C(0xdd)
@@ -701,20 +701,20 @@ static bool handoff_test_validate_syscall_effect(
 }
 
 bool address_space_handoff_test_before_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct address_space_handoff_test_context *fixture =
         address_space_handoff_test_context();
 
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_endpoint_registry *endpoint_registry =
+    struct endpoint_registry *endpoint_registry =
         ipc_runtime_authoritative_registry();
-    struct micros_grant_registry *grant_registry =
+    struct grant_registry *grant_registry =
         grant_runtime_authoritative_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
     struct handoff_syscall_script *script;
@@ -775,8 +775,8 @@ bool address_space_handoff_test_before_ecall(
 }
 
 bool address_space_handoff_test_after_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 )
 {
@@ -794,20 +794,20 @@ bool address_space_handoff_test_after_dispatch(
 }
 
 bool address_space_handoff_test_after_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct address_space_handoff_test_context *fixture =
         address_space_handoff_test_context();
 
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_endpoint_registry *endpoint_registry =
+    struct endpoint_registry *endpoint_registry =
         ipc_runtime_authoritative_registry();
-    struct micros_grant_registry *grant_registry =
+    struct grant_registry *grant_registry =
         grant_runtime_authoritative_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
     struct handoff_syscall_script *script;

@@ -72,9 +72,9 @@ static bool validate_configuration(void)
 
     if (
         micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != PM_TEST_PROBE_SERVICE_ID
         || micros_bootstrap_service_config.service_count
@@ -177,7 +177,7 @@ static bool send_ready(void)
     message.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(
         &message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     write_u32_le(
         &message.payload[4],
@@ -185,7 +185,7 @@ static bool send_ready(void)
     );
     write_u32_le(
         &message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     write_u32_le(
         &message.payload[16],
@@ -205,11 +205,11 @@ static bool send_ready(void)
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && read_u32_le(&message.payload[4])
             == PM_TEST_PROBE_SERVICE_ID
         && read_u32_le(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && read_u32_le(&message.payload[12]) == 0
         && read_u32_le(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint

@@ -4,14 +4,14 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 
 static bool stack_range_at(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t index,
     uintptr_t *bottom,
     uintptr_t *top
 )
 {
     if (index < THREAD_CAPACITY) {
-        const struct micros_thread *thread = &objects->threads[index];
+        const struct thread *thread = &objects->threads[index];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE || !thread->context_attached) {
             return false;
@@ -21,7 +21,7 @@ static bool stack_range_at(
         return true;
     }
     size_t hart_offset = index - THREAD_CAPACITY;
-    const struct micros_hart *hart = &objects->harts[hart_offset % HART_CAPACITY];
+    const struct hart *hart = &objects->harts[hart_offset % HART_CAPACITY];
 
     if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE || !hart->trap_installed) {
         return false;
@@ -36,7 +36,7 @@ static bool stack_range_at(
     return true;
 }
 
-static bool stacks_are_disjoint(const struct micros_kernel_objects *objects)
+static bool stacks_are_disjoint(const struct kernel_objects *objects)
 {
     const size_t total = THREAD_CAPACITY + 2U * HART_CAPACITY;
 
@@ -60,12 +60,12 @@ static bool stacks_are_disjoint(const struct micros_kernel_objects *objects)
 }
 
 static bool process_slots_match(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t *observed_process_count
 )
 {
     for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
-        const struct micros_process *process = &objects->processes[i];
+        const struct process *process = &objects->processes[i];
         uint32_t unused_generation;
 
         if (process->generation > PROCESS_GENERATION_MAX) {
@@ -115,13 +115,13 @@ static bool process_slots_match(
 }
 
 static bool thread_slots_match(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t process_thread_counts[PROCESS_CAPACITY],
     size_t *observed_thread_count
 )
 {
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
         uint32_t unused_generation;
 
         switch (thread->slot_state) {
@@ -194,12 +194,12 @@ static bool thread_slots_match(
 }
 
 static bool process_counts_match(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const size_t process_thread_counts[PROCESS_CAPACITY]
 )
 {
     for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
-        const struct micros_process *process = &objects->processes[i];
+        const struct process *process = &objects->processes[i];
 
         if (
             process->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -207,7 +207,7 @@ static bool process_counts_match(
                 process->live_thread_count != process_thread_counts[i]
                 || process_thread_counts[i] > objects->max_threads_per_process
                 || !kernel_object_process_thread_index_is_valid(
-                    objects, process, (struct micros_process_handle){(uint16_t)i, process->generation}
+                    objects, process, (struct process_handle){(uint16_t)i, process->generation}
                 )
             )
         ) {
@@ -217,7 +217,7 @@ static bool process_counts_match(
     return true;
 }
 
-static bool free_hart_is_clear(const struct micros_hart *hart)
+static bool free_hart_is_clear(const struct hart *hart)
 {
     if (
         hart->generation != 0U
@@ -249,13 +249,13 @@ static bool free_hart_is_clear(const struct micros_hart *hart)
 }
 
 static bool current_binding_matches(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
     bool current_threads[THREAD_CAPACITY]
 )
 {
     if (hart->current_thread.generation != 0U) {
-        const struct micros_thread *thread;
+        const struct thread *thread;
         bool primary_is_idle;
         bool primary_is_thread;
 
@@ -298,13 +298,13 @@ static bool current_binding_matches(
 }
 
 static bool hart_slots_match(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     bool current_threads[THREAD_CAPACITY],
     size_t *observed_hart_count
 )
 {
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *hart = &objects->harts[i];
+        const struct hart *hart = &objects->harts[i];
 
         if (hart->slot_state == KERNEL_OBJECT_SLOT_FREE) {
             if (!free_hart_is_clear(hart)) {
@@ -333,7 +333,7 @@ static bool hart_slots_match(
                 !kernel_object_trap_anchor_stacks_are_valid(&hart->trap)
                 || !kernel_object_stack_range_is_valid(
                     hart->idle_primary_stack_bottom, hart->idle_primary_stack_top,
-                    MICROS_PRIMARY_TRAP_STACK_MIN_SIZE
+                    PRIMARY_TRAP_STACK_MIN_SIZE
                 )
                 || kernel_object_ranges_overlap(
                     hart->idle_primary_stack_bottom, hart->idle_primary_stack_top,
@@ -369,7 +369,7 @@ static bool hart_slots_match(
 }
 
 enum kernel_object_error kernel_objects_validate_base(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     size_t observed_process_count = 0U;

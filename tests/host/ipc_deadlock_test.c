@@ -17,12 +17,12 @@ enum reference_deadlock_result {
     REFERENCE_DEADLOCK_CORRUPT,
 };
 
-static struct micros_endpoint_registry registry;
-static struct micros_kernel_objects objects;
-static struct micros_process_handle processes[PROCESS_CAPACITY];
-static struct micros_thread_handle primary_threads[PROCESS_CAPACITY];
+static struct endpoint_registry registry;
+static struct kernel_objects objects;
+static struct process_handle processes[PROCESS_CAPACITY];
+static struct thread_handle primary_threads[PROCESS_CAPACITY];
 static endpoint_t endpoints[PROCESS_CAPACITY];
-static struct micros_hart_handle hart;
+static struct hart_handle hart;
 
 bool ipc_deadlock_test_run(void);
 
@@ -42,7 +42,7 @@ bool ipc_deadlock_test_run(void);
 
 #define EXPECT_IPC_ERROR(expected, expression) \
     do { \
-        enum micros_ipc_error actual = (expression); \
+        enum ipc_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -56,7 +56,7 @@ bool ipc_deadlock_test_run(void);
         } \
     } while (false)
 
-static bool thread_handle_is_zero(struct micros_thread_handle handle)
+static bool thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0 && handle.generation == 0;
 }
@@ -104,16 +104,16 @@ static bool setup_endpoints(
     size_t max_threads_per_process
 )
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "PEER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_SEND
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_SEND
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE,
             .call_targets = UINT32_C(1) << 1,
             .send_targets = UINT32_C(1) << 1,
         },
@@ -187,7 +187,7 @@ static bool prepare_thread(
     size_t process_index,
     uint64_t context_base,
     uintptr_t stack_bottom,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 )
 {
     struct micros_user_context context =
@@ -250,8 +250,8 @@ static bool setup_fixture(
 }
 
 static bool state_is_unchanged(
-    const struct micros_endpoint_registry *registry_snapshot,
-    const struct micros_kernel_objects *objects_snapshot
+    const struct endpoint_registry *registry_snapshot,
+    const struct kernel_objects *objects_snapshot
 )
 {
     return (
@@ -269,13 +269,13 @@ static bool state_is_unchanged(
 }
 
 static bool expect_send_failure_unchanged(
-    enum micros_ipc_error expected,
-    struct micros_thread_handle sender,
+    enum ipc_error expected,
+    struct thread_handle sender,
     endpoint_t destination
 )
 {
-    struct micros_endpoint_registry registry_snapshot = registry;
-    struct micros_kernel_objects objects_snapshot = objects;
+    struct endpoint_registry registry_snapshot = registry;
+    struct kernel_objects objects_snapshot = objects;
     struct ipc_message message =
         message_pattern(UINT32_C(0x7001), UINT8_C(0x10));
     struct ipc_message message_snapshot = message;
@@ -301,13 +301,13 @@ static bool expect_send_failure_unchanged(
 }
 
 static bool expect_call_failure_unchanged(
-    enum micros_ipc_error expected,
-    struct micros_thread_handle caller,
+    enum ipc_error expected,
+    struct thread_handle caller,
     endpoint_t destination
 )
 {
-    struct micros_endpoint_registry registry_snapshot = registry;
-    struct micros_kernel_objects objects_snapshot = objects;
+    struct endpoint_registry registry_snapshot = registry;
+    struct kernel_objects objects_snapshot = objects;
     struct ipc_message message =
         message_pattern(UINT32_C(0x7002), UINT8_C(0x20));
     struct ipc_message message_snapshot = message;
@@ -334,13 +334,13 @@ static bool expect_call_failure_unchanged(
 }
 
 static bool expect_receive_failure_unchanged(
-    enum micros_ipc_error expected,
-    struct micros_thread_handle receiver,
+    enum ipc_error expected,
+    struct thread_handle receiver,
     endpoint_t source
 )
 {
-    struct micros_endpoint_registry registry_snapshot = registry;
-    struct micros_kernel_objects objects_snapshot = objects;
+    struct endpoint_registry registry_snapshot = registry;
+    struct kernel_objects objects_snapshot = objects;
 
     EXPECT_IPC_ERROR(
         expected,
@@ -361,7 +361,7 @@ static bool expect_receive_failure_unchanged(
 
 static bool direct_block_send(size_t sender_index, size_t destination_index)
 {
-    struct micros_thread *sender =
+    struct thread *sender =
         &objects.threads[primary_threads[sender_index].slot];
     struct endpoint_record *destination =
         &registry.endpoints[processes[destination_index].slot];
@@ -392,11 +392,11 @@ static bool direct_block_send(size_t sender_index, size_t destination_index)
 }
 
 static bool clear_staged_request(
-    struct micros_thread_handle receiver_handle,
+    struct thread_handle receiver_handle,
     uint64_t *reply_token
 )
 {
-    struct micros_thread *receiver =
+    struct thread *receiver =
         &objects.threads[receiver_handle.slot];
 
     if (
@@ -550,8 +550,8 @@ static bool test_bounded_reference_model(void)
 
 static bool test_all_endpoint_chain_lengths(void)
 {
-    struct micros_endpoint_registry baseline_registry;
-    struct micros_kernel_objects baseline_objects;
+    struct endpoint_registry baseline_registry;
+    struct kernel_objects baseline_objects;
     size_t length;
     size_t index;
 
@@ -666,7 +666,7 @@ static bool test_dependency_precedence_and_any_termination(void)
 {
     struct ipc_message request =
         message_pattern(UINT32_C(0x7500), UINT8_C(0x60));
-    const struct micros_thread *queued_call;
+    const struct thread *queued_call;
     uint64_t reply_token;
 
     EXPECT_TRUE(setup_fixture(4, 1));
@@ -745,11 +745,11 @@ static bool test_reply_receive_uses_post_reply_graph(void)
 {
     struct ipc_message reply =
         message_pattern(UINT32_C(0x7600), UINT8_C(0x70));
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
     struct ipc_message reply_snapshot;
-    const struct micros_thread *caller;
-    const struct micros_thread *server;
+    const struct thread *caller;
+    const struct thread *server;
     uint64_t reply_token;
 
     EXPECT_TRUE(setup_fixture(2, 1));
@@ -823,8 +823,8 @@ static bool test_source_only_dependency_is_traversed(void)
 {
     struct ipc_message request =
         message_pattern(UINT32_C(0x7700), UINT8_C(0x80));
-    const struct micros_thread *queued_caller;
-    struct micros_thread *exiting;
+    const struct thread *queued_caller;
+    struct thread *exiting;
     uint64_t reply_token;
 
     EXPECT_TRUE(
@@ -880,7 +880,7 @@ static bool test_source_only_dependency_is_traversed(void)
 
 static bool test_projection_and_corruption_are_atomic(void)
 {
-    struct micros_thread_handle extra_thread;
+    struct thread_handle extra_thread;
     endpoint_t stale_endpoint;
 
     EXPECT_TRUE(setup_endpoints(2, 2));
@@ -945,7 +945,7 @@ static bool test_projection_and_corruption_are_atomic(void)
         )
     );
     EXPECT_TRUE(setup_fixture(2, 1));
-    const struct micros_thread_handle invalid_indices[] = {
+    const struct thread_handle invalid_indices[] = {
         {0, 0}, {THREAD_CAPACITY, 1},
         {primary_threads[1].slot, primary_threads[1].generation + 1},
         primary_threads[0],
@@ -965,11 +965,11 @@ static bool test_projection_and_corruption_are_atomic(void)
     objects.threads[THREAD_CAPACITY - 1] = objects.threads[primary_threads[0].slot];
     EXPECT_TRUE(expect_send_failure_unchanged(
         IPC_ERROR_INVARIANT,
-        (struct micros_thread_handle){THREAD_CAPACITY - 1, primary_threads[0].generation},
+        (struct thread_handle){THREAD_CAPACITY - 1, primary_threads[0].generation},
         endpoints[1]
     ));
     EXPECT_TRUE(setup_fixture(2, 1));
-    struct micros_thread hidden = objects.threads[primary_threads[1].slot];
+    struct thread hidden = objects.threads[primary_threads[1].slot];
     struct ipc_message message = message_pattern(UINT32_C(0x7004), UINT8_C(0x40));
 
     objects.threads[THREAD_CAPACITY - 1] = hidden;

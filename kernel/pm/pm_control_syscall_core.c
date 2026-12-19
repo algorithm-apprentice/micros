@@ -16,8 +16,8 @@ static void copy_bytes(
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -27,8 +27,8 @@ static bool process_handles_equal(
 }
 
 static bool thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -39,10 +39,10 @@ static bool thread_handles_equal(
 
 static bool endpoint_owner_decode(
     endpoint_t endpoint,
-    struct micros_process_handle *process
+    struct process_handle *process
 )
 {
-    struct micros_process_handle candidate;
+    struct process_handle candidate;
 
     if (
         process == NULL
@@ -66,10 +66,10 @@ static bool endpoint_owner_decode(
 
 static bool endpoint_matches_process(
     endpoint_t endpoint,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
-    struct micros_process_handle owner;
+    struct process_handle owner;
 
     return (
         endpoint_owner_decode(endpoint, &owner)
@@ -78,11 +78,11 @@ static bool endpoint_matches_process(
 }
 
 static const struct endpoint_record *authority_endpoint(
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     endpoint_t endpoint
 )
 {
-    struct micros_process_handle owner;
+    struct process_handle owner;
 
     if (
         registry == NULL
@@ -94,15 +94,15 @@ static const struct endpoint_record *authority_endpoint(
     return &registry->endpoints[owner.slot];
 }
 
-static const struct micros_privilege_profile *authority_profile(
-    const struct micros_endpoint_registry *registry,
+static const struct privilege_profile *authority_profile(
+    const struct endpoint_registry *registry,
     uint8_t profile_id
 )
 {
     if (
         registry == NULL
         || profile_id == 0
-        || profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || profile_id >= PRIVILEGE_PROFILE_CAPACITY
     ) {
         return NULL;
     }
@@ -110,7 +110,7 @@ static const struct micros_privilege_profile *authority_profile(
 }
 
 bool pm_control_syscall_phase_is_ready(
-    enum micros_bootstrap_phase bootstrap_phase,
+    enum bootstrap_phase bootstrap_phase,
     enum vm_handoff_phase vm_handoff_phase,
     enum frame_ownership_phase ownership_phase
 )
@@ -127,8 +127,8 @@ enum pm_control_authority_result
 pm_control_syscall_caller_classify(
     const struct pm_control_state *state,
     const struct syscall_context *context,
-    const struct micros_process *caller_process,
-    const struct micros_thread *caller_thread
+    const struct process *caller_process,
+    const struct thread *caller_thread
 )
 {
     if (
@@ -172,10 +172,10 @@ pm_control_syscall_authority_classify(
     const struct bootstrap_binding *binding,
     const struct bootstrap_manifest_entry *entry,
     const struct syscall_context *context,
-    const struct micros_process *caller_process,
-    const struct micros_thread *caller_thread,
+    const struct process *caller_process,
+    const struct thread *caller_thread,
     const struct endpoint_record *endpoint,
-    const struct micros_privilege_profile *profile
+    const struct privilege_profile *profile
 )
 {
     enum pm_control_authority_result caller_result;
@@ -191,7 +191,7 @@ pm_control_syscall_authority_classify(
     }
     if (
         bootstrap_entry_count
-            > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return PM_CONTROL_AUTHORITY_INVARIANT;
     }
@@ -206,8 +206,8 @@ pm_control_syscall_authority_classify(
         || planned_pm_service_id != binding->service_id
         || entry->service_id != binding->service_id
         || entry->process_slot != binding->process.slot
-        || entry->role_flags != MICROS_BOOTSTRAP_ROLE_PM
-        || entry->profile_id != MICROS_PRIVILEGE_PROFILE_PM
+        || entry->role_flags != BOOTSTRAP_ROLE_PM
+        || entry->profile_id != PRIVILEGE_PROFILE_PM
         || state->service_id != binding->service_id
         || state->endpoint != binding->endpoint
         || state->profile_id != entry->profile_id
@@ -238,16 +238,16 @@ enum pm_control_authority_result
 pm_control_syscall_authority_resolve(
     const struct pm_control_state *state,
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct syscall_context *context
 )
 {
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
-    const struct micros_privilege_profile *profile;
-    const struct micros_process *caller_process;
-    const struct micros_thread *caller_thread;
+    const struct privilege_profile *profile;
+    const struct process *caller_process;
+    const struct thread *caller_thread;
     const struct endpoint_record *endpoint;
     enum pm_control_authority_result caller_result;
 
@@ -281,7 +281,7 @@ pm_control_syscall_authority_resolve(
         bootstrap == NULL
         || registry == NULL
         || bootstrap->entry_count
-            > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return PM_CONTROL_AUTHORITY_INVARIANT;
     }
@@ -392,7 +392,7 @@ void pm_control_output_commit_prevalidated(
 
     for (chunk_index = 0; chunk_index < plan->chunk_count; ++chunk_index) {
         void *destination =
-            micros_phys_to_virt((uint64_t)plan->chunks[chunk_index].physical_address);
+            phys_to_virt((uint64_t)plan->chunks[chunk_index].physical_address);
 
         copy_bytes(
             destination,

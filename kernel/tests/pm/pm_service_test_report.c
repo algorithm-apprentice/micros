@@ -18,8 +18,8 @@
 #define MICROS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
 
 static _Noreturn void test_failure(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -31,14 +31,14 @@ static _Noreturn void test_failure(
 }
 
 static bool process_has_no_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process
+    const struct kernel_objects *objects,
+    struct process_handle process
 )
 {
     size_t index;
 
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread = &objects->threads[index];
+        const struct thread *thread = &objects->threads[index];
 
         if (
             thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -68,10 +68,10 @@ struct pm_report_authority {
     const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *handoff;
     const struct pm_control_state *control;
-    const struct micros_frame_ownership *ownership;
-    const struct micros_endpoint_registry *registry;
-    const struct micros_grant_registry *grants;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ownership;
+    const struct endpoint_registry *registry;
+    const struct grant_registry *grants;
+    const struct kernel_objects *objects;
 };
 
 static struct pm_report_authority acquire_report_authority(void)
@@ -88,7 +88,7 @@ static struct pm_report_authority acquire_report_authority(void)
     return authority;
 }
 
-static bool report_fault_and_authority_are_valid(const struct pm_report_authority *authority, const struct micros_hart *hart, const struct micros_trap_frame *frame)
+static bool report_fault_and_authority_are_valid(const struct pm_report_authority *authority, const struct hart *hart, const struct trap_frame *frame)
 {
     return !(
         hart == NULL
@@ -111,7 +111,7 @@ static bool report_fault_and_authority_are_valid(const struct pm_report_authorit
     );
 }
 
-static bool report_transactions_are_clear(const struct pm_report_authority *authority, struct micros_process_handle consumed)
+static bool report_transactions_are_clear(const struct pm_report_authority *authority, struct process_handle consumed)
 {
     return !(
         authority->control->last_transaction != UINT64_C(1)
@@ -135,7 +135,7 @@ static bool report_transactions_are_clear(const struct pm_report_authority *auth
     );
 }
 
-static bool report_execution_resources_are_clear(const struct pm_report_authority *authority, struct micros_process_handle consumed)
+static bool report_execution_resources_are_clear(const struct pm_report_authority *authority, struct process_handle consumed)
 {
     return !(
         authority->objects->live_process_count != PM_TEST_SERVICE_COUNT
@@ -166,9 +166,9 @@ static bool report_execution_resources_are_clear(const struct pm_report_authorit
     );
 }
 
-static bool report_generation_and_frames_are_valid(const struct pm_report_authority *authority, struct micros_process_handle consumed)
+static bool report_generation_and_frames_are_valid(const struct pm_report_authority *authority, struct process_handle consumed)
 {
-    const struct micros_process *stale = NULL;
+    const struct process *stale = NULL;
     uint64_t frame_count = UINT64_MAX;
     uint32_t next_generation = 0;
 
@@ -192,7 +192,7 @@ static bool report_generation_and_frames_are_valid(const struct pm_report_author
     );
 }
 
-static bool report_runtime_and_current_thread_are_valid(const struct pm_report_authority *authority, struct micros_thread_handle *current)
+static bool report_runtime_and_current_thread_are_valid(const struct pm_report_authority *authority, struct thread_handle *current)
 {
     return !(
         bootstrap_runtime_validate()
@@ -218,9 +218,9 @@ static bool report_runtime_and_current_thread_are_valid(const struct pm_report_a
 
 static void validate_report_current_and_readiness(
     const struct pm_report_authority *authority,
-    struct micros_thread_handle current,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct thread_handle current,
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_binding *pm;
@@ -273,15 +273,15 @@ static _Noreturn void report_success_and_shutdown(void)
 }
 
 _Noreturn void pm_service_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct pm_report_authority authority = acquire_report_authority();
-    struct micros_process_handle consumed = {
+    struct process_handle consumed = {
         .slot = PM_TEST_RESERVED_PROCESS_SLOT, .generation = 1,
     };
-    struct micros_thread_handle current;
+    struct thread_handle current;
 
     if (
         !report_fault_and_authority_are_valid(&authority, hart, frame)

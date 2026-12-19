@@ -5,14 +5,14 @@
 struct control_transition_fixture {
     struct bootstrap_control_state state;
     struct bootstrap_control_state state_snapshot;
-    struct micros_bootstrap_manifest manifest;
-    struct micros_endpoint_registry registry;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_hart_handle hart;
+    struct bootstrap_manifest manifest;
+    struct endpoint_registry registry;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects;
+    struct kernel_objects objects_snapshot;
+    struct hart_handle hart;
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        bindings[BOOTSTRAP_SERVICE_CAPACITY];
     struct bootstrap_ready_plan ready_plan;
     struct bootstrap_ready_plan ready_sentinel;
     struct bootstrap_complete_plan complete_plan;
@@ -24,7 +24,7 @@ bool test_binding_lookup_rejects_oversized_count(void)
     struct bootstrap_control_state state;
 
     memset(&state, 0, sizeof(state));
-    state.entry_count = MICROS_BOOTSTRAP_SERVICE_CAPACITY + 1;
+    state.entry_count = BOOTSTRAP_SERVICE_CAPACITY + 1;
     state.controller_process.generation = 7;
     return bootstrap_control_find_binding(&state, 7) == NULL;
 }
@@ -256,7 +256,7 @@ static bool prepare_completion_acknowledgment(struct control_transition_fixture 
     bootstrap_control_test_write_u32_le(
         &fixture->objects.threads[fixture->bindings[0].thread.slot]
             .ipc_inbound_message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     bootstrap_control_test_write_u32_le(
         &fixture->objects.threads[fixture->bindings[0].thread.slot]
@@ -266,7 +266,7 @@ static bool prepare_completion_acknowledgment(struct control_transition_fixture 
     bootstrap_control_test_write_u32_le(
         &fixture->objects.threads[fixture->bindings[0].thread.slot]
             .ipc_inbound_message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     bootstrap_control_test_write_u32_le(
         &fixture->objects.threads[fixture->bindings[0].thread.slot]

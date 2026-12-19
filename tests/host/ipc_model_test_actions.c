@@ -388,7 +388,7 @@ static bool find_receiver_recovery(
     ) {
         size_t process_slot =
             (start + process_offset) % MODEL_PROCESS_COUNT;
-        struct micros_thread_handle current =
+        struct thread_handle current =
             model->endpoints[process_slot].receiver_head;
         size_t steps;
 

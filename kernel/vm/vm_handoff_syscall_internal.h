@@ -86,7 +86,7 @@ struct vm_exit_release_command_plans {
     struct vm_exit_release_action action;
     struct user_address_space_vm_teardown_plan address_plan;
     struct frame_vm_process_release_plan ownership_plan;
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 struct vm_exec_swap_command_plans {
@@ -95,8 +95,8 @@ struct vm_exec_swap_command_plans {
     struct user_address_space_vm_exec_swap_plan address_plan;
     struct frame_vm_process_release_plan release_plan;
     struct frame_vm_process_rebind_plan rebind_plan;
-    uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
-    uint64_t new_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t old_data_frames[APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t new_data_frames[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 struct vm_fork_clone_command_plans {
@@ -131,22 +131,22 @@ void vm_handoff_syscall_copy_bytes(
 );
 
 bool vm_handoff_syscall_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 
 bool vm_handoff_syscall_process_is_empty(
-    const struct micros_process *process
+    const struct process *process
 );
 
 _Noreturn void vm_handoff_syscall_panic(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 );
 
 enum syscall_return vm_handoff_syscall_return_result(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     enum syscall_abi_result result
 );
 
@@ -156,43 +156,43 @@ bool vm_handoff_syscall_map_error(
 );
 
 _Noreturn void vm_handoff_syscall_fail(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum bootstrap_diagnostic_reason reason,
     const struct vm_handoff_state *state
 );
 
 bool vm_handoff_syscall_vm_is_authorized(
     const struct vm_handoff_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct syscall_context *context
 );
 
 bool vm_handoff_syscall_vm_phase_is_ready(
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 );
 
 bool vm_handoff_syscall_post_handoff_phase_is_ready(
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 );
 
 enum reservation_check_result
 vm_handoff_syscall_check_reservation(
     const struct pm_control_state *pm,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t token,
-    const struct micros_process_handle *expected_process,
+    const struct process_handle *expected_process,
     bool require_empty,
-    struct micros_process_handle *process_handle
+    struct process_handle *process_handle
 );
 
 enum vm_fixed_object_error vm_handoff_syscall_prepare_fixed_object(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     size_t size,
     uint32_t required_permission,
@@ -210,28 +210,28 @@ void vm_handoff_syscall_write_fixed_object_prevalidated(
 );
 
 enum syscall_return vm_handoff_syscall_handle_ready(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     struct bootstrap_control_state *bootstrap,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_request *request
 );
 
 enum syscall_return vm_handoff_syscall_handle_tty_mapping(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *vm,
     struct bootstrap_control_state *bootstrap,
-    struct micros_endpoint_registry *registry,
-    const struct micros_frame_ownership *ownership,
+    struct endpoint_registry *registry,
+    const struct frame_ownership *ownership,
     const struct vm_tty_mapping_request *request
 );
 
 enum syscall_return vm_handoff_syscall_handle_load_begin(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
@@ -239,29 +239,29 @@ enum syscall_return vm_handoff_syscall_handle_load_begin(
 );
 
 enum syscall_return vm_handoff_syscall_handle_load_commit(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_load_commit_request *request
 );
 
 enum syscall_return vm_handoff_syscall_handle_scratch_map(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_scratch_map_request *request
 );
 
 enum syscall_return vm_handoff_syscall_handle_scratch_commit(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_scratch_commit_request *request
 );
 
 enum syscall_return vm_handoff_syscall_handle_load_freeze(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
@@ -269,8 +269,8 @@ enum syscall_return vm_handoff_syscall_handle_load_freeze(
 );
 
 enum syscall_return vm_handoff_syscall_handle_load_abort(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
@@ -278,26 +278,26 @@ enum syscall_return vm_handoff_syscall_handle_load_abort(
 );
 
 enum syscall_return vm_handoff_syscall_handle_exit_release(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_exit_release_request *request
 );
 
 enum syscall_return vm_handoff_syscall_handle_exec_swap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     struct pm_control_state *pm,
     const struct vm_exec_swap_request *request
 );
 
 enum syscall_return vm_handoff_syscall_handle_fork_clone(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     const struct pm_control_state *pm,
     const struct vm_fork_clone_request *request
 );

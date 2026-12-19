@@ -16,7 +16,7 @@ struct scheduler_runtime_context {
 };
 
 struct scheduler_outgoing_context {
-    struct micros_thread_handle thread;
+    struct thread_handle thread;
     struct micros_user_context context;
 };
 
@@ -33,9 +33,9 @@ enum scheduler_completion_error {
 
 struct scheduler_completion_commit {
     bool pending;
-    struct micros_thread *thread;
-    struct micros_thread *request_caller;
-    struct micros_process_handle owner;
+    struct thread *thread;
+    struct thread *request_caller;
+    struct process_handle owner;
     uintptr_t receive_buffer;
     struct ipc_message message;
     struct ipc_buffer_plan buffer_plan;
@@ -47,17 +47,17 @@ struct scheduler_runtime_context *scheduler_runtime_state(void);
 _Noreturn void riscv_enter_user(
     const struct micros_user_context *context
 );
-_Noreturn void scheduler_idle_pivot(struct micros_hart *hart);
-void scheduler_idle_select(struct micros_hart *hart);
+_Noreturn void scheduler_idle_pivot(struct hart *hart);
+void scheduler_idle_select(struct hart *hart);
 _Noreturn void scheduler_idle_accounting_panic(
-    struct micros_hart *hart
+    struct hart *hart
 );
 
-enum micros_scheduler_error scheduler_runtime_map_object_error(
+enum scheduler_error scheduler_runtime_map_object_error(
     enum kernel_object_error error
 );
 
-struct micros_kernel_objects *scheduler_runtime_authoritative_objects(void);
+struct kernel_objects *scheduler_runtime_authoritative_objects(void);
 
 void scheduler_runtime_copy_user_context(
     struct micros_user_context *destination,
@@ -66,80 +66,80 @@ void scheduler_runtime_copy_user_context(
 
 void scheduler_runtime_clear_bytes(void *storage, size_t size);
 
-size_t scheduler_runtime_hart_slot(const struct micros_hart *hart);
+size_t scheduler_runtime_hart_slot(const struct hart *hart);
 
-enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
+enum scheduler_error scheduler_runtime_validate_selected_thread(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    const struct hart *hart,
+    struct thread_handle thread_handle
 );
 
-enum micros_scheduler_error scheduler_runtime_load_selected_context(
+enum scheduler_error scheduler_runtime_load_selected_context(
     struct scheduler_runtime_context *runtime,
-    const struct micros_hart *hart,
-    struct micros_thread_handle thread
+    const struct hart *hart,
+    struct thread_handle thread
 );
 
-void scheduler_secondary_hart_prepare(struct micros_hart *hart);
+void scheduler_secondary_hart_prepare(struct hart *hart);
 bool scheduler_try_bkl_free_timer_tick(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 );
 
 _Noreturn void scheduler_runtime_panic_scheduler_invariant(
-    struct micros_hart *hart,
+    struct hart *hart,
     const char *reason,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 
 bool scheduler_runtime_preflight_completion(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle selected,
+    struct kernel_objects *objects,
+    struct thread_handle selected,
     struct scheduler_completion_commit *completion,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 void scheduler_runtime_commit_completion_or_panic(
     struct scheduler_runtime_context *runtime,
     struct scheduler_completion_commit *completion,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
-enum micros_scheduler_error scheduler_runtime_preflight_kernel_interval(
-    const struct micros_hart *hart,
+enum scheduler_error scheduler_runtime_preflight_kernel_interval(
+    const struct hart *hart,
     struct scheduler_accounting_commit *accounting
 );
 
 void scheduler_runtime_activate_prevalidated_root(
-    struct micros_hart *hart,
+    struct hart *hart,
     uint64_t root,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 
 void scheduler_runtime_enter_selected_thread(
     struct scheduler_runtime_context *runtime,
-    struct micros_hart *hart,
-    struct micros_thread_handle selected,
+    struct hart *hart,
+    struct thread_handle selected,
     const struct scheduler_accounting_commit *accounting,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 
 bool scheduler_runtime_deliver_syscall_exit_stop(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle selected,
-    struct micros_hart *hart
+    struct kernel_objects *objects,
+    struct thread_handle selected,
+    struct hart *hart
 );
 
 bool scheduler_runtime_deliver_staged_signal(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle selected,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct kernel_objects *objects,
+    struct thread_handle selected,
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #endif

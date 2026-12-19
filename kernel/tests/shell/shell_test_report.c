@@ -12,10 +12,10 @@
 #include "micros/trap.h"
 #include "tests/qemu/init_shell_protocol.h"
 
-static bool init_shell_other_harts_are_idle(const struct micros_hart *self)
+static bool init_shell_other_harts_are_idle(const struct hart *self)
 {
-    const struct micros_kernel_objects *objects;
-    struct micros_thread_handle self_thr;
+    const struct kernel_objects *objects;
+    struct thread_handle self_thr;
 
     if (!smp_is_active()) {
         return true;
@@ -26,7 +26,7 @@ static bool init_shell_other_harts_are_idle(const struct micros_hart *self)
     }
     self_thr = self->current_thread;
     for (size_t i = 0; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *h = &objects->harts[i];
+        const struct hart *h = &objects->harts[i];
 
         if (h == self || h->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
@@ -41,7 +41,7 @@ static bool init_shell_other_harts_are_idle(const struct micros_hart *self)
         }
     }
     for (size_t t = 0; t < THREAD_CAPACITY; ++t) {
-        const struct micros_thread *thr = &objects->threads[t];
+        const struct thread *thr = &objects->threads[t];
 
         if (
             thr->slot_state != KERNEL_OBJECT_SLOT_LIVE
@@ -59,9 +59,9 @@ static bool init_shell_other_harts_are_idle(const struct micros_hart *self)
     return true;
 }
 
-static void init_shell_wait_other_harts_idle(struct micros_hart *self)
+static void init_shell_wait_other_harts_idle(struct hart *self)
 {
-    struct micros_kernel_objects *objects;
+    struct kernel_objects *objects;
 
     if (!smp_is_active()) {
         return;
@@ -72,10 +72,10 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
     }
     for (uint32_t attempt = 0U; attempt < 200000U; ++attempt) {
         bool other_busy = false;
-        struct micros_thread_handle self_thr = self->current_thread;
+        struct thread_handle self_thr = self->current_thread;
 
         for (size_t i = 0; i < HART_CAPACITY; ++i) {
-            const struct micros_hart *h = &objects->harts[i];
+            const struct hart *h = &objects->harts[i];
 
             if (h == self || h->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
                 continue;
@@ -95,7 +95,7 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
             }
         }
         for (size_t t = 0; t < THREAD_CAPACITY; ++t) {
-            const struct micros_thread *thr = &objects->threads[t];
+            const struct thread *thr = &objects->threads[t];
 
             if (
                 thr->slot_state != KERNEL_OBJECT_SLOT_LIVE
@@ -130,8 +130,8 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
 }
 
 static _Noreturn void init_shell_report_failure(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -158,7 +158,7 @@ static uint32_t init_shell_expected_table_count(void)
 {
     uint32_t total = VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
-    for (size_t i = 0; i < MICROS_INIT_SHELL_SERVICE_COUNT; ++i) {
+    for (size_t i = 0; i < INIT_SHELL_SERVICE_COUNT; ++i) {
         const struct bootstrap_image *img = &init_shell_boot_images[i];
         uint64_t base;
         uint64_t end;
@@ -180,9 +180,9 @@ static bool init_shell_runtime_idle(
     uint32_t expected_tables = init_shell_expected_table_count();
 
     return resources->kernel.objects.live_process_count
-            == MICROS_INIT_SHELL_SERVICE_COUNT + 1
+            == INIT_SHELL_SERVICE_COUNT + 1
         && resources->kernel.objects.live_thread_count
-            == MICROS_INIT_SHELL_SERVICE_COUNT + 1
+            == INIT_SHELL_SERVICE_COUNT + 1
         && expected_tables != 0U
         && expected_tables <= ELF_SPAWN_TABLE_CAPACITY
         && resources->kernel.table_count == expected_tables
@@ -218,7 +218,7 @@ static bool init_shell_uart_empty(void)
 
 static bool init_shell_baseline(
     struct init_shell_test_context *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t endpoint
 )
 {
@@ -242,7 +242,7 @@ static bool init_shell_baseline(
 
 static bool init_shell_final(
     struct init_shell_test_context *context,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return context->phase == INIT_SHELL_TEST_FINAL
@@ -271,8 +271,8 @@ static bool init_shell_final(
 }
 
 static _Noreturn void init_shell_finish(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct tty_handoff_runtime_state *tty;
@@ -313,13 +313,13 @@ static _Noreturn void init_shell_finish(
 }
 
 bool init_shell_test_process_report(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct init_shell_test_context *context =
         init_shell_test_context_get();
-    struct micros_process_handle process;
+    struct process_handle process;
     endpoint_t endpoint;
 
     if (

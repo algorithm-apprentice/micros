@@ -5,9 +5,9 @@
 #include "kernel/smp/smp_runtime.h"
 #include "micros/kernel_object_runtime.h"
 
-static size_t perf_hart_slot(const struct micros_hart *hart)
+static size_t perf_hart_slot(const struct hart *hart)
 {
-    struct micros_hart_handle handle = hart != NULL
+    struct hart_handle handle = hart != NULL
         ? kernel_object_runtime_hart_handle(hart)
         : kernel_object_runtime_current_hart_handle();
 
@@ -17,7 +17,7 @@ static size_t perf_hart_slot(const struct micros_hart *hart)
 }
 
 void perf_runtime_record_syscall(
-    const struct micros_hart *hart,
+    const struct hart *hart,
     uint64_t syscall_op
 )
 {
@@ -31,7 +31,7 @@ void perf_runtime_record_syscall(
 }
 
 void perf_runtime_record_ext_irq(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
@@ -43,7 +43,7 @@ void perf_runtime_record_ext_irq(
 }
 
 void perf_runtime_record_soft_irq(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
@@ -55,7 +55,7 @@ void perf_runtime_record_soft_irq(
 }
 
 void perf_runtime_record_context_switch(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
@@ -67,8 +67,8 @@ void perf_runtime_record_context_switch(
 }
 
 void perf_runtime_record_thread_enter(
-    const struct micros_hart *hart,
-    struct micros_thread_handle next_thread
+    const struct hart *hart,
+    struct thread_handle next_thread
 )
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
@@ -81,7 +81,7 @@ void perf_runtime_record_thread_enter(
 }
 
 void perf_runtime_record_idle_enter(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
@@ -93,7 +93,7 @@ void perf_runtime_record_idle_enter(
 }
 
 void perf_runtime_record_page_fault(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
@@ -105,7 +105,7 @@ void perf_runtime_record_page_fault(
 }
 
 void perf_runtime_record_tlb_shootdown(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
@@ -117,12 +117,12 @@ void perf_runtime_record_tlb_shootdown(
 }
 
 void perf_runtime_record_timer_tick(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame,
+    const struct hart *hart,
+    const struct trap_frame *frame,
     uint32_t sample_mode
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     size_t hslot = perf_hart_slot(hart);
     uint32_t hid = hart != NULL ? (uint32_t)hart->hardware_id : (uint32_t)hslot;
@@ -138,7 +138,7 @@ void perf_runtime_record_timer_tick(
         && hart->current_thread.generation != 0U
         && hart->current_thread.slot < THREAD_CAPACITY
     ) {
-        const struct micros_thread *t = &objects->threads[hart->current_thread.slot];
+        const struct thread *t = &objects->threads[hart->current_thread.slot];
 
         if (
             t->slot_state == KERNEL_OBJECT_SLOT_LIVE

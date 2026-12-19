@@ -11,12 +11,12 @@ enum {
     MUTATION_PROCESS_COUNT = 4,
 };
 
-static struct micros_endpoint_registry registry;
-static struct micros_kernel_objects objects;
-static struct micros_process_handle processes[MUTATION_PROCESS_COUNT];
-static struct micros_thread_handle threads[MUTATION_PROCESS_COUNT];
+static struct endpoint_registry registry;
+static struct kernel_objects objects;
+static struct process_handle processes[MUTATION_PROCESS_COUNT];
+static struct thread_handle threads[MUTATION_PROCESS_COUNT];
 static endpoint_t endpoints[MUTATION_PROCESS_COUNT];
-static struct micros_hart_handle hart;
+static struct hart_handle hart;
 
 bool ipc_queue_mutation_test_run(void);
 
@@ -36,7 +36,7 @@ bool ipc_queue_mutation_test_run(void);
 
 #define EXPECT_IPC_ERROR(expected, expression) \
     do { \
-        enum micros_ipc_error actual = (expression); \
+        enum ipc_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -71,13 +71,13 @@ static struct micros_user_context context_pattern(uint64_t base)
 
 static bool setup_mutation_fixture(void)
 {
-    static const struct micros_privilege_profile profile = {
+    static const struct privilege_profile profile = {
         .id = 1,
         .name = "MUTATION",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_SEND,
         .call_targets = UINT32_C(1) << 1,
         .send_targets = UINT32_C(1) << 1,
     };
@@ -185,9 +185,9 @@ static bool test_sender_and_receiver_enqueue(void)
         message_pattern(ENDPOINT_ANY, 10, 999, 1);
     struct ipc_message call =
         message_pattern(ENDPOINT_NONE, 20, 888, 2);
-    const struct micros_thread *first;
-    const struct micros_thread *second;
-    const struct micros_thread *receiver;
+    const struct thread *first;
+    const struct thread *second;
+    const struct thread *receiver;
 
     EXPECT_TRUE(setup_mutation_fixture());
     EXPECT_IPC_ERROR(
@@ -267,8 +267,8 @@ static bool test_enqueue_failures_preserve_state(void)
 {
     struct ipc_message message =
         message_pattern(123, 30, 456, 3);
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_mutation_fixture());
     registry_snapshot = registry;
@@ -360,8 +360,8 @@ static bool test_matching_peer_is_not_enqueued(void)
 {
     struct ipc_message message =
         message_pattern(0, 40, 0, 4);
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_mutation_fixture());
     EXPECT_IPC_ERROR(
@@ -437,8 +437,8 @@ static bool test_nonzero_token_and_thread_reuse_are_rejected(void)
 {
     struct ipc_message message =
         message_pattern(0, 50, 0, 5);
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_mutation_fixture());
     registry.last_reply_token = 77;

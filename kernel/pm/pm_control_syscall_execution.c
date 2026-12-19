@@ -334,8 +334,8 @@ static enum syscall_return handle_prepare_fork(
             && prepare.process.slot < PROCESS_CAPACITY
             && prepare.thread.slot < THREAD_CAPACITY
         ) {
-            const struct micros_process *pproc = &runtime->objects->processes[pep->owner.slot];
-            struct micros_thread_handle fork_thread = {0, 0};
+            const struct process *pproc = &runtime->objects->processes[pep->owner.slot];
+            struct thread_handle fork_thread = {0, 0};
             uint64_t inherited = pproc->default_cpu_affinity;
 
             if (

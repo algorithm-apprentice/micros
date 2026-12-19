@@ -17,7 +17,7 @@
 
 #define MICROS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
 
-static const struct micros_bootstrap_expected_service
+static const struct bootstrap_expected_service
     expected_services[] = {
         {
             .service_id =
@@ -27,7 +27,7 @@ static const struct micros_bootstrap_expected_service
             .profile_id = 1,
             .service_name = "bootstrap-launcher",
             .profile_name = "BOOTSTRAP_LAUNCHER",
-            .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
+            .role_flags = BOOTSTRAP_ROLE_CONTROLLER,
         },
         {
             .service_id = VM_HANDOFF_TEST_VM_SERVICE_ID,
@@ -38,7 +38,7 @@ static const struct micros_bootstrap_expected_service
             .profile_name = "VM",
             .prerequisites = UINT64_C(1),
             .call_targets = UINT32_C(1) << 1,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
+            .role_flags = BOOTSTRAP_ROLE_VM,
         },
         {
             .service_id = VM_HANDOFF_TEST_PROBE_SERVICE_ID,
@@ -53,13 +53,13 @@ static const struct micros_bootstrap_expected_service
         },
     };
 
-static const struct micros_privilege_profile profiles[] = {
+static const struct privilege_profile profiles[] = {
     {
         .id = 1,
         .name = "BOOTSTRAP_LAUNCHER",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_REPLY,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_REPLY,
         .kernel_operations =
             KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
@@ -67,9 +67,9 @@ static const struct micros_privilege_profile profiles[] = {
         .id = 2,
         .name = "VM",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY,
         .call_targets = UINT32_C(1) << 1,
         .kernel_operations = KERNEL_OPERATION_VM_HANDOFF,
     },
@@ -77,8 +77,8 @@ static const struct micros_privilege_profile profiles[] = {
         .id = 3,
         .name = "VM_HANDOFF_PROBE",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL,
         .call_targets =
             (UINT32_C(1) << 1) | (UINT32_C(1) << 2),
     },
@@ -123,8 +123,8 @@ static const struct bootstrap_runtime_config runtime_config = {
 };
 
 static _Noreturn void test_failure(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -139,7 +139,7 @@ _Noreturn void vm_handoff_test_launch(void)
 {
 #ifdef MICROS_BUILD_VM_SELF_FAULT_TEST
     if (!uart_console_begin_preflight()) {
-        MICROS_PANIC(0, "vm-self-fault-console-preflight");
+        KERNEL_PANIC(0, "vm-self-fault-console-preflight");
     }
     uart_console_begin_quiesce_prevalidated();
     uart_console_handoff_commit_prevalidated();
@@ -148,25 +148,25 @@ _Noreturn void vm_handoff_test_launch(void)
 }
 
 _Noreturn void vm_handoff_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *bootstrap =
         bootstrap_runtime_state();
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
-    const struct micros_grant_registry *grants =
+    const struct grant_registry *grants =
         grant_runtime_registry();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct bootstrap_binding *probe;
     struct frame_owner temporary_owner;
-    struct micros_thread_handle current;
+    struct thread_handle current;
     uint64_t unchanged = UINT64_C(0x1122334455667788);
     size_t index;
 

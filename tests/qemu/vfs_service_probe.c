@@ -31,8 +31,8 @@ static bool probe_validate_configuration(void) {
     size_t index;
     size_t other;
 
-    if (micros_bootstrap_service_config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION ||
-        micros_bootstrap_service_config.manifest_version != MICROS_BOOTSTRAP_MANIFEST_VERSION ||
+    if (micros_bootstrap_service_config.version != BOOTSTRAP_MANIFEST_VERSION ||
+        micros_bootstrap_service_config.manifest_version != BOOTSTRAP_MANIFEST_VERSION ||
         micros_bootstrap_service_config.service_id != VFS_TEST_APPLICATION_SERVICE_ID ||
         micros_bootstrap_service_config.service_count != VFS_TEST_SERVICE_COUNT ||
         micros_bootstrap_service_config.self_endpoint !=
@@ -72,18 +72,18 @@ static bool probe_send_ready(endpoint_t launcher_endpoint) {
 
     probe_clear_bytes(&message, sizeof(message));
     message.type = BOOTSTRAP_MESSAGE_READY;
-    probe_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    probe_write_u32_le(&message.payload[0], BOOTSTRAP_MANIFEST_VERSION);
     probe_write_u32_le(&message.payload[4], VFS_TEST_APPLICATION_SERVICE_ID);
-    probe_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    probe_write_u32_le(&message.payload[8], BOOTSTRAP_MANIFEST_VERSION);
     probe_write_u32_le(&message.payload[16], micros_bootstrap_service_config.self_endpoint);
     if (micros_runtime_call(launcher_endpoint, &message) != SYSCALL_ABI_OK) {
         return false;
     }
     return (message.source == launcher_endpoint &&
             message.type == BOOTSTRAP_MESSAGE_READY_ACK && message.reply_token == 0 &&
-            probe_read_u32_le(&message.payload[0]) == MICROS_BOOTSTRAP_MANIFEST_VERSION &&
+            probe_read_u32_le(&message.payload[0]) == BOOTSTRAP_MANIFEST_VERSION &&
             probe_read_u32_le(&message.payload[4]) == VFS_TEST_APPLICATION_SERVICE_ID &&
-            probe_read_u32_le(&message.payload[8]) == MICROS_BOOTSTRAP_MANIFEST_VERSION &&
+            probe_read_u32_le(&message.payload[8]) == BOOTSTRAP_MANIFEST_VERSION &&
             probe_read_u32_le(&message.payload[12]) == 0 &&
             probe_read_u32_le(&message.payload[16]) ==
                 micros_bootstrap_service_config.self_endpoint &&

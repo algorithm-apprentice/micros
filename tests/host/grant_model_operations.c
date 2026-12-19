@@ -10,13 +10,13 @@ bool grant_test_model_create(
     grant_t produced = GRANT_NONE;
     size_t expected_slot;
 
-    iteration->actual = micros_grant_create(
+    iteration->actual = grant_create(
         &fixture->grant_registry,
         &fixture->endpoint_registry,
         &fixture->objects,
         fixture->processes[iteration->grantor],
         fixture->endpoints[iteration->grantee],
-        MICROS_USER_VIRTUAL_BASE
+        USER_VIRTUAL_BASE
             + (iteration->random & UINT32_C(0xffff)),
         1 + (iteration->random & UINT32_C(0xff)),
         step == 0
@@ -38,7 +38,7 @@ bool grant_test_model_create(
             return grant_test_model_fail(fixture, step, "capacity result diverged");
         }
     } else {
-        struct micros_grant_record *record =
+        struct grant_record *record =
             &run->expected.grants[expected_slot];
         grant_t expected_grant = (
             record->generation << GRANT_SLOT_BITS
@@ -50,13 +50,13 @@ bool grant_test_model_create(
         ) {
             return grant_test_model_fail(fixture, step, "create result diverged");
         }
-        *record = (struct micros_grant_record){
+        *record = (struct grant_record){
             .state = GRANT_SLOT_ACTIVE,
             .generation = record->generation,
             .grantor = fixture->processes[iteration->grantor],
             .grantor_endpoint = fixture->endpoints[iteration->grantor],
             .grantee_endpoint = fixture->endpoints[iteration->grantee],
-            .base = MICROS_USER_VIRTUAL_BASE
+            .base = USER_VIRTUAL_BASE
                 + (iteration->random & UINT32_C(0xffff)),
             .length = 1 + (iteration->random & UINT32_C(0xff)),
             .permissions = step == 0
@@ -84,10 +84,10 @@ bool grant_test_model_revoke(
     size_t step
 )
 {
-    struct micros_grant_record *record =
+    struct grant_record *record =
         &run->expected.grants[iteration->slot];
 
-    iteration->actual = micros_grant_revoke(
+    iteration->actual = grant_revoke(
         &fixture->grant_registry,
         &fixture->endpoint_registry,
         &fixture->objects,
@@ -125,8 +125,8 @@ bool grant_test_model_inspect(
     size_t step
 )
 {
-    struct micros_grant_record observed;
-    const struct micros_grant_record *record =
+    struct grant_record observed;
+    const struct grant_record *record =
         &run->expected.grants[iteration->slot];
 
     memset(&observed, 0, sizeof(observed));
@@ -192,7 +192,7 @@ bool grant_test_model_cancel(
         return grant_test_model_fail(fixture, step, "cancel failed");
     }
     for (index = 0; index < GRANT_CAPACITY; ++index) {
-        struct micros_grant_record *record =
+        struct grant_record *record =
             &run->expected.grants[index];
 
         if (
@@ -256,7 +256,7 @@ bool grant_test_model_close_reuse(
         return grant_test_model_fail(fixture, step, "close reuse failed");
     }
     for (index = 0; index < GRANT_CAPACITY; ++index) {
-        struct micros_grant_record *record =
+        struct grant_record *record =
             &run->expected.grants[index];
 
         if (
@@ -281,9 +281,9 @@ bool grant_test_model_malformed_token(
     size_t step
 )
 {
-    struct micros_grant_registry snapshot = fixture->grant_registry;
-    struct micros_grant_record output;
-    struct micros_grant_record sentinel;
+    struct grant_registry snapshot = fixture->grant_registry;
+    struct grant_record output;
+    struct grant_record sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     output = sentinel;
@@ -318,7 +318,7 @@ bool grant_test_model_plan_failure(
 {
     struct grant_cancel_plan plan;
     struct grant_cancel_plan plan_snapshot;
-    struct micros_grant_registry snapshot = fixture->grant_registry;
+    struct grant_registry snapshot = fixture->grant_registry;
 
     memset(&plan, 0, sizeof(plan));
     iteration->actual = grant_prepare_endpoint_cancel(
@@ -365,16 +365,16 @@ bool grant_test_model_invalid_create(
     size_t step
 )
 {
-    struct micros_grant_registry snapshot = fixture->grant_registry;
+    struct grant_registry snapshot = fixture->grant_registry;
     grant_t output = UINT32_C(0xdeadbeef);
 
-    iteration->actual = micros_grant_create(
+    iteration->actual = grant_create(
         &fixture->grant_registry,
         &fixture->endpoint_registry,
         &fixture->objects,
         fixture->processes[iteration->grantor],
         fixture->endpoints[iteration->grantee],
-        MICROS_USER_VIRTUAL_BASE,
+        USER_VIRTUAL_BASE,
         1,
         0,
         &output

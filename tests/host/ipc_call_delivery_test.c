@@ -2,11 +2,11 @@
 
 static bool staged_index_rejects_unrelated_close(struct ipc_call_test_context *fixture)
 {
-    struct micros_thread *caller =
+    struct thread *caller =
         &fixture->objects.threads[fixture->primary_threads[CALL_PROCESS_CLIENT].slot];
-    struct micros_thread_handle receiver = caller->ipc_request_receiver;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct thread_handle receiver = caller->ipc_request_receiver;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     ++caller->ipc_request_receiver.generation;
     registry_snapshot = fixture->registry;
@@ -34,8 +34,8 @@ bool test_call_delivers_to_waiting_receiver(struct ipc_call_test_context *fixtur
     struct ipc_message request_snapshot = request;
     struct ipc_message expected;
     const uintptr_t receive_buffer = UINT64_C(0x60000000);
-    const struct micros_thread *caller;
-    const struct micros_thread *receiver;
+    const struct thread *caller;
+    const struct thread *receiver;
     const struct endpoint_record *server;
     uint32_t saved_callee;
     uint64_t token;
@@ -152,8 +152,8 @@ bool test_call_preserves_independent_receiver_flags(struct ipc_call_test_context
     struct ipc_message request_snapshot = request;
     struct ipc_message expected;
     const uintptr_t receive_buffer = UINT64_C(0x60000800);
-    const struct micros_thread *caller;
-    struct micros_thread *receiver;
+    const struct thread *caller;
+    struct thread *receiver;
     uint64_t token;
 
     EXPECT_TRUE(ipc_call_test_setup_call_fixture(fixture));
@@ -239,8 +239,8 @@ static bool queue_calls_and_check_bindings(
 )
 {
     const struct endpoint_record *server;
-    const struct micros_thread *first_caller;
-    const struct micros_thread *second_caller;
+    const struct thread *first_caller;
+    const struct thread *second_caller;
     uint64_t first_token;
     uint64_t second_token;
 
@@ -337,10 +337,10 @@ static bool deliver_first_call_and_check_fifo(
 )
 {
     struct ipc_message expected;
-    const struct micros_thread *receiver;
+    const struct thread *receiver;
     const struct endpoint_record *server;
-    const struct micros_thread *first_caller;
-    const struct micros_thread *second_caller;
+    const struct thread *first_caller;
+    const struct thread *second_caller;
     uint64_t first_token = ipc_fixture_next_token(0, fixture->primary_threads[CALL_PROCESS_CLIENT].slot);
 
     EXPECT_IPC_ERROR(

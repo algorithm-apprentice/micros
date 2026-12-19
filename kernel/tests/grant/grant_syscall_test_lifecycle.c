@@ -2,7 +2,7 @@
 
 bool grant_syscall_test_release_address_space(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 )
 {
@@ -44,7 +44,7 @@ bool grant_syscall_test_release_address_space(
 
 bool grant_syscall_test_release_thread(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 )
 {
@@ -67,7 +67,7 @@ bool grant_syscall_test_release_thread(
 
 bool grant_syscall_test_close_endpoint(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 )
 {
@@ -97,9 +97,9 @@ bool grant_syscall_test_reuse_grantor(
     struct grant_syscall_test_fixture *fixture
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_process_handle replacement;
+    struct process_handle replacement;
     endpoint_t replacement_endpoint;
     uint32_t old_generation =
         fixture->processes[GRANT_SYSCALL_GRANTOR].generation;
@@ -159,7 +159,7 @@ bool grant_syscall_test_reuse_grantor(
 
 bool grant_syscall_test_prepare_process(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor,
     const unsigned char *payload,
     size_t payload_size
@@ -201,7 +201,7 @@ bool grant_syscall_test_prepare_process(
             return false;
         }
         grant_syscall_test_fill_bytes(
-            micros_phys_to_virt(
+            phys_to_virt(
                 fixture->user_physical[actor][page_index]
             ),
             (unsigned char)(UINT8_C(0xc0) + actor),
@@ -219,7 +219,7 @@ bool grant_syscall_test_prepare_process(
     }
     fixture->thread_live[actor] = true;
     grant_syscall_test_copy_bytes(
-        micros_phys_to_virt(fixture->user_physical[actor][0]),
+        phys_to_virt(fixture->user_physical[actor][0]),
         payload,
         payload_size
     );
@@ -253,10 +253,10 @@ bool grant_syscall_test_endpoint_registry_is_empty(
 }
 
 bool grant_syscall_test_scheduler_is_at_idle_baseline(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_hart *hart =
+    const struct hart *hart =
         &objects->harts[
             kernel_object_runtime_boot_hart_handle().slot
         ];

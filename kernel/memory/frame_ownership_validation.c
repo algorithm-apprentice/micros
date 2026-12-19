@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 static enum frame_ownership_error validate_process_chain(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint16_t slot,
     uint32_t generation,
     bool inspect_records,
@@ -74,7 +74,7 @@ static enum frame_ownership_error validate_process_chain(
 }
 
 static bool index_storage_is_valid(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t expected_owned,
     bool complete
 )
@@ -124,7 +124,7 @@ static bool index_storage_is_valid(
 }
 
 enum frame_ownership_error frame_ownership_lookup(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_owner *owner
 )
@@ -147,7 +147,7 @@ enum frame_ownership_error frame_ownership_lookup(
 }
 
 enum frame_ownership_error frame_ownership_lookup_owner_prevalidated(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_owner *owner
 )
@@ -166,7 +166,7 @@ enum frame_ownership_error frame_ownership_lookup_owner_prevalidated(
 }
 
 enum frame_ownership_error frame_ownership_lookup_prevalidated(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_reference *reference
 )
@@ -206,8 +206,8 @@ enum frame_ownership_error frame_ownership_lookup_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_count_process(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     uint64_t *count
 )
 {
@@ -231,7 +231,7 @@ frame_ownership_count_process(
 }
 
 static enum frame_ownership_error validate_active_frames(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t observed_counts[FRAME_OWNER_KIND_COUNT],
     uint64_t *observed_owned_count,
     uint64_t *observed_allocated_count
@@ -314,7 +314,7 @@ static enum frame_ownership_error validate_active_frames(
 }
 
 static bool inactive_state_is_zero(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     uint64_t frame_index;
@@ -369,10 +369,10 @@ static bool inactive_state_is_zero(
 }
 
 static bool allocated_prefix_is_valid(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
-    const struct micros_frame_allocator *allocator = ownership->allocator;
+    const struct frame_allocator *allocator = ownership->allocator;
     uint64_t cursor = allocator->allocation_cursor;
     size_t complete_words = (size_t)(cursor / 64);
     size_t index;
@@ -394,7 +394,7 @@ static bool allocated_prefix_is_valid(
 }
 
 enum frame_ownership_error frame_ownership_validate(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
@@ -472,7 +472,7 @@ enum frame_ownership_error frame_ownership_validate(
 
 enum frame_ownership_error
 frame_ownership_vm_transition_preflight(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     enum frame_ownership_error error =
@@ -500,7 +500,7 @@ bool frame_ownership_first_duplicate_page(
 {
     struct vm_key_view keys;
 
-    if (data_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+    if (data_count > APPLICATION_RESIDENT_PAGE_MAX
         || table_count > VM_LOAD_PAGE_TABLE_FRAME_COUNT
         || (data_count != 0 && data_frames == NULL)
         || (table_count != 0 && table_frames == NULL)
@@ -520,7 +520,7 @@ bool frame_ownership_first_duplicate_page(
 }
 static struct frame_owner expected_vm_frame_owner(
     enum frame_owner_kind owner_kind,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     if (owner_kind == FRAME_OWNER_VM_TRANSFERABLE) {
@@ -543,14 +543,14 @@ static struct frame_owner expected_vm_frame_owner(
 }
 
 static enum frame_ownership_error resolve_vm_data_frames(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     enum frame_owner_kind data_owner_kind,
     struct frame_owner expected_data_owner,
     size_t first_duplicate,
     uint64_t
-        data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX]
+        data_frame_indices[APPLICATION_RESIDENT_PAGE_MAX]
 )
 {
     enum frame_ownership_error error;
@@ -593,7 +593,7 @@ static enum frame_ownership_error resolve_vm_data_frames(
 }
 
 static enum frame_ownership_error resolve_vm_table_frames(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const uint64_t
         table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     enum frame_owner_kind table_owner_kind,
@@ -645,8 +645,8 @@ static enum frame_ownership_error resolve_vm_table_frames(
 }
 
 static enum frame_ownership_error vm_index_set_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_frame_indices,
     size_t data_frame_count,
     const uint64_t *table_frame_indices,
@@ -681,8 +681,8 @@ static enum frame_ownership_error vm_index_set_preflight(
 
 enum frame_ownership_error
 frame_ownership_vm_process_set_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -690,7 +690,7 @@ frame_ownership_vm_process_set_preflight(
     enum frame_owner_kind data_owner_kind,
     enum frame_owner_kind table_owner_kind,
     uint64_t
-        data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX],
+        data_frame_indices[APPLICATION_RESIDENT_PAGE_MAX],
     uint64_t
         table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT]
 )
@@ -705,7 +705,7 @@ frame_ownership_vm_process_set_preflight(
         || table_physical_addresses == NULL
         || data_physical_address_count == 0
         || data_physical_address_count
-            > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            > APPLICATION_RESIDENT_PAGE_MAX
     ) {
         return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
@@ -762,10 +762,10 @@ frame_ownership_vm_process_set_preflight(
 }
 
 static enum frame_ownership_error validate_metadata_header(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
-    const struct micros_frame_allocator *allocator;
+    const struct frame_allocator *allocator;
     uint64_t total = 0;
     size_t kind_index;
     enum frame_ownership_error error =
@@ -828,7 +828,7 @@ static enum frame_ownership_error validate_metadata_header(
 }
 
 enum frame_ownership_error frame_ownership_validate_metadata(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     enum frame_ownership_error error = validate_metadata_header(ownership);
@@ -841,7 +841,7 @@ enum frame_ownership_error frame_ownership_validate_metadata(
 }
 
 enum frame_ownership_error frame_ownership_selected_record_prevalidated(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t frame_index,
     struct frame_owner *owner
 )
@@ -890,7 +890,7 @@ enum frame_ownership_error frame_ownership_selected_record_prevalidated(
 }
 
 enum frame_ownership_error frame_ownership_selected_record(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t frame_index,
     struct frame_owner *owner
 )
@@ -908,7 +908,7 @@ enum frame_ownership_error frame_ownership_selected_record(
 }
 
 enum frame_ownership_error frame_ownership_validate_active(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     uint64_t observed_counts[FRAME_OWNER_KIND_COUNT];

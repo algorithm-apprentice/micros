@@ -19,8 +19,8 @@
     } while (false)
 
 struct irq_test_env {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry registry;
+    struct kernel_objects objects;
+    struct endpoint_registry registry;
     struct irq_router router;
     struct plic_controller plic;
     uint32_t plic_priorities[32];
@@ -109,18 +109,18 @@ static bool env_source_reserved_by_tty(void *ctx, uint32_t source)
 {
     struct irq_test_env *env = ctx;
 
-    return env->tty_owns_uart && source == MICROS_TTY_UART_IRQ_SOURCE;
+    return env->tty_owns_uart && source == TTY_UART_IRQ_SOURCE;
 }
 
 static bool env_init(
     struct irq_test_env *env,
-    struct micros_process_handle procs[5],
+    struct process_handle procs[5],
     endpoint_t eps[5]
 )
 {
-    struct micros_privilege_profile profiles[5];
+    struct privilege_profile profiles[5];
     struct plic_registers regs;
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
 
     memset(env, 0, sizeof(*env));
     CHECK(kernel_objects_initialize(&env->objects, 1, 1) == KERNEL_OBJECT_OK);
@@ -129,27 +129,27 @@ static bool env_init(
     /* Profile 1: RS (IRQ_POLICY, no static irq_mask) */
     profiles[0].id = 1;
     strcpy(profiles[0].name, "RS");
-    profiles[0].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[0].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
     profiles[0].kernel_operations = KERNEL_OPERATION_IRQ_POLICY;
     /* Profile 2: BLK (IRQ_CONTROL + VirtIO sources 1..8) */
     profiles[1].id = 2;
     strcpy(profiles[1].name, "BLK");
-    profiles[1].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[1].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
     profiles[1].irq_mask = IRQ_VIRTIO_MASK;
     profiles[1].kernel_operations =
         KERNEL_OPERATION_DEVICE_CONTROL | KERNEL_OPERATION_IRQ_CONTROL;
     /* Profile 3: DRV_B (RECEIVE capable, no static IRQ privileges -> needs RS policy) */
     profiles[2].id = 3;
     strcpy(profiles[2].name, "DRV_B");
-    profiles[2].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[2].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
     /* Profile 4: DRV_C (RECEIVE capable, no static IRQ privileges) */
     profiles[3].id = 4;
     strcpy(profiles[3].name, "DRV_C");
-    profiles[3].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[3].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
     /* Profile 5: APP (CALL only, NO RECEIVE -> cannot be granted IRQ policy!) */
     profiles[4].id = 5;
     strcpy(profiles[4].name, "APP");
-    profiles[4].operations = MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[4].operations = PRIVILEGE_OPERATION_CALL;
 
     CHECK(endpoint_registry_initialize(&env->registry, profiles, 5) == ENDPOINT_OK);
     for (size_t i = 0; i < 5; ++i) {
@@ -163,7 +163,7 @@ static bool env_init(
     }
 
     regs = (struct plic_registers){
-        .priority = &env->plic_priorities[MICROS_TTY_UART_IRQ_SOURCE],
+        .priority = &env->plic_priorities[TTY_UART_IRQ_SOURCE],
         .priority_base = env->plic_priorities,
         .enable = &env->plic_enable,
         .threshold = &env->plic_threshold,
@@ -189,7 +189,7 @@ static bool env_init(
 static bool test_shared_and_exclusive_lifecycle(void)
 {
     struct irq_test_env env;
-    struct micros_process_handle procs[5];
+    struct process_handle procs[5];
     endpoint_t eps[5];
     irq_hook_t h_blk = 0;
     irq_hook_t h_b = 0;
@@ -222,11 +222,11 @@ static bool test_shared_and_exclusive_lifecycle(void)
           ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[2],
-              (UINT32_C(1) << 1) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE), &env.ops
+              (UINT32_C(1) << 1) | (UINT32_C(1) << TTY_UART_IRQ_SOURCE), &env.ops
           ) == SYSCALL_ABI_OK);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[2], eps[2],
-              MICROS_TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
+              TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
               UINT64_C(1) << 16, &env.ops, &h_bad
           ) == SYSCALL_ABI_STATE);
     /* Bad flags / bad notify bits rejected */
@@ -259,7 +259,7 @@ static bool test_shared_and_exclusive_lifecycle(void)
               IRQ_FLAG_SHARED, UINT64_C(1) << 16, &env.ops, &h_bad
           ) == SYSCALL_ABI_STATE);
     CHECK((env.plic_enable & (UINT32_C(1) << 1)) != 0
-          && (env.plic_enable & (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)) != 0
+          && (env.plic_enable & (UINT32_C(1) << TTY_UART_IRQ_SOURCE)) != 0
           && irq_router_validate(&env.router)
           && plic_controller_validate(&env.plic) == PLIC_OK);
 
@@ -268,7 +268,7 @@ static bool test_shared_and_exclusive_lifecycle(void)
               &env.router, &env.registry, &env.objects, 1, &env.ops
           ) == IRQ_DISPATCH_HANDLED);
     CHECK((env.plic_enable & (UINT32_C(1) << 1)) == 0
-          && (env.plic_enable & (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)) != 0
+          && (env.plic_enable & (UINT32_C(1) << TTY_UART_IRQ_SOURCE)) != 0
           && env.notified_mask[procs[1].slot] == (UINT64_C(1) << 16)
           && env.notified_mask[procs[2].slot] == (UINT64_C(1) << 17)
           && env.complete_count[1] == 0);
@@ -365,7 +365,7 @@ static bool test_shared_and_exclusive_lifecycle(void)
     CHECK(irq_router_unregister(&env.router, procs[1], eps[1], h_blk, &env.ops)
           == SYSCALL_ABI_OK);
     CHECK(env.plic_priorities[1] == 0
-          && env.plic_enable == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
+          && env.plic_enable == (UINT32_C(1) << TTY_UART_IRQ_SOURCE)
           && irq_router_validate(&env.router)
           && plic_controller_validate(&env.plic) == PLIC_OK);
     return true;
@@ -513,7 +513,7 @@ static bool test_randomized_irq_model(void)
     struct ref_irq_model ref;
     struct model_trace_entry trace[32];
     size_t trace_count = 0;
-    struct micros_process_handle procs[5];
+    struct process_handle procs[5];
     endpoint_t eps[5];
     const uint64_t seed = UINT64_C(0x1a90c0de20261208);
     uint64_t rng = seed;
@@ -813,8 +813,8 @@ static bool test_randomized_irq_model(void)
 }
 
 struct irq_smp_env {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry registry;
+    struct kernel_objects objects;
+    struct endpoint_registry registry;
     struct irq_router router;
     struct plic_controller plic;
     uint32_t plic_priorities[32];
@@ -894,7 +894,7 @@ static bool smp_notify_endpoint(void *ctx, endpoint_t ep, uint64_t mask)
 static bool smp_source_reserved_by_tty(void *ctx, uint32_t source)
 {
     (void)ctx;
-    return source == MICROS_TTY_UART_IRQ_SOURCE;
+    return source == TTY_UART_IRQ_SOURCE;
 }
 
 static bool smp_plic_set_affinity(
@@ -971,10 +971,10 @@ static bool smp_select_default_hart(void *ctx, uint32_t source, uint64_t *hart_i
 static bool test_per_hart_affinity_and_in_service_migration(void)
 {
     struct irq_smp_env env;
-    struct micros_privilege_profile profiles[4];
-    struct micros_process_handle procs[4];
+    struct privilege_profile profiles[4];
+    struct process_handle procs[4];
     endpoint_t eps[4];
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
     struct plic_context_registers ctxs[4];
     struct plic_registers regs;
     irq_hook_t h1 = IRQ_HOOK_NONE;
@@ -989,21 +989,21 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
     CHECK(hart_register(&env.objects, 1U, &hart) == KERNEL_OBJECT_OK);
     profiles[0].id = 1;
     strcpy(profiles[0].name, "RS");
-    profiles[0].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[0].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
     profiles[0].kernel_operations = KERNEL_OPERATION_IRQ_POLICY;
     profiles[1].id = 2;
     strcpy(profiles[1].name, "NET");
-    profiles[1].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[1].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
     profiles[1].irq_mask = IRQ_VIRTIO_MASK;
     profiles[1].kernel_operations = KERNEL_OPERATION_IRQ_CONTROL;
     profiles[2].id = 3;
     strcpy(profiles[2].name, "BLK");
-    profiles[2].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[2].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL;
     profiles[2].irq_mask = IRQ_VIRTIO_MASK;
     profiles[2].kernel_operations = KERNEL_OPERATION_IRQ_CONTROL;
     profiles[3].id = 4;
     strcpy(profiles[3].name, "APP");
-    profiles[3].operations = MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[3].operations = PRIVILEGE_OPERATION_CALL;
     CHECK(endpoint_registry_initialize(&env.registry, profiles, 4) == ENDPOINT_OK);
     for (size_t i = 0; i < 4; ++i) {
         CHECK(process_create(&env.objects, &procs[i]) == KERNEL_OBJECT_OK);
@@ -1035,12 +1035,12 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
         .claim_complete = &env.plic_claim_complete[3],
     };
     regs = (struct plic_registers){
-        .priority = &env.plic_priorities[MICROS_TTY_UART_IRQ_SOURCE],
+        .priority = &env.plic_priorities[TTY_UART_IRQ_SOURCE],
         .priority_base = env.plic_priorities,
         .enable = env.plic_enable[0],
         .threshold = &env.plic_threshold[0],
         .claim_complete = &env.plic_claim_complete[0],
-        .tty_source = MICROS_TTY_UART_IRQ_SOURCE,
+        .tty_source = TTY_UART_IRQ_SOURCE,
         .source_count = 31U,
         .context_count = 4U,
         .boot_hart_id = 1U,
@@ -1096,7 +1096,7 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
               2U, 7U, &env.ops) == SYSCALL_ABI_ARGUMENT);
     CHECK(irq_router_set_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              MICROS_TTY_UART_IRQ_SOURCE, 3U, &env.ops) == SYSCALL_ABI_STATE);
+              TTY_UART_IRQ_SOURCE, 3U, &env.ops) == SYSCALL_ABI_STATE);
 
     /* Claim source 2 on hart 0 (ctx 1), dispatch, migrate to hart 3 (ctx 7) while IN_SERVICE. */
     env.plic_claim_complete[1] = 2U;

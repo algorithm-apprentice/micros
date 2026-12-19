@@ -930,7 +930,7 @@ static bool test_pm_namespaces_and_cgroups(void)
         ksnap.version = KERNEL_SYSTEM_SNAPSHOT_VERSION;
         ksnap.size = KERNEL_SYSTEM_SNAPSHOT_SIZE;
         ksnap.record_count = 1U;
-        ksnap.records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_PM;
+        ksnap.records[0].privilege_profile = PRIVILEGE_PROFILE_PM;
         ksnap.records[0].endpoint = bindings.self;
         ksnap.records[0].name_length = 2U;
         ksnap.records[0].name[0] = 'p';

@@ -35,8 +35,8 @@ struct ipc_syscall_request {
 };
 
 static _Noreturn void ipc_syscall_panic(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -44,7 +44,7 @@ static _Noreturn void ipc_syscall_panic(
 }
 
 static enum syscall_return ipc_syscall_return_abi_error(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     enum ipc_abi_result result
 )
 {
@@ -53,8 +53,8 @@ static enum syscall_return ipc_syscall_return_abi_error(
 }
 
 static enum ipc_abi_result ipc_syscall_map_buffer_error(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum ipc_buffer_error error
 )
 {
@@ -80,9 +80,9 @@ static bool capture_endpoint(uint64_t value, endpoint_t *endpoint)
 }
 
 static enum ipc_abi_result ipc_syscall_preflight_request(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
-    struct micros_process_handle process,
+    struct hart *hart,
+    struct trap_frame *frame,
+    struct process_handle process,
     const struct syscall_arguments *arguments,
     struct ipc_syscall_request *request
 )
@@ -172,10 +172,10 @@ static enum ipc_abi_result ipc_syscall_preflight_request(
     }
 }
 
-static enum micros_ipc_error ipc_syscall_execute_portable(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
+static enum ipc_error ipc_syscall_execute_portable(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle thread,
     const struct ipc_syscall_request *request
 )
 {
@@ -203,7 +203,7 @@ static enum micros_ipc_error ipc_syscall_execute_portable(
             request->primary_buffer
         );
     case IPC_ABI_REPLY:
-        return micros_ipc_reply(registry, objects, thread, request->token, &request->message);
+        return ipc_reply(registry, objects, thread, request->token, &request->message);
     case IPC_ABI_REPLY_RECEIVE:
         return ipc_reply_receive_with_async(
             registry,
@@ -233,8 +233,8 @@ static bool operation_stages_immediate_completion(uint64_t operation)
 }
 
 static void begin_current_guard(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct scheduler_current_ipc_guard *guard
 )
@@ -255,11 +255,11 @@ static void begin_current_guard(
 }
 
 static enum syscall_return rollback_current_error(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct scheduler_current_ipc_guard *guard,
-    enum micros_ipc_error ipc_error
+    enum ipc_error ipc_error
 )
 {
     uint64_t abi_result;
@@ -276,13 +276,13 @@ static enum syscall_return rollback_current_error(
 }
 
 static void stage_immediate_completion(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     uint64_t operation
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
 
     if (!operation_stages_immediate_completion(operation)) {
         return;
@@ -302,17 +302,17 @@ static void stage_immediate_completion(
 }
 
 enum syscall_return ipc_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    struct micros_endpoint_registry *registry;
+    struct endpoint_registry *registry;
     struct scheduler_current_ipc_guard guard;
     struct ipc_syscall_request request;
     enum ipc_abi_result preflight_result;
-    enum micros_ipc_error ipc_error;
+    enum ipc_error ipc_error;
     uint64_t rq_mask;
 
     registry = ipc_runtime_authoritative_registry();

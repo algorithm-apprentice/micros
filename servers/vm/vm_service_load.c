@@ -42,7 +42,7 @@ static enum vm_service_error service_bind_load(
 )
 {
     struct vm_load_begin_result result;
-    struct micros_process_handle process;
+    struct process_handle process;
 
     vm_service_clear_bytes(&result, sizeof(result));
     if (

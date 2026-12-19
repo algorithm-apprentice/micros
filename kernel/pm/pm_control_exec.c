@@ -14,8 +14,8 @@
 
 static bool exec_caller_thread_is_valid(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_thread *thread
+    const struct kernel_objects *objects,
+    const struct thread *thread
 )
 {
     uint32_t flags;
@@ -65,8 +65,8 @@ static bool exec_caller_thread_is_valid(
 
 enum pm_control_error pm_control_exec_begin_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t caller_endpoint,
     uint64_t reservation_token,
@@ -77,13 +77,13 @@ enum pm_control_error pm_control_exec_begin_preflight(
 {
     struct pm_control_exec_begin_plan candidate;
     const struct endpoint_record *endpoint;
-    const struct micros_process *staging;
-    const struct micros_process *caller;
-    const struct micros_thread *thread;
-    const struct micros_hart *hart;
+    const struct process *staging;
+    const struct process *caller;
+    const struct thread *thread;
+    const struct hart *hart;
     const struct vm_kernel_mapping_record *staging_record;
     const struct vm_kernel_mapping_record *caller_record;
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
 
     if (
         state == NULL
@@ -179,7 +179,7 @@ enum pm_control_error pm_control_exec_begin_preflight(
     if (process_resolve(objects, endpoint->owner, &caller) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
-    if (caller->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+    if (caller->privilege_profile != PRIVILEGE_PROFILE_APPLICATION) {
         return PM_CONTROL_ERROR_STATE;
     }
     if (
@@ -242,11 +242,11 @@ enum pm_control_error pm_control_exec_begin_preflight(
 
 void pm_control_exec_begin_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_exec_begin_plan *plan
 )
 {
-    struct micros_thread *thread = &objects->threads[plan->caller_thread.slot];
+    struct thread *thread = &objects->threads[plan->caller_thread.slot];
 
     kernel_object_clear_thread_ipc_state(thread);
     thread->signal_frame_pending = false;
@@ -277,8 +277,8 @@ void pm_control_exec_mark_swapped_prevalidated(
 
 enum pm_control_error pm_control_exec_finish_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t caller_endpoint,
     uint64_t reservation_token,
@@ -290,9 +290,9 @@ enum pm_control_error pm_control_exec_finish_preflight(
 {
     struct pm_control_exec_finish_plan candidate;
     const struct endpoint_record *endpoint;
-    const struct micros_process *caller;
-    const struct micros_process *staging;
-    const struct micros_thread *thread;
+    const struct process *caller;
+    const struct process *staging;
+    const struct thread *thread;
     const struct vm_kernel_mapping_record *caller_record;
     enum kernel_object_error generation_error;
     uint32_t unused_generation;
@@ -418,21 +418,21 @@ enum pm_control_error pm_control_exec_finish_preflight(
 
 void pm_control_exec_finish_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_exec_finish_plan *plan
 )
 {
-    struct micros_process *staging = &objects->processes[plan->staging.slot];
-    struct micros_thread *thread = &objects->threads[plan->caller_thread.slot];
-    struct micros_hart *hart = &objects->harts[plan->caller_hart.slot];
-    struct micros_thread_handle *head = &hart->ready_head[plan->priority];
-    struct micros_thread_handle *tail = &hart->ready_tail[plan->priority];
+    struct process *staging = &objects->processes[plan->staging.slot];
+    struct thread *thread = &objects->threads[plan->caller_thread.slot];
+    struct hart *hart = &objects->harts[plan->caller_hart.slot];
+    struct thread_handle *head = &hart->ready_head[plan->priority];
+    struct thread_handle *tail = &hart->ready_tail[plan->priority];
 
     staging->slot_state = plan->quarantine_staging
         ? KERNEL_OBJECT_SLOT_QUARANTINED
         : KERNEL_OBJECT_SLOT_FREE;
     staging->live_thread_count = 0;
-    staging->sole_thread = (struct micros_thread_handle){0, 0};
+    staging->sole_thread = (struct thread_handle){0, 0};
     staging->address_space_root = 0;
     staging->primary_endpoint = PROCESS_ENDPOINT_NONE;
     staging->privilege_profile = 0;
@@ -451,12 +451,12 @@ void pm_control_exec_finish_commit_prevalidated(
     if (plan->stop_on_entry) {
         thread->runtime_flags = THREAD_RTS_SIGNAL_STOP;
         thread->ready_linked = false;
-        thread->ready_next = (struct micros_thread_handle){0, 0};
+        thread->ready_next = (struct thread_handle){0, 0};
     } else {
         thread->runtime_flags = 0;
         thread->ready_linked = true;
         ++hart->ready_count;
-        thread->ready_next = (struct micros_thread_handle){0, 0};
+        thread->ready_next = (struct thread_handle){0, 0};
         if (pm_control_thread_handle_is_zero(*head)) {
             *head = plan->caller_thread;
         } else {
@@ -466,6 +466,6 @@ void pm_control_exec_finish_commit_prevalidated(
     }
 
     state->active_transaction = 0;
-    state->reserved_process = (struct micros_process_handle){0, 0};
+    state->reserved_process = (struct process_handle){0, 0};
     pm_control_clear_bytes(&state->exec, sizeof(state->exec));
 }

@@ -74,14 +74,14 @@ static void copy_bytes(void *destination, const void *source, size_t size)
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
-static enum micros_grant_error map_endpoint_error(enum micros_endpoint_error error)
+static enum grant_error map_endpoint_error(enum endpoint_error error)
 {
     switch (error) {
     case ENDPOINT_OK:
@@ -109,7 +109,7 @@ static bool permissions_are_valid(uint32_t permissions)
 static bool range_is_valid(uintptr_t base, size_t length)
 {
     return (
-        base >= MICROS_USER_VIRTUAL_BASE
+        base >= USER_VIRTUAL_BASE
         && base < USER_VIRTUAL_END
         && length != 0U
         && length <= USER_VIRTUAL_END - base
@@ -145,7 +145,7 @@ static bool links_have_shape(const struct grant_link *link, grant_t self)
     );
 }
 
-static void clear_record_links(struct micros_grant_record *record)
+static void clear_record_links(struct grant_record *record)
 {
     record->free_next = GRANT_NONE;
     record->grantor_link = (struct grant_link){GRANT_NONE, GRANT_NONE};
@@ -189,10 +189,10 @@ static size_t lowest_selected_slot(uint64_t mask)
     return slot + ((mask & 1U) == 0U);
 }
 
-enum micros_grant_error grant_preflight_context(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects
+enum grant_error grant_preflight_context(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects
 )
 {
     if (registry == NULL || endpoint_registry == NULL || objects == NULL) {
@@ -208,16 +208,16 @@ enum micros_grant_error grant_preflight_context(
     return GRANT_OK;
 }
 
-static enum micros_grant_error resolve_active_process_endpoint(
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
-    enum micros_grant_error inactive_error,
-    const struct micros_process **process,
+static enum grant_error resolve_active_process_endpoint(
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle process_handle,
+    enum grant_error inactive_error,
+    const struct process **process,
     const struct endpoint_record **endpoint
 )
 {
-    const struct micros_process *resolved_process;
+    const struct process *resolved_process;
     const struct endpoint_record *record;
     enum kernel_object_error obj_error =
         process_resolve(objects, process_handle, &resolved_process);
@@ -250,7 +250,7 @@ static enum micros_grant_error resolve_active_process_endpoint(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_pack(size_t slot, uint32_t generation, grant_t *grant)
+enum grant_error grant_pack(size_t slot, uint32_t generation, grant_t *grant)
 {
     grant_t candidate;
 
@@ -270,7 +270,7 @@ enum micros_grant_error grant_pack(size_t slot, uint32_t generation, grant_t *gr
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_unpack(
+enum grant_error grant_unpack(
     grant_t grant,
     size_t *slot,
     uint32_t *generation
@@ -296,7 +296,7 @@ enum micros_grant_error grant_unpack(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_registry_initialize(struct micros_grant_registry *registry)
+enum grant_error grant_registry_initialize(struct grant_registry *registry)
 {
     if (registry == NULL) {
         return GRANT_ERROR_ARGUMENT;
@@ -326,22 +326,22 @@ enum micros_grant_error grant_registry_initialize(struct micros_grant_registry *
 
 /* ---- Diagnostic / test-only whole-table validation ---- */
 
-static bool authority_is_zero(const struct micros_grant_record *record)
+static bool authority_is_zero(const struct grant_record *record)
 {
     return bytes_are_zero(
-        (const unsigned char *)record + offsetof(struct micros_grant_record, grantor),
-        sizeof(*record) - offsetof(struct micros_grant_record, grantor)
+        (const unsigned char *)record + offsetof(struct grant_record, grantor),
+        sizeof(*record) - offsetof(struct grant_record, grantor)
     );
 }
 
-static enum micros_grant_error validate_record_storage(
-    const struct micros_grant_record *record,
+static enum grant_error validate_record_storage(
+    const struct grant_record *record,
     size_t slot
 )
 {
     grant_t grant;
-    struct micros_process_handle grantor;
-    struct micros_process_handle grantee;
+    struct process_handle grantor;
+    struct process_handle grantee;
 
     if (record->generation == 0U || record->generation > GRANT_GENERATION_MAX) {
         return GRANT_ERROR_INVARIANT;
@@ -390,7 +390,7 @@ static enum micros_grant_error validate_record_storage(
     return GRANT_OK;
 }
 
-static bool validate_registry_indexes(const struct micros_grant_registry *registry)
+static bool validate_registry_indexes(const struct grant_registry *registry)
 {
     uint64_t free_seen[GRANT_MASK_WORDS];
     uint64_t grantor_seen[GRANT_MASK_WORDS];
@@ -403,7 +403,7 @@ static bool validate_registry_indexes(const struct micros_grant_registry *regist
     while (cursor != GRANT_NONE) {
         size_t s;
         uint32_t gen;
-        const struct micros_grant_record *record;
+        const struct grant_record *record;
 
         if (grant_unpack(cursor, &s, &gen) != GRANT_OK) {
             return false;
@@ -418,7 +418,7 @@ static bool validate_registry_indexes(const struct micros_grant_registry *regist
     }
     for (size_t slot = 0U; slot < PROCESS_CAPACITY; ++slot) {
         const struct grant_endpoint_index *root = &registry->participants[slot];
-        struct micros_process_handle owner;
+        struct process_handle owner;
         grant_t previous = GRANT_NONE;
 
         if (root->head == GRANT_NONE) {
@@ -435,7 +435,7 @@ static bool validate_registry_indexes(const struct micros_grant_registry *regist
         while (cursor != GRANT_NONE) {
             size_t s;
             uint32_t gen;
-            const struct micros_grant_record *record;
+            const struct grant_record *record;
             bool is_grantor;
             const struct grant_link *link;
             uint64_t *seen;
@@ -464,7 +464,7 @@ static bool validate_registry_indexes(const struct micros_grant_registry *regist
         }
     }
     for (size_t slot = 0U; slot < GRANT_CAPACITY; ++slot) {
-        const struct micros_grant_record *record = &registry->grants[slot];
+        const struct grant_record *record = &registry->grants[slot];
 
         if (
             grant_mask_test(free_seen, slot) != (record->state == GRANT_SLOT_FREE)
@@ -477,10 +477,10 @@ static bool validate_registry_indexes(const struct micros_grant_registry *regist
     return true;
 }
 
-enum micros_grant_error grant_registry_validate(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects
+enum grant_error grant_registry_validate(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
@@ -513,8 +513,8 @@ enum micros_grant_error grant_registry_validate(
         return GRANT_ERROR_INVARIANT;
     }
     for (size_t i = 0U; i < GRANT_CAPACITY; ++i) {
-        const struct micros_grant_record *record = &registry->grants[i];
-        const struct micros_process *grantor_process;
+        const struct grant_record *record = &registry->grants[i];
+        const struct process *grantor_process;
         const struct endpoint_record *grantor_ep;
         const struct endpoint_record *grantee_ep;
 
@@ -547,7 +547,7 @@ enum micros_grant_error grant_registry_validate(
 /* ---- Runtime O(1) grant operations ---- */
 
 static struct grant_endpoint_index *participant_root(
-    struct micros_grant_registry *registry,
+    struct grant_registry *registry,
     endpoint_t endpoint
 )
 {
@@ -555,18 +555,18 @@ static struct grant_endpoint_index *participant_root(
 }
 
 static struct grant_link *member_link(
-    struct micros_grant_registry *registry,
+    struct grant_registry *registry,
     endpoint_t endpoint,
     grant_t token
 )
 {
-    struct micros_grant_record *record = &registry->grants[grant_slot(token)];
+    struct grant_record *record = &registry->grants[grant_slot(token)];
 
     return record->grantor_endpoint == endpoint ? &record->grantor_link : &record->grantee_link;
 }
 
 static void unlink_member(
-    struct micros_grant_registry *registry,
+    struct grant_registry *registry,
     endpoint_t endpoint,
     const struct grant_link *link
 )
@@ -587,7 +587,7 @@ static void unlink_member(
 }
 
 static void insert_member(
-    struct micros_grant_registry *registry,
+    struct grant_registry *registry,
     endpoint_t endpoint,
     grant_t token,
     const struct grant_link *link
@@ -602,9 +602,9 @@ static void insert_member(
     root->head = token;
 }
 
-static void retire_record(struct micros_grant_registry *registry, size_t slot)
+static void retire_record(struct grant_registry *registry, size_t slot)
 {
-    struct micros_grant_record *record = &registry->grants[slot];
+    struct grant_record *record = &registry->grants[slot];
     grant_t grant;
     uint32_t next_generation = record->generation + 1U;
     bool next_is_packable = (
@@ -628,11 +628,11 @@ static void retire_record(struct micros_grant_registry *registry, size_t slot)
     --registry->active_count;
 }
 
-enum micros_grant_error grant_prepare_create(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+enum grant_error grant_prepare_create(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     endpoint_t grantee,
     uintptr_t base,
     size_t length,
@@ -640,13 +640,13 @@ enum micros_grant_error grant_prepare_create(
     struct grant_create_plan *plan
 )
 {
-    const struct micros_process *grantor_process;
+    const struct process *grantor_process;
     const struct endpoint_record *grantor_endpoint;
     const struct endpoint_record *grantee_endpoint;
-    const struct micros_grant_record *free_record;
+    const struct grant_record *free_record;
     struct grant_create_plan candidate_plan;
     grant_t candidate;
-    enum micros_grant_error error;
+    enum grant_error error;
     size_t slot;
 
     if (
@@ -712,7 +712,7 @@ enum micros_grant_error grant_prepare_create(
 }
 
 void grant_commit_create_prevalidated(
-    struct micros_grant_registry *registry,
+    struct grant_registry *registry,
     struct grant_create_plan *plan,
     grant_t *grant
 )
@@ -726,11 +726,11 @@ void grant_commit_create_prevalidated(
     clear_bytes(plan, sizeof(*plan));
 }
 
-enum micros_grant_error micros_grant_create(
-    struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+enum grant_error grant_create(
+    struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     endpoint_t grantee,
     uintptr_t base,
     size_t length,
@@ -739,7 +739,7 @@ enum micros_grant_error micros_grant_create(
 )
 {
     struct grant_create_plan plan;
-    enum micros_grant_error error;
+    enum grant_error error;
 
     if (grant == NULL) {
         return GRANT_ERROR_ARGUMENT;
@@ -754,20 +754,20 @@ enum micros_grant_error micros_grant_create(
     return GRANT_OK;
 }
 
-static enum micros_grant_error resolve_owned_record(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+static enum grant_error resolve_owned_record(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     grant_t grant,
     size_t *slot,
-    const struct micros_grant_record **record
+    const struct grant_record **record
 )
 {
     const struct endpoint_record *grantor_endpoint;
-    const struct micros_grant_record *candidate;
+    const struct grant_record *candidate;
     uint32_t generation;
-    enum micros_grant_error error = grant_unpack(grant, slot, &generation);
+    enum grant_error error = grant_unpack(grant, slot, &generation);
 
     if (error != GRANT_OK) {
         return error;
@@ -797,18 +797,18 @@ static enum micros_grant_error resolve_owned_record(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_inspect(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+enum grant_error grant_inspect(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     grant_t grant,
-    struct micros_grant_record *record
+    struct grant_record *record
 )
 {
-    const struct micros_grant_record *resolved;
+    const struct grant_record *resolved;
     size_t slot;
-    enum micros_grant_error error;
+    enum grant_error error;
 
     if (record == NULL) {
         return GRANT_ERROR_ARGUMENT;
@@ -824,17 +824,17 @@ enum micros_grant_error grant_inspect(
     return GRANT_OK;
 }
 
-enum micros_grant_error micros_grant_revoke(
-    struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+enum grant_error grant_revoke(
+    struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     grant_t grant
 )
 {
-    const struct micros_grant_record *resolved;
+    const struct grant_record *resolved;
     size_t slot;
-    enum micros_grant_error error = resolve_owned_record(
+    enum grant_error error = resolve_owned_record(
         registry, endpoint_registry, objects, grantor, grant, &slot, &resolved
     );
 
@@ -846,10 +846,10 @@ enum micros_grant_error micros_grant_revoke(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_prepare_endpoint_cancel(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
+enum grant_error grant_prepare_endpoint_cancel(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     struct grant_cancel_plan *plan
 )
@@ -860,8 +860,8 @@ enum micros_grant_error grant_prepare_endpoint_cancel(
     uint32_t expected_generation[GRANT_CAPACITY];
     grant_t cursor;
     size_t visited = 0U;
-    enum micros_endpoint_error endpoint_error;
-    enum micros_grant_error error;
+    enum endpoint_error endpoint_error;
+    enum grant_error error;
 
     if (
         registry == NULL
@@ -895,7 +895,7 @@ enum micros_grant_error grant_prepare_endpoint_cancel(
     cursor = root->head;
     while (cursor != GRANT_NONE) {
         size_t slot = grant_slot(cursor);
-        const struct micros_grant_record *record = &registry->grants[slot];
+        const struct grant_record *record = &registry->grants[slot];
         const struct grant_link *link;
 
         if (
@@ -931,8 +931,8 @@ enum micros_grant_error grant_prepare_endpoint_cancel(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_commit_endpoint_cancel(
-    struct micros_grant_registry *registry,
+enum grant_error grant_commit_endpoint_cancel(
+    struct grant_registry *registry,
     struct grant_cancel_plan *plan
 )
 {
@@ -950,7 +950,7 @@ enum micros_grant_error grant_commit_endpoint_cancel(
 
         while (remaining != 0U) {
             size_t slot = (w << 6) + lowest_selected_slot(remaining);
-            const struct micros_grant_record *record = &registry->grants[slot];
+            const struct grant_record *record = &registry->grants[slot];
 
             if (
                 record->state != GRANT_SLOT_ACTIVE
@@ -975,11 +975,11 @@ enum micros_grant_error grant_commit_endpoint_cancel(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_prepare_copy_authority(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_prepare_copy_authority(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -988,12 +988,12 @@ enum micros_grant_error grant_prepare_copy_authority(
     struct grant_copy_authority *authority
 )
 {
-    const struct micros_process *grantee_process;
+    const struct process *grantee_process;
     const struct endpoint_record *grantor_record;
-    const struct micros_grant_record *record;
+    const struct grant_record *record;
     size_t slot;
     uint32_t generation;
-    enum micros_grant_error error;
+    enum grant_error error;
 
     if (
         grant_registry == NULL
@@ -1060,7 +1060,7 @@ enum micros_grant_error grant_prepare_copy_authority(
 
 /* ---- ABI error mapping and syscall register parsing ---- */
 
-bool grant_abi_map_error(enum micros_grant_error error, uint64_t *result)
+bool grant_abi_map_error(enum grant_error error, uint64_t *result)
 {
     int64_t mapped;
 

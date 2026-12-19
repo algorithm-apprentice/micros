@@ -87,7 +87,7 @@ panic_trace_test_nested_fault:
 #endif
 
     mv a0, sp
-    call micros_trap_dispatch
+    call trap_dispatch
 
     ld t0, TRAP_CONTEXT_SSTATUS_OFFSET(sp)
     andi t0, t0, -3
@@ -136,7 +136,7 @@ panic_trace_test_nested_fault:
     csrw sscratch, zero
     mv a0, tp
     ld sp, HART_TRAP_EMERGENCY_TOP_OFFSET(tp)
-    call micros_trap_nested_panic
+    call trap_nested_panic
 .Lnested_halt:
     wfi
     j .Lnested_halt

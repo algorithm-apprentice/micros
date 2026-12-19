@@ -181,7 +181,7 @@ bool test_platform_parses_qemu_virt_topology(void)
     struct dtb_builder b;
     struct fdt_memory_map mmap;
     struct fdt_platform_info plat;
-    const struct micros_platform_info *info;
+    const struct platform_info *info;
     size_t sz;
     static const uint32_t plic_irq_ext[16] = {
         8, 11, 8, 9,
@@ -292,7 +292,7 @@ bool test_platform_parses_qemu_virt_topology(void)
 
     /* Apply for boot hart 2 -> context 5! */
     EXPECT_TRUE(platform_info_apply_fdt(&plat, 2U));
-    info = micros_platform_info();
+    info = platform_info();
     EXPECT_TRUE(info->from_fdt);
     EXPECT_TRUE(info->plic.supervisor_context == 5U);
     EXPECT_TRUE(info->plic.enable_word_base == UINT64_C(0x0c002280));
@@ -313,7 +313,7 @@ bool test_platform_parses_sifive_u_topology(void)
     struct dtb_builder b;
     struct fdt_memory_map mmap;
     struct fdt_platform_info plat;
-    const struct micros_platform_info *info;
+    const struct platform_info *info;
     size_t sz;
     /* E51 cpu@0 has M-ext only (ctx 0); U54 cpu@1..3 have M+S (S at ctx 2, 4, 6). */
     static const uint32_t plic_irq_ext[14] = {
@@ -404,7 +404,7 @@ bool test_platform_parses_sifive_u_topology(void)
 
     /* Booting on U54 hart 1 succeeds with context 2, 1 MHz timebase, and 3 Sv39 harts. */
     EXPECT_TRUE(platform_info_apply_fdt(&plat, 1U));
-    info = micros_platform_info();
+    info = platform_info();
     EXPECT_TRUE(info->uart.page_base == UINT64_C(0x10010000));
     EXPECT_TRUE(info->uart.irq_source == 4U);
     EXPECT_TRUE(info->uart.kind == UART_KIND_SIFIVE);
@@ -536,7 +536,7 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     EXPECT_TRUE(platform_ns_to_ticks_ceil(UINT64_MAX) == (UINT64_MAX / 250U) + 1U);
 
     /* Pack/unpack console descriptor round-trip and negative validation. */
-    platform_pack_console_config(&micros_platform_info()->uart, &w1, &w2);
+    platform_pack_console_config(&platform_info()->uart, &w1, &w2);
     EXPECT_TRUE(platform_unpack_console_config(w1, w2, &cfg));
     EXPECT_TRUE(cfg.physical_base == UINT64_C(0x10000000));
     EXPECT_TRUE(cfg.mapped_length == 4096U);
@@ -559,7 +559,7 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
         uint64_t bad_w1 = 0;
         uint64_t bad_w2 = 0;
 
-        micros_console_config_pack(
+        console_config_pack(
             UINT64_C(0x10000000), 4096U, 32U, UART_KIND_DW_APB, 2U, 4U, 0xff0U,
             &bad_w1, &bad_w2
         );
@@ -687,7 +687,7 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
         EXPECT_TRUE(platform_uart_physical_base() == UINT64_C(0x10050000));
         EXPECT_TRUE(platform_uart_irq_source() == 186U);
         EXPECT_TRUE(platform_plic_source_count() == 255U);
-        EXPECT_TRUE(micros_platform_info()->plic.supervisor_context == 31U);
+        EXPECT_TRUE(platform_info()->plic.supervisor_context == 31U);
         EXPECT_TRUE(platform_plic_hart_count() == 16U);
         EXPECT_TRUE(platform_plic_hart_context(0U)->hart_id == 15U);
         EXPECT_TRUE(platform_plic_hart_context(0U)->supervisor_context == 31U);

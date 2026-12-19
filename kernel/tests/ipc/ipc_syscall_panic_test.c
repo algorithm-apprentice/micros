@@ -24,11 +24,11 @@ enum {
 };
 
 static const uint64_t TEST_CODE_VIRTUAL_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE;
+    USER_VIRTUAL_BASE;
 static const uint64_t TEST_DATA_VIRTUAL_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00002000);
+    USER_VIRTUAL_BASE + UINT64_C(0x00002000);
 static const uint64_t TEST_STACK_VIRTUAL_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00004000);
+    USER_VIRTUAL_BASE + UINT64_C(0x00004000);
 static const uint64_t TEST_RECEIVE_OFFSET = UINT64_C(0x100);
 static const uint64_t TEST_TIMER_INTERVAL =
     UINT64_C(0x0000000010000000);
@@ -36,10 +36,10 @@ static const uint64_t TEST_TIMER_INTERVAL =
 extern const unsigned char ipc_syscall_panic_payload_start[];
 extern const unsigned char ipc_syscall_panic_payload_end[];
 
-static struct micros_process_handle processes[IPC_PANIC_PROCESS_COUNT];
-static struct micros_thread_handle threads[IPC_PANIC_PROCESS_COUNT];
+static struct process_handle processes[IPC_PANIC_PROCESS_COUNT];
+static struct thread_handle threads[IPC_PANIC_PROCESS_COUNT];
 static endpoint_t endpoints[IPC_PANIC_PROCESS_COUNT];
-static struct micros_endpoint_registry *registry;
+static struct endpoint_registry *registry;
 static uint64_t code_physical[IPC_PANIC_PROCESS_COUNT];
 static uint64_t data_physical[IPC_PANIC_PROCESS_COUNT];
 static uint64_t stack_physical[IPC_PANIC_PROCESS_COUNT];
@@ -67,8 +67,8 @@ static void copy_bytes(void *destination, const void *source, size_t size)
 }
 
 bool ipc_syscall_panic_test_before_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 )
 {
@@ -101,7 +101,7 @@ bool ipc_syscall_panic_test_before_return(
 }
 
 static bool prepare_process(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index,
     uint8_t profile_id,
     const unsigned char *payload,
@@ -176,12 +176,12 @@ static bool prepare_process(
     (void)kernel_stack_bottom;
     (void)kernel_stack_top;
     copy_bytes(
-        micros_phys_to_virt(code_physical[index]),
+        phys_to_virt(code_physical[index]),
         payload,
         payload_size
     );
     clear_bytes(
-        micros_phys_to_virt(data_physical[index]),
+        phys_to_virt(data_physical[index]),
         SV39_PAGE_SIZE
     );
     clear_bytes(&context, sizeof(context));
@@ -194,7 +194,7 @@ static bool prepare_process(
             TEST_DATA_VIRTUAL_ADDRESS + TEST_RECEIVE_OFFSET;
         context.a7 = IPC_ABI_RECEIVE;
     } else {
-        message = (struct ipc_message *)micros_phys_to_virt(
+        message = (struct ipc_message *)phys_to_virt(
             data_physical[index]
         );
         message->type = UINT32_C(0x7201);
@@ -218,21 +218,21 @@ static bool prepare_process(
 
 _Noreturn void ipc_syscall_panic_runtime_run_self_test(void)
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "PANIC_CLIENT",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
         },
         {
             .id = 2,
             .name = "PANIC_SERVER",
-            .operations = MICROS_PRIVILEGE_OPERATION_SEND,
+            .operations = PRIVILEGE_OPERATION_SEND,
             .send_targets = UINT32_C(1) << 1,
         },
     };
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
     size_t payload_size;
     size_t index;
     uintptr_t saved_status = riscv_irq_save();

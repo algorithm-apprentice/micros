@@ -14,9 +14,9 @@ bool test_reply_receive_pending_failure_is_atomic(struct ipc_notify_test_context
         0,
         UINT8_C(0xa0)
     );
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_thread *server;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct thread *server;
     uint64_t reply_token;
     const uint64_t event_mask = UINT64_C(0x0000000000000400);
 
@@ -101,13 +101,13 @@ bool test_reply_receive_pending_failure_is_atomic(struct ipc_notify_test_context
 }
 
 struct notification_validators_and_close_preflight_case {
-    struct micros_endpoint_registry held_registry;
-    struct micros_kernel_objects held_objects;
-    struct micros_endpoint_registry pending_registry;
-    struct micros_kernel_objects pending_objects;
-    struct micros_endpoint_registry staged_registry;
-    struct micros_kernel_objects staged_objects;
-    struct micros_thread *receiver;
+    struct endpoint_registry held_registry;
+    struct kernel_objects held_objects;
+    struct endpoint_registry pending_registry;
+    struct kernel_objects pending_objects;
+    struct endpoint_registry staged_registry;
+    struct kernel_objects staged_objects;
+    struct thread *receiver;
     uint64_t event_mask;
 };
 
@@ -141,7 +141,7 @@ static bool check_pending_notification_close_dependencies(
     scenario->pending_objects = fixture->objects;
     EXPECT_ENDPOINT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_SOURCE_LOW]
@@ -154,7 +154,7 @@ static bool check_pending_notification_close_dependencies(
     ));
     EXPECT_ENDPOINT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION]
@@ -309,7 +309,7 @@ static bool reject_close_until_staged_event_is_drained(
     scenario->held_objects = fixture->objects;
     EXPECT_ENDPOINT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION]
@@ -335,7 +335,7 @@ static bool reject_close_until_staged_event_is_drained(
     );
     EXPECT_ENDPOINT_ERROR(
         ENDPOINT_OK,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION]

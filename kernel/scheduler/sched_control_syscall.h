@@ -9,15 +9,15 @@
 void sched_control_runtime_reset(void);
 
 enum syscall_return sched_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 );
 
 void sched_control_check_thread_quantum(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle
 );
 
 void sched_control_note_user_timer_tick(void);
@@ -27,13 +27,13 @@ bool sched_control_consume_user_timer_tick(void);
 void sched_control_runtime_timer_tick(void);
 
 void sched_control_runtime_cancel_thread_event(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     endpoint_t target_endpoint
 );
 
 void sched_control_runtime_force_detach_endpoint(
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     endpoint_t endpoint
 );
 

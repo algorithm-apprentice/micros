@@ -11,8 +11,8 @@ enum {
 };
 
 struct grant_copy_authority {
-    struct micros_process_handle grantor;
-    struct micros_process_handle grantee;
+    struct process_handle grantor;
+    struct process_handle grantee;
     uintptr_t remote_address;
     size_t length;
     uint32_t required_permission;
@@ -28,11 +28,11 @@ struct grant_copy_range_plan {
     size_t chunk_count;
 };
 
-enum micros_grant_error grant_prepare_copy_authority(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_prepare_copy_authority(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -41,7 +41,7 @@ enum micros_grant_error grant_prepare_copy_authority(
     struct grant_copy_authority *authority
 );
 
-enum micros_grant_error grant_copy_plan_validate(
+enum grant_error grant_copy_plan_validate(
     const struct grant_copy_range_plan *source,
     const struct grant_copy_range_plan *destination,
     size_t length
@@ -53,11 +53,11 @@ void grant_copy_commit(
     size_t length
 );
 
-enum micros_grant_error micros_grant_copy_from(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_copy_from(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -65,11 +65,11 @@ enum micros_grant_error micros_grant_copy_from(
     size_t length
 );
 
-enum micros_grant_error micros_grant_copy_to(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_copy_to(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -77,11 +77,11 @@ enum micros_grant_error micros_grant_copy_to(
     size_t length
 );
 
-enum micros_grant_error grant_validate_range(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_validate_range(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,

@@ -26,8 +26,8 @@ void vm_handoff_syscall_copy_bytes(void *destination, const void *source, size_t
 }
 
 bool vm_handoff_syscall_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -36,7 +36,7 @@ bool vm_handoff_syscall_process_handles_equal(
     );
 }
 
-bool vm_handoff_syscall_process_is_empty(const struct micros_process *process)
+bool vm_handoff_syscall_process_is_empty(const struct process *process)
 {
     return (
         process->live_thread_count == 0
@@ -48,8 +48,8 @@ bool vm_handoff_syscall_process_is_empty(const struct micros_process *process)
 }
 
 _Noreturn void vm_handoff_syscall_panic(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -61,7 +61,7 @@ _Noreturn void vm_handoff_syscall_panic(
 }
 
 enum syscall_return vm_handoff_syscall_return_result(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     enum syscall_abi_result result
 )
 {
@@ -88,8 +88,8 @@ bool vm_handoff_syscall_map_error(
 }
 
 _Noreturn void vm_handoff_syscall_fail(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum bootstrap_diagnostic_reason reason,
     const struct vm_handoff_state *state
 )
@@ -114,12 +114,12 @@ _Noreturn void vm_handoff_syscall_fail(
 
 bool vm_handoff_syscall_vm_is_authorized(
     const struct vm_handoff_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct syscall_context *context
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
     const struct endpoint_record *endpoint;
 
     return (
@@ -138,7 +138,7 @@ bool vm_handoff_syscall_vm_is_authorized(
         && process->primary_endpoint == state->endpoint
         && process->privilege_profile == state->profile_id
         && state->profile_id != 0
-        && state->profile_id < MICROS_PRIVILEGE_PROFILE_CAPACITY
+        && state->profile_id < PRIVILEGE_PROFILE_CAPACITY
         && endpoint_resolve_active(
             registry,
             objects,
@@ -159,7 +159,7 @@ bool vm_handoff_syscall_vm_is_authorized(
 bool vm_handoff_syscall_vm_phase_is_ready(
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     size_t index;
@@ -196,7 +196,7 @@ bool vm_handoff_syscall_vm_phase_is_ready(
 bool vm_handoff_syscall_post_handoff_phase_is_ready(
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     return (
@@ -212,14 +212,14 @@ bool vm_handoff_syscall_post_handoff_phase_is_ready(
 
 enum reservation_check_result vm_handoff_syscall_check_reservation(
     const struct pm_control_state *pm,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t token,
-    const struct micros_process_handle *expected_process,
+    const struct process_handle *expected_process,
     bool require_empty,
-    struct micros_process_handle *process_handle
+    struct process_handle *process_handle
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
 
     if (
         pm == NULL
@@ -261,7 +261,7 @@ enum reservation_check_result vm_handoff_syscall_check_reservation(
 /* ---- Fixed user-object translation & copy helpers ---- */
 
 enum vm_fixed_object_error vm_handoff_syscall_prepare_fixed_object(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     size_t size,
     uint32_t required_permission,
@@ -275,8 +275,8 @@ enum vm_fixed_object_error vm_handoff_syscall_prepare_fixed_object(
     if (
         plan == NULL
         || size == 0U
-        || user_address < MICROS_USER_VIRTUAL_BASE
-        || size > USER_VIRTUAL_END - MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
+        || size > USER_VIRTUAL_END - USER_VIRTUAL_BASE
         || user_address > USER_VIRTUAL_END - size
     ) {
         return VM_FIXED_OBJECT_ERROR_MEMORY_FAULT;
@@ -339,7 +339,7 @@ void vm_handoff_syscall_read_fixed_object_prevalidated(
     for (size_t index = 0U; index < plan->chunk_count; ++index) {
         vm_handoff_syscall_copy_bytes(
             &destination[offset],
-            micros_phys_to_virt_const((uint64_t)plan->chunks[index].physical_address),
+            phys_to_virt_const((uint64_t)plan->chunks[index].physical_address),
             plan->chunks[index].size
         );
         offset += plan->chunks[index].size;
@@ -356,7 +356,7 @@ void vm_handoff_syscall_write_fixed_object_prevalidated(
 
     for (size_t index = 0U; index < plan->chunk_count; ++index) {
         vm_handoff_syscall_copy_bytes(
-            micros_phys_to_virt((uint64_t)plan->chunks[index].physical_address),
+            phys_to_virt((uint64_t)plan->chunks[index].physical_address),
             &source[offset],
             plan->chunks[index].size
         );

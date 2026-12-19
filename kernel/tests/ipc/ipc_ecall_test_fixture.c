@@ -1,18 +1,18 @@
 #include "kernel/tests/ipc/ipc_ecall_test_internal.h"
 
-const struct micros_privilege_profile ipc_ecall_test_profiles[2] = {
+const struct privilege_profile ipc_ecall_test_profiles[2] = {
     {
         .id = 1,
         .name = "ECALL_CLIENT",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_SEND
-            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_SEND
+            | PRIVILEGE_OPERATION_NOTIFY,
         .notify_targets = UINT32_C(1) << 2,
     },
     {
         .id = 2,
         .name = "ECALL_SERVER",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE,
     },
 };
 
@@ -62,7 +62,7 @@ uint64_t ipc_ecall_test_user_address_of(const unsigned char *symbol)
 }
 
 bool ipc_ecall_test_thread_ipc_state_is_clear(
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     return thread != NULL && thread_ipc_state_is_clear(thread);

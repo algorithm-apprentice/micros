@@ -14,8 +14,8 @@
 
 static enum bootstrap_error service_ready_state(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id
 )
 {
@@ -33,12 +33,12 @@ static enum bootstrap_error service_ready_state(
 
 static bool console_event_state_is_clear(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_thread *thread;
+    const struct thread *thread;
 
     return (
         endpoint_resolve_active(
@@ -58,14 +58,14 @@ static bool console_event_state_is_clear(
 }
 
 static bool kernel_notification_destination_is_clear(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint_value,
-    struct micros_thread_handle thread_handle
+    struct thread_handle thread_handle
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_thread *thread;
+    const struct thread *thread;
 
     return (
         endpoint_resolve_active(
@@ -87,19 +87,19 @@ static bool kernel_notification_destination_is_clear(
 }
 
 static enum syscall_abi_result prepare_console_begin_identity(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct tty_handoff_runtime_state **tty_result,
     const struct bootstrap_manifest_entry **entry_result,
     const struct bootstrap_binding **vm_binding_result,
     uint64_t *now
 )
 {
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
@@ -198,12 +198,12 @@ static enum syscall_abi_result prepare_console_begin_identity(
 }
 
 static void validate_console_begin_runtime(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry
+    const struct endpoint_registry *registry
 )
 {
     const struct bootstrap_binding *vm = bootstrap_control_find_binding(
@@ -233,8 +233,8 @@ static void validate_console_begin_runtime(
 
 static enum syscall_abi_result
 prepare_console_begin_mapping_deadline(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct bootstrap_control_request *request,
     const struct tty_handoff_runtime_state *tty,
     const struct bootstrap_manifest_entry *tty_entry,
@@ -291,16 +291,16 @@ prepare_console_begin_mapping_deadline(
 }
 
 static void prepare_console_begin_notification(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     const struct bootstrap_binding *vm_binding,
     struct ipc_kernel_notification_plan *notification
 )
 {
-    enum micros_ipc_error ipc_error;
+    enum ipc_error ipc_error;
 
     if (
         !uart_console_begin_preflight()
@@ -339,12 +339,12 @@ static void prepare_console_begin_notification(
 }
 
 enum syscall_return bootstrap_syscall_handle_console_begin(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry
+    struct endpoint_registry *registry
 )
 {
     struct ipc_kernel_notification_plan notification;
@@ -439,8 +439,8 @@ enum syscall_return bootstrap_syscall_handle_console_begin(
 }
 
 static enum syscall_return finish_release(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint32_t service_id,
     enum bootstrap_error error
 )
@@ -466,12 +466,12 @@ static enum syscall_return finish_release(
 }
 
 enum syscall_return bootstrap_syscall_handle_release(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry
+    struct endpoint_registry *registry
 )
 {
     const struct bootstrap_binding *binding =
@@ -491,7 +491,7 @@ enum syscall_return bootstrap_syscall_handle_release(
         entry != NULL
         && (
             entry->role_flags
-            & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+            & BOOTSTRAP_ROLE_CONSOLE_OWNER
         ) != 0
     );
     uint64_t now = riscv_read_time();

@@ -47,14 +47,14 @@ enum bootstrap_error bootstrap_runtime_validate(void)
         : BOOTSTRAP_ERROR_INVARIANT;
 }
 
-const struct micros_endpoint_registry *ipc_runtime_registry(void)
+const struct endpoint_registry *ipc_runtime_registry(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     return &fixture->registry;
 }
 
-struct micros_endpoint_registry *
+struct endpoint_registry *
 ipc_runtime_authoritative_registry(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -62,7 +62,7 @@ ipc_runtime_authoritative_registry(void)
     return &fixture->registry;
 }
 
-const struct micros_kernel_objects *
+const struct kernel_objects *
 kernel_object_runtime_registry(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -90,8 +90,8 @@ enum tty_control_authority_result
 tty_control_syscall_authority_resolve(
     const struct tty_handoff_runtime_state *state,
     const struct bootstrap_control_state *control,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects,
     const struct syscall_context *context
 )
 {
@@ -110,8 +110,8 @@ tty_control_syscall_authority_resolve(
 
 enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *control,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -151,7 +151,7 @@ bool uart_console_handoff_is_active(void)
 
 enum user_address_space_error
 user_address_space_validate_tty_uart_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address
 )
 {
@@ -169,7 +169,7 @@ user_address_space_validate_tty_uart_mapping(
 
 enum user_address_space_error
 user_address_space_inspect_bootstrap_tty_uart(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     bool mapped
 )

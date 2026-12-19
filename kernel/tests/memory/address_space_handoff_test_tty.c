@@ -306,7 +306,7 @@ static bool verify_tty_stage_1109(
     fixture->failure_stage = UINT64_C(0x1109);
     if (
         sv39_make_leaf_pte(
-            MICROS_TTY_UART_PHYSICAL_BASE,
+            TTY_UART_PHYSICAL_BASE,
             SV39_PERMISSION_READ
                 | SV39_PERMISSION_EXECUTE
                 | SV39_PERMISSION_USER,
@@ -325,7 +325,7 @@ static bool verify_tty_stage_1109(
     }
     if (
         sv39_make_leaf_pte(
-            MICROS_TTY_UART_PHYSICAL_BASE
+            TTY_UART_PHYSICAL_BASE
                 + SV39_PAGE_SIZE,
             SV39_PERMISSION_READ
                 | SV39_PERMISSION_WRITE
@@ -399,7 +399,7 @@ static bool verify_tty_stage_1110(
             fixture->endpoint_registry,
             fixture->objects,
             fixture->processes[HANDOFF_GRANTEE],
-            MICROS_PRIVILEGE_PROFILE_TTY
+            PRIVILEGE_PROFILE_TTY
         ) != ENDPOINT_OK
         || endpoint_activate(
             fixture->endpoint_registry,
@@ -449,7 +449,7 @@ static bool verify_tty_stage_1110(
     handoff_test_fill_bytes(fixture, &fixture->grant_arguments, 0, sizeof(fixture->grant_arguments));
     fixture->grant_arguments.a0 = fixture->endpoints[HANDOFF_GRANTOR];
     fixture->grant_arguments.a1 = MICROS_TTY_UART_VIRTUAL_BASE;
-    fixture->grant_arguments.a2 = MICROS_TTY_UART_MAPPED_LENGTH;
+    fixture->grant_arguments.a2 = TTY_UART_MAPPED_LENGTH;
     fixture->grant_arguments.a3 = GRANT_PERMISSION_READ;
     fixture->grant_arguments.a7 = SYSCALL_ABI_GRANT_CREATE;
     if (
@@ -488,7 +488,7 @@ static bool verify_tty_stage_1111(
 {
     fixture->failure_stage = UINT64_C(0x1111);
     if (
-        micros_grant_create(
+        grant_create(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -504,7 +504,7 @@ static bool verify_tty_stage_1111(
     }
     *fixture->tty_uart_pte = 0;
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -530,7 +530,7 @@ static bool verify_tty_stage_1111(
     fixture->saved_pte = *fixture->corrupt_pte;
     *fixture->corrupt_pte = UINT64_C(1);
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -579,7 +579,7 @@ static bool verify_tty_stage_1111(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        || micros_grant_revoke(
+        || grant_revoke(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,

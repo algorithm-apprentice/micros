@@ -133,9 +133,9 @@ bool vfs_validate_configuration(
 
     if (
         micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != RAMFS_TEST_VFS_SERVICE_ID
         || micros_bootstrap_service_config.service_count
@@ -199,7 +199,7 @@ bool vfs_send_ready(void)
     message.type = BOOTSTRAP_MESSAGE_READY;
     vfs_write_u32_le(
         &message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     vfs_write_u32_le(
         &message.payload[4],
@@ -207,7 +207,7 @@ bool vfs_send_ready(void)
     );
     vfs_write_u32_le(
         &message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     vfs_write_u32_le(
         &message.payload[16],
@@ -227,11 +227,11 @@ bool vfs_send_ready(void)
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && vfs_read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && vfs_read_u32_le(&message.payload[4])
             == RAMFS_TEST_VFS_SERVICE_ID
         && vfs_read_u32_le(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && vfs_read_u32_le(&message.payload[12]) == 0
         && vfs_read_u32_le(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint

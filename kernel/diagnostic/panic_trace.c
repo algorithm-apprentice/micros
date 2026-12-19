@@ -60,11 +60,11 @@ static void trace_view_initialize(struct panic_trace_view *view, uintptr_t sp, u
 
 static void trace_resolve_owners(struct panic_trace_view *view)
 {
-    const struct micros_kernel_objects *objects;
-    const struct micros_hart *hart;
-    const struct micros_thread *thread;
-    const struct micros_process *process;
-    struct micros_hart_handle handle;
+    const struct kernel_objects *objects;
+    const struct hart *hart;
+    const struct thread *thread;
+    const struct process *process;
+    struct hart_handle handle;
     uintptr_t slot;
 
     if (view->boot_bottom <= view->sp && view->sp < view->boot_top) {

@@ -3,18 +3,18 @@
 
 #include "micros/fdt.h"
 
-struct micros_frame_allocator;
-struct micros_frame_ownership;
+struct frame_allocator;
+struct frame_ownership;
 struct kernel_address_space_report;
-struct micros_kernel_objects;
-struct micros_hart;
+struct kernel_objects;
+struct hart;
 
 struct boot_context {
-    const struct micros_frame_allocator *frame_allocator;
-    const struct micros_frame_ownership *frame_ownership;
+    const struct frame_allocator *frame_allocator;
+    const struct frame_ownership *frame_ownership;
     const struct kernel_address_space_report *address_space;
-    const struct micros_kernel_objects *kernel_objects;
-    struct micros_hart *boot_hart;
+    const struct kernel_objects *kernel_objects;
+    struct hart *boot_hart;
     struct fdt_memory_map memory_map;
     uintptr_t hart_id;
 };

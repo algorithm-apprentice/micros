@@ -24,7 +24,7 @@
     } while (false)
 
 struct scratch_leaf_fixture {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t root;
     uint64_t physical;
     struct frame_owner transferable;
@@ -67,7 +67,7 @@ static bool leaf_owner_kind_follows_phase(void) {
 }
 
 static bool valid_frame_owners_are_accepted(void) {
-    const struct micros_process_handle process = {
+    const struct process_handle process = {
         .slot = 2,
         .generation = 7,
     };
@@ -98,7 +98,7 @@ static bool valid_frame_owners_are_accepted(void) {
 }
 
 static bool mismatched_frame_owners_are_rejected(void) {
-    const struct micros_process_handle process = {
+    const struct process_handle process = {
         .slot = 2,
         .generation = 7,
     };
@@ -152,7 +152,7 @@ static bool mismatched_frame_owners_are_rejected(void) {
 }
 
 static bool invalid_owner_arguments_are_rejected(void) {
-    const struct micros_process_handle process = {
+    const struct process_handle process = {
         .slot = 2,
         .generation = 7,
     };
@@ -171,7 +171,7 @@ static bool invalid_owner_arguments_are_rejected(void) {
         USER_ADDRESS_SPACE_ERROR_ARGUMENT,
         user_address_space_validate_frame_owner(
             FRAME_OWNERSHIP_PHASE_BOOTSTRAP, USER_ADDRESS_SPACE_FRAME_USER_LEAF,
-            (struct micros_process_handle){0}, owner(FRAME_OWNER_PROCESS_USER, 0, 0)));
+            (struct process_handle){0}, owner(FRAME_OWNER_PROCESS_USER, 0, 0)));
     return true;
 }
 
@@ -283,7 +283,7 @@ static bool vm_scratch_leaf_classification_is_exact(void) {
 }
 
 static bool shared_cow_leaf_classification_is_exact(void) {
-    const struct micros_process_handle process = { .slot = 3, .generation = 5 };
+    const struct process_handle process = { .slot = 3, .generation = 5 };
     const uint64_t root = UINT64_C(0x00200000);
     const uint64_t physical = UINT64_C(0x00304000);
     const struct frame_owner shared_owner = {
@@ -345,7 +345,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         user_address_space_classify_managed_leaf(
             FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-            MICROS_USER_VIRTUAL_BASE, &ro_leaf, shared_owner, NULL, &classification
+            USER_VIRTUAL_BASE, &ro_leaf, shared_owner, NULL, &classification
         )
     );
 

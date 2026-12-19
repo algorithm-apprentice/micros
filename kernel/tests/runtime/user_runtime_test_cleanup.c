@@ -61,13 +61,13 @@ static bool user_runtime_test_configurations_complete(
 
 static bool user_runtime_test_close_endpoint(
     const struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 )
 {
     struct grant_cancel_plan plan;
-    enum micros_grant_error grant_error;
-    enum micros_ipc_error ipc_error;
+    enum grant_error grant_error;
+    enum ipc_error ipc_error;
 
     grant_error = grant_prepare_endpoint_cancel(
         runtime->grant_registry,
@@ -88,7 +88,7 @@ static bool user_runtime_test_close_endpoint(
         runtime->endpoints[actor]
     );
     if (ipc_error != IPC_OK) {
-        const struct micros_thread *thread =
+        const struct thread *thread =
             &objects->threads[runtime->threads[actor].slot];
 
         uart_write("MICROS_USER_RUNTIME_CLOSE ipc=");
@@ -121,7 +121,7 @@ static bool user_runtime_test_close_endpoint(
 
 static bool user_runtime_test_release_process(
     const struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 )
 {
@@ -194,10 +194,10 @@ static bool user_runtime_test_endpoint_registry_is_empty(
 }
 
 static bool user_runtime_test_scheduler_is_idle(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_hart *hart =
+    const struct hart *hart =
         &objects->harts[
             kernel_object_runtime_boot_hart_handle().slot
         ];
@@ -233,11 +233,11 @@ static bool user_runtime_test_scheduler_is_idle(
 _Noreturn void user_runtime_test_finish(void)
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
     const struct kernel_address_space_report *kernel_space =
         kernel_address_space_report();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t actor;
     uint64_t failure_stage = 1;

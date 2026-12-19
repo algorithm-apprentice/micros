@@ -5,13 +5,13 @@
 
 #include "micros/endpoint.h"
 
-enum micros_endpoint_error ipc_runtime_initialize(
-    const struct micros_privilege_profile *profiles,
+enum endpoint_error ipc_runtime_initialize(
+    const struct privilege_profile *profiles,
     size_t profile_count
 );
 
-const struct micros_endpoint_registry *ipc_runtime_registry(void);
+const struct endpoint_registry *ipc_runtime_registry(void);
 
-enum micros_endpoint_error ipc_runtime_validate(void);
+enum endpoint_error ipc_runtime_validate(void);
 
 #endif

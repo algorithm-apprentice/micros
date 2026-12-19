@@ -30,7 +30,7 @@ struct sched_control_state {
     bool attached;
     uint8_t reserved0[3];
     endpoint_t sched_endpoint;
-    struct micros_process_handle sched_process;
+    struct process_handle sched_process;
     uint64_t balance_interval_ticks;
     uint64_t balance_tick_counter;
     uint16_t event_head;
@@ -48,26 +48,26 @@ void sched_control_reset(struct sched_control_state *state);
 
 enum syscall_abi_result sched_control_attach(
     struct sched_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
-    struct micros_process_handle caller_process,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     uint64_t balance_interval_ticks
 );
 
 enum syscall_abi_result sched_control_detach(
     struct sched_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
-    struct micros_process_handle caller_process,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    struct process_handle caller_process,
     bool force_fallback
 );
 
 enum syscall_abi_result sched_control_set_policy(
     struct sched_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
-    struct micros_process_handle caller_process,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    struct process_handle caller_process,
     endpoint_t target_endpoint,
     uint8_t priority,
     uint64_t quantum_counter_ticks,
@@ -76,20 +76,20 @@ enum syscall_abi_result sched_control_set_policy(
 
 bool sched_control_thread_needs_quantum(
     const struct sched_control_state *state,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    const struct kernel_objects *objects,
+    struct thread_handle thread_handle
 );
 
 bool sched_control_prepare_thread_quantum(
     struct sched_control_state *state,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    const struct kernel_objects *objects,
+    struct thread_handle thread_handle
 );
 
 enum syscall_abi_result sched_control_on_thread_quantum(
     struct sched_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     bool *should_notify
 );
 
@@ -100,36 +100,36 @@ void sched_control_on_timer_tick(
 
 enum syscall_abi_result sched_control_peek_event(
     const struct sched_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
-    struct micros_process_handle caller_process,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    struct process_handle caller_process,
     struct sched_quantum_event *event_out
 );
 
 enum syscall_abi_result sched_control_pop_event(
     struct sched_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
-    struct micros_process_handle caller_process
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    struct process_handle caller_process
 );
 
 void sched_control_cancel_thread_event(
     struct sched_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     endpoint_t target_endpoint
 );
 
 enum syscall_abi_result sched_control_authorize_load_query(
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
-    struct micros_process_handle caller_process
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    struct process_handle caller_process
 );
 
 bool sched_control_can_quiesce_target(
     const struct sched_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
-    struct micros_process_handle caller_process,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    struct process_handle caller_process,
     endpoint_t target_endpoint
 );
 

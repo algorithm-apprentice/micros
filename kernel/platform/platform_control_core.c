@@ -28,13 +28,13 @@ static void pc_copy_str(char *dst, size_t cap, const char *src)
 }
 
 enum syscall_abi_result platform_control_authorize(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process
 )
 {
-    const struct micros_process *process = NULL;
-    const struct micros_privilege_profile *profile = NULL;
+    const struct process *process = NULL;
+    const struct privilege_profile *profile = NULL;
 
     if (registry == NULL || objects == NULL) {
         return SYSCALL_ABI_STATE;
@@ -47,7 +47,7 @@ enum syscall_abi_result platform_control_authorize(
         return SYSCALL_ABI_STATE;
     }
     if (
-        process->privilege_profile != MICROS_PRIVILEGE_PROFILE_VFS
+        process->privilege_profile != PRIVILEGE_PROFILE_VFS
         || privilege_profile_resolve(
             registry,
             process->privilege_profile,
@@ -62,7 +62,7 @@ enum syscall_abi_result platform_control_authorize(
 }
 
 enum syscall_abi_result platform_control_fill_snapshot(
-    const struct micros_platform_info *platform,
+    const struct platform_info *platform,
     uint64_t boot_hart_id,
     uint32_t online_harts,
     struct platform_snapshot *out

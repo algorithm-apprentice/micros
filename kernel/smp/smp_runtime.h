@@ -41,30 +41,30 @@ void smp_rq_lock_mask(uint64_t slot_mask);
 void smp_rq_unlock_mask(uint64_t slot_mask);
 
 struct micros_user_context *smp_return_context_for_hart(
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 _Noreturn void smp_exit_to_user(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct micros_user_context *context
 );
 
 _Noreturn void smp_exit_to_user_unlocked(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct micros_user_context *context
 );
 
 void smp_send_reschedule_ipi_to_slot(size_t target_slot);
-void smp_kick_idle_hart(const struct micros_hart *exclude_hart);
-void smp_kick_all_other_harts(const struct micros_hart *exclude_hart);
+void smp_kick_idle_hart(const struct hart *exclude_hart);
+void smp_kick_all_other_harts(const struct hart *exclude_hart);
 void smp_notify_runnable_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    const struct micros_hart *current_hart
+    const struct kernel_objects *objects,
+    struct thread_handle thread,
+    const struct hart *current_hart
 );
 void smp_dispatch_pending_work(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart
+    const struct kernel_objects *objects,
+    const struct hart *current_hart
 );
 
 void smp_tlb_shootdown_all(void);
@@ -81,97 +81,97 @@ enum smp_quiesce_result {
 };
 
 struct smp_quiesce_set {
-    struct micros_process_handle process;
+    struct process_handle process;
     bool process_locked;
-    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+    struct thread_handle threads[PROCESS_MAX_THREADS];
     size_t count;
 };
 
-bool smp_thread_is_quiesced(struct micros_thread_handle thread);
+bool smp_thread_is_quiesced(struct thread_handle thread);
 bool smp_thread_stack_is_busy(uint16_t slot);
-bool smp_process_is_quiesced(struct micros_process_handle process);
-void smp_clear_quiesced_thread(struct micros_thread_handle thread);
+bool smp_process_is_quiesced(struct process_handle process);
+void smp_clear_quiesced_thread(struct thread_handle thread);
 enum smp_quiesce_result smp_quiesce_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    const struct micros_hart *current_hart
+    struct kernel_objects *objects,
+    struct thread_handle thread,
+    const struct hart *current_hart
 );
 enum smp_quiesce_result smp_quiesce_endpoint(
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     uint32_t endpoint,
-    const struct micros_hart *current_hart,
-    struct micros_thread_handle *quiesced_out
+    const struct hart *current_hart,
+    struct thread_handle *quiesced_out
 );
 enum smp_quiesce_result smp_quiesce_process(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
-    const struct micros_hart *current_hart,
-    struct micros_thread_handle skip_thread,
+    struct kernel_objects *objects,
+    struct process_handle process,
+    const struct hart *current_hart,
+    struct thread_handle skip_thread,
     struct smp_quiesce_set *set_out
 );
 enum smp_quiesce_result smp_quiesce_endpoint_all(
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     uint32_t endpoint,
-    const struct micros_hart *current_hart,
+    const struct hart *current_hart,
     struct smp_quiesce_set *set_out
 );
 void smp_unquiesce_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    const struct micros_hart *current_hart
+    const struct kernel_objects *objects,
+    struct thread_handle thread,
+    const struct hart *current_hart
 );
 void smp_unquiesce_set(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct smp_quiesce_set *set,
-    const struct micros_hart *current_hart
+    const struct hart *current_hart
 );
 
-struct micros_hart_handle smp_select_target_hart(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart
+struct hart_handle smp_select_target_hart(
+    const struct kernel_objects *objects,
+    const struct hart *current_hart
 );
 
-struct micros_hart_handle smp_select_target_hart_for_mask(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart,
+struct hart_handle smp_select_target_hart_for_mask(
+    const struct kernel_objects *objects,
+    const struct hart *current_hart,
     uint64_t affinity_mask
 );
 
 bool smp_migrate_thread_runtime(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
-    struct micros_hart_handle target_hart_handle,
-    const struct micros_hart *current_hart
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
+    struct hart_handle target_hart_handle,
+    const struct hart *current_hart
 );
 
 bool smp_set_thread_affinity(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uint64_t requested_mask,
-    const struct micros_hart *current_hart,
+    const struct hart *current_hart,
     uint64_t *effective_mask_out
 );
 
 bool smp_set_process_affinity(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
     uint64_t requested_mask,
-    const struct micros_hart *current_hart,
+    const struct hart *current_hart,
     uint64_t *effective_mask_out
 );
 
 bool smp_try_steal_for_hart(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle thief_handle
+    struct kernel_objects *objects,
+    struct hart_handle thief_handle
 );
 
 void smp_sync_local_external_interrupt_enable(void);
 
 _Noreturn void smp_secondary_main(
     uintptr_t hart_id,
-    struct micros_hart *hart
+    struct hart *hart
 );
 
 #endif

@@ -6,7 +6,7 @@
 static bool endpoint_model_live_process_and_thread_match(
     const struct endpoint_model_fixture *fixture,
     const struct model_slot *expected,
-    const struct micros_process *process,
+    const struct process *process,
     size_t step,
     enum model_operation operation,
     uint32_t value
@@ -55,7 +55,7 @@ static bool endpoint_model_live_process_and_thread_match(
 static bool endpoint_model_phase_matches(
     const struct endpoint_model_fixture *fixture,
     const struct model_slot *expected,
-    const struct micros_process *process,
+    const struct process *process,
     const struct endpoint_record *endpoint,
     size_t step,
     enum model_operation operation,
@@ -158,7 +158,7 @@ bool endpoint_model_validate_model(
     }
     for (index = 0; index < MODEL_SLOT_COUNT; ++index) {
         const struct model_slot *expected = &model[index];
-        const struct micros_process *process =
+        const struct process *process =
             &fixture->objects.processes[index];
         const struct endpoint_record *endpoint =
             &fixture->registry.endpoints[index];

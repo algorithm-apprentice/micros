@@ -44,7 +44,7 @@ static intptr_t program_timer(uint64_t deadline)
     return result;
 }
 
-bool timer_initialize(struct micros_hart *hart)
+bool timer_initialize(struct hart *hart)
 {
     struct hart_timer_state *timer_state;
     uintptr_t saved_status = riscv_irq_save();
@@ -76,7 +76,7 @@ bool timer_initialize(struct micros_hart *hart)
     return true;
 }
 
-bool timer_start(struct micros_hart *hart, uint64_t interval)
+bool timer_start(struct hart *hart, uint64_t interval)
 {
     struct hart_timer_state *timer_state;
     uintptr_t saved_status = riscv_irq_save();
@@ -116,7 +116,7 @@ bool timer_start(struct micros_hart *hart, uint64_t interval)
     return true;
 }
 
-bool timer_stop(struct micros_hart *hart)
+bool timer_stop(struct hart *hart)
 {
     struct hart_timer_state *timer_state;
     uintptr_t saved_status = riscv_irq_save();
@@ -144,7 +144,7 @@ bool timer_stop(struct micros_hart *hart)
     return true;
 }
 
-bool timer_prepare_return(struct micros_hart *hart)
+bool timer_prepare_return(struct hart *hart)
 {
     struct hart_timer_state *timer;
     uintptr_t saved_status = riscv_irq_save();
@@ -179,7 +179,7 @@ bool timer_prepare_return(struct micros_hart *hart)
     return true;
 }
 
-uint64_t timer_ticks(const struct micros_hart *hart)
+uint64_t timer_ticks(const struct hart *hart)
 {
     uintptr_t saved_status = riscv_irq_save();
     uint64_t ticks;
@@ -194,7 +194,7 @@ uint64_t timer_ticks(const struct micros_hart *hart)
 }
 
 enum timer_interrupt_result timer_handle_interrupt(
-    struct micros_hart *hart
+    struct hart *hart
 )
 {
     struct hart_timer_state *timer_state;
@@ -264,7 +264,7 @@ static bool timer_states_equal(
 }
 
 static bool timer_prepare_return_self_test(
-    struct micros_hart *hart,
+    struct hart *hart,
     uint64_t interval
 )
 {
@@ -315,7 +315,7 @@ static bool timer_prepare_return_self_test(
 }
 
 bool timer_run_self_test(
-    struct micros_hart *hart,
+    struct hart *hart,
     uint64_t interval,
     uint64_t stop_after
 )

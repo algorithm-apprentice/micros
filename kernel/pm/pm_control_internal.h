@@ -26,68 +26,68 @@ bool pm_control_pointer_is_aligned(
 );
 
 bool pm_control_process_handle_is_valid(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool pm_control_process_handle_is_zero(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool pm_control_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 
 bool pm_control_hart_handles_equal(
-    struct micros_hart_handle left,
-    struct micros_hart_handle right
+    struct hart_handle left,
+    struct hart_handle right
 );
 
 bool pm_control_thread_handle_is_valid(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 );
 
 bool pm_control_thread_handle_is_zero(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 );
 
 bool pm_control_hart_handle_is_valid(
-    struct micros_hart_handle hart
+    struct hart_handle hart
 );
 
 bool pm_control_endpoint_matches_process(
     uint32_t endpoint,
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool pm_control_process_is_empty(
-    const struct micros_process *process
+    const struct process *process
 );
 
 bool pm_control_application_profile_is_exact(
-    const struct micros_endpoint_registry *registry
+    const struct endpoint_registry *registry
 );
 uint64_t pm_control_derive_user_sstatus(uint64_t status);
 bool pm_control_sstatus_is_canonical(uint64_t status);
 enum pm_control_error pm_control_validate_vm_objects(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 enum pm_control_error pm_control_validate_selected_objects(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 bool pm_control_vm_prepared_binding_is_valid(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm
 );
 
 enum pm_control_error pm_control_validate_prepared_shape(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,

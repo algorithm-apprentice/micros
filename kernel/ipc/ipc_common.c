@@ -51,36 +51,36 @@ void ipc_clear_bytes(void *storage, size_t size)
     }
 }
 
-bool ipc_thread_handle_is_zero(struct micros_thread_handle handle)
+bool ipc_thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0U && handle.generation == 0U;
 }
 
 bool ipc_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool ipc_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool ipc_thread_is_current(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 )
 {
     return scheduler_core_thread_is_current(objects, thread);
 }
 
-enum micros_ipc_error ipc_endpoint_error_to_ipc(enum micros_endpoint_error error)
+enum ipc_error ipc_endpoint_error_to_ipc(enum endpoint_error error)
 {
     switch (error) {
     case ENDPOINT_OK:
@@ -102,7 +102,7 @@ enum micros_ipc_error ipc_endpoint_error_to_ipc(enum micros_endpoint_error error
     }
 }
 
-enum micros_ipc_error ipc_scheduler_error_to_ipc(enum kernel_object_error error)
+enum ipc_error ipc_scheduler_error_to_ipc(enum kernel_object_error error)
 {
     switch (error) {
     case KERNEL_OBJECT_OK:
@@ -137,7 +137,7 @@ void ipc_clear_message(struct ipc_message *message)
     ipc_clear_bytes(message, sizeof(*message));
 }
 
-static bool thread_is_held_and_clear(const struct micros_thread *thread)
+static bool thread_is_held_and_clear(const struct thread *thread)
 {
     return (
         thread->scheduler_assigned
@@ -150,15 +150,15 @@ static bool thread_is_held_and_clear(const struct micros_thread *thread)
     );
 }
 
-enum micros_ipc_error ipc_admit_active_endpoint(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_admit_active_endpoint(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     struct endpoint_selection *selection
 )
 {
     struct endpoint_selection candidate;
-    enum micros_endpoint_error error =
+    enum endpoint_error error =
         endpoint_select(registry, objects, endpoint, &candidate);
 
     if (error != ENDPOINT_OK) {
@@ -173,17 +173,17 @@ enum micros_ipc_error ipc_admit_active_endpoint(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_admit_held_thread(
-    const struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_admit_held_thread(
+    const struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     struct ipc_participant *participant
 )
 {
     struct ipc_participant candidate;
-    const struct micros_thread *thread;
-    const struct micros_process *process;
-    enum micros_endpoint_error endpoint_error = endpoint_preflight_registry(registry);
+    const struct thread *thread;
+    const struct process *process;
+    enum endpoint_error endpoint_error = endpoint_preflight_registry(registry);
     enum kernel_object_error object_error;
 
     if (endpoint_error != ENDPOINT_OK) {
@@ -224,15 +224,15 @@ enum micros_ipc_error ipc_admit_held_thread(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_admit_operation_thread(
-    const struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_admit_operation_thread(
+    const struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     struct ipc_participant *participant
 )
 {
     struct ipc_participant candidate;
-    enum micros_ipc_error error = ipc_admit_held_thread(registry, objects, handle, &candidate);
+    enum ipc_error error = ipc_admit_held_thread(registry, objects, handle, &candidate);
 
     if (error != IPC_OK) {
         return error;
@@ -250,7 +250,7 @@ enum micros_ipc_error ipc_admit_operation_thread(
 }
 
 bool ipc_thread_has_staged_kernel_notification(
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     return (
@@ -266,8 +266,8 @@ bool ipc_thread_has_staged_kernel_notification(
 /* ---- Staged completion helpers ---- */
 
 void ipc_stage_no_message_completion(
-    struct micros_thread *thread,
-    enum micros_ipc_error result
+    struct thread *thread,
+    enum ipc_error result
 )
 {
     thread->ipc_receive_buffer = 0U;
@@ -276,7 +276,7 @@ void ipc_stage_no_message_completion(
     thread->ipc_staged_result = result;
 }
 
-void ipc_clear_delivered_sender(struct micros_thread *sender)
+void ipc_clear_delivered_sender(struct thread *sender)
 {
     bool completes_send = sender->ipc_reply_token == 0U;
 
@@ -291,7 +291,7 @@ void ipc_clear_delivered_sender(struct micros_thread *sender)
 }
 
 void ipc_stage_delivery(
-    struct micros_thread *receiver,
+    struct thread *receiver,
     uintptr_t receive_buffer,
     const struct ipc_message *message
 )
@@ -302,17 +302,17 @@ void ipc_stage_delivery(
     receiver->ipc_staged_result = IPC_OK;
 }
 
-enum micros_ipc_error micros_ipc_stage_no_message_completion(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
-    enum micros_ipc_error result
+enum ipc_error ipc_stage_thread_no_message_completion(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
+    enum ipc_error result
 )
 {
-    const struct micros_thread *resolved;
-    struct micros_thread *thread;
+    const struct thread *resolved;
+    struct thread *thread;
     const struct endpoint_record *owner;
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
     enum kernel_object_error object_error;
 
     if (
@@ -353,10 +353,10 @@ enum micros_ipc_error micros_ipc_stage_no_message_completion(
 
 /* ---- Reply-token resolution & commit ---- */
 
-enum micros_ipc_error ipc_preflight_reply(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle replier_handle,
+enum ipc_error ipc_preflight_reply(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle replier_handle,
     uint64_t reply_token,
     endpoint_t expected_caller_endpoint,
     const struct ipc_message *message,
@@ -365,17 +365,17 @@ enum micros_ipc_error ipc_preflight_reply(
 )
 {
     struct ipc_participant replier;
-    struct micros_thread_handle caller_handle = {0U, 0U};
-    struct micros_thread *caller = NULL;
+    struct thread_handle caller_handle = {0U, 0U};
+    struct thread *caller = NULL;
     const struct endpoint_record *caller_endpoint = NULL;
     struct ipc_message snapshot;
     uint16_t slot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (
         registry == NULL || objects == NULL || message == NULL || plan == NULL
-        || (required_operation != MICROS_PRIVILEGE_OPERATION_REPLY
-            && required_operation != MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE)
+        || (required_operation != PRIVILEGE_OPERATION_REPLY
+            && required_operation != PRIVILEGE_OPERATION_REPLY_RECEIVE)
         || (uintptr_t)message % _Alignof(struct ipc_message) != 0U
         || (message->type & IPC_TYPE_KERNEL_MASK) != 0U
     ) {
@@ -395,12 +395,12 @@ enum micros_ipc_error ipc_preflight_reply(
         return IPC_ERROR_REPLY_TOKEN;
     }
     if (endpoint_reply_token_slot(reply_token, &slot)) {
-        struct micros_thread *candidate = &objects->threads[slot];
+        struct thread *candidate = &objects->threads[slot];
 
         if (candidate->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && candidate->ipc_reply_token == reply_token) {
             caller = candidate;
-            caller_handle = (struct micros_thread_handle){slot, candidate->generation};
+            caller_handle = (struct thread_handle){slot, candidate->generation};
             caller_endpoint = &registry->endpoints[candidate->owner.slot];
         }
     }
@@ -432,12 +432,12 @@ void ipc_commit_reply_delivery(const struct ipc_reply_preflight *plan)
     plan->caller->ipc_reply_callee = 0U;
     plan->caller->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     plan->caller->ipc_call_type = 0U;
-    plan->caller->ipc_request_receiver = (struct micros_thread_handle){0U, 0U};
+    plan->caller->ipc_request_receiver = (struct thread_handle){0U, 0U};
 }
 
 /* ---- IPC ABI error mapping ---- */
 
-bool ipc_abi_map_error(enum micros_ipc_error error, uint64_t *result)
+bool ipc_abi_map_error(enum ipc_error error, uint64_t *result)
 {
     int64_t mapped;
 

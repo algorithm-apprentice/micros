@@ -10,7 +10,7 @@
 #include "micros/user_execution.h"
 
 static bool completion_state_is_clear(
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     static const struct ipc_message zero_message;
@@ -30,12 +30,12 @@ static bool completion_state_is_clear(
 
 bool scheduler_test_observe_completion(
     struct scheduler_test_context *fixture,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t thread_index
 )
 {
     enum test_completion_kind kind;
-    const struct micros_thread *thread;
+    const struct thread *thread;
 
     if (objects == NULL || thread_index >= 2) {
         return false;
@@ -55,7 +55,7 @@ bool scheduler_test_observe_completion(
     if (
         kind == TEST_COMPLETION_MESSAGE
         && !scheduler_test_bytes_equal(
-            micros_phys_to_virt_const(
+            phys_to_virt_const(
                 fixture->counter_physical[thread_index] + UINT64_C(0x100)
             ),
             &fixture->expected_message,
@@ -92,9 +92,9 @@ bool scheduler_test_observe_completion(
 
 bool scheduler_test_expect_no_message_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t thread_index,
-    enum micros_ipc_error result,
+    enum ipc_error result,
     enum test_completion_kind kind
 )
 {
@@ -114,7 +114,7 @@ bool scheduler_test_expect_no_message_completion(
         return false;
     }
     if (
-        micros_ipc_stage_no_message_completion(
+        ipc_stage_thread_no_message_completion(
             fixture->registry,
             objects,
             fixture->threads[thread_index],
@@ -133,11 +133,11 @@ bool scheduler_test_expect_no_message_completion(
 
 bool scheduler_test_expect_message_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t thread_index
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
 
     if (
         objects == NULL
@@ -200,14 +200,14 @@ scheduler_test_completion_test_mismatch(uint64_t stage)
 bool scheduler_test_user_registers_match(
     struct scheduler_test_context *fixture,
     size_t thread_index,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct micros_user_context observed;
     struct micros_user_context expected;
-    const struct micros_process *process;
-    struct micros_kernel_objects *objects =
+    const struct process *process;
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
 
     if (
@@ -259,12 +259,12 @@ bool scheduler_test_user_registers_match(
 }
 
 bool scheduler_test_after_start(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
 
     if (
@@ -288,13 +288,13 @@ bool scheduler_test_after_start(
 }
 
 bool scheduler_test_after_user_return(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t thread_index = scheduler_test_current_thread_index(fixture, hart);
     size_t index;

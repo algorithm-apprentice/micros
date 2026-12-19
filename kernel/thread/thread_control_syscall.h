@@ -12,36 +12,36 @@
 void thread_control_runtime_reset(void);
 
 void thread_control_check_futex_timeouts(
-    struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart,
+    struct kernel_objects *objects,
+    const struct hart *current_hart,
     uint64_t now_ticks
 );
 
 bool thread_control_cancel_futex_for_signal(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    const struct micros_hart *current_hart
+    struct kernel_objects *objects,
+    struct thread_handle thread,
+    const struct hart *current_hart
 );
 
 bool thread_control_terminate_other_threads(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
-    struct micros_process_handle process,
-    struct micros_thread_handle survivor,
-    const struct micros_hart *current_hart
+    struct process_handle process,
+    struct thread_handle survivor,
+    const struct hart *current_hart
 );
 
 bool thread_control_futex_has_active_waiters(void);
 
 bool thread_control_try_bkl_free_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 enum syscall_return thread_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 );

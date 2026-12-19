@@ -77,7 +77,7 @@ bool vm_bootstrap_test_test_valid_snapshot(
 
     vm_bootstrap_test_initialize_valid_info(context);
     EXPECT_TRUE(
-        micros_vm_boot_validate(&context->info, &summary)
+        vm_boot_validate(&context->info, &summary)
             == VM_BOOT_OK
         && summary.version == 1
         && summary.managed_range_count == 1
@@ -222,7 +222,7 @@ bool vm_bootstrap_test_test_misaligned_storage(
     memset(&sentinel, 0xa5, sizeof(sentinel));
     summary = sentinel;
     EXPECT_TRUE(
-        micros_vm_boot_validate(misaligned, &summary)
+        vm_boot_validate(misaligned, &summary)
             == VM_BOOT_ERROR_ARGUMENT
         && vm_boot_digest(misaligned, &digest)
             == VM_BOOT_ERROR_ARGUMENT

@@ -13,16 +13,16 @@
 
 static enum pm_control_error resolve_running_process(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint_value,
     const struct endpoint_record **endpoint,
-    const struct micros_process **process,
+    const struct process **process,
     const struct vm_kernel_mapping_record **record
 )
 {
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
 
     if (
         state->active_transaction != 0
@@ -47,7 +47,7 @@ static enum pm_control_error resolve_running_process(
     if (process_resolve(objects, (*endpoint)->owner, process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
-    if ((*process)->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+    if ((*process)->privilege_profile != PRIVILEGE_PROFILE_APPLICATION) {
         return PM_CONTROL_ERROR_STATE;
     }
     if ((*process)->live_thread_count != 1
@@ -75,11 +75,11 @@ static enum pm_control_error resolve_running_process(
 
 static bool blocked_exit_thread_is_valid(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct vm_handoff_state *vm,
     uint16_t process_slot,
     uint32_t endpoint_value,
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     uint32_t flags;
@@ -131,21 +131,21 @@ static bool blocked_exit_thread_is_valid(
 
 static enum pm_control_error running_application_resolve(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint_value,
-    struct micros_process_handle *process_handle,
-    struct micros_thread_handle *thread_handle,
+    struct process_handle *process_handle,
+    struct thread_handle *thread_handle,
     uint64_t *load_token,
     uint64_t *mapping_generation
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
+    const struct process *process;
     const struct vm_kernel_mapping_record *record;
-    const struct micros_thread *thread;
-    const struct micros_hart *hart;
+    const struct thread *thread;
+    const struct hart *hart;
     enum pm_control_error error;
 
     error = resolve_running_process(
@@ -177,8 +177,8 @@ static enum pm_control_error running_application_resolve(
 
 enum pm_control_error pm_control_exit_begin_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     struct pm_control_exit_begin_plan *plan
@@ -186,7 +186,7 @@ enum pm_control_error pm_control_exit_begin_preflight(
 {
     struct pm_control_exit_begin_plan candidate;
     enum pm_control_error error;
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
 
     if (
         state == NULL
@@ -243,12 +243,12 @@ enum pm_control_error pm_control_exit_begin_preflight(
 
 void pm_control_exit_begin_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     const struct pm_control_exit_begin_plan *plan
 )
 {
-    struct micros_thread *thread =
+    struct thread *thread =
         &objects->threads[plan->thread.slot];
 
     endpoint_commit_source_only_prevalidated(
@@ -275,8 +275,8 @@ void pm_control_exit_begin_commit_prevalidated(
 
 static enum pm_control_error validate_stopped_exit(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t exit_token,
     uint32_t endpoint_value
@@ -338,8 +338,8 @@ static enum pm_control_error validate_stopped_exit(
 
 enum pm_control_error pm_control_exit_detach_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t exit_token,
     uint32_t endpoint,
@@ -403,25 +403,25 @@ enum pm_control_error pm_control_exit_detach_preflight(
 
 void pm_control_exit_detach_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct vm_handoff_state *vm,
     const struct pm_control_exit_detach_plan *plan
 )
 {
-    struct micros_thread *thread =
+    struct thread *thread =
         &objects->threads[plan->thread.slot];
-    struct micros_process *process =
+    struct process *process =
         &objects->processes[plan->process.slot];
     uint32_t generation = thread->generation; MICROS_TEST_STACK_DETACHING(objects, plan->thread);
 
     thread->scheduler_assigned = false;
     thread->scheduler_preemptible = false;
     thread->scheduler_priority = 0;
-    thread->scheduler_hart = (struct micros_hart_handle){0, 0};
+    thread->scheduler_hart = (struct hart_handle){0, 0};
     thread->quantum_counter_ticks = 0;
     thread->remaining_counter_ticks = 0;
     thread->ready_linked = false;
-    thread->ready_next = (struct micros_thread_handle){0, 0};
+    thread->ready_next = (struct thread_handle){0, 0};
     thread->context_attached = false;
     thread->kernel_stack_bottom = 0;
     thread->kernel_stack_top = 0;
@@ -433,7 +433,7 @@ void pm_control_exit_detach_commit_prevalidated(
     thread->generation = generation;
     --process->live_thread_count;
     --objects->live_thread_count;
-    process->sole_thread = (struct micros_thread_handle){0, 0};
+    process->sole_thread = (struct thread_handle){0, 0};
     (void)vm_load_mark_exit_detached(
         vm,
         plan->process,
@@ -447,14 +447,14 @@ void pm_control_exit_detach_commit_prevalidated(
 enum pm_control_error
 pm_control_release_exited_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct vm_handoff_state *vm,
     uint64_t exit_token,
     struct pm_control_release_exited_plan *plan
 )
 {
     struct pm_control_release_exited_plan candidate;
-    const struct micros_process *process;
+    const struct process *process;
     uint32_t unused_generation;
     enum kernel_object_error generation_error;
 
@@ -531,18 +531,18 @@ pm_control_release_exited_preflight(
 
 void pm_control_release_exited_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_release_exited_plan *plan
 )
 {
-    struct micros_process *process =
+    struct process *process =
         &objects->processes[plan->process.slot];
 
     process->slot_state = plan->quarantine_process
         ? KERNEL_OBJECT_SLOT_QUARANTINED
         : KERNEL_OBJECT_SLOT_FREE;
     process->live_thread_count = 0;
-    process->sole_thread = (struct micros_thread_handle){0, 0};
+    process->sole_thread = (struct thread_handle){0, 0};
     process->address_space_root = 0;
     process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0;

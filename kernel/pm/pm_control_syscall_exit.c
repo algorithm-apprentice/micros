@@ -43,7 +43,7 @@ static enum syscall_return handle_exit_begin(
     }
     {
         const struct endpoint_record *ep_rec;
-        const struct micros_process *proc;
+        const struct process *proc;
 
         if (
             runtime->state->active_transaction == 0
@@ -57,11 +57,11 @@ static enum syscall_return handle_exit_begin(
                ) == ENDPOINT_OK
             && process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == KERNEL_OBJECT_OK
-            && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            && proc->privilege_profile == PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
-            struct micros_thread_handle survivor = {0, 0};
-            struct micros_thread_handle all_threads[PROCESS_MAX_THREADS];
+            struct thread_handle survivor = {0, 0};
+            struct thread_handle all_threads[PROCESS_MAX_THREADS];
             struct smp_quiesce_set qset;
             enum smp_quiesce_result qres;
             size_t count = 0U;
@@ -79,7 +79,7 @@ static enum syscall_return handle_exit_begin(
                 runtime->objects,
                 ep_rec->owner,
                 runtime->hart,
-                (struct micros_thread_handle){0, 0},
+                (struct thread_handle){0, 0},
                 &qset
             );
             if (qres == SMP_QUIESCE_TIMEOUT) {
@@ -133,7 +133,7 @@ static enum syscall_return handle_exit_begin(
                     &count
                 )) {
                 for (size_t i = 0; i < count; ++i) {
-                    const struct micros_thread *t =
+                    const struct thread *t =
                         &runtime->objects->threads[all_threads[i].slot];
 
                     if (
@@ -249,7 +249,7 @@ static enum syscall_return handle_exit_detach(
 {
     struct pm_control_exit_detach_plan detach;
     struct grant_cancel_plan grants;
-    struct micros_grant_registry *grant_registry = runtime->grants;
+    struct grant_registry *grant_registry = runtime->grants;
     enum pm_control_error control_error;
 
     {

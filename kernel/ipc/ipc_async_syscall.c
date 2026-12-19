@@ -27,7 +27,7 @@ struct ipc_async_user_span {
 };
 
 static enum syscall_abi_result resolve_user_spans(
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     uint64_t user_address,
     size_t length,
     uint32_t required_permissions,
@@ -42,7 +42,7 @@ static enum syscall_abi_result resolve_user_spans(
     if (
         length == 0
         || length > IPC_ASYNC_BATCH_MAX * sizeof(struct ipc_async_entry)
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || length > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - length
     ) {
@@ -88,7 +88,7 @@ static void copy_from_spans(
     for (size_t i = 0U; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
             dst + offset,
-            micros_phys_to_virt_const((uint64_t)spans[i].physical_address),
+            phys_to_virt_const((uint64_t)spans[i].physical_address),
             spans[i].length
         );
         offset += spans[i].length;
@@ -105,7 +105,7 @@ static void copy_to_spans(
 
     for (size_t i = 0U; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt((uint64_t)spans[i].physical_address),
+            phys_to_virt((uint64_t)spans[i].physical_address),
             src + offset,
             spans[i].length
         );
@@ -114,9 +114,9 @@ static void copy_to_spans(
 }
 
 static uint64_t map_ipc_result_u64(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
-    enum micros_ipc_error err
+    struct hart *hart,
+    struct trap_frame *frame,
+    enum ipc_error err
 )
 {
     uint64_t mapped = 0;
@@ -130,17 +130,17 @@ static uint64_t map_ipc_result_u64(
 }
 
 enum syscall_return ipc_async_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     struct ipc_async_registry *async_reg =
         ipc_async_runtime_authoritative_registry();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     endpoint_t caller_endpoint = ENDPOINT_NONE;
 
@@ -169,7 +169,7 @@ enum syscall_return ipc_async_handle_captured_user_ecall(
         size_t count;
         size_t accepted = 0;
         enum syscall_abi_result span_res;
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
 
         (void)micros_runtime_memset(&guard, 0, sizeof(guard));
 
@@ -253,7 +253,7 @@ enum syscall_return ipc_async_handle_captured_user_ecall(
         return SYSCALL_RETURN_CAPTURED;
     }
     case IPC_SENDA_CANCEL: {
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
 
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
@@ -271,7 +271,7 @@ enum syscall_return ipc_async_handle_captured_user_ecall(
         struct ipc_async_status status;
         struct ipc_async_user_span spans[2];
         size_t span_count = 0;
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
         enum syscall_abi_result span_res;
 
         (void)micros_runtime_memset(&status, 0, sizeof(status));
@@ -311,7 +311,7 @@ enum syscall_return ipc_async_handle_captured_user_ecall(
     }
     case IPC_SENDA_CANCEL_DEST: {
         size_t canceled = 0;
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
 
         if (arguments->a1 > UINT32_MAX
             || arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {

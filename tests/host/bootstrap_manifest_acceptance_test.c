@@ -8,8 +8,8 @@ struct manifest_validation_case {
     struct bootstrap_manifest_plan plan;
     struct bootstrap_manifest_plan sentinel;
     unsigned char misaligned_storage[
-        sizeof(struct micros_bootstrap_manifest)
-        + _Alignof(struct micros_bootstrap_manifest)
+        sizeof(struct bootstrap_manifest)
+        + _Alignof(struct bootstrap_manifest)
     ];
     unsigned char *misaligned_manifest;
 };
@@ -17,30 +17,30 @@ struct manifest_validation_case {
 bool test_manifest_contract(void)
 {
     return (
-        MICROS_BOOTSTRAP_MANIFEST_VERSION == 1
-        && MICROS_BOOTSTRAP_MANIFEST_MAGIC
+        BOOTSTRAP_MANIFEST_VERSION == 1
+        && BOOTSTRAP_MANIFEST_MAGIC
             == UINT32_C(0x3153424d)
-        && MICROS_BOOTSTRAP_SERVICE_CAPACITY == 12
-        && MICROS_BOOTSTRAP_ROLE_PM == UINT32_C(0x8)
-        && MICROS_BOOTSTRAP_ROLE_DEFINED_MASK == UINT32_C(0xf)
+        && BOOTSTRAP_SERVICE_CAPACITY == 12
+        && BOOTSTRAP_ROLE_PM == UINT32_C(0x8)
+        && BOOTSTRAP_ROLE_DEFINED_MASK == UINT32_C(0xf)
         && KERNEL_OPERATION_PM_CONTROL == UINT64_C(0x4)
         && KERNEL_OPERATION_TTY_CONTROL == UINT64_C(0x8)
-        && MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER == 1
-        && MICROS_PRIVILEGE_PROFILE_VM == 2
-        && MICROS_PRIVILEGE_PROFILE_PM == 3
-        && MICROS_PRIVILEGE_PROFILE_TTY == 4
-        && MICROS_PRIVILEGE_PROFILE_RAMFS == 5
-        && MICROS_PRIVILEGE_PROFILE_VFS == 6
-        && MICROS_PRIVILEGE_PROFILE_APPLICATION == 7
-        && MICROS_PRIVILEGE_PROFILE_DS == 8
-        && MICROS_PRIVILEGE_PROFILE_SCHED == 9
-        && MICROS_PRIVILEGE_PROFILE_RS == 10
-        && MICROS_PRIVILEGE_PROFILE_BLK == 11
-        && MICROS_PRIVILEGE_PROFILE_MFS == 12
+        && PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER == 1
+        && PRIVILEGE_PROFILE_VM == 2
+        && PRIVILEGE_PROFILE_PM == 3
+        && PRIVILEGE_PROFILE_TTY == 4
+        && PRIVILEGE_PROFILE_RAMFS == 5
+        && PRIVILEGE_PROFILE_VFS == 6
+        && PRIVILEGE_PROFILE_APPLICATION == 7
+        && PRIVILEGE_PROFILE_DS == 8
+        && PRIVILEGE_PROFILE_SCHED == 9
+        && PRIVILEGE_PROFILE_RS == 10
+        && PRIVILEGE_PROFILE_BLK == 11
+        && PRIVILEGE_PROFILE_MFS == 12
         && KERNEL_EVENT_BOOTSTRAP_SEALED == UINT64_C(0x1)
         && sizeof(struct bootstrap_manifest_header) == 64
         && sizeof(struct bootstrap_manifest_entry) == 192
-        && sizeof(struct micros_bootstrap_manifest) == 2368
+        && sizeof(struct bootstrap_manifest) == 2368
         && sizeof(struct bootstrap_manifest_plan) == 96
         && sizeof(struct micros_bootstrap_service_config) == 160
         && offsetof(
@@ -120,10 +120,10 @@ static bool reject_shape_and_alignment(struct manifest_validation_case *fixture)
     fixture->misaligned_manifest = (unsigned char *)(
         (
             (uintptr_t)fixture->misaligned_storage
-            + _Alignof(struct micros_bootstrap_manifest) - 1
+            + _Alignof(struct bootstrap_manifest) - 1
         )
         & ~(
-            (uintptr_t)_Alignof(struct micros_bootstrap_manifest)
+            (uintptr_t)_Alignof(struct bootstrap_manifest)
             - 1
         )
     ) + 1;
@@ -135,7 +135,7 @@ static bool reject_shape_and_alignment(struct manifest_validation_case *fixture)
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
-            (const struct micros_bootstrap_manifest *)(
+            (const struct bootstrap_manifest *)(
                 const void *
             )fixture->misaligned_manifest,
             fixture->inputs.expected,
@@ -154,7 +154,7 @@ static bool reject_shape_and_alignment(struct manifest_validation_case *fixture)
 
 static bool reject_controller_profiles(struct manifest_validation_case *fixture)
 {
-    fixture->inputs.profiles[0].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE;
+    fixture->inputs.profiles[0].operations = PRIVILEGE_OPERATION_RECEIVE;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
@@ -390,7 +390,7 @@ static bool reject_roles_topology_and_accounting(struct validation_fixture *fixt
 {
     bootstrap_manifest_test_initialize_validation_fixture(fixture);
     fixture->manifest.entries[0].role_flags |=
-        MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER;
+        BOOTSTRAP_ROLE_CONSOLE_OWNER;
     EXPECT_TRUE(
         bootstrap_manifest_test_expect_validation_error(
             fixture,
@@ -519,7 +519,7 @@ static bool reject_images_and_resources(struct validation_fixture *fixture)
     bootstrap_manifest_test_initialize_validation_fixture(fixture);
     fixture->images[0].vm_boot_info_address =
         USER_IMAGE_BASE + 0x2000;
-    fixture->images[0].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
+    fixture->images[0].vm_boot_info_size = VM_BOOT_INFO_SIZE;
     fixture->images[0].vm_boot_info_initially_zero = true;
     EXPECT_TRUE(
         bootstrap_manifest_test_expect_validation_error(

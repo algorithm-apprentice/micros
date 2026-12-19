@@ -114,15 +114,15 @@ struct grant_syscall_script {
 };
 
 struct grant_syscall_test_fixture {
-    struct micros_process_handle processes[GRANT_SYSCALL_PROCESS_COUNT];
-    struct micros_thread_handle threads[GRANT_SYSCALL_PROCESS_COUNT];
+    struct process_handle processes[GRANT_SYSCALL_PROCESS_COUNT];
+    struct thread_handle threads[GRANT_SYSCALL_PROCESS_COUNT];
     endpoint_t endpoints[GRANT_SYSCALL_PROCESS_COUNT];
     bool thread_live[GRANT_SYSCALL_PROCESS_COUNT];
     bool address_space_live[GRANT_SYSCALL_PROCESS_COUNT];
     uint64_t user_physical[GRANT_SYSCALL_PROCESS_COUNT][GRANT_SYSCALL_PAGE_COUNT];
     struct grant_syscall_script scripts[GRANT_SYSCALL_PROCESS_COUNT];
-    struct micros_endpoint_registry *endpoint_registry;
-    struct micros_grant_registry *grant_registry;
+    struct endpoint_registry *endpoint_registry;
+    struct grant_registry *grant_registry;
     grant_t read_grant;
     grant_t write_grant;
     grant_t remote_read_only_grant;
@@ -138,12 +138,12 @@ struct grant_syscall_test_fixture {
     size_t baseline_processes;
     size_t baseline_threads;
     size_t baseline_harts;
-    struct micros_frame_ownership ownership_snapshot;
-    struct micros_frame_allocator allocator_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_kernel_objects objects_observed;
-    struct micros_endpoint_registry endpoint_snapshot;
-    struct micros_grant_registry grant_snapshot;
+    struct frame_ownership ownership_snapshot;
+    struct frame_allocator allocator_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct kernel_objects objects_observed;
+    struct endpoint_registry endpoint_snapshot;
+    struct grant_registry grant_snapshot;
     bool root_snapshot[GRANT_SYSCALL_PROCESS_COUNT];
     bool root_observed[GRANT_SYSCALL_PROCESS_COUNT];
     unsigned char page_table_snapshot[GRANT_SYSCALL_PROCESS_COUNT][3][SV39_PAGE_SIZE];
@@ -237,14 +237,14 @@ void grant_syscall_test_fill_context_pattern(
 
 size_t grant_syscall_test_current_actor(
     struct grant_syscall_test_fixture *fixture,
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 bool grant_syscall_test_test_mismatch(
     uint64_t stage,
     size_t actor,
     enum grant_syscall_command command,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 );
 
 bool grant_syscall_test_snapshot_failure_state(
@@ -257,7 +257,7 @@ bool grant_syscall_test_failure_state_matches(
 
 bool grant_syscall_test_scheduler_state_valid(
     struct grant_syscall_test_fixture *fixture,
-    const struct micros_hart *hart,
+    const struct hart *hart,
     size_t actor,
     bool after_return
 );
@@ -294,31 +294,31 @@ bool grant_syscall_test_transition_after_return(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
     enum grant_syscall_command command,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 
 bool grant_syscall_test_validate_command_effect(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
     enum grant_syscall_command command,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 );
 
 bool grant_syscall_test_release_address_space(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 );
 
 bool grant_syscall_test_release_thread(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 );
 
 bool grant_syscall_test_close_endpoint(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 );
 
@@ -328,7 +328,7 @@ bool grant_syscall_test_reuse_grantor(
 
 bool grant_syscall_test_prepare_process(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor,
     const unsigned char *payload,
     size_t payload_size
@@ -339,7 +339,7 @@ bool grant_syscall_test_endpoint_registry_is_empty(
 );
 
 bool grant_syscall_test_scheduler_is_at_idle_baseline(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 bool grant_syscall_test_arm_copy_from_cross(

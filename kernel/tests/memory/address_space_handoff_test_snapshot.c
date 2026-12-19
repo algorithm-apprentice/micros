@@ -45,7 +45,7 @@ bool handoff_test_record_managed_mapping(
 
 static bool handoff_test_snapshot_page_tables(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     struct page_table {
@@ -74,10 +74,10 @@ static bool handoff_test_snapshot_page_tables(
         process_index < HANDOFF_PROCESS_COUNT;
         ++process_index
     ) {
-        const struct micros_process *record =
+        const struct process *record =
             &objects->processes[fixture->processes[process_index].slot];
         struct page_table *root =
-            (struct page_table *)micros_phys_to_virt(record->address_space_root);
+            (struct page_table *)phys_to_virt(record->address_space_root);
         struct sv39_decoded_pte root_entry;
         struct sv39_decoded_pte middle_entry;
         struct page_table *middle;
@@ -96,7 +96,7 @@ static bool handoff_test_snapshot_page_tables(
         ) {
             return false;
         }
-        middle = (struct page_table *)micros_phys_to_virt(
+        middle = (struct page_table *)phys_to_virt(
             root_entry.physical_address
         );
         if (
@@ -108,7 +108,7 @@ static bool handoff_test_snapshot_page_tables(
         ) {
             return false;
         }
-        leaf = (struct page_table *)micros_phys_to_virt(
+        leaf = (struct page_table *)phys_to_virt(
             middle_entry.physical_address
         );
         handoff_test_copy_bytes(fixture,
@@ -132,7 +132,7 @@ static bool handoff_test_snapshot_page_tables(
 
 static bool handoff_test_page_tables_match(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     handoff_test_copy_bytes(fixture,
@@ -177,7 +177,7 @@ static void handoff_test_snapshot_user_bytes(
         ) {
             handoff_test_copy_bytes(fixture,
                 fixture->user_bytes_snapshot[process_index][page_index],
-                micros_phys_to_virt_const(
+                phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
                 SV39_PAGE_SIZE
@@ -205,7 +205,7 @@ static bool handoff_test_user_bytes_match(
         ) {
             handoff_test_copy_bytes(fixture,
                 fixture->user_bytes_observed[process_index][page_index],
-                micros_phys_to_virt_const(
+                phys_to_virt_const(
                     fixture->user_physical[process_index][page_index]
                 ),
                 SV39_PAGE_SIZE
@@ -221,10 +221,10 @@ static bool handoff_test_user_bytes_match(
 
 bool handoff_test_snapshot_state(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 )
 {
     if (
@@ -262,10 +262,10 @@ bool handoff_test_snapshot_state(
 
 bool handoff_test_state_matches(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 )
 {
     return (
@@ -303,7 +303,7 @@ bool handoff_test_state_matches(
 
 static void handoff_test_normalize_syscall_objects(
     struct address_space_handoff_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     size_t index;
@@ -330,7 +330,7 @@ static void handoff_test_normalize_syscall_objects(
             SCHEDULER_ACCOUNTING_NONE;
         objects->harts[index].accounting_started_at = 0;
         objects->harts[index].accounted_thread =
-            (struct micros_thread_handle){0};
+            (struct thread_handle){0};
         objects->harts[index].kernel_counter_ticks = 0;
         objects->harts[index].idle_counter_ticks = 0;
     }
@@ -338,10 +338,10 @@ static void handoff_test_normalize_syscall_objects(
 
 bool handoff_test_snapshot_syscall_state(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 )
 {
     size_t bitmap_words;
@@ -368,7 +368,7 @@ bool handoff_test_snapshot_syscall_state(
     handoff_test_copy_bytes(fixture,
         &fixture->ownership_snapshot,
         ledger,
-        offsetof(struct micros_frame_ownership, owners)
+        offsetof(struct frame_ownership, owners)
     );
     handoff_test_copy_bytes(fixture,
         fixture->ownership_snapshot.owners,
@@ -385,7 +385,7 @@ bool handoff_test_snapshot_syscall_state(
     handoff_test_copy_bytes(fixture,
         &fixture->allocator_snapshot,
         ledger->allocator,
-        offsetof(struct micros_frame_allocator, allocated_bitmap)
+        offsetof(struct frame_allocator, allocated_bitmap)
     );
     handoff_test_copy_bytes(fixture,
         fixture->allocator_snapshot.allocated_bitmap,
@@ -414,10 +414,10 @@ bool handoff_test_snapshot_syscall_state(
 
 bool handoff_test_syscall_state_matches(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_grant_registry *grant_registry
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *endpoint_registry,
+    const struct grant_registry *grant_registry
 )
 {
     size_t bitmap_words;
@@ -444,7 +444,7 @@ bool handoff_test_syscall_state_matches(
         handoff_test_bytes_equal(fixture,
             &fixture->ownership_snapshot,
             ledger,
-            offsetof(struct micros_frame_ownership, owners)
+            offsetof(struct frame_ownership, owners)
         )
         && handoff_test_bytes_equal(fixture,
             fixture->ownership_snapshot.owners,
@@ -461,7 +461,7 @@ bool handoff_test_syscall_state_matches(
             &fixture->allocator_snapshot,
             ledger->allocator,
             offsetof(
-                struct micros_frame_allocator,
+                struct frame_allocator,
                 allocated_bitmap
             )
         )
@@ -497,7 +497,7 @@ static bool capture_vm_snapshot(struct address_space_handoff_test_context *fixtu
 {
     size_t offset = 0;
 
-    while (offset < MICROS_VM_BOOT_INFO_SIZE) {
+    while (offset < VM_BOOT_INFO_SIZE) {
         uint64_t physical = 0;
         uint32_t permissions = 0;
         size_t contiguous = 0;
@@ -510,10 +510,10 @@ static bool capture_vm_snapshot(struct address_space_handoff_test_context *fixtu
             || (permissions & SV39_PERMISSION_READ) == 0) {
             return false;
         }
-        size = contiguous < MICROS_VM_BOOT_INFO_SIZE - offset
-            ? contiguous : MICROS_VM_BOOT_INFO_SIZE - offset;
+        size = contiguous < VM_BOOT_INFO_SIZE - offset
+            ? contiguous : VM_BOOT_INFO_SIZE - offset;
         handoff_test_copy_bytes(fixture, (uint8_t *)&fixture->snapshot_capture + offset,
-                               micros_phys_to_virt_const(physical), size);
+                               phys_to_virt_const(physical), size);
         offset += size;
     }
     {
@@ -528,7 +528,7 @@ static bool capture_vm_snapshot(struct address_space_handoff_test_context *fixtu
             return false;
         }
         for (size_t index = 0; index < remaining; ++index) {
-            if (((const uint8_t *)micros_phys_to_virt_const(physical))[index] != 0xa5) {
+            if (((const uint8_t *)phys_to_virt_const(physical))[index] != 0xa5) {
                 return false;
             }
         }
@@ -539,7 +539,7 @@ static bool capture_vm_snapshot(struct address_space_handoff_test_context *fixtu
 
 static bool reject_partial_snapshot_destination(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     struct bootstrap_binding *bindings,
     struct bootstrap_image *image
 )
@@ -563,12 +563,12 @@ static bool reject_partial_snapshot_destination(
         return false;
     }
     if (user_address_space_translate(
-        fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + MICROS_VM_BOOT_INFO_SIZE,
+        fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + VM_BOOT_INFO_SIZE,
         &physical, &permissions, &contiguous
     ) != USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    handoff_test_fill_bytes(fixture, micros_phys_to_virt(physical), 0xa5, contiguous);
+    handoff_test_fill_bytes(fixture, phys_to_virt(physical), 0xa5, contiguous);
     image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS + (HANDOFF_SNAPSHOT_MAPPING_COUNT - 1) * FRAME_SIZE;
     if (user_address_space_translate(
         fixture->processes[HANDOFF_GRANTEE], image->vm_boot_info_address,
@@ -576,19 +576,19 @@ static bool reject_partial_snapshot_destination(
     ) != USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    *(uint8_t *)micros_phys_to_virt(physical) = 0x5a;
+    *(uint8_t *)phys_to_virt(physical) = 0x5a;
     handoff_test_fill_bytes(fixture, &result, 0xa5, sizeof(result));
     handoff_test_fill_bytes(fixture, &sentinel, 0xa5, sizeof(sentinel));
     rejected = vm_snapshot_prepare(
         manifest, bindings, HANDOFF_PROCESS_COUNT, image, &result
     ) == BOOTSTRAP_ERROR_INVARIANT
         && handoff_test_bytes_equal(fixture, &result, &sentinel, sizeof(result))
-        && *(const uint8_t *)micros_phys_to_virt_const(physical) == 0x5a;
-    *(uint8_t *)micros_phys_to_virt(physical) = 0;
+        && *(const uint8_t *)phys_to_virt_const(physical) == 0x5a;
+    *(uint8_t *)phys_to_virt(physical) = 0;
     image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS;
     /* Reset this isolated fixture's staged targets before its successful case. */
     for (size_t range = 0; range < fixture->ledger->allocator->managed_range_count; ++range) {
-        const struct micros_managed_frame_range *managed = &fixture->ledger->allocator->managed_ranges[range];
+        const struct managed_frame_range *managed = &fixture->ledger->allocator->managed_ranges[range];
 
         for (uint64_t index = 0; index < managed->frame_count; ++index) {
             struct frame_owner owner = fixture->ledger->owners[managed->bitmap_offset + index];
@@ -607,7 +607,7 @@ static bool reject_partial_snapshot_destination(
 static bool reject_snapshot_byte_corruption(struct address_space_handoff_test_context *fixture)
 {
     const size_t offsets[] = {0, offsetof(struct micros_vm_boot_info, header.digest),
-                              3 * FRAME_SIZE + 7, MICROS_VM_BOOT_INFO_SIZE - 1};
+                              3 * FRAME_SIZE + 7, VM_BOOT_INFO_SIZE - 1};
 
     for (size_t index = 0; index < sizeof(offsets) / sizeof(offsets[0]); ++index) {
         uint64_t physical;
@@ -622,10 +622,10 @@ static bool reject_snapshot_byte_corruption(struct address_space_handoff_test_co
         ) != USER_ADDRESS_SPACE_OK) {
             return false;
         }
-        saved = *(const uint8_t *)micros_phys_to_virt_const(physical);
-        *(uint8_t *)micros_phys_to_virt(physical) ^= 1;
+        saved = *(const uint8_t *)phys_to_virt_const(physical);
+        *(uint8_t *)phys_to_virt(physical) ^= 1;
         rejected = !handoff_test_validate_wired_snapshot(fixture);
-        *(uint8_t *)micros_phys_to_virt(physical) = saved;
+        *(uint8_t *)phys_to_virt(physical) = saved;
         if (!rejected || !handoff_test_validate_wired_snapshot(fixture)) {
             return false;
         }
@@ -637,9 +637,9 @@ bool handoff_test_stage_wired_pages(
     struct address_space_handoff_test_context *fixture
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    struct micros_bootstrap_manifest manifest;
+    struct bootstrap_manifest manifest;
     struct bootstrap_binding
         bindings[HANDOFF_PROCESS_COUNT];
     struct vm_snapshot_result result;
@@ -666,7 +666,7 @@ bool handoff_test_stage_wired_pages(
     }
     image.image_id = HANDOFF_GRANTEE + 1;
     image.vm_boot_info_address = TEST_SNAPSHOT_ADDRESS;
-    image.vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
+    image.vm_boot_info_size = VM_BOOT_INFO_SIZE;
     manifest.header.entry_count = HANDOFF_PROCESS_COUNT;
     for (index = 0; index < HANDOFF_PROCESS_COUNT; ++index) {
         manifest.entries[index].service_id = (uint32_t)index + 1;
@@ -675,7 +675,7 @@ bool handoff_test_stage_wired_pages(
         manifest.entries[index].role_flags = (
             index == HANDOFF_GRANTEE
         )
-            ? MICROS_BOOTSTRAP_ROLE_VM
+            ? BOOTSTRAP_ROLE_VM
             : 0;
         bindings[index] = (struct bootstrap_binding){
             .manifest_index = (uint16_t)index,
@@ -716,7 +716,7 @@ bool handoff_test_stage_wired_pages(
             HANDOFF_GRANTOR_MAPPING_COUNT
         ].role
             == VM_MAPPING_SELF_WIRED
-        && micros_vm_boot_validate(
+        && vm_boot_validate(
             fixture->handoff_snapshot_info,
             &observed
         ) == VM_BOOT_OK
@@ -737,9 +737,9 @@ bool handoff_test_validate_wired_snapshot(
     struct address_space_handoff_test_context *fixture
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    struct micros_bootstrap_manifest manifest;
+    struct bootstrap_manifest manifest;
     struct bootstrap_binding
         bindings[HANDOFF_PROCESS_COUNT];
     size_t index;
@@ -756,7 +756,7 @@ bool handoff_test_validate_wired_snapshot(
         manifest.entries[index].role_flags = (
             index == HANDOFF_GRANTEE
         )
-            ? MICROS_BOOTSTRAP_ROLE_VM
+            ? BOOTSTRAP_ROLE_VM
             : 0;
         bindings[index] = (struct bootstrap_binding){
             .manifest_index = (uint16_t)index,

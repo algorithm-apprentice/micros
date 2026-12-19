@@ -7,7 +7,7 @@
 
 enum user_address_space_error
 user_address_space_translate(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint64_t *physical_address,
     uint32_t *permissions,
@@ -27,13 +27,13 @@ user_address_space_translate(
         || physical_address == NULL
         || permissions == NULL
         || contiguous_bytes == NULL
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || user_address
-            >= MICROS_USER_VIRTUAL_BASE + sizeof(fixture->user_memory)
+            >= USER_VIRTUAL_BASE + sizeof(fixture->user_memory)
     ) {
         return USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
     }
-    offset = (size_t)(user_address - MICROS_USER_VIRTUAL_BASE);
+    offset = (size_t)(user_address - USER_VIRTUAL_BASE);
     page_offset = offset % SV39_PAGE_SIZE;
     *physical_address = (uint64_t)(uintptr_t)&fixture->user_memory[offset];
     *permissions = SV39_PERMISSION_READ
@@ -161,7 +161,7 @@ frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_freeze_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -232,7 +232,7 @@ void frame_ownership_runtime_vm_freeze_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_release_process_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
@@ -302,8 +302,8 @@ frame_ownership_runtime_vm_release_process_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_rebind_process_preflight(
-    struct micros_process_handle from_process,
-    struct micros_process_handle to_process,
+    struct process_handle from_process,
+    struct process_handle to_process,
     uint32_t expected_to_frame_count,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
@@ -343,7 +343,7 @@ frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
 
 enum user_address_space_error
 user_address_space_prepare_vm_scratch_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *plan
@@ -406,7 +406,7 @@ void user_address_space_commit_vm_scratch_mapping(
 
 enum user_address_space_error
 user_address_space_prepare_vm_scratch_removal(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *plan
@@ -561,7 +561,7 @@ void user_address_space_install_vm_freeze_prevalidated(
 
 enum user_address_space_error
 user_address_space_prepare_vm_teardown(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -631,12 +631,12 @@ void user_address_space_commit_vm_teardown_prevalidated(
 
 enum user_address_space_error
 user_address_space_prepare_vm_exec_swap(
-    struct micros_process_handle caller,
+    struct process_handle caller,
     uint64_t old_root_physical_address,
     const uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *old_entries,
     size_t old_entry_count,
-    struct micros_process_handle staging,
+    struct process_handle staging,
     uint64_t new_root_physical_address,
     const uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *new_entries,
@@ -671,7 +671,7 @@ void user_address_space_commit_vm_exec_swap_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_runtime_vm_fork_clone_preflight(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t

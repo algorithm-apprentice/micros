@@ -42,7 +42,7 @@ struct tty_handoff {
 };
 
 struct tty_device_authority {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t root_physical_address;
     enum tty_console_phase console_phase;
 };
@@ -105,20 +105,20 @@ enum tty_handoff_error tty_handoff_panic(
 
 bool tty_device_leaf_required(
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address
 );
 
 bool tty_device_range_intersects(
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t base,
     size_t length
 );
 
 enum tty_handoff_error tty_device_leaf_classify(
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     uint64_t physical_address,

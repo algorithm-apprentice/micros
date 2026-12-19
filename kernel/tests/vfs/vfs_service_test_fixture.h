@@ -7,7 +7,7 @@
 #include "micros/vfs.h"
 #include "tests/qemu/vfs_service_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     vfs_service_test_manifest;
 extern const struct bootstrap_image
     vfs_service_test_images[

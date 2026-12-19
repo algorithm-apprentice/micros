@@ -37,12 +37,12 @@
         } \
     } while (false)
 enum {
-    VM_TEST_FRAME_COUNT = MICROS_APPLICATION_RESIDENT_PAGE_MAX + 16,
+    VM_TEST_FRAME_COUNT = APPLICATION_RESIDENT_PAGE_MAX + 16,
 };
 
 struct vm_lifecycle_fixture {
-    struct micros_process_handle process;
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    struct process_handle process;
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint64_t rollback_frame;
 };
@@ -54,18 +54,18 @@ static bool initialize_vm_lifecycle_fixture(
 {
     size_t index;
 
-    fixture->process = (struct micros_process_handle){3, 5};
+    fixture->process = (struct process_handle){3, 5};
     fixture->rollback_frame =
         TEST_BASE
         + (
-            MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            APPLICATION_RESIDENT_PAGE_MAX
             + VM_LOAD_PAGE_TABLE_FRAME_COUNT
         ) * FRAME_SIZE;
 
     EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, VM_TEST_FRAME_COUNT));
     for (
         index = 0;
-        index < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
+        index < APPLICATION_RESIDENT_PAGE_MAX;
         ++index
     ) {
         fixture->data_frames[index] =
@@ -78,7 +78,7 @@ static bool initialize_vm_lifecycle_fixture(
     ) {
         fixture->table_frames[index] = TEST_BASE
             + (
-                MICROS_APPLICATION_RESIDENT_PAGE_MAX
+                APPLICATION_RESIDENT_PAGE_MAX
                 + index
             ) * FRAME_SIZE;
     }
@@ -135,7 +135,7 @@ static bool claim_vm_data_frames(
 
     for (
         index = 0;
-        index < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
+        index < APPLICATION_RESIDENT_PAGE_MAX;
         ++index
     ) {
         EXPECT_ERROR(
@@ -154,12 +154,12 @@ static bool claim_vm_data_frames(
     EXPECT_TRUE(
         context->allocator.free_frame_count
             == VM_TEST_FRAME_COUNT
-                - MICROS_APPLICATION_RESIDENT_PAGE_MAX
+                - APPLICATION_RESIDENT_PAGE_MAX
         && context->ownership.owned_frame_count
-            == MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            == APPLICATION_RESIDENT_PAGE_MAX
         && context->ownership.owner_counts[
             FRAME_OWNER_VM_TRANSFERABLE
-        ] == MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        ] == APPLICATION_RESIDENT_PAGE_MAX
     );
     return true;
 }
@@ -177,7 +177,7 @@ static bool freeze_vm_process_frames(
             &context->ownership,
             fixture->process,
             fixture->data_frames,
-            MICROS_APPLICATION_RESIDENT_PAGE_MAX,
+            APPLICATION_RESIDENT_PAGE_MAX,
             fixture->table_frames,
             &freeze
         )
@@ -189,16 +189,16 @@ static bool freeze_vm_process_frames(
     EXPECT_TRUE(
         context->allocator.free_frame_count
             == VM_TEST_FRAME_COUNT
-                - MICROS_APPLICATION_RESIDENT_PAGE_MAX
+                - APPLICATION_RESIDENT_PAGE_MAX
                 - VM_LOAD_PAGE_TABLE_FRAME_COUNT
         && context->ownership.owned_frame_count
-            == MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            == APPLICATION_RESIDENT_PAGE_MAX
                 + VM_LOAD_PAGE_TABLE_FRAME_COUNT
         && context->ownership.owner_counts[
             FRAME_OWNER_VM_TRANSFERABLE
         ] == 0
         && context->ownership.owner_counts[FRAME_OWNER_VM_WIRED]
-            == MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            == APPLICATION_RESIDENT_PAGE_MAX
         && context->ownership.owner_counts[
             FRAME_OWNER_PROCESS_PAGE_TABLE
         ] == 4
@@ -218,7 +218,7 @@ static bool frozen_vm_frame_owners_are_exact(
 
     for (
         index = 0;
-        index < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
+        index < APPLICATION_RESIDENT_PAGE_MAX;
         ++index
     ) {
         EXPECT_ERROR(
@@ -280,7 +280,7 @@ static bool release_vm_process_frames(
             &context->ownership,
             fixture->process,
             fixture->data_frames,
-            MICROS_APPLICATION_RESIDENT_PAGE_MAX,
+            APPLICATION_RESIDENT_PAGE_MAX,
             fixture->table_frames,
             &release
         )
@@ -315,8 +315,8 @@ bool frame_ownership_test_commits_post_handoff_vm_ownership_lifecycle(
 }
 
 struct vm_atomic_fixture {
-    struct micros_process_handle process;
-    struct micros_process_handle wrong_process;
+    struct process_handle process;
+    struct process_handle wrong_process;
     uint64_t data_frames[2];
     uint64_t duplicate_frames[2];
     uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
@@ -331,8 +331,8 @@ static bool initialize_vm_atomic_fixture(
     struct frame_vm_claim_plan claim_sentinel;
     size_t index;
 
-    fixture->process = (struct micros_process_handle){4, 7};
-    fixture->wrong_process = (struct micros_process_handle){4, 8};
+    fixture->process = (struct process_handle){4, 7};
+    fixture->wrong_process = (struct process_handle){4, 8};
     fixture->data_frames[0] = TEST_BASE;
     fixture->data_frames[1] = TEST_BASE + FRAME_SIZE;
     fixture->duplicate_frames[0] = TEST_BASE;
@@ -601,7 +601,7 @@ static bool rebind_vm_process_frames(
 {
     struct frame_vm_process_rebind_plan rebind;
     struct frame_vm_process_release_plan release;
-    struct micros_process_handle target = {
+    struct process_handle target = {
         .slot = (uint16_t)(fixture->process.slot + 1U),
         .generation = 3,
     };
@@ -837,8 +837,8 @@ bool frame_ownership_test_rotates_process_generation_preserving_counts(
 {
     struct vm_atomic_fixture fixture;
     struct frame_vm_freeze_plan freeze;
-    struct micros_process_handle proc = {.slot = 7, .generation = 1};
-    struct micros_process_handle rotated = {.slot = 7, .generation = 2};
+    struct process_handle proc = {.slot = 7, .generation = 1};
+    struct process_handle rotated = {.slot = 7, .generation = 2};
     uint64_t owned_before;
     uint64_t free_before;
     uint64_t pt_before;

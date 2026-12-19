@@ -464,7 +464,7 @@ static bool completed_handoff_counts_are_exact(
         FRAME_OWNERSHIP_OK,
         frame_ownership_count_process(
             &context->ownership,
-            (struct micros_process_handle){1, 2},
+            (struct process_handle){1, 2},
             &count
         )
     );
@@ -473,7 +473,7 @@ static bool completed_handoff_counts_are_exact(
         FRAME_OWNERSHIP_OK,
         frame_ownership_count_process(
             &context->ownership,
-            (struct micros_process_handle){2, 1},
+            (struct process_handle){2, 1},
             &count
         )
     );

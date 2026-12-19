@@ -17,13 +17,13 @@ enum {
 };
 
 struct ipc_call_test_context {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_process_handle processes[CALL_PROCESS_COUNT];
-    struct micros_thread_handle primary_threads[CALL_PROCESS_COUNT];
-    struct micros_thread_handle client_extra_thread;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct process_handle processes[CALL_PROCESS_COUNT];
+    struct thread_handle primary_threads[CALL_PROCESS_COUNT];
+    struct thread_handle client_extra_thread;
     endpoint_t endpoints[CALL_PROCESS_COUNT];
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
 };
 
 #define EXPECT_TRUE(expression) \
@@ -42,7 +42,7 @@ struct ipc_call_test_context {
 
 #define EXPECT_IPC_ERROR(expected, expression) \
     do { \
-        enum micros_ipc_error actual = (expression); \
+        enum ipc_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -58,10 +58,10 @@ struct ipc_call_test_context {
 
 struct ipc_call_test_context *ipc_call_test_context_get(void);
 bool ipc_call_test_run(void);
-bool ipc_call_test_thread_handle_is_zero(struct micros_thread_handle handle);
+bool ipc_call_test_thread_handle_is_zero(struct thread_handle handle);
 bool ipc_call_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 bool ipc_call_test_bytes_are_zero(const void *storage, size_t size);
 struct ipc_message ipc_call_test_message_pattern(
@@ -78,17 +78,17 @@ struct ipc_message ipc_call_test_canonical_request(
 bool ipc_call_test_setup_call_fixture(struct ipc_call_test_context *fixture);
 bool ipc_call_test_complete_state_is_unchanged(
     struct ipc_call_test_context *fixture,
-    const struct micros_endpoint_registry *registry_snapshot,
-    const struct micros_kernel_objects *objects_snapshot
+    const struct endpoint_registry *registry_snapshot,
+    const struct kernel_objects *objects_snapshot
 );
 bool ipc_call_test_expect_call_failure_unchanged(
     struct ipc_call_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle caller,
+    enum ipc_error expected,
+    struct thread_handle caller,
     endpoint_t destination,
     struct ipc_message *message
 );
-bool ipc_call_test_make_current_held(struct ipc_call_test_context *fixture, struct micros_thread_handle thread);
+bool ipc_call_test_make_current_held(struct ipc_call_test_context *fixture, struct thread_handle thread);
 bool test_call_delivers_to_waiting_receiver(struct ipc_call_test_context *fixture);
 bool test_call_preserves_independent_receiver_flags(struct ipc_call_test_context *fixture);
 bool test_queued_calls_bind_exact_threads_and_deliver_fifo(struct ipc_call_test_context *fixture);

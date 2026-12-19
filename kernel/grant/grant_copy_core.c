@@ -6,7 +6,7 @@
 #include "lib/runtime/memory.h"
 #include "micros/kernel_memory_map.h"
 
-static enum micros_grant_error validate_range_plan(
+static enum grant_error validate_range_plan(
     const struct grant_copy_range_plan *plan,
     size_t length
 )
@@ -58,13 +58,13 @@ static bool chunks_overlap(
     );
 }
 
-enum micros_grant_error grant_copy_plan_validate(
+enum grant_error grant_copy_plan_validate(
     const struct grant_copy_range_plan *source,
     const struct grant_copy_range_plan *destination,
     size_t length
 )
 {
-    enum micros_grant_error error;
+    enum grant_error error;
     size_t source_index;
     size_t destination_index;
 
@@ -122,11 +122,11 @@ void grant_copy_commit(
             ? source_remaining
             : destination_remaining;
         const unsigned char *input =
-            (const unsigned char *)micros_phys_to_virt_const(
+            (const unsigned char *)phys_to_virt_const(
                 source_chunk->physical_address + source_offset
             );
         unsigned char *output =
-            (unsigned char *)micros_phys_to_virt(
+            (unsigned char *)phys_to_virt(
                 destination_chunk->physical_address
                 + destination_offset
             );

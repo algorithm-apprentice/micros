@@ -5,80 +5,80 @@
 #include "kernel/endpoint/endpoint_internal.h"
 
 struct ipc_participant {
-    struct micros_thread_handle handle;
-    struct micros_thread *thread;
+    struct thread_handle handle;
+    struct thread *thread;
     struct endpoint_selection endpoint;
 };
 
 struct ipc_queue_selection {
-    struct micros_thread_handle previous;
-    struct micros_thread_handle handle;
-    const struct micros_thread *thread;
+    struct thread_handle previous;
+    struct thread_handle handle;
+    const struct thread *thread;
 };
 
-enum micros_ipc_error ipc_admit_held_thread(
-    const struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_admit_held_thread(
+    const struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     struct ipc_participant *participant
 );
-enum micros_ipc_error ipc_admit_operation_thread(
-    const struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_admit_operation_thread(
+    const struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     struct ipc_participant *participant
 );
-enum micros_ipc_error ipc_admit_active_endpoint(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_admit_active_endpoint(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     struct endpoint_selection *selection
 );
 struct ipc_filter_registry;
 
-enum micros_ipc_error ipc_select_queue(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_select_queue(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_selection *destination,
-    enum micros_ipc_queue_kind kind,
+    enum ipc_queue_kind kind,
     endpoint_t source,
     struct ipc_queue_selection *selection
 );
-enum micros_ipc_error ipc_select_queue_filtered(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_select_queue_filtered(
+    const struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct endpoint_selection *destination,
-    enum micros_ipc_queue_kind kind,
+    enum ipc_queue_kind kind,
     endpoint_t source,
     uint32_t message_type,
     struct ipc_queue_selection *selection
 );
-enum micros_ipc_error ipc_prepare_queue_append(
-    const struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum ipc_error ipc_prepare_queue_append(
+    const struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct endpoint_selection *destination,
-    enum micros_ipc_queue_kind kind,
-    struct micros_thread **tail
+    enum ipc_queue_kind kind,
+    struct thread **tail
 );
 
 void ipc_copy_bytes(void *destination, const void *source, size_t size);
 void ipc_clear_bytes(void *storage, size_t size);
-bool ipc_thread_handle_is_zero(struct micros_thread_handle handle);
+bool ipc_thread_handle_is_zero(struct thread_handle handle);
 bool ipc_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 bool ipc_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 bool ipc_thread_is_current(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 );
-enum micros_ipc_error ipc_endpoint_error_to_ipc(enum micros_endpoint_error error);
-enum micros_ipc_error ipc_scheduler_error_to_ipc(enum kernel_object_error error);
+enum ipc_error ipc_endpoint_error_to_ipc(enum endpoint_error error);
+enum ipc_error ipc_scheduler_error_to_ipc(enum kernel_object_error error);
 void ipc_canonicalize_message(
     struct ipc_message *destination,
     const struct ipc_message *source,
@@ -87,25 +87,25 @@ void ipc_canonicalize_message(
 );
 void ipc_clear_message(struct ipc_message *message);
 void ipc_append_thread(
-    struct micros_thread_handle thread_handle,
-    struct micros_thread *previous_tail,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail
+    struct thread_handle thread_handle,
+    struct thread *previous_tail,
+    struct thread_handle *head,
+    struct thread_handle *tail
 );
 void ipc_unlink_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle previous,
-    struct micros_thread_handle matched,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail
+    struct kernel_objects *objects,
+    struct thread_handle previous,
+    struct thread_handle matched,
+    struct thread_handle *head,
+    struct thread_handle *tail
 );
 void ipc_stage_no_message_completion(
-    struct micros_thread *thread,
-    enum micros_ipc_error result
+    struct thread *thread,
+    enum ipc_error result
 );
-void ipc_clear_delivered_sender(struct micros_thread *sender);
+void ipc_clear_delivered_sender(struct thread *sender);
 void ipc_stage_delivery(
-    struct micros_thread *receiver,
+    struct thread *receiver,
     uintptr_t receive_buffer,
     const struct ipc_message *message
 );
@@ -140,59 +140,59 @@ struct ipc_receive_selection {
 
 _Static_assert(sizeof(struct ipc_receive_selection) <= 256, "selected receive storage is bounded");
 
-enum micros_ipc_error ipc_select_receive(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_select_receive(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct ipc_participant *receiver,
     endpoint_t source,
     uintptr_t receive_buffer,
     struct ipc_receive_selection *selection
 );
-enum micros_ipc_error ipc_select_receive_with_async(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_select_receive_with_async(
+    const struct endpoint_registry *registry,
     const struct ipc_async_registry *async_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct ipc_participant *receiver,
     endpoint_t source,
     uintptr_t receive_buffer,
     struct ipc_receive_selection *selection
 );
-enum micros_ipc_error ipc_select_receive_with_async_and_filter(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_select_receive_with_async_and_filter(
+    const struct endpoint_registry *registry,
     const struct ipc_async_registry *async_reg,
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct ipc_participant *receiver,
     endpoint_t source,
     uintptr_t receive_buffer,
     struct ipc_receive_selection *selection
 );
-enum micros_ipc_error ipc_deliver_selected_receive(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum ipc_error ipc_deliver_selected_receive(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct ipc_receive_selection *selection
 );
-enum micros_ipc_error ipc_deliver_selected_receive_with_async(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_deliver_selected_receive_with_async(
+    struct endpoint_registry *registry,
     struct ipc_async_registry *async_reg,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct ipc_receive_selection *selection
 );
-enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_deliver_selected_receive_with_async_and_filter(
+    struct endpoint_registry *registry,
     struct ipc_async_registry *async_reg,
     struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct ipc_receive_selection *selection
 );
 void ipc_publish_receive_wait(
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     const struct ipc_receive_selection *selection,
-    struct micros_thread *tail
+    struct thread *tail
 );
-enum micros_ipc_error ipc_deliver_selected_sender(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum ipc_error ipc_deliver_selected_sender(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct ipc_participant *sender,
     const struct endpoint_selection *destination,
     const struct ipc_queue_selection *receiver,
@@ -201,78 +201,78 @@ enum micros_ipc_error ipc_deliver_selected_sender(
     uintptr_t reply_buffer
 );
 void ipc_publish_sender_wait(
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     const struct ipc_participant *sender,
     const struct endpoint_selection *destination,
-    struct micros_thread *tail,
+    struct thread *tail,
     const struct ipc_message *message,
     uint64_t reply_token,
     uintptr_t reply_buffer
 );
 
-enum micros_ipc_error ipc_find_pending_notification(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_find_pending_notification(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_record *destination,
     endpoint_t source_filter,
     struct ipc_pending_notification_plan *plan
 );
-enum micros_ipc_error ipc_find_pending_notification_filtered(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_find_pending_notification_filtered(
+    const struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct endpoint_record *destination,
     endpoint_t source_filter,
     struct ipc_pending_notification_plan *plan
 );
-enum micros_ipc_error ipc_prepare_kernel_notification_with_filter(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_prepare_kernel_notification_with_filter(
+    const struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     endpoint_t destination_endpoint,
     uint64_t event_mask,
     struct ipc_kernel_notification_plan *plan
 );
-enum micros_ipc_error ipc_send_with_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_send_with_filter(
+    struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t destination,
     const struct ipc_message *message
 );
-enum micros_ipc_error ipc_call_with_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_call_with_filter(
+    struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t destination,
     const struct ipc_message *request,
     uintptr_t reply_buffer
 );
-enum micros_ipc_error ipc_notify_with_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_notify_with_filter(
+    struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle notifier_handle,
+    struct kernel_objects *objects,
+    struct thread_handle notifier_handle,
     endpoint_t destination_endpoint,
     uint64_t event_mask
 );
-enum micros_ipc_error ipc_receive_with_async_and_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_receive_with_async_and_filter(
+    struct endpoint_registry *registry,
     struct ipc_async_registry *async_reg,
     struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t source,
     uintptr_t receive_buffer
 );
-enum micros_ipc_error ipc_reply_receive_with_async_and_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_reply_receive_with_async_and_filter(
+    struct endpoint_registry *registry,
     struct ipc_async_registry *async_reg,
     struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle replier,
+    struct kernel_objects *objects,
+    struct thread_handle replier,
     uint64_t reply_token,
     const struct ipc_message *reply_message,
     endpoint_t source,
@@ -285,16 +285,16 @@ void ipc_consume_pending_notification(
 
 struct ipc_reply_preflight {
     struct ipc_participant replier;
-    struct micros_thread_handle caller_handle;
-    struct micros_thread *caller;
+    struct thread_handle caller_handle;
+    struct thread *caller;
     struct ipc_message message;
     uintptr_t reply_buffer;
 };
 
-enum micros_ipc_error ipc_preflight_reply(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle replier_handle,
+enum ipc_error ipc_preflight_reply(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle replier_handle,
     uint64_t reply_token,
     endpoint_t expected_caller_endpoint,
     const struct ipc_message *message,
@@ -302,12 +302,12 @@ enum micros_ipc_error ipc_preflight_reply(
     struct ipc_reply_preflight *plan
 );
 void ipc_commit_reply_delivery(const struct ipc_reply_preflight *plan);
-enum micros_ipc_error ipc_preflight_deadlock(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle candidate,
+enum ipc_error ipc_preflight_deadlock(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle candidate,
     endpoint_t dependency,
-    struct micros_thread_handle cleared_dependency
+    struct thread_handle cleared_dependency
 );
 
 #endif

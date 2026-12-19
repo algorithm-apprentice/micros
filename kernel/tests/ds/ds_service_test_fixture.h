@@ -6,7 +6,7 @@
 #include "micros/tty.h"
 #include "tests/qemu/ds_service_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     ds_service_test_manifest;
 extern const struct bootstrap_image
     ds_service_test_images[DS_TEST_SERVICE_COUNT];

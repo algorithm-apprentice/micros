@@ -13,7 +13,7 @@ enum {
     VM_PAGE_TABLE_FRAME_COUNT = 4,
     VM_MAPPING_RECORD_CAPACITY = PROCESS_CAPACITY,
     VM_MAPPING_ENTRY_CAPACITY =
-        MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        APPLICATION_RESIDENT_PAGE_MAX
             + VM_PAGE_TABLE_FRAME_COUNT,
     VM_MAPPING_RECORD_SIZE = 3200,
     VM_MAPPING_RECORD_ARRAY_SIZE =
@@ -107,7 +107,7 @@ struct vm_service_load_transaction {
     uint64_t mapping_generation;
     uint64_t exec_replace_load_token;
     uint64_t fork_parent_load_token;
-    struct micros_process_handle process;
+    struct process_handle process;
     struct application_stack_values stack_values;
     uint32_t executable_size;
     uint32_t request_size;
@@ -116,7 +116,7 @@ struct vm_service_load_transaction {
     uint32_t scratch_page;
     uint32_t scratch_filled;
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT];
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
     struct vm_elf_plan elf_plan;
     struct application_stack_plan stack_plan;
 };
@@ -171,7 +171,7 @@ struct vm_state {
     uint8_t executable_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
     uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     struct vm_elf_plan scratch_elf_plan;
-    uint64_t scratch_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t scratch_data_frames[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 enum vm_core_error vm_state_initialize(
@@ -236,7 +236,7 @@ bool vm_state_is_frozen_fork_child(
 
 enum vm_core_error vm_load_bind(
     struct vm_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t load_token
 );
 

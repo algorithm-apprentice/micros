@@ -5,12 +5,12 @@
 
 #include "kernel/trap/syscall.h"
 
-struct micros_hart;
-struct micros_trap_frame;
+struct hart;
+struct trap_frame;
 
 bool ipc_syscall_panic_test_before_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 );
 

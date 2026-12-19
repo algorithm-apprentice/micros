@@ -22,21 +22,21 @@
 #include "micros/panic.h"
 
 struct grant_syscall_execution {
-    struct micros_grant_registry *grant_registry;
-    struct micros_endpoint_registry *endpoint_registry;
+    struct grant_registry *grant_registry;
+    struct endpoint_registry *endpoint_registry;
     struct grant_create_plan create_plan;
     struct grant_syscall_request request;
     struct tty_device_authority device_authority;
     grant_t created;
     enum syscall_abi_result decode_result;
-    enum micros_grant_error error;
+    enum grant_error error;
     enum tty_device_authority_status device_status;
     uint64_t abi_result;
 };
 
 static _Noreturn void panic_grant_syscall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -48,8 +48,8 @@ static _Noreturn void panic_grant_syscall(
 }
 
 static void grant_syscall_create_request(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct grant_syscall_execution *work
 )
@@ -103,8 +103,8 @@ static void grant_syscall_create_request(
 }
 
 static void grant_syscall_execute_request(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct grant_syscall_execution *work
 )
@@ -117,7 +117,7 @@ static void grant_syscall_execute_request(
         break;
     case SYSCALL_ABI_GRANT_REVOKE:
         smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
-        work->error = micros_grant_revoke(
+        work->error = grant_revoke(
             work->grant_registry,
             work->endpoint_registry,
             context->objects,
@@ -127,7 +127,7 @@ static void grant_syscall_execute_request(
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         break;
     case SYSCALL_ABI_GRANT_COPY_FROM:
-        work->error = micros_grant_copy_from(
+        work->error = grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             context->objects,
@@ -140,7 +140,7 @@ static void grant_syscall_execute_request(
         );
         break;
     case SYSCALL_ABI_GRANT_COPY_TO:
-        work->error = micros_grant_copy_to(
+        work->error = grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
             context->objects,
@@ -172,8 +172,8 @@ static void grant_syscall_execute_request(
 
 enum syscall_return
 grant_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
@@ -210,13 +210,13 @@ grant_handle_captured_user_ecall(
 }
 
 static bool grant_bkl_free_caller_ready(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle cur,
-    struct micros_process_handle *process_out
+    const struct kernel_objects *objects,
+    struct thread_handle cur,
+    struct process_handle *process_out
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
 
     if (cur.generation == 0U || cur.slot >= THREAD_CAPACITY) {
         return false;
@@ -248,20 +248,20 @@ static bool grant_bkl_free_caller_ready(
 }
 
 static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
-    struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle cur,
-    struct micros_process_handle process,
+    struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct thread_handle cur,
+    struct process_handle process,
     const struct grant_syscall_request *request,
     grant_t *created_out,
-    enum micros_grant_error *error_out
+    enum grant_error *error_out
 )
 {
     struct grant_create_plan create_plan;
     struct tty_device_authority device_authority;
     enum tty_device_authority_status device_status;
-    enum micros_grant_error err;
+    enum grant_error err;
 
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     if (!grant_bkl_free_caller_ready(objects, cur, NULL)) {
@@ -305,7 +305,7 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
             }
         }
     } else {
-        err = micros_grant_revoke(
+        err = grant_revoke(
             grant_registry, endpoint_registry, objects, process, request->grant
         );
     }
@@ -318,22 +318,22 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
 }
 
 bool grant_try_bkl_free_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *vm;
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
-    struct micros_grant_registry *grant_registry;
-    const struct micros_endpoint_registry *endpoint_registry;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
+    struct grant_registry *grant_registry;
+    const struct endpoint_registry *endpoint_registry;
     struct syscall_arguments arguments;
     struct grant_syscall_request request;
-    struct micros_thread_handle cur;
-    struct micros_process_handle process = {0, 0};
+    struct thread_handle cur;
+    struct process_handle process = {0, 0};
     enum syscall_abi_result decode_result;
-    enum micros_grant_error err = GRANT_OK;
+    enum grant_error err = GRANT_OK;
     grant_t created = GRANT_NONE;
     uint64_t abi_result = 0U;
 

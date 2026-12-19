@@ -64,7 +64,7 @@ int main(void)
     tty_state.handoff = (struct tty_handoff){
         .console_phase = TTY_CONSOLE_OWNED,
         .route_phase = TTY_ROUTE_IN_SERVICE,
-        .claimed_source = MICROS_TTY_UART_IRQ_SOURCE,
+        .claimed_source = TTY_UART_IRQ_SOURCE,
     };
     tty_owner_fault_record();
     EXPECT_TRUE(output_length == 0 && seizure_count == 0);

@@ -28,8 +28,8 @@
 /* ---- Shared syscall helpers ---- */
 
 static _Noreturn void panic_bootstrap_syscall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -37,8 +37,8 @@ static _Noreturn void panic_bootstrap_syscall(
 }
 
 _Noreturn void bootstrap_syscall_fail_active_bootstrap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
     endpoint_t endpoint
@@ -61,7 +61,7 @@ _Noreturn void bootstrap_syscall_fail_active_bootstrap(
 }
 
 enum syscall_return bootstrap_syscall_return_result(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     enum syscall_abi_result result
 )
 {
@@ -92,7 +92,7 @@ enum syscall_abi_result bootstrap_syscall_map_bootstrap_error(
     }
 }
 
-static enum syscall_abi_result map_ipc_error(enum micros_ipc_error error)
+static enum syscall_abi_result map_ipc_error(enum ipc_error error)
 {
     switch (error) {
     case IPC_OK:
@@ -117,14 +117,14 @@ static enum syscall_abi_result map_ipc_error(enum micros_ipc_error error)
 
 static bool controller_is_authorized(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct syscall_context *context
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
     const struct endpoint_record *endpoint;
-    const struct micros_privilege_profile *profile;
+    const struct privilege_profile *profile;
 
     return (
         state != NULL
@@ -148,8 +148,8 @@ static bool controller_is_authorized(
 
 bool bootstrap_syscall_role_gate_ready(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     bool release
 )
@@ -162,7 +162,7 @@ bool bootstrap_syscall_role_gate_ready(
         return true;
     }
     entry = &state->manifest.entries[binding->manifest_index];
-    if ((entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U) {
+    if ((entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U) {
         const struct tty_handoff_runtime_state *tty =
             tty_handoff_runtime_state();
 
@@ -179,7 +179,7 @@ bool bootstrap_syscall_role_gate_ready(
             && riscv_external_interrupt_is_enabled()
         );
     }
-    if (!release && (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) != 0U) {
+    if (!release && (entry->role_flags & BOOTSTRAP_ROLE_VM) != 0U) {
         return vm_handoff_runtime_role_ready(
             state, registry, objects, service_id, binding->process, binding->endpoint
         );
@@ -191,7 +191,7 @@ bool bootstrap_syscall_root_is_owned(
     const struct bootstrap_binding *binding
 )
 {
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner owner;
 
     return binding != NULL && ownership != NULL
@@ -204,12 +204,12 @@ bool bootstrap_syscall_root_is_owned(
 /* ---- ACCEPT_READY handler ---- */
 
 static enum bootstrap_error prepare_ready_plan(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     uint64_t now,
     bool gate_ready,
     struct bootstrap_ready_plan *plan,
@@ -225,7 +225,7 @@ static enum bootstrap_error prepare_ready_plan(
 
     if (
         entry != NULL
-        && (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
+        && (entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
         && gate_ready
     ) {
         if (tty_handoff_runtime_prepare_ready(now, tty_ready) != TTY_HANDOFF_OK) {
@@ -268,17 +268,17 @@ static enum bootstrap_error prepare_ready_plan(
     return error;
 }
 
-static enum micros_ipc_error reply_ready_with_guard(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+static enum ipc_error reply_ready_with_guard(
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     const struct bootstrap_ready_plan *plan,
     struct scheduler_current_ipc_guard *guard
 )
 {
-    enum micros_ipc_error ipc_error;
+    enum ipc_error ipc_error;
 
     if (
         user_execution_store_context(
@@ -310,20 +310,20 @@ static enum micros_ipc_error reply_ready_with_guard(
 }
 
 static enum syscall_return handle_accept_ready(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry
+    struct endpoint_registry *registry
 )
 {
     struct bootstrap_ready_plan plan;
     struct tty_handoff tty_ready;
     struct scheduler_current_ipc_guard guard;
-    const struct micros_thread *thread;
+    const struct thread *thread;
     enum bootstrap_error error;
-    enum micros_ipc_error ipc_error;
+    enum ipc_error ipc_error;
     bool tty_ready_active = false;
     uint64_t now = riscv_read_time();
     uint64_t rq_mask = smp_online_slot_mask();
@@ -369,7 +369,7 @@ static enum syscall_return handle_accept_ready(
             != KERNEL_OBJECT_OK
         || thread->runtime_flags != 0U
         || thread->ipc_delivery_pending
-        || micros_ipc_stage_no_message_completion(
+        || ipc_stage_thread_no_message_completion(
             registry, context->objects, context->current, IPC_OK
         ) != IPC_OK
         || scheduler_commit_current_ipc(context->objects, &guard)
@@ -390,12 +390,12 @@ static enum syscall_return handle_accept_ready(
 /* ---- COMPLETE handler ---- */
 
 static enum syscall_return handle_complete(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    const struct micros_grant_registry *grants
+    struct endpoint_registry *registry,
+    const struct grant_registry *grants
 )
 {
     struct bootstrap_complete_plan plan;
@@ -434,7 +434,7 @@ static enum syscall_return handle_complete(
         }
         if (
             (service.manifest->role_flags
-             & (MICROS_BOOTSTRAP_ROLE_VM | MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER)) != 0U
+             & (BOOTSTRAP_ROLE_VM | BOOTSTRAP_ROLE_CONSOLE_OWNER)) != 0U
             && !bootstrap_syscall_role_gate_ready(
                 state, registry, context->objects, service.binding->service_id, false
             )
@@ -643,7 +643,7 @@ static enum bootstrap_error validate_failure_request(
 }
 
 static enum syscall_return handle_failure(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state
 )
@@ -666,8 +666,8 @@ static enum syscall_return handle_failure(
 /* ---- Captured ecall facade & dispatch ---- */
 
 static void require_selected_context(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct bootstrap_binding *binding
 )
 {
@@ -685,12 +685,12 @@ static void require_selected_context(
 }
 
 static void preflight_selected_runtime(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry
+    const struct endpoint_registry *registry
 )
 {
     struct bootstrap_service_selection selected;
@@ -726,7 +726,7 @@ static void preflight_selected_runtime(
                 require_selected_context(hart, frame, selected.binding);
             }
             tty_required = tty_required
-                || selected.manifest->role_flags == MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER;
+                || selected.manifest->role_flags == BOOTSTRAP_ROLE_CONSOLE_OWNER;
         }
     }
     if (tty_required && tty_handoff_runtime_validate_bootstrap_binding(
@@ -739,13 +739,13 @@ static void preflight_selected_runtime(
 }
 
 static enum syscall_abi_result preflight_runtime(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state **state,
-    struct micros_endpoint_registry **registry,
-    struct micros_grant_registry **grants
+    struct endpoint_registry **registry,
+    struct grant_registry **grants
 )
 {
     *state = bootstrap_runtime_authoritative_state();
@@ -789,13 +789,13 @@ static enum syscall_abi_result preflight_runtime(
 }
 
 static enum syscall_return dispatch_command(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    const struct micros_grant_registry *grants
+    struct endpoint_registry *registry,
+    const struct grant_registry *grants
 )
 {
     switch (request->command) {
@@ -821,16 +821,16 @@ static enum syscall_return dispatch_command(
 
 enum syscall_return
 bootstrap_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
     struct bootstrap_control_request request;
     struct bootstrap_control_state *state;
-    struct micros_endpoint_registry *registry;
-    struct micros_grant_registry *grants;
+    struct endpoint_registry *registry;
+    struct grant_registry *grants;
     enum syscall_abi_result result;
 
     if (

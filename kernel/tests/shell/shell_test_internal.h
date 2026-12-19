@@ -13,7 +13,7 @@ enum init_shell_test_phase {
 
 struct init_shell_test_context {
     enum init_shell_test_phase phase;
-    struct micros_process_handle init_process;
+    struct process_handle init_process;
     endpoint_t init_endpoint;
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
     bool file_leaves_checked;
@@ -24,14 +24,14 @@ struct init_shell_test_context {
 
 struct init_shell_test_context *init_shell_test_context_get(void);
 bool init_shell_test_read_process(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     void *destination,
     size_t size,
     uint32_t permissions
 );
 bool init_shell_test_current_process(
-    struct micros_process_handle *process,
+    struct process_handle *process,
     endpoint_t *endpoint
 );
 bool init_shell_test_runtime_valid(void);
@@ -46,12 +46,12 @@ bool init_shell_test_services_idle(
     endpoint_t init_endpoint
 );
 bool init_shell_test_process_report(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
-bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_trap_frame *frame);
+bool init_shell_test_file_child_report(struct hart *hart, struct trap_frame *frame);
 #endif
 
 #endif

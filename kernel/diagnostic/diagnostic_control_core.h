@@ -6,7 +6,7 @@
 
 struct diagnostic_reader {
     bool registered;
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t virtual_base;
     uint64_t pages[3];
 };
@@ -21,7 +21,7 @@ enum diagnostic_control_result {
 
 enum diagnostic_control_result diagnostic_register(
     struct diagnostic_reader *reader,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_base,
     uint64_t length
 );

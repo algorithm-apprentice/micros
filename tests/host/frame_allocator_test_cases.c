@@ -39,13 +39,13 @@ bool frame_allocator_test_normalizes_and_subtracts_ranges(
     struct frame_allocator_test_context *context
 )
 {
-    const struct micros_physical_range memory_ranges[] = {
+    const struct physical_range memory_ranges[] = {
         {UINT64_C(0x5000), UINT64_C(0x3000)},
         {UINT64_C(0x1003), UINT64_C(0x2ffd)},
         {UINT64_C(0x4000), UINT64_C(0x1000)},
         {UINT64_C(0x5000), UINT64_C(0x1000)},
     };
-    const struct micros_physical_range reserved_ranges[] = {
+    const struct physical_range reserved_ranges[] = {
         {UINT64_C(0x6000), UINT64_C(0x1000)},
         {UINT64_C(0x2fff), UINT64_C(0x0002)},
         {UINT64_C(0x9000), UINT64_C(0x1000)},
@@ -86,7 +86,7 @@ bool frame_allocator_test_allocates_releases_and_reuses_lowest_frame(
     struct frame_allocator_test_context *context
 )
 {
-    const struct micros_physical_range memory_range = {
+    const struct physical_range memory_range = {
         UINT64_C(0x1000),
         UINT64_C(0x4000),
     };
@@ -161,20 +161,20 @@ bool frame_allocator_test_merges_reservations_and_handles_full_removal(
     struct frame_allocator_test_context *context
 )
 {
-    const struct micros_physical_range memory_range = {
+    const struct physical_range memory_range = {
         UINT64_C(0x1000),
         UINT64_C(0x6000),
     };
-    const struct micros_physical_range reserved_ranges[] = {
+    const struct physical_range reserved_ranges[] = {
         {UINT64_C(0x4000), UINT64_C(0x2000)},
         {UINT64_C(0x2001), UINT64_C(0x1fff)},
         {UINT64_C(0x0000), UINT64_C(0x1000)},
     };
-    const struct micros_physical_range remove_all = {
+    const struct physical_range remove_all = {
         UINT64_C(0x0000),
         UINT64_C(0x8000),
     };
-    struct micros_frame_allocator snapshot;
+    struct frame_allocator snapshot;
 
     EXPECT_ERROR(
         FRAME_ALLOCATOR_OK,
@@ -239,14 +239,14 @@ static bool allocator_operation_arguments_are_rejected(
 
 static bool invalid_initialization_inputs_are_rejected(
     struct frame_allocator_test_context *context,
-    const struct micros_physical_range *valid_memory,
-    const struct micros_physical_range *overflow,
-    const struct micros_physical_range *partial,
-    const struct micros_physical_range *zero_size,
-    const struct micros_physical_range *reservation_alignment_overflow
+    const struct physical_range *valid_memory,
+    const struct physical_range *overflow,
+    const struct physical_range *partial,
+    const struct physical_range *zero_size,
+    const struct physical_range *reservation_alignment_overflow
 )
 {
-    struct micros_frame_allocator snapshot = context->allocator;
+    struct frame_allocator snapshot = context->allocator;
 
     EXPECT_ERROR(
         FRAME_ALLOCATOR_ERROR_ARGUMENT,
@@ -342,23 +342,23 @@ bool frame_allocator_test_rejects_invalid_inputs_without_changing_state(
     struct frame_allocator_test_context *context
 )
 {
-    const struct micros_physical_range valid_memory = {
+    const struct physical_range valid_memory = {
         UINT64_C(0x1000),
         UINT64_C(0x2000),
     };
-    const struct micros_physical_range overflow = {
+    const struct physical_range overflow = {
         UINT64_MAX - UINT64_C(0x100),
         UINT64_C(0x200),
     };
-    const struct micros_physical_range partial = {
+    const struct physical_range partial = {
         UINT64_C(0x1001),
         UINT64_C(0x0ffe),
     };
-    const struct micros_physical_range zero_size = {
+    const struct physical_range zero_size = {
         UINT64_C(0x1000),
         0,
     };
-    const struct micros_physical_range reservation_alignment_overflow = {
+    const struct physical_range reservation_alignment_overflow = {
         UINT64_MAX - UINT64_C(0x100),
         UINT64_C(0x100),
     };
@@ -390,9 +390,9 @@ bool frame_allocator_test_accepts_capacity_boundaries(
     struct frame_allocator_test_context *context
 )
 {
-    struct micros_physical_range
+    struct physical_range
         memory_ranges[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
-    struct micros_physical_range
+    struct physical_range
         reserved_ranges[FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
     size_t memory_index;
     size_t reservation_index = 0;
@@ -476,19 +476,19 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
     struct frame_allocator_test_context *context
 )
 {
-    struct micros_physical_range windowed[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+    struct physical_range windowed[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
     size_t windowed_count = 0;
-    struct micros_memory_window_summary summary;
+    struct memory_window_summary summary;
     const uint64_t sv39_limit = UINT64_C(1) << 38;
     const uint64_t one_gib =
         (uint64_t)FRAME_ALLOCATOR_MAX_MANAGED_FRAMES * FRAME_SIZE;
 
     /* 1. 128 MiB board: zero clamping */
     {
-        const struct micros_physical_range mem[1] = {
+        const struct physical_range mem[1] = {
             {UINT64_C(0x80000000), UINT64_C(128) * 1024 * 1024},
         };
-        const struct micros_physical_range res[1] = {
+        const struct physical_range res[1] = {
             {0, UINT64_C(0x81000000)},
         };
         EXPECT_ERROR(
@@ -514,10 +514,10 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
 
     /* 2. 2 GiB physical board (e.g. sifive_u / virt -m 2G): cleanly windowed to 1 GiB */
     {
-        const struct micros_physical_range mem[1] = {
+        const struct physical_range mem[1] = {
             {UINT64_C(0x80000000), UINT64_C(2) * 1024 * 1024 * 1024},
         };
-        const struct micros_physical_range res[2] = {
+        const struct physical_range res[2] = {
             {UINT64_C(0x80000000), UINT64_C(0x60000)},
             {0, UINT64_C(0x81964000)},
         };
@@ -550,12 +550,12 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
 
     /* 3. Multi-bank 8 GiB + high bank above Sv39 256 GiB ceiling + middle reservation hole */
     {
-        const struct micros_physical_range mem[3] = {
+        const struct physical_range mem[3] = {
             {UINT64_C(0x80000000), UINT64_C(512) * 1024 * 1024},
             {UINT64_C(0x100000000), UINT64_C(4) * 1024 * 1024 * 1024},
             {UINT64_C(0x5000000000), UINT64_C(4) * 1024 * 1024 * 1024},
         };
-        const struct micros_physical_range res[2] = {
+        const struct physical_range res[2] = {
             {0, UINT64_C(0x82000000)},
             {UINT64_C(0x90000000), UINT64_C(16) * 1024 * 1024},
         };
@@ -589,7 +589,7 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
 
     /* 4. Negative cases: all RAM above Sv39 ceiling -> NO_MEMORY; zero budget -> ARGUMENT */
     {
-        const struct micros_physical_range hi[1] = {
+        const struct physical_range hi[1] = {
             {sv39_limit, UINT64_C(64) * 1024 * 1024},
         };
         EXPECT_ERROR(

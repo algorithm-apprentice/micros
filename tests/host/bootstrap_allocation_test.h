@@ -23,7 +23,7 @@
 #endif
 #endif
 
-struct micros_frame_allocator *bootstrap_allocation_native_allocator(
+struct frame_allocator *bootstrap_allocation_native_allocator(
     void
 );
 

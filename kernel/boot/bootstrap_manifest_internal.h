@@ -42,19 +42,19 @@ bool bootstrap_manifest_fixed_name_matches_literal(
     const char *literal
 );
 
-const struct micros_privilege_profile *bootstrap_manifest_find_profile(
-    const struct micros_privilege_profile *profiles,
+const struct privilege_profile *bootstrap_manifest_find_profile(
+    const struct privilege_profile *profiles,
     size_t count,
     uint8_t profile_id
 );
 enum bootstrap_error bootstrap_manifest_validate_profile_table(
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count
 );
 enum bootstrap_error
 bootstrap_manifest_validate_profile_relationships(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_privilege_profile *profiles,
+    const struct bootstrap_manifest *manifest,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     uint8_t controller_profile_id
 );

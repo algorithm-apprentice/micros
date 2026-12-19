@@ -7,7 +7,7 @@
 #include "tests/qemu/vm_command_work.h"
 
 static _Noreturn void elf_spawn_report_failure(
-    struct micros_hart *hart, struct micros_trap_frame *frame, const char *reason
+    struct hart *hart, struct trap_frame *frame, const char *reason
 )
 {
     panic_seize();
@@ -75,7 +75,7 @@ static bool elf_spawn_runtime_idle(const struct elf_spawn_resources *resources)
 static bool elf_spawn_uart_empty(void)
 {
     volatile uint8_t *uart =
-        (volatile uint8_t *)micros_mmio_phys_to_virt(platform_uart_physical_base());
+        (volatile uint8_t *)mmio_phys_to_virt(platform_uart_physical_base());
     uint64_t attempt;
 
     for (attempt = 0; attempt < UINT64_C(1000000); ++attempt) {
@@ -88,7 +88,7 @@ static bool elf_spawn_uart_empty(void)
 }
 
 static bool elf_spawn_baseline(
-    struct elf_spawn_test_context *context, struct micros_process_handle process,
+    struct elf_spawn_test_context *context, struct process_handle process,
     endpoint_t endpoint
 )
 {
@@ -120,8 +120,8 @@ static bool elf_spawn_kernel_allocation_history(
         return false;
     }
     for (uint16_t index = first; index < PROCESS_CAPACITY; ++index) {
-        const struct micros_process *before = &context->baseline.kernel.objects.processes[index];
-        const struct micros_process *after = &context->current.kernel.objects.processes[index];
+        const struct process *before = &context->baseline.kernel.objects.processes[index];
+        const struct process *after = &context->current.kernel.objects.processes[index];
         const uint32_t expected = index < first + completed ? 1 : 0;
 
         if (before->slot_state != KERNEL_OBJECT_SLOT_FREE || before->generation != 0
@@ -133,7 +133,7 @@ static bool elf_spawn_kernel_allocation_history(
 }
 
 static bool elf_spawn_rollback(
-    struct elf_spawn_test_context *context, struct micros_process_handle process
+    struct elf_spawn_test_context *context, struct process_handle process
 )
 {
     return (
@@ -184,7 +184,7 @@ static bool elf_spawn_child(
 }
 
 static bool elf_spawn_final(
-    struct elf_spawn_test_context *context, struct micros_process_handle process
+    struct elf_spawn_test_context *context, struct process_handle process
 )
 {
     return (
@@ -201,10 +201,10 @@ static bool elf_spawn_final(
     );
 }
 
-bool elf_spawn_test_process_report(struct micros_hart *hart, struct micros_trap_frame *frame)
+bool elf_spawn_test_process_report(struct hart *hart, struct trap_frame *frame)
 {
     struct elf_spawn_test_context *context = elf_spawn_test_context_get();
-    struct micros_process_handle process;
+    struct process_handle process;
     endpoint_t endpoint;
     bool valid = false;
 

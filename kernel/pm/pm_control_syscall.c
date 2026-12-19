@@ -26,7 +26,7 @@ static enum pm_control_output_error translate_output(
     size_t *contiguous_size
 )
 {
-    const struct micros_process_handle *process = context;
+    const struct process_handle *process = context;
     uint64_t physical_address;
     uint32_t permissions;
     size_t contiguous;
@@ -40,7 +40,7 @@ static enum pm_control_output_error translate_output(
         return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
     }
     if (
-        user_address < MICROS_USER_VIRTUAL_BASE
+        user_address < USER_VIRTUAL_BASE
         || requested_size > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - requested_size
     ) {
@@ -321,8 +321,8 @@ static enum syscall_return dispatch_command(
 }
 
 enum syscall_return pm_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )

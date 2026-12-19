@@ -622,7 +622,7 @@ static bool test_virtio_9p_tag_and_transact(void)
 
 static bool test_platform_control_snapshot_and_auth(void)
 {
-    struct micros_platform_info plat;
+    struct platform_info plat;
     struct platform_snapshot snap;
 
     memset(&plat, 0, sizeof(plat));
@@ -678,32 +678,32 @@ static bool test_platform_control_snapshot_and_auth(void)
     }
 
     /* Least-privilege authorization test */
-    static struct micros_kernel_objects objects;
-    static struct micros_endpoint_registry registry;
-    struct micros_privilege_profile profiles[3] = {
+    static struct kernel_objects objects;
+    static struct endpoint_registry registry;
+    struct privilege_profile profiles[3] = {
         {
-            .id = MICROS_PRIVILEGE_PROFILE_VFS,
+            .id = PRIVILEGE_PROFILE_VFS,
             .name = "VFS",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
             .kernel_operations = KERNEL_OPERATION_PLATFORM_CONTROL,
         },
         {
-            .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            .id = PRIVILEGE_PROFILE_APPLICATION,
             .name = "APPLICATION",
-            .operations = MICROS_PRIVILEGE_OPERATION_CALL,
-            .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
+            .operations = PRIVILEGE_OPERATION_CALL,
+            .call_targets = UINT32_C(1) << PRIVILEGE_PROFILE_VFS,
             .kernel_operations = KERNEL_OPERATION_PLATFORM_CONTROL,
         },
         {
-            .id = MICROS_PRIVILEGE_PROFILE_BLK,
+            .id = PRIVILEGE_PROFILE_BLK,
             .name = "BLK",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
             .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
         },
     };
-    struct micros_process_handle p_vfs;
-    struct micros_process_handle p_app;
-    struct micros_process_handle p_blk;
+    struct process_handle p_vfs;
+    struct process_handle p_app;
+    struct process_handle p_blk;
 
     memset(&objects, 0, sizeof(objects));
     memset(&registry, 0, sizeof(registry));
@@ -714,9 +714,9 @@ static bool test_platform_control_snapshot_and_auth(void)
         || process_create(&objects, &p_blk) != KERNEL_OBJECT_OK) {
         return false;
     }
-    objects.processes[p_vfs.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_VFS;
-    objects.processes[p_app.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
-    objects.processes[p_blk.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_BLK;
+    objects.processes[p_vfs.slot].privilege_profile = PRIVILEGE_PROFILE_VFS;
+    objects.processes[p_app.slot].privilege_profile = PRIVILEGE_PROFILE_APPLICATION;
+    objects.processes[p_blk.slot].privilege_profile = PRIVILEGE_PROFILE_BLK;
 
     if (platform_control_authorize(&registry, &objects, p_vfs) != SYSCALL_ABI_OK) {
         return false;

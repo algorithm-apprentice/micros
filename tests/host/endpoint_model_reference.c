@@ -96,11 +96,11 @@ bool endpoint_model_target_is_allowed(
         && (
             (
                 target_profile == 2
-                && operation == MICROS_PRIVILEGE_OPERATION_CALL
+                && operation == PRIVILEGE_OPERATION_CALL
             )
             || (
                 target_profile == 1
-                && operation == MICROS_PRIVILEGE_OPERATION_NOTIFY
+                && operation == PRIVILEGE_OPERATION_NOTIFY
             )
         )
     ) {
@@ -111,11 +111,11 @@ bool endpoint_model_target_is_allowed(
         && (
             (
                 target_profile == 1
-                && operation == MICROS_PRIVILEGE_OPERATION_SEND
+                && operation == PRIVILEGE_OPERATION_SEND
             )
             || (
                 target_profile == 2
-                && operation == MICROS_PRIVILEGE_OPERATION_NOTIFY
+                && operation == PRIVILEGE_OPERATION_NOTIFY
             )
         )
     );

@@ -13,7 +13,7 @@
 
 bool scheduler_test_reserve_process(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index,
     uint32_t code_permissions,
     uint32_t data_permissions
@@ -82,7 +82,7 @@ bool scheduler_test_prepare_process_image(
 )
 {
     scheduler_test_copy_bytes(
-        micros_phys_to_virt(fixture->code_physical[index]),
+        phys_to_virt(fixture->code_physical[index]),
         scheduler_payload_start,
         payload_size
     );
@@ -135,7 +135,7 @@ bool scheduler_test_admit_threads(struct scheduler_test_context *fixture)
 
 bool scheduler_test_prove_malformed_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     objects->threads[fixture->threads[1].slot].ipc_receive_buffer =
@@ -153,7 +153,7 @@ bool scheduler_test_prove_malformed_completion(
 
 bool scheduler_test_stage_start_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     if (
@@ -173,7 +173,7 @@ bool scheduler_test_stage_start_completion(
 
 bool scheduler_test_prove_start_program_failure(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     timer_test_fail_next_program();
@@ -195,7 +195,7 @@ bool scheduler_test_prove_start_program_failure(
 
 bool scheduler_test_snapshot_start_state(
     struct scheduler_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     if (objects == NULL) {
@@ -211,7 +211,7 @@ bool scheduler_test_snapshot_start_state(
 
 bool scheduler_test_start_state_matches(
     struct scheduler_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     return (

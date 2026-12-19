@@ -1,13 +1,13 @@
 #include "kernel_objects_test_internal.h"
 
-static struct micros_kernel_objects objects;
+static struct kernel_objects objects;
 
-struct micros_kernel_objects *kernel_object_test_registry(void)
+struct kernel_objects *kernel_object_test_registry(void)
 {
     return &objects;
 }
 
-void kernel_object_test_reset_objects(struct micros_kernel_objects *fixture)
+void kernel_object_test_reset_objects(struct kernel_objects *fixture)
 {
     memset(fixture, 0, sizeof(*fixture));
 }

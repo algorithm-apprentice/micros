@@ -24,8 +24,8 @@ struct vm_handoff_syscall_test_context *vm_handoff_syscall_test_context(void)
 }
 
 bool vm_handoff_syscall_test_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -35,8 +35,8 @@ bool vm_handoff_syscall_test_process_handles_equal(
 }
 
 bool vm_handoff_syscall_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -62,16 +62,16 @@ static void reset_fixture_identities(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    fixture->vm_process = (struct micros_process_handle){1, 1};
-    fixture->vm_thread = (struct micros_thread_handle){1, 1};
-    fixture->launcher_thread = (struct micros_thread_handle){3, 1};
-    fixture->foreign_process = (struct micros_process_handle){3, 1};
-    fixture->foreign_thread = (struct micros_thread_handle){2, 1};
-    fixture->tty_process = (struct micros_process_handle){
+    fixture->vm_process = (struct process_handle){1, 1};
+    fixture->vm_thread = (struct thread_handle){1, 1};
+    fixture->launcher_thread = (struct thread_handle){3, 1};
+    fixture->foreign_process = (struct process_handle){3, 1};
+    fixture->foreign_thread = (struct thread_handle){2, 1};
+    fixture->tty_process = (struct process_handle){
         TTY_PROCESS_SLOT,
         1,
     };
-    fixture->child_process = (struct micros_process_handle){4, 7};
+    fixture->child_process = (struct process_handle){4, 7};
     fixture->launcher_endpoint = UINT32_C(0x00001003);
     fixture->vm_endpoint = UINT32_C(0x00001001);
     fixture->tty_endpoint = UINT32_C(0x00010004);
@@ -153,7 +153,7 @@ static void reset_vm_pm_tty_state(
         fixture->vm_thread,
         UINT64_C(0x200000),
         UINT64_C(0x300000),
-        MICROS_VM_BOOT_INFO_SIZE,
+        VM_BOOT_INFO_SIZE,
         &summary
     ) != VM_HANDOFF_OK) {
         abort();
@@ -162,7 +162,7 @@ static void reset_vm_pm_tty_state(
     fixture->pm_state = (struct pm_control_state){
         .service_id = 3,
         .endpoint = UINT32_C(0x00001002),
-        .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
+        .profile_id = PRIVILEGE_PROFILE_PM,
         .process = {2, 1},
         .thread = {5, 1},
         .last_transaction = 1,
@@ -172,7 +172,7 @@ static void reset_vm_pm_tty_state(
     fixture->tty_state = (struct tty_handoff_runtime_state){
         .service_id = TTY_SERVICE_ID,
         .endpoint = fixture->tty_endpoint,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .profile_id = PRIVILEGE_PROFILE_TTY,
         .process = fixture->tty_process,
         .root_physical_address = UINT64_C(0x200000),
     };
@@ -184,9 +184,9 @@ static void reset_vm_pm_tty_state(
     ) {
         abort();
     }
-    const struct micros_physical_range memory = {UINT64_C(0x800000), 32 * FRAME_SIZE};
-    fixture->allocator = (struct micros_frame_allocator){0};
-    fixture->ownership = (struct micros_frame_ownership){0};
+    const struct physical_range memory = {UINT64_C(0x800000), 32 * FRAME_SIZE};
+    fixture->allocator = (struct frame_allocator){0};
+    fixture->ownership = (struct frame_ownership){0};
     if (frame_allocator_initialize(&fixture->allocator, &memory, 1, NULL, 0)
             != FRAME_ALLOCATOR_OK
         || frame_ownership_initialize(&fixture->ownership, &fixture->allocator)
@@ -200,33 +200,33 @@ static void reset_object_records(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    fixture->vm_process_record = (struct micros_process){
+    fixture->vm_process_record = (struct process){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->vm_process.generation,
         .address_space_root = UINT64_C(0x200000),
         .primary_endpoint = fixture->vm_endpoint,
         .privilege_profile = TEST_VM_PROFILE_ID,
     };
-    fixture->foreign_process_record = (struct micros_process){
+    fixture->foreign_process_record = (struct process){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->foreign_process.generation,
     };
-    fixture->child_process_record = (struct micros_process){
+    fixture->child_process_record = (struct process){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->child_process.generation,
         .primary_endpoint = PROCESS_ENDPOINT_NONE,
     };
-    fixture->vm_thread_record = (struct micros_thread){
+    fixture->vm_thread_record = (struct thread){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->vm_thread.generation,
         .owner = fixture->vm_process,
     };
-    fixture->launcher_thread_record = (struct micros_thread){
+    fixture->launcher_thread_record = (struct thread){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->launcher_thread.generation,
         .owner = fixture->vm_process,
     };
-    fixture->foreign_thread_record = (struct micros_thread){
+    fixture->foreign_thread_record = (struct thread){
         .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->foreign_thread.generation,
         .owner = fixture->foreign_process,
@@ -286,10 +286,10 @@ struct syscall_arguments vm_handoff_syscall_test_mapping_arguments(
         .a2 = TTY_SERVICE_ID,
         .a3 = fixture->tty_endpoint,
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
-        .a5 = MICROS_TTY_UART_PHYSICAL_BASE,
+        .a5 = TTY_UART_PHYSICAL_BASE,
         .a6 = (
-            (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-        ) | MICROS_TTY_UART_MAPPED_LENGTH,
+            (uint64_t)TTY_UART_IRQ_SOURCE << 32
+        ) | TTY_UART_MAPPED_LENGTH,
         .a7 = SYSCALL_ABI_VM_HANDOFF,
     };
 }
@@ -299,7 +299,7 @@ struct syscall_arguments vm_handoff_syscall_test_load_begin_arguments(void)
     return (struct syscall_arguments){
         .a0 = VM_LOAD_BEGIN,
         .a1 = 1,
-        .a2 = MICROS_USER_VIRTUAL_BASE
+        .a2 = USER_VIRTUAL_BASE
             + SV39_PAGE_SIZE - 8,
         .a3 = VM_LOAD_BEGIN_RESULT_SIZE,
         .a7 = SYSCALL_ABI_VM_HANDOFF,
@@ -309,10 +309,10 @@ struct syscall_arguments vm_handoff_syscall_test_load_begin_arguments(void)
 bool vm_handoff_syscall_test_invoke_vm_command(
     struct vm_handoff_syscall_test_context *fixture,
     const struct syscall_arguments *arguments,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
     struct syscall_context context = {
@@ -332,7 +332,7 @@ bool vm_handoff_syscall_test_invoke_vm_command(
 bool vm_handoff_syscall_test_invoke_vm_command_panics(
     struct vm_handoff_syscall_test_context *fixture,
     const struct syscall_arguments *arguments,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     fixture->panic_armed = true;
@@ -398,7 +398,7 @@ struct syscall_arguments vm_handoff_syscall_test_scratch_commit_arguments(
 
 bool vm_handoff_syscall_test_begin_load(
     struct vm_handoff_syscall_test_context *fixture,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     struct syscall_arguments arguments =
@@ -416,7 +416,7 @@ bool vm_handoff_syscall_test_append_load_page(
     size_t page_index
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct syscall_arguments map =
         vm_handoff_syscall_test_scratch_map_arguments(fixture->vm_state.load.load_token, page_index);
     struct syscall_arguments commit =
@@ -434,7 +434,7 @@ bool vm_handoff_syscall_test_append_load_page(
     }
     fixture->vm_operation = TEST_VM_OPERATION_SCRATCH_COMMIT;
     fixture->vm_operation_stage = 0;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     return (
         vm_handoff_syscall_test_invoke_vm_command(fixture, &commit, &frame)
         && frame.a0 == SYSCALL_ABI_OK
@@ -504,15 +504,15 @@ bool vm_handoff_syscall_test_freeze_load(
             &fixture->user_memory[2 * SV39_PAGE_SIZE - 8];
     struct syscall_arguments arguments = {
         .a0 = VM_LOAD_FREEZE,
-        .a1 = MICROS_USER_VIRTUAL_BASE
+        .a1 = USER_VIRTUAL_BASE
             + SV39_PAGE_SIZE - 40,
         .a2 = VM_LOAD_FREEZE_PLAN_SIZE,
-        .a3 = MICROS_USER_VIRTUAL_BASE
+        .a3 = USER_VIRTUAL_BASE
             + 2 * SV39_PAGE_SIZE - 8,
         .a4 = VM_LOAD_FREEZE_RESULT_SIZE,
         .a7 = SYSCALL_ABI_VM_HANDOFF,
     };
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     plan = vm_handoff_syscall_test_prepare_freeze_plan(fixture);
     fixture->vm_operation = TEST_VM_OPERATION_FREEZE;
@@ -545,12 +545,12 @@ bool vm_handoff_syscall_test_freeze_load(
 
 bool vm_handoff_syscall_test_invoke_mapping(
     struct vm_handoff_syscall_test_context *fixture,
-    struct micros_process_handle process,
-    struct micros_thread_handle thread,
-    struct micros_trap_frame *frame
+    struct process_handle process,
+    struct thread_handle thread,
+    struct trap_frame *frame
 )
 {
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
     struct syscall_context context = {

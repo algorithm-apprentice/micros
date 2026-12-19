@@ -26,7 +26,7 @@ struct trace_user_span {
 
 static enum syscall_abi_result translate_user_spans(
     const struct pm_control_syscall_runtime *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_va,
     size_t total_len,
     uint32_t required_perm,
@@ -49,7 +49,7 @@ static enum syscall_abi_result translate_user_spans(
     if (
         total_len == 0
         || total_len > SV39_PAGE_SIZE
-        || user_va < MICROS_USER_VIRTUAL_BASE
+        || user_va < USER_VIRTUAL_BASE
         || total_len > USER_VIRTUAL_END
         || user_va > USER_VIRTUAL_END - total_len
     ) {
@@ -159,7 +159,7 @@ static void copy_from_spans(
 
     for (size_t i = 0; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
-            dst + offset, micros_phys_to_virt_const((uint64_t)spans[i].physical_address), spans[i].length
+            dst + offset, phys_to_virt_const((uint64_t)spans[i].physical_address), spans[i].length
         );
         offset += spans[i].length;
     }
@@ -175,7 +175,7 @@ static void copy_to_spans(
 
     for (size_t i = 0; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt((uint64_t)spans[i].physical_address), src + offset, spans[i].length
+            phys_to_virt((uint64_t)spans[i].physical_address), src + offset, spans[i].length
         );
         offset += spans[i].length;
     }
@@ -199,8 +199,8 @@ static void copy_spans_to_spans(
         size_t chunk = drem < srem ? drem : srem;
 
         (void)micros_runtime_memcpy(
-            (uint8_t *)micros_phys_to_virt((uint64_t)dst_spans[di].physical_address) + doff,
-            (const uint8_t *)micros_phys_to_virt_const((uint64_t)src_spans[si].physical_address) + soff,
+            (uint8_t *)phys_to_virt((uint64_t)dst_spans[di].physical_address) + doff,
+            (const uint8_t *)phys_to_virt_const((uint64_t)src_spans[si].physical_address) + soff,
             chunk
         );
         doff += chunk;
@@ -729,7 +729,7 @@ static enum syscall_return handle_set_affinity(
         || ep_rec == NULL
         || ep_rec->owner.slot >= PROCESS_CAPACITY
         || runtime->objects->processes[ep_rec->owner.slot].privilege_profile
-            != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            != PRIVILEGE_PROFILE_APPLICATION
     ) {
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
@@ -767,7 +767,7 @@ static enum syscall_return handle_get_affinity(
 )
 {
     const struct endpoint_record *ep_rec = NULL;
-    const struct micros_process *proc;
+    const struct process *proc;
     uint64_t raw_mask;
     uint64_t eff_mask;
 
@@ -781,7 +781,7 @@ static enum syscall_return handle_get_affinity(
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     proc = &runtime->objects->processes[ep_rec->owner.slot];
-    if (proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+    if (proc->privilege_profile != PRIVILEGE_PROFILE_APPLICATION) {
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (

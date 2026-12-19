@@ -64,14 +64,14 @@ static void ext_copy_bytes(void *destination, const void *source, size_t size)
 }
 
 static bool ext_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
-static enum micros_grant_error ext_map_endpoint_error(enum micros_endpoint_error err)
+static enum grant_error ext_map_endpoint_error(enum endpoint_error err)
 {
     switch (err) {
     case ENDPOINT_OK:
@@ -91,7 +91,7 @@ static enum micros_grant_error ext_map_endpoint_error(enum micros_endpoint_error
     }
 }
 
-static int64_t ext_map_grant_error_to_abi(enum micros_grant_error err)
+static int64_t ext_map_grant_error_to_abi(enum grant_error err)
 {
     uint64_t mapped = 0;
 
@@ -108,7 +108,7 @@ static bool ext_permissions_valid(uint32_t perms)
 
 static bool ext_user_range_valid(uint64_t base, uint64_t length)
 {
-    return base >= MICROS_USER_VIRTUAL_BASE
+    return base >= USER_VIRTUAL_BASE
         && base < USER_VIRTUAL_END
         && length != 0
         && length <= USER_VIRTUAL_END - base;
@@ -119,19 +119,19 @@ static size_t endpoint_slot_index(endpoint_t ep)
     return (size_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 }
 
-static enum micros_grant_error resolve_active_caller(
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle proc_handle,
-    const struct micros_process **proc_out,
+static enum grant_error resolve_active_caller(
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle proc_handle,
+    const struct process **proc_out,
     const struct endpoint_record **ep_out,
-    const struct micros_privilege_profile **profile_out
+    const struct privilege_profile **profile_out
 )
 {
-    const struct micros_process *proc = NULL;
+    const struct process *proc = NULL;
     const struct endpoint_record *rec = NULL;
-    const struct micros_privilege_profile *prof = NULL;
-    enum micros_endpoint_error ep_err;
+    const struct privilege_profile *prof = NULL;
+    enum endpoint_error ep_err;
 
     if (process_resolve(objects, proc_handle, &proc) != KERNEL_OBJECT_OK
         || proc == NULL) {
@@ -217,7 +217,7 @@ static void ext_unindex_and_reclaim(
     }
 }
 
-enum micros_grant_error grant_ext_pack(
+enum grant_error grant_ext_pack(
     size_t slot,
     uint32_t generation,
     grant_ext_t *grant_out
@@ -238,7 +238,7 @@ bool grant_ext_is_ext(uint64_t token)
     return (token >> 32) == UINT64_C(1);
 }
 
-enum micros_grant_error grant_ext_unpack(
+enum grant_error grant_ext_unpack(
     grant_ext_t token,
     size_t *slot_out,
     uint32_t *generation_out
@@ -280,22 +280,22 @@ void grant_ext_registry_initialize(
     }
 }
 
-enum micros_grant_error grant_ext_prepare_create(
+enum grant_error grant_ext_prepare_create(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     const struct grant_ext_create *desc,
     struct grant_ext_create_plan *plan_out
 )
 {
     const struct endpoint_record *caller_rec = NULL;
-    const struct micros_privilege_profile *caller_profile = NULL;
+    const struct privilege_profile *caller_profile = NULL;
     const struct endpoint_record *grantee_rec = NULL;
     const struct endpoint_record *target_rec = NULL;
-    struct micros_process_handle owner_process = caller_process;
-    enum micros_grant_error err;
-    enum micros_endpoint_error ep_err;
+    struct process_handle owner_process = caller_process;
+    enum grant_error err;
+    enum endpoint_error ep_err;
     uint16_t slot_ref;
     size_t slot_idx;
     const struct grant_ext_slot *s;
@@ -470,17 +470,17 @@ void grant_ext_commit_create_prevalidated(
     ext_clear_bytes(plan, sizeof(*plan));
 }
 
-enum micros_grant_error grant_ext_create(
+enum grant_error grant_ext_create(
     struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     const struct grant_ext_create *desc,
     grant_ext_t *grant_out
 )
 {
     struct grant_ext_create_plan plan;
-    enum micros_grant_error err;
+    enum grant_error err;
 
     if (grant_out == NULL) {
         return GRANT_ERROR_ARGUMENT;
@@ -495,11 +495,11 @@ enum micros_grant_error grant_ext_create(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_ext_revoke(
+enum grant_error grant_ext_revoke(
     struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     grant_ext_t grant,
     bool *faulted_out
 )
@@ -508,7 +508,7 @@ enum micros_grant_error grant_ext_revoke(
     size_t slot_idx = 0;
     uint32_t gen = 0;
     struct grant_ext_slot *s;
-    enum micros_grant_error err;
+    enum grant_error err;
 
     if (ext_reg == NULL || endpoint_registry == NULL || objects == NULL
         || ext_reg->magic != GRANT_EXT_REGISTRY_MAGIC) {
@@ -540,11 +540,11 @@ enum micros_grant_error grant_ext_revoke(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_ext_inspect(
+enum grant_error grant_ext_inspect(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     grant_ext_t grant,
     struct grant_ext_info *info_out
 )
@@ -553,7 +553,7 @@ enum micros_grant_error grant_ext_inspect(
     size_t slot_idx = 0;
     uint32_t gen = 0;
     const struct grant_ext_slot *s;
-    enum micros_grant_error err;
+    enum grant_error err;
 
     if (ext_reg == NULL || endpoint_registry == NULL || objects == NULL
         || ext_reg->magic != GRANT_EXT_REGISTRY_MAGIC) {
@@ -594,12 +594,12 @@ enum micros_grant_error grant_ext_inspect(
     return GRANT_OK;
 }
 
-enum micros_grant_error grant_ext_resolve_copy_authority(
+enum grant_error grant_ext_resolve_copy_authority(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_grant_registry *direct_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle requester_process,
+    const struct grant_registry *direct_reg,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle requester_process,
     endpoint_t remote_endpoint,
     uint64_t grant_token,
     uint64_t grant_offset,
@@ -609,7 +609,7 @@ enum micros_grant_error grant_ext_resolve_copy_authority(
 )
 {
     const struct endpoint_record *req_rec = NULL;
-    enum micros_grant_error err;
+    enum grant_error err;
     endpoint_t cur_grantor_ep;
     endpoint_t cur_grantee_ep;
     uint64_t cur_token;
@@ -648,12 +648,12 @@ enum micros_grant_error grant_ext_resolve_copy_authority(
 
     for (;;) {
         if ((cur_token >> 32) == UINT64_C(0)) {
-            /* Legacy 32-bit direct grant in struct micros_grant_registry. */
+            /* Legacy 32-bit direct grant in struct grant_registry. */
             size_t dslot = 0;
             uint32_t dgen = 0;
-            const struct micros_grant_record *drec;
+            const struct grant_record *drec;
             const struct endpoint_record *owner_rec = NULL;
-            enum micros_endpoint_error ep_err;
+            enum endpoint_error ep_err;
 
             if (cur_token > UINT32_MAX) {
                 return GRANT_ERROR_ARGUMENT;
@@ -711,7 +711,7 @@ enum micros_grant_error grant_ext_resolve_copy_authority(
         uint32_t egen = 0;
         const struct grant_ext_slot *s;
         const struct endpoint_record *grantor_rec = NULL;
-        enum micros_endpoint_error ep_err;
+        enum endpoint_error ep_err;
 
         err = grant_ext_unpack(cur_token, &eslot, &egen);
         if (err != GRANT_OK) {
@@ -832,12 +832,12 @@ void grant_ext_mark_faulted(
     }
 }
 
-enum micros_grant_error grant_ext_validate_range(
+enum grant_error grant_ext_validate_range(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_grant_registry *direct_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle requester_process,
+    const struct grant_registry *direct_reg,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle requester_process,
     endpoint_t remote_endpoint,
     uint64_t grant_token,
     uint64_t grant_offset,
@@ -854,12 +854,12 @@ enum micros_grant_error grant_ext_validate_range(
     );
 }
 
-enum micros_grant_error grant_ext_vsafecopy(
+enum grant_error grant_ext_vsafecopy(
     struct grant_ext_registry *ext_reg,
-    const struct micros_grant_registry *direct_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle requester_process,
+    const struct grant_registry *direct_reg,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle requester_process,
     struct grant_vec_entry *entries,
     size_t count,
     grant_ext_copy_fn copy_fn,
@@ -882,7 +882,7 @@ enum micros_grant_error grant_ext_vsafecopy(
         struct grant_vec_entry *e = &entries[i];
         struct grant_ext_resolution res;
         uint32_t req_perm;
-        enum micros_grant_error err;
+        enum grant_error err;
 
         e->result = SYSCALL_ABI_OK;
         if (e->reserved != 0
@@ -951,7 +951,7 @@ bool grant_ext_close_endpoint(
     endpoint_t closing_endpoint
 )
 {
-    struct micros_process_handle proc;
+    struct process_handle proc;
     uint64_t mask;
 
     if (ext_reg == NULL || ext_reg->magic != GRANT_EXT_REGISTRY_MAGIC) {
@@ -992,8 +992,8 @@ bool grant_ext_close_endpoint(
 
 bool grant_ext_registry_validate(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects
 )
 {
     uint64_t free_seen = 0;
@@ -1069,7 +1069,7 @@ bool grant_ext_registry_validate(
             expected_active_mask |= bit;
             ++active_slots;
 
-            struct micros_process_handle gp;
+            struct process_handle gp;
             if (endpoint_unpack(s->grantor_endpoint, &gp) != ENDPOINT_OK
                 || gp.slot >= PROCESS_CAPACITY
                 || !ext_process_handles_equal(gp, s->grantor)) {
@@ -1078,7 +1078,7 @@ bool grant_ext_registry_validate(
             expected_ep_slots[gp.slot] |= bit;
 
             if (s->grantee_endpoint != ENDPOINT_ANY) {
-                struct micros_process_handle ep;
+                struct process_handle ep;
 
                 if (s->grantee_endpoint == s->grantor_endpoint
                     || endpoint_unpack(s->grantee_endpoint, &ep) != ENDPOINT_OK
@@ -1089,7 +1089,7 @@ bool grant_ext_registry_validate(
             }
             if (s->kind == GRANT_EXT_KIND_MAGIC
                 || s->kind == GRANT_EXT_KIND_INDIRECT) {
-                struct micros_process_handle tp;
+                struct process_handle tp;
 
                 if (endpoint_unpack(s->target_endpoint, &tp) != ENDPOINT_OK
                     || tp.slot >= PROCESS_CAPACITY) {

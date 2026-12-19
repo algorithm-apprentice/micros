@@ -8,15 +8,15 @@
 #include "micros/sv39.h"
 
 enum syscall_return vm_handoff_syscall_handle_load_begin(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     const struct vm_load_begin_request *request
 )
 {
-    struct micros_process_handle process;
+    struct process_handle process;
     struct vm_load_begin_plan load_plan;
     struct vm_fixed_object_plan output_plan;
     enum reservation_check_result reservation;
@@ -98,8 +98,8 @@ enum syscall_return vm_handoff_syscall_handle_load_begin(
 }
 
 enum syscall_return vm_handoff_syscall_handle_load_commit(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_load_commit_request *request
 )
@@ -130,8 +130,8 @@ enum syscall_return vm_handoff_syscall_handle_load_commit(
 }
 
 enum syscall_return vm_handoff_syscall_handle_scratch_map(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_scratch_map_request *request
 )
@@ -191,8 +191,8 @@ enum syscall_return vm_handoff_syscall_handle_scratch_map(
 }
 
 enum syscall_return vm_handoff_syscall_handle_scratch_commit(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_scratch_commit_request *request
 )

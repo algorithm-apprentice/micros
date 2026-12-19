@@ -79,10 +79,10 @@ bool test_capacity_and_invariants(
             &values
         ) == VM_CORE_OK
         && context->state.transaction.page_count
-            == MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            == APPLICATION_RESIDENT_PAGE_MAX
         && vm_load_bind(
             &context->state,
-            (struct micros_process_handle){2, 7},
+            (struct process_handle){2, 7},
             UINT64_C(0x2202)
         ) == VM_CORE_OK
         && context->state.mapping_records[2].entry_count

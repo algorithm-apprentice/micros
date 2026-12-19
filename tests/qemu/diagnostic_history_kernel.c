@@ -58,13 +58,13 @@ static bool buffered_without_kernel_output(void)
 void diagnostic_test_registered(uint32_t cursor)
 {
     if (diagnostic_fixture.phase != 0 || cursor >= 10000) {
-        MICROS_PANIC(0, "diagnostic-test-registration");
+        KERNEL_PANIC(0, "diagnostic-test-registration");
     }
     diagnostic_fixture.registered_thr_writes = diagnostic_thr_writes;
     diagnostic_fixture.cursor = cursor;
     diagnostic_fixture.phase = 1;
     if (!buffered_without_kernel_output()) {
-        MICROS_PANIC(0, "diagnostic-test-registration");
+        KERNEL_PANIC(0, "diagnostic-test-registration");
     }
 }
 
@@ -76,7 +76,7 @@ bool diagnostic_test_before_read(uint32_t cursor)
     unsigned index;
 
     if (!buffered_without_kernel_output() || diagnostic_fixture.phase == 0) {
-        MICROS_PANIC(0, "diagnostic-test-reader");
+        KERNEL_PANIC(0, "diagnostic-test-reader");
     }
     if (diagnostic_fixture.phase == 3) {
         return true;
@@ -85,14 +85,14 @@ bool diagnostic_test_before_read(uint32_t cursor)
         diagnostic_fixture.phase != 1 || cursor != diagnostic_fixture.cursor
         || state->handoff.deadline_armed || state->handoff.deadline != 0
     ) {
-        MICROS_PANIC(0, "diagnostic-test-reader");
+        KERNEL_PANIC(0, "diagnostic-test-reader");
     }
     if (state->handoff.route_phase == TTY_ROUTE_IN_SERVICE) {
-        const struct micros_endpoint_registry *registry = ipc_runtime_registry();
+        const struct endpoint_registry *registry = ipc_runtime_registry();
         const struct endpoint_record *endpoint;
 
         if (registry == NULL || state->process.slot != TTY_PROCESS_SLOT) {
-            MICROS_PANIC(0, "diagnostic-test-deferred-irq");
+            KERNEL_PANIC(0, "diagnostic-test-deferred-irq");
         }
         endpoint = &registry->endpoints[TTY_PROCESS_SLOT];
         if (
@@ -102,12 +102,12 @@ bool diagnostic_test_before_read(uint32_t cursor)
             || endpoint->owner.generation != state->process.generation
             || endpoint->pending_kernel_events != UINT64_C(0x8)
         ) {
-            MICROS_PANIC(0, "diagnostic-test-deferred-irq");
+            KERNEL_PANIC(0, "diagnostic-test-deferred-irq");
         }
         return false;
     }
     if (state->handoff.route_phase != TTY_ROUTE_IDLE || state->handoff.claimed_source != 0) {
-        MICROS_PANIC(0, "diagnostic-test-reader");
+        KERNEL_PANIC(0, "diagnostic-test-reader");
     }
     diagnostic_fixture.phase = 2;
     for (index = 0; index < 8193; ++index) {
@@ -115,7 +115,7 @@ bool diagnostic_test_before_read(uint32_t cursor)
         uart_write(text);
     }
     if (!buffered_without_kernel_output()) {
-        MICROS_PANIC(0, "diagnostic-test-reader");
+        KERNEL_PANIC(0, "diagnostic-test-reader");
     }
     return true;
 }
@@ -126,7 +126,7 @@ void diagnostic_test_after_read(void)
         !buffered_without_kernel_output()
         || (diagnostic_fixture.phase != 2 && diagnostic_fixture.phase != 3)
     ) {
-        MICROS_PANIC(0, "diagnostic-test-copy");
+        KERNEL_PANIC(0, "diagnostic-test-copy");
     }
     if (diagnostic_fixture.phase == 2) {
         diagnostic_fixture.phase = 3;
@@ -140,7 +140,7 @@ void diagnostic_test_after_read(void)
 void diagnostic_test_finish(void)
 {
     if (diagnostic_fixture.phase != 3 || !buffered_without_kernel_output()) {
-        MICROS_PANIC(0, "diagnostic-test-final");
+        KERNEL_PANIC(0, "diagnostic-test-final");
     }
 }
 #endif

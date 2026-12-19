@@ -104,8 +104,8 @@ vfs_service_test_pm_control_message(const struct vfs_service_test_context *conte
 
 struct micros_bootstrap_service_config vfs_service_test_production_config(void) {
     struct micros_bootstrap_service_config config = {
-        .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,
-        .manifest_version = MICROS_BOOTSTRAP_MANIFEST_VERSION,
+        .version = BOOTSTRAP_MANIFEST_VERSION,
+        .manifest_version = BOOTSTRAP_MANIFEST_VERSION,
         .service_id = VFS_SERVICE_ID,
         .self_endpoint = UINT32_C(0x00001005),
         .launcher_endpoint = UINT32_C(0x00001000),

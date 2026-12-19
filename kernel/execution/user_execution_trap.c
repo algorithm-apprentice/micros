@@ -27,21 +27,21 @@ static void copy_context(
 
 static _Noreturn void panic_invariant(const char *reason)
 {
-    struct micros_hart *hart =
+    struct hart *hart =
         kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
-    MICROS_PANIC(hart_id, reason);
+    KERNEL_PANIC(hart_id, reason);
 }
 
 enum user_execution_error
 user_execution_capture_trap(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
-    struct micros_kernel_objects *objects;
-    struct micros_thread_handle thread_handle;
+    struct kernel_objects *objects;
+    struct thread_handle thread_handle;
     struct micros_user_context context;
     enum kernel_object_error object_error;
     enum user_execution_error error;
@@ -69,11 +69,11 @@ user_execution_capture_trap(
 
 enum user_execution_error
 user_execution_store_context(
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     const struct micros_user_context *context
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     enum kernel_object_error error;
     uintptr_t saved_status;
@@ -95,9 +95,9 @@ user_execution_store_context(
 }
 
 void user_execution_install_return_frame(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     const struct micros_user_context *context,
-    struct micros_hart *hart
+    struct hart *hart
 )
 {
     if (frame == NULL || context == NULL || hart == NULL) {

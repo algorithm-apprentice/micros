@@ -20,7 +20,7 @@ _Static_assert(
     "grant copy maximum must remain one page"
 );
 
-static enum micros_grant_error grant_copy_map_address_error(
+static enum grant_error grant_copy_map_address_error(
     enum user_address_space_error error
 )
 {
@@ -38,8 +38,8 @@ static enum micros_grant_error grant_copy_map_address_error(
     }
 }
 
-enum micros_grant_error grant_copy_plan_range(
-    struct micros_process_handle process,
+enum grant_error grant_copy_plan_range(
+    struct process_handle process,
     uintptr_t address,
     size_t length,
     uint32_t required_permission,
@@ -75,7 +75,7 @@ enum micros_grant_error grant_copy_plan_range(
             if (address_error != USER_ADDRESS_SPACE_OK) {
                 return GRANT_ERROR_INVARIANT;
             }
-            chunk_length = ((uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE + MICROS_TTY_UART_MAPPED_LENGTH)
+            chunk_length = ((uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE + TTY_UART_MAPPED_LENGTH)
                 - current;
             if (chunk_length > remaining) {
                 chunk_length = remaining;
@@ -112,16 +112,16 @@ enum micros_grant_error grant_copy_plan_range(
 }
 
 struct grant_copy_execution {
-    const struct micros_frame_ownership *ledger;
+    const struct frame_ownership *ledger;
     struct grant_copy_authority authority;
     struct grant_copy_range_plan remote_plan;
     struct grant_copy_range_plan local_plan;
     struct tty_device_authority device_authority;
     const struct grant_copy_range_plan *source_plan;
     const struct grant_copy_range_plan *destination_plan;
-    enum micros_grant_error remote_error;
-    enum micros_grant_error local_error;
-    enum micros_grant_error error;
+    enum grant_error remote_error;
+    enum grant_error local_error;
+    enum grant_error error;
     enum tty_device_authority_status device_status;
 };
 
@@ -134,7 +134,7 @@ static bool grant_copy_local_range_is_valid(
         length != 0
         && (
             local_address == 0
-            || local_address < MICROS_USER_VIRTUAL_BASE
+            || local_address < USER_VIRTUAL_BASE
             || local_address >= USER_VIRTUAL_END
             || UINTPTR_MAX - local_address < length
             || length > USER_VIRTUAL_END - local_address
@@ -200,11 +200,11 @@ static bool grant_copy_prepare_participant_plans(
     return true;
 }
 
-static enum micros_grant_error grant_copy_execute(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+static enum grant_error grant_copy_execute(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -349,17 +349,17 @@ done:
 }
 
 struct grant_copy_validation {
-    const struct micros_frame_ownership *ledger;
+    const struct frame_ownership *ledger;
     struct grant_copy_authority authority;
     struct grant_copy_range_plan remote_plan;
     struct tty_device_authority device_authority;
-    enum micros_grant_error error;
+    enum grant_error error;
     enum tty_device_authority_status device_status;
 };
 
 static void grant_copy_prepare_remote_plan(
     struct grant_copy_validation *work,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t length,
     uint32_t required_permission
 )
@@ -390,11 +390,11 @@ static void grant_copy_prepare_remote_plan(
     );
 }
 
-enum micros_grant_error grant_validate_range(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_validate_range(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -510,11 +510,11 @@ done:
     return work.error;
 }
 
-enum micros_grant_error micros_grant_copy_from(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_copy_from(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -536,11 +536,11 @@ enum micros_grant_error micros_grant_copy_from(
     );
 }
 
-enum micros_grant_error micros_grant_copy_to(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantee,
+enum grant_error grant_copy_to(
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
@@ -563,13 +563,13 @@ enum micros_grant_error micros_grant_copy_to(
 }
 
 static bool grant_bkl_free_caller_still_eligible(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller_thread,
-    struct micros_process_handle grantee
+    const struct kernel_objects *objects,
+    struct thread_handle caller_thread,
+    struct process_handle grantee
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
 
     if (
         caller_thread.generation == 0U
@@ -596,18 +596,18 @@ static bool grant_bkl_free_caller_still_eligible(
 }
 
 bool grant_copy_try_bkl_free(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller_thread,
-    struct micros_process_handle grantee,
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct thread_handle caller_thread,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
     uintptr_t local_address,
     size_t length,
     uint32_t required_permission,
-    enum micros_grant_error *error_out
+    enum grant_error *error_out
 )
 {
     struct grant_copy_execution work;
@@ -732,17 +732,17 @@ bool grant_copy_try_bkl_free(
 }
 
 bool grant_validate_range_try_bkl_free(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller_thread,
-    struct micros_process_handle grantee,
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct thread_handle caller_thread,
+    struct process_handle grantee,
     endpoint_t grantor_endpoint,
     grant_t grant,
     size_t grant_offset,
     size_t length,
     uint32_t required_permission,
-    enum micros_grant_error *error_out
+    enum grant_error *error_out
 )
 {
     struct grant_copy_validation work;

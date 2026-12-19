@@ -322,7 +322,7 @@ bool vm_core_has_free_frames(const struct vm_state *state, size_t required)
 static bool order_reserved_frames(
     size_t data_count,
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT],
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX]
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX]
 )
 {
     struct vm_key_view keys;
@@ -359,7 +359,7 @@ enum vm_core_error vm_core_reserve_frames(
     struct vm_state *state,
     size_t data_count,
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT],
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX]
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX]
 )
 {
     uint32_t old_count, old_origin;
@@ -367,7 +367,7 @@ enum vm_core_error vm_core_reserve_frames(
     enum vm_core_error error = VM_CORE_OK;
 
     if (state == NULL || table_frames == NULL || data_frames == NULL
-        || data_count == 0 || data_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+        || data_count == 0 || data_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return VM_CORE_ERROR_ARGUMENT;
     }
     if (state->boot_info == NULL || !vm_core_allocator_metadata_is_valid(state)) {

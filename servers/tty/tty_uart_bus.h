@@ -15,7 +15,7 @@ struct tty_hw_mmio_ops {
 };
 
 struct tty_hw_bus {
-    enum micros_uart_kind kind;
+    enum uart_kind kind;
     uintptr_t base;
     uint32_t reg_shift;
     uint32_t reg_io_width;
@@ -28,7 +28,7 @@ struct tty_hw_bus {
 
 void tty_hw_bus_init(
     struct tty_hw_bus *hw,
-    enum micros_uart_kind kind,
+    enum uart_kind kind,
     uintptr_t base,
     uint32_t reg_shift,
     uint32_t reg_io_width,

@@ -178,7 +178,7 @@ void terminal_test_after_seize(uintptr_t hart_id)
     }
     if (scenario == 9 && !recursion_injected) {
         recursion_injected = true;
-        MICROS_PANIC(hart_id, "terminal-recursive-test");
+        KERNEL_PANIC(hart_id, "terminal-recursive-test");
     }
 }
 
@@ -198,7 +198,7 @@ void terminal_test_reset(uint32_t type, uint32_t reason)
 
 static void arm_scenario(uint32_t scenario)
 {
-    volatile uint8_t *const uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
+    volatile uint8_t *const uart = (volatile uint8_t *)mmio_phys_to_virt(
         platform_uart_physical_base()
     );
 
@@ -243,7 +243,7 @@ _Noreturn void terminal_test_run(uintptr_t hart_id)
             != FRAME_OWNERSHIP_OK) {
             micros_terminal_test_error();
         }
-        dst = (uint8_t *)micros_phys_to_virt(invalid_fdt_pa);
+        dst = (uint8_t *)phys_to_virt(invalid_fdt_pa);
         for (size_t i = 0; i < 40; ++i) {
             dst[i] = 0;
         }
@@ -264,7 +264,7 @@ _Noreturn void terminal_test_run(uintptr_t hart_id)
         if (scenario == 4) {
             panic_seize();
         }
-        MICROS_PANIC(hart_id, "terminal-failure-test");
+        KERNEL_PANIC(hart_id, "terminal-failure-test");
     }
     if (scenario <= 3) {
         (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);

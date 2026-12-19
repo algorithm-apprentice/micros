@@ -19,12 +19,12 @@ static enum syscall_return handle_exec_begin(
 {
     struct pm_control_exec_begin_plan begin;
     struct grant_cancel_plan grants;
-    struct micros_grant_registry *grant_registry = runtime->grants;
+    struct grant_registry *grant_registry = runtime->grants;
     enum pm_control_error control_error;
 
     {
         const struct endpoint_record *ep_rec;
-        const struct micros_process *proc;
+        const struct process *proc;
 
         if (
             runtime->state->active_transaction != 0
@@ -40,11 +40,11 @@ static enum syscall_return handle_exec_begin(
                ) == ENDPOINT_OK
             && process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == KERNEL_OBJECT_OK
-            && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            && proc->privilege_profile == PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
-            struct micros_thread_handle caller_thread = {0, 0};
-            struct micros_thread_handle all_threads[PROCESS_MAX_THREADS];
+            struct thread_handle caller_thread = {0, 0};
+            struct thread_handle all_threads[PROCESS_MAX_THREADS];
             struct smp_quiesce_set qset;
             enum smp_quiesce_result qres;
             size_t count = 0U;
@@ -97,7 +97,7 @@ static enum syscall_return handle_exec_begin(
                 );
             }
             for (size_t i = 0; i < count; ++i) {
-                const struct micros_thread *t = &runtime->objects->threads[all_threads[i].slot];
+                const struct thread *t = &runtime->objects->threads[all_threads[i].slot];
 
                 if (
                     t->ipc_reply_token != 0U
@@ -218,7 +218,7 @@ static enum syscall_return handle_exec_finish(
 {
     struct pm_control_exec_finish_plan finish;
     struct grant_cancel_plan grants;
-    struct micros_grant_registry *grant_registry = runtime->grants;
+    struct grant_registry *grant_registry = runtime->grants;
     enum pm_control_error control_error;
 
     {

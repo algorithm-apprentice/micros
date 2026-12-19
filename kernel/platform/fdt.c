@@ -1041,7 +1041,7 @@ static enum fdt_error begin_node(
     return FDT_OK;
 }
 
-static enum micros_uart_kind classify_uart_compatible(
+static enum uart_kind classify_uart_compatible(
     const uint8_t *compat,
     size_t length
 )
@@ -1080,7 +1080,7 @@ static void record_platform_device(
 {
     uint64_t reg_base = 0;
     uint64_t reg_size = 0;
-    enum micros_uart_kind uart_kind;
+    enum uart_kind uart_kind;
 
     if (
         parser->platform == NULL

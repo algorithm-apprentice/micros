@@ -4,11 +4,11 @@
 
 _Static_assert(THREAD_CAPACITY <= 128, "dependency bitmap must cover every thread slot");
 
-static enum micros_ipc_error resolve_dependency_endpoint(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+static enum ipc_error resolve_dependency_endpoint(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
-    struct micros_process_handle *owner
+    struct process_handle *owner
 )
 {
     struct endpoint_selection selected;
@@ -31,17 +31,17 @@ static enum micros_ipc_error resolve_dependency_endpoint(
     return IPC_OK;
 }
 
-static enum micros_ipc_error resolve_sole_live_thread(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle owner,
-    struct micros_thread_handle *thread_handle,
-    const struct micros_thread **thread
+static enum ipc_error resolve_sole_live_thread(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle owner,
+    struct thread_handle *thread_handle,
+    const struct thread **thread
 )
 {
-    const struct micros_process *process;
-    const struct micros_thread *matched;
-    struct micros_thread_handle matched_handle;
+    const struct process *process;
+    const struct thread *matched;
+    struct thread_handle matched_handle;
 
     if (
         owner.slot >= PROCESS_CAPACITY
@@ -73,12 +73,12 @@ static enum micros_ipc_error resolve_sole_live_thread(
 }
 
 static bool root_thread_index_is_valid(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle
+    const struct kernel_objects *objects,
+    struct thread_handle handle
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
 
     if (
         scheduler_core_preflight_registry(objects) != KERNEL_OBJECT_OK
@@ -95,10 +95,10 @@ static bool root_thread_index_is_valid(
         : ipc_thread_handle_is_zero(process->sole_thread);
 }
 
-static enum micros_ipc_error blocked_dependency(
-    const struct micros_thread *thread,
-    struct micros_thread_handle thread_handle,
-    struct micros_thread_handle cleared_dependency,
+static enum ipc_error blocked_dependency(
+    const struct thread *thread,
+    struct thread_handle thread_handle,
+    struct thread_handle cleared_dependency,
     bool *has_dependency,
     endpoint_t *endpoint
 )
@@ -149,12 +149,12 @@ static enum micros_ipc_error blocked_dependency(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_preflight_deadlock(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle candidate,
+enum ipc_error ipc_preflight_deadlock(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle candidate,
     endpoint_t dependency,
-    struct micros_thread_handle cleared_dependency
+    struct thread_handle cleared_dependency
 )
 {
     uint64_t visited_low = 0;
@@ -178,11 +178,11 @@ enum micros_ipc_error ipc_preflight_deadlock(
     }
 
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
-        struct micros_process_handle owner;
-        struct micros_thread_handle thread_handle;
-        const struct micros_thread *thread;
+        struct process_handle owner;
+        struct thread_handle thread_handle;
+        const struct thread *thread;
         endpoint_t next_dependency = ENDPOINT_NONE;
-        enum micros_ipc_error error;
+        enum ipc_error error;
         bool has_dependency;
         uint64_t *visited;
         uint64_t bit;

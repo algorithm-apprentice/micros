@@ -57,7 +57,7 @@ bool bootstrap_preparation_allocate_image(
                 return false;
             }
             bootstrap_runtime_clear_bytes(
-                micros_phys_to_virt(physical_address),
+                phys_to_virt(physical_address),
                 SV39_PAGE_SIZE
             );
             if (offset < segment->file_size) {
@@ -67,7 +67,7 @@ bool bootstrap_preparation_allocate_image(
                     ? (size_t)remaining
                     : SV39_PAGE_SIZE;
                 bootstrap_runtime_copy_bytes(
-                    micros_phys_to_virt(physical_address),
+                    phys_to_virt(physical_address),
                     segment->file_bytes + offset,
                     copy_size
                 );
@@ -116,7 +116,7 @@ bool bootstrap_preparation_verify_image(
             ) {
                 return false;
             }
-            bytes = (const unsigned char *)micros_phys_to_virt_const(physical_address);
+            bytes = (const unsigned char *)phys_to_virt_const(physical_address);
             for (
                 byte_index = 0;
                 byte_index < SV39_PAGE_SIZE;
@@ -158,7 +158,7 @@ bool bootstrap_preparation_allocate_stack(struct preparation_record *record)
             return false;
         }
         bootstrap_runtime_clear_bytes(
-            micros_phys_to_virt(physical_address),
+            phys_to_virt(physical_address),
             SV39_PAGE_SIZE
         );
         ++record->stack_pages_allocated;
@@ -193,7 +193,7 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
         ) {
             return false;
         }
-        bytes = (const unsigned char *)micros_phys_to_virt_const(physical_address);
+        bytes = (const unsigned char *)phys_to_virt_const(physical_address);
         for (
             byte_index = 0;
             byte_index < SV39_PAGE_SIZE;
@@ -209,7 +209,7 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
 
 bool bootstrap_preparation_allocate_manifest_view(
     struct preparation_record *record,
-    const struct micros_bootstrap_manifest *manifest
+    const struct bootstrap_manifest *manifest
 )
 {
     uint64_t physical_address;
@@ -217,7 +217,7 @@ bool bootstrap_preparation_allocate_manifest_view(
     if (
         (
             record->entry->role_flags
-            & MICROS_BOOTSTRAP_ROLE_CONTROLLER
+            & BOOTSTRAP_ROLE_CONTROLLER
         ) == 0
     ) {
         return true;
@@ -233,24 +233,24 @@ bool bootstrap_preparation_allocate_manifest_view(
         return false;
     }
     bootstrap_runtime_clear_bytes(
-        micros_phys_to_virt(physical_address),
+        phys_to_virt(physical_address),
         SV39_PAGE_SIZE
     );
     bootstrap_runtime_copy_bytes(
-        micros_phys_to_virt(physical_address),
+        phys_to_virt(physical_address),
         manifest,
         sizeof(*manifest)
     );
     record->manifest_view_allocated = true;
     return bootstrap_runtime_bytes_equal(
-        micros_phys_to_virt_const(physical_address),
+        phys_to_virt_const(physical_address),
         manifest,
         sizeof(*manifest)
     );
 }
 
 bool bootstrap_preparation_write_user_range(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     const void *source,
     size_t size
@@ -286,7 +286,7 @@ bool bootstrap_preparation_write_user_range(
             ? size - copied
             : contiguous;
         bootstrap_runtime_copy_bytes(
-            micros_phys_to_virt(physical),
+            phys_to_virt(physical),
             bytes + copied,
             chunk
         );
@@ -297,7 +297,7 @@ bool bootstrap_preparation_write_user_range(
 }
 
 static bool read_user_range(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     void *destination,
     size_t size
@@ -334,7 +334,7 @@ static bool read_user_range(
             : contiguous;
         bootstrap_runtime_copy_bytes(
             bytes + copied,
-            micros_phys_to_virt_const(physical),
+            phys_to_virt_const(physical),
             chunk
         );
         copied += chunk;
@@ -344,7 +344,7 @@ static bool read_user_range(
 }
 
 bool bootstrap_preparation_user_range_matches(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     const void *expected,
     size_t size
@@ -381,7 +381,7 @@ bool bootstrap_preparation_user_range_matches(
             : contiguous;
         if (
             !bootstrap_runtime_bytes_equal(
-                micros_phys_to_virt_const(physical),
+                phys_to_virt_const(physical),
                 bytes + compared,
                 chunk
             )
@@ -396,10 +396,10 @@ bool bootstrap_preparation_user_range_matches(
 }
 
 static bool build_service_table(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     struct bootstrap_service_endpoint
-        services[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
+        services[BOOTSTRAP_SERVICE_CAPACITY]
 )
 {
     uint64_t selected = 0;
@@ -408,7 +408,7 @@ static bool build_service_table(
     bootstrap_runtime_clear_bytes(
         services,
         sizeof(struct bootstrap_service_endpoint)
-            * MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            * BOOTSTRAP_SERVICE_CAPACITY
     );
     for (
         output_index = 0;
@@ -443,13 +443,13 @@ static bool build_service_table(
 }
 
 bool bootstrap_preparation_patch_configurations(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     const struct preparation_record *records
 )
 {
     struct bootstrap_service_endpoint
-        services[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        services[BOOTSTRAP_SERVICE_CAPACITY];
     endpoint_t launcher_endpoint = ENDPOINT_NONE;
     bool has_console_owner = false;
     size_t index;
@@ -461,7 +461,7 @@ bool bootstrap_preparation_patch_configurations(
         if (
             (
                 manifest->entries[index].role_flags
-                & MICROS_BOOTSTRAP_ROLE_CONTROLLER
+                & BOOTSTRAP_ROLE_CONTROLLER
             ) != 0
         ) {
             launcher_endpoint = bindings[index].endpoint;
@@ -469,7 +469,7 @@ bool bootstrap_preparation_patch_configurations(
         if (
             (
                 manifest->entries[index].role_flags
-                & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+                & BOOTSTRAP_ROLE_CONSOLE_OWNER
             ) != 0
         ) {
             has_console_owner = true;
@@ -483,9 +483,9 @@ bool bootstrap_preparation_patch_configurations(
         struct micros_bootstrap_service_config verification;
 
         bootstrap_runtime_clear_bytes(&config, sizeof(config));
-        config.version = MICROS_BOOTSTRAP_MANIFEST_VERSION;
+        config.version = BOOTSTRAP_MANIFEST_VERSION;
         config.manifest_version =
-            MICROS_BOOTSTRAP_MANIFEST_VERSION;
+            BOOTSTRAP_MANIFEST_VERSION;
         config.service_id = bindings[index].service_id;
         config.self_endpoint = bindings[index].endpoint;
         config.launcher_endpoint = launcher_endpoint;
@@ -497,19 +497,19 @@ bool bootstrap_preparation_patch_configurations(
         );
         config.manifest_view_address = (
             manifest->entries[index].role_flags
-            & MICROS_BOOTSTRAP_ROLE_CONTROLLER
+            & BOOTSTRAP_ROLE_CONTROLLER
         ) != 0
             ? BOOTSTRAP_MANIFEST_VIEW
             : 0;
         if (
             has_console_owner
             && (manifest->entries[index].role_flags
-                & (MICROS_BOOTSTRAP_ROLE_CONTROLLER
-                    | MICROS_BOOTSTRAP_ROLE_VM
-                    | MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER)) != 0U
+                & (BOOTSTRAP_ROLE_CONTROLLER
+                    | BOOTSTRAP_ROLE_VM
+                    | BOOTSTRAP_ROLE_CONSOLE_OWNER)) != 0U
         ) {
             platform_pack_console_config(
-                &micros_platform_info()->uart,
+                &platform_info()->uart,
                 &config.reserved[1],
                 &config.reserved[2]
             );

@@ -33,8 +33,8 @@ struct model_slot {
     bool process_live;
     bool thread_live;
     uint32_t generation;
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     enum model_endpoint_phase endpoint_phase;
     endpoint_t endpoint;
     endpoint_t stale_endpoint;
@@ -71,9 +71,9 @@ struct model_trace_entry {
 };
 
 struct endpoint_model_fixture {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_hart_handle hart;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct hart_handle hart;
     struct model_trace_entry trace[MODEL_TRACE_COUNT];
     size_t trace_count;
 };

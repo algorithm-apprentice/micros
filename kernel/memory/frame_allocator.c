@@ -40,14 +40,14 @@ static bool align_up_frame(uint64_t value, uint64_t *result)
 }
 
 static void sort_ranges(
-    struct micros_physical_range *ranges,
+    struct physical_range *ranges,
     size_t count
 )
 {
     size_t index;
 
     for (index = 1; index < count; ++index) {
-        struct micros_physical_range value = ranges[index];
+        struct physical_range value = ranges[index];
         size_t position = index;
 
         while (
@@ -68,7 +68,7 @@ static void sort_ranges(
 }
 
 static size_t merge_ranges(
-    struct micros_physical_range *ranges,
+    struct physical_range *ranges,
     size_t count
 )
 {
@@ -86,7 +86,7 @@ static size_t merge_ranges(
         }
 
         {
-            struct micros_physical_range *previous =
+            struct physical_range *previous =
                 &ranges[output_count - 1];
             uint64_t previous_end = previous->base + previous->size;
 
@@ -104,9 +104,9 @@ static size_t merge_ranges(
 }
 
 static enum frame_allocator_error normalize_ranges(
-    const struct micros_physical_range *input_ranges,
+    const struct physical_range *input_ranges,
     size_t input_count,
-    struct micros_physical_range *output_ranges,
+    struct physical_range *output_ranges,
     size_t *output_count,
     bool align_inward
 )
@@ -161,7 +161,7 @@ static enum frame_allocator_error normalize_ranges(
 }
 
 static enum frame_allocator_error append_managed_range(
-    struct micros_managed_frame_range *managed_ranges,
+    struct managed_frame_range *managed_ranges,
     size_t *managed_range_count,
     uint64_t *managed_frame_count,
     uint64_t base,
@@ -199,11 +199,11 @@ static enum frame_allocator_error append_managed_range(
 }
 
 static enum frame_allocator_error subtract_reserved_ranges(
-    const struct micros_physical_range *memory_ranges,
+    const struct physical_range *memory_ranges,
     size_t memory_range_count,
-    const struct micros_physical_range *reserved_ranges,
+    const struct physical_range *reserved_ranges,
     size_t reserved_range_count,
-    struct micros_managed_frame_range *managed_ranges,
+    struct managed_frame_range *managed_ranges,
     size_t *managed_range_count,
     uint64_t *managed_frame_count
 )
@@ -281,20 +281,20 @@ static enum frame_allocator_error subtract_reserved_ranges(
 }
 
 enum frame_allocator_error frame_allocator_window_ranges(
-    const struct micros_physical_range *memory_ranges,
+    const struct physical_range *memory_ranges,
     size_t memory_range_count,
-    const struct micros_physical_range *reserved_ranges,
+    const struct physical_range *reserved_ranges,
     size_t reserved_range_count,
     uint64_t max_physical_end,
     uint64_t max_managed_frames,
-    struct micros_physical_range *windowed_ranges,
+    struct physical_range *windowed_ranges,
     size_t *windowed_count,
-    struct micros_memory_window_summary *summary_out
+    struct memory_window_summary *summary_out
 )
 {
-    struct micros_physical_range
+    struct physical_range
         norm_mem[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
-    struct micros_physical_range
+    struct physical_range
         norm_res[FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
     size_t norm_mem_count = 0;
     size_t norm_res_count = 0;
@@ -424,12 +424,12 @@ enum frame_allocator_error frame_allocator_window_ranges(
 }
 
 static void commit_initialized_state(
-    struct micros_frame_allocator *allocator,
-    const struct micros_physical_range *memory_ranges,
+    struct frame_allocator *allocator,
+    const struct physical_range *memory_ranges,
     size_t memory_range_count,
-    const struct micros_physical_range *reserved_ranges,
+    const struct physical_range *reserved_ranges,
     size_t reserved_range_count,
-    const struct micros_managed_frame_range *managed_ranges,
+    const struct managed_frame_range *managed_ranges,
     size_t managed_range_count,
     uint64_t managed_frame_count
 )
@@ -450,7 +450,7 @@ static void commit_initialized_state(
         ++index
     ) {
         allocator->memory_ranges[index] =
-            (struct micros_physical_range){0, 0};
+            (struct physical_range){0, 0};
     }
     for (index = 0; index < memory_range_count; ++index) {
         allocator->memory_ranges[index] = memory_ranges[index];
@@ -462,7 +462,7 @@ static void commit_initialized_state(
         ++index
     ) {
         allocator->reserved_ranges[index] =
-            (struct micros_physical_range){0, 0};
+            (struct physical_range){0, 0};
     }
     for (index = 0; index < reserved_range_count; ++index) {
         allocator->reserved_ranges[index] = reserved_ranges[index];
@@ -474,7 +474,7 @@ static void commit_initialized_state(
         ++index
     ) {
         allocator->managed_ranges[index] =
-            (struct micros_managed_frame_range){0, 0, 0};
+            (struct managed_frame_range){0, 0, 0};
     }
     for (index = 0; index < managed_range_count; ++index) {
         allocator->managed_ranges[index] = managed_ranges[index];
@@ -491,18 +491,18 @@ static void commit_initialized_state(
 }
 
 enum frame_allocator_error frame_allocator_initialize(
-    struct micros_frame_allocator *allocator,
-    const struct micros_physical_range *memory_ranges,
+    struct frame_allocator *allocator,
+    const struct physical_range *memory_ranges,
     size_t memory_range_count,
-    const struct micros_physical_range *reserved_ranges,
+    const struct physical_range *reserved_ranges,
     size_t reserved_range_count
 )
 {
-    struct micros_physical_range
+    struct physical_range
         canonical_memory[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
-    struct micros_physical_range
+    struct physical_range
         canonical_reserved[FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
-    struct micros_managed_frame_range
+    struct managed_frame_range
         managed_ranges[FRAME_ALLOCATOR_MAX_MANAGED_RANGES];
     size_t canonical_memory_count;
     size_t canonical_reserved_count;
@@ -578,7 +578,7 @@ enum frame_allocator_error frame_allocator_initialize(
 }
 
 enum frame_allocator_error frame_allocator_allocate(
-    struct micros_frame_allocator *allocator,
+    struct frame_allocator *allocator,
     uint64_t *physical_address
 )
 {
@@ -610,7 +610,7 @@ enum frame_allocator_error frame_allocator_allocate(
         range_index < allocator->managed_range_count;
         ++range_index
     ) {
-        const struct micros_managed_frame_range *range =
+        const struct managed_frame_range *range =
             &allocator->managed_ranges[range_index];
         uint64_t range_end_index;
         uint64_t search_index;
@@ -678,7 +678,7 @@ enum frame_allocator_error frame_allocator_allocate(
 }
 
 enum frame_allocator_error frame_allocator_release(
-    struct micros_frame_allocator *allocator,
+    struct frame_allocator *allocator,
     uint64_t physical_address
 )
 {
@@ -706,7 +706,7 @@ enum frame_allocator_error frame_allocator_release(
         range_index < allocator->managed_range_count;
         ++range_index
     ) {
-        const struct micros_managed_frame_range *range =
+        const struct managed_frame_range *range =
             &allocator->managed_ranges[range_index];
         uint64_t range_size;
         uint64_t frame_index;

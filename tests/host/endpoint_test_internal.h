@@ -21,7 +21,7 @@
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_endpoint_error actual = (expression); \
+        enum endpoint_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -52,16 +52,16 @@
     } while (false)
 
 struct endpoint_test_fixture {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_process_handle processes[2];
-    struct micros_thread_handle threads[2];
-    struct micros_hart_handle hart;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct process_handle processes[2];
+    struct thread_handle threads[2];
+    struct hart_handle hart;
 };
 
 struct endpoint_test_fixture *endpoint_test_context(void);
 
-struct micros_privilege_profile endpoint_test_profile(
+struct privilege_profile endpoint_test_profile(
     uint8_t id,
     const char *name,
     uint32_t operations,

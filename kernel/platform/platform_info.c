@@ -20,16 +20,16 @@ enum {
     VIRT_DEFAULT_VIRTIO_SLOTS = 8,
 };
 
-static struct micros_platform_info active_platform = {
+static struct platform_info active_platform = {
     .from_fdt = false,
     .model = "riscv-virtio,qemu",
     .compatible = "riscv-virtio",
     .uart = {
         .kind = UART_KIND_NS16550A,
-        .page_base = MICROS_TTY_UART_PHYSICAL_BASE,
+        .page_base = TTY_UART_PHYSICAL_BASE,
         .page_offset = 0U,
-        .mapped_length = (uint32_t)MICROS_TTY_UART_MAPPED_LENGTH,
-        .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
+        .mapped_length = (uint32_t)TTY_UART_MAPPED_LENGTH,
+        .irq_source = TTY_UART_IRQ_SOURCE,
         .reg_shift = 0U,
         .reg_io_width = 1U,
         .clock_frequency = 0U,
@@ -108,23 +108,23 @@ static void copy_string(char *dst, size_t cap, const char *src)
     dst[i] = '\0';
 }
 
-const struct micros_platform_info *micros_platform_info(void)
+const struct platform_info *platform_info(void)
 {
     return &active_platform;
 }
 
 void platform_info_reset_defaults(void)
 {
-    static const struct micros_platform_info defaults = {
+    static const struct platform_info defaults = {
         .from_fdt = false,
         .model = "riscv-virtio,qemu",
         .compatible = "riscv-virtio",
         .uart = {
             .kind = UART_KIND_NS16550A,
-            .page_base = MICROS_TTY_UART_PHYSICAL_BASE,
+            .page_base = TTY_UART_PHYSICAL_BASE,
             .page_offset = 0U,
-            .mapped_length = (uint32_t)MICROS_TTY_UART_MAPPED_LENGTH,
-            .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
+            .mapped_length = (uint32_t)TTY_UART_MAPPED_LENGTH,
+            .irq_source = TTY_UART_IRQ_SOURCE,
             .reg_shift = 0U,
             .reg_io_width = 1U,
             .clock_frequency = 0U,
@@ -206,7 +206,7 @@ bool platform_info_apply_fdt(
     uintptr_t boot_hart_id
 )
 {
-    static struct micros_platform_info candidate;
+    static struct platform_info candidate;
     int32_t plic_ctx = -1;
     uint64_t uart_page_base;
     uint32_t uart_page_offset;
@@ -240,7 +240,7 @@ bool platform_info_apply_fdt(
     uart_page_base = fdt->uart.base & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
     uart_page_offset = (uint32_t)(fdt->uart.base & (SV39_PAGE_SIZE - 1U));
     if (
-        !micros_console_uart_geometry_valid(
+        !console_uart_geometry_valid(
             fdt->uart.kind,
             fdt->uart.reg_shift,
             fdt->uart.reg_io_width,
@@ -479,7 +479,7 @@ uint32_t platform_uart_irq_source(void)
     return active_platform.uart.irq_source;
 }
 
-enum micros_uart_kind platform_uart_kind(void)
+enum uart_kind platform_uart_kind(void)
 {
     return active_platform.uart.kind;
 }
@@ -620,7 +620,7 @@ void platform_pack_console_config(
     if (uart == NULL || word1_out == NULL || word2_out == NULL) {
         return;
     }
-    micros_console_config_pack(
+    console_config_pack(
         uart->page_base,
         uart->mapped_length,
         uart->irq_source,
@@ -639,5 +639,5 @@ bool platform_unpack_console_config(
     struct platform_console_config *out
 )
 {
-    return micros_console_config_unpack(word1, word2, out);
+    return console_config_unpack(word1, word2, out);
 }

@@ -5,9 +5,9 @@ struct reply_rejections_are_atomic_case {
     struct ipc_message request;
     struct ipc_message reply;
     struct ipc_message kernel_reply;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_thread *caller;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct thread *caller;
     uint64_t reply_token;
 };
 
@@ -31,7 +31,7 @@ static bool reject_reply_buffer_shapes(
     scenario->objects_snapshot = fixture->objects;
     EXPECT_IPC_ERROR(
         IPC_ERROR_ARGUMENT,
-        micros_ipc_reply(
+        ipc_reply(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
@@ -48,7 +48,7 @@ static bool reject_reply_buffer_shapes(
     memset(&scenario->misaligned_storage, 0, sizeof(scenario->misaligned_storage));
     EXPECT_IPC_ERROR(
         IPC_ERROR_ARGUMENT,
-        micros_ipc_reply(
+        ipc_reply(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
@@ -226,7 +226,7 @@ bool test_reply_scheduler_failure_preserves_token(struct ipc_reply_test_context 
         UINT64_C(0xeeeeeeeeeeeeeeee),
         UINT8_C(0xa0)
     );
-    struct micros_thread *caller;
+    struct thread *caller;
     uint64_t reply_token;
 
     EXPECT_TRUE(
@@ -285,7 +285,7 @@ bool test_reply_rejects_source_only_caller(struct ipc_reply_test_context *fixtur
             UINT64_C(0x5555666677778888),
             UINT8_C(0x78)
         );
-    struct micros_thread *caller;
+    struct thread *caller;
     uint64_t reply_token;
 
     EXPECT_TRUE(

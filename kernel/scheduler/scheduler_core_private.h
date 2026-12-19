@@ -13,38 +13,38 @@ void scheduler_core_copy_bytes(
 );
 
 bool scheduler_core_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 
 bool scheduler_core_hart_handles_equal(
-    struct micros_hart_handle left,
-    struct micros_hart_handle right
+    struct hart_handle left,
+    struct hart_handle right
 );
 
 bool scheduler_core_thread_handle_is_null(
-    struct micros_thread_handle handle
+    struct thread_handle handle
 );
 
-bool scheduler_core_hart_handle_is_null(struct micros_hart_handle handle);
+bool scheduler_core_hart_handle_is_null(struct hart_handle handle);
 
-struct micros_thread_handle scheduler_core_null_thread_handle(void);
+struct thread_handle scheduler_core_null_thread_handle(void);
 
 enum kernel_object_error scheduler_core_resolve_thread_mutable(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    struct micros_thread **thread
+    struct kernel_objects *objects,
+    struct thread_handle handle,
+    struct thread **thread
 );
 
 enum kernel_object_error scheduler_core_resolve_hart_mutable(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
-    struct micros_hart **hart
+    struct kernel_objects *objects,
+    struct hart_handle handle,
+    struct hart **hart
 );
 
 bool scheduler_core_hart_has_assigned_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle
+    const struct kernel_objects *objects,
+    struct hart_handle hart_handle
 );
 
 bool scheduler_core_add_overflows(uint64_t left, uint64_t right);
@@ -56,34 +56,34 @@ void scheduler_core_bitmap_set(uint64_t *bitmap, size_t slot);
 bool scheduler_core_bitmap_test(const uint64_t *bitmap, size_t slot);
 
 enum kernel_object_error scheduler_core_queue_dequeue(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct thread_handle thread_handle
 );
 
 enum kernel_object_error scheduler_core_queue_pick(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_thread_handle *result
+    const struct kernel_objects *objects,
+    const struct hart *hart,
+    struct thread_handle *result
 );
 
 enum kernel_object_error scheduler_core_preflight_tail_enqueue(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    struct micros_thread_handle thread_handle,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
+    struct thread_handle thread_handle,
     uint8_t priority
 );
 
 void scheduler_core_queue_enqueue_tail_prevalidated(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct thread_handle thread_handle
 );
 
 void scheduler_core_queue_enqueue_head_prevalidated(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct thread_handle thread_handle
 );
 
 #endif

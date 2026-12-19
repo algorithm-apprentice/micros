@@ -8,7 +8,7 @@ _Noreturn void elf_spawn_test_launch(void)
 }
 
 bool elf_spawn_test_handle_trap(
-    struct micros_hart *hart, struct micros_trap_frame *frame
+    struct hart *hart, struct trap_frame *frame
 )
 {
     if (

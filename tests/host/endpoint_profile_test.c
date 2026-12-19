@@ -3,23 +3,23 @@
 #include <string.h>
 
 struct endpoint_rejected_profile_case {
-    struct micros_privilege_profile profiles[2];
-    struct micros_endpoint_registry before;
+    struct privilege_profile profiles[2];
+    struct endpoint_registry before;
 };
 
 bool endpoint_test_profile_table_is_immutable_and_specific(void)
 {
     struct endpoint_test_fixture *fixture = endpoint_test_context();
-    struct micros_privilege_profile profiles[2];
-    const struct micros_privilege_profile *resolved = NULL;
+    struct privilege_profile profiles[2];
+    const struct privilege_profile *resolved = NULL;
 
     memset(&fixture->registry, 0, sizeof(fixture->registry));
     profiles[0] = endpoint_test_profile(
         1,
         "CLIENT",
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_NOTIFY,
         UINT32_C(1) << 2,
         0,
         UINT32_C(1) << 2,
@@ -28,10 +28,10 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
     profiles[1] = endpoint_test_profile(
         2,
         "SERVER",
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_SEND
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_SEND
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         0,
         UINT32_C(1) << 1,
         0,
@@ -67,7 +67,7 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         privilege_profile_allows_operation(
             &fixture->registry,
             2,
-            MICROS_PRIVILEGE_OPERATION_REPLY
+            PRIVILEGE_OPERATION_REPLY
         )
     );
     EXPECT_ERROR(
@@ -75,7 +75,7 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         privilege_profile_allows_target(
             &fixture->registry,
             1,
-            MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_CALL,
             2
         )
     );
@@ -84,7 +84,7 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         privilege_profile_allows_target(
             &fixture->registry,
             1,
-            MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_SEND,
             2
         )
     );
@@ -106,7 +106,7 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
     );
 
     {
-        struct micros_endpoint_registry before = fixture->registry;
+        struct endpoint_registry before = fixture->registry;
 
         EXPECT_ERROR(
             ENDPOINT_ERROR_ALREADY_INITIALIZED,
@@ -144,7 +144,7 @@ static bool endpoint_test_rejected_profiles_setup(
     work->profiles[0] = endpoint_test_profile(
         1,
         "ONE",
-        MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        PRIVILEGE_OPERATION_RECEIVE,
         0,
         0,
         0,
@@ -153,7 +153,7 @@ static bool endpoint_test_rejected_profiles_setup(
     work->profiles[1] = endpoint_test_profile(
         2,
         "TWO",
-        MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        PRIVILEGE_OPERATION_RECEIVE,
         0,
         0,
         0,
@@ -172,14 +172,14 @@ static bool endpoint_test_rejected_duplicate_profiles(
         work->profiles[1].id = 1
     );
     work->profiles[1] = endpoint_test_profile(
-        2, "TWO", MICROS_PRIVILEGE_OPERATION_RECEIVE, 0, 0, 0, 0
+        2, "TWO", PRIVILEGE_OPERATION_RECEIVE, 0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
         ENDPOINT_ERROR_PROFILE,
         memcpy(work->profiles[1].name, work->profiles[0].name, sizeof(work->profiles[0].name))
     );
     work->profiles[1] = endpoint_test_profile(
-        2, "TWO", MICROS_PRIVILEGE_OPERATION_RECEIVE, 0, 0, 0, 0
+        2, "TWO", PRIVILEGE_OPERATION_RECEIVE, 0, 0, 0, 0
     );
     return true;
 }
@@ -194,7 +194,7 @@ static bool endpoint_test_rejected_profile_shapes(
         work->profiles[0].operations |= UINT32_C(0x80000000)
     );
     work->profiles[0] = endpoint_test_profile(
-        1, "ONE", MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        1, "ONE", PRIVILEGE_OPERATION_RECEIVE,
         0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
@@ -202,7 +202,7 @@ static bool endpoint_test_rejected_profile_shapes(
         work->profiles[0].id = 0
     );
     work->profiles[0] = endpoint_test_profile(
-        1, "ONE", MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        1, "ONE", PRIVILEGE_OPERATION_RECEIVE,
         0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
@@ -210,7 +210,7 @@ static bool endpoint_test_rejected_profile_shapes(
         work->profiles[0].name[0] = '\0'
     );
     work->profiles[0] = endpoint_test_profile(
-        1, "ONE", MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        1, "ONE", PRIVILEGE_OPERATION_RECEIVE,
         0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
@@ -222,7 +222,7 @@ static bool endpoint_test_rejected_profile_shapes(
         )
     );
     work->profiles[0] = endpoint_test_profile(
-        1, "ONE", MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        1, "ONE", PRIVILEGE_OPERATION_RECEIVE,
         0, 0, 0, 0
     );
     return true;
@@ -238,7 +238,7 @@ static bool endpoint_test_rejected_profile_targets(
         work->profiles[0].call_targets = UINT32_C(1) << 2
     );
     work->profiles[0] = endpoint_test_profile(
-        1, "ONE", MICROS_PRIVILEGE_OPERATION_CALL,
+        1, "ONE", PRIVILEGE_OPERATION_CALL,
         UINT32_C(1) << 3, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
@@ -246,7 +246,7 @@ static bool endpoint_test_rejected_profile_targets(
         (void)0
     );
     work->profiles[0] = endpoint_test_profile(
-        1, "ONE", MICROS_PRIVILEGE_OPERATION_CALL,
+        1, "ONE", PRIVILEGE_OPERATION_CALL,
         UINT32_C(1), 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
@@ -277,7 +277,7 @@ static bool endpoint_test_rejected_profile_capacities(
         endpoint_registry_initialize(
             &fixture->registry,
             work->profiles,
-            MICROS_PRIVILEGE_PROFILE_CAPACITY
+            PRIVILEGE_PROFILE_CAPACITY
         )
     );
     EXPECT_TRUE(memcmp(&fixture->registry, &work->before, sizeof(fixture->registry)) == 0);

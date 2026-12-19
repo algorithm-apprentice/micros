@@ -28,18 +28,18 @@
     } while (false)
 
 struct sched_control_fixture {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry registry;
+    struct kernel_objects objects;
+    struct endpoint_registry registry;
     struct sched_control_state state;
-    struct micros_hart_handle hart;
-    struct micros_process_handle launcher_proc;
-    struct micros_process_handle sched_proc;
-    struct micros_process_handle worker_a_proc;
-    struct micros_process_handle worker_b_proc;
-    struct micros_thread_handle launcher_thread;
-    struct micros_thread_handle sched_thread;
-    struct micros_thread_handle worker_a_thread;
-    struct micros_thread_handle worker_b_thread;
+    struct hart_handle hart;
+    struct process_handle launcher_proc;
+    struct process_handle sched_proc;
+    struct process_handle worker_a_proc;
+    struct process_handle worker_b_proc;
+    struct thread_handle launcher_thread;
+    struct thread_handle sched_thread;
+    struct thread_handle worker_a_thread;
+    struct thread_handle worker_b_thread;
     endpoint_t launcher_ep;
     endpoint_t sched_ep;
     endpoint_t worker_a_ep;
@@ -54,8 +54,8 @@ static bool create_proc_thread(
     uint8_t priority,
     uint64_t quantum,
     size_t slot_index,
-    struct micros_process_handle *proc_out,
-    struct micros_thread_handle *thread_out,
+    struct process_handle *proc_out,
+    struct thread_handle *thread_out,
     endpoint_t *ep_out
 )
 {
@@ -112,33 +112,33 @@ static bool create_proc_thread(
 
 static bool setup_fixture(struct sched_control_fixture *f)
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
-            .id = MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            .id = PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
             .name = "BOOTSTRAP_LAUNCHER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_REPLY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_REPLY,
             .kernel_operations = KERNEL_OPERATION_BOOTSTRAP_CONTROL,
         },
         {
-            .id = MICROS_PRIVILEGE_PROFILE_SCHED,
+            .id = PRIVILEGE_PROFILE_SCHED,
             .name = "SCHED",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE,
             .call_targets =
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+                UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
             .kernel_operations = KERNEL_OPERATION_SCHED_CONTROL,
         },
         {
-            .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            .id = PRIVILEGE_PROFILE_APPLICATION,
             .name = "APPLICATION",
-            .operations = MICROS_PRIVILEGE_OPERATION_CALL,
+            .operations = PRIVILEGE_OPERATION_CALL,
             .call_targets =
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED,
+                UINT32_C(1) << PRIVILEGE_PROFILE_SCHED,
         },
     };
 
@@ -175,7 +175,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
     EXPECT_TRUE(
         create_proc_thread(
             f,
-            MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
             2,
             100000,
             0,
@@ -187,7 +187,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
     EXPECT_TRUE(
         create_proc_thread(
             f,
-            MICROS_PRIVILEGE_PROFILE_SCHED,
+            PRIVILEGE_PROFILE_SCHED,
             SCHED_SERVER_PRIORITY,
             100000,
             1,
@@ -199,7 +199,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
     EXPECT_TRUE(
         create_proc_thread(
             f,
-            MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            PRIVILEGE_PROFILE_APPLICATION,
             8,
             50000,
             2,
@@ -211,7 +211,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
     EXPECT_TRUE(
         create_proc_thread(
             f,
-            MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            PRIVILEGE_PROFILE_APPLICATION,
             8,
             50000,
             3,
@@ -433,7 +433,7 @@ static bool test_authority_and_policy(void)
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].scheduler_priority == 6);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].quantum_counter_ticks == 25000);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
+        scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /* Reject targeting inactive thread */
@@ -452,17 +452,17 @@ static bool test_authority_and_policy(void)
 
 static void set_current_thread(
     struct sched_control_fixture *f,
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
-    struct micros_hart *hart = &f->objects.harts[f->hart.slot];
+    struct hart *hart = &f->objects.harts[f->hart.slot];
 
     hart->current_thread = thread;
     if (thread.generation == 0) {
         hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
     } else {
-        const struct micros_thread *t = &f->objects.threads[thread.slot];
+        const struct thread *t = &f->objects.threads[thread.slot];
 
         hart->trap.primary_stack_bottom = t->kernel_stack_bottom;
         hart->trap.primary_stack_top = t->kernel_stack_top;
@@ -527,7 +527,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].sched_event_queued);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
+        scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /* Duplicate check is a no-op */
@@ -577,7 +577,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].scheduler_priority == 7);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks == 20000);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
+        scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /* Balance timer triggers every 3 ticks */
@@ -622,7 +622,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     );
     EXPECT_TRUE(notify);
     /* Switch current_thread away (e.g. idle or another thread) and force fallback */
-    set_current_thread(f, (struct micros_thread_handle){0, 0});
+    set_current_thread(f, (struct thread_handle){0, 0});
     EXPECT_TRUE(
         sched_control_detach(
             &f->state, &f->objects, &f->registry, f->sched_proc, true
@@ -635,7 +635,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks == 20000);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
+        scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
     return true;
 }
@@ -701,7 +701,7 @@ static bool test_preempted_outgoing_quantum(void)
     );
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
+        scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /*
@@ -725,7 +725,7 @@ static bool test_preempted_outgoing_quantum(void)
     f->objects.threads[f->worker_b_thread.slot].runtime_flags =
         THREAD_RTS_IPC_REPLY;
     f->objects.threads[f->worker_b_thread.slot].remaining_counter_ticks = 0;
-    set_current_thread(f, (struct micros_thread_handle){0, 0});
+    set_current_thread(f, (struct thread_handle){0, 0});
     notify = false;
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
@@ -874,7 +874,7 @@ static bool test_review_regressions(void)
             == THREAD_RTS_PREEMPTED
     );
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
+        scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         hart_plan_user_return(&f->objects, f->hart, &plan)
@@ -889,7 +889,7 @@ static bool test_review_regressions(void)
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].runtime_flags == 0);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
+        scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
     return true;
 }

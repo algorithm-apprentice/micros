@@ -1,7 +1,7 @@
 #include "grant_test_internal.h"
 
 struct grant_test_boundary_case {
-    struct micros_grant_registry expected;
+    struct grant_registry expected;
     struct grant_model_index model_index;
     grant_t terminal;
     size_t index;
@@ -16,32 +16,32 @@ static bool grant_test_boundary_fill_registry(
     grant_test_model_initialize_reference(
         &work->expected, &work->model_index, fixture->grant_registry.initialization_magic);
     for (work->index = 0; work->index < GRANT_CAPACITY; ++work->index) {
-        struct micros_grant_record *record =
+        struct grant_record *record =
             &work->expected.grants[work->index];
         grant_t grant;
 
         EXPECT_GRANT_ERROR(
             GRANT_OK,
-            micros_grant_create(
+            grant_create(
                 &fixture->grant_registry,
                 &fixture->endpoint_registry,
                 &fixture->objects,
                 fixture->processes[0],
                 fixture->endpoints[1],
-                MICROS_USER_VIRTUAL_BASE
+                USER_VIRTUAL_BASE
                     + work->index * UINT64_C(0x100),
                 16,
                 GRANT_PERMISSION_READ,
                 &grant
             )
         );
-        *record = (struct micros_grant_record){
+        *record = (struct grant_record){
             .state = GRANT_SLOT_ACTIVE,
             .generation = 1,
             .grantor = fixture->processes[0],
             .grantor_endpoint = fixture->endpoints[0],
             .grantee_endpoint = fixture->endpoints[1],
-            .base = MICROS_USER_VIRTUAL_BASE
+            .base = USER_VIRTUAL_BASE
                 + work->index * UINT64_C(0x100),
             .length = 16,
             .permissions = GRANT_PERMISSION_READ,
@@ -60,18 +60,18 @@ static bool grant_test_boundary_capacity_output(
 )
 {
     {
-        struct micros_grant_registry snapshot = fixture->grant_registry;
+        struct grant_registry snapshot = fixture->grant_registry;
         grant_t output = UINT32_C(0xdeadbeef);
 
         EXPECT_GRANT_ERROR(
             GRANT_ERROR_CAPACITY,
-            micros_grant_create(
+            grant_create(
                 &fixture->grant_registry,
                 &fixture->endpoint_registry,
                 &fixture->objects,
                 fixture->processes[0],
                 fixture->endpoints[1],
-                MICROS_USER_VIRTUAL_BASE + UINT64_C(0x10000),
+                USER_VIRTUAL_BASE + UINT64_C(0x10000),
                 16,
                 GRANT_PERMISSION_READ,
                 &output
@@ -117,26 +117,26 @@ static bool grant_test_boundary_terminal_revoke(
 {
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE,
+            USER_VIRTUAL_BASE,
             1,
             GRANT_PERMISSION_WRITE,
             &work->terminal
         )
     );
     work->expected.grants[GRANT_CAPACITY - 1] =
-        (struct micros_grant_record){
+        (struct grant_record){
             .state = GRANT_SLOT_ACTIVE,
             .generation = GRANT_GENERATION_MAX - 1,
             .grantor = fixture->processes[0],
             .grantor_endpoint = fixture->endpoints[0],
             .grantee_endpoint = fixture->endpoints[1],
-            .base = MICROS_USER_VIRTUAL_BASE,
+            .base = USER_VIRTUAL_BASE,
             .length = 1,
             .permissions = GRANT_PERMISSION_WRITE,
         };
@@ -147,7 +147,7 @@ static bool grant_test_boundary_terminal_revoke(
     EXPECT_TRUE(grant_test_registries_equal(&fixture->grant_registry, &work->expected));
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_revoke(
+        grant_revoke(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -267,12 +267,12 @@ static bool grant_test_model_compare_state(
         return grant_test_model_fail(fixture, step, "registry state diverged");
     }
     for (iteration->slot = 0; iteration->slot < GRANT_PROCESS_COUNT; ++iteration->slot) {
-        struct micros_process_handle expected_owner = {
+        struct process_handle expected_owner = {
             .slot = run->expected_process_slot[iteration->slot],
             .generation = run->expected_process_generation[iteration->slot],
         };
-        struct micros_process_handle unpacked_owner;
-        const struct micros_process *process =
+        struct process_handle unpacked_owner;
+        const struct process *process =
             &fixture->objects.processes[run->expected_process_slot[iteration->slot]];
         const struct endpoint_record *endpoint =
             &fixture->endpoint_registry.endpoints[

@@ -131,12 +131,12 @@ void boot_test_foundation(const struct boot_context *boot)
 #endif
 #ifdef MICROS_BUILD_PANIC_TEST
     diagnostic_test_seed_panic();
-    MICROS_PANIC(boot->hart_id, "intentional-test");
+    KERNEL_PANIC(boot->hart_id, "intentional-test");
 #endif
 
 #ifdef MICROS_BUILD_TRAP_TEST
     if (!trap_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "trap-test-restore");
+        KERNEL_PANIC(boot->hart_id, "trap-test-restore");
     }
     uart_write(
         "MICROS_TRAP_TEST_PASS "
@@ -159,7 +159,7 @@ void boot_test_foundation(const struct boot_context *boot)
             UINT64_C(3)
         )
     ) {
-        MICROS_PANIC(boot->hart_id, "timer-test-failed");
+        KERNEL_PANIC(boot->hart_id, "timer-test-failed");
     }
     uart_write("MICROS_TIMER_TEST_PASS ticks=");
     uart_write_hex64(timer_ticks(boot->boot_hart));
@@ -176,7 +176,7 @@ void boot_test_foundation(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_FRAME_ALLOCATOR_TEST
     if (!bootstrap_memory_run_self_test(&boot->memory_map)) {
-        MICROS_PANIC(boot->hart_id, "frame-allocator-test");
+        KERNEL_PANIC(boot->hart_id, "frame-allocator-test");
     }
     uart_write(
         "MICROS_FRAME_ALLOCATOR_TEST_PASS "
@@ -191,7 +191,7 @@ void boot_test_foundation(const struct boot_context *boot)
         !kernel_address_space_run_self_test()
         || !plic_runtime_run_self_test()
     ) {
-        MICROS_PANIC(boot->hart_id, "mmu-test-failed");
+        KERNEL_PANIC(boot->hart_id, "mmu-test-failed");
     }
     uart_write(
         "MICROS_MMU_TEST_PASS "
@@ -212,7 +212,7 @@ void boot_test_address_spaces(const struct boot_context *boot)
     (void)boot;
 #ifdef MICROS_BUILD_FRAME_OWNERSHIP_TEST
     if (!frame_ownership_runtime_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "frame-ownership-test");
+        KERNEL_PANIC(boot->hart_id, "frame-ownership-test");
     }
     uart_write(
         "MICROS_FRAME_OWNERSHIP_TEST_PASS "
@@ -224,7 +224,7 @@ void boot_test_address_spaces(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
     if (!user_address_space_runtime_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "user-address-space-test");
+        KERNEL_PANIC(boot->hart_id, "user-address-space-test");
     }
     uart_write(
         "MICROS_USER_ADDRESS_SPACE_TEST_PASS "
@@ -236,7 +236,7 @@ void boot_test_address_spaces(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
     if (!address_space_handoff_runtime_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "address-space-handoff-test");
+        KERNEL_PANIC(boot->hart_id, "address-space-handoff-test");
     }
     uart_write(
         "MICROS_ADDRESS_SPACE_HANDOFF_TEST_PASS "
@@ -257,37 +257,37 @@ void boot_test_execution(const struct boot_context *boot)
     (void)boot;
 #ifdef MICROS_BUILD_USER_EXECUTION_TEST
     user_execution_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "user-execution-test-returned");
+    KERNEL_PANIC(boot->hart_id, "user-execution-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
     scheduler_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "scheduler-test-returned");
+    KERNEL_PANIC(boot->hart_id, "scheduler-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
     ipc_ecall_core_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "ipc-ecall-core-test-returned");
+    KERNEL_PANIC(boot->hart_id, "ipc-ecall-core-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     ipc_syscall_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "ipc-syscall-test-returned");
+    KERNEL_PANIC(boot->hart_id, "ipc-syscall-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
     ipc_syscall_panic_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "ipc-syscall-panic-test-returned");
+    KERNEL_PANIC(boot->hart_id, "ipc-syscall-panic-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
     grant_syscall_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "grant-syscall-test-returned");
+    KERNEL_PANIC(boot->hart_id, "grant-syscall-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
     user_runtime_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "user-runtime-test-returned");
+    KERNEL_PANIC(boot->hart_id, "user-runtime-test-returned");
 #endif
 }
 
@@ -298,7 +298,7 @@ void boot_test_services(const struct boot_context *boot)
     || defined(MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST) \
     || defined(MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST)
     bootstrap_test_launch();
-    MICROS_PANIC(boot->hart_id, "bootstrap-test-returned");
+    KERNEL_PANIC(boot->hart_id, "bootstrap-test-returned");
 #endif
 
 #if defined(MICROS_BUILD_VM_HANDOFF_TEST) \
@@ -306,17 +306,17 @@ void boot_test_services(const struct boot_context *boot)
     || defined(MICROS_BUILD_VM_SELF_FAULT_TEST) \
     || defined(MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST)
     vm_handoff_test_launch();
-    MICROS_PANIC(boot->hart_id, "vm-handoff-test-returned");
+    KERNEL_PANIC(boot->hart_id, "vm-handoff-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_PM_SERVICE_TEST
     pm_service_test_launch();
-    MICROS_PANIC(boot->hart_id, "pm-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "pm-service-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST
     vm_scratch_preemption_test_launch();
-    MICROS_PANIC(
+    KERNEL_PANIC(
         boot->hart_id,
         "vm-scratch-preemption-test-returned"
     );
@@ -324,37 +324,37 @@ void boot_test_services(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     tty_service_test_launch();
-    MICROS_PANIC(boot->hart_id, "tty-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "tty-service-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_RAMFS_SERVICE_TEST
     ramfs_service_test_launch();
-    MICROS_PANIC(boot->hart_id, "ramfs-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "ramfs-service-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_VFS_SERVICE_TEST
     vfs_service_test_launch();
-    MICROS_PANIC(boot->hart_id, "vfs-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "vfs-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_DS_SERVICE_TEST
     ds_service_test_launch();
-    MICROS_PANIC(boot->hart_id, "ds-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "ds-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_SCHED_SERVICE_TEST
     sched_service_test_launch();
-    MICROS_PANIC(boot->hart_id, "sched-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "sched-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_RS_SERVICE_TEST
     rs_service_test_launch();
-    MICROS_PANIC(boot->hart_id, "rs-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "rs-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_BLK_SERVICE_TEST
     blk_service_test_run(boot->hart_id);
-    MICROS_PANIC(boot->hart_id, "blk-service-test-returned");
+    KERNEL_PANIC(boot->hart_id, "blk-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_IRQ_ROUTING_TEST
     irq_routing_test_run(boot->hart_id);
-    MICROS_PANIC(boot->hart_id, "irq-routing-test-returned");
+    KERNEL_PANIC(boot->hart_id, "irq-routing-test-returned");
 #endif
 #ifdef MICROS_BUILD_IPC_ASYNC_TEST
     ipc_async_test_run(boot->hart_id);
@@ -370,12 +370,12 @@ void boot_test_services(const struct boot_context *boot)
 #endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
     elf_spawn_test_launch();
-    MICROS_PANIC(boot->hart_id, "elf-spawn-test-returned");
+    KERNEL_PANIC(boot->hart_id, "elf-spawn-test-returned");
 #endif
 #if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
     scheduler_invalid_runtime_run_self_test();
-    MICROS_PANIC(boot->hart_id, "scheduler-invalid-test-returned");
+    KERNEL_PANIC(boot->hart_id, "scheduler-invalid-test-returned");
 #endif
 }
 
@@ -384,7 +384,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
     (void)boot;
 #ifdef MICROS_BUILD_OBJECT_MODEL_TEST
     if (!kernel_object_runtime_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "object-model-test");
+        KERNEL_PANIC(boot->hart_id, "object-model-test");
     }
     uart_write(
         "MICROS_OBJECT_MODEL_TEST_PASS "
@@ -396,7 +396,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_ENDPOINT_TEST
     if (!endpoint_runtime_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "endpoint-test");
+        KERNEL_PANIC(boot->hart_id, "endpoint-test");
     }
     uart_write(
         "MICROS_ENDPOINT_TEST_PASS "
@@ -409,7 +409,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_GRANT_TEST
     if (!grant_runtime_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "grant-test");
+        KERNEL_PANIC(boot->hart_id, "grant-test");
     }
     uart_write(
         "MICROS_GRANT_TEST_PASS "
@@ -422,7 +422,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
 
 #ifdef MICROS_BUILD_IPC_TEST
     if (!ipc_runtime_run_self_test()) {
-        MICROS_PANIC(boot->hart_id, "ipc-test");
+        KERNEL_PANIC(boot->hart_id, "ipc-test");
     }
     uart_write(
         "MICROS_IPC_ADDRESS_SPACES count=three roots=preserved "
@@ -451,10 +451,10 @@ void boot_test_nested_trap(const struct boot_context *boot)
                 nested_trap_test_emergency_stack_top
         )
     ) {
-        MICROS_PANIC(boot->hart_id, "nested-trap-test-stack");
+        KERNEL_PANIC(boot->hart_id, "nested-trap-test-stack");
     }
     nested_trap_test_trigger();
-    MICROS_PANIC(boot->hart_id, "nested-trap-test-returned");
+    KERNEL_PANIC(boot->hart_id, "nested-trap-test-returned");
 #endif
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
     terminal_test_run(boot->hart_id);

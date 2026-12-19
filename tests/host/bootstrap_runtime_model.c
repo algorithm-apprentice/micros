@@ -28,7 +28,7 @@ static void print_model_failure(
     const struct model_trace_entry trace[16],
     size_t trace_count,
     const struct reference_runtime *reference,
-    const struct micros_bootstrap_runtime *runtime
+    const struct bootstrap_runtime *runtime
 )
 {
     size_t index;
@@ -71,10 +71,10 @@ static void print_model_failure(
 
 static bool dispatch_reset_initialize_and_release(
     size_t step,
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_manifest_plan *plan,
     struct reference_runtime *reference,
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     struct model_transition *transition
 )
 {
@@ -151,7 +151,7 @@ static bool dispatch_reset_initialize_and_release(
 static bool dispatch_repeated_release_and_foreign_ready(
     size_t cycle_step,
     struct reference_runtime *reference,
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     struct model_transition *transition
 )
 {
@@ -210,7 +210,7 @@ static bool dispatch_repeated_release_and_foreign_ready(
 static bool dispatch_deadline_ready_and_sealing(
     size_t cycle_step,
     struct reference_runtime *reference,
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     struct model_transition *transition
 )
 {
@@ -266,8 +266,8 @@ static bool classify_trace_and_compare(
     uint64_t random_value,
     const struct model_transition *transition,
     const struct reference_runtime *reference,
-    const struct micros_bootstrap_runtime *runtime,
-    struct micros_bootstrap_runtime *expected_runtime,
+    const struct bootstrap_runtime *runtime,
+    struct bootstrap_runtime *expected_runtime,
     struct model_trace_entry trace[16]
 )
 {
@@ -346,7 +346,7 @@ static bool classify_trace_and_compare(
 bool test_replayable_runtime_model(void)
 {
     static const uint64_t seed = UINT64_C(0x42535452504c4159);
-    struct micros_bootstrap_manifest manifest;
+    struct bootstrap_manifest manifest;
     const struct bootstrap_manifest_plan plan = {
         .entry_count = 2,
         .total_user_page_limit = 7,
@@ -356,8 +356,8 @@ bool test_replayable_runtime_model(void)
         .ordered_manifest_indices = {1, 0},
     };
     struct reference_runtime reference = {0};
-    struct micros_bootstrap_runtime runtime = {0};
-    struct micros_bootstrap_runtime expected_runtime;
+    struct bootstrap_runtime runtime = {0};
+    struct bootstrap_runtime expected_runtime;
     struct model_trace_entry trace[16] = {0};
     uint64_t random_state = seed;
     size_t step;

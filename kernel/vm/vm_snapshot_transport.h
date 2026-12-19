@@ -6,13 +6,13 @@
 struct vm_snapshot_plan {
     struct vm_boot_header header;
     struct vm_address_space spaces[VM_MAX_STATIC_ADDRESS_SPACES];
-    const struct micros_frame_allocator *allocator;
-    const struct micros_frame_ownership *ownership;
+    const struct frame_allocator *allocator;
+    const struct frame_ownership *ownership;
     size_t vm_index;
 };
 
 struct vm_snapshot_destination {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t address;
 };
 

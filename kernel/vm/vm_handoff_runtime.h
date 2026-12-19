@@ -32,21 +32,21 @@ vm_handoff_runtime_authoritative_state(void);
 
 enum vm_handoff_error vm_handoff_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 enum vm_handoff_error vm_handoff_runtime_validate_command(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 bool vm_handoff_runtime_role_ready(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t endpoint
 );
 

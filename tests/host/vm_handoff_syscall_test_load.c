@@ -12,10 +12,10 @@ bool vm_handoff_syscall_test_load_begin_dispatches(
     const struct vm_load_begin_result *result =
         (const struct vm_load_begin_result *)
             &fixture->user_memory[SV39_PAGE_SIZE - 8];
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct syscall_context context = {
         .objects = &fixture->objects,
         .current = fixture->vm_thread,
@@ -47,7 +47,7 @@ bool vm_handoff_syscall_test_load_begin_failures(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct syscall_arguments arguments =
         vm_handoff_syscall_test_load_begin_arguments();
     size_t output_offset = sizeof(fixture->user_memory) - 16;
@@ -76,8 +76,8 @@ bool vm_handoff_syscall_test_load_begin_failures(
     vm_handoff_syscall_test_reset(fixture);
     fixture->bootstrap.phase = BOOTSTRAP_PHASE_SEALED;
     arguments = vm_handoff_syscall_test_load_begin_arguments();
-    arguments.a2 = MICROS_USER_VIRTUAL_BASE + output_offset;
-    frame = (struct micros_trap_frame){0};
+    arguments.a2 = USER_VIRTUAL_BASE + output_offset;
+    frame = (struct trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
@@ -97,8 +97,8 @@ bool vm_handoff_syscall_test_load_begin_failures(
     fixture->bootstrap.phase = BOOTSTRAP_PHASE_SEALED;
     arguments = vm_handoff_syscall_test_load_begin_arguments();
     arguments.a1 = 2;
-    arguments.a2 = MICROS_USER_VIRTUAL_BASE + output_offset;
-    frame = (struct micros_trap_frame){0};
+    arguments.a2 = USER_VIRTUAL_BASE + output_offset;
+    frame = (struct trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
@@ -115,7 +115,7 @@ bool vm_handoff_syscall_test_phase_and_authority(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
     struct syscall_context foreign_context = {
@@ -125,7 +125,7 @@ bool vm_handoff_syscall_test_phase_and_authority(
     };
     struct syscall_arguments arguments =
         vm_handoff_syscall_test_load_begin_arguments();
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     vm_handoff_syscall_test_reset(fixture);
     if (
@@ -139,7 +139,7 @@ bool vm_handoff_syscall_test_phase_and_authority(
 
     vm_handoff_syscall_test_reset(fixture);
     fixture->bootstrap.phase = BOOTSTRAP_PHASE_SEALED;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     return (
         vm_handoff_handle_captured_user_ecall(
             &hart,
@@ -161,15 +161,15 @@ bool vm_handoff_syscall_test_freeze_failure(
     struct vm_load_freeze_plan *plan;
     struct syscall_arguments arguments = {
         .a0 = VM_LOAD_FREEZE,
-        .a1 = MICROS_USER_VIRTUAL_BASE
+        .a1 = USER_VIRTUAL_BASE
             + SV39_PAGE_SIZE - 40,
         .a2 = VM_LOAD_FREEZE_PLAN_SIZE,
-        .a3 = MICROS_USER_VIRTUAL_BASE
+        .a3 = USER_VIRTUAL_BASE
             + 2 * SV39_PAGE_SIZE - 8,
         .a4 = VM_LOAD_FREEZE_RESULT_SIZE,
         .a7 = SYSCALL_ABI_VM_HANDOFF,
     };
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     size_t output_offset = 2 * SV39_PAGE_SIZE - 8;
     size_t index;
 
@@ -182,7 +182,7 @@ bool vm_handoff_syscall_test_freeze_failure(
     ++plan->load_token;
     fixture->vm_operation = TEST_VM_OPERATION_FREEZE;
     fixture->vm_operation_stage = 0;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
@@ -202,7 +202,7 @@ bool vm_handoff_syscall_test_freeze_failure(
     plan->page_plan_digest ^= 1;
     fixture->vm_operation = TEST_VM_OPERATION_FREEZE;
     fixture->vm_operation_stage = 0;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         || frame.a0
@@ -226,7 +226,7 @@ bool vm_handoff_syscall_test_invariants_are_fatal(
 )
 {
     struct syscall_arguments arguments;
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     vm_handoff_syscall_test_reset(fixture);
     fixture->bootstrap.phase = BOOTSTRAP_PHASE_SEALED;
@@ -251,7 +251,7 @@ bool vm_handoff_syscall_test_invariants_are_fatal(
     fixture->vm_operation = TEST_VM_OPERATION_SCRATCH_MAP;
     fixture->claim_preflight_error =
         FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command_panics(fixture, &arguments, &frame)
         || fixture->failure_reason != 0
@@ -273,7 +273,7 @@ bool vm_handoff_syscall_test_invariants_are_fatal(
     fixture->vm_operation = TEST_VM_OPERATION_SCRATCH_MAP;
     fixture->scratch_mapping_error =
         USER_ADDRESS_SPACE_ERROR_CONFLICT;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     return (
         vm_handoff_syscall_test_invoke_vm_command_panics(fixture, &arguments, &frame)
         && fixture->failure_reason == 0
@@ -287,7 +287,7 @@ bool vm_handoff_syscall_test_lifecycle_commit_and_exit(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct syscall_arguments commit;
     struct syscall_arguments release;
     uint64_t load_token;
@@ -322,14 +322,14 @@ bool vm_handoff_syscall_test_lifecycle_commit_and_exit(
     }
     fixture->pm_state.active_transaction = 0;
     fixture->pm_state.reserved_process =
-        (struct micros_process_handle){0};
+        (struct process_handle){0};
     commit = (struct syscall_arguments){
         .a0 = VM_LOAD_COMMIT,
         .a1 = load_token,
         .a2 = mapping_generation,
         .a7 = SYSCALL_ABI_VM_HANDOFF,
     };
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &commit, &frame)
         || frame.a0 != SYSCALL_ABI_OK
@@ -359,7 +359,7 @@ bool vm_handoff_syscall_test_lifecycle_commit_and_exit(
     };
     fixture->vm_operation = TEST_VM_OPERATION_EXIT_RELEASE;
     fixture->vm_operation_stage = 0;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     return (
         vm_handoff_syscall_test_invoke_vm_command(fixture, &release, &frame)
         && frame.a0 == SYSCALL_ABI_OK
@@ -375,7 +375,7 @@ bool vm_handoff_syscall_test_abort_loading_scratch(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct syscall_arguments map;
     struct syscall_arguments abort_arguments;
 
@@ -386,7 +386,7 @@ bool vm_handoff_syscall_test_abort_loading_scratch(
     map = vm_handoff_syscall_test_scratch_map_arguments(fixture->vm_state.load.load_token, 0);
     fixture->vm_operation = TEST_VM_OPERATION_SCRATCH_MAP;
     fixture->vm_operation_stage = 0;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command(fixture, &map, &frame)
         || frame.a0 != SYSCALL_ABI_OK
@@ -403,7 +403,7 @@ bool vm_handoff_syscall_test_abort_loading_scratch(
     fixture->vm_operation = TEST_VM_OPERATION_ABORT_LOADING;
     fixture->vm_operation_stage = 0;
     fixture->abort_has_scratch = true;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     return (
         vm_handoff_syscall_test_invoke_vm_command(fixture, &abort_arguments, &frame)
         && frame.a0 == SYSCALL_ABI_OK
@@ -419,7 +419,7 @@ bool vm_handoff_syscall_test_abort_loading_clear(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct syscall_arguments arguments;
 
     vm_handoff_syscall_test_reset(fixture);
@@ -434,7 +434,7 @@ bool vm_handoff_syscall_test_abort_loading_clear(
     fixture->vm_operation = TEST_VM_OPERATION_ABORT_LOADING;
     fixture->vm_operation_stage = 0;
     fixture->abort_has_scratch = false;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     return (
         vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         && frame.a0 == SYSCALL_ABI_OK
@@ -448,7 +448,7 @@ bool vm_handoff_syscall_test_abort_frozen(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct syscall_arguments arguments;
     uint64_t mapping_generation;
 
@@ -468,7 +468,7 @@ bool vm_handoff_syscall_test_abort_frozen(
     };
     fixture->vm_operation = TEST_VM_OPERATION_ABORT_FROZEN;
     fixture->vm_operation_stage = 0;
-    frame = (struct micros_trap_frame){0};
+    frame = (struct trap_frame){0};
     return (
         vm_handoff_syscall_test_invoke_vm_command(fixture, &arguments, &frame)
         && frame.a0 == SYSCALL_ABI_OK

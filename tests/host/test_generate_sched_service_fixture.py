@@ -40,8 +40,8 @@ class SchedServiceFixtureGeneratorTest(unittest.TestCase):
 
         self.assertIn("sched_service_test_images", output)
         self.assertIn(".entry_count = SCHED_TEST_SERVICE_COUNT", output)
-        self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_DS", output)
-        self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_SCHED", output)
+        self.assertIn(".profile_id = PRIVILEGE_PROFILE_DS", output)
+        self.assertIn(".profile_id = PRIVILEGE_PROFILE_SCHED", output)
         self.assertIn("sched_service_test_report_address", output)
 
     def test_rejects_missing_report_symbol(self):

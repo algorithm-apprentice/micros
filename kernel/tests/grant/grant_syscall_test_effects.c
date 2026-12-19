@@ -120,7 +120,7 @@ bool grant_syscall_test_validate_command_effect(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
     enum grant_syscall_command command,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     const struct endpoint_record *grantee_endpoint;

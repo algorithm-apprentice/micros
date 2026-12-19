@@ -18,9 +18,9 @@ _Alignas(4) unsigned char panic_trace_test_history[12012];
 
 static struct scheduler_return_plan selection;
 static struct micros_user_context initial_context;
-static struct micros_kernel_objects *objects;
-static struct micros_hart *hart;
-static struct micros_thread_handle selected_thread;
+static struct kernel_objects *objects;
+static struct hart *hart;
+static struct thread_handle selected_thread;
 static uintptr_t fixture_hart_id;
 static uint64_t forced_reads;
 static uint64_t physical_writes;
@@ -52,11 +52,11 @@ static void require(bool condition)
 
 static void prepare_thread_stack(void)
 {
-    struct micros_process_handle first_process;
-    struct micros_process_handle second_process;
-    struct micros_thread_handle first_thread;
+    struct process_handle first_process;
+    struct process_handle second_process;
+    struct thread_handle first_thread;
     uintptr_t bottom = (uintptr_t)thread_kernel_stacks;
-    struct micros_hart_handle owner = kernel_object_runtime_boot_hart_handle();
+    struct hart_handle owner = kernel_object_runtime_boot_hart_handle();
     volatile unsigned char *storage = thread_kernel_stacks;
     size_t index;
 
@@ -96,7 +96,7 @@ static void prepare_thread_stack(void)
 __attribute__((noinline, disable_tail_calls))
 static _Noreturn void trace_chain_one(void)
 {
-    MICROS_PANIC(fixture_hart_id, "panic-trace-test");
+    KERNEL_PANIC(fixture_hart_id, "panic-trace-test");
 }
 
 __attribute__((noinline, disable_tail_calls))
@@ -266,7 +266,7 @@ void panic_trace_test_before_word(void)
     require(micros_panic_trace_test_observation.phase == MICROS_TRACE_TEST_TRACE);
     if (micros_panic_trace_test_observation.scenario == 16 && !recursion_injected) {
         recursion_injected = true;
-        MICROS_PANIC(fixture_hart_id, "panic-trace-recursive");
+        KERNEL_PANIC(fixture_hart_id, "panic-trace-recursive");
     }
 }
 

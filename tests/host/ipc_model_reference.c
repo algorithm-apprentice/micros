@@ -28,9 +28,9 @@ static bool compare_acceptance_processes(
     for (index = 0; index < PROCESS_CAPACITY; ++index) {
         const struct model_process *expected =
             &model->processes[index];
-        const struct micros_process *actual =
+        const struct process *actual =
             &fixture->objects.processes[index];
-        struct micros_thread_handle sole = {0, 0};
+        struct thread_handle sole = {0, 0};
 
         if (expected->live_thread_count == 1) {
             for (size_t slot = 0; slot < THREAD_CAPACITY; ++slot) {
@@ -41,7 +41,7 @@ static bool compare_acceptance_processes(
                     && thread->owner.slot == index
                     && thread->owner.generation == expected->generation
                 ) {
-                    sole = (struct micros_thread_handle){
+                    sole = (struct thread_handle){
                         (uint16_t)slot, thread->generation
                     };
                     break;
@@ -139,7 +139,7 @@ static void expected_request_state(
     const struct model_state *model,
     const struct model_thread *caller,
     uint32_t *phase,
-    struct micros_thread_handle *receiver
+    struct thread_handle *receiver
 )
 {
     *phase = IPC_REPLY_PHASE_NONE;
@@ -159,7 +159,7 @@ static void expected_request_state(
             && candidate->ipc_delivery_pending
             && candidate->ipc_inbound_message.reply_token == caller->ipc_reply_token) {
             *phase = IPC_REPLY_PHASE_STAGED;
-            *receiver = (struct micros_thread_handle){(uint16_t)slot, candidate->generation};
+            *receiver = (struct thread_handle){(uint16_t)slot, candidate->generation};
             return;
         }
     }
@@ -175,9 +175,9 @@ static bool compare_acceptance_threads(
 
     for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct model_thread *expected = &model->threads[index];
-        const struct micros_thread *actual = &fixture->objects.threads[index];
+        const struct thread *actual = &fixture->objects.threads[index];
         uint32_t phase;
-        struct micros_thread_handle receiver;
+        struct thread_handle receiver;
 
         expected_request_state(model, expected, &phase, &receiver);
 
@@ -317,7 +317,7 @@ static bool compare_acceptance_public_invariants(
     if (
         kernel_objects_validate(&fixture->objects)
             != KERNEL_OBJECT_OK
-        || micros_scheduler_core_validate(&fixture->objects)
+        || scheduler_core_validate(&fixture->objects)
             != KERNEL_OBJECT_OK
         || endpoint_registry_validate_objects(
             &fixture->registry,
@@ -346,7 +346,7 @@ bool ipc_model_matches_production(
     );
 }
 
-enum micros_ipc_error ipc_model_reference_execute_action(
+enum ipc_error ipc_model_reference_execute_action(
     struct model_state *model,
     const struct model_action *action
 )

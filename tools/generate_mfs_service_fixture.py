@@ -37,7 +37,7 @@ PROFILES = (
 
 def target_mask(names):
     return " | ".join(
-        f"(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_{name})" for name in names.split()
+        f"(UINT32_C(1) << PRIVILEGE_PROFILE_{name})" for name in names.split()
     ) or "0"
 
 
@@ -69,10 +69,10 @@ def render_fixture(images):
         limits.append(budget if budget is not None else image_pages)
         common = (
             f'.service_id = {service_id}, .image_id = {100 + service_id}, '
-            f'.process_slot = {service_id - 1}, .profile_id = MICROS_PRIVILEGE_PROFILE_{profile},\n'
+            f'.process_slot = {service_id - 1}, .profile_id = PRIVILEGE_PROFILE_{profile},\n'
             f'        .service_name = "{name}", .profile_name = "{profile}",\n'
             f'        .prerequisites = {sum(1 << (dep - 1) for dep in deps)}, '
-            f'.role_flags = {"MICROS_BOOTSTRAP_ROLE_" + flag if flag else "0"},'
+            f'.role_flags = {"BOOTSTRAP_ROLE_" + flag if flag else "0"},'
         )
         entries.append(
             f"      {{ {common}\n        .stack_page_count = 1, .user_page_limit = {limits[-1]},\n"
@@ -89,24 +89,24 @@ def render_fixture(images):
     for image_id, descriptor in enumerate(descriptors, 101):
         output.extend(bootstrap._render_image(descriptor, image_id))
     output.extend((
-        "};", "static const struct micros_bootstrap_manifest manifest = {",
-        "    .header = { .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
-        "        .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
-        "        .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
-        "        .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
-        "        .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
+        "};", "static const struct bootstrap_manifest manifest = {",
+        "    .header = { .magic = BOOTSTRAP_MANIFEST_MAGIC,",
+        "        .version = BOOTSTRAP_MANIFEST_VERSION,",
+        "        .header_size = BOOTSTRAP_MANIFEST_HEADER_SIZE,",
+        "        .entry_size = BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
+        "        .entry_capacity = BOOTSTRAP_SERVICE_CAPACITY,",
         f"        .entry_count = {len(SERVICES)}, .total_user_page_limit = {sum(limits)},",
-        "        .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE },",
+        "        .manifest_size = BOOTSTRAP_MANIFEST_SIZE },",
         "    .entries = {", *entries, "    },", "};",
-        "static const struct micros_bootstrap_expected_service expected[] = {", *expected, "};",
+        "static const struct bootstrap_expected_service expected[] = {", *expected, "};",
         "static const struct bootstrap_scheduler_policy policies[] = {", *policies, "};",
-        "static const struct micros_privilege_profile profiles[] = {",
+        "static const struct privilege_profile profiles[] = {",
     ))
     for name, ops, calls, notifies, kernel in PROFILES:
-        operations = " | ".join(f"MICROS_PRIVILEGE_OPERATION_{op}" for op in ops.split())
+        operations = " | ".join(f"PRIVILEGE_OPERATION_{op}" for op in ops.split())
         kernel_operations = f"KERNEL_OPERATION_{kernel}" if kernel else "0"
         output.extend((
-            f'    {{ .id = MICROS_PRIVILEGE_PROFILE_{name}, .name = "{name}",',
+            f'    {{ .id = PRIVILEGE_PROFILE_{name}, .name = "{name}",',
             f"        .operations = {operations}, .call_targets = {target_mask(calls)},",
             f"        .notify_targets = {target_mask(notifies)}, .kernel_operations = {kernel_operations} }},",
         ))

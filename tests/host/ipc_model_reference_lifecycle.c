@@ -20,18 +20,18 @@ static bool model_thread_references_endpoint(
 
 static void model_rebuild_queue(
     struct model_state *model,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail,
+    struct thread_handle *head,
+    struct thread_handle *tail,
     const bool remove[THREAD_CAPACITY]
 )
 {
-    struct micros_thread_handle current = *head;
-    struct micros_thread_handle retained_head = ipc_model_null_thread_handle();
-    struct micros_thread_handle retained_tail = ipc_model_null_thread_handle();
+    struct thread_handle current = *head;
+    struct thread_handle retained_head = ipc_model_null_thread_handle();
+    struct thread_handle retained_tail = ipc_model_null_thread_handle();
     size_t steps;
 
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
-        struct micros_thread_handle next;
+        struct thread_handle next;
 
         if (ipc_model_thread_handle_is_zero(current)) {
             break;
@@ -71,7 +71,7 @@ struct model_close_plan {
     endpoint_t endpoint;
 };
 
-static enum micros_ipc_error preflight_model_close_threads(
+static enum ipc_error preflight_model_close_threads(
     struct model_state *model,
     size_t process_slot,
     struct model_close_plan *plan
@@ -213,13 +213,13 @@ static void commit_model_close(
     plan->owner->privilege_profile = 0;
 }
 
-static enum micros_ipc_error model_close_endpoint(
+static enum ipc_error model_close_endpoint(
     struct model_state *model,
     size_t process_slot
 )
 {
     struct model_close_plan plan;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     plan.transition_count = 0;
     if (process_slot >= PROCESS_CAPACITY) {
@@ -251,7 +251,7 @@ static enum micros_ipc_error model_close_endpoint(
 static bool model_reset_reused_thread(
     struct model_state *model,
     size_t thread_slot,
-    struct micros_process_handle owner
+    struct process_handle owner
 )
 {
     struct model_thread *thread = &model->threads[thread_slot];
@@ -282,13 +282,13 @@ static bool model_reset_reused_thread(
     return true;
 }
 
-static enum micros_ipc_error model_reuse_process(
+static enum ipc_error model_reuse_process(
     struct model_state *model,
     size_t process_slot
 )
 {
     struct model_process *process = &model->processes[process_slot];
-    struct micros_process_handle owner;
+    struct process_handle owner;
     size_t owned_slots[2];
     size_t owned_count = 0;
     size_t index;
@@ -327,7 +327,7 @@ static enum micros_ipc_error model_reuse_process(
     if (generation == 0 || generation > PROCESS_GENERATION_MAX) {
         return IPC_ERROR_INVARIANT;
     }
-    owner = (struct micros_process_handle){
+    owner = (struct process_handle){
         .slot = (uint16_t)process_slot,
         .generation = generation,
     };
@@ -362,12 +362,12 @@ static enum micros_ipc_error model_reuse_process(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_close_reuse(
+enum ipc_error ipc_model_close_reuse(
     struct model_state *model,
     size_t process_slot
 )
 {
-    enum micros_ipc_error error =
+    enum ipc_error error =
         model_close_endpoint(model, process_slot);
 
     if (error != IPC_OK) {

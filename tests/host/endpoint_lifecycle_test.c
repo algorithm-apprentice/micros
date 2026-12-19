@@ -11,7 +11,7 @@ struct endpoint_held_case {
 struct endpoint_lifecycle_case {
     endpoint_t endpoints[2];
     endpoint_t stale_endpoint;
-    struct micros_process_handle stale_target;
+    struct process_handle stale_target;
     const struct endpoint_record *record;
 };
 
@@ -135,7 +135,7 @@ static bool endpoint_test_lifecycle_asymmetric_authority(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_CALL,
             work->endpoints[1]
         )
     );
@@ -145,7 +145,7 @@ static bool endpoint_test_lifecycle_asymmetric_authority(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_SEND,
             work->endpoints[1]
         )
     );
@@ -155,7 +155,7 @@ static bool endpoint_test_lifecycle_asymmetric_authority(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[1]
         )
     );
@@ -165,7 +165,7 @@ static bool endpoint_test_lifecycle_asymmetric_authority(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[0]
         )
     );
@@ -175,7 +175,7 @@ static bool endpoint_test_lifecycle_asymmetric_authority(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[0]
         )
     );
@@ -185,7 +185,7 @@ static bool endpoint_test_lifecycle_asymmetric_authority(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_NOTIFY,
             work->endpoints[1]
         )
     );
@@ -209,7 +209,7 @@ static bool endpoint_test_lifecycle_stale_and_operation_precedence(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0],
-            MICROS_PRIVILEGE_OPERATION_SEND,
+            PRIVILEGE_OPERATION_SEND,
             work->stale_endpoint
         )
     );
@@ -229,7 +229,7 @@ static bool endpoint_test_lifecycle_stale_and_operation_precedence(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[1],
-            MICROS_PRIVILEGE_OPERATION_REPLY
+            PRIVILEGE_OPERATION_REPLY
         )
     );
     EXPECT_ERROR(
@@ -372,7 +372,7 @@ static bool endpoint_test_held_profile_publication(
     );
     EXPECT_ERROR(
         ENDPOINT_ERROR_STATE,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             work->endpoint
@@ -392,7 +392,7 @@ static bool endpoint_test_held_close_and_cleanup(
     );
     EXPECT_ERROR(
         ENDPOINT_OK,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             work->endpoint
@@ -439,7 +439,7 @@ bool endpoint_test_reuse_rejects_stale_generation(void)
     struct endpoint_test_fixture *fixture = endpoint_test_context();
     endpoint_t first_endpoint;
     endpoint_t replacement_endpoint;
-    struct micros_process_handle replacement;
+    struct process_handle replacement;
     const struct endpoint_record *record = NULL;
 
     EXPECT_TRUE(endpoint_test_setup_lifecycle_fixture(fixture));
@@ -454,7 +454,7 @@ bool endpoint_test_reuse_rejects_stale_generation(void)
     );
     EXPECT_ERROR(
         ENDPOINT_OK,
-        micros_endpoint_close(
+        endpoint_close(
             &fixture->registry,
             &fixture->objects,
             first_endpoint

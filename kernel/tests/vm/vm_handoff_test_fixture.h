@@ -4,7 +4,7 @@
 #include "kernel/boot/bootstrap_image.h"
 #include "tests/qemu/vm_handoff_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     vm_handoff_test_manifest;
 extern const struct bootstrap_image
     vm_handoff_test_images[

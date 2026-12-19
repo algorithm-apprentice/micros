@@ -6,7 +6,7 @@
 
 bool user_address_space_test_root_matches_kernel(
     const struct user_address_space_test_context *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t *process_root
 )
 {
@@ -85,7 +85,7 @@ static bool poisoned_table_is_rejected(
     bool poison_root
 )
 {
-    struct micros_process *process =
+    struct process *process =
         &context->objects->processes[context->process_one.slot];
     struct user_address_space_test_page_table *root =
         user_address_space_test_table_at(context->process_one_root);
@@ -337,7 +337,7 @@ static bool unreachable_owned_frame_is_rejected(
 }
 
 struct isolated_release_case {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t root;
     uint64_t frame;
     uint64_t original_pte;
@@ -374,15 +374,15 @@ static bool create_isolated_release_case(
     if (process_create(context->objects, &test->process) != KERNEL_OBJECT_OK
         || user_address_space_create(test->process) != USER_ADDRESS_SPACE_OK
         || user_address_space_allocate_page(
-            test->process, MICROS_USER_VIRTUAL_BASE,
+            test->process, USER_VIRTUAL_BASE,
             SV39_PERMISSION_READ | SV39_PERMISSION_WRITE, &test->frame
         ) != USER_ADDRESS_SPACE_OK
         || !user_address_space_test_resolve_process_root(context->objects, test->process, &test->root)
         || !user_address_space_test_resolve_leaf_entry(
-            context->objects, test->process, MICROS_USER_VIRTUAL_BASE, &test->leaf
+            context->objects, test->process, USER_VIRTUAL_BASE, &test->leaf
         )
         || !user_address_space_test_resolve_leaf_entry(
-            context->objects, test->process, MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE, &test->alias
+            context->objects, test->process, USER_VIRTUAL_BASE + SV39_PAGE_SIZE, &test->alias
         )
         || *test->alias != 0) {
         return false;
@@ -397,7 +397,7 @@ static bool cleanup_isolated_release_case(
     const struct isolated_release_case *test
 )
 {
-    const struct micros_process *resolved;
+    const struct process *resolved;
 
     return user_address_space_destroy(test->process) == USER_ADDRESS_SPACE_OK
         && frame_ownership_runtime_release_process(context->objects, test->process) == KERNEL_OBJECT_OK
@@ -427,11 +427,11 @@ static bool isolated_table_is_rejected(
 
     if (!create_isolated_release_case(context, &test)
         || sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != SV39_OK
-        || !user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)) {
+        || !user_address_space_test_snapshot_runtime(context, test.process, USER_VIRTUAL_BASE)) {
         return false;
     }
     const size_t root_index = user_address_space_test_root_index(
-        MICROS_USER_VIRTUAL_BASE
+        USER_VIRTUAL_BASE
     );
     root = user_address_space_test_table_at(test.root);
     saved_entry = root->entries[root_index];
@@ -441,7 +441,7 @@ static bool isolated_table_is_rejected(
     } else {
         root->entries[root_index] = poison_entry;
     }
-    release = user_address_space_release_page(test.process, MICROS_USER_VIRTUAL_BASE, &output);
+    release = user_address_space_release_page(test.process, USER_VIRTUAL_BASE, &output);
     destroy = user_address_space_destroy(test.process);
     after_satp = user_address_space_test_read_satp();
     poison_unchanged = poison_root
@@ -495,7 +495,7 @@ static bool inject_isolated_release_corruption(
 }
 
 static bool released_frame_index(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -542,7 +542,7 @@ static bool expect_isolated_release_delta(
         context->allocator_snapshot.allocation_cursor = frame_index;
     }
     for (index = 0; index < context->tree_snapshot_count; ++index) {
-        uintptr_t base = (uintptr_t)micros_phys_to_virt(context->tree_snapshot_addresses[index]);
+        uintptr_t base = (uintptr_t)phys_to_virt(context->tree_snapshot_addresses[index]);
 
         if (leaf_address >= base && leaf_address - base < SV39_PAGE_SIZE) {
             context->tree_snapshots[index].entries[(leaf_address - base) / sizeof(uint64_t)] = 0;
@@ -577,7 +577,7 @@ static bool isolated_user_data_matches(
 
     for (index = 0; index < context->user_snapshot_count; ++index) {
         if (!user_address_space_test_bytes_equal(
-            micros_phys_to_virt_const(context->user_snapshot_addresses[index]),
+            phys_to_virt_const(context->user_snapshot_addresses[index]),
             context->user_frame_snapshots[index], SV39_PAGE_SIZE
         )) {
             return false;
@@ -590,7 +590,7 @@ static bool isolated_metadata_matches(
     const struct user_address_space_test_context *context
 )
 {
-    size_t common_size = offsetof(struct micros_frame_ownership, handoff_targets)
+    size_t common_size = offsetof(struct frame_ownership, handoff_targets)
         + sizeof(context->ledger->handoff_targets);
 
     /* Native MEM05 models check exact index deltas; the target checks its complete validity. */
@@ -647,7 +647,7 @@ static bool isolated_release_is_scoped(
 
     if (!create_isolated_release_case(context, &test)
         || !inject_isolated_release_corruption(context, &test, case_id)
-        || !user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)
+        || !user_address_space_test_snapshot_runtime(context, test.process, USER_VIRTUAL_BASE)
         || frame_ownership_lookup(context->ledger, test.frame, &owner) != FRAME_OWNERSHIP_OK) {
         return false;
     }
@@ -659,7 +659,7 @@ static bool isolated_release_is_scoped(
     if (!user_address_space_test_snapshot_matches(context)) {
         return false;
     }
-    observation.release = user_address_space_release_page(test.process, MICROS_USER_VIRTUAL_BASE, &observation.output);
+    observation.release = user_address_space_release_page(test.process, USER_VIRTUAL_BASE, &observation.output);
     observation.after_satp = user_address_space_test_read_satp();
     observation.selected_after = *test.leaf;
     observation.state_unchanged = user_address_space_test_snapshot_matches(context);

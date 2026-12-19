@@ -22,7 +22,7 @@ bool vm_core_ranges_overlap(
     size_t right_size
 );
 bool vm_core_endpoint_is_canonical(uint32_t endpoint);
-bool vm_core_process_is_canonical(struct micros_process_handle process);
+bool vm_core_process_is_canonical(struct process_handle process);
 bool vm_core_user_permissions_are_canonical(uint32_t permissions);
 bool vm_core_stack_plan_equal(
     const struct application_stack_plan *left,
@@ -75,7 +75,7 @@ enum vm_core_error vm_core_reserve_frames(
     struct vm_state *state,
     size_t data_count,
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT],
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX]
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX]
 );
 void vm_core_release_frame_prevalidated(struct vm_state *state, uint64_t frame_index);
 bool vm_core_transaction_frames_match(const struct vm_state *state);

@@ -40,8 +40,8 @@ uintptr_t trap_read_sstatus(void)
 #endif
 
 bool trap_frame_is_on_primary_stack(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     uintptr_t frame_address = (uintptr_t)frame;
@@ -56,11 +56,11 @@ bool trap_frame_is_on_primary_stack(
     );
 }
 
-struct micros_hart *trap_resolve_trap_hart(
-    const struct micros_trap_frame *frame
+struct hart *trap_resolve_trap_hart(
+    const struct trap_frame *frame
 )
 {
-    struct micros_hart *hart;
+    struct hart *hart;
 
     if (frame == NULL || frame->hart_context == 0) {
         return NULL;
