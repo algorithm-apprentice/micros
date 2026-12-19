@@ -1371,7 +1371,7 @@ enum micros_vfs_result vfs_vfat_mount(
     vol->dev_kind = (uint8_t)dev_kind;
     vol->dev_slot = dev_slot;
     vol->generation_counter = 1U;
-    vol->bpb = bpb;
+    vfs_copy_bytes(&vol->bpb, &bpb, sizeof(vol->bpb));
 
     /* Count actual free clusters cleanly (authoritative over stale FSInfo) */
     uint32_t free_cnt = 0U;

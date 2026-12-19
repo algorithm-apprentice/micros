@@ -57,14 +57,16 @@ enum micros_vfs_core_error vfs_ns_readlink_backend(
     enum micros_vfs_result *result
 )
 {
-    struct micros_vfs_ramfs_request ramfs_request = {
-        .operation = MICROS_VFS_RAMFS_READLINK,
-        .node = node,
-        .count = capacity,
-    };
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_request ramfs_request;
+    struct micros_vfs_ramfs_response response;
     micros_grant_t grant = MICROS_GRANT_NONE;
     bool called;
+
+    vfs_zero_bytes(&ramfs_request, sizeof(ramfs_request));
+    ramfs_request.operation = MICROS_VFS_RAMFS_READLINK;
+    ramfs_request.node = node;
+    ramfs_request.count = capacity;
+    vfs_zero_bytes(&response, sizeof(response));
 
     if (vfs_node_is_tmpfs(node)) {
         ramfs_request.direct_buf = buffer;
@@ -169,14 +171,15 @@ enum micros_vfs_core_error vfs_ns_ramfs_lookup_raw(
     bool *hit_symlink
 )
 {
-    struct micros_vfs_ramfs_request ramfs_request = {
-        .operation = MICROS_VFS_RAMFS_LOOKUP,
-        .start = start_node,
-        .root = root_node,
-        .length = path_length,
-    };
+    struct micros_vfs_ramfs_request ramfs_request;
     micros_grant_t grant = MICROS_GRANT_NONE;
     bool called;
+
+    vfs_zero_bytes(&ramfs_request, sizeof(ramfs_request));
+    ramfs_request.operation = MICROS_VFS_RAMFS_LOOKUP;
+    ramfs_request.start = start_node;
+    ramfs_request.root = root_node;
+    ramfs_request.length = path_length;
 
     if (hit_symlink != NULL) {
         *hit_symlink = false;
@@ -341,10 +344,13 @@ enum micros_vfs_core_error vfs_namespace_check_unveil_node(
 
     if (need_tmp && state->tmp_dir_node_cached == 0U) {
         uint8_t tmp_name[5] = {'/', 't', 'm', 'p', 0};
-        struct micros_vfs_ramfs_response tresp = {0};
+        struct micros_vfs_ramfs_response tresp;
         enum micros_vfs_result tres = MICROS_VFS_RESULT_OK;
         uint64_t root0 = state->vnodes[0].node;
-        enum micros_vfs_core_error err = vfs_ns_ramfs_lookup_raw(
+        enum micros_vfs_core_error err;
+
+        vfs_zero_bytes(&tresp, sizeof(tresp));
+        err = vfs_ns_ramfs_lookup_raw(
             state, root0, root0, tmp_name, 5U, false, use_backend_page, io, &tresp, &tres, NULL
         );
         if (err != MICROS_VFS_CORE_OK) {
@@ -420,11 +426,14 @@ enum micros_vfs_core_error vfs_namespace_check_unveil_node(
                 break;
             }
             uint8_t dotdot[3] = {'.', '.', 0};
-            struct micros_vfs_ramfs_response up_resp = {0};
+            struct micros_vfs_ramfs_response up_resp;
             enum micros_vfs_result up_res = MICROS_VFS_RESULT_OK;
             uint64_t lookup_root = (cur_m == proc->root_mount_id)
                 ? root->node : state->mounts[cur_m].root_node;
-            enum micros_vfs_core_error err = vfs_ns_ramfs_lookup_raw(
+            enum micros_vfs_core_error err;
+
+            vfs_zero_bytes(&up_resp, sizeof(up_resp));
+            err = vfs_ns_ramfs_lookup_raw(
                 state, cur_n, lookup_root, dotdot, 3U, true, use_backend_page, io,
                 &up_resp, &up_res, NULL
             );
@@ -482,11 +491,11 @@ static bool path_is_virtual_selected(
     uint32_t path_length
 )
 {
-    struct micros_vfs_request vreq = {
-        .flags = has_dirfd ? MICROS_VFS_PATH_AT_DIRFD : 0U,
-        .dirfd = dirfd,
-    };
+    struct micros_vfs_request vreq;
 
+    vfs_zero_bytes(&vreq, sizeof(vreq));
+    vreq.flags = has_dirfd ? MICROS_VFS_PATH_AT_DIRFD : 0U;
+    vreq.dirfd = dirfd;
     return vfs_virtual_path_is_selected(state, pslot, &vreq, path, path_length);
 }
 
@@ -522,7 +531,7 @@ static enum micros_vfs_core_error lookup_path_walk(
     uint32_t cur_uid;
     uint32_t cur_gid;
     uint8_t cur_mount_id = 0U;
-    struct micros_vfs_ramfs_response cur_resp = {0};
+    struct micros_vfs_ramfs_response cur_resp;
     bool held = false;
     bool allow_dirfd_search = false;
     bool trailing_slash = false;
@@ -531,11 +540,14 @@ static enum micros_vfs_core_error lookup_path_walk(
     bool held_last_parent = false;
     uint8_t last_parent_mid = 0U;
     uint64_t last_parent_node = 0U;
-    char last_comp[MICROS_VFS_UNVEIL_NAME_CAP] = {0};
+    char last_comp[MICROS_VFS_UNVEIL_NAME_CAP];
     size_t last_comp_len = 0U;
     size_t end;
     size_t pos = 0;
     enum micros_vfs_core_error error;
+
+    vfs_zero_bytes(&cur_resp, sizeof(cur_resp));
+    vfs_zero_bytes(last_comp, sizeof(last_comp));
 
     size_t pslot = (size_t)(process - state->processes);
 
@@ -630,8 +642,10 @@ static enum micros_vfs_core_error lookup_path_walk(
         uint64_t mp_on_root = state->mounts[child_m].mountpoint_node;
 
         if (mp_on_root != root->node) {
-            struct micros_vfs_ramfs_response chk = {0};
+            struct micros_vfs_ramfs_response chk;
             uint8_t dot[2] = {'.', 0};
+
+            vfs_zero_bytes(&chk, sizeof(chk));
 
             error = vfs_ns_ramfs_lookup_raw(
                 state, mp_on_root, root->node, dot, 2U, true, use_backend_page,
@@ -705,7 +719,9 @@ static enum micros_vfs_core_error lookup_path_walk(
         size_t comp_len;
         size_t peek;
         bool is_last;
-        struct micros_vfs_ramfs_response step_resp = {0};
+        struct micros_vfs_ramfs_response step_resp;
+
+        vfs_zero_bytes(&step_resp, sizeof(step_resp));
 
         while (pos < end && work_path[pos] == '/') {
             ++pos;
@@ -814,7 +830,7 @@ static enum micros_vfs_core_error lookup_path_walk(
                         goto walk_cleanup_scratch;
                     }
                 }
-                cur_resp = step_resp;
+                vfs_copy_bytes(&cur_resp, &step_resp, sizeof(cur_resp));
                 cur_node = step_resp.node;
                 cur_mode = step_resp.mode;
                 cur_uid = (uint32_t)step_resp.position;
@@ -929,9 +945,10 @@ static enum micros_vfs_core_error lookup_path_walk(
                 && vfs_mount_find_by_mountpoint(
                     state, state->container[pslot].mnt_ns, cur_mount_id, step_resp.node, &child_mid
                 )) {
-                struct micros_vfs_ramfs_response crossed = {0};
+                struct micros_vfs_ramfs_response crossed;
                 uint8_t dot[2] = {'.', 0};
 
+                vfs_zero_bytes(&crossed, sizeof(crossed));
                 if (vfs_putnode(state, io, step_resp.node, 1) != MICROS_VFS_CORE_OK) {
                     error = MICROS_VFS_CORE_ERROR_INVARIANT;
                     goto walk_cleanup_scratch;
@@ -943,7 +960,7 @@ static enum micros_vfs_core_error lookup_path_walk(
                 if (error != MICROS_VFS_CORE_OK || *result != MICROS_VFS_RESULT_OK) {
                     goto walk_fail_error;
                 }
-                step_resp = crossed;
+                vfs_copy_bytes(&step_resp, &crossed, sizeof(step_resp));
                 cur_mount_id = child_mid;
             }
         }
@@ -956,7 +973,7 @@ static enum micros_vfs_core_error lookup_path_walk(
                 goto walk_cleanup_scratch;
             }
         }
-        cur_resp = step_resp;
+        vfs_copy_bytes(&cur_resp, &step_resp, sizeof(cur_resp));
         cur_node = step_resp.node;
         cur_mode = step_resp.mode;
         cur_uid = (uint32_t)step_resp.position;
@@ -1058,7 +1075,7 @@ static enum micros_vfs_core_error lookup_path_walk(
             unveil_target_out->leaf[last_comp_len] = '\0';
         }
     }
-    *response = cur_resp;
+    vfs_copy_bytes(response, &cur_resp, sizeof(*response));
     *result = MICROS_VFS_RESULT_OK;
     return MICROS_VFS_CORE_OK;
 

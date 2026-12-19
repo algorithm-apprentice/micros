@@ -116,7 +116,7 @@ static bool start_file_mapping(
         return reply_file_application(request, vm_file_application_result(admission), action);
     }
     pending->last_serial = vm_request.serial;
-    pending->application = *request;
+    vfs_copy_bytes(&pending->application, request, sizeof(pending->application));
     pending->file_offset = offset;
     pending->open_file = (uint16_t)(open_slot + 1);
     action->active = false;
@@ -129,13 +129,18 @@ static bool dispatch_application_file(
     const struct micros_ipc_message *message, struct micros_vfs_service_reply_action *action
 )
 {
-    struct micros_vfs_request request = {
-        .source = message->source, .type = message->type, .reply_token = message->reply_token,
-    };
-    struct micros_vfs_result_action sb_action = {0};
+    struct micros_vfs_request request;
+    struct micros_vfs_result_action sb_action;
     uint64_t offset = 0;
-    enum micros_vfs_result result = validate_file_application(message, &request, &offset);
+    enum micros_vfs_result result;
     size_t process;
+
+    vfs_zero_bytes(&request, sizeof(request));
+    request.source = message->source;
+    request.type = message->type;
+    request.reply_token = message->reply_token;
+    vfs_zero_bytes(&sb_action, sizeof(sb_action));
+    result = validate_file_application(message, &request, &offset);
 
     if (message->reply_token == 0) {
         return false;
@@ -169,14 +174,19 @@ static bool read_file_page(
 {
     const uint32_t count = node->size - offset < MICROS_VM_FILE_PAGE_SIZE
         ? (uint32_t)(node->size - offset) : MICROS_VM_FILE_PAGE_SIZE;
-    struct micros_vfs_ramfs_request read = {
-        .operation = MICROS_VFS_RAMFS_READ, .node = node->node, .file_offset = offset,
-        .file_size = node->size, .count = count,
-    };
-    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_ramfs_request read;
+    struct micros_vfs_ramfs_response response;
     enum micros_vfs_backend_grant_result grant_result;
     bool called;
     bool is_tmpfs = vfs_node_is_tmpfs(node->node);
+
+    vfs_zero_bytes(&read, sizeof(read));
+    read.operation = MICROS_VFS_RAMFS_READ;
+    read.node = node->node;
+    read.file_offset = offset;
+    read.file_size = node->size;
+    read.count = count;
+    vfs_zero_bytes(&response, sizeof(response));
 
     vfs_zero_bytes(page, MICROS_VM_FILE_PAGE_SIZE);
     if (is_tmpfs) {
@@ -271,7 +281,7 @@ static bool complete_file_mapping(
     }
     pending->file_offset = 0;
     pending->open_file = 0;
-    pending->application = (struct micros_vfs_request){0};
+    vfs_zero_bytes(&pending->application, sizeof(pending->application));
     return true;
 }
 

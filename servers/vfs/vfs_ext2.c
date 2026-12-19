@@ -1365,7 +1365,7 @@ enum micros_vfs_result vfs_ext2_mount(
     vol->dev_kind = (uint8_t)dev_kind;
     vol->dev_slot = dev_slot;
     vol->generation_counter = 1U;
-    vol->sb = sb;
+    vfs_copy_bytes(&vol->sb, &sb, sizeof(vol->sb));
 
     /* Validate all Block Group Descriptors and root inode BEFORE publishing mount */
     for (uint32_t g = 0U; g < sb.group_count; ++g) {

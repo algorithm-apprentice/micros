@@ -287,18 +287,21 @@ static enum micros_vfs_core_error wake_openers(
     while (ref != 0) {
         size_t process_slot = ref - 1;
         uint16_t next = state->waiters[process_slot].pipe.next;
-        const struct micros_vfs_pipe_waiter waiter = state->waiters[process_slot].pipe;
+        struct micros_vfs_pipe_waiter waiter;
         struct micros_vfs_process_record *process = &state->processes[process_slot];
-        struct micros_vfs_request req = {
-            .type = MICROS_VFS_MESSAGE_OPEN,
-            .source = waiter.endpoint,
-            .reply_token = waiter.reply_token,
-            .open_flags = waiter.count,
-        };
+        struct micros_vfs_request req;
         struct micros_vfs_result_action action;
-        uint32_t access = waiter.count & MICROS_VFS_ACCESS_DEFINED_MASK;
+        uint32_t access;
         size_t descriptor;
         size_t open_file_slot;
+
+        vfs_copy_bytes(&waiter, &state->waiters[process_slot].pipe, sizeof(waiter));
+        vfs_zero_bytes(&req, sizeof(req));
+        req.type = MICROS_VFS_MESSAGE_OPEN;
+        req.source = waiter.endpoint;
+        req.reply_token = waiter.reply_token;
+        req.open_flags = waiter.count;
+        access = waiter.count & MICROS_VFS_ACCESS_DEFINED_MASK;
 
         if (!open_waiter_owner_is_valid(state, reference, process_slot)
             || !waiter_links_are_valid(state, reference, process_slot)) {
@@ -564,8 +567,8 @@ static enum micros_vfs_core_error transfer_ready(
         state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     }
     if (wraps && read) {
-        __builtin_memcpy(local, pipe->bytes + start, first);
-        __builtin_memcpy(local + first, pipe->bytes, count - first);
+        vfs_copy_bytes(local, pipe->bytes + start, first);
+        vfs_copy_bytes(local + first, pipe->bytes, count - first);
     }
     copied = io->client_copy(io->context,
         read ? MICROS_VFS_CLIENT_TO_APPLICATION : MICROS_VFS_CLIENT_FROM_APPLICATION,
@@ -579,8 +582,8 @@ static enum micros_vfs_core_error transfer_ready(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (wraps && !read) {
-        __builtin_memcpy(pipe->bytes + start, local, first);
-        __builtin_memcpy(pipe->bytes, local + first, count - first);
+        vfs_copy_bytes(pipe->bytes + start, local, first);
+        vfs_copy_bytes(pipe->bytes, local + first, count - first);
     }
     state->client_page_owner = MICROS_VFS_PAGE_FREE;
     if (read) {
@@ -621,10 +624,15 @@ enum micros_vfs_core_error vfs_pipe_wake(
         if (io == NULL || io->reply_application == NULL) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        const struct micros_vfs_request request = {
-            .type = waiter->type, .source = waiter->endpoint, .reply_token = waiter->reply_token,
-            .grant = waiter->grant, .grant_offset = waiter->grant_offset, .count = waiter->count,
-        };
+        struct micros_vfs_request request;
+
+        vfs_zero_bytes(&request, sizeof(request));
+        request.type = waiter->type;
+        request.source = waiter->endpoint;
+        request.reply_token = waiter->reply_token;
+        request.grant = waiter->grant;
+        request.grant_offset = waiter->grant_offset;
+        request.count = waiter->count;
         if (transfer_ready(state, pipe, &request, io, &action) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -747,8 +755,11 @@ enum micros_vfs_core_error vfs_pipe_release_end(
 
 bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state)
 {
-    bool queued[MICROS_VFS_PROCESS_CAPACITY] = {false};
-    bool seen_vnode[MICROS_VFS_VNODE_CAPACITY] = {false};
+    bool queued[MICROS_VFS_PROCESS_CAPACITY];
+    bool seen_vnode[MICROS_VFS_VNODE_CAPACITY];
+
+    vfs_zero_bytes(queued, sizeof(queued));
+    vfs_zero_bytes(seen_vnode, sizeof(seen_vnode));
 
     for (size_t slot = 0; slot < MICROS_VFS_PIPE_CAPACITY; ++slot) {
         const struct micros_vfs_pipe *pipe = &state->pipes[slot];

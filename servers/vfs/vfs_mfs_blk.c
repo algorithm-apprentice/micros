@@ -177,7 +177,7 @@ static enum micros_vfs_result mfsb_read_inode(
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
     }
-    *out = mfsb_blk0.inodes[slot];
+    vfs_copy_bytes(out, &mfsb_blk0.inodes[slot], sizeof(*out));
     return MICROS_VFS_RESULT_OK;
 }
 
@@ -199,7 +199,7 @@ static enum micros_vfs_result mfsb_write_inode(
     if (r != MICROS_VFS_RESULT_OK) {
         return r;
     }
-    mfsb_blk0.inodes[slot] = *in;
+    vfs_copy_bytes(&mfsb_blk0.inodes[slot], in, sizeof(mfsb_blk0.inodes[slot]));
     return mfsb_write_blk(state, io, vol, blk, mfsb_blk0.bytes);
 }
 

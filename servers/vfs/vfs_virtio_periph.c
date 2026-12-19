@@ -333,7 +333,7 @@ void vfs_periph_overlay_platform_snapshot(struct micros_platform_snapshot *snap)
     snap->p9_device_count = vfs_p9_count;
     snap->blk_device_count = vfs_blk_count;
     for (uint32_t i = 0U; i < vfs_slot_count && i < snap->virtio_slot_count; ++i) {
-        snap->virtio_slots[i] = vfs_slot_snaps[i];
+        vp_copy(&snap->virtio_slots[i], &vfs_slot_snaps[i], sizeof(snap->virtio_slots[i]));
         if (have_live && i < live_slots.slot_count) {
             if ((live_slots.slots[i].flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U) {
                 snap->virtio_slots[i].flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
@@ -492,7 +492,7 @@ bool vfs_periph_p9_info(
     if (device_index >= vfs_p9_count || !vfs_p9_devs[device_index].initialized) {
         return false;
     }
-    *out = vfs_p9_devs[device_index].info;
+    vp_copy(out, &vfs_p9_devs[device_index].info, sizeof(*out));
     return out->version == MICROS_PLATFORM_CONTROL_VERSION;
 }
 

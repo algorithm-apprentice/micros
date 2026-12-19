@@ -753,9 +753,13 @@ static enum micros_vfs_core_error plan_recv_now(
         }
         return MICROS_VFS_CORE_OK;
     }
-    struct micros_vfs_socket_dgram dg = sock->dgrams[sock->dgram_head];
-    uint32_t to_copy = dg.length < max_payload ? dg.length : max_payload;
-    bool truncated = dg.length > max_payload;
+    struct micros_vfs_socket_dgram dg;
+    uint32_t to_copy;
+    bool truncated;
+
+    vfs_copy_bytes(&dg, &sock->dgrams[sock->dgram_head], sizeof(dg));
+    to_copy = dg.length < max_payload ? dg.length : max_payload;
+    truncated = dg.length > max_payload;
 
     if (wire_out != NULL) {
         wire_out->addr.family = dg.family;
@@ -809,8 +813,11 @@ enum micros_vfs_core_error vfs_socket_handle_send(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     /* Copy only the fixed 192-byte header first so stack stays small and client_page stays free. */
-    struct micros_vfs_socket_wire wire = {0};
-    enum micros_vfs_client_result cr = io->client_copy(
+    struct micros_vfs_socket_wire wire;
+    enum micros_vfs_client_result cr;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
+    cr = io->client_copy(
         io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
         request->source, request->grant, request->grant_offset,
         (uint8_t *)&wire, sizeof(wire)
@@ -998,10 +1005,13 @@ enum micros_vfs_core_error vfs_socket_handle_recv(
     uint32_t max_payload = request->count - MICROS_VFS_SOCKET_WIRE_HEADER_SIZE;
     bool nonblock = (open_file->open_flags & MICROS_VFS_OPEN_NONBLOCK) != 0
         || (msg_flags & MICROS_VFS_MSG_DONTWAIT) != 0;
-    struct micros_vfs_socket_wire wire = {0};
+    struct micros_vfs_socket_wire wire;
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     bool would_block = false;
-    struct socket_recv_plan plan = {0};
+    struct socket_recv_plan plan;
+
+    vfs_zero_bytes(&wire, sizeof(wire));
+    vfs_zero_bytes(&plan, sizeof(plan));
 
     state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     enum micros_vfs_core_error err = plan_recv_now(
@@ -1100,7 +1110,9 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
         enum micros_vfs_result val_res = MICROS_VFS_RESULT_OK;
         enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
         bool would_block = false;
-        struct socket_recv_plan plan = {0};
+        struct socket_recv_plan plan;
+
+        vfs_zero_bytes(&plan, sizeof(plan));
 
         if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &val_res)
             != MICROS_VFS_CORE_OK) {
@@ -1370,8 +1382,10 @@ enum micros_vfs_core_error vfs_socket_wake(
             .grant_offset = w.grant_offset,
             .count = w.count,
         };
-        struct micros_vfs_result_action reply = {0};
+        struct micros_vfs_result_action reply;
         enum micros_vfs_core_error err;
+
+        vfs_zero_bytes(&reply, sizeof(reply));
 
         if (w.req_type == MICROS_VFS_MESSAGE_READ) {
             struct micros_vfs_open_file *of = NULL;
@@ -1419,8 +1433,10 @@ enum micros_vfs_core_error vfs_socket_wake(
             .grant_offset = w.grant_offset,
             .count = w.count,
         };
-        struct micros_vfs_result_action reply = {0};
+        struct micros_vfs_result_action reply;
         enum micros_vfs_core_error err;
+
+        vfs_zero_bytes(&reply, sizeof(reply));
 
         if (w.req_type == MICROS_VFS_MESSAGE_WRITE) {
             struct micros_vfs_open_file *of = NULL;

@@ -240,7 +240,6 @@ set(
     servers/vfs/vfs_core.c
     servers/vfs/vfs_state.c
     servers/vfs/vfs_ownership.c
-    servers/vfs/vfs_transfer.c
     servers/vfs/vfs_tmpfs.c
     servers/vfs/vfs_mount.c
     lib/blk/blk_crypt.c
@@ -271,7 +270,6 @@ set(
     servers/vfs/vfs_dev_csprng.c
     servers/vfs/vfs_net_ctl.c
     servers/vfs/vfs_perf_ctl.c
-    servers/vfs/vfs_tty_ioctl.c
     servers/vfs/vfs_pty.c
     servers/vfs/vfs_pty_io.c
     lib/tty/tty_ldisc.c

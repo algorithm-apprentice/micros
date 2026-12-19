@@ -366,8 +366,10 @@ static enum micros_vfs_result stat_file(
         return MICROS_VFS_RESULT_STATE;
     }
     if (request->count != 0) {
-        struct micros_vfs_ramfs_response meta = {0};
+        struct micros_vfs_ramfs_response meta;
         uint32_t nlink = 1U;
+
+        vfs_zero_bytes(&meta, sizeof(meta));
 
         if (backend_node != 0) {
             enum micros_vfs_result meta_res = MICROS_VFS_RESULT_OK;
@@ -511,7 +513,9 @@ static enum micros_vfs_result fsync_file(
 )
 {
     struct micros_vfs_ramfs_request req;
-    struct micros_vfs_ramfs_response resp = {0};
+    struct micros_vfs_ramfs_response resp;
+
+    vfs_zero_bytes(&resp, sizeof(resp));
 
     if (state->pending.state != MICROS_VFS_PENDING_NONE) {
         return MICROS_VFS_RESULT_BUSY;
@@ -574,10 +578,9 @@ static enum micros_vfs_result fsync_file(
     if (!state->mfs_root) {
         return MICROS_VFS_RESULT_OK;
     }
-    req = (struct micros_vfs_ramfs_request){
-        .operation = MICROS_VFS_RAMFS_FSYNC,
-        .node = state->vnodes[file->vnode - 1].node,
-    };
+    vfs_zero_bytes(&req, sizeof(req));
+    req.operation = MICROS_VFS_RAMFS_FSYNC;
+    req.node = state->vnodes[file->vnode - 1].node;
     if (io == NULL || io->ramfs_call == NULL
         || io->ramfs_call(io->context, &req, &resp) != MICROS_VFS_BACKEND_OK) {
         *error = MICROS_VFS_CORE_ERROR_INVARIANT;

@@ -519,12 +519,13 @@ enum micros_vfs_core_error vfs_process_interrupt(
     if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_BG_JOB) {
         uint32_t req_type = state->waiters[process_slot].bg_job.type != 0
             ? state->waiters[process_slot].bg_job.type : MICROS_VFS_MESSAGE_READ;
-        struct micros_vfs_request req = {
-            .type = req_type,
-            .source = request->child_endpoint,
-            .reply_token = state->processes[process_slot].bg_ttin_reply_token,
-        };
+        struct micros_vfs_request req;
         struct micros_vfs_result_action reply;
+
+        vfs_zero_bytes(&req, sizeof(req));
+        req.type = req_type;
+        req.source = request->child_endpoint;
+        req.reply_token = state->processes[process_slot].bg_ttin_reply_token;
 
         if (io == NULL || io->reply_application == NULL) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -554,13 +555,15 @@ enum micros_vfs_core_error vfs_process_interrupt(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     } else if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_PIPE) {
-        const struct micros_vfs_pipe_waiter waiter = state->waiters[process_slot].pipe;
-        struct micros_vfs_request req = {
-            .type = waiter.type,
-            .source = waiter.endpoint,
-            .reply_token = waiter.reply_token,
-        };
+        struct micros_vfs_pipe_waiter waiter;
+        struct micros_vfs_request req;
         struct micros_vfs_result_action reply;
+
+        vfs_copy_bytes(&waiter, &state->waiters[process_slot].pipe, sizeof(waiter));
+        vfs_zero_bytes(&req, sizeof(req));
+        req.type = waiter.type;
+        req.source = waiter.endpoint;
+        req.reply_token = waiter.reply_token;
 
         if (io == NULL || io->reply_application == NULL
             || vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != MICROS_VFS_CORE_OK) {
@@ -578,16 +581,18 @@ enum micros_vfs_core_error vfs_process_interrupt(
         && (state->pending.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION
             || state->pending.state == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION)
     ) {
-        struct micros_vfs_pending_operation saved = state->pending;
-        struct micros_vfs_request req = {
-            .type = saved.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION
-                ? MICROS_VFS_MESSAGE_READ : MICROS_VFS_MESSAGE_WRITE,
-            .source = saved.endpoint,
-            .reply_token = saved.reply_token,
-        };
+        struct micros_vfs_pending_operation saved;
+        struct micros_vfs_request req;
         struct micros_vfs_result_action reply;
         bool debt = false;
         struct micros_vfs_tty_response completion;
+
+        vfs_copy_bytes(&saved, &state->pending, sizeof(saved));
+        vfs_zero_bytes(&req, sizeof(req));
+        req.type = saved.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION
+            ? MICROS_VFS_MESSAGE_READ : MICROS_VFS_MESSAGE_WRITE;
+        req.source = saved.endpoint;
+        req.reply_token = saved.reply_token;
 
         if (io == NULL || io->reply_application == NULL
             || vfs_console_cancel_or_collect(
@@ -791,7 +796,9 @@ enum micros_vfs_core_error vfs_process_pop_bg_ttin(
             .grant_offset = job.grant_offset,
             .count = job.count,
         };
-        struct micros_vfs_result_action reply = {0};
+        struct micros_vfs_result_action reply;
+
+        vfs_zero_bytes(&reply, sizeof(reply));
 
         if (io == NULL || io->reply_application == NULL) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;

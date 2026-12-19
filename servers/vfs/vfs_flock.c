@@ -599,7 +599,9 @@ static bool process_holds_vnode_descriptor(
 
 bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
 {
-    bool seen_waiters[MICROS_VFS_PROCESS_CAPACITY] = {0};
+    bool seen_waiters[MICROS_VFS_PROCESS_CAPACITY];
+
+    vfs_zero_bytes(seen_waiters, sizeof(seen_waiters));
 
     for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
         const struct micros_vfs_flock_entry *e = &state->locks[i];

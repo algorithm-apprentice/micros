@@ -2522,6 +2522,79 @@ static void test_vfs_mfs_swap_and_proc(void)
     CHECK(micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
 }
 
+static enum micros_mfs_result failed_putnode_result = MICROS_MFS_RESULT_IO;
+
+static micros_runtime_result_t exchange_failed_volume(
+    micros_endpoint_t peer, struct micros_ipc_message *message
+)
+{
+    CHECK(peer == endpoint && load32(message->payload) == MICROS_MFS_PROTOCOL_VERSION);
+    if (message->type == MICROS_MFS_MESSAGE_LOOKUP && calls == 0) {
+        /* First component ("persist") resolves from cache before the disk fails. */
+        ++calls;
+        result_message(message, MICROS_MFS_RESULT_OK);
+        store32(message->payload + 12, 2);
+        store32(message->payload + 16, 9);
+        store32(message->payload + 20, MICROS_MFS_MODE_DIRECTORY | 0755U);
+        store32(message->payload + 24, 4096);
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    ++calls;
+    if (message->type == MICROS_MFS_MESSAGE_PUTNODE) {
+        result_message(message, failed_putnode_result);
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    result_message(message, MICROS_MFS_RESULT_IO);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static void test_mfs_failed_volume_putnode_io_no_invariant(void)
+{
+    struct micros_vfs_io io = {
+        .backend_grant_create = grant_create,
+        .backend_grant_revoke = grant_revoke,
+    };
+    struct micros_vfs_mfs mount = {
+        .io = &io,
+        .exchange = exchange_failed_volume,
+        .endpoint = endpoint,
+    };
+    static const uint8_t path[] = "/persist/cgdemo.c";
+    struct micros_vfs_ramfs_request req = {
+        .operation = MICROS_VFS_RAMFS_LOOKUP,
+        .root = root,
+        .start = root,
+        .path = path,
+        .length = sizeof(path),
+    };
+    struct micros_vfs_ramfs_response resp = {0};
+
+    /* Component 1 ("persist") succeeds, component 2 ("cgdemo.c") hits MFS IO failure,
+     * and PUTNODE cleanup on the held "persist" inode also receives MICROS_MFS_RESULT_IO
+     * because MFS latched state->failed. VFS must return EIO cleanly, not INVARIANT. */
+    calls = 0;
+    grants = 0;
+    expected_permission = MICROS_GRANT_PERMISSION_READ;
+    failed_putnode_result = MICROS_MFS_RESULT_IO;
+    CHECK(micros_vfs_mfs_call(&mount, &req, &resp) == MICROS_VFS_BACKEND_OK
+          && resp.result == MICROS_RAMFS_RESULT_STATE
+          && resp.failure == MICROS_VFS_RESULT_IO
+          && calls == 3 && grants == 0);
+
+    /* Direct PUTNODE on a failed MFS volume (e.g. closing an open FD or releasing parent dir)
+     * must also unwind cleanly rather than trapping VFS. */
+    req = (struct micros_vfs_ramfs_request){
+        .operation = MICROS_VFS_RAMFS_PUTNODE,
+        .node = UINT64_C(0x0000000900000001),
+        .count = 1,
+    };
+    CHECK(micros_vfs_mfs_call(&mount, &req, &resp) == MICROS_VFS_BACKEND_OK);
+
+    /* Non-IO protocol error (MICROS_MFS_RESULT_STATE) on PUTNODE still fails closed. */
+    failed_putnode_result = MICROS_MFS_RESULT_STATE;
+    CHECK(micros_vfs_mfs_call(&mount, &req, &resp) == MICROS_VFS_BACKEND_INVARIANT);
+}
+
 int main(void)
 {
     test_lookup();
@@ -2535,5 +2608,6 @@ int main(void)
     test_mfs_chroot_inode2_regression();
     test_mfs_dynamic_mounts_nested_quiesce();
     test_vfs_mfs_swap_and_proc();
+    test_mfs_failed_volume_putnode_io_no_invariant();
     return EXIT_SUCCESS;
 }
