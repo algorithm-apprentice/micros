@@ -304,7 +304,7 @@ enum micros_tty_uart_error micros_tty_uart_initialize(
     }
     uart->initialization_magic =
         MICROS_TTY_UART_INITIALIZATION_MAGIC;
-    return micros_tty_uart_validate(uart, terminal);
+    return MICROS_TTY_UART_OK;
 }
 
 static void record_line_status(
@@ -494,7 +494,7 @@ enum micros_tty_uart_error micros_tty_uart_output_span(
     return MICROS_TTY_UART_OK;
 }
 
-enum micros_tty_uart_error micros_tty_uart_commit_output(
+static enum micros_tty_uart_error uart_commit_output_prevalidated(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
     uint32_t output_flags,
@@ -507,12 +507,6 @@ enum micros_tty_uart_error micros_tty_uart_commit_output(
     size_t cursor;
     uint8_t line_status;
 
-    if (uart == NULL || !bus_is_valid(bus) || effects == NULL) {
-        return MICROS_TTY_UART_ERROR_ARGUMENT;
-    }
-    if (!uart_metadata_is_valid(uart)) {
-        return MICROS_TTY_UART_ERROR_INVARIANT;
-    }
     free_count = MICROS_TTY_UART_OUTPUT_CAPACITY - uart->output_count;
     if (copied_count == 0 || copied_count > free_count
         || copied_count > (size_t)MICROS_TTY_UART_OUTPUT_CAPACITY - uart->output_head) {
@@ -559,6 +553,23 @@ enum micros_tty_uart_error micros_tty_uart_commit_output(
     return MICROS_TTY_UART_OK;
 }
 
+enum micros_tty_uart_error micros_tty_uart_commit_output(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    uint32_t output_flags,
+    size_t copied_count,
+    struct micros_tty_uart_output_effects *effects
+)
+{
+    if (uart == NULL || !bus_is_valid(bus) || effects == NULL) {
+        return MICROS_TTY_UART_ERROR_ARGUMENT;
+    }
+    if (!uart_metadata_is_valid(uart)) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    return uart_commit_output_prevalidated(uart, bus, output_flags, copied_count, effects);
+}
+
 enum micros_tty_uart_error micros_tty_uart_echo(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
@@ -583,7 +594,7 @@ enum micros_tty_uart_error micros_tty_uart_echo(
         return MICROS_TTY_UART_OK;
     }
     span[0] = byte;
-    return micros_tty_uart_commit_output(uart, bus, output_flags, 1, effects);
+    return uart_commit_output_prevalidated(uart, bus, output_flags, 1, effects);
 }
 
 enum micros_tty_uart_error micros_tty_uart_drain(
@@ -642,9 +653,6 @@ enum micros_tty_uart_error micros_tty_uart_drain(
         && micros_tty_uart_output_pending(uart)
     ) {
         committed.output_event = transmit_available(uart, bus);
-    }
-    if (micros_tty_uart_validate_metadata(uart, terminal) != MICROS_TTY_UART_OK) {
-        return MICROS_TTY_UART_ERROR_INVARIANT;
     }
     *effects = committed;
     return MICROS_TTY_UART_OK;

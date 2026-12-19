@@ -25,10 +25,7 @@ set(
 set(
     MICROS_TTY_SERVICE_CORE_SOURCES
     servers/tty/tty_service_core.c
-    servers/tty/tty_service_validate.c
     servers/tty/tty_service_read.c
-    servers/tty/tty_service_write.c
-    servers/tty/tty_service_request.c
 )
 
 set(
@@ -806,7 +803,6 @@ set(
 set(
     MICROS_VM_IMAGE_SOURCES
     servers/vm/vm_image.c
-    servers/vm/vm_stack.c
     servers/vm/vm_elf.c
 )
 
@@ -816,7 +812,6 @@ set(
     servers/vm/vm_validation.c
     servers/vm/vm_frames.c
     servers/vm/vm_load.c
-    servers/vm/vm_exit.c
 )
 
 set(
@@ -836,9 +831,7 @@ set(
 set(
     MICROS_VM_SERVICE_CORE_SOURCES
     servers/vm/vm_service_core.c
-    servers/vm/vm_service_protocol.c
     servers/vm/vm_service_load.c
-    servers/vm/vm_service_release.c
 )
 
 set(

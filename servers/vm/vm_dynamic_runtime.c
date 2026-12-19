@@ -915,8 +915,11 @@ bool micros_vm_dynamic_runtime_drain_faults(
         return false;
     }
     for (;;) {
-        struct micros_vm_page_fault_info info = {0};
-        micros_runtime_result_t status = micros_runtime_raw_syscall(
+        struct micros_vm_page_fault_info info;
+        micros_runtime_result_t status;
+
+        (void)micros_runtime_memset(&info, 0, sizeof(info));
+        status = micros_runtime_raw_syscall(
             MICROS_VM_DYNAMIC_FAULT_DEQUEUE, (uintptr_t)&info,
             0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
         );

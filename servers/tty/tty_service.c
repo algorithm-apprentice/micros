@@ -368,15 +368,7 @@ static bool handle_irq(
         return false;
     }
     events |= completion_event;
-    return (
-        notify_vfs(events)
-        && micros_tty_uart_validate_metadata(
-            &tty_uart,
-            &tty_service.terminal
-        ) == MICROS_TTY_UART_OK
-        && micros_tty_service_validate_metadata(&tty_service)
-            == MICROS_TTY_SERVICE_OK
-    );
+    return notify_vfs(events);
 }
 
 static bool handle_call(

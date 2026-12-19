@@ -195,8 +195,16 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     state->transaction.executable_size = (uint32_t)executable_size;
     state->transaction.request_size = (uint32_t)request_size;
     state->transaction.page_count = (uint32_t)page_count;
-    state->transaction.elf_plan = state->scratch_elf_plan;
-    state->transaction.stack_plan = stack_plan;
+    vm_core_copy_bytes(
+        &state->transaction.elf_plan,
+        &state->scratch_elf_plan,
+        sizeof(state->transaction.elf_plan)
+    );
+    vm_core_copy_bytes(
+        &state->transaction.stack_plan,
+        &stack_plan,
+        sizeof(state->transaction.stack_plan)
+    );
     vm_core_copy_bytes(
         state->transaction.table_frames, table_frames, sizeof(state->transaction.table_frames)
     );
@@ -231,7 +239,7 @@ enum micros_vm_core_error micros_vm_load_prepare(
     ) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
-    error = vm_core_validate_selected_state(state);
+    error = vm_core_state_is_initialized(state);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
@@ -245,15 +253,11 @@ enum micros_vm_core_error micros_vm_load_prepare(
     )) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
-    error = vm_load_prepare_transaction(
+    return vm_load_prepare_transaction(
         state, process_reservation_token, semantic_pid, 0,
         executable_header, executable_header_size, executable_size,
         request_bytes, request_size, stack_values
     );
-    if (error != MICROS_VM_CORE_OK) {
-        return error;
-    }
-    return MICROS_VM_CORE_OK;
 }
 
 enum micros_vm_core_error micros_vm_exec_load_prepare(
@@ -279,7 +283,7 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     ) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
-    error = vm_core_validate_selected_state(state);
+    error = vm_core_state_is_initialized(state);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
@@ -328,10 +332,7 @@ enum micros_vm_core_error micros_vm_fork_load_prepare(
     const struct micros_vm_mapping_record *parent_record;
     size_t page_count;
 
-    if (state == NULL) {
-        return MICROS_VM_CORE_ERROR_ARGUMENT;
-    }
-    error = vm_core_validate_selected_state(state);
+    error = vm_core_state_is_initialized(state);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
@@ -405,7 +406,7 @@ enum micros_vm_core_error micros_vm_fork_load_plan(
         || parent_endpoint == MICROS_ENDPOINT_ANY) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
-    error = vm_core_validate_selected_load_plan(state);
+    error = vm_core_state_is_initialized(state);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
@@ -438,14 +439,10 @@ enum micros_vm_core_error micros_vm_fork_load_frozen(
     uint64_t mapping_generation
 )
 {
-    enum micros_vm_core_error error;
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     struct micros_vm_mapping_record *record;
     size_t index;
 
-    if (state == NULL) {
-        return MICROS_VM_CORE_ERROR_ARGUMENT;
-    }
-    error = vm_core_validate_selected_load_plan(state);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
@@ -632,7 +629,7 @@ enum micros_vm_core_error micros_vm_load_bind(
 {
     struct micros_vm_mapping_record *candidate;
     struct vm_core_membership_view membership;
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     bool available;
     size_t index;
 
@@ -696,12 +693,13 @@ enum micros_vm_core_error micros_vm_load_next_page(
 )
 {
     struct micros_vm_load_page_action candidate;
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    enum micros_vm_core_error error;
     size_t page_index;
 
     if (action == NULL) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
+    error = vm_core_state_is_initialized(state);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
@@ -740,7 +738,7 @@ enum micros_vm_core_error micros_vm_load_next_page(
     } else {
         candidate.kind = MICROS_VM_LOAD_PAGE_STACK;
     }
-    *action = candidate;
+    vm_core_copy_bytes(action, &candidate, sizeof(*action));
     return MICROS_VM_CORE_OK;
 }
 
@@ -749,7 +747,7 @@ enum micros_vm_core_error micros_vm_load_scratch_mapped(
     uint32_t page_index
 )
 {
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     uint64_t frame_index;
 
     if (error != MICROS_VM_CORE_OK) {
@@ -787,7 +785,7 @@ enum micros_vm_core_error micros_vm_load_fill_scratch(
 )
 {
     struct micros_application_stack_plan stack_plan;
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    enum micros_vm_core_error error;
 
     if (
         state == NULL
@@ -795,7 +793,15 @@ enum micros_vm_core_error micros_vm_load_fill_scratch(
         || page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
         || image_bytes_size > page_size
         || (image_bytes_size != 0 && image_bytes == NULL)
-        || vm_core_ranges_overlap(page, page_size, state, sizeof(*state))
+    ) {
+        return MICROS_VM_CORE_ERROR_ARGUMENT;
+    }
+    error = vm_core_state_is_initialized(state);
+    if (error != MICROS_VM_CORE_OK) {
+        return error;
+    }
+    if (
+        vm_core_ranges_overlap(page, page_size, state, sizeof(*state))
         || vm_core_ranges_overlap(
             page,
             page_size,
@@ -816,9 +822,6 @@ enum micros_vm_core_error micros_vm_load_fill_scratch(
         )
     ) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
-    }
-    if (error != MICROS_VM_CORE_OK) {
-        return error;
     }
     if (
         state->phase != MICROS_VM_LOADER_LOADING
@@ -888,7 +891,7 @@ enum micros_vm_core_error micros_vm_load_scratch_committed(
     uint32_t page_index
 )
 {
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     uint64_t frame_index;
 
     if (error != MICROS_VM_CORE_OK) {
@@ -922,11 +925,12 @@ enum micros_vm_core_error micros_vm_load_freeze_plan(
 )
 {
     struct micros_vm_freeze_plan candidate;
-    enum micros_vm_core_error error = vm_core_validate_selected_load_plan(state);
+    enum micros_vm_core_error error;
 
     if (plan == NULL) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
+    error = vm_core_state_is_initialized(state);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
@@ -954,7 +958,7 @@ enum micros_vm_core_error micros_vm_load_freeze_plan(
         state->transaction.elf_plan.page_count;
     candidate.data_page_count = state->transaction.page_count;
     candidate.page_plan_digest = vm_core_load_page_digest(state);
-    *plan = candidate;
+    vm_core_copy_bytes(plan, &candidate, sizeof(*plan));
     return MICROS_VM_CORE_OK;
 }
 
@@ -963,7 +967,7 @@ enum micros_vm_core_error micros_vm_load_frozen(
     uint64_t mapping_generation
 )
 {
-    enum micros_vm_core_error error = vm_core_validate_selected_load_plan(state);
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     struct micros_vm_mapping_record *record;
     size_t index;
 
@@ -1055,7 +1059,7 @@ enum micros_vm_core_error micros_vm_load_aborted(
     uint64_t mapping_generation
 )
 {
-    enum micros_vm_core_error error = vm_core_validate_selected_load_plan(state);
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     size_t index;
 
     if (error != MICROS_VM_CORE_OK) {
@@ -1125,7 +1129,7 @@ enum micros_vm_core_error micros_vm_load_committed(
     uint64_t semantic_pid
 )
 {
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     struct micros_vm_mapping_record *record;
 
     if (error != MICROS_VM_CORE_OK) {
@@ -1158,7 +1162,7 @@ enum micros_vm_core_error micros_vm_exec_committed(
     uint64_t final_load_token
 )
 {
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    enum micros_vm_core_error error = vm_core_state_is_initialized(state);
     struct micros_vm_mapping_record *caller_record;
     struct micros_vm_mapping_record *staging_record;
     size_t caller_slot;

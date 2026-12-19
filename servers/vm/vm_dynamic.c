@@ -15,6 +15,39 @@ enum {
     VM_FREE_FRAME_LOW_WATERMARK = 32,
 };
 
+static void dyn_zero_bytes(void *storage, size_t size)
+{
+    uint8_t *dst = storage;
+    const uint64_t zero = 0U;
+
+    if (((uintptr_t)dst & 7U) == 0U) {
+        while (size >= sizeof(uint64_t)) {
+            __builtin_memcpy_inline(__builtin_assume_aligned(dst, 8U), &zero, sizeof(zero));
+            __asm__ volatile("" : "+r"(dst) :: "memory");
+            dst += sizeof(uint64_t);
+            size -= sizeof(uint64_t);
+        }
+    }
+    while (size != 0U) {
+        *(volatile uint8_t *)dst++ = 0U;
+        --size;
+    }
+}
+
+static void dyn_copy_map_entry(
+    struct micros_vm_map_entry *dst,
+    const struct micros_vm_map_entry *src
+)
+{
+    dst->start = src->start;
+    dst->end = src->end;
+    dst->offset = src->offset;
+    dst->prot = src->prot;
+    dst->flags = src->flags;
+    dst->kind = src->kind;
+    dst->reserved = src->reserved;
+}
+
 static uint32_t va_l0_table_key(uint64_t virtual_address)
 {
     return micros_vm_table_key_for_va_l0(virtual_address);
@@ -2067,7 +2100,7 @@ static enum micros_vm_user_result handle_query_stats(
     if (backend->copy_to_grant == NULL) {
         return MICROS_VM_USER_RESULT_STATE;
     }
-    snap = (struct micros_vm_stats_snapshot){0};
+    dyn_zero_bytes(&snap, sizeof(snap));
     snap.version = MICROS_VM_STATS_VERSION;
     snap.size = MICROS_VM_STATS_SNAPSHOT_SIZE;
     if (backend->query_frame_stats != NULL) {
@@ -2149,7 +2182,7 @@ static enum micros_vm_user_result handle_query_maps(
         return MICROS_VM_USER_RESULT_CALLER;
     }
 
-    snap = (struct micros_vm_maps_snapshot){0};
+    dyn_zero_bytes(&snap, sizeof(snap));
     snap.version = MICROS_VM_MAPS_VERSION;
     snap.size = MICROS_VM_MAPS_SNAPSHOT_SIZE;
     snap.aslr_mode = store->aslr.mode;
@@ -2175,7 +2208,7 @@ static enum micros_vm_user_result handle_query_maps(
                 }
                 ++total;
                 if (out_n < MICROS_VM_MAPS_MAX_ENTRIES) {
-                    snap.entries[out_n++] = static_entries[i];
+                    dyn_copy_map_entry(&snap.entries[out_n++], &static_entries[i]);
                 }
             }
         }
@@ -2187,7 +2220,7 @@ static enum micros_vm_user_result handle_query_maps(
                 }
                 ++total;
                 if (out_n < MICROS_VM_MAPS_MAX_ENTRIES) {
-                    snap.entries[out_n++] = static_entries[i];
+                    dyn_copy_map_entry(&snap.entries[out_n++], &static_entries[i]);
                 }
             }
         }
@@ -2223,7 +2256,7 @@ static enum micros_vm_user_result handle_query_maps(
             }
             ++total;
             if (out_n < MICROS_VM_MAPS_MAX_ENTRIES) {
-                snap.entries[out_n++] = static_entries[i];
+                dyn_copy_map_entry(&snap.entries[out_n++], &static_entries[i]);
             }
         }
     }
@@ -2234,7 +2267,7 @@ static enum micros_vm_user_result handle_query_maps(
             }
             ++total;
             if (out_n < MICROS_VM_MAPS_MAX_ENTRIES) {
-                snap.entries[out_n++] = static_entries[i];
+                dyn_copy_map_entry(&snap.entries[out_n++], &static_entries[i]);
             }
         }
     }

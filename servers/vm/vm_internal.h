@@ -85,6 +85,18 @@ enum micros_vm_core_error vm_core_validate_state(
 );
 bool vm_core_record_header_is_valid(const struct micros_vm_state *state, size_t slot);
 bool vm_core_selected_record_is_valid(const struct micros_vm_state *state, size_t slot);
-enum micros_vm_core_error vm_core_validate_selected_load_plan(const struct micros_vm_state *state);
+
+static inline enum micros_vm_core_error vm_core_state_is_initialized(
+    const struct micros_vm_state *state
+)
+{
+    if (state == NULL) {
+        return MICROS_VM_CORE_ERROR_ARGUMENT;
+    }
+    if (state->initialization_magic != MICROS_VM_INITIALIZATION_MAGIC || state->boot_info == NULL) {
+        return MICROS_VM_CORE_ERROR_INVARIANT;
+    }
+    return MICROS_VM_CORE_OK;
+}
 
 #endif

@@ -132,20 +132,26 @@ The split preserves:
 
 | Path | Owned responsibility |
 | --- | --- |
-| `servers/vm/vm_core.c` | Common byte/range/identity/digest primitives, initial-free bitmap primitives, and VM-state initialization |
+| `servers/vm/vm_core.c` | Common byte/range/identity/digest primitives, initial-free bitmap primitives, VM-state initialization, and active-record exit-release begin/completion (consolidated under ADR-0266 Phase S4a) |
 | `servers/vm/vm_validation.c` | Complete boot-database immutability, frame/record agreement, transaction, and phase validation |
 | `servers/vm/vm_frames.c` | Managed-frame translation, record membership, deterministic lowest-frame selection, and selected-set validation |
 | `servers/vm/vm_load.c` | Input preparation, process/load binding, page iteration, scratch state, page fill, freeze, abort, and activated load commit |
-| `servers/vm/vm_exit.c` | Active-record exit-release begin and completion |
-| `servers/vm/vm_internal.h` | Sole declarations-only private portable-state contract |
+| `servers/vm/vm_internal.h` | Private portable-state declarations and trivial `static inline vm_core_state_is_initialized` helper |
 
 Complete validation is read-only. Frame-selection helpers do not mutate
-lifecycle state. Load and exit depend downward on validation and frame
-selection but do not call one another.
+lifecycle state. Load and exit transitions depend downward on validation and
+frame selection and do not call one another.
 
-`vm_core.c` owns no load or exit transition after the split. It retains the
-common primitives used by at least two accepted owners and the public
-`micros_vm_state_initialize` entry.
+Under [ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+Phase S4a, `vm_exit.c` is consolidated into `vm_core.c`, `vm_stack.c` is
+consolidated into `vm_image.c`, and `vm_service_protocol.c` and
+`vm_service_release.c` are consolidated into `vm_service_core.c`. Selected
+VM state validation runs once at the `micros_vm_service_handle_message` IPC
+entry boundary via `vm_admission.h`, while internal load/fork/exec/exit
+transitions in `vm_load.c` and `vm_core.c` check initialization and phase
+contracts directly instead of re-validating the retained load plan on every
+page-fill, freeze, and release step. Complete integrity validation remains in
+`micros_vm_state_validate`.
 
 ## Accepted bounded complete boot-database validation
 
@@ -196,10 +202,9 @@ is inactive until its separate design merge and does not implement VM01.
 
 | Owner | Public symbols |
 | --- | --- |
-| `vm_core.c` | `micros_vm_state_initialize` |
+| `vm_core.c` | `micros_vm_state_initialize`, `micros_vm_exit_release_begin`, `micros_vm_exit_release_complete` |
 | `vm_validation.c` | `micros_vm_state_validate` |
 | `vm_load.c` | `micros_vm_load_prepare`, `micros_vm_load_bind`, `micros_vm_load_next_page`, `micros_vm_load_scratch_mapped`, `micros_vm_load_fill_scratch`, `micros_vm_load_scratch_committed`, `micros_vm_load_freeze_plan`, `micros_vm_load_frozen`, `micros_vm_load_aborted`, `micros_vm_load_committed` |
-| `vm_exit.c` | `micros_vm_exit_release_begin`, `micros_vm_exit_release_complete` |
 
 The public declarations and state layouts remain in byte-identical
 `vm_core.h`.
@@ -208,13 +213,12 @@ The public declarations and state layouts remain in byte-identical
 
 | Path | Owned responsibility |
 | --- | --- |
-| `servers/vm/vm_image.c` | Shared little-endian, zero/copy, checked-add, and range-overlap primitives |
-| `servers/vm/vm_stack.c` | Canonical spawn-request stack planning and final child-stack construction |
+| `servers/vm/vm_image.c` | Shared little-endian, zero/copy, checked-add, and range-overlap primitives plus canonical spawn-request stack planning and child-stack construction (consolidated under ADR-0266 Phase S4a) |
 | `servers/vm/vm_elf.c` | Fixed RISC-V ELF64 header, segment, range, permission, and page-plan validation |
 | `servers/vm/vm_image_internal.h` | Declarations-only private binary-planning contract |
 
-`micros_application_stack_plan` and `micros_application_stack_build` move to
-`vm_stack.c`. `micros_vm_elf_plan` moves to `vm_elf.c`. The stable
+`micros_application_stack_plan` and `micros_application_stack_build` live in
+`vm_image.c`. `micros_vm_elf_plan` lives in `vm_elf.c`. The stable
 `vm_image.h` remains the sole public contract.
 
 Stack planning never calls ELF planning. ELF planning never calls stack
@@ -351,20 +355,19 @@ stable. No reusable framework or second generator module is added.
 The permitted production direction is:
 
 ```text
-vm_image -> no VM planning owner
-vm_stack -> vm_image
+vm_image (common + stack planning) -> no VM planning owner
 vm_elf -> vm_image
 vm_frames -> vm_core common state/bitmap primitives
 vm_validation -> vm_core common + vm_frames + public image planners
 vm_load -> vm_core common + vm_validation + vm_frames
            + public image planners
-vm_exit -> vm_core common + vm_validation + vm_frames
+vm_core exit release -> vm_core common + vm_validation + vm_frames
 vm_core initialization -> boot validator + file-local common/bitmap primitives
 ```
 
 `vm_validation.c` calls no load or exit transition. `vm_load.c` and
-`vm_exit.c` do not call one another. Image/stack/ELF modules do not include
-the service private header.
+exit-release helpers in `vm_core.c` do not call one another. Image/stack/ELF
+modules do not include the service private header.
 
 The target service facade may call each scenario owner. Scenario owners call
 only shared fixture/runtime helpers and the production runtime/syscall APIs;
@@ -428,7 +431,6 @@ MICROS_VM_BOOT_VALIDATION_SOURCES
 
 MICROS_VM_IMAGE_SOURCES
   servers/vm/vm_image.c
-  servers/vm/vm_stack.c
   servers/vm/vm_elf.c
 
 MICROS_VM_CORE_SOURCES
@@ -436,7 +438,6 @@ MICROS_VM_CORE_SOURCES
   servers/vm/vm_validation.c
   servers/vm/vm_frames.c
   servers/vm/vm_load.c
-  servers/vm/vm_exit.c
 
 MICROS_VM_CORE_HOST_TEST_SOURCES
   tests/host/vm_core_test.c
