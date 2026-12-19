@@ -39,7 +39,7 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
 {
     struct micros_ipc_message message;
     struct micros_platform_console_config console_cfg;
-    int tty_index = vm_server_find_service(MICROS_TTY_SERVICE_ID);
+    int tty_index = vm_server_find_service(TTY_SERVICE_ID);
     uint64_t irq_and_length;
 
     if (
@@ -66,8 +66,8 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
         )
         || micros_runtime_raw_syscall(
             MICROS_VM_HANDOFF_MAP_TTY_UART,
-            MICROS_TTY_MAPPING_VERSION,
-            MICROS_TTY_SERVICE_ID,
+            TTY_MAPPING_VERSION,
+            TTY_SERVICE_ID,
             micros_bootstrap_service_config.services[tty_index]
                 .endpoint,
             MICROS_TTY_UART_VIRTUAL_BASE,

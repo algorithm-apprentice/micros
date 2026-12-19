@@ -303,9 +303,9 @@ bool init_shell_test_runtime_valid(void)
             bootstrap,
             endpoints,
             objects
-        ) != MICROS_TTY_HANDOFF_OK
-        || tty->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_IDLE
+        ) != TTY_HANDOFF_OK
+        || tty->handoff.console_phase != TTY_CONSOLE_OWNED
+        || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
         || tty->handoff.deadline_armed
         || !uart_console_handoff_is_active()

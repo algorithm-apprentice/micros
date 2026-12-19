@@ -396,7 +396,7 @@ static enum micros_scheduler_error select_user_return(
         detach_quiesced_and_idle(runtime, objects, hart, frame, &accounting);
     }
     if (store_outgoing) {
-        micros_sched_control_check_thread_quantum(objects, outgoing.thread);
+        sched_control_check_thread_quantum(objects, outgoing.thread);
     }
     if (
         micros_smp_is_active()
@@ -447,7 +447,7 @@ static enum micros_scheduler_error select_user_return(
     if (
         hart == micros_kernel_object_runtime_boot_hart()
         && (
-            micros_sched_control_consume_user_timer_tick()
+            sched_control_consume_user_timer_tick()
             || (
                 runtime->scheduler_timer_enabled
                 && hart->timer.initialized
@@ -456,7 +456,7 @@ static enum micros_scheduler_error select_user_return(
             )
         )
     ) {
-        micros_sched_control_runtime_timer_tick();
+        sched_control_runtime_timer_tick();
     }
     micros_pm_control_runtime_check_timer(riscv_read_time());
     micros_ipc_filter_runtime_check_alarms(riscv_read_time());

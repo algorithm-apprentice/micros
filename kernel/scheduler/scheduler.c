@@ -95,7 +95,7 @@ enum micros_scheduler_error micros_scheduler_initialize(
     runtime->scheduler_kernel_root = kernel_report->root_physical_address;
     runtime->scheduler_timer_enabled = true;
     runtime->scheduler_initialized = true;
-    micros_sched_control_runtime_reset();
+    sched_control_runtime_reset();
     riscv_irq_restore(saved_status);
     return MICROS_SCHEDULER_OK;
 }

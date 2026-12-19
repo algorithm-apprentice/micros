@@ -209,11 +209,11 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             uint64_t ns_cap = 0U;
 
             if (arg0 == MICROS_CLONE_NEWNS) {
-                ns_cap = MICROS_MNT_NS_CAPACITY;
+                ns_cap = MNT_NS_CAPACITY;
             } else if (arg0 == MICROS_CLONE_NEWUTS) {
-                ns_cap = MICROS_UTS_NS_CAPACITY;
+                ns_cap = UTS_NS_CAPACITY;
             } else if (arg0 == MICROS_CLONE_NEWPID) {
-                ns_cap = MICROS_PID_NS_CAPACITY;
+                ns_cap = PID_NS_CAPACITY;
             } else if (arg0 == MICROS_CLONE_NEWNET) {
                 ns_cap = NET_NS_CAPACITY;
             } else {
@@ -227,13 +227,13 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         case MICROS_PM_CONTAINER_GET_INFO:
             if (val0 != 0U || val1 != 0U
                 || (arg0 == 0U && arg1 != 0U)
-                || (arg0 != 0U && (arg0 == MICROS_GRANT_NONE || arg1 != MICROS_UTS_HOSTNAME_MAX))) {
+                || (arg0 != 0U && (arg0 == MICROS_GRANT_NONE || arg1 != UTS_HOSTNAME_MAX))) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
             break;
         case MICROS_PM_CONTAINER_SETHOSTNAME:
             if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
-                || arg1 == 0U || arg1 >= MICROS_UTS_HOSTNAME_MAX
+                || arg1 == 0U || arg1 >= UTS_HOSTNAME_MAX
                 || val0 != 0U || val1 != 0U) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
@@ -248,7 +248,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             break;
         case MICROS_PM_CONTAINER_CGROUP_SET_LIMIT:
             if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
-                || arg1 != sizeof(struct micros_cgroup_limit_wire)
+                || arg1 != sizeof(struct cgroup_limit_wire)
                 || val0 != 0U || val1 != 0U) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
@@ -262,7 +262,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             break;
         case MICROS_PM_CONTAINER_CGROUP_QUERY:
             if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
-                || arg1 != sizeof(struct micros_cgroup_snapshot)
+                || arg1 != sizeof(struct cgroup_snapshot)
                 || val0 != 0U || val1 != 0U) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }

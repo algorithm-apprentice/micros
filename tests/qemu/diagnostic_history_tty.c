@@ -33,7 +33,7 @@ enum micros_diagnostic_test_transfer_result micros_diagnostic_test_tty_transfer(
     for (index = 0; index < 10016; ++index) {
         diagnostic->snapshot[index] = UINT8_C(0xa5);
     }
-    result = micros_tty_control_diagnostic_read(previous);
+    result = tty_control_diagnostic_read(previous);
     if (
         diagnostic->previous != previous || diagnostic->length != 0 || diagnostic->offset != 0
         || diagnostic->pending || !diagnostic->initialized

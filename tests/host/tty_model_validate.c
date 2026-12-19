@@ -22,7 +22,7 @@ static bool tty_model_compare_resident_buffers(
         && work->terminal->input_drop_count
             == work->reference->input_drop_count
     );
-    for (work->index = 0; work->index < MICROS_TTY_INPUT_CAPACITY; ++work->index) {
+    for (work->index = 0; work->index < TTY_INPUT_CAPACITY; ++work->index) {
         MODEL_EXPECT(
             model,
             work->terminal->ldisc.input[work->index].byte
@@ -58,12 +58,12 @@ bool tty_model_validate(struct tty_model *model)
     MODEL_EXPECT(
         model,
         micros_tty_service_validate(&model->service)
-            == MICROS_TTY_SERVICE_OK
+            == TTY_SERVICE_OK
     );
     MODEL_EXPECT(
         model,
-        micros_tty_uart_validate(&model->uart, work.terminal)
-            == MICROS_TTY_UART_OK
+        tty_uart_validate(&model->uart, work.terminal)
+            == TTY_UART_OK
     );
     MODEL_EXPECT(model, !model->bus.failed && !model->copy.failed);
     MODEL_EXPECT(

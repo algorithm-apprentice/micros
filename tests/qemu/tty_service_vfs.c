@@ -228,10 +228,10 @@ static bool tty_result_matches(
         message == NULL
         || result == NULL
         || message->source != tty_endpoint
-        || message->type != MICROS_TTY_MESSAGE_RESULT
+        || message->type != TTY_MESSAGE_RESULT
         || message->reply_token != 0
         || read_u32_le(&message->payload[0])
-            != MICROS_TTY_PROTOCOL_VERSION
+            != TTY_PROTOCOL_VERSION
         || read_u32_le(&message->payload[4]) != request_type
         || read_u32_le(&message->payload[12]) != 0
         || !bytes_are_zero(
@@ -268,12 +268,12 @@ static bool call_tty(
     message.type = type;
     write_u32_le(
         &message.payload[0],
-        MICROS_TTY_PROTOCOL_VERSION
+        TTY_PROTOCOL_VERSION
     );
     write_u64_le(&message.payload[8], request_id);
     if (
-        type == MICROS_TTY_MESSAGE_SUBMIT_READ
-        || type == MICROS_TTY_MESSAGE_SUBMIT_WRITE
+        type == TTY_MESSAGE_SUBMIT_READ
+        || type == TTY_MESSAGE_SUBMIT_WRITE
     ) {
         write_u32_le(&message.payload[16], grant);
         write_u64_le(&message.payload[24], 0);
@@ -318,8 +318,8 @@ static bool receive_tty_events(uint64_t *events)
         || (
             observed
             & ~(
-                MICROS_TTY_EVENT_COMPLETION
-                | MICROS_TTY_EVENT_WRITABLE
+                TTY_EVENT_COMPLETION
+                | TTY_EVENT_WRITABLE
             )
         ) != 0
         || !bytes_are_zero(
@@ -344,7 +344,7 @@ static bool collect_completed(
     for (;;) {
         if (
             !call_tty(
-                MICROS_TTY_MESSAGE_COLLECT,
+                TTY_MESSAGE_COLLECT,
                 request_id,
                 MICROS_GRANT_NONE,
                 0,
@@ -353,14 +353,14 @@ static bool collect_completed(
         ) {
             return false;
         }
-        if (result.result == MICROS_TTY_RESULT_OK) {
+        if (result.result == TTY_RESULT_OK) {
             return result.transferred_count == expected_count;
         }
         if (
-            result.result != MICROS_TTY_RESULT_PENDING
+            result.result != TTY_RESULT_PENDING
             || result.transferred_count != 0
             || !receive_tty_events(&events)
-            || (events & MICROS_TTY_EVENT_COMPLETION) == 0
+            || (events & TTY_EVENT_COMPLETION) == 0
         ) {
             return false;
         }
@@ -385,13 +385,13 @@ static bool submit_write(
     copy_bytes(tty_write_buffer, bytes, count);
     return (
         call_tty(
-            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
+            TTY_MESSAGE_SUBMIT_WRITE,
             request_id,
             grant,
             count,
             &result
         )
-        && result.result == MICROS_TTY_RESULT_OK
+        && result.result == TTY_RESULT_OK
         && result.transferred_count == 0
         && collect_completed(request_id, count)
     );
@@ -403,21 +403,21 @@ static bool wait_for_physical_drain(void)
     uint64_t events;
 
     for (;;) {
-        if (!call_tty(MICROS_TTY_TEST_MESSAGE_DRAIN, UINT64_C(4), MICROS_GRANT_NONE, 0, &result)
+        if (!call_tty(TTY_TEST_MESSAGE_DRAIN, UINT64_C(4), MICROS_GRANT_NONE, 0, &result)
             || result.transferred_count != 0) {
             return false;
         }
-        if (result.result == MICROS_TTY_RESULT_OK) {
+        if (result.result == TTY_RESULT_OK) {
             return true;
         }
-        if (result.result != MICROS_TTY_RESULT_BUSY) {
+        if (result.result != TTY_RESULT_BUSY) {
             return false;
         }
         do {
             if (!receive_tty_events(&events)) {
                 return false;
             }
-        } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
+        } while ((events & TTY_EVENT_WRITABLE) == 0);
     }
 }
 
@@ -431,11 +431,11 @@ _Noreturn void micros_tty_service_test_report(
 void micros_service_main(void)
 {
     static const uint8_t input_trigger[] =
-        MICROS_TTY_HANDOFF_TEST_INPUT_TRIGGER;
+        TTY_HANDOFF_TEST_INPUT_TRIGGER;
     static const uint8_t expected_input[] =
-        MICROS_TTY_HANDOFF_TEST_EXPECTED_INPUT;
+        TTY_HANDOFF_TEST_EXPECTED_INPUT;
     static const uint8_t pass_marker[] =
-        MICROS_TTY_HANDOFF_TEST_PASS;
+        TTY_HANDOFF_TEST_PASS;
     struct tty_call_result result;
     micros_endpoint_t tty_endpoint;
     micros_grant_t read_grant = MICROS_GRANT_NONE;
@@ -467,13 +467,13 @@ void micros_service_main(void)
             &write_grant
         ) != MICROS_SYSCALL_ABI_OK
         || !call_tty(
-            MICROS_TTY_MESSAGE_SUBMIT_READ,
+            TTY_MESSAGE_SUBMIT_READ,
             UINT64_C(1),
             read_grant,
             sizeof(tty_read_buffer),
             &result
         )
-        || result.result != MICROS_TTY_RESULT_OK
+        || result.result != TTY_RESULT_OK
         || result.transferred_count != 0
         || !submit_write(
             UINT64_C(2),
@@ -483,7 +483,7 @@ void micros_service_main(void)
         )
         || !collect_completed(
             UINT64_C(1),
-            MICROS_TTY_HANDOFF_TEST_READ_COUNT
+            TTY_HANDOFF_TEST_READ_COUNT
         )
         || !bytes_equal(
             tty_read_buffer,
@@ -505,8 +505,8 @@ void micros_service_main(void)
         __builtin_trap();
     }
     micros_tty_service_test_report(
-        MICROS_TTY_HANDOFF_TEST_REPORT_MAGIC,
-        MICROS_TTY_HANDOFF_TEST_READ_COUNT,
+        TTY_HANDOFF_TEST_REPORT_MAGIC,
+        TTY_HANDOFF_TEST_READ_COUNT,
         sizeof(input_trigger) - 1,
         sizeof(pass_marker) - 1
     );

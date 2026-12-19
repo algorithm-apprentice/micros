@@ -18,8 +18,8 @@ static bool pty_queue_matches(enum micros_vfs_pty_queue queue, enum micros_vfs_o
 
 static bool pty_input_can_progress(const struct micros_tty_ldisc *line)
 {
-    return line->input_count < MICROS_TTY_LDISC_INPUT_CAPACITY
-        || ((line->termios.c_lflag & MICROS_TERMIOS_ICANON) != 0 && line->completed_line_count == 0);
+    return line->input_count < TTY_LDISC_INPUT_CAPACITY
+        || ((line->termios.c_lflag & TERMIOS_ICANON) != 0 && line->completed_line_count == 0);
 }
 
 static bool pty_ready(
@@ -33,16 +33,16 @@ static bool pty_ready(
     case MICROS_VFS_PTY_MASTER_WRITE:
         return pair->slave_closed || pty_input_can_progress(&pair->line)
             || (!waiting_for_input_space
-                && ((pair->line.termios.c_lflag & MICROS_TERMIOS_ISIG) != 0
-                    || (pair->line.termios.c_iflag & MICROS_TERMIOS_IXON) != 0));
+                && ((pair->line.termios.c_lflag & TERMIOS_ISIG) != 0
+                    || (pair->line.termios.c_iflag & TERMIOS_IXON) != 0));
     case MICROS_VFS_PTY_SLAVE_READ:
         if (!pair->master_open) {
             return true;
         }
-        if (nonblocking && (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0) {
+        if (nonblocking && (pair->line.termios.c_lflag & TERMIOS_ICANON) == 0) {
             return pair->line.input_count != 0;
         }
-        return micros_tty_ldisc_read_ready(&pair->line, count, NULL, NULL, NULL);
+        return tty_ldisc_read_ready(&pair->line, count, NULL, NULL, NULL);
     case MICROS_VFS_PTY_SLAVE_WRITE:
         return !pair->master_open || pair->output_count < MICROS_VFS_PTY_OUTPUT_CAPACITY;
     case MICROS_VFS_PTY_QUEUE_COUNT:
@@ -74,7 +74,7 @@ static bool pty_read_clock(const struct micros_vfs_io *io, uint64_t *now)
     vfs_zero_bytes(&response, sizeof(response));
 
     if (vfs_console_call(io, &request, &response) != MICROS_VFS_CORE_OK
-        || response.request_id != UINT64_MAX || response.result != MICROS_TTY_RESULT_OK) {
+        || response.request_id != UINT64_MAX || response.result != TTY_RESULT_OK) {
         return false;
     }
     *now = response.transferred_count;
@@ -113,7 +113,7 @@ static void pty_record_tick(struct micros_vfs_pty *pair, size_t slot, uint64_t a
         uint64_t new_base = arrival > UINT32_C(0x80000000) ? arrival - UINT32_C(0x80000000) : 1U;
 
         for (size_t k = 0; k + 1U < pair->line.input_count; ++k) {
-            size_t idx = (pair->line.input_head + k) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+            size_t idx = (pair->line.input_head + k) % TTY_LDISC_INPUT_CAPACITY;
 
             if (pair->input_tick_delta[idx] != 0) {
                 uint64_t ts = pair->tick_base + (uint64_t)(pair->input_tick_delta[idx] - 1U);
@@ -129,9 +129,9 @@ static void pty_record_tick(struct micros_vfs_pty *pair, size_t slot, uint64_t a
 static void pty_commit_input(struct micros_vfs_pty *pair, size_t entries)
 {
     for (size_t k = 0; k < entries; ++k) {
-        pair->input_tick_delta[(pair->line.input_head + k) % MICROS_TTY_LDISC_INPUT_CAPACITY] = 0;
+        pair->input_tick_delta[(pair->line.input_head + k) % TTY_LDISC_INPUT_CAPACITY] = 0;
     }
-    micros_tty_ldisc_read_commit(&pair->line, entries);
+    tty_ldisc_read_commit(&pair->line, entries);
     if (pair->line.input_count == 0) {
         pair->tick_base = 0;
     }
@@ -146,7 +146,7 @@ static size_t pty_read_eligible_prefix(
     size_t eligible = 0;
 
     while (eligible < count && eligible < line->input_count) {
-        size_t slot = (line->input_head + eligible) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+        size_t slot = (line->input_head + eligible) % TTY_LDISC_INPUT_CAPACITY;
         uint64_t arrival = pty_read_tick(pair, slot);
 
         arrival = arrival == 0 ? now : arrival;
@@ -208,12 +208,12 @@ static enum micros_vfs_core_error pty_perform_read(
             vfs_copy_bytes(buffer + first, pair->output, bytes - first);
         }
     } else {
-        const struct micros_termios_wire *attrs = &pair->line.termios;
-        uint8_t time = attrs->c_cc[MICROS_TERMIOS_VTIME];
-        uint8_t minimum = attrs->c_cc[MICROS_TERMIOS_VMIN];
+        const struct termios_wire *attrs = &pair->line.termios;
+        uint8_t time = attrs->c_cc[TERMIOS_VTIME];
+        uint8_t minimum = attrs->c_cc[TERMIOS_VMIN];
         bool timed_poll = request->read_deadline != 0;
         bool interbyte = !nonblocking && !timed_poll && pair->master_open
-            && (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0 && time != 0 && minimum != 0;
+            && (attrs->c_lflag & TERMIOS_ICANON) == 0 && time != 0 && minimum != 0;
         uint8_t interval = timed_poll ? request->read_interval : (interbyte ? time : 0);
         size_t limit = request->count;
         uint64_t arrival = 0;
@@ -225,15 +225,15 @@ static enum micros_vfs_core_error pty_perform_read(
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             if (timed_poll && pair->line.input_count == 0
-                && (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0
+                && (attrs->c_lflag & TERMIOS_ICANON) == 0
                 && pair->master_open && now < request->read_deadline) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_AGAIN, action);
                 return MICROS_VFS_CORE_OK;
             }
-            limit = (attrs->c_lflag & MICROS_TERMIOS_ICANON) != 0 ? 0
+            limit = (attrs->c_lflag & TERMIOS_ICANON) != 0 ? 0
                 : pty_read_eligible_prefix(
                     pair, limit, now, request->read_deadline,
-                    (uint64_t)interval * MICROS_TTY_TICKS_PER_DECISECOND, admitted_at, &arrival
+                    (uint64_t)interval * TTY_TICKS_PER_DECISECOND, admitted_at, &arrival
                 );
             if (limit == 0) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
@@ -241,16 +241,16 @@ static enum micros_vfs_core_error pty_perform_read(
             }
         }
         if (pair->master_open || pair->line.completed_line_count != 0
-            || (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0) {
-            if (!micros_tty_ldisc_read_stage(&pair->line, buffer, limit, &bytes, &entries)) {
+            || (attrs->c_lflag & TERMIOS_ICANON) == 0) {
+            if (!tty_ldisc_read_stage(&pair->line, buffer, limit, &bytes, &entries)) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
         }
         if (timed_poll && bytes != 0) {
             timing_position = arrival;
         } else if (interbyte && bytes != 0 && bytes < minimum && bytes < request->count) {
-            timing_mode = (uint32_t)micros_termios_read_timing(minimum, time);
-            timing_position = arrival + (uint64_t)time * MICROS_TTY_TICKS_PER_DECISECOND;
+            timing_mode = (uint32_t)termios_read_timing(minimum, time);
+            timing_position = arrival + (uint64_t)time * TTY_TICKS_PER_DECISECOND;
         }
     }
     enum micros_vfs_client_result result = pty_copy(io, request, true, buffer, bytes);
@@ -276,10 +276,10 @@ static size_t pty_input_copy_limit(const struct micros_tty_ldisc *line)
 {
     /* Batching also lets an overlong line reach its delimiter without
      * a safecopy for every ordinary byte that is discarded. */
-    if ((line->termios.c_lflag & MICROS_TERMIOS_ICANON) != 0 && line->completed_line_count == 0) {
-        return MICROS_TTY_LDISC_INPUT_CAPACITY;
+    if ((line->termios.c_lflag & TERMIOS_ICANON) != 0 && line->completed_line_count == 0) {
+        return TTY_LDISC_INPUT_CAPACITY;
     }
-    size_t space = MICROS_TTY_LDISC_INPUT_CAPACITY - line->input_count;
+    size_t space = TTY_LDISC_INPUT_CAPACITY - line->input_count;
 
     return space != 0 ? space : 1;
 }
@@ -287,27 +287,27 @@ static size_t pty_input_copy_limit(const struct micros_tty_ldisc *line)
 static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, size_t *count, const struct micros_vfs_io *io)
 {
     size_t accepted = 0;
-    bool stamp_ticks = (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
-        && pair->line.termios.c_cc[MICROS_TERMIOS_VTIME] != 0;
+    bool stamp_ticks = (pair->line.termios.c_lflag & TERMIOS_ICANON) == 0
+        && pair->line.termios.c_cc[TERMIOS_VTIME] != 0;
     uint64_t arrival = 0;
 
     if (stamp_ticks && !pty_read_clock(io, &arrival)) {
         return false;
     }
     while (accepted < *count) {
-        struct micros_tty_ldisc_effects effects;
+        struct tty_ldisc_effects effects;
         uint8_t output[2 * sizeof(effects.echo)];
         size_t converted;
         uint16_t previous_count = pair->line.input_count;
 
-        if (!pty_input_can_progress(&pair->line) && !micros_tty_ldisc_is_immediate_control(&pair->line, input[accepted])) {
+        if (!pty_input_can_progress(&pair->line) && !tty_ldisc_is_immediate_control(&pair->line, input[accepted])) {
             break;
         }
-        if (!micros_tty_ldisc_stream_byte(&pair->line, input[accepted], &effects) || effects.input_dropped) {
+        if (!tty_ldisc_stream_byte(&pair->line, input[accepted], &effects) || effects.input_dropped) {
             return false;
         }
         if (effects.signal_event != 0) {
-            if ((pair->line.termios.c_lflag & MICROS_TERMIOS_NOFLSH) == 0) {
+            if ((pair->line.termios.c_lflag & TERMIOS_NOFLSH) == 0) {
                 pair->output_head = pair->output_count = 0;
                 pty_clear_ticks(pair);
             }
@@ -315,11 +315,11 @@ static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, si
                 return false;
             }
         } else if (stamp_ticks && pair->line.input_count > previous_count) {
-            size_t slot = (pair->line.input_head + previous_count) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+            size_t slot = (pair->line.input_head + previous_count) % TTY_LDISC_INPUT_CAPACITY;
 
             pty_record_tick(pair, slot, arrival);
         }
-        micros_tty_ldisc_output_bytes(&pair->line, effects.echo, effects.echo_count, output,
+        tty_ldisc_output_bytes(&pair->line, effects.echo, effects.echo_count, output,
                                      sizeof(output), NULL, &converted);
         /* Echo never blocks input or leaves a partial editing sequence. */
         if (converted <= (size_t)(MICROS_VFS_PTY_OUTPUT_CAPACITY - pair->output_count)) {
@@ -361,7 +361,7 @@ static enum micros_vfs_core_error pty_perform_write(
         uint8_t *converted = state->client_page + MICROS_VFS_PTY_OUTPUT_CAPACITY;
         size_t produced;
 
-        micros_tty_ldisc_output_bytes(&pair->line, state->client_page, count, converted, cap, &count, &produced);
+        tty_ldisc_output_bytes(&pair->line, state->client_page, count, converted, cap, &count, &produced);
         pty_append_output(pair, converted, produced);
     }
     vfs_prepare_result(request, count == 0 ? MICROS_VFS_RESULT_AGAIN : MICROS_VFS_RESULT_OK, action);
@@ -379,7 +379,7 @@ static enum micros_vfs_core_error pty_perform(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (pair->output_head >= MICROS_VFS_PTY_OUTPUT_CAPACITY || pair->output_count > MICROS_VFS_PTY_OUTPUT_CAPACITY
-        || !micros_tty_ldisc_validate_metadata(&pair->line)) {
+        || !tty_ldisc_validate_metadata(&pair->line)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
@@ -590,7 +590,7 @@ enum micros_vfs_core_error vfs_pty_wake(
                     bool timed_wait = false;
                     uint8_t time = 0;
 
-                    (void)micros_tty_ldisc_read_ready(&pair->line, waiter->count, &timed_wait, NULL, &time);
+                    (void)tty_ldisc_read_ready(&pair->line, waiter->count, &timed_wait, NULL, &time);
                     if (timed_wait) {
                         uint64_t now;
                         struct micros_vfs_request request = pty_restore_request(waiter);
@@ -601,7 +601,7 @@ enum micros_vfs_core_error vfs_pty_wake(
                         }
                         vfs_prepare_result(&request, MICROS_VFS_RESULT_TIMED_WAIT, &action);
                         action.mode = time;
-                        action.position = now + (uint64_t)time * MICROS_TTY_TICKS_PER_DECISECOND;
+                        action.position = now + (uint64_t)time * TTY_TICKS_PER_DECISECOND;
                         pty_unlink_waiter(state, head - 1);
                         if (io->reply_application(io->context, &action) != MICROS_VFS_BACKEND_OK) {
                             return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -692,7 +692,7 @@ enum micros_vfs_core_error vfs_pty_transfer(
         return error;
     }
     if (!allow_bg && vfs_is_background_tty(state, process_slot, file)
-        && (read || (pair->line.termios.c_lflag & MICROS_TERMIOS_TOSTOP) != 0)) {
+        && (read || (pair->line.termios.c_lflag & TERMIOS_TOSTOP) != 0)) {
         if (vfs_park_bg_job(state, process_slot, file, request, !read, io, &result)) {
             vfs_zero_bytes(action, sizeof(*action));
         } else {
@@ -710,7 +710,7 @@ enum micros_vfs_core_error vfs_pty_transfer(
             vfs_prepare_result(
                 request,
                 now < request->read_deadline
-                    && (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
+                    && (pair->line.termios.c_lflag & TERMIOS_ICANON) == 0
                     ? MICROS_VFS_RESULT_AGAIN : MICROS_VFS_RESULT_OK,
                 action
             );
@@ -725,9 +725,9 @@ enum micros_vfs_core_error vfs_pty_transfer(
     }
     uint64_t admitted_at = 0;
     if (queue == MICROS_VFS_PTY_SLAVE_READ && !nonblock && pair->master_open
-        && (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
-        && pair->line.termios.c_cc[MICROS_TERMIOS_VMIN] != 0
-        && pair->line.termios.c_cc[MICROS_TERMIOS_VTIME] != 0) {
+        && (pair->line.termios.c_lflag & TERMIOS_ICANON) == 0
+        && pair->line.termios.c_cc[TERMIOS_VMIN] != 0
+        && pair->line.termios.c_cc[TERMIOS_VTIME] != 0) {
         if (!pty_read_clock(io, &admitted_at)) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -741,7 +741,7 @@ enum micros_vfs_core_error vfs_pty_transfer(
             bool timed_wait = false;
             uint8_t time = 0;
 
-            (void)micros_tty_ldisc_read_ready(&pair->line, request->count, &timed_wait, NULL, &time);
+            (void)tty_ldisc_read_ready(&pair->line, request->count, &timed_wait, NULL, &time);
             if (timed_wait) {
                 uint64_t now;
 
@@ -750,7 +750,7 @@ enum micros_vfs_core_error vfs_pty_transfer(
                 }
                 vfs_prepare_result(request, MICROS_VFS_RESULT_TIMED_WAIT, action);
                 action->mode = time;
-                action->position = now + (uint64_t)time * MICROS_TTY_TICKS_PER_DECISECOND;
+                action->position = now + (uint64_t)time * TTY_TICKS_PER_DECISECOND;
                 return MICROS_VFS_CORE_OK;
             }
         }
@@ -807,7 +807,7 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
         }
         if ((pair->session == 0) != (pair->foreground == 0)
             || (pair->hangup_session == 0 && pair->hangup_group != 0)
-            || (pair->input_signals & ~MICROS_TTY_EVENT_SIGNAL_MASK) != 0
+            || (pair->input_signals & ~TTY_EVENT_SIGNAL_MASK) != 0
             || (pair->input_signal_group != 0) != (pair->input_signals != 0 && pair->session == 0)
             || (pair->input_signal_group != 0 && pair->hangup_session == 0)
             || (pair->session != 0 && (!pair->master_open || !pair->unlocked || pair->hangup_session != 0))) {
@@ -822,17 +822,17 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
             continue;
         }
         if (pair->output_head >= MICROS_VFS_PTY_OUTPUT_CAPACITY || pair->output_count > MICROS_VFS_PTY_OUTPUT_CAPACITY
-            || !micros_tty_ldisc_validate(&pair->line)
+            || !tty_ldisc_validate(&pair->line)
             || ((pair->line.input_count == 0
-                 || (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) != 0
-                 || pair->line.termios.c_cc[MICROS_TERMIOS_VTIME] == 0)
+                 || (pair->line.termios.c_lflag & TERMIOS_ICANON) != 0
+                 || pair->line.termios.c_cc[TERMIOS_VTIME] == 0)
                 && pair->tick_base != 0)
             || (pair->slave_refs != 0 && (!pair->granted || !pair->unlocked || pair->slave_closed))
             || (!pair->master_open && pair->output_count != 0)) {
             return false;
         }
-        for (size_t k = 0; k < MICROS_TTY_LDISC_INPUT_CAPACITY; ++k) {
-            size_t off = (k + MICROS_TTY_LDISC_INPUT_CAPACITY - pair->line.input_head) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+        for (size_t k = 0; k < TTY_LDISC_INPUT_CAPACITY; ++k) {
+            size_t off = (k + TTY_LDISC_INPUT_CAPACITY - pair->line.input_head) % TTY_LDISC_INPUT_CAPACITY;
 
             if (pair->input_tick_delta[k] != 0 && (pair->tick_base == 0 || off >= pair->line.input_count)) {
                 return false;

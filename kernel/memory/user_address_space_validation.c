@@ -192,28 +192,28 @@ static enum micros_user_address_space_error mark_owned_frame(
 enum micros_user_address_space_error
 micros_user_address_space_load_tty_device_authority(
     bool *active,
-    struct micros_tty_device_authority *authority
+    struct tty_device_authority *authority
 )
 {
     const struct micros_endpoint_registry *registry =
         micros_ipc_runtime_registry();
     const struct micros_kernel_objects *objects =
         micros_kernel_object_runtime_registry();
-    enum micros_tty_device_authority_status status;
+    enum tty_device_authority_status status;
 
     if (active == NULL || authority == NULL) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     *active = false;
-    status = micros_tty_handoff_runtime_device_authority(
+    status = tty_handoff_runtime_device_authority(
         registry,
         objects,
         authority
     );
-    if (status == MICROS_TTY_DEVICE_AUTHORITY_NONE) {
+    if (status == TTY_DEVICE_AUTHORITY_NONE) {
         return MICROS_USER_ADDRESS_SPACE_OK;
     }
-    if (status != MICROS_TTY_DEVICE_AUTHORITY_ACTIVE) {
+    if (status != TTY_DEVICE_AUTHORITY_ACTIVE) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     *active = true;
@@ -283,7 +283,7 @@ bool micros_user_address_space_leaf_matches_vm_scratch_authority(
 enum micros_user_address_space_error
 micros_user_address_space_classify_tty_device_leaf(
     bool authority_active,
-    const struct micros_tty_device_authority *authority,
+    const struct tty_device_authority *authority,
     struct micros_process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
@@ -291,7 +291,7 @@ micros_user_address_space_classify_tty_device_leaf(
     bool *is_device
 )
 {
-    enum micros_tty_device_leaf_class classification;
+    enum tty_device_leaf_class classification;
 
     if (leaf == NULL || is_device == NULL) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
@@ -301,7 +301,7 @@ micros_user_address_space_classify_tty_device_leaf(
         return MICROS_USER_ADDRESS_SPACE_OK;
     }
     if (
-        micros_tty_device_leaf_classify(
+        tty_device_leaf_classify(
             authority,
             process,
             root_physical_address,
@@ -309,14 +309,14 @@ micros_user_address_space_classify_tty_device_leaf(
             leaf->physical_address,
             leaf->permissions,
             &classification
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    if (classification == MICROS_TTY_DEVICE_LEAF_INVALID) {
+    if (classification == TTY_DEVICE_LEAF_INVALID) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
     }
-    *is_device = classification == MICROS_TTY_DEVICE_LEAF_EXACT;
+    *is_device = classification == TTY_DEVICE_LEAF_EXACT;
     return MICROS_USER_ADDRESS_SPACE_OK;
 }
 
@@ -328,7 +328,7 @@ micros_user_address_space_reject_exceptional_leaf(
     const struct micros_sv39_decoded_pte *leaf
 )
 {
-    struct micros_tty_device_authority authority;
+    struct tty_device_authority authority;
     struct micros_user_address_space_vm_scratch_authority
         scratch_authority;
     enum micros_user_address_space_error error;
@@ -453,7 +453,7 @@ struct user_address_space_validation_context {
     const struct micros_process *resolved;
     const struct micros_user_address_space_scratch_lease *lease;
     struct micros_process_handle process;
-    struct micros_tty_device_authority device_authority;
+    struct tty_device_authority device_authority;
     struct micros_user_address_space_vm_scratch_authority
         scratch_authority;
     enum micros_frame_owner_kind leaf_owner_kind;
@@ -788,7 +788,7 @@ validate_required_exceptional_leaves(
 {
     if (
         context->device_authority_active
-        && micros_tty_device_leaf_required(
+        && tty_device_leaf_required(
             &context->device_authority,
             context->process,
             context->resolved->address_space_root
@@ -926,7 +926,7 @@ micros_user_address_space_load_selected_bindings(
 {
     struct micros_user_address_space_bindings candidate;
     enum micros_vm_scratch_authority_status vm_status;
-    enum micros_tty_device_authority_status tty_status;
+    enum tty_device_authority_status tty_status;
 
     if (runtime == NULL || bindings == NULL || runtime->ledger == NULL || runtime->objects == NULL) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
@@ -935,11 +935,11 @@ micros_user_address_space_load_selected_bindings(
     if (vm_status != MICROS_VM_SCRATCH_AUTHORITY_NONE && vm_status != MICROS_VM_SCRATCH_AUTHORITY_ACTIVE) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    tty_status = micros_tty_handoff_runtime_inspect_device_binding(runtime->objects, &candidate.tty);
-    if (tty_status != MICROS_TTY_DEVICE_AUTHORITY_NONE && tty_status != MICROS_TTY_DEVICE_AUTHORITY_ACTIVE) {
+    tty_status = tty_handoff_runtime_inspect_device_binding(runtime->objects, &candidate.tty);
+    if (tty_status != TTY_DEVICE_AUTHORITY_NONE && tty_status != TTY_DEVICE_AUTHORITY_ACTIVE) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    candidate.tty_active = tty_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE;
+    candidate.tty_active = tty_status == TTY_DEVICE_AUTHORITY_ACTIVE;
     if (micros_frame_ownership_runtime_validate_metadata(runtime->objects) != MICROS_FRAME_OWNERSHIP_OK) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }

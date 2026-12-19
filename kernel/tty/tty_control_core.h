@@ -20,18 +20,18 @@ struct micros_tty_control_request {
     uint32_t diagnostic_cursor;
 };
 
-enum micros_syscall_abi_result micros_tty_control_decode(
+enum micros_syscall_abi_result tty_control_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_tty_control_request *request
 );
 
-bool micros_tty_control_commit_tuple_matches(
+bool tty_control_commit_tuple_matches(
     const struct micros_tty_control_request *request,
     uint32_t service_id,
     micros_endpoint_t endpoint
 );
 
-bool micros_tty_control_complete_tuple_matches(
+bool tty_control_complete_tuple_matches(
     const struct micros_tty_control_request *request
 );
 

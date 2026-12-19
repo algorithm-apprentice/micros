@@ -10,57 +10,57 @@
 static bool owner_fault_emitted;
 
 static const char *console_phase_name(
-    enum micros_tty_console_phase phase
+    enum tty_console_phase phase
 )
 {
     switch (phase) {
-    case MICROS_TTY_CONSOLE_EARLY:
+    case TTY_CONSOLE_EARLY:
         return "early";
-    case MICROS_TTY_CONSOLE_MAP_REQUESTED:
+    case TTY_CONSOLE_MAP_REQUESTED:
         return "map-requested";
-    case MICROS_TTY_CONSOLE_MAPPED:
+    case TTY_CONSOLE_MAPPED:
         return "mapped";
-    case MICROS_TTY_CONSOLE_STARTING:
+    case TTY_CONSOLE_STARTING:
         return "starting";
-    case MICROS_TTY_CONSOLE_OWNED:
+    case TTY_CONSOLE_OWNED:
         return "owned";
-    case MICROS_TTY_CONSOLE_PANIC:
+    case TTY_CONSOLE_PANIC:
         return "panic";
     }
     return "invalid";
 }
 
 static const char *route_phase_name(
-    enum micros_tty_route_phase phase
+    enum tty_route_phase phase
 )
 {
     switch (phase) {
-    case MICROS_TTY_ROUTE_DISABLED:
+    case TTY_ROUTE_DISABLED:
         return "disabled";
-    case MICROS_TTY_ROUTE_IDLE:
+    case TTY_ROUTE_IDLE:
         return "idle";
-    case MICROS_TTY_ROUTE_IN_SERVICE:
+    case TTY_ROUTE_IN_SERVICE:
         return "in-service";
-    case MICROS_TTY_ROUTE_PANIC:
+    case TTY_ROUTE_PANIC:
         return "panic";
     }
     return "invalid";
 }
 
-void micros_tty_owner_fault_record(void)
+void tty_owner_fault_record(void)
 {
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_tty_handoff_runtime_state *state =
         micros_tty_handoff_runtime_state();
-    struct micros_tty_handoff snapshot;
+    struct tty_handoff snapshot;
 
     if (
         owner_fault_emitted
         || bootstrap == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || state == NULL
-        || state->handoff.console_phase == MICROS_TTY_CONSOLE_EARLY
+        || state->handoff.console_phase == TTY_CONSOLE_EARLY
     ) {
         return;
     }

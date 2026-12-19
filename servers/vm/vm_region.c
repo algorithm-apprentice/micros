@@ -1516,7 +1516,7 @@ bool micros_vm_page_remove(
     }
     {
         uint8_t cg = store->processes[process_slot].cgroup_id;
-        if (cg < MICROS_CGROUP_CAPACITY && store->cgroup_pages_used[cg] > 0U) {
+        if (cg < CGROUP_CAPACITY && store->cgroup_pages_used[cg] > 0U) {
             --store->cgroup_pages_used[cg];
         }
     }
@@ -2050,7 +2050,7 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
     zero_bytes(swap_refs, sizeof(swap_refs));
     zero_bytes(obj_refs, sizeof(obj_refs));
 
-    uint32_t cgroup_pages_counted[MICROS_CGROUP_CAPACITY] = {0};
+    uint32_t cgroup_pages_counted[CGROUP_CAPACITY] = {0};
 
     for (uint16_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
         const struct micros_vm_process_dynamic *proc = &store->processes[slot];
@@ -2058,7 +2058,7 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
         struct page_validate_ctx pctx = {store, slot, 0, 0, 0, 0, block_refs, swap_refs};
         uint32_t proc_pages = proc->mapped_page_count + proc->hidden_page_count + proc->swapped_page_count;
 
-        if (proc->cgroup_id >= MICROS_CGROUP_CAPACITY) {
+        if (proc->cgroup_id >= CGROUP_CAPACITY) {
             return false;
         }
         if (!reg_validate_tree(store->regions, proc->region_root, proc->region_count, check_region_node, &rctx)) {
@@ -2088,7 +2088,7 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
         total_mlocked += pctx.mlocked;
         cgroup_pages_counted[proc->cgroup_id] += proc_pages;
     }
-    for (size_t c = 0U; c < MICROS_CGROUP_CAPACITY; ++c) {
+    for (size_t c = 0U; c < CGROUP_CAPACITY; ++c) {
         if (cgroup_pages_counted[c] != store->cgroup_pages_used[c]) {
             return false;
         }

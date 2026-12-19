@@ -457,8 +457,8 @@ static bool vfs_test_terminal_state_is_valid(
             == MICROS_VFS_TEST_SERVICE_COUNT
         && state->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
         && state->vm->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
-        && state->tty->handoff.console_phase == MICROS_TTY_CONSOLE_OWNED
-        && state->tty->handoff.route_phase == MICROS_TTY_ROUTE_IDLE
+        && state->tty->handoff.console_phase == TTY_CONSOLE_OWNED
+        && state->tty->handoff.route_phase == TTY_ROUTE_IDLE
         && state->tty->handoff.claimed_source == 0
         && !state->tty->handoff.deadline_armed
         && state->tty->service_id == MICROS_VFS_TEST_TTY_SERVICE_ID
@@ -476,7 +476,7 @@ static bool vfs_test_terminal_state_is_valid(
             state->bootstrap,
             state->registry,
             state->objects
-        ) == MICROS_TTY_HANDOFF_OK
+        ) == TTY_HANDOFF_OK
         && micros_user_address_space_validate_tty_uart_mapping(
             state->tty->process,
             state->tty->root_physical_address

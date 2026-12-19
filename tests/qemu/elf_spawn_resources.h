@@ -58,8 +58,8 @@ struct micros_elf_spawn_service_resources {
     struct micros_vm_boot_info boot_info;
     struct micros_vfs_state vfs;
     struct micros_ramfs_state ramfs;
-    struct micros_tty_service_state tty;
-    struct micros_tty_uart_state uart;
+    struct tty_service_state tty;
+    struct tty_uart_state uart;
 };
 
 struct micros_elf_spawn_resources {

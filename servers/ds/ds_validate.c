@@ -2,16 +2,16 @@
 
 static bool validate_entry_fields(
     const struct micros_ds_state *state,
-    const struct micros_ds_entry *entry
+    const struct ds_entry *entry
 )
 {
     if (
         !ds_key_is_valid(entry->key, entry->key_length)
         || !ds_bytes_are_zero(
             &entry->key[entry->key_length],
-            MICROS_DS_KEY_BUFFER_SIZE - entry->key_length
+            DS_KEY_BUFFER_SIZE - entry->key_length
         )
-        || (entry->flags & ~MICROS_DS_STORED_FLAG_MASK) != 0
+        || (entry->flags & ~DS_STORED_FLAG_MASK) != 0
         || !ds_endpoint_is_canonical(entry->owner)
         || entry->owner == state->self_endpoint
         || entry->revision == 0
@@ -22,25 +22,25 @@ static bool validate_entry_fields(
         return false;
     }
     switch (entry->type) {
-    case MICROS_DS_TYPE_ENDPOINT:
+    case DS_TYPE_ENDPOINT:
         return entry->value_length == 0
             && entry->scalar_value <= UINT32_MAX
             && ds_endpoint_is_canonical((uint32_t)entry->scalar_value)
             && ds_bytes_are_zero(entry->value, sizeof(entry->value));
-    case MICROS_DS_TYPE_U32:
+    case DS_TYPE_U32:
         return entry->value_length == 0
             && entry->scalar_value <= UINT32_MAX
             && ds_bytes_are_zero(entry->value, sizeof(entry->value));
-    case MICROS_DS_TYPE_U64:
+    case DS_TYPE_U64:
         return entry->value_length == 0
             && ds_bytes_are_zero(entry->value, sizeof(entry->value));
-    case MICROS_DS_TYPE_MEM:
+    case DS_TYPE_MEM:
         return entry->value_length != 0
-            && entry->value_length <= MICROS_DS_VALUE_SIZE_MAX
+            && entry->value_length <= DS_VALUE_SIZE_MAX
             && entry->scalar_value == 0
             && ds_bytes_are_zero(
                 &entry->value[entry->value_length],
-                MICROS_DS_VALUE_SIZE_MAX - entry->value_length
+                DS_VALUE_SIZE_MAX - entry->value_length
             );
     default:
         return false;
@@ -51,9 +51,9 @@ static bool validate_entries_and_indexes(
     const struct micros_ds_state *state
 )
 {
-    bool seen_free[MICROS_DS_ENTRY_CAPACITY];
-    bool seen_hash[MICROS_DS_ENTRY_CAPACITY];
-    bool seen_owner[MICROS_DS_ENTRY_CAPACITY];
+    bool seen_free[DS_ENTRY_CAPACITY];
+    bool seen_hash[DS_ENTRY_CAPACITY];
+    bool seen_owner[DS_ENTRY_CAPACITY];
     uint32_t active_count = 0;
     uint32_t free_count = 0;
     uint32_t hash_count = 0;
@@ -65,8 +65,8 @@ static bool validate_entries_and_indexes(
     ds_clear_bytes(seen_hash, sizeof(seen_hash));
     ds_clear_bytes(seen_owner, sizeof(seen_owner));
 
-    for (index = 0; index < MICROS_DS_ENTRY_CAPACITY; ++index) {
-        const struct micros_ds_entry *entry = &state->entries[index];
+    for (index = 0; index < DS_ENTRY_CAPACITY; ++index) {
+        const struct ds_entry *entry = &state->entries[index];
 
         if (entry->active) {
             if (!validate_entry_fields(state, entry)) {
@@ -89,7 +89,7 @@ static bool validate_entries_and_indexes(
     cursor = state->free_entry_head;
     while (cursor != DS_INDEX_NONE) {
         if (
-            cursor >= MICROS_DS_ENTRY_CAPACITY
+            cursor >= DS_ENTRY_CAPACITY
             || state->entries[cursor].active
             || seen_free[cursor]
         ) {
@@ -99,17 +99,17 @@ static bool validate_entries_and_indexes(
         ++free_count;
         cursor = state->entries[cursor].free_next;
     }
-    if (free_count + active_count != MICROS_DS_ENTRY_CAPACITY) {
+    if (free_count + active_count != DS_ENTRY_CAPACITY) {
         return false;
     }
 
-    for (index = 0; index < MICROS_DS_HASH_BUCKET_COUNT; ++index) {
+    for (index = 0; index < DS_HASH_BUCKET_COUNT; ++index) {
         cursor = state->hash_buckets[index];
         while (cursor != DS_INDEX_NONE) {
             uint16_t other;
 
             if (
-                cursor >= MICROS_DS_ENTRY_CAPACITY
+                cursor >= DS_ENTRY_CAPACITY
                 || !state->entries[cursor].active
                 || seen_hash[cursor]
                 || state->entries[cursor].hash_bucket != index
@@ -121,7 +121,7 @@ static bool validate_entries_and_indexes(
             other = state->entries[cursor].hash_next;
             while (other != DS_INDEX_NONE) {
                 if (
-                    other >= MICROS_DS_ENTRY_CAPACITY
+                    other >= DS_ENTRY_CAPACITY
                     || (
                         state->entries[other].key_length
                             == state->entries[cursor].key_length
@@ -148,10 +148,10 @@ static bool validate_entries_and_indexes(
 
         cursor = state->owner_heads[index];
         while (cursor != DS_INDEX_NONE) {
-            const struct micros_ds_entry *entry;
+            const struct ds_entry *entry;
 
             if (
-                cursor >= MICROS_DS_ENTRY_CAPACITY
+                cursor >= DS_ENTRY_CAPACITY
                 || !state->entries[cursor].active
                 || seen_owner[cursor]
             ) {
@@ -175,23 +175,23 @@ static bool validate_entries_and_indexes(
 
 static bool validate_subscribers(const struct micros_ds_state *state)
 {
-    bool seen[MICROS_DS_SUBSCRIBER_CAPACITY];
+    bool seen[DS_SUBSCRIBER_CAPACITY];
     uint16_t active_slots = 0;
     size_t index;
 
-    if (state->active_subscriber_count > MICROS_DS_SUBSCRIBER_CAPACITY) {
+    if (state->active_subscriber_count > DS_SUBSCRIBER_CAPACITY) {
         return false;
     }
     ds_clear_bytes(seen, sizeof(seen));
 
     for (index = 0; index < state->active_subscriber_count; ++index) {
         uint16_t slot = state->active_subscribers[index];
-        const struct micros_ds_subscriber *sub;
+        const struct ds_subscriber *sub;
         uint16_t sub_count = 0;
         size_t s;
         uint16_t pos;
 
-        if (slot >= MICROS_DS_SUBSCRIBER_CAPACITY || seen[slot]) {
+        if (slot >= DS_SUBSCRIBER_CAPACITY || seen[slot]) {
             return false;
         }
         seen[slot] = true;
@@ -202,9 +202,9 @@ static bool validate_subscribers(const struct micros_ds_state *state)
             || !ds_endpoint_is_canonical(sub->endpoint)
             || sub->endpoint == state->self_endpoint
             || sub->subscription_count == 0
-            || sub->subscription_count > MICROS_DS_SUBSCRIPTIONS_PER_CLIENT
-            || sub->event_head >= MICROS_DS_SUBSCRIBER_EVENT_CAPACITY
-            || sub->event_count > MICROS_DS_SUBSCRIBER_EVENT_CAPACITY
+            || sub->subscription_count > DS_SUBSCRIPTIONS_PER_CLIENT
+            || sub->event_head >= DS_SUBSCRIBER_EVENT_CAPACITY
+            || sub->event_count > DS_SUBSCRIBER_EVENT_CAPACITY
         ) {
             return false;
         }
@@ -216,17 +216,17 @@ static bool validate_subscribers(const struct micros_ds_state *state)
                 return false;
             }
         }
-        for (s = 0; s < MICROS_DS_SUBSCRIPTIONS_PER_CLIENT; ++s) {
-            const struct micros_ds_subscription *item =
+        for (s = 0; s < DS_SUBSCRIPTIONS_PER_CLIENT; ++s) {
+            const struct ds_subscription *item =
                 &sub->subscriptions[s];
 
             if (!item->active) {
                 continue;
             }
             if (
-                item->pattern_length > MICROS_DS_KEY_MAX
+                item->pattern_length > DS_KEY_MAX
                 || (!item->prefix && item->pattern_length == 0)
-                || (item->flags & ~MICROS_DS_SUB_FLAG_MASK) != 0
+                || (item->flags & ~DS_SUB_FLAG_MASK) != 0
                 || item->generation == 0
                 || item->generation > DS_SUB_GENERATION_MAX
                 || item->subscription_id
@@ -241,14 +241,14 @@ static bool validate_subscribers(const struct micros_ds_state *state)
         }
         for (s = 0; s < sub->event_count; ++s) {
             uint16_t ev_index = (uint16_t)(
-                (sub->event_head + s) % MICROS_DS_SUBSCRIBER_EVENT_CAPACITY
+                (sub->event_head + s) % DS_SUBSCRIBER_EVENT_CAPACITY
             );
-            const struct micros_ds_event *ev = &sub->events[ev_index];
+            const struct ds_event *ev = &sub->events[ev_index];
 
             if (
                 !ds_key_is_valid(ev->key, ev->key_length)
-                || ev->event_kind < MICROS_DS_EVENT_PUBLISHED
-                || ev->event_kind > MICROS_DS_EVENT_UNPUBLISHED
+                || ev->event_kind < DS_EVENT_PUBLISHED
+                || ev->event_kind > DS_EVENT_UNPUBLISHED
                 || ev->revision == 0
                 || ev->revision >= state->next_revision
             ) {
@@ -258,14 +258,14 @@ static bool validate_subscribers(const struct micros_ds_state *state)
     }
     for (
         index = state->active_subscriber_count;
-        index < MICROS_DS_SUBSCRIBER_CAPACITY;
+        index < DS_SUBSCRIBER_CAPACITY;
         ++index
     ) {
         if (state->active_subscribers[index] != DS_INDEX_NONE) {
             return false;
         }
     }
-    for (index = 0; index < MICROS_DS_SUBSCRIBER_CAPACITY; ++index) {
+    for (index = 0; index < DS_SUBSCRIBER_CAPACITY; ++index) {
         if (state->subscribers[index].active) {
             if (!seen[index]) {
                 return false;
@@ -276,15 +276,15 @@ static bool validate_subscribers(const struct micros_ds_state *state)
     return active_slots == state->active_subscriber_count;
 }
 
-enum micros_ds_model_error micros_ds_validate(
+enum ds_model_error micros_ds_validate(
     const struct micros_ds_state *state
 )
 {
     if (state == NULL) {
-        return MICROS_DS_MODEL_ERROR_ARGUMENT;
+        return DS_MODEL_ERROR_ARGUMENT;
     }
     if (state->initialization_magic != DS_STATE_MAGIC) {
-        return MICROS_DS_MODEL_ERROR_STATE;
+        return DS_MODEL_ERROR_STATE;
     }
     if (
         !ds_endpoint_is_canonical(state->self_endpoint)
@@ -296,7 +296,7 @@ enum micros_ds_model_error micros_ds_validate(
         || !validate_entries_and_indexes(state)
         || !validate_subscribers(state)
     ) {
-        return MICROS_DS_MODEL_ERROR_INVARIANT;
+        return DS_MODEL_ERROR_INVARIANT;
     }
-    return MICROS_DS_MODEL_OK;
+    return DS_MODEL_OK;
 }

@@ -95,12 +95,12 @@ static uint32_t sim_read32(void *ctx, uintptr_t base, uint32_t offset)
 
 static void sim_handle_notify(struct sim_virtio_blk *sim)
 {
-    const struct micros_virtq_desc *desc =
-        (const struct micros_virtq_desc *)(uintptr_t)sim->desc_addr;
-    const struct micros_virtq_avail *avail =
-        (const struct micros_virtq_avail *)(uintptr_t)sim->avail_addr;
-    struct micros_virtq_used *used =
-        (struct micros_virtq_used *)(uintptr_t)sim->used_addr;
+    const struct virtq_desc *desc =
+        (const struct virtq_desc *)(uintptr_t)sim->desc_addr;
+    const struct virtq_avail *avail =
+        (const struct virtq_avail *)(uintptr_t)sim->avail_addr;
+    struct virtq_used *used =
+        (struct virtq_used *)(uintptr_t)sim->used_addr;
 
     if (sim->drop_notify) {
         sim->drop_notify = false;

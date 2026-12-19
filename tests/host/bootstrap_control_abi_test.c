@@ -102,7 +102,7 @@ bool test_valid_commands(void)
     );
     arguments = (struct micros_syscall_arguments){
         .a0 = MICROS_BOOTSTRAP_COMMAND_CONSOLE_BEGIN,
-        .a1 = MICROS_TTY_SERVICE_ID,
+        .a1 = TTY_SERVICE_ID,
         .a7 = MICROS_SYSCALL_ABI_BOOTSTRAP_CONTROL,
     };
     EXPECT_TRUE(
@@ -110,13 +110,13 @@ bool test_valid_commands(void)
             == MICROS_SYSCALL_ABI_OK
         && request.command
             == MICROS_BOOTSTRAP_COMMAND_CONSOLE_BEGIN
-        && request.service_id == MICROS_TTY_SERVICE_ID
+        && request.service_id == TTY_SERVICE_ID
         && request.endpoint == 0
         && request.reply_token == 0
     );
     arguments = (struct micros_syscall_arguments){
         .a0 = MICROS_BOOTSTRAP_COMMAND_FAIL,
-        .a1 = MICROS_TTY_SERVICE_ID,
+        .a1 = TTY_SERVICE_ID,
         .a2 = MICROS_ENDPOINT_NONE,
         .a3 = MICROS_BOOTSTRAP_FAILURE_CONSOLE_PROTOCOL,
         .a7 = MICROS_SYSCALL_ABI_BOOTSTRAP_CONTROL,
@@ -249,7 +249,7 @@ static bool reject_completion_and_console_shapes(
     EXPECT_TRUE(decode_preserves_output_on_error(*arguments));
     arguments->a0 = MICROS_BOOTSTRAP_COMMAND_CONSOLE_BEGIN;
     arguments->a4 = 0;
-    arguments->a1 = MICROS_TTY_SERVICE_ID;
+    arguments->a1 = TTY_SERVICE_ID;
     EXPECT_TRUE(
         micros_bootstrap_control_decode(arguments, request)
             == MICROS_SYSCALL_ABI_OK
@@ -271,7 +271,7 @@ static bool reject_completion_and_console_shapes(
     arguments->a6 = 0;
     arguments->a1 = 0;
     EXPECT_TRUE(decode_preserves_output_on_error(*arguments));
-    arguments->a1 = MICROS_TTY_SERVICE_ID;
+    arguments->a1 = TTY_SERVICE_ID;
     arguments->a0 = MICROS_BOOTSTRAP_COMMAND_CONSOLE_BEGIN + 1;
     EXPECT_TRUE(decode_preserves_output_on_error(*arguments));
     return true;

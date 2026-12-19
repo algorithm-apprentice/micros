@@ -44,7 +44,7 @@ struct micros_pm_supervised_service {
     micros_endpoint_t last_endpoint;
     uint64_t current_pid;
     struct micros_pm_process_handle current_process;
-    struct micros_rs_hw_policy hw_policy;
+    struct rs_hw_policy hw_policy;
     char label[32];
     char cmdline[MICROS_PM_SERVICE_CMDLINE_MAX];
 };

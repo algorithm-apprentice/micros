@@ -49,7 +49,7 @@ static _Noreturn void fail_tty_control(
     ) {
         micros_bootstrap_runtime_fail(reason, state->service_id, state->endpoint, 0);
     }
-    micros_tty_owner_fault_record();
+    tty_owner_fault_record();
     MICROS_TRAP_PANIC(hart == NULL ? 0 : hart->hardware_id, "tty-control-invariant", frame);
 }
 
@@ -61,15 +61,15 @@ static enum micros_syscall_return handle_commit(
     const struct micros_bootstrap_control_state *bootstrap
 )
 {
-    struct micros_tty_handoff handoff;
+    struct tty_handoff handoff;
     struct micros_plic_tty_enable_plan plic_plan;
-    enum micros_tty_handoff_error error;
+    enum tty_handoff_error error;
 
-    error = micros_tty_handoff_runtime_prepare_commit(&handoff);
-    if (error == MICROS_TTY_HANDOFF_ERROR_STATE) {
+    error = tty_handoff_runtime_prepare_commit(&handoff);
+    if (error == TTY_HANDOFF_ERROR_STATE) {
         return return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
-    if (error != MICROS_TTY_HANDOFF_OK) {
+    if (error != TTY_HANDOFF_OK) {
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
     }
     if (bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED) {
@@ -77,14 +77,14 @@ static enum micros_syscall_return handle_commit(
         handoff.deadline_armed = false;
         handoff.deadline = 0U;
     }
-    if (!micros_tty_control_commit_tuple_matches(request, state->service_id, state->endpoint)) {
+    if (!tty_control_commit_tuple_matches(request, state->service_id, state->endpoint)) {
         return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
     if (!micros_plic_prepare_tty_enable(&plic_plan)) {
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
     }
 
-    micros_tty_handoff_runtime_commit_console_prevalidated(&handoff);
+    tty_handoff_runtime_commit_console_prevalidated(&handoff);
     micros_plic_commit_tty_prepare_prevalidated(&plic_plan);
     micros_plic_commit_tty_enable_prevalidated(&plic_plan);
     riscv_external_interrupt_enable();
@@ -101,31 +101,31 @@ static enum micros_syscall_return handle_complete(
     const struct micros_tty_handoff_runtime_state *state
 )
 {
-    struct micros_tty_handoff handoff;
-    enum micros_tty_handoff_error error;
+    struct tty_handoff handoff;
+    enum tty_handoff_error error;
     uint32_t irq_source = micros_platform_uart_irq_source();
 
-    error = micros_tty_handoff_runtime_prepare_complete(irq_source, &handoff);
-    if (error == MICROS_TTY_HANDOFF_ERROR_STATE) {
+    error = tty_handoff_runtime_prepare_complete(irq_source, &handoff);
+    if (error == TTY_HANDOFF_ERROR_STATE) {
         return return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
-    if (error != MICROS_TTY_HANDOFF_OK) {
+    if (error != TTY_HANDOFF_OK) {
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
     }
-    if (!micros_tty_control_complete_tuple_matches(request)) {
+    if (!tty_control_complete_tuple_matches(request)) {
         return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
     if (!micros_plic_complete(irq_source)) {
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
     }
-    micros_tty_handoff_runtime_commit_complete_prevalidated(&handoff);
+    tty_handoff_runtime_commit_complete_prevalidated(&handoff);
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
-    micros_tty_service_test_record_completion();
+    tty_service_test_record_completion();
 #endif
     return return_result(frame, MICROS_SYSCALL_ABI_OK);
 }
 
-enum micros_syscall_return micros_tty_control_handle_captured_user_ecall(
+enum micros_syscall_return tty_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
@@ -136,34 +136,34 @@ enum micros_syscall_return micros_tty_control_handle_captured_user_ecall(
     struct micros_tty_handoff_runtime_state *state;
     const struct micros_bootstrap_control_state *bootstrap;
     const struct micros_endpoint_registry *registry;
-    enum micros_tty_control_authority_result authority;
+    enum tty_control_authority_result authority;
 
-    if (micros_tty_control_decode(arguments, &request) != MICROS_SYSCALL_ABI_OK) {
+    if (tty_control_decode(arguments, &request) != MICROS_SYSCALL_ABI_OK) {
         return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
-    state = micros_tty_handoff_runtime_authoritative_state();
+    state = tty_handoff_runtime_authoritative_state();
     bootstrap = micros_bootstrap_runtime_authoritative_state();
     registry = micros_ipc_runtime_authoritative_registry();
-    authority = micros_tty_control_syscall_authority_resolve(
+    authority = tty_control_syscall_authority_resolve(
         state, bootstrap, registry, context->objects, context
     );
-    if (authority == MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED) {
+    if (authority == TTY_CONTROL_AUTHORITY_UNAUTHORIZED) {
         return return_result(frame, MICROS_SYSCALL_ABI_UNAUTHORIZED);
     }
-    if (authority != MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED) {
+    if (authority != TTY_CONTROL_AUTHORITY_AUTHORIZED) {
         fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state);
     }
 
     switch (request.command) {
-    case MICROS_TTY_CONTROL_COMMIT:
+    case TTY_CONTROL_COMMIT:
         return handle_commit(hart, frame, &request, state, bootstrap);
-    case MICROS_TTY_CONTROL_IRQ_COMPLETE:
+    case TTY_CONTROL_IRQ_COMPLETE:
         return handle_complete(hart, frame, &request, state);
-    case MICROS_TTY_CONTROL_DIAGNOSTIC_REGISTER:
-    case MICROS_TTY_CONTROL_DIAGNOSTIC_READ:
+    case TTY_CONTROL_DIAGNOSTIC_REGISTER:
+    case TTY_CONTROL_DIAGNOSTIC_READ:
         frame->a0 = micros_diagnostic_control_dispatch(hart, frame, &request, state);
         return MICROS_SYSCALL_RETURN_NORMAL;
-    case MICROS_TTY_CONTROL_CLOCK_READ:
+    case TTY_CONTROL_CLOCK_READ:
         /* Normalize hardware timebase to 10 MHz ticks (100 ns) for TTY VTIME timing. */
         frame->a0 = micros_platform_ticks_to_ns(riscv_read_time()) / UINT64_C(100);
         return MICROS_SYSCALL_RETURN_NORMAL;

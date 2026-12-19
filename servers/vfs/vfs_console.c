@@ -165,7 +165,7 @@ enum micros_vfs_core_error vfs_console_handle_read(
         || (state->open_files[open_file_slot].open_flags & MICROS_VFS_OPEN_NONBLOCK) != 0;
     struct micros_vfs_tty_request tty_request = {
         .operation = MICROS_VFS_TTY_SUBMIT_READ,
-        .flags = nonblocking ? MICROS_TTY_READ_FLAG_NONBLOCK : 0,
+        .flags = nonblocking ? TTY_READ_FLAG_NONBLOCK : 0,
         .request_id = state->next_tty_request_id,
         .count = request->count,
         .deadline = request->read_deadline,
@@ -176,7 +176,7 @@ enum micros_vfs_core_error vfs_console_handle_read(
     micros_grant_t grant = MICROS_GRANT_NONE;
 
     if (tty_request.deadline != 0) {
-        tty_request.flags |= MICROS_TTY_READ_FLAG_DEADLINE;
+        tty_request.flags |= TTY_READ_FLAG_DEADLINE;
     }
 
     if (vfs_is_background_tty(state, process_slot, &state->open_files[open_file_slot])) {
@@ -234,14 +234,14 @@ enum micros_vfs_core_error vfs_console_handle_read(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     advance_tty_request_id(state, tty_request.request_id);
-    if (response.result != MICROS_TTY_RESULT_OK) {
+    if (response.result != TTY_RESULT_OK) {
         if (vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
-        if (response.result == MICROS_TTY_RESULT_AGAIN && nonblocking) {
+        if (response.result == TTY_RESULT_AGAIN && nonblocking) {
             *immediate_result = MICROS_VFS_RESULT_AGAIN;
-        } else if (response.result == MICROS_TTY_RESULT_TIMED_WAIT && !nonblocking) {
+        } else if (response.result == TTY_RESULT_TIMED_WAIT && !nonblocking) {
             *immediate_result = MICROS_VFS_RESULT_OK;
             vfs_prepare_result(request, MICROS_VFS_RESULT_TIMED_WAIT, action);
             action->mode = response.read_timing;
@@ -358,7 +358,7 @@ static enum micros_vfs_core_error publish_console_write(
     enum micros_vfs_result *immediate_result
 )
 {
-    if (response->result != MICROS_TTY_RESULT_OK) {
+    if (response->result != TTY_RESULT_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     state->backend_page_owner = MICROS_VFS_PAGE_TTY_WRITE;
@@ -505,12 +505,12 @@ static enum micros_vfs_core_error collect_tty_completion(
             == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION
     ) {
         if (
-            (response.result != MICROS_TTY_RESULT_OK && response.result != MICROS_TTY_RESULT_TIMED_WAIT)
-            || (response.result == MICROS_TTY_RESULT_TIMED_WAIT
+            (response.result != TTY_RESULT_OK && response.result != TTY_RESULT_TIMED_WAIT)
+            || (response.result == TTY_RESULT_TIMED_WAIT
                 && (response.read_timing == 0 || response.read_timing > UINT8_MAX
                     || response.transferred_count != 0))
             || response.transferred_count > pending.count
-            || (response.result == MICROS_TTY_RESULT_OK && response.read_timing != 0
+            || (response.result == TTY_RESULT_OK && response.read_timing != 0
                 && (!micros_vfs_read_timing_is_valid(response.read_timing, response.transferred_count)
                     || response.transferred_count >= pending.count))
             || vfs_revoke_backend_grant(
@@ -539,7 +539,7 @@ static enum micros_vfs_core_error collect_tty_completion(
             response.transferred_count,
             action
         );
-        if (response.result == MICROS_TTY_RESULT_TIMED_WAIT) {
+        if (response.result == TTY_RESULT_TIMED_WAIT) {
             action->result = MICROS_VFS_RESULT_TIMED_WAIT;
         }
         action->mode = response.read_timing;
@@ -550,7 +550,7 @@ static enum micros_vfs_core_error collect_tty_completion(
         pending.state
             == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
     ) {
-        if (response.result != MICROS_TTY_RESULT_OK || response.transferred_count != pending.count
+        if (response.result != TTY_RESULT_OK || response.transferred_count != pending.count
             || response.read_timing != 0 || response.deadline != 0
             || vfs_revoke_backend_grant(io, pending.tty_grant) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -605,12 +605,12 @@ enum micros_vfs_core_error vfs_console_cancel_or_collect(
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (response.result == MICROS_TTY_RESULT_REQUEST) {
+        if (response.result == TTY_RESULT_REQUEST) {
             request.operation = MICROS_VFS_TTY_COLLECT;
             if (
                 vfs_console_call(io, &request, &response)
                     != MICROS_VFS_CORE_OK
-                || (response.result != MICROS_TTY_RESULT_OK && response.result != MICROS_TTY_RESULT_TIMED_WAIT)
+                || (response.result != TTY_RESULT_OK && response.result != TTY_RESULT_TIMED_WAIT)
                 || response.request_id != pending.request_id
                 || response.transferred_count > pending.count
             ) {
@@ -620,7 +620,7 @@ enum micros_vfs_core_error vfs_console_cancel_or_collect(
             if (completion != NULL) {
                 *completion = response;
             }
-        } else if (response.result != MICROS_TTY_RESULT_OK) {
+        } else if (response.result != TTY_RESULT_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         if (
@@ -649,10 +649,10 @@ enum micros_vfs_core_error vfs_console_cancel_or_collect(
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (response.result == MICROS_TTY_RESULT_REQUEST) {
+        if (response.result == TTY_RESULT_REQUEST) {
             request.operation = MICROS_VFS_TTY_COLLECT;
             if (vfs_console_call(io, &request, &response) != MICROS_VFS_CORE_OK
-                || response.result != MICROS_TTY_RESULT_OK
+                || response.result != TTY_RESULT_OK
                 || response.request_id != pending.request_id
                 || response.transferred_count != pending.count) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -661,7 +661,7 @@ enum micros_vfs_core_error vfs_console_cancel_or_collect(
             if (completion != NULL) {
                 *completion = response;
             }
-        } else if (response.result != MICROS_TTY_RESULT_OK) {
+        } else if (response.result != TTY_RESULT_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         if (vfs_revoke_backend_grant(io, pending.tty_grant) != MICROS_VFS_CORE_OK) {
@@ -702,10 +702,10 @@ static uint64_t expected_tty_event(
     case MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION:
     case MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
     case MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT:
-        return MICROS_TTY_EVENT_COMPLETION;
+        return TTY_EVENT_COMPLETION;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE:
-        return MICROS_TTY_EVENT_WRITABLE;
+        return TTY_EVENT_WRITABLE;
 #endif
     case MICROS_VFS_PENDING_NONE:
         return 0;
@@ -720,13 +720,13 @@ enum micros_vfs_core_error vfs_console_handle_notification(
     struct micros_vfs_result_action *action
 )
 {
-    uint64_t signal_events = events & MICROS_TTY_EVENT_SIGNAL_MASK;
-    uint64_t io_events = events & ~MICROS_TTY_EVENT_SIGNAL_MASK;
+    uint64_t signal_events = events & TTY_EVENT_SIGNAL_MASK;
+    uint64_t io_events = events & ~TTY_EVENT_SIGNAL_MASK;
 
     if (
         events == 0
-        || (events & ~(MICROS_TTY_EVENT_COMPLETION | MICROS_TTY_EVENT_WRITABLE
-                       | MICROS_TTY_EVENT_SIGNAL_MASK)) != 0
+        || (events & ~(TTY_EVENT_COMPLETION | TTY_EVENT_WRITABLE
+                       | TTY_EVENT_SIGNAL_MASK)) != 0
         || (io_events != 0 && io_events != expected_tty_event(state->pending.state))
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -735,23 +735,23 @@ enum micros_vfs_core_error vfs_console_handle_notification(
     if (signal_events != 0 && io != NULL && io->notify_pm != NULL) {
         uint64_t pm_events = 0;
 
-        if ((signal_events & MICROS_TTY_EVENT_SIGINT) != 0) {
+        if ((signal_events & TTY_EVENT_SIGINT) != 0) {
             pm_events |= MICROS_VFS_PM_EVENT_SIGINT;
         }
-        if ((signal_events & MICROS_TTY_EVENT_SIGQUIT) != 0) {
+        if ((signal_events & TTY_EVENT_SIGQUIT) != 0) {
             pm_events |= MICROS_VFS_PM_EVENT_SIGQUIT;
         }
-        if ((signal_events & MICROS_TTY_EVENT_SIGTSTP) != 0) {
+        if ((signal_events & TTY_EVENT_SIGTSTP) != 0) {
             pm_events |= MICROS_VFS_PM_EVENT_SIGTSTP;
         }
-        if ((signal_events & MICROS_TTY_EVENT_SIGWINCH) != 0) {
+        if ((signal_events & TTY_EVENT_SIGWINCH) != 0) {
             pm_events |= MICROS_VFS_PM_EVENT_SIGWINCH;
         }
         if (pm_events != 0) {
             (void)io->notify_pm(io->context, pm_events);
         }
     }
-    if ((io_events & MICROS_TTY_EVENT_COMPLETION) != 0) {
+    if ((io_events & TTY_EVENT_COMPLETION) != 0) {
         if (
             state->pending.state
                 == MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
@@ -773,7 +773,7 @@ enum micros_vfs_core_error vfs_console_handle_notification(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     }
-    if ((io_events & MICROS_TTY_EVENT_WRITABLE) != 0) {
+    if ((io_events & TTY_EVENT_WRITABLE) != 0) {
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
         if (
             state->pending.state
@@ -843,7 +843,7 @@ static enum micros_vfs_core_error submit_test_drain(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (response.result == MICROS_TTY_RESULT_BUSY) {
+    if (response.result == TTY_RESULT_BUSY) {
         state->pending =
             (struct micros_vfs_pending_operation){
                 .state =
@@ -855,7 +855,7 @@ static enum micros_vfs_core_error submit_test_drain(
             };
         return MICROS_VFS_CORE_OK;
     }
-    if (response.result != MICROS_TTY_RESULT_OK) {
+    if (response.result != TTY_RESULT_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     advance_tty_request_id(state, request_id);
@@ -935,22 +935,22 @@ enum micros_vfs_core_error vfs_copy_tty_control_buffer(
 static enum micros_vfs_result tty_control_result(enum micros_tty_result result)
 {
     switch (result) {
-    case MICROS_TTY_RESULT_OK:
+    case TTY_RESULT_OK:
         return MICROS_VFS_RESULT_OK;
-    case MICROS_TTY_RESULT_AGAIN:
+    case TTY_RESULT_AGAIN:
         return MICROS_VFS_RESULT_TRY_DRAIN;
-    case MICROS_TTY_RESULT_BUSY:
+    case TTY_RESULT_BUSY:
         return MICROS_VFS_RESULT_BUSY;
-    case MICROS_TTY_RESULT_MALFORMED:
+    case TTY_RESULT_MALFORMED:
         return MICROS_VFS_RESULT_MALFORMED;
-    case MICROS_TTY_RESULT_GRANT:
-    case MICROS_TTY_RESULT_PENDING:
-    case MICROS_TTY_RESULT_TIMED_WAIT:
-    case MICROS_TTY_RESULT_REQUEST:
-    case MICROS_TTY_RESULT_STATE:
-    case MICROS_TTY_RESULT_CALLER:
-    case MICROS_TTY_RESULT_BAD_VERSION:
-    case MICROS_TTY_RESULT_BAD_TYPE:
+    case TTY_RESULT_GRANT:
+    case TTY_RESULT_PENDING:
+    case TTY_RESULT_TIMED_WAIT:
+    case TTY_RESULT_REQUEST:
+    case TTY_RESULT_STATE:
+    case TTY_RESULT_CALLER:
+    case TTY_RESULT_BAD_VERSION:
+    case TTY_RESULT_BAD_TYPE:
         return MICROS_VFS_RESULT_IO;
     }
     return MICROS_VFS_RESULT_IO;
@@ -992,8 +992,8 @@ static enum micros_vfs_core_error control_attributes(
         error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_FROM_APPLICATION, state->client_page,
                                             request->count, action);
         if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
-            next_tostop = ((((const struct micros_termios_wire *)state->client_page)->c_lflag)
-                           & MICROS_TERMIOS_TOSTOP) != 0;
+            next_tostop = ((((const struct termios_wire *)state->client_page)->c_lflag)
+                           & TERMIOS_TOSTOP) != 0;
         }
     }
     if (error != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
@@ -1122,26 +1122,26 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
     switch ((enum micros_vfs_tty_ioctl_command)request->command) {
     case MICROS_VFS_TTY_IOCTL_TCGETS:
         tty_request.operation = MICROS_VFS_TTY_GET_TERMIOS;
-        size = sizeof(struct micros_termios_wire);
+        size = sizeof(struct termios_wire);
         break;
     case MICROS_VFS_TTY_IOCTL_TCSETS:
     case MICROS_VFS_TTY_IOCTL_TCSETSW:
     case MICROS_VFS_TTY_IOCTL_TCSETSF:
         tty_request.operation = MICROS_VFS_TTY_SET_TERMIOS;
         tty_request.flags = request->command - MICROS_VFS_TTY_IOCTL_TCSETS;
-        size = sizeof(struct micros_termios_wire);
+        size = sizeof(struct termios_wire);
         mutating = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TCFLSH:
         tty_request.operation = MICROS_VFS_TTY_FLUSH;
         tty_request.flags = (uint32_t)request->grant_offset;
-        max_argument = MICROS_TERMIOS_TCIOFLUSH;
+        max_argument = TERMIOS_TCIOFLUSH;
         mutating = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TCFLOW:
         tty_request.operation = MICROS_VFS_TTY_FLOW;
         tty_request.flags = (uint32_t)request->grant_offset;
-        max_argument = MICROS_TERMIOS_TCION;
+        max_argument = TERMIOS_TCION;
         mutating = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TCDRAIN:

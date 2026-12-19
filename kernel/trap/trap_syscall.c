@@ -62,7 +62,7 @@ void trap_handle_user_ecall(
 
     trap_test_hooks_after_dispatch(hart, frame, syscall_return);
     if (syscall_return == MICROS_SYSCALL_RETURN_CAPTURED) {
-        micros_sched_control_check_thread_quantum(NULL, caller_thread);
+        sched_control_check_thread_quantum(NULL, caller_thread);
     }
     enum micros_scheduler_error scheduler_error =
         syscall_return == MICROS_SYSCALL_RETURN_CAPTURED

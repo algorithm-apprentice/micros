@@ -16,7 +16,7 @@ volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct ds_test_client ctrl_ds_client;
-static uint8_t ctrl_label_buf[MICROS_RS_LABEL_BUFFER_SIZE];
+static uint8_t ctrl_label_buf[RS_LABEL_BUFFER_SIZE];
 static micros_endpoint_t vm_endpoint;
 static micros_endpoint_t ds_endpoint;
 static micros_endpoint_t sched_endpoint;
@@ -105,11 +105,11 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     uint64_t vm_out[4];
 
     ds_test_clear(&dep_msg, sizeof(dep_msg));
-    dep_msg.type = MICROS_RS_TEST_MSG_PREPARE_WORKER;
+    dep_msg.type = RS_TEST_MSG_PREPARE_WORKER;
     if (
         micros_runtime_call(dep_endpoint, &dep_msg) != MICROS_SYSCALL_ABI_OK
         || dep_msg.source != dep_endpoint
-        || dep_msg.type != MICROS_RS_TEST_MSG_WORKER_READY
+        || dep_msg.type != RS_TEST_MSG_WORKER_READY
     ) {
         return false;
     }
@@ -154,10 +154,10 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     }
 
     ds_test_clear(&dep_msg, sizeof(dep_msg));
-    dep_msg.type = MICROS_RS_TEST_MSG_RELEASE_WORKER;
+    dep_msg.type = RS_TEST_MSG_RELEASE_WORKER;
     if (
         micros_runtime_call(dep_endpoint, &dep_msg) != MICROS_SYSCALL_ABI_OK
-        || dep_msg.type != MICROS_RS_TEST_MSG_ACK
+        || dep_msg.type != RS_TEST_MSG_ACK
     ) {
         return false;
     }
@@ -183,13 +183,13 @@ static bool serve_worker_until_wait_phase(
     if (
         micros_runtime_receive(worker_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != worker_ep
-        || msg.type != MICROS_RS_TEST_MSG_WORKER_CONFIG
+        || msg.type != RS_TEST_MSG_WORKER_CONFIG
         || msg.reply_token == 0
     ) {
         return false;
     }
     ds_test_clear(&reply, sizeof(reply));
-    reply.type = MICROS_RS_TEST_MSG_WORKER_CONFIG_REPLY;
+    reply.type = RS_TEST_MSG_WORKER_CONFIG_REPLY;
     ds_test_write_u32(&reply.payload[0], mode);
     ds_test_write_u32(&reply.payload[4], ds_endpoint);
     ds_test_write_u32(&reply.payload[8], rs_endpoint);
@@ -202,7 +202,7 @@ static bool serve_worker_until_wait_phase(
     if (
         micros_runtime_receive(worker_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != worker_ep
-        || msg.type != MICROS_RS_TEST_MSG_WORKER_WAIT_PHASE
+        || msg.type != RS_TEST_MSG_WORKER_WAIT_PHASE
         || msg.reply_token == 0
     ) {
         return false;
@@ -223,7 +223,7 @@ static bool release_worker_and_reap_exit(
     uint64_t vm_args[5];
 
     ds_test_clear(&reply, sizeof(reply));
-    reply.type = MICROS_RS_TEST_MSG_WORKER_GO;
+    reply.type = RS_TEST_MSG_WORKER_GO;
     if (micros_runtime_reply(wait_reply_token, &reply) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
@@ -292,8 +292,8 @@ static bool rs_up(
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_UP;
-    ds_test_write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_UP;
+    ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)len);
     ds_test_write_u32(&msg.payload[16], ep);
@@ -305,8 +305,8 @@ static bool rs_up(
     ds_test_write_u32(&msg.payload[32], hb_limit);
     ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
-        && (int32_t)ds_test_read_u32(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+        && msg.type == RS_MESSAGE_RESULT
+        && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
     if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
         ok = false;
     }
@@ -341,8 +341,8 @@ static bool rs_crash_report(
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_CRASH_REPORT;
-    ds_test_write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_CRASH_REPORT;
+    ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[4], reason);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)len);
@@ -350,7 +350,7 @@ static bool rs_crash_report(
     ds_test_write_u32(&msg.payload[20], repl_ep);
     ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
+        && msg.type == RS_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == expected_res;
     if (ok && state_out != NULL) {
         *state_out = msg.payload[12];
@@ -366,14 +366,14 @@ static bool rs_heartbeat_tick(uint32_t ticks, uint32_t *triggered_out)
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_HEARTBEAT_TICK;
-    ds_test_write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_HEARTBEAT_TICK;
+    ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], ticks);
     if (
         micros_runtime_call(rs_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != rs_endpoint
-        || msg.type != MICROS_RS_MESSAGE_RESULT
-        || (int32_t)ds_test_read_u32(&msg.payload[8]) != MICROS_RS_RESULT_OK
+        || msg.type != RS_MESSAGE_RESULT
+        || (int32_t)ds_test_read_u32(&msg.payload[8]) != RS_RESULT_OK
     ) {
         return false;
     }
@@ -402,14 +402,14 @@ static bool rs_down(const char *label)
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_DOWN;
-    ds_test_write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_DOWN;
+    ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)len);
     ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
-        && (int32_t)ds_test_read_u32(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+        && msg.type == RS_MESSAGE_RESULT
+        && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
     if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
         ok = false;
     }
@@ -430,7 +430,7 @@ static bool verify_dependency_phase(
     ds_test_write_u32(&msg.payload[4], ep1);
     return micros_runtime_call(dep_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == dep_endpoint
-        && msg.type == MICROS_RS_TEST_MSG_ACK;
+        && msg.type == RS_TEST_MSG_ACK;
 }
 
 void micros_service_main(void)
@@ -451,7 +451,7 @@ void micros_service_main(void)
         || micros_bootstrap_service_config.service_count
             != MICROS_RS_TEST_SERVICE_COUNT
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_CONFIG, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_CONFIG, 1);
         __builtin_trap();
     }
     vm_endpoint = micros_bootstrap_service_config
@@ -467,63 +467,63 @@ void micros_service_main(void)
     ctrl_ds_client.ds_endpoint = ds_endpoint;
 
     if (!ds_test_send_ready(MICROS_RS_TEST_CONTROLLER_SERVICE_ID)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_READY, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_READY, 1);
         __builtin_trap();
     }
     if (!wait_bootstrap_sealed()) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_SEAL, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_SEAL, 1);
         __builtin_trap();
     }
 
     /* Discover both SCHED and RS dynamically via DS */
     if (
         !ds_test_retrieve(&ctrl_ds_client, "service.sched", 0, &ds_rep)
-        || ds_rep.result != MICROS_DS_RESULT_OK
+        || ds_rep.result != DS_RESULT_OK
         || (micros_endpoint_t)ds_rep.scalar_value != sched_endpoint
         || !ds_test_retrieve(&ctrl_ds_client, "service.rs", 0, &ds_rep)
-        || ds_rep.result != MICROS_DS_RESULT_OK
+        || ds_rep.result != DS_RESULT_OK
         || (micros_endpoint_t)ds_rep.scalar_value != rs_endpoint
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_DISCOVERY, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_DISCOVERY, 1);
         __builtin_trap();
     }
 
     /* Phase 1: Spawn worker_v1 (slot 7, gen 1) under PRESERVE policy */
     if (!spawn_real_worker(1, &w1)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE1, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE1, 1);
         __builtin_trap();
     }
-    if (!rs_up("worker", w1.endpoint, MICROS_RS_POLICY_PRESERVE, 2, 6, 6, 20000, 3)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE1, 2);
+    if (!rs_up("worker", w1.endpoint, RS_POLICY_PRESERVE, 2, 6, 6, 20000, 3)) {
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE1, 2);
         __builtin_trap();
     }
-    if (!serve_worker_until_wait_phase(w1.endpoint, MICROS_RS_TEST_MODE_W1, &wait_tok)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE1, 3);
+    if (!serve_worker_until_wait_phase(w1.endpoint, RS_TEST_MODE_W1, &wait_tok)) {
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE1, 3);
         __builtin_trap();
     }
     if (
         !verify_dependency_phase(
-            MICROS_RS_TEST_MSG_VERIFY_PHASE1,
+            RS_TEST_MSG_VERIFY_PHASE1,
             w1.endpoint,
             MICROS_ENDPOINT_NONE
         )
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE1, 4);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE1, 4);
         __builtin_trap();
     }
 
     /* Phase 2: Crash w1 -> reap -> spawn w2 (distinct live kernel endpoint) -> PRESERVE recovery */
     if (!release_worker_and_reap_exit(&w1, wait_tok, 42)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE2, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 1);
         __builtin_trap();
     }
     if (!spawn_real_worker(2, &w2)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE2, 2);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 2);
         __builtin_trap();
     }
     if (w2.endpoint == w1.endpoint || w2.endpoint == MICROS_ENDPOINT_NONE) {
         micros_rs_service_test_report(
-            MICROS_RS_TEST_FAILURE_PHASE2,
+            RS_TEST_FAILURE_PHASE2,
             ((uint64_t)w1.endpoint << 32) | (uint64_t)w2.endpoint
         );
         __builtin_trap();
@@ -532,55 +532,55 @@ void micros_service_main(void)
         /* Stale crash endpoint rejected */
         !rs_crash_report(
             "worker",
-            MICROS_RS_CRASH_FAULT,
+            RS_CRASH_FAULT,
             w1.endpoint + (UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS),
             w2.endpoint,
-            MICROS_RS_RESULT_STALE,
+            RS_RESULT_STALE,
             NULL
         )
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE2, 4);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 4);
         __builtin_trap();
     }
     if (
         /* Real crash report rotates w1 -> w2 preserving checkpoint 0x2222 */
         !rs_crash_report(
             "worker",
-            MICROS_RS_CRASH_FAULT,
+            RS_CRASH_FAULT,
             w1.endpoint,
             w2.endpoint,
-            MICROS_RS_RESULT_OK,
+            RS_RESULT_OK,
             &rs_state
         )
-        || rs_state != MICROS_RS_STATE_RESTARTING
+        || rs_state != RS_STATE_RESTARTING
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE2, 5);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 5);
         __builtin_trap();
     }
-    if (!serve_worker_until_wait_phase(w2.endpoint, MICROS_RS_TEST_MODE_W2, &wait_tok)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE2, 6);
+    if (!serve_worker_until_wait_phase(w2.endpoint, RS_TEST_MODE_W2, &wait_tok)) {
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 6);
         __builtin_trap();
     }
     if (
         !verify_dependency_phase(
-            MICROS_RS_TEST_MSG_VERIFY_PHASE2,
+            RS_TEST_MSG_VERIFY_PHASE2,
             w1.endpoint,
             w2.endpoint
         )
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE2, 7);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 7);
         __builtin_trap();
     }
     if (!release_worker_and_reap_exit(&w2, wait_tok, 0)) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE2, 8);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 8);
         __builtin_trap();
     }
 
     /* Phase 3: DISCARD policy + heartbeat watchdog hang + max_restarts FAILED */
     if (
         !spawn_real_worker(3, &e1)
-        || !rs_up("ephemeral", e1.endpoint, MICROS_RS_POLICY_DISCARD, 1, 0, 0, 0, 2)
-        || !serve_worker_until_wait_phase(e1.endpoint, MICROS_RS_TEST_MODE_E1, &wait_tok)
+        || !rs_up("ephemeral", e1.endpoint, RS_POLICY_DISCARD, 1, 0, 0, 0, 2)
+        || !serve_worker_until_wait_phase(e1.endpoint, RS_TEST_MODE_E1, &wait_tok)
         /* Trigger watchdog hang (2 missed ticks >= limit 2) -> state discarded */
         || !rs_heartbeat_tick(2, &triggered)
         || triggered != 1
@@ -592,32 +592,32 @@ void micros_service_main(void)
         || e2.endpoint == w2.endpoint
         || !rs_crash_report(
             "ephemeral",
-            MICROS_RS_CRASH_HANG,
+            RS_CRASH_HANG,
             e1.endpoint,
             e2.endpoint,
-            MICROS_RS_RESULT_OK,
+            RS_RESULT_OK,
             &rs_state
         )
-        || rs_state != MICROS_RS_STATE_RESTARTING
-        || !serve_worker_until_wait_phase(e2.endpoint, MICROS_RS_TEST_MODE_E2, &wait_tok)
+        || rs_state != RS_STATE_RESTARTING
+        || !serve_worker_until_wait_phase(e2.endpoint, RS_TEST_MODE_E2, &wait_tok)
         || !release_worker_and_reap_exit(&e2, wait_tok, 44)
         /* Second crash exceeds max_restarts=1 -> FAILED */
         || !rs_crash_report(
             "ephemeral",
-            MICROS_RS_CRASH_FAULT,
+            RS_CRASH_FAULT,
             e2.endpoint,
             MICROS_ENDPOINT_NONE,
-            MICROS_RS_RESULT_OK,
+            RS_RESULT_OK,
             &rs_state
         )
-        || rs_state != MICROS_RS_STATE_FAILED
+        || rs_state != RS_STATE_FAILED
         || !verify_dependency_phase(
-            MICROS_RS_TEST_MSG_VERIFY_PHASE3,
+            RS_TEST_MSG_VERIFY_PHASE3,
             e1.endpoint,
             e2.endpoint
         )
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE3, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE3, 1);
         __builtin_trap();
     }
 
@@ -625,15 +625,15 @@ void micros_service_main(void)
     if (
         !rs_down("worker")
         || !verify_dependency_phase(
-            MICROS_RS_TEST_MSG_VERIFY_PHASE4,
+            RS_TEST_MSG_VERIFY_PHASE4,
             w2.endpoint,
             MICROS_ENDPOINT_NONE
         )
     ) {
-        micros_rs_service_test_report(MICROS_RS_TEST_FAILURE_PHASE4, 1);
+        micros_rs_service_test_report(RS_TEST_FAILURE_PHASE4, 1);
         __builtin_trap();
     }
 
-    micros_rs_service_test_report(MICROS_RS_TEST_REPORT_MAGIC, 0);
+    micros_rs_service_test_report(RS_TEST_REPORT_MAGIC, 0);
     __builtin_trap();
 }

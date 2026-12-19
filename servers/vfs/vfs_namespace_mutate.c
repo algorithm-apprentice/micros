@@ -2199,7 +2199,7 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
             if (io->tty_call(io->context, &drain_req, &drain_resp) != MICROS_VFS_BACKEND_OK) {
                 break;
             }
-            if (drain_resp.result != MICROS_TTY_RESULT_AGAIN) {
+            if (drain_resp.result != TTY_RESULT_AGAIN) {
                 break;
             }
         }

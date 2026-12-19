@@ -469,11 +469,11 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     struct micros_sched_control_request sreq;
     memset(&args, 0, sizeof(args));
     args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
-    args.a0 = MICROS_SCHED_CONTROL_LOCKSTAT;
+    args.a0 = SCHED_CONTROL_LOCKSTAT;
     args.a1 = UINT64_C(0x40010000);
     args.a2 = sizeof(struct micros_lockstat_snapshot);
-    CHECK(micros_sched_control_decode(&args, &sreq) == MICROS_SYSCALL_ABI_OK);
-    CHECK(sreq.command == MICROS_SCHED_CONTROL_LOCKSTAT);
+    CHECK(sched_control_decode(&args, &sreq) == MICROS_SYSCALL_ABI_OK);
+    CHECK(sreq.command == SCHED_CONTROL_LOCKSTAT);
 
     memset(&g_mock_ls, 0, sizeof(g_mock_ls));
     g_mock_ls.version = MICROS_LOCKSTAT_VERSION;
@@ -496,21 +496,21 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     static struct micros_sched_state sched_st;
     micros_endpoint_t sched_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 4U);
     micros_endpoint_t ctl_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 1U);
-    CHECK(micros_sched_state_initialize(&sched_st, sched_ep, ctl_ep));
-    struct micros_sched_backend sbe = {
+    CHECK(sched_state_initialize(&sched_st, sched_ep, ctl_ep));
+    struct sched_backend sbe = {
         .set_policy = mock_sched_set_policy,
         .lockstat_query = mock_sched_lockstat,
         .grant_copy_to = mock_sched_grant_copy_to,
     };
     struct micros_ipc_message req = {0}, resp = {0};
     req.source = ctl_ep;
-    req.type = MICROS_SCHED_MESSAGE_LOCKSTAT;
-    wr32(&req.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    req.type = SCHED_MESSAGE_LOCKSTAT;
+    wr32(&req.payload[0], SCHED_PROTOCOL_VERSION);
     wr32(&req.payload[8], 1U);
     wr32(&req.payload[12], sizeof(g_mock_ls));
-    micros_sched_handle_request(&sched_st, &sbe, &req, &resp);
-    CHECK(resp.type == MICROS_SCHED_MESSAGE_RESULT);
-    CHECK((int32_t)rd32(&resp.payload[8]) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&sched_st, &sbe, &req, &resp);
+    CHECK(resp.type == SCHED_MESSAGE_RESULT);
+    CHECK((int32_t)rd32(&resp.payload[8]) == SCHED_RESULT_OK);
     CHECK(g_copied_ls.bkl_bypass_syscalls == 42U && g_copied_ls.affinity_migrations == 5U);
 
     /* 4c. VFS /proc/lockstat open + state_validate while open + read content */

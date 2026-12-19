@@ -28,8 +28,8 @@ void micros_panic_seize(void)
     micros_irq_runtime_panic_disable();
     plic_disabled = micros_plic_panic_disable();
     tty_panicked = (
-        micros_tty_handoff_runtime_panic()
-            == MICROS_TTY_HANDOFF_OK
+        tty_handoff_runtime_panic()
+            == TTY_HANDOFF_OK
     );
     if (uart_panic_seize()) {
         uart_write("MICROS_CONSOLE_METADATA_REPAIRED\n");

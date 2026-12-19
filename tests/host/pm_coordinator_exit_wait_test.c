@@ -1209,7 +1209,7 @@ static bool pty_group_change_and_orphan_signals(void)
         == MICROS_PM_COORDINATOR_OK && leader->sid == 2 && leader->pgid == 2);
     ctx.pty_session = 2;
     ctx.pty_foreground = 2;
-    ctx.pty_signals = MICROS_TTY_EVENT_SIGTSTP;
+    ctx.pty_signals = TTY_EVENT_SIGTSTP;
     COORDINATOR_EXPECT(micros_pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY)
         == MICROS_PM_COORDINATOR_OK && ctx.stop_count == 0 && leader->signals.pending == 0);
 
@@ -1220,7 +1220,7 @@ static bool pty_group_change_and_orphan_signals(void)
     write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
     COORDINATOR_EXPECT(micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == MICROS_PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == MICROS_PM_RESULT_OK);
-    ctx.pty_signals = MICROS_TTY_EVENT_SIGTSTP;
+    ctx.pty_signals = TTY_EVENT_SIGTSTP;
     COORDINATOR_EXPECT(micros_pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY)
         == MICROS_PM_COORDINATOR_OK && ctx.stop_count == 0 && ctx.last_stage_ep == leader->endpoint
         && ctx.last_stage.signo == MICROS_SIGTSTP);
@@ -1239,7 +1239,7 @@ static bool pty_group_change_and_orphan_signals(void)
     COORDINATOR_EXPECT(micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == MICROS_PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == MICROS_PM_RESULT_OK);
     fixture.table.records[background.slot].signals.pending = MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
-    ctx.pty_signals = MICROS_TTY_EVENT_SIGINT;
+    ctx.pty_signals = TTY_EVENT_SIGINT;
     request = exit_wait_test_message(peer, MICROS_PM_MESSAGE_TCSETPGRP, 3503, 0);
     write_u64_sig(&request.payload[8], 3);
     COORDINATOR_EXPECT(micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &request, &response)
@@ -1414,7 +1414,7 @@ static bool coordinator_job_control_edge_cases(void)
     /* PTY SIGWINCH routed via MICROS_VFS_PM_EVENT_PTY + MICROS_TTY_EVENT_SIGWINCH. */
     ctx.pty_session = 1;
     ctx.pty_foreground = 2;
-    ctx.pty_signals = MICROS_TTY_EVENT_SIGWINCH;
+    ctx.pty_signals = TTY_EVENT_SIGWINCH;
     ctx.stage_count = 0;
     COORDINATOR_EXPECT(
         micros_pm_coordinator_vfs_notification(

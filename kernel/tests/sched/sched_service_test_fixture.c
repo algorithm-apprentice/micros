@@ -240,7 +240,7 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
     },
     {
         .service_id = MICROS_SCHED_TEST_SCHED_SERVICE_ID,
-        .priority = MICROS_SCHED_SERVER_PRIORITY,
+        .priority = SCHED_SERVER_PRIORITY,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },

@@ -20,7 +20,7 @@ bool vm_handoff_syscall_test_successful_mapping(
         && fixture->notification_committed
         && !fixture->order_violation
         && fixture->tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_MAPPED
+            == TTY_CONSOLE_MAPPED
     );
 }
 
@@ -44,7 +44,7 @@ bool vm_handoff_syscall_test_unauthorized_mapping(
         && !fixture->mapping_committed
         && !fixture->notification_committed
         && fixture->tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_MAP_REQUESTED
+            == TTY_CONSOLE_MAP_REQUESTED
     );
 }
 
@@ -56,8 +56,8 @@ bool vm_handoff_syscall_test_wrong_phase(
 
     vm_handoff_syscall_test_reset(fixture);
     if (
-        micros_tty_handoff_mark_mapped(&fixture->tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
+        tty_handoff_mark_mapped(&fixture->tty_state.handoff)
+            != TTY_HANDOFF_OK
     ) {
         return false;
     }
@@ -69,7 +69,7 @@ bool vm_handoff_syscall_test_wrong_phase(
         && !fixture->mapping_committed
         && !fixture->notification_committed
         && fixture->tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_MAPPED
+            == TTY_CONSOLE_MAPPED
     );
 }
 
@@ -96,7 +96,7 @@ bool vm_handoff_syscall_test_notification_atomicity(
         && !fixture->notification_committed
         && !fixture->order_violation
         && fixture->tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_MAP_REQUESTED
+            == TTY_CONSOLE_MAP_REQUESTED
     );
 }
 
@@ -138,6 +138,6 @@ bool vm_handoff_syscall_test_uncleared_console_event(
         && !fixture->mapping_committed
         && !fixture->notification_committed
         && fixture->tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_MAP_REQUESTED
+            == TTY_CONSOLE_MAP_REQUESTED
     );
 }

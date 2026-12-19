@@ -13,7 +13,7 @@
 
 #include "micros/sv39.h"
 
-bool micros_tty_handoff_test_run(void);
+bool tty_handoff_test_run(void);
 
 struct tty_handoff_test_fixture {
     struct micros_process runtime_process;

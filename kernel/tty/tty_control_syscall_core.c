@@ -3,8 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum micros_tty_control_authority_result
-micros_tty_control_syscall_authority_resolve(
+enum tty_control_authority_result
+tty_control_syscall_authority_resolve(
     const struct micros_tty_handoff_runtime_state *state,
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
@@ -19,7 +19,7 @@ micros_tty_control_syscall_authority_resolve(
     uint16_t ep_slot;
 
     if (bootstrap == NULL || registry == NULL || objects == NULL || context == NULL) {
-        return MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+        return TTY_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
         micros_process_resolve(objects, context->process, &caller_process)
@@ -29,15 +29,15 @@ micros_tty_control_syscall_authority_resolve(
         || caller_thread->owner.slot != context->process.slot
         || caller_thread->owner.generation != context->process.generation
     ) {
-        return MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+        return TTY_CONTROL_AUTHORITY_INVARIANT;
     }
     if (bootstrap->plan.console_service_id == 0U) {
         return state == NULL
-            ? MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED
-            : MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+            ? TTY_CONTROL_AUTHORITY_UNAUTHORIZED
+            : TTY_CONTROL_AUTHORITY_INVARIANT;
     }
-    if (state == NULL || state->service_id != MICROS_TTY_SERVICE_ID) {
-        return MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+    if (state == NULL || state->service_id != TTY_SERVICE_ID) {
+        return TTY_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
         context->process.slot != state->process.slot
@@ -45,7 +45,7 @@ micros_tty_control_syscall_authority_resolve(
         || context->current.slot != state->thread.slot
         || context->current.generation != state->thread.generation
     ) {
-        return MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
+        return TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
     ep_slot = (uint16_t)(state->endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
     if (
@@ -53,7 +53,7 @@ micros_tty_control_syscall_authority_resolve(
         || state->profile_id == 0U
         || state->profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
     ) {
-        return MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+        return TTY_CONTROL_AUTHORITY_INVARIANT;
     }
     endpoint = &registry->endpoints[ep_slot];
     profile = &registry->profiles[state->profile_id];
@@ -65,7 +65,7 @@ micros_tty_control_syscall_authority_resolve(
         || profile->id != state->profile_id
         || profile->kernel_operations != MICROS_KERNEL_OPERATION_TTY_CONTROL
     ) {
-        return MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+        return TTY_CONTROL_AUTHORITY_INVARIANT;
     }
-    return MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED;
+    return TTY_CONTROL_AUTHORITY_AUTHORIZED;
 }

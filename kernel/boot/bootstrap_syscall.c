@@ -169,7 +169,7 @@ bool bootstrap_syscall_role_gate_ready(
             !release
             && tty != NULL
             && tty->service_id == service_id
-            && micros_tty_handoff_runtime_role_ready(registry, objects)
+            && tty_handoff_runtime_role_ready(registry, objects)
             && micros_user_address_space_inspect_bootstrap_tty_uart(
                 tty->process, tty->root_physical_address, true
             ) == MICROS_USER_ADDRESS_SPACE_OK
@@ -211,7 +211,7 @@ static enum micros_bootstrap_error prepare_ready_plan(
     const struct micros_endpoint_registry *registry,
     uint64_t now,
     struct micros_bootstrap_ready_plan *plan,
-    struct micros_tty_handoff *tty_ready,
+    struct tty_handoff *tty_ready,
     bool *tty_ready_active
 )
 {
@@ -229,7 +229,7 @@ static enum micros_bootstrap_error prepare_ready_plan(
         && (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
         && gate_ready
     ) {
-        if (micros_tty_handoff_runtime_prepare_ready(now, tty_ready) != MICROS_TTY_HANDOFF_OK) {
+        if (tty_handoff_runtime_prepare_ready(now, tty_ready) != TTY_HANDOFF_OK) {
             bootstrap_syscall_fail_active_bootstrap(
                 hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_READY_ROLE_GATE,
                 request->service_id, request->endpoint
@@ -320,7 +320,7 @@ static enum micros_syscall_return handle_accept_ready(
 )
 {
     struct micros_bootstrap_ready_plan plan;
-    struct micros_tty_handoff tty_ready;
+    struct tty_handoff tty_ready;
     struct micros_scheduler_current_ipc_guard guard;
     const struct micros_thread *thread;
     enum micros_bootstrap_error error;
@@ -347,10 +347,10 @@ static enum micros_syscall_return handle_accept_ready(
     }
     micros_bootstrap_control_commit_ready_prevalidated(state, &plan);
     if (tty_ready_active) {
-        micros_tty_handoff_runtime_commit_ready_prevalidated(&tty_ready);
+        tty_handoff_runtime_commit_ready_prevalidated(&tty_ready);
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
-        micros_tty_service_test_record_ready(
-            tty_ready.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
+        tty_service_test_record_ready(
+            tty_ready.route_phase == TTY_ROUTE_IN_SERVICE
         );
 #endif
     }
@@ -676,9 +676,9 @@ static void preflight_selected_runtime(
                 || selected.manifest->role_flags == MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER;
         }
     }
-    if (tty_required && micros_tty_handoff_runtime_validate_bootstrap_binding(
+    if (tty_required && tty_handoff_runtime_validate_bootstrap_binding(
         state, registry, context->objects
-    ) != MICROS_TTY_HANDOFF_OK) {
+    ) != TTY_HANDOFF_OK) {
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, 0U, MICROS_ENDPOINT_NONE
         );

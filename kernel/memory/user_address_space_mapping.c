@@ -99,7 +99,7 @@ struct user_mapping_walk {
     const struct micros_process *process;
     micros_user_mapping_visitor visitor;
     void *visitor_context;
-    struct micros_tty_device_authority device_authority;
+    struct tty_device_authority device_authority;
     struct micros_user_address_space_vm_scratch_authority
         scratch_authority;
     size_t count;
@@ -315,7 +315,7 @@ static bool selected_slot_is_required(
             && bindings->vm.root_physical_address == root
             && bindings->vm.virtual_address == virtual_address)
         || (bindings->tty_active
-            && micros_tty_device_leaf_required(&bindings->tty, process, root)
+            && tty_device_leaf_required(&bindings->tty, process, root)
             && virtual_address == MICROS_TTY_UART_VIRTUAL_BASE);
 }
 

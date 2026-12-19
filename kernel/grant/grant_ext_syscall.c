@@ -147,9 +147,9 @@ static enum micros_grant_error ext_sv39_copy_cb(
     struct grant_ext_sv39_copy_ctx *copy_ctx = ctx;
     struct micros_grant_copy_range_plan remote_plan;
     struct micros_grant_copy_range_plan local_plan;
-    struct micros_tty_device_authority device_authority;
-    const struct micros_tty_device_authority *device_ptr = NULL;
-    enum micros_tty_device_authority_status device_status;
+    struct tty_device_authority device_authority;
+    const struct tty_device_authority *device_ptr = NULL;
+    enum tty_device_authority_status device_status;
     enum micros_grant_error remote_err;
     enum micros_grant_error local_err;
     enum micros_grant_error plan_err;
@@ -166,23 +166,23 @@ static enum micros_grant_error ext_sv39_copy_cb(
         riscv_irq_restore(saved_status);
         return MICROS_GRANT_ERROR_INVARIANT;
     }
-    device_status = micros_tty_handoff_runtime_inspect_device_binding(
+    device_status = tty_handoff_runtime_inspect_device_binding(
         copy_ctx->objects, &device_authority
     );
-    if (device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+    if (device_status == TTY_DEVICE_AUTHORITY_INVARIANT) {
         riscv_irq_restore(saved_status);
         return MICROS_GRANT_ERROR_INVARIANT;
     }
-    if (device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE) {
+    if (device_status == TTY_DEVICE_AUTHORITY_ACTIVE) {
         device_ptr = &device_authority;
         if (
-            micros_tty_device_range_intersects(
+            tty_device_range_intersects(
                 device_ptr,
                 authority->grantor,
                 authority->remote_address,
                 authority->length
             )
-            || micros_tty_device_range_intersects(
+            || tty_device_range_intersects(
                 device_ptr,
                 authority->grantee,
                 local_address,
@@ -318,20 +318,20 @@ enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
         }
         if (plan.desc.kind == MICROS_GRANT_EXT_KIND_DIRECT
             || plan.desc.kind == MICROS_GRANT_EXT_KIND_MAGIC) {
-            struct micros_tty_device_authority device_authority;
-            enum micros_tty_device_authority_status device_status =
-                micros_tty_handoff_runtime_inspect_device_binding(
+            struct tty_device_authority device_authority;
+            enum tty_device_authority_status device_status =
+                tty_handoff_runtime_inspect_device_binding(
                     objects, &device_authority
                 );
 
-            if (device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+            if (device_status == TTY_DEVICE_AUTHORITY_INVARIANT) {
                 MICROS_TRAP_PANIC(
                     hart == NULL ? 0 : hart->hardware_id,
                     "grant-ext-device-invariant", frame
                 );
             }
-            if (device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
-                && micros_tty_device_range_intersects(
+            if (device_status == TTY_DEVICE_AUTHORITY_ACTIVE
+                && tty_device_range_intersects(
                     &device_authority, plan.owner_process,
                     (uintptr_t)plan.desc.base_or_offset, (size_t)plan.desc.length
                 )) {

@@ -64,7 +64,7 @@ static bool delayed_read_completion_is_exact(
         && context->state.next_tty_request_id == 2
     );
     struct micros_vfs_request control = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
-    struct micros_termios_wire attributes = {.c_lflag = MICROS_TERMIOS_ICANON};
+    struct termios_wire attributes = {.c_lflag = TERMIOS_ICANON};
 
     control.command = MICROS_VFS_TTY_IOCTL_TCSETS;
     control.count = sizeof(attributes);
@@ -108,7 +108,7 @@ static bool delayed_read_completion_is_exact(
         )
         && micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
+            TTY_EVENT_COMPLETION,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
@@ -175,7 +175,7 @@ static bool prequeued_read_completion_is_exact(
         && context->fixture.read_completion.active
         && micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
+            TTY_EVENT_COMPLETION,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
@@ -246,8 +246,8 @@ static bool direct_write_completion_is_exact(
     EXPECT_TRUE(
         micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION
-                | MICROS_TTY_EVENT_WRITABLE,
+            TTY_EVENT_COMPLETION
+                | TTY_EVENT_WRITABLE,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_ERROR_INVARIANT
@@ -265,7 +265,7 @@ static bool direct_write_completion_is_exact(
     EXPECT_TRUE(
         micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
+            TTY_EVENT_COMPLETION,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
@@ -305,10 +305,10 @@ static bool deferred_write_completion_is_exact(
     events = vfs_test_fixture_drain_output(&context->fixture);
     context->snapshot = context->state;
     EXPECT_TRUE(
-        events == MICROS_TTY_EVENT_COMPLETION
+        events == TTY_EVENT_COMPLETION
         && micros_vfs_handle_tty_notification(
             &context->state,
-            events | MICROS_TTY_EVENT_WRITABLE,
+            events | TTY_EVENT_WRITABLE,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_ERROR_INVARIANT
@@ -427,7 +427,7 @@ static bool detach_after_read_completion_is_exact(
         && context->fixture.backend_grant_count == 0
         && micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
+            TTY_EVENT_COMPLETION,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
@@ -485,7 +485,7 @@ static bool detach_during_write_completion_is_exact(
         && context->state.vnodes[0].local_reference_count == 1
         && micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
+            TTY_EVENT_COMPLETION,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
@@ -671,7 +671,7 @@ static bool exit_after_read_completion_is_exact(
         )
         && micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
+            TTY_EVENT_COMPLETION,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
@@ -741,7 +741,7 @@ static bool exit_during_write_completion_is_exact(
         )
         && micros_vfs_handle_tty_notification(
             &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
+            TTY_EVENT_COMPLETION,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
@@ -1012,7 +1012,7 @@ bool vfs_core_console_test_drain_run(
     );
     events = vfs_test_fixture_drain_output(&context->fixture);
     EXPECT_TRUE(
-        events == MICROS_TTY_EVENT_WRITABLE
+        events == TTY_EVENT_WRITABLE
         && micros_vfs_handle_tty_notification(
             &context->state,
             events,

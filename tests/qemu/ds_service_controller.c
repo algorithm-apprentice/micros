@@ -32,9 +32,9 @@ static bool tty_call(
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = type;
-    ds_test_write_u32(&msg.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    ds_test_write_u32(&msg.payload[0], TTY_PROTOCOL_VERSION);
     ds_test_write_u64(&msg.payload[8], request_id);
-    if (type == MICROS_TTY_MESSAGE_SUBMIT_WRITE) {
+    if (type == TTY_MESSAGE_SUBMIT_WRITE) {
         ds_test_write_u32(&msg.payload[16], grant);
         ds_test_write_u64(&msg.payload[24], 0);
         ds_test_write_u64(&msg.payload[32], count);
@@ -42,8 +42,8 @@ static bool tty_call(
     if (
         micros_runtime_call(tty_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != tty_endpoint
-        || msg.type != MICROS_TTY_MESSAGE_RESULT
-        || ds_test_read_u32(&msg.payload[0]) != MICROS_TTY_PROTOCOL_VERSION
+        || msg.type != TTY_MESSAGE_RESULT
+        || ds_test_read_u32(&msg.payload[0]) != TTY_PROTOCOL_VERSION
         || ds_test_read_u32(&msg.payload[4]) != type
         || ds_test_read_u64(&msg.payload[16]) != request_id
     ) {
@@ -96,18 +96,18 @@ static bool write_pass_marker_and_drain(void)
         return false;
     }
     ok = tty_call(
-        MICROS_TTY_MESSAGE_SUBMIT_WRITE,
+        TTY_MESSAGE_SUBMIT_WRITE,
         1,
         grant,
         len,
         &res,
         &transferred
-    ) && res == MICROS_TTY_RESULT_OK && transferred == 0;
+    ) && res == TTY_RESULT_OK && transferred == 0;
     if (ok) {
         for (;;) {
             if (
                 !tty_call(
-                    MICROS_TTY_MESSAGE_COLLECT,
+                    TTY_MESSAGE_COLLECT,
                     1,
                     MICROS_GRANT_NONE,
                     0,
@@ -118,14 +118,14 @@ static bool write_pass_marker_and_drain(void)
                 ok = false;
                 break;
             }
-            if (res == MICROS_TTY_RESULT_OK) {
+            if (res == TTY_RESULT_OK) {
                 ok = transferred == len;
                 break;
             }
             if (
-                res != MICROS_TTY_RESULT_PENDING
+                res != TTY_RESULT_PENDING
                 || !tty_wait_event(&events)
-                || (events & MICROS_TTY_EVENT_COMPLETION) == 0
+                || (events & TTY_EVENT_COMPLETION) == 0
             ) {
                 ok = false;
                 break;
@@ -139,20 +139,20 @@ static bool write_pass_marker_and_drain(void)
         return false;
     }
     for (;;) {
-        if (!tty_call(MICROS_TTY_TEST_MESSAGE_DRAIN, 2, MICROS_GRANT_NONE, 0, &res, &transferred)) {
+        if (!tty_call(TTY_TEST_MESSAGE_DRAIN, 2, MICROS_GRANT_NONE, 0, &res, &transferred)) {
             return false;
         }
-        if (res == MICROS_TTY_RESULT_OK) {
+        if (res == TTY_RESULT_OK) {
             return true;
         }
-        if (res != MICROS_TTY_RESULT_BUSY) {
+        if (res != TTY_RESULT_BUSY) {
             return false;
         }
         do {
             if (!tty_wait_event(&events)) {
                 return false;
             }
-        } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
+        } while ((events & TTY_EVENT_WRITABLE) == 0);
     }
 }
 
@@ -179,7 +179,7 @@ static bool send_sync_ack(uint64_t reply_token)
     struct micros_ipc_message ack;
 
     ds_test_clear(&ack, sizeof(ack));
-    ack.type = MICROS_DS_TEST_SYNC_ACK;
+    ack.type = DS_TEST_SYNC_ACK;
     return micros_runtime_reply(reply_token, &ack) == MICROS_SYSCALL_ABI_OK;
 }
 
@@ -198,7 +198,7 @@ void micros_service_main(void)
         || micros_bootstrap_service_config.service_count
             != MICROS_DS_TEST_SERVICE_COUNT
     ) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_CONFIG, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_CONFIG, 1);
         __builtin_trap();
     }
     tty_endpoint = micros_bootstrap_service_config
@@ -209,62 +209,62 @@ void micros_service_main(void)
         .services[MICROS_DS_TEST_SUBSCRIBER_SERVICE_ID - 1].endpoint;
 
     if (!ds_test_send_ready(MICROS_DS_TEST_CONTROLLER_SERVICE_ID)) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_READY, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_READY, 1);
         __builtin_trap();
     }
 
     /* Phase 1: publish initial entry before subscriber subscribes with INITIAL */
     if (
-        !wait_sync(MICROS_DS_TEST_SYNC_PHASE_1, &token)
+        !wait_sync(DS_TEST_SYNC_PHASE_1, &token)
         || !ds_test_publish(
             &controller_client,
             "service.boot",
-            MICROS_DS_TYPE_U32,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_U32,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             77,
             NULL,
             0,
             &reply
         )
-        || reply.result != MICROS_DS_RESULT_OK
+        || reply.result != DS_RESULT_OK
         || !send_sync_ack(token)
     ) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_PHASE1, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_PHASE1, 1);
         __builtin_trap();
     }
 
     /* Phase 2: publish ENDPOINT, MEM blob, and private U64 secret */
     if (
-        !wait_sync(MICROS_DS_TEST_SYNC_PHASE_2, &token)
+        !wait_sync(DS_TEST_SYNC_PHASE_2, &token)
         || !ds_test_publish(
             &controller_client,
             "service.ramfs",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
             &reply
         )
-        || reply.result != MICROS_DS_RESULT_OK
+        || reply.result != DS_RESULT_OK
         || !ds_test_publish(
             &controller_client,
             "service.meta",
-            MICROS_DS_TYPE_MEM,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_MEM,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             0,
             blob,
             sizeof(blob) - 1,
             &reply
         )
-        || reply.result != MICROS_DS_RESULT_OK
+        || reply.result != DS_RESULT_OK
         || !ds_test_publish(
             &controller_client,
             "private.secret",
-            MICROS_DS_TYPE_U64,
+            DS_TYPE_U64,
             0,
             MICROS_ENDPOINT_NONE,
             UINT64_C(0x123456789abcdef0),
@@ -272,66 +272,66 @@ void micros_service_main(void)
             0,
             &reply
         )
-        || reply.result != MICROS_DS_RESULT_OK
+        || reply.result != DS_RESULT_OK
         || !send_sync_ack(token)
     ) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_PHASE2, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_PHASE2, 1);
         __builtin_trap();
     }
 
     /* Phase 3: atomic REPLACE_OWNER invalidating stale worker_v1 -> worker_v2 */
     if (
-        !wait_sync(MICROS_DS_TEST_SYNC_PHASE_3, &token)
+        !wait_sync(DS_TEST_SYNC_PHASE_3, &token)
         || !ds_test_publish(
             &controller_client,
             "service.worker",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_REPLACE_OWNER,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC | DS_FLAG_REPLACE_OWNER,
             worker_v2,
             worker_v2,
             NULL,
             0,
             &reply
         )
-        || reply.result != MICROS_DS_RESULT_OK
+        || reply.result != DS_RESULT_OK
         || reply.owner != worker_v2
         || !send_sync_ack(token)
     ) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_PHASE3, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_PHASE3, 1);
         __builtin_trap();
     }
 
     /* Phase 4: PURGE_OWNER(worker_v2) removing restarted service cleanly */
     if (
-        !wait_sync(MICROS_DS_TEST_SYNC_PHASE_4, &token)
+        !wait_sync(DS_TEST_SYNC_PHASE_4, &token)
         || !ds_test_purge_owner(&controller_client, worker_v2, &reply)
-        || reply.result != MICROS_DS_RESULT_OK
+        || reply.result != DS_RESULT_OK
         || reply.aux0 != 1
         || !send_sync_ack(token)
     ) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_PHASE4, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_PHASE4, 1);
         __builtin_trap();
     }
 
     /* Phase 5: wait for subscriber done, purge controller entries, write TTY pass */
     if (
-        !wait_sync(MICROS_DS_TEST_SYNC_DONE, &token)
+        !wait_sync(DS_TEST_SYNC_DONE, &token)
         || !send_sync_ack(token)
         || !ds_test_purge_owner(
             &controller_client,
             micros_bootstrap_service_config.self_endpoint,
             &reply
         )
-        || reply.result != MICROS_DS_RESULT_OK
+        || reply.result != DS_RESULT_OK
         || reply.aux0 != 4
     ) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_CLEANUP, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_CLEANUP, 1);
         __builtin_trap();
     }
     if (!write_pass_marker_and_drain()) {
-        micros_ds_service_test_report(MICROS_DS_TEST_FAILURE_TTY, 1);
+        micros_ds_service_test_report(DS_TEST_FAILURE_TTY, 1);
         __builtin_trap();
     }
-    micros_ds_service_test_report(MICROS_DS_TEST_REPORT_MAGIC, 0);
+    micros_ds_service_test_report(DS_TEST_REPORT_MAGIC, 0);
     __builtin_trap();
 }

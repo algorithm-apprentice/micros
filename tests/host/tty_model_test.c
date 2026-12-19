@@ -41,7 +41,7 @@ static bool tty_model_random_transition(
 
     if (
         model->reference.input_count
-            >= MICROS_TTY_INPUT_CAPACITY - 1
+            >= TTY_INPUT_CAPACITY - 1
         && model->reference.completed_line_count == 0
     ) {
         operation = 0;
@@ -236,29 +236,29 @@ static bool tty_model_test_replayable_mixed_transition_model(void)
     model.bus.pending_interrupt = MODEL_IIR_NO_PENDING;
     model.bus.output_hash = UINT64_C(1469598103934665603);
     model.copy.model = &model;
-    model.io = (struct micros_tty_service_io){
+    model.io = (struct tty_service_io){
         .copy = tty_model_copy_grant, .context = &model, .uart = &model.uart, .bus = &bus,
     };
     MODEL_EXPECT(
         &model,
-        micros_tty_service_initialize(
+        tty_service_initialize(
             &model.service,
             tty_model_tty_endpoint,
             tty_model_vfs_endpoint
-        ) == MICROS_TTY_SERVICE_OK
+        ) == TTY_SERVICE_OK
     );
     MODEL_EXPECT(
         &model,
-        micros_tty_uart_initialize(
+        tty_uart_initialize(
             &model.uart,
             &bus,
             &model.service.terminal
-        ) == MICROS_TTY_UART_OK
+        ) == TTY_UART_OK
     );
     MODEL_EXPECT(
         &model,
-        micros_tty_service_commit_ownership(&model.service)
-            == MICROS_TTY_SERVICE_OK
+        tty_service_commit_ownership(&model.service)
+            == TTY_SERVICE_OK
     );
     MODEL_EXPECT(&model, tty_model_validate(&model));
 

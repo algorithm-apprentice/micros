@@ -29,7 +29,7 @@ struct ds_request {
 
 struct ds_reply_fields {
     uint32_t request_type;
-    enum micros_ds_result result;
+    enum ds_result result;
     uint32_t aux0;
     uint32_t aux1;
     uint32_t aux2;
@@ -63,7 +63,7 @@ uint16_t ds_hash_key(const uint8_t *key, size_t length);
 bool ds_decode_request(
     const struct micros_ipc_message *message,
     struct ds_request *request,
-    enum micros_ds_result *rejection
+    enum ds_result *rejection
 );
 void ds_encode_reply(
     micros_endpoint_t self_endpoint,
@@ -79,7 +79,7 @@ bool ds_entry_visible_to(
 );
 
 bool ds_subscription_matches_key(
-    const struct micros_ds_subscription *subscription,
+    const struct ds_subscription *subscription,
     const uint8_t *key,
     uint8_t key_length
 );
@@ -91,7 +91,7 @@ uint16_t ds_lookup_entry(
     uint16_t *bucket_out
 );
 
-enum micros_ds_model_error ds_subscribers_notify_change(
+enum ds_model_error ds_subscribers_notify_change(
     struct micros_ds_state *state,
     const struct micros_ds_io *io,
     const uint8_t *key,
@@ -112,20 +112,20 @@ uint32_t ds_subscriber_purge_endpoint(
     micros_endpoint_t endpoint
 );
 
-enum micros_ds_model_error ds_handle_subscribe(
+enum ds_model_error ds_handle_subscribe(
     struct micros_ds_state *state,
     const struct micros_ds_io *io,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 );
 
-enum micros_ds_model_error ds_handle_unsubscribe(
+enum ds_model_error ds_handle_unsubscribe(
     struct micros_ds_state *state,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 );
 
-enum micros_ds_model_error ds_handle_check(
+enum ds_model_error ds_handle_check(
     struct micros_ds_state *state,
     const struct micros_ds_io *io,
     const struct ds_request *request,

@@ -293,11 +293,11 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
     micros_device_runtime_detach_endpoint(old_endpoint);
     if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
-        micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
+        sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
     if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
         micros_diagnostic_control_reset_reader();
-        micros_tty_handoff_runtime_prepare_reincarnate();
+        tty_handoff_runtime_prepare_reincarnate();
     }
 
     /* Close old_endpoint immediately under GRANT -> IPC -> RQ to wake blocked callers (VFS/RS)
@@ -641,11 +641,11 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     (void)micros_irq_runtime_detach_endpoint(old_endpoint);
     micros_device_runtime_detach_endpoint(old_endpoint);
     if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
-        micros_sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
+        sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
     if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
         micros_diagnostic_control_reset_reader();
-        micros_tty_handoff_runtime_prepare_reincarnate();
+        tty_handoff_runtime_prepare_reincarnate();
     }
 
     /* Step 4 & 5: Under MM(1), restore writable data/BSS/stack + patched service config and
@@ -735,7 +735,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     runtime->preparation_records[binding_index].thread = new_thread;
     runtime->preparation_records[binding_index].endpoint = new_endpoint;
     if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
-        micros_tty_handoff_runtime_rotate_identity(new_proc, new_thread, new_endpoint);
+        tty_handoff_runtime_rotate_identity(new_proc, new_thread, new_endpoint);
     }
 
     /* Remove any queued or claimed fault record and old quiesce state before enqueueing. */

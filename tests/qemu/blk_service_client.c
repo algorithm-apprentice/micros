@@ -479,7 +479,7 @@ void micros_service_main(void)
     /* Discover BLK via DS "service.blk" */
     if (
         !ds_test_retrieve(&blk_ds_client, "service.blk", 0, &ds_rep)
-        || ds_rep.result != MICROS_DS_RESULT_OK
+        || ds_rep.result != DS_RESULT_OK
         || (micros_endpoint_t)ds_rep.scalar_value
             != micros_bootstrap_service_config
                 .services[MICROS_BLK_TEST_BLK_SERVICE_ID - 1].endpoint

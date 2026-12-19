@@ -115,7 +115,7 @@ void micros_irq_routing_test_handle_trap(
         || micros_vm_handoff_runtime_validate(bootstrap, registry, objects)
             != MICROS_VM_HANDOFF_OK
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
-            != MICROS_TTY_HANDOFF_OK
+            != TTY_HANDOFF_OK
         || micros_scheduler_core_validate(objects) != MICROS_KERNEL_OBJECT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK

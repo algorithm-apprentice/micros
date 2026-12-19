@@ -89,19 +89,19 @@ static bool p9_append_str(
     return true;
 }
 
-static bool p9_read_qid(const uint8_t *buf, uint32_t len, uint32_t *pos, struct micros_p9_qid *out)
+static bool p9_read_qid(const uint8_t *buf, uint32_t len, uint32_t *pos, struct p9_qid *out)
 {
-    if (*pos > len || MICROS_P9_QID_SIZE > len - *pos) {
+    if (*pos > len || P9_QID_SIZE > len - *pos) {
         return false;
     }
     out->type = buf[*pos];
     out->version = p9_get_u32(buf + *pos + 1U);
     out->path = p9_get_u64(buf + *pos + 5U);
-    *pos += MICROS_P9_QID_SIZE;
+    *pos += P9_QID_SIZE;
     return true;
 }
 
-static enum micros_p9_decode_status p9_check_reply_header(
+static enum p9_decode_status p9_check_reply_header(
     const uint8_t *buf,
     uint32_t len,
     uint8_t expected_type,
@@ -116,36 +116,36 @@ static enum micros_p9_decode_status p9_check_reply_header(
     if (ecode_out != NULL) {
         *ecode_out = 0U;
     }
-    if (buf == NULL || len < MICROS_P9_HEADER_SIZE) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (buf == NULL || len < P9_HEADER_SIZE) {
+        return P9_DECODE_MALFORMED;
     }
     wire_size = p9_get_u32(buf);
     wire_type = buf[4];
     wire_tag = p9_get_u16(buf + 5U);
     if (wire_size != len || wire_tag != expected_tag) {
-        return MICROS_P9_DECODE_MALFORMED;
+        return P9_DECODE_MALFORMED;
     }
-    if (wire_type == MICROS_P9_RLERROR) {
-        if (len != MICROS_P9_HEADER_SIZE + 4U) {
-            return MICROS_P9_DECODE_MALFORMED;
+    if (wire_type == P9_RLERROR) {
+        if (len != P9_HEADER_SIZE + 4U) {
+            return P9_DECODE_MALFORMED;
         }
         if (ecode_out != NULL) {
-            *ecode_out = p9_get_u32(buf + MICROS_P9_HEADER_SIZE);
+            *ecode_out = p9_get_u32(buf + P9_HEADER_SIZE);
         }
-        return MICROS_P9_DECODE_RLERROR;
+        return P9_DECODE_RLERROR;
     }
     if (wire_type != expected_type) {
-        return MICROS_P9_DECODE_MALFORMED;
+        return P9_DECODE_MALFORMED;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-uint32_t micros_p9_encode_tversion(
+uint32_t p9_encode_tversion(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t msize, const char *version
 )
 {
     uint16_t vlen = 0U;
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (buf == NULL || version == NULL || !p9_cstr_len(version, &vlen) || cap < pos + 4U) {
         return 0U;
@@ -155,18 +155,18 @@ uint32_t micros_p9_encode_tversion(
     if (!p9_append_str(buf, cap, &pos, (const uint8_t *)version, vlen)) {
         return 0U;
     }
-    p9_write_header(buf, pos, MICROS_P9_TVERSION, tag);
+    p9_write_header(buf, pos, P9_TVERSION, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_tattach(
+uint32_t p9_encode_tattach(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint32_t afid,
     const char *uname, const char *aname, uint32_t n_uname
 )
 {
     uint16_t ulen = 0U;
     uint16_t alen = 0U;
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (
         buf == NULL
@@ -189,20 +189,20 @@ uint32_t micros_p9_encode_tattach(
     }
     p9_put_u32(buf + pos, n_uname);
     pos += 4U;
-    p9_write_header(buf, pos, MICROS_P9_TATTACH, tag);
+    p9_write_header(buf, pos, P9_TATTACH, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_twalk(
+uint32_t p9_encode_twalk(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint32_t newfid,
-    const struct micros_p9_str_slice *names, uint16_t nwname
+    const struct p9_str_slice *names, uint16_t nwname
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (
         buf == NULL
-        || nwname > MICROS_P9_MAX_WELEM
+        || nwname > P9_MAX_WELEM
         || (nwname != 0U && names == NULL)
         || cap < pos + 10U
     ) {
@@ -219,29 +219,29 @@ uint32_t micros_p9_encode_twalk(
             return 0U;
         }
     }
-    p9_write_header(buf, pos, MICROS_P9_TWALK, tag);
+    p9_write_header(buf, pos, P9_TWALK, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_tlopen(
+uint32_t p9_encode_tlopen(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint32_t flags
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 8U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 8U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE + 4U, flags);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 8U, MICROS_P9_TLOPEN, tag);
-    return MICROS_P9_HEADER_SIZE + 8U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_put_u32(buf + P9_HEADER_SIZE + 4U, flags);
+    p9_write_header(buf, P9_HEADER_SIZE + 8U, P9_TLOPEN, tag);
+    return P9_HEADER_SIZE + 8U;
 }
 
-uint32_t micros_p9_encode_tlcreate(
+uint32_t p9_encode_tlcreate(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid,
     const uint8_t *name, uint16_t name_len, uint32_t flags, uint32_t mode, uint32_t gid
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (buf == NULL || name_len == 0U || cap < pos + 4U) {
         return 0U;
@@ -257,16 +257,16 @@ uint32_t micros_p9_encode_tlcreate(
     pos += 4U;
     p9_put_u32(buf + pos, gid);
     pos += 4U;
-    p9_write_header(buf, pos, MICROS_P9_TLCREATE, tag);
+    p9_write_header(buf, pos, P9_TLCREATE, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_tmkdir(
+uint32_t p9_encode_tmkdir(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t dfid,
     const uint8_t *name, uint16_t name_len, uint32_t mode, uint32_t gid
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (buf == NULL || name_len == 0U || cap < pos + 4U) {
         return 0U;
@@ -280,17 +280,17 @@ uint32_t micros_p9_encode_tmkdir(
     pos += 4U;
     p9_put_u32(buf + pos, gid);
     pos += 4U;
-    p9_write_header(buf, pos, MICROS_P9_TMKDIR, tag);
+    p9_write_header(buf, pos, P9_TMKDIR, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_tsymlink(
+uint32_t p9_encode_tsymlink(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t dfid,
     const uint8_t *name, uint16_t name_len,
     const uint8_t *target, uint16_t target_len, uint32_t gid
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (buf == NULL || name_len == 0U || target_len == 0U || cap < pos + 4U) {
         return 0U;
@@ -306,28 +306,28 @@ uint32_t micros_p9_encode_tsymlink(
     }
     p9_put_u32(buf + pos, gid);
     pos += 4U;
-    p9_write_header(buf, pos, MICROS_P9_TSYMLINK, tag);
+    p9_write_header(buf, pos, P9_TSYMLINK, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_treadlink(
+uint32_t p9_encode_treadlink(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 4U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 4U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 4U, MICROS_P9_TREADLINK, tag);
-    return MICROS_P9_HEADER_SIZE + 4U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_write_header(buf, P9_HEADER_SIZE + 4U, P9_TREADLINK, tag);
+    return P9_HEADER_SIZE + 4U;
 }
 
-uint32_t micros_p9_encode_tlink(
+uint32_t p9_encode_tlink(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t dfid, uint32_t fid,
     const uint8_t *name, uint16_t name_len
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (buf == NULL || name_len == 0U || cap < pos + 8U) {
         return 0U;
@@ -339,31 +339,31 @@ uint32_t micros_p9_encode_tlink(
     if (!p9_append_str(buf, cap, &pos, name, name_len)) {
         return 0U;
     }
-    p9_write_header(buf, pos, MICROS_P9_TLINK, tag);
+    p9_write_header(buf, pos, P9_TLINK, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_tgetattr(
+uint32_t p9_encode_tgetattr(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint64_t request_mask
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 12U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 12U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_put_u64(buf + MICROS_P9_HEADER_SIZE + 4U, request_mask);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 12U, MICROS_P9_TGETATTR, tag);
-    return MICROS_P9_HEADER_SIZE + 12U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_put_u64(buf + P9_HEADER_SIZE + 4U, request_mask);
+    p9_write_header(buf, P9_HEADER_SIZE + 12U, P9_TGETATTR, tag);
+    return P9_HEADER_SIZE + 12U;
 }
 
-uint32_t micros_p9_encode_tsetattr(
+uint32_t p9_encode_tsetattr(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid,
-    const struct micros_p9_setattr *attr
+    const struct p9_setattr *attr
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
-    if (buf == NULL || attr == NULL || cap < MICROS_P9_HEADER_SIZE + 60U) {
+    if (buf == NULL || attr == NULL || cap < P9_HEADER_SIZE + 60U) {
         return 0U;
     }
     p9_put_u32(buf + pos, fid);
@@ -386,42 +386,42 @@ uint32_t micros_p9_encode_tsetattr(
     pos += 8U;
     p9_put_u64(buf + pos, attr->mtime_nsec);
     pos += 8U;
-    p9_write_header(buf, pos, MICROS_P9_TSETATTR, tag);
+    p9_write_header(buf, pos, P9_TSETATTR, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_tstatfs(
+uint32_t p9_encode_tstatfs(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 4U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 4U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 4U, MICROS_P9_TSTATFS, tag);
-    return MICROS_P9_HEADER_SIZE + 4U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_write_header(buf, P9_HEADER_SIZE + 4U, P9_TSTATFS, tag);
+    return P9_HEADER_SIZE + 4U;
 }
 
-uint32_t micros_p9_encode_tread(
+uint32_t p9_encode_tread(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint64_t offset, uint32_t count
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 16U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 16U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_put_u64(buf + MICROS_P9_HEADER_SIZE + 4U, offset);
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE + 12U, count);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 16U, MICROS_P9_TREAD, tag);
-    return MICROS_P9_HEADER_SIZE + 16U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_put_u64(buf + P9_HEADER_SIZE + 4U, offset);
+    p9_put_u32(buf + P9_HEADER_SIZE + 12U, count);
+    p9_write_header(buf, P9_HEADER_SIZE + 16U, P9_TREAD, tag);
+    return P9_HEADER_SIZE + 16U;
 }
 
-uint32_t micros_p9_encode_twrite(
+uint32_t p9_encode_twrite(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint64_t offset,
     const uint8_t *data, uint32_t count
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE + 16U;
+    uint32_t pos = P9_HEADER_SIZE + 16U;
 
     if (
         buf == NULL
@@ -431,50 +431,50 @@ uint32_t micros_p9_encode_twrite(
     ) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_put_u64(buf + MICROS_P9_HEADER_SIZE + 4U, offset);
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE + 12U, count);
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_put_u64(buf + P9_HEADER_SIZE + 4U, offset);
+    p9_put_u32(buf + P9_HEADER_SIZE + 12U, count);
     if (count != 0U) {
         p9_copy_bytes(buf + pos, data, count);
         pos += count;
     }
-    p9_write_header(buf, pos, MICROS_P9_TWRITE, tag);
+    p9_write_header(buf, pos, P9_TWRITE, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_treaddir(
+uint32_t p9_encode_treaddir(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint64_t offset, uint32_t count
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 16U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 16U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_put_u64(buf + MICROS_P9_HEADER_SIZE + 4U, offset);
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE + 12U, count);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 16U, MICROS_P9_TREADDIR, tag);
-    return MICROS_P9_HEADER_SIZE + 16U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_put_u64(buf + P9_HEADER_SIZE + 4U, offset);
+    p9_put_u32(buf + P9_HEADER_SIZE + 12U, count);
+    p9_write_header(buf, P9_HEADER_SIZE + 16U, P9_TREADDIR, tag);
+    return P9_HEADER_SIZE + 16U;
 }
 
-uint32_t micros_p9_encode_tfsync(
+uint32_t p9_encode_tfsync(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid, uint32_t datasync
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 8U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 8U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE + 4U, datasync);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 8U, MICROS_P9_TFSYNC, tag);
-    return MICROS_P9_HEADER_SIZE + 8U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_put_u32(buf + P9_HEADER_SIZE + 4U, datasync);
+    p9_write_header(buf, P9_HEADER_SIZE + 8U, P9_TFSYNC, tag);
+    return P9_HEADER_SIZE + 8U;
 }
 
-uint32_t micros_p9_encode_tunlinkat(
+uint32_t p9_encode_tunlinkat(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t dirfd,
     const uint8_t *name, uint16_t name_len, uint32_t flags
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (buf == NULL || name_len == 0U || cap < pos + 4U) {
         return 0U;
@@ -486,17 +486,17 @@ uint32_t micros_p9_encode_tunlinkat(
     }
     p9_put_u32(buf + pos, flags);
     pos += 4U;
-    p9_write_header(buf, pos, MICROS_P9_TUNLINKAT, tag);
+    p9_write_header(buf, pos, P9_TUNLINKAT, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_trenameat(
+uint32_t p9_encode_trenameat(
     uint8_t *buf, uint32_t cap, uint16_t tag,
     uint32_t olddirfid, const uint8_t *oldname, uint16_t oldname_len,
     uint32_t newdirfid, const uint8_t *newname, uint16_t newname_len
 )
 {
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
 
     if (buf == NULL || oldname_len == 0U || newname_len == 0U || cap < pos + 4U) {
         return 0U;
@@ -511,110 +511,110 @@ uint32_t micros_p9_encode_trenameat(
     if (!p9_append_str(buf, cap, &pos, newname, newname_len)) {
         return 0U;
     }
-    p9_write_header(buf, pos, MICROS_P9_TRENAMEAT, tag);
+    p9_write_header(buf, pos, P9_TRENAMEAT, tag);
     return pos;
 }
 
-uint32_t micros_p9_encode_tclunk(
+uint32_t p9_encode_tclunk(
     uint8_t *buf, uint32_t cap, uint16_t tag, uint32_t fid
 )
 {
-    if (buf == NULL || cap < MICROS_P9_HEADER_SIZE + 4U) {
+    if (buf == NULL || cap < P9_HEADER_SIZE + 4U) {
         return 0U;
     }
-    p9_put_u32(buf + MICROS_P9_HEADER_SIZE, fid);
-    p9_write_header(buf, MICROS_P9_HEADER_SIZE + 4U, MICROS_P9_TCLUNK, tag);
-    return MICROS_P9_HEADER_SIZE + 4U;
+    p9_put_u32(buf + P9_HEADER_SIZE, fid);
+    p9_write_header(buf, P9_HEADER_SIZE + 4U, P9_TCLUNK, tag);
+    return P9_HEADER_SIZE + 4U;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rversion(
+enum p9_decode_status p9_decode_rversion(
     const uint8_t *buf, uint32_t len, uint16_t expected_tag,
     uint32_t *msize_out, const uint8_t **version_out, uint16_t *version_len_out,
     uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
-        buf, len, MICROS_P9_RVERSION, expected_tag, ecode_out
+    enum p9_decode_status st = p9_check_reply_header(
+        buf, len, P9_RVERSION, expected_tag, ecode_out
     );
     uint16_t vlen;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len < MICROS_P9_HEADER_SIZE + 6U) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len < P9_HEADER_SIZE + 6U) {
+        return P9_DECODE_MALFORMED;
     }
-    vlen = p9_get_u16(buf + MICROS_P9_HEADER_SIZE + 4U);
-    if ((uint32_t)(MICROS_P9_HEADER_SIZE + 6U) + (uint32_t)vlen != len) {
-        return MICROS_P9_DECODE_MALFORMED;
+    vlen = p9_get_u16(buf + P9_HEADER_SIZE + 4U);
+    if ((uint32_t)(P9_HEADER_SIZE + 6U) + (uint32_t)vlen != len) {
+        return P9_DECODE_MALFORMED;
     }
     if (msize_out != NULL) {
-        *msize_out = p9_get_u32(buf + MICROS_P9_HEADER_SIZE);
+        *msize_out = p9_get_u32(buf + P9_HEADER_SIZE);
     }
     if (version_out != NULL) {
-        *version_out = buf + MICROS_P9_HEADER_SIZE + 6U;
+        *version_out = buf + P9_HEADER_SIZE + 6U;
     }
     if (version_len_out != NULL) {
         *version_len_out = vlen;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rqid(
+enum p9_decode_status p9_decode_rqid(
     const uint8_t *buf, uint32_t len, uint8_t expected_type, uint16_t expected_tag,
-    struct micros_p9_qid *qid_out, uint32_t *ecode_out
+    struct p9_qid *qid_out, uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
+    enum p9_decode_status st = p9_check_reply_header(
         buf, len, expected_type, expected_tag, ecode_out
     );
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
-    struct micros_p9_qid qid;
+    uint32_t pos = P9_HEADER_SIZE;
+    struct p9_qid qid;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len != MICROS_P9_HEADER_SIZE + MICROS_P9_QID_SIZE || !p9_read_qid(buf, len, &pos, &qid)) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len != P9_HEADER_SIZE + P9_QID_SIZE || !p9_read_qid(buf, len, &pos, &qid)) {
+        return P9_DECODE_MALFORMED;
     }
     if (qid_out != NULL) {
         *qid_out = qid;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rwalk(
+enum p9_decode_status p9_decode_rwalk(
     const uint8_t *buf, uint32_t len, uint16_t expected_tag,
-    struct micros_p9_qid *qids_out, uint16_t max_qids, uint16_t *nwqid_out,
+    struct p9_qid *qids_out, uint16_t max_qids, uint16_t *nwqid_out,
     uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
-        buf, len, MICROS_P9_RWALK, expected_tag, ecode_out
+    enum p9_decode_status st = p9_check_reply_header(
+        buf, len, P9_RWALK, expected_tag, ecode_out
     );
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
+    uint32_t pos = P9_HEADER_SIZE;
     uint16_t nwqid;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
     if (len < pos + 2U) {
-        return MICROS_P9_DECODE_MALFORMED;
+        return P9_DECODE_MALFORMED;
     }
     nwqid = p9_get_u16(buf + pos);
     pos += 2U;
     if (
         nwqid > max_qids
-        || nwqid > MICROS_P9_MAX_WELEM
-        || pos + (uint32_t)nwqid * MICROS_P9_QID_SIZE != len
+        || nwqid > P9_MAX_WELEM
+        || pos + (uint32_t)nwqid * P9_QID_SIZE != len
     ) {
-        return MICROS_P9_DECODE_MALFORMED;
+        return P9_DECODE_MALFORMED;
     }
     for (uint16_t i = 0U; i < nwqid; ++i) {
-        struct micros_p9_qid qid;
+        struct p9_qid qid;
 
         if (!p9_read_qid(buf, len, &pos, &qid)) {
-            return MICROS_P9_DECODE_MALFORMED;
+            return P9_DECODE_MALFORMED;
         }
         if (qids_out != NULL) {
             qids_out[i] = qid;
@@ -623,25 +623,25 @@ enum micros_p9_decode_status micros_p9_decode_rwalk(
     if (nwqid_out != NULL) {
         *nwqid_out = nwqid;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rlopen_or_lcreate(
+enum p9_decode_status p9_decode_rlopen_or_lcreate(
     const uint8_t *buf, uint32_t len, uint8_t expected_type, uint16_t expected_tag,
-    struct micros_p9_qid *qid_out, uint32_t *iounit_out, uint32_t *ecode_out
+    struct p9_qid *qid_out, uint32_t *iounit_out, uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
+    enum p9_decode_status st = p9_check_reply_header(
         buf, len, expected_type, expected_tag, ecode_out
     );
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
-    struct micros_p9_qid qid;
+    uint32_t pos = P9_HEADER_SIZE;
+    struct p9_qid qid;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len != MICROS_P9_HEADER_SIZE + MICROS_P9_QID_SIZE + 4U || !p9_read_qid(buf, len, &pos, &qid)) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len != P9_HEADER_SIZE + P9_QID_SIZE + 4U || !p9_read_qid(buf, len, &pos, &qid)) {
+        return P9_DECODE_MALFORMED;
     }
     if (qid_out != NULL) {
         *qid_out = qid;
@@ -649,59 +649,59 @@ enum micros_p9_decode_status micros_p9_decode_rlopen_or_lcreate(
     if (iounit_out != NULL) {
         *iounit_out = p9_get_u32(buf + pos);
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rreadlink(
+enum p9_decode_status p9_decode_rreadlink(
     const uint8_t *buf, uint32_t len, uint16_t expected_tag,
     const uint8_t **target_out, uint16_t *target_len_out, uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
-        buf, len, MICROS_P9_RREADLINK, expected_tag, ecode_out
+    enum p9_decode_status st = p9_check_reply_header(
+        buf, len, P9_RREADLINK, expected_tag, ecode_out
     );
     uint16_t tlen;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len < MICROS_P9_HEADER_SIZE + 2U) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len < P9_HEADER_SIZE + 2U) {
+        return P9_DECODE_MALFORMED;
     }
-    tlen = p9_get_u16(buf + MICROS_P9_HEADER_SIZE);
-    if ((uint32_t)(MICROS_P9_HEADER_SIZE + 2U) + (uint32_t)tlen != len) {
-        return MICROS_P9_DECODE_MALFORMED;
+    tlen = p9_get_u16(buf + P9_HEADER_SIZE);
+    if ((uint32_t)(P9_HEADER_SIZE + 2U) + (uint32_t)tlen != len) {
+        return P9_DECODE_MALFORMED;
     }
     if (target_out != NULL) {
-        *target_out = buf + MICROS_P9_HEADER_SIZE + 2U;
+        *target_out = buf + P9_HEADER_SIZE + 2U;
     }
     if (target_len_out != NULL) {
         *target_len_out = tlen;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rgetattr(
+enum p9_decode_status p9_decode_rgetattr(
     const uint8_t *buf, uint32_t len, uint16_t expected_tag,
-    struct micros_p9_getattr *out, uint32_t *ecode_out
+    struct p9_getattr *out, uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
-        buf, len, MICROS_P9_RGETATTR, expected_tag, ecode_out
+    enum p9_decode_status st = p9_check_reply_header(
+        buf, len, P9_RGETATTR, expected_tag, ecode_out
     );
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
-    struct micros_p9_getattr attr;
+    uint32_t pos = P9_HEADER_SIZE;
+    struct p9_getattr attr;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len != MICROS_P9_HEADER_SIZE + 153U) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len != P9_HEADER_SIZE + 153U) {
+        return P9_DECODE_MALFORMED;
     }
     attr.valid = p9_get_u64(buf + pos);
     pos += 8U;
     if (!p9_read_qid(buf, len, &pos, &attr.qid)) {
-        return MICROS_P9_DECODE_MALFORMED;
+        return P9_DECODE_MALFORMED;
     }
     attr.mode = p9_get_u32(buf + pos);
     pos += 4U;
@@ -733,25 +733,25 @@ enum micros_p9_decode_status micros_p9_decode_rgetattr(
     if (out != NULL) {
         *out = attr;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rstatfs(
+enum p9_decode_status p9_decode_rstatfs(
     const uint8_t *buf, uint32_t len, uint16_t expected_tag,
-    struct micros_p9_statfs *out, uint32_t *ecode_out
+    struct p9_statfs *out, uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
-        buf, len, MICROS_P9_RSTATFS, expected_tag, ecode_out
+    enum p9_decode_status st = p9_check_reply_header(
+        buf, len, P9_RSTATFS, expected_tag, ecode_out
     );
-    uint32_t pos = MICROS_P9_HEADER_SIZE;
-    struct micros_p9_statfs sf;
+    uint32_t pos = P9_HEADER_SIZE;
+    struct p9_statfs sf;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len != MICROS_P9_HEADER_SIZE + 60U) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len != P9_HEADER_SIZE + 60U) {
+        return P9_DECODE_MALFORMED;
     }
     sf.type = p9_get_u32(buf + pos);
     pos += 4U;
@@ -773,85 +773,85 @@ enum micros_p9_decode_status micros_p9_decode_rstatfs(
     if (out != NULL) {
         *out = sf;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rread_or_rreaddir(
+enum p9_decode_status p9_decode_rread_or_rreaddir(
     const uint8_t *buf, uint32_t len, uint8_t expected_type, uint16_t expected_tag,
     const uint8_t **data_out, uint32_t *count_out, uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
+    enum p9_decode_status st = p9_check_reply_header(
         buf, len, expected_type, expected_tag, ecode_out
     );
     uint32_t count;
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len < MICROS_P9_HEADER_SIZE + 4U) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len < P9_HEADER_SIZE + 4U) {
+        return P9_DECODE_MALFORMED;
     }
-    count = p9_get_u32(buf + MICROS_P9_HEADER_SIZE);
-    if (count > len - (MICROS_P9_HEADER_SIZE + 4U)
-        || count != len - (MICROS_P9_HEADER_SIZE + 4U)) {
-        return MICROS_P9_DECODE_MALFORMED;
+    count = p9_get_u32(buf + P9_HEADER_SIZE);
+    if (count > len - (P9_HEADER_SIZE + 4U)
+        || count != len - (P9_HEADER_SIZE + 4U)) {
+        return P9_DECODE_MALFORMED;
     }
     if (data_out != NULL) {
-        *data_out = buf + MICROS_P9_HEADER_SIZE + 4U;
+        *data_out = buf + P9_HEADER_SIZE + 4U;
     }
     if (count_out != NULL) {
         *count_out = count;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_rwrite(
+enum p9_decode_status p9_decode_rwrite(
     const uint8_t *buf, uint32_t len, uint16_t expected_tag,
     uint32_t *count_out, uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
-        buf, len, MICROS_P9_RWRITE, expected_tag, ecode_out
+    enum p9_decode_status st = p9_check_reply_header(
+        buf, len, P9_RWRITE, expected_tag, ecode_out
     );
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len != MICROS_P9_HEADER_SIZE + 4U) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len != P9_HEADER_SIZE + 4U) {
+        return P9_DECODE_MALFORMED;
     }
     if (count_out != NULL) {
-        *count_out = p9_get_u32(buf + MICROS_P9_HEADER_SIZE);
+        *count_out = p9_get_u32(buf + P9_HEADER_SIZE);
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-enum micros_p9_decode_status micros_p9_decode_empty_reply(
+enum p9_decode_status p9_decode_empty_reply(
     const uint8_t *buf, uint32_t len, uint8_t expected_type, uint16_t expected_tag,
     uint32_t *ecode_out
 )
 {
-    enum micros_p9_decode_status st = p9_check_reply_header(
+    enum p9_decode_status st = p9_check_reply_header(
         buf, len, expected_type, expected_tag, ecode_out
     );
 
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return st;
     }
-    if (len != MICROS_P9_HEADER_SIZE) {
-        return MICROS_P9_DECODE_MALFORMED;
+    if (len != P9_HEADER_SIZE) {
+        return P9_DECODE_MALFORMED;
     }
-    return MICROS_P9_DECODE_OK;
+    return P9_DECODE_OK;
 }
 
-bool micros_p9_readdir_next(
+bool p9_readdir_next(
     const uint8_t *data, uint32_t data_len, uint32_t *cursor,
-    struct micros_p9_dirent_view *entry_out
+    struct p9_dirent_view *entry_out
 )
 {
     uint32_t pos;
-    struct micros_p9_dirent_view ev;
+    struct p9_dirent_view ev;
 
     if (data == NULL || cursor == NULL || entry_out == NULL || *cursor >= data_len) {
         return false;

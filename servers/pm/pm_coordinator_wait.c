@@ -115,7 +115,7 @@ enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
                 }
             }
             if (status == MICROS_SYSCALL_ABI_OK && reaped_uts != 0U
-                && reaped_uts < MICROS_UTS_NS_CAPACITY
+                && reaped_uts < UTS_NS_CAPACITY
                 && coordinator->table->uts_ns[reaped_uts].refcount == 0U) {
                 enum micros_pm_coordinator_error uts_err = pm_container_sync_uts_vfs(
                     coordinator, backend, context, reaped_uts

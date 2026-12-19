@@ -54,9 +54,9 @@ static enum tty_map_phase_result tty_map_phase(
             > MICROS_BOOTSTRAP_SERVICE_CAPACITY
         || bootstrap->transitions.next_order_index
             > bootstrap->transitions.entry_count
-        || micros_tty_handoff_validate(&tty->handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || tty->service_id != MICROS_TTY_SERVICE_ID
+        || tty_handoff_validate(&tty->handoff)
+            != TTY_HANDOFF_OK
+        || tty->service_id != TTY_SERVICE_ID
     ) {
         return TTY_MAP_PHASE_INVARIANT;
     }
@@ -66,8 +66,8 @@ static enum tty_map_phase_result tty_map_phase(
             != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_RUNNING
         || tty->handoff.console_phase
-            != MICROS_TTY_CONSOLE_MAP_REQUESTED
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_DISABLED
+            != TTY_CONSOLE_MAP_REQUESTED
+        || tty->handoff.route_phase != TTY_ROUTE_DISABLED
         || bootstrap->transitions.starting_service_id != 0
         || bootstrap->transitions.next_order_index
             >= bootstrap->transitions.entry_count
@@ -260,7 +260,7 @@ require_tty_mapping_runtime(
             bootstrap,
             registry,
             context->objects
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
         || !micros_plic_validate(MICROS_PLIC_DISABLED)
         || !uart_console_handoff_is_quiesced()
         || micros_user_address_space_validate(tty->process)
@@ -323,12 +323,12 @@ static void prepare_tty_mapping_plans(
     const struct micros_bootstrap_binding *launcher,
     const struct micros_vm_tty_mapping_request *request,
     struct micros_user_address_space_tty_uart_plan *mapping_plan,
-    struct micros_tty_handoff *mapped_handoff,
+    struct tty_handoff *mapped_handoff,
     struct micros_ipc_kernel_notification_plan *notification
 )
 {
     enum micros_user_address_space_error address_error;
-    enum micros_tty_handoff_error tty_error;
+    enum tty_handoff_error tty_error;
 
     if (!micros_vm_tty_mapping_matches(request, tty->endpoint)) {
         fail_console_map(hart, frame, tty, UINT64_C(1));
@@ -341,10 +341,10 @@ static void prepare_tty_mapping_plans(
     if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
         fail_console_map(hart, frame, tty, (uint64_t)address_error);
     }
-    tty_error = micros_tty_handoff_runtime_prepare_mapped(
+    tty_error = tty_handoff_runtime_prepare_mapped(
         mapped_handoff
     );
-    if (tty_error != MICROS_TTY_HANDOFF_OK) {
+    if (tty_error != TTY_HANDOFF_OK) {
         fail_console_map(
             hart,
             frame,
@@ -375,10 +375,10 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_tty_mapping(
 )
 {
     struct micros_tty_handoff_runtime_state *tty =
-        micros_tty_handoff_runtime_authoritative_state();
+        tty_handoff_runtime_authoritative_state();
     const struct micros_bootstrap_binding *launcher;
     struct micros_user_address_space_tty_uart_plan mapping_plan;
-    struct micros_tty_handoff mapped_handoff;
+    struct tty_handoff mapped_handoff;
     struct micros_ipc_kernel_notification_plan notification;
     enum tty_map_phase_result phase;
 
@@ -436,7 +436,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_tty_mapping(
         &notification
     );
     micros_user_address_space_commit_tty_uart_mapping(&mapping_plan);
-    micros_tty_handoff_runtime_commit_mapped_prevalidated(
+    tty_handoff_runtime_commit_mapped_prevalidated(
         &mapped_handoff
     );
     micros_ipc_commit_kernel_notification_prevalidated(

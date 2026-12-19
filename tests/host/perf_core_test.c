@@ -244,38 +244,38 @@ static bool test_sched_control_decode_and_ipc(void)
     /* Decode PERF_QUERY */
     memset(&args, 0, sizeof(args));
     args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
-    args.a0 = MICROS_SCHED_CONTROL_PERF_QUERY;
+    args.a0 = SCHED_CONTROL_PERF_QUERY;
     args.a1 = UINT64_C(0x40010000);
     args.a2 = MICROS_PERF_SNAPSHOT_SIZE;
-    CHECK(micros_sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
-    CHECK(creq.command == MICROS_SCHED_CONTROL_PERF_QUERY);
+    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
+    CHECK(creq.command == SCHED_CONTROL_PERF_QUERY);
 
     args.a1 = UINT64_C(0x40010004); /* unaligned */
-    CHECK(micros_sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_ARGUMENT);
 
     /* Decode PERF_CONTROL */
     memset(&args, 0, sizeof(args));
     args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
-    args.a0 = MICROS_SCHED_CONTROL_PERF_CONTROL;
+    args.a0 = SCHED_CONTROL_PERF_CONTROL;
     args.a1 = MICROS_PERF_CTL_START;
     args.a2 = 5U;
     args.a3 = MICROS_PERF_SAMPLE_USER;
     args.a4 = MICROS_ENDPOINT_ANY;
-    CHECK(micros_sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
+    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
     CHECK(creq.perf_op == MICROS_PERF_CTL_START && creq.perf_period == 5U);
 
     /* Decode PERF_DRAIN */
     memset(&args, 0, sizeof(args));
     args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
-    args.a0 = MICROS_SCHED_CONTROL_PERF_DRAIN;
+    args.a0 = SCHED_CONTROL_PERF_DRAIN;
     args.a1 = UINT64_C(0x40020000);
     args.a2 = MICROS_PERF_SAMPLE_BATCH_SIZE;
     args.a3 = MICROS_PERF_DRAIN_MAX;
-    CHECK(micros_sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
+    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
     CHECK(creq.perf_max_samples == MICROS_PERF_DRAIN_MAX);
 
     args.a3 = MICROS_PERF_DRAIN_MAX + 1U;
-    CHECK(micros_sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_ARGUMENT);
     return true;
 }
 
@@ -346,7 +346,7 @@ static bool test_sched_service_perf_ipc(void)
 {
     static struct micros_sched_state sstate;
     static struct mock_sched_perf_env env;
-    struct micros_sched_backend backend = {
+    struct sched_backend backend = {
         .context = &env,
         .set_policy = mock_set_policy,
         .grant_copy_to = mock_grant_copy_to,
@@ -359,31 +359,31 @@ static bool test_sched_service_perf_ipc(void)
 
     memset(&env, 0, sizeof(env));
     micros_perf_initialize(&env.perf, UINT64_C(1000));
-    CHECK(micros_sched_state_initialize(&sstate, make_ep(9U, 1U), make_ep(0U, 1U)));
+    CHECK(sched_state_initialize(&sstate, make_ep(9U, 1U), make_ep(0U, 1U)));
 
     /* Control START via IPC */
     memset(&req, 0, sizeof(req));
     req.source = make_ep(5U, 1U);
-    req.type = MICROS_SCHED_MESSAGE_PERF_CONTROL;
-    write_u32_le(&req.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    req.type = SCHED_MESSAGE_PERF_CONTROL;
+    write_u32_le(&req.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32_le(&req.payload[4], MICROS_PERF_CTL_START);
     write_u32_le(&req.payload[8], 1U);
     write_u32_le(&req.payload[12], MICROS_PERF_SAMPLE_ALL_MASK);
     write_u32_le(&req.payload[16], MICROS_ENDPOINT_ANY);
-    micros_sched_handle_request(&sstate, &backend, &req, &rep);
-    CHECK((int32_t)read_u32_le(&rep.payload[8]) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&sstate, &backend, &req, &rep);
+    CHECK((int32_t)read_u32_le(&rep.payload[8]) == SCHED_RESULT_OK);
 
     micros_perf_record_timer_tick(&env.perf, 0U, 0U, 2000U, 0x40001234U, 0x40005678U, make_ep(12U, 1U), 2U, MICROS_PERF_SAMPLE_USER);
 
     /* Query via IPC */
     memset(&req, 0, sizeof(req));
     req.source = make_ep(5U, 1U);
-    req.type = MICROS_SCHED_MESSAGE_PERF_QUERY;
-    write_u32_le(&req.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    req.type = SCHED_MESSAGE_PERF_QUERY;
+    write_u32_le(&req.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32_le(&req.payload[8], 7U);
     write_u32_le(&req.payload[12], MICROS_PERF_SNAPSHOT_SIZE);
-    micros_sched_handle_request(&sstate, &backend, &req, &rep);
-    CHECK((int32_t)read_u32_le(&rep.payload[8]) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&sstate, &backend, &req, &rep);
+    CHECK((int32_t)read_u32_le(&rep.payload[8]) == SCHED_RESULT_OK);
     CHECK(env.grant_len == MICROS_PERF_SNAPSHOT_SIZE);
     struct micros_perf_snapshot snap;
 
@@ -393,13 +393,13 @@ static bool test_sched_service_perf_ipc(void)
     /* Drain via IPC */
     memset(&req, 0, sizeof(req));
     req.source = make_ep(5U, 1U);
-    req.type = MICROS_SCHED_MESSAGE_PERF_DRAIN;
-    write_u32_le(&req.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    req.type = SCHED_MESSAGE_PERF_DRAIN;
+    write_u32_le(&req.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32_le(&req.payload[4], MICROS_PERF_DRAIN_MAX);
     write_u32_le(&req.payload[8], 8U);
     write_u32_le(&req.payload[12], MICROS_PERF_SAMPLE_BATCH_SIZE);
-    micros_sched_handle_request(&sstate, &backend, &req, &rep);
-    CHECK((int32_t)read_u32_le(&rep.payload[8]) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&sstate, &backend, &req, &rep);
+    CHECK((int32_t)read_u32_le(&rep.payload[8]) == SCHED_RESULT_OK);
     CHECK(read_u32_le(&rep.payload[16]) == 1U && read_u32_le(&rep.payload[20]) == 0U);
     struct micros_perf_sample_batch batch;
 

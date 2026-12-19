@@ -185,7 +185,7 @@ static bool prepare_tty_bootstrap_fixture(
 )
 {
     if (
-        fixture->processes[HANDOFF_GRANTEE].slot != MICROS_TTY_PROCESS_SLOT
+        fixture->processes[HANDOFF_GRANTEE].slot != TTY_PROCESS_SLOT
         || micros_user_address_space_allocate_page(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_TTY_SPARE_ADDRESS,
@@ -215,7 +215,7 @@ static bool prepare_tty_bootstrap_fixture(
     );
     handoff_test_fill_bytes(fixture, &fixture->tty_binding, 0, sizeof(fixture->tty_binding));
     handoff_test_fill_bytes(fixture, &fixture->tty_entry, 0, sizeof(fixture->tty_entry));
-    fixture->tty_binding.service_id = MICROS_TTY_SERVICE_ID;
+    fixture->tty_binding.service_id = TTY_SERVICE_ID;
     fixture->tty_binding.process = fixture->processes[HANDOFF_GRANTEE];
     fixture->tty_binding.thread = fixture->threads[HANDOFF_GRANTEE];
     fixture->tty_binding.root = fixture->objects->processes[
@@ -226,17 +226,17 @@ static bool prepare_tty_bootstrap_fixture(
         MICROS_SCHEDULER_PRIORITY_DEFAULT_USER;
     fixture->tty_binding.scheduler_preemptible = true;
     fixture->tty_binding.scheduler_quantum_counter_ticks = UINT64_MAX;
-    fixture->tty_entry.service_id = MICROS_TTY_SERVICE_ID;
+    fixture->tty_entry.service_id = TTY_SERVICE_ID;
     fixture->tty_entry.image_id = 104;
-    fixture->tty_entry.process_slot = MICROS_TTY_PROCESS_SLOT;
+    fixture->tty_entry.process_slot = TTY_PROCESS_SLOT;
     fixture->tty_entry.profile_id = MICROS_PRIVILEGE_PROFILE_TTY;
     fixture->tty_entry.role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER;
     fixture->tty_entry.irq_source = MICROS_TTY_UART_IRQ_SOURCE;
     fixture->tty_entry.device_base = MICROS_TTY_UART_PHYSICAL_BASE;
     fixture->tty_entry.device_length = MICROS_TTY_UART_MAPPED_LENGTH;
     fixture->tty_bootstrap.entry_count = 1;
-    fixture->tty_bootstrap.binding_slots[MICROS_TTY_SERVICE_ID] = 1;
-    fixture->tty_bootstrap.plan.console_service_id = MICROS_TTY_SERVICE_ID;
+    fixture->tty_bootstrap.binding_slots[TTY_SERVICE_ID] = 1;
+    fixture->tty_bootstrap.plan.console_service_id = TTY_SERVICE_ID;
     handoff_test_copy_bytes(fixture,
         &fixture->tty_bootstrap.bindings[0],
         &fixture->tty_binding,
@@ -248,23 +248,23 @@ static bool prepare_tty_bootstrap_fixture(
         sizeof(fixture->tty_entry)
     );
     fixture->tty_bootstrap.transitions.entry_count = 1;
-    fixture->tty_bootstrap.transitions.service_slots[MICROS_TTY_SERVICE_ID] = 1;
+    fixture->tty_bootstrap.transitions.service_slots[TTY_SERVICE_ID] = 1;
     fixture->tty_bootstrap.transitions.entries[0] =
         (struct micros_bootstrap_runtime_entry){
-            .service_id = MICROS_TTY_SERVICE_ID,
+            .service_id = TTY_SERVICE_ID,
             .state = MICROS_BOOTSTRAP_SERVICE_PREPARED,
             .endpoint_state = MICROS_BOOTSTRAP_ENDPOINT_RESERVED,
         };
     if (
-        micros_tty_handoff_runtime_reset()
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_runtime_prepare(
+        tty_handoff_runtime_reset()
+            != TTY_HANDOFF_OK
+        || tty_handoff_runtime_prepare(
             &fixture->tty_binding,
             &fixture->tty_entry
-        ) != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_runtime_bind_bootstrap(
+        ) != TTY_HANDOFF_OK
+        || tty_handoff_runtime_bind_bootstrap(
             &fixture->tty_bootstrap
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
         return false;
     }

@@ -162,8 +162,8 @@ static void fake_write32(void *ctx, uintptr_t base, uint32_t off, uint32_t val)
         break;
     case VIRTIO_MMIO_REG_QUEUE_NOTIFY:
         if (val == VIRTIO_NET_TX_QUEUE_INDEX) {
-            struct micros_virtq_desc *descs =
-                (struct micros_virtq_desc *)(uintptr_t)dev->desc_pa[1];
+            struct virtq_desc *descs =
+                (struct virtq_desc *)(uintptr_t)dev->desc_pa[1];
             struct virtio_net_tx_avail *avail =
                 (struct virtio_net_tx_avail *)(uintptr_t)dev->avail_pa[1];
             struct virtio_net_tx_used *used =
@@ -209,7 +209,7 @@ static void fake_push_rx(
     size_t len
 )
 {
-    struct micros_virtq_desc *descs = (struct micros_virtq_desc *)(uintptr_t)dev->desc_pa[0];
+    struct virtq_desc *descs = (struct virtq_desc *)(uintptr_t)dev->desc_pa[0];
     struct virtio_net_rx_avail *avail =
         (struct virtio_net_rx_avail *)(uintptr_t)dev->avail_pa[0];
     struct virtio_net_rx_used *used =

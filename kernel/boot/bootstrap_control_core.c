@@ -1412,7 +1412,7 @@ enum micros_syscall_abi_result micros_bootstrap_control_decode(
         break;
     case MICROS_BOOTSTRAP_COMMAND_CONSOLE_BEGIN:
         if (
-            arguments->a1 != MICROS_TTY_SERVICE_ID
+            arguments->a1 != TTY_SERVICE_ID
             || arguments->a2 != 0U
             || arguments->a3 != 0U
             || arguments->a4 != 0U

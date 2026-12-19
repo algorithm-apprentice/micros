@@ -38,25 +38,25 @@ struct sched_user_span {
     size_t length;
 };
 
-void micros_sched_control_runtime_reset(void)
+void sched_control_runtime_reset(void)
 {
-    micros_sched_control_reset(&sched_control_state);
+    sched_control_reset(&sched_control_state);
     pending_user_timer_tick = false;
 }
 
-void micros_sched_control_runtime_cancel_thread_event(
+void sched_control_runtime_cancel_thread_event(
     struct micros_kernel_objects *objects,
     micros_endpoint_t target_endpoint
 )
 {
-    micros_sched_control_cancel_thread_event(
+    sched_control_cancel_thread_event(
         &sched_control_state,
         objects,
         target_endpoint
     );
 }
 
-void micros_sched_control_runtime_force_detach_endpoint(
+void sched_control_runtime_force_detach_endpoint(
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     micros_endpoint_t endpoint
@@ -73,7 +73,7 @@ void micros_sched_control_runtime_force_detach_endpoint(
     }
     rq_mask = micros_smp_online_slot_mask();
     micros_smp_rq_lock_mask(rq_mask);
-    (void)micros_sched_control_detach(
+    (void)sched_control_detach(
         &sched_control_state,
         objects,
         registry,
@@ -84,14 +84,14 @@ void micros_sched_control_runtime_force_detach_endpoint(
     pending_user_timer_tick = false;
 }
 
-void micros_sched_control_note_user_timer_tick(void)
+void sched_control_note_user_timer_tick(void)
 {
     if (sched_control_state.attached) {
         pending_user_timer_tick = true;
     }
 }
 
-bool micros_sched_control_consume_user_timer_tick(void)
+bool sched_control_consume_user_timer_tick(void)
 {
     bool pending = pending_user_timer_tick;
 
@@ -168,7 +168,7 @@ static enum micros_syscall_abi_result copy_bytes_to_user(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-void micros_sched_control_check_thread_quantum(
+void sched_control_check_thread_quantum(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle
 )
@@ -185,7 +185,7 @@ void micros_sched_control_check_thread_quantum(
     if (
         !sched_control_state.attached
         || objects == NULL
-        || !micros_sched_control_thread_needs_quantum(
+        || !sched_control_thread_needs_quantum(
             &sched_control_state,
             objects,
             thread_handle
@@ -200,14 +200,14 @@ void micros_sched_control_check_thread_quantum(
     uint64_t rq_mask = micros_smp_online_slot_mask();
 
     if (
-        !micros_sched_control_prepare_thread_quantum(
+        !sched_control_prepare_thread_quantum(
             &sched_control_state,
             objects,
             thread_handle
         )
     ) {
         micros_smp_rq_lock_mask(rq_mask);
-        (void)micros_sched_control_detach(
+        (void)sched_control_detach(
             &sched_control_state,
             objects,
             registry,
@@ -231,7 +231,7 @@ void micros_sched_control_check_thread_quantum(
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         /* Failure agreement: SCHED is unreachable; restore kernel round-robin */
         micros_smp_rq_lock_mask(rq_mask);
-        (void)micros_sched_control_detach(
+        (void)sched_control_detach(
             &sched_control_state,
             objects,
             registry,
@@ -241,7 +241,7 @@ void micros_sched_control_check_thread_quantum(
         micros_smp_rq_unlock_mask(rq_mask);
         return;
     }
-    result = micros_sched_control_on_thread_quantum(
+    result = sched_control_on_thread_quantum(
         &sched_control_state,
         objects,
         thread_handle,
@@ -251,7 +251,7 @@ void micros_sched_control_check_thread_quantum(
         micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         micros_smp_rq_lock_mask(rq_mask);
-        (void)micros_sched_control_detach(
+        (void)sched_control_detach(
             &sched_control_state,
             objects,
             registry,
@@ -270,7 +270,7 @@ void micros_sched_control_check_thread_quantum(
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }
 
-void micros_sched_control_runtime_timer_tick(void)
+void sched_control_runtime_timer_tick(void)
 {
     struct micros_kernel_objects *objects;
     struct micros_endpoint_registry *registry;
@@ -281,7 +281,7 @@ void micros_sched_control_runtime_timer_tick(void)
     if (!sched_control_state.attached) {
         return;
     }
-    micros_sched_control_on_timer_tick(&sched_control_state, &should_balance);
+    sched_control_on_timer_tick(&sched_control_state, &should_balance);
     if (!should_balance) {
         return;
     }
@@ -305,7 +305,7 @@ void micros_sched_control_runtime_timer_tick(void)
         micros_smp_rq_unlock_mask(rq_mask);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
         micros_smp_rq_lock_mask(rq_mask);
-        (void)micros_sched_control_detach(
+        (void)sched_control_detach(
             &sched_control_state,
             objects,
             registry,
@@ -324,7 +324,7 @@ void micros_sched_control_runtime_timer_tick(void)
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
 }
 
-enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
+enum micros_syscall_return sched_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
@@ -352,18 +352,18 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         }
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
-    result = micros_sched_control_decode(arguments, &request);
+    result = sched_control_decode(arguments, &request);
     if (result != MICROS_SYSCALL_ABI_OK) {
         frame->a0 = (uint64_t)(int64_t)result;
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
 
     switch (request.command) {
-    case MICROS_SCHED_CONTROL_ATTACH: {
+    case SCHED_CONTROL_ATTACH: {
         const struct micros_process *caller =
             &objects->processes[context->process.slot];
 
-        result = micros_sched_control_attach(
+        result = sched_control_attach(
             &sched_control_state,
             objects,
             registry,
@@ -373,7 +373,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         );
         break;
     }
-    case MICROS_SCHED_CONTROL_SET_POLICY: {
+    case SCHED_CONTROL_SET_POLICY: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
         struct micros_smp_quiesce_set qset;
@@ -390,7 +390,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             break;
         }
         if (
-            micros_sched_control_can_quiesce_target(
+            sched_control_can_quiesce_target(
                 &sched_control_state,
                 objects,
                 registry,
@@ -414,7 +414,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             uint64_t rq_mask = micros_smp_online_slot_mask();
 
             micros_smp_rq_lock_mask(rq_mask);
-            result = micros_sched_control_set_policy(
+            result = sched_control_set_policy(
                 &sched_control_state,
                 objects,
                 registry,
@@ -431,10 +431,10 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         }
         break;
     }
-    case MICROS_SCHED_CONTROL_POLL_EVENT: {
-        struct micros_sched_quantum_event event;
+    case SCHED_CONTROL_POLL_EVENT: {
+        struct sched_quantum_event event;
 
-        result = micros_sched_control_peek_event(
+        result = sched_control_peek_event(
             &sched_control_state,
             objects,
             registry,
@@ -449,7 +449,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
                 sizeof(event)
             );
             if (result == MICROS_SYSCALL_ABI_OK) {
-                result = micros_sched_control_pop_event(
+                result = sched_control_pop_event(
                     &sched_control_state,
                     objects,
                     registry,
@@ -459,11 +459,11 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         }
         break;
     }
-    case MICROS_SCHED_CONTROL_DETACH: {
+    case SCHED_CONTROL_DETACH: {
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
         micros_smp_rq_lock_mask(rq_mask);
-        result = micros_sched_control_detach(
+        result = sched_control_detach(
             &sched_control_state,
             objects,
             registry,
@@ -476,12 +476,12 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         }
         break;
     }
-    case MICROS_SCHED_CONTROL_QUERY_LOAD: {
+    case SCHED_CONTROL_QUERY_LOAD: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
         struct micros_load_info info;
 
-        result = micros_sched_control_authorize_load_query(
+        result = sched_control_authorize_load_query(
             objects,
             registry,
             context->process
@@ -524,11 +524,11 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         );
         break;
     }
-    case MICROS_SCHED_CONTROL_PERF_QUERY: {
+    case SCHED_CONTROL_PERF_QUERY: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
 
-        result = micros_sched_control_authorize_load_query(
+        result = sched_control_authorize_load_query(
             objects,
             registry,
             context->process
@@ -567,11 +567,11 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         );
         break;
     }
-    case MICROS_SCHED_CONTROL_LOCKSTAT: {
+    case SCHED_CONTROL_LOCKSTAT: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
 
-        result = micros_sched_control_authorize_load_query(
+        result = sched_control_authorize_load_query(
             objects,
             registry,
             context->process
@@ -599,7 +599,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         );
         break;
     }
-    case MICROS_SCHED_CONTROL_PERF_CONTROL: {
+    case SCHED_CONTROL_PERF_CONTROL: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
         struct micros_perf_control_req perf_req = {
@@ -611,7 +611,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             .reserved = {0U, 0U, 0U},
         };
 
-        result = micros_sched_control_authorize_load_query(
+        result = sched_control_authorize_load_query(
             objects,
             registry,
             context->process
@@ -636,11 +636,11 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         }
         break;
     }
-    case MICROS_SCHED_CONTROL_PERF_DRAIN: {
+    case SCHED_CONTROL_PERF_DRAIN: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
 
-        result = micros_sched_control_authorize_load_query(
+        result = sched_control_authorize_load_query(
             objects,
             registry,
             context->process

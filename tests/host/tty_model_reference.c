@@ -7,7 +7,7 @@ static size_t tty_model_reference_input_index(
 {
     return (
         (size_t)reference->input_head + offset
-    ) % MICROS_TTY_INPUT_CAPACITY;
+    ) % TTY_INPUT_CAPACITY;
 }
 
 bool tty_model_reference_output_pending(
@@ -65,7 +65,7 @@ void tty_model_reference_receive_byte(
         byte = '\n';
     }
     if (byte == '\n') {
-        if (reference->input_count == MICROS_TTY_INPUT_CAPACITY) {
+        if (reference->input_count == TTY_INPUT_CAPACITY) {
             ++reference->input_drop_count;
             return;
         }
@@ -75,7 +75,7 @@ void tty_model_reference_receive_byte(
         );
         reference->input[tail].byte = byte;
         reference->input[tail].flags =
-            MICROS_TTY_INPUT_END_OF_LINE;
+            TTY_INPUT_END_OF_LINE;
         ++reference->input_count;
         ++reference->completed_line_count;
         reference->current_line_length = 0;
@@ -123,7 +123,7 @@ void tty_model_reference_receive_byte(
     }
     if (
         reference->input_count
-        == MICROS_TTY_INPUT_CAPACITY
+        == TTY_INPUT_CAPACITY
     ) {
         ++reference->input_drop_count;
         return;
@@ -148,7 +148,7 @@ size_t tty_model_reference_first_line_length(
                 reference->input[
                     tty_model_reference_input_index(reference, index)
                 ].flags
-                & MICROS_TTY_INPUT_END_OF_LINE
+                & TTY_INPUT_END_OF_LINE
             ) != 0
         ) {
             return index + 1;
@@ -177,7 +177,7 @@ bool tty_model_reference_consume_input(
         if (
             (
                 reference->input[input_index].flags
-                & MICROS_TTY_INPUT_END_OF_LINE
+                & TTY_INPUT_END_OF_LINE
             ) != 0
         ) {
             --reference->completed_line_count;
@@ -237,7 +237,7 @@ bool tty_model_reference_progress_write(struct model_reference *reference)
     }
     reference->write_completion = (struct model_completion){
         .active = true,
-        .result = reference->pending_write_rejected ? MICROS_TTY_RESULT_GRANT : MICROS_TTY_RESULT_OK,
+        .result = reference->pending_write_rejected ? TTY_RESULT_GRANT : TTY_RESULT_OK,
         .request_id = reference->pending_write_request_id,
         .transferred_count = reference->pending_write_rejected ? 0 : reference->pending_write_count,
     };

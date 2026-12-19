@@ -88,8 +88,8 @@ bool vm_handoff_test_test_decodes_exact_tty_mapping(void)
         && micros_vm_handoff_decode_tty_mapping(&arguments,
             &request) == MICROS_SYSCALL_ABI_OK
         && request.command == MICROS_VM_HANDOFF_MAP_TTY_UART
-        && request.version == MICROS_TTY_MAPPING_VERSION
-        && request.service_id == MICROS_TTY_SERVICE_ID
+        && request.version == TTY_MAPPING_VERSION
+        && request.service_id == TTY_SERVICE_ID
         && request.endpoint == UINT32_C(0x00007003)
         && request.virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
         && request.physical_base == MICROS_TTY_UART_PHYSICAL_BASE

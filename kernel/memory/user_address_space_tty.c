@@ -242,7 +242,7 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
         error = MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
         goto done;
     }
-    if (!bindings.tty_active || !micros_tty_device_leaf_required(
+    if (!bindings.tty_active || !tty_device_leaf_required(
         &bindings.tty, process, resolved->address_space_root
     )) {
         error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
@@ -401,7 +401,7 @@ micros_user_address_space_validate_tty_uart_mapping(
     const struct micros_kernel_objects *objects;
     const struct micros_kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
-    struct micros_tty_device_authority authority;
+    struct tty_device_authority authority;
     struct micros_sv39_decoded_pte leaf_entry;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
@@ -460,7 +460,7 @@ micros_user_address_space_validate_tty_uart_mapping(
     }
     if (
         !authority_active
-        || !micros_tty_device_leaf_required(
+        || !tty_device_leaf_required(
             &authority,
             process,
             resolved->address_space_root

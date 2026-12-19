@@ -41,11 +41,11 @@ static _Noreturn void fail_tty_interrupt(
             0
         );
     }
-    micros_tty_owner_fault_record();
+    tty_owner_fault_record();
     MICROS_TRAP_PANIC(hart == NULL ? 0 : hart->hardware_id, "tty-interrupt-invariant", frame);
 }
 
-enum micros_tty_interrupt_result micros_tty_interrupt_dispatch_claimed(
+enum tty_interrupt_result tty_interrupt_dispatch_claimed(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     uint32_t source
@@ -54,26 +54,26 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch_claimed(
     struct micros_tty_handoff_runtime_state *state;
     struct micros_endpoint_registry *registry;
     struct micros_kernel_objects *objects;
-    struct micros_tty_handoff claimed_handoff;
+    struct tty_handoff claimed_handoff;
     struct micros_ipc_kernel_notification_plan notification;
     uint64_t rq_mask;
 
     if (source == 0U) {
-        return MICROS_TTY_INTERRUPT_SPURIOUS;
+        return TTY_INTERRUPT_SPURIOUS;
     }
-    state = micros_tty_handoff_runtime_authoritative_state();
+    state = tty_handoff_runtime_authoritative_state();
     if (
         state == NULL
         || source != micros_platform_uart_irq_source()
-        || micros_tty_handoff_runtime_prepare_claim(source, &claimed_handoff)
-            != MICROS_TTY_HANDOFF_OK
+        || tty_handoff_runtime_prepare_claim(source, &claimed_handoff)
+            != TTY_HANDOFF_OK
     ) {
         fail_tty_interrupt(hart, frame, state);
     }
 
-    micros_tty_handoff_runtime_commit_claim_prevalidated(&claimed_handoff);
+    tty_handoff_runtime_commit_claim_prevalidated(&claimed_handoff);
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
-    micros_tty_service_test_record_claim(hart, frame);
+    tty_service_test_record_claim(hart, frame);
 #endif
     registry = micros_ipc_runtime_authoritative_registry();
     objects = micros_kernel_object_runtime_authoritative_registry();
@@ -93,10 +93,10 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch_claimed(
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notification);
     micros_smp_rq_unlock_mask(rq_mask);
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    return MICROS_TTY_INTERRUPT_HANDLED;
+    return TTY_INTERRUPT_HANDLED;
 }
 
-enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
+enum tty_interrupt_result tty_interrupt_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -105,11 +105,11 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
     if (micros_scheduler_test_handle_external_interrupt(hart, frame)) {
-        return MICROS_TTY_INTERRUPT_HANDLED;
+        return TTY_INTERRUPT_HANDLED;
     }
 #endif
     if (!micros_plic_claim_on_hart(hart == NULL ? 0U : (uint64_t)hart->hardware_id, &source)) {
-        fail_tty_interrupt(hart, frame, micros_tty_handoff_runtime_authoritative_state());
+        fail_tty_interrupt(hart, frame, tty_handoff_runtime_authoritative_state());
     }
-    return micros_tty_interrupt_dispatch_claimed(hart, frame, source);
+    return tty_interrupt_dispatch_claimed(hart, frame, source);
 }

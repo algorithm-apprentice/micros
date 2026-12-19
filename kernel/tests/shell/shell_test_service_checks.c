@@ -166,8 +166,8 @@ static bool init_shell_only_init_vm(
 }
 
 static bool init_shell_terminal_empty(
-    const struct micros_tty_service_state *tty,
-    const struct micros_tty_uart_state *uart
+    const struct tty_service_state *tty,
+    const struct tty_uart_state *uart
 )
 {
     return tty->owned
@@ -182,10 +182,10 @@ static bool init_shell_terminal_empty(
         && !tty->terminal.read_staging_eof
         && uart->raw_count == 0
         && uart->raw_head == uart->raw_tail
-        && uart->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY
+        && uart->raw_head < TTY_UART_RAW_INPUT_CAPACITY
         && uart->output_count == 0
         && uart->output_head == uart->output_tail
-        && uart->output_head < MICROS_TTY_UART_OUTPUT_CAPACITY
+        && uart->output_head < TTY_UART_OUTPUT_CAPACITY
         && !uart->output_stopped
         && (uart->interrupt_enable & UINT8_C(0x02)) == 0;
 }

@@ -10,20 +10,20 @@
 #include "servers/ds/ds_core.h"
 
 #ifndef MICROS_DS_CONFIGURED_SERVICE_ID
-#define MICROS_DS_CONFIGURED_SERVICE_ID MICROS_DS_SERVICE_ID
+#define MICROS_DS_CONFIGURED_SERVICE_ID DS_SERVICE_ID
 #endif
 
 #ifndef MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID
 #define MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID UINT32_C(3)
 #endif
 
-#define MICROS_DS_SERVICE_DATA_MAGIC UINT64_C(0x4453534552564943)
+#define DS_SERVICE_DATA_MAGIC UINT64_C(0x4453534552564943)
 
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct micros_ds_state ds_state;
-static volatile uint64_t ds_service_data = MICROS_DS_SERVICE_DATA_MAGIC;
+static volatile uint64_t ds_service_data = DS_SERVICE_DATA_MAGIC;
 
 static void clear_bytes(void *storage, size_t size)
 {
@@ -202,13 +202,13 @@ static bool send_ready(void)
         && bytes_are_zero(&message.payload[20], sizeof(message.payload) - 20);
 }
 
-static enum micros_ds_io_result classify_copy_result(
+static enum ds_io_result classify_copy_result(
     micros_runtime_result_t result
 )
 {
     switch (result) {
     case MICROS_SYSCALL_ABI_OK:
-        return MICROS_DS_IO_OK;
+        return DS_IO_OK;
     case MICROS_SYSCALL_ABI_ARGUMENT:
     case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
     case MICROS_SYSCALL_ABI_UNAUTHORIZED:
@@ -217,15 +217,15 @@ static enum micros_ds_io_result classify_copy_result(
     case MICROS_SYSCALL_ABI_STALE_GRANT:
     case MICROS_SYSCALL_ABI_RANGE:
     case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
-        return MICROS_DS_IO_REJECTED;
+        return DS_IO_REJECTED;
     default:
-        return MICROS_DS_IO_INVARIANT;
+        return DS_IO_INVARIANT;
     }
 }
 
-static enum micros_ds_io_result service_copy(
+static enum ds_io_result service_copy(
     void *context,
-    enum micros_ds_copy_direction direction,
+    enum ds_copy_direction direction,
     micros_endpoint_t caller,
     micros_grant_t grant,
     uint8_t *local,
@@ -236,9 +236,9 @@ static enum micros_ds_io_result service_copy(
 
     (void)context;
     if (length != 0 && local == NULL) {
-        return MICROS_DS_IO_INVARIANT;
+        return DS_IO_INVARIANT;
     }
-    if (direction == MICROS_DS_COPY_FROM_CALLER) {
+    if (direction == DS_COPY_FROM_CALLER) {
         result = micros_runtime_grant_copy_from(
             caller,
             grant,
@@ -246,7 +246,7 @@ static enum micros_ds_io_result service_copy(
             (uintptr_t)local,
             length
         );
-    } else if (direction == MICROS_DS_COPY_TO_CALLER) {
+    } else if (direction == DS_COPY_TO_CALLER) {
         result = micros_runtime_grant_copy_to(
             caller,
             grant,
@@ -255,12 +255,12 @@ static enum micros_ds_io_result service_copy(
             length
         );
     } else {
-        return MICROS_DS_IO_INVARIANT;
+        return DS_IO_INVARIANT;
     }
     return classify_copy_result(result);
 }
 
-static enum micros_ds_io_result service_notify(
+static enum ds_io_result service_notify(
     void *context,
     micros_endpoint_t target
 )
@@ -268,17 +268,17 @@ static enum micros_ds_io_result service_notify(
     micros_runtime_result_t result;
 
     (void)context;
-    result = micros_runtime_notify(target, MICROS_DS_NOTIFY_EVENT);
+    result = micros_runtime_notify(target, DS_NOTIFY_EVENT);
     switch (result) {
     case MICROS_SYSCALL_ABI_OK:
-        return MICROS_DS_IO_OK;
+        return DS_IO_OK;
     case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
     case MICROS_SYSCALL_ABI_UNAUTHORIZED:
     case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
     case MICROS_SYSCALL_ABI_STATE:
-        return MICROS_DS_IO_REJECTED;
+        return DS_IO_REJECTED;
     default:
-        return MICROS_DS_IO_INVARIANT;
+        return DS_IO_INVARIANT;
     }
 }
 
@@ -294,13 +294,13 @@ void micros_service_main(void)
     struct micros_ipc_message reply;
 
     if (
-        ds_service_data != MICROS_DS_SERVICE_DATA_MAGIC
+        ds_service_data != DS_SERVICE_DATA_MAGIC
         || !validate_configuration(&controller_endpoint)
-        || micros_ds_initialize(
+        || ds_initialize(
             &ds_state,
             micros_bootstrap_service_config.self_endpoint,
             controller_endpoint
-        ) != MICROS_DS_MODEL_OK
+        ) != DS_MODEL_OK
         || !send_ready()
     ) {
         __builtin_trap();
@@ -330,8 +330,8 @@ void micros_service_main(void)
         reply_token = message.reply_token;
         if (
             reply_token == 0
-            || micros_ds_handle_message(&ds_state, &io, &message, &reply)
-                != MICROS_DS_MODEL_OK
+            || ds_handle_message(&ds_state, &io, &message, &reply)
+                != DS_MODEL_OK
         ) {
             __builtin_trap();
         }

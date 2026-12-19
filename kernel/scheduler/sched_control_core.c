@@ -229,7 +229,7 @@ static void compact_stale_events(
     }
 }
 
-enum micros_syscall_abi_result micros_sched_control_decode(
+enum micros_syscall_abi_result sched_control_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_sched_control_request *request
 )
@@ -242,7 +242,7 @@ enum micros_syscall_abi_result micros_sched_control_decode(
     }
     sched_clear_bytes(request, sizeof(*request));
     switch (arguments->a0) {
-    case MICROS_SCHED_CONTROL_ATTACH:
+    case SCHED_CONTROL_ATTACH:
         if (
             arguments->a1 == 0
             || arguments->a1 > UINT64_C(1000000)
@@ -254,37 +254,37 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_ATTACH;
+        request->command = SCHED_CONTROL_ATTACH;
         request->balance_interval_ticks = arguments->a1;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_SET_POLICY:
+    case SCHED_CONTROL_SET_POLICY:
         if (
             arguments->a1 > UINT32_MAX
-            || arguments->a2 < MICROS_SCHED_USER_PRIORITY_MIN
-            || arguments->a2 > MICROS_SCHED_USER_PRIORITY_MAX
-            || arguments->a3 < MICROS_SCHED_QUANTUM_TICKS_MIN
-            || arguments->a3 > MICROS_SCHED_QUANTUM_TICKS_MAX
-            || (arguments->a4 & ~MICROS_SCHED_CONTROL_FLAG_MASK) != 0
+            || arguments->a2 < SCHED_USER_PRIORITY_MIN
+            || arguments->a2 > SCHED_USER_PRIORITY_MAX
+            || arguments->a3 < SCHED_QUANTUM_TICKS_MIN
+            || arguments->a3 > SCHED_QUANTUM_TICKS_MAX
+            || (arguments->a4 & ~SCHED_CONTROL_FLAG_MASK) != 0
             || (
-                (arguments->a4 & MICROS_SCHED_CONTROL_FLAG_MANAGE) != 0
-                && (arguments->a4 & MICROS_SCHED_CONTROL_FLAG_UNMANAGE) != 0
+                (arguments->a4 & SCHED_CONTROL_FLAG_MANAGE) != 0
+                && (arguments->a4 & SCHED_CONTROL_FLAG_UNMANAGE) != 0
             )
             || arguments->a5 != 0
             || arguments->a6 != 0
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_SET_POLICY;
+        request->command = SCHED_CONTROL_SET_POLICY;
         request->target_endpoint = (micros_endpoint_t)arguments->a1;
         request->priority = (uint8_t)arguments->a2;
         request->quantum_counter_ticks = arguments->a3;
         request->flags = (uint32_t)arguments->a4;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_POLL_EVENT:
+    case SCHED_CONTROL_POLL_EVENT:
         if (
             arguments->a1 == 0
-            || (arguments->a1 % _Alignof(struct micros_sched_quantum_event)) != 0
-            || arguments->a2 != MICROS_SCHED_QUANTUM_EVENT_SIZE
+            || (arguments->a1 % _Alignof(struct sched_quantum_event)) != 0
+            || arguments->a2 != SCHED_QUANTUM_EVENT_SIZE
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0
@@ -292,11 +292,11 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_POLL_EVENT;
+        request->command = SCHED_CONTROL_POLL_EVENT;
         request->user_buffer = arguments->a1;
         request->user_buffer_size = arguments->a2;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_DETACH:
+    case SCHED_CONTROL_DETACH:
         if (
             arguments->a1 != 0
             || arguments->a2 != 0
@@ -307,9 +307,9 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_DETACH;
+        request->command = SCHED_CONTROL_DETACH;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_QUERY_LOAD:
+    case SCHED_CONTROL_QUERY_LOAD:
         if (
             arguments->a1 == 0
             || (arguments->a1 % _Alignof(struct micros_load_info)) != 0
@@ -321,11 +321,11 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_QUERY_LOAD;
+        request->command = SCHED_CONTROL_QUERY_LOAD;
         request->user_buffer = arguments->a1;
         request->user_buffer_size = arguments->a2;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_PERF_QUERY:
+    case SCHED_CONTROL_PERF_QUERY:
         if (
             arguments->a1 == 0
             || (arguments->a1 % _Alignof(struct micros_perf_snapshot)) != 0
@@ -337,11 +337,11 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_PERF_QUERY;
+        request->command = SCHED_CONTROL_PERF_QUERY;
         request->user_buffer = arguments->a1;
         request->user_buffer_size = arguments->a2;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_PERF_CONTROL:
+    case SCHED_CONTROL_PERF_CONTROL:
         if (
             arguments->a1 == 0
             || arguments->a1 > UINT32_MAX
@@ -353,13 +353,13 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_PERF_CONTROL;
+        request->command = SCHED_CONTROL_PERF_CONTROL;
         request->perf_op = (uint32_t)arguments->a1;
         request->perf_period = (uint32_t)arguments->a2;
         request->flags = (uint32_t)arguments->a3;
         request->target_endpoint = (micros_endpoint_t)arguments->a4;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_PERF_DRAIN:
+    case SCHED_CONTROL_PERF_DRAIN:
         if (
             arguments->a1 == 0
             || (arguments->a1 % _Alignof(struct micros_perf_sample_batch)) != 0
@@ -372,12 +372,12 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_PERF_DRAIN;
+        request->command = SCHED_CONTROL_PERF_DRAIN;
         request->user_buffer = arguments->a1;
         request->user_buffer_size = arguments->a2;
         request->perf_max_samples = (uint32_t)arguments->a3;
         return MICROS_SYSCALL_ABI_OK;
-    case MICROS_SCHED_CONTROL_LOCKSTAT:
+    case SCHED_CONTROL_LOCKSTAT:
         if (
             arguments->a1 == 0
             || (arguments->a1 % _Alignof(struct micros_lockstat_snapshot)) != 0
@@ -389,7 +389,7 @@ enum micros_syscall_abi_result micros_sched_control_decode(
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
-        request->command = MICROS_SCHED_CONTROL_LOCKSTAT;
+        request->command = SCHED_CONTROL_LOCKSTAT;
         request->user_buffer = arguments->a1;
         request->user_buffer_size = arguments->a2;
         return MICROS_SYSCALL_ABI_OK;
@@ -398,14 +398,14 @@ enum micros_syscall_abi_result micros_sched_control_decode(
     }
 }
 
-void micros_sched_control_reset(struct micros_sched_control_state *state)
+void sched_control_reset(struct micros_sched_control_state *state)
 {
     if (state != NULL) {
         sched_clear_bytes(state, sizeof(*state));
     }
 }
 
-enum micros_syscall_abi_result micros_sched_control_attach(
+enum micros_syscall_abi_result sched_control_attach(
     struct micros_sched_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
@@ -454,7 +454,7 @@ enum micros_syscall_abi_result micros_sched_control_attach(
         thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != proc->sole_thread.generation
         || !thread->scheduler_assigned
-        || thread->scheduler_priority >= MICROS_SCHED_USER_PRIORITY_MIN
+        || thread->scheduler_priority >= SCHED_USER_PRIORITY_MIN
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -469,7 +469,7 @@ enum micros_syscall_abi_result micros_sched_control_attach(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result micros_sched_control_detach(
+enum micros_syscall_abi_result sched_control_detach(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
@@ -542,7 +542,7 @@ enum micros_syscall_abi_result micros_sched_control_detach(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-bool micros_sched_control_can_quiesce_target(
+bool sched_control_can_quiesce_target(
     const struct micros_sched_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
@@ -594,7 +594,7 @@ bool micros_sched_control_can_quiesce_target(
     return true;
 }
 
-enum micros_syscall_abi_result micros_sched_control_set_policy(
+enum micros_syscall_abi_result sched_control_set_policy(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
@@ -617,14 +617,14 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
         state == NULL
         || objects == NULL
         || registry == NULL
-        || priority < MICROS_SCHED_USER_PRIORITY_MIN
-        || priority > MICROS_SCHED_USER_PRIORITY_MAX
-        || quantum_counter_ticks < MICROS_SCHED_QUANTUM_TICKS_MIN
-        || quantum_counter_ticks > MICROS_SCHED_QUANTUM_TICKS_MAX
-        || (flags & ~MICROS_SCHED_CONTROL_FLAG_MASK) != 0
+        || priority < SCHED_USER_PRIORITY_MIN
+        || priority > SCHED_USER_PRIORITY_MAX
+        || quantum_counter_ticks < SCHED_QUANTUM_TICKS_MIN
+        || quantum_counter_ticks > SCHED_QUANTUM_TICKS_MAX
+        || (flags & ~SCHED_CONTROL_FLAG_MASK) != 0
         || (
-            (flags & MICROS_SCHED_CONTROL_FLAG_MANAGE) != 0
-            && (flags & MICROS_SCHED_CONTROL_FLAG_UNMANAGE) != 0
+            (flags & SCHED_CONTROL_FLAG_MANAGE) != 0
+            && (flags & SCHED_CONTROL_FLAG_UNMANAGE) != 0
         )
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
@@ -704,9 +704,9 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
             if (error != MICROS_KERNEL_OBJECT_OK) {
                 return MICROS_SYSCALL_ABI_STATE;
             }
-            if ((flags & MICROS_SCHED_CONTROL_FLAG_MANAGE) != 0) {
+            if ((flags & SCHED_CONTROL_FLAG_MANAGE) != 0) {
                 target_thread->sched_managed = true;
-            } else if ((flags & MICROS_SCHED_CONTROL_FLAG_UNMANAGE) != 0) {
+            } else if ((flags & SCHED_CONTROL_FLAG_UNMANAGE) != 0) {
                 target_thread->sched_managed = false;
             }
             if (target_thread->sched_event_queued) {
@@ -721,7 +721,7 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-bool micros_sched_control_thread_needs_quantum(
+bool sched_control_thread_needs_quantum(
     const struct micros_sched_control_state *state,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle
@@ -750,7 +750,7 @@ bool micros_sched_control_thread_needs_quantum(
         ) == 0;
 }
 
-bool micros_sched_control_prepare_thread_quantum(
+bool sched_control_prepare_thread_quantum(
     struct micros_sched_control_state *state,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle
@@ -758,7 +758,7 @@ bool micros_sched_control_prepare_thread_quantum(
 {
     const struct micros_thread *thread;
 
-    if (!micros_sched_control_thread_needs_quantum(state, objects, thread_handle)) {
+    if (!sched_control_thread_needs_quantum(state, objects, thread_handle)) {
         return false;
     }
     thread = &objects->threads[thread_handle.slot];
@@ -772,7 +772,7 @@ bool micros_sched_control_prepare_thread_quantum(
         || state->event_count < MICROS_PROCESS_CAPACITY;
 }
 
-enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
+enum micros_syscall_abi_result sched_control_on_thread_quantum(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle,
@@ -787,7 +787,7 @@ enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     *should_notify = false;
-    if (!micros_sched_control_thread_needs_quantum(state, objects, thread_handle)) {
+    if (!sched_control_thread_needs_quantum(state, objects, thread_handle)) {
         return MICROS_SYSCALL_ABI_OK;
     }
     thread = &objects->threads[thread_handle.slot];
@@ -825,11 +825,11 @@ enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
         uint16_t tail = (uint16_t)(
             (state->event_head + state->event_count) % MICROS_PROCESS_CAPACITY
         );
-        struct micros_sched_quantum_event *ev = &state->events[tail];
+        struct sched_quantum_event *ev = &state->events[tail];
 
         sched_clear_bytes(ev, sizeof(*ev));
-        ev->version = MICROS_SCHED_CONTROL_VERSION;
-        ev->size = MICROS_SCHED_QUANTUM_EVENT_SIZE;
+        ev->version = SCHED_CONTROL_VERSION;
+        ev->size = SCHED_QUANTUM_EVENT_SIZE;
         ev->endpoint = owner->primary_endpoint;
         ev->priority = thread->scheduler_priority;
         ev->quantum_ticks = thread->quantum_counter_ticks;
@@ -848,7 +848,7 @@ enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-void micros_sched_control_on_timer_tick(
+void sched_control_on_timer_tick(
     struct micros_sched_control_state *state,
     bool *should_balance
 )
@@ -867,12 +867,12 @@ void micros_sched_control_on_timer_tick(
     }
 }
 
-enum micros_syscall_abi_result micros_sched_control_peek_event(
+enum micros_syscall_abi_result sched_control_peek_event(
     const struct micros_sched_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process,
-    struct micros_sched_quantum_event *event_out
+    struct sched_quantum_event *event_out
 )
 {
     if (state == NULL || objects == NULL || registry == NULL || event_out == NULL) {
@@ -895,14 +895,14 @@ enum micros_syscall_abi_result micros_sched_control_peek_event(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result micros_sched_control_pop_event(
+enum micros_syscall_abi_result sched_control_pop_event(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process
 )
 {
-    struct micros_sched_quantum_event *head;
+    struct sched_quantum_event *head;
     struct micros_process_handle owner_handle;
 
     if (state == NULL || objects == NULL || registry == NULL) {
@@ -949,7 +949,7 @@ enum micros_syscall_abi_result micros_sched_control_pop_event(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-void micros_sched_control_cancel_thread_event(
+void sched_control_cancel_thread_event(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
     micros_endpoint_t target_endpoint
@@ -993,7 +993,7 @@ void micros_sched_control_cancel_thread_event(
     }
 }
 
-enum micros_syscall_abi_result micros_sched_control_authorize_load_query(
+enum micros_syscall_abi_result sched_control_authorize_load_query(
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process

@@ -15,7 +15,7 @@ volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct ds_test_client dep_ds_client;
-static uint8_t dep_label_buf[MICROS_RS_LABEL_BUFFER_SIZE];
+static uint8_t dep_label_buf[RS_LABEL_BUFFER_SIZE];
 static uint8_t dep_request_buf[MICROS_SPAWN_REQUEST_SIZE_MAX];
 static micros_endpoint_t vm_endpoint;
 static micros_endpoint_t controller_endpoint;
@@ -47,14 +47,14 @@ static bool dep_rs_subscribe_wildcard(void)
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_SUBSCRIBE_DEP;
-    ds_test_write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_SUBSCRIBE_DEP;
+    ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], 1);
     ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
-        && (int32_t)ds_test_read_u32(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+        && msg.type == RS_MESSAGE_RESULT
+        && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
     if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
         ok = false;
     }
@@ -89,14 +89,14 @@ static bool dep_rs_query(
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_QUERY;
-    ds_test_write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_QUERY;
+    ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)len);
     ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
-        && (int32_t)ds_test_read_u32(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+        && msg.type == RS_MESSAGE_RESULT
+        && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
     if (ok) {
         *state_out = msg.payload[12];
         *ep_out = (micros_endpoint_t)ds_test_read_u32(&msg.payload[16]);
@@ -115,13 +115,13 @@ static bool dep_sched_query(micros_endpoint_t target, int32_t *res_out)
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_SCHED_MESSAGE_QUERY;
-    ds_test_write_u32(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    msg.type = SCHED_MESSAGE_QUERY;
+    ds_test_write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], target);
     if (
         micros_runtime_call(sched_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != sched_endpoint
-        || msg.type != MICROS_SCHED_MESSAGE_RESULT
+        || msg.type != SCHED_MESSAGE_RESULT
     ) {
         return false;
     }
@@ -221,72 +221,72 @@ static bool dep_handle_verify(
     uint32_t dep_count = 0;
     int32_t sched_res = 0;
 
-    if (msg_type == MICROS_RS_TEST_MSG_VERIFY_PHASE1) {
+    if (msg_type == RS_TEST_MSG_VERIFY_PHASE1) {
         /* worker_v1 RUNNING: DS published, SCHED started, RS UP notified, w1 subscribed */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
-            && ds_rep.result == MICROS_DS_RESULT_OK
+            && ds_rep.result == DS_RESULT_OK
             && (micros_endpoint_t)ds_rep.scalar_value == ep0
             && dep_sched_query(ep0, &sched_res)
-            && sched_res == MICROS_SCHED_RESULT_OK
+            && sched_res == SCHED_RESULT_OK
             && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
-            && state == MICROS_RS_STATE_RUNNING
+            && state == RS_STATE_RUNNING
             && ep == ep0
             && inst == 1
             && cp == UINT64_C(0x2222)
             && dep_count == 2
-            && (seen_rs_events & MICROS_RS_EVENT_UP) != 0
-            && (seen_ds_events & MICROS_DS_NOTIFY_EVENT) != 0;
+            && (seen_rs_events & RS_EVENT_UP) != 0
+            && (seen_ds_events & DS_NOTIFY_EVENT) != 0;
     }
-    if (msg_type == MICROS_RS_TEST_MSG_VERIFY_PHASE2) {
+    if (msg_type == RS_TEST_MSG_VERIFY_PHASE2) {
         /* worker_v2 RUNNING: stale ep0 invalidated, dead sub purged, squat state.ephemeral for Phase 3 */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
-            && ds_rep.result == MICROS_DS_RESULT_OK
+            && ds_rep.result == DS_RESULT_OK
             && (micros_endpoint_t)ds_rep.scalar_value == ep1
             && ep1 != ep0
             && dep_sched_query(ep0, &sched_res)
-            && sched_res == MICROS_SCHED_RESULT_NOT_FOUND
+            && sched_res == SCHED_RESULT_NOT_FOUND
             && dep_sched_query(ep1, &sched_res)
-            && sched_res == MICROS_SCHED_RESULT_OK
+            && sched_res == SCHED_RESULT_OK
             && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
-            && state == MICROS_RS_STATE_RUNNING
+            && state == RS_STATE_RUNNING
             && ep == ep1
             && inst == 2
             && cp == UINT64_C(0x2223)
             && dep_count == 1
-            && (seen_rs_events & MICROS_RS_EVENT_RESTART) != 0
+            && (seen_rs_events & RS_EVENT_RESTART) != 0
             && ds_test_publish(
                 &dep_ds_client,
                 "state.ephemeral",
-                MICROS_DS_TYPE_U64,
-                MICROS_DS_FLAG_PUBLIC,
+                DS_TYPE_U64,
+                DS_FLAG_PUBLIC,
                 MICROS_ENDPOINT_NONE,
                 UINT64_C(0xbad0bad0),
                 NULL,
                 0,
                 &ds_rep
             )
-            && ds_rep.result == MICROS_DS_RESULT_OK;
+            && ds_rep.result == DS_RESULT_OK;
     }
-    if (msg_type == MICROS_RS_TEST_MSG_VERIFY_PHASE3) {
+    if (msg_type == RS_TEST_MSG_VERIFY_PHASE3) {
         /* ephemeral failed after max_restarts=1 -> FAILED notified, state discarded */
         return ds_test_retrieve(&dep_ds_client, "service.ephemeral", 0, &ds_rep)
-            && ds_rep.result == MICROS_DS_RESULT_NOT_FOUND
+            && ds_rep.result == DS_RESULT_NOT_FOUND
             && ds_test_retrieve(&dep_ds_client, "state.ephemeral", 0, &ds_rep)
-            && ds_rep.result == MICROS_DS_RESULT_NOT_FOUND
+            && ds_rep.result == DS_RESULT_NOT_FOUND
             && dep_rs_query("ephemeral", &state, &ep, &inst, &cp, &dep_count)
-            && state == MICROS_RS_STATE_FAILED
+            && state == RS_STATE_FAILED
             && ep == MICROS_ENDPOINT_NONE
             && cp == 0
-            && (seen_rs_events & MICROS_RS_EVENT_FAILED) != 0;
+            && (seen_rs_events & RS_EVENT_FAILED) != 0;
     }
-    if (msg_type == MICROS_RS_TEST_MSG_VERIFY_PHASE4) {
+    if (msg_type == RS_TEST_MSG_VERIFY_PHASE4) {
         /* worker cleanly brought DOWN -> DS unpublished, DOWN notified */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
-            && ds_rep.result == MICROS_DS_RESULT_NOT_FOUND
+            && ds_rep.result == DS_RESULT_NOT_FOUND
             && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
-            && state == MICROS_RS_STATE_STOPPED
+            && state == RS_STATE_STOPPED
             && ep == MICROS_ENDPOINT_NONE
-            && (seen_rs_events & MICROS_RS_EVENT_DOWN) != 0;
+            && (seen_rs_events & RS_EVENT_DOWN) != 0;
     }
     return false;
 }
@@ -322,10 +322,10 @@ void micros_service_main(void)
         !ds_test_subscribe(
             &dep_ds_client,
             "service.*",
-            MICROS_DS_SUB_NOTIFY,
+            DS_SUB_NOTIFY,
             &ds_rep
         )
-        || ds_rep.result != MICROS_DS_RESULT_OK
+        || ds_rep.result != DS_RESULT_OK
         || !dep_rs_subscribe_wildcard()
         || !ds_test_send_ready(MICROS_RS_TEST_DEPENDENCY_SERVICE_ID)
     ) {
@@ -356,21 +356,21 @@ void micros_service_main(void)
             __builtin_trap();
         }
         ds_test_clear(&reply, sizeof(reply));
-        if (msg.type == MICROS_RS_TEST_MSG_PREPARE_WORKER) {
+        if (msg.type == RS_TEST_MSG_PREPARE_WORKER) {
             uint64_t elf_arg = 0;
             uint64_t req_arg = 0;
 
             if (!dep_prepare_worker_grants(&elf_arg, &req_arg)) {
                 __builtin_trap();
             }
-            reply.type = MICROS_RS_TEST_MSG_WORKER_READY;
+            reply.type = RS_TEST_MSG_WORKER_READY;
             ds_test_write_u64(&reply.payload[0], elf_arg);
             ds_test_write_u64(&reply.payload[8], req_arg);
-        } else if (msg.type == MICROS_RS_TEST_MSG_RELEASE_WORKER) {
+        } else if (msg.type == RS_TEST_MSG_RELEASE_WORKER) {
             if (!dep_release_worker_grants()) {
                 __builtin_trap();
             }
-            reply.type = MICROS_RS_TEST_MSG_ACK;
+            reply.type = RS_TEST_MSG_ACK;
         } else {
             micros_endpoint_t ep0 =
                 (micros_endpoint_t)ds_test_read_u32(&msg.payload[0]);
@@ -380,7 +380,7 @@ void micros_service_main(void)
             if (!dep_handle_verify(msg.type, ep0, ep1)) {
                 __builtin_trap();
             }
-            reply.type = MICROS_RS_TEST_MSG_ACK;
+            reply.type = RS_TEST_MSG_ACK;
         }
         if (
             micros_runtime_reply(msg.reply_token, &reply)

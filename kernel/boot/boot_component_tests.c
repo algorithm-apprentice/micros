@@ -323,7 +323,7 @@ void boot_test_services(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
-    micros_tty_service_test_launch();
+    tty_service_test_launch();
     MICROS_PANIC(boot->hart_id, "tty-service-test-returned");
 #endif
 
@@ -337,15 +337,15 @@ void boot_test_services(const struct boot_context *boot)
     MICROS_PANIC(boot->hart_id, "vfs-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_DS_SERVICE_TEST
-    micros_ds_service_test_launch();
+    ds_service_test_launch();
     MICROS_PANIC(boot->hart_id, "ds-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_SCHED_SERVICE_TEST
-    micros_sched_service_test_launch();
+    sched_service_test_launch();
     MICROS_PANIC(boot->hart_id, "sched-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_RS_SERVICE_TEST
-    micros_rs_service_test_launch();
+    rs_service_test_launch();
     MICROS_PANIC(boot->hart_id, "rs-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_BLK_SERVICE_TEST

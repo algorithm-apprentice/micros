@@ -863,7 +863,7 @@ static bool test_pm_namespaces_and_cgroups(void)
     wr32(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
     wr32(&msg.payload[4], MICROS_PM_CONTAINER_GET_INFO);
     wr32(&msg.payload[8], 1U);
-    wr32(&msg.payload[12], MICROS_UTS_HOSTNAME_MAX);
+    wr32(&msg.payload[12], UTS_HOSTNAME_MAX);
     CHECK(micros_pm_coordinator_container_request(&coord, &backend, NULL, &msg, &resp)
           == MICROS_PM_COORDINATOR_OK);
     CHECK((int32_t)rd32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK);
@@ -1015,7 +1015,7 @@ static bool test_pm_namespaces_and_cgroups(void)
 
     /* Set pids.max = 1 on "box". */
     {
-        struct micros_cgroup_limit_wire lw;
+        struct cgroup_limit_wire lw;
         memset(&lw, 0, sizeof(lw));
         memcpy(lw.name, "box", 3U);
         lw.limit_kind = MICROS_CGROUP_LIMIT_PIDS_MAX;
@@ -1060,7 +1060,7 @@ static bool test_pm_namespaces_and_cgroups(void)
 
     /* Security: uint64_t overflow in memory.max must return MALFORMED, never unlimited! */
     {
-        struct micros_cgroup_limit_wire lw;
+        struct cgroup_limit_wire lw;
         memset(&lw, 0, sizeof(lw));
         memcpy(lw.name, "box", 3U);
         lw.limit_kind = MICROS_CGROUP_LIMIT_MEMORY_MAX;

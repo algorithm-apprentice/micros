@@ -40,7 +40,7 @@ struct mfs_block_transport {
     micros_grant_t write_grant;
     bool has_read_grant;
     bool has_write_grant;
-    uint8_t ds_key_buf[MICROS_DS_KEY_BUFFER_SIZE];
+    uint8_t ds_key_buf[DS_KEY_BUFFER_SIZE];
     /* Disjoint spans keep BLK's read and write authority separate. */
     uint8_t read_page[MFS_BLOCK_SIZE];
     uint8_t write_page[MFS_BLOCK_SIZE];
@@ -94,25 +94,25 @@ static bool publish_service(micros_endpoint_t ds)
     bool ok;
 
     micros_runtime_memset(&message, 0, sizeof(message));
-    message.type = MICROS_DS_MESSAGE_PUBLISH;
+    message.type = DS_MESSAGE_PUBLISH;
 
     if (micros_runtime_grant_create(ds, (uintptr_t)discovery_key, sizeof(discovery_key) - 1,
                                    MICROS_GRANT_PERMISSION_READ, &grant) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
-    mfs_write_u32_le(message.payload, MICROS_DS_PROTOCOL_VERSION);
-    mfs_write_u32_le(message.payload + 4, MICROS_DS_TYPE_ENDPOINT);
-    mfs_write_u32_le(message.payload + 8, MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE);
+    mfs_write_u32_le(message.payload, DS_PROTOCOL_VERSION);
+    mfs_write_u32_le(message.payload + 4, DS_TYPE_ENDPOINT);
+    mfs_write_u32_le(message.payload + 8, DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE);
     mfs_write_u32_le(message.payload + 12, grant);
     mfs_write_u32_le(message.payload + 16, (uint32_t)(sizeof(discovery_key) - 1));
     mfs_write_u32_le(message.payload + 20, MICROS_GRANT_NONE);
     mfs_write_u32_le(message.payload + 28, MICROS_ENDPOINT_NONE);
     mfs_write_u64_le(message.payload + 32, micros_bootstrap_service_config.self_endpoint);
     ok = micros_runtime_call(ds, &message) == MICROS_SYSCALL_ABI_OK
-        && message.source == ds && message.type == MICROS_DS_MESSAGE_RESULT && message.reply_token == 0
-        && mfs_read_u32_le(message.payload) == MICROS_DS_PROTOCOL_VERSION
-        && mfs_read_u32_le(message.payload + 4) == MICROS_DS_MESSAGE_PUBLISH
-        && (int32_t)mfs_read_u32_le(message.payload + 8) == MICROS_DS_RESULT_OK;
+        && message.source == ds && message.type == DS_MESSAGE_RESULT && message.reply_token == 0
+        && mfs_read_u32_le(message.payload) == DS_PROTOCOL_VERSION
+        && mfs_read_u32_le(message.payload + 4) == DS_MESSAGE_PUBLISH
+        && (int32_t)mfs_read_u32_le(message.payload + 8) == DS_RESULT_OK;
     return micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK && ok;
 }
 
@@ -134,7 +134,7 @@ static bool mfs_ds_retrieve_blk(
     bool ok;
 
     micros_runtime_memset(&msg, 0, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_RETRIEVE;
+    msg.type = DS_MESSAGE_RETRIEVE;
 
     if (transport == NULL || transport->ds_endpoint == MICROS_ENDPOINT_NONE || ep_out == NULL) {
         return false;
@@ -152,7 +152,7 @@ static bool mfs_ds_retrieve_blk(
     ) {
         return false;
     }
-    mfs_write_u32_le(msg.payload, MICROS_DS_PROTOCOL_VERSION);
+    mfs_write_u32_le(msg.payload, DS_PROTOCOL_VERSION);
     mfs_write_u32_le(msg.payload + 4, 0U);
     mfs_write_u32_le(msg.payload + 8, grant);
     mfs_write_u32_le(msg.payload + 12, (uint32_t)key_len);
@@ -160,12 +160,12 @@ static bool mfs_ds_retrieve_blk(
     mfs_write_u32_le(msg.payload + 20, 0U);
     ok = micros_runtime_call(transport->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == transport->ds_endpoint
-        && msg.type == MICROS_DS_MESSAGE_RESULT
+        && msg.type == DS_MESSAGE_RESULT
         && msg.reply_token == 0U
-        && mfs_read_u32_le(msg.payload) == MICROS_DS_PROTOCOL_VERSION
-        && mfs_read_u32_le(msg.payload + 4) == MICROS_DS_MESSAGE_RETRIEVE
-        && (int32_t)mfs_read_u32_le(msg.payload + 8) == MICROS_DS_RESULT_OK
-        && mfs_read_u32_le(msg.payload + 12) == MICROS_DS_TYPE_ENDPOINT;
+        && mfs_read_u32_le(msg.payload) == DS_PROTOCOL_VERSION
+        && mfs_read_u32_le(msg.payload + 4) == DS_MESSAGE_RETRIEVE
+        && (int32_t)mfs_read_u32_le(msg.payload + 8) == DS_RESULT_OK
+        && mfs_read_u32_le(msg.payload + 12) == DS_TYPE_ENDPOINT;
     (void)micros_runtime_grant_revoke(grant);
     if (!ok) {
         return false;
@@ -194,7 +194,7 @@ static bool mfs_rs_query_blk(
     bool ok;
 
     micros_runtime_memset(&msg, 0, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_QUERY;
+    msg.type = RS_MESSAGE_QUERY;
 
     if (transport == NULL || transport->rs_endpoint == MICROS_ENDPOINT_NONE) {
         return false;
@@ -212,17 +212,17 @@ static bool mfs_rs_query_blk(
     ) {
         return false;
     }
-    mfs_write_u32_le(msg.payload, MICROS_RS_PROTOCOL_VERSION);
+    mfs_write_u32_le(msg.payload, RS_PROTOCOL_VERSION);
     mfs_write_u32_le(msg.payload + 4, 0U);
     mfs_write_u32_le(msg.payload + 8, grant);
     mfs_write_u32_le(msg.payload + 12, (uint32_t)label_len);
     ok = micros_runtime_call(transport->rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == transport->rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
+        && msg.type == RS_MESSAGE_RESULT
         && msg.reply_token == 0U
-        && mfs_read_u32_le(msg.payload) == MICROS_RS_PROTOCOL_VERSION
-        && mfs_read_u32_le(msg.payload + 4) == MICROS_RS_MESSAGE_QUERY
-        && (int32_t)mfs_read_u32_le(msg.payload + 8) == MICROS_RS_RESULT_OK;
+        && mfs_read_u32_le(msg.payload) == RS_PROTOCOL_VERSION
+        && mfs_read_u32_le(msg.payload + 4) == RS_MESSAGE_QUERY
+        && (int32_t)mfs_read_u32_le(msg.payload + 8) == RS_RESULT_OK;
     (void)micros_runtime_grant_revoke(grant);
     if (!ok) {
         return false;
@@ -256,13 +256,13 @@ static micros_endpoint_t mfs_resolve_blk_endpoint(
 
             if (mfs_rs_query_blk(transport, &rs_state, &rs_ep)) {
                 if (
-                    rs_state == MICROS_RS_STATE_RUNNING
+                    rs_state == RS_STATE_RUNNING
                     && rs_ep != MICROS_ENDPOINT_NONE
                     && rs_ep != stale_ep
                 ) {
                     return rs_ep;
                 }
-                if (rs_state == MICROS_RS_STATE_FAILED || rs_state == MICROS_RS_STATE_STOPPED) {
+                if (rs_state == RS_STATE_FAILED || rs_state == RS_STATE_STOPPED) {
                     return MICROS_ENDPOINT_NONE;
                 }
             }

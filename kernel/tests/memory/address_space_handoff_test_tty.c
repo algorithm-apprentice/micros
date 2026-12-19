@@ -140,16 +140,16 @@ static bool verify_tty_stage_1103(
             fixture->tty_root,
             &fixture->tty_map_plan
         ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_tty_handoff_runtime_prepare_mapped(
+        || tty_handoff_runtime_prepare_mapped(
             &fixture->mapped_handoff
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
         return false;
     }
     micros_user_address_space_commit_tty_uart_mapping(
         &fixture->tty_map_plan
     );
-    micros_tty_handoff_runtime_commit_mapped_prevalidated(
+    tty_handoff_runtime_commit_mapped_prevalidated(
         &fixture->mapped_handoff
     );
     handoff_test_fill_bytes(fixture,
@@ -168,9 +168,9 @@ static bool verify_tty_stage_1104(
 {
     fixture->failure_stage = UINT64_C(0x1104);
     if (
-        micros_tty_handoff_runtime_prepare_mapped(
+        tty_handoff_runtime_prepare_mapped(
             &fixture->mapped_handoff
-        ) != MICROS_TTY_HANDOFF_ERROR_STATE
+        ) != TTY_HANDOFF_ERROR_STATE
         || !handoff_test_bytes_equal(fixture,
             &fixture->mapped_handoff,
             &fixture->mapped_handoff_sentinel,
@@ -392,7 +392,7 @@ static bool verify_tty_stage_1110(
 {
     fixture->failure_stage = UINT64_C(0x1110);
     fixture->tty_runtime =
-        micros_tty_handoff_runtime_authoritative_state();
+        tty_handoff_runtime_authoritative_state();
     if (
         fixture->tty_runtime == NULL
         || micros_endpoint_install_profile(
@@ -414,8 +414,8 @@ static bool verify_tty_stage_1110(
             fixture->tty_binding.scheduler_quantum_counter_ticks,
             fixture->tty_binding.scheduler_preemptible
         ) != MICROS_KERNEL_OBJECT_OK
-        || micros_tty_handoff_release(&fixture->tty_runtime->handoff)
-            != MICROS_TTY_HANDOFF_OK
+        || tty_handoff_release(&fixture->tty_runtime->handoff)
+            != TTY_HANDOFF_OK
     ) {
         return false;
     }
@@ -432,7 +432,7 @@ static bool verify_tty_stage_1110(
             &fixture->tty_bootstrap,
             fixture->endpoint_registry,
             fixture->objects
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
     ) {
         return false;

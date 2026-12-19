@@ -811,11 +811,11 @@ bool test_bootstrap_launcher_console_begin(void)
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
     EXPECT_TRUE(
         micros_bootstrap_launcher_console_begin(
-            MICROS_TTY_SERVICE_ID
+            TTY_SERVICE_ID
         ) == MICROS_SYSCALL_ABI_OK
         && runtime_test_arguments_match(
             MICROS_BOOTSTRAP_COMMAND_CONSOLE_BEGIN,
-            MICROS_TTY_SERVICE_ID,
+            TTY_SERVICE_ID,
             0,
             0,
             0,

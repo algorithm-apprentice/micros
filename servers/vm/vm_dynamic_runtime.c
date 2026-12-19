@@ -1105,7 +1105,7 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_sync_cgroup(
     }
     switch (sub_op) {
     case MICROS_VM_CGROUP_SET_LIMIT:
-        if (arg1 >= MICROS_CGROUP_CAPACITY || arg2 > UINT32_MAX) {
+        if (arg1 >= CGROUP_CAPACITY || arg2 > UINT32_MAX) {
             *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
             return MICROS_VM_SERVICE_OK;
         }
@@ -1120,7 +1120,7 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_sync_cgroup(
         if (
             target_endpoint == MICROS_ENDPOINT_NONE
             || target_endpoint == MICROS_ENDPOINT_ANY
-            || arg1 >= MICROS_CGROUP_CAPACITY
+            || arg1 >= CGROUP_CAPACITY
             || arg2 != 0U
         ) {
             *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
@@ -1148,7 +1148,7 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_sync_cgroup(
     case MICROS_VM_CGROUP_QUERY: {
         uint32_t used = 0U, maxp = 0U, oom = 0U;
 
-        if (arg1 >= MICROS_CGROUP_CAPACITY || arg2 != 0U) {
+        if (arg1 >= CGROUP_CAPACITY || arg2 != 0U) {
             *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
             return MICROS_VM_SERVICE_OK;
         }
@@ -1164,7 +1164,7 @@ enum micros_vm_service_error micros_vm_dynamic_runtime_sync_cgroup(
         return MICROS_VM_SERVICE_OK;
     }
     case MICROS_VM_CGROUP_RESET:
-        if (arg1 == 0U || arg1 >= MICROS_CGROUP_CAPACITY || arg2 != 0U) {
+        if (arg1 == 0U || arg1 >= CGROUP_CAPACITY || arg2 != 0U) {
             *result_out = MICROS_VM_CONTROL_RESULT_MALFORMED;
             return MICROS_VM_SERVICE_OK;
         }

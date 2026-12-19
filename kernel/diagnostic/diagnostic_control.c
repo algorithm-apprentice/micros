@@ -55,7 +55,7 @@ static uint64_t register_reader(
         return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
     }
     if (
-        request->version != MICROS_TTY_CONTROL_VERSION
+        request->version != TTY_CONTROL_VERSION
         || request->service_id != state->service_id
         || request->endpoint != state->endpoint
     ) {
@@ -92,7 +92,7 @@ static uint64_t read_history(
     if (!diagnostic_reader.registered) {
         return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
     }
-    if (request->version != MICROS_TTY_CONTROL_VERSION) {
+    if (request->version != TTY_CONTROL_VERSION) {
         return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
     }
     result = micros_diagnostic_prepare_read(
@@ -126,13 +126,13 @@ uint64_t micros_diagnostic_control_dispatch(
     const struct micros_tty_handoff_runtime_state *state
 )
 {
-    if (state->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED) {
+    if (state->handoff.console_phase != TTY_CONSOLE_OWNED) {
         return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
     }
-    if (request->command == MICROS_TTY_CONTROL_DIAGNOSTIC_REGISTER) {
+    if (request->command == TTY_CONTROL_DIAGNOSTIC_REGISTER) {
         return register_reader(hart, frame, request, state);
     }
-    if (request->command == MICROS_TTY_CONTROL_DIAGNOSTIC_READ) {
+    if (request->command == TTY_CONTROL_DIAGNOSTIC_READ) {
         return read_history(hart, frame, request);
     }
     return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;

@@ -59,17 +59,17 @@ static bool test_commit_tuple(void)
     syscall_count = 0;
     syscall_result = MICROS_SYSCALL_ABI_STATE;
     EXPECT_TRUE(
-        micros_tty_control_commit(MICROS_ENDPOINT_NONE)
+        tty_control_commit(MICROS_ENDPOINT_NONE)
             == MICROS_SYSCALL_ABI_ARGUMENT
-        && micros_tty_control_commit(MICROS_ENDPOINT_ANY)
+        && tty_control_commit(MICROS_ENDPOINT_ANY)
             == MICROS_SYSCALL_ABI_ARGUMENT
         && syscall_count == 0
-        && micros_tty_control_commit(endpoint)
+        && tty_control_commit(endpoint)
             == MICROS_SYSCALL_ABI_STATE
         && syscall_count == 1
-        && captured.a0 == MICROS_TTY_CONTROL_COMMIT
-        && captured.a1 == MICROS_TTY_CONTROL_VERSION
-        && captured.a2 == MICROS_TTY_SERVICE_ID
+        && captured.a0 == TTY_CONTROL_COMMIT
+        && captured.a1 == TTY_CONTROL_VERSION
+        && captured.a2 == TTY_SERVICE_ID
         && captured.a3 == endpoint
         && captured.a4 == MICROS_TTY_UART_VIRTUAL_BASE
         && captured.a5 == MICROS_TTY_UART_PHYSICAL_BASE
@@ -88,10 +88,10 @@ static bool test_irq_complete_tuple(void)
     syscall_count = 0;
     syscall_result = MICROS_SYSCALL_ABI_OK;
     EXPECT_TRUE(
-        micros_tty_control_irq_complete() == MICROS_SYSCALL_ABI_OK
+        tty_control_irq_complete() == MICROS_SYSCALL_ABI_OK
         && syscall_count == 1
-        && captured.a0 == MICROS_TTY_CONTROL_IRQ_COMPLETE
-        && captured.a1 == MICROS_TTY_CONTROL_VERSION
+        && captured.a0 == TTY_CONTROL_IRQ_COMPLETE
+        && captured.a1 == TTY_CONTROL_VERSION
         && captured.a2 == MICROS_TTY_UART_IRQ_SOURCE
         && captured.a3 == 0
         && captured.a4 == 0

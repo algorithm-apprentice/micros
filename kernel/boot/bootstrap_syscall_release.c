@@ -114,7 +114,7 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
     *now = riscv_read_time();
     if (
         request->service_id != state->plan.console_service_id
-        || request->service_id != MICROS_TTY_SERVICE_ID
+        || request->service_id != TTY_SERVICE_ID
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -182,9 +182,9 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
         || tty_entry->stack_page_count != 1
         || tty_entry->ready_timeout_counter_ticks == 0
         || tty->handoff.console_phase
-            != MICROS_TTY_CONSOLE_EARLY
+            != TTY_CONSOLE_EARLY
         || tty->handoff.route_phase
-            != MICROS_TTY_ROUTE_DISABLED
+            != TTY_ROUTE_DISABLED
         || tty->handoff.deadline_armed
         || state->transitions.starting_service_id != 0
     ) {
@@ -214,11 +214,11 @@ static void validate_console_begin_runtime(
         || !micros_vm_handoff_runtime_role_ready(
             state, registry, context->objects, state->plan.vm_service_id, vm->process, vm->endpoint
         )
-        || micros_tty_handoff_runtime_validate_bootstrap_binding(
+        || tty_handoff_runtime_validate_bootstrap_binding(
             state,
             registry,
             context->objects
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
         bootstrap_syscall_fail_active_bootstrap(
             hart,
@@ -238,11 +238,11 @@ prepare_console_begin_mapping_deadline(
     const struct micros_tty_handoff_runtime_state *tty,
     const struct micros_bootstrap_manifest_entry *tty_entry,
     uint64_t now,
-    struct micros_tty_handoff *begin
+    struct tty_handoff *begin
 )
 {
     enum micros_user_address_space_error address_error;
-    enum micros_tty_handoff_error tty_error;
+    enum tty_handoff_error tty_error;
 
     address_error =
         micros_user_address_space_inspect_bootstrap_tty_uart(
@@ -266,18 +266,18 @@ prepare_console_begin_mapping_deadline(
             MICROS_ENDPOINT_NONE
         );
     }
-    tty_error = micros_tty_handoff_runtime_prepare_begin(
+    tty_error = tty_handoff_runtime_prepare_begin(
         now,
         tty_entry->ready_timeout_counter_ticks,
         begin
     );
-    if (tty_error == MICROS_TTY_HANDOFF_ERROR_RANGE) {
+    if (tty_error == TTY_HANDOFF_ERROR_RANGE) {
         return MICROS_SYSCALL_ABI_RANGE;
     }
-    if (tty_error == MICROS_TTY_HANDOFF_ERROR_STATE) {
+    if (tty_error == TTY_HANDOFF_ERROR_STATE) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    if (tty_error != MICROS_TTY_HANDOFF_OK) {
+    if (tty_error != TTY_HANDOFF_OK) {
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
@@ -347,7 +347,7 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
 )
 {
     struct micros_ipc_kernel_notification_plan notification;
-    struct micros_tty_handoff begin;
+    struct tty_handoff begin;
     const struct micros_tty_handoff_runtime_state *tty;
     const struct micros_bootstrap_manifest_entry *tty_entry;
     const struct micros_bootstrap_binding *vm_binding;
@@ -400,11 +400,11 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
     );
 
     uart_console_begin_quiesce_prevalidated();
-    micros_tty_handoff_runtime_commit_begin_deadline_prevalidated(
+    tty_handoff_runtime_commit_begin_deadline_prevalidated(
         &begin
     );
     uart_console_handoff_commit_prevalidated();
-    micros_tty_handoff_runtime_commit_begin_phase_prevalidated(
+    tty_handoff_runtime_commit_begin_phase_prevalidated(
         &begin
     );
     micros_ipc_commit_kernel_notification_prevalidated(
@@ -475,9 +475,9 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             ? NULL
             : &state->manifest.entries[binding->manifest_index];
     const struct micros_tty_handoff_runtime_state *tty;
-    struct micros_tty_handoff released;
+    struct tty_handoff released;
     enum micros_bootstrap_error error;
-    enum micros_tty_handoff_error tty_error;
+    enum tty_handoff_error tty_error;
     bool console = (
         entry != NULL
         && (
@@ -507,8 +507,8 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
     } else {
         tty = micros_tty_handoff_runtime_state();
         tty_error =
-            micros_tty_handoff_runtime_prepare_release(&released);
-        if (tty_error == MICROS_TTY_HANDOFF_ERROR_STATE) {
+            tty_handoff_runtime_prepare_release(&released);
+        if (tty_error == TTY_HANDOFF_ERROR_STATE) {
             return bootstrap_syscall_return_result(
                 frame,
                 MICROS_SYSCALL_ABI_STATE
@@ -516,7 +516,7 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
         }
         if (
             tty == NULL
-            || tty_error != MICROS_TTY_HANDOFF_OK
+            || tty_error != TTY_HANDOFF_OK
             || tty->service_id != request->service_id
             || !uart_console_handoff_is_quiesced()
             || !micros_plic_validate(MICROS_PLIC_DISABLED)
@@ -550,7 +550,7 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             true
         );
         if (error == MICROS_BOOTSTRAP_OK) {
-            micros_tty_handoff_runtime_commit_release_prevalidated(
+            tty_handoff_runtime_commit_release_prevalidated(
                 &released
             );
         }

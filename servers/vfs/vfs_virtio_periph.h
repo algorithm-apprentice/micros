@@ -28,7 +28,7 @@ void vfs_periph_rng_driver_detach(micros_endpoint_t driver_ep);
 
 bool vfs_periph_p9_info(
     uint32_t device_index,
-    struct micros_p9_device_info *out
+    struct p9_device_info *out
 );
 
 bool vfs_periph_p9_transact(

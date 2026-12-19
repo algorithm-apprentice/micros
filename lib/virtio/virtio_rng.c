@@ -267,7 +267,7 @@ bool virtio_rng_read_bytes(
         }
         dma->desc[0].addr = bounce_pa;
         dma->desc[0].len = want;
-        dma->desc[0].flags = MICROS_VIRTQ_DESC_F_WRITE;
+        dma->desc[0].flags = VIRTQ_DESC_F_WRITE;
         dma->desc[0].next = 0U;
 
         dma->avail.ring[device->avail_idx % VIRTIO_RNG_QUEUE_SIZE] = 0U;

@@ -229,8 +229,8 @@ static _Noreturn void init_shell_finish(
     tty = micros_tty_handoff_runtime_state();
     if (
         tty == NULL
-        || tty->handoff.console_phase != MICROS_TTY_CONSOLE_PANIC
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_PANIC
+        || tty->handoff.console_phase != TTY_CONSOLE_PANIC
+        || tty->handoff.route_phase != TTY_ROUTE_PANIC
         || tty->handoff.claimed_source != 0
         || !micros_plic_validate(MICROS_PLIC_DISABLED)
         || riscv_external_interrupt_is_enabled()

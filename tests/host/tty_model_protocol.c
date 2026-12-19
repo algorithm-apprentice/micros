@@ -14,7 +14,7 @@ struct micros_ipc_message tty_model_submit_request(
         .reply_token = UINT64_C(0x1000) + model->step,
     };
 
-    tty_model_write_u32_le(&message.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    tty_model_write_u32_le(&message.payload[0], TTY_PROTOCOL_VERSION);
     tty_model_write_u64_le(&message.payload[8], request_id);
     tty_model_write_u32_le(&message.payload[16], grant);
     tty_model_write_u64_le(&message.payload[24], 0);
@@ -34,14 +34,14 @@ struct micros_ipc_message tty_model_identity_request(
         .reply_token = UINT64_C(0x2000) + model->step,
     };
 
-    tty_model_write_u32_le(&message.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    tty_model_write_u32_le(&message.payload[0], TTY_PROTOCOL_VERSION);
     tty_model_write_u64_le(&message.payload[8], request_id);
     return message;
 }
 
 bool tty_model_check_reply(
     struct tty_model *model,
-    const struct micros_tty_service_reply_action *action,
+    const struct tty_service_reply_action *action,
     uint32_t request_type,
     enum micros_tty_result expected_result,
     uint64_t expected_request_id,
@@ -52,12 +52,12 @@ bool tty_model_check_reply(
     MODEL_EXPECT(model, action->reply_token != 0);
     MODEL_EXPECT(
         model,
-        action->message.type == MICROS_TTY_MESSAGE_RESULT
+        action->message.type == TTY_MESSAGE_RESULT
     );
     MODEL_EXPECT(
         model,
         tty_model_read_u32_le(&action->message.payload[0])
-            == MICROS_TTY_PROTOCOL_VERSION
+            == TTY_PROTOCOL_VERSION
     );
     MODEL_EXPECT(
         model,
@@ -83,7 +83,7 @@ bool tty_model_check_reply(
 
 bool tty_model_commit_reply(
     struct tty_model *model,
-    struct micros_tty_service_reply_action *action,
+    struct tty_service_reply_action *action,
     uint64_t expected_notification
 )
 {
@@ -91,11 +91,11 @@ bool tty_model_commit_reply(
 
     MODEL_EXPECT(
         model,
-        micros_tty_service_commit_reply(
+        tty_service_commit_reply(
             &model->service,
             action,
             &notification
-        ) == MICROS_TTY_SERVICE_OK
+        ) == TTY_SERVICE_OK
     );
     MODEL_EXPECT(model, notification == expected_notification);
     return true;

@@ -381,8 +381,8 @@ bool test_elf_spawn_service_resource_oracle(void)
     current->uart.output_head = 1;
     CHECK(!micros_elf_spawn_same_service_resources(current, current));
     reset_resources();
-    current->uart.output_head = MICROS_TTY_UART_OUTPUT_CAPACITY;
-    current->uart.output_tail = MICROS_TTY_UART_OUTPUT_CAPACITY;
+    current->uart.output_head = TTY_UART_OUTPUT_CAPACITY;
+    current->uart.output_tail = TTY_UART_OUTPUT_CAPACITY;
     CHECK(!micros_elf_spawn_same_service_resources(current, current));
     reset_resources();
     current->uart.interrupt_enable |= UINT8_C(0x02);

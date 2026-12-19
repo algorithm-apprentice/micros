@@ -6,18 +6,18 @@
 struct micros_hart;
 struct micros_trap_frame;
 
-enum micros_tty_interrupt_result {
-    MICROS_TTY_INTERRUPT_SPURIOUS = 0,
-    MICROS_TTY_INTERRUPT_HANDLED,
+enum tty_interrupt_result {
+    TTY_INTERRUPT_SPURIOUS = 0,
+    TTY_INTERRUPT_HANDLED,
 };
 
-enum micros_tty_interrupt_result micros_tty_interrupt_dispatch_claimed(
+enum tty_interrupt_result tty_interrupt_dispatch_claimed(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     uint32_t source
 );
 
-enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
+enum tty_interrupt_result tty_interrupt_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 );

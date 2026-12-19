@@ -1,111 +1,111 @@
-#ifndef MICROS_TERMIOS_H
-#define MICROS_TERMIOS_H
+#ifndef TERMIOS_H
+#define TERMIOS_H
 
 #include <stddef.h>
 #include <stdint.h>
 
 enum {
-    MICROS_TERMIOS_NCCS = 20,
-    MICROS_TERMIOS_VDISABLE = 0,
+    TERMIOS_NCCS = 20,
+    TERMIOS_VDISABLE = 0,
 
     /* c_cc indices */
-    MICROS_TERMIOS_VEOF = 0,
-    MICROS_TERMIOS_VEOL = 1,
-    MICROS_TERMIOS_VERASE = 2,
-    MICROS_TERMIOS_VINTR = 3,
-    MICROS_TERMIOS_VKILL = 4,
-    MICROS_TERMIOS_VMIN = 5,
-    MICROS_TERMIOS_VQUIT = 6,
-    MICROS_TERMIOS_VSTART = 7,
-    MICROS_TERMIOS_VSTOP = 8,
-    MICROS_TERMIOS_VSUSP = 9,
-    MICROS_TERMIOS_VTIME = 10,
+    TERMIOS_VEOF = 0,
+    TERMIOS_VEOL = 1,
+    TERMIOS_VERASE = 2,
+    TERMIOS_VINTR = 3,
+    TERMIOS_VKILL = 4,
+    TERMIOS_VMIN = 5,
+    TERMIOS_VQUIT = 6,
+    TERMIOS_VSTART = 7,
+    TERMIOS_VSTOP = 8,
+    TERMIOS_VSUSP = 9,
+    TERMIOS_VTIME = 10,
 
     /* c_iflag */
-    MICROS_TERMIOS_IGNBRK = 0x0001U,
-    MICROS_TERMIOS_BRKINT = 0x0002U,
-    MICROS_TERMIOS_IGNPAR = 0x0004U,
-    MICROS_TERMIOS_PARMRK = 0x0008U,
-    MICROS_TERMIOS_INPCK = 0x0010U,
-    MICROS_TERMIOS_ISTRIP = 0x0020U,
-    MICROS_TERMIOS_INLCR = 0x0040U,
-    MICROS_TERMIOS_IGNCR = 0x0080U,
-    MICROS_TERMIOS_ICRNL = 0x0100U,
-    MICROS_TERMIOS_IXON = 0x0400U,
-    MICROS_TERMIOS_IXANY = 0x0800U,
-    MICROS_TERMIOS_IXOFF = 0x1000U,
+    TERMIOS_IGNBRK = 0x0001U,
+    TERMIOS_BRKINT = 0x0002U,
+    TERMIOS_IGNPAR = 0x0004U,
+    TERMIOS_PARMRK = 0x0008U,
+    TERMIOS_INPCK = 0x0010U,
+    TERMIOS_ISTRIP = 0x0020U,
+    TERMIOS_INLCR = 0x0040U,
+    TERMIOS_IGNCR = 0x0080U,
+    TERMIOS_ICRNL = 0x0100U,
+    TERMIOS_IXON = 0x0400U,
+    TERMIOS_IXANY = 0x0800U,
+    TERMIOS_IXOFF = 0x1000U,
 
     /* c_oflag */
-    MICROS_TERMIOS_OPOST = 0x0001U,
-    MICROS_TERMIOS_ONLCR = 0x0004U,
-    MICROS_TERMIOS_OCRNL = 0x0008U,
-    MICROS_TERMIOS_ONOCR = 0x0010U,
-    MICROS_TERMIOS_ONLRET = 0x0020U,
+    TERMIOS_OPOST = 0x0001U,
+    TERMIOS_ONLCR = 0x0004U,
+    TERMIOS_OCRNL = 0x0008U,
+    TERMIOS_ONOCR = 0x0010U,
+    TERMIOS_ONLRET = 0x0020U,
 
     /* c_cflag */
-    MICROS_TERMIOS_CS5 = 0x0000U,
-    MICROS_TERMIOS_CS6 = 0x0010U,
-    MICROS_TERMIOS_CS7 = 0x0020U,
-    MICROS_TERMIOS_CS8 = 0x0030U,
-    MICROS_TERMIOS_CSIZE = 0x0030U,
-    MICROS_TERMIOS_CSTOPB = 0x0040U,
-    MICROS_TERMIOS_CREAD = 0x0080U,
-    MICROS_TERMIOS_PARENB = 0x0100U,
-    MICROS_TERMIOS_PARODD = 0x0200U,
-    MICROS_TERMIOS_HUPCL = 0x0400U,
-    MICROS_TERMIOS_CLOCAL = 0x0800U,
+    TERMIOS_CS5 = 0x0000U,
+    TERMIOS_CS6 = 0x0010U,
+    TERMIOS_CS7 = 0x0020U,
+    TERMIOS_CS8 = 0x0030U,
+    TERMIOS_CSIZE = 0x0030U,
+    TERMIOS_CSTOPB = 0x0040U,
+    TERMIOS_CREAD = 0x0080U,
+    TERMIOS_PARENB = 0x0100U,
+    TERMIOS_PARODD = 0x0200U,
+    TERMIOS_HUPCL = 0x0400U,
+    TERMIOS_CLOCAL = 0x0800U,
 
     /* c_lflag */
-    MICROS_TERMIOS_ISIG = 0x0001U,
-    MICROS_TERMIOS_ICANON = 0x0002U,
-    MICROS_TERMIOS_ECHO = 0x0008U,
-    MICROS_TERMIOS_ECHOE = 0x0010U,
-    MICROS_TERMIOS_ECHOK = 0x0020U,
-    MICROS_TERMIOS_ECHONL = 0x0040U,
-    MICROS_TERMIOS_NOFLSH = 0x0080U,
-    MICROS_TERMIOS_TOSTOP = 0x0100U,
-    MICROS_TERMIOS_IEXTEN = 0x8000U,
+    TERMIOS_ISIG = 0x0001U,
+    TERMIOS_ICANON = 0x0002U,
+    TERMIOS_ECHO = 0x0008U,
+    TERMIOS_ECHOE = 0x0010U,
+    TERMIOS_ECHOK = 0x0020U,
+    TERMIOS_ECHONL = 0x0040U,
+    TERMIOS_NOFLSH = 0x0080U,
+    TERMIOS_TOSTOP = 0x0100U,
+    TERMIOS_IEXTEN = 0x8000U,
 
     /* Baud rates */
-    MICROS_TERMIOS_B0 = 0U,
-    MICROS_TERMIOS_B50 = 1U,
-    MICROS_TERMIOS_B75 = 2U,
-    MICROS_TERMIOS_B110 = 3U,
-    MICROS_TERMIOS_B134 = 4U,
-    MICROS_TERMIOS_B150 = 5U,
-    MICROS_TERMIOS_B200 = 6U,
-    MICROS_TERMIOS_B300 = 7U,
-    MICROS_TERMIOS_B600 = 8U,
-    MICROS_TERMIOS_B1200 = 9U,
-    MICROS_TERMIOS_B1800 = 10U,
-    MICROS_TERMIOS_B2400 = 11U,
-    MICROS_TERMIOS_B4800 = 12U,
-    MICROS_TERMIOS_B9600 = 13U,
-    MICROS_TERMIOS_B19200 = 14U,
-    MICROS_TERMIOS_B38400 = 15U,
-    MICROS_TERMIOS_B57600 = 16U,
-    MICROS_TERMIOS_B115200 = 17U,
+    TERMIOS_B0 = 0U,
+    TERMIOS_B50 = 1U,
+    TERMIOS_B75 = 2U,
+    TERMIOS_B110 = 3U,
+    TERMIOS_B134 = 4U,
+    TERMIOS_B150 = 5U,
+    TERMIOS_B200 = 6U,
+    TERMIOS_B300 = 7U,
+    TERMIOS_B600 = 8U,
+    TERMIOS_B1200 = 9U,
+    TERMIOS_B1800 = 10U,
+    TERMIOS_B2400 = 11U,
+    TERMIOS_B4800 = 12U,
+    TERMIOS_B9600 = 13U,
+    TERMIOS_B19200 = 14U,
+    TERMIOS_B38400 = 15U,
+    TERMIOS_B57600 = 16U,
+    TERMIOS_B115200 = 17U,
 
     /* tcsetattr actions */
-    MICROS_TERMIOS_TCSANOW = 0,
-    MICROS_TERMIOS_TCSADRAIN = 1,
-    MICROS_TERMIOS_TCSAFLUSH = 2,
+    TERMIOS_TCSANOW = 0,
+    TERMIOS_TCSADRAIN = 1,
+    TERMIOS_TCSAFLUSH = 2,
 
     /* tcflush queue selectors */
-    MICROS_TERMIOS_TCIFLUSH = 0,
-    MICROS_TERMIOS_TCOFLUSH = 1,
-    MICROS_TERMIOS_TCIOFLUSH = 2,
+    TERMIOS_TCIFLUSH = 0,
+    TERMIOS_TCOFLUSH = 1,
+    TERMIOS_TCIOFLUSH = 2,
 
     /* tcflow actions */
-    MICROS_TERMIOS_TCOOFF = 0,
-    MICROS_TERMIOS_TCOON = 1,
-    MICROS_TERMIOS_TCIOFF = 2,
-    MICROS_TERMIOS_TCION = 3,
+    TERMIOS_TCOOFF = 0,
+    TERMIOS_TCOON = 1,
+    TERMIOS_TCIOFF = 2,
+    TERMIOS_TCION = 3,
 };
 
-#define MICROS_TERMIOS_DEFAULT_OFLAG (MICROS_TERMIOS_OPOST | MICROS_TERMIOS_ONLCR)
+#define TERMIOS_DEFAULT_OFLAG (TERMIOS_OPOST | TERMIOS_ONLCR)
 /* QEMU virt increments the hardware time counter at 10 MHz. */
-#define MICROS_TTY_TICKS_PER_DECISECOND UINT64_C(1000000)
+#define TTY_TICKS_PER_DECISECOND UINT64_C(1000000)
 
 enum micros_vfs_tty_ioctl_command {
     MICROS_VFS_TTY_IOCTL_TCGETS = 1,
@@ -125,14 +125,14 @@ enum micros_vfs_tty_ioctl_command {
     MICROS_VFS_TTY_IOCTL_TCGETSID = 18,
 };
 
-struct micros_termios_wire {
+struct termios_wire {
     uint32_t c_iflag;
     uint32_t c_oflag;
     uint32_t c_cflag;
     uint32_t c_lflag;
     uint32_t c_ispeed;
     uint32_t c_ospeed;
-    uint8_t c_cc[MICROS_TERMIOS_NCCS];
+    uint8_t c_cc[TERMIOS_NCCS];
 };
 
 struct micros_winsize_wire {
@@ -143,7 +143,7 @@ struct micros_winsize_wire {
 };
 
 /* Read timing uses a 16-bit MIN/TIME value, with TIME in deciseconds. */
-static inline uint32_t micros_termios_read_timing(uint8_t minimum, uint8_t time)
+static inline uint32_t termios_read_timing(uint8_t minimum, uint8_t time)
 {
     return ((uint32_t)minimum << 8) | time;
 }
@@ -162,7 +162,7 @@ static inline struct micros_winsize_wire micros_winsize_unpack(uint64_t packed)
     };
 }
 
-_Static_assert(sizeof(struct micros_termios_wire) == 44, "wire termios size");
+_Static_assert(sizeof(struct termios_wire) == 44, "wire termios size");
 _Static_assert(sizeof(struct micros_winsize_wire) == 8, "wire winsize size");
 
 #endif

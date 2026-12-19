@@ -12,10 +12,10 @@ enum {
     MICROS_PLATFORM_BLK_INFO_VERSION = 1,
     MICROS_PLATFORM_MAX_P9_DEVICES = 4,
     MICROS_PLATFORM_MAX_BLK_DEVICES = 4,
-    MICROS_P9_MOUNT_TAG_MAX = 31,
-    MICROS_P9_MOUNT_TAG_BUF = 32,
-    MICROS_P9_MIN_MESSAGE_SIZE = 7,
-    MICROS_P9_MAX_MESSAGE_SIZE = 8208,
+    P9_MOUNT_TAG_MAX = 31,
+    P9_MOUNT_TAG_BUF = 32,
+    P9_MIN_MESSAGE_SIZE = 7,
+    P9_MAX_MESSAGE_SIZE = 8208,
     MICROS_PLATFORM_ENTROPY_MAX_BYTES = 64,
 };
 
@@ -59,7 +59,7 @@ _Static_assert(
 #define MICROS_PLATFORM_VIRTIO_SLOT_FLAG_MAGIC_OK UINT32_C(0x00000001)
 #define MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND UINT32_C(0x00000002)
 
-struct micros_p9_device_info {
+struct p9_device_info {
     uint32_t version;
     uint32_t device_index;
     uint32_t slot_index;
@@ -67,11 +67,11 @@ struct micros_p9_device_info {
     uint64_t mmio_base;
     uint32_t max_message_size;
     uint32_t tag_len;
-    char tag[MICROS_P9_MOUNT_TAG_BUF];
+    char tag[P9_MOUNT_TAG_BUF];
 };
 
 _Static_assert(
-    sizeof(struct micros_p9_device_info) == 64U,
+    sizeof(struct p9_device_info) == 64U,
     "micros_p9_device_info ABI must remain 64 bytes"
 );
 
@@ -84,7 +84,7 @@ struct micros_platform_virtio_slot_snapshot {
     uint32_t vendor_id;
     uint32_t flags;
     uint32_t tag_len;
-    char tag[MICROS_P9_MOUNT_TAG_BUF];
+    char tag[P9_MOUNT_TAG_BUF];
 };
 
 _Static_assert(

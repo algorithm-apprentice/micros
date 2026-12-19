@@ -100,8 +100,8 @@ static struct micros_ipc_message make_start_req(
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
-    msg.type = MICROS_SCHED_MESSAGE_START;
-    write_u32(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    msg.type = SCHED_MESSAGE_START;
+    write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32(&msg.payload[8], target);
     msg.payload[12] = max_prio;
     msg.payload[13] = init_prio;
@@ -118,8 +118,8 @@ static struct micros_ipc_message make_stop_req(
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
-    msg.type = MICROS_SCHED_MESSAGE_STOP;
-    write_u32(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    msg.type = SCHED_MESSAGE_STOP;
+    write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32(&msg.payload[8], target);
     return msg;
 }
@@ -136,8 +136,8 @@ static struct micros_ipc_message make_nice_req(
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
-    msg.type = MICROS_SCHED_MESSAGE_SET_NICE;
-    write_u32(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    msg.type = SCHED_MESSAGE_SET_NICE;
+    write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32(&msg.payload[8], target);
     msg.payload[12] = new_max;
     msg.payload[13] = new_prio;
@@ -154,22 +154,22 @@ static struct micros_ipc_message make_query_req(
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
-    msg.type = MICROS_SCHED_MESSAGE_QUERY;
-    write_u32(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    msg.type = SCHED_MESSAGE_QUERY;
+    write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32(&msg.payload[8], target);
     return msg;
 }
 
-static enum micros_sched_result reply_code(const struct micros_ipc_message *reply)
+static enum sched_result reply_code(const struct micros_ipc_message *reply)
 {
-    return (enum micros_sched_result)(int32_t)read_u32(&reply->payload[8]);
+    return (enum sched_result)(int32_t)read_u32(&reply->payload[8]);
 }
 
 static bool test_validation_and_access(void)
 {
     struct micros_sched_state state;
     struct mock_kernel_backend mock;
-    struct micros_sched_backend backend = {
+    struct sched_backend backend = {
         .context = &mock,
         .set_policy = mock_set_policy,
     };
@@ -181,51 +181,51 @@ static bool test_validation_and_access(void)
     struct micros_ipc_message rep;
 
     memset(&mock, 0, sizeof(mock));
-    EXPECT_TRUE(micros_sched_state_initialize(&state, self_ep, ctrl_ep));
+    EXPECT_TRUE(sched_state_initialize(&state, self_ep, ctrl_ep));
 
     /* Bad version */
     req = make_start_req(ctrl_ep, worker_ep, 6, 6, 20000);
     write_u32(&req.payload[0], 99);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_BAD_VERSION);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_BAD_VERSION);
 
     /* Unknown message type */
     req = make_query_req(ctrl_ep, worker_ep);
     req.type = 0x00079999u;
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_BAD_TYPE);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_BAD_TYPE);
 
     /* Non-controller rejected for START, STOP, SET_NICE */
     req = make_start_req(other_ep, worker_ep, 6, 6, 20000);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_ACCESS);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_ACCESS);
     EXPECT_TRUE(mock.call_count == 0);
 
     req = make_stop_req(other_ep, worker_ep);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_ACCESS);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_ACCESS);
 
     req = make_nice_req(other_ep, worker_ep, 7, 7, 20000);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_ACCESS);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_ACCESS);
 
     /* Reject targeting self, invalid priority bounds, non-zero reserved bytes */
     req = make_start_req(ctrl_ep, self_ep, 6, 6, 20000);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_MALFORMED);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_MALFORMED);
 
     req = make_start_req(ctrl_ep, worker_ep, 4, 6, 20000);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_MALFORMED);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_MALFORMED);
 
     req = make_start_req(ctrl_ep, worker_ep, 8, 7, 20000);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_MALFORMED);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_MALFORMED);
 
     req = make_start_req(ctrl_ep, worker_ep, 6, 6, 20000);
     req.payload[40] = 1;
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_MALFORMED);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_MALFORMED);
     EXPECT_TRUE(mock.call_count == 0);
     return true;
 }
@@ -234,7 +234,7 @@ static bool test_lifecycle_decay_balance_and_cleanup(void)
 {
     struct micros_sched_state state;
     struct mock_kernel_backend mock;
-    struct micros_sched_backend backend = {
+    struct sched_backend backend = {
         .context = &mock,
         .set_policy = mock_set_policy,
     };
@@ -245,57 +245,57 @@ static bool test_lifecycle_decay_balance_and_cleanup(void)
     const micros_endpoint_t worker_b = make_endpoint(8, 1);
     struct micros_ipc_message req;
     struct micros_ipc_message rep;
-    struct micros_sched_quantum_event ev;
+    struct sched_quantum_event ev;
 
     memset(&mock, 0, sizeof(mock));
-    EXPECT_TRUE(micros_sched_state_initialize(&state, self_ep, ctrl_ep));
+    EXPECT_TRUE(sched_state_initialize(&state, self_ep, ctrl_ep));
 
     /* Failure-atomic START when kernel rejects */
     mock.next_result = MICROS_SYSCALL_ABI_STATE;
     req = make_start_req(ctrl_ep, worker_a, 6, 6, 20000);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_STATE);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_STATE);
     EXPECT_TRUE(state.active_count == 0);
 
     /* START worker A and worker B */
     mock.next_result = MICROS_SYSCALL_ABI_OK;
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_OK);
-    EXPECT_TRUE(mock.last_flags == MICROS_SCHED_CONTROL_FLAG_MANAGE);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
+    EXPECT_TRUE(mock.last_flags == SCHED_CONTROL_FLAG_MANAGE);
     EXPECT_TRUE(state.active_count == 1);
 
     /* Duplicate START returns EXISTS */
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_EXISTS);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_EXISTS);
 
     req = make_start_req(ctrl_ep, worker_b, 14, 14, 30000);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
     EXPECT_TRUE(state.active_count == 2);
 
     /* NO_QUANTUM decays worker A from 6 -> 7 -> 8 */
     memset(&ev, 0, sizeof(ev));
-    ev.version = MICROS_SCHED_CONTROL_VERSION;
-    ev.size = MICROS_SCHED_QUANTUM_EVENT_SIZE;
+    ev.version = SCHED_CONTROL_VERSION;
+    ev.size = SCHED_QUANTUM_EVENT_SIZE;
     ev.endpoint = worker_a;
     ev.priority = 6;
     ev.quantum_ticks = 20000;
-    micros_sched_handle_no_quantum(&state, &backend, &ev);
+    sched_handle_no_quantum(&state, &backend, &ev);
     EXPECT_TRUE(mock.last_priority == 7);
-    micros_sched_handle_no_quantum(&state, &backend, &ev);
+    sched_handle_no_quantum(&state, &backend, &ev);
     EXPECT_TRUE(mock.last_priority == 8);
 
     /* NO_QUANTUM on worker B decays 14 -> 15 and clamps at 15 */
     ev.endpoint = worker_b;
-    micros_sched_handle_no_quantum(&state, &backend, &ev);
+    sched_handle_no_quantum(&state, &backend, &ev);
     EXPECT_TRUE(mock.last_priority == 15);
-    micros_sched_handle_no_quantum(&state, &backend, &ev);
+    sched_handle_no_quantum(&state, &backend, &ev);
     EXPECT_TRUE(mock.last_priority == 15);
 
     /* Non-controller can QUERY */
     req = make_query_req(other_ep, worker_a);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
     EXPECT_TRUE(rep.payload[12] == 6);
     EXPECT_TRUE(rep.payload[13] == 8);
     EXPECT_TRUE(read_u64(&rep.payload[16]) == 20000);
@@ -303,32 +303,32 @@ static bool test_lifecycle_decay_balance_and_cleanup(void)
     EXPECT_TRUE(read_u64(&rep.payload[32]) == 0);
 
     /* BALANCE promotes A (8 -> 7) and B (15 -> 14) */
-    micros_sched_balance_queues(&state, &backend);
+    sched_balance_queues(&state, &backend);
     req = make_query_req(other_ep, worker_a);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
+    sched_handle_request(&state, &backend, &req, &rep);
     EXPECT_TRUE(rep.payload[13] == 7);
     EXPECT_TRUE(read_u64(&rep.payload[32]) == 1);
 
     req = make_query_req(other_ep, worker_b);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
+    sched_handle_request(&state, &backend, &req, &rep);
     EXPECT_TRUE(rep.payload[13] == 14);
     EXPECT_TRUE(read_u64(&rep.payload[32]) == 1);
 
     /* Second BALANCE promotes A (7 -> 6) and leaves B at max_priority 14 */
-    micros_sched_balance_queues(&state, &backend);
+    sched_balance_queues(&state, &backend);
     req = make_query_req(other_ep, worker_a);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
+    sched_handle_request(&state, &backend, &req, &rep);
     EXPECT_TRUE(rep.payload[13] == 6);
     EXPECT_TRUE(read_u64(&rep.payload[32]) == 2);
     req = make_query_req(other_ep, worker_b);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
+    sched_handle_request(&state, &backend, &req, &rep);
     EXPECT_TRUE(rep.payload[13] == 14);
     EXPECT_TRUE(read_u64(&rep.payload[32]) == 1);
 
     /* SET_NICE adjusts priority and keeps existing quantum when quantum == 0 */
     req = make_nice_req(ctrl_ep, worker_a, 9, 10, 0);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
     EXPECT_TRUE(rep.payload[12] == 9);
     EXPECT_TRUE(rep.payload[13] == 10);
     EXPECT_TRUE(read_u64(&rep.payload[16]) == 20000);
@@ -336,17 +336,17 @@ static bool test_lifecycle_decay_balance_and_cleanup(void)
     /* Dead worker B auto-removed on NO_QUANTUM */
     mock.dead_endpoint = worker_b;
     ev.endpoint = worker_b;
-    micros_sched_handle_no_quantum(&state, &backend, &ev);
+    sched_handle_no_quantum(&state, &backend, &ev);
     EXPECT_TRUE(state.active_count == 1);
     req = make_query_req(ctrl_ep, worker_b);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_NOT_FOUND);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_NOT_FOUND);
 
     /* STOP removes worker A cleanly */
     req = make_stop_req(ctrl_ep, worker_a);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_OK);
-    EXPECT_TRUE(mock.last_flags == MICROS_SCHED_CONTROL_FLAG_UNMANAGE);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
+    EXPECT_TRUE(mock.last_flags == SCHED_CONTROL_FLAG_UNMANAGE);
     EXPECT_TRUE(state.active_count == 0);
     return true;
 }
@@ -384,7 +384,7 @@ static int64_t mock_sched_grant_copy_to(
 static bool test_query_load_ipc(void)
 {
     struct micros_sched_state state;
-    struct micros_sched_backend backend = {
+    struct sched_backend backend = {
         .context = NULL,
         .set_policy = NULL,
         .query_load = mock_sched_query_load,
@@ -398,25 +398,25 @@ static bool test_query_load_ipc(void)
 
     /* set_policy must be non-null for handle_request */
     backend.set_policy = mock_set_policy;
-    EXPECT_TRUE(micros_sched_state_initialize(&state, self_ep, ctrl_ep));
+    EXPECT_TRUE(sched_state_initialize(&state, self_ep, ctrl_ep));
 
     memset(&mock_copied_load, 0, sizeof(mock_copied_load));
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_SCHED_MESSAGE_QUERY_LOAD;
-    write_u32(&req.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    req.type = SCHED_MESSAGE_QUERY_LOAD;
+    write_u32(&req.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32(&req.payload[8], 7);
     write_u32(&req.payload[12], MICROS_LOAD_INFO_SIZE);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_OK);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
     EXPECT_TRUE(read_u32(&rep.payload[16]) == 3);
     EXPECT_TRUE(read_u64(&rep.payload[24]) == 42);
     EXPECT_TRUE(mock_copied_load.current_runnable == 3 && mock_copied_load.avg_1m == 131072);
 
     /* Malformed size rejected */
     write_u32(&req.payload[12], 64);
-    micros_sched_handle_request(&state, &backend, &req, &rep);
-    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_MALFORMED);
+    sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_MALFORMED);
     return true;
 }
 

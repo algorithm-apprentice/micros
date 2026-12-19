@@ -667,7 +667,7 @@ static bool cred_read_realtime_ns(
     vfs_zero_bytes(&resp, sizeof(resp));
 
     if (vfs_console_call(io, &req, &resp) != MICROS_VFS_CORE_OK
-        || resp.request_id != UINT64_MAX || resp.result != MICROS_TTY_RESULT_OK) {
+        || resp.request_id != UINT64_MAX || resp.result != TTY_RESULT_OK) {
         return false;
     }
     ticks = resp.transferred_count;

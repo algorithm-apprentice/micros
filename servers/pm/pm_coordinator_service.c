@@ -21,7 +21,7 @@ static void svc_write_u32_le(uint8_t *b, uint32_t v)
 
 static bool svc_label_is_valid(const char *label, size_t len)
 {
-    if (len == 0U || len > MICROS_RS_LABEL_MAX_LENGTH) {
+    if (len == 0U || len > RS_LABEL_MAX_LENGTH) {
         return false;
     }
     for (size_t i = 0U; i < len; ++i) {
@@ -188,7 +188,7 @@ static bool svc_call_rs_with_label(
         return false;
     }
     msg->type = msg_type;
-    svc_write_u32_le(&msg->payload[0], MICROS_RS_PROTOCOL_VERSION);
+    svc_write_u32_le(&msg->payload[0], RS_PROTOCOL_VERSION);
     svc_write_u32_le(&msg->payload[8], grant);
     svc_write_u32_le(&msg->payload[12], svc->label_length);
 
@@ -196,9 +196,9 @@ static bool svc_call_rs_with_label(
     (void)backend->grant_revoke(backend_context, grant);
     ok = call_status == MICROS_SYSCALL_ABI_OK
         && msg->source == coordinator->bindings.rs
-        && msg->type == MICROS_RS_MESSAGE_RESULT
+        && msg->type == RS_MESSAGE_RESULT
         && msg->reply_token == 0U
-        && svc_read_u32_le(&msg->payload[0]) == MICROS_RS_PROTOCOL_VERSION
+        && svc_read_u32_le(&msg->payload[0]) == RS_PROTOCOL_VERSION
         && svc_read_u32_le(&msg->payload[4]) == msg_type;
     if (ok && rs_result_out != NULL) {
         *rs_result_out = (int32_t)svc_read_u32_le(&msg->payload[8]);
@@ -217,7 +217,7 @@ static bool svc_rs_up(
 )
 {
     micros_grant_t hw_grant = MICROS_GRANT_NONE;
-    uint32_t up_flags = MICROS_RS_UP_FLAG_ADMIN_READY;
+    uint32_t up_flags = RS_UP_FLAG_ADMIN_READY;
     bool ok;
 
     pm_common_zero_bytes(reply_out, sizeof(*reply_out));
@@ -239,7 +239,7 @@ static bool svc_rs_up(
         ) {
             return false;
         }
-        up_flags |= MICROS_RS_UP_FLAG_HW_POLICY;
+        up_flags |= RS_UP_FLAG_HW_POLICY;
         svc_write_u32_le(&reply_out->payload[36], hw_grant);
         svc_write_u32_le(&reply_out->payload[40], (uint32_t)sizeof(svc->hw_policy));
     }
@@ -249,7 +249,7 @@ static bool svc_rs_up(
     reply_out->payload[21] = svc->max_restarts;
     ok = svc_call_rs_with_label(
         coordinator, backend, backend_context, svc,
-        MICROS_RS_MESSAGE_UP, reply_out, rs_result_out
+        RS_MESSAGE_UP, reply_out, rs_result_out
     );
     if (hw_grant != MICROS_GRANT_NONE) {
         (void)backend->grant_revoke(backend_context, hw_grant);
@@ -275,7 +275,7 @@ static bool svc_rs_crash_report(
     svc_write_u32_le(&reply_out->payload[20], replacement_ep);
     return svc_call_rs_with_label(
         coordinator, backend, backend_context, svc,
-        MICROS_RS_MESSAGE_CRASH_REPORT, reply_out, rs_result_out
+        RS_MESSAGE_CRASH_REPORT, reply_out, rs_result_out
     );
 }
 
@@ -292,7 +292,7 @@ static bool svc_rs_down(
     pm_common_zero_bytes(&msg, sizeof(msg));
     return svc_call_rs_with_label(
         coordinator, backend, backend_context, svc,
-        MICROS_RS_MESSAGE_DOWN, &msg, rs_result_out
+        RS_MESSAGE_DOWN, &msg, rs_result_out
     );
 }
 
@@ -547,7 +547,7 @@ struct svc_saved_meta {
     uint8_t last_rs_state;
     uint8_t last_restart_count;
     uint32_t last_instance_id;
-    char label[MICROS_RS_LABEL_BUFFER_SIZE];
+    char label[RS_LABEL_BUFFER_SIZE];
 };
 
 static void svc_restore_failed_meta(
@@ -575,13 +575,13 @@ static enum micros_pm_coordinator_error svc_handle_up(
     struct micros_pm_coordinator_response *response
 )
 {
-    char label[MICROS_RS_LABEL_BUFFER_SIZE];
+    char label[RS_LABEL_BUFFER_SIZE];
     uint8_t label_len;
     uint8_t argc;
     uint8_t hw_flag;
     uint16_t cmdline_len;
     bool has_hw_policy = false;
-    struct micros_rs_hw_policy hw_policy;
+    struct rs_hw_policy hw_policy;
     struct micros_pm_supervised_service *slot;
     struct svc_saved_meta saved_meta;
     bool had_prev = false;
@@ -726,7 +726,7 @@ static enum micros_pm_coordinator_error svc_handle_up(
 
     if (
         !svc_rs_up(coordinator, backend, backend_context, slot, ep, &rs_reply, &rs_res)
-        || rs_res != MICROS_RS_RESULT_OK
+        || rs_res != RS_RESULT_OK
     ) {
         bool died = false;
 
@@ -757,7 +757,7 @@ static enum micros_pm_coordinator_error svc_handle_up(
         }
         return svc_reply(
             request->reply_token,
-            rs_res == MICROS_RS_RESULT_NO_SPACE ? MICROS_PM_RESULT_NO_SPACE : MICROS_PM_RESULT_STATE,
+            rs_res == RS_RESULT_NO_SPACE ? MICROS_PM_RESULT_NO_SPACE : MICROS_PM_RESULT_STATE,
             NULL,
             response
         );
@@ -783,7 +783,7 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
     struct micros_pm_coordinator_response *response
 )
 {
-    char label[MICROS_RS_LABEL_BUFFER_SIZE];
+    char label[RS_LABEL_BUFFER_SIZE];
     struct micros_pm_supervised_service *slot;
     micros_runtime_result_t cp_status;
 
@@ -821,13 +821,13 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
             return svc_reply(request->reply_token, MICROS_PM_RESULT_ACCESS, NULL, response);
         }
 
-        if (coordinator->bindings.rs != 0U && slot->last_rs_state != MICROS_RS_STATE_STOPPED) {
+        if (coordinator->bindings.rs != 0U && slot->last_rs_state != RS_STATE_STOPPED) {
             (void)svc_rs_down(coordinator, backend, backend_context, slot, &rs_res);
         }
         slot->stopping = true;
         slot->active = false;
         slot->pending_reincarnate = false;
-        slot->last_rs_state = MICROS_RS_STATE_STOPPED;
+        slot->last_rs_state = RS_STATE_STOPPED;
         slot->last_endpoint = 0U;
         if (slot->current_pid != 0U) {
             const struct micros_pm_process_record *rec = NULL;
@@ -853,7 +853,7 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
                 if (died) {
                     return svc_reply_raw(
                         request->reply_token, MICROS_PM_RESULT_OK,
-                        0U, MICROS_RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, response
+                        0U, RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, response
                     );
                 }
                 return svc_reply(request->reply_token, MICROS_PM_RESULT_OK, slot, response);
@@ -862,7 +862,7 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
         pm_common_zero_bytes(slot, sizeof(*slot));
         return svc_reply_raw(
             request->reply_token, MICROS_PM_RESULT_OK,
-            0U, MICROS_RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, response
+            0U, RS_STATE_STOPPED, 0U, 0U, 0U, 0U, 0U, response
         );
     }
 
@@ -886,7 +886,7 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
         ) {
             return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, slot, response);
         }
-        slot->pending_crash_reason = MICROS_RS_CRASH_MANUAL;
+        slot->pending_crash_reason = RS_CRASH_MANUAL;
         slot->pending_reincarnate = true;
         coordinator->pending_reincarnate = true;
         err = pm_service_drain_pending_restarts(coordinator, backend, backend_context);
@@ -916,7 +916,7 @@ static enum micros_pm_coordinator_error svc_handle_label_op(
         ) {
             return svc_reply(request->reply_token, MICROS_PM_RESULT_STATE, NULL, response);
         }
-        slot->pending_crash_reason = MICROS_RS_CRASH_MANUAL;
+        slot->pending_crash_reason = RS_CRASH_MANUAL;
         err = pm_coordinator_post_signal(
             coordinator, backend, backend_context, slot->current_process,
             MICROS_SIGKILL, false, &died
@@ -1007,7 +1007,7 @@ static enum micros_pm_coordinator_error svc_register_one_core(
     slot->in_use = true;
     slot->active = true;
     slot->is_core_service = true;
-    slot->state_policy = MICROS_RS_POLICY_DISCARD;
+    slot->state_policy = RS_POLICY_DISCARD;
     slot->max_restarts = 4U;
     slot->label_length = (uint8_t)label_len;
     for (size_t i = 0U; i < label_len; ++i) {
@@ -1017,7 +1017,7 @@ static enum micros_pm_coordinator_error svc_register_one_core(
         !svc_rs_up(
             coordinator, backend, backend_context, slot, endpoint, &rs_reply, &rs_res
         )
-        || rs_res != MICROS_RS_RESULT_OK
+        || rs_res != RS_RESULT_OK
     ) {
         pm_common_zero_bytes(slot, sizeof(*slot));
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
@@ -1094,7 +1094,7 @@ bool pm_service_on_core_fault(
                 && coordinator->bindings.rs != 0U
             ) {
                 if (s->pending_crash_reason == 0U) {
-                    s->pending_crash_reason = MICROS_RS_CRASH_FAULT;
+                    s->pending_crash_reason = RS_CRASH_FAULT;
                 }
                 s->pending_reincarnate = true;
                 coordinator->pending_reincarnate = true;
@@ -1172,7 +1172,7 @@ void pm_service_on_process_exit(
      * so micros_pm_service stays well within its 4 KiB single-page stack budget. */
     slot->last_endpoint = exited_endpoint;
     if (slot->pending_crash_reason == 0U) {
-        slot->pending_crash_reason = MICROS_RS_CRASH_FAULT;
+        slot->pending_crash_reason = RS_CRASH_FAULT;
     }
     slot->pending_reincarnate = true;
     coordinator->pending_reincarnate = true;
@@ -1206,7 +1206,7 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
             exited_endpoint = slot->last_endpoint;
             slot->last_endpoint = 0U;
             reason = slot->pending_crash_reason != 0U
-                ? slot->pending_crash_reason : MICROS_RS_CRASH_FAULT;
+                ? slot->pending_crash_reason : RS_CRASH_FAULT;
             slot->pending_crash_reason = 0U;
 
             if (
@@ -1232,13 +1232,13 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                             coordinator, backend, backend_context, slot,
                             reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
                         )
-                        && rs_res == MICROS_RS_RESULT_OK
+                        && rs_res == RS_RESULT_OK
                     ) {
                         slot->last_rs_state = rs_reply.payload[12];
                         slot->last_restart_count = rs_reply.payload[14];
                         slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
                     } else {
-                        slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                        slot->last_rs_state = RS_STATE_FAILED;
                     }
                     slot->active = false;
                     continue;
@@ -1267,7 +1267,7 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                     || reinc.endpoint == MICROS_ENDPOINT_NONE
                     || reinc.endpoint == exited_endpoint
                 ) {
-                    if (reason == MICROS_RS_CRASH_MANUAL) {
+                    if (reason == RS_CRASH_MANUAL) {
                         /* Old core service stayed live; preserve slot so RS is not left inconsistent. */
                         slot->last_endpoint = exited_endpoint;
                     } else {
@@ -1277,8 +1277,8 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                         );
 
                         slot->active = false;
-                        slot->last_rs_state = (down_ok && down_res == MICROS_RS_RESULT_OK)
-                            ? MICROS_RS_STATE_STOPPED : MICROS_RS_STATE_FAILED;
+                        slot->last_rs_state = (down_ok && down_res == RS_RESULT_OK)
+                            ? RS_STATE_STOPPED : RS_STATE_FAILED;
                     }
                     continue;
                 }
@@ -1299,10 +1299,10 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                         coordinator, backend, backend_context, slot,
                         reason, exited_endpoint, new_ep, &rs_reply, &rs_res
                     )
-                    || rs_res != MICROS_RS_RESULT_OK
+                    || rs_res != RS_RESULT_OK
                 ) {
                     slot->active = false;
-                    slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                    slot->last_rs_state = RS_STATE_FAILED;
                     continue;
                 }
                 slot->last_endpoint = new_ep;
@@ -1329,17 +1329,17 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                     coordinator, backend, backend_context, slot,
                     reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
                 )
-                || rs_res != MICROS_RS_RESULT_OK
+                || rs_res != RS_RESULT_OK
             ) {
                 slot->active = false;
-                slot->last_rs_state = MICROS_RS_STATE_FAILED;
+                slot->last_rs_state = RS_STATE_FAILED;
                 continue;
             }
 
             slot->last_rs_state = rs_reply.payload[12];
             slot->last_restart_count = rs_reply.payload[14];
             slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
-            if (slot->last_rs_state != MICROS_RS_STATE_RESTARTING) {
+            if (slot->last_rs_state != RS_STATE_RESTARTING) {
                 /* Crash-loop circuit breaker tripped (MICROS_RS_STATE_FAILED). */
                 slot->active = false;
                 continue;
@@ -1368,8 +1368,8 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                     );
 
                     slot->active = false;
-                    slot->last_rs_state = (down_ok && down_res == MICROS_RS_RESULT_OK)
-                        ? MICROS_RS_STATE_STOPPED : MICROS_RS_STATE_FAILED;
+                    slot->last_rs_state = (down_ok && down_res == RS_RESULT_OK)
+                        ? RS_STATE_STOPPED : RS_STATE_FAILED;
                     continue;
                 }
                 if (
@@ -1377,7 +1377,7 @@ enum micros_pm_coordinator_error pm_service_drain_pending_restarts(
                         coordinator, backend, backend_context, slot,
                         reason, exited_endpoint, new_ep, &rs_reply, &rs_res
                     )
-                    || rs_res != MICROS_RS_RESULT_OK
+                    || rs_res != RS_RESULT_OK
                 ) {
                     bool died = false;
                     int32_t down_res = 0;
@@ -1436,8 +1436,8 @@ void pm_service_on_shutdown(
         struct micros_ipc_message msg;
 
         pm_common_zero_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_RS_MESSAGE_SHUTDOWN;
-        svc_write_u32_le(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+        msg.type = RS_MESSAGE_SHUTDOWN;
+        svc_write_u32_le(&msg.payload[0], RS_PROTOCOL_VERSION);
         (void)backend->call(backend_context, coordinator->bindings.rs, &msg);
     }
 }

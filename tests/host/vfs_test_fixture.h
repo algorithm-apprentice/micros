@@ -79,7 +79,7 @@ struct vfs_test_fixture {
     struct vfs_test_tty_request pending_write;
     struct vfs_test_tty_completion read_completion;
     struct vfs_test_tty_completion write_completion;
-    uint8_t tty_queued_input[MICROS_TTY_TRANSFER_MAX];
+    uint8_t tty_queued_input[TTY_TRANSFER_MAX];
     size_t tty_queued_input_length;
     bool tty_output_busy;
     bool defer_tty_write;
@@ -91,7 +91,7 @@ struct vfs_test_fixture {
     uint32_t tty_last_flow_action;
     uint32_t tty_drain_calls;
     /* Last completed source payload, not a model of the physical UART FIFO. */
-    uint8_t tty_output[MICROS_TTY_TRANSFER_MAX];
+    uint8_t tty_output[TTY_TRANSFER_MAX];
     size_t tty_output_length;
     size_t client_validate_calls;
     size_t client_copy_calls;

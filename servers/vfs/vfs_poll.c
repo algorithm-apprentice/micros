@@ -25,7 +25,7 @@ static bool poll_query_console_in(const struct micros_vfs_io *io, bool *ready_ou
     }
     if (vfs_console_call(io, &req, &resp) != MICROS_VFS_CORE_OK
         || resp.request_id != UINT64_MAX
-        || resp.result != MICROS_TTY_RESULT_OK
+        || resp.result != TTY_RESULT_OK
         || resp.transferred_count > 1) {
         return false;
     }
@@ -99,7 +99,7 @@ static bool poll_evaluate_process(
             }
             if (hung_up) {
                 out->got_hup |= bit;
-            } else if (pty->line.input_count < MICROS_TTY_LDISC_INPUT_CAPACITY
+            } else if (pty->line.input_count < TTY_LDISC_INPUT_CAPACITY
                        && (want_out & bit) != 0) {
                 out->got_out |= bit;
             }
@@ -111,7 +111,7 @@ static bool poll_evaluate_process(
             if (!pty->master_open) {
                 out->got_hup |= bit;
                 if ((want_in & bit) != 0
-                    && ((pty->line.termios.c_lflag & MICROS_TERMIOS_ICANON) != 0
+                    && ((pty->line.termios.c_lflag & TERMIOS_ICANON) != 0
                         ? pty->line.completed_line_count != 0
                         : pty->line.input_count != 0)) {
                     out->got_in |= bit;
@@ -119,7 +119,7 @@ static bool poll_evaluate_process(
                 break;
             }
             if ((want_in & bit) != 0
-                && micros_tty_ldisc_read_ready(&pty->line, 1, NULL, NULL, NULL)) {
+                && tty_ldisc_read_ready(&pty->line, 1, NULL, NULL, NULL)) {
                 out->got_in |= bit;
             }
             if ((want_out & bit) != 0 && pty->output_count < MICROS_VFS_PTY_OUTPUT_CAPACITY) {

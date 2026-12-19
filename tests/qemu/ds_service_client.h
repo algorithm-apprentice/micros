@@ -15,12 +15,12 @@
 
 struct ds_test_client {
     micros_endpoint_t ds_endpoint;
-    uint8_t key_page[MICROS_DS_KEY_BUFFER_SIZE];
-    uint8_t value_page[MICROS_DS_VALUE_SIZE_MAX];
+    uint8_t key_page[DS_KEY_BUFFER_SIZE];
+    uint8_t value_page[DS_VALUE_SIZE_MAX];
 };
 
 struct ds_test_reply {
-    enum micros_ds_result result;
+    enum ds_result result;
     uint32_t aux0;
     uint32_t aux1;
     uint32_t aux2;

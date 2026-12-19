@@ -207,7 +207,7 @@ void micros_service_main(void)
     ds_client.ds_endpoint = micros_bootstrap_service_config.services[MFS_TEST_DS - 1].endpoint;
     mfs = micros_bootstrap_service_config.services[MFS_TEST_MFS - 1].endpoint;
     REQUIRE(ds_test_retrieve(&ds_client, "service.mfs", 0, &discovery)
-        && discovery.result == MICROS_DS_RESULT_OK && discovery.scalar_value == mfs
+        && discovery.result == DS_RESULT_OK && discovery.scalar_value == mfs
         && discovery.owner == mfs, 3);
     request = make_request(MFS_MESSAGE_MOUNT, volume);
     if (call(&request, MFS_RESULT_OK)) {

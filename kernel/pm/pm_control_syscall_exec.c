@@ -176,7 +176,7 @@ static enum micros_syscall_return handle_exec_begin(
             && micros_grant_ext_runtime_close_endpoint(begin.caller_endpoint)
         );
         if (cancel_ok) {
-            micros_sched_control_runtime_cancel_thread_event(
+            sched_control_runtime_cancel_thread_event(
                 runtime->objects,
                 begin.caller_endpoint
             );

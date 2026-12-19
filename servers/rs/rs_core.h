@@ -33,17 +33,17 @@ struct micros_rs_service {
     uint32_t reserved1;
     uint64_t sched_quantum;
     uint64_t checkpoint;
-    struct micros_rs_hw_policy hw_policy;
-    char label[MICROS_RS_LABEL_BUFFER_SIZE];
+    struct rs_hw_policy hw_policy;
+    char label[RS_LABEL_BUFFER_SIZE];
 };
 
-struct micros_rs_dependency {
+struct rs_dependency {
     bool in_use;
     bool wildcard;
     uint8_t label_length;
     uint8_t reserved0;
     micros_endpoint_t subscriber;
-    char label[MICROS_RS_LABEL_BUFFER_SIZE];
+    char label[RS_LABEL_BUFFER_SIZE];
 };
 
 struct micros_rs_state {
@@ -56,12 +56,12 @@ struct micros_rs_state {
     uint16_t active_count;
     uint16_t dependency_count;
     uint16_t reserved1;
-    uint16_t active_services[MICROS_RS_SERVICE_CAPACITY];
-    int16_t hash_table[MICROS_RS_HASH_CAPACITY];
+    uint16_t active_services[RS_SERVICE_CAPACITY];
+    int16_t hash_table[RS_HASH_CAPACITY];
     int16_t endpoint_index[MICROS_PROCESS_CAPACITY];
-    struct micros_rs_service services[MICROS_RS_SERVICE_CAPACITY];
-    struct micros_rs_dependency dependencies[MICROS_RS_DEPENDENCY_CAPACITY];
-    struct micros_rs_service_info list_scratch[MICROS_RS_SERVICE_CAPACITY];
+    struct micros_rs_service services[RS_SERVICE_CAPACITY];
+    struct rs_dependency dependencies[RS_DEPENDENCY_CAPACITY];
+    struct rs_service_info list_scratch[RS_SERVICE_CAPACITY];
 };
 
 struct micros_rs_backend {
@@ -122,22 +122,22 @@ struct micros_rs_backend {
     bool (*hw_policy_apply)(
         void *context,
         micros_endpoint_t target,
-        const struct micros_rs_hw_policy *hw
+        const struct rs_hw_policy *hw
     );
     void (*hw_policy_revoke)(
         void *context,
         micros_endpoint_t target,
-        const struct micros_rs_hw_policy *hw
+        const struct rs_hw_policy *hw
     );
 };
 
-bool micros_rs_state_initialize(
+bool rs_state_initialize(
     struct micros_rs_state *state,
     micros_endpoint_t self_endpoint,
     micros_endpoint_t admin_endpoint
 );
 
-void micros_rs_handle_request(
+void rs_handle_request(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
     const struct micros_ipc_message *request,

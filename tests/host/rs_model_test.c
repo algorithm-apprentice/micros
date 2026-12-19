@@ -39,7 +39,7 @@ struct ref_service {
 
 struct model_ds_entry {
     bool in_use;
-    char key[MICROS_DS_KEY_BUFFER_SIZE];
+    char key[DS_KEY_BUFFER_SIZE];
     micros_endpoint_t owner;
     uint64_t value;
 };
@@ -269,7 +269,7 @@ static bool check_invariants(
         uint16_t idx = sut->active_services[i];
 
         if (
-            idx >= MICROS_RS_SERVICE_CAPACITY
+            idx >= RS_SERVICE_CAPACITY
             || !sut->services[idx].in_use
             || !sut->services[idx].in_active_list
             || sut->services[idx].active_pos != i
@@ -293,7 +293,7 @@ static bool check_invariants(
             uint16_t ep_slot;
 
             if (
-                mapped >= MICROS_RS_SERVICE_CAPACITY
+                mapped >= RS_SERVICE_CAPACITY
                 || !sut->services[mapped].in_use
                 || sut->services[mapped].endpoint == MICROS_ENDPOINT_NONE
             ) {
@@ -325,7 +325,7 @@ static bool check_invariants(
     }
 
     /* 3. Dense dependency packing invariant + zero dead managed subscribers */
-    for (i = 0; i < MICROS_RS_DEPENDENCY_CAPACITY; ++i) {
+    for (i = 0; i < RS_DEPENDENCY_CAPACITY; ++i) {
         bool expected_used = (i < sut->dependency_count);
 
         if (sut->dependencies[i].in_use != expected_used) {
@@ -370,7 +370,7 @@ static bool check_invariants(
         uint16_t proc_slot = (uint16_t)(10 + i);
         size_t j;
 
-        for (j = 0; j < MICROS_RS_SERVICE_CAPACITY; ++j) {
+        for (j = 0; j < RS_SERVICE_CAPACITY; ++j) {
             if (
                 sut->services[j].in_use
                 && strcmp(sut->services[j].label, k_labels[i]) == 0
@@ -393,9 +393,9 @@ static bool check_invariants(
             continue;
         }
         if (
-            ref[i].state == MICROS_RS_STATE_STARTING
-            || ref[i].state == MICROS_RS_STATE_RUNNING
-            || ref[i].state == MICROS_RS_STATE_RESTARTING
+            ref[i].state == RS_STATE_STARTING
+            || ref[i].state == RS_STATE_RUNNING
+            || ref[i].state == RS_STATE_RESTARTING
         ) {
             ++active_expected;
         }
@@ -438,7 +438,7 @@ static bool check_invariants(
         ds_svc = model_ds_find(ctx, svc_key, strlen(svc_key));
         ds_state = model_ds_find(ctx, state_key, strlen(state_key));
 
-        if (ref[i].state == MICROS_RS_STATE_RUNNING) {
+        if (ref[i].state == RS_STATE_RUNNING) {
             if (
                 ds_svc == NULL
                 || (micros_endpoint_t)ds_svc->value != ref[i].endpoint
@@ -560,7 +560,7 @@ int main(void)
         ref[i].last_crashed = MICROS_ENDPOINT_NONE;
         next_gen[i] = 1;
     }
-    if (!micros_rs_state_initialize(&sut, self_ep, admin_ep)) {
+    if (!rs_state_initialize(&sut, self_ep, admin_ep)) {
         return 1;
     }
 
@@ -576,7 +576,7 @@ int main(void)
         ctx.grant_label = k_labels[idx];
         ctx.fail_mode = (fault_roll >= 1 && fault_roll <= 3) ? (uint8_t)fault_roll : 0;
         memset(&req, 0, sizeof(req));
-        write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+        write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
 
         if (op == 0) {
             /* UP */
@@ -588,7 +588,7 @@ int main(void)
             int32_t exp_res;
 
             req.source = auth ? admin_ep : dep_ep;
-            req.type = MICROS_RS_MESSAGE_UP;
+            req.type = RS_MESSAGE_UP;
             write_u32(&req.payload[8], 1);
             write_u32(&req.payload[12], 4);
             write_u32(&req.payload[16], ep);
@@ -598,21 +598,21 @@ int main(void)
             req.payload[23] = 6;
             write_u64(&req.payload[24], 20000);
             write_u32(&req.payload[32], hb);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
 
             if (!auth) {
-                exp_res = MICROS_RS_RESULT_ACCESS;
+                exp_res = RS_RESULT_ACCESS;
             } else if (
                 ref[idx].exists
-                && ref[idx].state != MICROS_RS_STATE_STOPPED
-                && ref[idx].state != MICROS_RS_STATE_FAILED
+                && ref[idx].state != RS_STATE_STOPPED
+                && ref[idx].state != RS_STATE_FAILED
             ) {
-                exp_res = MICROS_RS_RESULT_EXISTS;
+                exp_res = RS_RESULT_EXISTS;
             } else {
-                exp_res = MICROS_RS_RESULT_OK;
+                exp_res = RS_RESULT_OK;
                 ref[idx].exists = true;
-                ref[idx].state = MICROS_RS_STATE_STARTING;
+                ref[idx].state = RS_STATE_STARTING;
                 ref[idx].policy = pol;
                 ref[idx].max_restarts = mr;
                 ref[idx].restart_count = 0;
@@ -640,26 +640,26 @@ int main(void)
             req.source = ref[idx].endpoint != MICROS_ENDPOINT_NONE
                 ? ref[idx].endpoint
                 : make_ep(slot, 1);
-            req.type = MICROS_RS_MESSAGE_READY;
+            req.type = RS_MESSAGE_READY;
             write_u32(&req.payload[8], id);
             write_u64(&req.payload[16], cp);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
 
             if (!ref[idx].exists || ref[idx].endpoint == MICROS_ENDPOINT_NONE) {
-                exp_res = MICROS_RS_RESULT_NOT_FOUND;
+                exp_res = RS_RESULT_NOT_FOUND;
             } else if (
-                ref[idx].state != MICROS_RS_STATE_STARTING
-                && ref[idx].state != MICROS_RS_STATE_RESTARTING
+                ref[idx].state != RS_STATE_STARTING
+                && ref[idx].state != RS_STATE_RESTARTING
             ) {
-                exp_res = MICROS_RS_RESULT_STATE;
+                exp_res = RS_RESULT_STATE;
             } else if (stale_id) {
-                exp_res = MICROS_RS_RESULT_STALE;
+                exp_res = RS_RESULT_STALE;
             } else {
-                bool is_restart = ref[idx].state == MICROS_RS_STATE_RESTARTING;
+                bool is_restart = ref[idx].state == RS_STATE_RESTARTING;
                 bool reuse_preserved =
                     is_restart
-                    && ref[idx].policy == MICROS_RS_POLICY_PRESERVE
+                    && ref[idx].policy == RS_POLICY_PRESERVE
                     && ref[idx].has_checkpoint;
                 bool will_publish_u64 = !reuse_preserved && (cp != 0);
                 bool backend_failed =
@@ -668,16 +668,16 @@ int main(void)
                     || (ctx.fail_mode == 3 && ref[idx].sched_max != 0);
 
                 if (backend_failed) {
-                    exp_res = MICROS_RS_RESULT_BACKEND;
+                    exp_res = RS_RESULT_BACKEND;
                 } else {
                     if (!reuse_preserved) {
                         ref[idx].checkpoint = cp;
                         ref[idx].has_checkpoint = (cp != 0);
                     }
-                    ref[idx].state = MICROS_RS_STATE_RUNNING;
+                    ref[idx].state = RS_STATE_RUNNING;
                     ref[idx].missed = 0;
                     ref[idx].last_crashed = MICROS_ENDPOINT_NONE;
-                    exp_res = MICROS_RS_RESULT_OK;
+                    exp_res = RS_RESULT_OK;
                 }
             }
             if (actual_res != exp_res) {
@@ -693,26 +693,26 @@ int main(void)
             req.source = ref[idx].endpoint != MICROS_ENDPOINT_NONE
                 ? ref[idx].endpoint
                 : make_ep(slot, 1);
-            req.type = MICROS_RS_MESSAGE_HEARTBEAT;
-            write_u32(&req.payload[4], has_cp ? MICROS_RS_HEARTBEAT_FLAG_CHECKPOINT : 0);
+            req.type = RS_MESSAGE_HEARTBEAT;
+            write_u32(&req.payload[4], has_cp ? RS_HEARTBEAT_FLAG_CHECKPOINT : 0);
             write_u32(&req.payload[8], ref[idx].instance_id);
             write_u64(&req.payload[16], cp);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
 
             if (!ref[idx].exists || ref[idx].endpoint == MICROS_ENDPOINT_NONE) {
-                exp_res = MICROS_RS_RESULT_NOT_FOUND;
-            } else if (ref[idx].state != MICROS_RS_STATE_RUNNING) {
-                exp_res = MICROS_RS_RESULT_STATE;
+                exp_res = RS_RESULT_NOT_FOUND;
+            } else if (ref[idx].state != RS_STATE_RUNNING) {
+                exp_res = RS_RESULT_STATE;
             } else if (has_cp && ctx.fail_mode == 2) {
-                exp_res = MICROS_RS_RESULT_BACKEND;
+                exp_res = RS_RESULT_BACKEND;
             } else {
                 if (has_cp) {
                     ref[idx].checkpoint = cp;
                     ref[idx].has_checkpoint = true;
                 }
                 ref[idx].missed = 0;
-                exp_res = MICROS_RS_RESULT_OK;
+                exp_res = RS_RESULT_OK;
             }
             if (actual_res != exp_res) {
                 fprintf(stderr, "seed=%llu step=%zu HEARTBEAT res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
@@ -723,7 +723,7 @@ int main(void)
             bool provide_rep = (rng_next(&rng) % 4) != 0;
             bool wrong_ep = (rng_next(&rng) % 8) == 0;
             micros_endpoint_t target_old =
-                (ref[idx].state == MICROS_RS_STATE_RESTARTING && ref[idx].endpoint == MICROS_ENDPOINT_NONE)
+                (ref[idx].state == RS_STATE_RESTARTING && ref[idx].endpoint == MICROS_ENDPOINT_NONE)
                     ? ref[idx].last_crashed
                     : ref[idx].endpoint;
             micros_endpoint_t crashed = (wrong_ep || target_old == MICROS_ENDPOINT_NONE)
@@ -735,51 +735,51 @@ int main(void)
             int32_t exp_res;
 
             req.source = admin_ep;
-            req.type = MICROS_RS_MESSAGE_CRASH_REPORT;
-            write_u32(&req.payload[4], MICROS_RS_CRASH_FAULT);
+            req.type = RS_MESSAGE_CRASH_REPORT;
+            write_u32(&req.payload[4], RS_CRASH_FAULT);
             write_u32(&req.payload[8], 1);
             write_u32(&req.payload[12], 4);
             write_u32(&req.payload[16], crashed);
             write_u32(&req.payload[20], repl);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
 
             if (!ref[idx].exists) {
-                exp_res = MICROS_RS_RESULT_NOT_FOUND;
+                exp_res = RS_RESULT_NOT_FOUND;
             } else if (
-                ref[idx].state != MICROS_RS_STATE_STARTING
-                && ref[idx].state != MICROS_RS_STATE_RUNNING
-                && ref[idx].state != MICROS_RS_STATE_RESTARTING
+                ref[idx].state != RS_STATE_STARTING
+                && ref[idx].state != RS_STATE_RUNNING
+                && ref[idx].state != RS_STATE_RESTARTING
             ) {
-                exp_res = MICROS_RS_RESULT_STATE;
+                exp_res = RS_RESULT_STATE;
             } else if (crashed != target_old || target_old == MICROS_ENDPOINT_NONE) {
-                exp_res = MICROS_RS_RESULT_STALE;
+                exp_res = RS_RESULT_STALE;
             } else if (
-                ref[idx].state == MICROS_RS_STATE_RESTARTING
+                ref[idx].state == RS_STATE_RESTARTING
                 && ref[idx].endpoint == MICROS_ENDPOINT_NONE
                 && repl == MICROS_ENDPOINT_NONE
             ) {
-                exp_res = MICROS_RS_RESULT_STATE;
+                exp_res = RS_RESULT_STATE;
             } else {
                 bool watchdog_tripped =
-                    (ref[idx].state == MICROS_RS_STATE_RESTARTING && ref[idx].endpoint == MICROS_ENDPOINT_NONE);
+                    (ref[idx].state == RS_STATE_RESTARTING && ref[idx].endpoint == MICROS_ENDPOINT_NONE);
 
                 if (!watchdog_tripped) {
                     ref[idx].last_crashed = ref[idx].endpoint;
                     ref[idx].endpoint = MICROS_ENDPOINT_NONE;
-                    if (ref[idx].policy == MICROS_RS_POLICY_DISCARD) {
+                    if (ref[idx].policy == RS_POLICY_DISCARD) {
                         ref[idx].checkpoint = 0;
                         ref[idx].has_checkpoint = false;
                     }
                     ++ref[idx].restart_count;
                 }
                 if (ref[idx].restart_count > ref[idx].max_restarts) {
-                    ref[idx].state = MICROS_RS_STATE_FAILED;
+                    ref[idx].state = RS_STATE_FAILED;
                     ref[idx].missed = 0;
                     ref[idx].checkpoint = 0;
                     ref[idx].has_checkpoint = false;
                 } else {
-                    ref[idx].state = MICROS_RS_STATE_RESTARTING;
+                    ref[idx].state = RS_STATE_RESTARTING;
                     ref[idx].missed = 0;
                     if (!watchdog_tripped) {
                         ++ref[idx].instance_id;
@@ -789,7 +789,7 @@ int main(void)
                         ++next_gen[idx];
                     }
                 }
-                exp_res = MICROS_RS_RESULT_OK;
+                exp_res = RS_RESULT_OK;
             }
             if (actual_res != exp_res) {
                 fprintf(stderr, "seed=%llu step=%zu CRASH res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
@@ -801,18 +801,18 @@ int main(void)
             uint32_t exp_triggered = 0;
 
             req.source = admin_ep;
-            req.type = MICROS_RS_MESSAGE_HEARTBEAT_TICK;
+            req.type = RS_MESSAGE_HEARTBEAT_TICK;
             write_u32(&req.payload[8], ticks);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
-            if (actual_res != MICROS_RS_RESULT_OK) {
+            if (actual_res != RS_RESULT_OK) {
                 fprintf(stderr, "seed=%llu step=%zu TICK failed %d\n", (unsigned long long)seed, step, actual_res);
                 return 1;
             }
             for (i = 0; i < LABEL_POOL; ++i) {
                 if (
                     !ref[i].exists
-                    || ref[i].state != MICROS_RS_STATE_RUNNING
+                    || ref[i].state != RS_STATE_RUNNING
                     || ref[i].heartbeat_limit == 0
                 ) {
                     continue;
@@ -821,19 +821,19 @@ int main(void)
                     ref[i].missed = ref[i].heartbeat_limit;
                     ref[i].last_crashed = ref[i].endpoint;
                     ref[i].endpoint = MICROS_ENDPOINT_NONE;
-                    if (ref[i].policy == MICROS_RS_POLICY_DISCARD) {
+                    if (ref[i].policy == RS_POLICY_DISCARD) {
                         ref[i].checkpoint = 0;
                         ref[i].has_checkpoint = false;
                     }
                     ++ref[i].restart_count;
                     ++exp_triggered;
                     if (ref[i].restart_count > ref[i].max_restarts) {
-                        ref[i].state = MICROS_RS_STATE_FAILED;
+                        ref[i].state = RS_STATE_FAILED;
                         ref[i].missed = 0;
                         ref[i].checkpoint = 0;
                         ref[i].has_checkpoint = false;
                     } else {
-                        ref[i].state = MICROS_RS_STATE_RESTARTING;
+                        ref[i].state = RS_STATE_RESTARTING;
                         ++ref[i].instance_id;
                     }
                 } else {
@@ -849,24 +849,24 @@ int main(void)
             int32_t exp_res;
 
             req.source = admin_ep;
-            req.type = MICROS_RS_MESSAGE_DOWN;
+            req.type = RS_MESSAGE_DOWN;
             write_u32(&req.payload[8], 1);
             write_u32(&req.payload[12], 4);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
 
             if (!ref[idx].exists) {
-                exp_res = MICROS_RS_RESULT_NOT_FOUND;
-            } else if (ref[idx].state == MICROS_RS_STATE_STOPPED) {
-                exp_res = MICROS_RS_RESULT_STATE;
+                exp_res = RS_RESULT_NOT_FOUND;
+            } else if (ref[idx].state == RS_STATE_STOPPED) {
+                exp_res = RS_RESULT_STATE;
             } else {
-                ref[idx].state = MICROS_RS_STATE_STOPPED;
+                ref[idx].state = RS_STATE_STOPPED;
                 ref[idx].endpoint = MICROS_ENDPOINT_NONE;
                 ref[idx].last_crashed = MICROS_ENDPOINT_NONE;
                 ref[idx].missed = 0;
                 ref[idx].checkpoint = 0;
                 ref[idx].has_checkpoint = false;
-                exp_res = MICROS_RS_RESULT_OK;
+                exp_res = RS_RESULT_OK;
             }
             if (actual_res != exp_res) {
                 fprintf(stderr, "seed=%llu step=%zu DOWN res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
@@ -880,26 +880,26 @@ int main(void)
 
             ctx.grant_label = wildcard ? "*" : k_labels[target_idx];
             req.source = use_live_svc ? ref[idx].endpoint : dep_ep;
-            req.type = MICROS_RS_MESSAGE_SUBSCRIBE_DEP;
+            req.type = RS_MESSAGE_SUBSCRIBE_DEP;
             write_u32(&req.payload[8], 1);
             write_u32(&req.payload[12], wildcard ? 1u : 4u);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
-            if (actual_res != MICROS_RS_RESULT_OK && actual_res != MICROS_RS_RESULT_NO_SPACE) {
+            if (actual_res != RS_RESULT_OK && actual_res != RS_RESULT_NO_SPACE) {
                 fprintf(stderr, "seed=%llu step=%zu SUBSCRIBE_DEP unexpected res=%d\n", (unsigned long long)seed, step, actual_res);
                 return 1;
             }
         } else {
             /* QUERY */
             req.source = dep_ep;
-            req.type = MICROS_RS_MESSAGE_QUERY;
+            req.type = RS_MESSAGE_QUERY;
             write_u32(&req.payload[8], 1);
             write_u32(&req.payload[12], 4);
-            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
             if (ref[idx].exists) {
                 if (
-                    actual_res != MICROS_RS_RESULT_OK
+                    actual_res != RS_RESULT_OK
                     || rep.payload[12] != ref[idx].state
                     || rep.payload[14] != ref[idx].restart_count
                     || read_u32(&rep.payload[16]) != ref[idx].endpoint
@@ -908,7 +908,7 @@ int main(void)
                     fprintf(stderr, "seed=%llu step=%zu QUERY mismatch\n", (unsigned long long)seed, step);
                     return 1;
                 }
-            } else if (actual_res != MICROS_RS_RESULT_NOT_FOUND) {
+            } else if (actual_res != RS_RESULT_NOT_FOUND) {
                 fprintf(stderr, "seed=%llu step=%zu QUERY expected NOT_FOUND\n", (unsigned long long)seed, step);
                 return 1;
             }

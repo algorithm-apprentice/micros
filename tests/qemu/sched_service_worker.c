@@ -27,9 +27,9 @@ static bool tty_call(
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = type;
-    ds_test_write_u32(&msg.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    ds_test_write_u32(&msg.payload[0], TTY_PROTOCOL_VERSION);
     ds_test_write_u64(&msg.payload[8], request_id);
-    if (type == MICROS_TTY_MESSAGE_SUBMIT_WRITE) {
+    if (type == TTY_MESSAGE_SUBMIT_WRITE) {
         ds_test_write_u32(&msg.payload[16], grant);
         ds_test_write_u64(&msg.payload[24], 0);
         ds_test_write_u64(&msg.payload[32], count);
@@ -37,8 +37,8 @@ static bool tty_call(
     if (
         micros_runtime_call(tty_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != tty_endpoint
-        || msg.type != MICROS_TTY_MESSAGE_RESULT
-        || ds_test_read_u32(&msg.payload[0]) != MICROS_TTY_PROTOCOL_VERSION
+        || msg.type != TTY_MESSAGE_RESULT
+        || ds_test_read_u32(&msg.payload[0]) != TTY_PROTOCOL_VERSION
         || ds_test_read_u32(&msg.payload[4]) != type
         || ds_test_read_u64(&msg.payload[16]) != request_id
     ) {
@@ -92,18 +92,18 @@ static bool write_pass_marker_and_drain(void)
         return false;
     }
     ok = tty_call(
-        MICROS_TTY_MESSAGE_SUBMIT_WRITE,
+        TTY_MESSAGE_SUBMIT_WRITE,
         1,
         grant,
         len,
         &res,
         &transferred
-    ) && res == MICROS_TTY_RESULT_OK && transferred == 0;
+    ) && res == TTY_RESULT_OK && transferred == 0;
     if (ok) {
         for (;;) {
             if (
                 !tty_call(
-                    MICROS_TTY_MESSAGE_COLLECT,
+                    TTY_MESSAGE_COLLECT,
                     1,
                     MICROS_GRANT_NONE,
                     0,
@@ -114,14 +114,14 @@ static bool write_pass_marker_and_drain(void)
                 ok = false;
                 break;
             }
-            if (res == MICROS_TTY_RESULT_OK) {
+            if (res == TTY_RESULT_OK) {
                 ok = transferred == len;
                 break;
             }
             if (
-                res != MICROS_TTY_RESULT_PENDING
+                res != TTY_RESULT_PENDING
                 || !tty_wait_event(&events)
-                || (events & MICROS_TTY_EVENT_COMPLETION) == 0
+                || (events & TTY_EVENT_COMPLETION) == 0
             ) {
                 ok = false;
                 break;
@@ -137,7 +137,7 @@ static bool write_pass_marker_and_drain(void)
     for (;;) {
         if (
             !tty_call(
-                MICROS_TTY_TEST_MESSAGE_DRAIN,
+                TTY_TEST_MESSAGE_DRAIN,
                 2,
                 MICROS_GRANT_NONE,
                 0,
@@ -147,17 +147,17 @@ static bool write_pass_marker_and_drain(void)
         ) {
             return false;
         }
-        if (res == MICROS_TTY_RESULT_OK) {
+        if (res == TTY_RESULT_OK) {
             return true;
         }
-        if (res != MICROS_TTY_RESULT_BUSY) {
+        if (res != TTY_RESULT_BUSY) {
             return false;
         }
         do {
             if (!tty_wait_event(&events)) {
                 return false;
             }
-        } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
+        } while ((events & TTY_EVENT_WRITABLE) == 0);
     }
 }
 
@@ -166,8 +166,8 @@ static bool query_self(uint8_t *prio_out, uint64_t *nq_out)
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_SCHED_MESSAGE_QUERY;
-    ds_test_write_u32(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    msg.type = SCHED_MESSAGE_QUERY;
+    ds_test_write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     ds_test_write_u32(
         &msg.payload[8],
         micros_bootstrap_service_config.self_endpoint
@@ -175,10 +175,10 @@ static bool query_self(uint8_t *prio_out, uint64_t *nq_out)
     if (
         micros_runtime_call(sched_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != sched_endpoint
-        || msg.type != MICROS_SCHED_MESSAGE_RESULT
-        || ds_test_read_u32(&msg.payload[0]) != MICROS_SCHED_PROTOCOL_VERSION
-        || ds_test_read_u32(&msg.payload[4]) != MICROS_SCHED_MESSAGE_QUERY
-        || (int32_t)ds_test_read_u32(&msg.payload[8]) != MICROS_SCHED_RESULT_OK
+        || msg.type != SCHED_MESSAGE_RESULT
+        || ds_test_read_u32(&msg.payload[0]) != SCHED_PROTOCOL_VERSION
+        || ds_test_read_u32(&msg.payload[4]) != SCHED_MESSAGE_QUERY
+        || (int32_t)ds_test_read_u32(&msg.payload[8]) != SCHED_RESULT_OK
     ) {
         return false;
     }
@@ -257,12 +257,12 @@ void micros_service_main(void)
         .services[MICROS_SCHED_TEST_SCHED_SERVICE_ID - 1].endpoint;
 
     /* Step 1: Verify unauthorized kernel SCHED_CONTROL and SCHED START */
-    if (!wait_cmd(MICROS_SCHED_TEST_MSG_CMD_AUTH, &token)) {
+    if (!wait_cmd(SCHED_TEST_MSG_CMD_AUTH, &token)) {
         __builtin_trap();
     }
     if (
         micros_runtime_raw_syscall(
-            MICROS_SCHED_CONTROL_ATTACH,
+            SCHED_CONTROL_ATTACH,
             8,
             0,
             0,
@@ -275,8 +275,8 @@ void micros_service_main(void)
         __builtin_trap();
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_SCHED_MESSAGE_START;
-    ds_test_write_u32(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    msg.type = SCHED_MESSAGE_START;
+    ds_test_write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     ds_test_write_u32(
         &msg.payload[8],
         micros_bootstrap_service_config.self_endpoint
@@ -287,16 +287,16 @@ void micros_service_main(void)
     if (
         micros_runtime_call(sched_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != sched_endpoint
-        || msg.type != MICROS_SCHED_MESSAGE_RESULT
+        || msg.type != SCHED_MESSAGE_RESULT
         || (int32_t)ds_test_read_u32(&msg.payload[8])
-            != MICROS_SCHED_RESULT_ACCESS
-        || !reply_cmd(token, MICROS_SCHED_TEST_MSG_AUTH_OK, 0, 0)
+            != SCHED_RESULT_ACCESS
+        || !reply_cmd(token, SCHED_TEST_MSG_AUTH_OK, 0, 0)
     ) {
         __builtin_trap();
     }
 
     /* Step 2: Burn CPU under SCHED management until >= 3 NO_QUANTUM decays */
-    if (!wait_cmd(MICROS_SCHED_TEST_MSG_CMD_BURN, &token)) {
+    if (!wait_cmd(SCHED_TEST_MSG_CMD_BURN, &token)) {
         __builtin_trap();
     }
     for (rounds = 0; rounds < 20000; ++rounds) {
@@ -313,7 +313,7 @@ void micros_service_main(void)
         !decayed
         || !reply_cmd(
             token,
-            MICROS_SCHED_TEST_MSG_BURN_DONE,
+            SCHED_TEST_MSG_BURN_DONE,
             (uint64_t)cur_prio,
             nq_count
         )
@@ -322,22 +322,22 @@ void micros_service_main(void)
     }
 
     /* Step 3: After STOP, confirm smooth kernel RR execution */
-    if (!wait_cmd(MICROS_SCHED_TEST_MSG_CMD_POST_STOP, &token)) {
+    if (!wait_cmd(SCHED_TEST_MSG_CMD_POST_STOP, &token)) {
         __builtin_trap();
     }
     burn_cpu_chunk(400000);
-    if (!reply_cmd(token, MICROS_SCHED_TEST_MSG_POST_STOP_OK, 0, 0)) {
+    if (!reply_cmd(token, SCHED_TEST_MSG_POST_STOP_OK, 0, 0)) {
         __builtin_trap();
     }
 
     /* Step 4: After DETACH fallback, confirm kernel RR execution & emit pass */
-    if (!wait_cmd(MICROS_SCHED_TEST_MSG_CMD_FALLBACK, &token)) {
+    if (!wait_cmd(SCHED_TEST_MSG_CMD_FALLBACK, &token)) {
         __builtin_trap();
     }
     burn_cpu_chunk(600000);
     if (
         !write_pass_marker_and_drain()
-        || !reply_cmd(token, MICROS_SCHED_TEST_MSG_FALLBACK_OK, 0, 0)
+        || !reply_cmd(token, SCHED_TEST_MSG_FALLBACK_OK, 0, 0)
     ) {
         __builtin_trap();
     }

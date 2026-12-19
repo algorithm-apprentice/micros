@@ -26,7 +26,7 @@ struct virtio_rng_avail {
 struct virtio_rng_used {
     uint16_t flags;
     uint16_t idx;
-    struct micros_virtq_used_elem ring[VIRTIO_RNG_QUEUE_SIZE];
+    struct virtq_used_elem ring[VIRTIO_RNG_QUEUE_SIZE];
     uint16_t avail_event;
 };
 
@@ -37,14 +37,14 @@ struct virtio_rng_used {
  */
 struct virtio_rng_layout {
     _Alignas(64) uint8_t bounce[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
-    _Alignas(16) struct micros_virtq_desc desc[VIRTIO_RNG_QUEUE_SIZE];
+    _Alignas(16) struct virtq_desc desc[VIRTIO_RNG_QUEUE_SIZE];
     _Alignas(2) struct virtio_rng_avail avail;
     _Alignas(4) struct virtio_rng_used used;
 };
 
 struct virtio_rng_dma {
     _Alignas(64) uint8_t bounce[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
-    _Alignas(16) struct micros_virtq_desc desc[VIRTIO_RNG_QUEUE_SIZE];
+    _Alignas(16) struct virtq_desc desc[VIRTIO_RNG_QUEUE_SIZE];
     _Alignas(2) struct virtio_rng_avail avail;
     _Alignas(4) struct virtio_rng_used used;
     uint8_t page0_pad[4096U - sizeof(struct virtio_rng_layout)];

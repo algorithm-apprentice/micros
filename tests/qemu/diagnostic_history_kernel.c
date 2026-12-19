@@ -47,7 +47,7 @@ static bool buffered_without_kernel_output(void)
     return (
         state != NULL
         && state->service_id == 4
-        && state->handoff.console_phase == MICROS_TTY_CONSOLE_OWNED
+        && state->handoff.console_phase == TTY_CONSOLE_OWNED
         && uart_console_handoff_is_active()
         && !riscv_irq_is_enabled()
         && diagnostic_thr_writes != UINT64_MAX
@@ -87,14 +87,14 @@ bool micros_diagnostic_test_before_read(uint32_t cursor)
     ) {
         MICROS_PANIC(0, "diagnostic-test-reader");
     }
-    if (state->handoff.route_phase == MICROS_TTY_ROUTE_IN_SERVICE) {
+    if (state->handoff.route_phase == TTY_ROUTE_IN_SERVICE) {
         const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
         const struct micros_endpoint_record *endpoint;
 
-        if (registry == NULL || state->process.slot != MICROS_TTY_PROCESS_SLOT) {
+        if (registry == NULL || state->process.slot != TTY_PROCESS_SLOT) {
             MICROS_PANIC(0, "diagnostic-test-deferred-irq");
         }
-        endpoint = &registry->endpoints[MICROS_TTY_PROCESS_SLOT];
+        endpoint = &registry->endpoints[TTY_PROCESS_SLOT];
         if (
             state->handoff.claimed_source != 10
             || endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE || endpoint->value != state->endpoint
@@ -106,7 +106,7 @@ bool micros_diagnostic_test_before_read(uint32_t cursor)
         }
         return false;
     }
-    if (state->handoff.route_phase != MICROS_TTY_ROUTE_IDLE || state->handoff.claimed_source != 0) {
+    if (state->handoff.route_phase != TTY_ROUTE_IDLE || state->handoff.claimed_source != 0) {
         MICROS_PANIC(0, "diagnostic-test-reader");
     }
     diagnostic_fixture.phase = 2;

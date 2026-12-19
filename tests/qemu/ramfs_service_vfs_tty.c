@@ -12,10 +12,10 @@ static bool vfs_tty_result_matches(
         message == NULL
         || result == NULL
         || message->source != fixture->vfs_tty_endpoint
-        || message->type != MICROS_TTY_MESSAGE_RESULT
+        || message->type != TTY_MESSAGE_RESULT
         || message->reply_token != 0
         || vfs_read_u32_le(&message->payload[0])
-            != MICROS_TTY_PROTOCOL_VERSION
+            != TTY_PROTOCOL_VERSION
         || vfs_read_u32_le(&message->payload[4]) != request_type
         || vfs_read_u32_le(&message->payload[12]) != 0
         || !vfs_bytes_are_zero(
@@ -49,12 +49,12 @@ static bool vfs_call_tty(
     message.type = type;
     vfs_write_u32_le(
         &message.payload[0],
-        MICROS_TTY_PROTOCOL_VERSION
+        TTY_PROTOCOL_VERSION
     );
     vfs_write_u64_le(&message.payload[8], request_id);
     if (
-        type == MICROS_TTY_MESSAGE_SUBMIT_READ
-        || type == MICROS_TTY_MESSAGE_SUBMIT_WRITE
+        type == TTY_MESSAGE_SUBMIT_READ
+        || type == TTY_MESSAGE_SUBMIT_WRITE
     ) {
         vfs_write_u32_le(&message.payload[16], grant);
         vfs_write_u64_le(&message.payload[24], 0);
@@ -93,8 +93,8 @@ static bool vfs_receive_tty_events(
         || (
             observed
             & ~(
-                MICROS_TTY_EVENT_COMPLETION
-                | MICROS_TTY_EVENT_WRITABLE
+                TTY_EVENT_COMPLETION
+                | TTY_EVENT_WRITABLE
             )
         ) != 0
         || !vfs_bytes_are_zero(
@@ -121,7 +121,7 @@ static bool vfs_collect_tty_write(
         if (
             !vfs_call_tty(
                 fixture,
-                MICROS_TTY_MESSAGE_COLLECT,
+                TTY_MESSAGE_COLLECT,
                 request_id,
                 MICROS_GRANT_NONE,
                 0,
@@ -130,14 +130,14 @@ static bool vfs_collect_tty_write(
         ) {
             return false;
         }
-        if (result.result == MICROS_TTY_RESULT_OK) {
+        if (result.result == TTY_RESULT_OK) {
             return result.transferred_count == expected_count;
         }
         if (
-            result.result != MICROS_TTY_RESULT_PENDING
+            result.result != TTY_RESULT_PENDING
             || result.transferred_count != 0
             || !vfs_receive_tty_events(fixture, &events)
-            || (events & MICROS_TTY_EVENT_COMPLETION) == 0
+            || (events & TTY_EVENT_COMPLETION) == 0
         ) {
             return false;
         }
@@ -152,21 +152,21 @@ static bool vfs_wait_for_tty_drain(
     uint64_t events;
 
     for (;;) {
-        if (!vfs_call_tty(fixture, MICROS_TTY_TEST_MESSAGE_DRAIN, UINT64_C(2), MICROS_GRANT_NONE, 0, &result)
+        if (!vfs_call_tty(fixture, TTY_TEST_MESSAGE_DRAIN, UINT64_C(2), MICROS_GRANT_NONE, 0, &result)
             || result.transferred_count != 0) {
             return false;
         }
-        if (result.result == MICROS_TTY_RESULT_OK) {
+        if (result.result == TTY_RESULT_OK) {
             return true;
         }
-        if (result.result != MICROS_TTY_RESULT_BUSY) {
+        if (result.result != TTY_RESULT_BUSY) {
             return false;
         }
         do {
             if (!vfs_receive_tty_events(fixture, &events)) {
                 return false;
             }
-        } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
+        } while ((events & TTY_EVENT_WRITABLE) == 0);
     }
 }
 
@@ -199,13 +199,13 @@ bool vfs_write_pass_marker(
     write_ok = (
         vfs_call_tty(
             fixture,
-            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
+            TTY_MESSAGE_SUBMIT_WRITE,
             UINT64_C(1),
             grant,
             sizeof(marker) - 1,
             &result
         )
-        && result.result == MICROS_TTY_RESULT_OK
+        && result.result == TTY_RESULT_OK
         && result.transferred_count == 0
         && vfs_collect_tty_write(
             fixture,

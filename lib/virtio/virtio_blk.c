@@ -84,7 +84,7 @@ static bool virtio_submit_and_wait(
 )
 {
     struct virtio_blk_dma *dma = device->dma;
-    volatile const struct micros_virtq_used *used = &dma->used;
+    volatile const struct virtq_used *used = &dma->used;
     uint16_t prev_used = device->last_used_idx;
     uint16_t expected_used = (uint16_t)(prev_used + 1u);
     uint32_t poll;
@@ -449,18 +449,18 @@ bool virtio_blk_transfer(
 
     dma->desc[0].addr = hdr_pa;
     dma->desc[0].len = sizeof(dma->header);
-    dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
+    dma->desc[0].flags = VIRTQ_DESC_F_NEXT;
     dma->desc[0].next = 1;
 
     dma->desc[1].addr = data_pa;
     dma->desc[1].len = sector_count * BLK_SECTOR_SIZE;
-    dma->desc[1].flags = MICROS_VIRTQ_DESC_F_NEXT
-        | (direction == BLK_TRANSFER_READ ? MICROS_VIRTQ_DESC_F_WRITE : 0);
+    dma->desc[1].flags = VIRTQ_DESC_F_NEXT
+        | (direction == BLK_TRANSFER_READ ? VIRTQ_DESC_F_WRITE : 0);
     dma->desc[1].next = 2;
 
     dma->desc[2].addr = status_pa;
     dma->desc[2].len = sizeof(dma->status);
-    dma->desc[2].flags = MICROS_VIRTQ_DESC_F_WRITE;
+    dma->desc[2].flags = VIRTQ_DESC_F_WRITE;
     dma->desc[2].next = 0;
 
     return virtio_submit_and_wait(device, ops, 0);
@@ -506,17 +506,17 @@ bool virtio_blk_submit_read(
 
     dma->desc[0].addr = hdr_pa;
     dma->desc[0].len = sizeof(dma->header);
-    dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
+    dma->desc[0].flags = VIRTQ_DESC_F_NEXT;
     dma->desc[0].next = 1;
 
     dma->desc[1].addr = data_pa;
     dma->desc[1].len = sector_count * BLK_SECTOR_SIZE;
-    dma->desc[1].flags = MICROS_VIRTQ_DESC_F_NEXT | MICROS_VIRTQ_DESC_F_WRITE;
+    dma->desc[1].flags = VIRTQ_DESC_F_NEXT | VIRTQ_DESC_F_WRITE;
     dma->desc[1].next = 2;
 
     dma->desc[2].addr = status_pa;
     dma->desc[2].len = sizeof(dma->status);
-    dma->desc[2].flags = MICROS_VIRTQ_DESC_F_WRITE;
+    dma->desc[2].flags = VIRTQ_DESC_F_WRITE;
     dma->desc[2].next = 0;
 
     dma->avail.ring[device->avail_idx % VIRTIO_BLK_QUEUE_SIZE] = 0;
@@ -537,7 +537,7 @@ enum virtio_blk_async_status virtio_blk_complete_read(
 )
 {
     struct virtio_blk_dma *dma;
-    volatile const struct micros_virtq_used *used;
+    volatile const struct virtq_used *used;
     uint16_t prev_used;
     uint16_t expected_used;
     uint32_t used_id;
@@ -616,12 +616,12 @@ bool virtio_blk_flush(
 
     dma->desc[0].addr = hdr_pa;
     dma->desc[0].len = sizeof(dma->header);
-    dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
+    dma->desc[0].flags = VIRTQ_DESC_F_NEXT;
     dma->desc[0].next = 1;
 
     dma->desc[1].addr = status_pa;
     dma->desc[1].len = sizeof(dma->status);
-    dma->desc[1].flags = MICROS_VIRTQ_DESC_F_WRITE;
+    dma->desc[1].flags = VIRTQ_DESC_F_WRITE;
     dma->desc[1].next = 0;
 
     return virtio_submit_and_wait(device, ops, 0);

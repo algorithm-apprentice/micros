@@ -29,7 +29,7 @@ struct tty_control_syscall_test_fixture {
     struct micros_kernel_objects objects;
     struct micros_tty_handoff_runtime_state tty_state;
     struct micros_syscall_context syscall_context;
-    enum micros_tty_control_authority_result authority_result;
+    enum tty_control_authority_result authority_result;
     enum micros_plic_phase plic_phase;
     bool runtime_valid;
     bool mapping_valid;

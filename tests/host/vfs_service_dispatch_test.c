@@ -44,7 +44,7 @@ static bool service_dispatches_calls_and_notifications(struct vfs_service_test_c
     memset(&message, 0, sizeof(message));
     message.source = context->tty_endpoint;
     message.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
-    vfs_service_test_write_u64_le(&message.payload[0], MICROS_TTY_EVENT_COMPLETION);
+    vfs_service_test_write_u64_le(&message.payload[0], TTY_EVENT_COMPLETION);
     EXPECT_TRUE(micros_vfs_service_handle_message(&context->state, &message, &context->fixture.io,
                                                   &action) == MICROS_VFS_SERVICE_OK &&
                 action.active && action.reply_token == UINT64_C(0x55) &&

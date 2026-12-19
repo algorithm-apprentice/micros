@@ -152,7 +152,7 @@ void vfs_mount_init_root(struct micros_vfs_state *state, uint64_t root_node)
     mount_copy_str(state->mounts[0].target, sizeof(state->mounts[0].target), "/");
     mount_copy_str(state->uts_hostnames[0], sizeof(state->uts_hostnames[0]), "micros");
     state->cgroups[0].in_use = 1U;
-    state->cgroups[0].cpu_weight = MICROS_CGROUP_CPU_WEIGHT_DEFAULT;
+    state->cgroups[0].cpu_weight = CGROUP_CPU_WEIGHT_DEFAULT;
     mount_copy_str(state->cgroups[0].name, sizeof(state->cgroups[0].name), "/");
 }
 
@@ -231,7 +231,7 @@ bool vfs_mount_find_by_mountpoint(
     uint8_t *child_mount_out
 )
 {
-    if (state == NULL || state->dynamic_mount_count == 0U || mnt_ns >= MICROS_MNT_NS_CAPACITY) {
+    if (state == NULL || state->dynamic_mount_count == 0U || mnt_ns >= MNT_NS_CAPACITY) {
         return false;
     }
     uint8_t bit = (uint8_t)(UINT8_C(1) << mnt_ns);
@@ -529,13 +529,13 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
         }
         const struct micros_vfs_container_proc *cp = &state->container[p];
 
-        if (cp->mnt_ns >= MICROS_MNT_NS_CAPACITY
+        if (cp->mnt_ns >= MNT_NS_CAPACITY
             || (state->mnt_ns_used_mask & (uint8_t)(UINT8_C(1) << cp->mnt_ns)) == 0U
             || cp->net_ns >= NET_NS_CAPACITY
             || (state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << cp->net_ns)) == 0U
-            || cp->pid_ns >= MICROS_PID_NS_CAPACITY
-            || cp->uts_ns >= MICROS_UTS_NS_CAPACITY
-            || cp->cgroup_id >= MICROS_CGROUP_CAPACITY) {
+            || cp->pid_ns >= PID_NS_CAPACITY
+            || cp->uts_ns >= UTS_NS_CAPACITY
+            || cp->cgroup_id >= CGROUP_CAPACITY) {
             return false;
         }
     }
@@ -700,7 +700,7 @@ size_t vfs_mount_format_proc_mounts(
 {
     size_t pos = 0U;
     const char *root_fs = state->mfs_root ? "mfs" : "ramfs";
-    uint8_t ns_bit = mnt_ns < MICROS_MNT_NS_CAPACITY ? (uint8_t)(UINT8_C(1) << mnt_ns) : UINT8_C(1);
+    uint8_t ns_bit = mnt_ns < MNT_NS_CAPACITY ? (uint8_t)(UINT8_C(1) << mnt_ns) : UINT8_C(1);
 
     pos = mount_append_str(buf, cap, pos, root_fs);
     pos = mount_append_str(buf, cap, pos, " / ");
@@ -1414,7 +1414,7 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         bool want_ro = (sec_flags & MICROS_VFS_MOUNT_RDONLY) != 0U;
         bool opts_ok = true;
 
-        if (wire.source_len == 0U || wire.source_len > MICROS_P9_MOUNT_TAG_MAX) {
+        if (wire.source_len == 0U || wire.source_len > P9_MOUNT_TAG_MAX) {
             opts_ok = false;
         }
         if (opts_ok && wire.options_len != 0U) {
@@ -2218,7 +2218,7 @@ static enum micros_vfs_core_error release_mnt_ns_if_unused(
     const struct micros_vfs_io *io
 )
 {
-    if (ns == 0U || ns >= MICROS_MNT_NS_CAPACITY) {
+    if (ns == 0U || ns >= MNT_NS_CAPACITY) {
         return reap_detached_mounts(state, io);
     }
     for (size_t p = 0U; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
@@ -2369,15 +2369,15 @@ enum micros_vfs_core_error vfs_container_handle_sync(
             return MICROS_VFS_CORE_OK;
         }
         uint8_t old_ns = state->container[pslot].mnt_ns;
-        uint8_t new_ns = MICROS_MNT_NS_CAPACITY;
+        uint8_t new_ns = MNT_NS_CAPACITY;
 
-        for (uint8_t cand = 1U; cand < MICROS_MNT_NS_CAPACITY; ++cand) {
+        for (uint8_t cand = 1U; cand < MNT_NS_CAPACITY; ++cand) {
             if ((state->mnt_ns_used_mask & (uint8_t)(UINT8_C(1) << cand)) == 0U) {
                 new_ns = cand;
                 break;
             }
         }
-        if (new_ns >= MICROS_MNT_NS_CAPACITY) {
+        if (new_ns >= MNT_NS_CAPACITY) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -2500,7 +2500,7 @@ enum micros_vfs_core_error vfs_container_handle_sync(
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (target_ns >= MICROS_MNT_NS_CAPACITY
+        if (target_ns >= MNT_NS_CAPACITY
             || (state->mnt_ns_used_mask & (uint8_t)(UINT8_C(1) << target_ns)) == 0U) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NOT_FOUND, action);
             return MICROS_VFS_CORE_OK;
@@ -2535,9 +2535,9 @@ enum micros_vfs_core_error vfs_container_handle_sync(
         uint8_t pid_ns = (uint8_t)((request->image_token >> 8) & UINT64_C(0xff));
         uint8_t cgroup_id = (uint8_t)((request->image_token >> 16) & UINT64_C(0xff));
 
-        if (uts_ns >= MICROS_UTS_NS_CAPACITY
-            || pid_ns >= MICROS_PID_NS_CAPACITY
-            || cgroup_id >= MICROS_CGROUP_CAPACITY) {
+        if (uts_ns >= UTS_NS_CAPACITY
+            || pid_ns >= PID_NS_CAPACITY
+            || cgroup_id >= CGROUP_CAPACITY) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -2554,7 +2554,7 @@ enum micros_vfs_core_error vfs_container_handle_sync(
     }
     case MICROS_VFS_CONTAINER_SYNC_HOST_LO:
     case MICROS_VFS_CONTAINER_SYNC_HOST_HI: {
-        if (hi >= MICROS_UTS_NS_CAPACITY) {
+        if (hi >= UTS_NS_CAPACITY) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -2564,7 +2564,7 @@ enum micros_vfs_core_error vfs_container_handle_sync(
         unpack_u64_le_bytes(request->image_token, &state->uts_hostnames[hi][base + 8U]);
         unpack_u64_le_bytes(request->descriptor_token, &state->uts_hostnames[hi][base + 16U]);
         unpack_u64_le_bytes(request->extra, &state->uts_hostnames[hi][base + 24U]);
-        state->uts_hostnames[hi][MICROS_UTS_HOSTNAME_MAX - 1U] = '\0';
+        state->uts_hostnames[hi][UTS_HOSTNAME_MAX - 1U] = '\0';
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -2573,7 +2573,7 @@ enum micros_vfs_core_error vfs_container_handle_sync(
         uint8_t in_use = (uint8_t)((hi >> 8) & UINT32_C(0xff));
         uint8_t pids_cur = (uint8_t)((hi >> 16) & UINT32_C(0xff));
 
-        if (cg_id >= MICROS_CGROUP_CAPACITY) {
+        if (cg_id >= CGROUP_CAPACITY) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
             return MICROS_VFS_CORE_OK;
         }

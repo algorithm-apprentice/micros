@@ -79,15 +79,15 @@ micros_tty_handoff_runtime_state(void)
 }
 
 struct micros_tty_handoff_runtime_state *
-micros_tty_handoff_runtime_authoritative_state(void)
+tty_handoff_runtime_authoritative_state(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     return &fixture->tty_state;
 }
 
-enum micros_tty_control_authority_result
-micros_tty_control_syscall_authority_resolve(
+enum tty_control_authority_result
+tty_control_syscall_authority_resolve(
     const struct micros_tty_handoff_runtime_state *state,
     const struct micros_bootstrap_control_state *control,
     const struct micros_endpoint_registry *endpoint_registry,
@@ -105,10 +105,10 @@ micros_tty_control_syscall_authority_resolve(
         && kernel_objects == &fixture->objects
         && context == &fixture->syscall_context
     ) ? fixture->authority_result
-      : MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+      : TTY_CONTROL_AUTHORITY_INVARIANT;
 }
 
-enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error micros_tty_handoff_runtime_validate(
     const struct micros_bootstrap_control_state *control,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -122,10 +122,10 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
         && control == &fixture->bootstrap
         && endpoint_registry == &fixture->registry
         && kernel_objects == &fixture->objects
-        && micros_tty_handoff_validate(&fixture->tty_state.handoff)
-            == MICROS_TTY_HANDOFF_OK
-    ) ? MICROS_TTY_HANDOFF_OK
-      : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        && tty_handoff_validate(&fixture->tty_state.handoff)
+            == TTY_HANDOFF_OK
+    ) ? TTY_HANDOFF_OK
+      : TTY_HANDOFF_ERROR_INVARIANT;
 }
 
 bool micros_plic_validate(enum micros_plic_phase expected_phase)

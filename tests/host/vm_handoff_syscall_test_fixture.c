@@ -11,7 +11,7 @@ static struct vm_handoff_syscall_test_context test_context = {
     .launcher_thread = {3, 1},
     .foreign_process = {3, 1},
     .foreign_thread = {2, 1},
-    .tty_process = {MICROS_TTY_PROCESS_SLOT, 1},
+    .tty_process = {TTY_PROCESS_SLOT, 1},
     .child_process = {4, 7},
     .launcher_endpoint = UINT32_C(0x00001003),
     .vm_endpoint = UINT32_C(0x00001001),
@@ -68,7 +68,7 @@ static void reset_fixture_identities(
     fixture->foreign_process = (struct micros_process_handle){3, 1};
     fixture->foreign_thread = (struct micros_thread_handle){2, 1};
     fixture->tty_process = (struct micros_process_handle){
-        MICROS_TTY_PROCESS_SLOT,
+        TTY_PROCESS_SLOT,
         1,
     };
     fixture->child_process = (struct micros_process_handle){4, 7};
@@ -86,7 +86,7 @@ static void reset_bootstrap_state(
         .entry_count = 2,
         .plan = {
             .controller_service_id = TEST_LAUNCHER_SERVICE_ID,
-            .console_service_id = MICROS_TTY_SERVICE_ID,
+            .console_service_id = TTY_SERVICE_ID,
         },
         .transitions = {
             .phase = MICROS_BOOTSTRAP_PHASE_RUNNING,
@@ -102,18 +102,18 @@ static void reset_bootstrap_state(
                     .scheduler_assigned = true,
                 },
                 {
-                    .service_id = MICROS_TTY_SERVICE_ID,
+                    .service_id = TTY_SERVICE_ID,
                     .state = MICROS_BOOTSTRAP_SERVICE_PREPARED,
                     .endpoint_state = MICROS_BOOTSTRAP_ENDPOINT_RESERVED,
                 },
             },
             .ordered_service_ids = {
                 TEST_LAUNCHER_SERVICE_ID,
-                MICROS_TTY_SERVICE_ID,
+                TTY_SERVICE_ID,
             },
             .service_slots = {
                 [TEST_LAUNCHER_SERVICE_ID] = 1,
-                [MICROS_TTY_SERVICE_ID] = 2,
+                [TTY_SERVICE_ID] = 2,
             },
         },
         .bindings = {
@@ -170,17 +170,17 @@ static void reset_vm_pm_tty_state(
         .reserved_process = fixture->child_process,
     };
     fixture->tty_state = (struct micros_tty_handoff_runtime_state){
-        .service_id = MICROS_TTY_SERVICE_ID,
+        .service_id = TTY_SERVICE_ID,
         .endpoint = fixture->tty_endpoint,
         .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
         .process = fixture->tty_process,
         .root_physical_address = UINT64_C(0x200000),
     };
     if (
-        micros_tty_handoff_initialize(&fixture->tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_begin(&fixture->tty_state.handoff, 100, 100)
-            != MICROS_TTY_HANDOFF_OK
+        tty_handoff_initialize(&fixture->tty_state.handoff)
+            != TTY_HANDOFF_OK
+        || tty_handoff_begin(&fixture->tty_state.handoff, 100, 100)
+            != TTY_HANDOFF_OK
     ) {
         abort();
     }
@@ -282,8 +282,8 @@ struct micros_syscall_arguments vm_handoff_syscall_test_mapping_arguments(
 {
     return (struct micros_syscall_arguments){
         .a0 = MICROS_VM_HANDOFF_MAP_TTY_UART,
-        .a1 = MICROS_TTY_MAPPING_VERSION,
-        .a2 = MICROS_TTY_SERVICE_ID,
+        .a1 = TTY_MAPPING_VERSION,
+        .a2 = TTY_SERVICE_ID,
         .a3 = fixture->tty_endpoint,
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
         .a5 = MICROS_TTY_UART_PHYSICAL_BASE,

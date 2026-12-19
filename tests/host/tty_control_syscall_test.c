@@ -13,8 +13,8 @@ static bool tty_control_syscall_test_commit_orders_state_before_delivery(void)
         tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
         && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_OK
         && fixture->tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_OWNED
-        && fixture->tty_state.handoff.route_phase == MICROS_TTY_ROUTE_IDLE
+            == TTY_CONSOLE_OWNED
+        && fixture->tty_state.handoff.route_phase == TTY_ROUTE_IDLE
         && fixture->plic_phase == MICROS_PLIC_ENABLED
         && fixture->external_enabled
         && fixture->timer_enabled
@@ -43,8 +43,8 @@ static bool tty_control_syscall_test_completion_orders_hardware_before_idle(void
         tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
         && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_OK
         && fixture->tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_OWNED
-        && fixture->tty_state.handoff.route_phase == MICROS_TTY_ROUTE_IDLE
+            == TTY_CONSOLE_OWNED
+        && fixture->tty_state.handoff.route_phase == TTY_ROUTE_IDLE
         && fixture->tty_state.handoff.claimed_source == 0
         && fixture->plic_phase == MICROS_PLIC_ENABLED
         && fixture->external_enabled
@@ -65,12 +65,12 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
 
     struct micros_syscall_arguments arguments;
     struct micros_trap_frame frame = {0};
-    struct micros_tty_handoff snapshot;
+    struct tty_handoff snapshot;
 
     tty_control_syscall_test_reset_fixture(fixture, false);
     arguments = tty_control_syscall_test_commit_arguments(fixture);
     snapshot = fixture->tty_state.handoff;
-    fixture->authority_result = MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
+    fixture->authority_result = TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
     EXPECT_TRUE(
         tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
         && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_UNAUTHORIZED
@@ -83,10 +83,10 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
 
     tty_control_syscall_test_reset_fixture(fixture, true);
     if (
-        micros_tty_handoff_complete(
+        tty_handoff_complete(
             &fixture->tty_state.handoff,
             MICROS_TTY_UART_IRQ_SOURCE
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
         return false;
     }
@@ -127,10 +127,10 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
 
     tty_control_syscall_test_reset_fixture(fixture, true);
     if (
-        micros_tty_handoff_complete(
+        tty_handoff_complete(
             &fixture->tty_state.handoff,
             MICROS_TTY_UART_IRQ_SOURCE
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
         return false;
     }
@@ -162,7 +162,7 @@ static bool tty_control_syscall_test_invariant_failure_is_fatal_before_mutation(
 
     struct micros_syscall_arguments arguments;
     struct micros_trap_frame frame = {0};
-    struct micros_tty_handoff snapshot;
+    struct tty_handoff snapshot;
 
     tty_control_syscall_test_reset_fixture(fixture, false);
     arguments = tty_control_syscall_test_commit_arguments(fixture);
@@ -190,12 +190,12 @@ static bool tty_control_syscall_test_authority_and_plic_failures_are_fatal(void)
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
     struct micros_syscall_arguments arguments;
     struct micros_trap_frame frame = {0};
-    struct micros_tty_handoff snapshot;
+    struct tty_handoff snapshot;
 
     tty_control_syscall_test_reset_fixture(fixture, false);
     arguments = tty_control_syscall_test_commit_arguments(fixture);
     snapshot = fixture->tty_state.handoff;
-    fixture->authority_result = MICROS_TTY_CONTROL_AUTHORITY_INVARIANT;
+    fixture->authority_result = TTY_CONTROL_AUTHORITY_INVARIANT;
     fixture->panic_armed = true;
     if (setjmp(fixture->panic_target) == 0) {
         (void)tty_control_syscall_test_invoke(fixture, &arguments, &frame);
@@ -232,17 +232,17 @@ static bool test_clock_read_checks_authority(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_TTY_CONTROL_CLOCK_READ,
-        .a1 = MICROS_TTY_CONTROL_VERSION,
+        .a0 = TTY_CONTROL_CLOCK_READ,
+        .a1 = TTY_CONTROL_VERSION,
         .a7 = MICROS_SYSCALL_ABI_TTY_CONTROL,
     };
     struct micros_trap_frame frame = {0};
 
     tty_control_syscall_test_reset_fixture(fixture, true);
-    fixture->authority_result = MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
+    fixture->authority_result = TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
     EXPECT_TRUE(tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
                 && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_UNAUTHORIZED);
-    fixture->authority_result = MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED;
+    fixture->authority_result = TTY_CONTROL_AUTHORITY_AUTHORIZED;
     EXPECT_TRUE(tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
                 && frame.a0 == UINT64_C(0x12345678) && fixture->operation_stage == 0);
     return true;
