@@ -444,14 +444,14 @@ static enum micros_vfs_core_error validate_processes(
             || process->ngroups > MICROS_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
             || process->cred_reserved != 0
-            || state->process_rlimits[process_slot][MICROS_PM_RLIMIT_NOFILE].cur
+            || state->process_rlimits[process_slot][PM_RLIMIT_NOFILE].cur
                 > MICROS_VFS_DESCRIPTOR_CAPACITY
-            || state->process_rlimits[process_slot][MICROS_PM_RLIMIT_NOFILE].max
+            || state->process_rlimits[process_slot][PM_RLIMIT_NOFILE].max
                 > MICROS_VFS_DESCRIPTOR_CAPACITY
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        for (size_t r = 0; r < MICROS_PM_RLIMIT_COUNT; ++r) {
+        for (size_t r = 0; r < PM_RLIMIT_COUNT; ++r) {
             if (state->process_rlimits[process_slot][r].cur
                 > state->process_rlimits[process_slot][r].max) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;

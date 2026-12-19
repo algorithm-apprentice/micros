@@ -200,7 +200,7 @@ static bool initialize_scratch_leaf_fixture(struct scratch_leaf_fixture *fixture
                         .generation = 7,
                     },
                 .root_physical_address = UINT64_C(0x00200000),
-                .virtual_address = MICROS_VM_SCRATCH_VIRTUAL_ADDRESS,
+                .virtual_address = VM_SCRATCH_VIRTUAL_ADDRESS,
                 .physical_address = UINT64_C(0x00300000),
             },
         .classification = MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR,
@@ -218,7 +218,7 @@ static bool exact_scratch_authority_is_accepted(struct scratch_leaf_fixture *fix
     EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_OK,
                          micros_user_address_space_classify_managed_leaf(
                              MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, fixture->process,
-                             fixture->root, MICROS_VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
+                             fixture->root, VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
                              fixture->transferable, &fixture->authority, &fixture->classification));
     EXPECT_TRUE(fixture->classification == MICROS_USER_ADDRESS_SPACE_LEAF_VM_SCRATCH);
     return true;
@@ -230,7 +230,7 @@ static bool mismatched_scratch_root_is_rejected(struct scratch_leaf_fixture *fix
     EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
                          micros_user_address_space_classify_managed_leaf(
                              MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, fixture->process,
-                             fixture->root, MICROS_VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
+                             fixture->root, VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
                              fixture->transferable, &fixture->authority, &fixture->classification));
     EXPECT_TRUE(fixture->classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
     fixture->authority.root_physical_address = fixture->root;
@@ -242,7 +242,7 @@ static bool invalid_scratch_permissions_are_rejected(struct scratch_leaf_fixture
     EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
                          micros_user_address_space_classify_managed_leaf(
                              MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, fixture->process,
-                             fixture->root, MICROS_VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
+                             fixture->root, VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
                              fixture->transferable, &fixture->authority, &fixture->classification));
     fixture->leaf.permissions =
         MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER;
@@ -254,7 +254,7 @@ static bool scratch_owner_is_exact(struct scratch_leaf_fixture *fixture) {
         MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         micros_user_address_space_classify_managed_leaf(
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, fixture->process, fixture->root,
-            MICROS_VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
+            VM_SCRATCH_VIRTUAL_ADDRESS, &fixture->leaf,
             owner(MICROS_FRAME_OWNER_VM_WIRED, fixture->process.slot, fixture->process.generation),
             &fixture->authority, &fixture->classification));
     return true;
@@ -316,7 +316,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         MICROS_USER_ADDRESS_SPACE_OK,
         micros_user_address_space_classify_managed_leaf(
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-            MICROS_VM_DYNAMIC_BASE, &ro_leaf, shared_owner, NULL, &classification
+            VM_DYNAMIC_BASE, &ro_leaf, shared_owner, NULL, &classification
         )
     );
     EXPECT_TRUE(classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
@@ -324,7 +324,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         MICROS_USER_ADDRESS_SPACE_OK,
         micros_user_address_space_classify_managed_leaf(
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-            MICROS_VM_DYNAMIC_MIN, &ro_leaf, shared_owner, NULL, &classification
+            VM_DYNAMIC_MIN, &ro_leaf, shared_owner, NULL, &classification
         )
     );
     EXPECT_ADDRESS_ERROR(
@@ -354,7 +354,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         micros_user_address_space_classify_managed_leaf(
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-            MICROS_VM_DYNAMIC_BASE, &rw_leaf, shared_owner, NULL, &classification
+            VM_DYNAMIC_BASE, &rw_leaf, shared_owner, NULL, &classification
         )
     );
     /* Outside dynamic window or in bootstrap phase or zero refcount MUST be rejected! */
@@ -369,14 +369,14 @@ static bool shared_cow_leaf_classification_is_exact(void) {
         MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         micros_user_address_space_classify_managed_leaf(
             MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP, process, root,
-            MICROS_VM_DYNAMIC_BASE, &ro_leaf, shared_owner, NULL, &classification
+            VM_DYNAMIC_BASE, &ro_leaf, shared_owner, NULL, &classification
         )
     );
     EXPECT_ADDRESS_ERROR(
         MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         micros_user_address_space_classify_managed_leaf(
             MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-            MICROS_VM_DYNAMIC_BASE, &ro_leaf,
+            VM_DYNAMIC_BASE, &ro_leaf,
             (struct micros_frame_owner){0, 0, MICROS_FRAME_OWNER_VM_SHARED, 0},
             NULL, &classification
         )
@@ -393,7 +393,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
             MICROS_USER_ADDRESS_SPACE_OK,
             micros_user_address_space_classify_managed_leaf(
                 MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-                MICROS_VM_DYNAMIC_BASE, &rw_leaf, rw_owner, NULL, &classification
+                VM_DYNAMIC_BASE, &rw_leaf, rw_owner, NULL, &classification
             )
         );
         EXPECT_TRUE(classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
@@ -402,7 +402,7 @@ static bool shared_cow_leaf_classification_is_exact(void) {
             MICROS_USER_ADDRESS_SPACE_OK,
             micros_user_address_space_classify_managed_leaf(
                 MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-                MICROS_VM_DYNAMIC_BASE, &ro_leaf, rw_owner, NULL, &classification
+                VM_DYNAMIC_BASE, &ro_leaf, rw_owner, NULL, &classification
             )
         );
         EXPECT_TRUE(classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
@@ -417,14 +417,14 @@ static bool shared_cow_leaf_classification_is_exact(void) {
             MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
             micros_user_address_space_classify_managed_leaf(
                 MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP, process, root,
-                MICROS_VM_DYNAMIC_BASE, &rw_leaf, rw_owner, NULL, &classification
+                VM_DYNAMIC_BASE, &rw_leaf, rw_owner, NULL, &classification
             )
         );
         EXPECT_ADDRESS_ERROR(
             MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
             micros_user_address_space_classify_managed_leaf(
                 MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
-                MICROS_VM_DYNAMIC_BASE, &rw_leaf,
+                VM_DYNAMIC_BASE, &rw_leaf,
                 (struct micros_frame_owner){0, 0, MICROS_FRAME_OWNER_VM_SHARED_RW, 0},
                 NULL, &classification
             )

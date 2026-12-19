@@ -30,7 +30,7 @@ static void reset_memory(void)
 }
 
 bool vm_handoff_test_commit_scratch(
-    struct micros_vm_handoff_state *state, const struct micros_vm_scratch_plan *plan)
+    struct vm_handoff_state *state, const struct vm_scratch_plan *plan)
 {
     struct micros_frame_vm_claim_plan claim;
 
@@ -38,14 +38,14 @@ bool vm_handoff_test_commit_scratch(
         &memory.ownership, plan->entry.physical_address, &claim) != MICROS_FRAME_OWNERSHIP_OK) {
         return false;
     }
-    micros_vm_scratch_map_bind_prevalidated(state, plan);
+    vm_scratch_map_bind_prevalidated(state, plan);
     micros_frame_ownership_vm_claim_commit_prevalidated(&memory.ownership, &claim);
-    micros_vm_scratch_map_finish_prevalidated(state);
+    vm_scratch_map_finish_prevalidated(state);
     return true;
 }
 
 bool vm_handoff_test_commit_freeze(
-    struct micros_vm_handoff_state *state, const struct micros_vm_load_freeze_state_plan *plan)
+    struct vm_handoff_state *state, const struct vm_load_freeze_state_plan *plan)
 {
     struct micros_frame_vm_freeze_plan freeze;
     uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
@@ -62,12 +62,12 @@ bool vm_handoff_test_commit_freeze(
         return false;
     }
     micros_frame_ownership_vm_freeze_commit_prevalidated(&memory.ownership, &freeze);
-    micros_vm_load_freeze_commit_prevalidated(state, plan);
+    vm_load_freeze_commit_prevalidated(state, plan);
     return true;
 }
 
 bool vm_handoff_test_commit_abort(
-    struct micros_vm_handoff_state *state, const struct micros_vm_load_abort_action *action)
+    struct vm_handoff_state *state, const struct vm_load_abort_action *action)
 {
     uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     size_t count = action->entry_count;
@@ -102,12 +102,12 @@ bool vm_handoff_test_commit_abort(
         }
         micros_frame_ownership_vm_release_transferable_commit_prevalidated(&memory.ownership, &release);
     }
-    micros_vm_load_abort_commit_prevalidated(state);
+    vm_load_abort_commit_prevalidated(state);
     return true;
 }
 
 bool vm_handoff_test_commit_exit(
-    struct micros_vm_handoff_state *state, const struct micros_vm_exit_release_action *action)
+    struct vm_handoff_state *state, const struct vm_exit_release_action *action)
 {
     struct micros_frame_vm_process_release_plan release;
     uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
@@ -124,14 +124,14 @@ bool vm_handoff_test_commit_exit(
         return false;
     }
     micros_frame_ownership_vm_release_process_commit_prevalidated(&memory.ownership, &release);
-    micros_vm_exit_release_commit_prevalidated(state, action->process);
+    vm_exit_release_commit_prevalidated(state, action->process);
     return true;
 }
 
-struct micros_vm_boot_summary vm_handoff_test_valid_summary(void)
+struct vm_boot_summary vm_handoff_test_valid_summary(void)
 {
-    return (struct micros_vm_boot_summary){
-        .version = MICROS_VM_BOOT_INFO_VERSION,
+    return (struct vm_boot_summary){
+        .version = VM_BOOT_INFO_VERSION,
         .managed_range_count = 2,
         .address_space_count = 3,
         .mapping_count = 97,
@@ -145,8 +145,8 @@ struct micros_vm_boot_summary vm_handoff_test_valid_summary(void)
 struct micros_syscall_arguments vm_handoff_test_valid_arguments(void)
 {
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_HANDOFF_READY,
-        .a1 = MICROS_VM_BOOT_INFO_VERSION,
+        .a0 = VM_HANDOFF_READY,
+        .a1 = VM_BOOT_INFO_VERSION,
         .a2 = (UINT64_C(3) << 16) | 2,
         .a3 = 4096,
         .a4 = 3000,
@@ -159,7 +159,7 @@ struct micros_syscall_arguments vm_handoff_test_valid_arguments(void)
 struct micros_syscall_arguments vm_handoff_test_valid_tty_mapping_arguments(void)
 {
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_VM_HANDOFF_MAP_TTY_UART,
+        .a0 = VM_HANDOFF_MAP_TTY_UART,
         .a1 = TTY_MAPPING_VERSION,
         .a2 = TTY_SERVICE_ID,
         .a3 = UINT32_C(0x00007003),
@@ -180,17 +180,17 @@ struct micros_process_handle vm_handoff_test_dynamic_process(void)
     };
 }
 
-struct micros_vm_handoff_state vm_handoff_test_handed_off_state(void)
+struct vm_handoff_state vm_handoff_test_handed_off_state(void)
 {
     const struct micros_process_handle process = {2, 7};
     const struct micros_thread_handle thread = {4, 9};
-    struct micros_vm_boot_summary summary = vm_handoff_test_valid_summary();
-    struct micros_vm_handoff_state state;
+    struct vm_boot_summary summary = vm_handoff_test_valid_summary();
+    struct vm_handoff_state state;
 
     reset_memory();
     memset(&state, 0, sizeof(state));
     if (
-        micros_vm_handoff_state_prepare(
+        vm_handoff_state_prepare(
             &state,
             2,
             UINT32_C(0x00007002),
@@ -202,23 +202,23 @@ struct micros_vm_handoff_state vm_handoff_test_handed_off_state(void)
             UINT64_C(0x40003000),
             MICROS_VM_BOOT_INFO_SIZE,
             &summary
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
     ) {
         abort();
     }
-    micros_vm_handoff_commit_prevalidated(&state);
+    vm_handoff_commit_prevalidated(&state);
     return state;
 }
 
-struct micros_vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
-    const struct micros_vm_handoff_state *state
+struct vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
+    const struct vm_handoff_state *state
 )
 {
-    const struct micros_vm_kernel_mapping_record *record =
+    const struct vm_kernel_mapping_record *record =
         &state->mappings[state->load.process.slot];
-    struct micros_vm_load_freeze_plan plan = {
-        .version = MICROS_VM_LOAD_FREEZE_PLAN_VERSION,
-        .size = MICROS_VM_LOAD_FREEZE_PLAN_SIZE,
+    struct vm_load_freeze_plan plan = {
+        .version = VM_LOAD_FREEZE_PLAN_VERSION,
+        .size = VM_LOAD_FREEZE_PLAN_SIZE,
         .load_token = state->load.load_token,
         .table_frames = {
             UINT64_C(0x00810000),
@@ -232,7 +232,7 @@ struct micros_vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
         .data_page_count = 4,
     };
 
-    plan.page_plan_digest = micros_vm_load_page_plan_digest(
+    plan.page_plan_digest = vm_load_page_plan_digest(
         plan.image_page_count,
         plan.data_page_count,
         record->entries
@@ -250,7 +250,7 @@ bool vm_handoff_test_decode_preserves_output(
     memset(&sentinel, 0xa5, sizeof(sentinel));
     request = sentinel;
     return (
-        micros_vm_handoff_decode(&arguments, &request)
+        vm_handoff_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_ARGUMENT
         && memcmp(&request, &sentinel, sizeof(request)) == 0
     );
@@ -260,41 +260,41 @@ bool vm_handoff_test_tty_mapping_decode_preserves_output(
     struct micros_syscall_arguments arguments
 )
 {
-    struct micros_vm_tty_mapping_request request;
-    struct micros_vm_tty_mapping_request sentinel;
+    struct vm_tty_mapping_request request;
+    struct vm_tty_mapping_request sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     request = sentinel;
     return (
-        micros_vm_handoff_decode_tty_mapping(&arguments, &request)
+        vm_handoff_decode_tty_mapping(&arguments, &request)
             == MICROS_SYSCALL_ABI_ARGUMENT
         && memcmp(&request, &sentinel, sizeof(request)) == 0
     );
 }
 
 bool vm_handoff_test_append_page(
-    struct micros_vm_handoff_state *state,
+    struct vm_handoff_state *state,
     uint64_t virtual_address,
     uint64_t physical_address,
     uint32_t permissions
 )
 {
-    struct micros_vm_scratch_map_request map_request = {
+    struct vm_scratch_map_request map_request = {
         .load_token = state->load.load_token,
         .virtual_address = virtual_address,
         .physical_address = physical_address,
         .permissions = permissions,
     };
-    struct micros_vm_scratch_commit_request commit_request = {
+    struct vm_scratch_commit_request commit_request = {
         .load_token = state->load.load_token,
         .virtual_address = virtual_address,
         .physical_address = physical_address,
     };
-    struct micros_vm_scratch_plan plan;
+    struct vm_scratch_plan plan;
 
     if (
-        micros_vm_scratch_map_preflight(state, &memory.ownership, &map_request, &plan)
-        != MICROS_VM_HANDOFF_OK
+        vm_scratch_map_preflight(state, &memory.ownership, &map_request, &plan)
+        != VM_HANDOFF_OK
     ) {
         return false;
     }
@@ -302,38 +302,38 @@ bool vm_handoff_test_append_page(
         return false;
     }
     if (
-        micros_vm_scratch_commit_preflight(state, &commit_request, &plan)
-        != MICROS_VM_HANDOFF_OK
+        vm_scratch_commit_preflight(state, &commit_request, &plan)
+        != VM_HANDOFF_OK
     ) {
         return false;
     }
-    micros_vm_scratch_commit_commit_prevalidated(state, &plan);
+    vm_scratch_commit_commit_prevalidated(state, &plan);
     return true;
 }
 
 bool vm_handoff_test_begin_and_fill_load(
-    struct micros_vm_handoff_state *state,
+    struct vm_handoff_state *state,
     uint64_t reservation_token
 )
 {
-    struct micros_vm_load_begin_plan begin;
+    struct vm_load_begin_plan begin;
     struct micros_process_handle process = vm_handoff_test_dynamic_process();
 
     if (
-        micros_vm_load_begin_preflight(
+        vm_load_begin_preflight(
             state,
             reservation_token,
             process,
             true,
             &begin
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
     ) {
         return false;
     }
-    micros_vm_load_begin_commit_prevalidated(state, &begin);
+    vm_load_begin_commit_prevalidated(state, &begin);
     return (
-        begin.result.version == MICROS_VM_LOAD_BEGIN_RESULT_VERSION
-        && begin.result.size == MICROS_VM_LOAD_BEGIN_RESULT_SIZE
+        begin.result.version == VM_LOAD_BEGIN_RESULT_VERSION
+        && begin.result.size == VM_LOAD_BEGIN_RESULT_SIZE
         && begin.result.load_token != 0
         && begin.result.process_slot == process.slot
         && begin.result.process_generation == process.generation

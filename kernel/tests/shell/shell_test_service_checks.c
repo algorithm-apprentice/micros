@@ -20,7 +20,7 @@ static const struct micros_vfs_process_record *init_shell_vfs_process(
 }
 
 static bool init_shell_command_is_init(
-    const struct micros_pm_command_name *command
+    const struct pm_command_name *command
 )
 {
     static const uint8_t expected[] = {'i', 'n', 'i', 't'};
@@ -34,18 +34,18 @@ static bool init_shell_command_is_init(
 }
 
 static bool init_shell_only_init_pm(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     micros_endpoint_t endpoint
 )
 {
     size_t index;
     size_t running = 0;
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        const struct micros_pm_process_record *record =
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
+        const struct pm_process_record *record =
             &table->records[index];
 
-        if (record->state == MICROS_PM_PROCESS_RUNNING) {
+        if (record->state == PM_PROCESS_RUNNING) {
             if (
                 record->pid != 1
                 || !record->reaper
@@ -57,7 +57,7 @@ static bool init_shell_only_init_pm(
                 return false;
             }
             ++running;
-        } else if (record->state != MICROS_PM_PROCESS_FREE) {
+        } else if (record->state != PM_PROCESS_FREE) {
             return false;
         }
     }
@@ -139,22 +139,22 @@ static bool init_shell_only_init_vm(
     size_t index;
 
     if (
-        state->phase != MICROS_VM_LOADER_IDLE
+        state->phase != VM_LOADER_IDLE
         || state->transaction.load_token != 0
     ) {
         return false;
     }
     for (
         index = 0;
-        index < MICROS_VM_MAPPING_RECORD_CAPACITY;
+        index < VM_MAPPING_RECORD_CAPACITY;
         ++index
     ) {
-        const struct micros_vm_mapping_record *record =
+        const struct vm_mapping_record *record =
             &state->mapping_records[index];
 
-        if (record->phase != MICROS_VM_MAPPING_RECORD_UNUSED) {
+        if (record->phase != VM_MAPPING_RECORD_UNUSED) {
             if (
-                record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+                record->phase != VM_MAPPING_RECORD_ACTIVE
                 || record->semantic_pid != 1
             ) {
                 return false;

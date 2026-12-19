@@ -72,8 +72,8 @@ long ptrace(int request, pid_t pid, void *addr, void *data)
     err = micros_application_ptrace(
         (uint32_t)request, wire_pid, wire_addr, wire_data, regs_ptr, &word_out, &res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_STATE) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != PM_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == PM_RESULT_STATE) {
             return micros_posix_set_errno(ESRCH);
         }
         return micros_posix_fail_pm(err, res.result);

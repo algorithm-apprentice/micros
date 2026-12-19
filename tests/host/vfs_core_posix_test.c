@@ -6758,7 +6758,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
     ctrl.version = MICROS_VFS_PROTOCOL_VERSION;
     ctrl.source = context->state.pm_endpoint;
     ctrl.reply_token = 5100;
-    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | MICROS_PM_RLIMIT_NOFILE;
+    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | PM_RLIMIT_NOFILE;
     ctrl.semantic_pid = 5U;
     ctrl.image_token = 16U;
     CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
@@ -6832,7 +6832,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
 
     /* 2. Sync RLIMIT_FSIZE = (10, 20) -> partial write clamp, EFBIG at/above limit, pwrite/ftruncate/truncate. */
     ctrl.reply_token = 5104;
-    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | MICROS_PM_RLIMIT_FSIZE;
+    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | PM_RLIMIT_FSIZE;
     ctrl.semantic_pid = 10U;
     ctrl.image_token = 20U;
     CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
@@ -6928,7 +6928,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKFIFO, "/rlim.fifo", 0, 0644);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     ctrl.reply_token = 5105;
-    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | MICROS_PM_RLIMIT_NOFILE;
+    ctrl.lifecycle_token = ((uint64_t)p1 << 32) | PM_RLIMIT_NOFILE;
     ctrl.semantic_pid = 0U;
     ctrl.image_token = 16U;
     CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)

@@ -32,8 +32,8 @@ enum micros_syscall_return micros_vm01_dispatch(
     enum micros_syscall_return result;
     uint64_t command = arguments->a0;
 
-    if (command < MICROS_VM_LOAD_BEGIN || command > MICROS_VM_EXIT_RELEASE) {
-        return micros_vm_handoff_handle_captured_user_ecall(hart, frame, context, arguments);
+    if (command < VM_LOAD_BEGIN || command > VM_EXIT_RELEASE) {
+        return vm_handoff_handle_captured_user_ecall(hart, frame, context, arguments);
     }
     if (capture->active || capture->complete || capture->invalid || observer.reported
         || riscv_irq_is_enabled() || context->current.generation == 0) {
@@ -49,14 +49,14 @@ enum micros_syscall_return micros_vm01_dispatch(
         capture->invalid = true;
     }
     if (capture->attempts == UINT64_MAX
-        || capture->commands[command - MICROS_VM_LOAD_BEGIN] == UINT64_MAX) {
+        || capture->commands[command - VM_LOAD_BEGIN] == UINT64_MAX) {
         capture->invalid = true;
     } else {
         ++capture->attempts;
-        ++capture->commands[command - MICROS_VM_LOAD_BEGIN];
+        ++capture->commands[command - VM_LOAD_BEGIN];
     }
     capture->active = true;
-    result = micros_vm_handoff_handle_captured_user_ecall(hart, frame, context, arguments);
+    result = vm_handoff_handle_captured_user_ecall(hart, frame, context, arguments);
     capture->active = false;
     if (result != MICROS_SYSCALL_RETURN_NORMAL || frame->a0 != MICROS_SYSCALL_ABI_OK
         || riscv_irq_is_enabled()) {

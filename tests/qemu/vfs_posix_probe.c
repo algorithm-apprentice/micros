@@ -94,10 +94,10 @@ static bool stream_across_spawn(void)
         && micros_application_lseek(reader, 0, MICROS_VFS_SEEK_SET, &result) == MICROS_APPLICATION_CLIENT_OK
         && result.result == MICROS_VFS_RESULT_NOT_SEEKABLE
         && micros_application_spawn(&client, "/sbin/vfsposix", argv, 2, NULL, 0, &action, 1, &child)
-            == MICROS_APPLICATION_CLIENT_OK && child.result == MICROS_PM_RESULT_OK
+            == MICROS_APPLICATION_CLIENT_OK && child.result == PM_RESULT_OK
         && close_fd(writer) && read_pattern(reader) && close_fd(reader)
         && micros_application_wait(child.pid, &reaped) == MICROS_APPLICATION_CLIENT_OK
-        && reaped.result == MICROS_PM_RESULT_OK && reaped.exit_kind == MICROS_PM_EXIT_NORMAL && reaped.exit_code == 0;
+        && reaped.result == PM_RESULT_OK && reaped.exit_kind == PM_EXIT_NORMAL && reaped.exit_code == 0;
 }
 
 static bool broken_pipe(void)
@@ -324,7 +324,7 @@ static bool nonblocking_pipe_and_named_fifo(void)
 
     /* 3. Cross-process blocking FIFO open rendezvous across fork() + unlink-while-open! */
     if (micros_application_fork(&forked) != MICROS_APPLICATION_CLIENT_OK
-        || forked.result != MICROS_PM_RESULT_OK) {
+        || forked.result != PM_RESULT_OK) {
         return false;
     }
     if (forked.pid == 0) {
@@ -366,8 +366,8 @@ static bool nonblocking_pipe_and_named_fifo(void)
         || res.result != MICROS_VFS_RESULT_OK || res.count != 0
         || !close_fd(rd)
         || micros_application_wait(forked.pid, &waited) != MICROS_APPLICATION_CLIENT_OK
-        || waited.result != MICROS_PM_RESULT_OK
-        || waited.exit_kind != MICROS_PM_EXIT_NORMAL || waited.exit_code != 0
+        || waited.result != PM_RESULT_OK
+        || waited.exit_kind != PM_EXIT_NORMAL || waited.exit_code != 0
     ) {
         return false;
     }

@@ -480,7 +480,7 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
     uint64_t write_offset = (open_file->open_flags & MICROS_VFS_OPEN_APPEND) != 0
         ? vnode->size : open_file->position;
     uint64_t fsize_limit =
-        state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur;
+        state->process_rlimits[process_slot][PM_RLIMIT_FSIZE].cur;
     uint32_t write_count = request->count;
     struct micros_vfs_ramfs_request ramfs_request;
     struct micros_vfs_ramfs_response response;
@@ -495,7 +495,7 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (write_count > 0 && fsize_limit != MICROS_PM_RLIM_INFINITY) {
+    if (write_count > 0 && fsize_limit != PM_RLIM_INFINITY) {
         if (write_offset >= fsize_limit) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_FILE_TOO_LARGE, action);
             return MICROS_VFS_CORE_OK;
@@ -1557,9 +1557,9 @@ static enum micros_vfs_core_error map_io_pwrite(
     }
     if ((request->argument & MICROS_VFS_MAP_IO_USER_FD) != 0 && write_count != 0) {
         uint64_t fsize_limit =
-            state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur;
+            state->process_rlimits[process_slot][PM_RLIMIT_FSIZE].cur;
 
-        if (fsize_limit != MICROS_PM_RLIM_INFINITY) {
+        if (fsize_limit != PM_RLIM_INFINITY) {
             if (write_offset >= fsize_limit) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_FILE_TOO_LARGE, action);
                 return MICROS_VFS_CORE_OK;
@@ -1727,9 +1727,9 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             return MICROS_VFS_CORE_OK;
         }
         if ((request->argument & MICROS_VFS_MAP_IO_AUTH_SHARED) != 0) {
-            uint32_t max_prot = MICROS_VM_PROT_READ
-                | (noexec_mount ? 0U : MICROS_VM_PROT_EXEC)
-                | ((open_file->access & MICROS_VFS_ACCESS_WRITE) != 0 ? MICROS_VM_PROT_WRITE : 0);
+            uint32_t max_prot = VM_PROT_READ
+                | (noexec_mount ? 0U : VM_PROT_EXEC)
+                | ((open_file->access & MICROS_VFS_ACCESS_WRITE) != 0 ? VM_PROT_WRITE : 0);
             if (io == NULL || io->vm_authorize_shared == NULL
                 || !io->vm_authorize_shared(io->context, request->source, vnode->node, max_prot)) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_STATE, action);
@@ -1897,7 +1897,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
     if (request->command == MICROS_VFS_MAP_IO_POPULATE) {
         enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
         micros_grant_t vm_grant = MICROS_GRANT_NONE;
-        int32_t vm_res = MICROS_VM_USER_RESULT_STATE;
+        int32_t vm_res = VM_USER_RESULT_STATE;
 
         if ((request->argument & ~MICROS_VFS_MAP_IO_POPULATE_OVERWRITE) != 0
             || request->grant != 0 || request->count != 0) {
@@ -1905,7 +1905,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             return MICROS_VFS_CORE_OK;
         }
         if (request->seek_offset < 0 || ((uint64_t)request->seek_offset & (MICROS_VFS_TRANSFER_MAX - 1U)) != 0
-            || !micros_vm_dynamic_address_is_valid(request->grant_offset)
+            || !vm_dynamic_address_is_valid(request->grant_offset)
             || (request->grant_offset & (MICROS_VFS_TRANSFER_MAX - 1U)) != 0) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
             return MICROS_VFS_CORE_OK;
@@ -2014,13 +2014,13 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             vfs_prepare_result(request, MICROS_VFS_RESULT_STATE, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (vm_res == MICROS_VM_USER_RESULT_OK) {
+        if (vm_res == VM_USER_RESULT_OK) {
             result = MICROS_VFS_RESULT_OK;
-        } else if (vm_res == MICROS_VM_USER_RESULT_NO_SPACE) {
+        } else if (vm_res == VM_USER_RESULT_NO_SPACE) {
             result = MICROS_VFS_RESULT_NO_SPACE;
-        } else if (vm_res == MICROS_VM_USER_RESULT_ACCESS) {
+        } else if (vm_res == VM_USER_RESULT_ACCESS) {
             result = MICROS_VFS_RESULT_ACCESS;
-        } else if (vm_res == MICROS_VM_USER_RESULT_RANGE) {
+        } else if (vm_res == VM_USER_RESULT_RANGE) {
             result = MICROS_VFS_RESULT_RANGE;
         } else {
             result = MICROS_VFS_RESULT_STATE;

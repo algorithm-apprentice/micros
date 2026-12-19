@@ -127,7 +127,7 @@ struct elf_reference_process {
 };
 
 struct elf_reference_state {
-    struct elf_reference_process processes[MICROS_PM_PROCESS_CAPACITY];
+    struct elf_reference_process processes[PM_PROCESS_CAPACITY];
     uint64_t last_pid;
     size_t allocation_origin;
     uint64_t spawn_tokens;
@@ -167,7 +167,7 @@ struct elf_model_trace_entry {
 };
 
 struct elf_spawn_model_context {
-    struct micros_pm_table pm;
+    struct pm_table pm;
     struct micros_pm_coordinator coordinator;
     struct vm_core_test_context *vm;
     struct micros_vm_service vm_service;
@@ -239,7 +239,7 @@ void elf_model_report_failure(
     const char *expression
 );
 void elf_model_cancel_at(struct elf_spawn_model_context *context, uint32_t stage);
-const struct micros_pm_coordinator_backend *elf_model_pm_backend(void);
+const struct pm_coordinator_backend *elf_model_pm_backend(void);
 const struct micros_vm_service_backend *elf_model_vm_backend(void);
 micros_runtime_result_t elf_model_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t length,
@@ -271,8 +271,8 @@ enum micros_pm_result elf_reference_apply_wait(
 );
 bool elf_model_compare(const struct elf_spawn_model_context *context);
 bool elf_model_compare_response(
-    const struct elf_spawn_model_context *context, const struct micros_pm_coordinator_response *response,
-    enum micros_pm_coordinator_response_kind kind, uint32_t type,
+    const struct elf_spawn_model_context *context, const struct pm_coordinator_response *response,
+    enum pm_coordinator_response_kind kind, uint32_t type,
     enum micros_pm_result result, uint64_t pid
 );
 bool elf_model_oracle_self_test(struct elf_spawn_model_context *context);

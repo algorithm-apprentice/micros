@@ -27,7 +27,7 @@ struct micros_application_client {
 
 struct micros_application_pm_result {
     enum micros_pm_result result;
-    enum micros_pm_exit_kind exit_kind;
+    enum pm_exit_kind exit_kind;
     int32_t exit_code;
     uint64_t pid;
 };
@@ -67,15 +67,15 @@ struct micros_application_sigwait_result {
 struct micros_application_process_snapshot {
     uint32_t record_count;
     uint32_t reserved;
-    struct micros_pm_process_snapshot_record
-        records[MICROS_PM_PROCESS_RECORD_CAPACITY];
+    struct pm_process_snapshot_record
+        records[PM_PROCESS_RECORD_CAPACITY];
 };
 
 struct micros_application_system_process_snapshot {
     uint32_t record_count;
     uint32_t reserved;
-    struct micros_pm_system_snapshot_record
-        records[MICROS_PM_PROCESS_RECORD_CAPACITY];
+    struct pm_system_snapshot_record
+        records[PM_PROCESS_RECORD_CAPACITY];
 };
 
 struct micros_application_vfs_result {
@@ -115,7 +115,7 @@ struct micros_application_time_result {
 };
 
 struct micros_application_vm_result {
-    enum micros_vm_user_result result;
+    enum vm_user_result result;
     uint64_t address;
 };
 
@@ -892,13 +892,13 @@ enum micros_application_client_error micros_application_map_populate(
 enum micros_application_client_error micros_application_wait_rusage(
     uint64_t selector,
     uint32_t flags,
-    struct micros_pm_rusage_snapshot *rusage_out,
+    struct pm_rusage_snapshot *rusage_out,
     struct micros_application_pm_result *result
 );
 
 enum micros_application_client_error micros_application_getrusage(
     uint32_t who,
-    struct micros_pm_rusage_snapshot *rusage_out,
+    struct pm_rusage_snapshot *rusage_out,
     struct micros_application_pm_result *result
 );
 

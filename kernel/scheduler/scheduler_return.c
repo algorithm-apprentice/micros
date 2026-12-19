@@ -208,7 +208,7 @@ bool scheduler_runtime_deliver_syscall_exit_stop(
         &sel->user_context, &runtime->selected_context[hart_slot]
     );
     if (
-        micros_vm_dynamic_enqueue_pm_fault(
+        vm_dynamic_enqueue_pm_fault(
             sel->owner, selected, MICROS_FAULT_CAUSE_SYSCALL_EXIT
         )
     ) {
@@ -288,8 +288,8 @@ bool scheduler_runtime_deliver_staged_signal(
     if (!writable) {
         if (
             translate_failed
-            && micros_vm_dynamic_address_is_valid(current)
-            && micros_vm_dynamic_enqueue_vm_fault(
+            && vm_dynamic_address_is_valid(current)
+            && vm_dynamic_enqueue_vm_fault(
                 thread->owner,
                 selected,
                 current,
@@ -304,7 +304,7 @@ bool scheduler_runtime_deliver_staged_signal(
         thread->signal_frame_pending = false;
         scheduler_runtime_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
         if (
-            !micros_vm_dynamic_enqueue_pm_fault(
+            !vm_dynamic_enqueue_pm_fault(
                 thread->owner, selected, MICROS_FAULT_CAUSE_SIGNAL_STACK
             )
         ) {
@@ -458,7 +458,7 @@ static enum micros_scheduler_error select_user_return(
     ) {
         sched_control_runtime_timer_tick();
     }
-    micros_pm_control_runtime_check_timer(riscv_read_time());
+    pm_control_runtime_check_timer(riscv_read_time());
     micros_ipc_filter_runtime_check_alarms(riscv_read_time());
     micros_thread_control_check_futex_timeouts(objects, hart, riscv_read_time());
     for (;;) {

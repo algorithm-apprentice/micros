@@ -124,7 +124,7 @@ static void validate_reported_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_bootstrap_control_state *bootstrap,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     const struct micros_tty_handoff_runtime_state *tty,
     const struct micros_endpoint_registry *registry,
     const struct micros_grant_registry *grants,
@@ -139,7 +139,7 @@ static void validate_reported_runtime(
         || grants == NULL
         || objects == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || tty->handoff.console_phase != TTY_CONSOLE_OWNED
         || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
@@ -151,11 +151,11 @@ static void validate_reported_runtime(
         || grants->active_count != 0
         || micros_bootstrap_runtime_validate()
             != MICROS_BOOTSTRAP_OK
-        || micros_vm_handoff_runtime_validate(
+        || vm_handoff_runtime_validate(
             bootstrap,
             registry,
             objects
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
         || micros_tty_handoff_runtime_validate(
             bootstrap,
             registry,
@@ -179,8 +179,8 @@ ramfs_service_test_handle_trap(
 {
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_vm_handoff_state *vm =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *vm =
+        vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =

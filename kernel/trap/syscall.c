@@ -109,7 +109,7 @@ static enum micros_syscall_return syscall_dispatch_operation(
             arguments
         );
     case MICROS_SYSCALL_ABI_PM_CONTROL:
-        return micros_pm_control_handle_captured_user_ecall(
+        return pm_control_handle_captured_user_ecall(
             hart,
             frame,
             context,
@@ -131,10 +131,10 @@ static enum micros_syscall_return syscall_dispatch_operation(
         );
 #ifdef MICROS_BUILD_MFS_ROOT
     case MICROS_SYSCALL_ABI_VM_FILE:
-        return micros_vm_file_syscall_handle(hart, frame, arguments, context);
+        return vm_file_syscall_handle(hart, frame, arguments, context);
 #endif
     case MICROS_SYSCALL_ABI_VM_DYNAMIC:
-        return micros_vm_dynamic_syscall_handle(hart, frame, arguments, context);
+        return vm_dynamic_syscall_handle(hart, frame, arguments, context);
     case MICROS_SYSCALL_ABI_IRQ_CONTROL:
         return micros_irq_handle_captured_user_ecall(hart, frame, context, arguments);
     case MICROS_SYSCALL_ABI_THREAD_CONTROL:
@@ -195,7 +195,7 @@ static bool syscall_try_trace_entry(
     }
     thread->user_context.sepc = frame->sepc;
     if (
-        !micros_vm_dynamic_enqueue_pm_fault(
+        !vm_dynamic_enqueue_pm_fault(
             thread->owner, current, MICROS_FAULT_CAUSE_SYSCALL_ENTRY
         )
     ) {

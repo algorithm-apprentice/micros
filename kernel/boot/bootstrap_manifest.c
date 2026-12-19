@@ -190,7 +190,7 @@ static enum micros_bootstrap_error validate_image_bound(
     ) {
         if (
             image->vm_boot_info_address
-                % MICROS_VM_BOOT_INFO_ALIGNMENT
+                % VM_BOOT_INFO_ALIGNMENT
                 != 0
             || image->vm_boot_info_size
                 != MICROS_VM_BOOT_INFO_SIZE
@@ -694,7 +694,7 @@ static enum micros_bootstrap_error validate_aggregate_bounds(
         || (
             candidate->vm_count != 0
             && candidate->prepared_mapping_count
-                > MICROS_VM_MAX_STATIC_MAPPINGS
+                > VM_MAX_STATIC_MAPPINGS
         )
         || candidate->total_pages != manifest->header.total_user_page_limit
         || candidate->total_pages > available_user_pages

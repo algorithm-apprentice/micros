@@ -12,7 +12,7 @@ volatile struct micros_bootstrap_service_config
 
 struct probe_buffer {
     uint64_t prefix;
-    uint8_t bytes[MICROS_VM_HANDOFF_TEST_DATA_SIZE];
+    uint8_t bytes[VM_HANDOFF_TEST_DATA_SIZE];
     uint64_t suffix;
 };
 
@@ -216,7 +216,7 @@ void micros_service_main(void)
     }
     transfer_buffer.prefix = UINT64_C(0x1122334455667788);
     transfer_buffer.suffix = UINT64_C(0x8877665544332211);
-    for (index = 0; index < MICROS_VM_HANDOFF_TEST_DATA_SIZE; ++index) {
+    for (index = 0; index < VM_HANDOFF_TEST_DATA_SIZE; ++index) {
         transfer_buffer.bytes[index] =
             (uint8_t)(UINT8_C(0x20) + index);
     }
@@ -233,35 +233,35 @@ void micros_service_main(void)
         __builtin_trap();
     }
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_VM_HANDOFF_TEST_REQUEST;
+    message.type = VM_HANDOFF_TEST_REQUEST;
     write_u64_le(&message.payload[0], grant);
     write_u32_le(
         &message.payload[8],
-        MICROS_VM_HANDOFF_TEST_DATA_SIZE
+        VM_HANDOFF_TEST_DATA_SIZE
     );
     write_u32_le(
         &message.payload[12],
-        MICROS_VM_HANDOFF_TEST_PAYLOAD_MAGIC
+        VM_HANDOFF_TEST_PAYLOAD_MAGIC
     );
     if (
         micros_runtime_call(
             micros_bootstrap_service_config.services[vm_index].endpoint,
             &message
         ) != MICROS_SYSCALL_ABI_OK
-        || message.type != MICROS_VM_HANDOFF_TEST_REPLY
+        || message.type != VM_HANDOFF_TEST_REPLY
         || message.source
             != micros_bootstrap_service_config.services[vm_index].endpoint
         || message.reply_token != 0
         || read_u32_le(&message.payload[0])
-            != MICROS_VM_HANDOFF_TEST_DATA_SIZE
+            != VM_HANDOFF_TEST_DATA_SIZE
         || read_u32_le(&message.payload[4])
-            != MICROS_VM_HANDOFF_TEST_PAYLOAD_MAGIC
+            != VM_HANDOFF_TEST_PAYLOAD_MAGIC
         || transfer_buffer.prefix != UINT64_C(0x1122334455667788)
         || transfer_buffer.suffix != UINT64_C(0x8877665544332211)
     ) {
         __builtin_trap();
     }
-    for (index = 0; index < MICROS_VM_HANDOFF_TEST_DATA_SIZE; ++index) {
+    for (index = 0; index < VM_HANDOFF_TEST_DATA_SIZE; ++index) {
         if (
             transfer_buffer.bytes[index]
                 != (uint8_t)((UINT8_C(0x20) + index) ^ UINT8_C(0x5a))
@@ -276,6 +276,6 @@ void micros_service_main(void)
         __builtin_trap();
     }
     micros_vm_handoff_probe_report(
-        MICROS_VM_HANDOFF_TEST_REPORT_MAGIC
+        VM_HANDOFF_TEST_REPORT_MAGIC
     );
 }

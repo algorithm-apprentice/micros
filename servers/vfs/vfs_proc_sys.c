@@ -220,7 +220,7 @@ static size_t format_proc_vmstat(
     if (io != NULL && io->query_vm_stats != NULL) {
         ok = io->query_vm_stats(io->context, &vfs_net_snap_scratch.vm_stats);
     }
-    const struct micros_vm_stats_snapshot *v = &vfs_net_snap_scratch.vm_stats;
+    const struct vm_stats_snapshot *v = &vfs_net_snap_scratch.vm_stats;
 
     pos = vfs_virt_append_str(buf, cap, pos, "nr_total_pages ");
     pos = vfs_virt_append_u64(buf, cap, pos, ok ? v->total_frames : 0U);
@@ -410,13 +410,13 @@ static size_t append_rlimit_row(
 
     pos = vfs_virt_append_str(dst, cap, pos, label);
     pos = append_padded_col(dst, cap, pos, line_start + 26U);
-    if (pair->cur == MICROS_PM_RLIM_INFINITY) {
+    if (pair->cur == PM_RLIM_INFINITY) {
         pos = vfs_virt_append_str(dst, cap, pos, "unlimited");
     } else {
         pos = vfs_virt_append_u64(dst, cap, pos, pair->cur);
     }
     pos = append_padded_col(dst, cap, pos, line_start + 47U);
-    if (pair->max == MICROS_PM_RLIM_INFINITY) {
+    if (pair->max == PM_RLIM_INFINITY) {
         pos = vfs_virt_append_str(dst, cap, pos, "unlimited");
     } else {
         pos = vfs_virt_append_u64(dst, cap, pos, pair->max);
@@ -622,25 +622,25 @@ size_t vfs_proc_sys_format_file(
             || !io->query_vm_maps(io->context, proc_endpoint, &vfs_net_snap_scratch.vm_maps)) {
             return 0;
         }
-        const struct micros_vm_maps_snapshot *ms = &vfs_net_snap_scratch.vm_maps;
+        const struct vm_maps_snapshot *ms = &vfs_net_snap_scratch.vm_maps;
 
-        for (uint32_t i = 0; i < ms->entry_count && i < MICROS_VM_MAPS_MAX_ENTRIES; ++i) {
-            const struct micros_vm_map_entry *e = &ms->entries[i];
+        for (uint32_t i = 0; i < ms->entry_count && i < VM_MAPS_MAX_ENTRIES; ++i) {
+            const struct vm_map_entry *e = &ms->entries[i];
             char perms[5];
             const char *tag = "[anon]";
 
-            perms[0] = (e->prot & MICROS_VM_PROT_READ) != 0U ? 'r' : '-';
-            perms[1] = (e->prot & MICROS_VM_PROT_WRITE) != 0U ? 'w' : '-';
-            perms[2] = (e->prot & MICROS_VM_PROT_EXEC) != 0U ? 'x' : '-';
-            perms[3] = (e->flags & MICROS_VM_MAP_SHARED) != 0U ? 's' : 'p';
+            perms[0] = (e->prot & VM_PROT_READ) != 0U ? 'r' : '-';
+            perms[1] = (e->prot & VM_PROT_WRITE) != 0U ? 'w' : '-';
+            perms[2] = (e->prot & VM_PROT_EXEC) != 0U ? 'x' : '-';
+            perms[3] = (e->flags & VM_MAP_SHARED) != 0U ? 's' : 'p';
             perms[4] = '\0';
-            if (e->kind == MICROS_VM_MAP_ENTRY_KIND_IMAGE) {
+            if (e->kind == VM_MAP_ENTRY_KIND_IMAGE) {
                 tag = "[image]";
-            } else if (e->kind == MICROS_VM_MAP_ENTRY_KIND_STACK) {
+            } else if (e->kind == VM_MAP_ENTRY_KIND_STACK) {
                 tag = "[stack]";
-            } else if (e->kind == MICROS_VM_MAP_ENTRY_KIND_GUARD) {
+            } else if (e->kind == VM_MAP_ENTRY_KIND_GUARD) {
                 tag = "[guard]";
-            } else if (e->kind == MICROS_VM_MAP_ENTRY_KIND_FILE) {
+            } else if (e->kind == VM_MAP_ENTRY_KIND_FILE) {
                 tag = "[file]";
             }
             pos = vfs_virt_append_hex_addr(buf, cap, pos, e->start);
@@ -668,13 +668,13 @@ size_t vfs_proc_sys_format_file(
             buf, cap, pos,
             "Limit                     Soft Limit           Hard Limit           Units\n"
         );
-        pos = append_rlimit_row(buf, cap, pos, "Max cpu time", &lim[MICROS_PM_RLIMIT_CPU], "seconds");
-        pos = append_rlimit_row(buf, cap, pos, "Max file size", &lim[MICROS_PM_RLIMIT_FSIZE], "bytes");
-        pos = append_rlimit_row(buf, cap, pos, "Max data size", &lim[MICROS_PM_RLIMIT_DATA], "bytes");
-        pos = append_rlimit_row(buf, cap, pos, "Max stack size", &lim[MICROS_PM_RLIMIT_STACK], "bytes");
-        pos = append_rlimit_row(buf, cap, pos, "Max core file size", &lim[MICROS_PM_RLIMIT_CORE], "bytes");
-        pos = append_rlimit_row(buf, cap, pos, "Max address space", &lim[MICROS_PM_RLIMIT_AS], "bytes");
-        pos = append_rlimit_row(buf, cap, pos, "Max open files", &lim[MICROS_PM_RLIMIT_NOFILE], "files");
+        pos = append_rlimit_row(buf, cap, pos, "Max cpu time", &lim[PM_RLIMIT_CPU], "seconds");
+        pos = append_rlimit_row(buf, cap, pos, "Max file size", &lim[PM_RLIMIT_FSIZE], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max data size", &lim[PM_RLIMIT_DATA], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max stack size", &lim[PM_RLIMIT_STACK], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max core file size", &lim[PM_RLIMIT_CORE], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max address space", &lim[PM_RLIMIT_AS], "bytes");
+        pos = append_rlimit_row(buf, cap, pos, "Max open files", &lim[PM_RLIMIT_NOFILE], "files");
         return pos;
     }
     if (subkind == MICROS_VFS_VIRT_SUB_PID_NS) {
@@ -921,7 +921,7 @@ size_t vfs_proc_sys_format_file(
         uint32_t mode = 0U;
 
         if (io != NULL && io->vm_aslr_ctl != NULL) {
-            (void)io->vm_aslr_ctl(io->context, MICROS_VM_ASLR_CTL_GET, 0U, &mode);
+            (void)io->vm_aslr_ctl(io->context, VM_ASLR_CTL_GET, 0U, &mode);
         }
         pos = vfs_virt_append_u64(buf, cap, pos, mode);
         pos = vfs_virt_append_str(buf, cap, pos, "\n");
@@ -931,7 +931,7 @@ size_t vfs_proc_sys_format_file(
         uint32_t limit = 0U;
 
         if (io != NULL && io->vm_swap_ctl != NULL) {
-            (void)io->vm_swap_ctl(io->context, MICROS_VM_SWAP_CTL_GET_LIMIT, NULL, 0U, &limit);
+            (void)io->vm_swap_ctl(io->context, VM_SWAP_CTL_GET_LIMIT, NULL, 0U, &limit);
         }
         pos = vfs_virt_append_u64(buf, cap, pos, limit);
         pos = vfs_virt_append_str(buf, cap, pos, "\n");
@@ -1034,7 +1034,7 @@ size_t vfs_proc_sys_format_file(
         if (io != NULL && io->query_vm_stats != NULL) {
             vfs_zero_bytes(&vfs_net_snap_scratch.vm_stats, sizeof(vfs_net_snap_scratch.vm_stats));
             if (io->query_vm_stats(io->context, &vfs_net_snap_scratch.vm_stats)) {
-                const struct micros_vm_stats_snapshot *v = &vfs_net_snap_scratch.vm_stats;
+                const struct vm_stats_snapshot *v = &vfs_net_snap_scratch.vm_stats;
 
                 pos = vfs_virt_append_str(buf, cap, pos, "MemTotal:\t");
                 pos = vfs_virt_append_u64(buf, cap, pos, v->total_frames * 4U);
@@ -1493,7 +1493,7 @@ enum micros_vfs_core_error vfs_proc_sys_handle_aslr_write(
         vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
         return MICROS_VFS_CORE_OK;
     }
-    result = io->vm_aslr_ctl(io->context, MICROS_VM_ASLR_CTL_SET, mode, &out_mode);
+    result = io->vm_aslr_ctl(io->context, VM_ASLR_CTL_SET, mode, &out_mode);
     vfs_prepare_result(request, result, action);
     if (result == MICROS_VFS_RESULT_OK) {
         action->transferred_count = request->count;
@@ -1575,7 +1575,7 @@ enum micros_vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
         vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
         return MICROS_VFS_CORE_OK;
     }
-    result = io->vm_swap_ctl(io->context, MICROS_VM_SWAP_CTL_SET_LIMIT, NULL, (uint32_t)val, &out_val);
+    result = io->vm_swap_ctl(io->context, VM_SWAP_CTL_SET_LIMIT, NULL, (uint32_t)val, &out_val);
     vfs_prepare_result(request, result, action);
     if (result == MICROS_VFS_RESULT_OK) {
         action->transferred_count = request->count;

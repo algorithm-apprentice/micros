@@ -37,18 +37,18 @@ enum micros_syscall_abi_operation {
     MICROS_SYSCALL_ABI_DEVICE_CONTROL = 28,
 };
 
-enum micros_vm_handoff_command {
-    MICROS_VM_HANDOFF_READY = 1,
-    MICROS_VM_HANDOFF_MAP_TTY_UART = 2,
-    MICROS_VM_LOAD_BEGIN = 3,
-    MICROS_VM_SCRATCH_MAP = 4,
-    MICROS_VM_SCRATCH_COMMIT = 5,
-    MICROS_VM_LOAD_FREEZE = 6,
-    MICROS_VM_LOAD_ABORT = 7,
-    MICROS_VM_LOAD_COMMIT = 8,
-    MICROS_VM_EXIT_RELEASE = 9,
-    MICROS_VM_EXEC_SWAP = 10,
-    MICROS_VM_FORK_CLONE_STATIC = 11,
+enum vm_handoff_command {
+    VM_HANDOFF_READY = 1,
+    VM_HANDOFF_MAP_TTY_UART = 2,
+    VM_LOAD_BEGIN = 3,
+    VM_SCRATCH_MAP = 4,
+    VM_SCRATCH_COMMIT = 5,
+    VM_LOAD_FREEZE = 6,
+    VM_LOAD_ABORT = 7,
+    VM_LOAD_COMMIT = 8,
+    VM_EXIT_RELEASE = 9,
+    VM_EXEC_SWAP = 10,
+    VM_FORK_CLONE_STATIC = 11,
 };
 
 enum micros_syscall_abi_result {

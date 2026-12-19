@@ -414,7 +414,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
-    struct micros_vm_handoff_state *vm,
+    struct vm_handoff_state *vm,
     struct micros_hart *current_hart,
     micros_endpoint_t old_endpoint,
     micros_endpoint_t *new_endpoint_out
@@ -454,7 +454,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
 
     if (
         runtime->bootstrap_state.phase != MICROS_BOOTSTRAP_PHASE_SEALED
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -739,7 +739,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     }
 
     /* Remove any queued or claimed fault record and old quiesce state before enqueueing. */
-    micros_vm_handoff_remove_pm_fault_slot(vm, new_proc.slot);
+    vm_handoff_remove_pm_fault_slot(vm, new_proc.slot);
     micros_smp_clear_quiesced_thread(old_thread);
 
     /* Enqueue reincarnated core service runnable on its assigned hart. */

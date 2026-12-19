@@ -1,5 +1,5 @@
-#ifndef MICROS_VM_HANDOFF_SYSCALL_TEST_INTERNAL_H
-#define MICROS_VM_HANDOFF_SYSCALL_TEST_INTERNAL_H
+#ifndef VM_HANDOFF_SYSCALL_TEST_INTERNAL_H
+#define VM_HANDOFF_SYSCALL_TEST_INTERNAL_H
 
 #include <setjmp.h>
 #include <stdbool.h>
@@ -60,8 +60,8 @@ struct vm_handoff_syscall_test_context {
     struct micros_endpoint_record launcher_endpoint_record;
     struct micros_endpoint_record vm_endpoint_record;
     struct micros_bootstrap_control_state bootstrap;
-    struct micros_vm_handoff_state vm_state;
-    struct micros_pm_control_state pm_state;
+    struct vm_handoff_state vm_state;
+    struct pm_control_state pm_state;
     struct micros_tty_handoff_runtime_state tty_state;
     struct micros_frame_allocator allocator;
     struct micros_frame_ownership ownership;
@@ -149,7 +149,7 @@ bool vm_handoff_syscall_test_fill_minimum_load(
     struct vm_handoff_syscall_test_context *fixture
 );
 
-struct micros_vm_load_freeze_plan *
+struct vm_load_freeze_plan *
 vm_handoff_syscall_test_prepare_freeze_plan(
     struct vm_handoff_syscall_test_context *fixture
 );

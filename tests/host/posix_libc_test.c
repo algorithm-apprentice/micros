@@ -63,12 +63,12 @@ static int mock_page_free(void *ctx_ptr, void *addr, size_t size)
 static bool test_errno_and_strerror(void)
 {
     EXPECT_TRUE(
-        micros_posix_errno_from_pm(MICROS_PM_RESULT_OK) == 0
-        && micros_posix_errno_from_pm(MICROS_PM_RESULT_NO_CHILD) == MICROS_POSIX_ECHILD
-        && micros_posix_errno_from_pm(MICROS_PM_RESULT_NOT_FOUND) == MICROS_POSIX_ESRCH
-        && micros_posix_errno_from_pm(MICROS_PM_RESULT_ACCESS) == MICROS_POSIX_EPERM
-        && micros_posix_errno_from_pm(MICROS_PM_RESULT_INTERRUPTED) == MICROS_POSIX_EINTR
-        && micros_posix_errno_from_pm(MICROS_PM_RESULT_NOT_TTY) == MICROS_POSIX_ENOTTY
+        micros_posix_errno_from_pm(PM_RESULT_OK) == 0
+        && micros_posix_errno_from_pm(PM_RESULT_NO_CHILD) == MICROS_POSIX_ECHILD
+        && micros_posix_errno_from_pm(PM_RESULT_NOT_FOUND) == MICROS_POSIX_ESRCH
+        && micros_posix_errno_from_pm(PM_RESULT_ACCESS) == MICROS_POSIX_EPERM
+        && micros_posix_errno_from_pm(PM_RESULT_INTERRUPTED) == MICROS_POSIX_EINTR
+        && micros_posix_errno_from_pm(PM_RESULT_NOT_TTY) == MICROS_POSIX_ENOTTY
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_FOUND) == MICROS_POSIX_ENOENT
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_EXISTS) == MICROS_POSIX_EEXIST
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_ACCESS) == MICROS_POSIX_EACCES
@@ -84,12 +84,12 @@ static bool test_errno_and_strerror(void)
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_PERM) == MICROS_POSIX_EPERM
         && micros_posix_errno_from_vfs((enum micros_vfs_result)INT_MIN) == MICROS_POSIX_EINVAL
         && micros_posix_errno_from_pm((enum micros_pm_result)INT_MIN) == MICROS_POSIX_EINVAL
-        && micros_posix_errno_from_vm((enum micros_vm_user_result)INT_MIN) == MICROS_POSIX_EINVAL
+        && micros_posix_errno_from_vm((enum vm_user_result)INT_MIN) == MICROS_POSIX_EINVAL
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_EDEADLK), "Resource deadlock avoided") == 0
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOLCK), "No locks available") == 0
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_EMSGSIZE), "Message too long") == 0
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_ETIMEDOUT), "Connection timed out") == 0
-        && micros_posix_errno_from_vm(MICROS_VM_USER_RESULT_NO_SPACE) == MICROS_POSIX_ENOMEM
+        && micros_posix_errno_from_vm(VM_USER_RESULT_NO_SPACE) == MICROS_POSIX_ENOMEM
         && micros_posix_errno_from_client(MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT)
             == MICROS_POSIX_EINVAL
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOENT), "No such file or directory") == 0
@@ -1003,18 +1003,18 @@ static bool test_socket_net_core_and_errnos(void)
 
 static bool test_pm_rusage_and_ptrace_contracts(void)
 {
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_ACCESS) == MICROS_POSIX_EPERM);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_NOT_FOUND) == MICROS_POSIX_ESRCH);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_BUSY) == MICROS_POSIX_EBUSY);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_NO_CHILD) == MICROS_POSIX_ECHILD);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_GRANT) == MICROS_POSIX_EFAULT);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_INTERRUPTED) == MICROS_POSIX_EINTR);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_MALFORMED) == MICROS_POSIX_EINVAL);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_STATE) == MICROS_POSIX_EPERM);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_IO) == MICROS_POSIX_EIO);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_ACCESS) == MICROS_POSIX_EPERM);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_NOT_FOUND) == MICROS_POSIX_ESRCH);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_BUSY) == MICROS_POSIX_EBUSY);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_NO_CHILD) == MICROS_POSIX_ECHILD);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_GRANT) == MICROS_POSIX_EFAULT);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_INTERRUPTED) == MICROS_POSIX_EINTR);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_MALFORMED) == MICROS_POSIX_EINVAL);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_STATE) == MICROS_POSIX_EPERM);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_IO) == MICROS_POSIX_EIO);
     EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_READ_ONLY) == MICROS_POSIX_EROFS);
-    EXPECT_TRUE(MICROS_PM_EXIT_FLAG_COREDUMP == 0x80);
-    EXPECT_TRUE(sizeof(struct micros_pm_rusage_snapshot) == MICROS_PM_RUSAGE_SNAPSHOT_SIZE);
+    EXPECT_TRUE(PM_EXIT_FLAG_COREDUMP == 0x80);
+    EXPECT_TRUE(sizeof(struct pm_rusage_snapshot) == PM_RUSAGE_SNAPSHOT_SIZE);
     {
         static const uint32_t cases[] = {
             0U, 1U, 32768U, 65536U, 98304U, 165709U, 0x7FFFFFFFU, 0xFFFFFFFFU
@@ -1028,7 +1028,7 @@ static bool test_pm_rusage_and_ptrace_contracts(void)
             EXPECT_TRUE(got_bits == exp_bits);
         }
     }
-    EXPECT_TRUE(MICROS_PM_CORE_LIMIT_DEFAULT == 65536);
+    EXPECT_TRUE(PM_CORE_LIMIT_DEFAULT == 65536);
     return true;
 }
 
@@ -1047,8 +1047,8 @@ static bool test_robust_mutex_and_mq_thread_notify(void)
     uint64_t live_owner = 0x202ULL;
     uint64_t third_owner = 0x303ULL;
 
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_AGAIN) == MICROS_POSIX_EAGAIN);
-    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_DENIED) == MICROS_POSIX_EACCES);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_AGAIN) == MICROS_POSIX_EAGAIN);
+    EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_DENIED) == MICROS_POSIX_EACCES);
     EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_EOWNERDEAD), "Owner died") == 0);
     EXPECT_TRUE(
         strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOTRECOVERABLE), "State not recoverable")

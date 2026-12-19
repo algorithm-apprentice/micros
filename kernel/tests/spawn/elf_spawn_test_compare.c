@@ -453,8 +453,8 @@ static bool same_frame_owners(
 }
 
 static bool same_vm_mapping(
-    const struct micros_vm_kernel_mapping_record *a,
-    const struct micros_vm_kernel_mapping_record *b
+    const struct vm_kernel_mapping_record *a,
+    const struct vm_kernel_mapping_record *b
 )
 {
     return (
@@ -480,7 +480,7 @@ static bool same_vm_mapping(
 }
 
 static bool same_kernel_vm(
-    const struct micros_vm_handoff_state *a, const struct micros_vm_handoff_state *b
+    const struct vm_handoff_state *a, const struct vm_handoff_state *b
 )
 {
     size_t i;
@@ -520,7 +520,7 @@ static bool same_kernel_vm(
 }
 
 static bool same_kernel_pm(
-    const struct micros_pm_control_state *a, const struct micros_pm_control_state *b
+    const struct pm_control_state *a, const struct pm_control_state *b
 )
 {
     return (

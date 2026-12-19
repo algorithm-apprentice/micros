@@ -17,7 +17,7 @@ enum {
 };
 
 struct vm_core_test_context {
-    _Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
+    _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info boot_info;
     struct micros_vm_state state;
     uint8_t executable[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX];
@@ -38,7 +38,7 @@ bool vm_core_test_initialize_boot_info(
     struct vm_core_test_context *context,
     size_t managed_frame_count
 );
-enum micros_vm_core_error vm_core_test_initialize_state(
+enum vm_core_error vm_core_test_initialize_state(
     struct vm_core_test_context *context
 );
 size_t vm_core_test_build_request(

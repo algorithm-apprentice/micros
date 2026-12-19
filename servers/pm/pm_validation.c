@@ -1,8 +1,8 @@
 #include "servers/pm/pm_internal.h"
 
 static bool spawn_resources_are_valid(
-    enum micros_pm_spawn_stage stage,
-    const struct micros_pm_spawn_resources *resources
+    enum pm_spawn_stage stage,
+    const struct pm_spawn_resources *resources
 )
 {
     bool kernel_process;
@@ -13,8 +13,8 @@ static bool spawn_resources_are_valid(
     bool committed;
 
     if (
-        stage < MICROS_PM_SPAWN_PM_RECORD_RESERVED
-        || stage > MICROS_PM_SPAWN_PM_VFS_COMMITTED
+        stage < PM_SPAWN_PM_RECORD_RESERVED
+        || stage > PM_SPAWN_PM_VFS_COMMITTED
         || resources == NULL
         || resources->reserved0 != 0
         || resources->reserved != 0
@@ -26,12 +26,12 @@ static bool spawn_resources_are_valid(
         return false;
     }
 
-    kernel_process = stage >= MICROS_PM_SPAWN_KERNEL_PROCESS_RESERVED;
-    image = stage >= MICROS_PM_SPAWN_VFS_IMAGE_PREPARED;
-    mappings = stage >= MICROS_PM_SPAWN_VM_MAPPINGS_FROZEN;
-    descriptors = stage >= MICROS_PM_SPAWN_VFS_DESCRIPTORS_PREPARED;
-    execution = stage >= MICROS_PM_SPAWN_KERNEL_EXECUTION_PREPARED;
-    committed = stage >= MICROS_PM_SPAWN_PM_VFS_COMMITTED;
+    kernel_process = stage >= PM_SPAWN_KERNEL_PROCESS_RESERVED;
+    image = stage >= PM_SPAWN_VFS_IMAGE_PREPARED;
+    mappings = stage >= PM_SPAWN_VM_MAPPINGS_FROZEN;
+    descriptors = stage >= PM_SPAWN_VFS_DESCRIPTORS_PREPARED;
+    execution = stage >= PM_SPAWN_KERNEL_EXECUTION_PREPARED;
+    committed = stage >= PM_SPAWN_PM_VFS_COMMITTED;
 
     return (
         (kernel_process == (resources->kernel_transaction != 0))
@@ -50,11 +50,11 @@ static bool spawn_resources_are_valid(
 }
 
 static bool spawn_is_clear(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     return (
-        record->spawn_stage == MICROS_PM_SPAWN_NONE
+        record->spawn_stage == PM_SPAWN_NONE
         && record->spawn.parent_reply_token == 0
         && record->spawn.kernel_transaction == 0
         && record->spawn.vfs_image_token == 0
@@ -72,19 +72,19 @@ static bool spawn_is_clear(
 }
 
 static bool exit_is_clear(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     return (
-        record->exit_stage == MICROS_PM_EXIT_STAGE_NONE
-        && record->exit_kind == MICROS_PM_EXIT_NONE
+        record->exit_stage == PM_EXIT_STAGE_NONE
+        && record->exit_kind == PM_EXIT_NONE
         && record->exit_code == 0
         && record->reserved1 == 0
         && record->exit_transaction == 0
     );
 }
 
-static bool wait_is_clear(const struct micros_pm_wait_state *wait)
+static bool wait_is_clear(const struct pm_wait_state *wait)
 {
     return (
         !wait->active
@@ -104,22 +104,22 @@ struct pm_validation_counts {
     size_t active;
 };
 
-static bool validation_header_is_valid(const struct micros_pm_table *table)
+static bool validation_header_is_valid(const struct pm_table *table)
 {
     return (
         table != NULL
-        && table->initialization_magic == MICROS_PM_INITIALIZATION_MAGIC
+        && table->initialization_magic == PM_INITIALIZATION_MAGIC
         && pm_common_bytes_are_zero(table->reserved0, sizeof(table->reserved0))
         && table->reaper.reserved == 0
         && table->spawning.reserved == 0
-        && table->allocation_origin < MICROS_PM_PROCESS_CAPACITY
+        && table->allocation_origin < PM_PROCESS_CAPACITY
         && table->pid_exhausted == (table->last_pid == UINT64_MAX)
         && (table->init_attempted || table->last_pid == 0)
     );
 }
 
 static bool validation_reserved_fields_are_clear(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     if (record->ngroups > MICROS_CRED_GROUPS_MAX) {
@@ -137,23 +137,23 @@ static bool validation_reserved_fields_are_clear(
         && record->reserved1 == 0
         && record->wait.reserved == 0
         && record->wait.pending_child.reserved == 0
-        && record->nice_value >= MICROS_PM_NICE_MIN
-        && record->nice_value <= MICROS_PM_NICE_MAX
+        && record->nice_value >= PM_NICE_MIN
+        && record->nice_value <= PM_NICE_MAX
         && record->reserved2 == 0
     );
 }
 
 static bool validation_mapping_identity_is_valid(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     bool mapped = (
-        record->state == MICROS_PM_PROCESS_RUNNING
+        record->state == PM_PROCESS_RUNNING
         || (
-            record->state == MICROS_PM_PROCESS_EXITING
+            record->state == PM_PROCESS_EXITING
             && (
-                record->exit_stage == MICROS_PM_EXIT_STAGE_STOPPED
-                || record->exit_stage == MICROS_PM_EXIT_STAGE_VM_RELEASE_PENDING
+                record->exit_stage == PM_EXIT_STAGE_STOPPED
+                || record->exit_stage == PM_EXIT_STAGE_VM_RELEASE_PENDING
             )
         )
     );
@@ -164,7 +164,7 @@ static bool validation_mapping_identity_is_valid(
 }
 
 static bool validation_released_record_is_valid(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     return (
@@ -191,30 +191,30 @@ static bool validation_released_record_is_valid(
         && record->ngroups == 0
         && record->nice_value == 0
         && (
-            record->state != MICROS_PM_PROCESS_FREE
+            record->state != PM_PROCESS_FREE
             || record->generation != UINT32_MAX
         )
         && (
-            record->state != MICROS_PM_PROCESS_QUARANTINED
+            record->state != PM_PROCESS_QUARANTINED
             || record->generation == UINT32_MAX
         )
     );
 }
 
 static bool validation_identity_is_unique(
-    const struct micros_pm_table *table,
-    const struct micros_pm_process_record *record,
+    const struct pm_table *table,
+    const struct pm_process_record *record,
     size_t index
 )
 {
     size_t other;
 
-    for (other = index + 1; other < MICROS_PM_PROCESS_CAPACITY; ++other) {
-        const struct micros_pm_process_record *candidate = &table->records[other];
+    for (other = index + 1; other < PM_PROCESS_CAPACITY; ++other) {
+        const struct pm_process_record *candidate = &table->records[other];
 
         if (
-            candidate->state != MICROS_PM_PROCESS_FREE
-            && candidate->state != MICROS_PM_PROCESS_QUARANTINED
+            candidate->state != PM_PROCESS_FREE
+            && candidate->state != PM_PROCESS_QUARANTINED
             && candidate->pid == record->pid
         ) {
             return false;
@@ -222,8 +222,8 @@ static bool validation_identity_is_unique(
         if (
             pm_common_endpoint_is_concrete(record->endpoint)
             && pm_common_endpoint_is_concrete(candidate->endpoint)
-            && (candidate->endpoint & MICROS_PM_ENDPOINT_SLOT_MASK)
-                == (record->endpoint & MICROS_PM_ENDPOINT_SLOT_MASK)
+            && (candidate->endpoint & PM_ENDPOINT_SLOT_MASK)
+                == (record->endpoint & PM_ENDPOINT_SLOT_MASK)
         ) {
             return false;
         }
@@ -232,7 +232,7 @@ static bool validation_identity_is_unique(
 }
 
 static bool validation_spawning_record_is_valid(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     return (
@@ -263,13 +263,13 @@ static bool validation_spawning_record_is_valid(
         )
         && (
             !record->spawn.rollback_active
-            || record->spawn_stage != MICROS_PM_SPAWN_PM_RECORD_RESERVED
+            || record->spawn_stage != PM_SPAWN_PM_RECORD_RESERVED
         )
     );
 }
 
 static bool validation_running_record_is_valid(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     return (
@@ -289,28 +289,28 @@ static bool validation_running_record_is_valid(
 }
 
 static bool validation_wait_is_valid(
-    const struct micros_pm_table *table,
-    const struct micros_pm_process_record *record,
+    const struct pm_table *table,
+    const struct pm_process_record *record,
     size_t index
 )
 {
-    const struct micros_pm_process_record *pending;
-    enum micros_pm_model_error error;
+    const struct pm_process_record *pending;
+    enum pm_model_error error;
 
     if (!record->wait.active) {
         return wait_is_clear(&record->wait);
     }
     if (
         record->wait.reply_token == 0
-        || (record->wait.flags & ~MICROS_PM_WAIT_DEFINED_MASK) != 0
+        || (record->wait.flags & ~PM_WAIT_DEFINED_MASK) != 0
     ) {
         return false;
     }
     if (record->wait.result_ready) {
         error = pm_common_resolve_record(table, record->wait.pending_child, &pending);
         return (
-            error == MICROS_PM_MODEL_OK
-            && pending->state == MICROS_PM_PROCESS_ZOMBIE
+            error == PM_MODEL_OK
+            && pending->state == PM_PROCESS_ZOMBIE
             && pending->reap_pending
             && pm_common_handles_equal(
                 pending->parent, pm_common_record_handle((uint16_t)index, record)
@@ -328,7 +328,7 @@ static bool validation_wait_is_valid(
 }
 
 static bool validation_exiting_record_is_valid(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     return (
@@ -342,28 +342,28 @@ static bool validation_exiting_record_is_valid(
         && record->sid != 0
         && record->exit_transaction != 0
         && (
-            record->exit_kind == MICROS_PM_EXIT_NORMAL
-            || record->exit_kind == MICROS_PM_EXIT_FAULT
-            || record->exit_kind == MICROS_PM_EXIT_SIGNALED
+            record->exit_kind == PM_EXIT_NORMAL
+            || record->exit_kind == PM_EXIT_FAULT
+            || record->exit_kind == PM_EXIT_SIGNALED
         )
         && (
-            record->exit_stage != MICROS_PM_EXIT_STAGE_STOPPED
+            record->exit_stage != PM_EXIT_STAGE_STOPPED
             || pm_common_endpoint_is_concrete(record->endpoint)
         )
         && (
-            record->exit_stage == MICROS_PM_EXIT_STAGE_STOPPED
+            record->exit_stage == PM_EXIT_STAGE_STOPPED
             || record->endpoint == MICROS_ENDPOINT_NONE
         )
         && (
-            record->exit_stage == MICROS_PM_EXIT_STAGE_STOPPED
-            || record->exit_stage == MICROS_PM_EXIT_STAGE_VM_RELEASE_PENDING
-            || record->exit_stage == MICROS_PM_EXIT_STAGE_KERNEL_PROCESS_EMPTY
+            record->exit_stage == PM_EXIT_STAGE_STOPPED
+            || record->exit_stage == PM_EXIT_STAGE_VM_RELEASE_PENDING
+            || record->exit_stage == PM_EXIT_STAGE_KERNEL_PROCESS_EMPTY
         )
     );
 }
 
 static bool validation_zombie_record_is_valid(
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
     return (
@@ -372,11 +372,11 @@ static bool validation_zombie_record_is_valid(
         && !pm_common_handle_is_none(record->parent)
         && record->endpoint == MICROS_ENDPOINT_NONE
         && spawn_is_clear(record)
-        && record->exit_stage == MICROS_PM_EXIT_STAGE_NONE
+        && record->exit_stage == PM_EXIT_STAGE_NONE
         && (
-            record->exit_kind == MICROS_PM_EXIT_NORMAL
-            || record->exit_kind == MICROS_PM_EXIT_FAULT
-            || record->exit_kind == MICROS_PM_EXIT_SIGNALED
+            record->exit_kind == PM_EXIT_NORMAL
+            || record->exit_kind == PM_EXIT_FAULT
+            || record->exit_kind == PM_EXIT_SIGNALED
         )
         && record->reserved1 == 0
         && record->exit_transaction == 0
@@ -386,27 +386,27 @@ static bool validation_zombie_record_is_valid(
     );
 }
 
-static bool validation_wait_shape_is_valid(const struct micros_pm_wait_state *wait)
+static bool validation_wait_shape_is_valid(const struct pm_wait_state *wait)
 {
     if (!wait->active) {
         return wait_is_clear(wait);
     }
-    return wait->reply_token != 0 && (wait->flags & ~MICROS_PM_WAIT_DEFINED_MASK) == 0
+    return wait->reply_token != 0 && (wait->flags & ~PM_WAIT_DEFINED_MASK) == 0
         && (wait->result_ready
-            ? wait->pending_child.slot < MICROS_PM_PROCESS_CAPACITY
+            ? wait->pending_child.slot < PM_PROCESS_CAPACITY
                 && wait->pending_child.reserved == 0 && wait->pending_child.generation != 0
             : pm_common_handle_is_none(wait->pending_child));
 }
 
 static bool validation_sandbox_is_valid(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t slot,
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
-    const struct micros_pm_sandbox_state *sb = &table->sandbox[slot];
+    const struct pm_sandbox_state *sb = &table->sandbox[slot];
 
-    if (record->state == MICROS_PM_PROCESS_FREE || record->state == MICROS_PM_PROCESS_QUARANTINED) {
+    if (record->state == PM_PROCESS_FREE || record->state == PM_PROCESS_QUARANTINED) {
         return sb->flags == 0U && sb->promises == 0U && sb->exec_promises == 0U
             && sb->reserved == 0U;
     }
@@ -419,12 +419,12 @@ static bool validation_sandbox_is_valid(
 }
 
 bool pm_validation_record_is_valid(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     uint16_t slot,
-    const struct micros_pm_process_record *record
+    const struct pm_process_record *record
 )
 {
-    struct micros_pm_process_handle handle = pm_common_record_handle(slot, record);
+    struct pm_process_handle handle = pm_common_record_handle(slot, record);
 
     if (!validation_reserved_fields_are_clear(record)
         || !validation_mapping_identity_is_valid(record)
@@ -432,85 +432,85 @@ bool pm_validation_record_is_valid(
         || !validation_sandbox_is_valid(table, slot, record)) {
         return false;
     }
-    if (record->state == MICROS_PM_PROCESS_FREE || record->state == MICROS_PM_PROCESS_QUARANTINED) {
+    if (record->state == PM_PROCESS_FREE || record->state == PM_PROCESS_QUARANTINED) {
         return validation_released_record_is_valid(record);
     }
     if (record->generation == 0 || record->pid == 0 || record->pid > table->last_pid
         || !table->runtime_enabled || !table->init_attempted
-        || !micros_pm_command_name_validate(&record->command)
+        || !pm_command_name_validate(&record->command)
         || record->reaper != pm_common_handles_equal(table->reaper, handle)
-        || (record->state == MICROS_PM_PROCESS_SPAWNING)
+        || (record->state == PM_PROCESS_SPAWNING)
             != pm_common_handles_equal(table->spawning, handle)
         || (!record->init_candidate && !record->reaper && pm_common_handle_is_none(table->reaper))
         || (record->init_candidate && !pm_common_handle_is_none(table->reaper))) {
         return false;
     }
     switch (record->state) {
-    case MICROS_PM_PROCESS_SPAWNING:
+    case PM_PROCESS_SPAWNING:
         return validation_spawning_record_is_valid(record);
-    case MICROS_PM_PROCESS_RUNNING:
+    case PM_PROCESS_RUNNING:
         if (!validation_running_record_is_valid(record) || !validation_wait_shape_is_valid(&record->wait)) {
             return false;
         }
         break;
-    case MICROS_PM_PROCESS_EXITING:
+    case PM_PROCESS_EXITING:
         if (!validation_exiting_record_is_valid(record)) {
             return false;
         }
         break;
-    case MICROS_PM_PROCESS_ZOMBIE:
+    case PM_PROCESS_ZOMBIE:
         return validation_zombie_record_is_valid(record);
     default:
         return false;
     }
     return record->endpoint == MICROS_ENDPOINT_NONE
-        || table->endpoint_owners[record->endpoint & MICROS_PM_ENDPOINT_SLOT_MASK] == slot + 1;
+        || table->endpoint_owners[record->endpoint & PM_ENDPOINT_SLOT_MASK] == slot + 1;
 }
 
-enum micros_pm_model_error micros_pm_table_validate_metadata(const struct micros_pm_table *table)
+enum pm_model_error pm_table_validate_metadata(const struct pm_table *table)
 {
-    const struct micros_pm_process_record *record;
+    const struct pm_process_record *record;
 
     if (!validation_header_is_valid(table)) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+        return PM_MODEL_ERROR_INVARIANT;
     }
     if (!pm_common_handle_is_none(table->reaper)
-        && (pm_common_resolve_record(table, table->reaper, &record) != MICROS_PM_MODEL_OK
+        && (pm_common_resolve_record(table, table->reaper, &record) != PM_MODEL_OK
             || !pm_validation_record_is_valid(table, table->reaper.slot, record)
-            || record->state != MICROS_PM_PROCESS_RUNNING || !record->reaper)) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+            || record->state != PM_PROCESS_RUNNING || !record->reaper)) {
+        return PM_MODEL_ERROR_INVARIANT;
     }
     if (!pm_common_handle_is_none(table->spawning)
-        && (pm_common_resolve_record(table, table->spawning, &record) != MICROS_PM_MODEL_OK
+        && (pm_common_resolve_record(table, table->spawning, &record) != PM_MODEL_OK
             || !pm_validation_record_is_valid(table, table->spawning.slot, record)
-            || record->state != MICROS_PM_PROCESS_SPAWNING
+            || record->state != PM_PROCESS_SPAWNING
             || record->init_candidate != pm_common_handle_is_none(table->reaper))) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+        return PM_MODEL_ERROR_INVARIANT;
     }
-    return MICROS_PM_MODEL_OK;
+    return PM_MODEL_OK;
 }
 
 static bool validation_selected_relations_are_valid(
-    const struct micros_pm_table *table,
-    struct micros_pm_process_handle handle,
-    const struct micros_pm_process_record *record
+    const struct pm_table *table,
+    struct pm_process_handle handle,
+    const struct pm_process_record *record
 )
 {
-    const struct micros_pm_process_record *parent = NULL;
-    const struct micros_pm_process_record *pending;
+    const struct pm_process_record *parent = NULL;
+    const struct pm_process_record *pending;
 
     if (!pm_common_handle_is_none(record->parent)) {
         if (pm_common_handles_equal(record->parent, handle)
-            || pm_common_resolve_record(table, record->parent, &parent) != MICROS_PM_MODEL_OK
+            || pm_common_resolve_record(table, record->parent, &parent) != PM_MODEL_OK
             || !pm_validation_record_is_valid(table, record->parent.slot, parent)
-            || parent->state != MICROS_PM_PROCESS_RUNNING) {
+            || parent->state != PM_PROCESS_RUNNING) {
             return false;
         }
     }
     if (record->wait.result_ready
-        && (pm_common_resolve_record(table, record->wait.pending_child, &pending) != MICROS_PM_MODEL_OK
+        && (pm_common_resolve_record(table, record->wait.pending_child, &pending) != PM_MODEL_OK
             || !pm_validation_record_is_valid(table, record->wait.pending_child.slot, pending)
-            || pending->state != MICROS_PM_PROCESS_ZOMBIE || !pending->reap_pending
+            || pending->state != PM_PROCESS_ZOMBIE || !pending->reap_pending
             || !pm_common_handles_equal(pending->parent, handle)
             || !pm_common_wait_matches_child(&record->wait, pending))) {
         return false;
@@ -521,102 +521,102 @@ static bool validation_selected_relations_are_valid(
             && pm_common_wait_matches_child(&parent->wait, record));
 }
 
-enum micros_pm_model_error pm_validation_resolve_record(
-    const struct micros_pm_table *table,
-    struct micros_pm_process_handle handle,
-    const struct micros_pm_process_record **record
+enum pm_model_error pm_validation_resolve_record(
+    const struct pm_table *table,
+    struct pm_process_handle handle,
+    const struct pm_process_record **record
 )
 {
-    const struct micros_pm_process_record *candidate;
+    const struct pm_process_record *candidate;
 
     if (table == NULL || record == NULL || handle.reserved != 0 || handle.generation == 0
-        || handle.slot >= MICROS_PM_PROCESS_CAPACITY) {
-        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+        || handle.slot >= PM_PROCESS_CAPACITY) {
+        return PM_MODEL_ERROR_ARGUMENT;
     }
     candidate = &table->records[handle.slot];
     if (!pm_validation_record_is_valid(table, handle.slot, candidate)) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+        return PM_MODEL_ERROR_INVARIANT;
     }
-    if (candidate->generation != handle.generation || candidate->state == MICROS_PM_PROCESS_FREE
-        || candidate->state == MICROS_PM_PROCESS_QUARANTINED) {
-        return MICROS_PM_MODEL_ERROR_STALE;
+    if (candidate->generation != handle.generation || candidate->state == PM_PROCESS_FREE
+        || candidate->state == PM_PROCESS_QUARANTINED) {
+        return PM_MODEL_ERROR_STALE;
     }
     if (!validation_selected_relations_are_valid(table, handle, candidate)) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+        return PM_MODEL_ERROR_INVARIANT;
     }
     *record = candidate;
-    return MICROS_PM_MODEL_OK;
+    return PM_MODEL_OK;
 }
 
-enum micros_pm_model_error pm_validation_resolve_spawning_record(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle handle,
-    enum micros_pm_spawn_stage expected_stage,
-    struct micros_pm_process_record **record
+enum pm_model_error pm_validation_resolve_spawning_record(
+    struct pm_table *table,
+    struct pm_process_handle handle,
+    enum pm_spawn_stage expected_stage,
+    struct pm_process_record **record
 )
 {
-    const struct micros_pm_process_record *resolved;
-    enum micros_pm_model_error error = pm_validation_resolve_record(table, handle, &resolved);
+    const struct pm_process_record *resolved;
+    enum pm_model_error error = pm_validation_resolve_record(table, handle, &resolved);
 
-    if (error != MICROS_PM_MODEL_OK) {
+    if (error != PM_MODEL_OK) {
         return error;
     }
-    if (resolved->state != MICROS_PM_PROCESS_SPAWNING || resolved->spawn_stage != expected_stage) {
-        return MICROS_PM_MODEL_ERROR_STATE;
+    if (resolved->state != PM_PROCESS_SPAWNING || resolved->spawn_stage != expected_stage) {
+        return PM_MODEL_ERROR_STATE;
     }
     *record = &table->records[handle.slot];
-    return MICROS_PM_MODEL_OK;
+    return PM_MODEL_OK;
 }
 
-enum micros_pm_model_error pm_validation_check_endpoint(
-    const struct micros_pm_table *table,
+enum pm_model_error pm_validation_check_endpoint(
+    const struct pm_table *table,
     micros_endpoint_t endpoint,
     uint16_t excluded_slot
 )
 {
-    uint16_t owner = table->endpoint_owners[endpoint & MICROS_PM_ENDPOINT_SLOT_MASK];
-    const struct micros_pm_process_record *record;
+    uint16_t owner = table->endpoint_owners[endpoint & PM_ENDPOINT_SLOT_MASK];
+    const struct pm_process_record *record;
 
     if (owner == 0) {
-        return MICROS_PM_MODEL_OK;
+        return PM_MODEL_OK;
     }
-    if (owner > MICROS_PM_PROCESS_CAPACITY) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+    if (owner > PM_PROCESS_CAPACITY) {
+        return PM_MODEL_ERROR_INVARIANT;
     }
     record = &table->records[owner - 1];
     if (!pm_validation_record_is_valid(table, owner - 1, record)
-        || (record->state != MICROS_PM_PROCESS_RUNNING
-            && (record->state != MICROS_PM_PROCESS_EXITING || record->exit_stage != MICROS_PM_EXIT_STAGE_STOPPED))
-        || (record->endpoint & MICROS_PM_ENDPOINT_SLOT_MASK) != (endpoint & MICROS_PM_ENDPOINT_SLOT_MASK)) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+        || (record->state != PM_PROCESS_RUNNING
+            && (record->state != PM_PROCESS_EXITING || record->exit_stage != PM_EXIT_STAGE_STOPPED))
+        || (record->endpoint & PM_ENDPOINT_SLOT_MASK) != (endpoint & PM_ENDPOINT_SLOT_MASK)) {
+        return PM_MODEL_ERROR_INVARIANT;
     }
-    return owner == excluded_slot + 1 ? MICROS_PM_MODEL_OK : MICROS_PM_MODEL_ERROR_STATE;
+    return owner == excluded_slot + 1 ? PM_MODEL_OK : PM_MODEL_ERROR_STATE;
 }
 
-enum micros_pm_model_error pm_validation_child_scope(
-    const struct micros_pm_table *table,
-    struct micros_pm_process_handle parent_handle
+enum pm_model_error pm_validation_child_scope(
+    const struct pm_table *table,
+    struct pm_process_handle parent_handle
 )
 {
-    const struct micros_pm_process_record *parent;
+    const struct pm_process_record *parent;
     bool matching = false;
 
-    if (pm_validation_resolve_record(table, parent_handle, &parent) != MICROS_PM_MODEL_OK
-        || parent->state != MICROS_PM_PROCESS_RUNNING) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+    if (pm_validation_resolve_record(table, parent_handle, &parent) != PM_MODEL_OK
+        || parent->state != PM_PROCESS_RUNNING) {
+        return PM_MODEL_ERROR_INVARIANT;
     }
-    for (uint16_t index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        const struct micros_pm_process_record *child = &table->records[index];
+    for (uint16_t index = 0; index < PM_PROCESS_CAPACITY; ++index) {
+        const struct pm_process_record *child = &table->records[index];
 
-        if (child->state < MICROS_PM_PROCESS_FREE || child->state > MICROS_PM_PROCESS_QUARANTINED) {
-            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        if (child->state < PM_PROCESS_FREE || child->state > PM_PROCESS_QUARANTINED) {
+            return PM_MODEL_ERROR_INVARIANT;
         }
         if (pm_common_handle_is_none(child->parent) || child->parent.slot != parent_handle.slot) {
             continue;
         }
         if (!pm_validation_record_is_valid(table, index, child)
             || !validation_selected_relations_are_valid(table, pm_common_record_handle(index, child), child)) {
-            return MICROS_PM_MODEL_ERROR_INVARIANT;
+            return PM_MODEL_ERROR_INVARIANT;
         }
         if (pm_common_handles_equal(child->parent, parent_handle)
             && pm_common_wait_matches_child(&parent->wait, child)) {
@@ -624,28 +624,28 @@ enum micros_pm_model_error pm_validation_child_scope(
         }
     }
     return !parent->wait.active || parent->wait.result_ready || matching
-        ? MICROS_PM_MODEL_OK : MICROS_PM_MODEL_ERROR_INVARIANT;
+        ? PM_MODEL_OK : PM_MODEL_ERROR_INVARIANT;
 }
 
 static bool validation_live_state_is_valid(
-    const struct micros_pm_table *table,
-    const struct micros_pm_process_record *record,
+    const struct pm_table *table,
+    const struct pm_process_record *record,
     size_t index,
     struct pm_validation_counts *counts
 )
 {
-    if (record->state == MICROS_PM_PROCESS_SPAWNING) {
+    if (record->state == PM_PROCESS_SPAWNING) {
         ++counts->spawning;
         if (!validation_spawning_record_is_valid(record)
-            || (record->spawn_stage >= MICROS_PM_SPAWN_KERNEL_EXECUTION_PREPARED
+            || (record->spawn_stage >= PM_SPAWN_KERNEL_EXECUTION_PREPARED
                 && pm_validation_check_endpoint(table, record->spawn.prepared_endpoint, (uint16_t)index)
-                    != MICROS_PM_MODEL_OK)) {
+                    != PM_MODEL_OK)) {
             return false;
         }
         if (!record->init_candidate) {
             ++counts->non_init;
         }
-    } else if (record->state == MICROS_PM_PROCESS_RUNNING) {
+    } else if (record->state == PM_PROCESS_RUNNING) {
         if (
             !validation_running_record_is_valid(record)
             || !validation_wait_is_valid(table, record, index)
@@ -662,12 +662,12 @@ static bool validation_live_state_is_valid(
         } else {
             ++counts->non_init;
         }
-    } else if (record->state == MICROS_PM_PROCESS_EXITING) {
+    } else if (record->state == PM_PROCESS_EXITING) {
         if (!validation_exiting_record_is_valid(record)) {
             return false;
         }
         ++counts->non_init;
-    } else if (record->state == MICROS_PM_PROCESS_ZOMBIE) {
+    } else if (record->state == PM_PROCESS_ZOMBIE) {
         if (!validation_zombie_record_is_valid(record)) {
             return false;
         }
@@ -679,13 +679,13 @@ static bool validation_live_state_is_valid(
 }
 
 static bool validation_relationships_are_valid(
-    const struct micros_pm_table *table,
-    const struct micros_pm_process_record *record,
+    const struct pm_table *table,
+    const struct pm_process_record *record,
     size_t index
 )
 {
-    const struct micros_pm_process_record *parent;
-    enum micros_pm_model_error error;
+    const struct pm_process_record *parent;
+    enum pm_model_error error;
 
     if (!pm_common_handle_is_none(record->parent)) {
         if (pm_common_handles_equal(
@@ -694,17 +694,17 @@ static bool validation_relationships_are_valid(
             return false;
         }
         error = pm_common_resolve_record(table, record->parent, &parent);
-        if (error != MICROS_PM_MODEL_OK || parent->state != MICROS_PM_PROCESS_RUNNING) {
+        if (error != PM_MODEL_OK || parent->state != PM_PROCESS_RUNNING) {
             return false;
         }
     }
     if (record->reap_pending) {
-        if (record->state != MICROS_PM_PROCESS_ZOMBIE) {
+        if (record->state != PM_PROCESS_ZOMBIE) {
             return false;
         }
         error = pm_common_resolve_record(table, record->parent, &parent);
         if (
-            error != MICROS_PM_MODEL_OK
+            error != PM_MODEL_OK
             || !parent->wait.active
             || !parent->wait.result_ready
             || !pm_common_handles_equal(
@@ -719,7 +719,7 @@ static bool validation_relationships_are_valid(
 }
 
 static bool validation_global_counts_are_valid(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     const struct pm_validation_counts *counts
 )
 {
@@ -734,33 +734,33 @@ static bool validation_global_counts_are_valid(
     );
 }
 
-enum micros_pm_model_error micros_pm_table_validate(
-    const struct micros_pm_table *table
+enum pm_model_error pm_table_validate(
+    const struct pm_table *table
 )
 {
     struct pm_validation_counts counts = {0};
     size_t index;
 
-    if (micros_pm_table_validate_metadata(table) != MICROS_PM_MODEL_OK
+    if (pm_table_validate_metadata(table) != PM_MODEL_OK
         || !pm_signal_pool_is_valid(table)
         || !pm_timer_pool_is_valid(table)
         || !pm_container_table_is_valid(table)) {
-        return MICROS_PM_MODEL_ERROR_INVARIANT;
+        return PM_MODEL_ERROR_INVARIANT;
     }
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        const struct micros_pm_process_record *record = &table->records[index];
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
+        const struct pm_process_record *record = &table->records[index];
 
         if (
             !pm_validation_record_is_valid(table, (uint16_t)index, record)
         ) {
-            return MICROS_PM_MODEL_ERROR_INVARIANT;
+            return PM_MODEL_ERROR_INVARIANT;
         }
         if (
-            record->state == MICROS_PM_PROCESS_FREE
-            || record->state == MICROS_PM_PROCESS_QUARANTINED
+            record->state == PM_PROCESS_FREE
+            || record->state == PM_PROCESS_QUARANTINED
         ) {
             if (!validation_released_record_is_valid(record)) {
-                return MICROS_PM_MODEL_ERROR_INVARIANT;
+                return PM_MODEL_ERROR_INVARIANT;
             }
             continue;
         }
@@ -768,7 +768,7 @@ enum micros_pm_model_error micros_pm_table_validate(
             record->generation == 0 || record->pid == 0
             || record->pid > table->last_pid
         ) {
-            return MICROS_PM_MODEL_ERROR_INVARIANT;
+            return PM_MODEL_ERROR_INVARIANT;
         }
         ++counts.active;
         if (
@@ -776,29 +776,29 @@ enum micros_pm_model_error micros_pm_table_validate(
             || !validation_live_state_is_valid(table, record, index, &counts)
             || !validation_relationships_are_valid(table, record, index)
         ) {
-            return MICROS_PM_MODEL_ERROR_INVARIANT;
+            return PM_MODEL_ERROR_INVARIANT;
         }
     }
     for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
         uint16_t owner = table->endpoint_owners[index];
-        const struct micros_pm_process_record *record;
+        const struct pm_process_record *record;
 
         if (owner == 0) {
             continue;
         }
-        if (owner > MICROS_PM_PROCESS_CAPACITY) {
-            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        if (owner > PM_PROCESS_CAPACITY) {
+            return PM_MODEL_ERROR_INVARIANT;
         }
         record = &table->records[owner - 1];
         if (!pm_common_endpoint_is_concrete(record->endpoint)
-            || (record->endpoint & MICROS_PM_ENDPOINT_SLOT_MASK) != index
-            || (record->state != MICROS_PM_PROCESS_RUNNING
-                && (record->state != MICROS_PM_PROCESS_EXITING
-                    || record->exit_stage != MICROS_PM_EXIT_STAGE_STOPPED))) {
-            return MICROS_PM_MODEL_ERROR_INVARIANT;
+            || (record->endpoint & PM_ENDPOINT_SLOT_MASK) != index
+            || (record->state != PM_PROCESS_RUNNING
+                && (record->state != PM_PROCESS_EXITING
+                    || record->exit_stage != PM_EXIT_STAGE_STOPPED))) {
+            return PM_MODEL_ERROR_INVARIANT;
         }
     }
     return validation_global_counts_are_valid(table, &counts)
-        ? MICROS_PM_MODEL_OK
-        : MICROS_PM_MODEL_ERROR_INVARIANT;
+        ? PM_MODEL_OK
+        : PM_MODEL_ERROR_INVARIANT;
 }

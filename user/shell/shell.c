@@ -131,11 +131,11 @@ static int shell_run_command(
     ) {
         return -1;
     }
-    if (spawn_result.result != MICROS_PM_RESULT_OK) {
+    if (spawn_result.result != PM_RESULT_OK) {
         return shell_write_spawn_error(
             client,
             command->arguments[0],
-            spawn_result.result == MICROS_PM_RESULT_NOT_FOUND
+            spawn_result.result == PM_RESULT_NOT_FOUND
         ) ? 0 : -1;
     }
     if (
@@ -143,9 +143,9 @@ static int shell_run_command(
             spawn_result.pid,
             &wait_result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || wait_result.result != MICROS_PM_RESULT_OK
+        || wait_result.result != PM_RESULT_OK
         || wait_result.pid != spawn_result.pid
-        || wait_result.exit_kind != MICROS_PM_EXIT_NORMAL
+        || wait_result.exit_kind != PM_EXIT_NORMAL
     ) {
         return -1;
     }

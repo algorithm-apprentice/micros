@@ -53,8 +53,8 @@ bool vm_scratch_test_current_is(
 
 bool vm_scratch_test_runtime_is_valid(
     const struct micros_bootstrap_control_state *bootstrap,
-    const struct micros_vm_handoff_state *handoff,
-    const struct micros_pm_control_state *control,
+    const struct vm_handoff_state *handoff,
+    const struct pm_control_state *control,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
@@ -66,10 +66,10 @@ bool vm_scratch_test_runtime_is_valid(
         && registry != NULL
         && objects != NULL
         && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
-        && handoff->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
-        && handoff->load.phase == MICROS_VM_LOAD_PHASE_LOADING
+        && handoff->phase == VM_HANDOFF_PHASE_HANDED_OFF
+        && handoff->load.phase == VM_LOAD_PHASE_LOADING
         && handoff->load.scratch_phase
-            == MICROS_VM_SCRATCH_MAPPED
+            == VM_SCRATCH_MAPPED
         && handoff->load.process_reservation_token
             == control->active_transaction
         && control->active_transaction != 0
@@ -85,16 +85,16 @@ bool vm_scratch_test_runtime_is_valid(
         && handoff->load.scratch.physical_address != 0
         && micros_bootstrap_runtime_validate()
             == MICROS_BOOTSTRAP_OK
-        && micros_vm_handoff_runtime_validate(
+        && vm_handoff_runtime_validate(
             bootstrap,
             registry,
             objects
-        ) == MICROS_VM_HANDOFF_OK
-        && micros_pm_control_runtime_validate(
+        ) == VM_HANDOFF_OK
+        && pm_control_runtime_validate(
             bootstrap,
             registry,
             objects
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
         && micros_grant_runtime_validate() == MICROS_GRANT_OK
         && micros_frame_ownership_runtime_validate(objects)
             == MICROS_FRAME_OWNERSHIP_OK

@@ -226,7 +226,7 @@ preflight_post_handoff_common(
     struct micros_process_handle process_handle,
     struct micros_thread_handle thread_handle,
     const struct micros_user_context *initial_context,
-    const struct micros_vm_kernel_mapping_record *mapping,
+    const struct vm_kernel_mapping_record *mapping,
     bool is_fork,
     struct micros_user_execution_binding *binding
 )
@@ -309,7 +309,7 @@ micros_user_execution_preflight_post_handoff(
     struct micros_process_handle process_handle,
     struct micros_thread_handle thread_handle,
     const struct micros_user_context *initial_context,
-    const struct micros_vm_kernel_mapping_record *mapping,
+    const struct vm_kernel_mapping_record *mapping,
     struct micros_user_execution_binding *binding
 )
 {
@@ -323,7 +323,7 @@ micros_user_execution_preflight_post_handoff_fork(
     struct micros_process_handle process_handle,
     struct micros_thread_handle thread_handle,
     const struct micros_user_context *parent_context,
-    const struct micros_vm_kernel_mapping_record *mapping,
+    const struct vm_kernel_mapping_record *mapping,
     struct micros_user_execution_binding *binding
 )
 {

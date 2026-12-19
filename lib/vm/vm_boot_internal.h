@@ -9,9 +9,9 @@
 uint64_t vm_boot_digest_bytes(uint64_t digest, const uint8_t *bytes, size_t size);
 
 void vm_boot_publish_summary(
-    const struct micros_vm_boot_header *header,
+    const struct vm_boot_header *header,
     uint64_t digest,
-    struct micros_vm_boot_summary *summary
+    struct vm_boot_summary *summary
 );
 
 bool vm_boot_header_is_valid(const struct micros_vm_boot_info *info);

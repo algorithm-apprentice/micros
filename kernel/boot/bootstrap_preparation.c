@@ -495,7 +495,7 @@ static enum micros_bootstrap_error prepare_vm_snapshot(
     const struct micros_bootstrap_runtime_config *config
 )
 {
-    struct micros_vm_snapshot_result candidate;
+    struct vm_snapshot_result candidate;
     const struct micros_bootstrap_binding *vm_binding;
     const struct micros_bootstrap_image *vm_image;
     enum micros_bootstrap_error error;
@@ -523,7 +523,7 @@ static enum micros_bootstrap_error prepare_vm_snapshot(
     ) {
         return MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
-    error = micros_vm_snapshot_prepare(
+    error = vm_snapshot_prepare(
         config->manifest, runtime->prepared_bindings, config->manifest->header.entry_count,
         vm_image, &candidate
     );
@@ -532,14 +532,14 @@ static enum micros_bootstrap_error prepare_vm_snapshot(
     }
     if (
         candidate.vm_binding_index != vm_index
-        || micros_vm_handoff_runtime_prepare(
+        || vm_handoff_runtime_prepare(
             vm_binding,
             &config->manifest->entries[
                 vm_binding->manifest_index
             ],
             vm_image,
             &candidate
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
     ) {
         return MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -563,10 +563,10 @@ static enum micros_bootstrap_error prepare_pm_control(
         if (binding->service_id != runtime->validation_plan.pm_service_id) {
             continue;
         }
-        return micros_pm_control_runtime_prepare(
+        return pm_control_runtime_prepare(
             binding,
             &config->manifest->entries[binding->manifest_index]
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
             ? MICROS_BOOTSTRAP_OK
             : MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -724,10 +724,10 @@ enum micros_bootstrap_error bootstrap_preparation_reset(
 )
 {
     (void)runtime;
-    if (micros_pm_control_runtime_reset() != MICROS_PM_CONTROL_OK) {
+    if (pm_control_runtime_reset() != PM_CONTROL_OK) {
         return MICROS_BOOTSTRAP_ERROR_STATE;
     }
-    if (micros_vm_handoff_runtime_reset() != MICROS_VM_HANDOFF_OK) {
+    if (vm_handoff_runtime_reset() != VM_HANDOFF_OK) {
         return MICROS_BOOTSTRAP_ERROR_STATE;
     }
     if (tty_handoff_runtime_reset() != TTY_HANDOFF_OK) {
@@ -846,10 +846,10 @@ void bootstrap_preparation_rollback_preparation(
     bootstrap_runtime_clear_bytes(
         runtime->preparation_order, sizeof(runtime->preparation_order)
     );
-    if (micros_pm_control_runtime_reset() != MICROS_PM_CONTROL_OK) {
+    if (pm_control_runtime_reset() != PM_CONTROL_OK) {
         bootstrap_runtime_panic_runtime("bootstrap-pm-control-rollback");
     }
-    if (micros_vm_handoff_runtime_reset() != MICROS_VM_HANDOFF_OK) {
+    if (vm_handoff_runtime_reset() != VM_HANDOFF_OK) {
         bootstrap_runtime_panic_runtime("bootstrap-vm-handoff-rollback");
     }
     if (tty_handoff_runtime_reset() != TTY_HANDOFF_OK) {

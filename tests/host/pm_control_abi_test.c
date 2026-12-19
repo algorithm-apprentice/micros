@@ -32,7 +32,7 @@ static bool decode_failure_preserves_request(
     memset(&sentinel, 0xa5, sizeof(sentinel));
     request = sentinel;
     return (
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_ARGUMENT
         && memcmp(&request, &sentinel, sizeof(request)) == 0
     );
@@ -42,32 +42,32 @@ static bool test_contract_constants(void)
 {
     EXPECT_TRUE(
         MICROS_SYSCALL_ABI_PM_CONTROL == 13
-        && MICROS_PM_CONTROL_RESERVE == 1
-        && MICROS_PM_CONTROL_ABORT_RESERVED == 2
-        && MICROS_PM_CONTROL_PREPARE_EXECUTION == 3
-        && MICROS_PM_CONTROL_ABORT_PREPARED == 4
-        && MICROS_PM_CONTROL_ACTIVATE == 5
-        && MICROS_PM_CONTROL_EXIT_BEGIN == 6
-        && MICROS_PM_CONTROL_EXIT_DETACH == 7
-        && MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS == 8
-        && MICROS_PM_RESERVATION_VERSION == 1
-        && MICROS_PM_RESERVATION_SIZE == 32
-        && MICROS_PM_PREPARED_VERSION == 1
-        && MICROS_PM_PREPARED_SIZE == 32
-        && MICROS_PM_EXIT_BEGIN_VERSION == 1
-        && MICROS_PM_EXIT_BEGIN_SIZE == 32
-        && sizeof(struct micros_pm_prepared_result) == 32
+        && PM_CONTROL_RESERVE == 1
+        && PM_CONTROL_ABORT_RESERVED == 2
+        && PM_CONTROL_PREPARE_EXECUTION == 3
+        && PM_CONTROL_ABORT_PREPARED == 4
+        && PM_CONTROL_ACTIVATE == 5
+        && PM_CONTROL_EXIT_BEGIN == 6
+        && PM_CONTROL_EXIT_DETACH == 7
+        && PM_CONTROL_RELEASE_EXITED_PROCESS == 8
+        && PM_RESERVATION_VERSION == 1
+        && PM_RESERVATION_SIZE == 32
+        && PM_PREPARED_VERSION == 1
+        && PM_PREPARED_SIZE == 32
+        && PM_EXIT_BEGIN_VERSION == 1
+        && PM_EXIT_BEGIN_SIZE == 32
+        && sizeof(struct pm_prepared_result) == 32
         && offsetof(
-            struct micros_pm_prepared_result,
+            struct pm_prepared_result,
             prepared_token
         ) == 8
         && offsetof(
-            struct micros_pm_prepared_result,
+            struct pm_prepared_result,
             endpoint
         ) == 16
-        && sizeof(struct micros_pm_exit_begin_result) == 32
+        && sizeof(struct pm_exit_begin_result) == 32
         && offsetof(
-            struct micros_pm_exit_begin_result,
+            struct pm_exit_begin_result,
             exit_token
         ) == 8
     );
@@ -78,28 +78,28 @@ static bool test_reservation_decodes(void)
 {
     struct micros_pm_control_request request;
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_PM_CONTROL_RESERVE,
+        .a0 = PM_CONTROL_RESERVE,
         .a1 = MICROS_USER_VIRTUAL_BASE + 8,
-        .a2 = MICROS_PM_RESERVATION_SIZE,
+        .a2 = PM_RESERVATION_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
 
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_RESERVE
+        && request.command == PM_CONTROL_RESERVE
         && request.output_address == arguments.a1
         && request.transaction == 0
     );
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_ABORT_RESERVED,
+        .a0 = PM_CONTROL_ABORT_RESERVED,
         .a1 = UINT64_C(0xfedcba9876543210),
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_ABORT_RESERVED
+        && request.command == PM_CONTROL_ABORT_RESERVED
         && request.output_address == 0
         && request.transaction == arguments.a1
     );
@@ -110,19 +110,19 @@ static bool test_execution_decodes(void)
 {
     struct micros_pm_control_request request;
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_PM_CONTROL_PREPARE_EXECUTION,
+        .a0 = PM_CONTROL_PREPARE_EXECUTION,
         .a1 = UINT64_C(0x10),
         .a2 = UINT64_C(0x20),
         .a3 = UINT64_C(0x30),
         .a4 = MICROS_USER_VIRTUAL_BASE + 8,
-        .a5 = MICROS_PM_PREPARED_SIZE,
+        .a5 = PM_PREPARED_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
 
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_PREPARE_EXECUTION
+        && request.command == PM_CONTROL_PREPARE_EXECUTION
         && request.transaction == arguments.a1
         && request.load_token == arguments.a2
         && request.mapping_generation == arguments.a3
@@ -131,7 +131,7 @@ static bool test_execution_decodes(void)
         && request.endpoint == MICROS_ENDPOINT_NONE
     );
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_ABORT_PREPARED,
+        .a0 = PM_CONTROL_ABORT_PREPARED,
         .a1 = UINT64_C(0x10),
         .a2 = UINT64_C(0x20),
         .a3 = UINT64_C(0x30),
@@ -139,9 +139,9 @@ static bool test_execution_decodes(void)
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_ABORT_PREPARED
+        && request.command == PM_CONTROL_ABORT_PREPARED
         && request.transaction == arguments.a1
         && request.load_token == arguments.a2
         && request.mapping_generation == arguments.a3
@@ -149,11 +149,11 @@ static bool test_execution_decodes(void)
         && request.output_address == 0
         && request.endpoint == MICROS_ENDPOINT_NONE
     );
-    arguments.a0 = MICROS_PM_CONTROL_ACTIVATE;
+    arguments.a0 = PM_CONTROL_ACTIVATE;
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_ACTIVATE
+        && request.command == PM_CONTROL_ACTIVATE
         && request.transaction == arguments.a1
         && request.load_token == arguments.a2
         && request.mapping_generation == arguments.a3
@@ -168,17 +168,17 @@ static bool test_exit_decodes(void)
 {
     struct micros_pm_control_request request;
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_PM_CONTROL_EXIT_BEGIN,
+        .a0 = PM_CONTROL_EXIT_BEGIN,
         .a1 = UINT32_C(0x00123004),
         .a2 = MICROS_USER_VIRTUAL_BASE + 8,
-        .a3 = MICROS_PM_EXIT_BEGIN_SIZE,
+        .a3 = PM_EXIT_BEGIN_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
 
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_EXIT_BEGIN
+        && request.command == PM_CONTROL_EXIT_BEGIN
         && request.endpoint == arguments.a1
         && request.output_address == arguments.a2
         && request.transaction == 0
@@ -187,15 +187,15 @@ static bool test_exit_decodes(void)
         && request.prepared_token == 0
     );
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_EXIT_DETACH,
+        .a0 = PM_CONTROL_EXIT_DETACH,
         .a1 = UINT64_C(0x50),
         .a2 = UINT32_C(0x00123004),
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_EXIT_DETACH
+        && request.command == PM_CONTROL_EXIT_DETACH
         && request.transaction == arguments.a1
         && request.endpoint == arguments.a2
         && request.output_address == 0
@@ -204,15 +204,15 @@ static bool test_exit_decodes(void)
         && request.prepared_token == 0
     );
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS,
+        .a0 = PM_CONTROL_RELEASE_EXITED_PROCESS,
         .a1 = UINT64_C(0x50),
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request)
+        pm_control_decode(&arguments, &request)
             == MICROS_SYSCALL_ABI_OK
         && request.command
-            == MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS
+            == PM_CONTROL_RELEASE_EXITED_PROCESS
         && request.transaction == arguments.a1
         && request.endpoint == MICROS_ENDPOINT_NONE
         && request.output_address == 0
@@ -221,7 +221,7 @@ static bool test_exit_decodes(void)
         && request.prepared_token == 0
     );
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_EXEC_BEGIN,
+        .a0 = PM_CONTROL_EXEC_BEGIN,
         .a1 = UINT32_C(0x00123004),
         .a2 = UINT64_C(0x60),
         .a3 = UINT64_C(0x61),
@@ -229,8 +229,8 @@ static bool test_exit_decodes(void)
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_EXEC_BEGIN
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_EXEC_BEGIN
         && request.endpoint == arguments.a1
         && request.transaction == arguments.a2
         && request.load_token == arguments.a3
@@ -238,10 +238,10 @@ static bool test_exit_decodes(void)
         && request.output_address == 0
         && request.prepared_token == 0
     );
-    arguments.a0 = MICROS_PM_CONTROL_EXEC_FINISH;
+    arguments.a0 = PM_CONTROL_EXEC_FINISH;
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_EXEC_FINISH
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_EXEC_FINISH
         && request.endpoint == arguments.a1
         && request.transaction == arguments.a2
         && request.load_token == arguments.a3
@@ -250,16 +250,16 @@ static bool test_exit_decodes(void)
     );
     arguments.a5 = 1;
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_EXEC_FINISH
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_EXEC_FINISH
         && request.signal_stop == 1U
     );
     arguments.a5 = 2;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
-    arguments.a0 = MICROS_PM_CONTROL_EXEC_BEGIN;
+    arguments.a0 = PM_CONTROL_EXEC_BEGIN;
     arguments.a5 = 1;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
-    arguments.a0 = MICROS_PM_CONTROL_EXEC_FINISH;
+    arguments.a0 = PM_CONTROL_EXEC_FINISH;
     arguments.a5 = 0;
     arguments.a1 = MICROS_ENDPOINT_NONE;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
@@ -270,16 +270,16 @@ static bool test_exit_decodes(void)
     /* SERVICE_REINCARNATE decode */
     {
         struct micros_syscall_arguments reinc = {
-            .a0 = MICROS_PM_CONTROL_SERVICE_REINCARNATE,
+            .a0 = PM_CONTROL_SERVICE_REINCARNATE,
             .a1 = UINT32_C(0x00000107),
             .a2 = UINT64_C(0x40001000),
-            .a3 = MICROS_PM_REINCARNATE_RESULT_SIZE,
+            .a3 = PM_REINCARNATE_RESULT_SIZE,
             .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
         };
 
         EXPECT_TRUE(
-            micros_pm_control_decode(&reinc, &request) == MICROS_SYSCALL_ABI_OK
-            && request.command == MICROS_PM_CONTROL_SERVICE_REINCARNATE
+            pm_control_decode(&reinc, &request) == MICROS_SYSCALL_ABI_OK
+            && request.command == PM_CONTROL_SERVICE_REINCARNATE
             && request.endpoint == reinc.a1
             && request.output_address == reinc.a2
         );
@@ -289,7 +289,7 @@ static bool test_exit_decodes(void)
 
     /* PREPARE_FORK decode */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_PREPARE_FORK,
+        .a0 = PM_CONTROL_PREPARE_FORK,
         .a1 = 11,
         .a2 = 22,
         .a3 = 33,
@@ -299,8 +299,8 @@ static bool test_exit_decodes(void)
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_PREPARE_FORK
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_PREPARE_FORK
         && request.transaction == 11
         && request.load_token == 22
         && request.mapping_generation == 33
@@ -320,7 +320,7 @@ static bool test_exit_decodes(void)
 
     /* SIGNAL_STAGE decode */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_SIGNAL_STAGE,
+        .a0 = PM_CONTROL_SIGNAL_STAGE,
         .a1 = UINT32_C(0x00123004),
         .a2 = (uint64_t)MICROS_SIGUSR1 | ((uint64_t)MICROS_SA_NODEFER << 32),
         .a3 = MICROS_USER_VIRTUAL_BASE + 0x100,
@@ -329,8 +329,8 @@ static bool test_exit_decodes(void)
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_SIGNAL_STAGE
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_SIGNAL_STAGE
         && request.endpoint == UINT32_C(0x00123004)
         && request.signal_signo == MICROS_SIGUSR1
         && request.signal_flags == MICROS_SA_NODEFER
@@ -350,7 +350,7 @@ static bool test_exit_decodes(void)
         | ((uint64_t)1000U << 40);
     arguments.a6 = UINT64_C(0x1122334455667788);
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
         && request.signal_signo == MICROS_SIGRTMIN
         && request.signal_si_code == MICROS_SI_QUEUE
         && request.signal_si_pid == 7U
@@ -370,16 +370,16 @@ static bool test_exit_decodes(void)
 
     /* SIGNAL_RETURN decode */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_SIGNAL_RETURN,
+        .a0 = PM_CONTROL_SIGNAL_RETURN,
         .a1 = UINT32_C(0x00123004),
         .a2 = MICROS_USER_VIRTUAL_BASE + 0x1000,
         .a3 = MICROS_USER_VIRTUAL_BASE + 16,
-        .a4 = MICROS_PM_SIGNAL_RETURN_SIZE,
+        .a4 = PM_SIGNAL_RETURN_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_SIGNAL_RETURN
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_SIGNAL_RETURN
         && request.endpoint == UINT32_C(0x00123004)
         && request.signal_frame_sp == MICROS_USER_VIRTUAL_BASE + 0x1000
         && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
@@ -392,14 +392,14 @@ static bool test_exit_decodes(void)
 
     /* SIGNAL_STOP decode */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_SIGNAL_STOP,
+        .a0 = PM_CONTROL_SIGNAL_STOP,
         .a1 = UINT32_C(0x00123004),
         .a2 = 1,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_SIGNAL_STOP
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_SIGNAL_STOP
         && request.endpoint == UINT32_C(0x00123004)
         && request.signal_stop == 1
     );
@@ -408,35 +408,35 @@ static bool test_exit_decodes(void)
 
     /* KILL_BEGIN decode */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_KILL_BEGIN,
+        .a0 = PM_CONTROL_KILL_BEGIN,
         .a1 = UINT32_C(0x00123004),
         .a2 = MICROS_USER_VIRTUAL_BASE + 16,
-        .a3 = MICROS_PM_EXIT_BEGIN_SIZE,
+        .a3 = PM_EXIT_BEGIN_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_KILL_BEGIN
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_KILL_BEGIN
         && request.endpoint == UINT32_C(0x00123004)
         && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
     );
     /* CLOCK_READ decode (both endpoint == 0 and canonical endpoint). */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_CLOCK_READ,
+        .a0 = PM_CONTROL_CLOCK_READ,
         .a1 = 0,
         .a2 = MICROS_USER_VIRTUAL_BASE + 16,
-        .a3 = MICROS_PM_CLOCK_INFO_SIZE,
+        .a3 = PM_CLOCK_INFO_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_CLOCK_READ
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_CLOCK_READ
         && request.endpoint == 0
         && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
     );
     arguments.a1 = UINT32_C(0x00123004);
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
         && request.endpoint == UINT32_C(0x00123004)
     );
     arguments.a1 = MICROS_ENDPOINT_NONE;
@@ -444,18 +444,18 @@ static bool test_exit_decodes(void)
 
     /* TIMER_ARM decode (arm and disarm) + reject non-zero trailing args. */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_TIMER_ARM,
+        .a0 = PM_CONTROL_TIMER_ARM,
         .a1 = UINT64_C(50000000),
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_TIMER_ARM
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_TIMER_ARM
         && request.timer_deadline_ns == UINT64_C(50000000)
     );
     arguments.a1 = 0;
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
         && request.timer_deadline_ns == 0
     );
     arguments.a2 = 1;
@@ -463,14 +463,14 @@ static bool test_exit_decodes(void)
 
     /* SET_PRIORITY decode: accepts application band [9..15], rejects server priorities and bad args. */
     arguments = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_SET_PRIORITY,
+        .a0 = PM_CONTROL_SET_PRIORITY,
         .a1 = UINT32_C(0x00123004),
         .a2 = 13,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_SET_PRIORITY
+        pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_SET_PRIORITY
         && request.endpoint == UINT32_C(0x00123004)
         && request.priority == 13
     );
@@ -496,9 +496,9 @@ static bool test_exit_decodes(void)
 static bool test_reserve_decode_rejections(void)
 {
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_PM_CONTROL_RESERVE,
+        .a0 = PM_CONTROL_RESERVE,
         .a1 = MICROS_USER_VIRTUAL_BASE + 8,
-        .a2 = MICROS_PM_RESERVATION_SIZE,
+        .a2 = PM_RESERVATION_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     size_t index;
@@ -508,7 +508,7 @@ static bool test_reserve_decode_rejections(void)
     --arguments.a1;
     --arguments.a2;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
-    arguments.a2 = MICROS_PM_RESERVATION_SIZE;
+    arguments.a2 = PM_RESERVATION_SIZE;
     for (index = 3; index <= 6; ++index) {
         switch (index) {
         case 3:
@@ -541,7 +541,7 @@ static bool test_abort_decode_rejections(void)
 {
     struct micros_pm_control_request request;
     struct micros_syscall_arguments arguments = {
-        .a0 = MICROS_PM_CONTROL_ABORT_RESERVED,
+        .a0 = PM_CONTROL_ABORT_RESERVED,
         .a1 = 1,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
@@ -580,9 +580,9 @@ static bool test_abort_decode_rejections(void)
     arguments.a1 = 1;
     EXPECT_TRUE(
         decode_failure_preserves_request(arguments)
-        && micros_pm_control_decode(NULL, &request)
+        && pm_control_decode(NULL, &request)
             == MICROS_SYSCALL_ABI_ARGUMENT
-        && micros_pm_control_decode(&arguments, NULL)
+        && pm_control_decode(&arguments, NULL)
             == MICROS_SYSCALL_ABI_ARGUMENT
     );
     return true;
@@ -592,24 +592,24 @@ static bool test_trace_decodes(void)
 {
     struct micros_pm_control_request request;
     struct micros_syscall_arguments args = {
-        .a0 = MICROS_PM_CONTROL_RUSAGE_READ,
+        .a0 = PM_CONTROL_RUSAGE_READ,
         .a1 = 0x101U,
         .a2 = UINT64_C(0x40008000),
-        .a3 = MICROS_PM_RUSAGE_SNAPSHOT_SIZE,
+        .a3 = PM_RUSAGE_SNAPSHOT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
 
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_RUSAGE_READ
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_RUSAGE_READ
         && request.endpoint == 0x101U
         && request.output_address == UINT64_C(0x40008000)
     );
-    args.a3 = MICROS_PM_RUSAGE_SNAPSHOT_SIZE - 8;
+    args.a3 = PM_RUSAGE_SNAPSHOT_SIZE - 8;
     EXPECT_TRUE(decode_failure_preserves_request(args));
 
     args = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_TRACE_REGS,
+        .a0 = PM_CONTROL_TRACE_REGS,
         .a1 = 0x101U,
         .a2 = 1,
         .a3 = UINT64_C(0x40008000),
@@ -617,8 +617,8 @@ static bool test_trace_decodes(void)
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_TRACE_REGS
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_TRACE_REGS
         && request.trace_write == 1
         && request.output_address == UINT64_C(0x40008000)
     );
@@ -626,7 +626,7 @@ static bool test_trace_decodes(void)
     EXPECT_TRUE(decode_failure_preserves_request(args));
 
     args = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_TRACE_MEM,
+        .a0 = PM_CONTROL_TRACE_MEM,
         .a1 = 0x101U,
         .a2 = 0,
         .a3 = UINT64_C(0x40001000),
@@ -635,34 +635,34 @@ static bool test_trace_decodes(void)
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_TRACE_MEM
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_TRACE_MEM
         && request.trace_write == 0
         && request.trace_address == UINT64_C(0x40001000)
         && request.output_address == UINT64_C(0x40009000)
         && request.trace_length == 64
     );
-    args.a2 = MICROS_PM_TRACE_MEM_WRITE_TEXT;
+    args.a2 = PM_TRACE_MEM_WRITE_TEXT;
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_TRACE_MEM
-        && request.trace_write == MICROS_PM_TRACE_MEM_WRITE_TEXT
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_TRACE_MEM
+        && request.trace_write == PM_TRACE_MEM_WRITE_TEXT
     );
-    args.a2 = MICROS_PM_TRACE_MEM_WRITE_TEXT + 1U;
+    args.a2 = PM_TRACE_MEM_WRITE_TEXT + 1U;
     EXPECT_TRUE(decode_failure_preserves_request(args));
     args.a2 = 0;
-    args.a5 = MICROS_PM_TRACE_MEM_MAX + 1;
+    args.a5 = PM_TRACE_MEM_MAX + 1;
     EXPECT_TRUE(decode_failure_preserves_request(args));
 
     args = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_TRACE_SYSCALL,
+        .a0 = PM_CONTROL_TRACE_SYSCALL,
         .a1 = 0x101U,
         .a2 = 1,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_TRACE_SYSCALL
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_TRACE_SYSCALL
         && request.endpoint == 0x101U
         && request.trace_write == 1U
     );
@@ -673,13 +673,13 @@ static bool test_trace_decodes(void)
     EXPECT_TRUE(decode_failure_preserves_request(args));
 
     args = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_TRACE_RESUME,
+        .a0 = PM_CONTROL_TRACE_RESUME,
         .a1 = 0x101U,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_TRACE_RESUME
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_TRACE_RESUME
         && request.endpoint == 0x101U
     );
     args.a2 = 1;
@@ -687,43 +687,43 @@ static bool test_trace_decodes(void)
 
     /* SHUTDOWN (command 23): POWEROFF / REBOOT / HALT valid, mode 0/4 & nonzero trailing rejected. */
     args = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_SHUTDOWN,
-        .a1 = MICROS_PM_SHUTDOWN_POWEROFF,
+        .a0 = PM_CONTROL_SHUTDOWN,
+        .a1 = PM_SHUTDOWN_POWEROFF,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_SHUTDOWN
-        && request.shutdown_mode == MICROS_PM_SHUTDOWN_POWEROFF
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_SHUTDOWN
+        && request.shutdown_mode == PM_SHUTDOWN_POWEROFF
     );
-    args.a1 = MICROS_PM_SHUTDOWN_REBOOT;
+    args.a1 = PM_SHUTDOWN_REBOOT;
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.shutdown_mode == MICROS_PM_SHUTDOWN_REBOOT
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.shutdown_mode == PM_SHUTDOWN_REBOOT
     );
-    args.a1 = MICROS_PM_SHUTDOWN_HALT;
+    args.a1 = PM_SHUTDOWN_HALT;
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.shutdown_mode == MICROS_PM_SHUTDOWN_HALT
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.shutdown_mode == PM_SHUTDOWN_HALT
     );
     args.a1 = 0;
     EXPECT_TRUE(decode_failure_preserves_request(args));
     args.a1 = 4;
     EXPECT_TRUE(decode_failure_preserves_request(args));
-    args.a1 = MICROS_PM_SHUTDOWN_POWEROFF;
+    args.a1 = PM_SHUTDOWN_POWEROFF;
     args.a2 = 1;
     EXPECT_TRUE(decode_failure_preserves_request(args));
 
     /* QUERY_LOAD (command 24) & SYSTEM_SNAPSHOT (command 25) */
     args = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_QUERY_LOAD,
+        .a0 = PM_CONTROL_QUERY_LOAD,
         .a1 = UINT64_C(0x40008000),
         .a2 = MICROS_LOAD_INFO_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_QUERY_LOAD
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_QUERY_LOAD
         && request.output_address == args.a1
         && request.trace_length == MICROS_LOAD_INFO_SIZE
     );
@@ -737,14 +737,14 @@ static bool test_trace_decodes(void)
     EXPECT_TRUE(decode_failure_preserves_request(args));
 
     args = (struct micros_syscall_arguments){
-        .a0 = MICROS_PM_CONTROL_SYSTEM_SNAPSHOT,
+        .a0 = PM_CONTROL_SYSTEM_SNAPSHOT,
         .a1 = UINT64_C(0x40009000),
         .a2 = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
-        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
-        && request.command == MICROS_PM_CONTROL_SYSTEM_SNAPSHOT
+        pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == PM_CONTROL_SYSTEM_SNAPSHOT
         && request.output_address == args.a1
         && request.trace_length == MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
     );

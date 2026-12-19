@@ -50,17 +50,17 @@ static struct micros_ipc_message model_application_message(
         .type = type, .reply_token = context->operation_reply,
     };
 
-    vm_core_test_write_u32_le(message.payload, MICROS_PM_PROTOCOL_VERSION);
+    vm_core_test_write_u32_le(message.payload, PM_PROTOCOL_VERSION);
     return message;
 }
 
 static bool run_init(struct elf_spawn_model_context *context, size_t request_size)
 {
-    struct micros_pm_coordinator_child child;
+    struct pm_coordinator_child child;
 
     ELF_MODEL_EXPECT(context,
-        micros_pm_coordinator_spawn_init(&context->coordinator, elf_model_pm_backend(), context,
-            context->vm->request, request_size, &child) == MICROS_PM_COORDINATOR_OK
+        pm_coordinator_spawn_init(&context->coordinator, elf_model_pm_backend(), context,
+            context->vm->request, request_size, &child) == PM_COORDINATOR_OK
         && elf_reference_apply_spawn(context)
         && child.pid == 1 && child.process.slot == 0 && child.process.generation == 1
         && child.endpoint == (context->supplied_generation << MICROS_ENDPOINT_SLOT_BITS | context->supplied_slot)
@@ -72,8 +72,8 @@ static bool run_init(struct elf_spawn_model_context *context, size_t request_siz
 static bool run_spawn(struct elf_spawn_model_context *context)
 {
     struct micros_ipc_message message;
-    struct micros_pm_coordinator_response response;
-    enum micros_pm_coordinator_error status;
+    struct pm_coordinator_response response;
+    enum pm_coordinator_error status;
     size_t request_size = model_build_request(context);
     micros_grant_t grant = MICROS_GRANT_NONE;
     uint8_t magic = context->filesystem.nodes[context->executable_node].data[0];
@@ -82,7 +82,7 @@ static bool run_spawn(struct elf_spawn_model_context *context)
     if (context->operation == ELF_MODEL_INIT) {
         return run_init(context, request_size);
     }
-    message = model_application_message(context, MICROS_PM_MESSAGE_SPAWN);
+    message = model_application_message(context, PM_MESSAGE_SPAWN);
     if (context->operation != ELF_MODEL_BAD_PARENT_GRANT) {
         grant = vfs_test_fixture_add_application_grant(
             &context->filesystem, message.source, MICROS_GRANT_PERMISSION_READ,
@@ -95,32 +95,32 @@ static bool run_spawn(struct elf_spawn_model_context *context)
     if (context->operation == ELF_MODEL_BAD_EXECUTABLE) {
         context->filesystem.nodes[context->executable_node].data[0] = 0;
     }
-    status = micros_pm_coordinator_spawn_request(&context->coordinator, elf_model_pm_backend(),
+    status = pm_coordinator_spawn_request(&context->coordinator, elf_model_pm_backend(),
                                                 context, &message, &response);
     context->filesystem.nodes[context->executable_node].data[0] = magic;
     if (grant != MICROS_GRANT_NONE) {
         ELF_MODEL_EXPECT(context, vfs_test_fixture_revoke_application_grant(&context->filesystem, grant));
     }
-    ELF_MODEL_EXPECT(context, status == MICROS_PM_COORDINATOR_OK && elf_reference_apply_spawn(context));
+    ELF_MODEL_EXPECT(context, status == PM_COORDINATOR_OK && elf_reference_apply_spawn(context));
     ELF_MODEL_EXPECT(context, elf_model_compare_response(context, &response,
-        context->spawn_plan.parent_lost ? MICROS_PM_COORDINATOR_RESPONSE_PARENT_LOST
-                                       : MICROS_PM_COORDINATOR_RESPONSE_REPLY,
-        MICROS_PM_MESSAGE_SPAWN, context->spawn_plan.result,
+        context->spawn_plan.parent_lost ? PM_COORDINATOR_RESPONSE_PARENT_LOST
+                                       : PM_COORDINATOR_RESPONSE_REPLY,
+        PM_MESSAGE_SPAWN, context->spawn_plan.result,
         context->spawn_plan.active ? context->reference.last_pid : 0));
     return true;
 }
 
 static bool run_exit(struct elf_spawn_model_context *context)
 {
-    struct micros_ipc_message message = model_application_message(context, MICROS_PM_MESSAGE_EXIT);
-    struct micros_pm_coordinator_response response;
+    struct micros_ipc_message message = model_application_message(context, PM_MESSAGE_EXIT);
+    struct pm_coordinator_response response;
 
     vm_core_test_write_u32_le(&message.payload[8], (uint32_t)context->argument);
     ELF_MODEL_EXPECT(context,
-        micros_pm_coordinator_exit_request(&context->coordinator, elf_model_pm_backend(),
-            context, &message, &response) == MICROS_PM_COORDINATOR_OK
-        && elf_model_compare_response(context, &response, MICROS_PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED,
-            MICROS_PM_MESSAGE_EXIT, MICROS_PM_RESULT_OK, 0)
+        pm_coordinator_exit_request(&context->coordinator, elf_model_pm_backend(),
+            context, &message, &response) == PM_COORDINATOR_OK
+        && elf_model_compare_response(context, &response, PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED,
+            PM_MESSAGE_EXIT, PM_RESULT_OK, 0)
     );
     elf_reference_apply_exit(context);
     return true;
@@ -128,51 +128,51 @@ static bool run_exit(struct elf_spawn_model_context *context)
 
 static bool run_wait(struct elf_spawn_model_context *context)
 {
-    struct micros_ipc_message message = model_application_message(context, MICROS_PM_MESSAGE_WAIT);
-    struct micros_pm_coordinator_response response;
+    struct micros_ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
+    struct pm_coordinator_response response;
     enum micros_pm_result result;
-    enum micros_pm_coordinator_response_kind kind;
+    enum pm_coordinator_response_kind kind;
     bool blocked;
     bool completed;
 
     vm_core_test_write_u32_le(&message.payload[4], context->wait_flags);
     vm_core_test_write_u64_le(&message.payload[8], context->argument);
     ELF_MODEL_EXPECT(context,
-        micros_pm_coordinator_wait_request(&context->coordinator, elf_model_pm_backend(),
-            context, &message, &response) == MICROS_PM_COORDINATOR_OK
+        pm_coordinator_wait_request(&context->coordinator, elf_model_pm_backend(),
+            context, &message, &response) == PM_COORDINATOR_OK
     );
     result = elf_reference_apply_wait(context, &blocked, &completed);
-    kind = blocked ? MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
-        : completed ? MICROS_PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED
-        : MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    kind = blocked ? PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
+        : completed ? PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED
+        : PM_COORDINATOR_RESPONSE_REPLY;
     ELF_MODEL_EXPECT(context, elf_model_compare_response(context, &response, kind,
-        MICROS_PM_MESSAGE_WAIT, result, 0));
+        PM_MESSAGE_WAIT, result, 0));
     return true;
 }
 
 static bool run_malformed_pm(struct elf_spawn_model_context *context)
 {
-    struct micros_ipc_message message = model_application_message(context, MICROS_PM_MESSAGE_WAIT);
-    struct micros_pm_coordinator_response response;
-    enum micros_pm_result result = MICROS_PM_RESULT_MALFORMED;
+    struct micros_ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
+    struct pm_coordinator_response response;
+    enum micros_pm_result result = PM_RESULT_MALFORMED;
 
     switch (context->argument & 3) {
     case 0:
         message.payload[0] = 2;
-        result = MICROS_PM_RESULT_BAD_VERSION;
+        result = PM_RESULT_BAD_VERSION;
         break;
     case 1: message.payload[4] = 16; break;
     case 2:
         message.source += UINT32_C(0x1000);
-        result = MICROS_PM_RESULT_CALLER;
+        result = PM_RESULT_CALLER;
         break;
     default: message.payload[16] = 1; break;
     }
     ELF_MODEL_EXPECT(context,
-        micros_pm_coordinator_wait_request(&context->coordinator, elf_model_pm_backend(),
-            context, &message, &response) == MICROS_PM_COORDINATOR_OK
-        && elf_model_compare_response(context, &response, MICROS_PM_COORDINATOR_RESPONSE_REPLY,
-            MICROS_PM_MESSAGE_WAIT, result, 0)
+        pm_coordinator_wait_request(&context->coordinator, elf_model_pm_backend(),
+            context, &message, &response) == PM_COORDINATOR_OK
+        && elf_model_compare_response(context, &response, PM_COORDINATOR_RESPONSE_REPLY,
+            PM_MESSAGE_WAIT, result, 0)
     );
     return true;
 }
@@ -180,10 +180,10 @@ static bool run_malformed_pm(struct elf_spawn_model_context *context)
 static bool run_invalid_control(struct elf_spawn_model_context *context)
 {
     bool vm = context->operation == ELF_MODEL_INVALID_VM;
-    uint32_t command = vm ? MICROS_VM_CONTROL_COMMIT_LOAD : MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS;
+    uint32_t command = vm ? VM_CONTROL_COMMIT_LOAD : MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS;
     struct micros_ipc_message message = {
         .source = ELF_MODEL_PM,
-        .type = vm ? MICROS_VM_MESSAGE_PM_CONTROL : MICROS_VFS_MESSAGE_PM_CONTROL,
+        .type = vm ? VM_MESSAGE_PM_CONTROL : MICROS_VFS_MESSAGE_PM_CONTROL,
         .reply_token = context->operation_reply,
     };
     struct micros_ipc_message reply;
@@ -202,8 +202,8 @@ static bool run_invalid_control(struct elf_spawn_model_context *context)
     }
     if (vm) {
         ELF_MODEL_EXPECT(context,
-            micros_vm_service_handle_message(&context->vm_service, elf_model_vm_backend(), context,
-                &message, &reply) == MICROS_VM_SERVICE_OK);
+            vm_service_handle_message(&context->vm_service, elf_model_vm_backend(), context,
+                &message, &reply) == VM_SERVICE_OK);
     } else {
         struct micros_vfs_service_reply_action action;
 
@@ -213,7 +213,7 @@ static bool run_invalid_control(struct elf_spawn_model_context *context)
         reply = action.message;
     }
     ELF_MODEL_EXPECT(context,
-        reply.type == (vm ? MICROS_VM_MESSAGE_PM_CONTROL_RESULT : MICROS_VFS_MESSAGE_PM_CONTROL_RESULT)
+        reply.type == (vm ? VM_MESSAGE_PM_CONTROL_RESULT : MICROS_VFS_MESSAGE_PM_CONTROL_RESULT)
         && elf_model_read_word(&reply.payload[0]) == (UINT64_C(1) | (uint64_t)command << 32)
         && elf_model_read_word(&reply.payload[8]) == (uint32_t)expected
         && vm_core_test_bytes_are_zero(&reply.payload[16], 32));
@@ -244,7 +244,7 @@ static bool record_operation(
     context->parent = parent;
     context->argument = argument;
     context->operation_reply = ++context->last_reply;
-    context->wait_flags = (random & 1) != 0 ? MICROS_PM_WAIT_NOHANG : 0;
+    context->wait_flags = (random & 1) != 0 ? PM_WAIT_NOHANG : 0;
     context->stage_count = 0;
     context->expected_stage_count = 0;
     context->reply_count = 0;

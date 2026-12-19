@@ -1,13 +1,13 @@
 #include "tests/host/pm_test_internal.h"
 
-bool micros_pm_control_test_run(void);
-bool micros_pm_control_execution_test_run(void);
+bool pm_control_test_run(void);
+bool pm_control_execution_test_run(void);
 
 int main(void)
 {
     if (
-        !micros_pm_control_test_run()
-        || !micros_pm_control_execution_test_run()
+        !pm_control_test_run()
+        || !pm_control_execution_test_run()
         || !test_protocol_contract()
         || !test_runtime_gate_and_spawn()
         || !test_reverse_rollback_and_identity()

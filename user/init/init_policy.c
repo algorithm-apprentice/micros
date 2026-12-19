@@ -39,10 +39,10 @@ static bool init_reap_orphans_blocking(void)
         ) {
             return false;
         }
-        if (orphan_result.result == MICROS_PM_RESULT_NO_CHILD) {
+        if (orphan_result.result == PM_RESULT_NO_CHILD) {
             return true;
         }
-        if (orphan_result.result != MICROS_PM_RESULT_OK) {
+        if (orphan_result.result != PM_RESULT_OK) {
             return false;
         }
     }
@@ -54,15 +54,15 @@ static bool init_reap_orphans_nonblocking(void)
         struct micros_application_pm_result orphan_result;
 
         if (
-            micros_application_wait_flags(0, MICROS_PM_WAIT_NOHANG, &orphan_result)
+            micros_application_wait_flags(0, PM_WAIT_NOHANG, &orphan_result)
                 != MICROS_APPLICATION_CLIENT_OK
         ) {
             return false;
         }
-        if (orphan_result.result == MICROS_PM_RESULT_NO_CHILD || orphan_result.pid == 0) {
+        if (orphan_result.result == PM_RESULT_NO_CHILD || orphan_result.pid == 0) {
             return true;
         }
-        if (orphan_result.result != MICROS_PM_RESULT_OK) {
+        if (orphan_result.result != PM_RESULT_OK) {
             return false;
         }
     }
@@ -111,24 +111,24 @@ static bool init_run_boot_rc(
     ) {
         return false;
     }
-    if (spawn_result.result == MICROS_PM_RESULT_BUSY) {
+    if (spawn_result.result == PM_RESULT_BUSY) {
         *shutdown_active = true;
         return init_reap_orphans_blocking();
     }
-    if (spawn_result.result != MICROS_PM_RESULT_OK || spawn_result.pid == 0) {
+    if (spawn_result.result != PM_RESULT_OK || spawn_result.pid == 0) {
         /* Fall through to interactive recovery shell if /etc/rc fails to launch. */
         return true;
     }
     if (
         micros_application_wait(spawn_result.pid, &wait_result)
             != MICROS_APPLICATION_CLIENT_OK
-        || wait_result.result != MICROS_PM_RESULT_OK
+        || wait_result.result != PM_RESULT_OK
         || wait_result.pid != spawn_result.pid
     ) {
         return false;
     }
     if (
-        wait_result.exit_kind == MICROS_PM_EXIT_SIGNALED
+        wait_result.exit_kind == PM_EXIT_SIGNALED
         && (wait_result.exit_code == MICROS_SIGTERM
             || wait_result.exit_code == MICROS_SIGKILL)
     ) {
@@ -182,18 +182,18 @@ bool micros_init_run_session(
     ) {
         return false;
     }
-    if (spawn_result.result == MICROS_PM_RESULT_BUSY) {
+    if (spawn_result.result == PM_RESULT_BUSY) {
         /* System shutdown in progress (SOM-27): reap remaining orphans cleanly. */
         return init_reap_orphans_blocking();
     }
-    if (spawn_result.result != MICROS_PM_RESULT_OK || spawn_result.pid == 0) {
+    if (spawn_result.result != PM_RESULT_OK || spawn_result.pid == 0) {
         return false;
     }
     for (;;) {
         if (
             micros_application_wait_flags(0, 0, &wait_result)
                 != MICROS_APPLICATION_CLIENT_OK
-            || wait_result.result != MICROS_PM_RESULT_OK
+            || wait_result.result != PM_RESULT_OK
         ) {
             return false;
         }
@@ -202,7 +202,7 @@ bool micros_init_run_session(
         }
     }
     if (
-        wait_result.exit_kind == MICROS_PM_EXIT_SIGNALED
+        wait_result.exit_kind == PM_EXIT_SIGNALED
         && (wait_result.exit_code == MICROS_SIGTERM
             || wait_result.exit_code == MICROS_SIGKILL)
     ) {
@@ -210,7 +210,7 @@ bool micros_init_run_session(
          * reaping adopted orphans quietly until PM completes hardware poweroff/reboot. */
         return init_reap_orphans_blocking();
     }
-    if (wait_result.exit_kind != MICROS_PM_EXIT_NORMAL) {
+    if (wait_result.exit_kind != PM_EXIT_NORMAL) {
         return false;
     }
     if (!init_reap_orphans_nonblocking()) {

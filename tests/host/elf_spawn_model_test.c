@@ -49,11 +49,11 @@ static size_t select_running(
     const struct elf_reference_state *reference, uint64_t draw, bool allow_init, bool unblocked
 )
 {
-    size_t choices[MICROS_PM_PROCESS_CAPACITY];
+    size_t choices[PM_PROCESS_CAPACITY];
     size_t count = 0;
     size_t slot;
 
-    for (slot = allow_init ? 0 : 1; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = allow_init ? 0 : 1; slot < PM_PROCESS_CAPACITY; ++slot) {
         if (reference->processes[slot].state == ELF_REFERENCE_RUNNING
             && (!unblocked || !reference->processes[slot].waiting)) {
             choices[count++] = slot;
@@ -66,7 +66,7 @@ static uint64_t select_wait_child(
     const struct elf_reference_state *reference, size_t parent, uint64_t draw
 )
 {
-    size_t choices[MICROS_PM_PROCESS_CAPACITY];
+    size_t choices[PM_PROCESS_CAPACITY];
     size_t count = 0;
     size_t slot;
 
@@ -76,7 +76,7 @@ static uint64_t select_wait_child(
     if (draw % 3 == 1) {
         return reference->last_pid + 1;
     }
-    for (slot = 1; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 1; slot < PM_PROCESS_CAPACITY; ++slot) {
         if (reference->processes[slot].state != ELF_REFERENCE_FREE
             && reference->processes[slot].parent == parent) {
             choices[count++] = slot;
@@ -126,18 +126,18 @@ static bool drain_children(struct elf_spawn_model_context *context)
     size_t step;
     size_t slot;
 
-    for (step = 0; step < MICROS_PM_PROCESS_CAPACITY * 2; ++step) {
+    for (step = 0; step < PM_PROCESS_CAPACITY * 2; ++step) {
         slot = select_running(&context->reference, 0, false, true);
         if (slot != ELF_MODEL_NO_SLOT) {
             ELF_MODEL_EXPECT(context, elf_model_run_operation(context, ELF_MODEL_EXIT, slot, 31, 0));
             continue;
         }
-        for (slot = 1; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+        for (slot = 1; slot < PM_PROCESS_CAPACITY; ++slot) {
             if (context->reference.processes[slot].state != ELF_REFERENCE_FREE) {
                 break;
             }
         }
-        if (slot == MICROS_PM_PROCESS_CAPACITY) {
+        if (slot == PM_PROCESS_CAPACITY) {
             return elf_model_run_operation(context, ELF_MODEL_WAIT, 0, 0, 1);
         }
         ELF_MODEL_EXPECT(context,

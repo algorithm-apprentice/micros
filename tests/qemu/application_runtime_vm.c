@@ -27,7 +27,7 @@ bool vm_application_test_fill_page(
             .pm_endpoint = pm_endpoint,
             .vfs_endpoint = metadata_peer,
             .vm_endpoint = vm_endpoint,
-            .pid = MICROS_PM_TEST_APPLICATION_PID,
+            .pid = PM_TEST_APPLICATION_PID,
         };
         struct micros_application_stack_plan plan;
 

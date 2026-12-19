@@ -12,25 +12,25 @@ static uint32_t file_request_u32(const uint8_t *data)
 }
 
 static bool request_vm(
-    const struct micros_vfs_state *state, const struct micros_vm_file_request *request,
-    enum micros_vm_file_result *result
+    const struct micros_vfs_state *state, const struct vm_file_request *request,
+    enum vm_file_result *result
 )
 {
     struct micros_ipc_message message;
 
-    micros_vm_file_encode_request(&message, request);
+    vm_file_encode_request(&message, request);
     return micros_runtime_call(state->vm_endpoint, &message) == MICROS_SYSCALL_ABI_OK
-        && micros_vm_file_decode_result(&message, state->vm_endpoint, request, result);
+        && vm_file_decode_result(&message, state->vm_endpoint, request, result);
 }
 
-static enum micros_vfs_result vm_file_application_result(enum micros_vm_file_result result)
+static enum micros_vfs_result vm_file_application_result(enum vm_file_result result)
 {
     switch (result) {
-    case MICROS_VM_FILE_OK: return MICROS_VFS_RESULT_OK;
-    case MICROS_VM_FILE_STATE: return MICROS_VFS_RESULT_STATE;
-    case MICROS_VM_FILE_BUSY: return MICROS_VFS_RESULT_BUSY;
-    case MICROS_VM_FILE_NO_SPACE: return MICROS_VFS_RESULT_NO_SPACE;
-    case MICROS_VM_FILE_IO: return MICROS_VFS_RESULT_IO;
+    case VM_FILE_OK: return MICROS_VFS_RESULT_OK;
+    case VM_FILE_STATE: return MICROS_VFS_RESULT_STATE;
+    case VM_FILE_BUSY: return MICROS_VFS_RESULT_BUSY;
+    case VM_FILE_NO_SPACE: return MICROS_VFS_RESULT_NO_SPACE;
+    case VM_FILE_IO: return MICROS_VFS_RESULT_IO;
     default: __builtin_trap();
     }
 }
@@ -44,7 +44,7 @@ static bool reply_file_application(
 
     vfs_prepare_result(request, result, &response);
     if (result == MICROS_VFS_RESULT_OK && request->type == MICROS_VFS_MESSAGE_MAP_FILE) {
-        response.position = MICROS_VM_FILE_ADDRESS;
+        response.position = VM_FILE_ADDRESS;
     }
     action->active = true;
     action->reply_token = response.reply_token;
@@ -69,7 +69,7 @@ static enum micros_vfs_result validate_file_application(
     }
     request->descriptor = file_request_u32(data + 8);
     *file_offset = file_request_u32(data + 16) | (uint64_t)file_request_u32(data + 20) << 32;
-    return *file_offset % MICROS_VM_FILE_PAGE_SIZE == 0
+    return *file_offset % VM_FILE_PAGE_SIZE == 0
         ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_RANGE;
 }
 
@@ -104,15 +104,15 @@ static bool start_file_mapping(
     if (pending->last_serial == UINT64_MAX) {
         return reply_file_application(request, MICROS_VFS_RESULT_NO_SPACE, action);
     }
-    const struct micros_vm_file_request vm_request = {
-        .command = MICROS_VM_FILE_PREPARE, .application = request->source, .serial = pending->last_serial + 1,
+    const struct vm_file_request vm_request = {
+        .command = VM_FILE_PREPARE, .application = request->source, .serial = pending->last_serial + 1,
     };
-    enum micros_vm_file_result admission;
+    enum vm_file_result admission;
 
     if (!request_vm(state, &vm_request, &admission)) {
         return false;
     }
-    if (admission != MICROS_VM_FILE_OK) {
+    if (admission != VM_FILE_OK) {
         return reply_file_application(request, vm_file_application_result(admission), action);
     }
     pending->last_serial = vm_request.serial;
@@ -157,10 +157,10 @@ static bool dispatch_application_file(
     if (message->type == MICROS_VFS_MESSAGE_MAP_FILE) {
         return start_file_mapping(state, pending, &request, process, offset, action);
     }
-    const struct micros_vm_file_request vm_request = {
-        .command = MICROS_VM_FILE_UNMAP, .application = request.source,
+    const struct vm_file_request vm_request = {
+        .command = VM_FILE_UNMAP, .application = request.source,
     };
-    enum micros_vm_file_result status;
+    enum vm_file_result status;
 
     return request_vm(state, &vm_request, &status)
         && reply_file_application(&request, vm_file_application_result(status), action);
@@ -168,12 +168,12 @@ static bool dispatch_application_file(
 
 static bool read_file_page(
     struct micros_vfs_state *state, const struct micros_vfs_io *io,
-    uint8_t page[MICROS_VM_FILE_PAGE_SIZE], const struct micros_vfs_vnode *node, uint64_t offset,
-    enum micros_vm_file_result *result
+    uint8_t page[VM_FILE_PAGE_SIZE], const struct micros_vfs_vnode *node, uint64_t offset,
+    enum vm_file_result *result
 )
 {
-    const uint32_t count = node->size - offset < MICROS_VM_FILE_PAGE_SIZE
-        ? (uint32_t)(node->size - offset) : MICROS_VM_FILE_PAGE_SIZE;
+    const uint32_t count = node->size - offset < VM_FILE_PAGE_SIZE
+        ? (uint32_t)(node->size - offset) : VM_FILE_PAGE_SIZE;
     struct micros_vfs_ramfs_request read;
     struct micros_vfs_ramfs_response response;
     enum micros_vfs_backend_grant_result grant_result;
@@ -188,7 +188,7 @@ static bool read_file_page(
     read.count = count;
     vfs_zero_bytes(&response, sizeof(response));
 
-    vfs_zero_bytes(page, MICROS_VM_FILE_PAGE_SIZE);
+    vfs_zero_bytes(page, VM_FILE_PAGE_SIZE);
     if (is_tmpfs) {
         read.direct_buf = page;
         called = vfs_backend_call((struct micros_vfs_state *)state, io, &read, &response)
@@ -200,7 +200,7 @@ static bool read_file_page(
         grant_result = io->backend_grant_create(io->context, state->ramfs_endpoint,
             page, count, MICROS_GRANT_PERMISSION_WRITE, &read.grant);
         if (grant_result == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
-            *result = MICROS_VM_FILE_NO_SPACE;
+            *result = VM_FILE_NO_SPACE;
             return true;
         }
         if (grant_result != MICROS_VFS_BACKEND_GRANT_OK || read.grant == MICROS_GRANT_NONE || read.grant == 0) {
@@ -212,10 +212,10 @@ static bool read_file_page(
         }
     }
     if (response.result != RAMFS_RESULT_OK) {
-        *result = response.failure == MICROS_VFS_RESULT_NO_SPACE ? MICROS_VM_FILE_NO_SPACE : MICROS_VM_FILE_IO;
+        *result = response.failure == MICROS_VFS_RESULT_NO_SPACE ? VM_FILE_NO_SPACE : VM_FILE_IO;
         return response.failure != MICROS_VFS_RESULT_OK;
     }
-    *result = MICROS_VM_FILE_OK;
+    *result = VM_FILE_OK;
     if (vfs_node_is_9p(state, node->node)) {
         return response.count <= count && response.position == offset + response.count
             && response.file_size <= vfs_node_file_size_limit(state, node->node)
@@ -227,15 +227,15 @@ static bool read_file_page(
 
 static bool complete_file_mapping(
     struct micros_vfs_state *state, struct micros_vfs_file_pending *pending,
-    const struct micros_vfs_io *io, uint8_t page[MICROS_VM_FILE_PAGE_SIZE],
+    const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
     const struct micros_ipc_message *message,
     struct micros_vfs_service_reply_action *action
 )
 {
-    struct micros_vm_file_request complete = {
-        .command = MICROS_VM_FILE_COMPLETE, .serial = pending->last_serial, .application = pending->application.source,
+    struct vm_file_request complete = {
+        .command = VM_FILE_COMPLETE, .serial = pending->last_serial, .application = pending->application.source,
     };
-    enum micros_vm_file_result result;
+    enum vm_file_result result;
     const struct micros_vfs_open_file *open_file;
     const struct micros_vfs_vnode *node;
     bool called;
@@ -246,7 +246,7 @@ static bool complete_file_mapping(
 
     if (state->client_page_owner != MICROS_VFS_PAGE_FREE
         || pending->application.reply_token == 0 || pending->open_file == 0 || message->reply_token != 0
-        || message->payload[0] != MICROS_VM_FILE_NOTIFY_VFS || !vfs_bytes_are_zero(message->payload + 1, 47)
+        || message->payload[0] != VM_FILE_NOTIFY_VFS || !vfs_bytes_are_zero(message->payload + 1, 47)
         || !vfs_find_process(state, pending->application.source, &process)
         || vfs_resolve_descriptor(state, process, pending->application.descriptor, &open_slot, &resolved)
             != MICROS_VFS_RESULT_OK || open_slot + 1 != pending->open_file) {
@@ -255,16 +255,16 @@ static bool complete_file_mapping(
     open_file = resolved;
     node = &state->vnodes[open_file->vnode - 1];
     if (pending->file_offset >= node->size) {
-        complete.result = MICROS_VM_FILE_IO;
+        complete.result = VM_FILE_IO;
     } else if (!read_file_page(state, io, page, node, pending->file_offset, &complete.result)) {
         return false;
     }
-    if (complete.result == MICROS_VM_FILE_OK) {
+    if (complete.result == VM_FILE_OK) {
         enum micros_vfs_backend_grant_result grant = io->backend_grant_create(io->context, state->vm_endpoint,
-            page, MICROS_VM_FILE_PAGE_SIZE, MICROS_GRANT_PERMISSION_READ, &complete.grant);
+            page, VM_FILE_PAGE_SIZE, MICROS_GRANT_PERMISSION_READ, &complete.grant);
 
         if (grant == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
-            complete.result = MICROS_VM_FILE_NO_SPACE;
+            complete.result = VM_FILE_NO_SPACE;
             complete.grant = 0;
         } else if (grant != MICROS_VFS_BACKEND_GRANT_OK || complete.grant == 0
             || complete.grant == MICROS_GRANT_NONE) {
@@ -275,7 +275,7 @@ static bool complete_file_mapping(
     if (complete.grant != 0 && vfs_revoke_backend_grant(io, complete.grant) != MICROS_VFS_CORE_OK) {
         return false;
     }
-    vfs_zero_bytes(page, MICROS_VM_FILE_PAGE_SIZE);
+    vfs_zero_bytes(page, VM_FILE_PAGE_SIZE);
     if (!called || !reply_file_application(&pending->application, vm_file_application_result(result), action)) {
         return false;
     }
@@ -287,7 +287,7 @@ static bool complete_file_mapping(
 
 bool micros_vfs_file_handle(
     struct micros_vfs_state *state, struct micros_vfs_file_pending *pending,
-    const struct micros_vfs_io *io, uint8_t page[MICROS_VM_FILE_PAGE_SIZE],
+    const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
     const struct micros_ipc_message *message,
     struct micros_vfs_service_reply_action *action
 )
@@ -307,9 +307,9 @@ bool micros_vfs_file_release_process(
     micros_endpoint_t application
 )
 {
-    const struct micros_vm_file_request request = {.command = MICROS_VM_FILE_EXIT, .application = application};
-    enum micros_vm_file_result result;
+    const struct vm_file_request request = {.command = VM_FILE_EXIT, .application = application};
+    enum vm_file_result result;
 
     return (pending->application.reply_token == 0 || pending->application.source != application)
-        && request_vm(state, &request, &result) && result == MICROS_VM_FILE_OK;
+        && request_vm(state, &request, &result) && result == VM_FILE_OK;
 }

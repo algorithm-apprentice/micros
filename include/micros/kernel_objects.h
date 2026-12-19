@@ -149,7 +149,7 @@ struct micros_thread {
     struct micros_thread_handle ipc_request_receiver;
     bool signal_frame_pending;
     uint8_t syscall_trace_flags;
-    struct micros_pm_signal_delivery signal_delivery;
+    struct pm_signal_delivery signal_delivery;
 };
 
 struct micros_hart_trap_anchor {

@@ -310,7 +310,7 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
         if (hart == micros_kernel_object_runtime_boot_hart()) {
             sched_control_runtime_timer_tick();
         }
-        micros_pm_control_runtime_check_timer(riscv_read_time());
+        pm_control_runtime_check_timer(riscv_read_time());
         micros_ipc_filter_runtime_check_alarms(riscv_read_time());
         micros_thread_control_check_futex_timeouts(
             scheduler_runtime_authoritative_objects(), hart, riscv_read_time()

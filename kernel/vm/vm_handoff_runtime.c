@@ -10,7 +10,7 @@
 #include "kernel/endpoint/endpoint_internal.h"
 #include "micros/frame_ownership_runtime.h"
 
-static struct micros_vm_handoff_state handoff_state;
+static struct vm_handoff_state handoff_state;
 
 static void clear_bytes(void *storage, size_t size)
 {
@@ -39,11 +39,11 @@ static bool thread_handles_equal(
     );
 }
 
-enum micros_vm_handoff_error micros_vm_handoff_runtime_prepare(
+enum vm_handoff_error vm_handoff_runtime_prepare(
     const struct micros_bootstrap_binding *binding,
     const struct micros_bootstrap_manifest_entry *entry,
     const struct micros_bootstrap_image *image,
-    const struct micros_vm_snapshot_result *snapshot
+    const struct vm_snapshot_result *snapshot
 )
 {
     if (
@@ -59,9 +59,9 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_prepare(
         || image->vm_boot_info_address == 0
         || image->vm_boot_info_size != MICROS_VM_BOOT_INFO_SIZE
     ) {
-        return MICROS_VM_HANDOFF_ERROR_ARGUMENT;
+        return VM_HANDOFF_ERROR_ARGUMENT;
     }
-    return micros_vm_handoff_state_prepare(
+    return vm_handoff_state_prepare(
         &handoff_state,
         binding->service_id,
         binding->endpoint,
@@ -76,35 +76,35 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_prepare(
     );
 }
 
-enum micros_vm_handoff_error micros_vm_handoff_runtime_reset(void)
+enum vm_handoff_error vm_handoff_runtime_reset(void)
 {
     if (
         handoff_state.phase
-            == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+            == VM_HANDOFF_PHASE_HANDED_OFF
     ) {
-        return MICROS_VM_HANDOFF_ERROR_STATE;
+        return VM_HANDOFF_ERROR_STATE;
     }
     clear_bytes(&handoff_state, sizeof(handoff_state));
-    return MICROS_VM_HANDOFF_OK;
+    return VM_HANDOFF_OK;
 }
 
-const struct micros_vm_handoff_state *
-micros_vm_handoff_runtime_state(void)
+const struct vm_handoff_state *
+vm_handoff_runtime_state(void)
 {
-    return handoff_state.phase == MICROS_VM_HANDOFF_PHASE_UNINITIALIZED
+    return handoff_state.phase == VM_HANDOFF_PHASE_UNINITIALIZED
         ? NULL
         : &handoff_state;
 }
 
-struct micros_vm_handoff_state *
-micros_vm_handoff_runtime_authoritative_state(void)
+struct vm_handoff_state *
+vm_handoff_runtime_authoritative_state(void)
 {
-    return handoff_state.phase == MICROS_VM_HANDOFF_PHASE_UNINITIALIZED
+    return handoff_state.phase == VM_HANDOFF_PHASE_UNINITIALIZED
         ? NULL
         : &handoff_state;
 }
 
-enum micros_vm_handoff_error micros_vm_handoff_runtime_validate(
+enum vm_handoff_error vm_handoff_runtime_validate(
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
@@ -130,21 +130,21 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_validate(
         || registry == NULL
         || objects == NULL
         || ownership == NULL
-        || micros_vm_handoff_state_validate(&handoff_state)
-            != MICROS_VM_HANDOFF_OK
+        || vm_handoff_state_validate(&handoff_state)
+            != VM_HANDOFF_OK
     ) {
-        return MICROS_VM_HANDOFF_ERROR_INVARIANT;
+        return VM_HANDOFF_ERROR_INVARIANT;
     }
     binding = micros_bootstrap_control_find_binding(
         bootstrap,
         handoff_state.service_id
     );
     if (binding == NULL) {
-        return MICROS_VM_HANDOFF_ERROR_INVARIANT;
+        return VM_HANDOFF_ERROR_INVARIANT;
     }
     entry = &bootstrap->manifest.entries[binding->manifest_index];
     expected_ownership_phase = (
-        handoff_state.phase == MICROS_VM_HANDOFF_PHASE_PREPARED
+        handoff_state.phase == VM_HANDOFF_PHASE_PREPARED
     )
         ? MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         : MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF;
@@ -201,12 +201,12 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_validate(
             1
         ) != MICROS_ENDPOINT_OK
     ) {
-        return MICROS_VM_HANDOFF_ERROR_INVARIANT;
+        return VM_HANDOFF_ERROR_INVARIANT;
     }
-    return MICROS_VM_HANDOFF_OK;
+    return VM_HANDOFF_OK;
 }
 
-enum micros_vm_handoff_error micros_vm_handoff_runtime_validate_command(
+enum vm_handoff_error vm_handoff_runtime_validate_command(
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
@@ -219,8 +219,8 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_validate_command(
     struct micros_frame_owner root;
 
     if (ownership == NULL || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
-        || micros_vm_handoff_validate_selected(&handoff_state) != MICROS_VM_HANDOFF_OK
-        || handoff_state.phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm_handoff_validate_selected(&handoff_state) != VM_HANDOFF_OK
+        || handoff_state.phase != VM_HANDOFF_PHASE_HANDED_OFF
         || micros_bootstrap_control_select_sealed_service(
             bootstrap, registry, objects, handoff_state.service_id, &selected
         ) != MICROS_BOOTSTRAP_OK
@@ -239,12 +239,12 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_validate_command(
             != MICROS_FRAME_OWNERSHIP_OK
         || root.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE || root.reserved != 0
         || root.slot != handoff_state.process.slot || root.generation != handoff_state.process.generation) {
-        return MICROS_VM_HANDOFF_ERROR_INVARIANT;
+        return VM_HANDOFF_ERROR_INVARIANT;
     }
-    return MICROS_VM_HANDOFF_OK;
+    return VM_HANDOFF_OK;
 }
 
-bool micros_vm_handoff_runtime_role_ready(
+bool vm_handoff_runtime_role_ready(
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
@@ -259,9 +259,9 @@ bool micros_vm_handoff_runtime_role_ready(
     struct micros_frame_owner root_owner;
 
     return (
-        micros_vm_handoff_identity_is_valid(&handoff_state)
+        vm_handoff_identity_is_valid(&handoff_state)
         && handoff_state.phase
-            == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+            == VM_HANDOFF_PHASE_HANDED_OFF
         && ownership != NULL
         && ownership->phase
             == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
@@ -291,8 +291,8 @@ bool micros_vm_handoff_runtime_role_ready(
     );
 }
 
-enum micros_vm_scratch_authority_status
-micros_vm_handoff_runtime_scratch_authority(
+enum vm_scratch_authority_status
+vm_handoff_runtime_scratch_authority(
     struct micros_user_address_space_vm_scratch_authority *authority
 )
 {
@@ -300,25 +300,25 @@ micros_vm_handoff_runtime_scratch_authority(
 
     if (
         authority == NULL
-        || micros_vm_handoff_inspect_scratch_binding(&handoff_state, &candidate)
-            != MICROS_VM_HANDOFF_OK
+        || vm_handoff_inspect_scratch_binding(&handoff_state, &candidate)
+            != VM_HANDOFF_OK
     ) {
-        return MICROS_VM_SCRATCH_AUTHORITY_INVALID;
+        return VM_SCRATCH_AUTHORITY_INVALID;
     }
     if (!candidate.active) {
         clear_bytes(authority, sizeof(*authority));
-        return MICROS_VM_SCRATCH_AUTHORITY_NONE;
+        return VM_SCRATCH_AUTHORITY_NONE;
     }
     (void)micros_runtime_memcpy(authority, &candidate, sizeof(*authority));
-    return MICROS_VM_SCRATCH_AUTHORITY_ACTIVE;
+    return VM_SCRATCH_AUTHORITY_ACTIVE;
 }
 
-enum micros_vm_scratch_authority_status
-micros_vm_handoff_runtime_inspect_scratch_binding(
+enum vm_scratch_authority_status
+vm_handoff_runtime_inspect_scratch_binding(
     struct micros_user_address_space_vm_scratch_authority *binding)
 {
-    if (micros_vm_handoff_inspect_scratch_binding(&handoff_state, binding) != MICROS_VM_HANDOFF_OK) {
-        return MICROS_VM_SCRATCH_AUTHORITY_INVALID;
+    if (vm_handoff_inspect_scratch_binding(&handoff_state, binding) != VM_HANDOFF_OK) {
+        return VM_SCRATCH_AUTHORITY_INVALID;
     }
-    return binding->active ? MICROS_VM_SCRATCH_AUTHORITY_ACTIVE : MICROS_VM_SCRATCH_AUTHORITY_NONE;
+    return binding->active ? VM_SCRATCH_AUTHORITY_ACTIVE : VM_SCRATCH_AUTHORITY_NONE;
 }

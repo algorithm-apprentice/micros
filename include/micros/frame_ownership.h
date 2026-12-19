@@ -129,7 +129,7 @@ struct micros_frame_vm_freeze_plan {
     uint64_t
         data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t
-        table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+        table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 struct micros_frame_vm_process_release_plan {
@@ -139,7 +139,7 @@ struct micros_frame_vm_process_release_plan {
     uint64_t
         data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t
-        table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+        table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 struct micros_frame_vm_process_rebind_plan {
@@ -150,7 +150,7 @@ struct micros_frame_vm_process_rebind_plan {
     uint64_t
         data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t
-        table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+        table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 _Static_assert(
@@ -293,7 +293,7 @@ micros_frame_ownership_vm_freeze_preflight(
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
-        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_freeze_plan *plan
 );
 
@@ -309,7 +309,7 @@ micros_frame_ownership_vm_fork_clone_preflight(
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
-        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_freeze_plan *plan
 );
 
@@ -325,7 +325,7 @@ micros_frame_ownership_vm_release_process_preflight(
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
-        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_process_release_plan *plan
 );
 
@@ -343,7 +343,7 @@ micros_frame_ownership_vm_rebind_process_preflight(
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
-        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     struct micros_frame_vm_process_rebind_plan *plan
 );
 

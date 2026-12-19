@@ -34,10 +34,10 @@ bool test_token_exhaustion_is_invariant(
 )
 {
     struct pm_control_execution_test_context snapshot;
-    struct micros_pm_control_prepare_plan prepare;
-    struct micros_pm_control_prepare_plan prepare_sentinel;
-    struct micros_pm_control_exit_begin_plan begin;
-    struct micros_pm_control_exit_begin_plan begin_sentinel;
+    struct pm_control_prepare_plan prepare;
+    struct pm_control_prepare_plan prepare_sentinel;
+    struct pm_control_exit_begin_plan begin;
+    struct pm_control_exit_begin_plan begin_sentinel;
     struct micros_thread_handle thread;
 
     EXPECT_TRUE(
@@ -48,7 +48,7 @@ bool test_token_exhaustion_is_invariant(
     memset(&prepare_sentinel, 0xa5, sizeof(prepare_sentinel));
     prepare = prepare_sentinel;
     EXPECT_TRUE(
-        micros_pm_control_prepare_preflight(
+        pm_control_prepare_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -57,7 +57,7 @@ bool test_token_exhaustion_is_invariant(
             context->load_token,
             context->mapping_generation,
             &prepare
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        ) == PM_CONTROL_ERROR_INVARIANT
         && memcmp(&prepare, &prepare_sentinel, sizeof(prepare)) == 0
         && memcmp(context, &snapshot, sizeof(snapshot)) == 0
     );
@@ -74,7 +74,7 @@ bool test_token_exhaustion_is_invariant(
     memset(&begin_sentinel, 0x5a, sizeof(begin_sentinel));
     begin = begin_sentinel;
     EXPECT_TRUE(
-        micros_pm_control_exit_begin_preflight(
+        pm_control_exit_begin_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -83,7 +83,7 @@ bool test_token_exhaustion_is_invariant(
                 context->child
             ),
             &begin
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        ) == PM_CONTROL_ERROR_INVARIANT
         && memcmp(&begin, &begin_sentinel, sizeof(begin)) == 0
         && memcmp(context, &snapshot, sizeof(snapshot)) == 0
     );

@@ -18,7 +18,7 @@ static bool bytes_are_zero(const uint8_t *bytes, size_t size)
 }
 
 static bool same_pm(
-    const struct micros_pm_table *a, const struct micros_pm_table *b
+    const struct pm_table *a, const struct pm_table *b
 )
 {
     size_t index;
@@ -33,19 +33,19 @@ static bool same_pm(
         || !SAME(a, b, timer_reserved)
         || !SAME(a, b, timers)
         || !SAME(a, b, reaper)
-        || a->allocation_origin >= MICROS_PM_PROCESS_CAPACITY
-        || b->allocation_origin >= MICROS_PM_PROCESS_CAPACITY
+        || a->allocation_origin >= PM_PROCESS_CAPACITY
+        || b->allocation_origin >= PM_PROCESS_CAPACITY
         || !SAME(a, b, spawning)
         || !SAME(a, b, endpoint_owners)
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        struct micros_pm_process_record current;
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
+        struct pm_process_record current;
 
         micros_elf_spawn_resource_copy(&current, &b->records[index], sizeof(current));
 
-        if (current.state == MICROS_PM_PROCESS_FREE) {
+        if (current.state == PM_PROCESS_FREE) {
             current.generation = a->records[index].generation;
         }
         if (!micros_elf_spawn_resource_bytes_equal(
@@ -233,9 +233,9 @@ static bool vm_allocator_hints_are_valid(const struct micros_elf_spawn_service_r
     const struct micros_vm_state *state = &snapshot->vm;
     uint64_t managed = state->boot_summary.managed_frame_count;
 
-    if (managed == 0 || managed > MICROS_VM_MAX_MANAGED_FRAMES
+    if (managed == 0 || managed > VM_MAX_MANAGED_FRAMES
         || managed != snapshot->boot_info.header.managed_frame_count
-        || state->free_page_cache_count > MICROS_VM_FREE_PAGE_CACHE_CAPACITY
+        || state->free_page_cache_count > VM_FREE_PAGE_CACHE_CAPACITY
         || state->allocation_origin > managed) {
         return false;
     }
@@ -249,9 +249,9 @@ static bool vm_allocator_hints_are_valid(const struct micros_elf_spawn_service_r
         }
         local = snapshot->boot_info.frame_states[frame];
         available = (state->free_bitmap[frame / 64] & (UINT64_C(1) << (frame % 64))) != 0;
-        if ((local != MICROS_VM_LOCAL_FRAME_FREE
-             && (local < MICROS_VM_LOCAL_FRAME_TRANSFERABLE || local > MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE))
-            || available != (local == MICROS_VM_LOCAL_FRAME_FREE)) {
+        if ((local != VM_LOCAL_FRAME_FREE
+             && (local < VM_LOCAL_FRAME_TRANSFERABLE || local > VM_LOCAL_FRAME_PROCESS_PAGE_TABLE))
+            || available != (local == VM_LOCAL_FRAME_FREE)) {
             return false;
         }
     }

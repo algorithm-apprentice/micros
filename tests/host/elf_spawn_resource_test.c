@@ -28,7 +28,7 @@ static void reset_resources(void)
 {
     struct micros_elf_spawn_resources *baseline = &resource_context.baseline;
     struct micros_kernel_objects *objects = &baseline->kernel.objects;
-    struct micros_pm_process_record *init = &baseline->services.pm.records[0];
+    struct pm_process_record *init = &baseline->services.pm.records[0];
 
     memset(&resource_context, 0, sizeof(resource_context));
     objects->live_process_count = 1;
@@ -70,7 +70,7 @@ static void reset_resources(void)
     baseline->kernel.table_count = 1;
     baseline->kernel.tables[0].physical_address = UINT64_C(0x90000000);
     baseline->kernel.tables[0].entries[0] = UINT64_C(0x20000001);
-    init->state = MICROS_PM_PROCESS_RUNNING;
+    init->state = PM_PROCESS_RUNNING;
     init->generation = 1;
     init->pid = 1;
     init->reaper = true;
@@ -79,14 +79,14 @@ static void reset_resources(void)
     baseline->services.pm.allocation_origin = 1;
     baseline->services.pm.endpoint_owners[6] = 1;
     baseline->services.coordinator.last_spawn_token = 1;
-    baseline->services.vm.phase = MICROS_VM_LOADER_IDLE;
+    baseline->services.vm.phase = VM_LOADER_IDLE;
     baseline->services.vm.boot_summary.managed_frame_count = 8;
     baseline->services.vm.free_bitmap[0] = UINT64_C(0xfe);
     baseline->services.vm.allocation_origin = 8;
     baseline->services.boot_info.header.managed_frame_count = 8;
-    baseline->services.boot_info.frame_states[0] = MICROS_VM_LOCAL_FRAME_KERNEL;
+    baseline->services.boot_info.frame_states[0] = VM_LOCAL_FRAME_KERNEL;
     for (size_t index = 1; index < 8; ++index) {
-        baseline->services.boot_info.frame_states[index] = MICROS_VM_LOCAL_FRAME_FREE;
+        baseline->services.boot_info.frame_states[index] = VM_LOCAL_FRAME_FREE;
     }
     baseline->services.vfs.processes[0].state = MICROS_VFS_PROCESS_ACTIVE;
     baseline->services.vfs.processes[0].endpoint = init->endpoint;
@@ -316,7 +316,7 @@ bool test_elf_spawn_service_resource_oracle(void)
     current->pm.endpoint_owners[7] = 2;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
-    current->pm.spawning = (struct micros_pm_process_handle){1, 0, 1};
+    current->pm.spawning = (struct pm_process_handle){1, 0, 1};
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
     current->vm.allocation_origin = 2;
@@ -342,13 +342,13 @@ bool test_elf_spawn_service_resource_oracle(void)
     current->vm.free_bitmap[0] ^= UINT64_C(1) << 6;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
-    current->pm.records[1].state = MICROS_PM_PROCESS_ZOMBIE;
+    current->pm.records[1].state = PM_PROCESS_ZOMBIE;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
     current->coordinator.spawn_pending = true;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
-    current->vm.mapping_records[7].phase = MICROS_VM_MAPPING_RECORD_ACTIVE;
+    current->vm.mapping_records[7].phase = VM_MAPPING_RECORD_ACTIVE;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
     current->vfs.processes[0].descriptors[1] = 2;

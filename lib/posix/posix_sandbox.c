@@ -11,10 +11,10 @@ int micros_set_no_new_privs(void)
 {
     struct micros_application_pm_result pm_res = {0};
     enum micros_application_client_error err = micros_application_pm_sandbox(
-        MICROS_PM_SANDBOX_OP_SET_NO_NEW_PRIVS, 0U, 0U, 0U, NULL, NULL, NULL, &pm_res
+        PM_SANDBOX_OP_SET_NO_NEW_PRIVS, 0U, 0U, 0U, NULL, NULL, NULL, &pm_res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, pm_res.result);
     }
     return 0;
@@ -25,10 +25,10 @@ int micros_get_no_new_privs(void)
     struct micros_application_pm_result pm_res = {0};
     uint32_t flags = 0U;
     enum micros_application_client_error err = micros_application_pm_sandbox(
-        MICROS_PM_SANDBOX_OP_GET, 0U, 0U, 0U, &flags, NULL, NULL, &pm_res
+        PM_SANDBOX_OP_GET, 0U, 0U, 0U, &flags, NULL, NULL, &pm_res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, pm_res.result);
     }
     return (flags & MICROS_SANDBOX_FLAG_NO_NEW_PRIVS) != 0U ? 1 : 0;
@@ -70,19 +70,19 @@ int pledge(const char *promises, const char *execpromises)
         if (!micros_sandbox_parse_promises(promises, &cur_mask)) {
             return micros_posix_set_errno(EINVAL);
         }
-        subflags |= MICROS_PM_SANDBOX_PLEDGE_SET_CUR;
+        subflags |= PM_SANDBOX_PLEDGE_SET_CUR;
     }
     if (execpromises != NULL) {
         if (!micros_sandbox_parse_promises(execpromises, &exec_mask)) {
             return micros_posix_set_errno(EINVAL);
         }
-        subflags |= MICROS_PM_SANDBOX_PLEDGE_SET_EXEC;
+        subflags |= PM_SANDBOX_PLEDGE_SET_EXEC;
     }
     err = micros_application_pm_sandbox(
-        MICROS_PM_SANDBOX_OP_PLEDGE, subflags, cur_mask, exec_mask,
+        PM_SANDBOX_OP_PLEDGE, subflags, cur_mask, exec_mask,
         NULL, NULL, NULL, &pm_res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, pm_res.result);
     }
     return 0;
@@ -92,12 +92,12 @@ static int sync_unveil_no_new_privs(unsigned int flags)
 {
     struct micros_application_pm_result pm_res = {0};
     uint32_t subflags = (flags & UNVEIL_PERSIST_EXEC) != 0U
-        ? 0U : MICROS_PM_SANDBOX_NNP_IF_NONROOT;
+        ? 0U : PM_SANDBOX_NNP_IF_NONROOT;
     enum micros_application_client_error err = micros_application_pm_sandbox(
-        MICROS_PM_SANDBOX_OP_SET_NO_NEW_PRIVS, subflags, 0U, 0U, NULL, NULL, NULL, &pm_res
+        PM_SANDBOX_OP_SET_NO_NEW_PRIVS, subflags, 0U, 0U, NULL, NULL, NULL, &pm_res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != MICROS_PM_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || pm_res.result != PM_RESULT_OK) {
         return micros_posix_fail_pm(err, pm_res.result);
     }
     return 0;

@@ -5,7 +5,7 @@ static size_t reference_running_count(const struct elf_reference_state *referenc
     size_t count = 0;
     size_t slot;
 
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         count += reference->processes[slot].state == ELF_REFERENCE_RUNNING;
     }
     return count;
@@ -19,17 +19,17 @@ struct elf_model_spawn_plan elf_reference_plan_spawn(
     size_t slot;
 
     if (operation == ELF_MODEL_BAD_PARENT_GRANT) {
-        plan.result = MICROS_PM_RESULT_GRANT;
+        plan.result = PM_RESULT_GRANT;
         return plan;
     }
-    for (size_t offset = 0; offset < MICROS_PM_PROCESS_CAPACITY; ++offset) {
-        slot = (context->reference.allocation_origin + offset) % MICROS_PM_PROCESS_CAPACITY;
+    for (size_t offset = 0; offset < PM_PROCESS_CAPACITY; ++offset) {
+        slot = (context->reference.allocation_origin + offset) % PM_PROCESS_CAPACITY;
         if (context->reference.processes[slot].state == ELF_REFERENCE_FREE) {
             plan.child_slot = slot;
             break;
         }
     }
-    plan.result = MICROS_PM_RESULT_NO_SPACE;
+    plan.result = PM_RESULT_NO_SPACE;
     if (plan.child_slot == ELF_MODEL_NO_SLOT) {
         return plan;
     }
@@ -45,13 +45,13 @@ struct elf_model_spawn_plan elf_reference_plan_spawn(
     }
     plan.forward_count = 4;
     if (operation == ELF_MODEL_MISSING_PATH) {
-        plan.result = MICROS_PM_RESULT_NOT_FOUND;
+        plan.result = PM_RESULT_NOT_FOUND;
         return plan;
     }
     plan.image = true;
     plan.forward_count = 5;
     if (operation == ELF_MODEL_BAD_EXECUTABLE) {
-        plan.result = MICROS_PM_RESULT_EXECUTABLE;
+        plan.result = PM_RESULT_EXECUTABLE;
         return plan;
     }
     if (reference_running_count(&context->reference) * 8 + 8
@@ -65,7 +65,7 @@ struct elf_model_spawn_plan elf_reference_plan_spawn(
     }
     plan.forward_count = 6;
     if (operation == ELF_MODEL_BAD_DESCRIPTOR) {
-        plan.result = MICROS_PM_RESULT_DESCRIPTOR;
+        plan.result = PM_RESULT_DESCRIPTOR;
         return plan;
     }
     plan.descriptors = true;
@@ -82,7 +82,7 @@ struct elf_model_spawn_plan elf_reference_plan_spawn(
     plan.active = true;
     plan.parent_lost = operation == ELF_MODEL_CANCEL_ACTIVE;
     plan.forward_count = 11;
-    plan.result = MICROS_PM_RESULT_OK;
+    plan.result = PM_RESULT_OK;
     return plan;
 }
 
@@ -144,7 +144,7 @@ static bool reference_allocate_frames(
     for (index = 0; index < TEST_FIRST_FREE_FRAME; ++index) {
         used[index] = true;
     }
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         const struct elf_reference_process *process = &reference->processes[slot];
 
         if (process->state == ELF_REFERENCE_RUNNING) {
@@ -217,11 +217,11 @@ bool elf_reference_apply_spawn(struct elf_spawn_model_context *context)
     process = &reference->processes[plan->child_slot];
     ++process->generation;
     ++reference->last_pid;
-    reference->allocation_origin = (plan->child_slot + 1) % MICROS_PM_PROCESS_CAPACITY;
+    reference->allocation_origin = (plan->child_slot + 1) % PM_PROCESS_CAPACITY;
     ++reference->spawn_tokens;
     reference->image_tokens += plan->image;
     reference->descriptor_tokens += plan->descriptors;
-    if (plan->image && !plan->frozen && plan->result == MICROS_PM_RESULT_NO_SPACE) {
+    if (plan->image && !plan->frozen && plan->result == PM_RESULT_NO_SPACE) {
         ++context->vm_capacity_rejections;
         if (reference_allocate_frames(reference, frames)) {
             return false;
@@ -260,7 +260,7 @@ static size_t reference_first_zombie(
 {
     size_t slot;
 
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         const struct elf_reference_process *process = &reference->processes[slot];
 
         if (process->state == ELF_REFERENCE_ZOMBIE && process->parent == parent
@@ -307,7 +307,7 @@ void elf_reference_apply_exit(struct elf_spawn_model_context *context)
     for (slot = 0; slot < sizeof(stages) / sizeof(stages[0]); ++slot) {
         context->expected_stages[context->expected_stage_count++] = stages[slot];
     }
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         struct elf_reference_process *child = &context->reference.processes[slot];
 
         if (child->state != ELF_REFERENCE_FREE && child->parent == context->parent) {
@@ -349,29 +349,29 @@ enum micros_pm_result elf_reference_apply_wait(
     *blocked = false;
     *completed = false;
     if (parent->waiting) {
-        return MICROS_PM_RESULT_BUSY;
+        return PM_RESULT_BUSY;
     }
     zombie = reference_first_zombie(&context->reference, context->parent, context->argument);
     if (zombie != ELF_MODEL_NO_SLOT) {
         reference_complete_wait(context, context->parent, zombie, context->operation_reply);
         *completed = true;
-        return MICROS_PM_RESULT_OK;
+        return PM_RESULT_OK;
     }
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {
         const struct elf_reference_process *child = &context->reference.processes[slot];
 
         has_child |= child->state != ELF_REFERENCE_FREE && child->parent == context->parent
             && (context->argument == 0 || context->argument == child->pid);
     }
     if (!has_child) {
-        return MICROS_PM_RESULT_NO_CHILD;
+        return PM_RESULT_NO_CHILD;
     }
-    if ((context->wait_flags & MICROS_PM_WAIT_NOHANG) == 0) {
+    if ((context->wait_flags & PM_WAIT_NOHANG) == 0) {
         parent->waiting = true;
         parent->wait_flags = context->wait_flags;
         parent->wait_selector = context->argument;
         parent->wait_token = context->operation_reply;
         *blocked = true;
     }
-    return MICROS_PM_RESULT_OK;
+    return PM_RESULT_OK;
 }

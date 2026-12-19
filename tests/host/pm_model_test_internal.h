@@ -12,10 +12,10 @@ struct pm_model_record {
     bool present;
     bool reaper;
     bool reap_pending;
-    enum micros_pm_process_state state;
-    enum micros_pm_spawn_stage spawn_stage;
-    enum micros_pm_exit_stage exit_stage;
-    struct micros_pm_process_handle handle;
+    enum pm_process_state state;
+    enum pm_spawn_stage spawn_stage;
+    enum pm_exit_stage exit_stage;
+    struct pm_process_handle handle;
     uint64_t pid;
     uint64_t transaction;
     uint64_t reply_token;
@@ -37,8 +37,8 @@ struct pm_model_wait {
 struct pm_model_reference {
     uint64_t last_pid;
     uint16_t allocation_origin;
-    uint32_t generations[MICROS_PM_PROCESS_CAPACITY];
-    struct pm_model_record records[MICROS_PM_PROCESS_CAPACITY];
+    uint32_t generations[PM_PROCESS_CAPACITY];
+    struct pm_model_record records[PM_PROCESS_CAPACITY];
     struct pm_model_wait wait;
 };
 
@@ -46,8 +46,8 @@ struct pm_model_context {
     uint64_t seed;
     uint64_t random_state;
     size_t step;
-    struct micros_pm_table table;
-    struct micros_pm_process_handle init;
+    struct pm_table table;
+    struct pm_process_handle init;
     struct pm_model_reference reference;
     uint32_t operation_trace[PM_MODEL_STEP_COUNT];
 };
@@ -81,7 +81,7 @@ bool pm_model_run_operation(
 
 uint16_t pm_model_select_state(
     const struct pm_model_reference *reference,
-    enum micros_pm_process_state state,
+    enum pm_process_state state,
     uint64_t choice
 );
 uint16_t pm_model_next_free_slot(const struct pm_model_reference *reference);
@@ -100,9 +100,9 @@ bool pm_model_has_child(
 );
 void pm_model_set_wait_result(struct pm_model_reference *reference, uint16_t slot);
 bool pm_model_compare(
-    const struct micros_pm_table *table,
+    const struct pm_table *table,
     const struct pm_model_reference *reference,
-    struct micros_pm_process_handle init
+    struct pm_process_handle init
 );
 
 #endif

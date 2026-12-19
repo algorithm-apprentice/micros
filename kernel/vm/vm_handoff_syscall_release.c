@@ -8,7 +8,7 @@
 static void prepare_frozen_abort_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_vm_handoff_state *state,
+    const struct vm_handoff_state *state,
     struct micros_process_handle process,
     struct vm_abort_command_plans *plans
 )
@@ -16,7 +16,7 @@ static void prepare_frozen_abort_release(
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     size_t index;
 
-    micros_vm_handoff_syscall_clear_bytes(
+    vm_handoff_syscall_clear_bytes(
         data_frames,
         sizeof(data_frames)
     );
@@ -28,7 +28,7 @@ static void prepare_frozen_abort_release(
         plans->action.entry_count,
         &plans->teardown
     ) != MICROS_USER_ADDRESS_SPACE_OK) {
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -46,7 +46,7 @@ static void prepare_frozen_abort_release(
         plans->action.table_frames,
         &plans->process
     ) != MICROS_FRAME_OWNERSHIP_OK) {
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -58,7 +58,7 @@ static void prepare_frozen_abort_release(
 static void prepare_loading_abort_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_vm_handoff_state *state,
+    const struct vm_handoff_state *state,
     struct vm_abort_command_plans *plans
 )
 {
@@ -66,7 +66,7 @@ static void prepare_loading_abort_release(
     size_t data_frame_count = plans->action.entry_count;
     size_t index;
 
-    micros_vm_handoff_syscall_clear_bytes(
+    vm_handoff_syscall_clear_bytes(
         data_frames,
         sizeof(data_frames)
     );
@@ -76,7 +76,7 @@ static void prepare_loading_abort_release(
     }
     if (plans->action.scratch_mapped) {
         if (data_frame_count >= MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
-            micros_vm_handoff_syscall_fail(
+            vm_handoff_syscall_fail(
                 hart,
                 frame,
                 MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -92,7 +92,7 @@ static void prepare_loading_abort_release(
             plans->action.scratch_physical_address,
             &plans->scratch
         ) != MICROS_USER_ADDRESS_SPACE_OK) {
-            micros_vm_handoff_syscall_fail(
+            vm_handoff_syscall_fail(
                 hart,
                 frame,
                 MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -105,7 +105,7 @@ static void prepare_loading_abort_release(
         data_frame_count,
         &plans->transferable
     ) != MICROS_FRAME_OWNERSHIP_OK) {
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -115,7 +115,7 @@ static void prepare_loading_abort_release(
 }
 
 static void commit_abort_release(
-    struct micros_vm_handoff_state *state,
+    struct vm_handoff_state *state,
     struct vm_abort_command_plans *plans
 )
 {
@@ -127,7 +127,7 @@ static void commit_abort_release(
         micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
             &plans->process
         );
-        micros_vm_load_abort_commit_prevalidated(state);
+        vm_load_abort_commit_prevalidated(state);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     } else {
         micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
@@ -139,46 +139,46 @@ static void commit_abort_release(
         micros_frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
             &plans->transferable
         );
-        micros_vm_load_abort_commit_prevalidated(state);
+        vm_load_abort_commit_prevalidated(state);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
     }
 }
 
-enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(
+enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    struct micros_vm_handoff_state *state,
-    const struct micros_pm_control_state *pm,
-    const struct micros_vm_load_abort_request *request
+    struct vm_handoff_state *state,
+    const struct pm_control_state *pm,
+    const struct vm_load_abort_request *request
 )
 {
-    struct vm_abort_command_plans *plans = &micros_vm_handoff_syscall_plans()->abort;
+    struct vm_abort_command_plans *plans = &vm_handoff_syscall_plans()->abort;
     struct micros_process_handle reserved_process;
-    enum micros_vm_handoff_error vm_error;
+    enum vm_handoff_error vm_error;
     enum reservation_check_result reservation;
     enum micros_syscall_abi_result result;
 
-    micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    vm_error = micros_vm_load_abort_preflight(
+    vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+    vm_error = vm_load_abort_preflight(
         state,
         request->load_token,
         request->mapping_generation,
         &plans->action
     );
-    if (vm_error != MICROS_VM_HANDOFF_OK) {
-        micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        if (micros_vm_handoff_syscall_map_error(vm_error, &result)) {
-            return micros_vm_handoff_syscall_return_result(frame, result);
+    if (vm_error != VM_HANDOFF_OK) {
+        vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+        if (vm_handoff_syscall_map_error(vm_error, &result)) {
+            return vm_handoff_syscall_return_result(frame, result);
         }
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
-    reservation = micros_vm_handoff_syscall_check_reservation(
+    reservation = vm_handoff_syscall_check_reservation(
         pm,
         context->objects,
         state->load.process_reservation_token,
@@ -187,15 +187,15 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(
         &reserved_process
     );
     if (reservation == RESERVATION_CHECK_STATE) {
-        micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        return micros_vm_handoff_syscall_return_result(
+        vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+        return vm_handoff_syscall_return_result(
             frame,
             MICROS_SYSCALL_ABI_STATE
         );
     }
     if (reservation != RESERVATION_CHECK_OK) {
-        micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -214,42 +214,42 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(
         prepare_loading_abort_release(hart, frame, state, plans);
     }
     commit_abort_release(state, plans);
-    micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    return micros_vm_handoff_syscall_return_result(
+    vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+    return vm_handoff_syscall_return_result(
         frame,
         MICROS_SYSCALL_ABI_OK
     );
 }
 
-enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
+enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    struct micros_vm_handoff_state *state,
-    const struct micros_vm_exit_release_request *request
+    struct vm_handoff_state *state,
+    const struct vm_exit_release_request *request
 )
 {
     struct vm_exit_release_command_plans *plans =
-        &micros_vm_handoff_syscall_plans()->exit_release;
-    enum micros_vm_handoff_error vm_error;
+        &vm_handoff_syscall_plans()->exit_release;
+    enum vm_handoff_error vm_error;
     enum micros_user_address_space_error address_error;
     enum micros_frame_ownership_error ownership_error;
     enum micros_syscall_abi_result result;
     size_t index;
 
-    micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    vm_error = micros_vm_exit_release_preflight(
+    vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+    vm_error = vm_exit_release_preflight(
         state,
         request->exit_token,
         request->load_token,
         request->mapping_generation,
         &plans->action
     );
-    if (vm_error != MICROS_VM_HANDOFF_OK) {
-        micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        if (micros_vm_handoff_syscall_map_error(vm_error, &result)) {
-            return micros_vm_handoff_syscall_return_result(frame, result);
+    if (vm_error != VM_HANDOFF_OK) {
+        vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+        if (vm_handoff_syscall_map_error(vm_error, &result)) {
+            return vm_handoff_syscall_return_result(frame, result);
         }
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -265,8 +265,8 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
         &plans->address_plan
     );
     if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
-        micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -286,8 +286,8 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
             &plans->ownership_plan
         );
     if (ownership_error != MICROS_FRAME_OWNERSHIP_OK) {
-        micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        micros_vm_handoff_syscall_fail(
+        vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+        vm_handoff_syscall_fail(
             hart,
             frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -302,11 +302,11 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
     micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
         &plans->ownership_plan
     );
-    micros_vm_exit_release_commit_prevalidated(
+    vm_exit_release_commit_prevalidated(
         state,
         plans->action.process
     );
     micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
-    micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
+    vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+    return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }

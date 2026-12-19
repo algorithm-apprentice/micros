@@ -26,7 +26,7 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
     const struct micros_grant_registry *grants;
     const struct micros_endpoint_registry *endpoints;
     const struct micros_privilege_profile *profile;
-    const struct micros_vm_handoff_state *vm;
+    const struct vm_handoff_state *vm;
     struct micros_thread_handle current;
 
     if (frame->scause != 3 || frame->sepc != micros_mfs_service_test_report_address) {
@@ -51,9 +51,9 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
     }
     grants = micros_grant_runtime_registry();
     endpoints = micros_ipc_runtime_registry();
-    vm = micros_vm_handoff_runtime_state();
+    vm = vm_handoff_runtime_state();
     if (grants == NULL || grants->active_count != 0 || endpoints == NULL || vm == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || micros_privilege_profile_resolve(endpoints, MICROS_PRIVILEGE_PROFILE_MFS, &profile) != MICROS_ENDPOINT_OK
         || profile->kernel_operations != 0 || objects->live_process_count != MFS_TEST_SERVICE_COUNT
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK

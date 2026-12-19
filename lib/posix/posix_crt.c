@@ -239,7 +239,7 @@ static void crt_trigger_sandbox_kill(void)
     struct micros_application_pm_result tmp = {0};
 
     (void)micros_application_pm_sandbox(
-        MICROS_PM_SANDBOX_OP_KILL_SELF, 0U, 0U, 0U, NULL, NULL, NULL, &tmp
+        PM_SANDBOX_OP_KILL_SELF, 0U, 0U, 0U, NULL, NULL, NULL, &tmp
     );
 }
 
@@ -251,7 +251,7 @@ int micros_posix_fail_pm(
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
-    if (res == MICROS_PM_RESULT_SANDBOX) {
+    if (res == PM_RESULT_SANDBOX) {
         crt_trigger_sandbox_kill();
     }
     return micros_posix_set_errno(micros_posix_errno_from_pm(res));
@@ -273,13 +273,13 @@ int micros_posix_fail_vfs(
 
 int micros_posix_fail_vm(
     enum micros_application_client_error err,
-    enum micros_vm_user_result res
+    enum vm_user_result res
 )
 {
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
-    if (res == MICROS_VM_USER_RESULT_SANDBOX) {
+    if (res == VM_USER_RESULT_SANDBOX) {
         crt_trigger_sandbox_kill();
     }
     return micros_posix_set_errno(micros_posix_errno_from_vm(res));
@@ -465,11 +465,11 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     if (
         micros_application_mmap(
             0, 2U * sizeof(*crt_clients),
-            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+            VM_PROT_READ | VM_PROT_WRITE,
+            VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
             &vm_res
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vm_res.result != MICROS_VM_USER_RESULT_OK
+        || vm_res.result != VM_USER_RESULT_OK
     ) {
         _exit(127);
     }
@@ -494,11 +494,11 @@ int micros_application_main(int argc, char *argv[], char *envp[])
             mapped_stack = (
                 micros_application_mmap(
                     0, stack_total,
-                    MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-                    MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+                    VM_PROT_READ | VM_PROT_WRITE,
+                    VM_MAP_PRIVATE | VM_MAP_ANONYMOUS,
                     &stack_res
                 ) == MICROS_APPLICATION_CLIENT_OK
-                && stack_res.result == MICROS_VM_USER_RESULT_OK
+                && stack_res.result == VM_USER_RESULT_OK
             );
         }
         if (mapped_stack) {
@@ -507,12 +507,12 @@ int micros_application_main(int argc, char *argv[], char *envp[])
             if (
                 micros_application_mprotect(stack_res.address, 4096, 0, &prot_res)
                     == MICROS_APPLICATION_CLIENT_OK
-                && prot_res.result == MICROS_VM_USER_RESULT_OK
+                && prot_res.result == VM_USER_RESULT_OK
             ) {
                 crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
                 stack_top = (uintptr_t)(stack_res.address + stack_total) & ~(uintptr_t)15U;
                 /* Sub-page 16-byte-aligned stack jitter when VM ASLR is active. */
-                if (stack_res.address != MICROS_VM_DYNAMIC_BASE + 2U * 4096U) {
+                if (stack_res.address != VM_DYNAMIC_BASE + 2U * 4096U) {
                     uint64_t z = (uint64_t)stack_res.address ^ ((uint64_t)vm_res.address * UINT64_C(0x9e3779b97f4a7c15));
 
                     z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);

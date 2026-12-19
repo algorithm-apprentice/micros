@@ -216,5 +216,5 @@ const struct micros_bootstrap_runtime_config pm_service_test_runtime_config = {
     .policies = policies,
     .policy_count = sizeof(policies) / sizeof(policies[0]),
     .scheduler_preemption_interval =
-        MICROS_PM_TEST_SCHEDULER_INTERVAL,
+        PM_TEST_SCHEDULER_INTERVAL,
 };

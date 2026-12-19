@@ -11,18 +11,18 @@
 #include "servers/vm/vm_aslr.h"
 
 enum {
-    MICROS_VM_REGION_CAPACITY = 1024,
-    MICROS_VM_PHYS_BLOCK_CAPACITY = 32768,
-    MICROS_VM_RESIDENT_PAGE_CAPACITY = 49152,
-    MICROS_VM_RESIDENT_PAGE_BITMAP_WORDS = MICROS_VM_RESIDENT_PAGE_CAPACITY / 64,
-    MICROS_VM_DYNAMIC_TABLE_CAPACITY = 2048,
-    MICROS_VM_SHARED_OBJECT_CAPACITY = 64,
-    MICROS_VM_OBJECT_PAGE_CAPACITY = 4096,
-    MICROS_VM_NODE_NONE = UINT16_MAX,
-    MICROS_VM_SWAP_SLOT_NONE = UINT16_MAX,
+    VM_REGION_CAPACITY = 1024,
+    VM_PHYS_BLOCK_CAPACITY = 32768,
+    VM_RESIDENT_PAGE_CAPACITY = 49152,
+    VM_RESIDENT_PAGE_BITMAP_WORDS = VM_RESIDENT_PAGE_CAPACITY / 64,
+    VM_DYNAMIC_TABLE_CAPACITY = 2048,
+    VM_SHARED_OBJECT_CAPACITY = 64,
+    VM_OBJECT_PAGE_CAPACITY = 4096,
+    VM_NODE_NONE = UINT16_MAX,
+    VM_SWAP_SLOT_NONE = UINT16_MAX,
 };
 
-struct micros_vm_region_node {
+struct vm_region_node {
     uint64_t base;
     uint32_t page_count;
     uint32_t prot;
@@ -38,16 +38,16 @@ struct micros_vm_region_node {
     uint8_t reserved;
 };
 
-#define MICROS_VM_PHYS_BLOCK_KERNEL_SHARED UINT32_C(0x00000001)
-#define MICROS_VM_PHYS_BLOCK_SHARED_RW UINT32_C(0x00000002)
+#define VM_PHYS_BLOCK_KERNEL_SHARED UINT32_C(0x00000001)
+#define VM_PHYS_BLOCK_SHARED_RW UINT32_C(0x00000002)
 
-struct micros_vm_phys_block {
+struct vm_phys_block {
     uint64_t physical_address;
     uint32_t ref_count;
     uint32_t flags;
 };
 
-struct micros_vm_shared_object {
+struct vm_shared_object {
     uint64_t backing_key;
     uint32_t ref_count;
     uint32_t page_count;
@@ -57,7 +57,7 @@ struct micros_vm_shared_object {
     uint8_t reserved[3];
 };
 
-struct micros_vm_object_page {
+struct vm_object_page {
     uint32_t page_index;
     uint16_t phys_block;
     uint16_t left;
@@ -68,11 +68,11 @@ struct micros_vm_object_page {
     uint8_t reserved[2];
 };
 
-#define MICROS_VM_PAGE_FLAG_IN_USE UINT8_C(0x01)
-#define MICROS_VM_PAGE_FLAG_CLOCK_REF UINT8_C(0x02)
-#define MICROS_VM_PAGE_FLAG_MLOCKED UINT8_C(0x04)
+#define VM_PAGE_FLAG_IN_USE UINT8_C(0x01)
+#define VM_PAGE_FLAG_CLOCK_REF UINT8_C(0x02)
+#define VM_PAGE_FLAG_MLOCKED UINT8_C(0x04)
 
-struct micros_vm_resident_page_node {
+struct vm_resident_page_node {
     uint64_t virtual_address;
     uint16_t phys_block;
     uint16_t swap_slot;
@@ -87,11 +87,11 @@ struct micros_vm_resident_page_node {
 };
 
 _Static_assert(
-    sizeof(struct micros_vm_resident_page_node) == 24,
+    sizeof(struct vm_resident_page_node) == 24,
     "VM resident_page_node size grew unexpectedly"
 );
 
-struct micros_vm_dynamic_table_node {
+struct vm_dynamic_table_node {
     uint64_t physical_address;
     uint32_t table_key;
     uint16_t leaf_count;
@@ -102,7 +102,7 @@ struct micros_vm_dynamic_table_node {
     uint8_t in_use;
 };
 
-struct micros_vm_process_dynamic {
+struct vm_process_dynamic {
     uint16_t region_root;
     uint16_t page_root;
     uint16_t table_root;
@@ -128,13 +128,13 @@ struct micros_vm_process_dynamic {
 };
 
 struct micros_vm_region_store {
-    struct micros_vm_process_dynamic processes[MICROS_PROCESS_CAPACITY];
-    struct micros_vm_region_node regions[MICROS_VM_REGION_CAPACITY];
-    struct micros_vm_phys_block phys_blocks[MICROS_VM_PHYS_BLOCK_CAPACITY];
-    struct micros_vm_resident_page_node pages[MICROS_VM_RESIDENT_PAGE_CAPACITY];
-    struct micros_vm_dynamic_table_node tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY];
-    struct micros_vm_shared_object shared_objects[MICROS_VM_SHARED_OBJECT_CAPACITY];
-    struct micros_vm_object_page object_pages[MICROS_VM_OBJECT_PAGE_CAPACITY];
+    struct vm_process_dynamic processes[MICROS_PROCESS_CAPACITY];
+    struct vm_region_node regions[VM_REGION_CAPACITY];
+    struct vm_phys_block phys_blocks[VM_PHYS_BLOCK_CAPACITY];
+    struct vm_resident_page_node pages[VM_RESIDENT_PAGE_CAPACITY];
+    struct vm_dynamic_table_node tables[VM_DYNAMIC_TABLE_CAPACITY];
+    struct vm_shared_object shared_objects[VM_SHARED_OBJECT_CAPACITY];
+    struct vm_object_page object_pages[VM_OBJECT_PAGE_CAPACITY];
     uint16_t free_region_head;
     uint16_t free_block_head;
     uint16_t free_page_head;
@@ -173,46 +173,46 @@ struct micros_vm_region_store {
     uint32_t swap_staging_total;
     uint32_t swap_staging_loaded;
     uint32_t reclaim_limit;
-    uint64_t page_in_use_bitmap[MICROS_VM_RESIDENT_PAGE_BITMAP_WORDS];
-    uint32_t swap_disk_blocks[MICROS_VM_SWAP_MAX_SLOTS];
-    uint32_t swap_dedup_scratch[MICROS_VM_SWAP_MAX_SLOTS];
-    uint16_t swap_refcount[MICROS_VM_SWAP_MAX_SLOTS];
+    uint64_t page_in_use_bitmap[VM_RESIDENT_PAGE_BITMAP_WORDS];
+    uint32_t swap_disk_blocks[VM_SWAP_MAX_SLOTS];
+    uint32_t swap_dedup_scratch[VM_SWAP_MAX_SLOTS];
+    uint16_t swap_refcount[VM_SWAP_MAX_SLOTS];
     uint32_t cgroup_pages_used[CGROUP_CAPACITY];
     uint32_t cgroup_pages_max[CGROUP_CAPACITY];
     uint32_t cgroup_oom_kills[CGROUP_CAPACITY];
-    struct micros_vm_aslr_state aslr;
-    uint64_t fork_staging_tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2];
+    struct vm_aslr_state aslr;
+    uint64_t fork_staging_tables[VM_DYNAMIC_TABLE_CAPACITY / 2];
 };
 
-void micros_vm_region_store_init(struct micros_vm_region_store *store);
-bool micros_vm_region_store_validate(const struct micros_vm_region_store *store);
+void vm_region_store_init(struct micros_vm_region_store *store);
+bool vm_region_store_validate(const struct micros_vm_region_store *store);
 
-uint16_t micros_vm_region_find_containing(
+uint16_t vm_region_find_containing(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t virtual_address
 );
 
-uint16_t micros_vm_region_first_overlapping(
+uint16_t vm_region_first_overlapping(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t start,
     uint64_t end
 );
 
-uint16_t micros_vm_region_next(
+uint16_t vm_region_next(
     const struct micros_vm_region_store *store,
     uint16_t node
 );
 
-bool micros_vm_region_range_is_covered(
+bool vm_region_range_is_covered(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t start,
     uint64_t end
 );
 
-bool micros_vm_region_find_gap(
+bool vm_region_find_gap(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t hint,
@@ -220,7 +220,7 @@ bool micros_vm_region_find_gap(
     uint64_t *base_out
 );
 
-bool micros_vm_region_insert(
+bool vm_region_insert(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t base,
@@ -230,7 +230,7 @@ bool micros_vm_region_insert(
     uint16_t *node_out
 );
 
-bool micros_vm_region_insert_ext(
+bool vm_region_insert_ext(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t base,
@@ -243,54 +243,54 @@ bool micros_vm_region_insert_ext(
     uint16_t *node_out
 );
 
-bool micros_vm_shared_object_acquire(
+bool vm_shared_object_acquire(
     struct micros_vm_region_store *store,
     uint64_t backing_key,
     uint16_t *obj_out
 );
 
-bool micros_vm_shared_object_retain(
+bool vm_shared_object_retain(
     struct micros_vm_region_store *store,
     uint16_t obj_id
 );
 
-void micros_vm_shared_object_release(
+void vm_shared_object_release(
     struct micros_vm_region_store *store,
     uint16_t obj_id
 );
 
-uint16_t micros_vm_shared_object_find_by_key(
+uint16_t vm_shared_object_find_by_key(
     const struct micros_vm_region_store *store,
     uint64_t backing_key
 );
 
-uint16_t micros_vm_object_page_find(
+uint16_t vm_object_page_find(
     const struct micros_vm_region_store *store,
     uint16_t obj_id,
     uint32_t page_index
 );
 
-bool micros_vm_object_page_insert(
+bool vm_object_page_insert(
     struct micros_vm_region_store *store,
     uint16_t obj_id,
     uint32_t page_index,
     uint16_t phys_block
 );
 
-bool micros_vm_object_page_remove(
+bool vm_object_page_remove(
     struct micros_vm_region_store *store,
     uint16_t obj_id,
     uint32_t page_index
 );
 
-bool micros_vm_object_page_pop_first(
+bool vm_object_page_pop_first(
     struct micros_vm_region_store *store,
     uint16_t obj_id,
     uint64_t *freed_physical_out,
     bool *phys_block_freed_out
 );
 
-bool micros_vm_page_insert_shared_rw(
+bool vm_page_insert_shared_rw(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t virtual_address,
@@ -301,20 +301,20 @@ bool micros_vm_page_insert_shared_rw(
     uint16_t *block_out
 );
 
-bool micros_vm_region_remove(
+bool vm_region_remove(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node
 );
 
-bool micros_vm_region_shrink_tail(
+bool vm_region_shrink_tail(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node,
     uint32_t new_page_count
 );
 
-bool micros_vm_region_split(
+bool vm_region_split(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node,
@@ -322,24 +322,24 @@ bool micros_vm_region_split(
     uint16_t *right_out
 );
 
-uint16_t micros_vm_page_find(
+uint16_t vm_page_find(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t virtual_address
 );
 
-uint16_t micros_vm_page_lower_bound(
+uint16_t vm_page_lower_bound(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t virtual_address
 );
 
-uint16_t micros_vm_page_next(
+uint16_t vm_page_next(
     const struct micros_vm_region_store *store,
     uint16_t node
 );
 
-bool micros_vm_page_insert(
+bool vm_page_insert(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t virtual_address,
@@ -349,7 +349,7 @@ bool micros_vm_page_insert(
     uint16_t *node_out
 );
 
-bool micros_vm_page_insert_shared(
+bool vm_page_insert_shared(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t virtual_address,
@@ -359,7 +359,7 @@ bool micros_vm_page_insert_shared(
     uint16_t *node_out
 );
 
-bool micros_vm_page_cow_replace(
+bool vm_page_cow_replace(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node,
@@ -367,7 +367,7 @@ bool micros_vm_page_cow_replace(
     uint32_t new_prot
 );
 
-bool micros_vm_page_set_state(
+bool vm_page_set_state(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node,
@@ -375,7 +375,7 @@ bool micros_vm_page_set_state(
     bool mapped
 );
 
-bool micros_vm_page_remove(
+bool vm_page_remove(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node,
@@ -383,7 +383,7 @@ bool micros_vm_page_remove(
     bool *phys_block_freed_out
 );
 
-bool micros_vm_page_insert_swapped(
+bool vm_page_insert_swapped(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint64_t virtual_address,
@@ -391,7 +391,7 @@ bool micros_vm_page_insert_swapped(
     uint16_t *node_out
 );
 
-bool micros_vm_page_mark_swapped(
+bool vm_page_mark_swapped(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node,
@@ -399,7 +399,7 @@ bool micros_vm_page_mark_swapped(
     uint64_t *freed_physical_out
 );
 
-bool micros_vm_page_restore_from_swap(
+bool vm_page_restore_from_swap(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node,
@@ -408,34 +408,34 @@ bool micros_vm_page_restore_from_swap(
     bool mapped
 );
 
-void micros_vm_page_set_mlocked(
+void vm_page_set_mlocked(
     struct micros_vm_region_store *store,
     uint16_t node,
     bool mlocked
 );
 
-bool micros_vm_swap_alloc_slot(
+bool vm_swap_alloc_slot(
     struct micros_vm_region_store *store,
     uint16_t *slot_out
 );
 
-uint16_t micros_vm_table_find(
+uint16_t vm_table_find(
     const struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint32_t table_key
 );
 
-uint16_t micros_vm_table_first(
+uint16_t vm_table_first(
     const struct micros_vm_region_store *store,
     uint16_t process_slot
 );
 
-uint16_t micros_vm_table_next(
+uint16_t vm_table_next(
     const struct micros_vm_region_store *store,
     uint16_t node
 );
 
-bool micros_vm_table_insert(
+bool vm_table_insert(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint32_t table_key,
@@ -443,17 +443,17 @@ bool micros_vm_table_insert(
     uint16_t *node_out
 );
 
-bool micros_vm_table_remove(
+bool vm_table_remove(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
     uint16_t node
 );
 
-uint16_t micros_vm_region_free_count(const struct micros_vm_region_store *store);
-uint16_t micros_vm_page_free_count(const struct micros_vm_region_store *store);
-uint16_t micros_vm_block_free_count(const struct micros_vm_region_store *store);
-uint16_t micros_vm_table_free_count(const struct micros_vm_region_store *store);
-uint16_t micros_vm_shared_object_free_count(const struct micros_vm_region_store *store);
-uint16_t micros_vm_object_page_free_count(const struct micros_vm_region_store *store);
+uint16_t vm_region_free_count(const struct micros_vm_region_store *store);
+uint16_t vm_page_free_count(const struct micros_vm_region_store *store);
+uint16_t vm_block_free_count(const struct micros_vm_region_store *store);
+uint16_t vm_table_free_count(const struct micros_vm_region_store *store);
+uint16_t vm_shared_object_free_count(const struct micros_vm_region_store *store);
+uint16_t vm_object_page_free_count(const struct micros_vm_region_store *store);
 
 #endif

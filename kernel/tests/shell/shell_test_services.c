@@ -69,13 +69,13 @@ static bool init_shell_read_vm_boot_info(
 #ifndef MICROS_BUILD_FULL_OS
 static bool test_private_file_leaf(struct micros_process_handle process, uint64_t *physical)
 {
-    const struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
     struct micros_frame_owner owner;
     uint32_t permissions;
 
     return vm != NULL && ownership != NULL
-        && micros_user_address_space_lookup(process, MICROS_VM_FILE_ADDRESS, physical, &permissions)
+        && micros_user_address_space_lookup(process, VM_FILE_ADDRESS, physical, &permissions)
             == MICROS_USER_ADDRESS_SPACE_OK
         /* Successful user lookup already requires the U bit. */
         && permissions == MICROS_SV39_PERMISSION_READ
@@ -91,24 +91,24 @@ static bool test_file_child_parent(
 {
     const size_t table = offsetof(struct pm_service_context, process_table);
     const size_t slot = child & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1);
-    struct micros_pm_process_record child_record;
-    struct micros_pm_process_record parent_record;
+    struct pm_process_record child_record;
+    struct pm_process_record parent_record;
     uint16_t child_ref;
 
     if (slot >= MICROS_PROCESS_CAPACITY
         || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
-            table + offsetof(struct micros_pm_table, endpoint_owners) + slot * sizeof(child_ref),
+            table + offsetof(struct pm_table, endpoint_owners) + slot * sizeof(child_ref),
             &child_ref, sizeof(child_ref))
-        || child_ref == 0 || child_ref > MICROS_PM_PROCESS_CAPACITY
+        || child_ref == 0 || child_ref > PM_PROCESS_CAPACITY
         || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
-            table + offsetof(struct micros_pm_table, records) + (child_ref - 1) * sizeof(child_record),
+            table + offsetof(struct pm_table, records) + (child_ref - 1) * sizeof(child_record),
             &child_record, sizeof(child_record))
-        || child_record.state != MICROS_PM_PROCESS_RUNNING || child_record.endpoint != child
-        || child_record.pid != pid || child_record.parent.slot >= MICROS_PM_PROCESS_CAPACITY
+        || child_record.state != PM_PROCESS_RUNNING || child_record.endpoint != child
+        || child_record.pid != pid || child_record.parent.slot >= PM_PROCESS_CAPACITY
         || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
-            table + offsetof(struct micros_pm_table, records) + child_record.parent.slot * sizeof(parent_record),
+            table + offsetof(struct pm_table, records) + child_record.parent.slot * sizeof(parent_record),
             &parent_record, sizeof(parent_record))
-        || parent_record.state != MICROS_PM_PROCESS_RUNNING
+        || parent_record.state != PM_PROCESS_RUNNING
         || parent_record.generation != child_record.parent.generation || parent_record.endpoint == child) {
         return false;
     }

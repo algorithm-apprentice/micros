@@ -43,7 +43,7 @@ enum {
 struct vm_lifecycle_fixture {
     struct micros_process_handle process;
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
-    uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint64_t rollback_frame;
 };
 
@@ -59,7 +59,7 @@ static bool initialize_vm_lifecycle_fixture(
         TEST_BASE
         + (
             MICROS_APPLICATION_RESIDENT_PAGE_MAX
-            + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+            + VM_LOAD_PAGE_TABLE_FRAME_COUNT
         ) * MICROS_FRAME_SIZE;
 
     EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, VM_TEST_FRAME_COUNT));
@@ -73,7 +73,7 @@ static bool initialize_vm_lifecycle_fixture(
     }
     for (
         index = 0;
-        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        index < VM_LOAD_PAGE_TABLE_FRAME_COUNT;
         ++index
     ) {
         fixture->table_frames[index] = TEST_BASE
@@ -190,10 +190,10 @@ static bool freeze_vm_process_frames(
         context->allocator.free_frame_count
             == VM_TEST_FRAME_COUNT
                 - MICROS_APPLICATION_RESIDENT_PAGE_MAX
-                - MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+                - VM_LOAD_PAGE_TABLE_FRAME_COUNT
         && context->ownership.owned_frame_count
             == MICROS_APPLICATION_RESIDENT_PAGE_MAX
-                + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+                + VM_LOAD_PAGE_TABLE_FRAME_COUNT
         && context->ownership.owner_counts[
             MICROS_FRAME_OWNER_VM_TRANSFERABLE
         ] == 0
@@ -242,7 +242,7 @@ static bool frozen_vm_frame_owners_are_exact(
     }
     for (
         index = 0;
-        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        index < VM_LOAD_PAGE_TABLE_FRAME_COUNT;
         ++index
     ) {
         EXPECT_ERROR(
@@ -319,7 +319,7 @@ struct vm_atomic_fixture {
     struct micros_process_handle wrong_process;
     uint64_t data_frames[2];
     uint64_t duplicate_frames[2];
-    uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 static bool initialize_vm_atomic_fixture(
@@ -481,7 +481,7 @@ static bool ordered_frame_failures_are_atomic(
 )
 {
     struct micros_frame_vm_transferable_release_plan plan, sentinel;
-    struct micros_vm_key_view keys;
+    struct vm_key_view keys;
     enum micros_frame_ownership_error error;
     uint64_t addresses[3] = {
         fixture->table_frames[0], fixture->table_frames[0], fixture->data_frames[1] + 1,
@@ -500,10 +500,10 @@ static bool ordered_frame_failures_are_atomic(
         micros_frame_ownership_vm_release_transferable_preflight(
             &context->ownership, addresses, 3, &plan));
     EXPECT_TRUE(memcmp(&plan, &sentinel, sizeof(plan)) == 0);
-    EXPECT_TRUE(micros_vm_keys_begin64(&keys));
+    EXPECT_TRUE(vm_keys_begin64(&keys));
     error = micros_frame_ownership_vm_release_transferable_preflight(
         &context->ownership, fixture->data_frames, 2, &plan);
-    EXPECT_TRUE(micros_vm_keys_end(&keys));
+    EXPECT_TRUE(vm_keys_end(&keys));
     EXPECT_TRUE(error == MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT);
     EXPECT_TRUE(memcmp(&plan, &sentinel, sizeof(plan)) == 0);
     EXPECT_TRUE(frame_ownership_test_snapshot_matches(context));
@@ -689,7 +689,7 @@ static bool rebind_vm_process_frames(
     EXPECT_TRUE(
         from_count == 0
         && to_count == (sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]))
-            + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+            + VM_LOAD_PAGE_TABLE_FRAME_COUNT
     );
     for (index = 0; index < sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]); ++index) {
         EXPECT_ERROR(
@@ -707,7 +707,7 @@ static bool rebind_vm_process_frames(
             )
         );
     }
-    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         EXPECT_ERROR(
             MICROS_FRAME_OWNERSHIP_OK,
             micros_frame_ownership_lookup(&context->ownership, fixture->table_frames[index], &observed)
@@ -751,7 +751,7 @@ static bool rebind_vm_process_frames(
         uint64_t free_before = context->allocator.free_frame_count;
         uint64_t owned_before = context->ownership.owned_frame_count;
         size_t total = (sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]))
-            + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+            + VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
         EXPECT_ERROR(
             MICROS_FRAME_OWNERSHIP_OK,
@@ -899,7 +899,7 @@ bool frame_ownership_test_rotates_process_generation_preserving_counts(
     );
     EXPECT_TRUE(
         count == (sizeof(fixture.data_frames) / sizeof(fixture.data_frames[0]))
-            + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+            + VM_LOAD_PAGE_TABLE_FRAME_COUNT
     );
     return true;
 }

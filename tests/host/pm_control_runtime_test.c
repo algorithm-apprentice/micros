@@ -26,11 +26,11 @@
 struct pm_control_runtime_scenario {
     struct pm_control_test_context *context;
     struct micros_kernel_objects objects;
-    struct micros_pm_control_state state;
-    struct micros_pm_control_reserve_plan reserve;
-    struct micros_vm_load_freeze_state_plan vm_freeze;
+    struct pm_control_state state;
+    struct pm_control_reserve_plan reserve;
+    struct vm_load_freeze_state_plan vm_freeze;
     uint64_t data_frames[4];
-    uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
 static bool initialize_reserved_runtime(
@@ -49,13 +49,13 @@ static bool initialize_reserved_runtime(
             &scenario->objects,
             &scenario->state
         )
-        && micros_pm_control_reserve_preflight(
+        && pm_control_reserve_preflight(
             &scenario->state,
             &scenario->objects,
             &scenario->reserve
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
-    micros_pm_control_reserve_commit_prevalidated(
+    pm_control_reserve_commit_prevalidated(
         &scenario->state,
         &scenario->objects,
         &scenario->reserve
@@ -85,12 +85,12 @@ static bool initialize_reserved_runtime(
         && micros_frame_ownership_complete_handoff(
             &scenario->context->runtime_ownership
         ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_pm_control_runtime_validate_reservation(
+        && pm_control_runtime_validate_reservation(
             &scenario->state,
             &scenario->objects,
             &scenario->context->runtime_ownership,
             NULL
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
     return true;
 }
@@ -99,8 +99,8 @@ static bool prepare_handed_off_vm(
     struct pm_control_runtime_scenario *scenario
 )
 {
-    struct micros_vm_boot_summary summary = {
-        .version = MICROS_VM_BOOT_INFO_VERSION,
+    struct vm_boot_summary summary = {
+        .version = VM_BOOT_INFO_VERSION,
         .managed_range_count = 1,
         .address_space_count = 1,
         .mapping_count = 1,
@@ -124,7 +124,7 @@ static bool prepare_handed_off_vm(
         sizeof(scenario->context->runtime_vm)
     );
     EXPECT_TRUE(
-        micros_vm_handoff_state_prepare(
+        vm_handoff_state_prepare(
             &scenario->context->runtime_vm,
             2,
             pm_control_test_process_endpoint(vm_process),
@@ -136,15 +136,15 @@ static bool prepare_handed_off_vm(
             UINT64_C(0x00300000),
             MICROS_VM_BOOT_INFO_SIZE,
             &summary
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
     );
-    micros_vm_handoff_commit_prevalidated(
+    vm_handoff_commit_prevalidated(
         &scenario->context->runtime_vm
     );
-    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+    EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
-    ) == MICROS_PM_CONTROL_OK);
+    ) == PM_CONTROL_OK);
     return true;
 }
 
@@ -152,56 +152,56 @@ static bool begin_runtime_load(
     struct pm_control_runtime_scenario *scenario
 )
 {
-    struct micros_pm_control_state state_snapshot = scenario->state;
-    struct micros_vm_load_begin_plan begin;
+    struct pm_control_state state_snapshot = scenario->state;
+    struct vm_load_begin_plan begin;
 
     state_snapshot.active_transaction = 0;
     state_snapshot.reserved_process =
         (struct micros_process_handle){0};
     EXPECT_TRUE(
-        micros_pm_control_runtime_reserve_preflight(
+        pm_control_runtime_reserve_preflight(
             &state_snapshot,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_OK
-        && micros_pm_control_runtime_reserve_preflight(
+        ) == PM_CONTROL_OK
+        && pm_control_runtime_reserve_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_STATE
-        && micros_pm_control_runtime_abort_preflight(
+        ) == PM_CONTROL_ERROR_STATE
+        && pm_control_runtime_abort_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_OK
-        && micros_vm_load_begin_preflight(
+        ) == PM_CONTROL_OK
+        && vm_load_begin_preflight(
             &scenario->context->runtime_vm,
             scenario->state.active_transaction,
             scenario->reserve.process,
             true,
             &begin
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
     );
-    micros_vm_load_begin_commit_prevalidated(
+    vm_load_begin_commit_prevalidated(
         &scenario->context->runtime_vm,
         &begin
     );
-    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+    EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
-    ) == MICROS_PM_CONTROL_OK);
+    ) == PM_CONTROL_OK);
     EXPECT_TRUE(
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &scenario->state,
             &scenario->objects,
             &scenario->context->runtime_ownership,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_OK
-        && micros_pm_control_runtime_reserve_preflight(
+        ) == PM_CONTROL_OK
+        && pm_control_runtime_reserve_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_STATE
-        && micros_pm_control_runtime_abort_preflight(
+        ) == PM_CONTROL_ERROR_STATE
+        && pm_control_runtime_abort_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_STATE
+        ) == PM_CONTROL_ERROR_STATE
     );
     return true;
 }
@@ -234,8 +234,8 @@ static bool append_runtime_pages(
 
     for (index = 0; index < 4; ++index) {
         struct micros_frame_vm_claim_plan claim;
-        struct micros_vm_scratch_plan scratch;
-        struct micros_vm_scratch_map_request map_request = {
+        struct vm_scratch_plan scratch;
+        struct vm_scratch_map_request map_request = {
             .load_token =
                 scenario->context->runtime_vm.load.load_token,
             .virtual_address = virtual_addresses[index],
@@ -243,7 +243,7 @@ static bool append_runtime_pages(
                 frame_base + index * MICROS_FRAME_SIZE,
             .permissions = permissions[index],
         };
-        struct micros_vm_scratch_commit_request commit_request = {
+        struct vm_scratch_commit_request commit_request = {
             .load_token =
                 scenario->context->runtime_vm.load.load_token,
             .virtual_address = virtual_addresses[index],
@@ -258,29 +258,29 @@ static bool append_runtime_pages(
                 map_request.physical_address,
                 &claim
             ) == MICROS_FRAME_OWNERSHIP_OK
-            && micros_vm_scratch_map_preflight(
+            && vm_scratch_map_preflight(
                 &scenario->context->runtime_vm,
                 &scenario->context->runtime_ownership,
                 &map_request,
                 &scratch
-            ) == MICROS_VM_HANDOFF_OK
+            ) == VM_HANDOFF_OK
         );
         micros_frame_ownership_vm_claim_commit_prevalidated(
             &scenario->context->runtime_ownership,
             &claim
         );
-        micros_vm_scratch_map_commit_prevalidated(
+        vm_scratch_map_commit_prevalidated(
             &scenario->context->runtime_vm,
             &scratch
         );
         EXPECT_TRUE(
-            micros_vm_scratch_commit_preflight(
+            vm_scratch_commit_preflight(
                 &scenario->context->runtime_vm,
                 &commit_request,
                 &scratch
-            ) == MICROS_VM_HANDOFF_OK
+            ) == VM_HANDOFF_OK
         );
-        micros_vm_scratch_commit_commit_prevalidated(
+        vm_scratch_commit_commit_prevalidated(
             &scenario->context->runtime_vm,
             &scratch
         );
@@ -294,20 +294,20 @@ static bool freeze_runtime_mapping(
 {
     const uint64_t frame_base = UINT64_C(0x00100000);
     struct micros_frame_vm_freeze_plan ownership_freeze;
-    struct micros_vm_load_freeze_plan request;
+    struct vm_load_freeze_plan request;
     size_t index;
 
     for (
         index = 0;
-        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        index < VM_LOAD_PAGE_TABLE_FRAME_COUNT;
         ++index
     ) {
         scenario->table_frames[index] =
             frame_base + (4 + index) * MICROS_FRAME_SIZE;
     }
-    request = (struct micros_vm_load_freeze_plan){
-        .version = MICROS_VM_LOAD_FREEZE_PLAN_VERSION,
-        .size = MICROS_VM_LOAD_FREEZE_PLAN_SIZE,
+    request = (struct vm_load_freeze_plan){
+        .version = VM_LOAD_FREEZE_PLAN_VERSION,
+        .size = VM_LOAD_FREEZE_PLAN_SIZE,
         .load_token =
             scenario->context->runtime_vm.load.load_token,
         .table_frames = {
@@ -321,19 +321,19 @@ static bool freeze_runtime_mapping(
         .image_page_count = 3,
         .data_page_count = 4,
     };
-    request.page_plan_digest = micros_vm_load_page_plan_digest(
+    request.page_plan_digest = vm_load_page_plan_digest(
         request.image_page_count,
         request.data_page_count,
         scenario->context->runtime_vm
             .mappings[scenario->reserve.process.slot].entries
     );
     EXPECT_TRUE(
-        micros_vm_load_freeze_preflight(
+        vm_load_freeze_preflight(
             &scenario->context->runtime_vm,
             &scenario->context->runtime_ownership,
             &request,
             &scenario->vm_freeze
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
         && micros_frame_ownership_vm_freeze_preflight(
             &scenario->context->runtime_ownership,
             scenario->reserve.process,
@@ -350,7 +350,7 @@ static bool freeze_runtime_mapping(
     scenario->objects.processes[
         scenario->reserve.process.slot
     ].address_space_root = scenario->table_frames[0];
-    micros_vm_load_freeze_commit_prevalidated(
+    vm_load_freeze_commit_prevalidated(
         &scenario->context->runtime_vm,
         &scenario->vm_freeze
     );
@@ -361,58 +361,58 @@ static bool validate_frozen_runtime(
     struct pm_control_runtime_scenario *scenario
 )
 {
-    struct micros_pm_control_state state_snapshot;
+    struct pm_control_state state_snapshot;
     struct micros_process *process =
         &scenario->objects.processes[
             scenario->reserve.process.slot
         ];
 
     EXPECT_TRUE(
-        micros_pm_control_state_validate_objects(
+        pm_control_state_validate_objects(
             &scenario->state,
             &scenario->objects
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
-        && micros_pm_control_runtime_validate_reservation(
+        ) == PM_CONTROL_ERROR_INVARIANT
+        && pm_control_runtime_validate_reservation(
             &scenario->state,
             &scenario->objects,
             &scenario->context->runtime_ownership,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_OK
-        && micros_pm_control_runtime_reserve_preflight(
+        ) == PM_CONTROL_OK
+        && pm_control_runtime_reserve_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_STATE
-        && micros_pm_control_runtime_abort_preflight(
+        ) == PM_CONTROL_ERROR_STATE
+        && pm_control_runtime_abort_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_STATE
+        ) == PM_CONTROL_ERROR_STATE
     );
-    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+    EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
-    ) == MICROS_PM_CONTROL_OK);
+    ) == PM_CONTROL_OK);
     scenario->context->runtime_vm.mappings[MICROS_PROCESS_CAPACITY - 1].entry_count = 255;
-    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+    EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
-    ) == MICROS_PM_CONTROL_OK);
-    EXPECT_TRUE(micros_pm_control_runtime_validate_reservation(
+    ) == PM_CONTROL_OK);
+    EXPECT_TRUE(pm_control_runtime_validate_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
-    ) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+    ) == PM_CONTROL_ERROR_INVARIANT);
     scenario->context->runtime_vm.mappings[MICROS_PROCESS_CAPACITY - 1].entry_count = 0;
     process->address_space_root += MICROS_FRAME_SIZE;
-    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+    EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
-    ) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+    ) == PM_CONTROL_ERROR_INVARIANT);
     EXPECT_TRUE(
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &scenario->state,
             &scenario->objects,
             &scenario->context->runtime_ownership,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        ) == PM_CONTROL_ERROR_INVARIANT
     );
     process->address_space_root = scenario->table_frames[0];
     state_snapshot = scenario->state;
@@ -420,16 +420,16 @@ static bool validate_frozen_runtime(
     state_snapshot.reserved_process =
         (struct micros_process_handle){0};
     EXPECT_TRUE(
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &state_snapshot,
             &scenario->objects,
             &scenario->context->runtime_ownership,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
-        && micros_pm_control_runtime_abort_preflight(
+        ) == PM_CONTROL_ERROR_INVARIANT
+        && pm_control_runtime_abort_preflight(
             &state_snapshot,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        ) == PM_CONTROL_ERROR_INVARIANT
     );
     return true;
 }
@@ -439,43 +439,43 @@ static bool validate_activated_pending_runtime(
 )
 {
     EXPECT_TRUE(
-        micros_vm_load_mark_prepared(
+        vm_load_mark_prepared(
             &scenario->context->runtime_vm,
             scenario->reserve.process,
             scenario->state.active_transaction,
             scenario->context->runtime_vm.load.load_token,
             scenario->vm_freeze.mapping_generation
-        ) == MICROS_VM_HANDOFF_OK
-        && micros_vm_load_mark_activated(
+        ) == VM_HANDOFF_OK
+        && vm_load_mark_activated(
             &scenario->context->runtime_vm,
             scenario->reserve.process,
             scenario->state.active_transaction,
             scenario->context->runtime_vm.load.load_token,
             scenario->vm_freeze.mapping_generation
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
     );
     scenario->state.active_transaction = 0;
     scenario->state.reserved_process =
         (struct micros_process_handle){0};
-    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+    EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
-    ) == MICROS_PM_CONTROL_OK);
+    ) == PM_CONTROL_OK);
     EXPECT_TRUE(
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &scenario->state,
             &scenario->objects,
             &scenario->context->runtime_ownership,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_OK
-        && micros_pm_control_runtime_reserve_preflight(
+        ) == PM_CONTROL_OK
+        && pm_control_runtime_reserve_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_STATE
-        && micros_pm_control_runtime_abort_preflight(
+        ) == PM_CONTROL_ERROR_STATE
+        && pm_control_runtime_abort_preflight(
             &scenario->state,
             &scenario->context->runtime_vm
-        ) == MICROS_PM_CONTROL_ERROR_STATE
+        ) == PM_CONTROL_ERROR_STATE
     );
     return true;
 }

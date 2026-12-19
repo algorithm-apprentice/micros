@@ -802,24 +802,24 @@ static void test_mfs_mutations_and_fifo(void)
 }
 
 static unsigned vm_file_calls;
-static enum micros_vm_file_result vm_file_last_complete_result;
+static enum vm_file_result vm_file_last_complete_result;
 
 micros_runtime_result_t micros_runtime_call(
     micros_endpoint_t peer, struct micros_ipc_message *message
 )
 {
-    struct micros_vm_file_request decoded;
+    struct vm_file_request decoded;
 
     CHECK(peer == (micros_endpoint_t)0x30001U);
     message->reply_token = 1;
-    CHECK(micros_vm_file_decode_request(message, &decoded));
+    CHECK(vm_file_decode_request(message, &decoded));
     ++vm_file_calls;
-    if (decoded.command == MICROS_VM_FILE_PREPARE) {
-        micros_vm_file_encode_result(message, decoded.command, decoded.serial, MICROS_VM_FILE_OK);
-    } else if (decoded.command == MICROS_VM_FILE_COMPLETE) {
+    if (decoded.command == VM_FILE_PREPARE) {
+        vm_file_encode_result(message, decoded.command, decoded.serial, VM_FILE_OK);
+    } else if (decoded.command == VM_FILE_COMPLETE) {
         vm_file_last_complete_result = decoded.result;
-        CHECK(decoded.result == MICROS_VM_FILE_IO && decoded.grant == 0);
-        micros_vm_file_encode_result(message, decoded.command, decoded.serial, MICROS_VM_FILE_IO);
+        CHECK(decoded.result == VM_FILE_IO && decoded.grant == 0);
+        vm_file_encode_result(message, decoded.command, decoded.serial, VM_FILE_IO);
     } else {
         CHECK(false);
     }
@@ -846,7 +846,7 @@ static void test_fsync_errors_and_map_file_truncate(void)
     struct micros_vfs_file_pending pending = {0};
     struct micros_vfs_result_action action;
     struct micros_vfs_service_reply_action svc_action;
-    uint8_t page[MICROS_VM_FILE_PAGE_SIZE] = {0};
+    uint8_t page[VM_FILE_PAGE_SIZE] = {0};
     enum ramfs_result injected;
     struct micros_vfs_io mount_backend = io;
     struct micros_vfs_io fsync_io = {.context = &injected, .ramfs_call = fsync_err_ramfs};
@@ -901,7 +901,7 @@ static void test_fsync_errors_and_map_file_truncate(void)
 
     /* Finding 3: truncating a file below pending.file_offset before VM notify completes with IO. */
     vm_file_calls = 0;
-    vm_file_last_complete_result = MICROS_VM_FILE_OK;
+    vm_file_last_complete_result = VM_FILE_OK;
     {
         struct micros_ipc_message map_msg = {
             .source = app, .type = MICROS_VFS_MESSAGE_MAP_FILE, .reply_token = 3,
@@ -918,13 +918,13 @@ static void test_fsync_errors_and_map_file_truncate(void)
     {
         struct micros_ipc_message notify = {
             .source = vm_ep, .type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION,
-            .payload = {MICROS_VM_FILE_NOTIFY_VFS},
+            .payload = {VM_FILE_NOTIFY_VFS},
         };
         CHECK(micros_vfs_file_handle(&state, &pending, &fsync_io, page, &notify, &svc_action)
               && svc_action.active && svc_action.reply_token == 3
               && (int32_t)load32(svc_action.message.payload + 8) == MICROS_VFS_RESULT_IO
               && pending.open_file == 0 && vm_file_calls == 2
-              && vm_file_last_complete_result == MICROS_VM_FILE_IO);
+              && vm_file_last_complete_result == VM_FILE_IO);
     }
 }
 
@@ -2089,12 +2089,12 @@ static uint32_t mock_vm_swap_staged_total;
 static uint32_t mock_vm_swap_staged_loaded;
 
 static enum micros_vfs_result mock_vfs_vm_swap_ctl(
-    void *ctx, uint32_t op, const struct micros_vm_swap_chunk_desc *chunk,
+    void *ctx, uint32_t op, const struct vm_swap_chunk_desc *chunk,
     uint32_t arg, uint32_t *val_out
 )
 {
     (void)ctx;
-    if (op == MICROS_VM_SWAP_CTL_LOAD_CHUNK) {
+    if (op == VM_SWAP_CTL_LOAD_CHUNK) {
         if (mock_vm_swap_active || chunk == NULL || chunk->disk_blocks == NULL
             || chunk->slot_count == 0U || chunk->total_slots == 0U) {
             return MICROS_VFS_RESULT_BUSY;
@@ -2110,7 +2110,7 @@ static enum micros_vfs_result mock_vfs_vm_swap_ctl(
         if (val_out != NULL) *val_out = mock_vm_swap_staged_loaded;
         return MICROS_VFS_RESULT_OK;
     }
-    if (op == MICROS_VM_SWAP_CTL_ACTIVATE) {
+    if (op == VM_SWAP_CTL_ACTIVATE) {
         if (mock_vm_swap_active || arg == 0U
             || mock_vm_swap_staged_total != arg
             || mock_vm_swap_staged_loaded != arg) {
@@ -2123,24 +2123,24 @@ static enum micros_vfs_result mock_vfs_vm_swap_ctl(
         if (val_out != NULL) *val_out = mock_vm_swap_pages;
         return MICROS_VFS_RESULT_OK;
     }
-    if (op == MICROS_VM_SWAP_CTL_ABORT) {
+    if (op == VM_SWAP_CTL_ABORT) {
         mock_vm_swap_staged_total = 0U;
         mock_vm_swap_staged_loaded = 0U;
         if (val_out != NULL) *val_out = 0U;
         return MICROS_VFS_RESULT_OK;
     }
-    if (op == MICROS_VM_SWAP_CTL_OFF) {
+    if (op == VM_SWAP_CTL_OFF) {
         if (!mock_vm_swap_active) return MICROS_VFS_RESULT_MALFORMED;
         mock_vm_swap_active = false;
         mock_vm_swap_pages = 0U;
         if (val_out != NULL) *val_out = 0U;
         return MICROS_VFS_RESULT_OK;
     }
-    if (op == MICROS_VM_SWAP_CTL_GET_LIMIT) {
+    if (op == VM_SWAP_CTL_GET_LIMIT) {
         if (val_out != NULL) *val_out = mock_vm_reclaim_limit;
         return MICROS_VFS_RESULT_OK;
     }
-    if (op == MICROS_VM_SWAP_CTL_SET_LIMIT) {
+    if (op == VM_SWAP_CTL_SET_LIMIT) {
         if (arg != 0U && (arg < 4U || arg > 32768U)) return MICROS_VFS_RESULT_MALFORMED;
         mock_vm_reclaim_limit = arg;
         if (val_out != NULL) *val_out = mock_vm_reclaim_limit;
@@ -2149,12 +2149,12 @@ static enum micros_vfs_result mock_vfs_vm_swap_ctl(
     return MICROS_VFS_RESULT_MALFORMED;
 }
 
-static bool mock_vfs_query_vm_stats(void *ctx, struct micros_vm_stats_snapshot *out)
+static bool mock_vfs_query_vm_stats(void *ctx, struct vm_stats_snapshot *out)
 {
     (void)ctx;
     memset(out, 0, sizeof(*out));
-    out->version = MICROS_VM_STATS_VERSION;
-    out->size = MICROS_VM_STATS_SNAPSHOT_SIZE;
+    out->version = VM_STATS_VERSION;
+    out->size = VM_STATS_SNAPSHOT_SIZE;
     out->total_frames = 32768U;
     out->free_frames = 30000U;
     out->swap_total_pages = mock_vm_swap_pages;

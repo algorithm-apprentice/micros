@@ -972,7 +972,7 @@ static bool swap_map_node(const struct micros_vfs_mfs *mount,
         || request->grant_offset != 0 || request->count == 0
         || request->count > MFS_SWAP_MAP_MAX_CHUNK
         || request->file_offset > UINT32_MAX || request->cursor > UINT32_MAX
-        || total_slots > MICROS_VM_SWAP_MAX_SLOTS
+        || total_slots > VM_SWAP_MAX_SLOTS
         || request->length != request->count * 4U) {
         return false;
     }

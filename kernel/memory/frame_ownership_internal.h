@@ -84,13 +84,13 @@ micros_frame_ownership_vm_process_set_preflight(
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
-        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     enum micros_frame_owner_kind data_owner_kind,
     enum micros_frame_owner_kind table_owner_kind,
     uint64_t
         data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX],
     uint64_t
-        table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT]
+        table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT]
 );
 
 bool micros_frame_ownership_active_geometry_matches(

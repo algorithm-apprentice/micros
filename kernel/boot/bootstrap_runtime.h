@@ -9,7 +9,7 @@
 #include "micros/syscall_abi.h"
 
 struct micros_grant_registry;
-struct micros_vm_handoff_state;
+struct vm_handoff_state;
 
 struct micros_bootstrap_scheduler_policy {
     uint32_t service_id;
@@ -97,7 +97,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
-    struct micros_vm_handoff_state *vm,
+    struct vm_handoff_state *vm,
     struct micros_hart *current_hart,
     micros_endpoint_t old_endpoint,
     micros_endpoint_t *new_endpoint_out

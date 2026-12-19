@@ -541,7 +541,7 @@ bool micros_ipc_try_bkl_free_ecall(
 )
 {
     const struct micros_bootstrap_control_state *bootstrap;
-    const struct micros_vm_handoff_state *vm;
+    const struct vm_handoff_state *vm;
     const struct micros_frame_ownership *ledger;
     struct micros_kernel_objects *objects;
     struct micros_endpoint_registry *registry;
@@ -566,7 +566,7 @@ bool micros_ipc_try_bkl_free_ecall(
         return false;
     }
     bootstrap = micros_bootstrap_runtime_state();
-    vm = micros_vm_handoff_runtime_state();
+    vm = vm_handoff_runtime_state();
     ledger = micros_frame_ownership_runtime_ledger();
     objects = micros_kernel_object_runtime_authoritative_registry();
     registry = micros_ipc_runtime_authoritative_registry();
@@ -574,7 +574,7 @@ bool micros_ipc_try_bkl_free_ecall(
         bootstrap == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm == NULL
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ledger == NULL
         || ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || objects == NULL

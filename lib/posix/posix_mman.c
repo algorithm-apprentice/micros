@@ -41,13 +41,13 @@ static uint32_t mmn_translate_prot(int prot, bool *ok)
         return 0;
     }
     if ((prot & PROT_READ) != 0) {
-        out |= MICROS_VM_PROT_READ;
+        out |= VM_PROT_READ;
     }
     if ((prot & PROT_WRITE) != 0) {
-        out |= MICROS_VM_PROT_WRITE;
+        out |= VM_PROT_WRITE;
     }
     if ((prot & PROT_EXEC) != 0) {
-        out |= MICROS_VM_PROT_EXEC;
+        out |= VM_PROT_EXEC;
     }
     *ok = true;
     return out;
@@ -364,7 +364,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     }
     if (is_fixed) {
         uintptr_t fstart = (uintptr_t)addr;
-        if (!micros_vm_dynamic_range_is_valid((uint64_t)fstart, (uint64_t)aligned)) {
+        if (!vm_dynamic_range_is_valid((uint64_t)fstart, (uint64_t)aligned)) {
             errno = EINVAL;
             return MAP_FAILED;
         }
@@ -380,10 +380,10 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
             errno = EINVAL;
             return MAP_FAILED;
         }
-        vm_flags = (is_shared ? MICROS_VM_MAP_SHARED : MICROS_VM_MAP_PRIVATE)
-            | MICROS_VM_MAP_ANONYMOUS;
+        vm_flags = (is_shared ? VM_MAP_SHARED : VM_MAP_PRIVATE)
+            | VM_MAP_ANONYMOUS;
         if (is_fixed) {
-            vm_flags |= MICROS_VM_MAP_FIXED | MICROS_VM_MAP_FIXED_REPLACE;
+            vm_flags |= VM_MAP_FIXED | VM_MAP_FIXED_REPLACE;
             if (mmn_flush_range((uintptr_t)addr, (uintptr_t)addr + aligned, false) != 0) {
                 return MAP_FAILED;
             }
@@ -391,7 +391,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         err = micros_application_mmap_backing(
             (uint64_t)(uintptr_t)addr, aligned, vm_prot, vm_flags, 0, 0, &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
             (void)micros_posix_fail_vm(err, res.result);
             return MAP_FAILED;
         }
@@ -434,9 +434,9 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     uint64_t file_size = auth_res.count;
     uint64_t backing_key = auth_res.position;
 
-    vm_flags = is_shared ? MICROS_VM_MAP_SHARED : MICROS_VM_MAP_PRIVATE;
+    vm_flags = is_shared ? VM_MAP_SHARED : VM_MAP_PRIVATE;
     if (is_fixed) {
-        vm_flags |= MICROS_VM_MAP_FIXED | MICROS_VM_MAP_FIXED_REPLACE;
+        vm_flags |= VM_MAP_FIXED | VM_MAP_FIXED_REPLACE;
         if (mmn_flush_range((uintptr_t)addr, (uintptr_t)addr + aligned, false) != 0) {
             struct micros_application_vfs_result ures = {0};
             (void)micros_application_map_unpin(pin_id, &ures);
@@ -447,7 +447,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         (uint64_t)(uintptr_t)addr, aligned, vm_prot, vm_flags,
         is_shared ? backing_key : 0, is_shared ? ((uint64_t)offset / 4096U) : 0, &res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         struct micros_application_vfs_result ures = {0};
         (void)micros_application_map_unpin(pin_id, &ures);
         (void)micros_posix_fail_vm(err, res.result);
@@ -511,7 +511,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                 err = micros_application_vm_populate_page(
                     client, (uint64_t)(mapped_base + off_in_map), 0, &pres
                 );
-                if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VM_USER_RESULT_OK) {
+                if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != VM_USER_RESULT_OK) {
                     (void)micros_posix_fail_vm(err, pres.result);
                     pop_errno = errno;
                     pop_ok = false;
@@ -537,14 +537,14 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         struct micros_application_vm_result lres = {0};
 
         err = micros_application_vm_mlock((uint64_t)mapped_base, aligned, &lres);
-        if (err != MICROS_APPLICATION_CLIENT_OK || lres.result != MICROS_VM_USER_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || lres.result != VM_USER_RESULT_OK) {
             struct micros_application_vm_result unmap_res = {0};
             struct micros_application_vfs_result ures = {0};
             (void)micros_application_munmap((uint64_t)mapped_base, aligned, &unmap_res);
             (void)micros_application_map_unpin(pin_id, &ures);
             if (err == MICROS_APPLICATION_CLIENT_OK
-                && (lres.result == MICROS_VM_USER_RESULT_NO_SPACE
-                    || lres.result == MICROS_VM_USER_RESULT_NOT_MAPPED)) {
+                && (lres.result == VM_USER_RESULT_NO_SPACE
+                    || lres.result == VM_USER_RESULT_NOT_MAPPED)) {
                 errno = ENOMEM;
             } else {
                 (void)micros_posix_fail_vm(err, lres.result);
@@ -600,7 +600,7 @@ int munmap(void *addr, size_t length)
         return -1;
     }
     err = micros_application_munmap((uint64_t)start, aligned, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         return micros_posix_fail_vm(err, res.result);
     }
     mmn_prune_range(start, start + aligned);
@@ -633,7 +633,7 @@ int mprotect(void *addr, size_t length, int prot)
         }
     }
     err = micros_application_mprotect((uint64_t)start, aligned, vm_prot, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         return micros_posix_fail_vm(err, res.result);
     }
     mmn_update_prot_range(start, start + aligned, prot);
@@ -666,7 +666,7 @@ int msync(void *addr, size_t length, int flags)
     aligned = (length + 4095U) & ~(size_t)4095U;
     start = (uintptr_t)addr;
     err = micros_application_vm_msync_check((uint64_t)start, aligned, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         return micros_posix_fail_vm(err, res.result);
     }
     if ((flags & (MS_SYNC | MS_ASYNC)) != 0) {
@@ -705,12 +705,12 @@ static int mmn_lock_range_common(const void *addr, size_t len, bool do_lock)
     err = do_lock
         ? micros_application_vm_mlock((uint64_t)start, (uint64_t)(end - start), &res)
         : micros_application_vm_munlock((uint64_t)start, (uint64_t)(end - start), &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         if (
             err == MICROS_APPLICATION_CLIENT_OK
-            && (res.result == MICROS_VM_USER_RESULT_NOT_MAPPED
-                || res.result == MICROS_VM_USER_RESULT_NO_SPACE
-                || res.result == MICROS_VM_USER_RESULT_RANGE)
+            && (res.result == VM_USER_RESULT_NOT_MAPPED
+                || res.result == VM_USER_RESULT_NO_SPACE
+                || res.result == VM_USER_RESULT_RANGE)
         ) {
             return micros_posix_set_errno(ENOMEM);
         }
@@ -739,14 +739,14 @@ int mlockall(int flags)
         return micros_posix_set_errno(EINVAL);
     }
     if ((flags & MCL_CURRENT) != 0) {
-        vm_flags |= MICROS_VM_MCL_CURRENT;
+        vm_flags |= VM_MCL_CURRENT;
     }
     if ((flags & MCL_FUTURE) != 0) {
-        vm_flags |= MICROS_VM_MCL_FUTURE;
+        vm_flags |= VM_MCL_FUTURE;
     }
     err = micros_application_vm_mlockall(vm_flags, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VM_USER_RESULT_NO_SPACE) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VM_USER_RESULT_NO_SPACE) {
             return micros_posix_set_errno(ENOMEM);
         }
         return micros_posix_fail_vm(err, res.result);
@@ -761,7 +761,7 @@ int munlockall(void)
     struct micros_application_vm_result res = {0};
     enum micros_application_client_error err = micros_application_vm_munlockall(&res);
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VM_USER_RESULT_OK) {
         return micros_posix_fail_vm(err, res.result);
     }
     __atomic_store_n(&mmn_mcl_future, false, __ATOMIC_RELEASE);

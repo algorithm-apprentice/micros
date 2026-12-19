@@ -60,7 +60,7 @@ bool test_replayable_transition_model(void)
     context->reference.generations[context->init.slot] = context->init.generation;
     context->reference.records[context->init.slot].present = true;
     context->reference.records[context->init.slot].reaper = true;
-    context->reference.records[context->init.slot].state = MICROS_PM_PROCESS_RUNNING;
+    context->reference.records[context->init.slot].state = PM_PROCESS_RUNNING;
     context->reference.records[context->init.slot].handle = context->init;
     context->reference.records[context->init.slot].pid = 1;
     context->reference.records[context->init.slot].endpoint = UINT32_C(0x00001000);
@@ -77,7 +77,7 @@ bool test_replayable_transition_model(void)
             pm_model_run_operation(context, operation, choice)
         );
         PM_MODEL_EXPECT(context,
-            micros_pm_table_validate(&context->table) == MICROS_PM_MODEL_OK
+            pm_table_validate(&context->table) == PM_MODEL_OK
             && pm_model_compare(&context->table, &context->reference, context->init)
         );
     }

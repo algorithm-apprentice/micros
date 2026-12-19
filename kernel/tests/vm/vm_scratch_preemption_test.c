@@ -6,7 +6,7 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/vm.h"
 
-_Noreturn void micros_vm_scratch_preemption_test_launch(void)
+_Noreturn void vm_scratch_preemption_test_launch(void)
 {
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
@@ -19,7 +19,7 @@ _Noreturn void micros_vm_scratch_preemption_test_launch(void)
     micros_bootstrap_runtime_launch(&vm_scratch_test_runtime_config);
 }
 
-bool micros_vm_scratch_preemption_test_before_user_timer(
+bool vm_scratch_preemption_test_before_user_timer(
     const struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -54,7 +54,7 @@ bool micros_vm_scratch_preemption_test_before_user_timer(
     return true;
 }
 
-bool micros_vm_scratch_preemption_test_after_user_timer(
+bool vm_scratch_preemption_test_after_user_timer(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -96,7 +96,7 @@ bool micros_vm_scratch_preemption_test_after_user_timer(
     return true;
 }
 
-bool micros_vm_scratch_preemption_test_after_syscall_return(
+bool vm_scratch_preemption_test_after_syscall_return(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame,
     enum micros_syscall_return syscall_return
@@ -106,8 +106,8 @@ bool micros_vm_scratch_preemption_test_after_syscall_return(
         vm_scratch_test_context_get();
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_vm_handoff_state *handoff =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *handoff =
+        vm_handoff_runtime_state();
     const struct micros_kernel_objects *objects =
         micros_kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *vm =
@@ -117,7 +117,7 @@ bool micros_vm_scratch_preemption_test_after_syscall_return(
                 bootstrap,
                 MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
             );
-    const struct micros_vm_kernel_mapping_record *record;
+    const struct vm_kernel_mapping_record *record;
 
     if (
         context->test_phase
@@ -159,7 +159,7 @@ bool micros_vm_scratch_preemption_test_after_syscall_return(
         || !vm_scratch_test_current_is(hart, vm)
         || frame->a0 != MICROS_SYSCALL_ABI_OK
         || frame->a7 != MICROS_SYSCALL_ABI_VM_HANDOFF
-        || handoff->load.scratch_phase != MICROS_VM_SCRATCH_CLEAR
+        || handoff->load.scratch_phase != VM_SCRATCH_CLEAR
         || handoff->load.load_token != context->scratch_load_token
         || record->entry_count != 1
         || record->entries[0].physical_address

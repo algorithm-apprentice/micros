@@ -14,7 +14,7 @@ struct micros_elf_spawn_client {
 
 struct micros_elf_spawn_pm_result {
     enum micros_pm_result result;
-    enum micros_pm_exit_kind exit_kind;
+    enum pm_exit_kind exit_kind;
     uint64_t pid;
     int32_t exit_code;
 };

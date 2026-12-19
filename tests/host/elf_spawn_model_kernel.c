@@ -7,7 +7,7 @@ static struct elf_model_kernel_process *current_process(struct elf_spawn_model_c
 }
 
 static micros_runtime_result_t model_reserve(
-    void *opaque, struct micros_pm_reservation_result *result
+    void *opaque, struct pm_reservation_result *result
 )
 {
     struct elf_spawn_model_context *context = opaque;
@@ -28,8 +28,8 @@ static micros_runtime_result_t model_reserve(
             context->supplied_slot = slot;
             context->supplied_generation = context->kernel[slot].generation;
             memset(result, 0, sizeof(*result));
-            result->version = MICROS_PM_RESERVATION_VERSION;
-            result->size = MICROS_PM_RESERVATION_SIZE;
+            result->version = PM_RESERVATION_VERSION;
+            result->size = PM_RESERVATION_SIZE;
             result->transaction = context->last_reservation;
             return MICROS_SYSCALL_ABI_OK;
         }
@@ -67,7 +67,7 @@ static bool prepared_identity_matches(
 
 static micros_runtime_result_t model_prepare(
     void *opaque, uint64_t reservation, uint64_t load, uint64_t mapping,
-    struct micros_pm_prepared_result *result
+    struct pm_prepared_result *result
 )
 {
     struct elf_spawn_model_context *context = opaque;
@@ -85,8 +85,8 @@ static micros_runtime_result_t model_prepare(
     process->phase = ELF_KERNEL_PREPARED;
     process->prepared = ++context->last_prepared;
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_PM_PREPARED_VERSION;
-    result->size = MICROS_PM_PREPARED_SIZE;
+    result->version = PM_PREPARED_VERSION;
+    result->size = PM_PREPARED_SIZE;
     result->prepared_token = process->prepared;
     result->endpoint = process->generation << MICROS_ENDPOINT_SLOT_BITS | (uint32_t)context->kernel_slot;
     return MICROS_SYSCALL_ABI_OK;
@@ -133,7 +133,7 @@ static micros_runtime_result_t model_activate(
 }
 
 static micros_runtime_result_t model_exit_begin(
-    void *opaque, micros_endpoint_t endpoint, struct micros_pm_exit_begin_result *result
+    void *opaque, micros_endpoint_t endpoint, struct pm_exit_begin_result *result
 )
 {
     struct elf_spawn_model_context *context = opaque;
@@ -154,8 +154,8 @@ static micros_runtime_result_t model_exit_begin(
     process->exit = ++context->last_exit;
     context->kernel_slot = slot;
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_PM_EXIT_BEGIN_VERSION;
-    result->size = MICROS_PM_EXIT_BEGIN_SIZE;
+    result->version = PM_EXIT_BEGIN_VERSION;
+    result->size = PM_EXIT_BEGIN_SIZE;
     result->exit_token = process->exit;
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -196,9 +196,9 @@ static micros_runtime_result_t model_exit_release(void *opaque, uint64_t exit_to
     return MICROS_SYSCALL_ABI_OK;
 }
 
-const struct micros_pm_coordinator_backend *elf_model_pm_backend(void)
+const struct pm_coordinator_backend *elf_model_pm_backend(void)
 {
-    static const struct micros_pm_coordinator_backend backend = {
+    static const struct pm_coordinator_backend backend = {
         .reserve = model_reserve,
         .abort_reserved = model_abort_reserved,
         .prepare_execution = model_prepare,

@@ -81,12 +81,12 @@ micros_runtime_result_t micros_runtime_grant_revoke(micros_grant_t grant)
 
 static void client_test_pm_reply(struct micros_ipc_message *message, uint32_t type)
 {
-    message->type = MICROS_PM_MESSAGE_RESULT;
-    client_test_write_u32(message->payload, MICROS_PM_PROTOCOL_VERSION);
+    message->type = PM_MESSAGE_RESULT;
+    client_test_write_u32(message->payload, PM_PROTOCOL_VERSION);
     client_test_write_u32(message->payload + 4, type);
     client_test_write_u64(message->payload + 16, MICROS_ELF_SPAWN_CHILD_PID);
-    if (type == MICROS_PM_MESSAGE_WAIT) {
-        client_test_write_u32(message->payload + 24, MICROS_PM_EXIT_NORMAL);
+    if (type == PM_MESSAGE_WAIT) {
+        client_test_write_u32(message->payload + 24, PM_EXIT_NORMAL);
         client_test_write_u32(message->payload + 28, MICROS_ELF_SPAWN_CHILD_EXIT_CODE);
     }
 }
@@ -140,8 +140,8 @@ static bool client_pm_wire_and_failure_are_exact(void)
 
     memset(&client_context, 0, sizeof(client_context));
     CHECK(micros_elf_spawn_client_spawn(&client, MICROS_ELF_SPAWN_REQUEST_CHILD, &result));
-    CHECK(result.result == MICROS_PM_RESULT_OK && result.pid == MICROS_ELF_SPAWN_CHILD_PID);
-    CHECK(result.exit_kind == MICROS_PM_EXIT_NONE && result.exit_code == 0);
+    CHECK(result.result == PM_RESULT_OK && result.pid == MICROS_ELF_SPAWN_CHILD_PID);
+    CHECK(result.exit_kind == PM_EXIT_NONE && result.exit_code == 0);
     CHECK(client_context.grantee == micros_application_pm_endpoint);
     CHECK(client_context.permission == MICROS_GRANT_PERMISSION_READ);
     CHECK(client_context.base == (uintptr_t)client.bytes && client_context.revokes == 1);
@@ -149,7 +149,7 @@ static bool client_pm_wire_and_failure_are_exact(void)
     CHECK(client_test_read_u32(client_context.sent.payload + 12) == client_context.length);
     CHECK(micros_elf_spawn_client_wait(MICROS_ELF_SPAWN_CHILD_PID, &result));
     CHECK(result.pid == MICROS_ELF_SPAWN_CHILD_PID
-          && result.exit_kind == MICROS_PM_EXIT_NORMAL
+          && result.exit_kind == PM_EXIT_NORMAL
           && result.exit_code == MICROS_ELF_SPAWN_CHILD_EXIT_CODE);
     memset(&result, 0xa5, sizeof(result));
     memcpy(&before, &result, sizeof(before));

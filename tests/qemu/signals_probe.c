@@ -44,7 +44,7 @@ static void handle_usr1(uint32_t signo, struct micros_signal_frame *frame)
         nested_order = nested_order * 10U + 1U;
         if (
             micros_application_kill(0, MICROS_SIGUSR2, &pm_res) == MICROS_APPLICATION_CLIENT_OK
-            && pm_res.result == MICROS_PM_RESULT_OK
+            && pm_res.result == PM_RESULT_OK
         ) {
             nested_order = nested_order * 10U + 3U;
         }
@@ -85,9 +85,9 @@ static void handle_sigsegv(uint32_t signo, struct micros_signal_frame *frame)
     if (signo == MICROS_SIGSEGV && frame != NULL && segv_page_va != 0) {
         if (
             micros_application_mprotect(
-                segv_page_va, 4096, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, &vm_res
+                segv_page_va, 4096, VM_PROT_READ | VM_PROT_WRITE, &vm_res
             ) == MICROS_APPLICATION_CLIENT_OK
-            && vm_res.result == MICROS_VM_USER_RESULT_OK
+            && vm_res.result == VM_USER_RESULT_OK
         ) {
             caught_sigsegv = 1;
         }
@@ -106,11 +106,11 @@ static bool check_basic_masks_nested_and_suspend(void)
         micros_application_sigaction(
             MICROS_SIGKILL, MICROS_SIG_CATCH, handle_usr1, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_MALFORMED
+        || sa.result != PM_RESULT_MALFORMED
         || micros_application_sigaction(
             MICROS_SIGSTOP, MICROS_SIG_IGN, NULL, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_MALFORMED
+        || sa.result != PM_RESULT_MALFORMED
     ) {
         return false;
     }
@@ -121,15 +121,15 @@ static bool check_basic_masks_nested_and_suspend(void)
         micros_application_sigaction(
             MICROS_SIGUSR1, MICROS_SIG_CATCH, handle_usr1, 0, MICROS_SA_RESETHAND, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
+        || sa.result != PM_RESULT_OK
         || sa.disposition != MICROS_SIG_DFL
         || micros_application_kill(0, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || usr1_count != 1
         || micros_application_sigaction(
-            MICROS_SIGUSR1, 0, NULL, 0, MICROS_PM_SIGACTION_QUERY_ONLY, &sa
+            MICROS_SIGUSR1, 0, NULL, 0, PM_SIGACTION_QUERY_ONLY, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
+        || sa.result != PM_RESULT_OK
         || sa.disposition != MICROS_SIG_DFL
     ) {
         return false;
@@ -141,22 +141,22 @@ static bool check_basic_masks_nested_and_suspend(void)
         micros_application_sigaction(
             MICROS_SIGUSR2, MICROS_SIG_CATCH, handle_usr2, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
+        || sa.result != PM_RESULT_OK
         || micros_application_sigprocmask(
             MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sm.result != MICROS_PM_RESULT_OK
+        || sm.result != PM_RESULT_OK
         || sm.old_mask != 0
         || micros_application_kill(0, MICROS_SIGUSR2, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || usr2_count != 0
         || micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm) != MICROS_APPLICATION_CLIENT_OK
-        || sm.result != MICROS_PM_RESULT_OK
+        || sm.result != PM_RESULT_OK
         || (sm.pending_mask & MICROS_SIGNAL_BIT(MICROS_SIGUSR2)) == 0
         || micros_application_sigprocmask(
             MICROS_SIG_UNBLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sm.result != MICROS_PM_RESULT_OK
+        || sm.result != PM_RESULT_OK
         || usr2_count != 1
     ) {
         return false;
@@ -171,9 +171,9 @@ static bool check_basic_masks_nested_and_suspend(void)
         micros_application_sigaction(
             MICROS_SIGUSR1, MICROS_SIG_CATCH, handle_usr1, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
+        || sa.result != PM_RESULT_OK
         || micros_application_kill(0, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || usr1_count != 1
         || usr2_count != 1
         || nested_order != 123U
@@ -188,9 +188,9 @@ static bool check_basic_masks_nested_and_suspend(void)
         micros_application_sigprocmask(
             MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR1), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sm.result != MICROS_PM_RESULT_OK
+        || sm.result != PM_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -198,7 +198,7 @@ static bool check_basic_masks_nested_and_suspend(void)
         if (
             micros_application_kill(parent_pid, MICROS_SIGUSR1, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
         ) {
             return false;
         }
@@ -209,19 +209,19 @@ static bool check_basic_masks_nested_and_suspend(void)
 
         if (
             micros_application_sigsuspend(0, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_INTERRUPTED
+            || pm.result != PM_RESULT_INTERRUPTED
             || usr1_count != 1
             || micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || sm.result != MICROS_PM_RESULT_OK
+            || sm.result != PM_RESULT_OK
             || sm.old_mask != MICROS_SIGNAL_BIT(MICROS_SIGUSR1)
             || micros_application_sigprocmask(
                 MICROS_SIG_SETMASK, 0, &sm
             ) != MICROS_APPLICATION_CLIENT_OK
-            || sm.result != MICROS_PM_RESULT_OK
+            || sm.result != PM_RESULT_OK
             || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
-            || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+            || pm.result != PM_RESULT_OK
+            || pm.exit_kind != PM_EXIT_NORMAL
             || pm.exit_code != 0
         ) {
             return false;
@@ -262,7 +262,7 @@ static bool check_ipc_eintr(void)
     usr1_count = 0;
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -301,10 +301,10 @@ static bool check_ipc_eintr(void)
     }
     if (
         micros_application_kill(child_pid, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
         || micros_application_close(r0, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_close(w1, &vr) != MICROS_APPLICATION_CLIENT_OK
@@ -324,7 +324,7 @@ static bool check_ipc_eintr(void)
     usr1_count = 0;
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -344,7 +344,7 @@ static bool check_ipc_eintr(void)
         gw = vr.mode;
         if (
             micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
         ) {
             micros_application_exit(21);
         }
@@ -360,7 +360,7 @@ static bool check_ipc_eintr(void)
         (void)micros_application_write(&client, w0, (const uint8_t *)"W", 1, &vr);
         if (
             micros_application_wait(gc_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_INTERRUPTED
+            || pm.result != PM_RESULT_INTERRUPTED
             || usr1_count != 1
         ) {
             (void)micros_application_kill(gc_pid, MICROS_SIGKILL, &pm);
@@ -369,10 +369,10 @@ static bool check_ipc_eintr(void)
         }
         if (
             micros_application_kill(gc_pid, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_wait(gc_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
-            || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+            || pm.result != PM_RESULT_OK
+            || pm.exit_kind != PM_EXIT_SIGNALED
             || pm.exit_code != MICROS_SIGKILL
         ) {
             micros_application_exit(23);
@@ -393,10 +393,10 @@ static bool check_ipc_eintr(void)
     }
     if (
         micros_application_kill(child_pid, MICROS_SIGUSR1, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
         || micros_application_close(r0, &vr) != MICROS_APPLICATION_CLIENT_OK
     ) {
@@ -418,9 +418,9 @@ static bool check_job_control_chld_and_kill(void)
     /* 1. PID 1 protection: SIGKILL and SIGSTOP do not harm init! */
     if (
         micros_application_kill(1, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_kill(1, MICROS_SIGSTOP, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -448,7 +448,7 @@ static bool check_job_control_chld_and_kill(void)
         w1 = vr.mode;
         if (
             micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
         ) {
             return false;
         }
@@ -475,24 +475,24 @@ static bool check_job_control_chld_and_kill(void)
             || vr.result != MICROS_VFS_RESULT_OK
             || micros_application_kill(child_pid, MICROS_SIGSTOP, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
-            || micros_application_wait_flags(child_pid, MICROS_PM_WAIT_UNTRACED, &pm)
+            || pm.result != PM_RESULT_OK
+            || micros_application_wait_flags(child_pid, PM_WAIT_UNTRACED, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || pm.pid != child_pid
-            || pm.exit_kind != MICROS_PM_EXIT_STOPPED
+            || pm.exit_kind != PM_EXIT_STOPPED
             || pm.exit_code != MICROS_SIGSTOP
             || micros_application_write(&client, w1, (const uint8_t *)"G", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_OK
             || micros_application_kill(child_pid, MICROS_SIGCONT, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
-            || micros_application_wait_flags(child_pid, MICROS_PM_WAIT_CONTINUED, &pm)
+            || pm.result != PM_RESULT_OK
+            || micros_application_wait_flags(child_pid, PM_WAIT_CONTINUED, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || pm.pid != child_pid
-            || pm.exit_kind != MICROS_PM_EXIT_CONTINUED
+            || pm.exit_kind != PM_EXIT_CONTINUED
             || pm.exit_code != MICROS_SIGCONT
             || micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_OK
@@ -505,10 +505,10 @@ static bool check_job_control_chld_and_kill(void)
         }
         if (
             micros_application_kill(child_pid, MICROS_SIGKILL, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
-            || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+            || pm.result != PM_RESULT_OK
+            || pm.exit_kind != PM_EXIT_SIGNALED
             || pm.exit_code != MICROS_SIGKILL
             || micros_application_close(r0, &vr) != MICROS_APPLICATION_CLIENT_OK
             || micros_application_close(w1, &vr) != MICROS_APPLICATION_CLIENT_OK
@@ -523,9 +523,9 @@ static bool check_job_control_chld_and_kill(void)
         micros_application_sigaction(
             MICROS_SIGCHLD, MICROS_SIG_CATCH, handle_chld, 0, 0, &sa
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
+        || sa.result != PM_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -535,13 +535,13 @@ static bool check_job_control_chld_and_kill(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
         || chld_count == 0
         || micros_application_sigaction(MICROS_SIGCHLD, MICROS_SIG_DFL, NULL, 0, 0, &sa)
             != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
+        || sa.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -562,11 +562,11 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         micros_application_sigprocmask(
             MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
-        || sm.result != MICROS_PM_RESULT_OK
+        || sm.result != PM_RESULT_OK
         || micros_application_kill(0, MICROS_SIGUSR2, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -577,13 +577,13 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         if (
             micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm)
                 != MICROS_APPLICATION_CLIENT_OK
-            || sm.result != MICROS_PM_RESULT_OK
+            || sm.result != PM_RESULT_OK
             || sm.old_mask != MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
             || sm.pending_mask != 0
             || micros_application_sigaction(
-                MICROS_SIGUSR1, 0, NULL, 0, MICROS_PM_SIGACTION_QUERY_ONLY, &sa
+                MICROS_SIGUSR1, 0, NULL, 0, PM_SIGACTION_QUERY_ONLY, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
-            || sa.result != MICROS_PM_RESULT_OK
+            || sa.result != PM_RESULT_OK
             || sa.disposition != MICROS_SIG_CATCH
         ) {
             micros_application_exit(31);
@@ -599,8 +599,8 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         || micros_application_sigprocmask(MICROS_SIG_SETMASK, 0, &sm)
             != MICROS_APPLICATION_CLIENT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
     ) {
         return false;
@@ -609,7 +609,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     /* 2. Catch hardware ILLEGAL_INSTRUCTION as SIGILL, advance sepc += 2, resume cleanly! */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -619,7 +619,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
             micros_application_sigaction(
                 MICROS_SIGILL, MICROS_SIG_CATCH, handle_sigill, 0, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
-            || sa.result != MICROS_PM_RESULT_OK
+            || sa.result != PM_RESULT_OK
         ) {
             micros_application_exit(41);
         }
@@ -631,8 +631,8 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
     ) {
         return false;
@@ -641,7 +641,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     /* 3. Catch hardware STORE_PAGE_FAULT as SIGSEGV, mprotect(RW), retry store & verify! */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -651,10 +651,10 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         caught_sigsegv = 0;
         if (
             micros_application_mmap(
-                0, 4096, MICROS_VM_PROT_READ,
-                MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &vm_res
+                0, 4096, VM_PROT_READ,
+                VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &vm_res
             ) != MICROS_APPLICATION_CLIENT_OK
-            || vm_res.result != MICROS_VM_USER_RESULT_OK
+            || vm_res.result != VM_USER_RESULT_OK
         ) {
             micros_application_exit(51);
         }
@@ -663,7 +663,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
             micros_application_sigaction(
                 MICROS_SIGSEGV, MICROS_SIG_CATCH, handle_sigsegv, 0, 0, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
-            || sa.result != MICROS_PM_RESULT_OK
+            || sa.result != PM_RESULT_OK
         ) {
             micros_application_exit(52);
         }
@@ -677,8 +677,8 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_NORMAL
         || pm.exit_code != 0
     ) {
         return false;
@@ -688,7 +688,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
      * terminate cleanly with EXIT_SIGNALED + SIGSEGV (no infinite livelock!). */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -697,7 +697,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
             micros_application_sigaction(
                 MICROS_SIGSEGV, MICROS_SIG_CATCH, handle_sigsegv, 0, MICROS_SA_NODEFER, &sa
             ) != MICROS_APPLICATION_CLIENT_OK
-            || sa.result != MICROS_PM_RESULT_OK
+            || sa.result != PM_RESULT_OK
         ) {
             micros_application_exit(61);
         }
@@ -713,8 +713,8 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_SIGNALED
         || pm.exit_code != MICROS_SIGSEGV
     ) {
         return false;
@@ -723,7 +723,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     /* 5. Forged/unmapped sigreturn frame terminates caller with EXIT_SIGNALED + SIGSEGV. */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -733,8 +733,8 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     child_pid = pm.pid;
     if (
         micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_SIGNALED
         || pm.exit_code != MICROS_SIGSEGV
     ) {
         return false;
@@ -744,7 +744,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
      * stopped until SIGCONT, and kill(zombie_pid, 0) returning OK before wait() reaps it. */
     if (
         micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
     ) {
         return false;
     }
@@ -754,22 +754,22 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     }
     child_pid = pm.pid;
     if (
-        micros_application_wait_flags(child_pid, MICROS_PM_WAIT_UNTRACED, &pm)
+        micros_application_wait_flags(child_pid, PM_WAIT_UNTRACED, &pm)
             != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_STOPPED
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_STOPPED
         || pm.exit_code != MICROS_SIGSTOP
         || micros_application_kill(child_pid, MICROS_SIGTERM, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || micros_application_wait_flags(child_pid, MICROS_PM_WAIT_NOHANG, &pm)
+        || pm.result != PM_RESULT_OK
+        || micros_application_wait_flags(child_pid, PM_WAIT_NOHANG, &pm)
             != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || pm.pid != 0
         || micros_application_kill(child_pid, MICROS_SIGCONT, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
+        || pm.result != PM_RESULT_OK
         || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-        || pm.result != MICROS_PM_RESULT_OK
-        || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+        || pm.result != PM_RESULT_OK
+        || pm.exit_kind != PM_EXIT_SIGNALED
         || pm.exit_code != MICROS_SIGTERM
     ) {
         return false;
@@ -789,7 +789,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         zw = vr.mode;
         if (
             micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
         ) {
             return false;
         }
@@ -806,10 +806,10 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
             || vr.count != 0
             || micros_application_close(zr, &vr) != MICROS_APPLICATION_CLIENT_OK
             || micros_application_kill(child_pid, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
+            || pm.result != PM_RESULT_OK
             || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
-            || pm.result != MICROS_PM_RESULT_OK
-            || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+            || pm.result != PM_RESULT_OK
+            || pm.exit_kind != PM_EXIT_NORMAL
             || pm.exit_code != 0
         ) {
             return false;

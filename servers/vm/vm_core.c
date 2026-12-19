@@ -154,29 +154,29 @@ bool vm_core_user_permissions_are_canonical(uint32_t permissions)
 
 bool vm_core_record_header_is_valid(const struct micros_vm_state *state, size_t slot)
 {
-    const struct micros_vm_mapping_record *record;
+    const struct vm_mapping_record *record;
 
-    if (slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+    if (slot >= VM_MAPPING_RECORD_CAPACITY) {
         return false;
     }
     record = &state->mapping_records[slot];
-    if (record->phase == MICROS_VM_MAPPING_RECORD_UNUSED) {
-        return vm_core_bytes_are_zero(record, offsetof(struct micros_vm_mapping_record, entries));
+    if (record->phase == VM_MAPPING_RECORD_UNUSED) {
+        return vm_core_bytes_are_zero(record, offsetof(struct vm_mapping_record, entries));
     }
     return record->load_token != 0 && record->semantic_pid != 0
-        && micros_vm_load_token_slot(record->load_token) == slot
+        && vm_load_token_slot(record->load_token) == slot
         && record->process_slot == slot && record->process_generation != 0
         && record->process_generation <= MICROS_PROCESS_GENERATION_MAX
-        && record->entry_count >= MICROS_VM_PAGE_TABLE_FRAME_COUNT + MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
-        && record->entry_count <= MICROS_VM_MAPPING_ENTRY_CAPACITY
-        && record->phase >= MICROS_VM_MAPPING_RECORD_LOADING
-        && record->phase <= MICROS_VM_MAPPING_RECORD_EXIT_RELEASING
-        && ((record->phase == MICROS_VM_MAPPING_RECORD_LOADING) == (record->mapping_generation == 0));
+        && record->entry_count >= VM_PAGE_TABLE_FRAME_COUNT + MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+        && record->entry_count <= VM_MAPPING_ENTRY_CAPACITY
+        && record->phase >= VM_MAPPING_RECORD_LOADING
+        && record->phase <= VM_MAPPING_RECORD_EXIT_RELEASING
+        && ((record->phase == VM_MAPPING_RECORD_LOADING) == (record->mapping_generation == 0));
 }
 
 bool vm_core_record_headers_are_valid(const struct micros_vm_state *state)
 {
-    for (size_t slot = 0; slot < MICROS_VM_MAPPING_RECORD_CAPACITY; ++slot) {
+    for (size_t slot = 0; slot < VM_MAPPING_RECORD_CAPACITY; ++slot) {
         if (!vm_core_record_header_is_valid(state, slot)) {
             return false;
         }
@@ -212,8 +212,8 @@ bool vm_core_initial_frame_is_free(
         return false;
     }
     local = state->boot_info->frame_states[frame_index];
-    return local == MICROS_VM_LOCAL_FRAME_FREE
-        || (local >= MICROS_VM_LOCAL_FRAME_TRANSFERABLE && local <= MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE);
+    return local == VM_LOCAL_FRAME_FREE
+        || (local >= VM_LOCAL_FRAME_TRANSFERABLE && local <= VM_LOCAL_FRAME_PROCESS_PAGE_TABLE);
 }
 
 bool vm_core_frame_availability_is_valid(const struct micros_vm_state *state, uint64_t frame_index)
@@ -225,20 +225,20 @@ bool vm_core_frame_availability_is_valid(const struct micros_vm_state *state, ui
         return false;
     }
     local = state->boot_info->frame_states[frame_index];
-    if (local != MICROS_VM_LOCAL_FRAME_FREE && local != MICROS_VM_LOCAL_FRAME_KERNEL
-        && local != MICROS_VM_LOCAL_FRAME_SELF_WIRED && local != MICROS_VM_LOCAL_FRAME_SERVICE_WIRED
-        && (local < MICROS_VM_LOCAL_FRAME_TRANSFERABLE || local > MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE)) {
+    if (local != VM_LOCAL_FRAME_FREE && local != VM_LOCAL_FRAME_KERNEL
+        && local != VM_LOCAL_FRAME_SELF_WIRED && local != VM_LOCAL_FRAME_SERVICE_WIRED
+        && (local < VM_LOCAL_FRAME_TRANSFERABLE || local > VM_LOCAL_FRAME_PROCESS_PAGE_TABLE)) {
         return false;
     }
     available = (state->free_bitmap[frame_index / 64] & (UINT64_C(1) << (frame_index % 64))) != 0;
-    return available == (local == MICROS_VM_LOCAL_FRAME_FREE);
+    return available == (local == VM_LOCAL_FRAME_FREE);
 }
 
 bool vm_core_allocator_metadata_is_valid(const struct micros_vm_state *state)
 {
     return state->boot_summary.managed_frame_count != 0
-        && state->boot_summary.managed_frame_count <= MICROS_VM_MAX_MANAGED_FRAMES
-        && state->free_page_cache_count <= MICROS_VM_FREE_PAGE_CACHE_CAPACITY
+        && state->boot_summary.managed_frame_count <= VM_MAX_MANAGED_FRAMES
+        && state->free_page_cache_count <= VM_FREE_PAGE_CACHE_CAPACITY
         && state->allocation_origin <= state->boot_summary.managed_frame_count;
 }
 
@@ -256,7 +256,7 @@ static void vm_core_mark_frame_available(
 static uint64_t vm_core_page_digest_byte(uint64_t digest, uint8_t byte)
 {
     digest ^= byte;
-    return digest * MICROS_VM_PAGE_DIGEST_PRIME;
+    return digest * VM_PAGE_DIGEST_PRIME;
 }
 
 static uint64_t vm_core_page_digest_u32(uint64_t digest, uint32_t value)
@@ -289,9 +289,9 @@ uint64_t vm_core_load_page_digest(
     const struct micros_vm_state *state
 )
 {
-    const struct micros_vm_service_load_transaction *transaction =
+    const struct vm_service_load_transaction *transaction =
         &state->transaction;
-    uint64_t digest = MICROS_VM_PAGE_DIGEST_OFFSET;
+    uint64_t digest = VM_PAGE_DIGEST_OFFSET;
     size_t index;
 
     digest = vm_core_page_digest_u32(
@@ -322,7 +322,7 @@ uint64_t vm_core_load_page_digest(
     return digest;
 }
 
-enum micros_vm_core_error micros_vm_state_initialize(
+enum vm_core_error vm_state_initialize(
     struct micros_vm_state *state,
     struct micros_vm_boot_info *boot_info,
     uint32_t expected_service_id,
@@ -330,7 +330,7 @@ enum micros_vm_core_error micros_vm_state_initialize(
     uint32_t expected_address_space_count
 )
 {
-    struct micros_vm_boot_summary summary;
+    struct vm_boot_summary summary;
 
     if (
         state == NULL
@@ -339,7 +339,7 @@ enum micros_vm_core_error micros_vm_state_initialize(
         || !vm_core_endpoint_is_canonical(expected_self_endpoint)
         || expected_address_space_count == 0
         || expected_address_space_count
-            > MICROS_VM_MAX_STATIC_ADDRESS_SPACES
+            > VM_MAX_STATIC_ADDRESS_SPACES
         || vm_core_ranges_overlap(
             state,
             sizeof(*state),
@@ -347,13 +347,13 @@ enum micros_vm_core_error micros_vm_state_initialize(
             sizeof(*boot_info)
         )
     ) {
-        return MICROS_VM_CORE_ERROR_ARGUMENT;
+        return VM_CORE_ERROR_ARGUMENT;
     }
     if (
         micros_vm_boot_validate(boot_info, &summary)
-            != MICROS_VM_BOOT_OK
+            != VM_BOOT_OK
     ) {
-        return MICROS_VM_CORE_ERROR_BOOT;
+        return VM_CORE_ERROR_BOOT;
     }
     if (
         boot_info->header.service_id != expected_service_id
@@ -361,11 +361,11 @@ enum micros_vm_core_error micros_vm_state_initialize(
         || boot_info->header.address_space_count
             != expected_address_space_count
     ) {
-        return MICROS_VM_CORE_ERROR_BOOT;
+        return VM_CORE_ERROR_BOOT;
     }
     vm_core_zero_bytes(state, sizeof(*state));
-    state->initialization_magic = MICROS_VM_INITIALIZATION_MAGIC;
-    state->phase = MICROS_VM_LOADER_IDLE;
+    state->initialization_magic = VM_INITIALIZATION_MAGIC;
+    state->phase = VM_LOADER_IDLE;
     state->boot_info = boot_info;
     vm_core_copy_bytes(&state->boot_summary, &summary, sizeof(state->boot_summary));
     {
@@ -378,7 +378,7 @@ enum micros_vm_core_error micros_vm_state_initialize(
         ) {
             if (
                 boot_info->frame_states[frame_index]
-                    == MICROS_VM_FRAME_FREE
+                    == VM_FRAME_FREE
             ) {
                 vm_core_mark_frame_available(
                     state,
@@ -389,66 +389,66 @@ enum micros_vm_core_error micros_vm_state_initialize(
     }
     state->allocation_origin = (uint32_t)summary.managed_frame_count;
     for (size_t range_index = summary.managed_range_count;
-         range_index != 0 && state->free_page_cache_count < MICROS_VM_FREE_PAGE_CACHE_CAPACITY;
+         range_index != 0 && state->free_page_cache_count < VM_FREE_PAGE_CACHE_CAPACITY;
          --range_index) {
-        const struct micros_vm_managed_range *range = &boot_info->managed_ranges[range_index - 1];
+        const struct vm_managed_range *range = &boot_info->managed_ranges[range_index - 1];
 
         for (uint64_t index = range->frame_index;
              index < range->frame_index + range->frame_count
-                 && state->free_page_cache_count < MICROS_VM_FREE_PAGE_CACHE_CAPACITY;
+                 && state->free_page_cache_count < VM_FREE_PAGE_CACHE_CAPACITY;
              ++index) {
-            if (boot_info->frame_states[index] == MICROS_VM_FRAME_FREE) {
+            if (boot_info->frame_states[index] == VM_FRAME_FREE) {
                 state->free_page_cache[state->free_page_cache_count++] = (uint32_t)index;
             }
         }
     }
-    return MICROS_VM_CORE_OK;
+    return VM_CORE_OK;
 }
 
 /* ---- Active-record exit release ---- */
 
-enum micros_vm_core_error micros_vm_exit_release_begin(
+enum vm_core_error vm_exit_release_begin(
     struct micros_vm_state *state,
     uint64_t load_token,
     uint64_t mapping_generation,
     uint64_t semantic_pid,
-    struct micros_vm_exit_action *action
+    struct vm_exit_action *action
 )
 {
-    struct micros_vm_exit_action candidate;
-    enum micros_vm_core_error error;
-    const struct micros_vm_mapping_record *record;
+    struct vm_exit_action candidate;
+    enum vm_core_error error;
+    const struct vm_mapping_record *record;
     size_t slot;
 
     if (action == NULL) {
-        return MICROS_VM_CORE_ERROR_ARGUMENT;
+        return VM_CORE_ERROR_ARGUMENT;
     }
     error = vm_core_state_is_initialized(state);
-    if (error != MICROS_VM_CORE_OK) {
+    if (error != VM_CORE_OK) {
         return error;
     }
     if (
-        state->phase != MICROS_VM_LOADER_IDLE
+        state->phase != VM_LOADER_IDLE
         || load_token == 0
         || mapping_generation == 0
         || semantic_pid == 0
     ) {
-        return MICROS_VM_CORE_ERROR_STATE;
+        return VM_CORE_ERROR_STATE;
     }
-    slot = micros_vm_load_token_slot(load_token);
+    slot = vm_load_token_slot(load_token);
     if (!vm_core_record_header_is_valid(state, slot)) {
-        return MICROS_VM_CORE_ERROR_INVARIANT;
+        return VM_CORE_ERROR_INVARIANT;
     }
     record = &state->mapping_records[slot];
-    if (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+    if (record->phase != VM_MAPPING_RECORD_ACTIVE
         || state->file_pages[slot] != 0
         || record->load_token != load_token
         || record->mapping_generation != mapping_generation
         || record->semantic_pid != semantic_pid) {
-        return MICROS_VM_CORE_ERROR_STATE;
+        return VM_CORE_ERROR_STATE;
     }
     if (!vm_core_selected_record_is_valid(state, slot)) {
-        return MICROS_VM_CORE_ERROR_INVARIANT;
+        return VM_CORE_ERROR_INVARIANT;
     }
     vm_core_zero_bytes(&candidate, sizeof(candidate));
     candidate.load_token = load_token;
@@ -457,45 +457,45 @@ enum micros_vm_core_error micros_vm_exit_release_begin(
     candidate.process_generation = record->process_generation;
     candidate.process_slot = (uint16_t)slot;
 
-    state->mapping_records[slot].phase = MICROS_VM_MAPPING_RECORD_EXIT_RELEASING;
-    state->phase = MICROS_VM_LOADER_EXIT_RELEASING;
+    state->mapping_records[slot].phase = VM_MAPPING_RECORD_EXIT_RELEASING;
+    state->phase = VM_LOADER_EXIT_RELEASING;
     vm_core_copy_bytes(action, &candidate, sizeof(*action));
-    return MICROS_VM_CORE_OK;
+    return VM_CORE_OK;
 }
 
-enum micros_vm_core_error micros_vm_exit_release_complete(
+enum vm_core_error vm_exit_release_complete(
     struct micros_vm_state *state,
-    const struct micros_vm_exit_action *action
+    const struct vm_exit_action *action
 )
 {
-    enum micros_vm_core_error error;
-    struct micros_vm_mapping_record *record;
+    enum vm_core_error error;
+    struct vm_mapping_record *record;
     size_t entry_index;
 
     if (action == NULL) {
-        return MICROS_VM_CORE_ERROR_ARGUMENT;
+        return VM_CORE_ERROR_ARGUMENT;
     }
     error = vm_core_state_is_initialized(state);
-    if (error != MICROS_VM_CORE_OK) {
+    if (error != VM_CORE_OK) {
         return error;
     }
     if (
-        state->phase != MICROS_VM_LOADER_EXIT_RELEASING
+        state->phase != VM_LOADER_EXIT_RELEASING
         || action->reserved != 0
-        || action->process_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+        || action->process_slot >= VM_MAPPING_RECORD_CAPACITY
     ) {
-        return MICROS_VM_CORE_ERROR_STATE;
+        return VM_CORE_ERROR_STATE;
     }
     record = &state->mapping_records[action->process_slot];
     if (
-        record->phase != MICROS_VM_MAPPING_RECORD_EXIT_RELEASING
+        record->phase != VM_MAPPING_RECORD_EXIT_RELEASING
         || record->load_token != action->load_token
         || record->mapping_generation != action->mapping_generation
         || record->semantic_pid != action->semantic_pid
         || record->process_generation != action->process_generation
         || record->process_slot != action->process_slot
     ) {
-        return MICROS_VM_CORE_ERROR_STATE;
+        return VM_CORE_ERROR_STATE;
     }
     for (entry_index = 0; entry_index < record->entry_count; ++entry_index) {
         uint64_t frame_index;
@@ -506,6 +506,6 @@ enum micros_vm_core_error micros_vm_exit_release_complete(
         vm_core_release_frame_prevalidated(state, frame_index);
     }
     vm_core_zero_bytes(record, sizeof(*record));
-    state->phase = MICROS_VM_LOADER_IDLE;
-    return MICROS_VM_CORE_OK;
+    state->phase = VM_LOADER_IDLE;
+    return VM_CORE_OK;
 }

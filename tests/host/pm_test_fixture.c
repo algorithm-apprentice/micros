@@ -39,8 +39,8 @@ uint64_t pm_test_read_u64_le(const uint8_t *bytes)
 }
 
 bool pm_test_handles_equal(
-    struct micros_pm_process_handle left,
-    struct micros_pm_process_handle right
+    struct pm_process_handle left,
+    struct pm_process_handle right
 )
 {
     return (
@@ -50,7 +50,7 @@ bool pm_test_handles_equal(
     );
 }
 
-bool pm_test_handle_is_none(struct micros_pm_process_handle handle)
+bool pm_test_handle_is_none(struct pm_process_handle handle)
 {
     return (
         handle.slot == 0
@@ -78,9 +78,9 @@ struct micros_ipc_message pm_test_exit_request(int32_t exit_code)
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001001);
-    message.type = MICROS_PM_MESSAGE_EXIT;
+    message.type = PM_MESSAGE_EXIT;
     message.reply_token = 7;
-    pm_test_write_u32_le(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&message.payload[0], PM_PROTOCOL_VERSION);
     pm_test_write_u32_le(&message.payload[8], (uint32_t)exit_code);
     return message;
 }
@@ -94,9 +94,9 @@ struct micros_ipc_message pm_test_wait_request(
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001001);
-    message.type = MICROS_PM_MESSAGE_WAIT;
+    message.type = PM_MESSAGE_WAIT;
     message.reply_token = 9;
-    pm_test_write_u32_le(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&message.payload[0], PM_PROTOCOL_VERSION);
     pm_test_write_u32_le(&message.payload[4], flags);
     pm_test_write_u64_le(&message.payload[8], child_pid);
     return message;
@@ -111,9 +111,9 @@ struct micros_ipc_message pm_test_spawn_request(
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001001);
-    message.type = MICROS_PM_MESSAGE_SPAWN;
+    message.type = PM_MESSAGE_SPAWN;
     message.reply_token = 11;
-    pm_test_write_u32_le(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&message.payload[0], PM_PROTOCOL_VERSION);
     pm_test_write_u32_le(&message.payload[8], grant);
     pm_test_write_u32_le(&message.payload[12], request_size);
     return message;
@@ -134,8 +134,8 @@ struct micros_ipc_message pm_test_sealed_event(void)
 }
 
 bool pm_test_complete_spawn(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
+    struct pm_table *table,
+    struct pm_process_handle child,
     micros_endpoint_t endpoint,
     uint64_t expected_reply_token
 )
@@ -143,36 +143,36 @@ bool pm_test_complete_spawn(
     uint64_t reply_token = UINT64_MAX;
 
     return (
-        micros_pm_spawn_reserve_kernel(table, child, 11)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_prepare_image(table, child, 12)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_freeze_mappings(table, child, 13, 14)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_prepare_descriptors(table, child, 15)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_prepare_execution(
+        pm_spawn_reserve_kernel(table, child, 11)
+            == PM_MODEL_OK
+        && pm_spawn_prepare_image(table, child, 12)
+            == PM_MODEL_OK
+        && pm_spawn_freeze_mappings(table, child, 13, 14)
+            == PM_MODEL_OK
+        && pm_spawn_prepare_descriptors(table, child, 15)
+            == PM_MODEL_OK
+        && pm_spawn_prepare_execution(
             table,
             child,
             16,
             endpoint
-        ) == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_commit_hidden(table, child, 17)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_spawn_activate(
+        ) == PM_MODEL_OK
+        && pm_spawn_commit_hidden(table, child, 17)
+            == PM_MODEL_OK
+        && pm_spawn_activate(
             table,
             child,
             endpoint,
             &reply_token
         )
-            == MICROS_PM_MODEL_OK
+            == PM_MODEL_OK
         && reply_token == expected_reply_token
     );
 }
 
 bool pm_test_initialize_running_init(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle *init
+    struct pm_table *table,
+    struct pm_process_handle *init
 )
 {
     struct micros_ipc_message event = pm_test_sealed_event();
@@ -180,11 +180,11 @@ bool pm_test_initialize_running_init(
 
     memset(table, 0, sizeof(*table));
     return (
-        micros_pm_table_initialize(table) == MICROS_PM_MODEL_OK
-        && micros_pm_enable_runtime(table, &event)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_begin_init(table, init, &pid)
-            == MICROS_PM_MODEL_OK
+        pm_table_initialize(table) == PM_MODEL_OK
+        && pm_enable_runtime(table, &event)
+            == PM_MODEL_OK
+        && pm_begin_init(table, init, &pid)
+            == PM_MODEL_OK
         && pid == 1
         && pm_test_complete_spawn(
             table,
@@ -192,155 +192,155 @@ bool pm_test_initialize_running_init(
             UINT32_C(0x00001000),
             0
         )
-        && micros_pm_table_validate(table) == MICROS_PM_MODEL_OK
+        && pm_table_validate(table) == PM_MODEL_OK
     );
 }
 
-uint32_t pm_test_expected_resources(enum micros_pm_spawn_stage stage)
+uint32_t pm_test_expected_resources(enum pm_spawn_stage stage)
 {
     uint32_t resources = 0;
 
-    if (stage >= MICROS_PM_SPAWN_KERNEL_PROCESS_RESERVED) {
-        resources |= MICROS_PM_RESOURCE_KERNEL_PROCESS;
+    if (stage >= PM_SPAWN_KERNEL_PROCESS_RESERVED) {
+        resources |= PM_RESOURCE_KERNEL_PROCESS;
     }
-    if (stage >= MICROS_PM_SPAWN_VFS_IMAGE_PREPARED) {
-        resources |= MICROS_PM_RESOURCE_VFS_IMAGE;
+    if (stage >= PM_SPAWN_VFS_IMAGE_PREPARED) {
+        resources |= PM_RESOURCE_VFS_IMAGE;
     }
-    if (stage >= MICROS_PM_SPAWN_VM_MAPPINGS_FROZEN) {
-        resources |= MICROS_PM_RESOURCE_VM_MAPPINGS;
+    if (stage >= PM_SPAWN_VM_MAPPINGS_FROZEN) {
+        resources |= PM_RESOURCE_VM_MAPPINGS;
     }
-    if (stage >= MICROS_PM_SPAWN_VFS_DESCRIPTORS_PREPARED) {
-        resources |= MICROS_PM_RESOURCE_VFS_DESCRIPTORS;
+    if (stage >= PM_SPAWN_VFS_DESCRIPTORS_PREPARED) {
+        resources |= PM_RESOURCE_VFS_DESCRIPTORS;
     }
-    if (stage >= MICROS_PM_SPAWN_KERNEL_EXECUTION_PREPARED) {
-        resources |= MICROS_PM_RESOURCE_KERNEL_EXECUTION;
+    if (stage >= PM_SPAWN_KERNEL_EXECUTION_PREPARED) {
+        resources |= PM_RESOURCE_KERNEL_EXECUTION;
     }
-    if (stage >= MICROS_PM_SPAWN_PM_VFS_COMMITTED) {
-        resources |= MICROS_PM_RESOURCE_PM_VFS_COMMIT;
+    if (stage >= PM_SPAWN_PM_VFS_COMMITTED) {
+        resources |= PM_RESOURCE_PM_VFS_COMMIT;
     }
     return resources;
 }
 
 bool pm_test_advance_to_stage(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
-    enum micros_pm_spawn_stage stage
+    struct pm_table *table,
+    struct pm_process_handle child,
+    enum pm_spawn_stage stage
 )
 {
     if (
-        stage >= MICROS_PM_SPAWN_KERNEL_PROCESS_RESERVED
-        && micros_pm_spawn_reserve_kernel(table, child, 21)
-            != MICROS_PM_MODEL_OK
+        stage >= PM_SPAWN_KERNEL_PROCESS_RESERVED
+        && pm_spawn_reserve_kernel(table, child, 21)
+            != PM_MODEL_OK
     ) {
         return false;
     }
     if (
-        stage >= MICROS_PM_SPAWN_VFS_IMAGE_PREPARED
-        && micros_pm_spawn_prepare_image(table, child, 22)
-            != MICROS_PM_MODEL_OK
+        stage >= PM_SPAWN_VFS_IMAGE_PREPARED
+        && pm_spawn_prepare_image(table, child, 22)
+            != PM_MODEL_OK
     ) {
         return false;
     }
     if (
-        stage >= MICROS_PM_SPAWN_VM_MAPPINGS_FROZEN
-        && micros_pm_spawn_freeze_mappings(table, child, 23, 24)
-            != MICROS_PM_MODEL_OK
+        stage >= PM_SPAWN_VM_MAPPINGS_FROZEN
+        && pm_spawn_freeze_mappings(table, child, 23, 24)
+            != PM_MODEL_OK
     ) {
         return false;
     }
     if (
-        stage >= MICROS_PM_SPAWN_VFS_DESCRIPTORS_PREPARED
-        && micros_pm_spawn_prepare_descriptors(table, child, 25)
-            != MICROS_PM_MODEL_OK
+        stage >= PM_SPAWN_VFS_DESCRIPTORS_PREPARED
+        && pm_spawn_prepare_descriptors(table, child, 25)
+            != PM_MODEL_OK
     ) {
         return false;
     }
     if (
-        stage >= MICROS_PM_SPAWN_KERNEL_EXECUTION_PREPARED
-        && micros_pm_spawn_prepare_execution(
+        stage >= PM_SPAWN_KERNEL_EXECUTION_PREPARED
+        && pm_spawn_prepare_execution(
             table,
             child,
             26,
             UINT32_C(0x00003001)
-        ) != MICROS_PM_MODEL_OK
+        ) != PM_MODEL_OK
     ) {
         return false;
     }
     return (
-        stage < MICROS_PM_SPAWN_PM_VFS_COMMITTED
-        || micros_pm_spawn_commit_hidden(table, child, 27)
-            == MICROS_PM_MODEL_OK
+        stage < PM_SPAWN_PM_VFS_COMMITTED
+        || pm_spawn_commit_hidden(table, child, 27)
+            == PM_MODEL_OK
     );
 }
 
-enum micros_pm_spawn_rollback_resource
-pm_test_rollback_resource_for_stage(enum micros_pm_spawn_stage stage)
+enum pm_spawn_rollback_resource
+pm_test_rollback_resource_for_stage(enum pm_spawn_stage stage)
 {
     switch (stage) {
-    case MICROS_PM_SPAWN_PM_VFS_COMMITTED:
-        return MICROS_PM_ROLLBACK_PM_VFS_COMMIT;
-    case MICROS_PM_SPAWN_KERNEL_EXECUTION_PREPARED:
-        return MICROS_PM_ROLLBACK_KERNEL_EXECUTION;
-    case MICROS_PM_SPAWN_VFS_DESCRIPTORS_PREPARED:
-        return MICROS_PM_ROLLBACK_VFS_DESCRIPTORS;
-    case MICROS_PM_SPAWN_VM_MAPPINGS_FROZEN:
-        return MICROS_PM_ROLLBACK_VM_MAPPINGS;
-    case MICROS_PM_SPAWN_VFS_IMAGE_PREPARED:
-        return MICROS_PM_ROLLBACK_VFS_IMAGE;
-    case MICROS_PM_SPAWN_KERNEL_PROCESS_RESERVED:
-        return MICROS_PM_ROLLBACK_KERNEL_PROCESS;
-    case MICROS_PM_SPAWN_PM_RECORD_RESERVED:
-    case MICROS_PM_SPAWN_NONE:
+    case PM_SPAWN_PM_VFS_COMMITTED:
+        return PM_ROLLBACK_PM_VFS_COMMIT;
+    case PM_SPAWN_KERNEL_EXECUTION_PREPARED:
+        return PM_ROLLBACK_KERNEL_EXECUTION;
+    case PM_SPAWN_VFS_DESCRIPTORS_PREPARED:
+        return PM_ROLLBACK_VFS_DESCRIPTORS;
+    case PM_SPAWN_VM_MAPPINGS_FROZEN:
+        return PM_ROLLBACK_VM_MAPPINGS;
+    case PM_SPAWN_VFS_IMAGE_PREPARED:
+        return PM_ROLLBACK_VFS_IMAGE;
+    case PM_SPAWN_KERNEL_PROCESS_RESERVED:
+        return PM_ROLLBACK_KERNEL_PROCESS;
+    case PM_SPAWN_PM_RECORD_RESERVED:
+    case PM_SPAWN_NONE:
     default:
-        return MICROS_PM_ROLLBACK_NONE;
+        return PM_ROLLBACK_NONE;
     }
 }
 
 uint32_t pm_test_rollback_resource_bit(
-    enum micros_pm_spawn_rollback_resource resource
+    enum pm_spawn_rollback_resource resource
 )
 {
     switch (resource) {
-    case MICROS_PM_ROLLBACK_PM_VFS_COMMIT:
-        return MICROS_PM_RESOURCE_PM_VFS_COMMIT;
-    case MICROS_PM_ROLLBACK_KERNEL_EXECUTION:
-        return MICROS_PM_RESOURCE_KERNEL_EXECUTION;
-    case MICROS_PM_ROLLBACK_VFS_DESCRIPTORS:
-        return MICROS_PM_RESOURCE_VFS_DESCRIPTORS;
-    case MICROS_PM_ROLLBACK_VM_MAPPINGS:
-        return MICROS_PM_RESOURCE_VM_MAPPINGS;
-    case MICROS_PM_ROLLBACK_VFS_IMAGE:
-        return MICROS_PM_RESOURCE_VFS_IMAGE;
-    case MICROS_PM_ROLLBACK_KERNEL_PROCESS:
-        return MICROS_PM_RESOURCE_KERNEL_PROCESS;
-    case MICROS_PM_ROLLBACK_NONE:
+    case PM_ROLLBACK_PM_VFS_COMMIT:
+        return PM_RESOURCE_PM_VFS_COMMIT;
+    case PM_ROLLBACK_KERNEL_EXECUTION:
+        return PM_RESOURCE_KERNEL_EXECUTION;
+    case PM_ROLLBACK_VFS_DESCRIPTORS:
+        return PM_RESOURCE_VFS_DESCRIPTORS;
+    case PM_ROLLBACK_VM_MAPPINGS:
+        return PM_RESOURCE_VM_MAPPINGS;
+    case PM_ROLLBACK_VFS_IMAGE:
+        return PM_RESOURCE_VFS_IMAGE;
+    case PM_ROLLBACK_KERNEL_PROCESS:
+        return PM_RESOURCE_KERNEL_PROCESS;
+    case PM_ROLLBACK_NONE:
     default:
         return 0;
     }
 }
 
 bool pm_test_rollback_spawn(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
-    enum micros_pm_spawn_stage stage,
+    struct pm_table *table,
+    struct pm_process_handle child,
+    enum pm_spawn_stage stage,
     uint64_t parent_reply_token,
     bool parent_lost,
     uint32_t *released_resources
 )
 {
-    struct micros_pm_spawn_rollback_action action;
-    enum micros_pm_spawn_stage current_stage = stage;
+    struct pm_spawn_rollback_action action;
+    enum pm_spawn_stage current_stage = stage;
     uint32_t released = 0;
 
     if (
-        micros_pm_spawn_rollback_begin(
+        pm_spawn_rollback_begin(
             table,
             child,
             stage,
             parent_reply_token,
             parent_lost,
             &action
-        ) != MICROS_PM_MODEL_OK
+        ) != PM_MODEL_OK
     ) {
         return false;
     }
@@ -354,7 +354,7 @@ bool pm_test_rollback_spawn(
         }
         released |= pm_test_rollback_resource_bit(action.resource);
         if (
-            micros_pm_spawn_rollback_ack(
+            pm_spawn_rollback_ack(
                 table,
                 child,
                 action.expected_stage,
@@ -363,16 +363,16 @@ bool pm_test_rollback_spawn(
                 action.secondary_token,
                 action.endpoint,
                 &action
-            ) != MICROS_PM_MODEL_OK
+            ) != PM_MODEL_OK
         ) {
             return false;
         }
         current_stage = (
-            enum micros_pm_spawn_stage
+            enum pm_spawn_stage
         )((unsigned int)current_stage - 1U);
     }
     if (
-        action.resource != MICROS_PM_ROLLBACK_NONE
+        action.resource != PM_ROLLBACK_NONE
         || action.parent_lost != parent_lost
         || action.reply_token
             != (parent_lost ? 0 : parent_reply_token)
@@ -384,73 +384,73 @@ bool pm_test_rollback_spawn(
 }
 
 bool pm_test_spawn_running_child(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle parent,
+    struct pm_table *table,
+    struct pm_process_handle parent,
     micros_endpoint_t endpoint,
-    struct micros_pm_process_handle *child,
+    struct pm_process_handle *child,
     uint64_t *pid
 )
 {
     uint64_t reply_token = UINT64_C(0x400000) + endpoint;
 
     return (
-        micros_pm_begin_spawn(
+        pm_begin_spawn(
             table,
             parent,
             reply_token,
             child,
             pid
         )
-            == MICROS_PM_MODEL_OK
+            == PM_MODEL_OK
         && pm_test_complete_spawn(table, *child, endpoint, reply_token)
     );
 }
 
 bool pm_test_complete_exit(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
+    struct pm_table *table,
+    struct pm_process_handle child,
     uint64_t transaction,
     int32_t exit_code,
-    struct micros_pm_wait_outcomes *outcomes
+    struct pm_wait_outcomes *outcomes
 )
 {
-    struct micros_pm_exit_effects effects;
+    struct pm_exit_effects effects;
 
     return (
-        micros_pm_exit_begin(
+        pm_exit_begin(
             table,
             child,
             transaction,
-            MICROS_PM_EXIT_NORMAL,
+            PM_EXIT_NORMAL,
             exit_code,
             &effects
-        ) == MICROS_PM_MODEL_OK
+        ) == PM_MODEL_OK
         && !effects.aborted_spawn
         && effects.reparented_count == 0
-        && micros_pm_exit_detach(table, child, transaction)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_exit_release_vm(table, child, transaction)
-            == MICROS_PM_MODEL_OK
-        && micros_pm_exit_release_process(
+        && pm_exit_detach(table, child, transaction)
+            == PM_MODEL_OK
+        && pm_exit_release_vm(table, child, transaction)
+            == PM_MODEL_OK
+        && pm_exit_release_process(
             table,
             child,
             transaction,
             outcomes
-        ) == MICROS_PM_MODEL_OK
+        ) == PM_MODEL_OK
     );
 }
 
 bool pm_test_initialize_wrapped_children(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle *init,
-    struct micros_pm_process_handle *older,
-    struct micros_pm_process_handle *newer,
+    struct pm_table *table,
+    struct pm_process_handle *init,
+    struct pm_process_handle *older,
+    struct pm_process_handle *newer,
     bool nested
 )
 {
-    struct micros_pm_process_handle temporary;
-    struct micros_pm_wait_outcome wait;
-    struct micros_pm_wait_outcomes outcomes;
+    struct pm_process_handle temporary;
+    struct pm_wait_outcome wait;
+    struct pm_wait_outcomes outcomes;
     uint64_t pid;
     uint32_t released;
 
@@ -459,23 +459,23 @@ bool pm_test_initialize_wrapped_children(
                 && temporary.slot == 1 && temporary.generation == 1 && pid == 2
                 && pm_test_complete_exit(table, temporary, 501, 1, &outcomes)
                 && outcomes.count == 0
-                && micros_pm_wait_begin(table, *init, 2, 0, 601, &wait) == MICROS_PM_MODEL_OK
-                && wait.action == MICROS_PM_WAIT_ACTION_REPLY && wait.child_pid == 2
-                && micros_pm_wait_reply_complete(table, *init, 601, true) == MICROS_PM_MODEL_OK
+                && pm_wait_begin(table, *init, 2, 0, 601, &wait) == PM_MODEL_OK
+                && wait.action == PM_WAIT_ACTION_REPLY && wait.child_pid == 2
+                && pm_wait_reply_complete(table, *init, 601, true) == PM_MODEL_OK
                 && pm_test_spawn_running_child(table, *init, UINT32_C(0x1028), older, &pid)
                 && older->slot == 2 && older->generation == 1 && pid == 3);
-    for (uint16_t slot = 3; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (uint16_t slot = 3; slot < PM_PROCESS_CAPACITY; ++slot) {
         uint64_t reply = 700 + slot;
 
-        EXPECT_TRUE(micros_pm_begin_spawn(table, *init, reply, &temporary, &pid) == MICROS_PM_MODEL_OK
+        EXPECT_TRUE(pm_begin_spawn(table, *init, reply, &temporary, &pid) == PM_MODEL_OK
                     && temporary.slot == slot && temporary.generation == 1 && pid == (uint64_t)slot + 1
-                    && pm_test_rollback_spawn(table, temporary, MICROS_PM_SPAWN_PM_RECORD_RESERVED,
+                    && pm_test_rollback_spawn(table, temporary, PM_SPAWN_PM_RECORD_RESERVED,
                                               reply, false, &released)
                     && released == 0);
     }
     EXPECT_TRUE(pm_test_spawn_running_child(table, nested ? *older : *init, UINT32_C(0x1032), newer, &pid)
                 && newer->slot == 1 && newer->generation == 2
-                && pid == MICROS_PM_PROCESS_CAPACITY + 1 && table->allocation_origin == 2
-                && micros_pm_table_validate(table) == MICROS_PM_MODEL_OK);
+                && pid == PM_PROCESS_CAPACITY + 1 && table->allocation_origin == 2
+                && pm_table_validate(table) == PM_MODEL_OK);
     return true;
 }

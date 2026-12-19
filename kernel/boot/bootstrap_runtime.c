@@ -201,8 +201,8 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
 enum micros_bootstrap_error
 micros_bootstrap_runtime_validate_vm_prepared(void)
 {
-    const struct micros_vm_handoff_state *handoff =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *handoff =
+        vm_handoff_runtime_state();
     struct micros_kernel_objects *objects =
         micros_kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
@@ -212,13 +212,13 @@ micros_bootstrap_runtime_validate_vm_prepared(void)
 
     if (
         handoff == NULL
-        || handoff->phase != MICROS_VM_HANDOFF_PHASE_PREPARED
+        || handoff->phase != VM_HANDOFF_PHASE_PREPARED
         || objects == NULL
         || registry == NULL
-        || micros_vm_handoff_runtime_validate(
+        || vm_handoff_runtime_validate(
             &runtime->bootstrap_state, registry, objects
-        ) != MICROS_VM_HANDOFF_OK
-        || micros_vm_snapshot_validate_current(
+        ) != VM_HANDOFF_OK
+        || vm_snapshot_validate_current(
             &runtime->bootstrap_state.manifest,
             runtime->bootstrap_state.bindings,
             runtime->bootstrap_state.entry_count,

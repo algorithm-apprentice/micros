@@ -56,7 +56,7 @@ struct micros_user_address_space_vm_leaf_plan {
 struct micros_user_address_space_vm_table_plan {
     struct micros_process_handle process;
     uint32_t entry_count;
-    uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint16_t root_index;
     uint16_t image_middle_index;
     uint16_t stack_middle_index;
@@ -99,7 +99,7 @@ enum micros_user_address_space_error
 micros_user_address_space_prepare_vm_table_plan(
     struct micros_process_handle process,
     const uint64_t
-        table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct micros_user_address_space_vm_mapping *mappings,
     size_t mapping_count,
     struct micros_user_address_space_vm_table_plan *plan

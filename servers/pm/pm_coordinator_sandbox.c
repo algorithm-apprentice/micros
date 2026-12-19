@@ -32,20 +32,20 @@ static void build_sandbox_reply(
 {
     pm_common_zero_bytes(message, sizeof(*message));
     message->source = MICROS_ENDPOINT_NONE;
-    message->type = MICROS_PM_MESSAGE_RESULT;
-    sb_write_u32_le(&message->payload[0], MICROS_PM_PROTOCOL_VERSION);
+    message->type = PM_MESSAGE_RESULT;
+    sb_write_u32_le(&message->payload[0], PM_PROTOCOL_VERSION);
     sb_write_u32_le(&message->payload[4], request_type);
     sb_write_u32_le(&message->payload[8], (uint32_t)result);
-    if (result == MICROS_PM_RESULT_OK) {
+    if (result == PM_RESULT_OK) {
         pm_common_write_u64_le(&message->payload[16], w0);
         pm_common_write_u64_le(&message->payload[24], w1);
         pm_common_write_u64_le(&message->payload[32], w2);
     }
 }
 
-bool pm_sandbox_blocks_setid(const struct micros_pm_table *table, uint16_t slot)
+bool pm_sandbox_blocks_setid(const struct pm_table *table, uint16_t slot)
 {
-    if (table == NULL || slot >= MICROS_PM_PROCESS_CAPACITY) {
+    if (table == NULL || slot >= PM_PROCESS_CAPACITY) {
         return false;
     }
     return (table->sandbox[slot].flags
@@ -54,16 +54,16 @@ bool pm_sandbox_blocks_setid(const struct micros_pm_table *table, uint16_t slot)
                | MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE)) != 0U;
 }
 
-enum micros_pm_coordinator_error pm_sandbox_sync_peers(
+enum pm_coordinator_error pm_sandbox_sync_peers(
     const struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     micros_endpoint_t target_endpoint,
-    const struct micros_pm_sandbox_state *sb
+    const struct pm_sandbox_state *sb
 )
 {
     if (backend == NULL || backend->call == NULL) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     {
         uint64_t vfs_args[5] = {
@@ -73,16 +73,16 @@ enum micros_pm_coordinator_error pm_sandbox_sync_peers(
             0,
             0,
         };
-        struct micros_pm_coordinator_control_result vfs_res;
+        struct pm_coordinator_control_result vfs_res;
 
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
                 MICROS_VFS_CONTROL_SYNC_SANDBOX, vfs_args, &vfs_res
-            ) != MICROS_PM_COORDINATOR_OK
+            ) != PM_COORDINATOR_OK
             || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
         ) {
-            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
     {
@@ -93,29 +93,29 @@ enum micros_pm_coordinator_error pm_sandbox_sync_peers(
             0,
             0,
         };
-        struct micros_pm_coordinator_control_result vm_res;
+        struct pm_coordinator_control_result vm_res;
 
         if (
             pm_coordinator_vm_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VM_CONTROL_SYNC_SANDBOX, vm_args, &vm_res
-            ) != MICROS_PM_COORDINATOR_OK
-            || vm_res.result != MICROS_VM_CONTROL_RESULT_OK
+                VM_CONTROL_SYNC_SANDBOX, vm_args, &vm_res
+            ) != PM_COORDINATOR_OK
+            || vm_res.result != VM_CONTROL_RESULT_OK
         ) {
-            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
-    return MICROS_PM_COORDINATOR_OK;
+    return PM_COORDINATOR_OK;
 }
 
-enum micros_pm_coordinator_error pm_sandbox_on_exec(
+enum pm_coordinator_error pm_sandbox_on_exec(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t slot
 )
 {
-    struct micros_pm_sandbox_state *sb = &coordinator->table->sandbox[slot];
+    struct pm_sandbox_state *sb = &coordinator->table->sandbox[slot];
     micros_endpoint_t ep = coordinator->table->records[slot].endpoint;
 
     if ((sb->flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
@@ -123,35 +123,35 @@ enum micros_pm_coordinator_error pm_sandbox_on_exec(
         sb->promises = sb->exec_promises;
     }
     if (sb->flags == 0U && sb->promises == 0U) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     return pm_sandbox_sync_peers(coordinator, backend, backend_context, ep, sb);
 }
 
-enum micros_pm_coordinator_error pm_sandbox_drain_vfs_kills(
+enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context
 )
 {
     if (backend == NULL || backend->call == NULL) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
-    for (size_t iter = 0; iter < MICROS_PM_PROCESS_CAPACITY; ++iter) {
+    for (size_t iter = 0; iter < PM_PROCESS_CAPACITY; ++iter) {
         uint64_t args[5] = {MICROS_VFS_SYNC_SANDBOX_POP_KILL, 0, 0, 0, 0};
-        struct micros_pm_coordinator_control_result res;
+        struct pm_coordinator_control_result res;
         micros_endpoint_t victim_ep;
-        struct micros_pm_process_handle victim;
+        struct pm_process_handle victim;
         uint64_t victim_pid = 0;
 
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
                 MICROS_VFS_CONTROL_SYNC_SANDBOX, args, &res
-            ) != MICROS_PM_COORDINATOR_OK
+            ) != PM_COORDINATOR_OK
             || res.result != MICROS_VFS_CONTROL_RESULT_OK
         ) {
-            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            return PM_COORDINATOR_ERROR_INVARIANT;
         }
         if (res.output[0] == 0U) {
             break;
@@ -160,64 +160,64 @@ enum micros_pm_coordinator_error pm_sandbox_drain_vfs_kills(
         if (
             pm_core_find_running_by_endpoint_prevalidated(
                 coordinator->table, victim_ep, &victim, &victim_pid
-            ) != MICROS_PM_MODEL_OK
+            ) != PM_MODEL_OK
         ) {
             continue;
         }
-        struct micros_pm_process_record *rec = &coordinator->table->records[victim.slot];
+        struct pm_process_record *rec = &coordinator->table->records[victim.slot];
         if (rec->reaper) {
             continue;
         }
         bool deferred = false;
-        enum micros_pm_coordinator_error err = pm_coordinator_kill_process(
+        enum pm_coordinator_error err = pm_coordinator_kill_process(
             coordinator, backend, backend_context, victim, MICROS_SIGSYS, &deferred
         );
-        if (err != MICROS_PM_COORDINATOR_OK) {
+        if (err != PM_COORDINATOR_OK) {
             return err;
         }
         if (deferred) {
             rec->signals.deferred_kill_signal = MICROS_SIGSYS;
         }
     }
-    return MICROS_PM_COORDINATOR_OK;
+    return PM_COORDINATOR_OK;
 }
 
 static uint32_t pm_message_required_promise(
     const struct micros_ipc_message *message,
-    const struct micros_pm_process_record *caller
+    const struct pm_process_record *caller
 )
 {
     switch (message->type) {
-    case MICROS_PM_MESSAGE_FORK:
-    case MICROS_PM_MESSAGE_WAIT:
-    case MICROS_PM_MESSAGE_SETPGID:
-    case MICROS_PM_MESSAGE_SETSID:
-    case MICROS_PM_MESSAGE_PRIORITY:
+    case PM_MESSAGE_FORK:
+    case PM_MESSAGE_WAIT:
+    case PM_MESSAGE_SETPGID:
+    case PM_MESSAGE_SETSID:
+    case PM_MESSAGE_PRIORITY:
         return MICROS_PLEDGE_PROC;
-    case MICROS_PM_MESSAGE_AFFINITY: {
+    case PM_MESSAGE_AFFINITY: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
         uint64_t pid = pm_common_read_u64_le(&message->payload[8]);
 
-        if (flags == MICROS_PM_AFFINITY_GET && (pid == 0U || pid == caller->pid)) {
+        if (flags == PM_AFFINITY_GET && (pid == 0U || pid == caller->pid)) {
             return MICROS_PLEDGE_STDIO;
         }
         return MICROS_PLEDGE_PROC;
     }
-    case MICROS_PM_MESSAGE_RLIMIT: {
+    case PM_MESSAGE_RLIMIT: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
 
-        return flags == MICROS_PM_RLIMIT_GET ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_PROC;
+        return flags == PM_RLIMIT_GET ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_PROC;
     }
-    case MICROS_PM_MESSAGE_KILL: {
+    case PM_MESSAGE_KILL: {
         uint64_t pid = pm_common_read_u64_le(&message->payload[8]);
         uint32_t scope = sb_read_u32_le(&message->payload[16]);
 
-        if (scope == MICROS_PM_KILL_TARGET_PID && (pid == 0U || pid == caller->pid)) {
+        if (scope == PM_KILL_TARGET_PID && (pid == 0U || pid == caller->pid)) {
             return MICROS_PLEDGE_STDIO;
         }
         return MICROS_PLEDGE_PROC;
     }
-    case MICROS_PM_MESSAGE_SIGQUEUE: {
+    case PM_MESSAGE_SIGQUEUE: {
         uint64_t target_pid = pm_common_read_u64_le(&message->payload[16]);
 
         if (target_pid == caller->pid) {
@@ -225,43 +225,43 @@ static uint32_t pm_message_required_promise(
         }
         return MICROS_PLEDGE_PROC;
     }
-    case MICROS_PM_MESSAGE_EXEC:
+    case PM_MESSAGE_EXEC:
         return MICROS_PLEDGE_EXEC;
-    case MICROS_PM_MESSAGE_SPAWN:
+    case PM_MESSAGE_SPAWN:
         return MICROS_PLEDGE_PROC | MICROS_PLEDGE_EXEC;
-    case MICROS_PM_MESSAGE_SETUID:
-    case MICROS_PM_MESSAGE_SETGID:
+    case PM_MESSAGE_SETUID:
+    case PM_MESSAGE_SETGID:
         return MICROS_PLEDGE_ID;
-    case MICROS_PM_MESSAGE_GROUPS: {
+    case PM_MESSAGE_GROUPS: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
 
-        return flags == MICROS_PM_GROUPS_GET ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_ID;
+        return flags == PM_GROUPS_GET ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_ID;
     }
-    case MICROS_PM_MESSAGE_TCGETPGRP:
-    case MICROS_PM_MESSAGE_TCSETPGRP:
-    case MICROS_PM_MESSAGE_TIOCSCTTY:
+    case PM_MESSAGE_TCGETPGRP:
+    case PM_MESSAGE_TCSETPGRP:
+    case PM_MESSAGE_TIOCSCTTY:
         return MICROS_PLEDGE_TTY;
-    case MICROS_PM_MESSAGE_PROCESS_LIST:
+    case PM_MESSAGE_PROCESS_LIST:
         return MICROS_PLEDGE_VMINFO;
-    case MICROS_PM_MESSAGE_LOAD_INFO: {
+    case PM_MESSAGE_LOAD_INFO: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
 
-        return flags == MICROS_PM_LOAD_INFO_FLAG_SYSCONF
+        return flags == PM_LOAD_INFO_FLAG_SYSCONF
             ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_VMINFO;
     }
-    case MICROS_PM_MESSAGE_PTRACE:
-    case MICROS_PM_MESSAGE_SHUTDOWN:
-    case MICROS_PM_MESSAGE_SERVICE:
+    case PM_MESSAGE_PTRACE:
+    case PM_MESSAGE_SHUTDOWN:
+    case PM_MESSAGE_SERVICE:
         return MICROS_PLEDGE_ADMIN;
-    case MICROS_PM_MESSAGE_CLOCK: {
+    case PM_MESSAGE_CLOCK: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
 
-        return flags == MICROS_PM_CLOCK_SETTIME ? MICROS_PLEDGE_ADMIN : MICROS_PLEDGE_STDIO;
+        return flags == PM_CLOCK_SETTIME ? MICROS_PLEDGE_ADMIN : MICROS_PLEDGE_STDIO;
     }
-    case MICROS_PM_MESSAGE_CONTAINER: {
+    case PM_MESSAGE_CONTAINER: {
         uint32_t flags = sb_read_u32_le(&message->payload[4]);
 
-        return (flags == MICROS_PM_CONTAINER_GET_INFO || flags == MICROS_PM_CONTAINER_CGROUP_QUERY)
+        return (flags == PM_CONTAINER_GET_INFO || flags == PM_CONTAINER_CGROUP_QUERY)
             ? MICROS_PLEDGE_STDIO : MICROS_PLEDGE_ADMIN;
     }
     default:
@@ -269,43 +269,43 @@ static uint32_t pm_message_required_promise(
     }
 }
 
-enum micros_pm_coordinator_error pm_sandbox_enforce_request(
+enum pm_coordinator_error pm_sandbox_enforce_request(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_response *response,
+    struct pm_coordinator_response *response,
     bool *blocked_out
 )
 {
-    struct micros_pm_process_handle caller;
+    struct pm_process_handle caller;
     uint64_t caller_pid = 0;
-    const struct micros_pm_sandbox_state *sb;
-    struct micros_pm_process_record *rec;
+    const struct pm_sandbox_state *sb;
+    struct pm_process_record *rec;
     uint32_t need;
 
     *blocked_out = false;
     if (coordinator == NULL || message == NULL || response == NULL) {
-        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+        return PM_COORDINATOR_ERROR_ARGUMENT;
     }
     if (
         !coordinator->table->runtime_enabled
-        || message->type == MICROS_PM_MESSAGE_EXIT
-        || message->type == MICROS_PM_MESSAGE_SANDBOX
+        || message->type == PM_MESSAGE_EXIT
+        || message->type == PM_MESSAGE_SANDBOX
         || !pm_common_find_running_by_endpoint_fast(
             coordinator->table, message->source, &caller, &caller_pid
         )
     ) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     sb = &coordinator->table->sandbox[caller.slot];
     if ((sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) == 0U) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
     rec = &coordinator->table->records[caller.slot];
     need = pm_message_required_promise(message, rec);
     if ((sb->promises & need) == need) {
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 
     *blocked_out = true;
@@ -316,64 +316,64 @@ enum micros_pm_coordinator_error pm_sandbox_enforce_request(
         || backend->kill_begin == NULL
     ) {
         pm_common_zero_bytes(response, sizeof(*response));
-        response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+        response->kind = PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = message->reply_token;
-        build_sandbox_reply(message->type, MICROS_PM_RESULT_ACCESS, 0, 0, 0, &response->message);
-        return MICROS_PM_COORDINATOR_OK;
+        build_sandbox_reply(message->type, PM_RESULT_ACCESS, 0, 0, 0, &response->message);
+        return PM_COORDINATOR_OK;
     }
     {
         bool deferred = false;
-        enum micros_pm_coordinator_error err = pm_coordinator_kill_process(
+        enum pm_coordinator_error err = pm_coordinator_kill_process(
             coordinator, backend, backend_context, caller, MICROS_SIGSYS, &deferred
         );
 
-        if (err != MICROS_PM_COORDINATOR_OK) {
+        if (err != PM_COORDINATOR_OK) {
             return err;
         }
         if (deferred) {
             rec->signals.deferred_kill_signal = MICROS_SIGSYS;
             pm_common_zero_bytes(response, sizeof(*response));
-            response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+            response->kind = PM_COORDINATOR_RESPONSE_REPLY;
             response->reply_token = message->reply_token;
-            build_sandbox_reply(message->type, MICROS_PM_RESULT_SANDBOX, 0, 0, 0, &response->message);
-            return MICROS_PM_COORDINATOR_OK;
+            build_sandbox_reply(message->type, PM_RESULT_SANDBOX, 0, 0, 0, &response->message);
+            return PM_COORDINATOR_OK;
         }
-        pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
-        return MICROS_PM_COORDINATOR_OK;
+        pm_coordinator_no_reply_response(PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
+        return PM_COORDINATOR_OK;
     }
 }
 
-enum micros_pm_coordinator_error micros_pm_coordinator_sandbox_request(
+enum pm_coordinator_error pm_coordinator_sandbox_request(
     struct micros_pm_coordinator *coordinator,
-    const struct micros_pm_coordinator_backend *backend,
+    const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_response *response
+    struct pm_coordinator_response *response
 )
 {
-    struct micros_pm_request request;
-    struct micros_pm_process_handle caller;
-    enum micros_pm_result rejection = MICROS_PM_RESULT_OK;
+    struct pm_request request;
+    struct pm_process_handle caller;
+    enum micros_pm_result rejection = PM_RESULT_OK;
     enum pm_coordinator_step step;
-    struct micros_pm_process_record *proc;
-    struct micros_pm_sandbox_state *sb;
-    struct micros_pm_sandbox_state next;
+    struct pm_process_record *proc;
+    struct pm_sandbox_state *sb;
+    struct pm_sandbox_state next;
 
     if (coordinator == NULL || message == NULL || response == NULL) {
-        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+        return PM_COORDINATOR_ERROR_ARGUMENT;
     }
     step = pm_coordinator_preflight_call(
-        coordinator, MICROS_PM_MESSAGE_SANDBOX, message, &request, &caller, &rejection
+        coordinator, PM_MESSAGE_SANDBOX, message, &request, &caller, &rejection
     );
     if (step == PM_COORDINATOR_CORRUPT) {
-        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        return PM_COORDINATOR_ERROR_INVARIANT;
     }
     pm_common_zero_bytes(response, sizeof(*response));
-    response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    response->kind = PM_COORDINATOR_RESPONSE_REPLY;
     response->reply_token = message->reply_token;
     if (step == PM_COORDINATOR_REJECTED) {
-        build_sandbox_reply(MICROS_PM_MESSAGE_SANDBOX, rejection, 0, 0, 0, &response->message);
-        return MICROS_PM_COORDINATOR_OK;
+        build_sandbox_reply(PM_MESSAGE_SANDBOX, rejection, 0, 0, 0, &response->message);
+        return PM_COORDINATOR_OK;
     }
 
     proc = &coordinator->table->records[caller.slot];
@@ -381,17 +381,17 @@ enum micros_pm_coordinator_error micros_pm_coordinator_sandbox_request(
     next = *sb;
 
     switch (request.flags) {
-    case MICROS_PM_SANDBOX_OP_GET:
+    case PM_SANDBOX_OP_GET:
         build_sandbox_reply(
-            MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_SANDBOX, PM_RESULT_OK,
             (uint64_t)sb->flags, (uint64_t)sb->promises, (uint64_t)sb->exec_promises,
             &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
 
-    case MICROS_PM_SANDBOX_OP_SET_NO_NEW_PRIVS:
+    case PM_SANDBOX_OP_SET_NO_NEW_PRIVS:
         if (
-            (request.time_arg0 & MICROS_PM_SANDBOX_NNP_IF_NONROOT) == 0U
+            (request.time_arg0 & PM_SANDBOX_NNP_IF_NONROOT) == 0U
             || proc->euid != MICROS_CRED_UID_ROOT
         ) {
             next.flags |= MICROS_SANDBOX_FLAG_NO_NEW_PRIVS;
@@ -399,35 +399,35 @@ enum micros_pm_coordinator_error micros_pm_coordinator_sandbox_request(
         if (next.flags != sb->flags) {
             if (pm_sandbox_sync_peers(
                     coordinator, backend, backend_context, proc->endpoint, &next
-                ) != MICROS_PM_COORDINATOR_OK) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                ) != PM_COORDINATOR_OK) {
+                return PM_COORDINATOR_ERROR_INVARIANT;
             }
             *sb = next;
         }
         build_sandbox_reply(
-            MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_SANDBOX, PM_RESULT_OK,
             (uint64_t)sb->flags, (uint64_t)sb->promises, (uint64_t)sb->exec_promises,
             &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
 
-    case MICROS_PM_SANDBOX_OP_PLEDGE: {
+    case PM_SANDBOX_OP_PLEDGE: {
         uint32_t subflags = request.time_arg0;
         uint32_t new_cur = (uint32_t)request.time_val0;
         uint32_t new_exec = (uint32_t)request.time_val1;
         bool was_pledged = (sb->flags & MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE) != 0U;
 
-        if ((subflags & MICROS_PM_SANDBOX_PLEDGE_SET_CUR) != 0U) {
+        if ((subflags & PM_SANDBOX_PLEDGE_SET_CUR) != 0U) {
             if (was_pledged && (new_cur & ~sb->promises) != 0U) {
                 build_sandbox_reply(
-                    MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_ACCESS, 0, 0, 0, &response->message
+                    PM_MESSAGE_SANDBOX, PM_RESULT_ACCESS, 0, 0, 0, &response->message
                 );
-                return MICROS_PM_COORDINATOR_OK;
+                return PM_COORDINATOR_OK;
             }
             next.flags |= MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE;
             next.promises = new_cur;
             if (
-                (subflags & MICROS_PM_SANDBOX_PLEDGE_SET_EXEC) == 0U
+                (subflags & PM_SANDBOX_PLEDGE_SET_EXEC) == 0U
                 && (next.flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U
             ) {
                 /* Narrowing current promises without SET_EXEC must also clamp exec_promises
@@ -435,19 +435,19 @@ enum micros_pm_coordinator_error micros_pm_coordinator_sandbox_request(
                 next.exec_promises &= next.promises;
             }
         }
-        if ((subflags & MICROS_PM_SANDBOX_PLEDGE_SET_EXEC) != 0U) {
+        if ((subflags & PM_SANDBOX_PLEDGE_SET_EXEC) != 0U) {
             if ((sb->flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U
                 && (new_exec & ~sb->exec_promises) != 0U) {
                 build_sandbox_reply(
-                    MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_ACCESS, 0, 0, 0, &response->message
+                    PM_MESSAGE_SANDBOX, PM_RESULT_ACCESS, 0, 0, 0, &response->message
                 );
-                return MICROS_PM_COORDINATOR_OK;
+                return PM_COORDINATOR_OK;
             }
             if (was_pledged && (new_exec & ~next.promises) != 0U) {
                 build_sandbox_reply(
-                    MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_ACCESS, 0, 0, 0, &response->message
+                    PM_MESSAGE_SANDBOX, PM_RESULT_ACCESS, 0, 0, 0, &response->message
                 );
-                return MICROS_PM_COORDINATOR_OK;
+                return PM_COORDINATOR_OK;
             }
             next.flags |= MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE;
             next.exec_promises = new_exec;
@@ -457,47 +457,47 @@ enum micros_pm_coordinator_error micros_pm_coordinator_sandbox_request(
         }
         if (pm_sandbox_sync_peers(
                 coordinator, backend, backend_context, proc->endpoint, &next
-            ) != MICROS_PM_COORDINATOR_OK) {
-            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            ) != PM_COORDINATOR_OK) {
+            return PM_COORDINATOR_ERROR_INVARIANT;
         }
         *sb = next;
         build_sandbox_reply(
-            MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_OK,
+            PM_MESSAGE_SANDBOX, PM_RESULT_OK,
             (uint64_t)sb->flags, (uint64_t)sb->promises, (uint64_t)sb->exec_promises,
             &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 
-    case MICROS_PM_SANDBOX_OP_KILL_SELF: {
+    case PM_SANDBOX_OP_KILL_SELF: {
         if (proc->reaper || backend == NULL || backend->kill_begin == NULL) {
             build_sandbox_reply(
-                MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_ACCESS, 0, 0, 0, &response->message
+                PM_MESSAGE_SANDBOX, PM_RESULT_ACCESS, 0, 0, 0, &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
         bool deferred = false;
-        enum micros_pm_coordinator_error err = pm_coordinator_kill_process(
+        enum pm_coordinator_error err = pm_coordinator_kill_process(
             coordinator, backend, backend_context, caller, MICROS_SIGSYS, &deferred
         );
-        if (err != MICROS_PM_COORDINATOR_OK) {
+        if (err != PM_COORDINATOR_OK) {
             return err;
         }
         if (deferred) {
             proc->signals.deferred_kill_signal = MICROS_SIGSYS;
             build_sandbox_reply(
-                MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_SANDBOX, 0, 0, 0, &response->message
+                PM_MESSAGE_SANDBOX, PM_RESULT_SANDBOX, 0, 0, 0, &response->message
             );
-            return MICROS_PM_COORDINATOR_OK;
+            return PM_COORDINATOR_OK;
         }
-        pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
-        return MICROS_PM_COORDINATOR_OK;
+        pm_coordinator_no_reply_response(PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
+        return PM_COORDINATOR_OK;
     }
 
     default:
         build_sandbox_reply(
-            MICROS_PM_MESSAGE_SANDBOX, MICROS_PM_RESULT_MALFORMED, 0, 0, 0, &response->message
+            PM_MESSAGE_SANDBOX, PM_RESULT_MALFORMED, 0, 0, 0, &response->message
         );
-        return MICROS_PM_COORDINATOR_OK;
+        return PM_COORDINATOR_OK;
     }
 }

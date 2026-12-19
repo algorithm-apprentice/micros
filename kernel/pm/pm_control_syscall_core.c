@@ -109,7 +109,7 @@ static const struct micros_privilege_profile *authority_profile(
     return &registry->profiles[profile_id];
 }
 
-bool micros_pm_control_syscall_phase_is_ready(
+bool pm_control_syscall_phase_is_ready(
     enum micros_bootstrap_phase bootstrap_phase,
     enum micros_vm_handoff_phase vm_handoff_phase,
     enum micros_frame_ownership_phase ownership_phase
@@ -117,15 +117,15 @@ bool micros_pm_control_syscall_phase_is_ready(
 {
     return (
         bootstrap_phase == MICROS_BOOTSTRAP_PHASE_SEALED
-        && vm_handoff_phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        && vm_handoff_phase == VM_HANDOFF_PHASE_HANDED_OFF
         && ownership_phase
             == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
     );
 }
 
-enum micros_pm_control_authority_result
-micros_pm_control_syscall_caller_classify(
-    const struct micros_pm_control_state *state,
+enum pm_control_authority_result
+pm_control_syscall_caller_classify(
+    const struct pm_control_state *state,
     const struct micros_syscall_context *context,
     const struct micros_process *caller_process,
     const struct micros_thread *caller_thread
@@ -137,7 +137,7 @@ micros_pm_control_syscall_caller_classify(
         || caller_process == NULL
         || caller_thread == NULL
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_INVARIANT;
+        return PM_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
         caller_process->slot_state
@@ -153,20 +153,20 @@ micros_pm_control_syscall_caller_classify(
             context->process
         )
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_INVARIANT;
+        return PM_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
         !process_handles_equal(context->process, state->process)
         || !thread_handles_equal(context->current, state->thread)
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED;
+        return PM_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
-    return MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED;
+    return PM_CONTROL_AUTHORITY_AUTHORIZED;
 }
 
-enum micros_pm_control_authority_result
-micros_pm_control_syscall_authority_classify(
-    const struct micros_pm_control_state *state,
+enum pm_control_authority_result
+pm_control_syscall_authority_classify(
+    const struct pm_control_state *state,
     size_t bootstrap_entry_count,
     uint32_t planned_pm_service_id,
     const struct micros_bootstrap_binding *binding,
@@ -178,22 +178,22 @@ micros_pm_control_syscall_authority_classify(
     const struct micros_privilege_profile *profile
 )
 {
-    enum micros_pm_control_authority_result caller_result;
+    enum pm_control_authority_result caller_result;
 
-    caller_result = micros_pm_control_syscall_caller_classify(
+    caller_result = pm_control_syscall_caller_classify(
         state,
         context,
         caller_process,
         caller_thread
     );
-    if (caller_result != MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED) {
+    if (caller_result != PM_CONTROL_AUTHORITY_AUTHORIZED) {
         return caller_result;
     }
     if (
         bootstrap_entry_count
             > MICROS_BOOTSTRAP_SERVICE_CAPACITY
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_INVARIANT;
+        return PM_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
         binding == NULL
@@ -229,14 +229,14 @@ micros_pm_control_syscall_authority_classify(
         || profile->kernel_operations
             != MICROS_KERNEL_OPERATION_PM_CONTROL
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED;
+        return PM_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
-    return MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED;
+    return PM_CONTROL_AUTHORITY_AUTHORIZED;
 }
 
-enum micros_pm_control_authority_result
-micros_pm_control_syscall_authority_resolve(
-    const struct micros_pm_control_state *state,
+enum pm_control_authority_result
+pm_control_syscall_authority_resolve(
+    const struct pm_control_state *state,
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
@@ -249,10 +249,10 @@ micros_pm_control_syscall_authority_resolve(
     const struct micros_process *caller_process;
     const struct micros_thread *caller_thread;
     const struct micros_endpoint_record *endpoint;
-    enum micros_pm_control_authority_result caller_result;
+    enum pm_control_authority_result caller_result;
 
     if (objects == NULL || context == NULL) {
-        return MICROS_PM_CONTROL_AUTHORITY_INVARIANT;
+        return PM_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
         micros_process_resolve(
@@ -266,15 +266,15 @@ micros_pm_control_syscall_authority_resolve(
             &caller_thread
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_INVARIANT;
+        return PM_CONTROL_AUTHORITY_INVARIANT;
     }
-    caller_result = micros_pm_control_syscall_caller_classify(
+    caller_result = pm_control_syscall_caller_classify(
         state,
         context,
         caller_process,
         caller_thread
     );
-    if (caller_result != MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED) {
+    if (caller_result != PM_CONTROL_AUTHORITY_AUTHORIZED) {
         return caller_result;
     }
     if (
@@ -283,13 +283,13 @@ micros_pm_control_syscall_authority_resolve(
         || bootstrap->entry_count
             > MICROS_BOOTSTRAP_SERVICE_CAPACITY
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_INVARIANT;
+        return PM_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
         bootstrap->entry_count == 0
         || bootstrap->plan.pm_service_id == 0
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED;
+        return PM_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
     binding = micros_bootstrap_control_find_binding_bounded(
         bootstrap,
@@ -299,12 +299,12 @@ micros_pm_control_syscall_authority_resolve(
         binding == NULL
         || binding->manifest_index >= bootstrap->entry_count
     ) {
-        return MICROS_PM_CONTROL_AUTHORITY_UNAUTHORIZED;
+        return PM_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
     entry = &bootstrap->manifest.entries[binding->manifest_index];
     endpoint = authority_endpoint(registry, binding->endpoint);
     profile = authority_profile(registry, entry->profile_id);
-    return micros_pm_control_syscall_authority_classify(
+    return pm_control_syscall_authority_classify(
         state,
         bootstrap->entry_count,
         bootstrap->plan.pm_service_id,
@@ -318,33 +318,33 @@ micros_pm_control_syscall_authority_resolve(
     );
 }
 
-enum micros_pm_control_output_error
-micros_pm_control_output_prepare(
+enum pm_control_output_error
+pm_control_output_prepare(
     uint64_t user_address,
-    micros_pm_control_output_translate translate,
+    pm_control_output_translate translate,
     void *translate_context,
-    struct micros_pm_control_output_plan *plan
+    struct pm_control_output_plan *plan
 )
 {
-    struct micros_pm_control_output_plan candidate;
+    struct pm_control_output_plan candidate;
     uint64_t current = user_address;
-    size_t remaining = sizeof(struct micros_pm_reservation_result);
+    size_t remaining = sizeof(struct pm_reservation_result);
 
     if (translate == NULL || plan == NULL) {
-        return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
+        return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
     }
     (void)micros_runtime_memset(&candidate, 0, sizeof(candidate));
     while (remaining != 0) {
         uintptr_t physical_address = 0;
         size_t contiguous = 0;
         size_t chunk;
-        enum micros_pm_control_output_error error;
+        enum pm_control_output_error error;
 
         if (
             candidate.chunk_count
-                >= MICROS_PM_CONTROL_OUTPUT_CHUNK_CAPACITY
+                >= PM_CONTROL_OUTPUT_CHUNK_CAPACITY
         ) {
-            return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
+            return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
         }
         error = translate(
             translate_context,
@@ -353,22 +353,22 @@ micros_pm_control_output_prepare(
             &physical_address,
             &contiguous
         );
-        if (error == MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
+        if (error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
             return error;
         }
         if (
-            error != MICROS_PM_CONTROL_OUTPUT_OK
+            error != PM_CONTROL_OUTPUT_OK
             || physical_address == 0
             || contiguous == 0
         ) {
-            return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
+            return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
         }
         chunk = contiguous < remaining ? contiguous : remaining;
         if (
             physical_address > UINTPTR_MAX - (chunk - 1)
             || current > UINT64_MAX - chunk
         ) {
-            return MICROS_PM_CONTROL_OUTPUT_ERROR_INVARIANT;
+            return PM_CONTROL_OUTPUT_ERROR_INVARIANT;
         }
         candidate.chunks[candidate.chunk_count].physical_address =
             physical_address;
@@ -378,11 +378,11 @@ micros_pm_control_output_prepare(
         remaining -= chunk;
     }
     copy_bytes(plan, &candidate, sizeof(*plan));
-    return MICROS_PM_CONTROL_OUTPUT_OK;
+    return PM_CONTROL_OUTPUT_OK;
 }
 
-void micros_pm_control_output_commit_prevalidated(
-    const struct micros_pm_control_output_plan *plan,
+void pm_control_output_commit_prevalidated(
+    const struct pm_control_output_plan *plan,
     const void *result
 )
 {

@@ -1,8 +1,8 @@
 #include "vm_handoff_test_internal.h"
 
-bool micros_vm_handoff_test_run(void);
+bool vm_handoff_test_run(void);
 
-bool micros_vm_handoff_test_run(void)
+bool vm_handoff_test_run(void)
 {
     return (
         vm_handoff_test_test_decodes_exact_shape()

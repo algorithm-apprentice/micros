@@ -50,8 +50,8 @@ bool vm_scratch_test_current_is(
 );
 bool vm_scratch_test_runtime_is_valid(
     const struct micros_bootstrap_control_state *bootstrap,
-    const struct micros_vm_handoff_state *handoff,
-    const struct micros_pm_control_state *control,
+    const struct vm_handoff_state *handoff,
+    const struct pm_control_state *control,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );

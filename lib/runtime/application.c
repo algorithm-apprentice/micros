@@ -68,8 +68,8 @@ _Noreturn void micros_application_exit(int32_t code)
     struct micros_ipc_message message = {0};
     micros_runtime_result_t result;
 
-    message.type = MICROS_PM_MESSAGE_EXIT;
-    write_u32_le(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    message.type = PM_MESSAGE_EXIT;
+    write_u32_le(&message.payload[0], PM_PROTOCOL_VERSION);
     write_u32_le(&message.payload[8], (uint32_t)code);
     for (int attempt = 0; attempt < 8; ++attempt) {
         result = micros_runtime_call(micros_application_pm_endpoint, &message);

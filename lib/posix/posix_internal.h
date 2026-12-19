@@ -154,7 +154,7 @@ int micros_posix_fail_vfs(
 );
 int micros_posix_fail_vm(
     enum micros_application_client_error err,
-    enum micros_vm_user_result res
+    enum vm_user_result res
 );
 
 int micros_posix_timed_wait_step(
@@ -167,7 +167,7 @@ int micros_posix_fail_wait(int werr);
 void micros_posix_sleep_1ms(void);
 
 int micros_posix_encode_wait_status(
-    enum micros_pm_exit_kind kind,
+    enum pm_exit_kind kind,
     int32_t code
 );
 
@@ -180,7 +180,7 @@ ssize_t micros_posix_write_chunk(
 
 struct rusage;
 void micros_posix_fill_rusage(
-    const struct micros_pm_rusage_snapshot *snap,
+    const struct pm_rusage_snapshot *snap,
     struct rusage *out
 );
 

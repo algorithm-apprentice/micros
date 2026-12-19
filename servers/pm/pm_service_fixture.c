@@ -42,12 +42,12 @@ static void pm_service_compute_digest(const void *storage, size_t size, uint64_t
     out[3] = h3;
 }
 
-void pm_service_record_initial_table(const struct micros_pm_table *table)
+void pm_service_record_initial_table(const struct pm_table *table)
 {
     pm_service_compute_digest(table, sizeof(*table), pm_service_initial_digest);
 }
 
-bool pm_service_matches_initial_table(const struct micros_pm_table *table)
+bool pm_service_matches_initial_table(const struct pm_table *table)
 {
     uint64_t current[4];
 
@@ -177,7 +177,7 @@ bool pm_service_validate_configuration(void)
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_PM_SERVICE_ID
+            != PM_SERVICE_ID
         || micros_bootstrap_service_config.service_count < 3
         || micros_bootstrap_service_config.service_count
             > MICROS_BOOTSTRAP_SERVICE_CAPACITY
@@ -237,7 +237,7 @@ bool pm_service_validate_configuration(void)
 
 void pm_service_configure_coordinator(struct pm_service_context *context)
 {
-    struct micros_pm_coordinator_bindings bindings;
+    struct pm_coordinator_bindings bindings;
 
     if (micros_bootstrap_service_config.service_count < 6) {
         context->coordinator_mode = PM_SERVICE_COORDINATOR_STATIC_ONLY;
@@ -284,9 +284,9 @@ void pm_service_configure_coordinator(struct pm_service_context *context)
     if (
         micros_bootstrap_service_config.services[1].service_id != 2
         || micros_bootstrap_service_config.services[5].service_id != 6
-        || micros_pm_coordinator_initialize(
+        || pm_coordinator_initialize(
             &context->coordinator, &context->process_table, &bindings
-        ) != MICROS_PM_COORDINATOR_OK
+        ) != PM_COORDINATOR_OK
     ) {
         __builtin_trap();
     }

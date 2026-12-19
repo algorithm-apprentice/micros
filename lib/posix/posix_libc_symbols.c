@@ -94,10 +94,10 @@ static void *sym_page_alloc(void *ctx, size_t size)
     aligned = (size + 4095U) & ~(size_t)4095U;
     if (
         micros_application_mmap(
-            0, aligned, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
-            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &res
+            0, aligned, VM_PROT_READ | VM_PROT_WRITE,
+            VM_MAP_PRIVATE | VM_MAP_ANONYMOUS, &res
         ) != MICROS_APPLICATION_CLIENT_OK
-        || res.result != MICROS_VM_USER_RESULT_OK
+        || res.result != VM_USER_RESULT_OK
     ) {
         return NULL;
     }
@@ -117,7 +117,7 @@ static int sym_page_free(void *ctx, void *addr, size_t size)
     return (
         micros_application_munmap((uint64_t)(uintptr_t)addr, aligned, &res)
             == MICROS_APPLICATION_CLIENT_OK
-        && res.result == MICROS_VM_USER_RESULT_OK
+        && res.result == VM_USER_RESULT_OK
     ) ? 0 : -1;
 }
 

@@ -28,8 +28,8 @@ static bool vfs_command_is_defined(uint32_t command)
 
 static bool vm_command_is_defined(uint32_t command)
 {
-    return command >= MICROS_VM_CONTROL_LOAD
-        && command <= MICROS_VM_CONTROL_UPDATE_BLK;
+    return command >= VM_CONTROL_LOAD
+        && command <= VM_CONTROL_UPDATE_BLK;
 }
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
@@ -86,7 +86,7 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
         uint32_t res = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
         uint32_t ep = (uint32_t)(arguments[0] >> 32);
 
-        return res <= MICROS_PM_RLIMIT_MAX
+        return res <= PM_RLIMIT_MAX
             && endpoint_word_is_valid(ep)
             && arguments[1] <= arguments[2]
             && arguments[3] == 0 && arguments[4] == 0;
@@ -168,23 +168,23 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
 
 static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
 {
-    if (command == MICROS_VM_CONTROL_SYNC_RLIMIT) {
+    if (command == VM_CONTROL_SYNC_RLIMIT) {
         return endpoint_word_is_valid(arguments[0])
             && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VM_CONTROL_SYNC_SANDBOX) {
+    if (command == VM_CONTROL_SYNC_SANDBOX) {
         return endpoint_word_is_valid(arguments[0])
             && arguments[1] <= UINT32_MAX
             && arguments[2] <= UINT32_MAX
             && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VM_CONTROL_SYNC_CGROUP) {
+    if (command == VM_CONTROL_SYNC_CGROUP) {
         uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
 
-        return sub >= MICROS_VM_CGROUP_SET_LIMIT && sub <= MICROS_VM_CGROUP_RESET
+        return sub >= VM_CGROUP_SET_LIMIT && sub <= VM_CGROUP_RESET
             && arguments[3] == 0U && arguments[4] == 0U;
     }
-    if (command == MICROS_VM_CONTROL_UPDATE_BLK) {
+    if (command == VM_CONTROL_UPDATE_BLK) {
         return endpoint_word_is_valid(arguments[0])
             && arguments[1] == 0U && arguments[2] == 0U
             && arguments[3] == 0U && arguments[4] == 0U;
@@ -193,32 +193,32 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
         return false;
     }
     switch (command) {
-    case MICROS_VM_CONTROL_LOAD:
+    case VM_CONTROL_LOAD:
         return (
             grant_pair_is_valid(arguments[2], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
             && grant_pair_is_valid(arguments[3], MICROS_SPAWN_REQUEST_SIZE_MIN,
                                    MICROS_SPAWN_REQUEST_SIZE_MAX)
             && arguments[4] == 0
         );
-    case MICROS_VM_CONTROL_EXEC_LOAD:
+    case VM_CONTROL_EXEC_LOAD:
         return (
             grant_pair_is_valid(arguments[2], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
             && grant_pair_is_valid(arguments[3], MICROS_SPAWN_REQUEST_SIZE_MIN,
                                    MICROS_SPAWN_REQUEST_SIZE_MAX)
             && arguments[4] != 0
         );
-    case MICROS_VM_CONTROL_ABORT_LOAD:
-    case MICROS_VM_CONTROL_COMMIT_LOAD:
+    case VM_CONTROL_ABORT_LOAD:
+    case VM_CONTROL_COMMIT_LOAD:
         return arguments[2] != 0 && arguments[3] == 0 && arguments[4] == 0;
-    case MICROS_VM_CONTROL_EXIT_RELEASE:
+    case VM_CONTROL_EXIT_RELEASE:
         return arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
-    case MICROS_VM_CONTROL_EXEC_COMMIT:
+    case VM_CONTROL_EXEC_COMMIT:
         return endpoint_word_is_valid(arguments[0])
             && arguments[2] != 0 && arguments[3] != 0 && arguments[4] != 0;
-    case MICROS_VM_CONTROL_FORK_STATIC:
+    case VM_CONTROL_FORK_STATIC:
         return arguments[2] != 0 && endpoint_word_is_valid(arguments[3])
             && arguments[4] == 0;
-    case MICROS_VM_CONTROL_FORK_DYNAMIC:
+    case VM_CONTROL_FORK_DYNAMIC:
         return endpoint_word_is_valid(arguments[0])
             && arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
     default:
@@ -244,8 +244,8 @@ static void build_control_message(
     pm_common_copy_bytes(message, &built, sizeof(*message));
 }
 
-enum micros_pm_coordinator_protocol_status
-micros_pm_coordinator_build_vfs_control(
+enum pm_coordinator_protocol_status
+pm_coordinator_build_vfs_control(
     uint32_t command, const uint64_t arguments[5], struct micros_ipc_message *message
 )
 {
@@ -253,17 +253,17 @@ micros_pm_coordinator_build_vfs_control(
         arguments == NULL || message == NULL
         || !vfs_command_is_defined(command) || !vfs_arguments_are_valid(command, arguments)
     ) {
-        return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
+        return PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
     }
     build_control_message(
         MICROS_VFS_MESSAGE_PM_CONTROL, MICROS_VFS_PROTOCOL_VERSION,
         command, arguments, message
     );
-    return MICROS_PM_COORDINATOR_PROTOCOL_OK;
+    return PM_COORDINATOR_PROTOCOL_OK;
 }
 
-enum micros_pm_coordinator_protocol_status
-micros_pm_coordinator_build_vm_control(
+enum pm_coordinator_protocol_status
+pm_coordinator_build_vm_control(
     uint32_t command, const uint64_t arguments[5], struct micros_ipc_message *message
 )
 {
@@ -271,13 +271,13 @@ micros_pm_coordinator_build_vm_control(
         arguments == NULL || message == NULL
         || !vm_command_is_defined(command) || !vm_arguments_are_valid(command, arguments)
     ) {
-        return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
+        return PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
     }
     build_control_message(
-        MICROS_VM_MESSAGE_PM_CONTROL, MICROS_VM_CONTROL_PROTOCOL_VERSION,
+        VM_MESSAGE_PM_CONTROL, VM_CONTROL_PROTOCOL_VERSION,
         command, arguments, message
     );
-    return MICROS_PM_COORDINATOR_PROTOCOL_OK;
+    return PM_COORDINATOR_PROTOCOL_OK;
 }
 
 static bool outputs_are_zero(const uint64_t output[4], size_t first)
@@ -295,7 +295,7 @@ static bool outputs_are_zero(const uint64_t output[4], size_t first)
 static bool decode_control_envelope(
     micros_endpoint_t peer, uint32_t type, uint32_t version, uint32_t command,
     int32_t minimum, const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_control_result *decoded
+    struct pm_coordinator_control_result *decoded
 )
 {
     uint64_t word = pm_common_read_u64_le(&message->payload[8]);
@@ -326,7 +326,7 @@ static bool decode_control_envelope(
 }
 
 static bool vfs_success_output_is_valid(
-    uint32_t command, const struct micros_pm_coordinator_control_result *result
+    uint32_t command, const struct pm_coordinator_control_result *result
 )
 {
     if (result->result != 0) {
@@ -390,13 +390,13 @@ static bool vfs_success_output_is_valid(
 }
 
 static bool vm_success_output_is_valid(
-    uint32_t command, const struct micros_pm_coordinator_control_result *result
+    uint32_t command, const struct pm_coordinator_control_result *result
 )
 {
     if (result->result != 0) {
         return true;
     }
-    if (command == MICROS_VM_CONTROL_LOAD || command == MICROS_VM_CONTROL_EXEC_LOAD) {
+    if (command == VM_CONTROL_LOAD || command == VM_CONTROL_EXEC_LOAD) {
         return (
             result->output[0] != 0 && result->output[1] != 0
             && result->output[2] == MICROS_APPLICATION_ENTRY
@@ -407,31 +407,31 @@ static bool vm_success_output_is_valid(
         );
     }
     if (
-        command == MICROS_VM_CONTROL_EXEC_COMMIT
-        || command == MICROS_VM_CONTROL_FORK_STATIC
+        command == VM_CONTROL_EXEC_COMMIT
+        || command == VM_CONTROL_FORK_STATIC
     ) {
         return result->output[0] != 0 && result->output[1] != 0
             && outputs_are_zero(result->output, 2);
     }
-    if (command == MICROS_VM_CONTROL_SYNC_CGROUP) {
+    if (command == VM_CONTROL_SYNC_CGROUP) {
         return result->output[3] == 0U;
     }
     return outputs_are_zero(result->output, 0);
 }
 
-enum micros_pm_coordinator_protocol_status
-micros_pm_coordinator_decode_vfs_result(
+enum pm_coordinator_protocol_status
+pm_coordinator_decode_vfs_result(
     micros_endpoint_t peer, uint32_t command, const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_control_result *result
+    struct pm_coordinator_control_result *result
 )
 {
-    struct micros_pm_coordinator_control_result decoded;
+    struct pm_coordinator_control_result decoded;
 
     if (
         message == NULL || result == NULL || !pm_common_endpoint_is_concrete(peer)
         || !vfs_command_is_defined(command)
     ) {
-        return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
+        return PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
     }
     if (
         !decode_control_envelope(
@@ -440,35 +440,35 @@ micros_pm_coordinator_decode_vfs_result(
         )
         || !vfs_success_output_is_valid(command, &decoded)
     ) {
-        return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_MESSAGE;
+        return PM_COORDINATOR_PROTOCOL_ERROR_MESSAGE;
     }
     pm_common_copy_bytes(result, &decoded, sizeof(*result));
-    return MICROS_PM_COORDINATOR_PROTOCOL_OK;
+    return PM_COORDINATOR_PROTOCOL_OK;
 }
 
-enum micros_pm_coordinator_protocol_status
-micros_pm_coordinator_decode_vm_result(
+enum pm_coordinator_protocol_status
+pm_coordinator_decode_vm_result(
     micros_endpoint_t peer, uint32_t command, const struct micros_ipc_message *message,
-    struct micros_pm_coordinator_control_result *result
+    struct pm_coordinator_control_result *result
 )
 {
-    struct micros_pm_coordinator_control_result decoded;
+    struct pm_coordinator_control_result decoded;
 
     if (
         message == NULL || result == NULL || !pm_common_endpoint_is_concrete(peer)
         || !vm_command_is_defined(command)
     ) {
-        return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
+        return PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
     }
     if (
         !decode_control_envelope(
-            peer, MICROS_VM_MESSAGE_PM_CONTROL_RESULT, MICROS_VM_CONTROL_PROTOCOL_VERSION,
-            command, MICROS_VM_CONTROL_RESULT_TOO_BIG, message, &decoded
+            peer, VM_MESSAGE_PM_CONTROL_RESULT, VM_CONTROL_PROTOCOL_VERSION,
+            command, VM_CONTROL_RESULT_TOO_BIG, message, &decoded
         )
         || !vm_success_output_is_valid(command, &decoded)
     ) {
-        return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_MESSAGE;
+        return PM_COORDINATOR_PROTOCOL_ERROR_MESSAGE;
     }
     pm_common_copy_bytes(result, &decoded, sizeof(*result));
-    return MICROS_PM_COORDINATOR_PROTOCOL_OK;
+    return PM_COORDINATOR_PROTOCOL_OK;
 }

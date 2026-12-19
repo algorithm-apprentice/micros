@@ -1,5 +1,5 @@
-#ifndef MICROS_VM_BOOTSTRAP_TEST_INTERNAL_H
-#define MICROS_VM_BOOTSTRAP_TEST_INTERNAL_H
+#ifndef VM_BOOTSTRAP_TEST_INTERNAL_H
+#define VM_BOOTSTRAP_TEST_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -9,9 +9,9 @@
 #include "micros/vm_bootstrap.h"
 
 struct vm_bootstrap_test_context {
-    _Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
+    _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info info;
-    _Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
+    _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info transported;
     uint8_t transport_suffix[MICROS_FRAME_SIZE - MICROS_VM_BOOT_INFO_SIZE % MICROS_FRAME_SIZE];
     struct micros_frame_allocator build_allocator;
@@ -29,7 +29,7 @@ void vm_bootstrap_test_initialize_valid_info(
 
 bool vm_bootstrap_test_expect_error(
     struct vm_bootstrap_test_context *context,
-    enum micros_vm_boot_error expected
+    enum vm_boot_error expected
 );
 
 bool vm_bootstrap_test_storage_is_zero(

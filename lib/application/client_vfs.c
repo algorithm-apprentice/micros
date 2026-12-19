@@ -13,7 +13,7 @@ enum micros_application_client_error micros_application_map_file(
     struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_MAP_FILE};
 
     if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
-        || offset % MICROS_VM_FILE_PAGE_SIZE != 0) {
+        || offset % VM_FILE_PAGE_SIZE != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_write_u32(message.payload, MICROS_VFS_PROTOCOL_VERSION);

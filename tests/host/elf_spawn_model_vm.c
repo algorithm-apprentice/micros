@@ -45,7 +45,7 @@ static micros_runtime_result_t model_vm_copy(
 }
 
 static micros_runtime_result_t model_vm_begin(
-    void *opaque, uint64_t reservation, struct micros_vm_load_begin_result *result
+    void *opaque, uint64_t reservation, struct vm_load_begin_result *result
 )
 {
     struct elf_spawn_model_context *context = opaque;
@@ -71,8 +71,8 @@ static micros_runtime_result_t model_vm_begin(
     process->load = token;
     context->supplied_load = process->load;
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_VM_LOAD_BEGIN_RESULT_VERSION;
-    result->size = MICROS_VM_LOAD_BEGIN_RESULT_SIZE;
+    result->version = VM_LOAD_BEGIN_RESULT_VERSION;
+    result->size = VM_LOAD_BEGIN_RESULT_SIZE;
     result->load_token = process->load;
     result->process_slot = (uint16_t)context->kernel_slot;
     result->process_generation = process->generation;
@@ -80,7 +80,7 @@ static micros_runtime_result_t model_vm_begin(
 }
 
 static micros_runtime_result_t model_vm_map(
-    void *opaque, uint64_t token, const struct micros_vm_load_page_action *page
+    void *opaque, uint64_t token, const struct vm_load_page_action *page
 )
 {
     struct elf_spawn_model_context *context = opaque;
@@ -116,7 +116,7 @@ static uint8_t *model_vm_scratch(void *opaque)
 }
 
 static micros_runtime_result_t model_vm_scratch_commit(
-    void *opaque, uint64_t token, const struct micros_vm_load_page_action *page
+    void *opaque, uint64_t token, const struct vm_load_page_action *page
 )
 {
     struct elf_spawn_model_context *context = opaque;
@@ -160,7 +160,7 @@ static uint64_t kernel_page_digest(const struct elf_model_kernel_process *proces
 }
 
 static bool kernel_table_plan_is_valid(
-    const struct elf_spawn_model_context *context, const struct micros_vm_load_freeze_plan *plan
+    const struct elf_spawn_model_context *context, const struct vm_load_freeze_plan *plan
 )
 {
     size_t index;
@@ -182,8 +182,8 @@ static bool kernel_table_plan_is_valid(
 }
 
 static micros_runtime_result_t model_vm_freeze(
-    void *opaque, const struct micros_vm_load_freeze_plan *plan,
-    struct micros_vm_load_freeze_result *result
+    void *opaque, const struct vm_load_freeze_plan *plan,
+    struct vm_load_freeze_result *result
 )
 {
     struct elf_spawn_model_context *context = opaque;
@@ -207,8 +207,8 @@ static micros_runtime_result_t model_vm_freeze(
     process->mapping = ++context->last_mapping;
     context->supplied_mapping = process->mapping;
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_VM_LOAD_FREEZE_RESULT_VERSION;
-    result->size = MICROS_VM_LOAD_FREEZE_RESULT_SIZE;
+    result->version = VM_LOAD_FREEZE_RESULT_VERSION;
+    result->size = VM_LOAD_FREEZE_RESULT_SIZE;
     result->mapping_generation = process->mapping;
     return MICROS_SYSCALL_ABI_OK;
 }

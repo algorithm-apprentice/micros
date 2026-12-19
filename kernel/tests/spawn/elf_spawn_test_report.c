@@ -29,7 +29,7 @@ static bool elf_spawn_capture(struct micros_elf_spawn_resources *resources)
 
 static uint32_t elf_spawn_expected_table_count(void)
 {
-    uint32_t total = MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    uint32_t total = VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
     if (micros_elf_spawn_test_config.images == NULL) {
         return 0U;
@@ -61,9 +61,9 @@ static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *reso
         && resources->kernel.grants.active_count == 0
         && resources->kernel.pm.active_transaction == 0
         && resources->kernel.pm.prepared.token == 0
-        && resources->kernel.pm.exit.phase == MICROS_PM_CONTROL_EXIT_NONE
-        && resources->kernel.vm.load.phase == MICROS_VM_LOAD_PHASE_IDLE
-        && resources->kernel.vm.load.scratch_phase == MICROS_VM_SCRATCH_CLEAR
+        && resources->kernel.pm.exit.phase == PM_CONTROL_EXIT_NONE
+        && resources->kernel.vm.load.phase == VM_LOAD_PHASE_IDLE
+        && resources->kernel.vm.load.scratch_phase == VM_SCRATCH_CLEAR
         && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] == 0
         && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_HIDDEN] == 0
         && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_SHARED] == 0
@@ -159,7 +159,7 @@ static bool elf_spawn_child(
 )
 {
     size_t index;
-    const struct micros_pm_process_record *child = NULL;
+    const struct pm_process_record *child = NULL;
 
     if (
         context->phase != ELF_SPAWN_TEST_CHILD
@@ -171,10 +171,10 @@ static bool elf_spawn_child(
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        const struct micros_pm_process_record *record = &context->current.services.pm.records[index];
+    for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
+        const struct pm_process_record *record = &context->current.services.pm.records[index];
 
-        if (record->state == MICROS_PM_PROCESS_RUNNING && record->endpoint == endpoint) {
+        if (record->state == PM_PROCESS_RUNNING && record->endpoint == endpoint) {
             child = record;
         }
     }

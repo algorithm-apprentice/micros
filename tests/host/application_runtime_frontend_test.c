@@ -102,8 +102,8 @@ static bool exit_wire_is_exact(int32_t code)
 {
     struct micros_ipc_message expected = {0};
 
-    expected.type = MICROS_PM_MESSAGE_EXIT;
-    spawn_abi_test_write_u32_le(&expected.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    expected.type = PM_MESSAGE_EXIT;
+    spawn_abi_test_write_u32_le(&expected.payload[0], PM_PROTOCOL_VERSION);
     spawn_abi_test_write_u32_le(&expected.payload[8], (uint32_t)code);
     EXPECT_TRUE(
         frontend.syscall_calls == 1

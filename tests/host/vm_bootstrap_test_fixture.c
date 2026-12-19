@@ -17,30 +17,30 @@ void vm_bootstrap_test_initialize_valid_info(
     struct vm_bootstrap_test_context *context
 )
 {
-    struct micros_vm_boot_summary summary;
+    struct vm_boot_summary summary;
 
     memset(&context->info, 0, sizeof(context->info));
-    context->info.header.version = MICROS_VM_BOOT_INFO_VERSION;
-    context->info.header.header_size = MICROS_VM_BOOT_HEADER_SIZE;
+    context->info.header.version = VM_BOOT_INFO_VERSION;
+    context->info.header.header_size = VM_BOOT_HEADER_SIZE;
     context->info.header.total_size = MICROS_VM_BOOT_INFO_SIZE;
-    context->info.header.physical_range_size = MICROS_VM_PHYSICAL_RANGE_SIZE;
-    context->info.header.managed_range_size = MICROS_VM_MANAGED_RANGE_SIZE;
+    context->info.header.physical_range_size = VM_PHYSICAL_RANGE_SIZE;
+    context->info.header.managed_range_size = VM_MANAGED_RANGE_SIZE;
     context->info.header.address_space_entry_size =
-        MICROS_VM_ADDRESS_SPACE_SIZE;
-    context->info.header.mapping_entry_size = MICROS_VM_MAPPING_SIZE;
-    context->info.header.memory_range_capacity = MICROS_VM_MAX_MEMORY_RANGES;
+        VM_ADDRESS_SPACE_SIZE;
+    context->info.header.mapping_entry_size = VM_MAPPING_SIZE;
+    context->info.header.memory_range_capacity = VM_MAX_MEMORY_RANGES;
     context->info.header.memory_range_count = 1;
     context->info.header.reserved_range_capacity =
-        MICROS_VM_MAX_RESERVED_RANGES;
+        VM_MAX_RESERVED_RANGES;
     context->info.header.reserved_range_count = 1;
-    context->info.header.managed_range_capacity = MICROS_VM_MAX_MANAGED_RANGES;
+    context->info.header.managed_range_capacity = VM_MAX_MANAGED_RANGES;
     context->info.header.managed_range_count = 1;
     context->info.header.address_space_capacity =
-        MICROS_VM_MAX_STATIC_ADDRESS_SPACES;
+        VM_MAX_STATIC_ADDRESS_SPACES;
     context->info.header.address_space_count = 2;
-    context->info.header.mapping_capacity = MICROS_VM_MAX_STATIC_MAPPINGS;
+    context->info.header.mapping_capacity = VM_MAX_STATIC_MAPPINGS;
     context->info.header.mapping_count = 3;
-    context->info.header.frame_state_capacity = MICROS_VM_MAX_MANAGED_FRAMES;
+    context->info.header.frame_state_capacity = VM_MAX_MANAGED_FRAMES;
     context->info.header.frame_state_size = 1;
     context->info.header.service_id = 2;
     context->info.header.self_endpoint = UINT32_C(0x00001001);
@@ -52,20 +52,20 @@ void vm_bootstrap_test_initialize_valid_info(
     context->info.header.vm_self_wired_frame_count = 2;
     context->info.header.service_wired_frame_count = 1;
 
-    context->info.memory_ranges[0] = (struct micros_vm_physical_range){
+    context->info.memory_ranges[0] = (struct vm_physical_range){
         .base = UINT64_C(0x80000000),
         .size = UINT64_C(0x00009000),
     };
-    context->info.reserved_ranges[0] = (struct micros_vm_physical_range){
+    context->info.reserved_ranges[0] = (struct vm_physical_range){
         .base = UINT64_C(0x80000000),
         .size = UINT64_C(0x00001000),
     };
-    context->info.managed_ranges[0] = (struct micros_vm_managed_range){
+    context->info.managed_ranges[0] = (struct vm_managed_range){
         .base = UINT64_C(0x80001000),
         .frame_count = 8,
         .frame_index = 0,
     };
-    context->info.address_spaces[0] = (struct micros_vm_address_space){
+    context->info.address_spaces[0] = (struct vm_address_space){
         .service_id = 2,
         .endpoint = UINT32_C(0x00001001),
         .process_generation = 1,
@@ -74,7 +74,7 @@ void vm_bootstrap_test_initialize_valid_info(
         .process_slot = 1,
         .mapping_count = 2,
     };
-    context->info.address_spaces[1] = (struct micros_vm_address_space){
+    context->info.address_spaces[1] = (struct vm_address_space){
         .service_id = 1,
         .endpoint = UINT32_C(0x00001000),
         .process_generation = 1,
@@ -83,44 +83,44 @@ void vm_bootstrap_test_initialize_valid_info(
         .process_slot = 0,
         .mapping_count = 1,
     };
-    context->info.mappings[0] = (struct micros_vm_mapping){
+    context->info.mappings[0] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 1,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_EXECUTE,
-        .role = MICROS_VM_MAPPING_SELF_WIRED,
+            VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
+        .role = VM_MAPPING_SELF_WIRED,
         .virtual_address = MICROS_USER_VIRTUAL_BASE,
         .physical_address = UINT64_C(0x80002000),
     };
-    context->info.mappings[1] = (struct micros_vm_mapping){
+    context->info.mappings[1] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 1,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_WRITE,
-        .role = MICROS_VM_MAPPING_SELF_WIRED,
+            VM_PERMISSION_READ | VM_PERMISSION_WRITE,
+        .role = VM_MAPPING_SELF_WIRED,
         .virtual_address = MICROS_USER_VIRTUAL_BASE + MICROS_FRAME_SIZE,
         .physical_address = UINT64_C(0x80003000),
     };
-    context->info.mappings[2] = (struct micros_vm_mapping){
+    context->info.mappings[2] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 0,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_EXECUTE,
-        .role = MICROS_VM_MAPPING_SERVICE_WIRED,
+            VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
+        .role = VM_MAPPING_SERVICE_WIRED,
         .virtual_address = MICROS_USER_VIRTUAL_BASE,
         .physical_address = UINT64_C(0x80005000),
     };
-    context->info.frame_states[0] = MICROS_VM_FRAME_KERNEL;
-    context->info.frame_states[1] = MICROS_VM_FRAME_SELF_WIRED;
-    context->info.frame_states[2] = MICROS_VM_FRAME_SELF_WIRED;
-    context->info.frame_states[3] = MICROS_VM_FRAME_KERNEL;
-    context->info.frame_states[4] = MICROS_VM_FRAME_SERVICE_WIRED;
-    context->info.frame_states[5] = MICROS_VM_FRAME_FREE;
-    context->info.frame_states[6] = MICROS_VM_FRAME_FREE;
-    context->info.frame_states[7] = MICROS_VM_FRAME_KERNEL;
+    context->info.frame_states[0] = VM_FRAME_KERNEL;
+    context->info.frame_states[1] = VM_FRAME_SELF_WIRED;
+    context->info.frame_states[2] = VM_FRAME_SELF_WIRED;
+    context->info.frame_states[3] = VM_FRAME_KERNEL;
+    context->info.frame_states[4] = VM_FRAME_SERVICE_WIRED;
+    context->info.frame_states[5] = VM_FRAME_FREE;
+    context->info.frame_states[6] = VM_FRAME_FREE;
+    context->info.frame_states[7] = VM_FRAME_KERNEL;
     if (
-        micros_vm_boot_finalize(&context->info, &summary)
-        != MICROS_VM_BOOT_OK
+        vm_boot_finalize(&context->info, &summary)
+        != VM_BOOT_OK
     ) {
         abort();
     }
@@ -128,11 +128,11 @@ void vm_bootstrap_test_initialize_valid_info(
 
 bool vm_bootstrap_test_expect_error(
     struct vm_bootstrap_test_context *context,
-    enum micros_vm_boot_error expected
+    enum vm_boot_error expected
 )
 {
-    struct micros_vm_boot_summary summary;
-    struct micros_vm_boot_summary sentinel;
+    struct vm_boot_summary summary;
+    struct vm_boot_summary sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     summary = sentinel;
@@ -280,7 +280,7 @@ static void populate_build_snapshot(
     struct vm_bootstrap_test_context *context
 )
 {
-    context->info.address_spaces[0] = (struct micros_vm_address_space){
+    context->info.address_spaces[0] = (struct vm_address_space){
         .service_id = 2,
         .endpoint = UINT32_C(0x00001001),
         .process_generation = 1,
@@ -289,7 +289,7 @@ static void populate_build_snapshot(
         .mapping_index = 0,
         .root_physical_address = context->build_frames[0],
     };
-    context->info.address_spaces[1] = (struct micros_vm_address_space){
+    context->info.address_spaces[1] = (struct vm_address_space){
         .service_id = 1,
         .endpoint = UINT32_C(0x00001000),
         .process_generation = 1,
@@ -298,27 +298,27 @@ static void populate_build_snapshot(
         .mapping_index = 2,
         .root_physical_address = context->build_frames[3],
     };
-    context->info.mappings[0] = (struct micros_vm_mapping){
+    context->info.mappings[0] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 1,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_EXECUTE,
+            VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
         .virtual_address = MICROS_USER_VIRTUAL_BASE,
         .physical_address = context->build_frames[1],
     };
-    context->info.mappings[1] = (struct micros_vm_mapping){
+    context->info.mappings[1] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 1,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_WRITE,
+            VM_PERMISSION_READ | VM_PERMISSION_WRITE,
         .virtual_address = MICROS_USER_VIRTUAL_BASE + MICROS_FRAME_SIZE,
         .physical_address = context->build_frames[2],
     };
-    context->info.mappings[2] = (struct micros_vm_mapping){
+    context->info.mappings[2] = (struct vm_mapping){
         .process_generation = 1,
         .process_slot = 0,
         .permissions =
-            MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_EXECUTE,
+            VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
         .virtual_address = MICROS_USER_VIRTUAL_BASE,
         .physical_address = context->build_frames[4],
     };

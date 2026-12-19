@@ -25,62 +25,62 @@ void pm_test_write_u64_le(uint8_t *bytes, uint64_t value);
 uint32_t pm_test_read_u32_le(const uint8_t *bytes);
 uint64_t pm_test_read_u64_le(const uint8_t *bytes);
 bool pm_test_handles_equal(
-    struct micros_pm_process_handle left,
-    struct micros_pm_process_handle right
+    struct pm_process_handle left,
+    struct pm_process_handle right
 );
-bool pm_test_handle_is_none(struct micros_pm_process_handle handle);
+bool pm_test_handle_is_none(struct pm_process_handle handle);
 bool pm_test_bytes_are_zero(const void *storage, size_t size);
 struct micros_ipc_message pm_test_exit_request(int32_t exit_code);
 struct micros_ipc_message pm_test_wait_request(uint32_t flags, uint64_t child_pid);
 struct micros_ipc_message pm_test_spawn_request(uint32_t grant, uint32_t request_size);
 struct micros_ipc_message pm_test_sealed_event(void);
 bool pm_test_complete_spawn(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
+    struct pm_table *table,
+    struct pm_process_handle child,
     micros_endpoint_t endpoint,
     uint64_t expected_reply_token
 );
 bool pm_test_initialize_running_init(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle *init
+    struct pm_table *table,
+    struct pm_process_handle *init
 );
-uint32_t pm_test_expected_resources(enum micros_pm_spawn_stage stage);
+uint32_t pm_test_expected_resources(enum pm_spawn_stage stage);
 bool pm_test_advance_to_stage(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
-    enum micros_pm_spawn_stage stage
+    struct pm_table *table,
+    struct pm_process_handle child,
+    enum pm_spawn_stage stage
 );
-enum micros_pm_spawn_rollback_resource pm_test_rollback_resource_for_stage(
-    enum micros_pm_spawn_stage stage
+enum pm_spawn_rollback_resource pm_test_rollback_resource_for_stage(
+    enum pm_spawn_stage stage
 );
-uint32_t pm_test_rollback_resource_bit(enum micros_pm_spawn_rollback_resource resource);
+uint32_t pm_test_rollback_resource_bit(enum pm_spawn_rollback_resource resource);
 bool pm_test_rollback_spawn(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
-    enum micros_pm_spawn_stage stage,
+    struct pm_table *table,
+    struct pm_process_handle child,
+    enum pm_spawn_stage stage,
     uint64_t parent_reply_token,
     bool parent_lost,
     uint32_t *released_resources
 );
 bool pm_test_spawn_running_child(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle parent,
+    struct pm_table *table,
+    struct pm_process_handle parent,
     micros_endpoint_t endpoint,
-    struct micros_pm_process_handle *child,
+    struct pm_process_handle *child,
     uint64_t *pid
 );
 bool pm_test_complete_exit(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle child,
+    struct pm_table *table,
+    struct pm_process_handle child,
     uint64_t transaction,
     int32_t exit_code,
-    struct micros_pm_wait_outcomes *outcomes
+    struct pm_wait_outcomes *outcomes
 );
 bool pm_test_initialize_wrapped_children(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle *init,
-    struct micros_pm_process_handle *older,
-    struct micros_pm_process_handle *newer,
+    struct pm_table *table,
+    struct pm_process_handle *init,
+    struct pm_process_handle *older,
+    struct pm_process_handle *newer,
     bool nested
 );
 

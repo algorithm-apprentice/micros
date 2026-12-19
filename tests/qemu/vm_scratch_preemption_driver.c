@@ -9,7 +9,7 @@
 
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
-const volatile uint64_t micros_vm_scratch_preemption_driver_rodata =
+const volatile uint64_t vm_scratch_preemption_driver_rodata =
     UINT64_C(0x5653504452495652);
 static volatile uint64_t driver_data =
     UINT64_C(0x5653504452495644);
@@ -182,20 +182,20 @@ static bool reserve_process(uint64_t *transaction)
         ].endpoint;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_VM_SCRATCH_PREEMPTION_RESERVE;
+    message.type = VM_SCRATCH_PREEMPTION_RESERVE;
     write_u32_le(
         &message.payload[0],
-        MICROS_VM_SCRATCH_PREEMPTION_VERSION
+        VM_SCRATCH_PREEMPTION_VERSION
     );
     if (
         micros_runtime_call(pm_endpoint, &message)
             != MICROS_SYSCALL_ABI_OK
         || message.source != pm_endpoint
         || message.type
-            != MICROS_VM_SCRATCH_PREEMPTION_RESERVATION
+            != VM_SCRATCH_PREEMPTION_RESERVATION
         || message.reply_token != 0
         || read_u32_le(&message.payload[0])
-            != MICROS_VM_SCRATCH_PREEMPTION_VERSION
+            != VM_SCRATCH_PREEMPTION_VERSION
         || !bytes_are_zero(
             &message.payload[16],
             sizeof(message.payload) - 16
@@ -216,10 +216,10 @@ static _Noreturn void start_vm(uint64_t transaction)
         ].endpoint;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_VM_SCRATCH_PREEMPTION_START;
+    message.type = VM_SCRATCH_PREEMPTION_START;
     write_u32_le(
         &message.payload[0],
-        MICROS_VM_SCRATCH_PREEMPTION_VERSION
+        VM_SCRATCH_PREEMPTION_VERSION
     );
     write_u64_le(&message.payload[8], transaction);
     if (
@@ -236,7 +236,7 @@ void micros_service_main(void)
     uint64_t transaction = 0;
 
     if (
-        micros_vm_scratch_preemption_driver_rodata
+        vm_scratch_preemption_driver_rodata
             != UINT64_C(0x5653504452495652)
         || driver_data != UINT64_C(0x5653504452495644)
         || !validate_configuration()

@@ -542,7 +542,7 @@ micros_user_address_space_locate_leaf_slot_locked(
 
 enum micros_user_address_space_error micros_user_address_space_validate_pm_execution_mapping(
     struct micros_process_handle process,
-    const struct micros_vm_kernel_mapping_record *mapping
+    const struct vm_kernel_mapping_record *mapping
 )
 {
     struct micros_user_address_space_runtime_view runtime;
@@ -557,7 +557,7 @@ enum micros_user_address_space_error micros_user_address_space_validate_pm_execu
         || mapping->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    if (mapping->phase != MICROS_VM_KERNEL_MAPPING_FROZEN
+    if (mapping->phase != VM_KERNEL_MAPPING_FROZEN
         || !micros_user_address_space_process_handles_equal(mapping->process, process)
         || mapping->load_token == 0 || mapping->mapping_generation == 0 || mapping->exit_token != 0
         || mapping->root_physical_address != mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_ROOT]) {
@@ -820,7 +820,7 @@ micros_user_address_space_snapshot_visit_prevalidated(
     enum micros_user_address_space_error error;
 
     if (visitor == NULL || expected_root == 0 || expected_root % MICROS_FRAME_SIZE != 0
-        || expected_mapping_count == 0 || expected_mapping_count > MICROS_VM_MAX_STATIC_MAPPINGS) {
+        || expected_mapping_count == 0 || expected_mapping_count > VM_MAX_STATIC_MAPPINGS) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (riscv_irq_is_enabled()) {

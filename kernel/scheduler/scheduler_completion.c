@@ -236,8 +236,8 @@ bool scheduler_runtime_preflight_completion(
              * COW read-only after fork() (or unmapped/mprotected): route to VM to COW-split
              * or fault cleanly instead of panicking the kernel. */
             if (
-                micros_vm_dynamic_address_is_valid(fault_va)
-                && micros_vm_dynamic_enqueue_vm_fault(
+                vm_dynamic_address_is_valid(fault_va)
+                && vm_dynamic_enqueue_vm_fault(
                     owner,
                     selected,
                     fault_va,
@@ -256,7 +256,7 @@ bool scheduler_runtime_preflight_completion(
             thread->ipc_staged_result = MICROS_IPC_OK;
             micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
             if (
-                micros_vm_dynamic_enqueue_pm_fault(
+                vm_dynamic_enqueue_pm_fault(
                     owner, selected, MICROS_EXCEPTION_STORE_PAGE_FAULT
                 )
             ) {

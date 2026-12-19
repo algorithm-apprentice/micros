@@ -24,18 +24,18 @@ static micros_runtime_result_t service_test_copy(
     size_t limit;
 
     if (grant == 11) {
-        size_t expected_header = fixture->executable_size < MICROS_VM_ELF_HEADER_BYTES
-            ? fixture->executable_size : MICROS_VM_ELF_HEADER_BYTES;
+        size_t expected_header = fixture->executable_size < VM_ELF_HEADER_BYTES
+            ? fixture->executable_size : VM_ELF_HEADER_BYTES;
 
         source = fixture->context->executable;
         limit = fixture->executable_size;
-        if (fixture->context->state.phase == MICROS_VM_LOADER_IDLE) {
+        if (fixture->context->state.phase == VM_LOADER_IDLE) {
             expected = fixture->context->state.executable_header;
             if (offset != 0 || size != expected_header || destination != (uintptr_t)expected) {
                 fixture->violation = true;
                 return MICROS_SYSCALL_ABI_ARGUMENT;
             }
-        } else if (fixture->context->state.phase == MICROS_VM_LOADER_LOADING) {
+        } else if (fixture->context->state.phase == VM_LOADER_LOADING) {
             expected = fixture->context->state.executable_page;
             if (destination != (uintptr_t)expected) {
                 fixture->violation = true;
@@ -46,8 +46,8 @@ static micros_runtime_result_t service_test_copy(
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
     } else if (grant == 12) {
-        size_t expected_header = fixture->executable_size < MICROS_VM_ELF_HEADER_BYTES
-            ? fixture->executable_size : MICROS_VM_ELF_HEADER_BYTES;
+        size_t expected_header = fixture->executable_size < VM_ELF_HEADER_BYTES
+            ? fixture->executable_size : VM_ELF_HEADER_BYTES;
 
         source = fixture->context->request;
         expected = fixture->context->state.request_bytes;
@@ -78,15 +78,15 @@ static micros_runtime_result_t service_test_copy(
 }
 
 static micros_runtime_result_t service_test_begin(
-    void *opaque, uint64_t reservation, struct micros_vm_load_begin_result *result
+    void *opaque, uint64_t reservation, struct vm_load_begin_result *result
 )
 {
     struct vm_service_test_fixture *fixture = opaque;
 
-    if (reservation != 101 || fixture->context->state.phase != MICROS_VM_LOADER_INPUT_COPIED
+    if (reservation != 101 || fixture->context->state.phase != VM_LOADER_INPUT_COPIED
         || fixture->context->state.transaction.semantic_pid != 2
         || memcmp(fixture->context->state.executable_header, fixture->context->executable,
-                  MICROS_VM_ELF_HEADER_BYTES) != 0
+                  VM_ELF_HEADER_BYTES) != 0
         || !vm_core_test_bytes_are_zero(fixture->context->state.executable_page,
                                         sizeof(fixture->context->state.executable_page))
         || memcmp(fixture->context->state.request_bytes, fixture->context->request,
@@ -99,8 +99,8 @@ static micros_runtime_result_t service_test_begin(
         return MICROS_SYSCALL_ABI_STATE;
     }
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_VM_LOAD_BEGIN_RESULT_VERSION;
-    result->size = MICROS_VM_LOAD_BEGIN_RESULT_SIZE;
+    result->version = VM_LOAD_BEGIN_RESULT_VERSION;
+    result->size = VM_LOAD_BEGIN_RESULT_SIZE;
     result->load_token = 195;
     result->process_slot = 3;
     result->process_generation = 1;
@@ -118,7 +118,7 @@ static micros_runtime_result_t service_test_begin(
 }
 
 static micros_runtime_result_t service_test_map(
-    void *opaque, uint64_t token, const struct micros_vm_load_page_action *page
+    void *opaque, uint64_t token, const struct vm_load_page_action *page
 )
 {
     struct vm_service_test_fixture *fixture = opaque;
@@ -133,12 +133,12 @@ static micros_runtime_result_t service_test_map(
         expected_permissions |= MICROS_SV39_PERMISSION_WRITE;
     }
     if (token != 195 || fixture->mapped || page->page_index != fixture->maps
-        || fixture->context->state.phase != MICROS_VM_LOADER_LOADING
+        || fixture->context->state.phase != VM_LOADER_LOADING
         || page->virtual_address != expected_va || page->permissions != expected_permissions
         || page->physical_address != (image_pages == 3
             ? vm_core_test_frame_address(TEST_FIRST_LOAD_FRAME + 4 + fixture->maps)
             : fixture->context->state.transaction.data_frames[fixture->maps])
-        || (page->kind == MICROS_VM_LOAD_PAGE_STACK && (page->file_size != 0 || page->file_offset != 0))
+        || (page->kind == VM_LOAD_PAGE_STACK && (page->file_size != 0 || page->file_offset != 0))
         || page->file_size > MICROS_APPLICATION_STACK_PAGE_SIZE) {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_STATE;
@@ -174,7 +174,7 @@ static bool service_test_page_is_correct(const struct vm_service_test_fixture *f
     const uint8_t *frame = &page[4096 - 160];
 
     if (index < image_pages) {
-        const struct micros_vm_image_page *plan_page =
+        const struct vm_image_page *plan_page =
             &fixture->context->state.transaction.elf_plan.pages[index];
         size_t size = plan_page->file_size;
 
@@ -206,7 +206,7 @@ static bool service_test_page_is_correct(const struct vm_service_test_fixture *f
 }
 
 static micros_runtime_result_t service_test_scratch_commit(
-    void *opaque, uint64_t token, const struct micros_vm_load_page_action *page
+    void *opaque, uint64_t token, const struct vm_load_page_action *page
 )
 {
     struct vm_service_test_fixture *fixture = opaque;
@@ -229,8 +229,8 @@ static micros_runtime_result_t service_test_scratch_commit(
 }
 
 static micros_runtime_result_t service_test_freeze(
-    void *opaque, const struct micros_vm_load_freeze_plan *plan,
-    struct micros_vm_load_freeze_result *result
+    void *opaque, const struct vm_load_freeze_plan *plan,
+    struct vm_load_freeze_result *result
 )
 {
     struct vm_service_test_fixture *fixture = opaque;
@@ -264,8 +264,8 @@ static micros_runtime_result_t service_test_freeze(
     }
     fixture->frozen = true;
     memset(result, 0, sizeof(*result));
-    result->version = MICROS_VM_LOAD_FREEZE_RESULT_VERSION;
-    result->size = MICROS_VM_LOAD_FREEZE_RESULT_SIZE;
+    result->version = VM_LOAD_FREEZE_RESULT_VERSION;
+    result->size = VM_LOAD_FREEZE_RESULT_SIZE;
     result->mapping_generation = 301;
     switch (fixture->corrupt_freeze) {
     case 1: result->version = 2; break;
@@ -318,7 +318,7 @@ static micros_runtime_result_t service_test_exit(
     struct vm_service_test_fixture *fixture = opaque;
 
     if (!fixture->active || exit_token != 701 || token != 195 || generation != 301
-        || fixture->context->state.phase != MICROS_VM_LOADER_EXIT_RELEASING) {
+        || fixture->context->state.phase != VM_LOADER_EXIT_RELEASING) {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -351,7 +351,7 @@ bool vm_service_test_initialize(
     struct vm_service_test_fixture *fixture, struct vm_core_test_context *context
 )
 {
-    struct micros_vm_service_bindings bindings = {
+    struct vm_service_bindings bindings = {
         .self = TEST_VM_ENDPOINT, .pm = UINT32_C(0x1002),
         .vfs = UINT32_C(0x1005), .reserved = 0,
     };
@@ -359,13 +359,13 @@ bool vm_service_test_initialize(
     memset(fixture, 0, sizeof(*fixture));
     fixture->context = context;
     VM_SERVICE_EXPECT(vm_core_test_initialize_boot_info(context, TEST_MANAGED_FRAME_COUNT));
-    VM_SERVICE_EXPECT(vm_core_test_initialize_state(context) == MICROS_VM_CORE_OK);
+    VM_SERVICE_EXPECT(vm_core_test_initialize_state(context) == VM_CORE_OK);
     fixture->request_size = vm_core_test_build_request(context);
     fixture->executable_size = vm_core_test_build_elf(context, 1, 1, 1);
     VM_SERVICE_EXPECT(
         fixture->request_size >= MICROS_SPAWN_REQUEST_SIZE_MIN
-        && micros_vm_service_initialize(&fixture->service, &context->state, &bindings)
-            == MICROS_VM_SERVICE_OK
+        && vm_service_initialize(&fixture->service, &context->state, &bindings)
+            == VM_SERVICE_OK
     );
     return true;
 }
@@ -376,7 +376,7 @@ struct micros_ipc_message vm_service_test_message(uint32_t command, const uint64
     size_t index;
 
     memset(&message, 0, sizeof(message));
-    message.type = MICROS_VM_MESSAGE_PM_CONTROL;
+    message.type = VM_MESSAGE_PM_CONTROL;
     message.source = UINT32_C(0x1002);
     message.reply_token = 777;
     vm_core_test_write_u64_le(&message.payload[0], UINT64_C(1) | (uint64_t)command << 32);
@@ -392,19 +392,19 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
         101, 2, (uint64_t)fixture->executable_size << 32 | 11,
         (uint64_t)fixture->request_size << 32 | 12, 0,
     };
-    struct micros_ipc_message request = vm_service_test_message(MICROS_VM_CONTROL_LOAD, arguments);
+    struct micros_ipc_message request = vm_service_test_message(VM_CONTROL_LOAD, arguments);
     struct micros_ipc_message reply;
     uint64_t token;
     size_t index;
 
     VM_SERVICE_EXPECT(
-        micros_vm_service_handle_message(&fixture->service, vm_service_test_backend(), fixture,
-                                         &request, &reply) == MICROS_VM_SERVICE_OK
-        && !fixture->violation && reply.type == MICROS_VM_MESSAGE_PM_CONTROL_RESULT
+        vm_service_handle_message(&fixture->service, vm_service_test_backend(), fixture,
+                                         &request, &reply) == VM_SERVICE_OK
+        && !fixture->violation && reply.type == VM_MESSAGE_PM_CONTROL_RESULT
         && reply.source == MICROS_ENDPOINT_NONE && reply.reply_token == 0
         && fixture->maps == 4 && fixture->commits == 4 && fixture->copies == 5
         && !fixture->mapped && fixture->frozen
-        && fixture->context->state.phase == MICROS_VM_LOADER_FROZEN
+        && fixture->context->state.phase == VM_LOADER_FROZEN
     );
     token = 0;
     for (index = 0; index < 8; ++index) {
@@ -416,7 +416,7 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
         && vm_service_test_read_word(&reply.payload[24]) == 301
         && vm_service_test_read_word(&reply.payload[32]) == MICROS_APPLICATION_ENTRY
         && vm_service_test_read_word(&reply.payload[40]) == UINT64_C(0x7fffff60)
-        && micros_vm_state_validate(&fixture->context->state) == MICROS_VM_CORE_OK
+        && vm_state_validate(&fixture->context->state) == VM_CORE_OK
     );
     return true;
 }

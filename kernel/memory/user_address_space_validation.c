@@ -227,20 +227,20 @@ micros_user_address_space_load_vm_scratch_authority(
         *authority
 )
 {
-    enum micros_vm_scratch_authority_status status;
+    enum vm_scratch_authority_status status;
 
     if (active == NULL || authority == NULL) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     *active = false;
     clear_bytes(authority, sizeof(*authority));
-    status = micros_vm_handoff_runtime_scratch_authority(
+    status = vm_handoff_runtime_scratch_authority(
         authority
     );
-    if (status == MICROS_VM_SCRATCH_AUTHORITY_NONE) {
+    if (status == VM_SCRATCH_AUTHORITY_NONE) {
         return MICROS_USER_ADDRESS_SPACE_OK;
     }
-    if (status != MICROS_VM_SCRATCH_AUTHORITY_ACTIVE) {
+    if (status != VM_SCRATCH_AUTHORITY_ACTIVE) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     *active = true;
@@ -925,14 +925,14 @@ micros_user_address_space_load_selected_bindings(
     struct micros_user_address_space_bindings *bindings)
 {
     struct micros_user_address_space_bindings candidate;
-    enum micros_vm_scratch_authority_status vm_status;
+    enum vm_scratch_authority_status vm_status;
     enum tty_device_authority_status tty_status;
 
     if (runtime == NULL || bindings == NULL || runtime->ledger == NULL || runtime->objects == NULL) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    vm_status = micros_vm_handoff_runtime_inspect_scratch_binding(&candidate.vm);
-    if (vm_status != MICROS_VM_SCRATCH_AUTHORITY_NONE && vm_status != MICROS_VM_SCRATCH_AUTHORITY_ACTIVE) {
+    vm_status = vm_handoff_runtime_inspect_scratch_binding(&candidate.vm);
+    if (vm_status != VM_SCRATCH_AUTHORITY_NONE && vm_status != VM_SCRATCH_AUTHORITY_ACTIVE) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     tty_status = tty_handoff_runtime_inspect_device_binding(runtime->objects, &candidate.tty);
@@ -1345,7 +1345,7 @@ static enum micros_user_address_space_error collect_vm_plan_frames(
     const struct micros_user_address_space_vm_table_plan *plan
 )
 {
-    size_t total = plan->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    size_t total = plan->entry_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
     for (size_t index = 0; index < total; ++index) {
         struct micros_frame_reference reference;
@@ -1444,7 +1444,7 @@ enum micros_user_address_space_error micros_user_address_space_validate_vm_table
         || lease->release_selection->frame_count != 0 || lease->release_selection->word_count != 0) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    expected_count = plan->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+    expected_count = plan->entry_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT;
     if (runtime->ledger->process_frames[plan->process.slot].count > expected_count) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
     }

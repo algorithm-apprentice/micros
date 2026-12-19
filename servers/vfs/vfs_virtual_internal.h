@@ -26,8 +26,8 @@ union vfs_virtual_snap_scratch {
     struct micros_perf_snapshot perf;
     struct micros_perf_sample_batch perf_batch;
     struct micros_perf_control_req perf_ctl;
-    struct micros_vm_stats_snapshot vm_stats;
-    struct micros_vm_maps_snapshot vm_maps;
+    struct vm_stats_snapshot vm_stats;
+    struct vm_maps_snapshot vm_maps;
     struct micros_lockstat_snapshot lockstat;
     struct micros_platform_snapshot platform;
 };

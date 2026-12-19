@@ -94,7 +94,7 @@ enum {
 #define micros_si_code_is_valid(code) \
     ((int32_t)(code) >= MICROS_SI_MESGQ && (int32_t)(code) <= MICROS_SI_USER)
 
-struct micros_pm_signal_delivery {
+struct pm_signal_delivery {
     uint32_t signo;
     uint32_t flags;
     uint64_t handler_pc;
@@ -107,7 +107,7 @@ struct micros_pm_signal_delivery {
     uint64_t si_value;
 };
 
-struct micros_pm_signal_return_result {
+struct pm_signal_return_result {
     uint32_t version;
     uint32_t size;
     uint64_t saved_mask;
@@ -129,18 +129,18 @@ struct micros_signal_frame {
 };
 
 _Static_assert(
-    sizeof(struct micros_pm_signal_delivery) == 56,
+    sizeof(struct pm_signal_delivery) == 56,
     "PM signal delivery descriptor size changed"
 );
 _Static_assert(
-    sizeof(struct micros_pm_signal_return_result) == 32,
+    sizeof(struct pm_signal_return_result) == 32,
     "PM signal return result ABI changed"
 );
 _Static_assert(
-    offsetof(struct micros_pm_signal_return_result, version) == 0
-        && offsetof(struct micros_pm_signal_return_result, size) == 4
-        && offsetof(struct micros_pm_signal_return_result, saved_mask) == 8
-        && offsetof(struct micros_pm_signal_return_result, reserved) == 16,
+    offsetof(struct pm_signal_return_result, version) == 0
+        && offsetof(struct pm_signal_return_result, size) == 4
+        && offsetof(struct pm_signal_return_result, saved_mask) == 8
+        && offsetof(struct pm_signal_return_result, reserved) == 16,
     "PM signal return result offsets changed"
 );
 _Static_assert(

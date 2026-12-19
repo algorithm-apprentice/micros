@@ -77,45 +77,45 @@ uint32_t pm_control_execution_test_process_endpoint(
 }
 
 static bool append_page(
-    struct micros_vm_handoff_state *vm,
+    struct vm_handoff_state *vm,
     struct micros_frame_ownership *ownership,
     uint64_t virtual_address,
     uint64_t physical_address,
     uint32_t permissions
 )
 {
-    struct micros_vm_scratch_map_request map = {
+    struct vm_scratch_map_request map = {
         .load_token = vm->load.load_token,
         .virtual_address = virtual_address,
         .physical_address = physical_address,
         .permissions = permissions,
     };
-    struct micros_vm_scratch_commit_request commit = {
+    struct vm_scratch_commit_request commit = {
         .load_token = vm->load.load_token,
         .virtual_address = virtual_address,
         .physical_address = physical_address,
     };
-    struct micros_vm_scratch_plan plan;
+    struct vm_scratch_plan plan;
     struct micros_frame_vm_claim_plan claim;
 
     if (
-        micros_vm_scratch_map_preflight(vm, ownership, &map, &plan)
-            != MICROS_VM_HANDOFF_OK
+        vm_scratch_map_preflight(vm, ownership, &map, &plan)
+            != VM_HANDOFF_OK
         || micros_frame_ownership_vm_claim_preflight(ownership, physical_address, &claim)
             != MICROS_FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
-    micros_vm_scratch_map_bind_prevalidated(vm, &plan);
+    vm_scratch_map_bind_prevalidated(vm, &plan);
     micros_frame_ownership_vm_claim_commit_prevalidated(ownership, &claim);
-    micros_vm_scratch_map_finish_prevalidated(vm);
+    vm_scratch_map_finish_prevalidated(vm);
     if (
-        micros_vm_scratch_commit_preflight(vm, &commit, &plan)
-            != MICROS_VM_HANDOFF_OK
+        vm_scratch_commit_preflight(vm, &commit, &plan)
+            != VM_HANDOFF_OK
     ) {
         return false;
     }
-    micros_vm_scratch_commit_commit_prevalidated(vm, &plan);
+    vm_scratch_commit_commit_prevalidated(vm, &plan);
     return true;
 }
 
@@ -169,10 +169,10 @@ static bool freeze_child(
 {
     const uint64_t frame_base = UINT64_C(0x00400000);
     const uint64_t table_base = UINT64_C(0x00500000);
-    struct micros_vm_load_begin_plan begin;
-    struct micros_vm_load_freeze_plan request = {
-        .version = MICROS_VM_LOAD_FREEZE_PLAN_VERSION,
-        .size = MICROS_VM_LOAD_FREEZE_PLAN_SIZE,
+    struct vm_load_begin_plan begin;
+    struct vm_load_freeze_plan request = {
+        .version = VM_LOAD_FREEZE_PLAN_VERSION,
+        .size = VM_LOAD_FREEZE_PLAN_SIZE,
         .table_frames = {
             table_base,
             table_base + MICROS_SV39_PAGE_SIZE,
@@ -184,37 +184,37 @@ static bool freeze_child(
         .image_page_count = 3,
         .data_page_count = 4,
     };
-    struct micros_vm_load_freeze_state_plan freeze;
+    struct vm_load_freeze_state_plan freeze;
     struct micros_frame_vm_freeze_plan ownership_freeze;
     uint64_t data_frames[4];
 
     EXPECT_TRUE(
-        micros_vm_load_begin_preflight(
+        vm_load_begin_preflight(
             &context->vm,
             context->reservation_token,
             context->child,
             true,
             &begin
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
     );
-    micros_vm_load_begin_commit_prevalidated(&context->vm, &begin);
+    vm_load_begin_commit_prevalidated(&context->vm, &begin);
     for (size_t index = 0; index < 4; ++index) {
         data_frames[index] = frame_base + index * MICROS_SV39_PAGE_SIZE;
     }
     EXPECT_TRUE(append_child_pages(context, data_frames));
     request.load_token = context->vm.load.load_token;
-    request.page_plan_digest = micros_vm_load_page_plan_digest(
+    request.page_plan_digest = vm_load_page_plan_digest(
         request.image_page_count,
         request.data_page_count,
         context->vm.mappings[context->child.slot].entries
     );
     EXPECT_TRUE(
-        micros_vm_load_freeze_preflight(
+        vm_load_freeze_preflight(
             &context->vm,
             &context->ownership,
             &request,
             &freeze
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
         && micros_frame_ownership_vm_freeze_preflight(
             &context->ownership,
             context->child,
@@ -231,19 +231,19 @@ static bool freeze_child(
     context->objects.processes[
         context->child.slot
     ].address_space_root = request.table_frames[0];
-    micros_vm_load_freeze_commit_prevalidated(
+    vm_load_freeze_commit_prevalidated(
         &context->vm,
         &freeze
     );
     context->load_token = context->vm.load.load_token;
     context->mapping_generation = freeze.mapping_generation;
     return (
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
             &context->ownership,
             &context->vm
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
 }
 
@@ -329,7 +329,7 @@ static bool initialize_pm_fixture(
     struct micros_thread_handle pm_thread
 )
 {
-    struct micros_pm_control_reserve_plan reserve;
+    struct pm_control_reserve_plan reserve;
     uint32_t endpoint;
 
     EXPECT_TRUE(
@@ -351,21 +351,21 @@ static bool initialize_pm_fixture(
             &context->objects,
             endpoint
         ) == MICROS_ENDPOINT_OK
-        && micros_pm_control_state_prepare(
+        && pm_control_state_prepare(
             &context->control,
             3,
             endpoint,
             MICROS_PRIVILEGE_PROFILE_PM,
             pm_process,
             pm_thread
-        ) == MICROS_PM_CONTROL_OK
-        && micros_pm_control_reserve_preflight(
+        ) == PM_CONTROL_OK
+        && pm_control_reserve_preflight(
             &context->control,
             &context->objects,
             &reserve
-        ) == MICROS_PM_CONTROL_OK
+        ) == PM_CONTROL_OK
     );
-    micros_pm_control_reserve_commit_prevalidated(
+    pm_control_reserve_commit_prevalidated(
         &context->control,
         &context->objects,
         &reserve
@@ -383,8 +383,8 @@ static bool initialize_vm_fixture(
     struct micros_process_handle vm_process
 )
 {
-    struct micros_vm_boot_summary summary = {
-        .version = MICROS_VM_BOOT_INFO_VERSION,
+    struct vm_boot_summary summary = {
+        .version = VM_BOOT_INFO_VERSION,
         .managed_range_count = 1,
         .address_space_count = 1,
         .mapping_count = 1,
@@ -395,7 +395,7 @@ static bool initialize_vm_fixture(
     };
 
     EXPECT_TRUE(
-        micros_vm_handoff_state_prepare(
+        vm_handoff_state_prepare(
             &context->vm,
             2,
             pm_control_execution_test_process_endpoint(vm_process),
@@ -410,9 +410,9 @@ static bool initialize_vm_fixture(
             UINT64_C(0x00300000),
             MICROS_VM_BOOT_INFO_SIZE,
             &summary
-        ) == MICROS_VM_HANDOFF_OK
+        ) == VM_HANDOFF_OK
     );
-    micros_vm_handoff_commit_prevalidated(&context->vm);
+    vm_handoff_commit_prevalidated(&context->vm);
     return true;
 }
 
@@ -438,13 +438,13 @@ bool pm_control_execution_test_initialize_fixture(
     );
 }
 
-struct micros_pm_control_execution_binding
+struct pm_control_execution_binding
 pm_control_execution_test_binding(
     const struct pm_control_execution_test_context *context,
-    const struct micros_pm_control_prepare_plan *plan
+    const struct pm_control_prepare_plan *plan
 )
 {
-    struct micros_pm_control_execution_binding binding;
+    struct pm_control_execution_binding binding;
 
     memset(&binding, 0, sizeof(binding));
     binding.thread = plan->thread;
@@ -465,13 +465,13 @@ bool pm_control_execution_test_activate_child(
     struct micros_thread_handle *thread
 )
 {
-    struct micros_pm_control_prepare_plan prepare;
-    struct micros_pm_control_execution_binding binding;
-    struct micros_pm_control_activate_plan activate;
+    struct pm_control_prepare_plan prepare;
+    struct pm_control_execution_binding binding;
+    struct pm_control_activate_plan activate;
 
     if (
         !pm_control_execution_test_initialize_fixture(context)
-        || micros_pm_control_prepare_preflight(
+        || pm_control_prepare_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -480,12 +480,12 @@ bool pm_control_execution_test_activate_child(
             context->load_token,
             context->mapping_generation,
             &prepare
-        ) != MICROS_PM_CONTROL_OK
+        ) != PM_CONTROL_OK
     ) {
         return false;
     }
     binding = pm_control_execution_test_binding(context, &prepare);
-    micros_pm_control_prepare_commit_prevalidated(
+    pm_control_prepare_commit_prevalidated(
         &context->control,
         &context->objects,
         &context->endpoints,
@@ -494,7 +494,7 @@ bool pm_control_execution_test_activate_child(
         &binding
     );
     if (
-        micros_pm_control_activate_preflight(
+        pm_control_activate_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -504,11 +504,11 @@ bool pm_control_execution_test_activate_child(
             context->mapping_generation,
             prepare.prepared_token,
             &activate
-        ) != MICROS_PM_CONTROL_OK
+        ) != PM_CONTROL_OK
     ) {
         return false;
     }
-    micros_pm_control_activate_commit_prevalidated(
+    pm_control_activate_commit_prevalidated(
         &context->control,
         &context->objects,
         &context->endpoints,
@@ -516,22 +516,22 @@ bool pm_control_execution_test_activate_child(
         &activate
     );
     if (
-        micros_vm_load_commit_preflight(
+        vm_load_commit_preflight(
             &context->vm,
             context->load_token,
             context->mapping_generation
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
     ) {
         return false;
     }
-    micros_vm_load_commit_commit_prevalidated(&context->vm);
+    vm_load_commit_commit_prevalidated(&context->vm);
     if (
-        micros_pm_control_runtime_validate_reservation(
+        pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
             &context->ownership,
             &context->vm
-        ) != MICROS_PM_CONTROL_OK
+        ) != PM_CONTROL_OK
     ) {
         return false;
     }

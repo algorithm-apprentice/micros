@@ -498,25 +498,25 @@ bool micros_frame_ownership_first_duplicate_page(
     size_t *first_duplicate
 )
 {
-    struct micros_vm_key_view keys;
+    struct vm_key_view keys;
 
     if (data_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
-        || table_count > MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        || table_count > VM_LOAD_PAGE_TABLE_FRAME_COUNT
         || (data_count != 0 && data_frames == NULL)
         || (table_count != 0 && table_frames == NULL)
-        || first_duplicate == NULL || !micros_vm_keys_begin64(&keys)) {
+        || first_duplicate == NULL || !vm_keys_begin64(&keys)) {
         return false;
     }
     for (size_t index = 0; index < data_count + table_count; ++index) {
         uint64_t physical = index < data_count
             ? data_frames[index] : table_frames[index - data_count];
 
-        if (!micros_vm_keys_append_page(&keys, physical, index)) {
-            (void)micros_vm_keys_end(&keys);
+        if (!vm_keys_append_page(&keys, physical, index)) {
+            (void)vm_keys_end(&keys);
             return false;
         }
     }
-    return micros_vm_keys_finish_pages(&keys, first_duplicate);
+    return vm_keys_finish_pages(&keys, first_duplicate);
 }
 static struct micros_frame_owner expected_vm_frame_owner(
     enum micros_frame_owner_kind owner_kind,
@@ -595,13 +595,13 @@ static enum micros_frame_ownership_error resolve_vm_data_frames(
 static enum micros_frame_ownership_error resolve_vm_table_frames(
     const struct micros_frame_ownership *ownership,
     const uint64_t
-        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     enum micros_frame_owner_kind table_owner_kind,
     struct micros_frame_owner expected_table_owner,
     size_t data_physical_address_count,
     size_t first_duplicate,
     uint64_t
-        table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT]
+        table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT]
 )
 {
     enum micros_frame_ownership_error error;
@@ -609,7 +609,7 @@ static enum micros_frame_ownership_error resolve_vm_table_frames(
 
     for (
         index = 0;
-        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        index < VM_LOAD_PAGE_TABLE_FRAME_COUNT;
         ++index
     ) {
         uint64_t frame_index;
@@ -653,7 +653,7 @@ static enum micros_frame_ownership_error vm_index_set_preflight(
     bool inserting
 )
 {
-    uint32_t total = (uint32_t)(data_frame_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT);
+    uint32_t total = (uint32_t)(data_frame_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT);
     uint64_t frame_index;
     size_t index;
 
@@ -668,7 +668,7 @@ static enum micros_frame_ownership_error vm_index_set_preflight(
             return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
         }
     }
-    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+    for (index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         frame_index = table_frame_indices[index];
         if (inserting
             ? !micros_frame_ownership_index_can_insert(ownership, process.slot, frame_index, total)
@@ -686,13 +686,13 @@ micros_frame_ownership_vm_process_set_preflight(
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
-        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+        table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     enum micros_frame_owner_kind data_owner_kind,
     enum micros_frame_owner_kind table_owner_kind,
     uint64_t
         data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX],
     uint64_t
-        table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT]
+        table_frame_indices[VM_LOAD_PAGE_TABLE_FRAME_COUNT]
 )
 {
     struct micros_frame_owner expected_data_owner;
@@ -718,7 +718,7 @@ micros_frame_ownership_vm_process_set_preflight(
     }
     if (!micros_frame_ownership_first_duplicate_page(
         data_physical_addresses, data_physical_address_count,
-        table_physical_addresses, MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT, &first_duplicate)) {
+        table_physical_addresses, VM_LOAD_PAGE_TABLE_FRAME_COUNT, &first_duplicate)) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     expected_data_owner = expected_vm_frame_owner(

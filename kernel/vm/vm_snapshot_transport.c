@@ -72,8 +72,8 @@ static bool append_zeros(struct vm_snapshot_stream *stream, size_t size)
 
 static bool append_header(struct vm_snapshot_stream *stream)
 {
-    const struct micros_vm_boot_header *header = &stream->plan->header;
-    const size_t offset = offsetof(struct micros_vm_boot_header, digest);
+    const struct vm_boot_header *header = &stream->plan->header;
+    const size_t offset = offsetof(struct vm_boot_header, digest);
     const uint64_t zero = 0;
 
     if (!append_bytes(stream, header, offset, true)
@@ -90,7 +90,7 @@ static bool append_ranges(struct vm_snapshot_stream *stream)
     const struct micros_frame_allocator *allocator = stream->plan->allocator;
 
     for (size_t index = 0; index < allocator->memory_range_count; ++index) {
-        const struct micros_vm_physical_range range = {
+        const struct vm_physical_range range = {
             allocator->memory_ranges[index].base, allocator->memory_ranges[index].size,
         };
 
@@ -98,12 +98,12 @@ static bool append_ranges(struct vm_snapshot_stream *stream)
             return false;
         }
     }
-    if (!append_zeros(stream, (MICROS_VM_MAX_MEMORY_RANGES - allocator->memory_range_count)
-                      * sizeof(struct micros_vm_physical_range))) {
+    if (!append_zeros(stream, (VM_MAX_MEMORY_RANGES - allocator->memory_range_count)
+                      * sizeof(struct vm_physical_range))) {
         return false;
     }
     for (size_t index = 0; index < allocator->reserved_range_count; ++index) {
-        const struct micros_vm_physical_range range = {
+        const struct vm_physical_range range = {
             allocator->reserved_ranges[index].base, allocator->reserved_ranges[index].size,
         };
 
@@ -111,12 +111,12 @@ static bool append_ranges(struct vm_snapshot_stream *stream)
             return false;
         }
     }
-    if (!append_zeros(stream, (MICROS_VM_MAX_RESERVED_RANGES - allocator->reserved_range_count)
-                      * sizeof(struct micros_vm_physical_range))) {
+    if (!append_zeros(stream, (VM_MAX_RESERVED_RANGES - allocator->reserved_range_count)
+                      * sizeof(struct vm_physical_range))) {
         return false;
     }
     for (size_t index = 0; index < allocator->managed_range_count; ++index) {
-        const struct micros_vm_managed_range range = {
+        const struct vm_managed_range range = {
             allocator->managed_ranges[index].base, allocator->managed_ranges[index].frame_count,
             allocator->managed_ranges[index].bitmap_offset,
         };
@@ -125,8 +125,8 @@ static bool append_ranges(struct vm_snapshot_stream *stream)
             return false;
         }
     }
-    return append_zeros(stream, (MICROS_VM_MAX_MANAGED_RANGES - allocator->managed_range_count)
-                         * sizeof(struct micros_vm_managed_range));
+    return append_zeros(stream, (VM_MAX_MANAGED_RANGES - allocator->managed_range_count)
+                         * sizeof(struct vm_managed_range));
 }
 
 bool vm_snapshot_stream_begin(
@@ -138,14 +138,14 @@ bool vm_snapshot_stream_begin(
 {
     if (stream == NULL || plan == NULL || sink == NULL || plan->allocator == NULL || plan->ownership == NULL
         || plan->header.address_space_count == 0
-        || plan->header.address_space_count > MICROS_VM_MAX_STATIC_ADDRESS_SPACES
+        || plan->header.address_space_count > VM_MAX_STATIC_ADDRESS_SPACES
         || plan->vm_index >= plan->header.address_space_count
-        || plan->header.mapping_count == 0 || plan->header.mapping_count > MICROS_VM_MAX_STATIC_MAPPINGS
+        || plan->header.mapping_count == 0 || plan->header.mapping_count > VM_MAX_STATIC_MAPPINGS
         || plan->header.managed_frame_count == 0
-        || plan->header.managed_frame_count > MICROS_VM_MAX_MANAGED_FRAMES
-        || plan->allocator->memory_range_count > MICROS_VM_MAX_MEMORY_RANGES
-        || plan->allocator->reserved_range_count > MICROS_VM_MAX_RESERVED_RANGES
-        || plan->allocator->managed_range_count > MICROS_VM_MAX_MANAGED_RANGES
+        || plan->header.managed_frame_count > VM_MAX_MANAGED_FRAMES
+        || plan->allocator->memory_range_count > VM_MAX_MEMORY_RANGES
+        || plan->allocator->reserved_range_count > VM_MAX_RESERVED_RANGES
+        || plan->allocator->managed_range_count > VM_MAX_MANAGED_RANGES
         || plan->header.memory_range_count != plan->allocator->memory_range_count
         || plan->header.reserved_range_count != plan->allocator->reserved_range_count
         || plan->header.managed_range_count != plan->allocator->managed_range_count
@@ -164,7 +164,7 @@ bool vm_snapshot_stream_begin(
     return append_header(stream) && append_ranges(stream)
         && append_bytes(stream, plan->spaces,
                         plan->header.address_space_count * sizeof(plan->spaces[0]), true)
-        && append_zeros(stream, (MICROS_VM_MAX_STATIC_ADDRESS_SPACES - plan->header.address_space_count)
+        && append_zeros(stream, (VM_MAX_STATIC_ADDRESS_SPACES - plan->header.address_space_count)
                         * sizeof(plan->spaces[0]));
 }
 
@@ -176,8 +176,8 @@ bool vm_snapshot_stream_mapping(
 )
 {
     struct vm_snapshot_stream *stream = context;
-    const struct micros_vm_address_space *space;
-    struct micros_vm_mapping mapping;
+    const struct vm_address_space *space;
+    struct vm_mapping mapping;
 
     if (stream == NULL || stream->space_index >= stream->plan->header.address_space_count) {
         return false;
@@ -190,19 +190,19 @@ bool vm_snapshot_stream_mapping(
         || virtual_address % MICROS_FRAME_SIZE != 0 || physical_address == 0
         || physical_address % MICROS_FRAME_SIZE != 0
         || permissions == 0
-        || ((permissions & MICROS_VM_PERMISSION_WRITE) != 0
-            && (permissions & MICROS_VM_PERMISSION_READ) == 0)
-        || (permissions & ~(MICROS_VM_PERMISSION_READ | MICROS_VM_PERMISSION_WRITE | MICROS_VM_PERMISSION_EXECUTE)) != 0
-        || (permissions & (MICROS_VM_PERMISSION_WRITE | MICROS_VM_PERMISSION_EXECUTE))
-            == (MICROS_VM_PERMISSION_WRITE | MICROS_VM_PERMISSION_EXECUTE)) {
+        || ((permissions & VM_PERMISSION_WRITE) != 0
+            && (permissions & VM_PERMISSION_READ) == 0)
+        || (permissions & ~(VM_PERMISSION_READ | VM_PERMISSION_WRITE | VM_PERMISSION_EXECUTE)) != 0
+        || (permissions & (VM_PERMISSION_WRITE | VM_PERMISSION_EXECUTE))
+            == (VM_PERMISSION_WRITE | VM_PERMISSION_EXECUTE)) {
         return false;
     }
-    mapping = (struct micros_vm_mapping){
+    mapping = (struct vm_mapping){
         .process_generation = space->process_generation,
         .process_slot = space->process_slot,
         .permissions = (uint8_t)permissions,
         .role = stream->space_index == stream->plan->vm_index
-            ? MICROS_VM_MAPPING_SELF_WIRED : MICROS_VM_MAPPING_SERVICE_WIRED,
+            ? VM_MAPPING_SELF_WIRED : VM_MAPPING_SERVICE_WIRED,
         .virtual_address = virtual_address,
         .physical_address = physical_address,
     };
@@ -216,7 +216,7 @@ bool vm_snapshot_stream_mapping(
 static bool append_frames(struct vm_snapshot_stream *stream)
 {
     const struct vm_snapshot_plan *plan = stream->plan;
-    const struct micros_vm_address_space *vm = &plan->spaces[plan->vm_index];
+    const struct vm_address_space *vm = &plan->spaces[plan->vm_index];
     const struct micros_process_handle process = {vm->process_slot, vm->process_generation};
     uint64_t index = 0;
 
@@ -229,7 +229,7 @@ static bool append_frames(struct vm_snapshot_stream *stream)
         for (size_t byte = 0; byte < chunk; ++byte) {
             if (vm_boot_authoritative_frame_state(
                 plan->allocator, plan->ownership, process, index + byte, &stream->page[stream->used + byte]
-            ) != MICROS_VM_BOOT_OK) {
+            ) != VM_BOOT_OK) {
                 return false;
             }
         }
@@ -240,16 +240,16 @@ static bool append_frames(struct vm_snapshot_stream *stream)
             return false;
         }
     }
-    return append_zeros(stream, (size_t)(MICROS_VM_MAX_MANAGED_FRAMES - plan->header.managed_frame_count));
+    return append_zeros(stream, (size_t)(VM_MAX_MANAGED_FRAMES - plan->header.managed_frame_count));
 }
 
 bool vm_snapshot_stream_finish(struct vm_snapshot_stream *stream, uint64_t *digest)
 {
     if (stream == NULL || digest == NULL || stream->mapping_count != stream->plan->header.mapping_count
         || stream->offset + stream->used != offsetof(struct micros_vm_boot_info, mappings)
-            + stream->mapping_count * sizeof(struct micros_vm_mapping)
-        || !append_zeros(stream, (MICROS_VM_MAX_STATIC_MAPPINGS - stream->mapping_count)
-                         * sizeof(struct micros_vm_mapping))
+            + stream->mapping_count * sizeof(struct vm_mapping)
+        || !append_zeros(stream, (VM_MAX_STATIC_MAPPINGS - stream->mapping_count)
+                         * sizeof(struct vm_mapping))
         || !append_frames(stream) || !flush_page(stream) || stream->offset != MICROS_VM_BOOT_INFO_SIZE) {
         return false;
     }
@@ -270,7 +270,7 @@ bool vm_snapshot_emit_plan(
         return false;
     }
     for (size_t index = 0U; index < plan->header.address_space_count; ++index) {
-        const struct micros_vm_address_space *space = &plan->spaces[index];
+        const struct vm_address_space *space = &plan->spaces[index];
 
         stream.space_index = (uint16_t)index;
         if (

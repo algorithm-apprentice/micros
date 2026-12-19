@@ -1,6 +1,6 @@
 #include "tests/host/pm_control_test_internal.h"
 
-bool micros_pm_control_test_run(void)
+bool pm_control_test_run(void)
 {
     struct pm_control_test_context *context =
         pm_control_test_context_get();

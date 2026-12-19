@@ -100,8 +100,8 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
 {
     const struct micros_frame_ownership *ownership =
         micros_frame_ownership_runtime_ledger();
-    const struct micros_vm_handoff_state *vm =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *vm =
+        vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     const struct micros_bootstrap_binding *tty_binding;
@@ -151,7 +151,7 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
     if (
         ownership->phase
             != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -211,7 +211,7 @@ static void validate_console_begin_runtime(
 
     if (
         vm == NULL
-        || !micros_vm_handoff_runtime_role_ready(
+        || !vm_handoff_runtime_role_ready(
             state, registry, context->objects, state->plan.vm_service_id, vm->process, vm->endpoint
         )
         || tty_handoff_runtime_validate_bootstrap_binding(

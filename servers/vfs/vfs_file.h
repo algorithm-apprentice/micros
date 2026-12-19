@@ -13,7 +13,7 @@ struct micros_vfs_file_pending {
 
 bool micros_vfs_file_handle(
     struct micros_vfs_state *state, struct micros_vfs_file_pending *pending,
-    const struct micros_vfs_io *io, uint8_t page[MICROS_VM_FILE_PAGE_SIZE],
+    const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
     const struct micros_ipc_message *message,
     struct micros_vfs_service_reply_action *action
 );

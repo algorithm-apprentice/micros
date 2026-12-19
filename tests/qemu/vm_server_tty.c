@@ -5,7 +5,7 @@
 #include "micros/tty.h"
 #include "micros/vm.h"
 
-#ifdef MICROS_VM_TTY_HANDOFF_TEST
+#ifdef VM_TTY_HANDOFF_TEST
 
 static bool vm_server_notification_is_canonical(
     const struct micros_ipc_message *message,
@@ -65,7 +65,7 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
             MICROS_KERNEL_EVENT_CONSOLE_MAP_REQUEST
         )
         || micros_runtime_raw_syscall(
-            MICROS_VM_HANDOFF_MAP_TTY_UART,
+            VM_HANDOFF_MAP_TTY_UART,
             TTY_MAPPING_VERSION,
             TTY_SERVICE_ID,
             micros_bootstrap_service_config.services[tty_index]

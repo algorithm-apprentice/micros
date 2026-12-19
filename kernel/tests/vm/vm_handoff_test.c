@@ -119,7 +119,7 @@ static const struct micros_bootstrap_runtime_config runtime_config = {
     .policies = policies,
     .policy_count = sizeof(policies) / sizeof(policies[0]),
     .scheduler_preemption_interval =
-        MICROS_VM_HANDOFF_TEST_SCHEDULER_INTERVAL,
+        VM_HANDOFF_TEST_SCHEDULER_INTERVAL,
 };
 
 static _Noreturn void test_failure(
@@ -135,7 +135,7 @@ static _Noreturn void test_failure(
     );
 }
 
-_Noreturn void micros_vm_handoff_test_launch(void)
+_Noreturn void vm_handoff_test_launch(void)
 {
 #ifdef MICROS_BUILD_VM_SELF_FAULT_TEST
     if (!uart_console_begin_preflight()) {
@@ -147,15 +147,15 @@ _Noreturn void micros_vm_handoff_test_launch(void)
     micros_bootstrap_runtime_launch(&runtime_config);
 }
 
-_Noreturn void micros_vm_handoff_test_handle_trap(
+_Noreturn void vm_handoff_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_vm_handoff_state *handoff =
-        micros_vm_handoff_runtime_state();
+    const struct vm_handoff_state *handoff =
+        vm_handoff_runtime_state();
     const struct micros_frame_ownership *ownership =
         micros_frame_ownership_runtime_ledger();
     const struct micros_endpoint_registry *registry =
@@ -181,19 +181,19 @@ _Noreturn void micros_vm_handoff_test_handle_trap(
         || objects == NULL
         || frame->scause != MICROS_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_vm_handoff_test_report_address
-        || frame->a0 != MICROS_VM_HANDOFF_TEST_REPORT_MAGIC
+        || frame->a0 != VM_HANDOFF_TEST_REPORT_MAGIC
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
-        || handoff->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || handoff->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ownership->phase
             != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || grants->active_count != 0
         || micros_bootstrap_runtime_validate()
             != MICROS_BOOTSTRAP_OK
-        || micros_vm_handoff_runtime_validate(
+        || vm_handoff_runtime_validate(
             bootstrap,
             registry,
             objects
-        ) != MICROS_VM_HANDOFF_OK
+        ) != VM_HANDOFF_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_frame_owner_make_kernel(
             MICROS_FRAME_OWNER_KERNEL_TEMPORARY,

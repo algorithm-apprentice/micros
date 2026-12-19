@@ -14,10 +14,10 @@ struct snapshot_backend {
     micros_runtime_result_t status;
     uint32_t call_count;
     _Alignas(4096) uint8_t
-        page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE];
+        page[PM_PROCESS_LIST_BUFFER_SIZE];
 };
 
-static struct micros_pm_coordinator_backend backend;
+static struct pm_coordinator_backend backend;
 
 #define EXPECT_TRUE(expression) \
     do { \
@@ -50,7 +50,7 @@ static micros_runtime_result_t copy_snapshot(
         || grant != 3
         || offset != 0
         || local_address == 0
-        || (length != MICROS_PM_PROCESS_LIST_BUFFER_SIZE && length != MICROS_LOAD_INFO_SIZE)
+        || (length != PM_PROCESS_LIST_BUFFER_SIZE && length != MICROS_LOAD_INFO_SIZE)
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -65,7 +65,7 @@ static micros_runtime_result_t copy_snapshot(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
+const struct pm_coordinator_backend *pm_service_backend_get(void)
 {
     return &backend;
 }
@@ -76,16 +76,16 @@ static struct micros_ipc_message process_list_request(void)
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001000);
-    message.type = MICROS_PM_MESSAGE_PROCESS_LIST;
+    message.type = PM_MESSAGE_PROCESS_LIST;
     message.reply_token = 90;
     pm_test_write_u32_le(
         &message.payload[0],
-        MICROS_PM_PROTOCOL_VERSION
+        PM_PROTOCOL_VERSION
     );
     pm_test_write_u32_le(&message.payload[8], 3);
     pm_test_write_u32_le(
         &message.payload[12],
-        MICROS_PM_PROCESS_LIST_BUFFER_SIZE
+        PM_PROCESS_LIST_BUFFER_SIZE
     );
     return message;
 }
@@ -96,11 +96,11 @@ static bool result_is(
     uint64_t count
 )
 {
-    return message->type == MICROS_PM_MESSAGE_RESULT
+    return message->type == PM_MESSAGE_RESULT
         && pm_test_read_u32_le(&message->payload[0])
-            == MICROS_PM_PROTOCOL_VERSION
+            == PM_PROTOCOL_VERSION
         && pm_test_read_u32_le(&message->payload[4])
-            == MICROS_PM_MESSAGE_PROCESS_LIST
+            == PM_MESSAGE_PROCESS_LIST
         && (int32_t)pm_test_read_u32_le(&message->payload[8])
             == result
         && pm_test_read_u64_le(&message->payload[16]) == count;
@@ -110,10 +110,10 @@ static bool test_success(void)
 {
     struct pm_service_context context;
     struct snapshot_backend snapshot;
-    struct micros_pm_process_handle init;
+    struct pm_process_handle init;
     struct micros_ipc_message request = process_list_request();
     struct micros_ipc_message reply;
-    struct micros_pm_process_snapshot_record *record;
+    struct pm_process_snapshot_record *record;
 
     memset(&context, 0, sizeof(context));
     memset(&snapshot, 0, sizeof(snapshot));
@@ -132,24 +132,24 @@ static bool test_success(void)
             &snapshot,
             &request,
             &reply
-        ) == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && result_is(&reply, MICROS_PM_RESULT_OK, 1)
+        ) == PM_COORDINATOR_RESPONSE_REPLY
+        && result_is(&reply, PM_RESULT_OK, 1)
         && snapshot.call_count == 1
         && pm_test_bytes_are_zero(
             context.process_snapshot_page,
             sizeof(context.process_snapshot_page)
         )
     );
-    record = (struct micros_pm_process_snapshot_record *)
+    record = (struct pm_process_snapshot_record *)
         snapshot.page;
     EXPECT_TRUE(
         record->pid == 1
         && record->parent_pid == 0
-        && record->state == MICROS_PM_PROCESS_PUBLIC_RUNNING
-        && record->flags == MICROS_PM_PROCESS_FLAG_REAPER
+        && record->state == PM_PROCESS_PUBLIC_RUNNING
+        && record->flags == PM_PROCESS_FLAG_REAPER
         && pm_test_bytes_are_zero(
-            snapshot.page + MICROS_PM_PROCESS_RECORD_SIZE,
-            sizeof(snapshot.page) - MICROS_PM_PROCESS_RECORD_SIZE
+            snapshot.page + PM_PROCESS_RECORD_SIZE,
+            sizeof(snapshot.page) - PM_PROCESS_RECORD_SIZE
         )
     );
     return true;
@@ -196,8 +196,8 @@ static bool test_precedence_and_failures(void)
 {
     struct pm_service_context context;
     struct snapshot_backend snapshot;
-    struct micros_pm_process_handle init;
-    struct micros_pm_process_handle child;
+    struct pm_process_handle init;
+    struct pm_process_handle child;
     struct micros_ipc_message request;
     struct micros_ipc_message reply;
     uint64_t pid;
@@ -222,8 +222,8 @@ static bool test_precedence_and_failures(void)
             &snapshot,
             &request,
             &reply
-        ) == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && result_is(&reply, MICROS_PM_RESULT_BAD_VERSION, 0)
+        ) == PM_COORDINATOR_RESPONSE_REPLY
+        && result_is(&reply, PM_RESULT_BAD_VERSION, 0)
         && snapshot.call_count == 0
     );
 
@@ -236,8 +236,8 @@ static bool test_precedence_and_failures(void)
             &snapshot,
             &request,
             &reply
-        ) == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && result_is(&reply, MICROS_PM_RESULT_CALLER, 0)
+        ) == PM_COORDINATOR_RESPONSE_REPLY
+        && result_is(&reply, PM_RESULT_CALLER, 0)
         && snapshot.call_count == 0
     );
 
@@ -249,8 +249,8 @@ static bool test_precedence_and_failures(void)
             &snapshot,
             &request,
             &reply
-        ) == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && result_is(&reply, MICROS_PM_RESULT_GRANT, 0)
+        ) == PM_COORDINATOR_RESPONSE_REPLY
+        && result_is(&reply, PM_RESULT_GRANT, 0)
         && snapshot.call_count == 1
         && pm_test_bytes_are_zero(
             context.process_snapshot_page,
@@ -261,13 +261,13 @@ static bool test_precedence_and_failures(void)
     snapshot.status = MICROS_SYSCALL_ABI_OK;
     snapshot.call_count = 0;
     EXPECT_TRUE(
-        micros_pm_begin_spawn(
+        pm_begin_spawn(
             &context.process_table,
             init,
             77,
             &child,
             &pid
-        ) == MICROS_PM_MODEL_OK
+        ) == PM_MODEL_OK
     );
     request = process_list_request();
     EXPECT_TRUE(
@@ -277,8 +277,8 @@ static bool test_precedence_and_failures(void)
             &snapshot,
             &request,
             &reply
-        ) == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && result_is(&reply, MICROS_PM_RESULT_STATE, 0)
+        ) == PM_COORDINATOR_RESPONSE_REPLY
+        && result_is(&reply, PM_RESULT_STATE, 0)
         && snapshot.call_count == 0
     );
     return true;
@@ -323,11 +323,11 @@ static bool test_load_info_and_system_process_list(void)
 {
     struct pm_service_context context;
     struct snapshot_backend snapshot;
-    struct micros_pm_process_handle init;
+    struct pm_process_handle init;
     struct micros_ipc_message request;
     struct micros_ipc_message reply;
     struct micros_load_info copied_load;
-    const struct micros_pm_system_snapshot_record *recs;
+    const struct pm_system_snapshot_record *recs;
 
     memset(&context, 0, sizeof(context));
     memset(&snapshot, 0, sizeof(snapshot));
@@ -336,14 +336,14 @@ static bool test_load_info_and_system_process_list(void)
 
     /* 1. MICROS_PM_MESSAGE_PROCESS_LIST with SYSTEM flag returns VM service + init. */
     request = process_list_request();
-    pm_test_write_u32_le(&request.payload[4], MICROS_PM_PROCESS_LIST_FLAG_SYSTEM);
+    pm_test_write_u32_le(&request.payload[4], PM_PROCESS_LIST_FLAG_SYSTEM);
     EXPECT_TRUE(
         pm_service_serve_process_list(&context, &backend, &snapshot, &request, &reply)
-            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && result_is(&reply, MICROS_PM_RESULT_OK, 2)
+            == PM_COORDINATOR_RESPONSE_REPLY
+        && result_is(&reply, PM_RESULT_OK, 2)
         && snapshot.call_count == 1
     );
-    recs = (const struct micros_pm_system_snapshot_record *)snapshot.page;
+    recs = (const struct pm_system_snapshot_record *)snapshot.page;
     EXPECT_TRUE(
         recs[0].pid == 0 && memcmp(recs[0].command, "vm", 2) == 0
         && recs[1].pid == 1
@@ -360,17 +360,17 @@ static bool test_load_info_and_system_process_list(void)
     snapshot.status = MICROS_SYSCALL_ABI_OK;
     memset(&request, 0, sizeof(request));
     request.source = UINT32_C(0x00001000);
-    request.type = MICROS_PM_MESSAGE_LOAD_INFO;
+    request.type = PM_MESSAGE_LOAD_INFO;
     request.reply_token = 55;
-    pm_test_write_u32_le(&request.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&request.payload[0], PM_PROTOCOL_VERSION);
     pm_test_write_u32_le(&request.payload[8], 3);
     pm_test_write_u32_le(&request.payload[12], MICROS_LOAD_INFO_SIZE);
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
-            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && reply.type == MICROS_PM_MESSAGE_RESULT
-        && pm_test_read_u32_le(&reply.payload[4]) == MICROS_PM_MESSAGE_LOAD_INFO
-        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+            == PM_COORDINATOR_RESPONSE_REPLY
+        && reply.type == PM_MESSAGE_RESULT
+        && pm_test_read_u32_le(&reply.payload[4]) == PM_MESSAGE_LOAD_INFO
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == PM_RESULT_OK
         && snapshot.call_count == 1
     );
     memcpy(&copied_load, snapshot.page, sizeof(copied_load));
@@ -386,8 +386,8 @@ static bool test_load_info_and_system_process_list(void)
     snapshot.status = MICROS_SYSCALL_ABI_OK;
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
-            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+            == PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == PM_RESULT_OK
     );
     memcpy(&copied_load, snapshot.page, sizeof(copied_load));
     EXPECT_TRUE(
@@ -396,13 +396,13 @@ static bool test_load_info_and_system_process_list(void)
     );
 
     /* 3b. MICROS_PM_LOAD_INFO_FLAG_SYSCONF returns static/capability metadata only and zeros telemetry. */
-    pm_test_write_u32_le(&request.payload[4], MICROS_PM_LOAD_INFO_FLAG_SYSCONF);
+    pm_test_write_u32_le(&request.payload[4], PM_LOAD_INFO_FLAG_SYSCONF);
     memset(&snapshot, 0, sizeof(snapshot));
     snapshot.status = MICROS_SYSCALL_ABI_OK;
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
-            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+            == PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == PM_RESULT_OK
     );
     memcpy(&copied_load, snapshot.page, sizeof(copied_load));
     EXPECT_TRUE(
@@ -426,8 +426,8 @@ static bool test_load_info_and_system_process_list(void)
     snapshot.status = MICROS_SYSCALL_ABI_OK;
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
-            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
-        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+            == PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == PM_RESULT_OK
     );
     memcpy(&copied_load, snapshot.page, sizeof(copied_load));
     EXPECT_TRUE(copied_load.runtime_features == 0U);

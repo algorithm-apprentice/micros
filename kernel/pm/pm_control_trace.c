@@ -30,7 +30,7 @@ static uint64_t trace_ticks_to_ns(uint64_t ticks)
 }
 
 static bool trace_pm_claimed_fault_matches(
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     uint16_t process_slot,
     uint32_t endpoint,
     const struct micros_thread *thread
@@ -45,12 +45,12 @@ static bool trace_pm_claimed_fault_matches(
         && thread->ipc_receive_buffer == 0
         && thread->ipc_reply_token == 0
         && thread->ipc_reply_callee == 0
-        && vm->faults[process_slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED
+        && vm->faults[process_slot].state == VM_FAULT_STATE_PM_CLAIMED
         && vm->faults[process_slot].endpoint == endpoint;
 }
 
 static bool trace_thread_is_stopped(
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     uint16_t process_slot,
     uint32_t endpoint,
     const struct micros_thread *thread
@@ -62,11 +62,11 @@ static bool trace_thread_is_stopped(
     return trace_pm_claimed_fault_matches(vm, process_slot, endpoint, thread);
 }
 
-static enum micros_pm_control_error trace_resolve_target(
-    const struct micros_pm_control_state *state,
+static enum pm_control_error trace_resolve_target(
+    const struct pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     uint32_t endpoint_value,
     bool allow_exit_stopped,
     struct micros_process_handle *process_handle,
@@ -77,7 +77,7 @@ static enum micros_pm_control_error trace_resolve_target(
 {
     const struct micros_endpoint_record *endpoint;
     const struct micros_process *process;
-    const struct micros_vm_kernel_mapping_record *record;
+    const struct vm_kernel_mapping_record *record;
     const struct micros_thread *thread;
     enum micros_endpoint_error endpoint_error;
 
@@ -87,14 +87,14 @@ static enum micros_pm_control_error trace_resolve_target(
     if (
         endpoint_value == MICROS_ENDPOINT_NONE
         || endpoint_value == MICROS_ENDPOINT_ANY
-        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
     ) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
 
     if (
         allow_exit_stopped
-        && state->exit.phase == MICROS_PM_CONTROL_EXIT_STOPPED
+        && state->exit.phase == PM_CONTROL_EXIT_STOPPED
         && state->exit.endpoint == endpoint_value
     ) {
         if (
@@ -102,24 +102,24 @@ static enum micros_pm_control_error trace_resolve_target(
                 != MICROS_KERNEL_OBJECT_OK
             || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
             || process->live_thread_count != 1
-            || !micros_pm_control_process_handles_equal(
+            || !pm_control_process_handles_equal(
                 objects->threads[state->exit.thread.slot].owner, state->exit.process
             )
             || micros_thread_resolve(objects, state->exit.thread, &thread)
                 != MICROS_KERNEL_OBJECT_OK
             || !thread->context_attached
             || state->exit.process.slot >= MICROS_PROCESS_CAPACITY
-            || !micros_vm_handoff_selected_record_is_valid(vm, state->exit.process.slot)
+            || !vm_handoff_selected_record_is_valid(vm, state->exit.process.slot)
         ) {
-            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            return PM_CONTROL_ERROR_INVARIANT;
         }
         record = &vm->mappings[state->exit.process.slot];
         if (
-            record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
-            || !micros_pm_control_process_handles_equal(record->process, state->exit.process)
+            record->phase != VM_KERNEL_MAPPING_ACTIVE
+            || !pm_control_process_handles_equal(record->process, state->exit.process)
             || record->root_physical_address != process->address_space_root
         ) {
-            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            return PM_CONTROL_ERROR_INVARIANT;
         }
         *process_handle = state->exit.process;
         *thread_handle = state->exit.thread;
@@ -127,81 +127,81 @@ static enum micros_pm_control_error trace_resolve_target(
         if (is_exit_stopped_out != NULL) {
             *is_exit_stopped_out = true;
         }
-        return MICROS_PM_CONTROL_OK;
+        return PM_CONTROL_OK;
     }
 
     endpoint_error = micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint);
     if (endpoint_error != MICROS_ENDPOINT_OK) {
         return endpoint_error == MICROS_ENDPOINT_ERROR_INVARIANT
-            ? MICROS_PM_CONTROL_ERROR_INVARIANT : MICROS_PM_CONTROL_ERROR_STATE;
+            ? PM_CONTROL_ERROR_INVARIANT : PM_CONTROL_ERROR_STATE;
     }
-    if (micros_pm_control_process_handles_equal(endpoint->owner, state->process)) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+    if (pm_control_process_handles_equal(endpoint->owner, state->process)) {
+        return PM_CONTROL_ERROR_STATE;
     }
     if (micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
     if (
         process->live_thread_count == 0
         || process->address_space_root == 0
         || process->primary_endpoint != endpoint_value
         || !process->endpoint_lifecycle_consumed
-        || !micros_vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
+        || !vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     record = &vm->mappings[endpoint->owner.slot];
     if (
-        record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
-        || !micros_pm_control_process_handles_equal(record->process, endpoint->owner)
+        record->phase != VM_KERNEL_MAPPING_ACTIVE
+        || !pm_control_process_handles_equal(record->process, endpoint->owner)
         || record->root_physical_address != process->address_space_root
         || record->load_token == 0
         || record->mapping_generation == 0
         || record->exit_token != 0
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     {
         struct micros_thread_handle selected = {0, 0};
 
         if (
-            vm->faults[endpoint->owner.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED
+            vm->faults[endpoint->owner.slot].state == VM_FAULT_STATE_PM_CLAIMED
             && vm->faults[endpoint->owner.slot].endpoint == endpoint_value
             && vm->faults[endpoint->owner.slot].fault_thread.generation != 0U
         ) {
             selected = vm->faults[endpoint->owner.slot].fault_thread;
         } else if (!micros_process_find_first_live_thread(objects, endpoint->owner, &selected)) {
-            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            return PM_CONTROL_ERROR_INVARIANT;
         }
         if (
             scheduler_core_preflight_thread(objects, selected, &thread)
                 != MICROS_KERNEL_OBJECT_OK
-            || !micros_pm_control_process_handles_equal(thread->owner, endpoint->owner)
+            || !pm_control_process_handles_equal(thread->owner, endpoint->owner)
             || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, selected)
         ) {
-            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            return PM_CONTROL_ERROR_INVARIANT;
         }
         if (!thread->context_attached || !thread->scheduler_assigned) {
-            return MICROS_PM_CONTROL_ERROR_STATE;
+            return PM_CONTROL_ERROR_STATE;
         }
         *process_handle = endpoint->owner;
         *thread_handle = selected;
         *thread_out = thread;
-        return MICROS_PM_CONTROL_OK;
+        return PM_CONTROL_OK;
     }
 }
 
-enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_rusage_read_snapshot(
+    const struct pm_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     const struct micros_frame_ownership *ownership,
     uint32_t endpoint,
-    struct micros_pm_rusage_snapshot *snapshot_out
+    struct pm_rusage_snapshot *snapshot_out
 )
 {
     struct micros_process_handle process_handle;
@@ -209,30 +209,30 @@ enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
     const struct micros_thread *thread = NULL;
     struct micros_thread *mutable_thread;
     uint32_t live_rss_kib = 0;
-    enum micros_pm_control_error error;
+    enum pm_control_error error;
 
     if (
         state == NULL || objects == NULL || registry == NULL || vm == NULL
         || snapshot_out == NULL
-        || !micros_pm_control_pointer_is_aligned(
-            snapshot_out, _Alignof(struct micros_pm_rusage_snapshot)
+        || !pm_control_pointer_is_aligned(
+            snapshot_out, _Alignof(struct pm_rusage_snapshot)
         )
     ) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
-        || !micros_pm_control_application_profile_is_exact(registry)
+        || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
+        || !pm_control_application_profile_is_exact(registry)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     error = trace_resolve_target(
         state, objects, registry, vm, endpoint, true,
         &process_handle, &thread_handle, &thread, NULL
     );
-    if (error != MICROS_PM_CONTROL_OK) {
+    if (error != PM_CONTROL_OK) {
         return error;
     }
     mutable_thread = &objects->threads[thread_handle.slot];
@@ -276,9 +276,9 @@ enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
             total_vcsw += t->voluntary_switches;
             total_ivcsw += t->involuntary_switches;
         }
-        micros_pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
-        snapshot_out->version = MICROS_PM_RUSAGE_SNAPSHOT_VERSION;
-        snapshot_out->size = MICROS_PM_RUSAGE_SNAPSHOT_SIZE;
+        pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
+        snapshot_out->version = PM_RUSAGE_SNAPSHOT_VERSION;
+        snapshot_out->size = PM_RUSAGE_SNAPSHOT_SIZE;
         snapshot_out->utime_ns = trace_ticks_to_ns(total_cpu);
         snapshot_out->stime_ns = trace_ticks_to_ns(total_sys);
         snapshot_out->maxrss_kib = max_rss;
@@ -287,79 +287,79 @@ enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
         snapshot_out->nvcsw = total_vcsw;
         snapshot_out->nivcsw = total_ivcsw;
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_trace_regs_preflight(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_trace_regs_preflight(
+    const struct pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool write,
     const struct micros_user_context *in_context,
-    struct micros_pm_control_trace_regs_plan *plan
+    struct pm_control_trace_regs_plan *plan
 )
 {
-    struct micros_pm_control_trace_regs_plan candidate;
+    struct pm_control_trace_regs_plan candidate;
     const struct micros_thread *thread = NULL;
     bool is_exit_stopped = false;
-    enum micros_pm_control_error error;
+    enum pm_control_error error;
 
     if (
         state == NULL || objects == NULL || registry == NULL || vm == NULL
         || plan == NULL || (write && in_context == NULL)
-        || !micros_pm_control_pointer_is_aligned(
-            plan, _Alignof(struct micros_pm_control_trace_regs_plan)
+        || !pm_control_pointer_is_aligned(
+            plan, _Alignof(struct pm_control_trace_regs_plan)
         )
     ) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
-        || !micros_pm_control_application_profile_is_exact(registry)
+        || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
+        || !pm_control_application_profile_is_exact(registry)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
-    micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
+    pm_control_clear_bytes(&candidate, sizeof(candidate));
     error = trace_resolve_target(
         state, objects, registry, vm, endpoint, !write,
         &candidate.process, &candidate.thread, &thread, &is_exit_stopped
     );
-    if (error != MICROS_PM_CONTROL_OK) {
+    if (error != PM_CONTROL_OK) {
         return error;
     }
     if (!is_exit_stopped
         && !trace_thread_is_stopped(vm, candidate.process.slot, endpoint, thread)) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
     candidate.write = write;
     if (write) {
         uint64_t canonical_sstatus;
 
         if (!trace_pc_is_canonical(in_context->sepc)) {
-            return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+            return PM_CONTROL_ERROR_ARGUMENT;
         }
-        canonical_sstatus = micros_pm_control_derive_user_sstatus(thread->user_context.sstatus);
-        if (!micros_pm_control_sstatus_is_canonical(canonical_sstatus)) {
-            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        canonical_sstatus = pm_control_derive_user_sstatus(thread->user_context.sstatus);
+        if (!pm_control_sstatus_is_canonical(canonical_sstatus)) {
+            return PM_CONTROL_ERROR_INVARIANT;
         }
-        micros_pm_control_copy_bytes(&candidate.context, in_context, sizeof(candidate.context));
+        pm_control_copy_bytes(&candidate.context, in_context, sizeof(candidate.context));
         candidate.context.sstatus = canonical_sstatus;
     } else {
-        micros_pm_control_copy_bytes(
+        pm_control_copy_bytes(
             &candidate.context, &thread->user_context, sizeof(candidate.context)
         );
     }
-    micros_pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
-    return MICROS_PM_CONTROL_OK;
+    pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
+    return PM_CONTROL_OK;
 }
 
-void micros_pm_control_trace_regs_commit_prevalidated(
+void pm_control_trace_regs_commit_prevalidated(
     struct micros_kernel_objects *objects,
-    const struct micros_pm_control_trace_regs_plan *plan
+    const struct pm_control_trace_regs_plan *plan
 )
 {
     if (plan->write) {
@@ -372,106 +372,106 @@ void micros_pm_control_trace_regs_commit_prevalidated(
                 | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING
             );
         }
-        micros_pm_control_copy_bytes(
+        pm_control_copy_bytes(
             &thread->user_context, &plan->context, sizeof(thread->user_context)
         );
     }
 }
 
-enum micros_pm_control_error micros_pm_control_trace_mem_preflight(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_trace_mem_preflight(
+    const struct pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     uint32_t endpoint,
     uint32_t mode,
     uint64_t target_va,
     uint32_t length,
-    struct micros_pm_control_trace_mem_plan *plan
+    struct pm_control_trace_mem_plan *plan
 )
 {
-    struct micros_pm_control_trace_mem_plan candidate;
+    struct pm_control_trace_mem_plan candidate;
     struct micros_thread_handle thread_handle;
     const struct micros_thread *thread = NULL;
     bool is_exit_stopped = false;
-    bool write = (mode != MICROS_PM_TRACE_MEM_READ);
-    enum micros_pm_control_error error;
+    bool write = (mode != PM_TRACE_MEM_READ);
+    enum pm_control_error error;
 
     if (
         state == NULL || objects == NULL || registry == NULL || vm == NULL || plan == NULL
-        || mode > MICROS_PM_TRACE_MEM_WRITE_TEXT
-        || length == 0 || length > MICROS_PM_TRACE_MEM_MAX
-        || !micros_pm_control_pointer_is_aligned(
-            plan, _Alignof(struct micros_pm_control_trace_mem_plan)
+        || mode > PM_TRACE_MEM_WRITE_TEXT
+        || length == 0 || length > PM_TRACE_MEM_MAX
+        || !pm_control_pointer_is_aligned(
+            plan, _Alignof(struct pm_control_trace_mem_plan)
         )
     ) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
-        || !micros_pm_control_application_profile_is_exact(registry)
+        || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
+        || !pm_control_application_profile_is_exact(registry)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
-    micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
+    pm_control_clear_bytes(&candidate, sizeof(candidate));
     error = trace_resolve_target(
         state, objects, registry, vm, endpoint, !write,
         &candidate.process, &thread_handle, &thread, &is_exit_stopped
     );
-    if (error != MICROS_PM_CONTROL_OK) {
+    if (error != PM_CONTROL_OK) {
         return error;
     }
     if (!is_exit_stopped
         && !trace_thread_is_stopped(vm, candidate.process.slot, endpoint, thread)) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
     candidate.target_va = target_va;
     candidate.length = length;
     candidate.mode = mode;
-    micros_pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
-    return MICROS_PM_CONTROL_OK;
+    pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_trace_resume_preflight(
+    const struct pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     uint32_t endpoint,
-    struct micros_pm_control_trace_resume_plan *plan
+    struct pm_control_trace_resume_plan *plan
 )
 {
-    struct micros_pm_control_trace_resume_plan candidate;
+    struct pm_control_trace_resume_plan candidate;
     const struct micros_thread *thread = NULL;
     const struct micros_hart *hart = NULL;
     uint32_t clear_flags;
     uint32_t resulting_flags;
-    enum micros_pm_control_error error;
+    enum pm_control_error error;
 
     if (
         state == NULL || objects == NULL || registry == NULL || vm == NULL || plan == NULL
-        || !micros_pm_control_pointer_is_aligned(
-            plan, _Alignof(struct micros_pm_control_trace_resume_plan)
+        || !pm_control_pointer_is_aligned(
+            plan, _Alignof(struct pm_control_trace_resume_plan)
         )
     ) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
-        || !micros_pm_control_application_profile_is_exact(registry)
+        || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
+        || !pm_control_application_profile_is_exact(registry)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
-    micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
+    pm_control_clear_bytes(&candidate, sizeof(candidate));
     error = trace_resolve_target(
         state, objects, registry, vm, endpoint, false,
         &candidate.process, &candidate.thread, &thread, NULL
     );
-    if (error != MICROS_PM_CONTROL_OK) {
+    if (error != PM_CONTROL_OK) {
         return error;
     }
     if (
@@ -484,7 +484,7 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
             != objects->harts[thread->scheduler_hart.slot].generation
         || thread->quantum_counter_ticks == 0
     ) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
     if (
         scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart)
@@ -493,10 +493,10 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
         || (hart->current_thread.slot == candidate.thread.slot
             && hart->current_thread.generation == candidate.thread.generation)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     if (!trace_pm_claimed_fault_matches(vm, candidate.process.slot, endpoint, thread)) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
     clear_flags = MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE;
     if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) != 0) {
@@ -509,16 +509,16 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
             objects, hart, candidate.thread, thread->scheduler_priority
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
-    micros_pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
-    return MICROS_PM_CONTROL_OK;
+    pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
+enum pm_control_error pm_control_trace_resume_commit_prevalidated(
     struct micros_kernel_objects *objects,
-    struct micros_vm_handoff_state *vm,
-    const struct micros_pm_control_trace_resume_plan *plan
+    struct vm_handoff_state *vm,
+    const struct pm_control_trace_resume_plan *plan
 )
 {
     struct micros_thread *thread = &objects->threads[plan->thread.slot];
@@ -535,9 +535,9 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     }
     if (micros_thread_runtime_flags_unset(objects, plan->thread, clear_flags)
             != MICROS_KERNEL_OBJECT_OK) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
-    micros_pm_control_clear_bytes(
+    pm_control_clear_bytes(
         &vm->faults[plan->process.slot], sizeof(vm->faults[plan->process.slot])
     );
     {
@@ -563,14 +563,14 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
             }
         }
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_trace_syscall_apply(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_trace_syscall_apply(
+    const struct pm_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool enable
 )
@@ -580,24 +580,24 @@ enum micros_pm_control_error micros_pm_control_trace_syscall_apply(
     const struct micros_thread *thread = NULL;
     struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
     size_t count = 0U;
-    enum micros_pm_control_error error;
+    enum pm_control_error error;
 
     if (state == NULL || objects == NULL || registry == NULL || vm == NULL) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
-        || !micros_pm_control_application_profile_is_exact(registry)
+        || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
+        || !pm_control_application_profile_is_exact(registry)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     error = trace_resolve_target(
         state, objects, registry, vm, endpoint, false,
         &process_handle, &thread_handle, &thread, NULL
     );
-    if (error != MICROS_PM_CONTROL_OK) {
+    if (error != PM_CONTROL_OK) {
         return error;
     }
     if (
@@ -618,65 +618,65 @@ enum micros_pm_control_error micros_pm_control_trace_syscall_apply(
             t->syscall_trace_flags = 0U;
         }
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_shutdown_preflight(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_shutdown_preflight(
+    const struct pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     bool bootstrap_sealed,
     uint32_t shutdown_mode
 )
 {
     if (state == NULL || objects == NULL || registry == NULL || vm == NULL) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        shutdown_mode != MICROS_PM_SHUTDOWN_POWEROFF
-        && shutdown_mode != MICROS_PM_SHUTDOWN_REBOOT
-        && shutdown_mode != MICROS_PM_SHUTDOWN_HALT
+        shutdown_mode != PM_SHUTDOWN_POWEROFF
+        && shutdown_mode != PM_SHUTDOWN_REBOOT
+        && shutdown_mode != PM_SHUTDOWN_HALT
     ) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
-        || !micros_pm_control_application_profile_is_exact(registry)
+        || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
+        || !pm_control_application_profile_is_exact(registry)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     if (!bootstrap_sealed) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_query_load_preflight(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_query_load_preflight(
+    const struct pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     bool bootstrap_sealed
 )
 {
     if (state == NULL || objects == NULL || registry == NULL || vm == NULL) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
         || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
-        || !micros_pm_control_application_profile_is_exact(registry)
+        || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
+        || !pm_control_application_profile_is_exact(registry)
     ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        return PM_CONTROL_ERROR_INVARIANT;
     }
     if (!bootstrap_sealed) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
 _Static_assert(
@@ -684,11 +684,11 @@ _Static_assert(
     "Kernel system snapshot capacity must cover all process slots"
 );
 
-enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_system_snapshot_fill(
+    const struct pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     const struct micros_frame_ownership *ownership,
     bool bootstrap_sealed,
     const struct micros_bootstrap_manifest_entry *manifest_entries,
@@ -698,19 +698,19 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
     struct micros_kernel_system_snapshot *snapshot_out
 )
 {
-    enum micros_pm_control_error err;
+    enum pm_control_error err;
     uint32_t out_count = 0;
 
     if (snapshot_out == NULL) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
-    err = micros_pm_control_query_load_preflight(
+    err = pm_control_query_load_preflight(
         state, objects, registry, vm, bootstrap_sealed
     );
-    if (err != MICROS_PM_CONTROL_OK) {
+    if (err != PM_CONTROL_OK) {
         return err;
     }
-    micros_pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
+    pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
     snapshot_out->version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
     snapshot_out->size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
     snapshot_out->live_threads = (uint32_t)objects->live_thread_count;
@@ -817,14 +817,14 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
         }
     }
     snapshot_out->record_count = out_count;
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_set_priority_apply(
-    const struct micros_pm_control_state *state,
+enum pm_control_error pm_control_set_priority_apply(
+    const struct pm_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
-    const struct micros_vm_handoff_state *vm,
+    const struct vm_handoff_state *vm,
     bool bootstrap_sealed,
     uint32_t endpoint,
     uint8_t priority
@@ -833,33 +833,33 @@ enum micros_pm_control_error micros_pm_control_set_priority_apply(
     struct micros_process_handle process_handle;
     struct micros_thread_handle thread_handle;
     const struct micros_thread *thread = NULL;
-    enum micros_pm_control_error err;
+    enum pm_control_error err;
     enum micros_kernel_object_error sched_err;
 
     if (
         priority < MICROS_APPLICATION_PRIORITY_MIN
         || priority > MICROS_APPLICATION_PRIORITY_MAX
     ) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+        return PM_CONTROL_ERROR_ARGUMENT;
     }
-    err = micros_pm_control_query_load_preflight(
+    err = pm_control_query_load_preflight(
         state, objects, registry, vm, bootstrap_sealed
     );
-    if (err != MICROS_PM_CONTROL_OK) {
+    if (err != PM_CONTROL_OK) {
         return err;
     }
     err = trace_resolve_target(
         state, objects, registry, vm, endpoint, false,
         &process_handle, &thread_handle, &thread, NULL
     );
-    if (err != MICROS_PM_CONTROL_OK) {
+    if (err != PM_CONTROL_OK) {
         return err;
     }
     if (
         (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
         && !trace_pm_claimed_fault_matches(vm, process_handle.slot, endpoint, thread)
     ) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
+        return PM_CONTROL_ERROR_STATE;
     }
     {
         struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
@@ -881,7 +881,7 @@ enum micros_pm_control_error micros_pm_control_set_priority_apply(
                 || ((t->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
                     && !trace_pm_claimed_fault_matches(vm, process_handle.slot, endpoint, t))
             ) {
-                return MICROS_PM_CONTROL_ERROR_STATE;
+                return PM_CONTROL_ERROR_STATE;
             }
             if (
                 t->scheduler_hart.slot < MICROS_HART_CAPACITY
@@ -891,22 +891,22 @@ enum micros_pm_control_error micros_pm_control_set_priority_apply(
                 && objects->harts[t->scheduler_hart.slot].current_thread.generation
                     == threads[i].generation
             ) {
-                return MICROS_PM_CONTROL_ERROR_STATE;
+                return PM_CONTROL_ERROR_STATE;
             }
         }
         for (size_t i = 0; i < count; ++i) {
             sched_err = micros_thread_set_priority(objects, threads[i], priority);
             if (sched_err == MICROS_KERNEL_OBJECT_ERROR_STATE) {
-                return MICROS_PM_CONTROL_ERROR_STATE;
+                return PM_CONTROL_ERROR_STATE;
             }
             if (sched_err == MICROS_KERNEL_OBJECT_ERROR_POLICY
                 || sched_err == MICROS_KERNEL_OBJECT_ERROR_ARGUMENT) {
-                return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+                return PM_CONTROL_ERROR_ARGUMENT;
             }
             if (sched_err != MICROS_KERNEL_OBJECT_OK) {
-                return MICROS_PM_CONTROL_ERROR_INVARIANT;
+                return PM_CONTROL_ERROR_INVARIANT;
             }
         }
     }
-    return MICROS_PM_CONTROL_OK;
+    return PM_CONTROL_OK;
 }

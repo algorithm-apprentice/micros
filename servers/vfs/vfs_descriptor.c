@@ -77,7 +77,7 @@ static enum micros_vfs_result duplicate(
     size_t target = request->target_descriptor;
 
     {
-        uint64_t nofile_cur = state->process_rlimits[process_slot][MICROS_PM_RLIMIT_NOFILE].cur;
+        uint64_t nofile_cur = state->process_rlimits[process_slot][PM_RLIMIT_NOFILE].cur;
 
         if (request->type == MICROS_VFS_MESSAGE_DUP) {
             if (target >= nofile_cur) {
@@ -495,7 +495,7 @@ static enum micros_vfs_result ftruncate_file(
         return MICROS_VFS_RESULT_RANGE;
     }
     if ((uint64_t)request->seek_offset
-        > state->process_rlimits[process_slot][MICROS_PM_RLIMIT_FSIZE].cur) {
+        > state->process_rlimits[process_slot][PM_RLIMIT_FSIZE].cur) {
         return MICROS_VFS_RESULT_FILE_TOO_LARGE;
     }
     if ((uint64_t)request->seek_offset > vfs_node_file_size_limit(state, node->node)) {

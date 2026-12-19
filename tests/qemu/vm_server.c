@@ -9,21 +9,21 @@ void micros_service_main(void)
 {
     struct vm_server_context *context = vm_server_context_get();
 #ifdef MICROS_BUILD_MFS_ROOT
-    struct micros_vm_file_pending file = {0};
+    struct vm_file_pending file = {0};
 #endif
 
-    micros_vm_dynamic_runtime_init();
+    vm_dynamic_runtime_init();
 
     if (
         context->vm_data != UINT64_C(0x564d44415441564d)
         || !vm_server_validate_configuration()
-        || micros_vm_state_initialize(
+        || vm_state_initialize(
             &context->vm_state,
             &micros_vm_boot_info,
             MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID,
             micros_bootstrap_service_config.self_endpoint,
             micros_bootstrap_service_config.service_count
-        ) != MICROS_VM_CORE_OK
+        ) != VM_CORE_OK
     ) {
         __builtin_trap();
     }
@@ -45,7 +45,7 @@ void micros_service_main(void)
     if (!vm_server_send_ready()) {
         __builtin_trap();
     }
-#ifdef MICROS_VM_TTY_HANDOFF_TEST
+#ifdef VM_TTY_HANDOFF_TEST
     if (!vm_server_map_tty_uart(context)) {
         __builtin_trap();
     }
@@ -76,39 +76,39 @@ void micros_service_main(void)
                 context->control_mode != VM_SERVER_CONTROL_READY
                 || message.source != MICROS_ENDPOINT_NONE
                 || events != MICROS_KERNEL_EVENT_VM_PAGEFAULT
-                || !micros_vm_dynamic_runtime_drain_faults(&context->control)
+                || !vm_dynamic_runtime_drain_faults(&context->control)
             ) {
                 __builtin_trap();
             }
             continue;
         }
         if (
-            message.type == MICROS_VM_MESSAGE_MMAP
-            || message.type == MICROS_VM_MESSAGE_MUNMAP
-            || message.type == MICROS_VM_MESSAGE_MPROTECT
-            || message.type == MICROS_VM_MESSAGE_POPULATE_PAGE
-            || message.type == MICROS_VM_MESSAGE_MSYNC_CHECK
-            || message.type == MICROS_VM_MESSAGE_AUTHORIZE_SHARED
-            || message.type == MICROS_VM_MESSAGE_MLOCK
-            || message.type == MICROS_VM_MESSAGE_MUNLOCK
-            || message.type == MICROS_VM_MESSAGE_MLOCKALL
-            || message.type == MICROS_VM_MESSAGE_MUNLOCKALL
-            || message.type == MICROS_VM_MESSAGE_QUERY_STATS
-            || message.type == MICROS_VM_MESSAGE_QUERY_MAPS
-            || message.type == MICROS_VM_MESSAGE_ASLR_CTL
-            || message.type == MICROS_VM_MESSAGE_SWAP_CTL
+            message.type == VM_MESSAGE_MMAP
+            || message.type == VM_MESSAGE_MUNMAP
+            || message.type == VM_MESSAGE_MPROTECT
+            || message.type == VM_MESSAGE_POPULATE_PAGE
+            || message.type == VM_MESSAGE_MSYNC_CHECK
+            || message.type == VM_MESSAGE_AUTHORIZE_SHARED
+            || message.type == VM_MESSAGE_MLOCK
+            || message.type == VM_MESSAGE_MUNLOCK
+            || message.type == VM_MESSAGE_MLOCKALL
+            || message.type == VM_MESSAGE_MUNLOCKALL
+            || message.type == VM_MESSAGE_QUERY_STATS
+            || message.type == VM_MESSAGE_QUERY_MAPS
+            || message.type == VM_MESSAGE_ASLR_CTL
+            || message.type == VM_MESSAGE_SWAP_CTL
         ) {
             if (
                 context->control_mode != VM_SERVER_CONTROL_READY
-                || !micros_vm_dynamic_runtime_serve_user(&context->control, &message)
+                || !vm_dynamic_runtime_serve_user(&context->control, &message)
             ) {
                 __builtin_trap();
             }
             continue;
         }
 #ifdef MICROS_BUILD_MFS_ROOT
-        if (message.type == MICROS_VM_FILE_MESSAGE_CONTROL) {
-            if (!micros_vm_file_serve(&context->control, &file, &message)) {
+        if (message.type == VM_FILE_MESSAGE_CONTROL) {
+            if (!vm_file_serve(&context->control, &file, &message)) {
                 __builtin_trap();
             }
             continue;
@@ -118,7 +118,7 @@ void micros_service_main(void)
         if (!pm_test_serve_request(context, &message)) {
             __builtin_trap();
         }
-#elif defined(MICROS_VM_TTY_HANDOFF_TEST)
+#elif defined(VM_TTY_HANDOFF_TEST)
         if (!vm_server_serve_control(context, &message)) {
             __builtin_trap();
         }

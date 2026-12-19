@@ -544,7 +544,7 @@ static bool reject_partial_snapshot_destination(
     struct micros_bootstrap_image *image
 )
 {
-    struct micros_vm_snapshot_result result, sentinel;
+    struct vm_snapshot_result result, sentinel;
     uint64_t physical;
     uint32_t permissions;
     size_t contiguous;
@@ -554,7 +554,7 @@ static bool reject_partial_snapshot_destination(
     handoff_test_fill_bytes(fixture, &result, 0xa5, sizeof(result));
     handoff_test_fill_bytes(fixture, &sentinel, 0xa5, sizeof(sentinel));
     bindings[HANDOFF_GRANTOR].endpoint ^= UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
-    rejected = micros_vm_snapshot_prepare(
+    rejected = vm_snapshot_prepare(
         manifest, bindings, HANDOFF_PROCESS_COUNT, image, &result
     ) == MICROS_BOOTSTRAP_ERROR_INVARIANT
         && handoff_test_bytes_equal(fixture, &result, &sentinel, sizeof(result));
@@ -579,7 +579,7 @@ static bool reject_partial_snapshot_destination(
     *(uint8_t *)micros_phys_to_virt(physical) = 0x5a;
     handoff_test_fill_bytes(fixture, &result, 0xa5, sizeof(result));
     handoff_test_fill_bytes(fixture, &sentinel, 0xa5, sizeof(sentinel));
-    rejected = micros_vm_snapshot_prepare(
+    rejected = vm_snapshot_prepare(
         manifest, bindings, HANDOFF_PROCESS_COUNT, image, &result
     ) == MICROS_BOOTSTRAP_ERROR_INVARIANT
         && handoff_test_bytes_equal(fixture, &result, &sentinel, sizeof(result))
@@ -642,8 +642,8 @@ bool handoff_test_stage_wired_pages(
     struct micros_bootstrap_manifest manifest;
     struct micros_bootstrap_binding
         bindings[HANDOFF_PROCESS_COUNT];
-    struct micros_vm_snapshot_result result;
-    struct micros_vm_boot_summary observed;
+    struct vm_snapshot_result result;
+    struct vm_boot_summary observed;
     struct micros_bootstrap_image image;
     size_t index;
 
@@ -692,7 +692,7 @@ bool handoff_test_stage_wired_pages(
         fixture->failure_stage = 0x501;
         return false;
     }
-    if (micros_vm_snapshot_prepare(
+    if (vm_snapshot_prepare(
         &manifest, bindings, HANDOFF_PROCESS_COUNT, &image, &result
     ) != MICROS_BOOTSTRAP_OK) {
         fixture->failure_stage = 0x502;
@@ -711,15 +711,15 @@ bool handoff_test_stage_wired_pages(
         && result.summary.vm_self_wired_frame_count
             == HANDOFF_GRANTEE_MAPPING_COUNT + HANDOFF_SNAPSHOT_MAPPING_COUNT
         && fixture->handoff_snapshot_info->mappings[0].role
-            == MICROS_VM_MAPPING_SERVICE_WIRED
+            == VM_MAPPING_SERVICE_WIRED
         && fixture->handoff_snapshot_info->mappings[
             HANDOFF_GRANTOR_MAPPING_COUNT
         ].role
-            == MICROS_VM_MAPPING_SELF_WIRED
+            == VM_MAPPING_SELF_WIRED
         && micros_vm_boot_validate(
             fixture->handoff_snapshot_info,
             &observed
-        ) == MICROS_VM_BOOT_OK
+        ) == VM_BOOT_OK
         && handoff_test_bytes_equal(fixture, &result.summary, &observed, sizeof(observed))
     ) {
         fixture->snapshot_summary = result.summary;
@@ -769,7 +769,7 @@ bool handoff_test_validate_wired_snapshot(
             .endpoint = fixture->endpoints[index],
         };
     }
-    return micros_vm_snapshot_validate_current(
+    return vm_snapshot_validate_current(
         &manifest,
         bindings,
         HANDOFF_PROCESS_COUNT,
