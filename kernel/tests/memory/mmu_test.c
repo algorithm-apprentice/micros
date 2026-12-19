@@ -268,8 +268,6 @@ static bool mapping_leaf_domain(
     const uint64_t devices[] = {
         micros_platform_uart_physical_base(),
         micros_platform_plic_priority_page_base(),
-        micros_platform_plic_enable_page_base(),
-        micros_platform_plic_context_page_base(),
     };
     uint64_t size = MICROS_SV39_PAGE_SIZE << (9 * level);
     uint32_t rw = MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
@@ -299,11 +297,28 @@ static bool mapping_leaf_domain(
             return true;
         }
     }
-    for (index = 0; index < 4; ++index) {
+    for (index = 0; index < 2; ++index) {
         if (mapping_domain_match(MICROS_KERNEL_PHYSMAP_BASE + devices[index],
                                  MICROS_KERNEL_PHYSMAP_BASE + devices[index] + MICROS_SV39_PAGE_SIZE,
                                  devices[index], rw, address, entry.physical_address,
                                  size, entry.permissions, &observation->largest)) {
+            return true;
+        }
+    }
+    for (index = 0; index < micros_platform_plic_hart_count(); ++index) {
+        const struct micros_platform_plic_hart_context *hc =
+            micros_platform_plic_hart_context(index);
+
+        if (
+            mapping_domain_match(MICROS_KERNEL_PHYSMAP_BASE + hc->enable_page_base,
+                                 MICROS_KERNEL_PHYSMAP_BASE + hc->enable_page_base + MICROS_SV39_PAGE_SIZE,
+                                 hc->enable_page_base, rw, address, entry.physical_address,
+                                 size, entry.permissions, &observation->largest)
+            || mapping_domain_match(MICROS_KERNEL_PHYSMAP_BASE + hc->context_page_base,
+                                    MICROS_KERNEL_PHYSMAP_BASE + hc->context_page_base + MICROS_SV39_PAGE_SIZE,
+                                    hc->context_page_base, rw, address, entry.physical_address,
+                                    size, entry.permissions, &observation->largest)
+        ) {
             return true;
         }
     }
@@ -482,8 +497,6 @@ static bool mapping_complete_cover(uint64_t root)
     const uint64_t devices[] = {
         micros_platform_uart_physical_base(),
         micros_platform_plic_priority_page_base(),
-        micros_platform_plic_enable_page_base(),
-        micros_platform_plic_context_page_base(),
     };
     uint32_t read = MICROS_SV39_PERMISSION_READ;
     uint32_t rw = read | MICROS_SV39_PERMISSION_WRITE;
@@ -507,8 +520,21 @@ static bool mapping_complete_cover(uint64_t root)
             return false;
         }
     }
-    for (index = 0; index < 4; ++index) {
+    for (index = 0; index < 2; ++index) {
         if (!mapping_lookup_page(root, MICROS_KERNEL_PHYSMAP_BASE + devices[index], devices[index], rw)) {
+            return false;
+        }
+    }
+    for (index = 0; index < micros_platform_plic_hart_count(); ++index) {
+        const struct micros_platform_plic_hart_context *hc =
+            micros_platform_plic_hart_context(index);
+
+        if (
+            !mapping_lookup_page(root, MICROS_KERNEL_PHYSMAP_BASE + hc->enable_page_base,
+                                 hc->enable_page_base, rw)
+            || !mapping_lookup_page(root, MICROS_KERNEL_PHYSMAP_BASE + hc->context_page_base,
+                                    hc->context_page_base, rw)
+        ) {
             return false;
         }
     }

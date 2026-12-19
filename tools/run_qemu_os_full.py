@@ -223,8 +223,8 @@ def _all_boot_steps(boot_number):
                 ("HELLO-NET",),
             ),
             (
-                "httpget http://peer.micros.test/hello",
-                ("hello from micros",),
+                "httpget http://peer.micros.test/hello && awk '/^cpu[0-9]+ / && $7+0>0{n++}END{print \"PLIC_SMP=\" (n>=2)}' /proc/stat",
+                ("hello from micros", "PLIC_SMP=1"),
             ),
             ("find /usr/include -type f | wc -l", ("85",)),
             ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),

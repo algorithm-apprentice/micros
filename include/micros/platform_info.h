@@ -25,6 +25,15 @@ struct micros_platform_uart {
     uint32_t clock_frequency;
 };
 
+struct micros_platform_plic_hart_context {
+    uint64_t hart_id;
+    uint32_t supervisor_context;
+    uint32_t reserved;
+    uint64_t enable_word_base;
+    uint64_t enable_page_base;
+    uint64_t context_page_base;
+};
+
 struct micros_platform_plic {
     uint64_t base;
     uint64_t size;
@@ -35,6 +44,8 @@ struct micros_platform_plic {
     uint32_t supervisor_context;
     uint32_t source_count;
     uint64_t target_hart_id;
+    size_t hart_count;
+    struct micros_platform_plic_hart_context harts[MICROS_FDT_MAX_CPUS];
 };
 
 struct micros_platform_info {
@@ -84,6 +95,11 @@ uint64_t micros_platform_plic_enable_word_base(void);
 uint64_t micros_platform_plic_context_page_base(void);
 uint32_t micros_platform_plic_source_count(void);
 uint64_t micros_platform_plic_target_hart_id(void);
+size_t micros_platform_plic_hart_count(void);
+const struct micros_platform_plic_hart_context *micros_platform_plic_hart_context(
+    size_t index
+);
+size_t micros_platform_plic_hart_index_for_hart_id(uint64_t hart_id);
 
 size_t micros_platform_virtio_slot_count(void);
 const struct micros_fdt_virtio_slot *micros_platform_virtio_slot(size_t index);

@@ -108,7 +108,7 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
         return MICROS_TTY_INTERRUPT_HANDLED;
     }
 #endif
-    if (!micros_plic_claim(&source)) {
+    if (!micros_plic_claim_on_hart(hart == NULL ? 0U : (uint64_t)hart->hardware_id, &source)) {
         fail_tty_interrupt(hart, frame, micros_tty_handoff_runtime_authoritative_state());
     }
     return micros_tty_interrupt_dispatch_claimed(hart, frame, source);

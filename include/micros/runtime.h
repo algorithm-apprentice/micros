@@ -142,6 +142,16 @@ micros_runtime_result_t micros_runtime_irq_query(
     struct micros_irq_source_info *info_out
 );
 
+micros_runtime_result_t micros_runtime_irq_set_affinity(
+    uint32_t source,
+    uint64_t target_hart_id
+);
+
+micros_runtime_result_t micros_runtime_irq_get_affinity(
+    uint32_t source,
+    struct micros_irq_affinity_info *info_out
+);
+
 micros_runtime_result_t micros_runtime_sendnb(
     micros_endpoint_t destination,
     const struct micros_ipc_message *message

@@ -337,6 +337,43 @@ micros_runtime_result_t micros_runtime_irq_query(
     );
 }
 
+micros_runtime_result_t micros_runtime_irq_set_affinity(
+    uint32_t source,
+    uint64_t target_hart_id
+)
+{
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_SET_AFFINITY,
+        (uint64_t)source,
+        target_hart_id,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_irq_get_affinity(
+    uint32_t source,
+    struct micros_irq_affinity_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_GET_AFFINITY,
+        (uint64_t)source,
+        (uint64_t)(uintptr_t)info_out,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
 micros_runtime_result_t micros_runtime_sendnb(
     micros_endpoint_t destination,
     const struct micros_ipc_message *message

@@ -542,25 +542,37 @@ micros_kernel_address_space_initialize(void)
     if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
         return error;
     }
-    error = map_physmap_range(
-        micros_platform_plic_enable_page_base(),
-        micros_platform_plic_enable_page_base()
-            + MICROS_SV39_PAGE_SIZE,
-        MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE
-    );
-    if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
-        return error;
-    }
-    error = map_physmap_range(
-        micros_platform_plic_context_page_base(),
-        micros_platform_plic_context_page_base()
-            + MICROS_SV39_PAGE_SIZE,
-        MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE
-    );
-    if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
-        return error;
+    for (size_t i = 0U; i < micros_platform_plic_hart_count(); ++i) {
+        const struct micros_platform_plic_hart_context *hc =
+            micros_platform_plic_hart_context(i);
+        bool en_seen = false;
+
+        for (size_t prev = 0U; prev < i; ++prev) {
+            if (micros_platform_plic_hart_context(prev)->enable_page_base == hc->enable_page_base) {
+                en_seen = true;
+                break;
+            }
+        }
+        if (!en_seen) {
+            error = map_physmap_range(
+                hc->enable_page_base,
+                hc->enable_page_base + MICROS_SV39_PAGE_SIZE,
+                MICROS_SV39_PERMISSION_READ
+                    | MICROS_SV39_PERMISSION_WRITE
+            );
+            if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
+                return error;
+            }
+        }
+        error = map_physmap_range(
+            hc->context_page_base,
+            hc->context_page_base + MICROS_SV39_PAGE_SIZE,
+            MICROS_SV39_PERMISSION_READ
+                | MICROS_SV39_PERMISSION_WRITE
+        );
+        if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
+            return error;
+        }
     }
 
     if (

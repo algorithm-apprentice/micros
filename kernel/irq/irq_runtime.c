@@ -19,6 +19,7 @@
 
 static struct micros_irq_router irq_router;
 static bool irq_runtime_initialized;
+static uint32_t irq_affinity_rr_cursor;
 
 static bool rt_plic_configure(void *ctx, uint32_t source, bool enable)
 {
@@ -114,6 +115,72 @@ static bool rt_source_reserved_by_tty(void *ctx, uint32_t source)
         && tty->handoff.console_phase != MICROS_TTY_CONSOLE_PANIC;
 }
 
+static bool rt_hart_is_online(uint64_t hart_id)
+{
+    if (!micros_smp_is_active()) {
+        return hart_id == micros_platform_plic_target_hart_id();
+    }
+    return hart_id < 64U
+        && (micros_smp_online_hart_id_mask() & (UINT64_C(1) << (unsigned int)hart_id)) != 0U;
+}
+
+static bool rt_plic_set_affinity(
+    void *ctx,
+    uint32_t source,
+    uint64_t target_hart_id,
+    uint32_t *plic_context_out
+)
+{
+    (void)ctx;
+    if (!rt_hart_is_online(target_hart_id)) {
+        return false;
+    }
+    return micros_plic_set_source_affinity_hart(source, target_hart_id, plic_context_out);
+}
+
+static bool rt_plic_get_affinity(
+    void *ctx,
+    uint32_t source,
+    uint64_t *target_hart_id_out,
+    uint32_t *plic_context_out
+)
+{
+    (void)ctx;
+    return micros_plic_get_source_affinity_hart(source, target_hart_id_out, plic_context_out);
+}
+
+static bool rt_select_default_hart(
+    void *ctx,
+    uint32_t source,
+    uint64_t *hart_id_out
+)
+{
+    size_t hart_count = micros_platform_plic_hart_count();
+
+    (void)ctx;
+    (void)source;
+    if (hart_id_out == NULL || hart_count == 0U) {
+        return false;
+    }
+    if (micros_smp_is_active() && hart_count > 1U) {
+        size_t secondary_count = hart_count - 1U;
+
+        for (size_t attempt = 0U; attempt < secondary_count; ++attempt) {
+            size_t idx = 1U + ((size_t)irq_affinity_rr_cursor + attempt) % secondary_count;
+            const struct micros_platform_plic_hart_context *hc =
+                micros_platform_plic_hart_context(idx);
+
+            if (hc != NULL && rt_hart_is_online(hc->hart_id)) {
+                irq_affinity_rr_cursor = (uint32_t)(idx % secondary_count);
+                *hart_id_out = hc->hart_id;
+                return true;
+            }
+        }
+    }
+    *hart_id_out = micros_platform_plic_target_hart_id();
+    return true;
+}
+
 static const struct micros_irq_ops k_irq_runtime_ops = {
     .context = NULL,
     .plic_configure = rt_plic_configure,
@@ -124,11 +191,15 @@ static const struct micros_irq_ops k_irq_runtime_ops = {
     .sync_external_enable = rt_sync_external_enable,
     .notify_endpoint = rt_notify_endpoint,
     .source_reserved_by_tty = rt_source_reserved_by_tty,
+    .plic_set_affinity = rt_plic_set_affinity,
+    .plic_get_affinity = rt_plic_get_affinity,
+    .select_default_hart = rt_select_default_hart,
 };
 
 void micros_irq_runtime_initialize(void)
 {
     micros_irq_router_initialize(&irq_router);
+    irq_affinity_rr_cursor = 0U;
     irq_runtime_initialized = true;
 }
 
@@ -169,7 +240,10 @@ void micros_irq_runtime_dispatch_external(
         return;
     }
 #endif
-    if (!micros_plic_claim(&source)) {
+    if (micros_smp_is_active() && !micros_plic_has_enabled_sources()) {
+        return;
+    }
+    if (!micros_plic_claim_on_hart((uint64_t)hart->hardware_id, &source)) {
         (void)micros_tty_interrupt_dispatch_claimed(hart, frame, UINT32_MAX);
         return;
     }
@@ -181,8 +255,13 @@ void micros_irq_runtime_dispatch_external(
             micros_ipc_runtime_registry();
         const struct micros_kernel_objects *objects =
             micros_kernel_object_runtime_registry();
-        enum micros_irq_dispatch_result res = micros_irq_router_dispatch_claimed(
-            &irq_router, registry, objects, source, &k_irq_runtime_ops
+        enum micros_irq_dispatch_result res = micros_irq_router_dispatch_claimed_on_hart(
+            &irq_router,
+            registry,
+            objects,
+            source,
+            (uint64_t)hart->hardware_id,
+            &k_irq_runtime_ops
         );
 
         if (res != MICROS_IRQ_DISPATCH_HANDLED && res != MICROS_IRQ_DISPATCH_SPURIOUS) {

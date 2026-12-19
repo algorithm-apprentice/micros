@@ -368,6 +368,12 @@ bool micros_plic_claim(uint32_t *source)
     return true;
 }
 
+bool micros_plic_claim_on_hart(uint64_t hart_id, uint32_t *source)
+{
+    (void)hart_id;
+    return micros_plic_claim(source);
+}
+
 bool uart_console_handoff_is_active(void)
 {
     return true;
